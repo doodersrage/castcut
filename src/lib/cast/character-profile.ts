@@ -89,9 +89,23 @@ export type CastCharacterDraft = CastCharacterProfile & { personality?: string; 
 
 export type CastCharacterFieldKey = keyof CastCharacterDraft;
 
+/** Every part, as printed on the Character sheet (all six). */
 export const CAST_CHARACTER_FIELD_KEYS: readonly CastCharacterFieldKey[] = [
   'personality',
   'manner',
+  'sampleLines',
+  'history',
+  'wants',
+  'never',
+];
+
+/**
+ * What Suggest may fill (review, 2026-12-15): the personality and the four new parts. Not the
+ * manner — Suggest reads it as context; it is How they talk's own field, edited only there.
+ */
+export type CastCharacterFillKey = Exclude<CastCharacterFieldKey, 'manner'>;
+export const CAST_CHARACTER_FILL_KEYS: readonly CastCharacterFillKey[] = [
+  'personality',
   'sampleLines',
   'history',
   'wants',
@@ -102,7 +116,10 @@ function isEmptyPart(value: string | string[] | undefined): boolean {
   return Array.isArray(value) ? value.every(line => !line.trim()) : !value?.trim();
 }
 
-function samePart(a: string | string[] | undefined, b: string | string[] | undefined): boolean {
+export function sameCharacterPart(
+  a: string | string[] | undefined,
+  b: string | string[] | undefined
+): boolean {
   const flat = (value: string | string[] | undefined) =>
     (Array.isArray(value) ? value.join('\n') : (value ?? '')).replace(/\s+/g, ' ').trim();
   return flat(a) === flat(b);
@@ -116,15 +133,15 @@ function samePart(a: string | string[] | undefined, b: string | string[] | undef
 export function fillEmptyCharacterParts(
   current: CastCharacterDraft,
   suggestion: CastCharacterDraft
-): { filled: CastCharacterDraft; wouldReplace: CastCharacterFieldKey[] } {
+): { filled: CastCharacterDraft; wouldReplace: CastCharacterFillKey[] } {
   const filled: CastCharacterDraft = { ...current };
-  const wouldReplace: CastCharacterFieldKey[] = [];
-  for (const key of CAST_CHARACTER_FIELD_KEYS) {
+  const wouldReplace: CastCharacterFillKey[] = [];
+  for (const key of CAST_CHARACTER_FILL_KEYS) {
     const offered = suggestion[key];
     if (isEmptyPart(offered)) continue;
     if (isEmptyPart(current[key])) {
       (filled as Record<string, unknown>)[key] = offered;
-    } else if (!samePart(current[key], offered)) {
+    } else if (!sameCharacterPart(current[key], offered)) {
       wouldReplace.push(key);
     }
   }
@@ -134,7 +151,7 @@ export function fillEmptyCharacterParts(
 export function withReplaced(
   filled: CastCharacterDraft,
   suggestion: CastCharacterDraft,
-  keys: readonly CastCharacterFieldKey[]
+  keys: readonly CastCharacterFillKey[]
 ): CastCharacterDraft {
   const next: CastCharacterDraft = { ...filled };
   for (const key of keys) (next as Record<string, unknown>)[key] = suggestion[key];
@@ -155,7 +172,7 @@ export function castCharacterDraft(
   };
 }
 
-/** bio.personality's cap (parseRoleplayBio) and speech.manner's (cast/speech.ts CAST_MANNER_MAX). */
+/** bio.personality's cap (parseRoleplayBio), and speech.manner's: cast/speech.ts CAST_MANNER_MAX is this one. */
 export const CHARACTER_PERSONALITY_MAX = 800;
 export const CHARACTER_MANNER_MAX = 120;
 

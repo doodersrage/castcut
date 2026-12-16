@@ -35,8 +35,13 @@ import { isRolledAppearanceDescriptor } from '../character/appearance';
 import { withSuppressedDurableSyncPush } from '../storage/browser-storage';
 import type { CharacterIdentityBundle } from '../character/identity-bundle';
 import {
+  castCharacterDraft,
+  fillEmptyCharacterParts,
   normalizeCastCharacterProfile,
   personalityLoss,
+  sameCharacterPart,
+  type CastCharacterDraft,
+  type CastCharacterFillKey,
   type CastCharacterProfile,
 } from '../cast/character-profile';
 
@@ -303,6 +308,22 @@ export function storyPersonalityConflict(
 }
 
 /**
+ * The bible Story plays (review, 2026-12-15): after a sync that kept the Cast's personality
+ * (storyBioKeepingCastPersonality), Story's own copy still held its older text and went on
+ * playing it. The Cast's personality wins for what Story sends; the rest is Story's.
+ */
+export function storyBioPlayedForSession(
+  sessionId: string | undefined,
+  bio: RoleplayBio | undefined
+): RoleplayBio | undefined {
+  if (!bio) return bio;
+  const castPersonality = castForStorySession(sessionId)?.bio?.personality?.trim();
+  return castPersonality && personalityLoss(castPersonality, bio.personality)
+    ? { ...bio, personality: castPersonality }
+    : bio;
+}
+
+/**
  * The bio a Story session brings to a Cast, with the Cast's own personality kept: a session with no
  * bible leaves the Cast's bible as it is, and one with a different personality keeps the Cast's.
  */
@@ -538,4 +559,82 @@ export function saveCastPersonality(
   if (!character) return undefined;
   const bio = character.bio ?? { name: character.name, look: '', personality: '' };
   return saveCharacterBio(character.id, { ...bio, personality }, { personality: 'replace' });
+}
+
+/** The four new parts of `draft`, as a profile. */
+function profileParts(draft: CastCharacterDraft): CastCharacterProfile {
+  return {
+    sampleLines: draft.sampleLines,
+    history: draft.history,
+    wants: draft.wants,
+    never: draft.never,
+  };
+}
+
+/**
+ * Suggest's answer, saved (review, 2026-12-15: the Suggest race). The record is read again when
+ * the answer arrives — the user may have typed while the writer worked — and only the parts that
+ * are still empty are written; the personality only through 'keep', so a personality typed in
+ * the meantime is never replaced. `wouldReplace` lists the parts the user wrote that Suggest
+ * would change, and `shown` is the user's text for them, for the question.
+ */
+export function fillCastCharacterFromSuggestion(
+  castId: string,
+  suggestion: CastCharacterDraft
+):
+  | { character: CharacterRecord; wouldReplace: CastCharacterFillKey[]; shown: CastCharacterDraft }
+  | undefined {
+  const fresh = getCharacter(castId.trim());
+  if (!fresh) return undefined;
+  const now = castCharacterDraft(fresh);
+  const { filled, wouldReplace } = fillEmptyCharacterParts(now, suggestion);
+  let saved: CharacterRecord | undefined = fresh;
+  if (filled.personality && !now.personality) {
+    const bio = fresh.bio ?? { name: fresh.name, look: '', personality: '' };
+    saved = saveCharacterBio(
+      fresh.id,
+      { ...bio, personality: filled.personality },
+      {
+        personality: 'keep',
+      }
+    );
+  }
+  const parts = profileParts(filled);
+  const before = profileParts(now);
+  if (
+    (['sampleLines', 'history', 'wants', 'never'] as const).some(
+      key => !sameCharacterPart(parts[key], before[key])
+    )
+  ) {
+    saved = saveCastCharacterProfile(fresh.id, parts);
+  }
+  return saved ? { character: saved, wouldReplace, shown: now } : undefined;
+}
+
+/**
+ * The user said Replace to the parts listed: each is replaced only if it still reads as it did in
+ * the question (`shown`); a part changed since is kept and listed in `skipped`.
+ */
+export function replaceCastCharacterParts(
+  castId: string,
+  suggestion: CastCharacterDraft,
+  keys: readonly CastCharacterFillKey[],
+  shown: CastCharacterDraft
+): { character: CharacterRecord; skipped: CastCharacterFillKey[] } | undefined {
+  const fresh = getCharacter(castId.trim());
+  if (!fresh) return undefined;
+  const now = castCharacterDraft(fresh);
+  const replace = keys.filter(key => sameCharacterPart(now[key], shown[key]));
+  const skipped = keys.filter(key => !replace.includes(key));
+  let saved: CharacterRecord | undefined = fresh;
+  if (replace.includes('personality') && suggestion.personality) {
+    saved = saveCastPersonality(fresh.id, suggestion.personality);
+  }
+  const profileKeys = replace.filter(key => key !== 'personality');
+  if (profileKeys.length) {
+    const next = profileParts(castCharacterDraft(getCharacter(fresh.id) ?? fresh));
+    for (const key of profileKeys) (next as Record<string, unknown>)[key] = suggestion[key];
+    saved = saveCastCharacterProfile(fresh.id, next);
+  }
+  return saved ? { character: saved, skipped } : undefined;
 }

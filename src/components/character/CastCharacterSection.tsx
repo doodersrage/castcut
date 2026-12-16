@@ -8,24 +8,22 @@ import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
   CAST_CHARACTER_LABELS,
   CHARACTER_HISTORY_MAX,
-  CHARACTER_MANNER_MAX,
   CHARACTER_NEVER_MAX,
   CHARACTER_PERSONALITY_MAX,
   CHARACTER_SAMPLE_LINE_CHARS,
   CHARACTER_SAMPLE_LINES_MAX,
   CHARACTER_WANTS_MAX,
   castCharacterDraft,
-  fillEmptyCharacterParts,
   normalizeCastCharacterDraft,
   normalizeCastCharacterProfile,
-  withReplaced,
   type CastCharacterDraft,
   type CastCharacterProfile,
 } from '@/lib/cast/character-profile';
-import { normalizeCastSpeech, saveCastSpeech } from '@/lib/cast/speech';
 import { getCharacter, type CharacterRecord } from '@/lib/character/os';
 import {
   castBibleWriterAppearance,
+  fillCastCharacterFromSuggestion,
+  replaceCastCharacterParts,
   saveCastCharacterProfile,
   saveCastPersonality,
 } from '@/lib/play/cast';
@@ -86,31 +84,6 @@ export default function CastCharacterSection({
     done(saveCastCharacterProfile(character.id, { ...current, ...patch }));
   };
 
-  const saveManner = (manner: string) => {
-    const fresh = getCharacter(character.id);
-    if (!fresh) return;
-    done(saveCastSpeech(character.id, { ...(normalizeCastSpeech(fresh.speech) ?? {}), manner }));
-  };
-
-  /** Writes every part of `next` that differs from what the Cast has now. */
-  const saveDraft = (next: CastCharacterDraft) => {
-    const fresh = getCharacter(character.id);
-    if (!fresh) return;
-    const now = castCharacterDraft(fresh);
-    if ((next.personality ?? '') !== (now.personality ?? '')) {
-      done(saveCastPersonality(character.id, next.personality ?? ''));
-    }
-    if ((next.manner ?? '') !== (now.manner ?? '')) saveManner(next.manner ?? '');
-    done(
-      saveCastCharacterProfile(character.id, {
-        sampleLines: next.sampleLines,
-        history: next.history,
-        wants: next.wants,
-        never: next.never,
-      })
-    );
-  };
-
   const suggest = async () => {
     setError(null);
     setStatus(null);
@@ -152,8 +125,12 @@ export default function CastCharacterSection({
           'The writer (LLM) gave no answer — it is off or busy. Nothing was changed; try Suggest again.'
         );
       }
-      const { filled, wouldReplace } = fillEmptyCharacterParts(current, suggestion);
-      saveDraft(filled);
+      // Read again now (review: the Suggest race): only parts still empty are filled, and the
+      // question shows what the user has now.
+      const result = fillCastCharacterFromSuggestion(character.id, suggestion);
+      if (!result) return;
+      done(result.character);
+      const { wouldReplace, shown } = result;
       if (wouldReplace.length === 0) {
         setStatus('Suggested — the empty parts are filled in.');
         return;
@@ -166,7 +143,7 @@ export default function CastCharacterSection({
             <ul className="list-disc space-y-1 pl-5" data-testid="cast-character-replace-list">
               {wouldReplace.map(key => (
                 <li key={key}>
-                  <strong>{CAST_CHARACTER_LABELS[key]}</strong> — yours: “{partText(current, key)}”
+                  <strong>{CAST_CHARACTER_LABELS[key]}</strong> — yours: “{partText(shown, key)}”
                 </li>
               ))}
             </ul>
@@ -178,8 +155,14 @@ export default function CastCharacterSection({
         testId: 'cast-character-replace',
       });
       if (replace) {
-        saveDraft(withReplaced(filled, suggestion, wouldReplace));
-        setStatus('Suggested — your parts were replaced.');
+        // Checked again: a part changed while the question was open is kept.
+        const replaced = replaceCastCharacterParts(character.id, suggestion, wouldReplace, shown);
+        if (replaced) done(replaced.character);
+        setStatus(
+          replaced?.skipped.length
+            ? 'Suggested — replaced, except what you changed meanwhile.'
+            : 'Suggested — your parts were replaced.'
+        );
       } else {
         setStatus('Suggested — the empty parts are filled in; yours are kept.');
       }
@@ -209,7 +192,7 @@ export default function CastCharacterSection({
               </li>
             ))}
           </ul>
-          <p>Personality and How they talk stay.</p>
+          <p>The personality stays.</p>
         </div>
       ),
       confirmLabel: 'Clear',
@@ -247,26 +230,6 @@ export default function CastCharacterSection({
               text — never a copy. */}
           <p className="type-caption text-[var(--text-muted)]">
             The Character bible&apos;s personality: a change here changes it there.
-          </p>
-        </label>
-        <label className="block space-y-1.5">
-          <FieldLabel htmlFor="cast-character-manner">How they talk</FieldLabel>
-          <TextInput
-            id="cast-character-manner"
-            key={`manner:${draft.manner ?? ''}`}
-            defaultValue={draft.manner ?? ''}
-            maxLength={CHARACTER_MANNER_MAX}
-            placeholder="says little, jokes when nervous"
-            data-testid="cast-character-manner"
-            onBlur={event => {
-              if (event.target.value.trim() !== (draft.manner ?? '')) {
-                saveManner(event.target.value);
-              }
-            }}
-          />
-          {/* One home: speech.manner, How they talk's "For the writer" — never a copy. */}
-          <p className="type-caption text-[var(--text-muted)]">
-            The same as How they talk → For the writer: a change here changes it there.
           </p>
         </label>
         <div className="space-y-1.5">

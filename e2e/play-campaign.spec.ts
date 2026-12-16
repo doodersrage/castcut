@@ -1259,6 +1259,10 @@ test('story mid-flow: start over with a new bible for the same Cast lead', async
   // The bible is written for the same lead (the name is kept) with the current settings…
   await expect.poll(() => bioRequest?.characterName).toBe('Story Mid');
   expect(bioRequest?.tone).toBeTruthy();
+  // The new bible's personality would replace the Cast's: Story asks first (Cast item 1), naming
+  // it. Keep mine: the story plays the new bible with the Cast's personality.
+  await expect(page.getByTestId('story-cast-personality-lost')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('confirm-dialog-cancel').click();
   // …and the story opens again from it: the old scenes are gone, the first look is back.
   await expect(page.getByText('First look').first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('The letter')).toHaveCount(0);

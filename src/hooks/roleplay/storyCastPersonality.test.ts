@@ -77,3 +77,23 @@ describe('Story asks before its bible replaces the Cast personality (useRoleplay
     });
   });
 });
+
+// Review, 2026-12-15: both of Story's bible write paths go through the question. The hook needs a
+// React tree to run, so this reads its source: a guard on the wiring, not on behaviour (the
+// behaviour is the tests above).
+describe('useRoleplayBioFlow wires the question into both write paths', () => {
+  it('a written bible and a typed bible are settled with the Cast before Story uses them', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const source = fs
+      .readFileSync(path.join(process.cwd(), 'src/hooks/useRoleplayBioFlow.ts'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1');
+    // Write bio (the LLM's bible).
+    assert.match(source, /beginStoryFromBio\(await settleStoryBibleWithCast\(writtenFor, data\.bio\)\)/);
+    // Use your own bible (typed).
+    assert.match(source, /const nextBio = await settleStoryBibleWithCast\(sessionRef\?\.current, typedBio\)/);
+    assert.doesNotMatch(source, /beginStoryFromBio\((data\.bio|typedBio)\)/);
+    assert.doesNotMatch(source, /bio: typedBio/);
+  });
+});

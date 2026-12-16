@@ -374,13 +374,7 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
             <CastVoiceSection character={character} onUpdated={props.persistApply} />
           </div>
           <div id="cast-bible-speech" className="scroll-mt-32">
-            {/* Keyed by the manner: Who they are edits it too, and this one's field
-                keeps its own text until it is shown again. */}
-            <CastSpeechSection
-              key={character.speech?.manner ?? ''}
-              character={character}
-              onUpdated={props.persistApply}
-            />
+            <CastSpeechSection character={character} onUpdated={props.persistApply} />
           </div>
           <div id="cast-bible-relationships" className="scroll-mt-32">
             <CastRelationshipsSection character={character} onUpdated={props.persistApply} />

@@ -44,18 +44,18 @@ uses these pictures yet: stills start from the plate, and clips from the still.
 
 **Bible → Who they are** is for the writers (the script, Short and Story writers). Pictures and
 clips never use it. It adds four parts of its own — **Sample lines**, **History**, **Wants** and
-**Would never** — and shows two that live elsewhere, so each has one home:
+**Would never** — and shows the personality, which lives on the Character bible (one home):
 
 - **Personality** — the Character bible's personality itself, not a copy: a change in either card
   changes both.
-- **How they talk** — the same field as **How they talk → For the writer**.
 - **Sample lines** — up to three short things they might say.
 - **History**, **Wants** and **Would never** (what they would never do or say).
 
-Each part saves when you leave it. **Suggest** asks the writer (LLM) for all six and fills only the
-parts that are empty; when it has new words for a part you wrote, it lists yours and asks first
+Each part saves when you leave it. **Suggest** asks the writer (LLM) for the personality and the four
+parts (it reads **How they talk → For the writer** but never changes it) and fills only the parts
+that are still empty when its answer comes — what you type while it works is kept; when it has new words for a part you wrote, it lists yours and asks first
 (**Replace** / **Keep mine**). **Clear** deletes the sample lines, history, wants and would never, after
-naming them; the personality and how they talk stay.
+naming them; the personality stays.
 
 A personality you have is never replaced or cleared without a question that shows it:
 

@@ -26,7 +26,11 @@ import {
   clearCharacterBio,
   saveCastCharacterProfile,
   saveCharacterBio,
+  fillCastCharacterFromSuggestion,
+  replaceCastCharacterParts,
+  saveCastPersonality,
   storyBioKeepingCastPersonality,
+  storyBioPlayedForSession,
   upsertCharacterFromRoleplaySession,
 } from '../play/cast';
 import type { RoleplayLibrarySession } from '../story/roleplay-library';
@@ -203,6 +207,72 @@ describe('Personality: the Cast keeps what the user wrote unless they say yes', 
       });
       assert.equal(replaced?.bio?.personality, 'Story wrote this.');
       assert.equal(storyBioKeepingCastPersonality({}, undefined), undefined);
+    });
+  });
+
+  it('after a sync that kept the Cast personality, Story plays the Cast text', () => {
+    withMockLocalStorage(() => {
+      seed({ bio, characterProfile: profile });
+      const storyBio = { ...bio, personality: 'Story wrote this.' };
+      const session = {
+        id: 'cast-cast-wren',
+        title: 'Wren',
+        updatedAt: 10,
+        snapshot: { bio: storyBio },
+      } as unknown as RoleplayLibrarySession;
+      upsertCharacterFromRoleplaySession(session);
+      assert.equal(getCharacter('cast-wren')?.bio?.personality, bio.personality);
+      // What Story sends for its next scenes and stills.
+      const played = storyBioPlayedForSession('cast-cast-wren', storyBio);
+      assert.equal(played?.personality, bio.personality);
+      assert.equal(played?.look, storyBio.look);
+      // A personality edited on the Cast later: Story plays that too.
+      saveCastPersonality('cast-wren', 'Edited on Cast.');
+      assert.equal(storyBioPlayedForSession('cast-cast-wren', storyBio)?.personality, 'Edited on Cast.');
+      // No Cast for the session, or no bible: unchanged.
+      assert.equal(storyBioPlayedForSession('nobody', storyBio), storyBio);
+      assert.equal(storyBioPlayedForSession('cast-cast-wren', undefined), undefined);
+    });
+  });
+});
+
+describe('Suggest saves against the record as it is when the answer arrives (the race)', () => {
+  const suggestion = {
+    personality: 'Theirs.',
+    wants: 'Their wants.',
+    history: 'Their history.',
+    manner: 'their manner',
+  };
+
+  it('a part typed while the writer worked is never overwritten; only still-empty parts fill', () => {
+    withMockLocalStorage(() => {
+      seed({ bio: { ...bio, personality: '' } });
+      // Typed during the wait (Suggest was asked with everything empty).
+      saveCastPersonality('cast-wren', 'Typed meanwhile.');
+      saveCastCharacterProfile('cast-wren', { wants: 'My wants.' });
+      const result = fillCastCharacterFromSuggestion('cast-wren', suggestion)!;
+      const saved = getCharacter('cast-wren')!;
+      assert.equal(saved.bio?.personality, 'Typed meanwhile.');
+      assert.equal(saved.characterProfile?.wants, 'My wants.');
+      assert.equal(saved.characterProfile?.history, 'Their history.');
+      // Never the manner: How they talk's own field.
+      assert.equal(saved.speech?.manner, undefined);
+      assert.deepEqual(result.wouldReplace, ['personality', 'wants']);
+      assert.equal(result.shown.personality, 'Typed meanwhile.');
+    });
+  });
+
+  it('Replace replaces only what still reads as it did in the question', () => {
+    withMockLocalStorage(() => {
+      seed({ bio, characterProfile: { wants: 'My wants.' } });
+      const { wouldReplace, shown } = fillCastCharacterFromSuggestion('cast-wren', suggestion)!;
+      // Changed while the question was open.
+      saveCastCharacterProfile('cast-wren', { wants: 'Changed in the meantime.' });
+      const { skipped } = replaceCastCharacterParts('cast-wren', suggestion, wouldReplace, shown)!;
+      const saved = getCharacter('cast-wren')!;
+      assert.equal(saved.bio?.personality, 'Theirs.');
+      assert.equal(saved.characterProfile?.wants, 'Changed in the meantime.');
+      assert.deepEqual(skipped, ['wants']);
     });
   });
 });
