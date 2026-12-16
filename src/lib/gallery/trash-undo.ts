@@ -1,31 +1,65 @@
 /**
  * Undo after a Gallery delete (M10 T2, #446). Recently deleted keeps {@link TRASH_LIMIT} items, so
  * a delete that takes it past that pushes the oldest out, and those can't come back: Undo restored
- * the rest and said nothing about the ones it couldn't. It now says how many came back.
+ * the rest and said nothing about the ones it couldn't. It now says how many came back, and why
+ * the others didn't — gone from Recently deleted, or an error while restoring.
  */
 import type { AppToastTone } from '@/lib/app/toast';
 import { TRASH_LIMIT } from './trash';
 
+export type UndoOutcome = {
+  asked: number;
+  broughtBack: number;
+  /** Restore answered null: no longer in Recently deleted (or nothing kept to restore). */
+  gone: number;
+  /** Restore threw. */
+  failed: number;
+};
+
 /** What Undo says when it couldn't bring every one back; null when it did. */
-export function undoBroughtBackText(broughtBack: number, asked: number): string | null {
+export function undoBroughtBackText(outcome: UndoOutcome): string | null {
+  const { asked, broughtBack, gone, failed } = outcome;
   if (asked <= 0 || broughtBack >= asked) return null;
-  return `Brought back ${broughtBack} of ${asked}. The other ${asked - broughtBack} had already left Trash, which keeps only the newest ${TRASH_LIMIT}, so they can't be restored.`;
+  let text = `Brought back ${broughtBack} of ${asked}.`;
+  if (gone > 0) {
+    text += ` ${gone} had already left Recently deleted, which keeps only the newest ${TRASH_LIMIT}, so they can't be restored.`;
+  }
+  if (failed > 0) {
+    text += ` ${failed} couldn't be restored because of an error; look for them in Recently deleted.`;
+  }
+  return text;
 }
 
 /**
- * Restore each trash item, then say so when some didn't come back. `restore` answers null for an
- * item it couldn't bring back (gone from Recently deleted, or no entry kept).
+ * Restore each item, then say so when some didn't come back. `restore` answers null for an item
+ * that is no longer there; one that throws is counted apart, and the errors are logged once.
  */
 export async function undoGalleryDeletes(
   trashIds: readonly string[],
   deps: {
     restore: (trashId: string) => Promise<unknown>;
     toast: (input: { text: string; tone?: AppToastTone }) => unknown;
+    warn?: (...args: unknown[]) => void;
   }
-): Promise<{ broughtBack: number; asked: number }> {
-  const results = await Promise.all(trashIds.map(id => deps.restore(id).catch(() => null)));
-  const broughtBack = results.filter(result => result != null).length;
-  const text = undoBroughtBackText(broughtBack, trashIds.length);
+): Promise<UndoOutcome> {
+  const settled = await Promise.allSettled(trashIds.map(id => deps.restore(id)));
+  const errors = settled.flatMap(result => (result.status === 'rejected' ? [result.reason] : []));
+  const broughtBack = settled.filter(
+    result => result.status === 'fulfilled' && result.value != null
+  ).length;
+  const outcome: UndoOutcome = {
+    asked: trashIds.length,
+    broughtBack,
+    gone: trashIds.length - broughtBack - errors.length,
+    failed: errors.length,
+  };
+  if (errors.length) {
+    const first = errors[0] instanceof Error ? errors[0].message : String(errors[0]);
+    (deps.warn ?? console.warn)(
+      `[gallery undo] ${errors.length} restore(s) failed; first error: ${first}`
+    );
+  }
+  const text = undoBroughtBackText(outcome);
   if (text) deps.toast({ text, tone: 'warning' });
-  return { broughtBack, asked: trashIds.length };
+  return outcome;
 }
