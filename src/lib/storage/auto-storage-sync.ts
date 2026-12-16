@@ -679,6 +679,20 @@ function listenForPageHide(): void {
   });
 }
 
+/**
+ * Drop the pushes this page has waiting ("Reset local data": what they would send is this
+ * browser's cleared copy). The next push is scheduled by the next write, and still waits for a
+ * pull (isSettingsSyncedWithServer).
+ */
+export function cancelScheduledAutoPush(): void {
+  if (pushTimer) clearTimeout(pushTimer);
+  if (retryTimer) clearTimeout(retryTimer);
+  pushTimer = null;
+  retryTimer = null;
+  pushPendingSince = null;
+  noteSyncPending(false);
+}
+
 export function scheduleAutoPushStorage(): void {
   if (typeof window === 'undefined') {
     return;
