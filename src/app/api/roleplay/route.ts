@@ -25,7 +25,7 @@ import {
 import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/response';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
-import { normalizeCastCharacterDraft } from '@/lib/cast/character-profile';
+import { castCharacterStoryBlock, normalizeCastCharacterDraft } from '@/lib/cast/character-profile';
 
 export const runtime = 'nodejs';
 
@@ -70,6 +70,8 @@ type RoleplayRequestBody = {
   leadPeople?: unknown;
   /** Cast → Character, Suggest: what the Cast already has (capped by generateCastCharacter). */
   characterDraft?: unknown;
+  /** The lead's Character, for the scenes writer only (Cast item 1). */
+  leadCharacter?: unknown;
 };
 
 /** The Cast lead's Sex trait, only one of the three Cast values. */
@@ -198,7 +200,12 @@ async function handlePost(request: Request) {
     }
 
     if (action === 'scenes') {
-      const result = await generateRoleplayScenes(common);
+      // The lead's Character goes to the scenes writer only: not the still prompt or the facts.
+      const leadCharacter = castCharacterStoryBlock(body.leadCharacter);
+      const result = await generateRoleplayScenes({
+        ...common,
+        ...(leadCharacter ? { leadCharacter } : {}),
+      });
       return apiJson(result);
     }
 

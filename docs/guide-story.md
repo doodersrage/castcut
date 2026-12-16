@@ -26,6 +26,13 @@ marks one still rendering and ▶ one with a clip; hover a scene for **Redo** (t
 
 With an **Outfit for stills** picked, new scenes don't describe her clothes — she wears that outfit in every scene.
 
+The four scenes are written knowing the lead's **Who they are** (Cast → Bible → Who they are): how they
+talk, what they want, what they would never do and their history, about 600 characters at most
+beside the bible. Only the four scenes read it: never a still's prompt or the story's facts. The
+sample lines are **Suggest a line**'s only (it reads how they talk and two sample lines, marked as
+how they sound): the scene writers copied them word for word. A bible Story writes, or one you type, never replaces the personality on the
+Cast without asking (**Replace** / **Keep mine**).
+
 Keys (not while typing): **1–4** pick a beat (**?** lists them) · **R** rolls new beats · **U** takes back the last
 scene · **← →** step through the scenes.
 

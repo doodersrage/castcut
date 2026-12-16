@@ -622,7 +622,15 @@ Return ONLY JSON: {"who":"","where":"","question":""}
 /** Built-in cards in a roll's hand where the LLM's should be (no silent fallbacks). */
 export type RoleplayRollFallback = { cards: number; of: number; reason: string };
 
-export async function generateRoleplayScenes(options: RoleplaySharedOptions): Promise<{
+export async function generateRoleplayScenes(
+  options: RoleplaySharedOptions & {
+    /**
+     * The lead's Character (character-profile.ts castCharacterStoryBlock, Cast item 1): who they
+     * are beside the bio. This call only — never the still prompt or the facts sheet.
+     */
+    leadCharacter?: string;
+  }
+): Promise<{
   scenes: RoleplayScene[];
   provider: 'llm' | 'template';
   /** Built-in cards in the hand where the LLM's should be: how many, and why. */
@@ -731,6 +739,7 @@ ${storyPhotographableLine(storySetup(options, bio))}
 - ${sceneGuard(content, allowGore)}`,
       user: [
         formatRoleplayBio(bio),
+        options.leadCharacter?.trim() ?? '',
         formatRoleplayStoryDigest(options.story, { whole: true }),
         storyFacts ? `Story facts (keep to these):\n${storyFacts}` : '',
         formatRoleplayStoryPosition(options.story),

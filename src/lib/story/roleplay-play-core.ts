@@ -1,4 +1,5 @@
 import { getCharacter, type CharacterRecord } from '../character/os';
+import { castCharacterDraft, type CastCharacterDraft } from '../cast/character-profile';
 import { storyPeople, storyPeopleLine } from './cast-lines';
 import { avoidedTokensRequestBody } from '../prompt/avoided-tokens';
 import { getCachedClothingLabel } from '../wardrobe/clothing-catalog-client';
@@ -93,6 +94,9 @@ export type RoleplayLeadCast = {
   traits?: { sex?: string };
   /** Their people (cast-relationships.ts) — the writer is told who they are. */
   relationships?: CharacterRecord['relationships'];
+  /** Cast → Bible → Character, and How they talk's manner: the scenes writer reads them. */
+  characterProfile?: CharacterRecord['characterProfile'];
+  speech?: CharacterRecord['speech'];
 };
 
 /** The lead's Sex trait (when picked) and descriptor for a /api/roleplay body. */
@@ -112,6 +116,27 @@ export function roleplayLeadFields(lead: RoleplayLeadCast | null | undefined): {
     ...(descriptor ? { leadDescriptor: descriptor } : {}),
     ...(people ? { leadPeople: people } : {}),
   };
+}
+
+/**
+ * The lead's Character for a scenes request: the parts the bio doesn't hold. No sample lines:
+ * they are Suggest a line's only (writer test, 2026-12-15: copied word for word).
+ */
+function leadCharacterField(lead: RoleplayLeadCast | null | undefined): {
+  leadCharacter?: CastCharacterDraft;
+} {
+  if (!lead) return {};
+  const {
+    personality: _bio,
+    sampleLines: _lines,
+    ...rest
+  } = castCharacterDraft({
+    characterProfile: lead.characterProfile,
+    speech: lead.speech,
+  });
+  void _bio;
+  void _lines;
+  return Object.keys(rest).length ? { leadCharacter: rest } : {};
 }
 
 export function buildRoleplayRequestBody(input: {
@@ -168,6 +193,9 @@ export function buildRoleplayRequestBody(input: {
     hasGarmentReference: input.hasGarmentReference === true,
     intimateMix: input.intimateMix ?? undefined,
     ...roleplayLeadFields(input.lead),
+    // The lead's Character (Cast item 1): for the four next scenes only — not the still's
+    // prompt, not the facts sheet. Capped again by the route.
+    ...(input.action === 'scenes' ? leadCharacterField(input.lead) : {}),
     bio: writingBio ? undefined : input.bio,
     story: writingBio ? [] : input.story,
     rejectedScenes: input.action === 'scenes' ? input.rejectedScenes : undefined,

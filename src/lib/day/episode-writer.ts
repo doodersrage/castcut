@@ -9,6 +9,7 @@
 
 import { nextEpisodeBible } from './script-bible';
 import { parseScript } from '../script/parse';
+import type { CastCharacterDraft } from '../cast/character-profile';
 
 export type EpisodeOutlineScene = {
   /** "INT. KITCHEN - MORNING". */
@@ -30,6 +31,12 @@ export type EpisodeCastMember = {
   sex?: string;
   /** Who they are, in a line (episode-cast.ts): looks, what they are to the lead, how they talk. */
   about?: string;
+  /**
+   * Page only, never sent (EpisodeWriterSheet strips them): what they are to the lead and their
+   * Character, for the story bible's start (script-bible.ts scriptPeopleFromCast).
+   */
+  relation?: string;
+  character?: CastCharacterDraft;
 };
 
 export const EPISODE_MINUTES_MIN = 3;
@@ -68,8 +75,11 @@ export const EPISODE_ADULT_RULES =
   'anyone unable to consent.';
 
 function castLine(lead: string, cast: readonly EpisodeCastMember[]): string {
+  // The lead's own line too (Cast item 1): it was named with only their sex, so the writer never
+  // saw who the lead is.
+  const own = cast.find(member => member.name === lead);
   const named = [
-    { name: lead, sex: cast.find(member => member.name === lead)?.sex },
+    { name: lead, sex: own?.sex, about: own?.about },
     ...cast.filter(member => member.name !== lead),
   ]
     .filter(member => member.name.trim())
@@ -726,17 +736,27 @@ export function episodeBibleMessages(input: {
   cast: readonly EpisodeCastMember[];
   /** The bible of the episode before (a series): kept, not rewritten. */
   before?: string;
+  /**
+   * The Cast's own people lines (script-bible.ts scriptPeopleFromCast, Cast item 1): kept whole;
+   * the draft only adds people who are not Cast (owner, Cast Q3).
+   */
+  castPeople?: string;
 }): ChatMessage[] {
   const list = input.outline.scenes
     .map((entry, i) => `${i + 1}. ${entry.heading} — ${entry.summary}`)
     .join('\n');
+  const castPeople = input.before?.trim() ? '' : (input.castPeople?.trim() ?? '');
   return [
     {
       role: 'system',
       content:
         'You keep a script’s story bible. Write two short sections and nothing else.\n' +
-        'PEOPLE: one line for each person in the episode — who they are to the others, what they want, ' +
-        'and how they talk (short or wordy, warm or dry, a habit of speech). Plain, specific, no lists of traits.\n' +
+        (castPeople
+          ? 'PEOPLE: one line for each person in the episode who is NOT in "The Cast’s people" below — ' +
+            'who they are to the others, what they want, and how they talk. Never repeat or rewrite the ' +
+            'Cast’s people. If everyone is listed there, write "PEOPLE: none".\n'
+          : 'PEOPLE: one line for each person in the episode — who they are to the others, what they want, ' +
+            'and how they talk (short or wordy, warm or dry, a habit of speech). Plain, specific, no lists of traits.\n') +
         'UNRESOLVED: the open threads as the episode begins, one to four short lines — what the story ' +
         'will have to answer or pay off.',
     },
@@ -745,6 +765,9 @@ export function episodeBibleMessages(input: {
       content: [
         `"${input.outline.title}" — ${input.outline.logline}`,
         `The cast: ${castLine(input.lead, input.cast)}.`,
+        castPeople
+          ? `The Cast’s people (fixed — they are kept as written; add only people not listed):\n${castPeople}`
+          : '',
         input.before?.trim()
           ? `The bible so far (the episodes before) — keep who they are and how they talk:\n${input.before.trim()}`
           : '',
