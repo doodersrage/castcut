@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import CameraMovePicker from '@/components/video/CameraMovePicker';
 import { withCameraMove, type ClipCameraMove } from '@/lib/video/camera-move';
 import { useId, useState } from 'react';
@@ -278,8 +279,8 @@ export default function DayAnimateSheet({
       </div>
       {current.talking ? (
         <p className="type-caption text-[var(--text-secondary)]" data-testid="day-animate-talking">
-          This slot has a line, so the clip is her saying it: “{slot.line?.trim()}”. The direction
-          doesn&apos;t apply to talking clips — clear the line for a motion clip.
+          This {UI_LABELS.shortCard} has a line, so the clip is her saying it: “{slot.line?.trim()}
+          ”. The direction doesn&apos;t apply to talking clips — clear the line for a motion clip.
         </p>
       ) : (
         <label className="block space-y-1">

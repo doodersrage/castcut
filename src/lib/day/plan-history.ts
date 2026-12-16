@@ -5,6 +5,7 @@
  * (useDayPlanHistory) records a step per burst of edits.
  */
 
+import { UI_LABELS } from '../app/ui-labels';
 import type { DaySlot } from './planner';
 
 export type DayPlanHistory = { past: DaySlot[][]; future: DaySlot[][] };
@@ -59,7 +60,7 @@ export function planChangeLabel(a: DaySlot[], b: DaySlot[]): string {
   if (a.length !== b.length) return 'the number of stills';
   const changed = a.filter((slot, index) => JSON.stringify(slot) !== JSON.stringify(b[index]));
   if (changed.length === 0) return 'the plan';
-  if (changed.length > 1) return `the plan (${changed.length} slots)`;
+  if (changed.length > 1) return `the plan (${changed.length} ${UI_LABELS.shortCards})`;
   const slot = changed[0]!;
   const other = b[a.indexOf(slot)]!;
   const fields = FIELD_LABELS.filter(([field]) => slot[field] !== other[field]);

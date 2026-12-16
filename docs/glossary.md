@@ -43,7 +43,6 @@ See also: [Film Director](guide-director.md), [Shot](guide-scene.md), [Short](gu
 The owner accepted the names above on 2026-12-11. The app is being changed to them page by page;
 until then some pages still show the old word:
 
-- Short's card menus still say "slot" in a few places.
 - Cast's tab is still called **Bible**; the section inside it is the **Character bible**.
 - Several pages still say body, face, Cast or look plate, and Cut's colour setting and the clip
   restyle still say Look.

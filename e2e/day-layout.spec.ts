@@ -80,6 +80,11 @@ test('Day keys: arrows pick a slot, Enter edits it, arrows step the sheet, A ani
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('day-progress-morning')).toBeVisible({ timeout: 30_000 });
+  // A card on Short is a moment (docs/glossary.md; its menu said "Edit slot").
+  await page.getByTestId('day-progress-menu-morning').first().click();
+  await expect(page.getByTestId('day-progress-menu-edit-morning')).toHaveText('Edit moment');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('day-progress-menu-edit-morning')).toHaveCount(0);
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   // The board starts on the next slot to render; ← steps back to the first.
   for (let step = 0; step < 4; step += 1) await page.keyboard.press('ArrowLeft');

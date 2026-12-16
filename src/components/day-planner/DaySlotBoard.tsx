@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import NoteText from '@/components/ui/NoteText';
 import { openClipRestyle, type ClipRestyleChoice } from '@/lib/clip/restyle-open';
 import { useClipJobProgress } from '@/hooks/useClipJobProgress';
@@ -419,7 +420,7 @@ export default function DaySlotBoard({
                   data-testid={`day-progress-menu-edit-${slot.id}`}
                   onClick={edit}
                 >
-                  Edit slot
+                  Edit {UI_LABELS.shortCard}
                 </button>
                 {openable ? (
                   <button
@@ -487,7 +488,7 @@ export default function DaySlotBoard({
                       onQueueSlot?.(slot);
                     }}
                   >
-                    Queue this slot only
+                    Queue this {UI_LABELS.shortCard} only
                   </button>
                 ) : null}
                 {onRerollSlot && state === 'idle' ? (

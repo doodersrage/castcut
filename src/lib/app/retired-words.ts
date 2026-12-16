@@ -36,6 +36,12 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /\bCut film →/, use: 'Open Cut → (only the encode button on Cut says Cut film)' },
   // App-wide 6, the owner's accepted names (2026-12-11): the Settings list is Checks.
   { pattern: /\bPlay[- ]checks?\b/, use: 'Checks (Settings → Overview → Checks)' },
+  // A card on Short is a moment (was slot).
+  {
+    pattern:
+      /\b[Ss]lot sheet\b|\bEdit slot\b|\bthis slot only\b|\bSlot cards\b|\bslot before \/ after\b/,
+    use: 'moment (a card on Short): the moment sheet, Edit moment',
+  },
 ];
 
 /**

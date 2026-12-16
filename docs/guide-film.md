@@ -505,7 +505,7 @@ Short's **Dub** (beside **Animate all**) translates every line and reply with yo
 makes the talking clips again with the lines said in that language — lip-synced, like English.
 Spanish, French, German, Italian, Portuguese, Japanese, Korean and Chinese.
 
-- The translated lines show in each slot's **Line** — fix any wording there and Animate again.
+- The translated lines show in each moment's **Line** — fix any wording there and Animate again.
 - **As written** puts the original lines back.
 
 !!! tip "Use a capable LLM"

@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import { useEffect, useState } from 'react';
 import ActionMenu, { ACTION_MENU_ITEM_CLASS } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/Button';
@@ -64,7 +65,7 @@ export default function DayTemplatesMenu({
               title="Put this plan on this short's moments (Undo takes it back; the stills made stay)"
               onClick={() => onUse(template)}
             >
-              Use “{template.name}” · {template.slots.length} slots
+              Use “{template.name}” · {template.slots.length} {UI_LABELS.shortCards}
             </button>
             <Button
               variant="icon"

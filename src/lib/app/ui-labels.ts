@@ -22,6 +22,10 @@ export const UI_LABELS = {
   planAdvanced: 'Advanced',
   /** The Advanced drawer's Checks row (DayAdvancedDrawer). */
   advancedChecks: 'Checks',
+  /** A card on the Short board (was "slot"; docs/glossary.md). */
+  shortCard: 'moment',
+  /** Cards on the Short board, plural. */
+  shortCards: 'moments',
   /** The per-pose engine switch in that row (DayAdvancedDrawer). */
   bestEnginePerPose: 'Pick the best engine per pose',
   /** Settings' Overview tab (settings/nav.ts). */
