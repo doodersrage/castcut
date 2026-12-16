@@ -243,40 +243,43 @@ export default function DayPlanBar({
                 }))}
               />
             )}
-            {/* Any count in between and past them (2–12): a moment less, a moment more. */}
-            <CardAction
-              label="One moment fewer"
-              busy={busy}
-              disabledReason={
-                current <= DAY_LENGTH_MIN ? `${DAY_LENGTH_MIN} moments at least.` : null
-              }
-              testId="day-length-less"
-              onClick={() => onDayLengthChange(current - 1)}
-            >
-              −
-            </CardAction>
-            {!fromScript && (DAY_LENGTHS as readonly number[]).includes(current) ? null : (
-              <span
-                className="type-caption font-medium"
-                data-testid="day-length-count"
-                title={fromScript ? 'The script’s scenes — + adds one to the script' : undefined}
+            {/* Any count in between and past them (2–12): a moment less, a moment more — kept
+                together when the row wraps. */}
+            <span className="inline-flex items-center gap-x-2">
+              <CardAction
+                label="One moment fewer"
+                busy={busy}
+                disabledReason={
+                  current <= DAY_LENGTH_MIN ? `${DAY_LENGTH_MIN} moments at least.` : null
+                }
+                testId="day-length-less"
+                onClick={() => onDayLengthChange(current - 1)}
               >
-                {current}
-              </span>
-            )}
-            <CardAction
-              label="One moment more"
-              busy={busy}
-              disabledReason={
-                current >= DAY_LENGTH_BOARD_MAX
-                  ? `${DAY_LENGTH_BOARD_MAX} at most — for a longer film, Write it as a script`
-                  : null
-              }
-              testId="day-length-more"
-              onClick={() => onDayLengthChange(current + 1)}
-            >
-              +
-            </CardAction>
+                −
+              </CardAction>
+              {!fromScript && (DAY_LENGTHS as readonly number[]).includes(current) ? null : (
+                <span
+                  className="type-caption font-medium"
+                  data-testid="day-length-count"
+                  title={fromScript ? 'The script’s scenes — + adds one to the script' : undefined}
+                >
+                  {current}
+                </span>
+              )}
+              <CardAction
+                label="One moment more"
+                busy={busy}
+                disabledReason={
+                  current >= DAY_LENGTH_BOARD_MAX
+                    ? `${DAY_LENGTH_BOARD_MAX} at most — for a longer film, Write it as a script`
+                    : null
+                }
+                testId="day-length-more"
+                onClick={() => onDayLengthChange(current + 1)}
+              >
+                +
+              </CardAction>
+            </span>
           </div>
         ) : null}
         {onShortTimeChange ? (
