@@ -189,7 +189,8 @@ export async function scanAndAdaptSystemWorkflowInventory(input?: {
 function resolveStackCompatibleWorkflowRuntime(
   model: ComfyImageModel,
   base: ComfyUiRuntimeConfig | undefined,
-  workflowFiles: ReturnType<typeof loadComfyWorkflowFiles>
+  workflowFiles: ReturnType<typeof loadComfyWorkflowFiles>,
+  settings: RuntimeSettingsSource | undefined
 ): ComfyUiRuntimeConfig | undefined {
   if (!base?.workflowJson?.trim() || base.syncWorkflowLoadersToModel) {
     return base;
@@ -242,7 +243,7 @@ function resolveStackCompatibleWorkflowRuntime(
     return base;
   }
 
-  const swapped = resolveSelectedWorkflowRuntime(replacement.file.id);
+  const swapped = resolveSelectedWorkflowRuntime(replacement.file.id, settings);
   if (!swapped?.workflowJson?.trim()) {
     return base;
   }
@@ -419,7 +420,10 @@ export function resolveRuntimeForModel(
         options?.kleinColorAnchorMax
       ),
       inventory,
-      { tool: videoRequest ? (tool ?? 'video') : tool }
+      {
+        tool: videoRequest ? (tool ?? 'video') : tool,
+        ...(options?.settings ? { comfyUi: options.settings.comfyUi } : {}),
+      }
     );
     const lightning = attachLightningTokens(model, base.customTokens, base.workflowCustomTokens);
     return {
@@ -461,11 +465,15 @@ export function resolveRuntimeForModel(
     if (!videoRequest) {
       // A still queue never runs on the selected clip graph (Animate selects the WAN scaffold
       // globally) — its {{CHECKPOINT}} put the WAN video model under Qwen Day stills → static.
-      return workflowGraphIsVideo(resolveSelectedWorkflowRuntime(trimmed)?.workflowJson)
+      return workflowGraphIsVideo(
+        resolveSelectedWorkflowRuntime(trimmed, options?.settings)?.workflowJson
+      )
         ? undefined
         : trimmed;
     }
-    return workflowGraphIsVideo(resolveSelectedWorkflowRuntime(trimmed)?.workflowJson)
+    return workflowGraphIsVideo(
+      resolveSelectedWorkflowRuntime(trimmed, options?.settings)?.workflowJson
+    )
       ? trimmed
       : undefined;
   };
@@ -476,7 +484,9 @@ export function resolveRuntimeForModel(
   if (videoRequest && !workflowId) {
     return resolveViaSystemPath();
   }
-  const base = workflowId ? resolveSelectedWorkflowRuntime(workflowId) : undefined;
+  const base = workflowId
+    ? resolveSelectedWorkflowRuntime(workflowId, options?.settings)
+    : undefined;
   // Never stack-swap away from an explicit model→workflow map or the picker
   // selection — that dropped per-workflow {{LORA_LIGHTNING}} overrides.
   // Clip graphs must also stay video: stack ranking can prefer a Hunyuan still.
@@ -487,7 +497,7 @@ export function resolveRuntimeForModel(
   );
   const stackCompatible = trustExplicitWorkflow
     ? base
-    : resolveStackCompatibleWorkflowRuntime(model, base, workflowFiles);
+    : resolveStackCompatibleWorkflowRuntime(model, base, workflowFiles, options?.settings);
   if (videoRequest && !workflowGraphIsVideo(stackCompatible?.workflowJson ?? base?.workflowJson)) {
     return resolveViaSystemPath();
   }

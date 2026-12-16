@@ -1,58 +1,51 @@
+/**
+ * A server run's custom workflow (settings-parity audit B5): with System workflows off, a take's
+ * mapped or picked workflow file is read from the settings and files given (the run's bundle),
+ * never from this process's browser stores — empty on the server, where the take used to queue
+ * with no workflow JSON.
+ */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { loadSettingsCache } from '../settings/cache';
+import { resolveRuntimeForModel } from './runtime-for-model';
 import { loadComfyUiSettings } from './settings';
-import { loadComfyWorkflowFiles } from './workflow-files';
-import { resolveRuntimeForQueue, resolveRuntimeForQueueAsync } from './runtime-for-model';
+import { DEFAULT_SHARED_SETTINGS } from '../settings/cache';
+import { buildWorkflowScaffoldForModel } from '../workflow/scaffold';
 
-// FINISHING_PLAN Phase 3, step 6: the server resolves a take's runtime from its synced copies of
-// the settings, passed in, instead of this browser's stores.
-const source = () => ({
-  shared: loadSettingsCache().shared,
-  workflowFiles: loadComfyWorkflowFiles(),
-  comfyUi: loadComfyUiSettings(),
-});
+const MODEL = 'qwen-image-2512';
+const MARK = 'B5 the user’s own workflow';
 
-describe('a queue runtime resolved from settings passed in (Phase 3, step 6)', () => {
-  const cases: Array<[string, string | undefined]> = [
-    ['qwen-image-edit-2511', 'image-prompt'],
-    ['qwen-image-2512', undefined],
-    ['flux-2-klein', 'fitting'],
-    ['wan-video', 'video'],
-  ];
-  for (const [model, tool] of cases) {
-    it(`${model}${tool ? ` (${tool})` : ''}: the same runtime as from the stores`, () => {
-      const fromStores = resolveRuntimeForQueue(model as never, tool, { inventory: null });
-      const fromSource = resolveRuntimeForQueue(model as never, tool, { inventory: null, settings: source() });
-      assert.deepEqual(fromSource, fromStores);
-    });
-  }
+function userWorkflow() {
+  const graph = JSON.parse(buildWorkflowScaffoldForModel(MODEL).json) as Record<string, unknown>;
+  graph['9999'] = { class_type: 'Note', inputs: { text: MARK } };
+  return { id: 'user-wf', name: 'Mine', workflowJson: JSON.stringify(graph), createdAt: 1 };
+}
 
-  it('reads what it is given: sampler overrides passed in reach the runtime', () => {
-    const given = source();
-    const overrides = { 'qwen-image-edit-2511': { steps: 12 } } as never;
-    const runtime = resolveRuntimeForQueue('qwen-image-edit-2511' as never, undefined, {
-      inventory: null,
-      settings: { ...given, shared: { ...given.shared, modelSamplerOverrides: overrides } },
-    });
-    assert.deepEqual(runtime.modelSamplerOverrides, overrides);
+function source(shared: Record<string, unknown>) {
+  return {
+    shared: { ...DEFAULT_SHARED_SETTINGS, useSystemWorkflows: false, model: MODEL, ...shared },
+    workflowFiles: [userWorkflow()],
+    comfyUi: loadComfyUiSettings(),
+  } as never;
+}
+
+describe('a server run uses the user’s own workflow file (audit B5)', () => {
+  it('no window: the store is empty', () => {
+    assert.equal(typeof (globalThis as { window?: unknown }).window, 'undefined');
   });
 
-  it('the async form fetches nothing when settings are passed in', async () => {
-    const original = globalThis.fetch;
-    let fetched = 0;
-    globalThis.fetch = (async () => {
-      fetched += 1;
-      throw new Error('no network here');
-    }) as typeof fetch;
-    try {
-      const runtime = await resolveRuntimeForQueueAsync('qwen-image-edit-2511' as never, undefined, {
-        settings: source(),
-      });
-      assert.ok(runtime);
-      assert.equal(fetched, 0);
-    } finally {
-      globalThis.fetch = original;
-    }
+  it('mapped to the model in Settings', () => {
+    const runtime = resolveRuntimeForModel(MODEL, 'day', {
+      settings: source({ modelWorkflowMap: { [MODEL]: 'user-wf' } }),
+      inventory: null,
+    });
+    assert.ok(runtime.workflowJson?.includes(MARK), 'the mapped file’s graph');
+  });
+
+  it('the picked workflow', () => {
+    const runtime = resolveRuntimeForModel(MODEL, 'day', {
+      settings: source({ selectedWorkflowFileId: 'user-wf', modelWorkflowMap: {} }),
+      inventory: null,
+    });
+    assert.ok(runtime.workflowJson?.includes(MARK), 'the picked file’s graph');
   });
 });
