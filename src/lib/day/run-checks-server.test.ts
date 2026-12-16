@@ -298,7 +298,8 @@ describe('her marks repaired on the server, before the take is filed', () => {
     await repairServerMarks(base);
     assert.equal(seen.length, 2);
     assert.deepEqual(seen[0], {}, 'no provider, key or model from the page');
-    assert.equal((seen[1] as { llmProvider?: string }).llmProvider, 'openrouter', 'unchanged');
+    // Not held: a run keeps no key, so its checks ask the server's LLM too (audit B7).
+    assert.deepEqual(seen[1], {}, 'the server’s LLM, not OpenRouter');
   });
 
   it('a repair that never takes: two passes, the still unchanged, the miss recorded', async () => {
