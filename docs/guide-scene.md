@@ -107,7 +107,8 @@ What a shot needs to keep from the story, set under the Beat: **She carries** (t
 **What has changed** (left hand bandaged, wet hair), **How she feels** and the **Story day**. It
 goes into the still's prompt after the beat and onto the shot's card in Cut. Mark an item
 **carries over** and Cut flags a later shot of the same Cast, on the same story day and time of
-day, that drops it. Carried things come through in the picture far more often than small changes
+day, that drops it. Script's **Wardrobe** lists a script shot whose story day isn't the one its
+scene falls on there ([Outfit](guide-outfit.md#a-scripts-wardrobe)); nothing is changed. Carried things come through in the picture far more often than small changes
 on a full-body shot (see the [consistency report](consistency-report.md)).
 
 A new shot of a script — **Make it a shot**, **Prepare a run**, Short's **Render the short** —
