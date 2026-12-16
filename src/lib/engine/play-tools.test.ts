@@ -231,7 +231,9 @@ describe('Play tools render on ComfyUI only (audit B12)', () => {
   it('Gallery redo, upscale, moire clean, Refine and face detail queue on the take’s tool’s engine', () => {
     const requeue = read('../comfyui/requeue.ts');
     assert.doesNotMatch(requeue, /getEngineAdapter\(\)/);
-    assert.equal((requeue.match(/getEngineAdapter\(entry\.tool\)\.postPrompt/g) ?? []).length, 4);
+    assert.equal((requeue.match(/const adapter = getEngineAdapter\(entry\.tool\);/g) ?? []).length, 4);
+    // Each records the engine it was sent to (requeue-engine.test.ts runs Refine's).
+    assert.equal((requeue.match(/engineId: queued\.engineId \?\? adapter\.id/g) ?? []).length, 4);
     assert.match(requeue, /getEngineAdapter\(input\.tool\)\.postPrompt/);
   });
 
