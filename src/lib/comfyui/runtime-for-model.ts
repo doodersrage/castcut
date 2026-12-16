@@ -12,6 +12,8 @@ import {
 import type { ComfyImageModel } from '../comfy-models/client';
 import {
   loadComfyWorkflowFiles,
+  loadDeletedComfyWorkflowFiles,
+  workflowFileDisplayName,
   mergeCustomWorkflowTokens,
   collectLightningLoraTokenFromWorkflowLibrary,
 } from './workflow-files';
@@ -121,6 +123,11 @@ export type RuntimeSettingsSource = {
   shared: ReturnType<typeof loadSettingsCache>['shared'];
   workflowFiles: ReturnType<typeof loadComfyWorkflowFiles>;
   comfyUi: ComfyUiSettings;
+  /**
+   * The names of mapped or picked workflows missing from the library but in Recently deleted,
+   * frozen at a run's Start (id → name): a take's note names the workflow, never its id.
+   */
+  deletedWorkflowNames?: Record<string, string>;
 };
 
 const sharedOf = (options?: ResolveRuntimeOptions) =>
@@ -189,7 +196,8 @@ export async function scanAndAdaptSystemWorkflowInventory(input?: {
 function resolveStackCompatibleWorkflowRuntime(
   model: ComfyImageModel,
   base: ComfyUiRuntimeConfig | undefined,
-  workflowFiles: ReturnType<typeof loadComfyWorkflowFiles>
+  workflowFiles: ReturnType<typeof loadComfyWorkflowFiles>,
+  settings: RuntimeSettingsSource | undefined
 ): ComfyUiRuntimeConfig | undefined {
   if (!base?.workflowJson?.trim() || base.syncWorkflowLoadersToModel) {
     return base;
@@ -242,7 +250,7 @@ function resolveStackCompatibleWorkflowRuntime(
     return base;
   }
 
-  const swapped = resolveSelectedWorkflowRuntime(replacement.file.id);
+  const swapped = resolveSelectedWorkflowRuntime(replacement.file.id, settings);
   if (!swapped?.workflowJson?.trim()) {
     return base;
   }
@@ -373,7 +381,73 @@ function sharedQueueFlags(
   };
 }
 
+/**
+ * The user's mapped or picked workflow (Settings' model → workflow map, the picker) that isn't in
+ * the workflow files given (a run's bundle) or this browser's: its id, else undefined. A server
+ * workflow (`server:`) is ComfyUI's own, not looked up here.
+ */
+export function missingUserWorkflow(
+  model: ComfyImageModel,
+  options?: ResolveRuntimeOptions
+): string | undefined {
+  const shared = sharedOf(options);
+  const files = workflowFilesOf(options);
+  const picked = options?.ignoreManualWorkflow
+    ? undefined
+    : options?.settings
+      ? shared.selectedWorkflowFileId
+      : getSelectedWorkflowFileId();
+  for (const id of [resolveWorkflowForModel(model, shared.modelWorkflowMap), picked]) {
+    const trimmed = id?.trim();
+    if (!trimmed || trimmed.startsWith('server:')) continue;
+    if (!files.some(file => file.id === trimmed)) return trimmed;
+  }
+  return undefined;
+}
+
 export function resolveRuntimeForModel(
+  model: ComfyImageModel,
+  tool?: string,
+  options?: ResolveRuntimeOptions
+): ComfyUiRuntimeConfig {
+  const runtime = resolveRuntimeForModelOf(model, tool, options);
+  // Never silent (#437 review): the take says the system workflow stood in for the user's —
+  // by its name from Recently deleted when known, never its id.
+  const missing = missingUserWorkflow(model, options);
+  if (!missing) return runtime;
+  const name = options?.settings
+    ? options.settings.deletedWorkflowNames?.[missing]?.trim()
+    : deletedWorkflowName(missing);
+  return { ...runtime, workflowNotFound: missing, ...(name ? { workflowNotFoundName: name } : {}) };
+}
+
+/** A workflow's name in this browser's Recently deleted, or undefined. */
+function deletedWorkflowName(id: string): string | undefined {
+  const entry = loadDeletedComfyWorkflowFiles().find(item => item.file.id === id);
+  return entry ? workflowFileDisplayName(entry.file) : undefined;
+}
+
+/**
+ * For a run's bundle, at Start (run-bundle-client.ts): the names of the mapped or picked
+ * workflows missing from the library but in Recently deleted, id → name.
+ */
+export function deletedWorkflowNamesFor(
+  shared: RuntimeSettingsSource['shared'],
+  workflowFiles: readonly { id: string }[]
+): Record<string, string> {
+  const ids = new Set(
+    [...Object.values(shared.modelWorkflowMap ?? {}), shared.selectedWorkflowFileId]
+      .map(id => (typeof id === 'string' ? id.trim() : ''))
+      .filter(id => id && !id.startsWith('server:') && !workflowFiles.some(file => file.id === id))
+  );
+  const names: Record<string, string> = {};
+  for (const entry of loadDeletedComfyWorkflowFiles()) {
+    if (ids.has(entry.file.id)) names[entry.file.id] = workflowFileDisplayName(entry.file);
+  }
+  return names;
+}
+
+function resolveRuntimeForModelOf(
   model: ComfyImageModel,
   tool?: string,
   options?: ResolveRuntimeOptions
@@ -419,7 +493,10 @@ export function resolveRuntimeForModel(
         options?.kleinColorAnchorMax
       ),
       inventory,
-      { tool: videoRequest ? (tool ?? 'video') : tool }
+      {
+        tool: videoRequest ? (tool ?? 'video') : tool,
+        ...(options?.settings ? { comfyUi: options.settings.comfyUi } : {}),
+      }
     );
     const lightning = attachLightningTokens(model, base.customTokens, base.workflowCustomTokens);
     return {
@@ -461,11 +538,15 @@ export function resolveRuntimeForModel(
     if (!videoRequest) {
       // A still queue never runs on the selected clip graph (Animate selects the WAN scaffold
       // globally) — its {{CHECKPOINT}} put the WAN video model under Qwen Day stills → static.
-      return workflowGraphIsVideo(resolveSelectedWorkflowRuntime(trimmed)?.workflowJson)
+      return workflowGraphIsVideo(
+        resolveSelectedWorkflowRuntime(trimmed, options?.settings)?.workflowJson
+      )
         ? undefined
         : trimmed;
     }
-    return workflowGraphIsVideo(resolveSelectedWorkflowRuntime(trimmed)?.workflowJson)
+    return workflowGraphIsVideo(
+      resolveSelectedWorkflowRuntime(trimmed, options?.settings)?.workflowJson
+    )
       ? trimmed
       : undefined;
   };
@@ -476,7 +557,9 @@ export function resolveRuntimeForModel(
   if (videoRequest && !workflowId) {
     return resolveViaSystemPath();
   }
-  const base = workflowId ? resolveSelectedWorkflowRuntime(workflowId) : undefined;
+  const base = workflowId
+    ? resolveSelectedWorkflowRuntime(workflowId, options?.settings)
+    : undefined;
   // Never stack-swap away from an explicit model→workflow map or the picker
   // selection — that dropped per-workflow {{LORA_LIGHTNING}} overrides.
   // Clip graphs must also stay video: stack ranking can prefer a Hunyuan still.
@@ -487,7 +570,7 @@ export function resolveRuntimeForModel(
   );
   const stackCompatible = trustExplicitWorkflow
     ? base
-    : resolveStackCompatibleWorkflowRuntime(model, base, workflowFiles);
+    : resolveStackCompatibleWorkflowRuntime(model, base, workflowFiles, options?.settings);
   if (videoRequest && !workflowGraphIsVideo(stackCompatible?.workflowJson ?? base?.workflowJson)) {
     return resolveViaSystemPath();
   }
