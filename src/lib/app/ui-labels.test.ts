@@ -56,3 +56,17 @@ describe('a note’s directions are the menus’ own labels', () => {
     assert.equal(bestEngineSwitchPages(), 'Short or Shot page');
   });
 });
+
+describe("Short's Clothing sheet with no kit picked", () => {
+  it('says moment, for one moment or for each (docs/glossary.md; it said slot)', async () => {
+    const { shortEmptyKitLabel } = await import('./ui-labels');
+    assert.equal(
+      shortEmptyKitLabel('slot'),
+      'No kit picked — the planner chooses one for this moment.'
+    );
+    assert.equal(
+      shortEmptyKitLabel('day'),
+      'No kit picked — the planner chooses one for each moment.'
+    );
+  });
+});

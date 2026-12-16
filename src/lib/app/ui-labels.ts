@@ -58,3 +58,10 @@ export function getModelsPath(): string {
 export function checksSectionPath(): string {
   return [UI_LABELS.settings, UI_LABELS.settingsOverviewTab, UI_LABELS.checksSection].join(' → ');
 }
+
+/** Short's Clothing sheet with no kit picked: one moment's sheet, or the whole short's row. */
+export function shortEmptyKitLabel(scope: 'slot' | 'day'): string {
+  return scope === 'day'
+    ? `No kit picked — the planner chooses one for each ${UI_LABELS.shortCard}.`
+    : `No kit picked — the planner chooses one for this ${UI_LABELS.shortCard}.`;
+}

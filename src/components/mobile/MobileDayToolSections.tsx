@@ -1,5 +1,6 @@
 'use client';
 
+import { shortEmptyKitLabel } from '@/lib/app/ui-labels';
 import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
 import { useLocations } from '@/components/location/useLocations';
 import DayDubControl from '@/components/day-planner/DayDubControl';
@@ -599,6 +600,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           accent="teal"
           busy={busy}
           testIdPrefix="day"
+          emptyKitLabel={shortEmptyKitLabel(scope)}
           garment={{
             uploading: garmentUploading,
             scanStatus: garmentScanStatus,

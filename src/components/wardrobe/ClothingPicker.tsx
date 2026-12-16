@@ -181,7 +181,7 @@ export default function ClothingPicker({
               disabled={!kitsReady || busy || hasPhoto}
               size={kitSize}
               testId={kitPickerTestId}
-              emptyLabel={emptyKitLabel ?? 'No kit picked — the planner chooses one for this slot.'}
+              emptyLabel={emptyKitLabel ?? 'No kit picked — the planner chooses one.'}
               onSelect={onSelectKit}
               onSwipe={onSwipeKit}
               resolveThumb={resolveKitThumb}
