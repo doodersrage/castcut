@@ -153,3 +153,58 @@ describe('page and server queue the same delivery label (#281)', () => {
     );
   });
 });
+
+describe('a run clip uses the user’s own video workflow (audit B5)', () => {
+  for (const how of ['mapped to the clip’s model', 'the picked workflow'] as const) {
+  it(`${how}, System workflows off: the clip goes out on the user’s file`, async () => {
+    const { buildWorkflowScaffoldForModel } = await import('../workflow/scaffold');
+    const { DEFAULT_SHARED_SETTINGS, normalizeSharedSettingsInPlace } = await import(
+      '../settings/cache'
+    );
+    const { loadComfyUiSettings } = await import('../comfyui/settings');
+    const { loadQueueParamsSettings } = await import('../queue/params-settings');
+    const { serverDressPlateDeps } = await import('./dress-plate-server');
+    const VIDEO = 'wan-video';
+    const MARK = 'B5 the user’s own clip workflow';
+    const graph = JSON.parse(buildWorkflowScaffoldForModel(VIDEO).json) as Record<string, unknown>;
+    graph['9999'] = { class_type: 'Note', inputs: { text: MARK } };
+    const shared = {
+      ...DEFAULT_SHARED_SETTINGS,
+      useSystemWorkflows: false,
+      ...(how === 'the picked workflow'
+        ? { selectedWorkflowFileId: 'user-clip-wf', modelWorkflowMap: {} }
+        : { modelWorkflowMap: { [VIDEO]: 'user-clip-wf' } }),
+    } as SharedToolSettings;
+    normalizeSharedSettingsInPlace(shared);
+    const sent: Array<{ comfy?: { workflowJson?: string } }> = [];
+    // The queue the run's animate step sends its clip through (run-animate-server.ts).
+    const deps = serverDressPlateDeps({
+      settings: {
+        shared,
+        comfyUi: loadComfyUiSettings(),
+        workflowFiles: [
+          { id: 'user-clip-wf', name: 'My clip', workflowJson: JSON.stringify(graph), createdAt: 1 },
+        ],
+        queueParams: loadQueueParamsSettings(),
+        samplerMemory: {},
+      } as never,
+      config: { model: shared.model as string, tool: 'day' },
+      comfyUrl: 'http://127.0.0.1:9',
+      inventory: null,
+      store: { all: () => [], find: () => null, save: () => undefined },
+      queue: async body => {
+        sent.push(body as never);
+        return { ok: true, promptId: 'clip-1' } as never;
+      },
+    });
+    await deps.sendComfyUi('She turns to the window.', null, undefined, {
+      queueTool: 'video',
+      queueModel: VIDEO,
+      inputImageFilename: 'still.png',
+      clipMode: 'i2v',
+    } as never);
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0]!.comfy?.workflowJson?.includes(MARK), 'the user’s clip workflow');
+  });
+  }
+});
