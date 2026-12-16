@@ -20,6 +20,8 @@ mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
 const ENV_KEYS = [
   'COMFYUI_API_URL',
+  'COMFYUI_POOL',
+  'COMFYUI_ALLOW_CLIENT_URL',
   'PROMPT_DATA_DIR',
   'PROMPT_AUTH_ENABLED',
   'PROMPT_API_TOKEN',
@@ -110,6 +112,8 @@ beforeEach(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-free-vram-'));
   process.env.PROMPT_DATA_DIR = tempDir;
   delete process.env.PROMPT_AUTH_ENABLED;
+  delete process.env.COMFYUI_POOL;
+  delete process.env.COMFYUI_ALLOW_CLIENT_URL;
   delete process.env.PROMPT_API_TOKEN;
   delete process.env.PROMPT_ADMIN_PASSWORD;
   (await import('../sqlite/studio-db')).closeStudioDb();
@@ -266,10 +270,33 @@ describe('Free VRAM after Max on server runs (audit B9)', () => {
       await run.finished(await run.queue());
       assert.deepEqual(other.asked, [], 'zero requests of any kind');
       assert.deepEqual(configured.asked, []);
-      assert.deepEqual(run.steps.counts?.(), { unreadable: 1 });
+      assert.deepEqual(run.steps.counts?.(), { 'not-configured': 1 }, 'its own reason');
     } finally {
       await configured.close();
       await other.close();
+    }
+  });
+
+  it('the queue read and the free go to one resolved host, never split across two', async () => {
+    const first = await standInComfy();
+    const second = await standInComfy();
+    // Two configured ComfyUIs; sign-in on, so a run's own address is routed, not taken as sent.
+    process.env.COMFYUI_POOL = second.url;
+    await configure(first.url);
+    await signIn();
+    // The address the server routes to is not the run's own (here: a per-user ComfyUI override).
+    const { setUserComfyUiUrlOverride } = await import('../comfyui/user-comfy-url');
+    setUserComfyUiUrlOverride(first.url);
+    try {
+      const run = await runSteps({ comfyUrl: second.url, scope: 'user:ada' });
+      await run.finished(await run.queue());
+      assert.deepEqual(first.asked, ['GET /queue', 'POST /free'], 'both on the routed host');
+      assert.deepEqual(second.asked, [], 'the run’s own address is never asked');
+      assert.deepEqual(run.steps.counts?.(), { freed: 1 });
+    } finally {
+      setUserComfyUiUrlOverride(null);
+      await first.close();
+      await second.close();
     }
   });
 
@@ -316,9 +343,58 @@ describe('Free VRAM after Max on server runs (audit B9)', () => {
         freed: 2,
       });
       assert.equal(normalizeRunFreeVram({ busy: 0 }), null);
+      assert.equal(
+        freeVramLine({ 'not-configured': 2 }),
+        'Free VRAM after Max: freed 0, skipped 2 (not the configured ComfyUI).'
+      );
     } finally {
       await comfy.close();
     }
+  });
+
+  it('a stored run keeps freeVram through normalizeSceneRun; without it, unchanged; bad counts dropped', async () => {
+    const { normalizeSceneRun } = await import('./scene-run');
+    const stored = {
+      id: 'run-1',
+      castId: 'cast-1',
+      label: 'A run',
+      items: [{ sceneId: 's1', include: true }],
+      maxTakes: 10,
+      maxMinutes: 60,
+      skipKept: false,
+      state: 'done',
+      position: 1,
+      log: [],
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const plain = normalizeSceneRun(stored)!;
+    assert.equal('freeVram' in plain, false, 'a run from before has no freeVram');
+    assert.deepEqual(normalizeSceneRun(JSON.parse(JSON.stringify(plain))), plain, 'round trip');
+    assert.deepEqual(normalizeSceneRun({ ...stored, freeVram: { freed: 2, busy: 1 } })?.freeVram, {
+      freed: 2,
+      busy: 1,
+    });
+    for (const bad of [
+      { freed: -1 },
+      { freed: '2' },
+      { busy: Number.NaN },
+      [3],
+      'freed',
+      7,
+      null,
+    ]) {
+      assert.equal(
+        'freeVram' in normalizeSceneRun({ ...stored, freeVram: bad })!,
+        false,
+        JSON.stringify(bad)
+      );
+    }
+    assert.deepEqual(
+      normalizeSceneRun({ ...stored, freeVram: { freed: 1, busy: -2, failed: 'x' } })?.freeVram,
+      { freed: 1 },
+      'only the good counts kept'
+    );
   });
 
   it('the server run waits on every job through it: takes, their steps and clips', () => {

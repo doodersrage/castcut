@@ -1,19 +1,20 @@
 import { countComfyQueue } from '../castcut/nodes-setup-server';
 import { comfyQueueWideAllowedForScope } from '../comfyui/file-access-server';
-import { freeComfyUiMemoryServer } from '../comfyui/free-server';
+import { getComfyUiBaseUrl } from '../comfyui/client';
+import { freeComfyUiMemoryAt } from '../comfyui/free-server';
 import { queueTakeToComfyUi } from '../comfyui/queue-take-server';
 import type { ComfyPromptStatus } from '../comfyui/status';
 import { freesVramAfterMax } from '../queue/free-after-max';
-import { isConfiguredComfyUiAddress } from '../server/engine-addresses';
 import { withFreeVramOutcome, type FreeVramOutcome, type RunFreeVram } from './run-free-vram';
 
 type Queue = typeof queueTakeToComfyUi;
 type QueueCounts = { running: number; pending: number };
 
-/** ComfyUI's queue now (GET /queue), or null when it can't be read. */
-async function readComfyQueue(comfyUrl: string): Promise<QueueCounts | null> {
+/** ComfyUI's queue now (GET /queue at a resolved address), or null when it can't be read. */
+async function readComfyQueue(baseUrl: string): Promise<QueueCounts | null> {
   try {
-    const response = await fetch(`${comfyUrl.replace(/\/+$/, '')}/queue`, {
+    const response = await fetch(`${baseUrl.replace(/\/+$/, '')}/queue`, {
+      redirect: 'manual',
       signal: AbortSignal.timeout(8_000),
     });
     if (!response.ok) return null;
@@ -30,7 +31,8 @@ async function readComfyQueue(comfyUrl: string): Promise<QueueCounts | null> {
  * finished, ComfyUI is freed — takes and clips alike — but only when:
  * - the run's account may act on ComfyUI's whole queue (sign-in off, or an administrator's run):
  *   a free unloads everyone's models (comfyQueueWideAllowedForScope);
- * - ComfyUI is the configured one, and its queue, read just before, has nothing running or
+ * - the run's address resolves to a configured ComfyUI (getComfyUiBaseUrl, once: the queue read
+ *   and the free go to that one host), and its queue, read just before, has nothing running or
  *   waiting — anyone's. Unreadable: not freed.
  * Every free and skip is counted for What it did (run-free-vram.ts).
  */
@@ -43,8 +45,9 @@ export function freeVramAfterMaxSteps(input: {
   /** The counts the run's record already has (picked up again, another start). */
   counted?: RunFreeVram | null;
   queue?: Queue;
-  free?: (comfyUrl: string) => Promise<boolean>;
-  readQueue?: (comfyUrl: string) => Promise<QueueCounts | null>;
+  /** Both given the one resolved address (tests stand in for ComfyUI's /free and /queue). */
+  free?: (baseUrl: string) => Promise<boolean>;
+  readQueue?: (baseUrl: string) => Promise<QueueCounts | null>;
 }): {
   queue: Queue;
   /**
@@ -57,18 +60,25 @@ export function freeVramAfterMaxSteps(input: {
   counts: () => RunFreeVram | null;
 } {
   const queue = input.queue ?? queueTakeToComfyUi;
-  const free = input.free ?? freeComfyUiMemoryServer;
+  const free = input.free ?? freeComfyUiMemoryAt;
   const readQueue = input.readQueue ?? readComfyQueue;
   const maxJobs = new Set<string>();
   let counts: RunFreeVram | null = input.counted ?? null;
 
   const freeNow = async (): Promise<FreeVramOutcome> => {
     if (!comfyQueueWideAllowedForScope(input.scope)) return 'not-allowed';
-    if (!isConfiguredComfyUiAddress(input.comfyUrl)) return 'unreadable';
-    const now = await readQueue(input.comfyUrl).catch(() => null);
+    // Resolved once (only a configured address; it throws for any other): the queue read and the
+    // free then go to the same host.
+    let baseUrl: string;
+    try {
+      baseUrl = getComfyUiBaseUrl({ apiUrl: input.comfyUrl });
+    } catch {
+      return 'not-configured';
+    }
+    const now = await readQueue(baseUrl).catch(() => null);
     if (!now) return 'unreadable';
     if (now.running > 0 || now.pending > 0) return 'busy';
-    return (await free(input.comfyUrl).catch(() => false)) ? 'freed' : 'failed';
+    return (await free(baseUrl).catch(() => false)) ? 'freed' : 'failed';
   };
 
   return {

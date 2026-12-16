@@ -5,7 +5,8 @@
  */
 
 /** Why a free after Max was skipped, or that it was done. */
-export type FreeVramOutcome = 'freed' | 'busy' | 'unreadable' | 'not-allowed' | 'failed';
+export type FreeVramOutcome =
+  'freed' | 'busy' | 'unreadable' | 'not-configured' | 'not-allowed' | 'failed';
 
 /** The run's counts (absent: Free VRAM after Max never came up on this run). */
 export type RunFreeVram = Partial<Record<FreeVramOutcome, number>>;
@@ -14,6 +15,7 @@ const OUTCOMES: readonly FreeVramOutcome[] = [
   'freed',
   'busy',
   'unreadable',
+  'not-configured',
   'not-allowed',
   'failed',
 ];
@@ -42,6 +44,7 @@ export function normalizeRunFreeVram(raw: unknown): RunFreeVram | null {
 const SKIP_WHY: Record<Exclude<FreeVramOutcome, 'freed'>, string> = {
   busy: 'ComfyUI busy',
   unreadable: "ComfyUI's queue could not be read",
+  'not-configured': 'not the configured ComfyUI',
   'not-allowed': 'not allowed for this account',
   failed: 'ComfyUI did not free it',
 };
