@@ -234,7 +234,10 @@ export default function EpisodeWriterSheet({
       // The bible's draft: counted, so a fallback to the Cast's notes is said (no silent ones).
       setFallbacks(countWriterFallback([], 'bible', after.failed));
       setBible(after.bible);
-      if (castPeople) setShortenedNote(scriptPeopleShortenedNote(castPeople.shortened, after.left));
+      // Whoever was shortened or left out to fit is named (a series' next episode too).
+      setShortenedNote(
+        scriptPeopleShortenedNote(castPeople?.shortened ?? [], after.left, after.leftNames)
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not write the outline.');
     } finally {

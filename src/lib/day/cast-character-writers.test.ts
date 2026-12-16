@@ -12,6 +12,8 @@ import {
   withDraftedPeople,
   scriptPeopleFromCast,
   scriptPeopleShortenedNote,
+  draftedPersonName,
+  parseBibleDraft,
 } from './script-bible';
 import { buildSpokenLineMessages } from '../audio/spoken-line';
 
@@ -310,14 +312,69 @@ describe('the bible after the LLM’s draft', () => {
       failed: null,
     });
     assert.equal(after.left, 1);
+    assert.deepEqual(after.leftNames, ['The harbour master']);
     assert.equal(
-      scriptPeopleShortenedNote([{ name: 'Ivo', cut: ['history'] }], after.left),
-      'To fit the writer, this script’s copy of the people is shortened: Ivo (history); 1 person the writer added left out. The Cast is unchanged.'
+      scriptPeopleShortenedNote([{ name: 'Ivo', cut: ['history'] }], after.left, after.leftNames),
+      'To fit the writer, this script’s copy of the people is shortened: Ivo (history); 1 of the writer’s people left out, no room within 1,200 characters: The harbour master. The Cast is unchanged.'
     );
     assert.equal(
       scriptPeopleShortenedNote([], 2),
-      'To fit the writer, this script’s copy of the people is shortened: 2 people the writer added left out. The Cast is unchanged.'
+      'To fit the writer, this script’s copy of the people is shortened: 2 of the writer’s people left out, no room within 1,200 characters. The Cast is unchanged.'
     );
+  });
+
+  // Writer test review (2026-12-16): only 4 of the 15 people the writer added fit, and the note
+  // gave a count only. Nobody is dropped by the 1,200 budget without being named, with a count.
+  it('names each of the writer’s people left out, from the lines the writer test got back', () => {
+    for (const [line, name] of [
+      ['- Mr. Andersson (an old man — a regular customer; talks: softly)', 'Mr. Andersson'],
+      ['* Mrs. Henderson (an elderly woman – a regular customer)', 'Mrs. Henderson'],
+      ['- Driver Harry - A veteran cabbie in his fifties', 'Driver Harry'],
+      ['- Marlene (A woman in her late fifties - a regular)', 'Marlene'],
+      ['**Sam**: a neighbour, nosy', 'Sam'],
+      ['3. Old Ruth, the keeper', 'Old Ruth'],
+      ['- ', ''],
+    ] as const) {
+      assert.equal(draftedPersonName(line), name, line);
+    }
+    const castPeople = 'Mara. ' + 'x'.repeat(900);
+    const lines = Array.from(
+      { length: 5 },
+      (_, i) => `- Person ${i + 1} (a regular — ${'z'.repeat(90)})`
+    );
+    const after = bibleAfterDraft({
+      start: { people: castPeople, happened: [], open: '' },
+      series: false,
+      castNames: ['Mara'],
+      draft: { people: lines.join('\n'), open: '' },
+      failed: null,
+    });
+    assert.ok(after.bible.people.length <= BIBLE_PEOPLE_MAX);
+    assert.equal(after.left + after.bible.people.split('\n').length - 1, 5, 'everyone kept or counted');
+    assert.equal(after.leftNames.length, after.left);
+    const note = scriptPeopleShortenedNote([], after.left, after.leftNames);
+    for (const name of after.leftNames) assert.ok(note.includes(name), name);
+    assert.match(note, new RegExp(`${after.left} of the writer’s people left out, no room within 1,200 characters: `));
+  });
+
+  it('a series’ next episode: its people fitted whole line by whole line, and whoever is left out named', () => {
+    const long = Array.from({ length: 8 }, (_, i) => `Person ${i + 1} — ${'w'.repeat(200)}`).join('\n');
+    // The draft is read past 1,200 (it was cut there, mid-line, and the last people were lost).
+    const parsed = parseBibleDraft(`PEOPLE:\n${long}\nUNRESOLVED: x`)!;
+    assert.equal(parsed.people, long);
+    const after = bibleAfterDraft({
+      start: { people: 'Before.', happened: [], open: '' },
+      series: true,
+      castNames: [],
+      draft: parsed,
+      failed: null,
+    });
+    const kept = after.bible.people.split('\n');
+    assert.ok(after.bible.people.length <= BIBLE_PEOPLE_MAX);
+    for (const line of kept) assert.match(line, /^Person \d — w{200}$/, 'whole lines only');
+    assert.equal(kept.length + after.left, 8);
+    assert.deepEqual(after.leftNames, Array.from({ length: after.left }, (_, i) => `Person ${kept.length + i + 1}`));
+    assert.match(scriptPeopleShortenedNote([], after.left, after.leftNames), /Person 8/);
   });
 
   it('a draft that only repeats the Cast and leaves UNRESOLVED empty is not an answer', () => {
