@@ -32,7 +32,7 @@ In the **Bible** tab, beside the Story rating:
 ## Character sheet
 
 **Character sheet** (beside the Cast's actions) opens every look's plate with its outfit and
-description, the voice, her props (how each of her things looks), and her **Character** as plain
+description, the voice, her props (how each of her things looks), and her **Who they are** as plain
 text, on one page to print or save as PDF.
 
 **Expression sheet** renders the plate as six feelings — neutral, smiling, laughing, sad, angry,
@@ -40,13 +40,15 @@ surprised — on Qwen-Image 2.1 Turbo (about three minutes for all six, kept in 
 opens them on one page, to print or keep: a look at whether the face holds as it moves. No render
 uses these pictures yet: stills start from the plate, and clips from the still.
 
-## Character
+## Who they are
 
-**Bible → Character** is who they are, for the writers (the script, Short and Story writers). Pictures
-and clips never use it.
+**Bible → Who they are** is for the writers (the script, Short and Story writers). Pictures and
+clips never use it. It adds four parts of its own — **Sample lines**, **History**, **Wants** and
+**Would never** — and shows two that live elsewhere, so each has one home:
 
-- **Personality** — the same text as the Character bible's personality, shown here too.
-- **How they talk** — a manner in a few words, the same field as **How they talk → For the writer**.
+- **Personality** — the Character bible's personality itself, not a copy: a change in either card
+  changes both.
+- **How they talk** — the same field as **How they talk → For the writer**.
 - **Sample lines** — up to three short things they might say.
 - **History**, **Wants** and **Would never** (what they would never do or say).
 

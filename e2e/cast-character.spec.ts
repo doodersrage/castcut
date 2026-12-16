@@ -6,7 +6,7 @@ import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 
 /**
- * Cast item 1 (2026-12-15): Bible → Character — who they are, for the writers. Each part saves on
+ * Cast item 1 (2026-12-15): Bible → Who they are — for the writers. Each part saves on
  * leaving it; Suggest fills empty parts only and asks before replacing what the user wrote; a
  * personality is never replaced or cleared without a question that names it.
  */
@@ -46,7 +46,7 @@ async function openBible(page: Page, extra: Record<string, unknown> = {}) {
   await expect(page.getByTestId('cast-character-section')).toBeVisible({ timeout: 30_000 });
 }
 
-test('Character: parts save on leaving them, survive a reload, and Clear names what goes', async ({
+test('Who they are: parts save on leaving them, survive a reload, and Clear names what goes', async ({
   page,
 }) => {
   await openBible(page);
@@ -89,7 +89,7 @@ test('Character: parts save on leaving them, survive a reload, and Clear names w
   await expect(page.getByTestId('cast-character-never')).toHaveValue('', { timeout: 30_000 });
 });
 
-test('Character: Suggest fills empty parts and asks before replacing the personality', async ({
+test('Who they are: Suggest fills empty parts and asks before replacing the personality', async ({
   page,
 }) => {
   await page.route('**/api/roleplay', async route => {
@@ -123,7 +123,7 @@ test('Character: Suggest fills empty parts and asks before replacing the persona
   await expect(page.getByTestId('cast-character-line-0')).toHaveValue('Right, who wants tea?');
 });
 
-test('Character: Suggest with no writer changes nothing and says so', async ({ page }) => {
+test('Who they are: Suggest with no writer changes nothing and says so', async ({ page }) => {
   await openBible(page, { characterProfile: { wants: 'A quiet year.' } });
   await expect(page.getByTestId('cast-character-wants')).toHaveValue('A quiet year.');
   await expect(async () => {
@@ -148,4 +148,42 @@ test('Clear bible asks first, quoting the personality it would delete', async ({
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect(page.getByTestId('cast-bible-status')).toContainText('Bible cleared');
   await expect(page.getByTestId('cast-character-personality')).toHaveValue('');
+});
+
+// Owner, 2026-12-15: the personality has one home (the Character bible's bio.personality) and the
+// manner one (How they talk's speech.manner); Who they are shows and edits those same fields.
+test('Who they are: the personality and manner are the bible’s and How they talk’s own', async ({
+  page,
+}) => {
+  await openBible(page);
+  const section = page.getByTestId('cast-character-section');
+  await expect(section.getByRole('heading', { name: 'Who they are' })).toBeVisible();
+  // Edited here: the Character bible card shows it.
+  await expect(async () => {
+    await page.getByTestId('cast-character-personality').fill('Quiet now, still loyal.');
+    await page.getByTestId('cast-character-wants').click();
+    await expect(page.getByTestId('cast-bible-preview')).toContainText('Quiet now, still loyal.', {
+      timeout: 2_000,
+    });
+  }).toPass({ timeout: 30_000 });
+  await expect(page.getByTestId('cast-bible-preview')).not.toContainText(personality);
+  // Edited in the bible card: this section shows it.
+  const bible = page.getByTestId('cast-bible-section');
+  await page.getByTestId('cast-bible-edit').click();
+  const field = bible.locator('label', { hasText: 'Personality' }).locator('textarea');
+  await expect(field).toHaveValue('Quiet now, still loyal.');
+  await field.fill('Edited in the bible.');
+  await bible.getByRole('button', { name: 'Update bible' }).click();
+  await expect(page.getByTestId('cast-character-personality')).toHaveValue('Edited in the bible.');
+  // The manner: one field, shown in both cards.
+  await page.getByTestId('cast-character-manner').fill('says little');
+  await page.getByTestId('cast-character-wants').click();
+  await expect(page.getByTestId('cast-speech-manner')).toHaveValue('says little');
+  await page.reload();
+  await page.getByText('Bible', { exact: true }).first().click();
+  await expect(page.getByTestId('cast-character-personality')).toHaveValue('Edited in the bible.', {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('cast-bible-preview')).toContainText('Edited in the bible.');
+  await expect(page.getByTestId('cast-speech-manner')).toHaveValue('says little');
 });

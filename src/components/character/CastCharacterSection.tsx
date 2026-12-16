@@ -145,7 +145,7 @@ export default function CastCharacterSection({
         provider?: string;
         error?: string;
       };
-      if (!response.ok) throw new Error(data.error ?? 'Could not suggest a Character.');
+      if (!response.ok) throw new Error(data.error ?? 'Could not suggest anything.');
       const suggestion = normalizeCastCharacterDraft(data.character);
       if (data.provider !== 'llm' || Object.keys(suggestion).length === 0) {
         throw new Error(
@@ -184,7 +184,7 @@ export default function CastCharacterSection({
         setStatus('Suggested — the empty parts are filled in; yours are kept.');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not suggest a Character.');
+      setError(err instanceof Error ? err.message : 'Could not suggest anything.');
     } finally {
       setBusy(false);
     }
@@ -198,7 +198,7 @@ export default function CastCharacterSection({
     );
     if (written.length === 0) return;
     const yes = await confirmAction({
-      title: 'Clear the Character?',
+      title: 'Clear Who they are?',
       body: (
         <div className="space-y-2">
           <p>This deletes:</p>
@@ -218,13 +218,13 @@ export default function CastCharacterSection({
     });
     if (!yes) return;
     done(saveCastCharacterProfile(character.id, {}));
-    setStatus('Character cleared.');
+    setStatus('Cleared.');
   };
 
   return (
     <ToolSection
-      title="Character"
-      description="Who they are, for the script, Short and Story writers. Pictures and clips never use it."
+      title="Who they are"
+      description="For the script, Short and Story writers. Pictures and clips never use it."
       data-testid="cast-character-section"
     >
       <div className="space-y-3">
@@ -243,6 +243,11 @@ export default function CastCharacterSection({
               }
             }}
           />
+          {/* One home (owner, 2026-12-15): this is bio.personality, the Character bible's own
+              text — never a copy. */}
+          <p className="type-caption text-[var(--text-muted)]">
+            The Character bible&apos;s personality: a change here changes it there.
+          </p>
         </label>
         <label className="block space-y-1.5">
           <FieldLabel htmlFor="cast-character-manner">How they talk</FieldLabel>
@@ -259,6 +264,10 @@ export default function CastCharacterSection({
               }
             }}
           />
+          {/* One home: speech.manner, How they talk's "For the writer" — never a copy. */}
+          <p className="type-caption text-[var(--text-muted)]">
+            The same as How they talk → For the writer: a change here changes it there.
+          </p>
         </label>
         <div className="space-y-1.5">
           <FieldLabel>Sample lines</FieldLabel>

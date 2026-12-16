@@ -161,7 +161,7 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
                     ],
                     // Who they are (Cast → Bible → Character), as plain text.
                     textSection: {
-                      heading: 'Character',
+                      heading: 'Who they are',
                       notes: castCharacterSheetNotes(character),
                     },
                   })
@@ -347,7 +347,7 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
               onClick={() => jumpTo('cast-bible-character')}
               data-testid="cast-bible-jump-character"
             >
-              Character
+              Who they are
             </Button>
             <Button
               size="sm"
@@ -374,7 +374,7 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
             <CastVoiceSection character={character} onUpdated={props.persistApply} />
           </div>
           <div id="cast-bible-speech" className="scroll-mt-32">
-            {/* Keyed by the manner: the Character section edits it too, and this one's field
+            {/* Keyed by the manner: Who they are edits it too, and this one's field
                 keeps its own text until it is shown again. */}
             <CastSpeechSection
               key={character.speech?.manner ?? ''}

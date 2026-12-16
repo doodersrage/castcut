@@ -45,11 +45,11 @@ describe('print sheets', () => {
     const base = { title: 'Rae', origin: 'http://h', frames: [] };
     const sheet = storyboardHtml({
       ...base,
-      textSection: { heading: 'Character', notes: [['Wants', 'to be <heard>'], ['History', ' ']] },
+      textSection: { heading: 'Who they are', notes: [['Wants', 'to be <heard>'], ['History', ' ']] },
     });
-    assert.match(sheet, /<section class="text"><h2>Character<\/h2><dl><dt>Wants<\/dt><dd>to be &lt;heard&gt;<\/dd><\/dl>/);
+    assert.match(sheet, /<section class="text"><h2>Who they are<\/h2><dl><dt>Wants<\/dt><dd>to be &lt;heard&gt;<\/dd><\/dl>/);
     assert.doesNotMatch(sheet, /<dt>History/);
-    const empty = storyboardHtml({ ...base, textSection: { heading: 'Character', notes: [] } });
+    const empty = storyboardHtml({ ...base, textSection: { heading: 'Who they are', notes: [] } });
     assert.doesNotMatch(empty, /class="text"/);
   });
 
