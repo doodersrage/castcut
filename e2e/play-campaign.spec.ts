@@ -1010,9 +1010,16 @@ test("day end pose: pick another still as the clip's last frame, warn on framing
   await expect(endPose.getByTestId('day-end-pose-repose')).toBeEnabled();
   await endPose.getByTestId('day-end-pose-clear').click();
   await expect(endPose.getByTestId('day-end-pose-preview')).toHaveCount(0);
-  // Clear can be put back (the delete rule): its notice's Undo links the end pose again. The
-  // open slot sheet covers the tray, so Undo by its keys (Alt+Shift+Z, from anywhere on the page).
-  await expect(page.getByTestId('system-tray').getByText('Cleared the end pose')).toBeVisible();
+  // Clear can be put back (the delete rule): its notice's Undo, clicked with the slot sheet still
+  // open (the tray sits above sheets), links the end pose again and the sheet stays open.
+  const tray = page.getByTestId('system-tray');
+  await expect(tray.getByText('Cleared the end pose')).toBeVisible();
+  await tray.getByRole('button', { name: 'Undo' }).click();
+  await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
+  await expect(page.getByTestId('day-slot-sheet')).toBeVisible();
+  // Undo by its keys too (Alt+Shift+Z, from anywhere on the page).
+  await endPose.getByTestId('day-end-pose-clear').click();
+  await expect(endPose.getByTestId('day-end-pose-preview')).toHaveCount(0);
   await page.keyboard.press('Alt+Shift+Z');
   await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
 });

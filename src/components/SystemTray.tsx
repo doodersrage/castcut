@@ -27,6 +27,20 @@ import {
   type SystemTrayPanelAnchor,
 } from '@/lib/app/system-tray-panel';
 import { Button } from '@/components/ui/Button';
+import ModalPortal from '@/components/ui/ModalPortal';
+
+/** Whether a modal (a sheet, a dialog: portalled onto document.body) is open. */
+function useModalOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const check = () => setOpen(Boolean(document.querySelector('[aria-modal="true"]')));
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { childList: true });
+    return () => observer.disconnect();
+  }, []);
+  return open;
+}
 
 /** Space the floating Engine button keeps above this tray. Published on <html>. */
 export const SYSTEM_TRAY_HEIGHT_VAR = '--system-tray-height';
@@ -226,6 +240,7 @@ export default function SystemTray() {
   }, [expanded]);
 
   const trayVisible = hasContent;
+  const modalOpen = useModalOpen();
 
   // The Engine dock is portaled to <body> (above this shell's stacking context) and shares
   // this corner. Publish the tray's height so that button sits above the cards.
@@ -261,76 +276,82 @@ export default function SystemTray() {
   const hiddenNoticeCount = trayMessages.length - visibleNotices.length;
 
   // The Queue page lists every job itself — the floating card only covered its row buttons.
-  const showActivityCard = panelCanOpen && primary;
+  // While a sheet or dialog is open the card stays out of its way (it would sit on the sheet's
+  // footer); the notices stay, so an Undo can be clicked.
+  const showActivityCard = panelCanOpen && primary && !modalOpen;
 
   // Floats just above whatever bar is pinned to the bottom (see useBottomDockRef) — the old
   // fixed 5.5rem lift covered the mobile Queue button when a tool's bar grew, and the Play
   // kiosk nav on desktop.
+  // On document.body, so Z_INDEX.tray (90) counts against the sheets (70–78) there: inside the
+  // app shell's stacking context (z-1) an open sheet covered the notices and their Undo.
   return (
-    <div
-      ref={rootRef}
-      className={`pointer-events-none fixed right-4 z-[90] flex w-[min(24rem,calc(100vw-2rem))] flex-col ui-tray-stack transition-[bottom] duration-200 ${
-        anchor === 'top' && expanded
-          ? 'top-[calc(4.75rem+env(safe-area-inset-top))] max-h-[calc(100dvh-6rem)] overflow-y-auto'
-          : // Above a page's bar pinned at the bottom too: the phone Shot bar
-            // (--page-action-bar-height) and any data-sticky-bottom bar while it is pinned
-            // (--sticky-bottom-pinned, useStickyBottomBars).
-            'bottom-[calc(max(var(--bottom-dock-height,0px),env(safe-area-inset-bottom),0.25rem)+max(var(--page-action-bar-height,0px),var(--sticky-bottom-pinned,0px))+0.75rem)]'
-      }`}
-      data-testid="system-tray"
-      aria-live="polite"
-    >
-      {visibleNotices.map((message: SystemTrayMessage, index) => (
-        <TrayNotice
-          key={message.id}
-          text={message.text}
-          tone={message.tone}
-          href={message.href}
-          actionLabel={message.actionLabel}
-          actionEvent={message.actionEvent}
-          onAction={message.onAction}
-          moreCount={index === 0 ? hiddenNoticeCount : 0}
-          onShowMore={() => setShowAllNotices(true)}
-          onDismiss={() => {
-            dismissSystemTrayMessage(message.id);
-            if (trayMessages.length <= 2) {
+    <ModalPortal>
+      <div
+        ref={rootRef}
+        className={`pointer-events-none fixed right-4 z-[90] flex w-[min(24rem,calc(100vw-2rem))] flex-col ui-tray-stack transition-[bottom] duration-200 ${
+          anchor === 'top' && expanded
+            ? 'top-[calc(4.75rem+env(safe-area-inset-top))] max-h-[calc(100dvh-6rem)] overflow-y-auto'
+            : // Above a page's bar pinned at the bottom too: the phone Shot bar
+              // (--page-action-bar-height) and any data-sticky-bottom bar while it is pinned
+              // (--sticky-bottom-pinned, useStickyBottomBars).
+              'bottom-[calc(max(var(--bottom-dock-height,0px),env(safe-area-inset-bottom),0.25rem)+max(var(--page-action-bar-height,0px),var(--sticky-bottom-pinned,0px))+0.75rem)]'
+        }`}
+        data-testid="system-tray"
+        aria-live="polite"
+      >
+        {visibleNotices.map((message: SystemTrayMessage, index) => (
+          <TrayNotice
+            key={message.id}
+            text={message.text}
+            tone={message.tone}
+            href={message.href}
+            actionLabel={message.actionLabel}
+            actionEvent={message.actionEvent}
+            onAction={message.onAction}
+            moreCount={index === 0 ? hiddenNoticeCount : 0}
+            onShowMore={() => setShowAllNotices(true)}
+            onDismiss={() => {
+              dismissSystemTrayMessage(message.id);
+              if (trayMessages.length <= 2) {
+                setShowAllNotices(false);
+              }
+            }}
+          />
+        ))}
+        {showAllNotices && trayMessages.length > 1 ? (
+          <Button
+            variant="quiet"
+            type="button"
+            className="pointer-events-auto self-end type-caption transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
+            onClick={() => {
+              clearSystemTrayMessages();
               setShowAllNotices(false);
-            }
-          }}
-        />
-      ))}
-      {showAllNotices && trayMessages.length > 1 ? (
-        <Button
-          variant="quiet"
-          type="button"
-          className="pointer-events-auto self-end type-caption transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
-          onClick={() => {
-            clearSystemTrayMessages();
-            setShowAllNotices(false);
-          }}
-        >
-          Clear all
-        </Button>
-      ) : null}
+            }}
+          >
+            Clear all
+          </Button>
+        ) : null}
 
-      {showActivityCard ? (
-        <SystemTrayActivityCard
-          panelId={panelId}
-          expanded={expanded}
-          setExpanded={setExpanded}
-          primary={primary}
-          totalActiveCount={totalActiveCount}
-          assetJobs={assetJobs}
-          clipJobs={clipJobs}
-          activeGalleryJobs={activeGalleryJobs}
-          heldJobs={heldJobs}
-          queueHealth={queueHealth}
-          cancellingGalleryIds={cancellingGalleryIds}
-          cancelGalleryJob={cancelGalleryJob}
-          cancelAssetJob={cancelAssetJob}
-          serverJobs={serverJobsListed ? serverJobs : null}
-        />
-      ) : null}
-    </div>
+        {showActivityCard ? (
+          <SystemTrayActivityCard
+            panelId={panelId}
+            expanded={expanded}
+            setExpanded={setExpanded}
+            primary={primary}
+            totalActiveCount={totalActiveCount}
+            assetJobs={assetJobs}
+            clipJobs={clipJobs}
+            activeGalleryJobs={activeGalleryJobs}
+            heldJobs={heldJobs}
+            queueHealth={queueHealth}
+            cancellingGalleryIds={cancellingGalleryIds}
+            cancelGalleryJob={cancelGalleryJob}
+            cancelAssetJob={cancelAssetJob}
+            serverJobs={serverJobsListed ? serverJobs : null}
+          />
+        ) : null}
+      </div>
+    </ModalPortal>
   );
 }
