@@ -41,9 +41,13 @@ export async function renderedMenus() {
   };
 }
 
-/** The notes that give directions: the per-pose hand-off (2.1, and Fibo without Turbo). */
+/**
+ * The notes that give directions: the per-pose hand-off (2.1, and Fibo without Turbo), and a
+ * longer clip whose detail wasn't restored because SeedVR2 isn't installed (#380).
+ */
 export async function directionNotes() {
   const { qwenImage21HandOffNote } = await import('../comfyui/client');
+  const { extendRestoreSkippedNote } = await import('../clip/extend');
   const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
   const duo = {
     '4': {
@@ -68,5 +72,10 @@ export async function directionNotes() {
   return {
     qwen21: qwenImage21HandOffNote(handedOff, {}) ?? '',
     fiboNoTurbo: qwenImage21HandOffNote(handedOff, { fibo2: true }, false) ?? '',
+    extendRestore: extendRestoreSkippedNote({
+      restoreSkipped: 'not-installed',
+      restoreSkippedParts: 3,
+      restoreJoins: 5,
+    }),
   };
 }

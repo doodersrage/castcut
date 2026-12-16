@@ -11,6 +11,7 @@ import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 import { uncheckedEntry } from '../gallery/play-checks';
 import { LLM_FALLBACK_REASON_TEXT, type LlmFallbackReason } from '../llm/fallback-tally';
 import { lineSounds, soundLineHeardRight } from './sound-line';
+import { getModelsPath } from '../app/ui-labels';
 
 /** Where "Make it 30 s" stops. */
 export const CLIP_EXTEND_TARGET_SECONDS = 30;
@@ -804,8 +805,20 @@ export type ExtendRestoreReport = {
 };
 
 /**
+ * What to do next, after "…sharpened instead" (#380, the owner's words): install SeedVR2 from
+ * Get models — its path built from the menus' own labels (ui-labels.ts), so NoteText makes it a
+ * link — or make it longer again to retry.
+ */
+function restoreSkipNextStep(reason: ExtendRestoreSkip): string {
+  return reason === 'not-installed'
+    ? `, so the joins may look a little softer. To restore detail, install SeedVR2 from ${getModelsPath()}, then make it longer again.`
+    : '. Make it longer again to retry.';
+}
+
+/**
  * What a longer clip's notice says about its skipped restores (#373), or '' when none was:
- * "Detail wasn’t restored at 2 of 5 part joins: <why>. Those start frames were sharpened instead."
+ * "Detail wasn’t restored at 2 of 5 part joins: <why>. Those start frames were sharpened
+ * instead<next step>."
  */
 export function extendRestoreSkippedNote(job: ExtendRestoreReport): string {
   const reason: unknown = job.restoreSkipped;
@@ -821,9 +834,9 @@ export function extendRestoreSkippedNote(job: ExtendRestoreReport): string {
     skipped >= 1 &&
     joins >= skipped
   ) {
-    return `Detail wasn’t restored at ${skipped} of ${joins} part ${joins === 1 ? 'join' : 'joins'}: ${why}. Those start frames were sharpened instead.`;
+    return `Detail wasn’t restored at ${skipped} of ${joins} part ${joins === 1 ? 'join' : 'joins'}: ${why}. Those start frames were sharpened instead${restoreSkipNextStep(reason as ExtendRestoreSkip)}`;
   }
-  return `Detail between parts wasn’t restored: ${why}. The start frames were sharpened instead.`;
+  return `Detail between parts wasn’t restored: ${why}. The start frames were sharpened instead${restoreSkipNextStep(reason as ExtendRestoreSkip)}`;
 }
 
 /**

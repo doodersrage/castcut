@@ -328,7 +328,7 @@ describe('a start frame left unrestored is said once per job, with why (#373)', 
     assert.equal(notice.tone, 'success');
     assert.equal(
       notice.body,
-      'Detail wasn’t restored at 3 of 5 part joins: ComfyUI couldn’t be checked for the SeedVR2 model. Those start frames were sharpened instead.'
+      'Detail wasn’t restored at 3 of 5 part joins: ComfyUI couldn’t be checked for the SeedVR2 model. Those start frames were sharpened instead. Make it longer again to retry.'
     );
     assert.equal(notice.body?.match(/wasn’t restored/g)?.length, 1);
     // Live answer only: the journal's stored shape doesn't change (no reason, no counts).
@@ -362,21 +362,62 @@ describe('a start frame left unrestored is said once per job, with why (#373)', 
     assert.equal(checked, 0, 'ComfyUI isn’t asked about a frame it wouldn’t restore');
   });
 
-  it('says each reason in words', async () => {
+  const note = async (restoreSkipped: unknown, restoreSkippedParts?: number, restoreJoins?: number) => {
     const { extendRestoreSkippedNote } = await import('./extend');
-    const note = (restoreSkipped: unknown, restoreSkippedParts?: number, restoreJoins?: number) =>
-      extendRestoreSkippedNote({ restoreSkipped, restoreSkippedParts, restoreJoins } as never);
-    assert.match(note('not-installed', 1, 1), /^Detail wasn’t restored at 1 of 1 part join: this ComfyUI has no SeedVR2 model\./);
-    assert.match(note('unchecked', 2, 4), /at 2 of 4 part joins: ComfyUI couldn’t be checked for the SeedVR2 model\./);
-    assert.match(note('failed', 1, 3), /at 1 of 3 part joins: the SeedVR2 restore failed\./);
-    // Without counts (or nonsense ones): the reason alone.
+    return extendRestoreSkippedNote({ restoreSkipped, restoreSkippedParts, restoreJoins } as never);
+  };
+  const links = async (text: string) => {
+    const { noteParts } = await import('../app/setting-links');
+    return noteParts(text).filter(part => part.link);
+  };
+
+  it('no model: says so, and links Get models to install SeedVR2 (#380)', async () => {
+    const said = await note('not-installed', 3, 5);
     assert.equal(
-      note('failed'),
-      'Detail between parts wasn’t restored: the SeedVR2 restore failed. The start frames were sharpened instead.'
+      said,
+      'Detail wasn’t restored at 3 of 5 part joins: this ComfyUI has no SeedVR2 model. Those start frames were sharpened instead, so the joins may look a little softer. To restore detail, install SeedVR2 from Settings → ComfyUI → Models → Get models, then make it longer again.'
     );
-    assert.match(note('failed', 5, 2), /^Detail between parts wasn’t restored/);
-    assert.equal(note(undefined), '');
-    assert.equal(note('other'), '');
-    assert.equal(note('toString', 1, 1), '', 'only its own reasons, not inherited keys');
+    // Where the note is shown (NoteText), the path is the Get models link.
+    assert.deepEqual(await links(said), [
+      { text: 'Settings → ComfyUI → Models → Get models', link: 'get-models' },
+    ]);
+    assert.match(await note('not-installed', 1, 1), /^Detail wasn’t restored at 1 of 1 part join: /);
+    assert.equal(
+      await note('not-installed'),
+      'Detail between parts wasn’t restored: this ComfyUI has no SeedVR2 model. The start frames were sharpened instead, so the joins may look a little softer. To restore detail, install SeedVR2 from Settings → ComfyUI → Models → Get models, then make it longer again.'
+    );
+  });
+
+  it('couldn’t be checked: says so, and to make it longer again (#380)', async () => {
+    const said = await note('unchecked', 2, 4);
+    assert.equal(
+      said,
+      'Detail wasn’t restored at 2 of 4 part joins: ComfyUI couldn’t be checked for the SeedVR2 model. Those start frames were sharpened instead. Make it longer again to retry.'
+    );
+    assert.deepEqual(await links(said), []);
+    assert.equal(
+      await note('unchecked'),
+      'Detail between parts wasn’t restored: ComfyUI couldn’t be checked for the SeedVR2 model. The start frames were sharpened instead. Make it longer again to retry.'
+    );
+  });
+
+  it('restore failed: says so, and to make it longer again (#380)', async () => {
+    const said = await note('failed', 1, 3);
+    assert.equal(
+      said,
+      'Detail wasn’t restored at 1 of 3 part joins: the SeedVR2 restore failed. Those start frames were sharpened instead. Make it longer again to retry.'
+    );
+    assert.deepEqual(await links(said), []);
+    assert.equal(
+      await note('failed'),
+      'Detail between parts wasn’t restored: the SeedVR2 restore failed. The start frames were sharpened instead. Make it longer again to retry.'
+    );
+  });
+
+  it('counts that don’t add up give the reason alone; only its own reasons', async () => {
+    assert.match(await note('failed', 5, 2), /^Detail between parts wasn’t restored/);
+    assert.equal(await note(undefined), '');
+    assert.equal(await note('other'), '');
+    assert.equal(await note('toString', 1, 1), '', 'only its own reasons, not inherited keys');
   });
 });
