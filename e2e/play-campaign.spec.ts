@@ -5549,13 +5549,13 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
   await expect(page.getByTestId('day-mood-raunchy')).toHaveCount(0);
   await openShortSetup(page);
   const playful = page.getByTestId('day-intimate-playful');
-  await expect(playful).toHaveAttribute('aria-pressed', 'true');
+  await expect(playful).toHaveAttribute('aria-checked', 'true');
   await expect(playful).toHaveAttribute('title', /wardrobe fails & slapstick/);
   await expect(page.getByTestId('day-mood-hint').first()).toContainText('Intimate · Playful duo');
 
   // Off: plain Intimate, saved as Intimate + Playful off (the old 'raunchy' is gone).
   await playful.click();
-  await expect(playful).toHaveAttribute('aria-pressed', 'false');
+  await expect(playful).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByTestId('day-mood-hint').first()).toContainText(
     'Intimate duo — every still is a partner scene.'
   );

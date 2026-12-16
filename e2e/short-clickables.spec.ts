@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable } from './helpers/navigation';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
+import { openShortSetup } from './helpers/day';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 
@@ -96,11 +97,12 @@ test('Short: pickers are radio groups with one Tab stop; Cards / Shot list are t
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openShort(page, `/day?character=${CAST}`);
-  const stills = page.getByRole('radiogroup', { name: 'Stills' }).first();
-  await expect(stills).toBeVisible({ timeout: 30_000 });
-  await expect(stills.getByRole('radio', { checked: true })).toHaveCount(1);
-  await expect(stills.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
-  await expect(page.getByRole('radiogroup', { name: 'Rating' }).first()).toBeVisible();
+  // The pickers sit in the setup, folded once the short has moments.
+  await openShortSetup(page);
+  const rating = page.getByRole('radiogroup', { name: 'Rating' }).first();
+  await expect(rating).toBeVisible({ timeout: 30_000 });
+  await expect(rating.getByRole('radio', { checked: true })).toHaveCount(1);
+  await expect(rating.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
 
   const views = page.getByRole('tablist', { name: 'Board view' }).first();
   await expect(views.getByRole('tab', { selected: true })).toHaveCount(1);
@@ -153,7 +155,8 @@ test('phone Short offline: a tap shows the reason inside the screen; Escape clos
   await expect(quick).toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
   const tip = await tipOf(page, quick);
   await quick.scrollIntoViewIfNeeded();
-  await quick.tap();
+  // aria-disabled: Playwright counts it as not enabled, so the tap is forced (a real tap lands).
+  await quick.tap({ force: true });
   await expect(tip).toBeVisible();
   await expectInViewport(page, tip);
   await page.keyboard.press('Escape');
