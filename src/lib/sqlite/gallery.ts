@@ -32,19 +32,48 @@ function asIds(data: unknown): string[] {
   return [];
 }
 
-export function upsertGalleryEntries(owner: string, data: unknown): void {
+export type GalleryUpsertResult = {
+  /** Pushed rows refused because this owner's tombstones (gallery_deleted_ids) hold their id. */
+  refusedDeleted: number;
+};
+
+export type GalleryUpsertOptions = {
+  /**
+   * Write rows even when their id is tombstoned. Only the adult-check hold
+   * (holdGalleryEntryOnServer) uses it: its text-free pending stub is never read back, and it
+   * must be there before the kept copy is written.
+   */
+  allowDeleted?: boolean;
+};
+
+/**
+ * Writes pushed Gallery rows for one owner. A row whose id is in that owner's tombstones
+ * (gallery_deleted_ids) is refused: a device that still holds an entry the server deleted must
+ * not bring it back. Trash restore makes a new id (gallery/trash.ts), so it is never refused.
+ */
+export function upsertGalleryEntries(
+  owner: string,
+  data: unknown,
+  options: GalleryUpsertOptions = {}
+): GalleryUpsertResult {
   const entries = asEntries(data);
   if (entries.length === 0) {
-    return;
+    return { refusedDeleted: 0 };
   }
   const now = Date.now();
+  const refusedIds = new Set<string>();
   withStudioTransaction(db => {
+    const tombstoned = db.prepare('SELECT 1 FROM gallery_deleted_ids WHERE owner = ? AND id = ?');
     const stmt = db.prepare(
       `INSERT OR REPLACE INTO gallery_entries
         (owner, id, prompt_id, queued_at, completed_at, json, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     );
     for (const entry of entries) {
+      if (!options.allowDeleted && tombstoned.get(owner, entry.id)) {
+        refusedIds.add(entry.id);
+        continue;
+      }
       // Held or withheld by the adult-appearance gate (a legacy 'unchecked' mark too): the
       // server keeps none of its text — only a bare stub, so its kept copies are not served
       // (/api/gallery/media/[id]) while it is hidden. Reads never return it.
@@ -76,6 +105,14 @@ export function upsertGalleryEntries(owner: string, data: unknown): void {
   // routes that send media out refuse it (adult-held.ts).
   recordAdultHeldPush(owner, entries);
   noteGalleryRowsChanged();
+  if (refusedIds.size > 0) {
+    console.warn(
+      `[gallery] refused ${refusedIds.size} pushed ${
+        refusedIds.size === 1 ? 'entry' : 'entries'
+      } the server has deleted (${owner ? 'a user' : 'shared'} Gallery)`
+    );
+  }
+  return { refusedDeleted: refusedIds.size };
 }
 
 export function readGalleryEntries(owner: string): ComfyGalleryEntry[] {
@@ -168,18 +205,22 @@ export function holdGalleryEntryOnServer(owner: string, id: string, now = Date.n
     .prepare('SELECT 1 FROM gallery_entries WHERE owner = ? AND id = ?')
     .get(owner, id);
   if (exists) return;
-  upsertGalleryEntries(owner, [
-    {
-      id,
-      promptId: '',
-      prompt: '',
-      comfyUrl: '',
-      status: 'completed',
-      queuedAt: now,
-      images: [],
-      adultCheck: { state: 'pending', sweep: true, reason: 'held for the adult check', at: now },
-    },
-  ]);
+  upsertGalleryEntries(
+    owner,
+    [
+      {
+        id,
+        promptId: '',
+        prompt: '',
+        comfyUrl: '',
+        status: 'completed',
+        queuedAt: now,
+        images: [],
+        adultCheck: { state: 'pending', sweep: true, reason: 'held for the adult check', at: now },
+      },
+    ],
+    { allowDeleted: true }
+  );
 }
 
 export function countGalleryEntries(owner: string): number {
