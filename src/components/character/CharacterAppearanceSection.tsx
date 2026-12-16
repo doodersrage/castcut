@@ -124,7 +124,7 @@ export default function CharacterAppearanceSection({
     if (
       !(await confirmAction({
         title: 'Clear this description?',
-        body: 'Short, Look and Outfit stop using it. Set traits above, or leave them unset to let the picture decide. The Story bible stays.',
+        body: 'Short, Look and Outfit stop using it. Set traits above, or leave them unset to let the picture decide. The Character bible stays.',
         confirmLabel: 'Clear description',
         tone: 'danger',
       }))

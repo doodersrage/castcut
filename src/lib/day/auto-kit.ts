@@ -27,6 +27,31 @@ export function dayMoodWantsAutoKit(mood: DayMood | string | null | undefined): 
   return normalized === 'everyday' || normalized === 'vacation';
 }
 
+/**
+ * Whether a take's kit is chosen by the outfit arc — the kit a script's other Shots wear, the
+ * Day's arc, else a pick (take-plan.ts planTakeOutfit) — or left as it is: a kit picked by hand,
+ * a locked kit, no plate, a Keep (dressed already), a clothing photo, or a mood that keeps its
+ * own clothes. Also read by the Script page's Wardrobe panel (wardrobe-plan.ts).
+ */
+export function takeOutfitFollowsArc(input: {
+  /** The Shot's kit is unset or was auto-picked. */
+  autoKit: boolean;
+  locked?: string;
+  lookHasPlate: boolean;
+  plateSource?: string;
+  customGarment: boolean;
+  dayMood: DayMood | string | null | undefined;
+}): boolean {
+  return (
+    input.autoKit &&
+    !input.locked &&
+    input.lookHasPlate &&
+    input.plateSource !== 'keeper' &&
+    !input.customGarment &&
+    dayMoodWantsAutoKit(input.dayMood)
+  );
+}
+
 function hashString(text: string): number {
   let hash = 2166136261;
   for (let index = 0; index < text.length; index += 1) {

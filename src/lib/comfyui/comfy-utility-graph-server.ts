@@ -345,6 +345,29 @@ function hasEditEncoderPicturePast(prompt: Record<string, unknown>): boolean {
 }
 
 /**
+ * A utility job someone stopped in ComfyUI (its history says `execution_interrupted`): not a
+ * failure of the graph, so a caller can stop where it is instead of trying something else at once.
+ */
+export class ComfyJobInterruptedError extends Error {
+  constructor(label: string) {
+    super(`${label} was stopped in ComfyUI.`);
+    this.name = 'ComfyJobInterruptedError';
+  }
+}
+
+export function isComfyJobInterrupted(error: unknown): error is ComfyJobInterruptedError {
+  return error instanceof Error && error.name === 'ComfyJobInterruptedError';
+}
+
+function comfyRanInterrupted(entry: ComfyHistoryEntry): boolean {
+  const messages = entry.status?.messages;
+  return (
+    Array.isArray(messages) &&
+    messages.some(message => Array.isArray(message) && message[0] === 'execution_interrupted')
+  );
+}
+
+/**
  * Queue a utility graph at the front, poll history until `read` finds its result (or the run
  * completes without one), then delete the history entry.
  */
@@ -376,6 +399,8 @@ export async function runComfyUtilityGraph<T>(input: {
   keepResultOnAbort?: boolean;
   /** Internal: this is the run again past ComfyUI's cache (once). */
   uncached?: boolean;
+  /** Told the prompt id once ComfyUI queued it (a Scene run names it to the Queue page). */
+  onQueued?: (promptId: string) => void;
 }): Promise<{ result: T } | { result: undefined; completed: true }> {
   const { baseUrl, label } = input;
   throwIfAbandoned(input.signal, label);
@@ -421,6 +446,7 @@ export async function runComfyUtilityGraph<T>(input: {
   }
   // Whose job this is, and (below) whose its outputs are: the owner rule (comfy-file-owners.ts).
   await noteQueuedComfyJob(promptId, baseUrl);
+  input.onQueued?.(promptId);
   const deadline = Date.now() + (input.timeoutMs ?? 180_000);
   const readHistory = async (): Promise<ComfyHistoryEntry | undefined> => {
     const response = await fetch(`${baseUrl}/history/${encodeURIComponent(promptId)}`, {
@@ -472,6 +498,8 @@ export async function runComfyUtilityGraph<T>(input: {
       const entry = payload[promptId];
       if (!entry) continue;
       if (entry.status?.status_str === 'error') {
+        // Stopped in ComfyUI (Interrupt queue, or its own page): said apart from a failure.
+        if (comfyRanInterrupted(entry)) throw new ComfyJobInterruptedError(label);
         const detail = comfyRunErrorMessage(entry);
         throw new Error(
           `${label} failed in ComfyUI — ${detail ? `${detail} (` : ''}check the ComfyUI log${detail ? ')' : ''}.`
@@ -619,9 +647,24 @@ export function transcribeNodeWhy(check: ComfyNodeCheck): string {
 }
 
 /**
+ * Whether a transcript is Whisper stuck on one word ("people people people …", #376), not what a
+ * clip said: at least 12 words, at most 3 different ones, and one of them most of the text. A
+ * Whisper in a bad state answered that for every clip, and it was read as the clip's words.
+ */
+export function transcriptLooksStuck(text: string): boolean {
+  const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
+  if (words.length < 12) return false;
+  const counts = new Map<string, number>();
+  for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+  const top = Math.max(...counts.values());
+  return counts.size <= 3 && top / words.length >= 0.6;
+}
+
+/**
  * What a clip says — `file`, a video already in ComfyUI's input folder — transcribed on ComfyUI
- * by CastcutTranscribe (Whisper). Null when the node is missing or the run fails; '' when it is
- * silent.
+ * by CastcutTranscribe (Whisper). Null when the node is missing, the run fails, or Whisper is
+ * stuck on one word (transcriptLooksStuck, #376): couldn't be heard, never its words; '' when it
+ * is silent.
  */
 export async function transcribeInComfy(baseUrl: string, file: string): Promise<string | null> {
   if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) return null;
@@ -644,5 +687,12 @@ export async function transcribeInComfy(baseUrl: string, file: string): Promise<
       return typeof text === 'string' ? text : undefined;
     },
   }).catch(() => null);
-  return typeof run?.result === 'string' ? run.result : null;
+  if (typeof run?.result !== 'string') return null;
+  if (transcriptLooksStuck(run.result)) {
+    console.warn(
+      `[hear] Whisper answered one word over and over ("${run.result.slice(0, 40)}…"); read as couldn't hear. Restart ComfyUI if it keeps happening.`
+    );
+    return null;
+  }
+  return run.result;
 }

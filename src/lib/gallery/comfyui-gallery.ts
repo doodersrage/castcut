@@ -482,6 +482,19 @@ export function clearComfyGallery(): void {
   );
 }
 
+/**
+ * "Reset local data": empty this browser's copy of the Gallery only. No deletion records are kept
+ * and nothing is sent: the server's entries and their media stay, and the next start pulls them.
+ * (clearComfyGallery above deletes everywhere.)
+ */
+export async function clearLocalComfyGallery(): Promise<void> {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  await clearGalleryDb();
+  notifyGalleryUpdated();
+}
+
 export function filterComfyGalleryEntries(
   entries: ComfyGalleryEntry[],
   filter: ComfyGalleryFilter

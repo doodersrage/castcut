@@ -802,6 +802,27 @@ export const H3_GUIDE_NODE = 'MiniMaxH3AddGuide';
 export const H3_VOICE_CLIP_FRAMES = 39;
 
 /**
+ * What a one-speaker Make longer part sends {@link withH3VoiceAnchor} (extend-server): its voice,
+ * the Cast's pictures and look. A line made only of sounds ("Haaah...", "Mmm...": lineSounds)
+ * goes with no recording at all (#302), as a first clip's does ({@link withH3VoiceLine}, #280):
+ * with nothing to say, H3 filled the sound with the recording's own words. Not measured on
+ * Make longer parts. Two-person parts (withH3Conversation, withH3PartSpeaker) are not changed.
+ */
+export function h3PartVoiceAnchor(
+  line: string | undefined,
+  voice: { voiceClip?: string; clipWords?: string; voiceAudio?: string },
+  rest: {
+    pictures?: ReadonlyArray<{ image: string; shows: string }>;
+    look?: string;
+    who?: 'She' | 'He';
+  }
+): Parameters<typeof withH3VoiceAnchor>[1] {
+  return lineSounds(line?.trim() ?? '') !== null
+    ? { noVoice: true, ...rest }
+    : { ...voice, ...rest };
+}
+
+/**
  * A talking part on the reference model with her voice (M11 T16): `voiceClip` — a short clip of
  * her speaking, with its sound, from the first clip — is <Video 1> / <Audio 1>, the Cast's
  * pictures (if any) come before it, and the part's own first and last frames stay pinned

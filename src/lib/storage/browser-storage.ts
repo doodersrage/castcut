@@ -114,6 +114,9 @@ export const RAW_LOCALSTORAGE_KEYS = new Set([
   'castcut-server-notice-seq-v1',
   'castcut-server-notice-said-v1',
   'castcut-autotag-after-run-v1',
+  'castcut-local-reset-pull-first-v1',
+  // Read only, in a build for the e2e harness (AutoStorageSyncInit): set by a spec.
+  'castcut-e2e-startup-sync',
 ]);
 
 /** Families of raw localStorage keys (one key per run). */

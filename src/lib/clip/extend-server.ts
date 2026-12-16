@@ -115,6 +115,7 @@ import {
   withH3Dialogue,
   H3_VOICE_CLIP_FRAMES,
   withH3VoiceAnchor,
+  h3PartVoiceAnchor,
   isH3ClipGraph,
   patchH3ReplayGraph,
 } from '../engine/h3-renderer';
@@ -1166,7 +1167,7 @@ export type PartHearing = { heard: string } | { unheard: string };
  * What a rendered part (a local MP4) says, transcribed on ComfyUI by CastcutTranscribe; why not
  * when the node is missing or the hearing fails.
  */
-async function hearPart(baseUrl: string, file: string): Promise<PartHearing> {
+export async function hearPart(baseUrl: string, file: string): Promise<PartHearing> {
   const transcriber = await checkComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]);
   if (transcriber.state !== 'found') {
     // Unknown (ComfyUI slow or down) is "couldn't be heard" too — never a pass (#294).
@@ -1180,7 +1181,9 @@ async function hearPart(baseUrl: string, file: string): Promise<PartHearing> {
   }).catch(() => null);
   if (!uploaded) return { unheard: 'its part couldn’t be sent to ComfyUI' };
   const transcript = await transcribeInComfy(baseUrl, uploaded.name);
-  return transcript === null ? { unheard: 'Whisper gave nothing back' } : { heard: transcript };
+  return transcript === null
+    ? { unheard: 'Whisper gave nothing usable back' }
+    : { heard: transcript };
 }
 
 /** A part's hearing: heard wrong or not; `unheard` (why) when it couldn't be heard at all. */
@@ -2179,15 +2182,22 @@ export async function extendClip(
         const anchored = twoVoices
           ? twoVoices
           : speaks && !duoTalk
-            ? withH3VoiceAnchor(patched.graph, {
-                ...(voiceAnchor
-                  ? { voiceClip: voiceAnchor.clip, clipWords: voiceAnchor.words }
-                  : { voiceAudio }),
-                pictures: duoFaces?.pictures ?? h3Pictures,
-                // The start frame is pinned here, not sent as <Picture 1>: her pictures start at 1.
-                look: duoFaces?.look ?? h3LookWithoutStartFrame(h3Look),
-                who: input.lead === 'man' ? 'He' : 'She',
-              })
+            ? withH3VoiceAnchor(
+                patched.graph,
+                // A line made only of sounds goes with no voice clip or sample (#302).
+                h3PartVoiceAnchor(
+                  input.lines?.[k],
+                  voiceAnchor
+                    ? { voiceClip: voiceAnchor.clip, clipWords: voiceAnchor.words }
+                    : { voiceAudio },
+                  {
+                    pictures: duoFaces?.pictures ?? h3Pictures,
+                    // The start frame is pinned here, not sent as <Picture 1>: her pictures start at 1.
+                    look: duoFaces?.look ?? h3LookWithoutStartFrame(h3Look),
+                    who: input.lead === 'man' ? 'He' : 'She',
+                  }
+                )
+              )
             : null;
         // The reference model has no end frame of its own: without a voice to keep, keyframed
         // parts keep the first/last-frame one (a talking part pins its frames with guides).

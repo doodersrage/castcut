@@ -32,6 +32,13 @@ export async function renderedMenus() {
         model: 'qwen-image-edit-2511',
       })
     ),
+    checksList: text(
+      await render('@/components/play/PlayChecksReadinessRows', {
+        readiness: null,
+        checking: false,
+        onRecheck: () => {},
+      })
+    ),
     modelsPanel: text(
       await render('@/components/settings/panels/SettingsModelAssetsPanel', {
         setStatus: () => {},
@@ -69,7 +76,10 @@ export async function directionNotes() {
     '906': { class_type: 'EmptySD3LatentImage', inputs: { width: 960, height: 1280 } },
   };
   const handedOff = convertQwenEditWorkflowToImage21(duo).workflow;
+  const { COMFY_ASSET_CATALOG } = await import('../comfyui/comfy-asset-catalog');
   return {
+    codeformer:
+      COMFY_ASSET_CATALOG.find(asset => asset.id === 'codeformer-face-restore')?.notes ?? '',
     qwen21: qwenImage21HandOffNote(handedOff, {}) ?? '',
     fiboNoTurbo: qwenImage21HandOffNote(handedOff, { fibo2: true }, false) ?? '',
     extendRestore: extendRestoreSkippedNote({
