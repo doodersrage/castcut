@@ -44,7 +44,6 @@ The owner accepted the names above on 2026-12-11. The app is being changed to th
 until then some pages still show the old word:
 
 - Short's card menus still say "slot" in a few places.
-- Cast's tab is still called **Bible**; the section inside it is the **Character bible**.
 - Several pages still say body, face, Cast or look plate, and Cut's colour setting and the clip
   restyle still say Look.
 - Story still calls its choices beats in places ("Pick a beat", "Roll new beats").

@@ -1787,6 +1787,15 @@ html[data-theme='light'] .page-canvas::before {
   scrollbar-width: thin;
 }
 
+/* Cast home's tabs on a phone: two rows rather than a tab past the edge — "Character bible" is
+   longer than "Bible" was, and a phone shows no scrollbar to say there is more (2026-12-16). */
+@media (max-width: 639px) {
+  .cast-tabs .ui-segmented {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+
 /* Cut's combined Sound lane: every track's blocks and waveforms in one row, as a picture of where
    there is sound; their words would pile on top of each other, so they are hidden here. */
 .cut-sound-combined,
