@@ -151,7 +151,7 @@ Scripts — importing or writing one, casting its parts, planning its shots — 
 render them have their own page and guide: [Script](guide-script.md). A shot of a script opens
 here, with **Script →** back to it; a shot in a run shows its place in the run (see
 [Runs](guide-script.md#runs)). The script writer knows each person from their Cast's
-**Character** (Cast → Bible → Character); see [Story bible](guide-script.md).
+**Who they are** (Cast → Bible → Who they are); see [Story bible](guide-script.md).
 
 ## Mood
 

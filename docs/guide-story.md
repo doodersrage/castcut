@@ -26,7 +26,7 @@ marks one still rendering and ▶ one with a clip; hover a scene for **Redo** (t
 
 With an **Outfit for stills** picked, new scenes don't describe her clothes — she wears that outfit in every scene.
 
-The four scenes are written knowing the lead's **Character** (Cast → Bible → Character): how they
+The four scenes are written knowing the lead's **Who they are** (Cast → Bible → Who they are): how they
 talk, what they want, what they would never do, two sample lines marked as how they sound (not words
 to reuse) and their history, about 600 characters at most beside the bible. Only the four scenes
 read it: never a still's prompt or the story's facts. **Suggest a line** reads how they talk and the
