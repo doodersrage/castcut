@@ -33,19 +33,20 @@ const SCENES = JSON.stringify({
 });
 
 describe('the lead’s Character in Story', () => {
-  it('is a short block: manner, wants, never, two marked lines, history — within its cap', () => {
+  it('is a short block: manner, wants, never, history — within its cap; no sample lines', () => {
     assert.match(BLOCK, /- Talks: slow, precise/);
-    assert.match(BLOCK, /- How they sound — don’t reuse these words: “Mind the step\.” \/ “We are not in a hurry\.”/);
-    assert.doesNotMatch(BLOCK, /Never sent/);
+    assert.match(BLOCK, /- History: Kept the lighthouse/);
+    // Suggest a line's only (writer test, 2026-12-15: the writers copied them word for word).
+    assert.doesNotMatch(BLOCK, /Mind the step|We are not in a hurry|Never sent|don’t reuse/);
     assert.equal(castCharacterStoryBlock({}), '');
-    // Too long: history first, then the second line.
+    // Too long: history first, whole.
     const long = castCharacterStoryBlock(
       { ...CHARACTER, history: 'x '.repeat(290) },
       STORY_CHARACTER_MAX
     );
     assert.ok(long.length <= STORY_CHARACTER_MAX);
     assert.doesNotMatch(long, /History:/);
-    assert.match(long, /We are not in a hurry/);
+    assert.match(long, /Would never: Leave a lamp unlit/);
   });
 
   it('goes to the scenes writer only — not the still prompt, not the facts sheet', async () => {
@@ -70,7 +71,7 @@ describe('the lead’s Character in Story', () => {
       situation: { id: 's1', title: 'Stairs', blurb: 'She climbs' },
       leadCharacter: BLOCK,
     } as never);
-    assert.doesNotMatch(prompts.at(-1)!, /Who they are \(from their Cast|Mind the step/);
+    assert.doesNotMatch(prompts.at(-1)!, /Who they are \(from their Cast|Kept the lighthouse/);
 
     replies.push(JSON.stringify({ who: 'Odile: the keeper', where: 'the light', question: 'Will it close?' }));
     await generator.generateRoleplayStoryFacts({
@@ -80,7 +81,7 @@ describe('the lead’s Character in Story', () => {
       story: [{ id: 'b1', title: 'Stairs', blurb: 'She climbs', at: 1 }],
       leadCharacter: BLOCK,
     } as never);
-    assert.doesNotMatch(prompts.at(-1)!, /Who they are \(from their Cast|Mind the step/);
+    assert.doesNotMatch(prompts.at(-1)!, /Who they are \(from their Cast|Kept the lighthouse/);
   });
 
   it('the page sends it with a scenes request only', async () => {

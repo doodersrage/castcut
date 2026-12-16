@@ -110,10 +110,7 @@ export const BIBLE_PERSON_MIN = 60;
 
 /** The parts of a person's Character the writer may lose, in the order they go (owner, Cast Q4). */
 export type BiblePersonCut =
-  'history' | 'sample lines' | 'would never' | 'wants' | 'personality' | 'how they talk' | 'about';
-
-/** What a sample line is marked as: how they sound, never words to reuse (owner, Cast Q2). */
-export const SAMPLE_LINES_MARK = 'how they sound — don’t reuse these words';
+  'history' | 'would never' | 'wants' | 'personality' | 'how they talk' | 'about';
 
 /** A part ended as a sentence, unless it already ends with a stop, an ellipsis or a quote. */
 const stop = (text: string) => (/[.!?…”]$/.test(text) ? text : `${text}.`);
@@ -134,9 +131,12 @@ function cutTo(text: string, max: number): string {
 
 /**
  * One person's line within `max` characters: their name, what they are to the lead, then their
- * Character. Too long: history goes first, then the second sample line, would never, wants, the
- * first sample line; personality and how they talk are shortened last. With no Character, their
- * cast line as before.
+ * Character. Too long: history goes first, then would never, then wants — each whole; personality
+ * and how they talk are shortened last, at a word, with "…". With no Character, their cast line
+ * as before. Never past `max`, and nothing ends mid-word (writer test, 2026-12-15).
+ *
+ * No sample lines: the writer test (2026-12-15, Nemo 12B) found the script writer copying them
+ * word for word, so they go to Suggest a line only (reviewer's rule, set before the run).
  */
 function personLine(
   person: ScriptBiblePerson,
@@ -145,16 +145,12 @@ function personLine(
   const name = person.name.trim();
   const head = [name, person.relation?.trim()].filter(Boolean).join(' — ');
   const c = person.character ?? {};
-  const lines = (c.sampleLines ?? []).filter(line => line.trim()).slice(0, 2);
-  const hasCharacter = Boolean(
-    c.personality || c.manner || c.wants || c.never || c.history || lines.length
-  );
+  const hasCharacter = Boolean(c.personality || c.manner || c.wants || c.never || c.history);
   // No room past the name and what they are to the lead: those only.
   if (max < head.length + 12) {
     const present: BiblePersonCut[] = hasCharacter
       ? [
           ...(c.history ? (['history'] as const) : []),
-          ...(lines.length ? (['sample lines'] as const) : []),
           ...(c.never ? (['would never'] as const) : []),
           ...(c.wants ? (['wants'] as const) : []),
           ...(c.personality ? (['personality'] as const) : []),
@@ -174,43 +170,30 @@ function personLine(
   }
   let personality = c.personality ? sentence(c.personality) : '';
   let manner = c.manner ? sentence(c.manner) : '';
-  let keepLines = lines.length;
   const drop = new Set<BiblePersonCut>();
   const build = () => {
-    const shown = lines.slice(0, keepLines);
     const parts = [
       personality ? stop(personality) : '',
       manner ? stop(`Talks: ${manner}`) : '',
       !drop.has('wants') && c.wants ? stop(`Wants: ${sentence(c.wants)}`) : '',
       !drop.has('would never') && c.never ? stop(`Would never: ${sentence(c.never)}`) : '',
-      shown.length
-        ? `${SAMPLE_LINES_MARK[0]!.toUpperCase()}${SAMPLE_LINES_MARK.slice(1)}: ${shown.map(line => `“${line}”`).join(' / ')}.`
-        : '',
       !drop.has('history') && c.history ? stop(`History: ${sentence(c.history)}`) : '',
     ].filter(Boolean);
     return [`${head}.`, ...parts].join(' ').replace(/\.\./g, '.');
   };
   const cut: BiblePersonCut[] = [];
-  const steps: Array<() => boolean> = [
-    () => (c.history ? (drop.add('history'), true) : false),
-    () => (keepLines > 1 ? ((keepLines = 1), true) : false),
-    () => (c.never ? (drop.add('would never'), true) : false),
-    () => (c.wants ? (drop.add('wants'), true) : false),
-    () => (keepLines > 0 ? ((keepLines = 0), true) : false),
-  ];
-  const names: BiblePersonCut[] = [
-    'history',
-    'sample lines',
-    'would never',
-    'wants',
-    'sample lines',
+  const order: Array<[BiblePersonCut, string | undefined]> = [
+    ['history', c.history],
+    ['would never', c.never],
+    ['wants', c.wants],
   ];
   let line = build();
-  for (let i = 0; i < steps.length && line.length > max; i += 1) {
-    if (steps[i]!()) {
-      if (!cut.includes(names[i]!)) cut.push(names[i]!);
-      line = build();
-    }
+  for (const [part, present] of order) {
+    if (line.length <= max) break;
+    if (!present) continue;
+    drop.add(part);
+    cut.push(part);
+    line = build();
   }
   if (line.length > max && personality) {
     const over = line.length - max;
@@ -225,7 +208,12 @@ function personLine(
     cut.push('how they talk');
     line = build();
   }
-  if (line.length > max) line = cutTo(line, Math.max(head.length, max));
+  // Still too long (a long name or relation): the name and what they are to the lead only.
+  if (line.length > max) {
+    if (personality && !cut.includes('personality')) cut.push('personality');
+    if (manner && !cut.includes('how they talk')) cut.push('how they talk');
+    line = head;
+  }
   return { line, cut };
 }
 
@@ -261,12 +249,18 @@ export function scriptPeopleFromCast(
   if (evenShare >= BIBLE_PERSON_MIN) {
     // Each their share; what the short ones leave is shared again among the cut ones.
     const first = others.map(person => personLine(person, evenShare));
-    const spare = rest - first.reduce((sum, entry) => sum + entry.line.length, 0);
+    // What the whole ones leave is shared among the cut ones (each line is then within its
+    // share, so all of them together are within what is left: no cut mid-word at the end —
+    // the writer test's "…across the continen", 2026-12-15).
+    const wholeUsed = first.reduce(
+      (sum, entry) => sum + (entry.cut.length ? 0 : entry.line.length),
+      0
+    );
     const cutCount = first.filter(entry => entry.cut.length).length;
-    const bonus = cutCount ? Math.floor(spare / cutCount) : 0;
+    const share = cutCount ? Math.floor((rest - wholeUsed) / cutCount) : 0;
     others.forEach((person, i) => {
       const entry =
-        first[i]!.cut.length && bonus > 0 ? personLine(person, evenShare + bonus) : first[i]!;
+        first[i]!.cut.length && share > evenShare ? personLine(person, share) : first[i]!;
       lines.push(entry.line);
       cuts.push(entry.cut);
     });

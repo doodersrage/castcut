@@ -118,16 +118,24 @@ export function roleplayLeadFields(lead: RoleplayLeadCast | null | undefined): {
   };
 }
 
-/** The lead's Character for a scenes request: the parts the bio doesn't hold. */
+/**
+ * The lead's Character for a scenes request: the parts the bio doesn't hold. No sample lines:
+ * they are Suggest a line's only (writer test, 2026-12-15: copied word for word).
+ */
 function leadCharacterField(lead: RoleplayLeadCast | null | undefined): {
   leadCharacter?: CastCharacterDraft;
 } {
   if (!lead) return {};
-  const { personality: _bio, ...rest } = castCharacterDraft({
+  const {
+    personality: _bio,
+    sampleLines: _lines,
+    ...rest
+  } = castCharacterDraft({
     characterProfile: lead.characterProfile,
     speech: lead.speech,
   });
   void _bio;
+  void _lines;
   return Object.keys(rest).length ? { leadCharacter: rest } : {};
 }
 

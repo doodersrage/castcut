@@ -7,7 +7,6 @@ import {
   BIBLE_LEAD_SHARE,
   BIBLE_PEOPLE_MAX,
   BIBLE_PERSON_MIN,
-  SAMPLE_LINES_MARK,
   bibleAfterDraft,
   scriptBibleFromCast,
   withDraftedPeople,
@@ -101,36 +100,106 @@ describe('the story bible’s start: the Characters, within the budget', () => {
     assert.ok(lines[0]!.length <= BIBLE_LEAD_SHARE);
     assert.equal(lines.length, 8);
     for (const line of lines.slice(1)) assert.ok(line.length >= BIBLE_PERSON_MIN, line);
-    // At most two sample lines, marked as how they sound.
-    assert.match(lines[0]!, new RegExp(`${SAMPLE_LINES_MARK.slice(1)}: “Not now, I am counting\\.” / “Fine\\. Fine!”`));
-    assert.doesNotMatch(people, /Third line never sent/);
-    // The others lost, in order: history, the extra sample line(s), would never, wants.
+    // No sample lines: Suggest a line's only (writer test, 2026-12-15: copied word for word).
+    assert.doesNotMatch(people, /Not now, I am counting|Fine\. Fine!|Third line|don’t reuse/);
+    // The others lost, in order: history, would never, wants.
     const cut = shortened.find(entry => entry.name === 'Person0')!.cut;
-    assert.deepEqual(cut.slice(0, 4), ['history', 'sample lines', 'would never', 'wants']);
+    assert.deepEqual(cut.slice(0, 3), ['history', 'would never', 'wants']);
     assert.match(lines[1]!, /^Person0 — her friend\. Dry, loyal/);
     assert.match(lines[1]!, /Talks: Says little/);
   });
 
-  it('after the history, the extra sample line goes before would never (the owner’s order)', () => {
+  it('after the history, would never goes before wants (the owner’s order)', () => {
     const tight = {
       personality:
-        'Careful, warm with children, short with adults who waste her time; she counts everything twice and keeps lists in her coat pocket, folded small, in pencil, dated and signed.',
+        'Careful, warm with children, short with adults who waste her time; she counts everything twice and keeps lists in her coat pocket, folded small, in pencil, dated and signed. She hums old songs while she works, and nobody has ever heard the end of one of them.',
       manner: 'clipped, dry',
-      sampleLines: [
-        'Count it again.',
-        'If you are going to be late, be late somewhere else, and take the dog with you.',
-      ],
-      never: 'Raise her voice at a child, whatever happened.',
+      sampleLines: ['Count it again.'],
+      never: 'Raise her voice at a child, whatever happened, whoever asked her to, on any day at all, in any weather, for any reason she could name.',
       wants: 'To keep the shop open through one more winter.',
       history: 'x'.repeat(300),
     };
-    const { people } = scriptPeopleFromCast({ name: 'Mara', character: tight }, []);
+    const { people, shortened } = scriptPeopleFromCast({ name: 'Mara', character: tight }, []);
     assert.ok(people.length <= BIBLE_LEAD_SHARE, String(people.length));
     assert.doesNotMatch(people, /History:/);
-    assert.doesNotMatch(people, /be late somewhere else/);
-    assert.match(people, /Would never: Raise her voice at a child/);
+    assert.doesNotMatch(people, /Would never:/);
     assert.match(people, /Wants: To keep the shop open/);
-    assert.match(people, /“Count it again\.”/);
+    assert.doesNotMatch(people, /Count it again/);
+    assert.deepEqual(shortened[0]!.cut, ['history', 'would never']);
+  });
+
+  // Writer test, 2026-12-15: a third person's history crossed the 1,200 cap and the text was cut
+  // mid-word ("…across the continen"). Each part fits whole or goes whole; the note names it.
+  it('never cuts mid-word: a third person whose history crosses the cap loses it whole', () => {
+    // The writer test's own made-up cast (depot premise), as the Script sheet sent it.
+    const cast = [
+      {
+        "name": "Dez",
+        "character": {
+          "personality": "Clever and disorganised, kind to strangers, terrible at accepting kindness. Hides worry behind jokes.",
+          "manner": "fast, sarcastic, trails off when he is hurt",
+          "sampleLines": [
+            "Car seven, you are a legend, never change.",
+            "I had a system. The system was vibes."
+          ],
+          "history": "Dropped out of engineering when his father left; has worked nights ever since.",
+          "wants": "To prove he can hold this job on his own.",
+          "never": "Leave a driver stranded."
+        }
+      },
+      {
+        "name": "Priya",
+        "relation": "his coworker",
+        "character": {
+          "personality": "Steady, private, quietly proud of keeping everything running.",
+          "manner": "calm, deadpan, one word where five would do",
+          "sampleLines": [
+            "Fixed it.",
+            "You owe me eleven coffees. I am counting."
+          ],
+          "history": "Ran her family’s corner shop for ten years before the depot.",
+          "wants": "For someone to notice what she carries.",
+          "never": "Ask for credit."
+        }
+      },
+      {
+        "name": "Arno",
+        "relation": "his parent",
+        "character": {
+          "personality": "Warm on the surface and slippery underneath; sorry, but not sure for what.",
+          "manner": "charming, roundabout, answers questions with stories",
+          "sampleLines": [
+            "Funny story about that.",
+            "You have your mother’s frown, you know."
+          ],
+          "history": "Left the family when Dez was sixteen and drove long-haul across the continent.",
+          "wants": "To be forgiven without having to explain.",
+          "never": "Admit he was wrong first."
+        }
+      }
+    ];
+    const { people, shortened } = scriptPeopleFromCast('Dez', cast);
+    assert.ok(people.length <= BIBLE_PEOPLE_MAX, String(people.length));
+    // Every line ends where a part ends: never mid-word.
+    for (const line of people.split('\n')) assert.match(line, /[.!?…”]$/, line);
+    assert.doesNotMatch(people, /continen(?!t)/);
+    const arno = people.split('\n').find(line => line.startsWith('Arno'))!;
+    // Arno's history is there whole, or gone whole and named in the note.
+    if (arno.includes('History:')) assert.match(arno, /across the continent\.$/);
+    else assert.ok(shortened.find(entry => entry.name === 'Arno')?.cut.includes('history'));
+    // Whatever the third person's history, the same holds at every length.
+    for (let extra = 0; extra <= 420; extra += 3) {
+      const history = `${'Drove long-haul for years '.repeat(20).slice(0, 60 + extra).trim()}.`;
+      const longer = cast.map(member =>
+        member.name === 'Arno' ? { ...member, character: { ...member.character, history } } : member
+      );
+      const out = scriptPeopleFromCast('Dez', longer);
+      assert.ok(out.people.length <= BIBLE_PEOPLE_MAX, `${extra}: ${out.people.length}`);
+      const line = out.people.split('\n').find(entry => entry.startsWith('Arno'))!;
+      assert.match(line, /[.!?…”]$/, `${extra}: ${line.slice(-30)}`);
+      if (line.includes('History:')) assert.ok(line.endsWith(`History: ${history}`), String(extra));
+      else assert.ok(out.shortened.find(entry => entry.name === 'Arno')?.cut.includes('history'));
+    }
   });
 
   it('cuts history first: with a little too little room, only the history goes', () => {
