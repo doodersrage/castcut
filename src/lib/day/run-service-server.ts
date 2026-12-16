@@ -5,6 +5,7 @@
  * a run whose working copy says "running"). The loop is run-loop-server.ts; its state and
  * patches are kept in the server store (sqlite/scene-run-patches.ts); the page applies them.
  */
+import { runCheckLlmRefusal } from './run-check-llm-server';
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
 import { withNamedRunJobs } from '@/lib/server/run-utility-jobs';
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
@@ -105,6 +106,25 @@ const keyOf = (scope: string, runId: string) => `${scope}\u0000${runId}`;
 
 export type StartServerRun =
   { ok: true; started: boolean } | { ok: false; error: string; status: number };
+
+/**
+ * Start from the page (the route). A run whose checks would ask a hosted provider it keeps no key
+ * for asks the server's LLM instead (run-check-llm-server.ts); when that can't check either, Start
+ * refuses and says what to set up (audit B7). A run resumed after a restart isn't asked again.
+ */
+export async function startServerRunFromPage(
+  scope: string,
+  runId: string,
+  appOrigin: string,
+  read: Parameters<typeof runCheckLlmRefusal>[1] = {}
+): Promise<StartServerRun> {
+  if (!active.has(keyOf(scope, runId))) {
+    const stored = normalizeRunBundle(readRunBundle(scope, runId));
+    const refusal = await runCheckLlmRefusal(stored?.queue?.shared, read);
+    if (refusal) return { ok: false, error: refusal, status: 409 };
+  }
+  return startServerRun(scope, runId, appOrigin);
+}
 
 /** Start (or resume) rendering `runId` on the server. */
 export function startServerRun(
