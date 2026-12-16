@@ -36,6 +36,8 @@ async function animate(input: {
   slot?: Partial<DaySlot>;
   lead?: string;
   engine?: string;
+  /** The LLM's delivery for the line. */
+  delivery?: string;
   read: DayAnimateSteps['readLine'];
 }) {
   const lead = input.lead ?? 'cast-lead';
@@ -53,7 +55,7 @@ async function animate(input: {
     stillBody: async () => null,
     lineDeliveries: async lines => {
       asked.push(...lines.map(line => line.text));
-      return { line: 'whispering, close to tears' };
+      return { line: input.delivery ?? 'whispering, close to tears' };
     },
     readLine: async read => {
       reads.push(read);
@@ -95,17 +97,47 @@ async function animate(input: {
 }
 
 describe('a talking clip whose line wasn’t read in the kept voice says so (#281)', () => {
-  it('the voice engine not running: the clip goes ahead, and the note names the unused delivery', async () => {
+  it('the voice engine not running: the clip goes ahead with the delivery as its label, and says the voice wasn’t used', async () => {
     const { result, reads, queued } = await animate({
       read: async () => ({ notRead: 'the voice engine failed' }),
     });
     assert.equal(result.promptId, 'clip-job');
     assert.equal(reads[0]?.delivery, 'whispering, close to tears');
     assert.equal(queued.videoVoiceRead, undefined);
+    assert.equal(queued.videoLineDelivery, 'whispering');
+    // The delivery reached the clip: it didn't go unused.
     assert.equal(
       result.voiceReadNote,
-      'Oriel’s kept voice wasn’t used for this line — the voice engine failed; the written delivery (“whispering, close to tears”) went unused'
+      'Oriel’s kept voice wasn’t used for this line — the voice engine failed'
     );
+  });
+
+  it('a delivery too long for a label: not sent, and the note still says it went unused', async () => {
+    const { result, queued } = await animate({
+      delivery: 'soft and slow as if remembering something painful',
+      read: async () => ({ notRead: 'the voice engine failed' }),
+    });
+    assert.equal(queued.videoLineDelivery, undefined);
+    assert.equal(
+      result.voiceReadNote,
+      'Oriel’s kept voice wasn’t used for this line — the voice engine failed; the written delivery (“soft and slow as if remembering something painful”) went unused'
+    );
+  });
+
+  it('no label when the read worked, a tone is set, the line is a sound or dubbed, or no kept voice', async () => {
+    const failed: DayAnimateSteps['readLine'] = async () => ({ notRead: 'the voice engine failed' });
+    const cases: Array<[string, Parameters<typeof animate>[0]]> = [
+      ['read', { read: async () => 'audio/oriel-line.wav' }],
+      ['tone', { slot: { lineTone: 'angry' } as Partial<DaySlot>, read: failed }],
+      ['sound line', { slot: { line: 'Haaah...' } as Partial<DaySlot>, read: failed }],
+      ['dubbed', { slot: { lineLanguage: 'French' } as Partial<DaySlot>, read: failed }],
+      ['no kept voice', { lead: 'cast-quiet', read: async () => ({ notRead: VOICE_READ_NO_VOICE }) }],
+      ['LTX', { engine: 'ltx-video-2.5', read: failed }],
+    ];
+    for (const [name, input] of cases) {
+      const { queued } = await animate(input);
+      assert.equal(queued.videoLineDelivery, undefined, name);
+    }
   });
 
   it('read: no note, the read goes to the clip', async () => {
@@ -115,7 +147,10 @@ describe('a talking clip whose line wasn’t read in the kept voice says so (#28
   });
 
   it('a reader that answers nothing (an older one): said, as the engine giving back nothing', async () => {
-    const { result } = await animate({ read: async () => undefined });
+    const { result } = await animate({
+      delivery: 'soft and slow',
+      read: async () => undefined,
+    });
     assert.match(result.voiceReadNote ?? '', /— the voice engine gave back nothing; the written delivery/);
   });
 

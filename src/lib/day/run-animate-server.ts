@@ -74,6 +74,7 @@ export type ServerAnimateResult = DayAnimateResult & { error?: string; queued?: 
 const CLIP_QUEUE_PARAMS = [
   'videoSpeech',
   'videoVoiceRead',
+  'videoLineDelivery',
   'videoStillHold',
   'videoReaction',
   'videoFrames',

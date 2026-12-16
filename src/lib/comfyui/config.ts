@@ -25,6 +25,7 @@ import {
   withH3Dialogue,
   withH3VoiceAnchor,
   withH3VoiceLine,
+  deliveryLabel,
 } from '../engine/h3-renderer';
 import {
   convertImage21WorkflowToFibo2,
@@ -308,6 +309,12 @@ export type WorkflowParamValues = {
    * over the clip.
    */
   videoVoiceRead?: string;
+  /**
+   * How a one-speaker H3 line is said (issue #281), the LLM's delivery cleaned to a label
+   * (deliveryLabel): put after the line only when it goes in a kept voice with no voice-engine
+   * read (withH3VoiceLine). Kept on the clip's Gallery entry as its provenance.
+   */
+  videoLineDelivery?: string;
   /** A reaction shot with no line: how it reacts out loud, without words (clip-direction.ts). */
   videoReaction?: string;
   /** Steer is on for the kept voice: LTX-2.5's ID-LoRA path instead of reference tokens. */
@@ -669,6 +676,11 @@ export function resolveQueueParams(
   }
   if (merged.videoVoiceRead?.trim()) {
     result.videoVoiceRead = merged.videoVoiceRead.trim();
+  }
+  {
+    // From the page (untrusted): only a value that is a label as it stands.
+    const label = deliveryLabel(merged.videoLineDelivery);
+    if (label) result.videoLineDelivery = label;
   }
   if (merged.videoReaction?.trim()) {
     result.videoReaction = merged.videoReaction.trim();
@@ -2222,6 +2234,7 @@ export function injectPromptsWithFallbacks(
               })
             : null;
         const voiceWho = input.params?.videoVoiceWho === 'He' ? { who: 'He' as const } : {};
+        const lineDelivery = deliveryLabel(input.params?.videoLineDelivery);
         const anchored =
           !conversation &&
           !speakers &&
@@ -2240,6 +2253,8 @@ export function injectPromptsWithFallbacks(
                     ? { voiceSound, clipWords: input.params?.videoVoiceClipWords?.trim() }
                     : { voiceAudio: voiceSample }),
                   ...voiceWho,
+                  // How the line is said (issue #281): only here, never over a voice-engine read.
+                  ...(lineDelivery ? { delivery: lineDelivery } : {}),
                 })
             : null;
         // No voice to speak in (none kept, or no reference model): the plain model, its line in H3's
