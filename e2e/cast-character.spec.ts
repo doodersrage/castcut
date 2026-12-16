@@ -42,7 +42,7 @@ async function openBible(page: Page, extra: Record<string, unknown> = {}) {
   );
   await gotoStable(page, '/characters/e2e-character');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('cast-character-section')).toBeVisible({ timeout: 30_000 });
 }
 
@@ -65,7 +65,7 @@ test('Who they are: parts save on leaving them, survive a reload, and Clear name
   await page.getByTestId('cast-character-history').click();
 
   await page.reload();
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('cast-character-wants')).toHaveValue('To be taken seriously.', {
     timeout: 30_000,
   });
@@ -85,7 +85,7 @@ test('Who they are: parts save on leaving them, survive a reload, and Clear name
   // The personality is the bible's: it stays.
   await expect(page.getByTestId('cast-bible-preview')).toContainText(personality);
   await page.reload();
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('cast-character-never')).toHaveValue('', { timeout: 30_000 });
 });
 
@@ -184,7 +184,7 @@ test('Clear bible asks first, quoting the personality it would delete', async ({
   await expect(page.getByTestId('cast-bible-preview')).toContainText(personality);
   await page.getByTestId('cast-bible-clear').click();
   await page.getByTestId('confirm-dialog-confirm').click();
-  await expect(page.getByTestId('cast-bible-status')).toContainText('Bible cleared');
+  await expect(page.getByTestId('cast-bible-status')).toContainText('Character bible cleared');
   await expect(page.getByTestId('cast-bible-preview')).toHaveCount(0);
   // Who they are stays in the card with no bible.
   await expect(
@@ -226,7 +226,7 @@ test('Who they are: in the bible card, under its text; the personality shows onc
   await expect(page.getByTestId('cast-bible-preview')).toContainText('Edited in the bible.');
   await expect(page.getByText('Edited in the bible.')).toHaveCount(1);
   await page.reload();
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('cast-bible-preview')).toContainText('Edited in the bible.', {
     timeout: 30_000,
   });
