@@ -1110,6 +1110,12 @@ export type ClipExtendJob = {
    * notice, never passed. Live answer only: never journaled (storedExtendJob).
    */
   linesUnheard?: string[];
+  /**
+   * The parts fell back to LTX-2.5 because the first clip's graph is missing from ComfyUI's
+   * history (#389): "Made with LTX-2.5, not the first clip’s own engine: …". Said in the notice,
+   * a toast and the kept clip's Gallery notes. Live answer only: never journaled (storedExtendJob).
+   */
+  engineFallback?: string;
   error?: string;
 };
 

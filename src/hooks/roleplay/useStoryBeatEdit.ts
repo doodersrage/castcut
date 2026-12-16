@@ -14,6 +14,7 @@ import { keepClipInGallery } from '@/lib/clip/gallery-keep';
 import {
   extendClipGalleryChecks,
   extendLinesHeardWrongNote,
+  extendGalleryQueueNotes,
   extendReferenceDropNote,
 } from '@/lib/clip/extend-references';
 import { pushAppToast } from '@/lib/app/toast';
@@ -385,6 +386,12 @@ export function useStoryBeatEdit({
         // A part that never said its line (#240): said, and on its Gallery checks above.
         const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
         if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
+        // Parts made with LTX-2.5 because the first clip's graph was missing (#389): said, and in
+        // the kept clip's notes.
+        if (job.engineFallback?.trim()) {
+          pushAppToast({ text: job.engineFallback.trim(), tone: 'warning' });
+        }
+        const queueNotes = extendGalleryQueueNotes(job);
         const kept = await keepClipInGallery({
           url: job.url!,
           kind: 'extend',
@@ -394,6 +401,7 @@ export function useStoryBeatEdit({
           // A part's keyframe that failed every draft (M12 T3): a finding on the clip; one a
           // check couldn't look at: unchecked, with why — never clean.
           ...(keyframeChecks ? { checks: keyframeChecks } : {}),
+          ...(queueNotes ? { queueNotes } : {}),
         });
         patchBeat(beat, {
           clipUrl: kept.url,

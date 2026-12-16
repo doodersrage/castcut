@@ -189,3 +189,119 @@ describe('the Extend restore check reads ComfyUI with a time limit (#367)', () =
     }
   });
 });
+
+describe('Make it 30 s: the parts’ engine when the first clip’s graph can’t be read (#389)', () => {
+  type Answer = { status: number; body?: unknown };
+  let answer: Answer = { status: 404 };
+  let base = '';
+  let deadBase = '';
+  let server: import('node:http').Server;
+  const H3_GRAPH = { '1': { class_type: 'MiniMaxH3ImageToVideo', inputs: { prompt: 'she waves' } } };
+
+  before(async () => {
+    const { createServer } = await import('node:http');
+    server = createServer((_req, res) => {
+      res.statusCode = answer.status;
+      res.setHeader('content-type', 'application/json');
+      res.end(answer.body === undefined ? '{}' : JSON.stringify(answer.body));
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
+    const probe = createServer();
+    await new Promise<void>(resolve => probe.listen(0, '127.0.0.1', resolve));
+    deadBase = `http://127.0.0.1:${(probe.address() as import('node:net').AddressInfo).port}`;
+    await new Promise<void>(resolve => probe.close(() => resolve()));
+  });
+  after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  });
+
+  it('a graph ComfyUI no longer has: LTX-2.5, and it says so', async () => {
+    const { firstClipEngine } = await import('./extend-server');
+    for (const missing of [
+      { status: 404 } as Answer,
+      { status: 200, body: {} } as Answer,
+      { status: 200, body: { 'p-first': { prompt: [0, 'p-first'] } } } as Answer,
+    ]) {
+      answer = missing;
+      const read = await firstClipEngine(base, 'p-first');
+      assert.equal(read.engine, 'ltx');
+      assert.equal(
+        read.engineFallback,
+        'Made with LTX-2.5, not the first clip’s own engine: its graph isn’t in ComfyUI’s history any more (ComfyUI may have restarted since).'
+      );
+    }
+    const noId = await firstClipEngine(base, undefined);
+    assert.equal(noId.engine, 'ltx');
+    assert.equal(
+      noId.engineFallback,
+      'Made with LTX-2.5, not the first clip’s own engine: it has no ComfyUI job to read its graph from.'
+    );
+  });
+
+  it('a graph that is there: its own engine, nothing said', async () => {
+    const { firstClipEngine } = await import('./extend-server');
+    answer = { status: 200, body: { 'p-first': { prompt: [0, 'p-first', H3_GRAPH] } } };
+    const read = await firstClipEngine(base, 'p-first');
+    assert.equal(read.engine, 'h3');
+    assert.equal(read.engineFallback, undefined);
+  });
+
+  it('a history that can’t be read (another status, no answer): an error with why, no guess', async () => {
+    const { readFirstClipGraph } = await import('./extend-server');
+    answer = { status: 500 };
+    await assert.rejects(
+      readFirstClipGraph(base, 'p-first'),
+      /^Error: Couldn’t read the first clip’s graph from ComfyUI \(HTTP 500\), so nothing was made\. Try again when ComfyUI answers\.$/
+    );
+    await assert.rejects(
+      readFirstClipGraph(deadBase, 'p-first'),
+      /Couldn’t read the first clip’s graph from ComfyUI \(.+\), so nothing was made/
+    );
+  });
+
+  it('the job fails with that reason before anything is made (not LTX-2.5 quietly)', async () => {
+    const saved = process.env.COMFYUI_API_URL;
+    process.env.COMFYUI_API_URL = deadBase;
+    try {
+      const { extendClip } = await import('./extend-server');
+      await assert.rejects(
+        extendClip({
+          clipUrl: '/api/comfyui/view?filename=first.mp4&type=output',
+          clipPromptId: 'p-first',
+          comfyUrl: deadBase,
+          scene: 'a kitchen',
+          targetSec: 30,
+        } as never),
+        /Couldn’t read the first clip’s graph from ComfyUI/
+      );
+    } finally {
+      if (saved === undefined) delete process.env.COMFYUI_API_URL;
+      else process.env.COMFYUI_API_URL = saved;
+    }
+  });
+
+  it('said in the notice and the kept clip’s notes; never journaled', async () => {
+    const { extendJobNotice, storedExtendJob } = await import('./extend-server');
+    const { extendGalleryQueueNotes } = await import('./extend-references');
+    const engineFallback =
+      'Made with LTX-2.5, not the first clip’s own engine: its graph isn’t in ComfyUI’s history any more (ComfyUI may have restarted since).';
+    const job = {
+      id: 'j9',
+      status: 'completed' as const,
+      done: 4,
+      total: 4,
+      url: '/x.mp4',
+      engineFallback,
+    };
+    assert.deepEqual(extendJobNotice(job), {
+      title: 'Your longer clip is ready',
+      body: engineFallback,
+      tone: 'success',
+    });
+    assert.deepEqual(extendGalleryQueueNotes(job), [engineFallback]);
+    assert.equal(extendGalleryQueueNotes({}), undefined);
+    assert.deepEqual(storedExtendJob(job), { id: 'j9', status: 'completed', done: 4, total: 4, url: '/x.mp4' });
+  });
+});
