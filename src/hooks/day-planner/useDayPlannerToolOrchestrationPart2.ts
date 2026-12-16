@@ -2,7 +2,11 @@
 
 import { type ClipCameraMove } from '@/lib/video/camera-move';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
-import { letGoSetAsideQuestion } from '@/lib/day/short-loss-questions';
+import {
+  letGoSetAsideQuestion,
+  NEWER_SET_ASIDE_NOTICE,
+  setAsideUndoTarget,
+} from '@/lib/day/short-loss-questions';
 import { inSpokenLanguage, normalizeDubLanguage, requestDubLines } from '@/lib/day/dub';
 import { holdJobCompletionEmail } from '@/lib/server/job-completion-email';
 import { pronounceForCast } from '@/lib/cast/speech';
@@ -1103,8 +1107,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       },
       undo: () => {
         // Another short set aside since takes its place: don't overwrite it.
-        if (setAsideDayRef.current && setAsideDayRef.current !== aside) {
-          pushAppToast({ text: 'A newer short was set aside since — nothing put back' });
+        if (setAsideUndoTarget(setAsideDayRef.current, aside) === 'newer') {
+          pushAppToast({ text: NEWER_SET_ASIDE_NOTICE });
           return;
         }
         setAsideDayRef.current = aside;

@@ -113,6 +113,16 @@ export const CLEAR_END_POSE_QUESTION: LossQuestionInput = {
   testId: 'day-end-pose-clear-confirm',
 };
 export const CLEARED_END_POSE_NOTICE = 'Cleared the end pose';
+export const NEWER_END_POSE_NOTICE = 'A newer end pose was set since — nothing put back';
+
+/**
+ * Keep this one's Undo: the short let go comes back only if nothing else was set aside since.
+ * `current` is what is set aside now.
+ */
+export function setAsideUndoTarget<T>(current: T | undefined, letGo: T): 'restore' | 'newer' {
+  return current && current !== letGo ? 'newer' : 'restore';
+}
+export const NEWER_SET_ASIDE_NOTICE = 'A newer short was set aside since — nothing put back';
 
 /** Sketch Clear: the strokes are wiped. Put back by Undo. */
 export const CLEAR_SKETCH_QUESTION: LossQuestionInput = {
