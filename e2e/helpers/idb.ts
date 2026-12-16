@@ -197,7 +197,7 @@ export async function seedSettingsCacheOnNextLoad(
       updatedAt,
     },
     'comfy-prompt-tool-settings-tools-v1': {
-      tools: cache.tools ?? {},
+      tools: withShortSwitchesOnBothSides(cache.tools ?? {}),
       updatedAt,
     },
   };

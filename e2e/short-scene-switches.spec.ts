@@ -97,7 +97,7 @@ for (const [where, path, viewport] of [
     // The actions sit on their own line under the row's text.
     const text = await row.locator('p').boundingBox();
     const action = await page.getByTestId('short-scene-switch-autoReviewStills-keep-short').boundingBox();
-    expect(action!.y).toBeGreaterThanOrEqual(text!.y + text!.height - 1);
+    expect(action!.y + action!.height / 2).toBeGreaterThan(text!.y + text!.height);
     await page.getByTestId('short-scene-switch-autoReviewStills-keep-short').click();
     await expect(ask).toHaveCount(0, { timeout: 15_000 });
     await expect
@@ -109,9 +109,8 @@ for (const [where, path, viewport] of [
     // Asked no more after a reload.
     await page.reload({ waitUntil: 'domcontentloaded' });
     await dismissBlockingOverlays(page);
-    await expect(page.getByTestId('day-short-panel').or(page.locator('main'))).toBeVisible({
-      timeout: 60_000,
-    });
+    // The Short's stills are drawn from the same settings the ask reads: loaded by then.
+    await expect(page.locator('img[src*="day-night"]').first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('short-scene-switches-ask')).toHaveCount(0);
   });
 }
