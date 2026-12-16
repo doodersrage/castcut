@@ -10,7 +10,8 @@ import {
 
 /**
  * The Queue strip's count (#369, the owner's answer 2026-12-15): a total. With more than one
- * ComfyUI, each machine's share shows on hover (its title) or tap (a list under the count).
+ * ComfyUI, each machine's share shows on hover (its title) or tap (a list under the count, in the
+ * strip's own flow so nothing covers it).
  */
 export default function PoolQueueCount({ summary }: { summary: PoolQueueSummary }) {
   const [open, setOpen] = useState(false);
@@ -21,7 +22,7 @@ export default function PoolQueueCount({ summary }: { summary: PoolQueueSummary 
     return <p className="text-sm text-[var(--text-muted)]">{total}</p>;
   }
   return (
-    <div className="relative" data-testid="queue-pool-count">
+    <div data-testid="queue-pool-count">
       <Button
         variant="quiet"
         className="text-sm underline decoration-dotted underline-offset-2"
@@ -38,7 +39,7 @@ export default function PoolQueueCount({ summary }: { summary: PoolQueueSummary 
       {open ? (
         <ul
           id={listId}
-          className="absolute left-0 top-full z-10 mt-1 min-w-max space-y-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--text-primary)] shadow"
+          className="mt-1 space-y-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--text-primary)]"
           data-testid="queue-pool-breakdown"
         >
           {breakdown.map(line => (

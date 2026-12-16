@@ -291,6 +291,11 @@ export function useQueueToolOrchestration() {
       setStatus(result.error ?? 'Interrupt failed.');
       return;
     }
+    if (result.leftRunning) {
+      // Not stopped: this ComfyUI can't stop one job by its id, and you may not stop whatever runs.
+      setStatus('Couldn’t stop it safely on this ComfyUI version; it keeps running.');
+      return;
+    }
     setStatus('ComfyUI interrupt sent.');
     void refreshHealth();
   }, [entries, jobLabels, poolEndpoints, queueHealth?.url, refreshHealth]);

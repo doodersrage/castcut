@@ -233,7 +233,18 @@ async function stopRunningJob(request: Request, baseUrl: string, promptId: strin
   if (read.running?.promptId !== promptId) {
     return apiError("That job isn't rendering any more. Nothing was stopped.", 409);
   }
-  const targeted = honoursTargetedInterrupt(await readComfyVersion(base));
+  const version = await readComfyVersion(base);
+  const targeted = honoursTargetedInterrupt(version);
+  // An older or unknown ComfyUI stops whatever runs on /interrupt: only those who may stop the
+  // whole queue send that. Anyone else's own job is left to finish, and the reply says so (as the
+  // stop by `promptId` above).
+  if (!targeted && !comfyQueueWideAllowed(request)) {
+    console.info(
+      `[comfyui] ${promptId} not interrupted: this ComfyUI (${version ?? 'version unknown'}) ` +
+        'would stop whatever is running on /interrupt, not only this prompt.'
+    );
+    return apiJson({ ok: true, leftRunning: true });
+  }
   try {
     const response = await fetch(`${base}/interrupt`, {
       method: 'POST',

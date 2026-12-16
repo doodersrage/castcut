@@ -40,7 +40,7 @@ function InterruptPick({
       body={
         <div className="space-y-3">
           <fieldset className="space-y-2" data-testid="queue-interrupt-pick">
-            <legend className="sr-only">{question.title}</legend>
+            <legend className="sr-only">Running jobs</legend>
             {choices.map((choice, index) => (
               <label
                 key={`${choice.url}|${choice.promptId}`}
