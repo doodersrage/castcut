@@ -109,6 +109,11 @@ test('Short: pickers are radio groups with one Tab stop; Cards / Shot list are t
   await expect(render).toBeVisible();
   await expect(render.getByRole('radio', { checked: true })).toHaveCount(1);
   await expect(render.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
+  // A link whose own text ends in "→": the arrow in its inline-block span, out of the underline,
+  // and the text exactly as written.
+  const asScript = page.getByTestId('day-idea-short').first();
+  expect(await asScript.textContent()).toBe('Write it as a script →');
+  await expect(asScript.locator('[data-nav-arrow]')).toHaveCSS('display', 'inline-block');
 
   const views = page.getByRole('tablist', { name: 'Board view' }).first();
   await expect(views.getByRole('tab', { selected: true })).toHaveCount(1);

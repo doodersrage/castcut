@@ -90,12 +90,23 @@ export function NavLink({
           .finally(() => setGoing(false));
       }}
     >
-      {children}
       {/* inline-block: the underline stays one clean line under the words, not under the arrow. */}
-      {endsWithArrow ? null : (
-        <span aria-hidden className="ml-1 inline-block">
-          →
-        </span>
+      {endsWithArrow ? (
+        // A "→" typed into the text: in the same kind of span, its space with it, so the text
+        // (textContent) stays exactly as written.
+        <>
+          {(children as string).replace(/\s*→\s*$/, '')}
+          <span className="inline-block whitespace-pre" data-nav-arrow>
+            {' →'}
+          </span>
+        </>
+      ) : (
+        <>
+          {children}
+          <span aria-hidden className="ml-1 inline-block" data-nav-arrow>
+            →
+          </span>
+        </>
       )}
     </Link>
   );

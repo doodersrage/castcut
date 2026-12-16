@@ -311,7 +311,8 @@ function DayShortOptions({ short, busy }: { short: DayShortView; busy?: boolean 
       label="Short options"
       testId="day-short-options"
       panelTestId="day-short-options-panel"
-      summaryClassName="ui-btn-ghost ui-btn-sm type-caption max-md:!min-h-11"
+      // The same grey-bordered look as Advanced ▾ (a ▾ opener is line 3, a step).
+      summaryClassName="ui-btn-secondary ui-btn-sm max-md:!min-h-11"
       panelClassName="max-md:min-w-[16rem]"
     >
       <div role="group" aria-labelledby={goTo} className="flex flex-col gap-0.5">

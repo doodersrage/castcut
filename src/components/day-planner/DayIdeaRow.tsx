@@ -2,14 +2,14 @@
 
 import { useState } from 'react';
 import { Choice, CardAction, NavLink, StepButton } from '@/components/ui/clickables';
-
-/** Why Write it waits: nothing typed yet. */
-const IDEA_FIRST = 'Type an idea first.';
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { TextInput } from '@/components/ui/Field';
 import { DAY_EVENT_MAX_LENGTH, type DayEvent } from '@/lib/day/event';
 import { DAY_PREMISE_MAX_LENGTH, dayPremiseAvailable } from '@/lib/day/premise';
 import { dayShortMoodAvailable, dayShortSeed, episodeWriteHref } from '@/lib/day/episode-writer';
+
+/** Why Write it waits: nothing typed yet. */
+const IDEA_FIRST = 'Type an idea first.';
 
 type IdeaMode = 'day' | 'event';
 

@@ -1703,7 +1703,8 @@ test('Make it a short: Day’s idea opens the writer, counted in scenes', async 
   await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('day-idea-short')).toHaveCount(0);
+  // Nothing typed yet: Write it as a script is greyed, its reason beside it (the clickable rule).
+  await expect(page.getByTestId('day-idea-short')).toHaveAttribute('aria-disabled', 'true');
   // Typed before the page settles, the text is wiped: type, open, until Script opens.
   await expect(async () => {
     if (!/\/script\?/.test(page.url())) {
