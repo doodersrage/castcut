@@ -1,5 +1,10 @@
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
-import { pullNamespaceFromServer, syncNamespaceToServer } from '../storage/sync';
+import {
+  pullNamespaceFromServer,
+  pullNamespaceFromServerResult,
+  syncNamespaceToServer,
+} from '../storage/sync';
+import { isSettingsSyncedWithServer, pushAfterServerPull } from '../settings/push-flush';
 import { capGalleryEntriesForLocalStorage } from './cap';
 import { loadCharacters } from '../character/os';
 import { collectGalleryProtectedEntryIds } from './protected-ids';
@@ -140,6 +145,11 @@ export type GalleryServerPullResult = {
   updatedFromServer: number;
   evictedLocally: number;
   skippedDeleted?: number;
+  /**
+   * The server's deletion list was read. Until it has been, this page has not pulled (#410
+   * review): the list it would push replaces the server's whole list.
+   */
+  deletedListPulled: boolean;
   error?: string;
 };
 
@@ -155,6 +165,7 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
       addedFromServer: 0,
       updatedFromServer: 0,
       evictedLocally: 0,
+      deletedListPulled: false,
     };
   }
 
@@ -165,6 +176,7 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
       addedFromServer: 0,
       updatedFromServer: 0,
       evictedLocally: 0,
+      deletedListPulled: false,
       error: 'Server storage disabled. Set PROMPT_DATA_DIR on the server.',
     };
   }
@@ -173,13 +185,15 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
   // The whole local gallery, not the first-paint page, so an in-sync server can skip resending it.
   const { awaitFullGalleryHydration } = await import('./db-store');
   await awaitFullGalleryHydration();
-  const [server, serverDeleted] = await Promise.all([
-    pullNamespaceFromServer<ComfyGalleryEntry[]>(GALLERY_NAMESPACE, loadComfyGallery()),
-    pullNamespaceFromServer<string[] | { ids?: string[] }>(
+  const [galleryPull, deletedPull] = await Promise.all([
+    pullNamespaceFromServerResult<ComfyGalleryEntry[]>(GALLERY_NAMESPACE, loadComfyGallery()),
+    pullNamespaceFromServerResult<string[] | { ids?: string[] }>(
       DELETED_IDS_NAMESPACE,
       loadGalleryDeletedIds()
     ),
   ]);
+  const server = galleryPull.data;
+  const serverDeleted = deletedPull.data;
 
   const serverDeletedIds = Array.isArray(serverDeleted)
     ? serverDeleted
@@ -196,6 +210,7 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
       addedFromServer: 0,
       updatedFromServer: 0,
       evictedLocally: 0,
+      deletedListPulled: deletedPull.ok,
     };
   }
 
@@ -220,6 +235,7 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
       addedFromServer: 0,
       updatedFromServer: 0,
       evictedLocally: 0,
+      deletedListPulled: deletedPull.ok,
     };
   }
 
@@ -227,10 +243,20 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
   const capped = capGalleryEntriesForLocalStorage(merged, MAX_GALLERY_ENTRIES, protectedIds);
   await saveComfyGalleryAsync(capped.kept);
 
-  if (skippedDeleted > 0 || droppedLocalDeleted > 0 || capped.evicted.length > 0) {
-    const serverSafe = filterOutDeletedGalleryEntries(merged, deletedIds);
-    void syncNamespaceToServer(GALLERY_NAMESPACE, serverSafe);
-    void syncNamespaceToServer(DELETED_IDS_NAMESPACE, deletedIds);
+  // Only from a merge with the server's deletion list (a failed pull of it read as empty, and the
+  // shorter list sent replaces the server's), and only once this page has pulled (#402): until
+  // then the full push after the startup pull sends the merged copies.
+  if (
+    (skippedDeleted > 0 || droppedLocalDeleted > 0 || capped.evicted.length > 0) &&
+    deletedPull.ok
+  ) {
+    if (isSettingsSyncedWithServer()) {
+      const serverSafe = filterOutDeletedGalleryEntries(merged, deletedIds);
+      void syncNamespaceToServer(GALLERY_NAMESPACE, serverSafe);
+      void syncNamespaceToServer(DELETED_IDS_NAMESPACE, deletedIds);
+    } else {
+      pushAfterServerPull(pushGalleryAfterPull);
+    }
   }
 
   return {
@@ -240,10 +266,26 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
     updatedFromServer,
     evictedLocally: capped.evicted.length,
     skippedDeleted,
+    deletedListPulled: deletedPull.ok,
   };
 }
 
-/** Immediate write-through of the current Dexie gallery (add / complete / error). */
+/**
+ * A Gallery push held back because this page had not pulled from the server yet (#402): once it
+ * has, the full push sends this browser's Gallery and deletion list, merged with the server's by
+ * that pull.
+ */
+function pushGalleryAfterPull(): void {
+  void import('../storage/auto-storage-sync').then(({ scheduleAutoPushStorage }) =>
+    scheduleAutoPushStorage()
+  );
+}
+
+/**
+ * Immediate write-through of the current Dexie gallery (add / complete / error). Not before this
+ * page has pulled (#402): a stale browser's snapshot put back entries deleted elsewhere (the
+ * server's Gallery write adds and updates rows, it never removes one).
+ */
 export async function pushGallerySnapshotToServer(): Promise<void> {
   if (typeof window === 'undefined') {
     return;
@@ -258,10 +300,18 @@ export async function pushGallerySnapshotToServer(): Promise<void> {
   // ~48-entry snapshot that silently discarded all older server-persisted history.
   const { awaitFullGalleryHydration } = await import('./db-store');
   await awaitFullGalleryHydration();
+  if (!isSettingsSyncedWithServer()) {
+    pushAfterServerPull(pushGalleryAfterPull);
+    return;
+  }
   await syncNamespaceToServer(GALLERY_NAMESPACE, loadComfyGallery());
 }
 
-/** Push gallery + tombstones immediately (used after delete/clear). */
+/**
+ * Push gallery + tombstones immediately (used after delete/clear). Not before this page has
+ * pulled (#402): the deletion list sent replaces the server's, and a stale browser's is shorter.
+ * The deletion stays recorded in this browser and goes with the push after the pull.
+ */
 export async function pushGalleryDeletionsToServer(
   gallery: ComfyGalleryEntry[],
   deletedIds: string[]
@@ -269,16 +319,14 @@ export async function pushGalleryDeletionsToServer(
   if (!(await isServerStorageEnabledClient())) {
     return;
   }
+  if (!isSettingsSyncedWithServer()) {
+    pushAfterServerPull(pushGalleryAfterPull);
+    return;
+  }
   // The trash first (M10 T2): the server removes a deleted entry's media unless a stored row
   // links to it, and the trash item is that link.
-  // (Only after this page's startup pull: before it, its extras may be a fresh profile's.)
-  const [{ collectStudioExtras }, { isSettingsSyncedWithServer }] = await Promise.all([
-    import('../app/studio-extras'),
-    import('../settings/push-flush'),
-  ]);
-  if (isSettingsSyncedWithServer()) {
-    await syncNamespaceToServer('studio-extras', collectStudioExtras());
-  }
+  const { collectStudioExtras } = await import('../app/studio-extras');
+  await syncNamespaceToServer('studio-extras', collectStudioExtras());
   await Promise.all([
     syncNamespaceToServer(GALLERY_NAMESPACE, gallery),
     syncNamespaceToServer(DELETED_IDS_NAMESPACE, deletedIds),

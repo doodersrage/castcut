@@ -14,8 +14,11 @@ import { PLAY_METRICS_UPDATED_EVENT } from '@/lib/play/metrics';
 import { SETTINGS_CACHE_UPDATED_EVENT } from '@/lib/settings/cache';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
 
-/** Soft 24h habit prompt after the latest film cut. */
-export default function PlayHabitNudgeBanner() {
+/**
+ * Soft 24h habit prompt after the latest film cut. `solid`: its button is drawn solid — not on
+ * the Film page, whose one solid button is its own pick (film-main-action.ts).
+ */
+export default function PlayHabitNudgeBanner({ solid = true }: { solid?: boolean } = {}) {
   const pathname = usePathname();
   const [nudge, setNudge] = useState<PlayHabitNudge | null>(null);
 
@@ -62,7 +65,12 @@ export default function PlayHabitNudgeBanner() {
           : `It’s been ${nudge.sinceCutLabel} since your last cut — same look, fresh stills.`}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <ButtonLink href={href} size="sm" variant="primary" data-testid="play-habit-nudge-open">
+        <ButtonLink
+          href={href}
+          size="sm"
+          variant={solid ? 'primary' : 'secondary'}
+          data-testid="play-habit-nudge-open"
+        >
           Same look, new short
         </ButtonLink>
         <Button
