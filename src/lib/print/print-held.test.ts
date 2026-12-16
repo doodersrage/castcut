@@ -42,6 +42,20 @@ describe('pictures a print leaves out (print-held.ts)', () => {
     assert.deepEqual([...held], ['/a.png']);
   });
 
+  it('a picture made in the page (data:, blob:) is held, never sent or trusted', async () => {
+    const asked: string[][] = [];
+    const fetcher = (async (_url: string, init?: RequestInit) => {
+      asked.push((JSON.parse(String(init?.body)) as { urls: string[] }).urls);
+      return Response.json({ held: [] });
+    }) as unknown as typeof fetch;
+    const held = await heldPrintPictures(
+      ['data:image/png;base64,AAAA', 'blob:http://x/1', '/kit.png'],
+      { fetcher, heldHere: () => false }
+    );
+    assert.deepEqual([...held].sort(), ['blob:http://x/1', 'data:image/png;base64,AAAA']);
+    assert.deepEqual(asked, [['/kit.png']]);
+  });
+
   it('nothing asked: nothing held, no request', async () => {
     let asked = 0;
     const held = await heldPrintPictures([undefined, ''], {

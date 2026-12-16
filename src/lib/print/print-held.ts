@@ -34,8 +34,10 @@ export async function heldPrintPictures(
   } catch {
     return new Set(asked);
   }
-  // A picture made in the page itself (data:, blob:) has no address the server could know.
-  const toServer = asked.filter(url => !held.has(url) && !/^(data|blob):/i.test(url));
+  // A picture made in the page itself (data:, blob:) has no address the server could know, so
+  // where it came from can't be checked: held (fail closed), never printed on trust.
+  for (const url of asked) if (/^(data|blob):/i.test(url)) held.add(url);
+  const toServer = asked.filter(url => !held.has(url));
   const fetcher = deps.fetcher ?? fetch;
   for (let start = 0; start < toServer.length; start += ADULT_HELD_ASK_MAX) {
     const batch = toServer.slice(start, start + ADULT_HELD_ASK_MAX);
