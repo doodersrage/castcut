@@ -372,6 +372,13 @@ export type ComfyUiRuntimeConfig = {
   workflowFinal?: boolean;
   /** Server-side workflow file path from COMFYUI_WORKFLOW_DIR / COMFYUI_WORKFLOW_PATHS. */
   workflowFileId?: string;
+  /**
+   * The user's mapped or picked workflow that wasn't found (its name or id): the take went out
+   * on the system workflow, and says so (workflowNotFoundNote; settings-parity audit B5).
+   */
+  workflowNotFound?: string;
+  /** That workflow's name, from Recently deleted (never its id, which is shown nowhere). */
+  workflowNotFoundName?: string;
   positiveToken?: string;
   negativeToken?: string;
   queueParams?: WorkflowParamValues;
@@ -2376,6 +2383,15 @@ export function stripEmptyComfyUiRuntime(
   if (workflowJson) {
     result.workflowJson = workflowJson;
     if (runtime.workflowFinal === true) result.workflowFinal = true;
+  }
+
+  const workflowNotFound = runtime.workflowNotFound?.trim().slice(0, 200);
+  if (workflowNotFound) {
+    result.workflowNotFound = workflowNotFound;
+    const workflowNotFoundName = runtime.workflowNotFoundName?.trim().slice(0, 200);
+    if (workflowNotFoundName) {
+      result.workflowNotFoundName = workflowNotFoundName;
+    }
   }
 
   const workflowFileId = runtime.workflowFileId?.trim();
