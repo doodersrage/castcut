@@ -58,6 +58,13 @@ export type SavedScript = {
    * the Cast's count; Restore brings it back. Unset: on the list.
    */
   archivedAt?: number;
+  /**
+   * Its wardrobe plan (Outfit brief item 2), as a later release stores it. This release does not
+   * read it: it is kept exactly as it came, at any size, so a script saved here keeps the plan a
+   * newer release wrote (design-outfit-2-wardrobe-plan, §2.6). The Wardrobe panel on Script shows
+   * the plan worked out from the Shots (wardrobe-plan.ts) and writes nothing.
+   */
+  wardrobePlan?: unknown;
   createdAt: number;
   updatedAt: number;
   /** Its stored shape's version (SCRIPT_SCHEMA): stamped as it is read. */
@@ -127,6 +134,8 @@ export function normalizeSavedScript(raw: unknown, now = Date.now()): SavedScrip
     ...(bible ? { bible } : {}),
     ...(readNotes?.length ? { readNotes } : {}),
     ...(archivedAt ? { archivedAt } : {}),
+    // Kept through as it came (not read here, never trimmed): see SavedScript.wardrobePlan.
+    ...(script.wardrobePlan !== undefined ? { wardrobePlan: script.wardrobePlan } : {}),
     createdAt,
     updatedAt: time(script.updatedAt, createdAt),
     // A copy a newer release wrote keeps its stamp (its fields are read as far as they can be).
