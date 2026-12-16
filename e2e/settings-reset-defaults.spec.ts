@@ -89,6 +89,6 @@ test('Reset to server defaults keeps the LoRA library, saved stacks, custom toke
   expect(stored.negativeProfiles).toMatchObject(PROFILES);
   // The question said what stays.
   expect(asked).toContain(
-    'Your LoRA library and saved stacks, custom tokens and negative profiles stay.'
+    'Your LoRA library, saved stacks, custom tokens and negative profiles stay.'
   );
 });

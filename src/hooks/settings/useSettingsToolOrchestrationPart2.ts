@@ -332,7 +332,7 @@ export function useSettingsToolOrchestrationPart2(ctx: SettingsToolOrchestration
     if (
       !(await confirmAction({
         title: 'Reset the ComfyUI settings?',
-        body: 'The address, workflow, models, queue sizes and switches go back to the server defaults. Your LoRA library and saved stacks, custom tokens and negative profiles stay.',
+        body: "The address, workflow, models, queue settings and this page's switches go back to the server defaults. Your LoRA library, saved stacks, custom tokens and negative profiles stay.",
         confirmLabel: 'Reset',
         tone: 'danger',
       }))
