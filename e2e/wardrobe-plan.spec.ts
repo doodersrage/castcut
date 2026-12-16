@@ -101,7 +101,10 @@ const shot = (
 });
 
 const shots = [
+  // Two in the kitchen: each one's next take finds the other first (a lone Shot of a scene would
+  // follow the oldest other Shot of its block, the park's hand-picked kit).
   shot('shot-kitchen', 'Kitchen 1A', 0, 10, { wardrobeId: KHAKI, wardrobeAuto: true }),
+  shot('shot-kitchen-b', 'Kitchen 1B', 0, 12, { wardrobeId: KHAKI, wardrobeAuto: true }),
   shot('shot-park', 'Park by hand', 1, 11, { wardrobeId: NAVY, outfitByHand: true }),
   // Day 2's morning: two Shots in another kit.
   shot('shot-day2-a', 'Kitchen 4A', 3, 20, { wardrobeId: NAVY, wardrobeAuto: true }),
