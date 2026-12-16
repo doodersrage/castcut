@@ -37,6 +37,7 @@ import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-s
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
 import { reviewServerTake } from './run-review-server';
 import { runLlmOptions, runServerAnimate } from './run-animate-server';
+import { freeVramAfterMaxSteps } from './run-free-vram-server';
 import { prepareRunDeliveries, runDeliveryAsks } from './run-deliveries-server';
 import { carriedStateDropped } from './story-carry';
 import type { SavedScene } from './scenes';
@@ -290,6 +291,12 @@ async function renderOnServer(
       plate,
     ])
   );
+  // Settings → Free VRAM after Max (audit B9): a finished Max take or clip frees ComfyUI's
+  // memory, as the page's completion hook does.
+  const freeAfterMax = freeVramAfterMaxSteps({
+    enabled: bundle.queue?.shared?.freeVramAfterMax,
+    comfyUrl,
+  });
   let leaseLost = false;
   const renew = setInterval(() => {
     const claim = claimRunLease(scope, runId, SERVER_RUN_HOLDER);
@@ -308,7 +315,12 @@ async function renderOnServer(
         find: key => plates.get(key) ?? null,
         save: plate => void plates.set(plate.key, plate),
       },
-      jobStatus: promptId => watchedPromptStatus(promptId, { apiUrl: comfyUrl }),
+      jobStatus: async promptId => {
+        const status = await watchedPromptStatus(promptId, { apiUrl: comfyUrl });
+        freeAfterMax.seen(status);
+        return status;
+      },
+      queue: freeAfterMax.queue,
       requeueLost: (promptId, sceneId) => requeueLostJob(promptId, { runId, sceneId }),
       // Kept for the job watcher: what it re-queues needs the job on its list; a landed job's
       // status answers for it once ComfyUI forgets it.
@@ -451,6 +463,7 @@ async function renderOnServer(
             appOrigin,
             userId,
             inventory,
+            queue: freeAfterMax.queue,
             catalog: catalog as never,
             dressPlateStore: {
               all: () => [...plates.values()],

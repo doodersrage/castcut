@@ -44,7 +44,7 @@ import {
 import type { WorkflowParamValues } from '../comfyui/config';
 import { buildGalleryImageUrlsFromQueueParams } from '../queue/requeue-images';
 import { freeComfyUiMemory } from '../comfyui/queue-control';
-import { normalizeQueueQualityProfile } from '../queue/quality-profile';
+import { freesVramAfterMax } from '../queue/free-after-max';
 import { loadSettingsCache } from '../settings/cache';
 import { getCharacter } from '../character/os';
 import { attemptGalleryHostFailover } from '../queue/oom-retry';
@@ -909,8 +909,7 @@ function applyComfyJobStatus(
     const shouldParkComfy =
       !isCloudEngine(entry.engineId) &&
       (entry.engineId === 'diffusers' ||
-        (loadSettingsCache().shared.freeVramAfterMax === true &&
-          normalizeQueueQualityProfile(entry.queueQualityProfile) === 'max'));
+        freesVramAfterMax(loadSettingsCache().shared.freeVramAfterMax, entry.queueQualityProfile));
     if (shouldParkComfy) {
       // Best-effort — never blocks the completion path. Diffusers jobs park
       // Comfy on the default Comfy host (entry.comfyUrl is the Diffusers URL).
