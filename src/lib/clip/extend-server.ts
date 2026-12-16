@@ -64,6 +64,7 @@ import {
   patchWanReplayGraph,
   WAN_EXTEND_BLEND_FRAMES,
   type ClipExtendJob,
+  type LineHearingOptions,
   parseShotInventory,
   lineHeardWrong,
   safeExtendBeat,
@@ -1203,7 +1204,9 @@ export async function partHeardWrong(
   note: (heard: string, wrong: boolean) => void = () => undefined,
   hear: (baseUrl: string, file: string) => Promise<PartHearing> = hearPart,
   /** A sound-only line's level (fileSoundLevel); null when its sound can't be read. */
-  readLevel: (ffmpeg: string, file: string) => Promise<SoundLevel | null> = fileSoundLevel
+  readLevel: (ffmpeg: string, file: string) => Promise<SoundLevel | null> = fileSoundLevel,
+  /** The voice clips' words sent with the part, and its lines one by one (#275). */
+  voice: Pick<LineHearingOptions, 'voiceClipWords' | 'lines'> = {}
 ): Promise<PartHearingVerdict> {
   const heardOrWhy = async (): Promise<PartHearing> =>
     hear(baseUrl, file).catch((error: unknown) => {
@@ -1228,7 +1231,7 @@ export async function partHeardWrong(
   if (line) {
     const hearing = await heardOrWhy();
     if ('unheard' in hearing) return { wrong: false, unheard: hearing.unheard };
-    const wrong = lineHeardWrong(hearing.heard, line);
+    const wrong = lineHeardWrong(hearing.heard, line, voice);
     note(hearing.heard, wrong);
     return { wrong };
   }
@@ -2081,6 +2084,8 @@ export async function extendClip(
       const prefix = 'Castcut-extend';
       let prompt: Record<string, unknown>;
       let saveNode: string | undefined;
+      // What the voice clips sent with this part say: never to be heard outside its line (#275).
+      let partClipWords: Array<string | undefined> = [];
       // The keyframe this part ends on: the start edited a few seconds on, by its beat.
       let endFrame: string | undefined;
       if (keyframes) {
@@ -2231,6 +2236,11 @@ export async function extendClip(
               )
             : timed(patched.graph);
         saveNode = patched.saveNode;
+        partClipWords = twoVoices
+          ? [leadSpeaker.clipWords, partnerSpeaker.clipWords]
+          : anchored && voiceAnchor
+            ? [voiceAnchor.words]
+            : [];
         if (!endFrame) withTailPreview(prompt, partFrames);
       } else if (wan) {
         const patched = patchWanReplayGraph(wan, {
@@ -2357,6 +2367,12 @@ export async function extendClip(
                       wrong: isWrong,
                     })
                   );
+                },
+                undefined,
+                undefined,
+                {
+                  voiceClipWords: partClipWords,
+                  lines: [input.lines?.[k]?.trim() ?? '', reply].filter(Boolean),
                 }
               ).catch(() => ({ wrong: false, unheard: 'the hearing failed' }))
             : null;

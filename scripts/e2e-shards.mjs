@@ -93,6 +93,7 @@ export const SHARDS = {
     'gallery-exact-replay.spec.ts',
     'gallery-experiment-tools.spec.ts',
     'header-status.spec.ts',
+    'update-check.spec.ts',
     'interaction.spec.ts',
     'outfit-layout.spec.ts',
     'partner-close-cut.spec.ts',
