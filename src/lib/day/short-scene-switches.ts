@@ -11,6 +11,8 @@
  * A Shot's own setting still wins on its Shot (run-bundle.ts). Pure; client and server.
  */
 
+import { DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
+
 /** The switches (their menu labels: DayAdvancedDrawer, DayPlateSection). */
 export const SHORT_SCENE_SWITCHES = {
   identityBoost: 'Face boost',
@@ -34,7 +36,26 @@ type Switches = Partial<Record<ShortSceneSwitch, unknown>>;
 /** Scene's settings as far as this needs them: the switches, and which were chosen on Short. */
 export type SceneSwitches = Switches & { shortSwitchesChosen?: unknown };
 
-const isSet = (value: unknown) => value !== undefined && value !== null;
+/**
+ * A switch as the run reads it: its stored value, else Short's and Scene's default (the same object:
+ * play/settings.ts DEFAULT_SCENE_TOOL_CACHE), else what unset means where it is read
+ * (`checkMarks`, `posePriority`, `wideStills`: on; the other switches: off; notes: none).
+ */
+export function shortSwitchUsed(
+  key: ShortSceneSwitch,
+  settings: Switches | null | undefined
+): unknown {
+  const value = settings?.[key] ?? (DEFAULT_SCENE_TOOL_CACHE as Switches)[key];
+  if (key === 'notes') return typeof value === 'string' ? value.trim() : '';
+  if (UNSET_IS_ON.has(key)) return value !== false;
+  return value === true;
+}
+
+const UNSET_IS_ON: ReadonlySet<ShortSceneSwitch> = new Set([
+  'checkMarks',
+  'posePriority',
+  'wideStills',
+]);
 
 /** The switches already chosen on Short (stored on Scene's settings). */
 export function shortSwitchesChosen(scene: SceneSwitches | null | undefined): ShortSceneSwitch[] {
@@ -44,9 +65,8 @@ export function shortSwitchesChosen(scene: SceneSwitches | null | undefined): Sh
 }
 
 /**
- * The switches Short asks about: set on both sides to different values, and not chosen yet.
- * Equal, set on one side only, or set on neither (Short's and Scene's defaults are the same
- * object: play/settings.ts DEFAULT_SCENE_TOOL_CACHE) — no ask.
+ * The switches Short asks about: the value each side would use differs (whichever side set it),
+ * and it wasn't chosen on Short yet. The one list for the ask and for a run's note.
  */
 export function shortSwitchAsks(
   day: Switches | null | undefined,
@@ -54,11 +74,7 @@ export function shortSwitchAsks(
 ): ShortSceneSwitch[] {
   const chosen = new Set(shortSwitchesChosen(scene));
   return SHORT_SCENE_SWITCH_KEYS.filter(
-    key =>
-      !chosen.has(key) &&
-      isSet(day?.[key]) &&
-      isSet(scene?.[key]) &&
-      JSON.stringify(day![key]) !== JSON.stringify(scene![key])
+    key => !chosen.has(key) && shortSwitchUsed(key, day) !== shortSwitchUsed(key, scene)
   );
 }
 
@@ -72,7 +88,10 @@ export function shortSwitchValues(
 ): Switches {
   const asked = new Set(shortSwitchAsks(day, scene));
   return Object.fromEntries(
-    SHORT_SCENE_SWITCH_KEYS.map(key => [key, asked.has(key) ? day?.[key] : scene?.[key]])
+    SHORT_SCENE_SWITCH_KEYS.map(key => [
+      key,
+      asked.has(key) ? shortSwitchUsed(key, day) : shortSwitchUsed(key, scene),
+    ])
   ) as Switches;
 }
 
@@ -114,7 +133,7 @@ export function shortSwitchPick(
   scene: SceneSwitches | null | undefined
 ): Switches & { shortSwitchesChosen: ShortSceneSwitch[] } {
   const values: Switches = {};
-  if (keep === 'short') for (const key of keys) values[key] = day?.[key];
+  if (keep === 'short') for (const key of keys) values[key] = shortSwitchUsed(key, day);
   return { ...values, shortSwitchesChosen: withChosen(scene, keys) };
 }
 
@@ -131,18 +150,24 @@ export function shortSwitchValueText(key: ShortSceneSwitch, value: unknown): str
   return value === true ? 'on' : 'off';
 }
 
-/** One ask's line: "Auto-review stills: Short on · Scene off". */
+/** One ask's line: "Auto-review stills: Short off, Scene on" (the values each side uses). */
 export function shortSwitchAskLine(
   key: ShortSceneSwitch,
   day: Switches | null | undefined,
   scene: SceneSwitches | null | undefined
 ): string {
-  return `${SHORT_SCENE_SWITCHES[key]}: Short ${shortSwitchValueText(key, day?.[key])} · Scene ${shortSwitchValueText(key, scene?.[key])}`;
+  return `${SHORT_SCENE_SWITCHES[key]}: Short ${shortSwitchValueText(key, shortSwitchUsed(key, day))}, Scene ${shortSwitchValueText(key, shortSwitchUsed(key, scene))}`;
 }
 
-/** Said in What it did for a run started while Short still asks: what it ran with. */
+/** How a run's note on the switches begins (found again by it, to be replaced at the next Start). */
+export const SHORT_SWITCH_RUN_NOTE_PREFIX = "Used Scene's setting for ";
+
+/**
+ * Said in What it did for a run started on the page while Short still asks: what it ran with.
+ * (Computed at Start on the page: a run the server starts itself, an autopilot's, has none.)
+ */
 export function shortSwitchRunNote(asks: readonly ShortSceneSwitch[]): string {
   if (!asks.length) return '';
   const names = asks.map(key => SHORT_SCENE_SWITCHES[key]).join(', ');
-  return `Ran with Scene's ${names} — Short has ${asks.length === 1 ? 'a different value' : 'different values'}, not picked yet (Short asks which to keep).`;
+  return `${SHORT_SWITCH_RUN_NOTE_PREFIX}${names}. Short has ${asks.length === 1 ? 'a different value' : 'different values'} and asks which to keep.`;
 }

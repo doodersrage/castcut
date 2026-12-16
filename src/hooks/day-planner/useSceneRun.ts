@@ -96,7 +96,11 @@ import {
 } from '@/lib/day/animate-kept';
 import { loadSettingsCache, loadToolSettings } from '@/lib/settings/cache';
 import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
-import { shortSwitchAsks, shortSwitchRunNote } from '@/lib/day/short-scene-switches';
+import {
+  SHORT_SWITCH_RUN_NOTE_PREFIX,
+  shortSwitchAsks,
+  shortSwitchRunNote,
+} from '@/lib/day/short-scene-switches';
 
 /**
  * Whether the kept take's clip held its shot (/api/clip/drift); `{ unchecked: why }` when it
@@ -1027,7 +1031,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           )
         );
         const planNotes = (rest.planNotes ?? []).filter(
-          note => !note.startsWith("Ran with Scene's ")
+          note => !note.startsWith(SHORT_SWITCH_RUN_NOTE_PREFIX)
         );
         const running = withRunLog(
           {

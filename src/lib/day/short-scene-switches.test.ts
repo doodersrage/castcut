@@ -10,8 +10,10 @@ import { describe, it } from 'node:test';
 import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
 import {
   SHORT_SCENE_SWITCH_KEYS,
+  SHORT_SWITCH_RUN_NOTE_PREFIX,
   shortSwitchAskLine,
   shortSwitchAsks,
+  shortSwitchUsed,
   shortSwitchPick,
   shortSwitchRunNote,
   shortSwitchValues,
@@ -42,18 +44,26 @@ const scene: SceneSwitches = {
 const runReads = (stored: SceneSwitches) => stored;
 
 describe('Short’s switches follow Scene’s settings (audit B2)', () => {
-  it('asks once per switch set differently on both — and only those', () => {
+  it('asks about each switch whose used values differ — whichever side set it', () => {
     assert.deepEqual(shortSwitchAsks(day, scene), [
       'identityBoost',
       'autoReviewStills',
       'redoPoseMisses',
       'notes',
     ]);
-    // Equal, Scene's only, Short's only, neither: no ask.
+    // Equal, or neither set: no ask.
     assert.deepEqual(shortSwitchAsks({ faceFinish: true }, { faceFinish: true }), []);
-    assert.deepEqual(shortSwitchAsks({}, { checkMarks: false }), []);
-    assert.deepEqual(shortSwitchAsks({ checkMarks: false }, {}), []);
     assert.deepEqual(shortSwitchAsks({}, {}), []);
+    // One side set, the other's default the same value: no ask.
+    assert.deepEqual(shortSwitchAsks({ checkMarks: true }, {}), []);
+    assert.deepEqual(shortSwitchAsks({}, { faceFinish: true }), [], 'Face finish defaults on');
+    // One side set, the other unset and used differently (its default): asked.
+    assert.deepEqual(shortSwitchAsks({ checkMarks: false }, {}), ['checkMarks']);
+    assert.deepEqual(shortSwitchAsks({}, { faceFinish: false }), ['faceFinish']);
+    assert.deepEqual(shortSwitchAsks({ identityBoost: true }, {}), ['identityBoost']);
+    // Unset read as where it's read: Frame unset is 16:9, Two takes unset is off.
+    assert.deepEqual(shortSwitchAsks({ wideStills: true }, {}), []);
+    assert.deepEqual(shortSwitchAsks({ twoTakesIntimate: false }, {}), []);
     // Not a switch (a Day's own field): never asked about.
     assert.deepEqual(shortSwitchAsks({ dayMood: 'a' } as never, { dayMood: 'b' } as never), []);
   });
@@ -71,15 +81,21 @@ describe('Short’s switches follow Scene’s settings (audit B2)', () => {
   it('until you pick: Short’s takes keep Short’s value, runs keep Scene’s', () => {
     const shown = shortSwitchValues(day, scene);
     for (const key of shortSwitchAsks(day, scene)) {
-      assert.deepEqual(shown[key], day[key as keyof typeof day], `Short shows its own ${key}`);
-      assert.notDeepEqual(runReads(scene)[key], shown[key], `the run reads Scene's ${key}`);
+      assert.deepEqual(shown[key], shortSwitchUsed(key, day), `Short shows its own ${key}`);
+      assert.notDeepEqual(shortSwitchUsed(key, runReads(scene)), shown[key], `the run reads Scene's ${key}`);
     }
     // Not asked about: Short shows Scene's (what the run reads).
-    assert.equal(shown.faceFinish, runReads(scene).faceFinish);
-    assert.equal(shown.checkMarks, runReads(scene).checkMarks);
-    assert.match(
-      shortSwitchRunNote(shortSwitchAsks(day, scene)),
-      /^Ran with Scene's Face boost, Auto-review stills, Check poses, Short notes — Short has different values, not picked yet/
+    assert.equal(shown.faceFinish, shortSwitchUsed('faceFinish', runReads(scene)));
+    assert.equal(shown.checkMarks, shortSwitchUsed('checkMarks', runReads(scene)));
+    const note = shortSwitchRunNote(shortSwitchAsks(day, scene));
+    assert.equal(
+      note,
+      "Used Scene's setting for Face boost, Auto-review stills, Check poses, Short notes. Short has different values and asks which to keep."
+    );
+    assert.ok(note.startsWith(SHORT_SWITCH_RUN_NOTE_PREFIX));
+    assert.equal(
+      shortSwitchRunNote(['notes']),
+      "Used Scene's setting for Short notes. Short has a different value and asks which to keep."
     );
     assert.equal(shortSwitchRunNote([]), '');
   });
@@ -95,11 +111,11 @@ describe('Short’s switches follow Scene’s settings (audit B2)', () => {
       assert.deepEqual(shortSwitchAsks(day, stored), [], 'none left');
       const shown = shortSwitchValues(day, stored);
       for (const key of SHORT_SCENE_SWITCH_KEYS) {
-        assert.deepEqual(shown[key], runReads(stored)[key], `${keep}: ${key}`);
+        assert.deepEqual(shown[key], shortSwitchUsed(key, runReads(stored)), `${keep}: ${key}`);
       }
       for (const key of asks) {
-        const expected = keep === 'short' ? day[key as keyof typeof day] : scene[key];
-        assert.deepEqual(runReads(stored)[key], expected, `${keep} kept for ${key}`);
+        const expected = shortSwitchUsed(key, keep === 'short' ? day : scene);
+        assert.deepEqual(shortSwitchUsed(key, runReads(stored)), expected, `${keep} kept for ${key}`);
       }
     }
   });
@@ -108,7 +124,7 @@ describe('Short’s switches follow Scene’s settings (audit B2)', () => {
     const split = splitShortSwitchPatch({ autoReviewStills: false, slots: ['x'] }, scene);
     assert.deepEqual(split.day, { slots: ['x'] }, 'the rest stays Short’s');
     const stored = { ...scene, ...split.scene };
-    assert.equal(runReads(stored).autoReviewStills, false);
+    assert.equal(shortSwitchUsed('autoReviewStills', runReads(stored)), false);
     assert.equal(shortSwitchValues(day, stored).autoReviewStills, false);
     assert.ok(!shortSwitchAsks(day, stored).includes('autoReviewStills'));
     assert.deepEqual(splitShortSwitchPatch({ slots: [] }, scene), {
@@ -133,15 +149,15 @@ describe('Short’s switches follow Scene’s settings (audit B2)', () => {
   it('the ask names the menus’ settings and both values', () => {
     assert.equal(
       shortSwitchAskLine('autoReviewStills', day, scene),
-      'Auto-review stills: Short off · Scene on'
+      'Auto-review stills: Short off, Scene on'
     );
     assert.equal(
       shortSwitchAskLine('notes', day, scene),
-      'Short notes: Short “Short notes text” · Scene “Scene notes text”'
+      'Short notes: Short “Short notes text”, Scene “Scene notes text”'
     );
     assert.equal(
-      shortSwitchAskLine('wideStills', { wideStills: false }, { wideStills: true }),
-      'Frame: Short Portrait · Scene 16:9'
+      shortSwitchAskLine('wideStills', { wideStills: false }, {}),
+      'Frame: Short Portrait, Scene 16:9'
     );
   });
 
@@ -159,6 +175,49 @@ describe('Short’s switches follow Scene’s settings (audit B2)', () => {
       core,
       /saveToolSettings\('scene', patch as SceneToolCache, \{ notify: false \}\);\n\s+notifySettingsCacheUpdated\(\);/
     );
-    assert.match(src('../../hooks/day-planner/useSceneRun.ts'), /shortSwitchRunNote\(/);
+    const run = src('../../hooks/day-planner/useSceneRun.ts');
+    assert.match(run, /shortSwitchRunNote\(/);
+    assert.match(run, /startsWith\(SHORT_SWITCH_RUN_NOTE_PREFIX\)/, 'its old note replaced');
+  });
+
+  it('Scene’s stored settings keep shortSwitchesChosen; without it, nothing changes', async () => {
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (key: string) => store.get(key) ?? null,
+          setItem: (key: string, value: string) => void store.set(key, value),
+          removeItem: (key: string) => void store.delete(key),
+        },
+        sessionStorage: {
+          getItem: () => null,
+          setItem: () => undefined,
+          removeItem: () => undefined,
+        },
+        dispatchEvent: () => true,
+      },
+    });
+    const { resetBrowserStorageCache } = await import('../storage/browser-storage');
+    const { loadToolSettings, saveToolSettings } = await import('../settings/cache');
+    try {
+      resetBrowserStorageCache();
+      saveToolSettings('scene', { ...scene, scenes: [] } as never, { notify: false });
+      const without = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+      assert.equal('shortSwitchesChosen' in without, false, 'absent before');
+      assert.deepEqual(shortSwitchAsks(day, without), shortSwitchAsks(day, scene));
+      saveToolSettings(
+        'scene',
+        { ...without, ...shortSwitchPick(['notes'], 'scene', day, without) } as never,
+        { notify: false }
+      );
+      const withIt = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+      assert.deepEqual(withIt.shortSwitchesChosen, ['notes'], 'kept through a save and a load');
+      assert.ok(!shortSwitchAsks(day, withIt).includes('notes'), 'asked no more');
+      assert.equal(withIt.notes, scene.notes, 'Use Scene’s left the value');
+    } finally {
+      Reflect.deleteProperty(globalThis, 'window');
+      resetBrowserStorageCache();
+    }
   });
 });
