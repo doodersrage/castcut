@@ -15,6 +15,7 @@ import {
   markLocalResetPullFirst,
 } from './reset-pull-first';
 import { initAppDb } from '../app/db-init';
+import { COMFYUI_GALLERY_UPDATED_EVENT } from '../gallery/comfyui-gallery-storage-meta';
 import { loadSettingsCache, saveSettingsCache, type SettingsCache } from '../settings/cache';
 import {
   clearSettingsPushPending,
@@ -375,13 +376,78 @@ export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
     return await withStoragePullMemo(autoPullStorageIfEmptyInner);
   } finally {
     // A page whose pull failed pushes nothing (#402) — said in Settings → Server storage.
-    noteStartupPull(isSettingsSyncedWithServer());
+    const pulled = isSettingsSyncedWithServer();
+    noteStartupPull(pulled);
+    if (pulled) {
+      heldSince = null;
+      cancelStartupPullRetry();
+    } else {
+      // Kept from the FIRST failed try: everything this page wrote since then beats the server
+      // copy a later try brings back (#432 review) — not only what it wrote since that try.
+      heldSince ??= thisTry;
+      scheduleStartupPullRetry();
+    }
   }
 }
 
+/**
+ * A page whose startup pull failed: when its first try started, and its settings then. Every
+ * retry keeps local writes made since `at` and reads settings edits against `settingsBeforePull`
+ * (the user goes on editing while the pushes are held). Cleared once a pull succeeds.
+ */
+type HeldSince = { at: number; settingsBeforePull: SettingsCache };
+let heldSince: HeldSince | null = null;
+/** The try running now (set as it starts). */
+let thisTry: HeldSince | null = null;
+
+/**
+ * How long a page whose startup pull failed waits before it tries again (#411), one wait per
+ * try; the last repeats. Before, it held every push until the user reloaded the page.
+ */
+const STARTUP_PULL_RETRY_DELAYS_MS = [30_000, 60_000, 120_000, 300_000];
+let startupPullRetryDelaysMs = STARTUP_PULL_RETRY_DELAYS_MS;
+let startupPullRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let startupPullRetries = 0;
+
+function cancelStartupPullRetry(): void {
+  if (startupPullRetryTimer) clearTimeout(startupPullRetryTimer);
+  startupPullRetryTimer = null;
+  startupPullRetries = 0;
+}
+
+/** One retry of the startup pull at a time, waiting longer after each failed try. */
+function scheduleStartupPullRetry(): void {
+  if (typeof window === 'undefined' || startupPullRetryTimer) return;
+  const delays = startupPullRetryDelaysMs;
+  const delay = delays[Math.min(startupPullRetries, delays.length - 1)]!;
+  startupPullRetries += 1;
+  startupPullRetryTimer = setTimeout(() => {
+    startupPullRetryTimer = null;
+    void autoPullStorageIfEmpty()
+      .then(result => {
+        // As the page's own startup does: what the pull brought in is shown at once.
+        if (result.pulledIntoEmpty) {
+          window.dispatchEvent(new Event(COMFYUI_GALLERY_UPDATED_EVENT));
+          window.dispatchEvent(new Event('prompt-history-updated'));
+        }
+      })
+      .catch(() => undefined);
+  }, delay);
+}
+
+/** Test hook: the retry waits (ms), and no retry pending. */
+export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELAYS_MS): void {
+  cancelStartupPullRetry();
+  heldSince = null;
+  startupPullRetryDelaysMs = delaysMs.length ? delaysMs : STARTUP_PULL_RETRY_DELAYS_MS;
+}
+
 async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
-  // Edits made while the pull is in flight beat the server copy it brings back.
-  const pullStartedAt = Date.now();
+  // Edits made while the pull is in flight beat the server copy it brings back — on a retry,
+  // every edit since the first failed try (#411).
+  const pullStartedAt = heldSince?.at ?? Date.now();
+  const settingsBeforePull = heldSince?.settingsBeforePull ?? loadSettingsCache();
+  thisTry = { at: pullStartedAt, settingsBeforePull };
   await initAppDb();
   const health = await fetch('/api/health')
     .then(response => response.json())
@@ -407,7 +473,6 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     // again until a pull here completes (cleared below).
     markLocalResetPullFirst();
     const synced: StorageNamespace[] = [];
-    const settingsBeforePull = loadSettingsCache();
     // Its result opens the gate too (#410 review): the deletion list this page pushes replaces the
     // server's, so a page that could not read the server's has not pulled.
     const deletedPull = await pullNamespaceFromServerResult<string[] | { ids?: string[] }>(
@@ -461,9 +526,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     }
     const settingsPull = await pullNamespaceFromServerResult<SettingsCache>('settings-cache');
     const serverSettings = settingsPull.data;
+    let keptSettingsEdits = false;
     if (serverSettings?.shared) {
       // Settings changed on this page while the pulls ran are kept (mergeStartupServerSettings).
       const current = loadSettingsCache();
+      keptSettingsEdits =
+        JSON.stringify(settingsBeforePull.shared ?? {}) !== JSON.stringify(current.shared ?? {});
       saveSettingsCache(
         settingsWithLocalSecrets(
           mergeStartupServerSettings(settingsBeforePull, current, serverSettings),
@@ -478,7 +546,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     if (settingsPull.ok && extrasPull.ok && deletedPull.ok) {
       markSettingsSyncedWithServer();
       clearLocalResetPullFirst();
-      if (keptLocalEdits > 0) {
+      if (keptLocalEdits > 0 || keptSettingsEdits) {
         scheduleAutoPushStorage();
       }
     }
