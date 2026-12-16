@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applyDayTemplate, normalizeDayTemplates, templateFromDay } from './day-templates';
+import { lossQuestion } from '@/lib/app/loss-question';
+import {
+  applyDayTemplate,
+  deleteDayTemplateQuestion,
+  deletedDayTemplateNotice,
+  normalizeDayTemplates,
+  stampedAfterDeletion,
+  templateFromDay,
+  withDayTemplateBack,
+} from './day-templates';
 import { daySlotsForLength } from './planner';
 
 describe('Day templates', () => {
@@ -87,5 +96,54 @@ describe('Short templates across devices (studio-extras dayTemplates)', () => {
   it('an old saved list (no edit stamps) still reads as it was', () => {
     const old = [t('a', 1), { id: 'bad' }, t('b', 2)];
     assert.deepEqual(normalizeDayTemplates(old).map(entry => entry.id), ['a', 'b']);
+  });
+});
+
+describe('deleting a template (the delete rule)', () => {
+  const make = (id: string) =>
+    ({ ...templateFromDay({ name: id, slots: daySlotsForLength(2), dayMood: 'everyday' }), id });
+
+  it('Undo puts it back where it was, once', () => {
+    const [a, b, c] = [make('a'), make('b'), make('c')];
+    const after = withDayTemplateBack([a, c], b, 1);
+    assert.deepEqual(after.map(entry => entry.id), ['a', 'b', 'c']);
+    assert.deepEqual(withDayTemplateBack(after, b, 1).map(entry => entry.id), ['a', 'b', 'c']);
+    assert.deepEqual(withDayTemplateBack([], b, 5).map(entry => entry.id), ['b']);
+  });
+
+  it('names the template in the question and the notice', () => {
+    assert.equal(lossQuestion(deleteDayTemplateQuestion('Beach day')).title, 'Delete the template “Beach day”?');
+    assert.equal(deletedDayTemplateNotice('Beach day'), 'Deleted the template “Beach day”');
+  });
+
+  const sync = async () => import('../storage/record-list-sync');
+  const idOf = (entry: Record<string, unknown>) => String(entry.id);
+
+  for (const gap of [0, 5]) {
+    it(`a deleted then restored template survives a merge with the server holding the deletion (Undo ${gap} ms later)`, async () => {
+      const { mergeRecordList, recordListSpec, stampListChanges } = await sync();
+      const [a, b, c] = [make('a'), make('b'), make('c')];
+      const at = 1_000;
+      const deleted = stampListChanges([a, b, c], [a, c], idOf, at);
+      assert.deepEqual(deleted.removed, { b: at });
+      const back = withDayTemplateBack(deleted.entries, b, 1);
+      const restored = stampedAfterDeletion(
+        stampListChanges(deleted.entries, back, idOf, at + gap).entries,
+        'b',
+        deleted.removed.b
+      );
+      // The server already has the deletion (pushed before Undo) and no copy of b.
+      const merged = mergeRecordList(recordListSpec('dayTemplates'), deleted.entries, restored, deleted.removed);
+      assert.deepEqual(merged.map(entry => entry.id).sort(), ['a', 'b', 'c']);
+    });
+  }
+
+  it('restoring a template already in the list changes nothing', async () => {
+    const { stampListChanges } = await sync();
+    const list = [make('a'), { ...make('b'), updatedAt: 50 }, make('c')];
+    const again = stampListChanges(list, withDayTemplateBack(list, list[1]!, 1), idOf, 900);
+    assert.deepEqual(again.entries, list);
+    assert.deepEqual(again.removed, {});
+    assert.deepEqual(stampedAfterDeletion(again.entries, 'b', 10), list);
   });
 });

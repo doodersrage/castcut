@@ -11,6 +11,7 @@ import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 import { uncheckedEntry } from '../gallery/play-checks';
 import { LLM_FALLBACK_REASON_TEXT, type LlmFallbackReason } from '../llm/fallback-tally';
 import { lineSounds, soundLineHeardRight } from './sound-line';
+import { getModelsPath } from '../app/ui-labels';
 
 /** Where "Make it 30 s" stops. */
 export const CLIP_EXTEND_TARGET_SECONDS = 30;
@@ -781,6 +782,66 @@ export function extendFacesNote(faces: ReadonlyArray<number | null> | undefined)
 }
 
 /**
+ * Why a start frame between parts went on without its detail restored (#373): this ComfyUI has
+ * no SeedVR2 model, ComfyUI couldn't be checked for it (the read failed or timed out), or the
+ * restore itself failed. The frame is then sharpened instead, as before.
+ */
+export type ExtendRestoreSkip = 'not-installed' | 'unchecked' | 'failed';
+
+const RESTORE_SKIP_WHY: Record<ExtendRestoreSkip, string> = {
+  'not-installed': 'this ComfyUI has no SeedVR2 model',
+  unchecked: 'ComfyUI couldn’t be checked for the SeedVR2 model',
+  failed: 'the SeedVR2 restore failed',
+};
+
+/**
+ * A job's skipped restores (#373): the first reason, how many part joins were skipped, of how
+ * many went through the restore step. Live answer only: never journaled (storedExtendJob).
+ */
+export type ExtendRestoreReport = {
+  restoreSkipped?: ExtendRestoreSkip;
+  restoreSkippedParts?: number;
+  restoreJoins?: number;
+};
+
+/**
+ * What to do next, after "…sharpened instead" (#380, the owner's words): install SeedVR2 from
+ * Get models — its path built from the menus' own labels (ui-labels.ts), so NoteText makes it a
+ * link — or make it longer again to retry.
+ */
+function restoreSkipNextStep(reason: ExtendRestoreSkip, one = false): string {
+  return reason === 'not-installed'
+    ? `, so the ${one ? 'join' : 'joins'} may look a little softer. To restore detail, install SeedVR2 from ${getModelsPath()}, then make it longer again.`
+    : '. Make it longer again to retry.';
+}
+
+/**
+ * What a longer clip's notice says about its skipped restores (#373), or '' when none was:
+ * "Detail wasn’t restored at 2 of 5 part joins: <why>. Those start frames were sharpened
+ * instead<next step>."
+ */
+export function extendRestoreSkippedNote(job: ExtendRestoreReport): string {
+  const reason: unknown = job.restoreSkipped;
+  if (typeof reason !== 'string' || !Object.hasOwn(RESTORE_SKIP_WHY, reason)) return '';
+  const why = RESTORE_SKIP_WHY[reason as ExtendRestoreSkip];
+  const skipped = job.restoreSkippedParts;
+  const joins = job.restoreJoins;
+  if (
+    typeof skipped === 'number' &&
+    typeof joins === 'number' &&
+    Number.isInteger(skipped) &&
+    Number.isInteger(joins) &&
+    skipped >= 1 &&
+    joins >= skipped
+  ) {
+    // One skipped: "That start frame … so the join may look …" (#380 review).
+    const one = skipped === 1;
+    return `Detail wasn’t restored at ${skipped} of ${joins} part ${joins === 1 ? 'join' : 'joins'}: ${why}. ${one ? 'That start frame was' : 'Those start frames were'} sharpened instead${restoreSkipNextStep(reason as ExtendRestoreSkip, one)}`;
+  }
+  return `Detail between parts wasn’t restored: ${why}. The start frames were sharpened instead${restoreSkipNextStep(reason as ExtendRestoreSkip)}`;
+}
+
+/**
  * The longer clip's keyframe check for its Gallery entry (M12 T3): every part whose keyframe failed
  * all its drafts, or '' (a check that ran and passed — clears an earlier miss when merged).
  */
@@ -1116,6 +1177,15 @@ export type ClipExtendJob = {
    * a toast and the kept clip's Gallery notes. Live answer only: never journaled (storedExtendJob).
    */
   engineFallback?: string;
+  /**
+   * Why a part's start frame went on without its detail restored (#373): SeedVR2 not installed,
+   * ComfyUI couldn't be checked for it, or the restore failed. Once per job, the first reason. Live
+   * answer only: never journaled (storedExtendJob), so no stored job changes shape.
+   */
+  restoreSkipped?: ExtendRestoreSkip;
+  /** How many part joins skipped the restore, of restoreJoins that went through it (#373). Live only. */
+  restoreSkippedParts?: number;
+  restoreJoins?: number;
   error?: string;
 };
 

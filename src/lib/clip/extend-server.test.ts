@@ -305,3 +305,244 @@ describe('Make it 30 s: the parts’ engine when the first clip’s graph can’
     assert.deepEqual(storedExtendJob(job), { id: 'j9', status: 'completed', done: 4, total: 4, url: '/x.mp4' });
   });
 });
+
+describe('a start frame left unrestored is said once per job, with why (#373)', () => {
+  // A flat frame against an unreachable target: always "soft", so the restore is always tried.
+  const soft = { full: 1e12, half: 1e12 };
+  const frame = async () => {
+    const sharp = (await import('sharp')).default;
+    return sharp({ create: { width: 64, height: 48, channels: 3, background: '#808080' } })
+      .png()
+      .toBuffer();
+  };
+  /** A stand-in ComfyUI answering /object_info/UNETLoader with `answer`. */
+  const standIn = async (answer: (response: import('node:http').ServerResponse) => void) => {
+    const { createServer } = await import('node:http');
+    const server = createServer((_request, response) => answer(response));
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    return {
+      base: `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`,
+      close: async () => {
+        server.closeAllConnections();
+        await new Promise<void>(resolve => server.close(() => resolve()));
+      },
+    };
+  };
+
+  it('SeedVR2 not installed: "not-installed"', async () => {
+    const comfy = await standIn(response => {
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        JSON.stringify({ UNETLoader: { input: { required: { unet_name: [['other.safetensors']] } } } })
+      );
+    });
+    try {
+      const { restoreStartFrame, seedVrCheck } = await import('./extend-server');
+      assert.equal(await seedVrCheck(comfy.base), 'missing');
+      assert.deepEqual(await restoreStartFrame(comfy.base, await frame(), soft), {
+        skipped: 'not-installed',
+      });
+    } finally {
+      await comfy.close();
+    }
+  });
+
+  it('the UNETLoader read fails: "unchecked", not "not installed"', async () => {
+    const comfy = await standIn(response => {
+      response.statusCode = 500;
+      response.end('boom');
+    });
+    try {
+      const { restoreStartFrame, seedVrCheck } = await import('./extend-server');
+      assert.equal(await seedVrCheck(comfy.base), 'unchecked');
+      assert.deepEqual(await restoreStartFrame(comfy.base, await frame(), soft), {
+        skipped: 'unchecked',
+      });
+    } finally {
+      await comfy.close();
+    }
+  });
+
+  it('the UNETLoader read times out: "unchecked"', async () => {
+    const held: import('node:http').ServerResponse[] = [];
+    const comfy = await standIn(response => {
+      held.push(response); // never answered
+    });
+    try {
+      const { seedVrCheck } = await import('./extend-server');
+      assert.equal(await seedVrCheck(comfy.base, 300), 'unchecked');
+    } finally {
+      for (const response of held) response.destroy();
+      await comfy.close();
+    }
+  });
+
+  it('the restore run fails or gives nothing back: "failed"', async () => {
+    const { restoreStartFrame } = await import('./extend-server');
+    const check = async () => 'installed' as const;
+    const warn = mock.method(console, 'warn', () => undefined);
+    try {
+      assert.deepEqual(
+        await restoreStartFrame('http://x', await frame(), soft, {
+          check,
+          restore: async () => {
+            throw new Error('upload refused');
+          },
+        }),
+        { skipped: 'failed' }
+      );
+      assert.deepEqual(
+        await restoreStartFrame('http://x', await frame(), soft, { check, restore: async () => null }),
+        { skipped: 'failed' }
+      );
+    } finally {
+      warn.mock.restore();
+    }
+  });
+
+  it('a job stopped through its signal is rethrown, never a failed restore', async () => {
+    const { restoreStartFrame, extendStartFrame } = await import('./extend-server');
+    const { RequestAbandonedError } = await import('../server/request-abort');
+    const deps = {
+      check: async () => 'installed' as const,
+      restore: async (): Promise<Buffer | null> => {
+        throw new RequestAbandonedError('extend-restore');
+      },
+    };
+    await assert.rejects(restoreStartFrame('http://x', await frame(), soft, deps), RequestAbandonedError);
+    const job: { restoreSkipped?: 'not-installed' | 'unchecked' | 'failed' } = {};
+    await assert.rejects(extendStartFrame('http://x', await frame(), soft, job, deps), RequestAbandonedError);
+    assert.equal(job.restoreSkipped, undefined, 'nothing recorded');
+  });
+
+  it('one note per job, not per part: the first reason, said once', async () => {
+    const { extendStartFrame, extendJobNotice, storedExtendJob } = await import('./extend-server');
+    const RESTORED = Buffer.from('restored');
+    const job: import('./extend').ExtendRestoreReport = {};
+    // Five joins: two restored, three skipped (the first one's reason is the one said).
+    const reasons = ['unchecked', 'installed', 'missing', 'installed', 'unchecked'] as const;
+    for (const reason of reasons) {
+      const next = await extendStartFrame('http://x', await frame(), soft, job, {
+        check: async () => reason,
+        restore: async () => RESTORED,
+      });
+      assert.ok(Buffer.isBuffer(next), 'the part goes on with a frame');
+      if (reason === 'installed') assert.equal(next, RESTORED);
+    }
+    assert.equal(job.restoreSkipped, 'unchecked');
+    assert.equal(job.restoreSkippedParts, 3);
+    assert.equal(job.restoreJoins, 5);
+    const done = {
+      id: 'j373',
+      status: 'completed',
+      done: 5,
+      total: 5,
+      url: '/x.mp4',
+      ...job,
+    } as ClipExtendJob;
+    const notice = extendJobNotice(done);
+    assert.equal(notice.tone, 'success');
+    assert.equal(
+      notice.body,
+      'Detail wasn’t restored at 3 of 5 part joins: ComfyUI couldn’t be checked for the SeedVR2 model. Those start frames were sharpened instead. Make it longer again to retry.'
+    );
+    assert.equal(notice.body?.match(/wasn’t restored/g)?.length, 1);
+    // Live answer only: the journal's stored shape doesn't change (no reason, no counts).
+    assert.deepEqual(storedExtendJob(done), {
+      id: 'j373',
+      status: 'completed',
+      done: 5,
+      total: 5,
+      url: '/x.mp4',
+    });
+  });
+
+  it('a frame too large to restore is not a skip, even without SeedVR2', async () => {
+    const { extendStartFrame } = await import('./extend-server');
+    const sharp = (await import('sharp')).default;
+    const large = await sharp({
+      create: { width: 2048, height: 1152, channels: 3, background: '#808080' },
+    })
+      .png()
+      .toBuffer();
+    let checked = 0;
+    const job: import('./extend').ExtendRestoreReport = {};
+    await extendStartFrame('http://x', large, soft, job, {
+      check: async () => {
+        checked += 1;
+        return 'missing';
+      },
+    });
+    assert.equal(job.restoreSkipped, undefined);
+    assert.equal(job.restoreSkippedParts, undefined);
+    assert.equal(checked, 0, 'ComfyUI isn’t asked about a frame it wouldn’t restore');
+  });
+
+  const note = async (restoreSkipped: unknown, restoreSkippedParts?: number, restoreJoins?: number) => {
+    const { extendRestoreSkippedNote } = await import('./extend');
+    return extendRestoreSkippedNote({ restoreSkipped, restoreSkippedParts, restoreJoins } as never);
+  };
+  const links = async (text: string) => {
+    const { noteParts } = await import('../app/setting-links');
+    return noteParts(text).filter(part => part.link);
+  };
+
+  it('no model: says so, and links Get models to install SeedVR2 (#380)', async () => {
+    const said = await note('not-installed', 3, 5);
+    assert.equal(
+      said,
+      'Detail wasn’t restored at 3 of 5 part joins: this ComfyUI has no SeedVR2 model. Those start frames were sharpened instead, so the joins may look a little softer. To restore detail, install SeedVR2 from Settings → ComfyUI → Models → Get models, then make it longer again.'
+    );
+    // Where the note is shown (NoteText), the path is the Get models link.
+    assert.deepEqual(await links(said), [
+      { text: 'Settings → ComfyUI → Models → Get models', link: 'get-models' },
+    ]);
+    // One skipped: that frame, the join (#380 review).
+    assert.equal(
+      await note('not-installed', 1, 1),
+      'Detail wasn’t restored at 1 of 1 part join: this ComfyUI has no SeedVR2 model. That start frame was sharpened instead, so the join may look a little softer. To restore detail, install SeedVR2 from Settings → ComfyUI → Models → Get models, then make it longer again.'
+    );
+    assert.equal(
+      await note('not-installed'),
+      'Detail between parts wasn’t restored: this ComfyUI has no SeedVR2 model. The start frames were sharpened instead, so the joins may look a little softer. To restore detail, install SeedVR2 from Settings → ComfyUI → Models → Get models, then make it longer again.'
+    );
+  });
+
+  it('couldn’t be checked: says so, and to make it longer again (#380)', async () => {
+    const said = await note('unchecked', 2, 4);
+    assert.equal(
+      said,
+      'Detail wasn’t restored at 2 of 4 part joins: ComfyUI couldn’t be checked for the SeedVR2 model. Those start frames were sharpened instead. Make it longer again to retry.'
+    );
+    assert.deepEqual(await links(said), []);
+    assert.equal(
+      await note('unchecked'),
+      'Detail between parts wasn’t restored: ComfyUI couldn’t be checked for the SeedVR2 model. The start frames were sharpened instead. Make it longer again to retry.'
+    );
+  });
+
+  it('restore failed: says so, and to make it longer again (#380)', async () => {
+    const said = await note('failed', 2, 3);
+    assert.equal(
+      said,
+      'Detail wasn’t restored at 2 of 3 part joins: the SeedVR2 restore failed. Those start frames were sharpened instead. Make it longer again to retry.'
+    );
+    // One skipped: that frame (#380 review).
+    assert.equal(
+      await note('failed', 1, 3),
+      'Detail wasn’t restored at 1 of 3 part joins: the SeedVR2 restore failed. That start frame was sharpened instead. Make it longer again to retry.'
+    );
+    assert.deepEqual(await links(said), []);
+    assert.equal(
+      await note('failed'),
+      'Detail between parts wasn’t restored: the SeedVR2 restore failed. The start frames were sharpened instead. Make it longer again to retry.'
+    );
+  });
+
+  it('counts that don’t add up give the reason alone; only its own reasons', async () => {
+    assert.match(await note('failed', 5, 2), /^Detail between parts wasn’t restored/);
+    assert.equal(await note(undefined), '');
+    assert.equal(await note('other'), '');
+    assert.equal(await note('toString', 1, 1), '', 'only its own reasons, not inherited keys');
+  });
+});

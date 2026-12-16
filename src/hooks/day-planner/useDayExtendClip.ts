@@ -15,6 +15,7 @@ import {
   clipExtendProgressNote,
   extendFacesNote,
   extendKeyframeUncheckedNote,
+  extendRestoreSkippedNote,
   startClipExtend,
   waitForClipExtend,
   type ClipExtendRequest,
@@ -118,6 +119,9 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
         // A keyframe a check couldn't look at is not clean: said, whatever page started it.
         const keyframeUnchecked = extendKeyframeUncheckedNote(job.keyframeUnchecked);
         if (keyframeUnchecked) pushAppToast({ text: keyframeUnchecked, tone: 'warning' });
+        // A start frame left unrestored between parts, and why (#373).
+        const restoreSkipped = extendRestoreSkippedNote(job);
+        if (restoreSkipped) pushAppToast({ text: restoreSkipped, tone: 'warning' });
         // A part that never said its line (#240): said, and on its Gallery checks above.
         const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
         if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
