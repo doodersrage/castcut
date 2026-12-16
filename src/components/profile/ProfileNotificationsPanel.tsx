@@ -13,6 +13,7 @@ import {
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { Button } from '@/components/ui/Button';
 import { ToolSection } from '@/components/ui/ToolPageShell';
+import NoteText from '@/components/ui/NoteText';
 
 function NotificationRows({ items, onRead }: { items: AppNotification[]; onRead: () => void }) {
   if (items.length === 0) {
@@ -49,7 +50,9 @@ function NotificationRows({ items, onRead }: { items: AppNotification[]; onRead:
             >
               <p className="font-medium">{item.title}</p>
               {item.body ? (
-                <p className="type-caption mt-0.5 text-[var(--text-muted)]">{item.body}</p>
+                <p className="type-caption mt-0.5 text-[var(--text-muted)]">
+                  <NoteText text={item.body} />
+                </p>
               ) : null}
             </div>
           )}

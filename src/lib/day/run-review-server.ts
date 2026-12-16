@@ -9,7 +9,7 @@ import sharp from 'sharp';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { FaceMatchNoFaceError, measureFaceMatchInComfy } from '@/lib/face/match-server';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
-import { parseLlmRequestOptions, sharedLlmRequestBody } from '@/lib/llm/request-options';
+import { runCheckLlmOptions } from './run-check-llm-server';
 import type { LocationRecord } from '@/lib/location/records';
 import { withLocation } from '@/lib/location/records';
 import type { PictureIo } from '@/lib/media/picture-io';
@@ -112,7 +112,7 @@ export function serverReviewChecks(input: { io: Io; comfyUrl: string }): StillRe
         ...(options.realism ? { realism: true } : {}),
         ...(options.place ? { place: options.place } : {}),
         ...(options.place && options.moment ? { moment: options.moment } : {}),
-        llm: parseLlmRequestOptions(sharedLlmRequestBody(options.shared ?? {})),
+        llm: runCheckLlmOptions(options.shared ?? {}),
       });
     },
     faceMatch: async ({ referenceUrl, imageUrl }) => {
@@ -131,7 +131,7 @@ export function serverReviewChecks(input: { io: Io; comfyUrl: string }): StillRe
         imageDataUrl: imageUrl.startsWith('data:') ? imageUrl : await dataUrlOf(io, imageUrl),
         ...(outfitImageUrl ? { outfitImageDataUrl: await dataUrlOf(io, outfitImageUrl) } : {}),
         context,
-        llm: parseLlmRequestOptions(sharedLlmRequestBody(shared)),
+        llm: runCheckLlmOptions(shared),
       }),
   };
 }

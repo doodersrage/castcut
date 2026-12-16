@@ -214,6 +214,36 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  it('OpenRouter picked (B7): What it did says the checks used the server’s LLM, once; no key kept', async () => {
+    const KEY = 'sk-or-never-kept-1234';
+    const original = globalThis.fetch;
+    const { bundle, deps, patches, saved } = await harness();
+    // As a hand-made bundle might: the page never sends a key (sharedWithoutSecrets).
+    Object.assign(bundle.queue.shared, { sessionLlmProvider: 'openrouter', sessionLlmApiKey: KEY });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      const note = "Checks used the server's LLM, not OpenRouter.";
+      assert.deepEqual(
+        (run?.planNotes ?? []).filter(line => line === note),
+        [note],
+        'said once'
+      );
+      const written = JSON.stringify([saved(), patches]);
+      assert.ok(written.includes(note));
+      assert.ok(!written.includes(KEY), 'no key in the run record or its patches');
+      assert.ok(!/llmApiKey|sessionLlmApiKey/.test(JSON.stringify(run)), 'no key field on the run');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('what the queue changed: on the run’s "queued" line and on the take the page files (#317)', async () => {
     const note =
       'Image 4 still guided the picture, but the prompt can’t refer to it: the edit model here reads 3 pictures.';
@@ -959,6 +989,78 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
       assert.ok(run?.log.some(entry => entry.event === 'resumed' && /lost job-1/.test(entry.detail ?? '')));
     } finally {
       globalThis.fetch = original;
+    }
+  });
+
+  it('a cut from the wide stopped in ComfyUI: the run pauses there, the shot not rendered on its own at once (2026-12-15)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(tool => {
+      // Window is cut from Kitchen's kept take.
+      (tool.run as Record<string, unknown>).masterCuts = {
+        s2: { master: 's1', who: 'lead', shot: 'head' },
+      };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const cuts: string[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        cutFromMaster: async ({ masterUrl }: { masterUrl: string }) => {
+          cuts.push(masterUrl);
+          return { reason: 'scene-master-detail was stopped in ComfyUI.', interrupted: true };
+        },
+      } as never);
+      assert.equal(cuts.length, 1, 'the cut was asked for');
+      assert.equal(run?.state, 'paused');
+      assert.equal(run?.outcomes?.s2, 'failed');
+      assert.match(run?.stopReason ?? '', /^Window’s take failed \(its cut from the wide was stopped in ComfyUI\) — the run stopped there\.$/);
+      // Kitchen's take only: Window was not rendered on its own (on main it was, at once).
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      assert.equal(stills.length, 1);
+      // Its cut is still planned, for Resume.
+      assert.ok(run?.masterCuts?.s2, 'the cut kept for Resume');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a take stopped from the Queue page (Interrupt queue): the run pauses on it, the shot not queued again', async () => {
+    // ComfyUI's history for an interrupted prompt: status_str "error", no outputs (statusMessage
+    // "error"); its jobs API says "cancelled". Either way the take failed — the run records it and
+    // pauses (the owner's rule, 2026-12-15: never the same shot again straight away).
+    for (const statusMessage of ['error', 'cancelled']) {
+      const original = globalThis.fetch;
+      const { bundle, deps, queued } = await harness();
+      globalThis.fetch = deps.fetchImpl;
+      try {
+        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+        const state = serverRunState(bundle as never)!;
+        const run = await runSceneRunOnServer(bundle as never, state, {
+          ...deps,
+          checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+          jobStatus: async (promptId: string) =>
+            promptId === 'job-1'
+              ? { promptId, status: 'error' as const, statusMessage, comfyUrl: COMFY }
+              : {
+                  promptId,
+                  status: 'completed' as const,
+                  comfyUrl: COMFY,
+                  images: [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+                },
+        } as never);
+        assert.equal(run?.state, 'paused', statusMessage);
+        assert.equal(run?.outcomes?.s1, 'failed');
+        assert.match(run?.stopReason ?? '', /^Kitchen’s take failed \(.+\) — the run stopped there\.$/);
+        // Kitchen's one take, and Window's queued ahead before it failed — Kitchen never again.
+        const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+        assert.equal(stills.length, 2, statusMessage);
+        assert.equal(run?.attempts?.s1 ?? 1, 1);
+      } finally {
+        globalThis.fetch = original;
+      }
     }
   });
 
@@ -1979,7 +2081,7 @@ describe('a covered moment cut from its wide on a server run (Cover this moment)
         },
       } as never);
       assert.equal(run?.state, 'done');
-      assert.deepEqual(asked, [{ masterUrl: '/wide.png', cut: { who: 'lead', shot: 'head' } }]);
+      assert.deepEqual(asked, [{ masterUrl: '/wide.png', cut: { who: 'lead', shot: 'head' }, shot: 'Window' }]);
       assert.equal(queued.length, 0, 'no still rendered');
       const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
       const kept = s2.takes.find(take => take.id === s2.keptTakeId);
@@ -3172,6 +3274,67 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     assert.ok(
       run?.log.some(entry => /take 1 failed \(out of nodes\) — take 2 stands/.test(entry.detail ?? ''))
     );
+  });
+
+  /** Take 1 stopped from the Queue page: ComfyUI's history says "error", with no picture. */
+  const interruptedFirst = async (promptId: string) =>
+    promptId === 'job-1'
+      ? { promptId, status: 'error' as const, statusMessage: 'error', comfyUrl: COMFY }
+      : {
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        };
+
+  it('one take interrupted, the other passes: that one stands, the shot not rendered again', async () => {
+    const gated: string[] = [];
+    const { run, state } = await twoTakesRun(undefined, () => ({
+      jobStatus: interruptedFirst,
+      adultGate: async (input: { imageUrl: string }) => {
+        gated.push(jobOf(input.imageUrl));
+        return pass;
+      },
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    assert.equal(run?.state, 'done');
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.equal(kitchen.keptTakeId, 'job-2');
+    assert.equal(run?.attempts?.s1, 1, 'not rendered again');
+    assert.equal(run?.pairTakes?.s1, 1, 'one pair');
+    assert.deepEqual(gated, ['job-2'], 'only take 2 (the next shot is Everyday)');
+  });
+
+  it('one take interrupted, the other withheld: flagged, held, and the run pauses — never both rendered again at once (2026-12-15)', async () => {
+    const gated: string[] = [];
+    const { run, state, sent } = await twoTakesRun(undefined, () => ({
+      jobStatus: interruptedFirst,
+      adultGate: async (input: { imageUrl: string }) => {
+        gated.push(jobOf(input.imageUrl));
+        return jobOf(input.imageUrl) === 'job-2' ? requeue : pass;
+      },
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    // On main the pair was rendered again straight away (a third and fourth take of Kitchen).
+    assert.deepEqual(gated, ['job-2'], 'only take 2 — no redo pair');
+    assert.equal(run?.attempts?.s1, 1, 'not rendered again');
+    assert.equal(run?.pairTakes?.s1, 1, 'one pair');
+    assert.equal(run?.outcomes?.s1, 'failed');
+    assert.match(
+      run?.flagged?.s1 ?? '',
+      /^neither take could be shown — take 1 failed \(error\); take 2 withheld/
+    );
+    assert.equal(run?.state, 'paused', 'stopped there, as a failed take does');
+    assert.match(
+      run?.stopReason ?? '',
+      /^Kitchen’s take failed \(take 1 failed \(error\); take 2 withheld .*\) — the run stopped there\.$/
+    );
+    assert.equal(run?.outcomes?.s2, undefined, 'the next shot not made');
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.equal(kitchen.keptTakeId, undefined, 'no take kept');
+    assert.equal(sent.find(take => take.promptId === 'job-2')?.adultCheck?.state, 'withheld');
+    // The withheld take's line is kept for Resume.
+    assert.equal(state.gateRedo?.s1, 'age');
   });
 
   it('a redo is one take, ranked with all of the Shot’s takes; the best of them is kept', async () => {

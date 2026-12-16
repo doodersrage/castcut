@@ -32,7 +32,7 @@ which version (_Missing_, _Installed v1.4.0_, _Outdated_), and offers one way to
   wget, Windows PowerShell (incl. the portable build), git, comfy-cli and Docker. Then restart
   ComfyUI and click **Check again**.
 
-The Best of two switch on Short and the Play checks list in Settings link to the card when the
+The Best of two switch on Short and the Checks list in Settings link to the card when the
 pack is missing.
 
 ### When ComfyUI-Manager says no

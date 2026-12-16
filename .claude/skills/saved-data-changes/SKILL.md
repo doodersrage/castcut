@@ -17,6 +17,15 @@ backward-compatible, reversible changes, and no destructive migration without un
 - **Browser values**: `readBrowserValue` / `writeBrowserValue` (`src/lib/storage/browser-storage.ts`),
   under keys like `film-wide-stills`. Some have their own server store, e.g. scripts in
   `scene-script-store-client.ts` and `src/lib/sqlite/scene-scripts.ts`.
+- **Adding or renaming a browser key** (the app's store, raw `localStorage`, `sessionStorage` or
+  a cookie): add it to `src/lib/storage/browser-keys.json` with its `store`, `class`, `syncs`,
+  `owner` and a one-line `why`. User data is `synced`: put it on `DURABLE_BROWSER_SYNC_KEYS` and
+  have a sync namespace collect it (`collectStudioExtras()` or a registered section), and
+  `syncs` names that namespace. Anything else is `view`, `cache`, `device` or `tab`, and its
+  `why` says why nobody would miss it on another device. An old name you only read once becomes
+  `legacy`. `npm run lint` (`scripts/check-browser-storage-keys.mjs`) fails on an unlisted or
+  stale key, and `src/lib/storage/browser-keys.test.ts` writes every `synced` key and checks
+  it shows up in the push; a new shape it can't guess gets a fixture there.
 - **Cast records**: `src/lib/character/os.ts` (e.g. `CastVoice`).
 
 ## Rules

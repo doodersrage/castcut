@@ -36,7 +36,18 @@ describe('renaming a menu label renames the note’s directions with it', () => 
     assert.equal(SETTINGS_TABS.find(tab => tab.id === 'comfyui')?.label, 'ComfyUI X');
     assert.equal(links.find(link => link.href === '/day')?.label, 'Short X');
     assert.equal(links.find(link => link.href === '/scene')?.label, 'Shot X');
+    assert.equal(SETTINGS_TABS.find(tab => tab.id === 'overview')?.label, 'Overview X');
+    assert.match(menus.checksList, />Checks X<\/p>/);
+    const { buildSettingsSearchEntries } = await import('../settings/search-index');
+    assert.equal(
+      buildSettingsSearchEntries().find(item => item.id === 'play-checks')?.label,
+      'Checks X readiness'
+    );
     // The notes.
+    assert.ok(
+      notes.codeformer.includes('needs the ReActor node pack: Settings X → Overview X → Checks X)'),
+      notes.codeformer
+    );
     assert.ok(
       notes.qwen21.includes(
         '“Pick the best engine per pose X” hands this pose to Rapid. To keep Qwen-Image 2.1, turn it off on the Short X or Shot X page, under Quality X → Advanced X → Checks X.'
@@ -47,8 +58,18 @@ describe('renaming a menu label renames the note’s directions with it', () => 
       notes.fiboNoTurbo.includes('go to Settings X → ComfyUI X → Models X → Get models X and choose'),
       notes.fiboNoTurbo
     );
+    assert.ok(
+      notes.extendRestore.includes(
+        'install SeedVR2 from Settings X → ComfyUI X → Models X → Get models X, then make it longer again.'
+      ),
+      notes.extendRestore
+    );
     // The links in the notes (NoteText) follow the new words.
     const { noteParts } = await import('./setting-links');
+    assert.deepEqual(
+      noteParts(notes.extendRestore).filter(part => part.link),
+      [{ text: 'Settings X → ComfyUI X → Models X → Get models X', link: 'get-models' }]
+    );
     assert.deepEqual(
       noteParts(notes.fiboNoTurbo).filter(part => part.link),
       [

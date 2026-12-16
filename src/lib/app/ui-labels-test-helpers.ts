@@ -32,6 +32,13 @@ export async function renderedMenus() {
         model: 'qwen-image-edit-2511',
       })
     ),
+    checksList: text(
+      await render('@/components/play/PlayChecksReadinessRows', {
+        readiness: null,
+        checking: false,
+        onRecheck: () => {},
+      })
+    ),
     modelsPanel: text(
       await render('@/components/settings/panels/SettingsModelAssetsPanel', {
         setStatus: () => {},
@@ -41,9 +48,13 @@ export async function renderedMenus() {
   };
 }
 
-/** The notes that give directions: the per-pose hand-off (2.1, and Fibo without Turbo). */
+/**
+ * The notes that give directions: the per-pose hand-off (2.1, and Fibo without Turbo), and a
+ * longer clip whose detail wasn't restored because SeedVR2 isn't installed (#380).
+ */
 export async function directionNotes() {
   const { qwenImage21HandOffNote } = await import('../comfyui/client');
+  const { extendRestoreSkippedNote } = await import('../clip/extend');
   const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
   const duo = {
     '4': {
@@ -65,8 +76,16 @@ export async function directionNotes() {
     '906': { class_type: 'EmptySD3LatentImage', inputs: { width: 960, height: 1280 } },
   };
   const handedOff = convertQwenEditWorkflowToImage21(duo).workflow;
+  const { COMFY_ASSET_CATALOG } = await import('../comfyui/comfy-asset-catalog');
   return {
+    codeformer:
+      COMFY_ASSET_CATALOG.find(asset => asset.id === 'codeformer-face-restore')?.notes ?? '',
     qwen21: qwenImage21HandOffNote(handedOff, {}) ?? '',
     fiboNoTurbo: qwenImage21HandOffNote(handedOff, { fibo2: true }, false) ?? '',
+    extendRestore: extendRestoreSkippedNote({
+      restoreSkipped: 'not-installed',
+      restoreSkippedParts: 3,
+      restoreJoins: 5,
+    }),
   };
 }

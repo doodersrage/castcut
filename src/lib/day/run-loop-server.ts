@@ -16,6 +16,7 @@
  * (run-review-server.ts). Stills only for now: no Animate (an episode run's clips stay the
  * page's).
  */
+import { runCheckLlmNote } from './run-check-llm-server';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -341,7 +342,15 @@ export type ServerRunDeps = ServerTakeDeps & {
   cutFromMaster?: (input: {
     masterUrl: string;
     cut: { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'head' };
-  }) => Promise<{ imageUrl?: string; reason?: string; noDetail?: boolean }>;
+    /** The shot's name (the Queue page's Interrupt question names its cut's jobs by it). */
+    shot?: string;
+  }) => Promise<{
+    imageUrl?: string;
+    reason?: string;
+    noDetail?: boolean;
+    /** Stopped in ComfyUI (Interrupt queue): the run pauses there, the shot not rendered at once. */
+    interrupted?: boolean;
+  }>;
   /** Does the clip say its line (or nothing): ClipHearing as the page reads it. */
   hearClip?: (kept: KeptClip, line: string, partner: boolean) => Promise<ClipHearingVerdict>;
   /** Does the clip stay on its shot (`{ unchecked: why }`: it couldn't be looked at). */
@@ -633,6 +642,14 @@ function anotherStartState(bundle: RunBundle, saved: unknown): ServerRunState | 
     fresh.sceneTool = { ...fresh.sceneTool, run: rest };
   }
   const old = saved as Partial<ServerRunState>;
+  // The earlier start's still prompts (audit A6): "Animate the kept takes" animates takes it made,
+  // and a clip's engine and words are read from its still's prompt — as the page reads it from
+  // the Gallery. Without them an adult two-person still went to LTX instead of WAN, and a clothed
+  // solo, close-up or talking take lost its prompt-based choice.
+  if (old.takePrompts && typeof old.takePrompts === 'object') {
+    const prompts = stringMapOf(old.takePrompts);
+    if (Object.keys(prompts).length) fresh.takePrompts = prompts;
+  }
   const queue = normalizeRunRecheckQueue(old.recheck);
   if (Object.keys(queue).length) {
     fresh.recheck = queue;
@@ -1531,6 +1548,13 @@ export async function runSceneRunOnServer(
   }
   // It re-reads each Scene as saved (3b): What it did leaves your kept take's clip to it.
   if (deps.savedScenes && !runOf()!.readsSaved) setRun({ ...runOf()!, readsSaved: true });
+  // A hosted LLM picked in Settings: its checks asked the server's LLM (run-check-llm-server.ts).
+  // Said once in What it did — the provider's name only.
+  const checkLlmNote = runCheckLlmNote(bundle.queue?.shared);
+  if (checkLlmNote && !(runOf()!.planNotes ?? []).includes(checkLlmNote)) {
+    const latest = runOf()!;
+    setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), checkLlmNote] });
+  }
   // How every line is said, asked before the first take: ComfyUI is idle now, so the LLM has
   // room; asked per clip mid-run, its load failed beside ComfyUI's models (2026-12-06).
   if (deps.prepareDeliveries && !state.deliveries) {
@@ -1714,12 +1738,18 @@ export async function runSceneRunOnServer(
             .cutFromMaster({
               masterUrl: masterTake.imageUrl,
               cut: { who: cutPlan.who, shot: cutPlan.shot },
+              shot: scene.name,
             })
             .catch(
               error =>
                 ({
                   reason: error instanceof Error ? error.message : 'the cut failed',
-                }) as { imageUrl?: string; reason?: string; noDetail?: boolean }
+                }) as {
+                  imageUrl?: string;
+                  reason?: string;
+                  noDetail?: boolean;
+                  interrupted?: boolean;
+                }
             )
         : { reason: 'its wide has no kept take' };
       const { [sceneId]: _done, ...cutsLeft } = runOf()!.masterCuts ?? {};
@@ -1773,6 +1803,19 @@ export async function runSceneRunOnServer(
           await animateKept(sceneId, scene.name);
         }
         continue;
+      }
+      if (tried.interrupted) {
+        // Stopped in ComfyUI (Interrupt queue): as a stopped take — the shot failed and the run
+        // pauses there, its cut still planned for Resume; never rendered on its own at once
+        // (the owner's rule, 2026-12-15).
+        const why = 'its cut from the wide was stopped in ComfyUI';
+        setRun({
+          ...withRunOutcome(runOf()!, sceneId, 'failed', `${scene.name}: ${why}`, now()),
+          state: 'paused',
+          stopReason: `${scene.name}’s take failed (${why}) — the run stopped there.`,
+        });
+        emit({ scene: sceneOf(sceneId) });
+        return runOf()!;
       }
       const why = tried.noDetail
         ? 'its wide has no Qwen-Image 2.1 settings to give a cut its detail back (a plain cut is softer)'
@@ -2364,7 +2407,12 @@ export async function runSceneRunOnServer(
         // needs), then on To check — the run carries on with the next shot.
         const first = withheld[0]!;
         const redone = Boolean(pairGateRedo);
-        if (first.decision.verdict === 'requeue' && !redone) {
+        // One of the pair failed in ComfyUI — any failure: stopped from the Queue page, out of
+        // memory, timed out. The shot isn't rendered again at once (the owner's rule,
+        // 2026-12-15): flagged, its withheld take kept held and not kept, and the run pauses
+        // there as for a failed take; Resume renders it again (with the withheld take's line).
+        const oneFailed = both.some(entry => entry.kind === 'failed');
+        if (first.decision.verdict === 'requeue' && !redone && !oneFailed) {
           state.gateRedo = { ...(state.gateRedo ?? {}), [sceneId]: first.cause };
           state.pairRedo = { ...(state.pairRedo ?? {}), [sceneId]: true };
           setRun(
@@ -2376,29 +2424,43 @@ export async function runSceneRunOnServer(
             )
           );
         } else {
+          // The withheld take's line is kept for Resume (gateRedo survives a pause, as a server
+          // run's state); one already redone, or a take withheld for good, has none.
           const { [sceneId]: _done, ...rest } = state.gateRedo ?? {};
-          state.gateRedo = rest;
+          state.gateRedo =
+            oneFailed && first.decision.verdict === 'requeue' && !redone
+              ? { ...rest, [sceneId]: first.cause }
+              : rest;
           const failedRun = runOf()!;
-          const flag = `neither take could be shown — ${both.map(entry => `${label(entry)} ${why(entry)}`).join('; ')}`;
-          setRun(
-            withRunOutcome(
-              withRunLog(
-                {
-                  ...failedRun,
-                  attempts: {
-                    ...(failedRun.attempts ?? {}),
-                    [sceneId]: (failedRun.attempts?.[sceneId] ?? 0) + 1,
-                  },
-                  flagged: { ...(failedRun.flagged ?? {}), [sceneId]: flag },
+          const reasons = both.map(entry => `${label(entry)} ${why(entry)}`).join('; ');
+          const flag = `neither take could be shown — ${reasons}`;
+          const flaggedRun = withRunOutcome(
+            withRunLog(
+              {
+                ...failedRun,
+                attempts: {
+                  ...(failedRun.attempts ?? {}),
+                  [sceneId]: (failedRun.attempts?.[sceneId] ?? 0) + 1,
                 },
-                { at: now(), sceneId, event: 'flagged', detail: `${scene.name}: ${flag}` }
-              ),
-              sceneId,
-              'failed',
-              `${scene.name}: ${flag}`,
-              now()
-            )
+                flagged: { ...(failedRun.flagged ?? {}), [sceneId]: flag },
+              },
+              { at: now(), sceneId, event: 'flagged', detail: `${scene.name}: ${flag}` }
+            ),
+            sceneId,
+            'failed',
+            `${scene.name}: ${flag}`,
+            now()
           );
+          if (oneFailed) {
+            setRun({
+              ...flaggedRun,
+              state: 'paused',
+              stopReason: `${scene.name}’s take failed (${reasons}) — the run stopped there.`,
+            });
+            emit({ scene: sceneOf(sceneId), takes: pairTakes });
+            return runOf()!;
+          }
+          setRun(flaggedRun);
         }
         emit({ scene: sceneOf(sceneId), takes: pairTakes });
         continue;
