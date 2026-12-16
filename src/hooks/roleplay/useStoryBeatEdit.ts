@@ -385,6 +385,8 @@ export function useStoryBeatEdit({
         // A part that never said its line (#240): said, and on its Gallery checks above.
         const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
         if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
+        // A last frame that couldn't be looked at (#417): what the parts were made for, and why.
+        if (job.shotUnread?.trim()) pushAppToast({ text: job.shotUnread.trim(), tone: 'warning' });
         const kept = await keepClipInGallery({
           url: job.url!,
           kind: 'extend',

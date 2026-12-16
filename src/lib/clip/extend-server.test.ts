@@ -189,3 +189,56 @@ describe('the Extend restore check reads ComfyUI with a time limit (#367)', () =
     }
   });
 });
+
+describe('Make it 30 s: a last frame the vision model couldn’t look at is said (#417)', () => {
+  it('a failed look gives why, never a quiet empty answer', async () => {
+    const saved = { url: process.env.LLM_API_BASE_URL, model: process.env.LLM_VISION_MODEL };
+    process.env.LLM_API_BASE_URL = 'http://127.0.0.1:1/v1';
+    try {
+      const { describeShot } = await import('./extend-server');
+      const shot = await describeShot(Buffer.from('not a picture'));
+      assert.deepEqual(shot.held, []);
+      assert.equal(typeof shot.unread, 'string', 'why it couldn’t look');
+    } finally {
+      for (const [key, value] of [
+        ['LLM_API_BASE_URL', saved.url],
+        ['LLM_VISION_MODEL', saved.model],
+      ] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  it('one person when nothing says otherwise; two when the lines give a part to a partner', async () => {
+    const { shotForParts } = await import('./extend-server');
+    const one = shotForParts({ held: [], unread: 'off' }, {});
+    assert.equal(one.shot.people, undefined);
+    assert.equal(
+      one.unreadLine,
+      'The clip’s last frame couldn’t be looked at (the LLM is off), so the added parts were made as for one person, and anything held in it may not stay in hand.'
+    );
+    const two = shotForParts({ held: [], unread: 'timeout' }, { speakers: ['lead', 'partner'] });
+    assert.equal(two.shot.people, 2);
+    assert.equal(
+      two.unreadLine,
+      'The clip’s last frame couldn’t be looked at (the LLM timed out), so the added parts were made for two people because the lines give a part to a partner, and anything held in it may not stay in hand.'
+    );
+    // Looked at: nothing said, the vision answer stands (a partner's line doesn't override it).
+    const seen = shotForParts({ held: ['a mug'], people: 2 }, {});
+    assert.deepEqual(seen, { shot: { held: ['a mug'], people: 2 } });
+  });
+
+  it('said in the notice; never journaled', async () => {
+    const { extendJobNotice, storedExtendJob } = await import('./extend-server');
+    const shotUnread =
+      'The clip’s last frame couldn’t be looked at (the LLM is off), so the added parts were made as for one person, and anything held in it may not stay in hand.';
+    const job = { id: 'j4', status: 'completed' as const, done: 2, total: 2, url: '/x.mp4', shotUnread };
+    assert.deepEqual(extendJobNotice(job), {
+      title: 'Your longer clip is ready',
+      body: shotUnread,
+      tone: 'success',
+    });
+    assert.deepEqual(storedExtendJob(job), { id: 'j4', status: 'completed', done: 2, total: 2, url: '/x.mp4' });
+  });
+});

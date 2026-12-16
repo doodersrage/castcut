@@ -1110,6 +1110,12 @@ export type ClipExtendJob = {
    * notice, never passed. Live answer only: never journaled (storedExtendJob).
    */
   linesUnheard?: string[];
+  /**
+   * The clip's last frame couldn't be looked at (#417): what the parts were made for (one person,
+   * or two when the lines name a partner) and why, in words. Said in the notice and a toast. Live
+   * answer only: never journaled (storedExtendJob).
+   */
+  shotUnread?: string;
   error?: string;
 };
 
