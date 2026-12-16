@@ -904,6 +904,14 @@
       "why": "Last run patch this browser saw, per run"
     },
     {
+      "prefix": "castcut-review-sheet:",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/checks/review-sheet.ts",
+      "why": "A reviewer's answers on a local review-set sheet (#111), not the app; Done sends them as one line"
+    },
+    {
       "prefix": "castcut-run-end-said:",
       "store": "local",
       "class": "device",

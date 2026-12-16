@@ -23,6 +23,8 @@ const RAW_WRITERS: Record<string, readonly string[]> = {
   ],
   'src/hooks/usePlateCheck.ts': ['plate-check-v1'],
   'src/lib/checks/reference-check-client.ts': ['castcut-reference-checks-v1'],
+  // A standalone page opened from disk (#111): its script is in a template string.
+  'src/lib/checks/review-sheet.ts': ['castcut-review-sheet:'],
   'src/lib/app/server-notices-client.ts': [
     'castcut-server-notice-seq-v1',
     'castcut-server-notice-said-v1',

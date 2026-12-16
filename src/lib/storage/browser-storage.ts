@@ -120,7 +120,12 @@ export const RAW_LOCALSTORAGE_KEYS = new Set([
 ]);
 
 /** Families of raw localStorage keys (one key per run). */
-const RAW_LOCALSTORAGE_PREFIXES = ['castcut-server-run-seq:', 'castcut-run-end-said:'] as const;
+const RAW_LOCALSTORAGE_PREFIXES = [
+  'castcut-server-run-seq:',
+  'castcut-run-end-said:',
+  // The review-set sheet (checks/review-sheet.ts): a page opened from disk, never the app's origin.
+  'castcut-review-sheet:',
+] as const;
 
 export function isRawLocalStorageKey(key: string): boolean {
   return (
