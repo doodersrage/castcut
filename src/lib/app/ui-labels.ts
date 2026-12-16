@@ -18,6 +18,12 @@ export const UI_LABELS = {
   shortPage: 'Short',
   /** The Shot page in the app nav (/scene). */
   shotPage: 'Shot',
+  /** The Film page in the app nav (/play). */
+  filmPage: 'Film',
+  /** The Outfit page in the app nav (/fitting). */
+  outfitPage: 'Outfit',
+  /** The Story page in the app nav (/story). */
+  storyPage: 'Story',
   /** The plan bar's Quality group (DayPlanBar). */
   planQuality: 'Quality',
   /** The plan bar's Advanced drawer toggle (DayPlanBar). */

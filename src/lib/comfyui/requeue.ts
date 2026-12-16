@@ -808,7 +808,7 @@ export async function requeueRefineFromGalleryEntry(
       })()
     : appendPortraitRefineNegative(entry.negativePrompt, entry.prompt);
 
-  const queued = await getEngineAdapter().postPrompt({
+  const queued = await getEngineAdapter(entry.tool).postPrompt({
     prompt: refinePrompt,
     negativePrompt: refineNegative,
     model,

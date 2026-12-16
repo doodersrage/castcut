@@ -74,7 +74,8 @@ export function usePromptResultComfyUiPreviewTracker(config: PromptResultActions
   const trackComfyUiJob = useCallback(
     (input: TrackComfyUiJobInput, showPreview = true) => {
       const generation = previewGenerationRef.current;
-      const engineId = input.engineId ?? getEngineAdapter(input.tool ?? config.tool).id;
+      // The page's tool decides the engine (play-tools.ts), not the job's queue tool (a Short clip is "video").
+      const engineId = input.engineId ?? getEngineAdapter(config.tool).id;
       const galleryEntry = registerComfyGalleryJob({
         promptId: input.promptId,
         prompt: input.prompt,

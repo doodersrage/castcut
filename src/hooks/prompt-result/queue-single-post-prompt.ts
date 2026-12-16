@@ -17,7 +17,8 @@ import {
 } from '@/lib/engine/settings';
 import { workshopCropToApi } from '@/lib/engine/diffusers-defaults';
 import { formatDiffusersQueueRouting } from '@/lib/engine/diffusers-workflow-support';
-import { comfyOnlyTakeNote } from '@/lib/engine/play-tools';
+import { comfyOnlyStatusNote, comfyOnlyTakeNote } from '@/lib/engine/play-tools';
+import { rememberQueueNotes } from '@/lib/queue/queue-notes';
 import { toastQueueOutcome } from '@/lib/app/toast';
 import { joinQueueStatusNotes } from '@/lib/queue/status-notes';
 import { dispatchWebhook } from '@/lib/settings/webhook-settings';
@@ -135,8 +136,13 @@ export async function postQueueSinglePrompt(input: {
 
     const actualEngineId: EngineId = parseEngineId(queued.engineId) ?? engineAdapter.id;
     if (queued.queueNotes?.length) options?.onQueueNotes?.(queued.queueNotes);
-    // The engine setting isn't ComfyUI, but this page's takes render there (engine/play-tools.ts).
-    const comfyOnly = comfyOnlyTakeNote(input.pageTool, engineSettings.engine);
+    // The engine setting isn't ComfyUI, but this page's takes render there (engine/play-tools.ts):
+    // the status line says so, and the take keeps the longer note with the queue's own.
+    const comfyOnly = comfyOnlyStatusNote(input.pageTool, engineSettings.engine);
+    const comfyOnlyTake = comfyOnlyTakeNote(input.pageTool, engineSettings.engine);
+    if (comfyOnlyTake) {
+      rememberQueueNotes(queued.promptId, [...(queued.queueNotes ?? []), comfyOnlyTake]);
+    }
     const routing = formatDiffusersQueueRouting({
       preferredEngineId: engineAdapter.id,
       actualEngineId,
@@ -152,7 +158,6 @@ export async function postQueueSinglePrompt(input: {
           queueModel !== configModel ? `as ${queueModel}` : null,
           queued.workflowSource ? `workflow: ${queued.workflowSource}` : null,
           routing.statusNote,
-          comfyOnly,
           negativePrompt ? 'with negative' : null,
           ...(queued.queueNotes ?? []),
           options?.identityLock && cloudEngine
@@ -192,8 +197,8 @@ export async function postQueueSinglePrompt(input: {
       status: 'pending',
       statusMessage: [
         `Submitted to ${engineDisplayName(actualEngineId)}`,
-        routing.statusNote,
         comfyOnly,
+        routing.statusNote,
       ]
         .filter(Boolean)
         .join(' · '),

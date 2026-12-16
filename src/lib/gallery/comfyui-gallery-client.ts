@@ -372,7 +372,8 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
     sessionEmbeddingTokens: input.sessionEmbeddingTokens,
     projectId: input.projectId,
     comfyUrl: input.comfyUrl,
-    engineId: input.engineId ?? getEngineAdapter().id,
+    // The engine this tool renders on (engine/play-tools.ts): a Short take polls ComfyUI.
+    engineId: input.engineId ?? getEngineAdapter(input.tool).id,
     clientId: input.clientId,
     status: 'pending',
     statusMessage: 'Queued',
@@ -995,7 +996,9 @@ export async function pollComfyGalleryJob(
   options?: PollComfyGalleryJobOptions
 ): Promise<ComfyGalleryEntry | null> {
   const galleryEntry = loadComfyGallery().find(entry => entry.promptId === promptId);
-  const engine = getEngineAdapterById(galleryEntry?.engineId ?? getEngineAdapter().id);
+  const engine = getEngineAdapterById(
+    galleryEntry?.engineId ?? getEngineAdapter(galleryEntry?.tool).id
+  );
   const comfyUrl = resolveComfyUrlForJob(promptId, options?.comfyUrl);
   const maxAttempts = options?.maxAttempts ?? DEFAULT_MAX_POLL_ATTEMPTS;
   const intervalMs = options?.intervalMs ?? DEFAULT_POLL_INTERVAL_MS;

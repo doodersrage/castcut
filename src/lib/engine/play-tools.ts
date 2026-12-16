@@ -32,11 +32,31 @@ export function engineSettingPath(): string {
   return [UI_LABELS.settings, UI_LABELS.settingsComfyUiTab, UI_LABELS.engineSection].join(' → ');
 }
 
+/** The pages that render on ComfyUI only: "Short, Shot, Film, Outfit and Story". */
+export function comfyOnlyPages(): string {
+  const { shortPage, shotPage, filmPage, outfitPage, storyPage } = UI_LABELS;
+  return `${[shortPage, shotPage, filmPage, outfitPage].join(', ')} and ${storyPage}`;
+}
+
+/** Is this a ComfyUI-only tool's take with the engine setting on something else? */
+function settingDiffers(tool: string | null | undefined, engine: unknown): boolean {
+  return rendersOnComfyUiOnly(tool) && normalizeEngineId(engine) !== 'comfyui';
+}
+
 /**
- * A take's one line when the engine setting isn't ComfyUI (queue-single-post-prompt.ts, beside
- * formatDiffusersQueueRouting's): it rendered on ComfyUI, and what the setting is for.
+ * The take's note (its Gallery entry) when the engine setting isn't ComfyUI: where it was made,
+ * and what the setting is for.
  */
 export function comfyOnlyTakeNote(tool: string | null | undefined, engine: unknown): string | null {
-  if (!rendersOnComfyUiOnly(tool) || normalizeEngineId(engine) === 'comfyui') return null;
-  return `Rendered on ComfyUI, as Film, Short, Outfit and Story always are: ${engineSettingPath()} applies to Generate, Video and Compose.`;
+  if (!settingDiffers(tool, engine)) return null;
+  return `Made on ComfyUI. ${comfyOnlyPages()} always are; ${engineSettingPath()} changes only Generate, Video and Compose.`;
+}
+
+/** The status line's part, after "Submitted to ComfyUI ·", in the same case. */
+export function comfyOnlyStatusNote(
+  tool: string | null | undefined,
+  engine: unknown
+): string | null {
+  if (!settingDiffers(tool, engine)) return null;
+  return `${comfyOnlyPages()} always use ComfyUI`;
 }
