@@ -14,9 +14,13 @@ import { directionNotes, renderedMenus } from './ui-labels-test-helpers';
 
 describe('a note’s directions are the menus’ own labels', () => {
   it('each step a note names is what its menu renders', async () => {
-    const { UI_LABELS, bestEngineSwitchPath, bestEngineSwitchPages, getModelsPath } = await import(
-      './ui-labels'
-    );
+    const {
+      UI_LABELS,
+      bestEngineSwitchPath,
+      bestEngineSwitchPages,
+      checksSectionPath,
+      getModelsPath,
+    } = await import('./ui-labels');
     const menus = await renderedMenus();
     const notes = await directionNotes();
     // The per-pose switch: its page, the plan bar's Quality and Advanced, the drawer's Checks row.
@@ -37,7 +41,16 @@ describe('a note’s directions are the menus’ own labels', () => {
     assert.equal(SETTINGS_TABS.find(tab => tab.id === 'comfyui')?.label, UI_LABELS.settingsComfyUiTab);
     assert.match(menus.modelsPanel, new RegExp(`>${UI_LABELS.modelsSection}<`));
     assert.ok(menus.modelsPanel.includes(UI_LABELS.getModels));
-    // And the words themselves (the owner-approved sentences).
+    // The checks list (once "Play checks"): its Settings tab, its heading, the palette's entry.
+    assert.ok(notes.codeformer.includes(`needs the ReActor node pack: ${checksSectionPath()})`));
+    assert.equal(SETTINGS_TABS.find(tab => tab.id === 'overview')?.label, UI_LABELS.settingsOverviewTab);
+    assert.match(menus.checksList, new RegExp(`>${UI_LABELS.checksSection}</p>`));
+    const { buildSettingsSearchEntries } = await import('../settings/search-index');
+    const entry = buildSettingsSearchEntries().find(item => item.id === 'play-checks');
+    assert.equal(entry?.label, `${UI_LABELS.checksSection} readiness`);
+    // And the words themselves (the owner-approved sentences and names).
+    assert.equal(checksSectionPath(), 'Settings → Overview → Checks');
+    assert.ok(!menus.checksList.includes('Play checks'));
     assert.equal(getModelsPath(), 'Settings → ComfyUI → Models → Get models');
     assert.equal(bestEngineSwitchPath(), 'Quality → Advanced → Checks');
     assert.equal(bestEngineSwitchPages(), 'Short or Shot page');

@@ -24,6 +24,10 @@ export const UI_LABELS = {
   advancedChecks: 'Checks',
   /** The per-pose engine switch in that row (DayAdvancedDrawer). */
   bestEnginePerPose: 'Pick the best engine per pose',
+  /** Settings' Overview tab (settings/nav.ts). */
+  settingsOverviewTab: 'Overview',
+  /** The checks' readiness list on that tab (PlayChecksReadinessRows; was "Play checks"). */
+  checksSection: 'Checks',
 };
 
 /** Where the per-pose switch is, from the Short or Shot page: "Quality → Advanced → Checks". */
@@ -44,4 +48,9 @@ export function getModelsPath(): string {
     UI_LABELS.modelsSection,
     UI_LABELS.getModels,
   ].join(' → ');
+}
+
+/** Where the checks' readiness list is: "Settings → Overview → Checks". */
+export function checksSectionPath(): string {
+  return [UI_LABELS.settings, UI_LABELS.settingsOverviewTab, UI_LABELS.checksSection].join(' → ');
 }

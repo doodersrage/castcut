@@ -47,6 +47,25 @@ describe('retired words in the docs', () => {
     );
   });
 
+  it('finds Play checks, now Checks in Settings', () => {
+    const hits = findRetiredWords(
+      [
+        'Settings → Overview → Play checks shows what is missing.',
+        'ComfyUI-ReActor (Install in Play checks).',
+        'The other Play-check switches.',
+      ].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => [hit.line, hit.found]),
+      [
+        [1, 'Play checks'],
+        [2, 'Play checks'],
+        [3, 'Play-check'],
+      ]
+    );
+    assert.equal(hits[0]!.use, 'Checks (Settings → Overview → Checks)');
+  });
+
   it('leaves the Film item 1 words that still mean something', () => {
     assert.deepEqual(
       findRetiredWords(
@@ -66,7 +85,7 @@ describe('retired words in the docs', () => {
     assert.deepEqual(
       findRetiredWords(
         [
-          'Settings → Overview → Play checks shows what is missing.',
+          'Settings → Overview → Checks shows what is missing.',
           'Registered by Play — the classic app shows no Clip group.',
           'Play another still / clip.',
           "A script's scene, and Story's scene sheet.",

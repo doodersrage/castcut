@@ -1,5 +1,6 @@
 import type { ComfyImageModel } from '../comfy-models/client';
 import type { ComfyAssetKind } from './comfy-asset-kinds';
+import { checksSectionPath } from '../app/ui-labels';
 
 export type ComfyCatalogAsset = {
   id: string;
@@ -1247,8 +1248,7 @@ export const COMFY_ASSET_CATALOG: ComfyCatalogAsset[] = [
     filename: 'codeformer-v0.1.0.pth',
     url: 'https://huggingface.co/datasets/Gourieff/ReActor/resolve/main/models/facerestore_models/codeformer-v0.1.0.pth',
     modelIds: ['ltx-video-2.5'],
-    notes:
-      'The face pass on talking clips (needs the ReActor node pack: Settings → Overview → Play checks). Cleans the mouth smears LTX-2.5 leaves while she talks.',
+    notes: `The face pass on talking clips (needs the ReActor node pack: ${checksSectionPath()}). Cleans the mouth smears LTX-2.5 leaves while she talks.`,
   },
   {
     id: 'ltx-2.3-id-lora-talkvid',

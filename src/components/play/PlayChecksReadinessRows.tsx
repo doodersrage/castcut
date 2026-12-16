@@ -5,6 +5,7 @@ import CastcutNodesHint from '@/components/CastcutNodesHint';
 import VisionModelDownload from '@/components/settings/VisionModelDownload';
 import type { PlayCheckReadiness, PlayChecksReadiness } from '@/lib/play/checks-readiness';
 import { useImportCheckProgressLine } from '@/hooks/gallery/useImportCheckProgress';
+import { UI_LABELS } from '@/lib/app/ui-labels';
 
 const ROWS: Array<{ key: keyof Omit<PlayChecksReadiness, 'comfyReachable'>; label: string }> = [
   { key: 'pose', label: 'Pose check (Auto-review)' },
@@ -178,7 +179,7 @@ export default function PlayChecksReadinessRows({
   return (
     <div className="mt-3 space-y-1.5" data-testid="play-checks-readiness">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-xs font-medium text-[var(--text-primary)]">Play checks</p>
+        <p className="text-xs font-medium text-[var(--text-primary)]">{UI_LABELS.checksSection}</p>
         <button
           type="button"
           className="ui-text-link text-xs"

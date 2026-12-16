@@ -1,7 +1,7 @@
 # Models
 
 What each part of Castcut needs in ComfyUI. Install them from **Settings → ComfyUI → Models**
-(filter by the tool); **Settings → Overview → Play checks** says what is missing.
+(filter by the tool); **Settings → Overview → Checks** says what is missing.
 
 !!! tip "Start small"
     For a first film you need **one still engine** and **LTX-2.5** for clips. Add the rest
