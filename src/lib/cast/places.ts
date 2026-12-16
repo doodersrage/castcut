@@ -125,6 +125,7 @@ import {
   type CastPlaces,
   type CharacterRecord,
 } from '../character/os';
+import { ownedLocation, type LocationRecord } from '../location/records';
 
 export type { CastPlaceChoice, CastPlaces };
 
@@ -178,12 +179,22 @@ export type ResolvedPlace = {
   rooms: Record<string, string>;
 };
 
+/**
+ * Her home or workplace as it is used. Read first from her own Location (Cast item 4: a Location
+ * with her id and this kind, its look and rooms), else from the Cast record as before. No
+ * Location is owned yet, so every place still comes from the Cast record.
+ */
 export function resolveCastPlace(
   cast: { id?: string; places?: CastPlaces } | null | undefined,
-  kind: CastPlaceKind
+  kind: CastPlaceKind,
+  locations?: readonly LocationRecord[] | null
 ): ResolvedPlace | null {
   const id = cast?.id?.trim();
   if (!id) return null;
+  const owned = ownedLocation(id, kind, locations);
+  if (owned) {
+    return { kind, label: owned.name, style: owned.look, rooms: { ...(owned.rooms ?? {}) } };
+  }
   const choice = normalizeCastPlaces(cast?.places)?.[kind];
   if (choice && 'off' in choice) return null;
   if (choice && 'custom' in choice) {
@@ -246,14 +257,16 @@ const PLACE_MARK_RE = /\b(?:in (?:her|his) (?:apartment|home)|at (?:her|his) off
 export function withCastPlace(
   setting: string | null | undefined,
   cast: { id?: string; places?: CastPlaces } | null | undefined,
-  lead: 'woman' | 'man' | string = 'woman'
+  lead: 'woman' | 'man' | string = 'woman',
+  /** The saved Locations: her own home or workplace among them is read first. */
+  locations?: readonly LocationRecord[] | null
 ): string | undefined {
   const text = setting?.trim();
   if (!text) return text || undefined;
   if (PLACE_MARK_RE.test(text)) return text;
   const where = placeRoomOfSetting(text);
   if (!where) return text;
-  const place = resolveCastPlace(cast, where.kind);
+  const place = resolveCastPlace(cast, where.kind, locations);
   if (!place) return text;
   const pronoun = lead === 'man' ? 'his' : 'her';
   const head = where.kind === 'home' ? `in ${pronoun} apartment` : `at ${pronoun} office`;
@@ -303,14 +316,23 @@ export const PLACE_PHOTO_ROOMS: ReadonlyArray<{
 
 /**
  * The photo of the room a Setting is set in, when the Cast gave one (and the place is not off).
+ * Her own Location's room photo first (Cast item 4) — when she has that Location, its photos are
+ * the only ones read for it — else the Cast record's.
  */
 export function castPlacePhotoFor(
   cast:
     { id?: string; places?: CastPlaces; placePhotos?: Record<string, string> } | null | undefined,
-  setting: string | null | undefined
+  setting: string | null | undefined,
+  locations?: readonly LocationRecord[] | null
 ): { filename: string; kind: CastPlaceKind; room: string } | null {
   const where = placeRoomOfSetting(setting);
-  if (!where || !cast?.placePhotos) return null;
+  if (!where) return null;
+  const owned = ownedLocation(cast?.id, where.kind, locations);
+  if (owned) {
+    const filename = owned.roomPhotos?.[where.room]?.trim();
+    return filename ? { filename, ...where } : null;
+  }
+  if (!cast?.placePhotos) return null;
   if (!resolveCastPlace(cast, where.kind)) return null;
   const filename = cast.placePhotos[placePhotoKey(where.kind, where.room)]?.trim();
   return filename ? { filename, ...where } : null;
