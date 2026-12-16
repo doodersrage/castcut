@@ -3752,7 +3752,7 @@ describe('Check poses with Auto-review off on a server run (settings-parity B3)'
         },
       } as never);
       assert.equal(asked, 0);
-      const line = 'Check poses wasn’t in this run’s settings, so its poses weren’t checked.';
+      const line = 'Check poses wasn’t in this run’s settings, so its poses weren’t checked. Start the run again from the page to use it.';
       assert.equal((run?.planNotes ?? []).filter(entry => entry === line).length, 1);
       assert.ok(!(run?.planNotes ?? []).some(note => note.includes('doesn’t run on runs yet')));
     } finally {

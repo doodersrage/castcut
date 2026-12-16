@@ -177,6 +177,6 @@ export function runCheckPosesMissingNote(
   tool: Pick<DayToolCache, 'redoPoseMisses' | 'autoReviewStills'> | null | undefined
 ): string {
   return tool && tool.redoPoseMisses === undefined && tool.autoReviewStills !== true
-    ? `${UI_LABELS.checkPoses} wasn’t in this run’s settings, so its poses weren’t checked.`
+    ? `${UI_LABELS.checkPoses} wasn’t in this run’s settings, so its poses weren’t checked. Start the run again from the page to use it.`
     : '';
 }

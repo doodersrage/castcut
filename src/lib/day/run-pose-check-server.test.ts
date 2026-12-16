@@ -178,7 +178,7 @@ describe('Check poses on a server run: the page’s gate (settings-parity B3)', 
     const { runCheckPosesMissingNote } = await load();
     assert.equal(
       runCheckPosesMissingNote({ autoReviewStills: false }),
-      'Check poses wasn’t in this run’s settings, so its poses weren’t checked.'
+      'Check poses wasn’t in this run’s settings, so its poses weren’t checked. Start the run again from the page to use it.'
     );
     assert.equal(runCheckPosesMissingNote({}), runCheckPosesMissingNote({ autoReviewStills: false }));
     assert.equal(runCheckPosesMissingNote({ redoPoseMisses: false }), '');
