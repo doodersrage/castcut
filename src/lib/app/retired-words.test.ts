@@ -66,6 +66,28 @@ describe('retired words in the docs', () => {
     assert.equal(hits[0]!.use, 'Checks (Settings → Overview → Checks)');
   });
 
+  it("finds Story's old beats, now scenes", () => {
+    const hits = findRetiredWords(
+      ['Each Story beat card.', '**1–4** pick a beat · **R** rolls new beats.'].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['Story beat', 'pick a beat']
+    );
+    assert.deepEqual(
+      findRetiredWords('**R** rolls new beats.').map(hit => hit.found),
+      ['new beats']
+    );
+    // Still allowed: Short's action line, the Move director, the writer's beat board, new beats
+    // a writer adds, the Story bible, and a script's Scene.
+    assert.deepEqual(
+      findRetiredWords(
+        '+ Add a beat; beats on the 3D body; a beat board; write new beats; the Story bible; Scene 3 of the script.'
+      ),
+      []
+    );
+  });
+
   it('leaves the Film item 1 words that still mean something', () => {
     assert.deepEqual(
       findRetiredWords(

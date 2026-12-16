@@ -96,7 +96,7 @@ export default function RoleplayWardrobeSection({
         open={open}
         onClose={() => setOpen(false)}
         title="Outfit for stills"
-        description="Photo stills use this as Image 2 so beat outfits land on the Cast plate."
+        description="Photo stills use this as Image 2 so scene outfits land on the Cast plate."
       >
         {open ? (
           <ClothingPicker

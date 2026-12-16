@@ -374,7 +374,7 @@ export default function DayPlannerToolSections(props: Props) {
                 className="type-caption mt-2 text-[var(--text-muted)]"
                 data-testid="day-story-unlock-hint"
               >
-                Story is unlocked — optional beats that continue this character’s film.
+                Story is unlocked — optional scenes that continue this character’s film.
               </p>
             ) : null}
           </div>

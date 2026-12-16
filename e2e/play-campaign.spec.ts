@@ -1703,6 +1703,8 @@ test('phone story: start over — keep the bible, or a new bible for the same le
   await expect(dialog).toHaveCount(0);
   await expect(picker.getByTestId('story-start-over')).toHaveCount(0);
   await expect(page.getByTestId('roleplay-story-empty')).toBeVisible();
+  // Story's choices are scenes on screen (docs/glossary.md; it said "Pick a beat below").
+  await expect(page.getByTestId('roleplay-story-empty')).toContainText('Pick a scene below');
   await expect(page.getByText('Continuing as Story Mid')).toBeVisible();
 });
 

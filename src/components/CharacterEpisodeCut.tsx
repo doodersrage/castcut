@@ -92,7 +92,7 @@ export default function CharacterEpisodeCut({
 
   const cutEpisode = async () => {
     if (cutShots.length === 0) {
-      setError('Keep at least one Short still or Story beat in the episode.');
+      setError('Keep at least one Short still or Story scene in the episode.');
       return;
     }
     setAssembling(true);
@@ -148,7 +148,7 @@ export default function CharacterEpisodeCut({
       </div>
       {shots.length === 0 ? (
         <p className="type-caption text-[var(--text-muted)]" data-testid="character-episode-empty">
-          Queue Short stills or Story beats for this character — the episode cuts them together.
+          Queue Short stills or Story scenes for this character — the episode cuts them together.
         </p>
       ) : (
         <>

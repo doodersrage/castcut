@@ -29,7 +29,7 @@ The places it checks:
 | **Cast plate**    | A Cast member's plate or a look's plate, kept stills and standing pictures                                           |
 | **Outfit plate**  | The try-on you kept on a look in Outfit                                                                              |
 | **Room**          | A script scene's room or a Location's picture                                                                        |
-| **Reference**     | Anything else the film holds: a Short still, a Story beat, a Shot's outfit pictures or the clip it continues from    |
+| **Reference**     | Anything else the film holds: a Short still, a Story scene, a Shot's outfit pictures or the clip it continues from    |
 
 ### Not used anywhere
 

@@ -116,7 +116,7 @@ queue:
 | `Pose guide off on … — no plate` | No plate is set, so there is nothing to pose | Set a Short plate (Look or Outfit Keep) |
 
 Story logs the same failures to the browser console (`Story pose guide could not be attached: …`),
-and each Story beat card has a **Pose guide** drawer showing the guide its latest still used.
+and each Story scene card has a **Pose guide** drawer showing the guide its latest still used.
 
 ### Did the still follow its guide? (pose check)
 
@@ -237,7 +237,7 @@ subject.
 | Symptom | Fix |
 | --- | --- |
 | Dashboard stall at **Outfit** | Open Outfit from stall CTA; Keep a try-on plate |
-| Stall at **Cut** | Complete Short stills or Story beats; open the **Cut** tab |
+| Stall at **Cut** | Complete Short stills or Story scenes; open the **Cut** tab |
 | **Cut film** disabled | Every shot is left out, or none has finished — tick a source under *What's in it* |
 | Metrics empty | Start Film (`/play`); metrics update on Film start / first cut |
 | Resume wrong character | **Switch to resume character** on Play or re-import look pack |

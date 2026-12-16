@@ -128,7 +128,7 @@ export function useRoleplayBeatQueuePart2(
           : motionOptions.source;
       const hasInit = Boolean(source?.imageUrl);
       if (!hasInit && !latest.prompt?.trim() && !latest.blurb?.trim()) {
-        setError('Write a beat prompt, or add a still, before queueing a clip.');
+        setError('Write a scene prompt, or add a still, before queueing a clip.');
         return;
       }
 

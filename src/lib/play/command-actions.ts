@@ -51,7 +51,7 @@ export const PLAY_APP_COMMAND_ACTIONS: CommandAction[] = [
   {
     id: PLAY_COMMAND_ACTION_IDS.openStory,
     label: 'Open Story',
-    subtitle: 'Story · beats that continue your Cast’s film',
+    subtitle: 'Story · scenes that continue your Cast’s film',
     keywords: 'roleplay beats story scene',
     href: '/story',
   },
