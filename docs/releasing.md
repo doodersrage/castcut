@@ -30,6 +30,33 @@ To rebuild only the desktop installers of a tag (for example a missing `.dmg`), 
 
 The macOS `.dmg` is made with `hdiutil` in the workflow (Tauri builds only `Castcut.app`); Tauri's own `bundle_dmg.sh` failed on the macOS 26.7.3 runner image without saying why.
 
+### Desktop .deb smoke test
+
+Once the desktop installers are attached, the **Desktop .deb smoke** job
+(`.github/workflows/deb-smoke.yml`, `scripts/deb-smoke.sh`) downloads the release's `.deb` and, in a
+clean `ubuntu:24.04` container:
+
+- installs it with `apt-get install ./Castcut_*.deb`, so a package it forgot to depend on fails, and
+  checks every library the app and its bundled Node need resolves;
+- starts it under Xvfb as a plain user with an empty HOME and waits for its server on the
+  container's own 127.0.0.1:47832, then checks `/api/health` and `/` answer 200;
+- checks the app-data folder, `desktop.log` (with its "Server ready" line) and `server.log` exist
+  with no fatal lines;
+- keeps a screenshot of the window, the logs and apt's output as the `deb-smoke` artifact, then
+  uninstalls and checks the files are gone.
+
+Run it by hand from Actions → **Desktop .deb smoke** (empty tag: the newest release), or locally:
+
+```bash
+gh release download v4.44.0 -p '*_amd64.deb' -D /tmp/deb
+bash scripts/deb-smoke.sh /tmp/deb/Castcut_4.44.0_amd64.deb
+```
+
+The container keeps Docker's own network (apt needs it) and publishes no port. Never run it with
+`--network host`: on a machine running Castcut, 47832 is that app. The AppImage, `.dmg` and `.exe` are
+not covered: the AppImage leaves Wayland and GL libraries to the desktop it runs on, which a bare
+container does not have.
+
 Releases must be cut from **`main`**. `GITHUB_TOKEN` cannot start a second workflow, so the same run both tags and publishes.
 
 ## Test film (before a release, or on demand)

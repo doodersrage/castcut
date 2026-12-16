@@ -494,3 +494,16 @@ jobs:
             exit 1
           fi
           gh release upload "$TAG" "${files[@]}" --clobber
+
+  # #108: the .deb just attached, installed in a clean ubuntu:24.04 container, started under Xvfb
+  # and checked (scripts/deb-smoke.sh). It runs once the desktop legs are done, whatever the macOS
+  # or Windows legs did; if the Linux leg failed there is no .deb and this fails too.
+  deb-smoke:
+    name: Desktop .deb smoke
+    needs: [release, desktop]
+    if: ${{ !cancelled() && needs.release.outputs.dry_run != 'true' && needs.release.outputs.tag != '' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deb-smoke.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
