@@ -16,6 +16,7 @@
  * (run-review-server.ts). Stills only for now: no Animate (an episode run's clips stay the
  * page's).
  */
+import type { RunFreeVram } from './run-free-vram';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -438,6 +439,11 @@ export type ServerRunDeps = ServerTakeDeps & {
    * re-read (as before).
    */
   savedScenes?: () => SavedScenesNow | null;
+  /**
+   * Settings → Free VRAM after Max (audit B9): what the run's frees and skips count so far
+   * (run-free-vram-server.ts), put on its record for What it did with each update.
+   */
+  freeVramCounts?: () => RunFreeVram | null;
   /** Where the run's state and patches are kept (sqlite/scene-run-patches.ts). */
   saveState: (state: ServerRunState) => void;
   appendPatch: (patch: RunPatch) => void;
@@ -733,6 +739,8 @@ export async function runSceneRunOnServer(
     if (base) rememberSent(scene, base);
   }
   const emit = (extra: Omit<RunPatch, 'run' | 'sceneBase'> = {}) => {
+    const freeVram = deps.freeVramCounts?.();
+    if (freeVram && runOf()) setRun({ ...runOf()!, freeVram });
     const run = runOf();
     if (!run) return;
     // The Scene with the shot the page had of it from the run: the page keeps its own edit since.

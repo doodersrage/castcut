@@ -18,6 +18,7 @@ import { parseScript } from '../script/parse';
 import { normalizeFallbackTally, type LlmFallbackTally } from '../llm/fallback-tally';
 import { episodeAnimates, normalizeEpisodeRunAuto, type EpisodeRunAuto } from './episode-run';
 import { normalizeRunOutOfMemory, type RunOutOfMemory } from './run-oom';
+import { normalizeRunFreeVram, type RunFreeVram } from './run-free-vram';
 import {
   isFinalEngineChoice,
   isRunTier,
@@ -191,6 +192,12 @@ export type SceneRun = {
    * none.
    */
   outOfMemory?: RunOutOfMemory;
+  /**
+   * Settings → Free VRAM after Max on a server run (audit B9): how often it freed ComfyUI after a
+   * Max take or clip, and how often it skipped and why (run-free-vram.ts) — said in What it did.
+   * Absent before 2026-12-16 and when the setting never came up.
+   */
+  freeVram?: RunFreeVram;
   /**
    * Shots where the run kept a take but yours is kept (Scene revision design, step 4, the user's
    * rule 2026-12-07): you kept another by hand during the run — yours wins — or rejected or took
@@ -987,6 +994,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
       : {}),
     ...(normalizeRunOutOfMemory(run.outOfMemory)
       ? { outOfMemory: normalizeRunOutOfMemory(run.outOfMemory)! }
+      : {}),
+    ...(normalizeRunFreeVram(run.freeVram)
+      ? { freeVram: normalizeRunFreeVram(run.freeVram)! }
       : {}),
     ...countsField('keptByHand', run.keptByHand, value =>
       typeof value === 'string' && value.trim() ? value.trim().slice(0, 160) : null

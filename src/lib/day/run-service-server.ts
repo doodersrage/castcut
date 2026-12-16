@@ -296,7 +296,15 @@ async function renderOnServer(
   const freeAfterMax = freeVramAfterMaxSteps({
     enabled: bundle.queue?.shared?.freeVramAfterMax,
     comfyUrl,
+    scope,
+    counted: (state.sceneTool.run as SceneRun | undefined)?.freeVram ?? null,
   });
+  /** A job's status as the run waits on it — every wait (takes, their steps, clips) through it. */
+  const jobStatus = async (promptId: string) => {
+    const status = await watchedPromptStatus(promptId, { apiUrl: comfyUrl });
+    await freeAfterMax.seen(status, promptId);
+    return status;
+  };
   let leaseLost = false;
   const renew = setInterval(() => {
     const claim = claimRunLease(scope, runId, SERVER_RUN_HOLDER);
@@ -315,12 +323,10 @@ async function renderOnServer(
         find: key => plates.get(key) ?? null,
         save: plate => void plates.set(plate.key, plate),
       },
-      jobStatus: async promptId => {
-        const status = await watchedPromptStatus(promptId, { apiUrl: comfyUrl });
-        freeAfterMax.seen(status);
-        return status;
-      },
+      jobStatus,
+      status: jobStatus,
       queue: freeAfterMax.queue,
+      freeVramCounts: freeAfterMax.counts,
       requeueLost: (promptId, sceneId) => requeueLostJob(promptId, { runId, sceneId }),
       // Kept for the job watcher: what it re-queues needs the job on its list; a landed job's
       // status answers for it once ComfyUI forgets it.
@@ -464,6 +470,7 @@ async function renderOnServer(
             userId,
             inventory,
             queue: freeAfterMax.queue,
+            status: jobStatus,
             catalog: catalog as never,
             dressPlateStore: {
               all: () => [...plates.values()],
