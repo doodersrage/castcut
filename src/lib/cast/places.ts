@@ -14,6 +14,17 @@ export type CastPlaceKind = 'home' | 'work';
 export type HomeRoom = 'bedroom' | 'bathroom' | 'kitchen' | 'living room' | 'hallway' | 'balcony';
 export type WorkRoom = 'desk' | 'meeting room' | 'kitchen';
 
+/** Every room of a home and of a workplace (location/records.ts LOCATION_ROOMS must match). */
+export const HOME_ROOM_NAMES: readonly HomeRoom[] = [
+  'bedroom',
+  'bathroom',
+  'kitchen',
+  'living room',
+  'hallway',
+  'balcony',
+];
+export const WORK_ROOM_NAMES: readonly WorkRoom[] = ['desk', 'meeting room', 'kitchen'];
+
 export type CastPlaceDesign = {
   id: string;
   label: string;
@@ -191,6 +202,8 @@ export function resolveCastPlace(
 ): ResolvedPlace | null {
   const id = cast?.id?.trim();
   if (!id) return null;
+  // Her own Location wins over the Cast record — also when the record says this place is off:
+  // once she has the Location, it is her place (a Location is turned off by removing it).
   const owned = ownedLocation(id, kind, locations);
   if (owned) {
     return { kind, label: owned.name, style: owned.look, rooms: { ...(owned.rooms ?? {}) } };
@@ -204,6 +217,22 @@ export function resolveCastPlace(
     (choice && 'design' in choice && designsOf(kind).find(entry => entry.id === choice.design)) ||
     defaultPlaceDesign(id, kind);
   return { kind, label: design.label, style: design.style, rooms: design.rooms };
+}
+
+/**
+ * The Cast page's line under a place (Cast → Places): what it looks like and the rooms it is
+ * used for, or that it is off. Her own Location first, as every still reads it.
+ */
+export function castPlaceNote(
+  cast: { id?: string; places?: CastPlaces } | null | undefined,
+  kind: CastPlaceKind,
+  rooms: string,
+  locations?: readonly LocationRecord[] | null
+): string {
+  const resolved = resolveCastPlace(cast, kind, locations);
+  return resolved
+    ? `${resolved.style.charAt(0).toUpperCase()}${resolved.style.slice(1)}. Used for: ${rooms}.`
+    : 'Off — each still in these rooms is made up on its own.';
 }
 
 /** Somewhere else with rooms — never her home. */
