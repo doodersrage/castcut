@@ -231,8 +231,9 @@ export function useQueueToolOrchestration() {
   }, [entries, storageReady]);
 
   // Stops whatever ComfyUI runs, whoever queued it: asked first, naming what runs (by the app's
-  // own label, when it is one of this Gallery's) and how many jobs Castcut didn't start
-  // (lib/comfyui/interrupt-confirm.ts). A failed or slow read still asks, and says so.
+  // own label, when it is one of this Gallery's), that its progress is lost, what a going run does
+  // next, and what carries on (lib/comfyui/interrupt-confirm.ts). A failed or slow read still
+  // asks, and says so.
   const [interruptAsking, setInterruptAsking] = useState(false);
   const interruptComfyQueue = useCallback(async () => {
     setInterruptAsking(true);
@@ -250,8 +251,10 @@ export function useQueueToolOrchestration() {
           percent: comfyUiJobProgressPercent(entry),
         };
       });
+      // Nothing rendering: said, with only Close. Otherwise Keep running has the focus.
       confirmed = await confirmAction({
         ...text,
+        hideConfirm: !text.confirmLabel,
         tone: 'danger',
         testId: 'queue-interrupt-confirm',
       });

@@ -4,6 +4,9 @@ import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
 import { comfyJobFilterFor, comfyQueueWideAllowed } from '@/lib/comfyui/file-access-server';
 import { comfyJobOwners } from '@/lib/sqlite/comfy-file-owners';
+import { readGoingRunStates } from '@/lib/sqlite/scene-run-patches';
+import { goingRunJob } from '@/lib/server/run-interrupt';
+import { runUtilityJob } from '@/lib/server/run-utility-jobs';
 import type { InterruptQueueJob } from '@/lib/comfyui/interrupt-confirm';
 
 export const runtime = 'nodejs';
@@ -68,8 +71,9 @@ export async function POST(request: Request) {
 /**
  * What an untargeted interrupt would stop, for the Queue page's question first
  * (lib/comfyui/interrupt-confirm.ts): the running job and the waiting ones, each with whether
- * Castcut queued it (the server's record of its jobs). Read from ComfyUI's `/queue`, which every
- * version has. The same people as the interrupt itself; 502 when ComfyUI or the record can't be
+ * Castcut queued it (the server's record of its jobs), and for the running one, what a going
+ * Scene run does next if it is stopped (server/run-interrupt.ts). Read from ComfyUI's `/queue`,
+ * which every version has. The same people as the interrupt itself; 502 when ComfyUI or the record can't be
  * read, so the page says it couldn't check.
  */
 export async function GET(request: Request) {
@@ -98,15 +102,34 @@ export async function GET(request: Request) {
       queue_running?: unknown[];
       queue_pending?: unknown[];
     };
+    let runs: unknown[] = [];
+    try {
+      runs = readGoingRunStates();
+    } catch {
+      // The runs couldn't be read: the question says nothing about a run.
+    }
+    // A going run's job is Castcut's whatever the owner record says (running or waiting), and the
+    // running one says which shot it is and what the run does next: its takes and clips from its
+    // saved record (server/run-interrupt.ts), its cut's jobs from memory (run-utility-jobs.ts).
+    const runJob = (promptId: string) =>
+      (runs.length ? goingRunJob(runs, promptId) : null) ?? runUtilityJob(promptId);
     const jobsOf = (items: unknown[] | undefined): InterruptQueueJob[] =>
       (Array.isArray(items) ? items : [])
         .map(item => (Array.isArray(item) && typeof item[1] === 'string' ? item[1] : ''))
         .filter(Boolean)
-        .map(promptId => ({ promptId, castcut: comfyJobOwners(promptId).length > 0 }));
+        .map(promptId => {
+          const run = runJob(promptId);
+          return { promptId, castcut: Boolean(run) || comfyJobOwners(promptId).length > 0 };
+        });
     const running = jobsOf(queue.queue_running);
+    const first = running[0] ?? null;
+    const run = first ? runJob(first.promptId) : null;
     return apiJson({
       ok: true,
-      running: running[0] ?? null,
+      running:
+        first && run
+          ? { ...first, run: run.next, ...(run.label ? { label: run.label } : {}) }
+          : first,
       // ComfyUI runs one job at a time; any other it lists as running waits like the rest.
       waiting: [...running.slice(1), ...jobsOf(queue.queue_pending)],
     });

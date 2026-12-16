@@ -91,7 +91,7 @@ Allowlist miss: HTTP 400 `{ "error": "Host … is not on COMFYUI_ALLOWED_HOSTS�
 | --- | --- | --- |
 | `/api/health` | GET | LLM, ComfyUI, pool, storage, email, auth, `serverEnv` catalog |
 | `/api/comfyui/probe` | POST | `{ url }` — health-check one pool member |
-| `/api/comfyui/interrupt` | GET, POST | POST: forward interrupt to ComfyUI. GET: what it would stop (running and waiting prompt ids, each marked Castcut's or not), for the Queue page's confirm |
+| `/api/comfyui/interrupt` | GET, POST | POST: forward interrupt to ComfyUI. GET: what it would stop (running and waiting prompt ids, each marked Castcut's or not; the running one, if a going run's, with its shot, `label` "Shot · ‹name›", and what the run does next: `pauses`, `other-take` or `next-shot`; a going run's jobs count as Castcut's), for the Queue page's confirm |
 | `/api/settings/email` | GET, POST | SMTP overlay (admin; never returns password) |
 | `/api/settings/queue-export` | GET, POST | Queue sidecar directory overlay (admin) |
 | `/api/email/test` | POST | Send a test message (`{ to }` optional; required if auth is off) |
