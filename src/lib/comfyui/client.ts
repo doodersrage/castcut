@@ -67,6 +67,7 @@ import { fetchComfyObjectInfoPayload } from './object-info';
 import { withCastcutQwen21Encode } from '../castcut/nodes';
 import { capQwenEditEncoderForEngine } from '../workflow/lightning-qwen-edit-queue';
 import { readQueuePictureRoles } from '../workflow/picture-roles';
+import { h3VoiceFallbackNote } from '../engine/h3-renderer';
 import {
   UI_LABELS,
   bestEngineSwitchPages,
@@ -1052,8 +1053,20 @@ export async function queuePromptToComfyUi(
               : null
           )
         : null;
+    // A talking clip that went on H3's plain model because this ComfyUI lacks its reference
+    // nodes: its kept voice (or read, or a conversation's voices) went unused — said (#393).
+    const h3VoiceNote =
+      activePromptBody.prompt && typeof activePromptBody.prompt === 'object'
+        ? h3VoiceFallbackNote(
+            activePromptBody.prompt as Record<string, unknown>,
+            activeRequest.params,
+            objectInfo?.nodeTypes
+          )
+        : null;
     const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
-      const all = handOffNote ? [handOffNote, ...notes] : notes;
+      const all = [handOffNote, h3VoiceNote, ...notes].filter((note): note is string =>
+        Boolean(note)
+      );
       return all.length > 0 ? { queueNotes: all } : {};
     };
     if (activePromptBody.prompt && typeof activePromptBody.prompt === 'object') {
