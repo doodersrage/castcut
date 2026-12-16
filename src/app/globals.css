@@ -4009,7 +4009,8 @@ html[data-theme='light'] {
     overflow-x: auto;
     scrollbar-width: none;
     gap: 0.25rem;
-    border-bottom: 1px solid var(--border-default);
+    /* The rule is drawn inside the row (a border would clip the bar to 1 px in a scrolling row). */
+    box-shadow: inset 0 -1px 0 var(--border-default);
   }
   .ui-tab {
     flex-shrink: 0;
@@ -4039,13 +4040,13 @@ html[data-theme='light'] {
     color: var(--text-primary);
     font-weight: 600;
   }
-  /* The accent bar sits on the row's rule (::before is the hit area). */
+  /* The accent bar covers the row's rule, its full 2 px inside the row (::before is the hit area). */
   .ui-tab[data-active='true']::after {
     content: '';
     position: absolute;
     left: 0.5rem;
     right: 0.5rem;
-    bottom: -1px;
+    bottom: 0;
     height: 2px;
     border-radius: 2px;
     background: var(--accent-text);
@@ -4115,6 +4116,11 @@ html[data-theme='light'] {
     .ui-tabs[data-size='sm'] .ui-tab {
       min-height: 2.75rem;
     }
+    .ui-pick-item,
+    .ui-pick[data-size='sm'] .ui-pick-item {
+      min-height: 2.75rem;
+      min-width: 2.75rem;
+    }
   }
 
   /* Line 9: can't apply right now. Greyed in its own look, still focusable, the reason beside it
@@ -4152,14 +4158,14 @@ html[data-theme='light'] {
   .ui-reason > :first-child {
     flex: 1 1 auto;
   }
+  /* A manual popover in the top layer, placed from the control's box by ReasonTip. */
   .ui-reason-tip {
-    display: none;
-    position: absolute;
-    z-index: 60;
-    left: 0;
-    bottom: calc(100% + 6px);
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    overflow: visible;
     width: max-content;
-    max-width: min(18rem, 80vw);
+    max-width: min(18rem, calc(100vw - 16px));
     padding: 0.4rem 0.6rem;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
@@ -4172,10 +4178,5 @@ html[data-theme='light'] {
     text-align: left;
     box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.45);
     pointer-events: none;
-  }
-  .ui-reason:hover > .ui-reason-tip,
-  .ui-reason:focus-within > .ui-reason-tip,
-  .ui-reason[data-open='true'] > .ui-reason-tip {
-    display: block;
   }
 }

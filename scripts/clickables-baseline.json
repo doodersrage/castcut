@@ -648,6 +648,10 @@
     "src/components/day-planner/ScriptSceneEditor.tsx": {
       "no-reason": 2
     },
+    "src/components/day-planner/ScriptWardrobePanel.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
     "src/components/day-planner/SettingPhotoField.tsx": {
       "no-reason": 2
     },

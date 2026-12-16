@@ -782,6 +782,7 @@ for (const theme of THEMES) {
         out.push({ where, what: 'focus ring on the page', ratio: ratio(ring, base) });
         out.push({ where, what: 'focus ring on a card', ratio: ratio(ring, card) });
         out.push({ where, what: 'focus ring on a picked value', ratio: ratio(ring, raised) });
+        out.push({ where, what: 'focus ring on the picker track', ratio: ratio(ring, track) });
         if (where === 'page') {
           out.push({ where, what: 'picked border on the track', ratio: ratio(border, track) });
           out.push({ where, what: 'picked border on its fill', ratio: ratio(border, raised) });

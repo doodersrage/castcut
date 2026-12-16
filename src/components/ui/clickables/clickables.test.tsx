@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { CardAction, StepButton, ToggleChip, MainButton } from './buttons';
-import { Choice } from './Choice';
+import { CardAction, StepButton, ToggleChip, MainButton, dangerRunner, type DangerDeps } from './buttons';
+import { Choice, choiceKey } from './Choice';
+import { placeReasonTip } from './ReasonTip';
 import { JumpRow } from './JumpRow';
 import { Tabs } from './Tabs';
 import { isInert, nextTabIndex, swallowInertClick, swallowInertKey } from './inert';
@@ -128,5 +129,142 @@ describe('clickables: Choice, a value picker', () => {
   it('puts the Tab stop on the first value when none is picked', () => {
     const out = html(<Choice aria-label="Rating" value={'none' as 'general'} onChange={noop} options={options} />);
     assert.match(out, /aria-checked="false"[^>]*tabindex="0"[^>]*>General/);
+  });
+});
+
+describe('clickables: Choice keys (choiceKey)', () => {
+  const options = [
+    { value: 'a' },
+    { value: 'b', disabledReason: 'Not with this model.' },
+    { value: 'c' },
+  ] as const;
+
+  it('↓/↑ act as →/← and wrap around', () => {
+    assert.deepEqual(choiceKey('ArrowDown', 2, options, 'c'), { focus: 0, pick: 'a' });
+    assert.deepEqual(choiceKey('ArrowUp', 0, options, 'a'), { focus: 2, pick: 'c' });
+    assert.deepEqual(choiceKey('ArrowRight', 2, options, 'c'), { focus: 0, pick: 'a' });
+    assert.equal(choiceKey('x', 0, options, 'a'), null);
+  });
+
+  it('an arrow onto an unpickable value focuses it but does not pick it', () => {
+    assert.deepEqual(choiceKey('ArrowDown', 0, options, 'a'), { focus: 1, pick: null });
+  });
+
+  it('an arrow onto the picked value does not pick it again', () => {
+    assert.deepEqual(choiceKey('Home', 0, options, 'a'), { focus: 0, pick: null });
+  });
+});
+
+describe('clickables: MainButton as a link', () => {
+  it('says why it can’t go, as NavLink does', () => {
+    const out = html(
+      <MainButton href="/cut" disabledReason="No shots yet.">
+        Open Cut →
+      </MainButton>
+    );
+    assert.match(out, /aria-disabled="true"/);
+    assert.match(out, /role="tooltip"[^>]*>No shots yet\.</);
+    assert.match(out, /ui-btn-primary/);
+  });
+
+  it('refuses a click handler, busy or loading with href (types)', () => {
+    // @ts-expect-error a link only goes somewhere
+    void (<MainButton href="/cut" onClick={noop}>Open Cut</MainButton>);
+    // @ts-expect-error a link has no busy state
+    void (<MainButton href="/cut" busy>Open Cut</MainButton>);
+  });
+});
+
+describe('clickables: DangerAction (dangerRunner)', () => {
+  function deps(over: Partial<DangerDeps> & { answer?: boolean; notice?: boolean } = {}) {
+    const log: string[] = [];
+    const d: DangerDeps = {
+      ask: async question => {
+        log.push(`ask ${question.what}`);
+        return over.answer ?? false;
+      },
+      noticesOn: over.noticesOn ?? (() => true),
+      undoNotice: input => {
+        log.push(`notice ${input.text}`);
+        return over.notice ?? true;
+      },
+      showError: text => log.push(`error ${text}`),
+    };
+    return { d, log };
+  }
+  const ask = { what: 'Delete', lost: ['the pack'] };
+
+  it('a declined confirm never calls onClick', async () => {
+    const { d, log } = deps({ answer: false });
+    let ran = 0;
+    await dangerRunner(d)({ onClick: () => (ran += 1), confirm: ask });
+    assert.equal(ran, 0);
+    assert.deepEqual(log, ['ask Delete']);
+  });
+
+  it('undo route with notices off asks first', async () => {
+    const { d, log } = deps({ noticesOn: () => false, answer: false });
+    let ran = 0;
+    await dangerRunner(d)({
+      onClick: () => (ran += 1),
+      undo: { text: 'Cleared', undo: noop, ask },
+    });
+    assert.equal(ran, 0);
+    assert.deepEqual(log, ['ask Delete']);
+  });
+
+  it('undo route with notices on runs and shows Undo', async () => {
+    const { d, log } = deps();
+    let ran = 0;
+    await dangerRunner(d)({
+      onClick: () => (ran += 1),
+      undo: { text: 'Cleared', undo: noop, ask },
+    });
+    assert.equal(ran, 1);
+    assert.deepEqual(log, ['notice Cleared']);
+  });
+
+  it('ignores a second click while the first is running, and shows a failure', async () => {
+    const { d, log } = deps({ answer: true });
+    const run = dangerRunner(d);
+    let ran = 0;
+    let release: () => void = noop;
+    const slow = () =>
+      new Promise<void>(resolve => {
+        ran += 1;
+        release = resolve;
+      });
+    const first = run({ onClick: slow, confirm: ask });
+    await new Promise(resolve => setImmediate(resolve));
+    await run({ onClick: slow, confirm: ask });
+    release();
+    await first;
+    assert.equal(ran, 1);
+    await run({
+      onClick: () => {
+        throw new Error('The pack is in use.');
+      },
+      confirm: null,
+    });
+    assert.ok(log.includes('error The pack is in use.'));
+  });
+});
+
+describe('clickables: ReasonTip stays in the viewport (placeReasonTip)', () => {
+  const view = { width: 390, height: 844 };
+  const tip = { width: 200, height: 40 };
+
+  it('goes above the control, lined up with it', () => {
+    assert.deepEqual(placeReasonTip({ left: 50, top: 300, bottom: 340 }, tip, view), {
+      left: 50,
+      top: 254,
+    });
+  });
+
+  it('is pulled in from the right edge and goes below with no room above', () => {
+    assert.deepEqual(placeReasonTip({ left: 360, top: 10, bottom: 50 }, tip, view), {
+      left: 182,
+      top: 56,
+    });
   });
 });

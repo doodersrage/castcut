@@ -1,10 +1,10 @@
 'use client';
 
-import { useId, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { useId, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { confirmLoss } from '@/components/ui/confirm-loss';
 import type { LossQuestionInput } from '@/lib/app/loss-question';
-import { loadToastPreferenceEnabled } from '@/lib/app/toast';
+import { loadToastPreferenceEnabled, pushAppToast } from '@/lib/app/toast';
 import { undoNotice } from '@/lib/app/undo-notice';
 import { ReasonTip } from './ReasonTip';
 import { describedBy, isInert, swallowInertClick, swallowInertKey } from './inert';
@@ -99,32 +99,69 @@ function LookButton({
   );
 }
 
+/** MainButton as a link: no click handler, busy or spinner (it only goes somewhere). */
+type MainLinkProps = {
+  href: string;
+  size?: 'default' | 'sm';
+  disabledReason?: string | null;
+  testId?: string;
+  title?: string;
+  'aria-label'?: string;
+  /** Layout only. */
+  className?: string;
+  children: ReactNode;
+  onClick?: never;
+  busy?: never;
+  loading?: never;
+};
+
 /**
  * Line 2: the page's one main step (solid). Exactly one per page state; see one-main-action.
- * With `href` it is a link (leaving is the main step: "Open Cut →").
+ * With `href` it is a link (leaving is the main step: "Open Cut →"); it still says why it can't
+ * go (`disabledReason`), as NavLink does.
  */
-export function MainButton({
-  size,
-  href,
-  children,
-  ...props
-}: ClickableProps & { size?: 'default' | 'sm'; href?: string; children: ReactNode }) {
-  if (href) {
-    return (
+export function MainButton(
+  props:
+    | (ClickableProps & { size?: 'default' | 'sm'; href?: undefined; children: ReactNode })
+    | MainLinkProps
+) {
+  const reasonId = useId();
+  if (props.href !== undefined) {
+    const { href, size, disabledReason, testId, title, className = '', children } = props;
+    const inert = isInert(disabledReason);
+    const link = (
       <ButtonLink
         href={href}
         variant="primary"
         size={size}
-        data-testid={props.testId}
+        title={title}
+        aria-label={props['aria-label']}
+        aria-disabled={inert || undefined}
+        aria-describedby={inert ? reasonId : undefined}
+        data-testid={testId}
         data-clickable="primary"
-        className={`ui-clickable ui-focus ui-hit ${props.className ?? ''}`.trim()}
+        className={`ui-clickable ui-focus ui-hit ${inert ? '' : className}`.trim()}
+        onClick={event => {
+          swallowInertClick(event, inert);
+        }}
+        onKeyDown={event => {
+          swallowInertKey(event, inert && event.key === 'Enter');
+        }}
       >
         {children}
       </ButtonLink>
     );
+    if (!inert) return link;
+    return (
+      <ReasonTip id={reasonId} reason={disabledReason as string} className={className}>
+        {link}
+      </ReasonTip>
+    );
   }
+  const { size, children, href: _href, ...rest } = props;
+  void _href;
   return (
-    <LookButton look="primary" size={size} {...props}>
+    <LookButton look="primary" size={size} {...rest}>
       {children}
     </LookButton>
   );
@@ -188,6 +225,60 @@ export function CardAction({
   );
 }
 
+export type DangerDeps = {
+  ask: (question: LossQuestionInput) => Promise<boolean>;
+  noticesOn: () => boolean;
+  undoNotice: (input: { text: string; undo: () => void }) => boolean;
+  showError: (text: string) => void;
+};
+
+const DANGER_DEPS: DangerDeps = {
+  ask: confirmLoss,
+  noticesOn: loadToastPreferenceEnabled,
+  undoNotice,
+  showError: text => void pushAppToast({ text, tone: 'danger' }),
+};
+
+type DangerStep = DangerGuard & { onClick: () => unknown };
+
+/**
+ * DangerAction's click, testable: asks (`confirm`) or acts with Undo (`undo`; asks instead with
+ * notices off, or when the notice can't show). A second click while one is running is ignored; a
+ * failure shows as the danger notice.
+ */
+export function dangerRunner(deps: DangerDeps): (step: DangerStep) => Promise<void> {
+  let pending = false;
+  const go = async ({ onClick, confirm, undo }: DangerStep) => {
+    if (undo) {
+      if (!deps.noticesOn()) {
+        if (!(await deps.ask(undo.ask))) return;
+        await onClick();
+        return;
+      }
+      await onClick();
+      if (deps.undoNotice({ text: undo.text, undo: undo.undo })) return;
+      // No notice to offer Undo from: put it back and ask instead.
+      undo.undo();
+      if (!(await deps.ask(undo.ask))) return;
+      await onClick();
+      return;
+    }
+    if (confirm && !(await deps.ask(confirm))) return;
+    await onClick();
+  };
+  return async step => {
+    if (pending) return;
+    pending = true;
+    try {
+      await go(step);
+    } catch (error) {
+      deps.showError(error instanceof Error && error.message ? error.message : 'That didn’t work.');
+    } finally {
+      pending = false;
+    }
+  };
+}
+
 type DangerGuard =
   /** Can't be put back: ask first, naming what is lost and how many. `null`: nothing is lost, so it acts at once. */
   | { confirm: LossQuestionInput | null; undo?: never }
@@ -217,20 +308,8 @@ export function DangerAction({
     onClick: () => unknown;
     children: ReactNode;
   }) {
-  const run = async () => {
-    if (undo) {
-      if (!loadToastPreferenceEnabled()) {
-        if (!(await confirmLoss(undo.ask))) return;
-        await onClick();
-        return;
-      }
-      await onClick();
-      undoNotice({ text: undo.text, undo: undo.undo });
-      return;
-    }
-    if (confirm && !(await confirmLoss(confirm))) return;
-    await onClick();
-  };
+  const [runner] = useState(() => dangerRunner(DANGER_DEPS));
+  const run = () => runner({ onClick, confirm, undo } as DangerStep);
   return (
     <LookButton
       look="ghost"

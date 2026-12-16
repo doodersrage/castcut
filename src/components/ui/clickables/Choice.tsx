@@ -27,6 +27,25 @@ export type ChoiceOption<T extends string> = {
 
 const ARROWS: Record<string, string> = { ArrowDown: 'ArrowRight', ArrowUp: 'ArrowLeft' };
 
+/**
+ * A key on a Choice option: where focus goes and the value it picks. ↓/↑ act as →/←, wrapping;
+ * Home/End go to the ends. An unpickable value gets focus but isn't picked, and the value already
+ * picked isn't picked again (`pick` null). Null: not a key the Choice handles.
+ */
+export function choiceKey<T extends string>(
+  key: string,
+  index: number,
+  options: ReadonlyArray<Pick<ChoiceOption<T>, 'value' | 'disabledReason'>>,
+  value: T
+): { focus: number; pick: T | null } | null {
+  const next = nextTabIndex(ARROWS[key] ?? key, index, options.length);
+  if (next === null) return null;
+  const target = options[next];
+  const pick =
+    target && !isInert(target.disabledReason) && target.value !== value ? target.value : null;
+  return { focus: next, pick };
+}
+
 export function Choice<T extends string>({
   value,
   onChange,
@@ -93,14 +112,11 @@ export function Choice<T extends string>({
               if (!picked) onChange(option.value);
             }}
             onKeyDown={event => {
-              const next = nextTabIndex(ARROWS[event.key] ?? event.key, index, options.length);
-              if (next === null) return;
+              const move = choiceKey(event.key, index, options, value);
+              if (!move) return;
               event.preventDefault();
-              refs.current[next]?.focus();
-              const target = options[next];
-              if (target && !isInert(target.disabledReason) && target.value !== value) {
-                onChange(target.value);
-              }
+              refs.current[move.focus]?.focus();
+              if (move.pick !== null) onChange(move.pick);
             }}
           >
             {option.label}
