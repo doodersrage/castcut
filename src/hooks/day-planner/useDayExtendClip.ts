@@ -118,6 +118,10 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
         const keyframeUnchecked = extendKeyframeUncheckedNote(job.keyframeUnchecked);
         if (keyframeUnchecked) pushAppToast({ text: keyframeUnchecked, tone: 'warning' });
         // A part that never said its line (#240): said, and on its Gallery checks above.
+        // The talking parts not in the kept voice, for want of H3's reference model (#418).
+        if (job.voiceFallback?.trim()) {
+          pushAppToast({ text: job.voiceFallback.trim(), tone: 'warning' });
+        }
         const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
         if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
         const kept = await keepClipInGallery({

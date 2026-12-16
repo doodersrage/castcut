@@ -258,3 +258,21 @@ describe('a Make it 30 s part that couldn’t be heard (#240 review)', () => {
     );
   });
 });
+
+describe('the talking parts not in the kept voice, said (#418)', () => {
+  it('names the missing nodes first (update ComfyUI), else the files (Get models)', async () => {
+    const { extendVoiceFallbackNote } = await import('./extend-references');
+    assert.equal(
+      extendVoiceFallbackNote({
+        nodes: ['MiniMaxH3ReferenceToVideo', 'MiniMaxH3AddGuide'],
+        files: ['a.safetensors'],
+      }),
+      'The longer clip’s talking parts are in voices MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference nodes (MiniMaxH3ReferenceToVideo, MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.'
+    );
+    assert.equal(
+      extendVoiceFallbackNote({ nodes: [], files: ['a.safetensors', 'b.safetensors'] }),
+      'The longer clip’s talking parts are in voices MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s reference model (a.safetensors, b.safetensors). Get it under Settings → ComfyUI → Models → Get models, then make it longer again.'
+    );
+    assert.equal(extendVoiceFallbackNote({ nodes: [], files: [] }), '');
+  });
+});

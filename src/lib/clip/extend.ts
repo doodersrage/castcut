@@ -1098,6 +1098,12 @@ export type ClipExtendJob = {
   /** This ComfyUI has no H3 reference model, so no picture was tried (an expected setup case). */
   referenceModelMissing?: boolean;
   /**
+   * The talking parts spoke on H3's plain model, not in the kept voice, because this ComfyUI lacks
+   * its reference model (#418): the note in words (extendVoiceFallbackNote). Live answer only:
+   * never journaled (storedExtendJob), so no stored job changes shape.
+   */
+  voiceFallback?: string;
+  /**
    * Talking parts still heard saying something other than their line after every try (#240):
    * "part 2: “…what was heard…”". The page puts it on the clip's Gallery checks (clipSpeechMiss),
    * so the clip needs a look instead of passing. Only in the live answer: never journaled

@@ -21,6 +21,8 @@ import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
   extendDoneNoticeBody,
   extendLinesHeardWrongNote,
+  extendVoiceFallbackNote,
+  type H3ReferenceGaps,
   extendReferenceReport,
   gatherH3References,
   type H3ReferenceGathered,
@@ -103,6 +105,7 @@ import {
   h3PartPrompt,
   H3_PART_FRAMES,
   h3GridFrames,
+  H3_GUIDE_NODE,
   H3_REF_FILES,
   H3_REF_NODE,
   h3ReplaySource,
@@ -939,11 +942,12 @@ const DUO_LOOK_VIDEO =
   'shows how the two people and the place really look: their skin, hair and light — every frame keeps exactly that look and fine detail, natural skin, never waxy, painted or grainy.';
 
 /**
- * Whether this ComfyUI has H3's reference model (its node, transformer and turbo LoRA): 'ready',
- * 'missing' — or it throws when ComfyUI couldn't be asked (unreachable, an unreadable answer), so
- * that isn't read as "not installed" (2026-12-09).
+ * What this ComfyUI lacks of H3's reference model (#418): its node and the guide node that pins
+ * its frames — the first clip's queue needs both too (h3RefModelReady) — and its transformer and
+ * turbo LoRA. Both lists empty: ready. Throws when ComfyUI couldn't be asked (unreachable, an
+ * unreadable answer), so that isn't read as "not installed" (2026-12-09, #294).
  */
-async function h3ReferenceModelState(baseUrl: string): Promise<'ready' | 'missing'> {
+export async function h3ReferenceModelGaps(baseUrl: string): Promise<H3ReferenceGaps> {
   const ask = async (loader: string) => {
     const response = await fetch(`${baseUrl}/object_info/${loader}`, {
       signal: AbortSignal.timeout(8000),
@@ -954,20 +958,36 @@ async function h3ReferenceModelState(baseUrl: string): Promise<'ready' | 'missin
   const [unets, loras] = await Promise.all([ask('UNETLoader'), ask('LoraLoaderModelOnly')]);
   // ComfyUI answered: a node it can't find is not installed. Asked fresh; a lookup ComfyUI didn't
   // answer throws, like the reads above — never "not installed" (#294).
-  const check = await checkComfyNode(baseUrl, [H3_REF_NODE], { fresh: true });
-  if (check.state === 'unknown') throw new Error(check.why);
-  const node = foundComfyNode(check);
+  const nodes: string[] = [];
+  for (const node of [H3_REF_NODE, H3_GUIDE_NODE]) {
+    const check = await checkComfyNode(baseUrl, [node], { fresh: true });
+    if (check.state === 'unknown') throw new Error(check.why);
+    if (!foundComfyNode(check)) nodes.push(node);
+  }
   const names = (info: unknown, loader: string, field: string): string[] => {
     const options = (
       info as Record<string, { input?: { required?: Record<string, unknown[]> } }>
     )?.[loader]?.input?.required?.[field]?.[0];
     return Array.isArray(options) ? options.map(String) : [];
   };
-  return node &&
-    names(unets, 'UNETLoader', 'unet_name').includes(H3_REF_FILES.transformer) &&
+  const files = [
+    names(unets, 'UNETLoader', 'unet_name').includes(H3_REF_FILES.transformer)
+      ? ''
+      : H3_REF_FILES.transformer,
     names(loras, 'LoraLoaderModelOnly', 'lora_name').includes(H3_REF_FILES.turboLora)
-    ? 'ready'
-    : 'missing';
+      ? ''
+      : H3_REF_FILES.turboLora,
+  ].filter(Boolean);
+  return { nodes, files };
+}
+
+/**
+ * Whether this ComfyUI has H3's reference model (both nodes, transformer and turbo LoRA): 'ready',
+ * 'missing' — or it throws when ComfyUI couldn't be asked.
+ */
+async function h3ReferenceModelState(baseUrl: string): Promise<'ready' | 'missing'> {
+  const gaps = await h3ReferenceModelGaps(baseUrl);
+  return gaps.nodes.length || gaps.files.length ? 'missing' : 'ready';
 }
 
 /** Whether this ComfyUI has H3's reference model; false when it couldn't be asked too. */
@@ -1614,8 +1634,8 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
  */
 export function storedExtendJob(
   job: ClipExtendJob
-): Omit<ClipExtendJob, 'linesHeardWrong' | 'linesUnheard'> {
-  const { linesHeardWrong: _heard, linesUnheard: _unheard, ...stored } = job;
+): Omit<ClipExtendJob, 'linesHeardWrong' | 'linesUnheard' | 'voiceFallback'> {
+  const { linesHeardWrong: _heard, linesUnheard: _unheard, voiceFallback: _voice, ...stored } = job;
   return stored;
 }
 
@@ -1704,6 +1724,7 @@ export async function extendClip(
   referenceDrops?: string[];
   referenceDropsAll?: boolean;
   referenceModelMissing?: boolean;
+  voiceFallback?: string;
   linesHeardWrong?: string[];
   linesUnheard?: string[];
 }> {
@@ -1777,8 +1798,25 @@ export async function extendClip(
         )
       )
     );
+    // A talking part in a kept voice goes on H3's reference model: without it (a node or a file
+    // missing) ComfyUI turned the whole job down with a bare HTTP 400 (#418). Checked first: the
+    // parts then speak on the plain model, as a first clip does (#393), and the job says why.
+    // Couldn't ask ComfyUI: tried as before.
+    const talks = Boolean(h3 && input.lines?.some(line => line?.trim()));
+    const voiceGaps = talks ? await h3ReferenceModelGaps(baseUrl).catch(() => null) : null;
+    const voiceModel = !voiceGaps || (!voiceGaps.nodes.length && !voiceGaps.files.length);
+    // Said only when a voice would have been kept: the Cast's, the first clip's own, or the first
+    // talking part's for the parts after it. A line made only of sounds goes with none (#302).
+    const spoken = (input.lines ?? []).filter(line => line?.trim() && lineSounds(line) === null);
+    const voiceKept =
+      spoken.length > 0 &&
+      Boolean(
+        input.voiceClip?.trim() || input.voiceSample?.trim() || firstSpeaks || spoken.length > 1
+      );
+    const voiceFallback =
+      voiceGaps && !voiceModel && voiceKept ? extendVoiceFallbackNote(voiceGaps) : '';
     let voiceAnchor: VoiceAnchor | null =
-      h3 && input.lines?.some(line => line?.trim())
+      h3 && voiceModel && input.lines?.some(line => line?.trim())
         ? (input.voiceClip?.trim()
             ? {
                 clip: input.voiceClip.trim(),
@@ -2060,7 +2098,7 @@ export async function extendClip(
           ...(endFrame ? { endFrame } : {}),
         });
         if (!patched) throw new Error('Could not replay this clip’s MiniMax-H3 graph.');
-        const voiceAudio = voiceAnchor ? undefined : input.voiceSample?.trim();
+        const voiceAudio = voiceAnchor || !voiceModel ? undefined : input.voiceSample?.trim();
         const speaks = Boolean((voiceAnchor || voiceAudio) && !group && input.lines?.[k]?.trim());
         // Two people talking (M11 T21): both voices on the part, the line said by its speaker and
         // the other listening — one voice alone made both speak in it.
@@ -2388,6 +2426,7 @@ export async function extendClip(
       // speaks sets it for the parts after it.
       if (
         h3 &&
+        voiceModel &&
         !voiceAnchor &&
         !partnerSpeaks &&
         !reply &&
@@ -2406,6 +2445,7 @@ export async function extendClip(
       // The partner's, likewise, from the first part they speak in.
       if (
         h3 &&
+        voiceModel &&
         !partnerAnchor &&
         partnerSpeaks &&
         !reply &&
@@ -2483,6 +2523,7 @@ export async function extendClip(
       ...(faces.length ? { faces } : {}),
       ...(gathered ? extendReferenceReport(gathered) : {}),
       ...(gathered?.modelMissing ? { referenceModelMissing: true } : {}),
+      ...(voiceFallback ? { voiceFallback } : {}),
       ...(keyframeMisses.length ? { keyframeMisses } : {}),
       ...(linesHeardWrong.length ? { linesHeardWrong } : {}),
       ...(linesUnheard.length ? { linesUnheard } : {}),

@@ -189,3 +189,96 @@ describe('the Extend restore check reads ComfyUI with a time limit (#367)', () =
     }
   });
 });
+
+describe('Make longer checks H3’s reference model before a talking part uses it (#418)', () => {
+  /** A stand-in ComfyUI with these nodes and model files; every answer 200 (or `down`). */
+  async function standIn(input: { nodes: string[]; unets?: string[]; loras?: string[]; down?: boolean }) {
+    const { createServer } = await import('node:http');
+    const server = createServer((request, response) => {
+      const name = decodeURIComponent((request.url ?? '').replace(/^\/object_info\//, ''));
+      if (input.down) {
+        response.statusCode = 500;
+        return response.end('down');
+      }
+      response.setHeader('content-type', 'application/json');
+      if (name === 'UNETLoader') {
+        return response.end(
+          JSON.stringify({ UNETLoader: { input: { required: { unet_name: [input.unets ?? []] } } } })
+        );
+      }
+      if (name === 'LoraLoaderModelOnly') {
+        return response.end(
+          JSON.stringify({
+            LoraLoaderModelOnly: { input: { required: { lora_name: [input.loras ?? []] } } },
+          })
+        );
+      }
+      // ComfyUI answers {} for a node it doesn't have.
+      response.end(
+        JSON.stringify(input.nodes.includes(name) ? { [name]: { input: { required: {} } } } : {})
+      );
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
+    return {
+      base,
+      close: async () => {
+        server.closeAllConnections();
+        await new Promise<void>(resolve => server.close(() => resolve()));
+      },
+    };
+  }
+
+  it('names the missing nodes (both checked, as the first clip does) and the missing files', async () => {
+    const { h3ReferenceModelGaps } = await import('./extend-server');
+    const { H3_REF_FILES } = await import('../engine/h3-renderer');
+    const files = { unets: [H3_REF_FILES.transformer], loras: [H3_REF_FILES.turboLora] };
+    const cases: Array<[Parameters<typeof standIn>[0], { nodes: string[]; files: string[] }]> = [
+      [{ nodes: ['MiniMaxH3ReferenceToVideo', 'MiniMaxH3AddGuide'], ...files }, { nodes: [], files: [] }],
+      [{ nodes: ['MiniMaxH3ReferenceToVideo'], ...files }, { nodes: ['MiniMaxH3AddGuide'], files: [] }],
+      [{ nodes: [], ...files }, { nodes: ['MiniMaxH3ReferenceToVideo', 'MiniMaxH3AddGuide'], files: [] }],
+      [
+        { nodes: ['MiniMaxH3ReferenceToVideo', 'MiniMaxH3AddGuide'] },
+        { nodes: [], files: [H3_REF_FILES.transformer, H3_REF_FILES.turboLora] },
+      ],
+    ];
+    for (const [setup, gaps] of cases) {
+      const comfy = await standIn(setup);
+      try {
+        assert.deepEqual(await h3ReferenceModelGaps(comfy.base), gaps, JSON.stringify(setup.nodes));
+      } finally {
+        await comfy.close();
+      }
+    }
+  });
+
+  it('a ComfyUI that can’t be asked is never “not installed”: it throws', async () => {
+    const { h3ReferenceModelGaps } = await import('./extend-server');
+    const comfy = await standIn({ nodes: [], down: true });
+    try {
+      await assert.rejects(() => h3ReferenceModelGaps(comfy.base));
+    } finally {
+      await comfy.close();
+    }
+  });
+
+  it('the job’s notice says it; the journal leaves it out (live answer only)', async () => {
+    const { extendJobNotice, storedExtendJob } = await import('./extend-server');
+    const voiceFallback =
+      'The longer clip’s talking parts are in voices MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.';
+    const job: ClipExtendJob = {
+      id: 'j',
+      status: 'completed',
+      done: 3,
+      total: 3,
+      url: '/x.mp4',
+      voiceFallback,
+      referenceModelMissing: true,
+    };
+    assert.equal(
+      extendJobNotice(job).body,
+      `${voiceFallback} Made without the Cast’s pictures: this ComfyUI has no MiniMax-H3 reference model.`
+    );
+    assert.equal('voiceFallback' in storedExtendJob(job), false);
+  });
+});

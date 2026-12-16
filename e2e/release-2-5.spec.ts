@@ -182,6 +182,73 @@ test('Make it 30 s: direction, written beats, an edit, and the long clip in plac
   expect(start.tones).toEqual(['', 'excited', '']);
 });
 
+test('Make it 30 s without H3’s reference model: the talking parts’ made-up voices are said (#418)', async ({
+  page,
+}) => {
+  const voiceFallback =
+    'The longer clip’s talking parts are in voices MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.';
+  let polls = 0;
+  await page.route('**/api/clip/extend**', async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      if (body.plan === true) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            plan: {
+              total: 3,
+              partSec: 4.3,
+              engine: 'ltx',
+              beats: ['She sets the mug down.', 'She picks up her bag.', 'She heads for the door.'],
+            },
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ job: { id: 'job-418', status: 'running', done: 0, total: 3 } }),
+      });
+    }
+    polls += 1;
+    const done = polls >= 2;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        job: {
+          id: 'job-418',
+          status: done ? 'completed' : 'running',
+          done: done ? 3 : 1,
+          total: 3,
+          ...(done ? { url: '/e2e-extended.mp4', seconds: 30, voiceFallback } : {}),
+        },
+      }),
+    });
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: { day: finishedDay() },
+  });
+  await gotoStable(page, '/day');
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('day-progress-menu-morning').first().click();
+  await page.getByTestId('day-progress-extend-morning').click();
+  await expect(page.getByTestId('day-extend-sheet')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('day-extend-sheet-direction').fill('She leaves for work.');
+  await page.getByTestId('day-extend-sheet-write').click();
+  await expect(page.getByTestId('day-extend-sheet-beat-2')).toHaveValue('She heads for the door.');
+  await page.getByTestId('day-extend-sheet-line-1').fill('Where did I put my keys?');
+  await page.getByTestId('day-extend-sheet-start').click();
+  await expect(page.getByTestId('day-progress-extend-note-morning')).toContainText('Done', {
+    timeout: 30_000,
+  });
+  await expect(page.getByText(voiceFallback).first()).toBeVisible({ timeout: 10_000 });
+});
+
 test('Cut options: Score this film sets an original track as the music', async ({ page }) => {
   await page.route('**/api/film/score', route =>
     route.fulfill({
