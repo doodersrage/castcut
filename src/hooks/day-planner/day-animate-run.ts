@@ -27,7 +27,11 @@ import {
   talkingClipPrompt,
 } from '@/lib/video/ltx25-renderer';
 import { castConversationVoiceFields, castVoiceOf, castVoiceSampleFor } from '@/lib/cast/voice';
-import { VOICE_READ_NOTHING, type VoiceReadMiss } from '@/lib/cast/voice-read-url';
+import {
+  VOICE_READ_NO_VOICE,
+  VOICE_READ_NOTHING,
+  type VoiceReadMiss,
+} from '@/lib/cast/voice-read-url';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { dayEventClipPrompt, dayEventMomentWords, activeDayEvent } from '@/lib/day/event';
 import { activeDayEndPose, dayEndPoseSupported, type DayEndPose } from '@/lib/day/end-pose';
@@ -171,13 +175,16 @@ export type DayAnimateResult = {
 
 /**
  * What a talking clip says when its line wasn't read in a kept voice (issue #281), in What it
- * did's case ("Kitchen: line not read in …"): who, why, and the delivery that went unused.
+ * did ("Kitchen: Nora’s kept voice wasn’t used …"): who, why, and the delivery that went unused.
  */
 export function voiceReadNote(input: { who?: string; why: string; delivery?: string }): string {
-  const who = input.who?.trim();
+  const who = input.who?.trim() || 'The speaker';
+  if (input.why === VOICE_READ_NO_VOICE) {
+    return `${who} has no kept voice, so the line used the clip’s own voice`;
+  }
   const delivery = input.delivery?.trim();
-  return `line not read in ${who ? `${who}’s kept voice` : 'a kept voice'} — ${input.why}${
-    delivery ? `; its delivery (“${delivery}”) wasn’t used` : ''
+  return `${who}’s kept voice wasn’t used for this line — ${input.why}${
+    delivery ? `; the written delivery (“${delivery}”) went unused` : ''
   }`;
 }
 
