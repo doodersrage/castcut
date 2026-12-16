@@ -71,7 +71,7 @@ describe('Cast bible: stays the bible', () => {
         descriptor: bible.look,
         bio: bible,
       });
-      const cleared = clearCharacterBio('cast-old');
+      const cleared = clearCharacterBio('cast-old', { personalityLost: true });
       assert.equal(cleared?.bio, undefined);
       assert.equal(cleared?.descriptor?.trim() || '', '');
       assert.equal(cleared?.looks?.[0]?.descriptor?.trim() || '', '');
@@ -88,7 +88,7 @@ describe('Cast bible: stays the bible', () => {
         descriptor: 'a woman in her thirties with short grey hair',
         bio: bible,
       });
-      const cleared = clearCharacterBio('cast-own');
+      const cleared = clearCharacterBio('cast-own', { personalityLost: true });
       assert.equal(cleared?.bio, undefined);
       assert.equal(cleared?.descriptor, 'a woman in her thirties with short grey hair');
     });

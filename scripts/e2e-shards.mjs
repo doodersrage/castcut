@@ -27,6 +27,7 @@ export const E2E_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'e2e'
 export const SHARDS = {
   1: [
     'automation.spec.ts',
+    'cast-character.spec.ts',
     'cast-layout.spec.ts',
     'clip-parity.spec.ts',
     'comfy-abandoned-request.spec.ts',

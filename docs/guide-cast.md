@@ -32,13 +32,35 @@ In the **Bible** tab, beside the Story rating:
 ## Character sheet
 
 **Character sheet** (beside the Cast's actions) opens every look's plate with its outfit and
-description, the voice, and her props (how each of her things looks), on one page to print or save
-as PDF.
+description, the voice, her props (how each of her things looks), and her **Character** as plain
+text, on one page to print or save as PDF.
 
 **Expression sheet** renders the plate as six feelings — neutral, smiling, laughing, sad, angry,
 surprised — on Qwen-Image 2.1 Turbo (about three minutes for all six, kept in the Gallery), then
 opens them on one page, to print or keep: a look at whether the face holds as it moves. No render
 uses these pictures yet: stills start from the plate, and clips from the still.
+
+## Character
+
+**Bible → Character** is who they are, for the writers (the script, Short and Story writers). Pictures
+and clips never use it.
+
+- **Personality** — the same text as the Character bible's personality, shown here too.
+- **How they talk** — a manner in a few words, the same field as **How they talk → For the writer**.
+- **Sample lines** — up to three short things they might say.
+- **History**, **Wants** and **Would never** (what they would never do or say).
+
+Each part saves when you leave it. **Suggest** asks the writer (LLM) for all six and fills only the
+parts that are empty; when it has new words for a part you wrote, it lists yours and asks first
+(**Replace** / **Keep mine**). **Clear** deletes the sample lines, history, wants and would never, after
+naming them; the personality and how they talk stay.
+
+A personality you have is never replaced or cleared without a question that shows it:
+
+- **Rewrite bible** asks **Replace** or **Keep mine** (keep it and take only the rest of the rewrite);
+- **Clear bible** asks first, quoting it;
+- when Story writes or takes a bible with a different personality, it asks the same, and **Keep
+  mine** plays the story with the Cast's. Story never changes it on its own.
 
 ## What a Cast keeps
 

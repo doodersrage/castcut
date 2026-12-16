@@ -18,6 +18,8 @@ import {
   type CharacterRecord,
 } from '@/lib/character/os';
 import { saveCharacterBio } from '@/lib/play/cast';
+import { personalityLoss } from '@/lib/cast/character-profile';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import { FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
 import { buildRoleplayRequestBody, type RoleplayApiPayload } from '@/lib/story/roleplay-play-core';
@@ -102,9 +104,13 @@ export default function CharacterBibleSection({
   }
   const bio = savedBio ?? character.bio;
 
-  const persistBio = (nextBio: RoleplayBio) => {
+  /**
+   * `replace`: the personality is the user's own edit, or they said yes to replacing theirs.
+   * Otherwise a personality the Cast has is kept (owner, Cast Q1).
+   */
+  const persistBio = (nextBio: RoleplayBio, personality: 'replace' | 'keep' = 'keep') => {
     setError(null);
-    const saved = saveCharacterBio(character.id, nextBio);
+    const saved = saveCharacterBio(character.id, nextBio, { personality });
     if (!saved?.bio) {
       setError('Could not save the bible on Cast — try again.');
       return;
@@ -151,10 +157,30 @@ export default function CharacterBibleSection({
     }
   };
 
-  const clearBible = () => {
+  const clearBible = async () => {
     setError(null);
     setStatus(null);
-    const cleared = clearCharacterBio(character.id);
+    const lost = personalityLoss(getCharacter(character.id)?.bio?.personality, '');
+    if (
+      lost &&
+      !(await confirmAction({
+        title: 'Clear the bible?',
+        body: (
+          <div className="space-y-2">
+            <p>This also deletes the personality:</p>
+            <p className="italic" data-testid="cast-bible-clear-personality">
+              “{lost}”
+            </p>
+          </div>
+        ),
+        confirmLabel: 'Clear bible',
+        tone: 'danger',
+        testId: 'cast-bible-clear-confirm',
+      }))
+    ) {
+      return;
+    }
+    const cleared = clearCharacterBio(character.id, { personalityLost: Boolean(lost) });
     if (!cleared) {
       setError('Could not clear the bible — try again.');
       return;
@@ -214,7 +240,29 @@ export default function CharacterBibleSection({
           'The writer (LLM) gave no bible — it is off, busy, or its answer was incomplete. The bible was not changed; try Rewrite again.'
         );
       }
-      persistBio(data.bio);
+      const lost = personalityLoss(
+        getCharacter(character.id)?.bio?.personality,
+        data.bio.personality
+      );
+      const replace =
+        !lost ||
+        (await confirmAction({
+          title: 'Replace the personality?',
+          body: (
+            <div className="space-y-2">
+              <p>The rewrite has a new personality. Yours:</p>
+              <p className="italic" data-testid="cast-bible-rewrite-personality">
+                “{lost}”
+              </p>
+              <p>Keep yours to take only the rest of the rewrite.</p>
+            </div>
+          ),
+          confirmLabel: 'Replace',
+          cancelLabel: 'Keep mine',
+          tone: 'danger',
+          testId: 'cast-bible-rewrite-confirm',
+        }));
+      persistBio(data.bio, replace ? 'replace' : 'keep');
       setStatus('Bible rewritten on Cast — Story will continue from this.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not rewrite the bible.');
@@ -327,7 +375,7 @@ export default function CharacterBibleSection({
               size="sm"
               disabled={rewriting}
               data-testid="cast-bible-clear"
-              onClick={clearBible}
+              onClick={() => void clearBible()}
             >
               Clear bible
             </Button>
@@ -450,7 +498,7 @@ export default function CharacterBibleSection({
                 size="sm"
                 disabled={rewriting}
                 data-testid="cast-bible-clear"
-                onClick={clearBible}
+                onClick={() => void clearBible()}
               >
                 Clear bible
               </Button>
@@ -466,7 +514,8 @@ export default function CharacterBibleSection({
             characterName={character.characterName || character.name}
             accentClass={accentFocusClass(ACCENT)}
             applyLabel={bio ? 'Update bible' : 'Save bible on Cast'}
-            onApply={persistBio}
+            // Typed in the editor, which shows the personality: the user's own edit.
+            onApply={nextBio => persistBio(nextBio, 'replace')}
             disabled={rewriting}
           />
         </>

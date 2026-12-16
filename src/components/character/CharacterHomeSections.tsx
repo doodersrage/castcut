@@ -12,6 +12,8 @@ import CastPropsSection from '@/components/character/CastPropsSection';
 import CastReferenceSheetSection from '@/components/character/CastReferenceSheetSection';
 import CastRelationshipsSection from '@/components/character/CastRelationshipsSection';
 import CastSpeechSection from '@/components/character/CastSpeechSection';
+import CastCharacterSection from '@/components/character/CastCharacterSection';
+import { castCharacterSheetNotes } from '@/lib/cast/character-profile';
 import CastWardrobeSection from '@/components/character/CastWardrobeSection';
 import CharacterFilmStudio from '@/components/CharacterFilmStudio';
 import CharacterLoraFlywheel from '@/components/CharacterLoraFlywheel';
@@ -157,6 +159,11 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
                         >,
                       })),
                     ],
+                    // Who they are (Cast → Bible → Character), as plain text.
+                    textSection: {
+                      heading: 'Character',
+                      notes: castCharacterSheetNotes(character),
+                    },
                   })
                 )
               }
@@ -337,6 +344,14 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
             <Button
               size="sm"
               variant="chip"
+              onClick={() => jumpTo('cast-bible-character')}
+              data-testid="cast-bible-jump-character"
+            >
+              Character
+            </Button>
+            <Button
+              size="sm"
+              variant="chip"
               onClick={() => jumpTo('cast-bible-bible')}
               data-testid="cast-bible-jump-bible"
             >
@@ -359,13 +374,22 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
             <CastVoiceSection character={character} onUpdated={props.persistApply} />
           </div>
           <div id="cast-bible-speech" className="scroll-mt-32">
-            <CastSpeechSection character={character} onUpdated={props.persistApply} />
+            {/* Keyed by the manner: the Character section edits it too, and this one's field
+                keeps its own text until it is shown again. */}
+            <CastSpeechSection
+              key={character.speech?.manner ?? ''}
+              character={character}
+              onUpdated={props.persistApply}
+            />
           </div>
           <div id="cast-bible-relationships" className="scroll-mt-32">
             <CastRelationshipsSection character={character} onUpdated={props.persistApply} />
           </div>
           <div id="cast-bible-persona" className="scroll-mt-32">
             <CharacterPersonaSection character={character} onUpdated={props.persistApply} />
+          </div>
+          <div id="cast-bible-character" className="scroll-mt-32">
+            <CastCharacterSection character={character} onUpdated={props.persistApply} />
           </div>
           <div id="cast-bible-bible" className="scroll-mt-32">
             <CharacterBibleSection character={character} onUpdated={props.persistApply} />

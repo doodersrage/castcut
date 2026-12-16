@@ -26,6 +26,7 @@ import type { RoleplayPlayAs } from '@/lib/story/roleplay';
 import { storyHasBeat } from '@/lib/story/roleplay-story-write';
 import type { RoleplayToolCache } from '@/lib/play/settings';
 import type { RoleplayHandFallback } from '@/lib/story/roleplay-hand-note';
+import { settleStoryBibleWithCast } from './roleplay/storyCastPersonality';
 
 const TOOL_ID = 'roleplay';
 
@@ -209,7 +210,8 @@ export function useRoleplayBioFlow({
           // The Cast changed while it was written: this bible is the previous lead's.
           return;
         }
-        await beginStoryFromBio(data.bio);
+        // A personality on the Cast is replaced only after a yes (Cast item 1).
+        await beginStoryFromBio(await settleStoryBibleWithCast(writtenFor, data.bio));
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not write a bio.');
       } finally {
@@ -228,12 +230,14 @@ export function useRoleplayBioFlow({
   );
 
   const applyOwnBible = useCallback(
-    async (nextBio: RoleplayBio) => {
+    async (typedBio: RoleplayBio) => {
       if (playAsResolved === 'photo' && !hasReferenceImage) {
         setError(referenceMissingMessage);
         return;
       }
       setError(null);
+      // Story's editor may hold an older copy than the Cast: ask before replacing the Cast's.
+      const nextBio = await settleStoryBibleWithCast(sessionRef?.current, typedBio);
       const hasPlot = Boolean(lastRoleplayPlotBeat(storyRef.current));
       if (hasPlot || storyRef.current.length > 0) {
         updateToolSettings({ bio: nextBio });
@@ -255,6 +259,7 @@ export function useRoleplayBioFlow({
       hasReferenceImage,
       playAsResolved,
       referenceMissingMessage,
+      sessionRef,
       setError,
       setOwnBibleOpen,
       storyRef,

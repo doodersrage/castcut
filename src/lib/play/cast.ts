@@ -34,6 +34,11 @@ import {
 import { isRolledAppearanceDescriptor } from '../character/appearance';
 import { withSuppressedDurableSyncPush } from '../storage/browser-storage';
 import type { CharacterIdentityBundle } from '../character/identity-bundle';
+import {
+  normalizeCastCharacterProfile,
+  personalityLoss,
+  type CastCharacterProfile,
+} from '../cast/character-profile';
 
 declare module '../character/os' {
   interface CharacterFeatureFields {
@@ -45,6 +50,8 @@ declare module '../character/os' {
     filmCut?: CharacterFilmCut;
     /** Named Moodboard look packs saved on this character. */
     lookPacks?: CharacterLookPack[];
+    /** Who they are, for the writers (cast/character-profile.ts): sample lines, history, wants, never. */
+    characterProfile?: CastCharacterProfile;
   }
 }
 
@@ -262,25 +269,72 @@ export function migrateCharactersFromLegacy(input: {
   return characters;
 }
 
+/**
+ * The Cast a Story session belongs to: the one it was opened from (session "cast-<id>" for Cast
+ * "<id>"), or a copy an older version made under "char-rp-cast-<id>". The Cast's own record
+ * wins over that copy.
+ */
+export function castForStorySession(
+  sessionId: string | undefined,
+  convertedId?: string
+): CharacterRecord | undefined {
+  const id = sessionId?.trim();
+  if (!id) return undefined;
+  const existing = loadCharacters();
+  const owners = existing.filter(entry => roleplaySessionIdForCast(entry.id) === id);
+  return (
+    owners.find(entry => !entry.id.startsWith('char-rp-')) ??
+    owners[0] ??
+    existing.find(entry => entry.id === (convertedId ?? castIdForRoleplaySession(id)))
+  );
+}
+
+/**
+ * Story wrote or took a bible whose personality would replace the one on its Cast: the Cast and
+ * the text that would be lost, for the question Story asks first. Null when nothing would be lost.
+ */
+export function storyPersonalityConflict(
+  sessionId: string | undefined,
+  personality: string | undefined
+): { castId: string; castName: string; lost: string } | null {
+  const cast = castForStorySession(sessionId);
+  const lost = cast ? personalityLoss(cast.bio?.personality, personality) : null;
+  return cast && lost ? { castId: cast.id, castName: cast.name, lost } : null;
+}
+
+/**
+ * The bio a Story session brings to a Cast, with the Cast's own personality kept: a session with no
+ * bible leaves the Cast's bible as it is, and one with a different personality keeps the Cast's.
+ */
+export function storyBioKeepingCastPersonality(
+  cast: Pick<CharacterRecord, 'bio'>,
+  bio: RoleplayBio | undefined
+): RoleplayBio | undefined {
+  const current = cast.bio?.personality;
+  if (!personalityLoss(current, bio?.personality)) return bio;
+  return bio ? { ...bio, personality: current!.trim() } : cast.bio;
+}
+
 export function upsertCharacterFromRoleplaySession(
-  session: RoleplayLibrarySession
+  session: RoleplayLibrarySession,
+  options?: {
+    /** The user said yes to replacing the Cast's personality with the session's. */
+    replacePersonality?: boolean;
+  }
 ): CharacterRecord | undefined {
   const converted = characterFromRoleplaySession(session);
   if (!converted) {
     return undefined;
   }
-  const existing = loadCharacters();
-  // The Cast this session belongs to: the one it was opened from (session "cast-<id>" for Cast
-  // "<id>"), or a copy an older version made under "char-rp-cast-<id>". The Cast's own record
-  // wins over that copy.
-  const owners = existing.filter(entry => roleplaySessionIdForCast(entry.id) === session.id);
-  const prev =
-    owners.find(entry => !entry.id.startsWith('char-rp-')) ??
-    owners[0] ??
-    existing.find(entry => entry.id === converted.id);
+  const prev = castForStorySession(session.id, converted.id);
   if (prev) {
     upsertCharacter({
       ...converted,
+      // Story's copy of the bible never replaces or clears the Cast's personality on its own:
+      // it is the user's (owner, Cast Q1). Story asks first and passes replacePersonality.
+      bio: options?.replacePersonality
+        ? converted.bio
+        : storyBioKeepingCastPersonality(prev, converted.bio),
       id: prev.id,
       looks: looksOf(prev),
       loraLibraryIds: prev.loraLibraryIds,
@@ -299,7 +353,14 @@ export function upsertCharacterFromRoleplaySession(
  */
 export function saveCharacterBio(
   characterId: string,
-  bio: RoleplayBio
+  bio: RoleplayBio,
+  options?: {
+    /**
+     * 'replace': the user wrote this personality, or said yes to replacing theirs. Otherwise a
+     * personality the Cast has is kept and the rest of the bible saved (owner, Cast Q1).
+     */
+    personality?: 'replace' | 'keep';
+  }
 ): CharacterRecord | undefined {
   const id = characterId.trim();
   if (!id) {
@@ -322,7 +383,11 @@ export function saveCharacterBio(
     bio: {
       name,
       look: look || character.bio?.look || character.descriptor || name,
-      personality: bio.personality.trim(),
+      personality:
+        options?.personality === 'replace' ||
+        !personalityLoss(character.bio?.personality, bio.personality)
+          ? bio.personality.trim()
+          : character.bio!.personality.trim(),
       ...(bio.catchphrase?.trim() ? { catchphrase: bio.catchphrase.trim() } : {}),
     },
     looks: looksOf(character),
@@ -357,14 +422,24 @@ export function normalizeCharacterLookPacks(character: CharacterRecord): Charact
     : character;
 }
 
-/** Drop the Cast bible (and linked Story session bio) so rewrite starts clean. */
-export function clearCharacterBio(characterId: string): CharacterRecord | undefined {
+/**
+ * Drop the Cast bible (and linked Story session bio) so rewrite starts clean. A bible with a
+ * personality is cleared only once the user said yes (`personalityLost`, from the question that
+ * names it): otherwise nothing changes and undefined is returned.
+ */
+export function clearCharacterBio(
+  characterId: string,
+  options?: { personalityLost?: boolean }
+): CharacterRecord | undefined {
   const id = characterId.trim();
   if (!id) {
     return undefined;
   }
   const character = getCharacter(id);
   if (!character) {
+    return undefined;
+  }
+  if (personalityLoss(character.bio?.personality, '') && !options?.personalityLost) {
     return undefined;
   }
   // A description that is only the bible's look (copied in by saveCharacterBio before 4.42, or a
@@ -429,4 +504,38 @@ export function castBibleLook(
     return descriptor;
   }
   return look || undefined;
+}
+
+/**
+ * Save the Character's own parts. Cleared parts are stored as `{}`, not left out: the field is
+ * sticky (registerStickyCharacterFields keeps `after ?? before`), so an undefined would keep the
+ * old text. The record normaliser then drops the empty object.
+ */
+export function saveCastCharacterProfile(
+  castId: string,
+  profile: CastCharacterProfile
+): CharacterRecord | undefined {
+  const character = getCharacter(castId.trim());
+  if (!character) return undefined;
+  upsertCharacter({
+    ...character,
+    characterProfile: normalizeCastCharacterProfile(profile) ?? {},
+    updatedAt: Date.now(),
+  });
+  return getCharacter(character.id);
+}
+
+/**
+ * The personality as the user typed it in the Character section: their own edit, so it replaces
+ * (or clears) without asking. A Cast with no bible gets one, named and looked as saveCharacterBio
+ * does for an empty look.
+ */
+export function saveCastPersonality(
+  castId: string,
+  personality: string
+): CharacterRecord | undefined {
+  const character = getCharacter(castId.trim());
+  if (!character) return undefined;
+  const bio = character.bio ?? { name: character.name, look: '', personality: '' };
+  return saveCharacterBio(character.id, { ...bio, personality }, { personality: 'replace' });
 }
