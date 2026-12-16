@@ -137,15 +137,14 @@ export function shortSwitchPick(
   return { ...values, shortSwitchesChosen: withChosen(scene, keys) };
 }
 
-const NOTE_MAX = 40;
-
-/** A switch's value in words: on / off, 16:9 / Portrait, or the notes (cut short). */
+/** A switch's value in words: on / off, 16:9 / Portrait, or the notes in full. */
 export function shortSwitchValueText(key: ShortSceneSwitch, value: unknown): string {
   if (key === 'wideStills') return value === false ? 'Portrait' : '16:9';
   if (key === 'notes') {
-    const text = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+    // In full, as written (the ask shows each side's on its own wrapping line).
+    const text = typeof value === 'string' ? value.trim() : '';
     if (!text) return 'empty';
-    return `“${text.length > NOTE_MAX ? `${text.slice(0, NOTE_MAX - 1)}…` : text}”`;
+    return `“${text}”`;
   }
   return value === true ? 'on' : 'off';
 }

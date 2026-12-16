@@ -11,7 +11,14 @@ import { isolateServerStorage } from './helpers/storage';
  * Short and off for Scene.
  */
 
-async function openShort(page: Page, path = '/day'): Promise<void> {
+async function openShort(
+  page: Page,
+  path = '/day',
+  differ: { day: Record<string, unknown>; scene: Record<string, unknown> } = {
+    day: { autoReviewStills: true },
+    scene: { autoReviewStills: false },
+  }
+): Promise<void> {
   const baseURL = test.info().project.use.baseURL ?? 'http://127.0.0.1:47832';
   await page
     .context()
@@ -40,8 +47,8 @@ async function openShort(page: Page, path = '/day'): Promise<void> {
       ...SETTINGS,
       tools: {
         ...SETTINGS.tools,
-        day: { ...(SETTINGS.tools.day as Record<string, unknown>), autoReviewStills: true },
-        scene: { ...(SETTINGS.tools.scene as Record<string, unknown>), autoReviewStills: false },
+        day: { ...(SETTINGS.tools.day as Record<string, unknown>), ...differ.day },
+        scene: { ...(SETTINGS.tools.scene as Record<string, unknown>), ...differ.scene },
       },
     },
     { once: true }
@@ -112,5 +119,30 @@ for (const [where, path, viewport] of [
     // The Short's stills are drawn from the same settings the ask reads: loaded by then.
     await expect(page.locator('img[src*="day-night"]').first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('short-scene-switches-ask')).toHaveCount(0);
+  });
+}
+
+const SHORT_NOTES =
+  'Golden hour through the café window, warm light on her face, and the notebook open on the table in every moment of the morning.';
+const SCENE_NOTES =
+  'Keep the kitchen in every shot, the same blue mug on the counter, and never a second person in frame unless the beat says so.';
+
+for (const [where, path, viewport] of [
+  ['desk', '/day', { width: 1440, height: 900 }],
+  ['phone', '/m/day', { width: 390, height: 844 }],
+] as const) {
+  test(`${where}: the notes row shows both notes in full, each wrapping on its own line`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await openShort(page, path, { day: { notes: SHORT_NOTES }, scene: { notes: SCENE_NOTES } });
+    const row = page.getByTestId('short-scene-switch-notes');
+    await expect(row).toBeVisible({ timeout: 60_000 });
+    await expect(row).toContainText(`Short: “${SHORT_NOTES}”`);
+    await expect(row).toContainText(`Scene: “${SCENE_NOTES}”`);
+    // Nothing cut: the row is no wider than the ask, its text wraps.
+    const ask = await page.getByTestId('short-scene-switches-ask').boundingBox();
+    const box = await row.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(ask!.x + ask!.width + 1);
   });
 }

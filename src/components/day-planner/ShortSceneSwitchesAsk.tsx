@@ -3,7 +3,10 @@
 import { useState } from 'react';
 import { CardAction } from '@/components/ui/clickables';
 import {
+  SHORT_SCENE_SWITCHES,
   shortSwitchAskLine,
+  shortSwitchUsed,
+  shortSwitchValueText,
   type SceneSwitches,
   type ShortSceneSwitch,
 } from '@/lib/day/short-scene-switches';
@@ -11,8 +14,8 @@ import {
 /**
  * Short's one-time ask (settings-parity B2, short-scene-switches.ts): a setting Short and Scene
  * use differently, now that Short's switches live with Scene's. Neither wins silently: takes made
- * on Short use Short's, runs use Scene's, until you pick. Each row's text on one line, its two
- * actions on their own line under it (row actions: CardAction, the clickable rule's line 4).
+ * on Short use Short's, runs use Scene's, until you pick. Each row's text wraps (the notes in full,
+ * each side on its own line), its two actions on their own line under it (row actions: CardAction, the clickable rule's line 4).
  */
 export function ShortSceneSwitchesAsk({
   asks,
@@ -63,12 +66,18 @@ export function ShortSceneSwitchesAsk({
       <ul className="space-y-1.5">
         {asks.map(key => (
           <li key={key} data-testid={`short-scene-switch-${key}`}>
-            <p
-              className="type-caption truncate text-[var(--text-muted)]"
-              title={shortSwitchAskLine(key, day, scene)}
-            >
-              {shortSwitchAskLine(key, day, scene)}
-            </p>
+            {key === 'notes' ? (
+              // The notes in full: the label, then each side's on its own wrapping line.
+              <div className="type-caption whitespace-pre-wrap break-words text-[var(--text-muted)]">
+                <p>{SHORT_SCENE_SWITCHES.notes}</p>
+                <p>Short: {shortSwitchValueText('notes', shortSwitchUsed('notes', day))}</p>
+                <p>Scene: {shortSwitchValueText('notes', shortSwitchUsed('notes', scene))}</p>
+              </div>
+            ) : (
+              <p className="type-caption break-words text-[var(--text-muted)]">
+                {shortSwitchAskLine(key, day, scene)}
+              </p>
+            )}
             {actions([key], `short-scene-switch-${key}`)}
           </li>
         ))}

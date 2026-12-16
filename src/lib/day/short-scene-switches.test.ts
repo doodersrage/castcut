@@ -14,6 +14,7 @@ import {
   shortSwitchAskLine,
   shortSwitchAsks,
   shortSwitchUsed,
+  shortSwitchValueText,
   shortSwitchPick,
   shortSwitchRunNote,
   shortSwitchValues,
@@ -147,6 +148,8 @@ describe('Short’s switches follow Scene’s settings (audit B2)', () => {
   });
 
   it('the ask names the menus’ settings and both values', () => {
+    const long = `Golden hour, warm light — ${'and the notebook open on the table '.repeat(4).trim()}`;
+    assert.equal(shortSwitchValueText('notes', long), `“${long}”`, 'the notes in full, never cut');
     assert.equal(
       shortSwitchAskLine('autoReviewStills', day, scene),
       'Auto-review stills: Short off, Scene on'
