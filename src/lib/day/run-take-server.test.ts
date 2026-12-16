@@ -739,3 +739,130 @@ describe('an adult Shot with Adult off: the run refuses it, and its run-list row
     assert.match(line, /^Everyday/);
   });
 });
+
+describe('a two-person still on a run: the partner’s Outfit Keep (settings-parity B10)', () => {
+  it('the partner wears their kept outfit, read from the bundle’s gallery, not dressed from the kit', async () => {
+    const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
+      .png()
+      .toBuffer();
+    const original = globalThis.fetch;
+    const fetched: string[] = [];
+    let uploaded = 0;
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
+      if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+        fetched.push(`${url.pathname}${url.search}`);
+        return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
+      }
+      if (url.pathname === '/upload/image' && init?.method === 'POST') {
+        uploaded += 1;
+        const sent = ((init.body as FormData).get('image') as File | null)?.name;
+        return Response.json({
+          name: `e2e-upload-${uploadKind(sent)}-${uploaded}.png`,
+          subfolder: '',
+          type: 'input',
+        });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    globalThis.fetch = fetchImpl;
+    try {
+      const { DEFAULT_SHARED_SETTINGS, normalizeSharedSettingsInPlace } = await import(
+        '../settings/cache'
+      );
+      const { loadComfyUiSettings } = await import('../comfyui/settings');
+      const { loadQueueParamsSettings } = await import('../queue/params-settings');
+      const { runServerTake, runTakeState } = await import('./run-take-server');
+      // The partner's body goes in on Qwen-Image 2.1 (the two-person still that dresses them).
+      const shared = {
+        ...DEFAULT_SHARED_SETTINGS,
+        activeCharacterId: CAST,
+        model: 'qwen-image-2.1-edit-turbo-8',
+      };
+      normalizeSharedSettingsInPlace(shared);
+      const slot = {
+        id: 'evening',
+        label: 'Evening',
+        location: 'small kitchen',
+        sceneHints: 'Scene Cast and Theo, the two of them together, cooking risotto at the stove',
+      };
+      const base = sceneWithTakes();
+      const sceneTool = {
+        ...base,
+        partnerCharacterId: PARTNER,
+        allowCompanions: true,
+        slots: [slot],
+        scenes: base.scenes.map(entry => ({ ...entry, slot, partnerCharacterId: PARTNER })),
+      };
+      // Theo's Outfit Keep: a kept picture of him in his outfit, among the bundle's keepers.
+      const look = { id: 'theo-look', name: 'Theo', keeperEntryIds: ['theo-keep'] };
+      const partner = { ...cast[1], looks: [look], activeLookId: 'theo-look' };
+      const keep = {
+        id: 'theo-keep',
+        promptId: 'theo-keep',
+        status: 'completed',
+        createdAt: 1,
+        images: [{ filename: 'theo-kept-outfit.png', subfolder: '', type: 'output' }],
+      };
+      const bundle = {
+        version: 1 as const,
+        runId: 'run-partner-keep',
+        castId: CAST,
+        capturedAt: 1,
+        settings: {
+          model: shared.model,
+          intimateEnabled: false,
+          allowCompanions: true,
+          bestEnginePerPose: false,
+          partnerCharacterId: PARTNER,
+          clothingGender: 'women' as const,
+        },
+        pagePlate: { hasPlate: true },
+        cast: [cast[0], partner] as never,
+        scenes: [],
+        metrics: { weakLayouts: [] },
+        queue: {
+          shared,
+          comfyUi: loadComfyUiSettings(),
+          workflowFiles: [],
+          queueParams: loadQueueParamsSettings(),
+          samplerMemory: {},
+        },
+        page: { sceneTool, gallery: [keep], leanChrome: false, locations: [], poseLibrary: [] },
+      };
+      const prompts: string[] = [];
+      const result = await runServerTake(
+        bundle as never,
+        runTakeState(bundle.page as never),
+        'scene-e2e',
+        {
+          comfyUrl: COMFY,
+          appOrigin: 'http://app',
+          inventory: null,
+          catalog: await serverCatalog(),
+          dressPlateStore: { all: () => [], find: () => null, save: () => undefined },
+          fetchImpl,
+          sleep: async () => undefined,
+          status: async promptId => ({
+            promptId,
+            status: 'completed',
+            comfyUrl: COMFY,
+            images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
+          }),
+          queue: async (_body, prompt) => {
+            prompts.push(prompt);
+            return { ok: true, promptId: `e2e-partner-${prompts.length}` } as never;
+          },
+        },
+        { drawRandom: createDeterministicRandom(TAKE_DRAW_SEED) }
+      );
+      assert.equal(result.error, null);
+      assert.ok(
+        fetched.some(entry => entry.includes('theo-kept-outfit.png')),
+        `the partner's kept picture was read: ${fetched.join(', ')}`
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

@@ -1,3 +1,4 @@
+import type { ComfyUiSettings } from '../comfyui/settings';
 import type { ComfyImageModel } from '../comfy-models/client';
 import {
   COMFY_IMAGE_MODELS,
@@ -410,6 +411,12 @@ export type PickPackOptions = {
   tool?: string;
   /** Prefer multi-LoadImage edit packs (Compose transfer). */
   preferMultiRef?: boolean;
+  /**
+   * The ComfyUI settings a picked or mapped pack's runtime is read with — a server run's own (its
+   * bundle), with the workflow files given; unset: this browser's stores (empty on the server:
+   * settings-parity audit B5).
+   */
+  comfyUi?: ComfyUiSettings;
 };
 
 /**
@@ -1317,13 +1324,15 @@ export function resolveSystemWorkflowForModel(
   const queueParams = buildSystemWorkflowQueueParams(model, shared);
   const pickOptions = resolvePickPackOptions(model, options);
   const wantVideo = isVideoModel(model) || pickOptions.tool === 'video';
+  // A server run's own settings and files: never this process's (empty) browser stores.
+  const source = options?.comfyUi ? { comfyUi: options.comfyUi, workflowFiles } : undefined;
 
   // Explicit Settings / library "Assign to model" wins over auto pack scoring
   // unless the assignment is a still-image graph on a clip queue.
   const mappedId = resolveWorkflowForModel(model, shared.modelWorkflowMap)?.trim();
   if (mappedId) {
     const mappedFile = workflowFiles.find(file => file.id === mappedId);
-    const runtime = resolveSelectedWorkflowRuntime(mappedId);
+    const runtime = resolveSelectedWorkflowRuntime(mappedId, source);
     const mappedJson = (mappedFile?.workflowJson ?? runtime?.workflowJson)?.trim();
     if (mappedJson && !(wantVideo && !workflowGraphIsVideo(mappedJson))) {
       const repaired = softRepairPackLoadersFromInventory(mappedJson, model, models);
@@ -1348,7 +1357,7 @@ export function resolveSystemWorkflowForModel(
   const pack = pickPackWorkflowForModel(model, workflowFiles, models, pickOptions);
 
   if (pack) {
-    const runtime = resolveSelectedWorkflowRuntime(pack.file.id);
+    const runtime = resolveSelectedWorkflowRuntime(pack.file.id, source);
     if (runtime?.workflowJson?.trim()) {
       const repaired = softRepairPackLoadersFromInventory(runtime.workflowJson, model, models);
       const customTokens = softFillLightningTokenForGraph(

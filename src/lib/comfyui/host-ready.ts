@@ -59,6 +59,29 @@ export function formatPoolQueueStrip(summary: PoolQueueSummary): string {
   return `Pool ${summary.totalRunning} running · ${summary.totalPending} pending · ${parts.join(' · ')}`;
 }
 
+/** The Queue page's strip (#369): the count stays a total, however many ComfyUIs there are. */
+export function formatPoolQueueTotal(summary: PoolQueueSummary): string {
+  return `ComfyUI queue: ${summary.totalRunning} running · ${summary.totalPending} pending`;
+}
+
+/** Each ComfyUI's share of that total, shown on hover or tap when there is more than one. */
+export function poolQueueBreakdown(summary: PoolQueueSummary): string[] {
+  if (summary.hosts.length <= 1) return [];
+  return summary.hosts.map(host =>
+    host.ok
+      ? `${shortComfyHostLabel(host.url)}: ${host.running} running · ${host.pending} pending`
+      : `${shortComfyHostLabel(host.url)}: couldn't be reached`
+  );
+}
+
+/**
+ * Interrupt shows only when a job can be stopped from here (#369): a ComfyUI that answered is
+ * rendering one. Waiting jobs alone can't be (`/interrupt` stops only the running job).
+ */
+export function poolHasStoppableJob(summary: PoolQueueSummary): boolean {
+  return summary.hosts.some(host => host.ok && host.running > 0);
+}
+
 export function collectComfyPoolUrls(input: {
   primary?: string;
   settingsUrl?: string;

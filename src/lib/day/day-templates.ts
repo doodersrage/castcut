@@ -9,7 +9,7 @@
 
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
 import { recordListSpec } from '../storage/record-list-sync';
-import { trackRecordListWrite } from '../storage/record-tombstones';
+import { loadRecordTombstones, trackRecordListWrite } from '../storage/record-tombstones';
 import type { DaySlot } from './planner';
 
 export const DAY_TEMPLATES_KEY = 'day-templates';
@@ -102,13 +102,23 @@ export function loadDayTemplates(): DayTemplate[] {
   }
 }
 
-function writeTemplates(list: DayTemplate[], options: { fromSync?: boolean } = {}): DayTemplate[] {
+function writeTemplates(
+  list: DayTemplate[],
+  options: { fromSync?: boolean; restoredId?: string } = {}
+): DayTemplate[] {
   const limited = list.slice(0, MAX_TEMPLATES);
   // A change made here is stamped and a removal remembered, so the merge on another device keeps
   // the newest copy and the deletion; one that comes from sync is taken as it is.
-  const next = options.fromSync
+  const stamped = options.fromSync
     ? limited
     : trackRecordListWrite(recordListSpec('dayTemplates'), loadDayTemplates(), limited);
+  const next = options.restoredId
+    ? stampedAfterDeletion(
+        stamped,
+        options.restoredId,
+        loadRecordTombstones().dayTemplates?.[options.restoredId]
+      )
+    : stamped;
   try {
     writeBrowserValue(DAY_TEMPLATES_KEY, next);
     window.dispatchEvent(new Event(DAY_TEMPLATES_CHANGED_EVENT));
@@ -128,6 +138,60 @@ export function saveDayTemplate(template: DayTemplate): DayTemplate[] {
 export function deleteDayTemplate(id: string): DayTemplate[] {
   return writeTemplates(loadDayTemplates().filter(entry => entry.id !== id));
 }
+
+/** `list` with `template` back at `index` (Undo of a delete); unchanged if it is there already. */
+export function withDayTemplateBack(
+  list: readonly DayTemplate[],
+  template: DayTemplate,
+  index: number
+): DayTemplate[] {
+  if (list.some(entry => entry.id === template.id)) return [...list];
+  const at = Math.max(0, Math.min(index, list.length));
+  return [...list.slice(0, at), template, ...list.slice(at)];
+}
+
+/**
+ * `entries` with `id` stamped strictly after its deletion at `deletedAt`: a merge drops a copy
+ * stamped at or before its deletion, and an Undo can land in the same millisecond as the delete.
+ */
+export function stampedAfterDeletion<E extends { id: string }>(
+  entries: readonly E[],
+  id: string,
+  deletedAt: number | undefined
+): E[] {
+  if (typeof deletedAt !== 'number' || !Number.isFinite(deletedAt)) return [...entries];
+  return entries.map(entry => {
+    if (entry.id !== id) return entry;
+    const stamp = (entry as { updatedAt?: unknown }).updatedAt;
+    const at = typeof stamp === 'number' && Number.isFinite(stamp) ? stamp : 0;
+    return at > deletedAt ? entry : { ...entry, updatedAt: deletedAt + 1 };
+  });
+}
+
+/**
+ * Undo of a delete: the template back where it was on this device (stamped after its deletion,
+ * so sync keeps it; after the next sync it sorts to the top, newest first). Unchanged if it is
+ * there already.
+ */
+export function restoreDayTemplate(template: DayTemplate, index: number): DayTemplate[] {
+  const list = loadDayTemplates();
+  if (list.some(entry => entry.id === template.id)) return list;
+  return writeTemplates(withDayTemplateBack(list, template, index), { restoredId: template.id });
+}
+
+/** The question when notices are off (no Undo to offer): it names the template. */
+export function deleteDayTemplateQuestion(name: string) {
+  return {
+    what: 'Delete',
+    lost: [`the template “${name.trim() || 'A day'}”`],
+    confirmLabel: 'Delete',
+    testId: 'day-template-delete-confirm',
+  };
+}
+
+/** The Undo notice after a delete. */
+export const deletedDayTemplateNotice = (name: string) =>
+  `Deleted the template “${name.trim() || 'A day'}”`;
 
 /** The templates as synced (studio-extras): this device's list replaced, nothing stamped. */
 export function replaceDayTemplates(entries: unknown): DayTemplate[] {
