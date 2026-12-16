@@ -5,6 +5,7 @@ import { PLAY_CAMPAIGN_STEPS, playCampaignHref } from '@/lib/play/campaign';
 import { remixDayFilmHref } from '@/lib/play/starter';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import type { usePlayCampaignWizardOrchestration } from '@/hooks/usePlayCampaignWizardOrchestration';
+import type { FilmMainAction } from '@/lib/play/film-main-action';
 
 type PlayCampaignActionsSectionProps = Pick<
   ReturnType<typeof usePlayCampaignWizardOrchestration>,
@@ -27,6 +28,8 @@ type PlayCampaignActionsSectionProps = Pick<
   /** Post-cut habit home: Watch / remix / Story primary. */
   firstFilmDone?: boolean;
   onOpenStory?: () => void;
+  /** The page's one solid button (film-main-action.ts); every other button here is outlined. */
+  solid?: FilmMainAction | null;
 };
 
 export default function PlayCampaignActionsSection({
@@ -46,7 +49,9 @@ export default function PlayCampaignActionsSection({
   compact = false,
   firstFilmDone = false,
   onOpenStory,
+  solid = null,
 }: PlayCampaignActionsSectionProps) {
+  const variant = (pick: FilmMainAction) => (solid === pick ? 'primary' : 'secondary');
   // One block: as a fragment each line took a full section gap on Film (UI review 2026-10-15).
   return (
     <div className="space-y-3">
@@ -99,7 +104,7 @@ export default function PlayCampaignActionsSection({
               <ButtonLink
                 href={mapHref(`/characters/${encodeURIComponent(characterId)}?media=films`)}
                 size="sm"
-                variant="primary"
+                variant={variant('watch-on-cast')}
                 data-testid="play-campaign-open-cast-film"
               >
                 Watch film on Cast
@@ -109,7 +114,7 @@ export default function PlayCampaignActionsSection({
               <ButtonLink
                 href={mapHref(remixDayFilmHref(characterId))}
                 size="sm"
-                variant="secondary"
+                variant={variant('cut-another')}
                 data-testid="play-campaign-cut-another"
               >
                 Same look, new short
@@ -148,7 +153,7 @@ export default function PlayCampaignActionsSection({
               <ButtonLink
                 href={mapHref(nextAction.href)}
                 size="sm"
-                variant="primary"
+                variant={variant('continue')}
                 data-testid="play-campaign-continue"
               >
                 {nextAction.label}
@@ -158,7 +163,7 @@ export default function PlayCampaignActionsSection({
               <ButtonLink
                 href={mapHref(`/cut?from=day`)}
                 size="sm"
-                variant="primary"
+                variant={variant('start-day')}
                 data-testid="play-campaign-start-day"
               >
                 Open Cut
@@ -166,7 +171,7 @@ export default function PlayCampaignActionsSection({
             ) : characterId && !savedCampaign ? (
               <Button
                 size="sm"
-                variant="primary"
+                variant={variant('start-day')}
                 data-testid="play-campaign-start-day"
                 onClick={() => goToStep('day', activeLookPack)}
               >

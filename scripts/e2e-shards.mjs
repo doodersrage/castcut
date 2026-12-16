@@ -27,6 +27,7 @@ export const E2E_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'e2e'
 export const SHARDS = {
   1: [
     'reset-local-only.spec.ts',
+    'push-before-pull.spec.ts',
     'automation.spec.ts',
     'cast-layout.spec.ts',
     'clip-parity.spec.ts',
@@ -92,6 +93,7 @@ export const SHARDS = {
     'gallery-exact-replay.spec.ts',
     'gallery-experiment-tools.spec.ts',
     'header-status.spec.ts',
+    'update-check.spec.ts',
     'interaction.spec.ts',
     'outfit-layout.spec.ts',
     'partner-close-cut.spec.ts',

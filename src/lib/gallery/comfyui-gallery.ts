@@ -431,8 +431,10 @@ export function saveComfyGallery(
     if (evicted.length > 0) {
       // The local cap prefers keeping favorites/high ratings — push the full,
       // untrimmed list so server storage still has the complete history.
-      void import('../storage/sync').then(({ syncNamespaceToServer }) =>
-        syncNamespaceToServer('comfy-gallery', entries)
+      // (Not before this page has pulled from the server, #402: the push after the pull sends it.)
+      void Promise.all([import('../storage/sync'), import('../settings/push-flush')]).then(
+        ([{ syncNamespaceToServer }, { isSettingsSyncedWithServer }]) =>
+          isSettingsSyncedWithServer() ? syncNamespaceToServer('comfy-gallery', entries) : false
       );
       // Also download a local archive of evicted entries so nothing is only on the server.
       void import('./zip-export').then(({ downloadGalleryZipBundle }) =>

@@ -80,7 +80,8 @@ test('Interrupt queue asks first: Keep running and Escape send nothing, Stop thi
     await page.keyboard.press('Enter');
     await expect(dialog).toBeHidden();
     await expect.poll(() => fake.interrupts.length, { timeout: 15_000 }).toBe(1);
-    // Untargeted, as before: whatever runs.
+    // To that ComfyUI only, while that job is the one running there (#369); untargeted, as the
+    // stand-in doesn't say its version (a targeted interrupt needs v0.3.57+).
     expect(fake.interrupts[0]).toEqual({});
     await expect(page.getByText('ComfyUI interrupt sent.')).toBeVisible();
   } finally {

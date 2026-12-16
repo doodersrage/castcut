@@ -1,6 +1,6 @@
 {
   "name": "castcut",
-  "version": "4.43.0",
+  "version": "4.44.0",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -24,11 +24,12 @@
     "analyze": "ANALYZE=true next build",
     "start": "next start -p 47832",
     "prepare": "husky",
-    "lint": "eslint \"src/**/*.{ts,tsx}\" && node scripts/check-client-server-imports.mjs && node scripts/check-public-env-reads.mjs && node scripts/check-browser-storage-keys.mjs",
+    "lint": "eslint \"src/**/*.{ts,tsx}\" && node scripts/check-client-server-imports.mjs && node scripts/check-public-env-reads.mjs && node scripts/check-browser-storage-keys.mjs && node --import tsx scripts/check-clickables.mts",
     "lint:fix": "eslint --fix \"src/**/*.{ts,tsx}\"",
     "lint:boundaries": "node scripts/check-client-server-imports.mjs",
     "lint:public-env": "node scripts/check-public-env-reads.mjs",
     "lint:storage-keys": "node scripts/check-browser-storage-keys.mjs",
+    "check:clickables": "node --import tsx scripts/check-clickables.mts",
     "format": "prettier --write --cache --log-level error .",
     "format:check": "prettier --check --cache --log-level error .",
     "format:src": "prettier --write --cache --log-level error src/**/*.{ts,tsx,js,jsx}",
