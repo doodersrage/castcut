@@ -48,4 +48,62 @@ describe('a server run uses the user’s own workflow file (audit B5)', () => {
     });
     assert.ok(runtime.workflowJson?.includes(MARK), 'the picked file’s graph');
   });
+
+  it('a mapped or picked workflow that isn’t there: the take still renders and is marked (page and run)', async () => {
+    const { stripEmptyComfyUiRuntime } = await import('./config');
+    const { workflowNotFoundNote } = await import('./workflow-not-found');
+    for (const shared of [{ modelWorkflowMap: { [MODEL]: 'gone-wf' } }, { selectedWorkflowFileId: 'gone-wf', modelWorkflowMap: {} }]) {
+      const runtime = resolveRuntimeForModel(MODEL, 'day', {
+        settings: source(shared),
+        inventory: null,
+      });
+      assert.equal(runtime.workflowNotFound, 'gone-wf', JSON.stringify(shared));
+      // Through the queue route as the page sends it, too.
+      assert.equal(stripEmptyComfyUiRuntime(runtime)?.workflowNotFound, 'gone-wf');
+    }
+    assert.equal(
+      workflowNotFoundNote('gone-wf'),
+      "Your workflow gone-wf wasn't found, so the system workflow was used."
+    );
+    // Found: no mark.
+    const found = resolveRuntimeForModel(MODEL, 'day', {
+      settings: source({ modelWorkflowMap: { [MODEL]: 'user-wf' } }),
+      inventory: null,
+    });
+    assert.equal(found.workflowNotFound, undefined);
+    // The server's queue says it on the take (client.ts), before its other notes.
+    const client = (await import('node:fs')).readFileSync(new URL('./client.ts', import.meta.url), 'utf8');
+    assert.match(client, /missingWorkflow \? workflowNotFoundNote\(missingWorkflow\)/);
+  });
+
+  it('the page reads its browser’s files: a mapped file that isn’t there is marked too', async () => {
+    const storage = new Map<string, string>();
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (key: string) => storage.get(key) ?? null,
+          setItem: (key: string, value: string) => void storage.set(key, value),
+          removeItem: (key: string) => void storage.delete(key),
+        },
+        dispatchEvent: () => true,
+      },
+    });
+    try {
+      const { resetBrowserStorageCache } = await import('../storage/browser-storage');
+      resetBrowserStorageCache();
+      const { saveSharedSettings, loadSettingsCache } = await import('../settings/cache');
+      saveSharedSettings({
+        ...DEFAULT_SHARED_SETTINGS,
+        ...loadSettingsCache().shared,
+        useSystemWorkflows: false,
+        model: MODEL,
+        modelWorkflowMap: { [MODEL]: 'gone-wf' },
+      });
+      const runtime = resolveRuntimeForModel(MODEL, 'day', { inventory: null });
+      assert.equal(runtime.workflowNotFound, 'gone-wf');
+    } finally {
+      delete (globalThis as { window?: unknown }).window;
+    }
+  });
 });

@@ -374,7 +374,42 @@ function sharedQueueFlags(
   };
 }
 
+/**
+ * The user's mapped or picked workflow (Settings' model → workflow map, the picker) that isn't in
+ * the workflow files given (a run's bundle) or this browser's: its id, else undefined. A server
+ * workflow (`server:`) is ComfyUI's own, not looked up here.
+ */
+export function missingUserWorkflow(
+  model: ComfyImageModel,
+  options?: ResolveRuntimeOptions
+): string | undefined {
+  const shared = sharedOf(options);
+  const files = workflowFilesOf(options);
+  const picked = options?.ignoreManualWorkflow
+    ? undefined
+    : options?.settings
+      ? shared.selectedWorkflowFileId
+      : getSelectedWorkflowFileId();
+  for (const id of [resolveWorkflowForModel(model, shared.modelWorkflowMap), picked]) {
+    const trimmed = id?.trim();
+    if (!trimmed || trimmed.startsWith('server:')) continue;
+    if (!files.some(file => file.id === trimmed)) return trimmed;
+  }
+  return undefined;
+}
+
 export function resolveRuntimeForModel(
+  model: ComfyImageModel,
+  tool?: string,
+  options?: ResolveRuntimeOptions
+): ComfyUiRuntimeConfig {
+  const runtime = resolveRuntimeForModelOf(model, tool, options);
+  // Never silent (#437 review): the take says the system workflow stood in for the user's.
+  const missing = missingUserWorkflow(model, options);
+  return missing ? { ...runtime, workflowNotFound: missing } : runtime;
+}
+
+function resolveRuntimeForModelOf(
   model: ComfyImageModel,
   tool?: string,
   options?: ResolveRuntimeOptions
