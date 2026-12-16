@@ -20,7 +20,7 @@ export const STUDIO_EXTRAS_FIELD_LABELS: Readonly<Record<string, string>> = {
   nsfwPresetPrefs: 'Adult preset choices',
   userSceneStarterPresets: 'Scene starters',
   promptRecipes: 'Prompt recipes',
-  campaignTemplates: 'Campaign templates',
+  campaignTemplates: 'Batch templates',
   gallerySavedViews: 'Gallery saved views',
   historySavedViews: 'History saved views',
   galleryViewPreferences: 'Gallery view',
@@ -35,7 +35,7 @@ export const STUDIO_EXTRAS_FIELD_LABELS: Readonly<Record<string, string>> = {
   experimentWinners: 'Experiment winners',
   galleryElo: 'Gallery ratings',
   catalogRatingBias: 'Wardrobe rating bias',
-  negativeLearner: 'Negative prompt suggestions',
+  negativeLearner: 'Negative prompt learner',
   toolPluginRegistry: 'Tool plugins',
   pluginQueueHooks: 'Plugin queue hooks',
   onboardingDone: 'Getting-started steps',
@@ -56,11 +56,11 @@ export const STUDIO_EXTRAS_FIELD_LABELS: Readonly<Record<string, string>> = {
   poseLibrary: 'Pose library',
   poseOutcomes: 'Pose results',
   appTheme: 'Theme',
-  ambientIntensity: 'Ambient effects',
+  ambientIntensity: 'Ambient background',
   uiDensity: 'Density',
-  calmUi: 'Calm mode',
-  playMetrics: 'Film stats',
-  playCampaignState: 'Film campaign',
+  calmUi: 'Calm UI',
+  playMetrics: 'Film loop stats',
+  playCampaignState: 'Film progress',
 };
 
 export function studioExtrasFieldLabel(field: string): string {

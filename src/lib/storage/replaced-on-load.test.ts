@@ -5,7 +5,7 @@ import { installSyncTestBrowser, settleSync } from './sync-test-browser';
 /**
  * Issue #411, part 2: a start that takes the server's copy first (the pull-first mark: after
  * "Reset local data", or after a page that left mid-pull) replaced plain studio-extras fields —
- * the Film campaign — that an earlier page in this browser had changed while its pushes were
+ * the Film progress — that an earlier page in this browser had changed while its pushes were
  * held, and said nothing. Now the keys written while pushes are held are kept by name
  * (held-edits.ts), and the start says which of those the server's copy replaced.
  *
@@ -48,7 +48,7 @@ async function modules() {
   };
 }
 
-/** The server's copy: its own Film campaign, and settings that differ from a fresh browser's. */
+/** The server's copy: its own Film progress, and settings that differ from a fresh browser's. */
 function serverCopy(campaign: unknown = SERVER_CAMPAIGN) {
   server.store.clear();
   server.posts.length = 0;
@@ -105,9 +105,9 @@ describe("a start that takes the server's copy first says what it replaced (#411
     assert.doesNotMatch(await startAndRead(), /On loading/, 'after a reset');
   });
 
-  it('(b) a held Film campaign edit the server differs on: the line reads 1, "Film campaign"', async () => {
+  it('(b) a held Film progress edit the server differs on: the line reads 1, "Film progress"', async () => {
     const { mark, campaign, held } = await modules();
-    // An earlier page: its pushes held by the mark, the user moved the Film campaign on.
+    // An earlier page: its pushes held by the mark, the user moved the Film progress on.
     mark.markLocalResetPullFirst();
     campaign.savePlayCampaignState(LOCAL_CAMPAIGN);
     assert.deepEqual(held.readHeldEdits(), ['play-campaign-v1']);
@@ -116,7 +116,7 @@ describe("a start that takes the server's copy first says what it replaced (#411
     // The line, then the usual sync state.
     assert.ok(
       (await startAndRead()).startsWith(
-        "On loading, the server's copy replaced 1 change this browser hadn't sent: Film campaign. "
+        "On loading, the server's copy replaced 1 change this browser hadn't sent: Film progress. "
       )
     );
     const now = campaign.loadPlayCampaignState();
