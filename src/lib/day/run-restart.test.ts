@@ -157,3 +157,49 @@ describe('another start keeps what the earlier start left to check again (#215)'
     assert.equal(after.sceneTool.run.recheck?.state, 'waiting');
   });
 });
+
+describe('another start animates the earlier start’s takes with their still prompts (audit A6)', () => {
+  // A two-person adult still, as the run queued it (the Rapid duo recipe), and a clothed two-person
+  // one (read as one person without its prompt, so sent to WAN when LTX is kept off solos).
+  const duo = 'Explicit sex photo: a woman and a man on the bed, both nude.';
+  const together = 'A woman and a man together at the kitchen table, both fully in frame, sharing coffee.';
+  const video = { dayClips: 'ltx' as const, ltxClothedSolo: false };
+
+  it('the clip engine the run picks is the one the page picks from the Gallery', async () => {
+    const { dayClipEngineFor } = await import('./clip-engine');
+    const done = stillsRun();
+    const saved = { ...savedState(done), takePrompts: { 'job-duo': duo, 'job-pair': together, bad: 7 } };
+    const again = animateKeptRun(done, T0 + 120_000);
+    const state = serverRunState(startBundle(again, T0 + 130_000) as never, saved)!;
+    assert.deepEqual(state.takePrompts, { 'job-duo': duo, 'job-pair': together });
+
+    // The page: the still's prompt from its Gallery entry (useDayPlannerToolOrchestrationPart2).
+    const gallery = [
+      { promptId: 'job-duo', prompt: duo },
+      { promptId: 'job-pair', prompt: together },
+    ];
+    for (const [promptId, dayMood] of [
+      ['job-duo', 'intimate'],
+      ['job-pair', 'everyday'],
+    ] as const) {
+      const page = dayClipEngineFor({
+        stillPrompt: gallery.find(entry => entry.promptId === promptId)?.prompt,
+        dayMood,
+        video,
+      });
+      // The server: the run's own record (run-service-server.ts: id => now.takePrompts?.[id]).
+      const run = dayClipEngineFor({ stillPrompt: state.takePrompts?.[promptId], dayMood, video });
+      assert.equal(run, page, `${promptId}: the run picks the page's engine`);
+      assert.notEqual(page, dayClipEngineFor({ stillPrompt: undefined, dayMood, video }), `${promptId}: the prompt decides`);
+    }
+  });
+
+  it('an earlier start with no prompts recorded leaves none', () => {
+    const done = stillsRun();
+    const state = serverRunState(
+      startBundle(animateKeptRun(done, T0 + 120_000), T0 + 130_000) as never,
+      savedState(done)
+    )!;
+    assert.equal(state.takePrompts, undefined);
+  });
+});

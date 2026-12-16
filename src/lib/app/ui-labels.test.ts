@@ -36,6 +36,7 @@ describe('a note’s directions are the menus’ own labels', () => {
     assert.equal(links.find(link => link.href === '/scene')?.label, UI_LABELS.shotPage);
     // The install path: the nav's Settings, its ComfyUI tab, the Models section, Get models.
     assert.ok(notes.fiboNoTurbo.includes(`go to ${getModelsPath()} and choose`));
+    assert.ok(notes.extendRestore.includes(`install SeedVR2 from ${getModelsPath()}, then`));
     assert.equal(APP_NAV_SETTINGS_LINK.label, UI_LABELS.settings);
     const { SETTINGS_TABS } = await import('../settings/nav');
     assert.equal(SETTINGS_TABS.find(tab => tab.id === 'comfyui')?.label, UI_LABELS.settingsComfyUiTab);

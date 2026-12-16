@@ -5,6 +5,7 @@ import { getComfyUiBaseUrl } from '../comfyui/client';
 import { configuredComfyUiPoolExtras } from './engine-addresses';
 import type { ComfyUiRuntimeConfig } from '../comfyui/config';
 import { parseComfyUiPool, setComfyUiPoolStatsCache } from '../comfyui/pool';
+import { isServerStorageEnabled, readServerStorage } from '../storage/server-storage';
 import { parseComfyUiSystemStats } from '../comfyui/system-stats';
 import {
   countComfyExtensionPacks,
@@ -340,6 +341,20 @@ export async function checkDiffusersHealth(engineUrlHint?: string): Promise<Diff
       error: error instanceof Error ? error.message : 'Diffusers unreachable',
     };
   }
+}
+
+/** The pool members saved in Settings (the server's settings copy); none without server storage. */
+export function loadPersistedComfyPoolUrls(): string[] {
+  if (!isServerStorageEnabled()) {
+    return [];
+  }
+  const cache = readServerStorage<{ shared?: { comfyPoolUrls?: string[] } }>('settings-cache');
+  return Array.isArray(cache?.shared?.comfyPoolUrls) ? cache.shared.comfyPoolUrls : [];
+}
+
+/** Every configured pool member (COMFYUI_POOL and Settings), as the health check reads them. */
+export function configuredComfyPoolMembers(): string[] {
+  return parseComfyUiPool(configuredComfyUiPoolExtras(loadPersistedComfyPoolUrls()));
 }
 
 export async function checkComfyUiPoolHealth(

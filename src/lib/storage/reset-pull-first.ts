@@ -5,6 +5,12 @@
  * settings, Film progress and libraries win — instead of merging with this browser's copies and
  * pushing them back, which put the server's copy back to defaults.
  *
+ *
+ * The startup sync sets the same mark itself as it starts pulling into an empty browser (#402):
+ * that pull writes the server's history and Gallery here first, so a page that leaves before the
+ * rest arrives leaves a browser that no longer looks empty — and the next start must still take
+ * the server's copy first. It is cleared when a pull completes.
+ *
  * Raw localStorage (listed in browser-storage's RAW_LOCALSTORAGE_KEYS): it must be there on the
  * very next load, before IndexedDB has hydrated.
  */
