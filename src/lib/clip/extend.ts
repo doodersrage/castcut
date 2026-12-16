@@ -890,7 +890,6 @@ export function betterKeyframeDraft(a: KeyframeDraftScore, b: KeyframeDraftScore
   return a.unchecked.length < b.unchecked.length;
 }
 
-/** What the longer clip's job says of a part whose keyframe wasn't fully checked. */
 /**
  * A part's number in a longer clip's notes, from its 0-based index among the new parts: the first
  * new part is part 1, as the Make it 30 s sheet and its progress number them (#392). Every note —
@@ -912,6 +911,7 @@ export function keyframeNoteLines(
   };
 }
 
+/** What the longer clip's job says of a part whose keyframe wasn't fully checked. */
 export function keyframeUncheckedLine(part: number, unchecked: readonly string[]): string {
   return `part ${part}: ${unchecked.join(', ')}`;
 }
