@@ -158,7 +158,8 @@ test('Day templates: × deletes at once with an Undo that names it, and Undo bri
   await page.getByTestId('day-template-save').click();
   await page.getByTestId('day-templates-menu-trigger').click();
   await expect(page.getByTestId('day-template-use')).toHaveCount(1);
-  await page.getByTestId('day-template-delete').click();
+  // By its name, as on main (where × deleted with no notice).
+  await page.getByRole('button', { name: /^Delete the template / }).click();
   await expect(page.getByTestId('day-template-use')).toHaveCount(0);
   const tray = page.getByTestId('system-tray');
   await expect(tray.getByText(/^Deleted the template “/)).toBeVisible();
