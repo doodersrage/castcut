@@ -10,6 +10,7 @@ import {
   SAMPLE_LINES_MARK,
   bibleAfterDraft,
   scriptBibleFromCast,
+  withDraftedPeople,
   scriptPeopleFromCast,
   scriptPeopleShortenedNote,
 } from './script-bible';
@@ -101,6 +102,28 @@ describe('the story bible’s start: the Characters, within the budget', () => {
     assert.match(lines[1]!, /Talks: Says little/);
   });
 
+  it('after the history, the extra sample line goes before would never (the owner’s order)', () => {
+    const tight = {
+      personality:
+        'Careful, warm with children, short with adults who waste her time; she counts everything twice and keeps lists in her coat pocket, folded small, in pencil, dated and signed.',
+      manner: 'clipped, dry',
+      sampleLines: [
+        'Count it again.',
+        'If you are going to be late, be late somewhere else, and take the dog with you.',
+      ],
+      never: 'Raise her voice at a child, whatever happened.',
+      wants: 'To keep the shop open through one more winter.',
+      history: 'x'.repeat(300),
+    };
+    const { people } = scriptPeopleFromCast({ name: 'Mara', character: tight }, []);
+    assert.ok(people.length <= BIBLE_LEAD_SHARE, String(people.length));
+    assert.doesNotMatch(people, /History:/);
+    assert.doesNotMatch(people, /be late somewhere else/);
+    assert.match(people, /Would never: Raise her voice at a child/);
+    assert.match(people, /Wants: To keep the shop open/);
+    assert.match(people, /“Count it again\.”/);
+  });
+
   it('cuts history first: with a little too little room, only the history goes', () => {
     const full = scriptPeopleFromCast({ name: 'Mara', character }, []).people;
     const { people, shortened } = scriptPeopleFromCast({ name: 'Mara', character }, [
@@ -186,6 +209,61 @@ describe('the bible after the LLM’s draft', () => {
       bibleAfterDraft({ start, series: false, castNames, draft: null, failed: error }).failed,
       error
     );
+  });
+
+  it('adds whole lines only, and counts and names the ones that do not fit', () => {
+    const castPeople = 'Mara. ' + 'x'.repeat(1100);
+    const drafted = withDraftedPeople(
+      castPeople,
+      ['Mara'],
+      'The buyer — polite.\nThe harbour master — ' + 'y'.repeat(200) + '\nA child — curious.'
+    );
+    // Room for the short lines; the long one is left out whole, not cut mid-sentence.
+    assert.equal(drafted.people, `${castPeople}\nThe buyer — polite.\nA child — curious.`);
+    assert.equal(drafted.added, 2);
+    assert.equal(drafted.left, 1);
+    assert.ok(drafted.people.length <= BIBLE_PEOPLE_MAX);
+    assert.doesNotMatch(drafted.people, /harbour/);
+    const after = bibleAfterDraft({
+      start: { people: castPeople, happened: [], open: '' },
+      series: false,
+      castNames: ['Mara'],
+      draft: { people: 'The harbour master — ' + 'y'.repeat(200), open: 'Sold?' },
+      failed: null,
+    });
+    assert.equal(after.left, 1);
+    assert.equal(
+      scriptPeopleShortenedNote([{ name: 'Ivo', cut: ['history'] }], after.left),
+      'To fit the writer, this script’s copy of the people is shortened: Ivo (history); 1 person the writer added left out. The Cast is unchanged.'
+    );
+    assert.equal(
+      scriptPeopleShortenedNote([], 2),
+      'To fit the writer, this script’s copy of the people is shortened: 2 people the writer added left out. The Cast is unchanged.'
+    );
+  });
+
+  it('a draft that only repeats the Cast and leaves UNRESOLVED empty is not an answer', () => {
+    const only = bibleAfterDraft({
+      start,
+      series: false,
+      castNames,
+      draft: { people: 'Mara: a baker.\nIvo talks a lot.', open: '' },
+      failed: null,
+    });
+    assert.equal(only.bible.people, start.people);
+    assert.ok(only.failed instanceof Error);
+    // "none" is an answer; so is a line added, or UNRESOLVED filled.
+    for (const draft of [
+      { people: 'none', open: '' },
+      { people: 'The buyer — polite.', open: '' },
+      { people: 'Mara: a baker.', open: 'Will the boat sell?' },
+    ]) {
+      assert.equal(
+        bibleAfterDraft({ start, series: false, castNames, draft, failed: null }).failed,
+        null,
+        JSON.stringify(draft)
+      );
+    }
   });
 
   it('a series keeps today’s behaviour: the draft’s people replace the episode before’s', () => {

@@ -290,11 +290,16 @@ export function scriptPeopleFromCast(
 
 /** What the script says when its copy of the Characters was shortened to fit; '' when not. */
 export function scriptPeopleShortenedNote(
-  shortened: ReadonlyArray<{ name: string; cut: readonly BiblePersonCut[] }>
+  shortened: ReadonlyArray<{ name: string; cut: readonly BiblePersonCut[] }>,
+  /** People the writer's draft added that didn't fit (withDraftedPeople `left`). */
+  left = 0
 ): string {
-  if (!shortened.length) return '';
-  const who = shortened.map(entry => `${entry.name} (${entry.cut.join(', ')})`).join('; ');
-  return `To fit the writer, this script’s copy of the people is shortened: ${who}. The Cast is unchanged.`;
+  if (!shortened.length && left <= 0) return '';
+  const parts = [
+    ...shortened.map(entry => `${entry.name} (${entry.cut.join(', ')})`),
+    ...(left > 0 ? [`${left} ${left === 1 ? 'person' : 'people'} the writer added left out`] : []),
+  ];
+  return `To fit the writer, this script’s copy of the people is shortened: ${parts.join('; ')}. The Cast is unchanged.`;
 }
 
 /**
@@ -318,21 +323,34 @@ export function withDraftedPeople(
   castPeople: string,
   castNames: readonly string[],
   draft: string
-): string {
+): { people: string; added: number; saidNone: boolean; left: number } {
   const names = castNames.map(name => name.trim().toLowerCase()).filter(Boolean);
   const startsWithCast = (line: string) => {
     const lower = line.replace(/^[\s*•\-–—\d.)]+/, '').toLowerCase();
     return names.some(name => lower.startsWith(name) && !/[a-z]/.test(lower.charAt(name.length)));
   };
-  const added = draft
+  const isNone = (line: string) =>
+    /^(none|n\/a|nobody|no one)\b[.!]?$/i.test(line.replace(/^[-*•]\s*/, ''));
+  const lines = draft
     .split('\n')
     .map(line => line.trim())
-    .filter(
-      line => line && !/^(none|n\/a|nobody|no one)\b[.!]?$/i.test(line.replace(/^[-*•]\s*/, ''))
-    )
-    .filter(line => !startsWithCast(line));
-  const people = [castPeople.trim(), ...added].filter(Boolean).join('\n');
-  return clean(people, BIBLE_PEOPLE_MAX);
+    .filter(Boolean);
+  const saidNone = lines.some(isNone);
+  // Whole lines only (review, 2026-12-15): a line that doesn't fit is left out and counted, never
+  // cut mid-sentence.
+  let people = castPeople.trim();
+  let added = 0;
+  let left = 0;
+  for (const line of lines.filter(line => !isNone(line) && !startsWithCast(line))) {
+    const next = people ? `${people}\n${line}` : line;
+    if (next.length > BIBLE_PEOPLE_MAX) {
+      left += 1;
+      continue;
+    }
+    people = next;
+    added += 1;
+  }
+  return { people, added, saidNone, left };
 }
 
 /** What a scene's note adds: what it made true (appended), what is unresolved now (replaced). */
@@ -452,9 +470,10 @@ export function scriptBibleBeforeScene(
  * A new script's bible once the LLM's draft is back (or not). A series' next episode (`series`)
  * as before: the draft's people replace the episode before's. Otherwise the Cast's lines stay
  * first and whole, and the draft only adds people who are not Cast (withDraftedPeople). `failed`
- * is what the fallback count is told (no silent fallbacks): the error, or an empty reply — and,
- * with the Cast's lines kept, a draft that adds no one ("PEOPLE: none") but answers what is
- * unresolved is an answer, not a failure.
+ * is what the fallback count is told (no silent fallbacks): the error, or a draft that answered
+ * nothing. A draft counts as answered only if it added a line, said "none", or filled what is
+ * unresolved (review, 2026-12-15): lines that only repeat the Cast are not an answer. `left` is
+ * how many of its people didn't fit.
  */
 export function bibleAfterDraft(input: {
   start: ScriptBible;
@@ -462,18 +481,20 @@ export function bibleAfterDraft(input: {
   castNames: readonly string[];
   draft: { people?: string; open?: string } | null;
   failed: unknown | null;
-}): { bible: ScriptBible; failed: unknown | null } {
+}): { bible: ScriptBible; failed: unknown | null; left: number } {
   const people = input.draft?.people?.trim() ?? '';
   const open = input.draft?.open?.trim() ?? '';
-  const answered = input.series ? Boolean(people) : Boolean(people || open);
+  const merged = input.series
+    ? null
+    : withDraftedPeople(input.start.people, input.castNames, people);
+  const answered = merged ? merged.added > 0 || merged.saidNone || Boolean(open) : Boolean(people);
   return {
     bible: {
-      people: input.series
-        ? people || input.start.people
-        : withDraftedPeople(input.start.people, input.castNames, people),
+      people: merged ? merged.people : people || input.start.people,
       happened: input.start.happened,
       open: open || input.start.open,
     },
     failed: input.failed ?? (answered ? null : new Error('empty reply')),
+    left: merged?.left ?? 0,
   };
 }
