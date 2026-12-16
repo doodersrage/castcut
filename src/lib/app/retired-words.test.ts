@@ -78,6 +78,10 @@ describe('retired words in the docs', () => {
       findRetiredWords('**R** rolls new beats.').map(hit => hit.found),
       ['new beats']
     );
+    assert.deepEqual(
+      findRetiredWords('- **Beat picker first** (desk + phone).').map(hit => hit.found),
+      ['Beat picker']
+    );
     // Still allowed: Short's action line, the Move director, the writer's beat board, new beats
     // a writer adds, the Story bible, and a script's Scene.
     assert.deepEqual(

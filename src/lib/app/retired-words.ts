@@ -38,7 +38,7 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /\bPlay[- ]checks?\b/, use: 'Checks (Settings → Overview → Checks)' },
   // Story's four choices are scenes (was beats); Short's action line and the Move director keep "beat".
   {
-    pattern: /\bStory beats?\b|\b[Pp]ick a beat\b|(?<=\b[Rr]olls? )new beats\b/,
+    pattern: /\bStory beats?\b|\b[Pp]ick a beat\b|(?<=\b[Rr]olls? )new beats\b|\bBeat picker\b/,
     use: 'Story scene (one of Story’s choices)',
   },
 ];
