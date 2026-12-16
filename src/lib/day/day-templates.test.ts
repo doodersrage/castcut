@@ -6,6 +6,7 @@ import {
   deleteDayTemplateQuestion,
   deletedDayTemplateNotice,
   normalizeDayTemplates,
+  stampedAfterDeletion,
   templateFromDay,
   withDayTemplateBack,
 } from './day-templates';
@@ -113,5 +114,36 @@ describe('deleting a template (the delete rule)', () => {
   it('names the template in the question and the notice', () => {
     assert.equal(lossQuestion(deleteDayTemplateQuestion('Beach day')).title, 'Delete the template “Beach day”?');
     assert.equal(deletedDayTemplateNotice('Beach day'), 'Deleted the template “Beach day”');
+  });
+
+  const sync = async () => import('../storage/record-list-sync');
+  const idOf = (entry: Record<string, unknown>) => String(entry.id);
+
+  for (const gap of [0, 5]) {
+    it(`a deleted then restored template survives a merge with the server holding the deletion (Undo ${gap} ms later)`, async () => {
+      const { mergeRecordList, recordListSpec, stampListChanges } = await sync();
+      const [a, b, c] = [make('a'), make('b'), make('c')];
+      const at = 1_000;
+      const deleted = stampListChanges([a, b, c], [a, c], idOf, at);
+      assert.deepEqual(deleted.removed, { b: at });
+      const back = withDayTemplateBack(deleted.entries, b, 1);
+      const restored = stampedAfterDeletion(
+        stampListChanges(deleted.entries, back, idOf, at + gap).entries,
+        'b',
+        deleted.removed.b
+      );
+      // The server already has the deletion (pushed before Undo) and no copy of b.
+      const merged = mergeRecordList(recordListSpec('dayTemplates'), deleted.entries, restored, deleted.removed);
+      assert.deepEqual(merged.map(entry => entry.id).sort(), ['a', 'b', 'c']);
+    });
+  }
+
+  it('restoring a template already in the list changes nothing', async () => {
+    const { stampListChanges } = await sync();
+    const list = [make('a'), { ...make('b'), updatedAt: 50 }, make('c')];
+    const again = stampListChanges(list, withDayTemplateBack(list, list[1]!, 1), idOf, 900);
+    assert.deepEqual(again.entries, list);
+    assert.deepEqual(again.removed, {});
+    assert.deepEqual(stampedAfterDeletion(again.entries, 'b', 10), list);
   });
 });
