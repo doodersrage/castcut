@@ -243,6 +243,22 @@ export default function SystemTray() {
   const trayVisible = hasContent;
   const modalOpen = useModalOpen();
 
+  // A tray action while a sheet or dialog is open: focus goes back into it, so its Tab trap and
+  // Escape work again (they only hear keys from inside the panel).
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || !modalOpen) return;
+    const onClick = (event: MouseEvent) => {
+      if (!(event.target as Element | null)?.closest?.('button, a')) return;
+      requestAnimationFrame(() => {
+        const panel = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].at(-1);
+        if (panel && !panel.contains(document.activeElement)) panel.focus();
+      });
+    };
+    el.addEventListener('click', onClick);
+    return () => el.removeEventListener('click', onClick);
+  }, [modalOpen, trayVisible]);
+
   // The Engine dock is portaled to <body> (above this shell's stacking context) and shares
   // this corner. Publish the tray's height so that button sits above the cards.
   useLayoutEffect(() => {
@@ -306,15 +322,6 @@ export default function SystemTray() {
         data-testid="system-tray"
         data-modal-open={modalOpen ? 'true' : undefined}
         aria-live="polite"
-        onClick={event => {
-          // A tray action while a sheet or dialog is open: focus goes back into it, so its Tab
-          // trap and Escape work again (they only hear keys from inside the panel).
-          if (!modalOpen || !(event.target as Element).closest?.('button, a')) return;
-          requestAnimationFrame(() => {
-            const panel = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].at(-1);
-            if (panel && !panel.contains(document.activeElement)) panel.focus();
-          });
-        }}
       >
         {visibleNotices.map((message: SystemTrayMessage, index) => (
           <TrayNotice
