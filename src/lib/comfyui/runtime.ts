@@ -1,6 +1,10 @@
-import { comfyUiSettingsToRuntime, loadComfyUiSettings } from './settings';
+import { comfyUiSettingsToRuntime, loadComfyUiSettings, type ComfyUiSettings } from './settings';
 import { stripEmptyComfyUiRuntime, type ComfyUiRuntimeConfig } from './config';
-import { findComfyWorkflowFile, mergeCustomWorkflowTokens } from './workflow-files';
+import {
+  findComfyWorkflowFile,
+  mergeCustomWorkflowTokens,
+  type ComfyWorkflowFile,
+} from './workflow-files';
 import { loadSettingsCache, saveSharedSettings } from '../settings/cache';
 
 const SERVER_WORKFLOW_PREFIX = 'server:';
@@ -10,10 +14,19 @@ export function getSelectedWorkflowFileId(): string | undefined {
   return shared.selectedWorkflowFileId ?? shared.selectedWorkflowPresetId;
 }
 
+/**
+ * The runtime for a workflow file (or the picked one). `source`: the settings and workflow files
+ * to read it from — a server run's own (its bundle), never this process's browser stores, which
+ * are empty on the server (settings-parity audit B5). Unset: this browser's.
+ */
 export function resolveSelectedWorkflowRuntime(
-  fileId?: string | null
+  fileId?: string | null,
+  source?: {
+    comfyUi: ComfyUiSettings;
+    workflowFiles: readonly ComfyWorkflowFile[];
+  }
 ): ComfyUiRuntimeConfig | undefined {
-  const settings = loadComfyUiSettings();
+  const settings = source?.comfyUi ?? loadComfyUiSettings();
   const id = fileId === undefined ? getSelectedWorkflowFileId() : fileId;
   const baseRuntime = comfyUiSettingsToRuntime(settings);
 
@@ -28,7 +41,9 @@ export function resolveSelectedWorkflowRuntime(
     });
   }
 
-  const file = findComfyWorkflowFile(id);
+  const file = source
+    ? source.workflowFiles.find(entry => entry.id === id)
+    : findComfyWorkflowFile(id);
   if (!file) {
     return baseRuntime;
   }
