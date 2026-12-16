@@ -214,6 +214,36 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  it('OpenRouter picked (B7): What it did says the checks used the server’s LLM, once; no key kept', async () => {
+    const KEY = 'sk-or-never-kept-1234';
+    const original = globalThis.fetch;
+    const { bundle, deps, patches, saved } = await harness();
+    // As a hand-made bundle might: the page never sends a key (sharedWithoutSecrets).
+    Object.assign(bundle.queue.shared, { sessionLlmProvider: 'openrouter', sessionLlmApiKey: KEY });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      const note = "Checks used the server's LLM, not OpenRouter.";
+      assert.deepEqual(
+        (run?.planNotes ?? []).filter(line => line === note),
+        [note],
+        'said once'
+      );
+      const written = JSON.stringify([saved(), patches]);
+      assert.ok(written.includes(note));
+      assert.ok(!written.includes(KEY), 'no key in the run record or its patches');
+      assert.ok(!/llmApiKey|sessionLlmApiKey/.test(JSON.stringify(run)), 'no key field on the run');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('what the queue changed: on the run’s "queued" line and on the take the page files (#317)', async () => {
     const note =
       'Image 4 still guided the picture, but the prompt can’t refer to it: the edit model here reads 3 pictures.';
