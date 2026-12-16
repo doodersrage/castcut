@@ -18,6 +18,8 @@ export type ConfirmDialogProps = {
   tone?: ConfirmTone;
   /** Nothing to confirm: only the Cancel button (its label, e.g. "Close"), focused. */
   hideConfirm?: boolean;
+  /** The confirm button can't be pressed yet (a choice in the body is still to make). */
+  confirmDisabled?: boolean;
   /**
    * A third answer between Cancel and confirm (`confirm-dialog-alternate`). Shown only with
    * `onAlternate`. Escape and the backdrop still answer Cancel, never this.
@@ -43,6 +45,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   tone = 'default',
   hideConfirm = false,
+  confirmDisabled = false,
   alternateLabel,
   onAlternate,
   onConfirm,
@@ -90,6 +93,7 @@ export function ConfirmDialog({
               type="button"
               className={tone === 'danger' ? 'ui-btn-danger' : 'ui-btn-primary'}
               data-testid="confirm-dialog-confirm"
+              disabled={confirmDisabled}
               onClick={onConfirm}
             >
               {confirmLabel}

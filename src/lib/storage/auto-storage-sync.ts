@@ -1,6 +1,6 @@
 import { settingsWithLocalSecrets } from '../settings/secret-fields';
 import type { StorageNamespace } from './namespaces';
-import { noteSyncPending } from './sync-status';
+import { noteStartupPull, noteSyncPending } from './sync-status';
 import { SYNC_STORAGE_NAMESPACES } from './namespaces';
 import {
   pullNamespaceFromServer,
@@ -9,7 +9,11 @@ import {
   withStoragePullMemo,
 } from './sync';
 import { withLocalWritesPreserved } from './browser-storage';
-import { clearLocalResetPullFirst, isLocalResetPullFirst } from './reset-pull-first';
+import {
+  clearLocalResetPullFirst,
+  isLocalResetPullFirst,
+  markLocalResetPullFirst,
+} from './reset-pull-first';
 import { initAppDb } from '../app/db-init';
 import { loadSettingsCache, saveSettingsCache, type SettingsCache } from '../settings/cache';
 import {
@@ -367,7 +371,12 @@ export async function applyStorageMerge(
 export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
   // The inner sync marks settings as synced only after a successful pull. Its steps pull the
   // same namespaces more than once; they share one download.
-  return withStoragePullMemo(autoPullStorageIfEmptyInner);
+  try {
+    return await withStoragePullMemo(autoPullStorageIfEmptyInner);
+  } finally {
+    // A page whose pull failed pushes nothing (#402) — said in Settings → Server storage.
+    noteStartupPull(isSettingsSyncedWithServer());
+  }
 }
 
 async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
@@ -391,11 +400,20 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   // After "Reset local data" this browser's copies are defaults, not edits: the server's copy is
   // taken as on an empty browser (reset-pull-first.ts), even if a Gallery pull came in first.
   if ((history.length === 0 && gallery.length === 0) || isLocalResetPullFirst()) {
+    // #402: this path writes the server's history and Gallery into this browser before it pulls
+    // studio-extras and settings. A page that leaves in between left a browser that no longer
+    // looks empty, and the next start merged only record lists into its extras and pushed them
+    // back — the server's Film campaign went null. The mark sends the next start down this path
+    // again until a pull here completes (cleared below).
+    markLocalResetPullFirst();
     const synced: StorageNamespace[] = [];
     const settingsBeforePull = loadSettingsCache();
-    const serverDeleted = await pullNamespaceFromServer<string[] | { ids?: string[] }>(
+    // Its result opens the gate too (#410 review): the deletion list this page pushes replaces the
+    // server's, so a page that could not read the server's has not pulled.
+    const deletedPull = await pullNamespaceFromServerResult<string[] | { ids?: string[] }>(
       'gallery-deleted-ids'
     );
+    const serverDeleted = deletedPull.data;
     const serverDeletedIds = Array.isArray(serverDeleted)
       ? serverDeleted
       : Array.isArray(serverDeleted?.ids)
@@ -457,7 +475,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       // profile's copy has no maps, and pushing it replaced the server's.
       await syncNamespaceToServer('settings-cache', loadSettingsCache());
     }
-    if (settingsPull.ok && extrasPull.ok) {
+    if (settingsPull.ok && extrasPull.ok && deletedPull.ok) {
       markSettingsSyncedWithServer();
       clearLocalResetPullFirst();
       if (keptLocalEdits > 0) {
@@ -475,7 +493,8 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   const serverSettings = settingsPull.data;
   const localSettings = loadSettingsCache();
   const extrasReachable = (await pullNamespaceFromServerResult<unknown>('studio-extras')).ok;
-  if (settingsPull.ok && extrasReachable) {
+  // The deletion list as well (#410 review): see the empty path above.
+  if (settingsPull.ok && extrasReachable && galleryPull.deletedListPulled) {
     markSettingsSyncedWithServer();
   }
   if (
@@ -501,6 +520,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     withLocalWritesPreserved(pullStartedAt, () => {
       mergeServerRecordListsIntoLocal(serverExtras);
     });
+  }
+
+  // The settings or studio-extras pull failed: this page has not pulled, so it pushes nothing —
+  // the merge below sent this browser's copies wherever the server's could not be read (#402).
+  if (!isSettingsSyncedWithServer()) {
+    return { synced: [], conflicts: [], skipped: false, pulledIntoEmpty: galleryPull.changed };
   }
 
   const conflicts = await probeStorageConflicts();
