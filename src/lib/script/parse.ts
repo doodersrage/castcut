@@ -59,6 +59,14 @@ export type ScriptScene = {
   to: number;
 };
 
+/**
+ * A scene's name on the page: its heading, or "Scene N" for an outline's paragraph with none
+ * (docs/glossary.md: a script's part is a scene; it said "Beat N").
+ */
+export function scriptSceneLabel(scene: Pick<ScriptScene, 'heading'>, index: number): string {
+  return scene.heading || `Scene ${index + 1}`;
+}
+
 export type ScriptIssue = { line: number; text: string; reason: string };
 
 export type ParsedScript = {
