@@ -473,7 +473,11 @@ test('Animate opens a sheet with the engine and an editable direction', async ({
   await direction.fill('turns to the window and laughs');
   await expect(sheet.getByTestId('day-animate-prompt')).toContainText('turns to the window and laughs');
   await expect(sheet.getByTestId('day-animate-prompt')).not.toContainText('pours coffee');
+  // Back to the beat drops the typed direction, so it asks first (the delete rule).
   await sheet.getByTestId('day-animate-reset').click();
+  const resetQuestion = page.getByTestId('day-animate-reset-confirm');
+  await expect(resetQuestion).toContainText('the direction you typed');
+  await resetQuestion.getByTestId('confirm-dialog-confirm').click();
   await expect(direction).toHaveValue('pours coffee by the window');
   // Length: the default is picked; a longer pick shows the render-time note.
   await expect(sheet.getByTestId('day-animate-length-0')).toHaveAttribute('aria-selected', 'true');
