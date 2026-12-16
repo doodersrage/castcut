@@ -9,6 +9,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.43.0] - 2026-12-16
+
+- Voice-read notes: owner's wording B (#281)
+- Hearing: tests for transcribeInComfy and a Make longer part with a stuck Whisper; chant pinned (#376 review)
+- Hearing: a Whisper stuck on one word is 'couldn't hear', not the clip's words (#376)
+- Keep the closing fade; raise only the sigh, never over its own line (#328)
+- review(#311): decide the sound-only part in its Make longer caller, not the shared anchor
+- fix(clip): no voice recording for a sound-only line in a one-speaker Make longer part (#302)
+- Raise a sound-only line that shares its clip with a spoken line (#307)
+
 ## [v4.42.0] - 2026-12-15
 
 - Cast description: narrower fixed-look rule; Clear only with a picture (#374 review)
