@@ -2,7 +2,12 @@
 
 import { shotPeople } from '@/lib/day/shot-mood-line';
 import { normalizeDayClipVideoSettings } from '@/lib/day/clip-engine';
-import { DEFAULT_VIDEO_TOOL_CACHE, loadToolSettings } from '@/lib/settings/cache';
+import {
+  DEFAULT_VIDEO_TOOL_CACHE,
+  loadToolSettings,
+  notifySettingsCacheUpdated,
+  saveToolSettings,
+} from '@/lib/settings/cache';
 import { loadLocations } from '@/lib/location/records';
 import { loadPoseLibrary } from '@/lib/pose/library';
 import { useKeeperStandIn } from '@/hooks/fitting-room/useKeeperStandIn';
@@ -32,6 +37,13 @@ import { poseProfileForModel } from '@/lib/pose/pose-model-profile';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
+import {
+  shortSwitchAsks,
+  shortSwitchPick,
+  shortSwitchValues,
+  splitShortSwitchPatch,
+  type ShortSceneSwitch,
+} from '@/lib/day/short-scene-switches';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { applyDayPremiseBeats, requestDayPremiseBeats } from '@/lib/day/premise';
 import {
@@ -248,14 +260,37 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     (sceneMode ? 'scene' : 'day') as 'day',
     sceneMode ? DEFAULT_SCENE_TOOL_CACHE : DEFAULT_DAY_TOOL_CACHE
   );
+  // Short's quality switches live in Scene's settings, which every run reads (settings-parity
+  // B2, short-scene-switches.ts): Short reads and writes them there; one Short and Scene set
+  // differently is asked about once, and keeps Short's value on Short's own takes until picked.
+  // Short's own copy is never rewritten. (On Scene this second copy is read, never written.)
+  const sceneStore = useCachedSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+  /**
+   * Short's switch writes to Scene's settings, stored at once and announced, so every copy of
+   * Scene's settings on this page re-reads them — the Short's run (ShortRun) captures its bundle
+   * from its own copy, which must not be stale.
+   */
+  const updateSceneSwitches = useCallback((patch: Partial<SceneToolCache>) => {
+    saveToolSettings('scene', patch as SceneToolCache, { notify: false });
+    notifySettingsCacheUpdated();
+  }, []);
+  const sceneSwitches = !sceneMode && sceneStore.mounted ? sceneStore.toolSettings : null;
+  const shortSwitchAskKeys = useMemo(
+    () => (sceneSwitches ? shortSwitchAsks(storedToolSettings, sceneSwitches) : []),
+    [sceneSwitches, storedToolSettings]
+  );
   // Intimate with Playful on runs as the 'raunchy' flavor everywhere below (the old Raunchy
   // mood's beats and prompt lines, unchanged); writes go back in stored form (mood-flavor.ts).
   const toolSettings = useMemo(() => {
-    const flavor = dayMoodFlavor(storedToolSettings);
-    return flavor === storedToolSettings.dayMood
-      ? storedToolSettings
-      : { ...storedToolSettings, dayMood: flavor };
-  }, [storedToolSettings]);
+    const read = sceneSwitches
+      ? ({
+          ...storedToolSettings,
+          ...shortSwitchValues(storedToolSettings, sceneSwitches),
+        } as typeof storedToolSettings)
+      : storedToolSettings;
+    const flavor = dayMoodFlavor(read);
+    return flavor === read.dayMood ? read : { ...read, dayMood: flavor };
+  }, [sceneSwitches, storedToolSettings]);
   // A scene is one slot: Day's helpers below hand back a whole Day's slots (sceneSlotsPatch).
   const sceneSlotsRef = useRef(storedToolSettings.slots);
   sceneSlotsRef.current = storedToolSettings.slots;
@@ -298,9 +333,36 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         sceneMode && partial.slots
           ? { ...partial, slots: sceneSlotsPatch(partial.slots, sceneSlotsRef.current) }
           : partial;
+      if (!sceneMode) {
+        // Short: its quality switches go to Scene's settings (B2), the rest stays Short's.
+        const split = splitShortSwitchPatch(
+          patch as Record<string, unknown>,
+          loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
+        );
+        if (split.scene) {
+          updateSceneSwitches(split.scene as Partial<SceneToolCache>);
+          if (Object.keys(split.day).length) {
+            storeToolSettings(migrateDayMoodFields(split.day as typeof patch));
+          }
+          return;
+        }
+      }
       storeToolSettings(migrateDayMoodFields(patch));
     },
-    [sceneMode, storeToolSettings]
+    [sceneMode, storeToolSettings, updateSceneSwitches]
+  );
+  /** Short's one-time ask (B2): keep Short's value or use Scene's, for these switches. */
+  const pickShortSwitches = useCallback(
+    (keys: readonly ShortSceneSwitch[], keep: 'short' | 'scene') =>
+      updateSceneSwitches(
+        shortSwitchPick(
+          keys,
+          keep,
+          storedToolSettings,
+          loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
+        ) as Partial<SceneToolCache>
+      ),
+    [storedToolSettings, updateSceneSwitches]
   );
   /**
    * A mood change you made with the mood bar's setters (Mood, Playful, People, Mix, Companions,
@@ -1608,6 +1670,13 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   };
 
   return {
+    /** Short's one-time ask about switches set differently on Short and Scene (B2). */
+    shortSwitches: {
+      asks: shortSwitchAskKeys,
+      day: storedToolSettings,
+      scene: sceneSwitches,
+      pick: pickShortSwitches,
+    },
     variant,
     sceneMode,
     /** Clip jobs (Copy moves, Sharpen…) are owned per page, so a reload hands each its own. */
