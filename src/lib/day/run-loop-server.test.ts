@@ -2464,6 +2464,98 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
     }
   });
 
+  /** A still out of memory once, its retry landing: the profile each job went out at, and the run. */
+  const stillRetry = async (shared: Record<string, unknown>) => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    Object.assign(bundle.queue.shared, shared);
+    globalThis.fetch = deps.fetchImpl;
+    const profiles: string[] = [];
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let freed = 0;
+      let jobs = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        queue: async (body: { comfy?: { queueQualityProfile?: string } }) => {
+          jobs += 1;
+          profiles.push(body?.comfy?.queueQualityProfile ?? '?');
+          return { ok: true, promptId: `job-${jobs}` } as never;
+        },
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        jobStatus: landedOr(promptId => (promptId === 'job-1' ? OOM : null)),
+        freeLlmForOom: async () => {
+          freed += 1;
+        },
+      } as never);
+      const takes = patches.flatMap(
+        patch => (patch as { takes?: Array<{ promptId: string; queueNotes?: string[] }> }).takes ?? []
+      );
+      return { run, freed, profiles, notes: takes.find(take => take.promptId === 'job-2')?.queueNotes ?? [] };
+    } finally {
+      globalThis.fetch = original;
+    }
+  };
+
+  it('Retry at lower quality on (audit B8): a Max still out of memory is tried once more at Final, with the page’s line', async () => {
+    const { run, freed, profiles, notes } = await stillRetry({
+      queueQualityProfile: 'max',
+      toolQueueQualityProfiles: {},
+      oomRetryDowngrade: true,
+    });
+    assert.deepEqual(profiles, ['max', 'final']);
+    assert.equal(freed, 1, 'the LLM unloaded once, as before');
+    assert.equal(run?.state, 'done');
+    assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 1 }, 'counted as before');
+    assert.ok(
+      notes.includes('Auto-retry: max job hit OOM — downgrading to final and retrying on the same host'),
+      JSON.stringify(notes)
+    );
+  });
+
+  it('Retry at lower quality off: tried once more at the same quality, no line', async () => {
+    const { profiles, notes, freed } = await stillRetry({
+      queueQualityProfile: 'max',
+      toolQueueQualityProfiles: {},
+      oomRetryDowngrade: false,
+    });
+    assert.deepEqual(profiles, ['max', 'max']);
+    assert.equal(freed, 1);
+    assert.ok(!notes.some(note => note.startsWith('Auto-retry:')));
+  });
+
+  it('page and run decide alike: the same settings give the same retry (decideOomRetry, one function)', async () => {
+    const { decideOomRetry } = await import('../queue/oom-retry');
+    const seen = new Set<string>();
+    for (const asked of ['max', 'final', 'draft'] as const) {
+      for (const downgrade of [true, false]) {
+        const { profiles } = await stillRetry({
+          queueQualityProfile: asked,
+          toolQueueQualityProfiles: {},
+          oomRetryDowngrade: downgrade,
+        });
+        // The page's decision (attemptOomAutoRetry) for a job queued at the profile it went at.
+        const first = profiles[0] as 'max' | 'final' | 'draft';
+        seen.add(first);
+        const page = decideOomRetry({
+          statusMessage: OOM,
+          queueQualityProfile: first,
+          alreadyRetried: false,
+          autoRetryOnOom: true,
+          downgradeEnabled: downgrade,
+        });
+        const expected = page.action === 'downgrade' ? page.nextProfile : first;
+        assert.deepEqual(profiles, [first, expected], `${first}, lower quality ${downgrade}`);
+      }
+    }
+    assert.ok(seen.has('max') && seen.has('final'), [...seen].join());
+    const loop = fs.readFileSync(new URL('./run-loop-server.ts', import.meta.url), 'utf8');
+    assert.match(loop, /decideOomRetry\(\{/, 'the run calls the page’s decision, not a copy');
+  });
+
   it('Auto-retry on out of memory off: a clip is not queued again either', async () => {
     const original = globalThis.fetch;
     const { bundle, deps } = await harness(tool => {

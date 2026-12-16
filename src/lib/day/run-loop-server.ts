@@ -16,6 +16,9 @@
  * (run-review-server.ts). Stills only for now: no Animate (an episode run's clips stay the
  * page's).
  */
+import { queueTakeToComfyUi } from '../comfyui/queue-take-server';
+import { decideOomRetry } from '../queue/oom-retry';
+import { normalizeQueueQualityProfile, type QueueQualityProfile } from '../queue/quality-profile';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -689,6 +692,23 @@ export async function runSceneRunOnServer(
   // or clip out of memory fails as any failed one does — no LLM unloaded, no retry.
   const freeLlmForOom =
     bundle.queue?.shared.autoRetryOnOom === false ? undefined : deps.freeLlmForOom;
+  // The profile each take went out at (the request's own, after the VRAM guard), and the one a
+  // take out of memory is tried again at: Settings → Retry at lower quality, decided as the page
+  // decides it (oom-retry.ts decideOomRetry) — inside the one unload-and-retry above (audit B8).
+  const queuedProfile = new Map<string, QueueQualityProfile>();
+  const oomRetryAt = new Map<string, { profile: 'draft' | 'final' | 'max'; note: string }>();
+  const sendTake = deps.queue ?? queueTakeToComfyUi;
+  deps = {
+    ...deps,
+    queue: async (body, prompt) => {
+      const result = await sendTake(body, prompt);
+      const id = (result as { promptId?: string } | null)?.promptId;
+      const profile = (body as { comfy?: { queueQualityProfile?: string } } | null)?.comfy
+        ?.queueQualityProfile;
+      if (id && profile) queuedProfile.set(id, normalizeQueueQualityProfile(profile));
+      return result;
+    },
+  };
   const setRun = (run: SceneRun) => {
     state.sceneTool = { ...state.sceneTool, run };
   };
@@ -1849,11 +1869,21 @@ export async function runSceneRunOnServer(
           ...(gateRedo === 'bare' ? { coverageLine: true } : {}),
           ...(gateRedo === 'age' ? { strongAgeLine: true } : {}),
           ...(gateRedo === 'anatomy' ? { anatomyLine: true } : {}),
+          ...(oomRetryAt.has(sceneId) ? { qualityProfile: oomRetryAt.get(sceneId)!.profile } : {}),
         },
         takeReviewHints(state, sceneId),
         { oneTake: oneTakeFor(sceneId, runOf()!) }
       );
       report = result.report;
+      // Tried again at a lower quality: the page's own line on the take (oom-retry.ts).
+      const lower = oomRetryAt.get(sceneId);
+      oomRetryAt.delete(sceneId);
+      if (lower && report) {
+        report = {
+          ...report,
+          queueNotes: [...new Set([...(report.queueNotes ?? []), lower.note])],
+        };
+      }
       const still = activeStill(state);
       const queued =
         still?.promptId && still.promptId !== before && still.status !== 'error'
@@ -2470,6 +2500,18 @@ export async function runSceneRunOnServer(
         const counted = withOomFailure(runOf()!, sceneId);
         setRun(counted.run);
         if (counted.retry && !deps.shouldStop?.()) {
+          const decided = decideOomRetry({
+            statusMessage: why,
+            queueQualityProfile: queuedProfile.get(promptId),
+            autoRetryOnOom: bundle.queue?.shared.autoRetryOnOom,
+            downgradeEnabled: bundle.queue?.shared.oomRetryDowngrade,
+          });
+          if (decided.action === 'downgrade' && decided.nextProfile !== 'followSettings') {
+            oomRetryAt.set(sceneId, {
+              profile: decided.nextProfile,
+              note: `Auto-retry: ${decided.reason}`,
+            });
+          }
           setRun(
             withRunLog(
               { ...runOf()!, current: { sceneId, at: now() } },
