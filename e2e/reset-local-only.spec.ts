@@ -173,6 +173,13 @@ test('Reset local data leaves the server’s Gallery, Film progress and settings
 
     const settings = await readServer<SettingsCache>(page, 'settings-cache');
     expect(settings?.shared?.galleryBackupCopies, 'shared settings kept').toBe(false);
+
+    // The pull-first mark is gone once the next start has pulled.
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.localStorage.getItem('castcut-local-reset-pull-first-v1'))
+      )
+      .toBeNull();
   } finally {
     // Put the shared test server back: the other specs pull from it.
     await writeServer(page, 'settings-cache', before.settings ?? { shared: {}, tools: {} });
