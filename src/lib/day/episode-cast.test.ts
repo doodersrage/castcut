@@ -31,4 +31,22 @@ describe('a Cast member for the writer', () => {
     assert.equal(tag({ id: 'ana', relationships: rel, traits: { sex: 'woman' } }), 'a woman in her thirties; her best friend');
     assert.equal(tag({ id: 'kit', relationships: rel }), 'a woman in her thirties; her best friend');
   });
+
+  it('a picked sex wins over the description, and non-binary is "their" (as agePhrase)', () => {
+    const sam = { id: 'sam', descriptor: 'a woman in her thirties' };
+    const tag = (lead: Parameters<typeof episodeCastAbout>[1]) => episodeCastAbout(sam, lead);
+    const rel = [{ castId: 'sam', kind: 'best-friend' as const }];
+    assert.equal(
+      tag({ id: 'rae', relationships: rel, traits: { sex: 'nonbinary' }, descriptor: "short hair, his father's coat" }),
+      'a woman in her thirties; their best friend'
+    );
+    assert.equal(
+      tag({ id: 'rae', relationships: rel, traits: { sex: 'nonbinary' }, descriptor: "in a man's coat" }),
+      'a woman in her thirties; their best friend'
+    );
+    assert.equal(
+      tag({ id: 'ana', relationships: rel, traits: { sex: 'woman' }, descriptor: 'beside a tall man with a beard' }),
+      'a woman in her thirties; her best friend'
+    );
+  });
 });

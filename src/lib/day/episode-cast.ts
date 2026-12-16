@@ -3,6 +3,22 @@ import type { CharacterRecord } from '@/lib/character/os';
 import { dayPartnerNoun } from './partner';
 
 /**
+ * The lead's possessive for "her best friend" (Cast item 1, 2026-12-15: a man lead's friend was
+ * "her best friend"). The picked sex first, as agePhrase (appearance.ts) does: non-binary is
+ * "their", whatever the description says. Only with no sex picked is the description read; an
+ * unknown lead stays "her", the app's default lead.
+ */
+export function episodeLeadPossessive(
+  lead: Pick<CharacterRecord, 'descriptor' | 'hints' | 'traits'>
+): 'his' | 'her' | 'their' {
+  const sex = lead.traits?.sex;
+  if (sex === 'nonbinary') return 'their';
+  if (sex === 'man') return 'his';
+  if (sex === 'woman') return 'her';
+  return dayPartnerNoun(lead) === 'man' ? 'his' : 'her';
+}
+
+/**
  * Who a Cast member is, in one line for the script writer (2026-11-08): the writer had only
  * names, so everyone sounded alike and the places were invented. From what the Cast already
  * keeps: how they look, what they are to the lead, what they carry. Pure.
@@ -22,10 +38,7 @@ export function episodeCastAbout(
     const kind =
       lead.relationships?.find(entry => entry.castId === member.id)?.kind ??
       member.relationships?.find(entry => entry.castId === lead.id)?.kind;
-    // The lead's own pronoun: a man lead's friend was "her best friend" (Cast item 1, 2026-12-15).
-    // Unknown stays "her", the app's default lead.
-    const pronoun = dayPartnerNoun(lead) === 'man' ? 'his' : 'her';
-    if (kind) parts.push(`${pronoun} ${kind.replace('-', ' ')}`);
+    if (kind) parts.push(`${episodeLeadPossessive(lead)} ${kind.replace('-', ' ')}`);
   }
   // Not the accent or a catchphrase: told them, the writer put dialect and the phrase at the head
   // of nearly every line he spoke (34 'Aye's in nine scenes). The voice reads the accent.
