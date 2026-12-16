@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { pushAppToast } from '@/lib/app/toast';
 import { CLEAR_SKETCH_QUESTION } from '@/lib/day/short-loss-questions';
 import { FieldError, TextInput } from '@/components/ui/Field';
 import SideSheet from '@/components/ui/SideSheet';
@@ -257,7 +258,12 @@ function SketchSheetOpen({
                   setResult(null);
                 },
                 undo: () => {
-                  if (drawn) canvasRef.current?.getContext('2d')?.putImageData(drawn, 0, 0);
+                  const now = canvasRef.current;
+                  if (!now) {
+                    pushAppToast({ text: 'The sketch was closed — nothing to put back' });
+                    return;
+                  }
+                  if (drawn) now.getContext('2d')?.putImageData(drawn, 0, 0);
                   setResult(before);
                 },
                 text: 'Cleared your drawing',

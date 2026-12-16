@@ -44,8 +44,8 @@ export function newOutlineQuestion(writtenCount: number): LossQuestionInput | nu
 }
 
 /**
- * ✕ on an outline scene: the scene goes, and every scene written from it on is written again
- * (the writer writes in order). `index` is 0-based.
+ * ✕ on an outline scene: the scene goes, and the writing of every scene from it on is lost (the
+ * writer writes in order). `index` is 0-based; `writtenCount` scenes are written so far.
  */
 export function takeOutSceneQuestion(
   index: number,
@@ -54,14 +54,33 @@ export function takeOutSceneQuestion(
 ): LossQuestionInput {
   const lostWritten = Math.max(0, writtenCount - index);
   const name = heading.trim() ? ` “${heading.trim()}”` : '';
+  const from = index + 1;
   return {
     what: 'Take out',
     lost: [
-      `scene ${index + 1}${name}`,
-      ...(lostWritten > 0 ? [`the ${plural(lostWritten, 'scene')} written from it on`] : []),
+      `scene ${from}${name}`,
+      ...(lostWritten === 1
+        ? [`lose the writing of scene ${from}`]
+        : lostWritten > 1
+          ? [`lose the writing of scenes ${from} to ${writtenCount} (${lostWritten} scenes)`]
+          : []),
     ],
     confirmLabel: 'Take it out',
     testId: 'episode-take-out-confirm',
+  };
+}
+
+/**
+ * Autopilot waiting (the script limit is full): Don't make it drops the written episode, which
+ * was never kept as a script.
+ */
+export function letGoWaitingEpisodeQuestion(title: string): LossQuestionInput {
+  return {
+    what: 'Let go of',
+    lost: [`the episode “${title.trim() || 'Untitled'}” (it isn’t kept as a script)`],
+    kept: 'Nothing was rendered.',
+    confirmLabel: 'Let it go',
+    testId: 'script-autopilot-stop-confirm',
   };
 }
 
@@ -85,6 +104,15 @@ export function letGoSetAsideQuestion(stillCount: number): LossQuestionInput {
     testId: 'day-set-aside-dismiss-confirm',
   };
 }
+
+/** End pose Clear: the end picture is unlinked from the moment. Put back by Undo. */
+export const CLEAR_END_POSE_QUESTION: LossQuestionInput = {
+  what: 'Clear',
+  lost: ['the end pose'],
+  confirmLabel: 'Clear',
+  testId: 'day-end-pose-clear-confirm',
+};
+export const CLEARED_END_POSE_NOTICE = 'Cleared the end pose';
 
 /** Sketch Clear: the strokes are wiped. Put back by Undo. */
 export const CLEAR_SKETCH_QUESTION: LossQuestionInput = {

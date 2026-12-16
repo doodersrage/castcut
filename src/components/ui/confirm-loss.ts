@@ -32,6 +32,10 @@ export async function loseWithUndo(input: {
     return true;
   }
   input.act();
-  undoNotice({ text: input.text, undo: input.undo });
+  if (undoNotice({ text: input.text, undo: input.undo })) return true;
+  // The notice didn't show (turned off meanwhile): there is no Undo, so put it back and ask.
+  input.undo();
+  if (!(await confirmLoss(input.ask))) return false;
+  input.act();
   return true;
 }
