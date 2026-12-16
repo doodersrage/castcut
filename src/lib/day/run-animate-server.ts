@@ -44,7 +44,7 @@ import {
   talkingStillFramingOnServer,
 } from '@/lib/clip/talking-clip-framing-server';
 import { dayClipEngineFor } from './clip-engine';
-import { runVoiceClips } from './run-voice-clip-server';
+import { runEnsureVoiceClip, runVoiceClips } from './run-voice-clip-server';
 import { voiceAnchorFromClipUrl, voiceAnchorWords } from '@/lib/cast/voice-anchor-server';
 import { VoiceClipNotReadyError } from '@/lib/cast/voice-words';
 import { serverDressPlateDeps } from './dress-plate-server';
@@ -303,20 +303,7 @@ export async function runServerAnimate(
         },
         // A voice kept before voice clips were cut: cut for this run only, in memory, the Cast
         // left as it is (B11, run-voice-clip-server.ts); couldn't be: no talking clip.
-        ensureVoiceClip: async castId => {
-          const id = castId?.trim();
-          const record = id ? lookup(id) : undefined;
-          if (!id || !record) return null;
-          const outcome = await voiceClips.ensure(id, castVoiceOf(id, lookup));
-          if (outcome && 'clip' in outcome && record.voice) {
-            castById.set(id, {
-              ...record,
-              voice: { ...record.voice, clip: outcome.clip, clipWords: outcome.words },
-            });
-            if (voiceClips.announce(id)) prepared.push({ castId: id, who: record.name ?? '' });
-          }
-          return outcome;
-        },
+        ensureVoiceClip: runEnsureVoiceClip(castById, voiceClips, prepared),
         wideStill: async (_slotId, url) => {
           // Shot 16:9 to begin with: it starts the clip as it is.
           const blob = await io.loadBlob([url]).catch(() => null);

@@ -6,7 +6,7 @@
  * whose words are unknown (Whisper #376), makes no talking clip (voice-words.ts) — never the
  * 5 s sample in its place.
  */
-import type { CastVoice } from '../character/os';
+import type { CastVoice, CharacterRecord } from '../character/os';
 import { VOICE_CLIP_NOT_CUT, VOICE_WORDS_UNREADABLE, voiceWordsUnknown } from '../cast/voice-words';
 
 /** A voice clip ready for this run, or why it isn't. */
@@ -84,4 +84,31 @@ async function prepare(
   if (!cut?.clip?.trim()) return { notReady: VOICE_CLIP_NOT_CUT };
   if (voiceWordsUnknown(cut.words)) return { notReady: VOICE_WORDS_UNREADABLE };
   return { clip: cut.clip.trim(), words: cut.words!.trim() };
+}
+
+/**
+ * The run's `ensureVoiceClip` step (day-animate-run.ts): a prepared clip is put on the run's own
+ * copy of the Cast record (`castById`, in memory), so the clip is queued as a kept one would be;
+ * the bundle's record itself is never changed. Prepared Casts are added to `prepared` once.
+ */
+export function runEnsureVoiceClip(
+  castById: Map<string, CharacterRecord>,
+  clips: ReturnType<typeof runVoiceClips>,
+  prepared: Array<{ castId: string; who: string }>
+) {
+  return async (castId: string | null | undefined): Promise<RunVoiceClipOutcome | null> => {
+    const id = castId?.trim();
+    const record = id ? castById.get(id) : undefined;
+    if (!id || !record) return null;
+    const voice = record.voice?.sample?.trim() ? record.voice : null;
+    const outcome = await clips.ensure(id, voice);
+    if (outcome && 'clip' in outcome && voice) {
+      castById.set(id, {
+        ...record,
+        voice: { ...voice, clip: outcome.clip, clipWords: outcome.words },
+      });
+      if (clips.announce(id)) prepared.push({ castId: id, who: record.name ?? '' });
+    }
+    return outcome;
+  };
 }
