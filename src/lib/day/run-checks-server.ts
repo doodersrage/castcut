@@ -9,6 +9,7 @@
  * edit passes, each kept only when no worse; what is still wrong is recorded. Auto-review is
  * run-review-server.ts; Face finish runs in the run service.
  */
+import { runCheckLlmOptions } from './run-check-llm-server';
 import type { CharacterRecord } from '@/lib/character/os';
 import {
   buildMarksRepairPrompt,
@@ -116,7 +117,7 @@ export async function checkServerTake(input: {
       io: input.io as PictureIo,
       referenceUrl: reference,
       imageUrl: input.imageUrl,
-      llm: parseLlmRequestOptions(sharedLlmRequestBody(shared)),
+      llm: runCheckLlmOptions(shared),
     }).catch((error: unknown): CheckNotRun => ({ unchecked: llmFailureReason(error) }));
     // Couldn't look: unchecked, with why — never read as the same room.
     if (checkNotRun(verdict)) {
@@ -131,7 +132,7 @@ export async function checkServerTake(input: {
   await roomCheck(checks);
   if (!solo && !wearer && !report.slot.poseLead)
     return Object.keys(checks).length > 1 ? checks : undefined;
-  const llm = parseLlmRequestOptions(sharedLlmRequestBody(shared));
+  const llm = runCheckLlmOptions(shared);
   let image: string | null = null;
   const still = async () => (image ??= await dataUrlOf(input.io, input.imageUrl));
 
@@ -252,7 +253,7 @@ export async function readServerMarks(input: {
   if (!expected.length) return null;
   const reading = await (input.readMarks ?? readMarksInStill)({
     imageDataUrl: await dataUrlOf(input.io, input.imageUrl),
-    llm: parseLlmRequestOptions(sharedLlmRequestBody(input.shared)),
+    llm: runCheckLlmOptions(input.shared),
   }).catch((error: unknown): CheckNotRun => ({ unchecked: llmFailureReason(error) }));
   if (checkNotRun(reading)) return reading;
   const issues = marksCheckVerdict(reading, expected, marks).issues;
@@ -308,7 +309,9 @@ export async function repairServerMarks(input: {
   const { marks, expected } = expectedMarks(report);
   if (!expected.length) return null;
   const pageLlm = parseLlmRequestOptions(sharedLlmRequestBody(shared));
-  const llm = input.serverLlmOnly ? serverOwnLlmOptions(pageLlm) : pageLlm;
+  // Held for the adult check: the server's own LLM, as before. Otherwise the run's check options
+  // (run-check-llm-server.ts: the server's LLM in a hosted provider's place).
+  const llm = input.serverLlmOnly ? serverOwnLlmOptions(pageLlm) : runCheckLlmOptions(shared);
   let failed: LlmFallbackReason = 'other';
   const judge = async (url: string) => {
     const reading = await (input.readMarks ?? readMarksInStill)({

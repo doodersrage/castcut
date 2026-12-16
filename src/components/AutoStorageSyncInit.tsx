@@ -14,6 +14,20 @@ const StorageSyncConflictModal = dynamic(() => import('@/components/StorageSyncC
 });
 
 const DISMISS_KEY = 'prompt-studio.storage-sync.dismissed';
+/**
+ * e2e only: the startup sync is off in a build made for the e2e harness (each spec seeds its own
+ * data), and a spec that tests the sync itself turns it back on with this localStorage flag.
+ */
+const E2E_STARTUP_SYNC_KEY = 'castcut-e2e-startup-sync';
+
+function startupSyncOff(): boolean {
+  if (process.env.NEXT_PUBLIC_PLAYWRIGHT !== '1') return false;
+  try {
+    return localStorage.getItem(E2E_STARTUP_SYNC_KEY) !== '1';
+  } catch {
+    return true;
+  }
+}
 
 function deferIdle(callback: () => void): () => void {
   if (typeof window.requestIdleCallback === 'function') {
@@ -46,7 +60,7 @@ export default function AutoStorageSyncInit() {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    if (!auth || auth.loading || process.env.NEXT_PUBLIC_PLAYWRIGHT === '1') {
+    if (!auth || auth.loading || startupSyncOff()) {
       return;
     }
     // Auth enabled requires a signed-in user; auth-off still syncs to PROMPT_DATA_DIR.

@@ -13,7 +13,7 @@
  * Any extra CLI args (e.g. --test-name-pattern=foo) are forwarded to `node --test`.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -43,11 +43,28 @@ console.log(
 );
 
 const extraArgs = process.argv.slice(2);
+// Every test's temp folders (mkdtemp under os.tmpdir()) go in one folder for this run, removed
+// when it ends: tests that never cleaned up filled the shared /tmp (2,000 folders, 2026-12-15).
+const systemTmp = tmpdir();
+const runTmp = mkdtempSync(join(systemTmp, 'castcut-unit-run-'));
+// tsx keeps its compile cache in tmpdir()/tsx-<uid>: the real one is linked in, so a run keeps it
+// (removing runTmp removes the link, never the cache).
+const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+if (uid !== undefined && existsSync(join(systemTmp, `tsx-${uid}`))) {
+  symlinkSync(join(systemTmp, `tsx-${uid}`), join(runTmp, `tsx-${uid}`));
+}
 // Secrets the server generates on first start (auth/generated-secrets.ts) go to a throwaway
 // folder, not the checkout's .prompt-studio-data.
-const secretsDir = mkdtempSync(join(tmpdir(), 'castcut-test-secrets-'));
+const secretsDir = mkdtempSync(join(runTmp, 'castcut-test-secrets-'));
 // Same for the app's copies of ComfyUI input pictures (comfyui/input-store-server.ts).
-const inputStoreDir = mkdtempSync(join(tmpdir(), 'castcut-test-inputs-'));
+const inputStoreDir = mkdtempSync(join(runTmp, 'castcut-test-inputs-'));
+const cleanUp = () => rmSync(runTmp, { recursive: true, force: true });
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    cleanUp();
+    process.exit(130);
+  });
+}
 const result = spawnSync(
   process.execPath,
   ['--import', 'tsx', '--experimental-test-module-mocks', '--test', ...extraArgs, ...allTestFiles],
@@ -56,12 +73,14 @@ const result = spawnSync(
     cwd: ROOT,
     env: {
       ...process.env,
+      TMPDIR: runTmp,
+      TMP: runTmp,
+      TEMP: runTmp,
       CASTCUT_SECRETS_DIR: secretsDir,
       CASTCUT_INPUT_STORE_DIR: inputStoreDir,
     },
   }
 );
-rmSync(secretsDir, { recursive: true, force: true });
-rmSync(inputStoreDir, { recursive: true, force: true });
+cleanUp();
 
 process.exit(result.status ?? 1);

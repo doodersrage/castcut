@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import CastExpressionSheetButton from '@/components/character/CastExpressionSheetButton';
 import { storyboardHtml } from '@/lib/print/print-sheets';
 import { openPrintSheet } from '@/lib/print/print-sheets-client';
@@ -47,7 +48,7 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
   const jumpTo = (id: string) =>
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-  // Their voice, in the header: open the Bible tab at the Voice section.
+  // Their voice, in the header: open the Character bible tab at the Voice section.
   const openVoice = () => {
     props.setHomeTab('bible');
     window.setTimeout(() => {
@@ -181,14 +182,14 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
       />
       {props.continueError ? <FieldError>{props.continueError}</FieldError> : null}
       {/* Kept in reach under the app header on a long tab. */}
-      <div className="ui-sticky-surface sticky top-16 z-10 w-fit max-w-full rounded-[var(--radius-md)]">
+      <div className="cast-tabs ui-sticky-surface sticky top-16 z-10 w-fit max-w-full rounded-[var(--radius-md)]">
         <SegmentedControl
           aria-label="Character sections"
           value={props.homeTab}
           onChange={props.setHomeTab}
           options={[
             { value: 'overview', label: 'Overview' },
-            { value: 'bible', label: 'Bible' },
+            { value: 'bible', label: UI_LABELS.castBibleTab },
             {
               value: 'film',
               label:
@@ -272,7 +273,7 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
         <>
           {/* Nine sections on one tab: a row to jump to each (2026-11-05). */}
           <nav
-            aria-label="Bible sections"
+            aria-label={`${UI_LABELS.castBibleTab} sections`}
             className="flex flex-wrap gap-1.5"
             data-testid="cast-bible-jump"
           >
