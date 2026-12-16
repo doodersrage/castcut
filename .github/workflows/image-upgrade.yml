@@ -87,8 +87,22 @@ jobs:
           echo "previous=${REPO}:${BEFORE#v}" >> "$GITHUB_OUTPUT"
           echo "Upgrade from ${REPO}:${BEFORE#v}"
 
-      # Plain `docker build` (the runner's own BuildKit): no builder image to fetch first. The
-      # buildx builder's own image pull failed on a runner (2026-12-16, "authentication required").
+      # Docker Hub pulls (the Dockerfile's node and ffmpeg bases) failed on the runners on 2026-12-16
+      # with "authentication required - incorrect username or password": drop any stored Docker Hub
+      # login, then sign in with the repo's Docker Hub secrets when it has them.
+      - name: Docker Hub access for the build
+        if: steps.images.outputs.build == 'true'
+        run: docker logout || true
+
+      - name: Log in to Docker Hub
+        if: steps.images.outputs.build == 'true'
+        continue-on-error: true
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Plain `docker build` (the runner's own BuildKit): no buildx builder image to fetch first.
       - name: Build this branch's image
         if: steps.images.outputs.build == 'true'
         run: docker build -t castcut:upgrade-new .
