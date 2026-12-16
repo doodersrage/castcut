@@ -4185,7 +4185,13 @@ html[data-theme='light'] {
 .ui-text-link.ui-clickable[aria-disabled='true']:hover {
   color: var(--accent-text);
 }
-.ui-btn-chip.ui-clickable[aria-disabled='true']:hover {
+.ui-btn-chip.ui-clickable[aria-disabled='true']:not([data-active='true']):hover {
   border-color: var(--border-subtle);
   color: var(--text-muted);
+}
+/* A greyed chip that is on (data-active) keeps its on colours, as at rest. */
+.ui-btn-chip.ui-clickable[aria-disabled='true'][data-active='true']:hover {
+  border-color: var(--accent-border);
+  background-color: var(--accent-muted);
+  color: var(--accent-text);
 }

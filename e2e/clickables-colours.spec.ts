@@ -31,6 +31,8 @@ async function openPage(page: Page, theme: (typeof THEMES)[number]) {
       <button data-probe="danger-greyed" aria-disabled="true" class="ui-btn-ghost ui-clickable ui-focus ui-hit ui-danger-action">Greyed</button>
       <button data-probe="ghost-greyed" aria-disabled="true" class="ui-btn-ghost ui-clickable ui-focus ui-hit">Greyed</button>
       <button data-probe="primary-greyed" aria-disabled="true" class="ui-btn-primary ui-clickable ui-focus ui-hit">Greyed</button>
+      <button data-probe="chip-greyed" aria-disabled="true" aria-pressed="false" class="ui-btn-chip ui-clickable ui-focus ui-hit ui-toggle-chip">Off</button>
+      <button data-probe="chip-greyed-on" aria-disabled="true" aria-pressed="true" data-active="true" class="ui-btn-chip ui-clickable ui-focus ui-hit ui-toggle-chip">On</button>
       <span data-probe="danger-text" style="color: var(--tint-danger-text)">x</span>
       <span data-probe="danger-bg" style="color: var(--tint-danger-bg)">x</span>
       <span data-probe="accent-text" style="color: var(--accent-text)">x</span>
@@ -43,6 +45,13 @@ async function colour(page: Page, probe: string, property: 'color' | 'background
   return page
     .locator(`[data-probe="${probe}"]`)
     .evaluate((node, prop) => getComputedStyle(node)[prop], property);
+}
+
+async function looks(page: Page, probe: string) {
+  return page.locator(`[data-probe="${probe}"]`).evaluate(node => {
+    const s = getComputedStyle(node);
+    return { color: s.color, border: s.borderColor, background: s.backgroundColor };
+  });
 }
 
 for (const theme of THEMES) {
@@ -71,5 +80,16 @@ for (const theme of THEMES) {
     expect(await colour(page, 'ghost-greyed', 'backgroundColor')).toBe('rgba(0, 0, 0, 0)');
     await page.locator('[data-probe="primary-greyed"]').hover({ force: true });
     expect(await colour(page, 'primary-greyed', 'backgroundColor')).toBe(accent);
+
+    // A greyed toggle chip, off or on (ToggleChip: data-active and aria-pressed when on): its
+    // hover shows the same colours as at rest.
+    for (const chip of ['chip-greyed', 'chip-greyed-on']) {
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      const rest = await looks(page, chip);
+      await page.locator(`[data-probe="${chip}"]`).hover({ force: true });
+      await page.waitForTimeout(400); // past any colour transition
+      expect(await looks(page, chip), chip).toEqual(rest);
+    }
   });
 }
