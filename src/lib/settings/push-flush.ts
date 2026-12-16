@@ -94,6 +94,16 @@ export function markSettingsSyncedWithServer(): void {
   }
 }
 
+/**
+ * "Reset local data" put this page's copies back to defaults: until the next pull from the server,
+ * nothing is pushed (the debounced push, the page-exit flush and this file's flush all wait for
+ * the flag), so the reset never reaches the server's copy.
+ */
+export function markSettingsNotSyncedWithServer(): void {
+  syncedWithServer = false;
+  dirty = false;
+}
+
 /** Whether this page has pulled the server's settings — pushes of settings wait for it. */
 export function isSettingsSyncedWithServer(): boolean {
   return syncedWithServer;

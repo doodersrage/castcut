@@ -12,6 +12,8 @@ import { describe, it } from 'node:test';
  * readBrowserValue / writeBrowserValue instead.
  */
 const RAW_WRITERS: Record<string, readonly string[]> = {
+  // Reads its key only (a spec sets it); its setItem is sessionStorage's.
+  'src/components/AutoStorageSyncInit.tsx': ['castcut-e2e-startup-sync'],
   'src/components/character/PlateStanceNudge.tsx': ['plate-stance-nudge-dismissed'],
   'src/components/pose/PoseEditor.tsx': ['castcut-pose-editor-mode-v1'],
   'src/components/pose/pose-joint-editor-model.ts': [
@@ -35,6 +37,7 @@ const RAW_WRITERS: Record<string, readonly string[]> = {
   'src/lib/gallery/stack-view.ts': ['gallery-stacks-v1'],
   'src/lib/pose/library.ts': ['castcut.poseLibrary.v1'],
   'src/lib/pose/outcome-stats.ts': ['castcut.poseOutcomes.device'],
+  'src/lib/storage/reset-pull-first.ts': ['castcut-local-reset-pull-first-v1'],
   'src/lib/storage/sync-status.ts': ['comfy-prompt-sync-status-v1'],
   'src/lib/wardrobe/kit-picker.ts': ['wardrobe-kit-recent-ids'],
 };
