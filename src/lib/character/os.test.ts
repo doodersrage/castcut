@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applyCharacterRecord, applyCharacterRecordFresh, applyRemovedCharacterIds, bundleFromCharacter, castLoraSessionIds, characterFromBundle, characterFromShared, createBlankCharacter, activeLook, activateLook, getCharacter, renameLook, withNewPlateLook, lookFromAppearance, renameActiveLook, loadCharacters, looksOf, saveCharacters, normalizeCharacterRecord, roleplayLibraryIdFromCharacter, saveCharacterTraits, setCastPlateTraits, castIdentityTraitsLocked, setLookPlateStance, slugCharacterName, upsertCharacter, castIdForRoleplaySession, type CharacterRecord } from './os';
+import { applyCharacterRecord, applyCharacterRecordFresh, getCharactersSnapshot, applyRemovedCharacterIds, bundleFromCharacter, castLoraSessionIds, characterFromBundle, characterFromShared, createBlankCharacter, activeLook, activateLook, getCharacter, renameLook, withNewPlateLook, lookFromAppearance, renameActiveLook, loadCharacters, looksOf, saveCharacters, normalizeCharacterRecord, roleplayLibraryIdFromCharacter, saveCharacterTraits, setCastPlateTraits, castIdentityTraitsLocked, setLookPlateStance, slugCharacterName, upsertCharacter, castIdForRoleplaySession, type CharacterRecord } from './os';
 import { characterFromRoleplaySession, clearCharacterBio, mergeMigratedCharacters, migrateCharactersFromLegacy, saveCharacterBio, upsertCharacterFromRoleplaySession } from '../play/cast';
 import type { CharacterIdentityBundle } from './identity-bundle';
 import type { RoleplayLibrarySession } from '../story/roleplay-library';
@@ -824,6 +824,38 @@ describe('identity traits lock after the first plate', () => {
       setCastPlateTraits('char-lock', undefined);
       assert.equal(getCharacter('char-lock')?.plateTraits, undefined);
       assert.equal(castIdentityTraitsLocked(getCharacter('char-lock')), false);
+    });
+  });
+});
+
+// 2026-12-16: two writes in the same millisecond carry the same updatedAt. The Cast list pages
+// read (useSyncExternalStore) was keyed on id:updatedAt, so it kept the first write's list: the
+// screen showed a field empty though the store held it (a Cast page race, 9 of 10 locally).
+describe('the Cast snapshot after two writes in the same millisecond', () => {
+  it('is the second write, not the first', () => {
+    withMockLocalStorage(() => {
+      const realNow = Date.now;
+      Date.now = () => 1_800_000_000_000;
+      try {
+        upsertCharacter({ id: 'char-same-ms', name: 'Wren', version: 1, updatedAt: 1 });
+        upsertCharacter({
+          ...getCharacter('char-same-ms')!,
+          bio: { name: 'Wren', look: 'coat', personality: 'Warm and loud.' },
+        });
+        // The page reads the list between the writes (the first write's event).
+        assert.equal(getCharactersSnapshot()[0]!.bio?.personality, 'Warm and loud.');
+        upsertCharacter({
+          ...getCharacter('char-same-ms')!,
+          bio: { name: 'Wren', look: 'coat', personality: 'Quiet now.' },
+        });
+        const shown = getCharactersSnapshot().find(entry => entry.id === 'char-same-ms')!;
+        assert.equal(shown.updatedAt, getCharacter('char-same-ms')!.updatedAt, 'same millisecond');
+        assert.equal(shown.bio?.personality, 'Quiet now.');
+        // Nothing written: the same list, so React does not render again for nothing.
+        assert.equal(getCharactersSnapshot(), getCharactersSnapshot());
+      } finally {
+        Date.now = realNow;
+      }
     });
   });
 });

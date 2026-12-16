@@ -135,3 +135,34 @@ describe('a utility job stopped in ComfyUI (Interrupt queue)', () => {
     }
   });
 });
+
+describe('a utility job’s id, told once queued', () => {
+  it('onQueued hears the prompt id ComfyUI gave it', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL) => {
+      const path = String(url);
+      if (path.endsWith('/prompt')) return new Response(JSON.stringify({ prompt_id: 'p-cut' }));
+      if (path.includes('/history/p-cut')) {
+        return new Response(
+          JSON.stringify({ 'p-cut': { outputs: { '3': { done: ['yes'] } }, status: { completed: true } } })
+        );
+      }
+      return new Response('{}');
+    }) as typeof fetch;
+    const heard: string[] = [];
+    try {
+      const run = await runComfyUtilityGraph({
+        baseUrl: 'http://comfy',
+        label: 'scene-master-cut',
+        prompt: graph,
+        read: entry => entry.outputs?.['3']?.done?.[0] as string | undefined,
+        timeoutMs: 20_000,
+        onQueued: id => heard.push(id),
+      });
+      assert.deepEqual(heard, ['p-cut']);
+      assert.equal(run.result, 'yes');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

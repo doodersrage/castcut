@@ -30,7 +30,13 @@ const CLIP_OPTIONS = {
   queueTool: 'video',
   queueModel: 'minimax-h3',
   derivedKind: 'i2v',
-  queueParamsBase: { videoFrames: 97, videoFps: 16, videoStillHold: 'on' },
+  queueParamsBase: {
+    videoFrames: 97,
+    videoFps: 16,
+    videoStillHold: 'on',
+    // The line's delivery label (issue #281): kept on both paths' entries.
+    videoLineDelivery: 'whispering',
+  },
 };
 
 type Verdict = { wrong: boolean; transcript?: string; talksAtSec?: number; lineEndSec?: number };
@@ -356,7 +362,14 @@ function clipRecord(entry: Entry | undefined) {
     status: entry.status,
     images: entry.images,
     queueParams: Object.fromEntries(
-      ['videoSpeech', 'videoVoiceRead', 'videoStillHold', 'videoFrames', 'videoFps']
+      [
+        'videoSpeech',
+        'videoVoiceRead',
+        'videoLineDelivery',
+        'videoStillHold',
+        'videoFrames',
+        'videoFps',
+      ]
         .filter(key => key in params)
         .map(key => [key, params[key]])
     ),

@@ -5,7 +5,9 @@
  * a run whose working copy says "running"). The loop is run-loop-server.ts; its state and
  * patches are kept in the server store (sqlite/scene-run-patches.ts); the page applies them.
  */
+import { runCheckLlmOptions, runCheckLlmRefusal } from './run-check-llm-server';
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
+import { withNamedRunJobs } from '@/lib/server/run-utility-jobs';
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { fetchComfyObjectInfoPayload } from '@/lib/comfyui/object-info';
@@ -47,7 +49,7 @@ import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
 import { clipHearingVerdict } from './animate-kept';
 import { clipDrift } from '@/lib/clip/drift-server';
-import { llmFailureReason } from '@/lib/llm/fallback-tally';
+import { llmFailureReason, type LlmFallbackReason } from '@/lib/llm/fallback-tally';
 import { freeRunLoadedLlm, startRunLlmHold } from '@/lib/llm/run-hold-server';
 import { slotRerollsUsed } from '@/lib/play/slot-quality';
 import { runPartnerFaceFinishInComfy } from '@/lib/face/finish-server';
@@ -104,6 +106,45 @@ const keyOf = (scope: string, runId: string) => `${scope}\u0000${runId}`;
 
 export type StartServerRun =
   { ok: true; started: boolean } | { ok: false; error: string; status: number };
+
+/**
+ * A run's first look at a kept take's clip (did it hold its shot). Its LLM is the run's check
+ * options (run-check-llm-server.ts: the server's LLM in a hosted provider's place); a clip held
+ * for the adult check is read on the server's own LLM only (clipDrift's llmForPictures).
+ */
+export async function runClipDrift(
+  bundle: RunBundle,
+  kept: { clipUrl?: string } | null | undefined,
+  input: { appOrigin: string; userId: string | null; drift?: typeof clipDrift }
+): Promise<Awaited<ReturnType<typeof clipDrift>> | { unchecked: LlmFallbackReason } | null> {
+  const url = kept?.clipUrl?.trim();
+  if (!url) return null;
+  return (input.drift ?? clipDrift)({
+    url,
+    llm: runCheckLlmOptions(bundle.queue!.shared),
+    requestOrigin: input.appOrigin,
+    userId: input.userId,
+  }).catch((error: unknown) => ({ unchecked: llmFailureReason(error) }));
+}
+
+/**
+ * Start from the page (the route). A run whose checks would ask a hosted provider it keeps no key
+ * for asks the server's LLM instead (run-check-llm-server.ts); when that can't check either, Start
+ * refuses and says what to set up (audit B7). A run resumed after a restart isn't asked again.
+ */
+export async function startServerRunFromPage(
+  scope: string,
+  runId: string,
+  appOrigin: string,
+  read: Parameters<typeof runCheckLlmRefusal>[1] = {}
+): Promise<StartServerRun> {
+  if (!active.has(keyOf(scope, runId))) {
+    const stored = normalizeRunBundle(readRunBundle(scope, runId));
+    const refusal = await runCheckLlmRefusal(stored?.queue?.shared, read);
+    if (refusal) return { ok: false, error: refusal, status: 409 };
+  }
+  return startServerRun(scope, runId, appOrigin);
+}
 
 /** Start (or resume) rendering `runId` on the server. */
 export function startServerRun(
@@ -411,16 +452,23 @@ async function renderOnServer(
       },
       // A covered moment's shot cut from its wide, its detail given back (scene-master-server.ts).
       // A master with no detail-pass settings isn't cut soft: said, and the shot rendered instead.
-      cutFromMaster: async ({ masterUrl, cut }) => {
+      cutFromMaster: async ({ masterUrl, cut, shot }) => {
         let result: Awaited<ReturnType<typeof cutShotFromMaster>>;
         try {
-          result = await cutShotFromMaster({
-            masterUrl,
-            cut,
-            comfyUrl,
-            requestOrigin: appOrigin,
-            userId,
-          });
+          // Its ComfyUI jobs named to the Queue page's Interrupt question while the run waits on
+          // them (run-utility-jobs.ts, in memory) — forgotten when the cut ends, a stop included.
+          result = await withNamedRunJobs(
+            { next: 'pauses', ...(shot?.trim() ? { label: `Shot · ${shot.trim()}` } : {}) },
+            onQueued =>
+              cutShotFromMaster({
+                masterUrl,
+                cut,
+                comfyUrl,
+                requestOrigin: appOrigin,
+                userId,
+                onQueued,
+              })
+          );
         } catch (error) {
           // Stopped in ComfyUI (Interrupt queue): the run stops there, never renders it at once.
           if (isComfyJobInterrupted(error)) return { reason: error.message, interrupted: true };
@@ -493,17 +541,7 @@ async function renderOnServer(
       },
       // Couldn't look (the LLM busy, off, no vision model, the clip unreadable): why — the run
       // records the clip unchecked and says so, never "held its shot".
-      clipDrift: async kept => {
-        const url = kept?.clipUrl?.trim();
-        if (!url) return null;
-        // A clip held for the adult check is read on the server's own LLM only (clipDrift).
-        return clipDrift({
-          url,
-          llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
-          requestOrigin: appOrigin,
-          userId,
-        }).catch((error: unknown) => ({ unchecked: llmFailureReason(error) }));
-      },
+      clipDrift: kept => runClipDrift(bundle, kept, { appOrigin, userId }),
       // Her marks, repaired on a miss (two passes at most), before the take is filed.
       // A take the adult check looks at next (its mood or words, or the picture check's flag) is
       // held until then: its marks are read on the server's own LLM only, never a provider the
