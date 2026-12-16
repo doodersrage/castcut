@@ -87,7 +87,7 @@ export default function RoleplayBibleEditor({
           />
         </label>
         <label className="block space-y-1.5 text-sm sm:col-span-2">
-          <span className="type-caption text-[var(--text-muted)]">{UI_LABELS.bibleAppearance}</span>
+          <span className="type-caption text-[var(--text-muted)]">{UI_LABELS.bibleLook}</span>
           <TextArea
             value={look}
             disabled={disabled}

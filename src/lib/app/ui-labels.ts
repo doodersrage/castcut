@@ -30,8 +30,8 @@ export const UI_LABELS = {
   cutColour: 'Colour',
   /** A clip restyle's choice (ClipRestyleHost; was Look). */
   clipStyle: 'Style',
-  /** Story bible editor's description field (RoleplayBibleEditor; was Look). */
-  bibleAppearance: 'Appearance',
+  /** Story bible editor's field for how someone looks (RoleplayBibleEditor; was Look). */
+  bibleLook: 'How they look',
   /** Where the Cast looks, in the pose picks (PosePreview; was Look). */
   poseEyes: 'Eyes',
   /** The per-pose engine switch in that row (DayAdvancedDrawer). */

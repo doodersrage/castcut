@@ -350,10 +350,10 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
           isolate: true,
         })
           .then(() => {
-            setSaveStatus('Applied the plate from Look.');
+            setSaveStatus("Applied the look's plate.");
           })
           .catch(err => {
-            setError(err instanceof Error ? err.message : 'Could not load the plate from Look.');
+            setError(err instanceof Error ? err.message : "Could not load the look's plate.");
           });
       });
     };
