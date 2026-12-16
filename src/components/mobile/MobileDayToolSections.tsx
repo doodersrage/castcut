@@ -1608,7 +1608,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
               ? isolateSubject && isolatePending
                 ? 'Isolating plate on white…'
                 : 'Plate ready.'
-              : 'No plate — upload one (it becomes the Cast look plate) or Keep in Outfit.'}
+              : 'No plate — upload one (it becomes the Cast’s plate) or Keep in Outfit.'}
           </p>
           {!hasPlate && character ? (
             <div className="flex flex-wrap gap-2">
@@ -1616,7 +1616,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
                 label={plateUploading ? 'Uploading…' : 'Upload plate'}
                 variant="primary"
                 disabled={busy || plateUploading}
-                ariaLabel="Upload a look plate for this Cast"
+                ariaLabel="Upload a plate for this Cast"
                 testId="day-plate-upload"
                 onFile={file => void uploadCastPlate(file)}
               />

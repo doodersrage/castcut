@@ -66,6 +66,22 @@ describe('retired words in the docs', () => {
     assert.equal(hits[0]!.use, 'Checks (Settings → Overview → Checks)');
   });
 
+  it('finds the old plate names, now plate and dressed plate', () => {
+    const hits = findRetiredWords(
+      [
+        'Add a look plate on Cast.',
+        'The Cast plate on white.',
+        'Outfit plates made by a job.',
+        'Face plate + face finish.',
+      ].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['look plate', 'Cast plate', 'Outfit plates', 'Face plate']
+    );
+    assert.deepEqual(findRetiredWords('The plate, the dressed plate, a full-body plate.'), []);
+  });
+
   it('leaves the Film item 1 words that still mean something', () => {
     assert.deepEqual(
       findRetiredWords(

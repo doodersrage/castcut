@@ -36,6 +36,12 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /\bCut film →/, use: 'Open Cut → (only the encode button on Cut says Cut film)' },
   // App-wide 6, the owner's accepted names (2026-12-11): the Settings list is Checks.
   { pattern: /\bPlay[- ]checks?\b/, use: 'Checks (Settings → Overview → Checks)' },
+  // The Cast's base picture is the plate; in an outfit, the dressed plate.
+  {
+    pattern:
+      /(?<!full-)\b(?:[Ll]ook|Cast|[Bb]ody|[Cc]haracter|[Oo]utfit) plates?\b|\b[Ff]ace plates?\b/,
+    use: 'plate (or dressed plate for one in an outfit; face crop for the face alone)',
+  },
 ];
 
 /**

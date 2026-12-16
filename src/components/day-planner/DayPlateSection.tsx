@@ -62,7 +62,7 @@ export default function DayPlateSection({
     plate?.source === 'keeper'
       ? "Kept from Outfit — locks the worn kit for the short's stills. Pose may still drift on some models."
       : plate
-        ? "Cast look plate — identity for the short's stills"
+        ? "Plate — identity for the short's stills"
         : null;
 
   return (
@@ -100,7 +100,7 @@ export default function DayPlateSection({
       ) : (
         <p className="type-caption text-[var(--text-muted)]" data-testid="day-plate-empty">
           No plate yet — make one from the character&apos;s description, upload a clear photo (it
-          becomes their Cast look plate), or pick one from Gallery.
+          becomes their plate), or pick one from Gallery.
         </p>
       )}
       {previewUrl ? (
@@ -159,7 +159,7 @@ export default function DayPlateSection({
                 label={uploading ? 'Uploading…' : previewUrl ? 'Replace plate' : 'Upload plate'}
                 variant="secondary"
                 disabled={busy || uploading}
-                ariaLabel="Upload a look plate for this Cast"
+                ariaLabel="Upload a plate for this Cast"
                 testId="day-plate-upload"
                 onFile={onUploadPlate}
               />

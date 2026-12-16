@@ -4,6 +4,7 @@
  * Pure: the Cast home gathers the facts (plate, traits, bible, keepers, Day stills, films, Story).
  */
 
+import { UI_LABELS } from '../app/ui-labels';
 import type { DayToolCache } from '../play/settings';
 
 export type CastChecklistItemId =
@@ -76,8 +77,8 @@ export function castChecklist(facts: CastChecklistFacts): CastChecklist {
         ? facts.platePrepared
           ? 'ready · prepared'
           : 'ready'
-        : 'add a look plate',
-      action: facts.plateReady ? 'Look plate' : 'Add plate',
+        : 'add a plate',
+      action: facts.plateReady ? UI_LABELS.plate : 'Add plate',
       target: { kind: 'tab', tab: 'overview' },
     },
     {

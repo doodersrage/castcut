@@ -448,7 +448,7 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
           return asked.length === 1
             ? {
                 verdict: 'requeue',
-                reason: 'came back as the Cast plate on white — no scene',
+                reason: 'came back as the plate on white — no scene',
                 cause: 'backdrop',
               }
             : { verdict: 'pass', reason: 'clearly adult (95%)' };

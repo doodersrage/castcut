@@ -1574,6 +1574,10 @@ test('look and speed: the monitor shows the grade, a 2× clip halves its block, 
   await page.getByTestId('cut-options-picture').evaluate(el => {
     (el as HTMLDetailsElement).open = true;
   });
+  // Cut's colour setting is Colour (docs/glossary.md; it said Look).
+  await expect(
+    page.getByTestId('cut-options-picture').getByLabel('Colour', { exact: true })
+  ).toHaveAttribute('data-testid', 'cut-look');
   await page.getByTestId('cut-look').selectOption('mono');
   await expect.poll(spread, { timeout: 10_000 }).toBeLessThan(1.5);
   // A 2× clip: its block on the timeline is about half as wide.

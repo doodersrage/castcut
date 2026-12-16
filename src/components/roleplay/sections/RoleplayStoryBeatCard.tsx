@@ -483,7 +483,7 @@ export function RoleplayStoryBeatCard({
                       run: choice =>
                         runMedia(
                           media.restyle(beat, choice),
-                          'Done — the clip is in its new look (the original is in the Gallery).'
+                          'Done — the clip is in its new style (the original is in the Gallery).'
                         ),
                     })
                   }

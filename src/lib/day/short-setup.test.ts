@@ -53,7 +53,7 @@ describe('shortSetupSummary', () => {
         'Everyday',
         'Solo',
         'Balanced',
-        'Face plate + face finish',
+        'Plate + face finish',
         'Default kit',
       ]
     );
@@ -70,13 +70,13 @@ describe('shortSetupSummary', () => {
         quality: 'custom',
         faceFinish: false,
       }),
-      ['1 moment', 'Evening', 'General', 'Everyday', 'Mixed people', 'Rain', 'Custom quality', 'Face plate']
+      ['1 moment', 'Evening', 'General', 'Everyday', 'Mixed people', 'Rain', 'Custom quality', 'Plate']
     );
   });
 
   it('leaves the wardrobe out off General, and says when there is no plate', () => {
     const suggestive = shortSetupSummary({ ...base, dayMood: 'suggestive', hasPlate: false });
-    assert.deepEqual(suggestive, ['4 moments', 'Suggestive', 'Solo', 'Balanced', 'No face plate']);
+    assert.deepEqual(suggestive, ['4 moments', 'Suggestive', 'Solo', 'Balanced', 'No plate']);
   });
 
   it('Intimate and Intimate · Playful read as Adult, people as picked', () => {

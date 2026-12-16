@@ -350,10 +350,10 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
           isolate: true,
         })
           .then(() => {
-            setSaveStatus('Applied Look Outfit plate.');
+            setSaveStatus('Applied the plate from Look.');
           })
           .catch(err => {
-            setError(err instanceof Error ? err.message : 'Could not load Look Outfit plate.');
+            setError(err instanceof Error ? err.message : 'Could not load the plate from Look.');
           });
       });
     };
@@ -406,13 +406,13 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
                 filename: resolvedPlate.filename,
                 isolate: resolvedPlate.isolateSubject !== false,
               }).catch(err => {
-                setError(err instanceof Error ? err.message : 'Could not load character plate.');
+                setError(err instanceof Error ? err.message : 'Could not load the plate.');
               });
             });
           }
         } catch (err) {
           scheduleAfterCommit(() =>
-            setError(err instanceof Error ? err.message : 'Could not resolve character plate.')
+            setError(err instanceof Error ? err.message : 'Could not resolve the plate.')
           );
         }
         if (record.lockedWardrobeId?.trim() && !wardrobeId) {

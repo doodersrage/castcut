@@ -79,7 +79,7 @@ export default function PlayGetStartedCard({
           <p className="type-heading">Add a plate for this Cast</p>
           <p className="type-caption mt-1 text-[var(--text-secondary)]">
             {scene ? 'Shot takes' : 'Short stills'} keep the face and outfit from a plate — Keep a
-            try-on in Outfit, or pick a look plate in Setup.
+            try-on in Outfit, or pick a plate in Setup.
           </p>
         </>
       )}
