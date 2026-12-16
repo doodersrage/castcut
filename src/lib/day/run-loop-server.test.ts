@@ -2226,6 +2226,7 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
         jobStatus: landedOr(promptId => (promptId === 'job-1' ? OOM : null)),
         freeLlmForOom: async () => {
           freed += 1;
+          return { freed: ['run-vision-model'], alsoLoaded: [] };
         },
       } as never);
       assert.equal(run?.state, 'done');
@@ -2521,7 +2522,7 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
     assert.deepEqual(profiles, ['max', 'max']);
     assert.equal(freed, 1);
     assert.ok(!notes.some(note => note.includes('(out of memory)')));
-    assert.match(redo, /tried once more$/);
+    assert.match(redo, /— the LLM was unloaded and the take tried once more$/);
   });
 
   it('B8: nothing freed, Retry at lower quality on: tried once more at Good, the take says Best → Good', async () => {
@@ -2535,11 +2536,14 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
     assert.equal(run?.state, 'done');
     assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 1 }, 'counted as before');
     assert.ok(notes.includes('Best → Good (out of memory)'), JSON.stringify(notes));
-    assert.match(redo, /tried once more at Good$/);
+    assert.equal(
+      redo,
+      "Kitchen: ComfyUI ran out of memory; no model of the run's was loaded to unload, so the take was tried once more at Good"
+    );
   });
 
   it('B8: nothing freed, Retry at lower quality off: tried once more at the same quality', async () => {
-    const { profiles, notes, freed } = await stillRetry({
+    const { profiles, notes, freed, redo } = await stillRetry({
       queueQualityProfile: 'max',
       toolQueueQualityProfiles: {},
       oomRetryDowngrade: false,
@@ -2547,6 +2551,10 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
     assert.deepEqual(profiles, ['max', 'max']);
     assert.equal(freed, 1);
     assert.ok(!notes.some(note => note.includes('(out of memory)')));
+    assert.equal(
+      redo,
+      "Kitchen: ComfyUI ran out of memory; no model of the run's was loaded to unload, so the take was tried once more"
+    );
   });
 
   it('B8: at most one retry, whichever way it went', async () => {

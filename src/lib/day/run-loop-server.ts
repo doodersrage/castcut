@@ -77,7 +77,6 @@ import {
   withOomSettled,
 } from './run-oom';
 
-/** The other models an out-of-memory unload left loaded (freeRunLoadedLlm's `alsoLoaded`). */
 /** The run's own models an unload freed (run-hold-server.ts RunOomFree). */
 function freedOf(result: unknown): string[] {
   const list = (result as { freed?: unknown } | null | undefined)?.freed;
@@ -92,6 +91,7 @@ export function oomLoweredNote(
   return `${formatQueueQualityProfileLabel(from)} → ${formatQueueQualityProfileLabel(to)} (out of memory)`;
 }
 
+/** The other models an out-of-memory unload left loaded (freeRunLoadedLlm's `alsoLoaded`). */
 function alsoLoadedOf(result: unknown): string[] {
   const list = (result as { alsoLoaded?: unknown } | null | undefined)?.alsoLoaded;
   return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
@@ -2546,7 +2546,11 @@ export async function runSceneRunOnServer(
                 at: now(),
                 sceneId,
                 event: 'redo',
-                detail: `${scene.name}: ComfyUI ran out of memory — the LLM was unloaded and the take tried once more${lowered ? ` at ${formatQueueQualityProfileLabel(lowered)}` : ''}`,
+                detail: `${scene.name}: ComfyUI ran out of memory${
+                  freedOf(unloaded).length
+                    ? ' — the LLM was unloaded and the take tried once more'
+                    : "; no model of the run's was loaded to unload, so the take was tried once more"
+                }${lowered ? ` at ${formatQueueQualityProfileLabel(lowered)}` : ''}`,
               }
             )
           );
