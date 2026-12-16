@@ -2465,7 +2465,10 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
   });
 
   /** A still out of memory once, its retry landing: the profile each job went out at, and the run. */
-  const stillRetry = async (shared: Record<string, unknown>) => {
+  const stillRetry = async (
+    shared: Record<string, unknown>,
+    opts: { freed?: string[]; retryOom?: boolean } = {}
+  ) => {
     const original = globalThis.fetch;
     const { bundle, deps, patches } = await harness(tool => {
       tool.run.items = [{ sceneId: 's1', include: true }];
@@ -2486,37 +2489,56 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
           return { ok: true, promptId: `job-${jobs}` } as never;
         },
         checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
-        jobStatus: landedOr(promptId => (promptId === 'job-1' ? OOM : null)),
+        jobStatus: landedOr(promptId =>
+          promptId === 'job-1' || (opts.retryOom && promptId === 'job-2') ? OOM : null
+        ),
         freeLlmForOom: async () => {
           freed += 1;
+          return { freed: opts.freed ?? [], alsoLoaded: [] };
         },
       } as never);
       const takes = patches.flatMap(
         patch => (patch as { takes?: Array<{ promptId: string; queueNotes?: string[] }> }).takes ?? []
       );
-      return { run, freed, profiles, notes: takes.find(take => take.promptId === 'job-2')?.queueNotes ?? [] };
+      const redo = run?.log.find(entry => entry.event === 'redo')?.detail ?? '';
+      return {
+        run,
+        freed,
+        profiles,
+        redo,
+        notes: takes.find(take => take.promptId === 'job-2')?.queueNotes ?? [],
+      };
     } finally {
       globalThis.fetch = original;
     }
   };
 
-  it('Retry at lower quality on (audit B8): a Max still out of memory is tried once more at Final, with the page’s line', async () => {
-    const { run, freed, profiles, notes } = await stillRetry({
+  it('B8: the unload freed the run’s own model: tried once more at the same quality, no note', async () => {
+    const { profiles, notes, freed, redo } = await stillRetry(
+      { queueQualityProfile: 'max', toolQueueQualityProfiles: {}, oomRetryDowngrade: true },
+      { freed: ['run-vision-model'] }
+    );
+    assert.deepEqual(profiles, ['max', 'max']);
+    assert.equal(freed, 1);
+    assert.ok(!notes.some(note => note.includes('(out of memory)')));
+    assert.match(redo, /tried once more$/);
+  });
+
+  it('B8: nothing freed, Retry at lower quality on: tried once more at Good, the take says Best → Good', async () => {
+    const { run, freed, profiles, notes, redo } = await stillRetry({
       queueQualityProfile: 'max',
       toolQueueQualityProfiles: {},
       oomRetryDowngrade: true,
     });
     assert.deepEqual(profiles, ['max', 'final']);
-    assert.equal(freed, 1, 'the LLM unloaded once, as before');
+    assert.equal(freed, 1, 'unloaded first, as always');
     assert.equal(run?.state, 'done');
     assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 1 }, 'counted as before');
-    assert.ok(
-      notes.includes('Auto-retry: max job hit OOM — downgrading to final and retrying on the same host'),
-      JSON.stringify(notes)
-    );
+    assert.ok(notes.includes('Best → Good (out of memory)'), JSON.stringify(notes));
+    assert.match(redo, /tried once more at Good$/);
   });
 
-  it('Retry at lower quality off: tried once more at the same quality, no line', async () => {
+  it('B8: nothing freed, Retry at lower quality off: tried once more at the same quality', async () => {
     const { profiles, notes, freed } = await stillRetry({
       queueQualityProfile: 'max',
       toolQueueQualityProfiles: {},
@@ -2524,10 +2546,36 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
     });
     assert.deepEqual(profiles, ['max', 'max']);
     assert.equal(freed, 1);
-    assert.ok(!notes.some(note => note.startsWith('Auto-retry:')));
+    assert.ok(!notes.some(note => note.includes('(out of memory)')));
   });
 
-  it('page and run decide alike: the same settings give the same retry (decideOomRetry, one function)', async () => {
+  it('B8: at most one retry, whichever way it went', async () => {
+    for (const [downgrade, freedList] of [
+      [true, []],
+      [true, ['run-model']],
+      [false, []],
+    ] as const) {
+      const { profiles, run, freed } = await stillRetry(
+        { queueQualityProfile: 'max', toolQueueQualityProfiles: {}, oomRetryDowngrade: downgrade },
+        { freed: [...freedList], retryOom: true }
+      );
+      assert.equal(profiles.length, 2, `${downgrade} ${freedList.join()}: one retry`);
+      assert.equal(freed, 1);
+      assert.equal(run?.state, 'paused');
+    }
+  });
+
+  it('B8: the take’s note is built from the quality labels', async () => {
+    const { oomLoweredNote } = await import('./run-loop-server');
+    const { formatQueueQualityProfileLabel } = await import('../queue/quality-profile');
+    assert.equal(oomLoweredNote('max', 'final'), 'Best → Good (out of memory)');
+    assert.equal(
+      oomLoweredNote('final', 'draft'),
+      `${formatQueueQualityProfileLabel('final')} → ${formatQueueQualityProfileLabel('draft')} (out of memory)`
+    );
+  });
+
+  it('B8 parity: nothing freed, the same settings give the same retry on the page and on a run (decideOomRetry)', async () => {
     const { decideOomRetry } = await import('../queue/oom-retry');
     const seen = new Set<string>();
     for (const asked of ['max', 'final', 'draft'] as const) {

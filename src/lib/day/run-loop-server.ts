@@ -18,7 +18,11 @@
  */
 import { queueTakeToComfyUi } from '../comfyui/queue-take-server';
 import { decideOomRetry } from '../queue/oom-retry';
-import { normalizeQueueQualityProfile, type QueueQualityProfile } from '../queue/quality-profile';
+import {
+  formatQueueQualityProfileLabel,
+  normalizeQueueQualityProfile,
+  type QueueQualityProfile,
+} from '../queue/quality-profile';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -74,6 +78,20 @@ import {
 } from './run-oom';
 
 /** The other models an out-of-memory unload left loaded (freeRunLoadedLlm's `alsoLoaded`). */
+/** The run's own models an unload freed (run-hold-server.ts RunOomFree). */
+function freedOf(result: unknown): string[] {
+  const list = (result as { freed?: unknown } | null | undefined)?.freed;
+  return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
+}
+
+/** A take tried again lower after it ran out of memory: "Best → Good (out of memory)". */
+export function oomLoweredNote(
+  from: QueueQualityProfile | undefined,
+  to: QueueQualityProfile
+): string {
+  return `${formatQueueQualityProfileLabel(from)} → ${formatQueueQualityProfileLabel(to)} (out of memory)`;
+}
+
 function alsoLoadedOf(result: unknown): string[] {
   const list = (result as { alsoLoaded?: unknown } | null | undefined)?.alsoLoaded;
   return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
@@ -2500,17 +2518,26 @@ export async function runSceneRunOnServer(
         const counted = withOomFailure(runOf()!, sceneId);
         setRun(counted.run);
         if (counted.retry && !deps.shouldStop?.()) {
-          const decided = decideOomRetry({
-            statusMessage: why,
-            queueQualityProfile: queuedProfile.get(promptId),
-            autoRetryOnOom: bundle.queue?.shared.autoRetryOnOom,
-            downgradeEnabled: bundle.queue?.shared.oomRetryDowngrade,
-          });
-          if (decided.action === 'downgrade' && decided.nextProfile !== 'followSettings') {
-            oomRetryAt.set(sceneId, {
-              profile: decided.nextProfile,
-              note: `Auto-retry: ${decided.reason}`,
-            });
+          // Unload first (the owner's rule: the LLM out, tried once more). Only when none of the
+          // run's own models was freed does Retry at lower quality decide (oom-retry.ts), as on
+          // the page; hand-loaded models are never unloaded (run-hold-server.ts).
+          const unloaded = await freeLlmForOom().catch(() => undefined);
+          oomAlsoLoaded.set(sceneId, alsoLoadedOf(unloaded));
+          const from = queuedProfile.get(promptId);
+          const decided = freedOf(unloaded).length
+            ? null
+            : decideOomRetry({
+                statusMessage: why,
+                queueQualityProfile: from,
+                autoRetryOnOom: bundle.queue?.shared.autoRetryOnOom,
+                downgradeEnabled: bundle.queue?.shared.oomRetryDowngrade,
+              });
+          const lowered =
+            decided?.action === 'downgrade' && decided.nextProfile !== 'followSettings'
+              ? decided.nextProfile
+              : null;
+          if (lowered) {
+            oomRetryAt.set(sceneId, { profile: lowered, note: oomLoweredNote(from, lowered) });
           }
           setRun(
             withRunLog(
@@ -2519,7 +2546,7 @@ export async function runSceneRunOnServer(
                 at: now(),
                 sceneId,
                 event: 'redo',
-                detail: `${scene.name}: ComfyUI ran out of memory — the LLM was unloaded and the take tried once more`,
+                detail: `${scene.name}: ComfyUI ran out of memory — the LLM was unloaded and the take tried once more${lowered ? ` at ${formatQueueQualityProfileLabel(lowered)}` : ''}`,
               }
             )
           );
@@ -2536,7 +2563,6 @@ export async function runSceneRunOnServer(
               },
             ],
           });
-          oomAlsoLoaded.set(sceneId, alsoLoadedOf(await freeLlmForOom().catch(() => undefined)));
           continue;
         }
         // Stopping instead: no retry pending. Other models loaded (never unloaded by the run): said.
