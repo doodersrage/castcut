@@ -10,17 +10,27 @@ import { describe, it } from 'node:test';
  */
 describe('Cast page wording', () => {
   it('calls the Cast bible the Character bible, never the Story bible, in what it shows', () => {
-    const dir = path.join(process.cwd(), 'src/components/character');
+    // The Cast page's files: its sections, its folder of parts, the page and its roster.
+    const files = [
+      ...['src/components/character', 'src/components/cast'].flatMap(dir =>
+        fs
+          .readdirSync(path.join(process.cwd(), dir))
+          .filter(name => name.endsWith('.tsx'))
+          .map(name => path.join(dir, name))
+      ),
+      'src/components/CharacterTool.tsx',
+      'src/components/CharacterCastRoster.tsx',
+    ];
     const offenders: string[] = [];
-    for (const name of fs.readdirSync(dir)) {
-      if (!name.endsWith('.tsx')) continue;
+    for (const file of files) {
       const text = fs
-        .readFileSync(path.join(dir, name), 'utf8')
+        .readFileSync(path.join(process.cwd(), file), 'utf8')
         // Comments are not shown.
         .replace(/\/\*[\s\S]*?\*\//g, '')
         .replace(/(^|[^:])\/\/.*$/gm, '$1');
-      if (/Story bible/.test(text)) offenders.push(name);
+      if (/story bible/i.test(text)) offenders.push(file);
     }
+    assert.ok(files.length > 10, `read ${files.length} files`);
     assert.deepEqual(offenders, []);
   });
 });
