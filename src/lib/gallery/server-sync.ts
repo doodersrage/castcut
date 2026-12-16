@@ -145,6 +145,11 @@ export type GalleryServerPullResult = {
   updatedFromServer: number;
   evictedLocally: number;
   skippedDeleted?: number;
+  /**
+   * The server's deletion list was read. Until it has been, this page has not pulled (#410
+   * review): the list it would push replaces the server's whole list.
+   */
+  deletedListPulled: boolean;
   error?: string;
 };
 
@@ -160,6 +165,7 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
       addedFromServer: 0,
       updatedFromServer: 0,
       evictedLocally: 0,
+      deletedListPulled: false,
     };
   }
 
@@ -170,6 +176,7 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
       addedFromServer: 0,
       updatedFromServer: 0,
       evictedLocally: 0,
+      deletedListPulled: false,
       error: 'Server storage disabled. Set PROMPT_DATA_DIR on the server.',
     };
   }
@@ -203,6 +210,7 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
       addedFromServer: 0,
       updatedFromServer: 0,
       evictedLocally: 0,
+      deletedListPulled: deletedPull.ok,
     };
   }
 
@@ -227,6 +235,7 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
       addedFromServer: 0,
       updatedFromServer: 0,
       evictedLocally: 0,
+      deletedListPulled: deletedPull.ok,
     };
   }
 
@@ -257,6 +266,7 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
     updatedFromServer,
     evictedLocally: capped.evicted.length,
     skippedDeleted,
+    deletedListPulled: deletedPull.ok,
   };
 }
 

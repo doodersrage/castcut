@@ -408,9 +408,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     markLocalResetPullFirst();
     const synced: StorageNamespace[] = [];
     const settingsBeforePull = loadSettingsCache();
-    const serverDeleted = await pullNamespaceFromServer<string[] | { ids?: string[] }>(
+    // Its result opens the gate too (#410 review): the deletion list this page pushes replaces the
+    // server's, so a page that could not read the server's has not pulled.
+    const deletedPull = await pullNamespaceFromServerResult<string[] | { ids?: string[] }>(
       'gallery-deleted-ids'
     );
+    const serverDeleted = deletedPull.data;
     const serverDeletedIds = Array.isArray(serverDeleted)
       ? serverDeleted
       : Array.isArray(serverDeleted?.ids)
@@ -472,7 +475,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       // profile's copy has no maps, and pushing it replaced the server's.
       await syncNamespaceToServer('settings-cache', loadSettingsCache());
     }
-    if (settingsPull.ok && extrasPull.ok) {
+    if (settingsPull.ok && extrasPull.ok && deletedPull.ok) {
       markSettingsSyncedWithServer();
       clearLocalResetPullFirst();
       if (keptLocalEdits > 0) {
@@ -490,7 +493,8 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   const serverSettings = settingsPull.data;
   const localSettings = loadSettingsCache();
   const extrasReachable = (await pullNamespaceFromServerResult<unknown>('studio-extras')).ok;
-  if (settingsPull.ok && extrasReachable) {
+  // The deletion list as well (#410 review): see the empty path above.
+  if (settingsPull.ok && extrasReachable && galleryPull.deletedListPulled) {
     markSettingsSyncedWithServer();
   }
   if (
