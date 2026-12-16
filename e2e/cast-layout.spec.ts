@@ -88,9 +88,9 @@ test('a Cast page leads with its profile: add a plate, looks, voice, what next',
   await expect(profile.getByTestId('cast-profile-voice')).toContainText('None yet');
   await expect(profile.getByTestId('cast-checklist-next-action')).toBeVisible();
   await expect(profile.getByTestId('character-home-start-film')).toBeVisible();
-  // The voice link opens the Bible tab; its sections have a jump row.
+  // The voice link opens the Character bible tab; its sections have a jump row.
   await profile.getByTestId('cast-profile-voice').getByRole('button').click();
-  await expect(page.getByRole('tab', { name: 'Bible' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Character bible' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('cast-bible-jump')).toBeVisible();
   await expect(page.getByTestId('cast-voice-section')).toBeInViewport({ timeout: 10_000 });
 });
