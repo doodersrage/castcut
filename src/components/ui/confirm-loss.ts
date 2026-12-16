@@ -2,6 +2,8 @@
 
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { lossQuestion, type LossQuestionInput } from '@/lib/app/loss-question';
+import { loadToastPreferenceEnabled } from '@/lib/app/toast';
+import { undoNotice } from '@/lib/app/undo-notice';
 
 /**
  * Asks before a step that can't be put back, naming what goes and how many, in the danger tone
@@ -10,4 +12,26 @@ import { lossQuestion, type LossQuestionInput } from '@/lib/app/loss-question';
  */
 export function confirmLoss(input: LossQuestionInput): Promise<boolean> {
   return confirmAction(lossQuestion(input));
+}
+
+/**
+ * A step that can be put back (the delete rule): it acts at once and offers Undo while the notice
+ * shows. With notices off there is nowhere to offer Undo, so it asks `ask` first instead.
+ * Resolves true when it acted.
+ */
+export async function loseWithUndo(input: {
+  act: () => void;
+  undo: () => void;
+  /** The notice: what just happened ("Let go of the short you had"). */
+  text: string;
+  ask: LossQuestionInput;
+}): Promise<boolean> {
+  if (!loadToastPreferenceEnabled()) {
+    if (!(await confirmLoss(input.ask))) return false;
+    input.act();
+    return true;
+  }
+  input.act();
+  undoNotice({ text: input.text, undo: input.undo });
+  return true;
 }

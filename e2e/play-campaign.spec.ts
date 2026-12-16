@@ -2268,6 +2268,16 @@ test('day pose pack poses every slot, fills only empty beats, saves and clears',
   await expect(
     page.getByTestId('day-pose-pack-select').locator('optgroup[label="My packs"] option')
   ).toHaveText(['Gym day']);
+  // Remove pack deletes a saved pack for good, so it asks first, naming the pack (the delete
+  // rule); Cancel keeps it.
+  await page.getByTestId('day-pose-pack-remove').click();
+  const removeQuestion = page.getByTestId('day-pose-pack-remove-confirm');
+  await expect(removeQuestion).toContainText('Delete the pose pack “Gym day” from My packs?');
+  await removeQuestion.getByTestId('confirm-dialog-cancel').click();
+  await expect(removeQuestion).toBeHidden();
+  await expect(
+    page.getByTestId('day-pose-pack-select').locator('optgroup[label="My packs"] option')
+  ).toHaveText(['Gym day']);
   // Clear: every slot back to the beat; the pack's beats go, the typed one stays.
   await page.getByTestId('day-pose-pack-clear').click();
   await expect(picker).toHaveAttribute('data-active-pack', '');

@@ -1,6 +1,8 @@
 'use client';
 
 import { type ClipCameraMove } from '@/lib/video/camera-move';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { letGoSetAsideQuestion } from '@/lib/day/short-loss-questions';
 import { inSpokenLanguage, normalizeDubLanguage, requestDubLines } from '@/lib/day/dub';
 import { holdJobCompletionEmail } from '@/lib/server/job-completion-email';
 import { pronounceForCast } from '@/lib/cast/speech';
@@ -1083,10 +1085,18 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     stillsRef.current = patch.stills ?? [];
     updateToolSettings(patch);
   }, [stillsRef, toolSettings, updateToolSettings]);
-  const dismissSetAsideDay = useCallback(
-    () => updateToolSettings({ setAsideDay: undefined }),
-    [updateToolSettings]
-  );
+  // "Keep this one" lets go of the short set aside: at once, with Undo (the delete rule).
+  const dismissSetAsideDay = useCallback(() => {
+    const aside = toolSettings.setAsideDay;
+    if (!aside) return;
+    const stills = aside.stills?.filter(still => still.status === 'completed').length ?? 0;
+    void loseWithUndo({
+      act: () => updateToolSettings({ setAsideDay: undefined }),
+      undo: () => updateToolSettings({ setAsideDay: aside }),
+      text: 'Let go of the short you had',
+      ask: letGoSetAsideQuestion(stills),
+    });
+  }, [toolSettings.setAsideDay, updateToolSettings]);
 
   /** Save a poster frame from a finished still, matching the cut's aspect. */
   const saveFilmPoster = useCallback(async () => {
