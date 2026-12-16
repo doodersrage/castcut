@@ -859,6 +859,14 @@ function voiceWordsLine(words: string | undefined, who: 'She' | 'He', audio = 1)
 
 /** The guide node that pins a picture (or a clip with its sound) at a frame of an H3 video. */
 export const H3_GUIDE_NODE = 'MiniMaxH3AddGuide';
+
+/**
+ * Whether a talking clip can go on H3's reference model (a kept voice, a conversation): its node
+ * and the guide node, or the node list isn't known (null: built as if they are, as before).
+ */
+export function h3RefModelReady(nodeTypes: ReadonlySet<string> | null | undefined): boolean {
+  return !nodeTypes || (nodeTypes.has(H3_REF_NODE) && nodeTypes.has(H3_GUIDE_NODE));
+}
 /** Frames of the voice reference clip (H3's 17k+5 grid): ~1.6 s at 24 fps. */
 export const H3_VOICE_CLIP_FRAMES = 39;
 

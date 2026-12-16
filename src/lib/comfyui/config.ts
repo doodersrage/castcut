@@ -17,15 +17,14 @@ import {
 } from '../video/ltx25-renderer';
 import {
   convertVideoWorkflowToH3,
-  H3_GUIDE_NODE,
   H3_DRAFT_LONG_SIDE,
-  H3_REF_NODE,
   H3_REQUIRED_NODE,
   withH3Conversation,
   withH3Dialogue,
   withH3VoiceAnchor,
   withH3VoiceLine,
   deliveryLabel,
+  h3RefModelReady,
 } from '../engine/h3-renderer';
 import {
   convertImage21WorkflowToFibo2,
@@ -2205,7 +2204,7 @@ export function injectPromptsWithFallbacks(
         const readsClipSound =
           !nodeTypes || (nodeTypes.has('LoadVideo') && nodeTypes.has('GetVideoComponents'));
         const voiceSound = readsClipSound || !voiceSample ? conversationClip : undefined;
-        const refModel = !nodeTypes || (nodeTypes.has(H3_REF_NODE) && nodeTypes.has(H3_GUIDE_NODE));
+        const refModel = h3RefModelReady(nodeTypes);
         // Two people talking (M11 T21): the line in the lead's voice, the reply in the partner's.
         const speakers = input.params?.videoConversation?.split('|').map(noun => noun.trim());
         const conversation =

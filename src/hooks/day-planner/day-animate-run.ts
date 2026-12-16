@@ -10,7 +10,7 @@ import { withCameraMove, type ClipCameraMove } from '@/lib/video/camera-move';
 import { inSpokenLanguage, normalizeDubLanguage } from '@/lib/day/dub';
 import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
 import { pairInShot } from '@/lib/cast/pair-names';
-import { deliveryLabel, isH3Model } from '@/lib/engine/h3-renderer';
+import { deliveryLabel, h3RefModelReady, isH3Model } from '@/lib/engine/h3-renderer';
 import { lineSounds } from '@/lib/clip/sound-line';
 import { stillWordsSeated } from '@/lib/clip/talking-clip-framing';
 import { clipLineHash } from '@/lib/day/take-made-from';
@@ -419,7 +419,9 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
     !slot.lineTone &&
     !voiceReadFile &&
     !lineSounds(spokenLine) &&
-    !normalizeDubLanguage(slot.lineLanguage)
+    !normalizeDubLanguage(slot.lineLanguage) &&
+    // Without H3's reference model the clip goes on the plain model, which never puts it in.
+    h3RefModelReady(await steps.nodeTypes().catch(() => null))
       ? deliveryLabel(readDelivery)
       : null;
   const voiceMissed =
