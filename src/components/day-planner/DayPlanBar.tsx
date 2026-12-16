@@ -218,7 +218,13 @@ export default function DayPlanBar({
     <div className={className} data-testid={testId}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
         {showLength ? (
-          <div className={group} role="group" aria-label="Short length" data-testid="day-length">
+          // Wraps: on a phone the picker's 44 px options push − / + past the edge.
+          <div
+            className={`${group} flex-wrap gap-y-2`}
+            role="group"
+            aria-label="Short length"
+            data-testid="day-length"
+          >
             <span className={groupLabel}>{fromScript ? 'Moments' : 'Stills'}</span>
             {fromScript ? null : (
               <Choice
