@@ -101,6 +101,48 @@ describe('a run’s checks with a hosted LLM picked (audit B7)', () => {
     }
   });
 
+  it('run-service-server: the page’s options only for the adult look and the classifier’s trigger', () => {
+    const text = fs.readFileSync(new URL('./run-service-server.ts', import.meta.url), 'utf8');
+    const reads = [...text.matchAll(/parseLlmRequestOptions\(sharedLlmRequestBody\(bundle\.queue!\.shared\)\)/g)];
+    // Two askAdultAppearanceVision calls and the usesPageLlmProvider trigger — nothing else.
+    assert.equal(reads.length, 3);
+    for (const read of reads) {
+      const before = text.slice(Math.max(0, read.index! - 260), read.index!);
+      assert.match(before, /askAdultAppearanceVision\(|usesPageLlmProvider\(\s*$/);
+    }
+    assert.match(text, /llm: runCheckLlmOptions\(bundle\.queue!\.shared\)/, 'the clip’s drift look');
+  });
+
+  it('the run’s first look at a clip (drift), hosted: asks the server’s LLM', async () => {
+    const { runClipDrift } = await import('./run-service-server');
+    const asked: Array<Record<string, unknown>> = [];
+    const drift = async (input: { llm?: unknown }) => {
+      asked.push(input.llm as Record<string, unknown>);
+      return { drifted: false, reasons: [] };
+    };
+    for (const shared of [hosted, { ...hosted, sessionLlmApiKey: KEY }]) {
+      await runClipDrift(
+        { queue: { shared } } as never,
+        { clipUrl: '/api/comfyui/view?filename=c.mp4&type=output' },
+        { appOrigin: 'http://app', userId: null, drift: drift as never }
+      );
+    }
+    assert.equal(asked.length, 2);
+    for (const llm of asked) {
+      assert.equal(llm.llmProvider, undefined, 'not OpenRouter');
+      assert.equal(llm.llmApiKey, undefined);
+      assert.equal(llm.llmVisionModel, undefined);
+    }
+    // The server picked: as before.
+    const { parseLlmRequestOptions, sharedLlmRequestBody } = await import('../llm/request-options');
+    await runClipDrift(
+      { queue: { shared: server } } as never,
+      { clipUrl: '/c.mp4' },
+      { appOrigin: 'http://app', userId: null, drift: drift as never }
+    );
+    assert.deepEqual(asked[2], parseLlmRequestOptions(sharedLlmRequestBody(server as never)));
+  });
+
   it('the adult check is untouched: a held take still reads on the server’s own LLM', async () => {
     const { repairServerMarks } = await import('./run-checks-server');
     const { parseLlmRequestOptions, serverOwnLlmOptions, sharedLlmRequestBody } = await import(

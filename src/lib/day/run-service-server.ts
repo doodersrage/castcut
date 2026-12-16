@@ -5,7 +5,7 @@
  * a run whose working copy says "running"). The loop is run-loop-server.ts; its state and
  * patches are kept in the server store (sqlite/scene-run-patches.ts); the page applies them.
  */
-import { runCheckLlmRefusal } from './run-check-llm-server';
+import { runCheckLlmOptions, runCheckLlmRefusal } from './run-check-llm-server';
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
 import { withNamedRunJobs } from '@/lib/server/run-utility-jobs';
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
@@ -49,7 +49,7 @@ import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
 import { clipHearingVerdict } from './animate-kept';
 import { clipDrift } from '@/lib/clip/drift-server';
-import { llmFailureReason } from '@/lib/llm/fallback-tally';
+import { llmFailureReason, type LlmFallbackReason } from '@/lib/llm/fallback-tally';
 import { freeRunLoadedLlm, startRunLlmHold } from '@/lib/llm/run-hold-server';
 import { slotRerollsUsed } from '@/lib/play/slot-quality';
 import { runPartnerFaceFinishInComfy } from '@/lib/face/finish-server';
@@ -106,6 +106,26 @@ const keyOf = (scope: string, runId: string) => `${scope}\u0000${runId}`;
 
 export type StartServerRun =
   { ok: true; started: boolean } | { ok: false; error: string; status: number };
+
+/**
+ * A run's first look at a kept take's clip (did it hold its shot). Its LLM is the run's check
+ * options (run-check-llm-server.ts: the server's LLM in a hosted provider's place); a clip held
+ * for the adult check is read on the server's own LLM only (clipDrift's llmForPictures).
+ */
+export async function runClipDrift(
+  bundle: RunBundle,
+  kept: { clipUrl?: string } | null | undefined,
+  input: { appOrigin: string; userId: string | null; drift?: typeof clipDrift }
+): Promise<Awaited<ReturnType<typeof clipDrift>> | { unchecked: LlmFallbackReason } | null> {
+  const url = kept?.clipUrl?.trim();
+  if (!url) return null;
+  return (input.drift ?? clipDrift)({
+    url,
+    llm: runCheckLlmOptions(bundle.queue!.shared),
+    requestOrigin: input.appOrigin,
+    userId: input.userId,
+  }).catch((error: unknown) => ({ unchecked: llmFailureReason(error) }));
+}
 
 /**
  * Start from the page (the route). A run whose checks would ask a hosted provider it keeps no key
@@ -521,17 +541,7 @@ async function renderOnServer(
       },
       // Couldn't look (the LLM busy, off, no vision model, the clip unreadable): why — the run
       // records the clip unchecked and says so, never "held its shot".
-      clipDrift: async kept => {
-        const url = kept?.clipUrl?.trim();
-        if (!url) return null;
-        // A clip held for the adult check is read on the server's own LLM only (clipDrift).
-        return clipDrift({
-          url,
-          llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
-          requestOrigin: appOrigin,
-          userId,
-        }).catch((error: unknown) => ({ unchecked: llmFailureReason(error) }));
-      },
+      clipDrift: kept => runClipDrift(bundle, kept, { appOrigin, userId }),
       // Her marks, repaired on a miss (two passes at most), before the take is filed.
       // A take the adult check looks at next (its mood or words, or the picture check's flag) is
       // held until then: its marks are read on the server's own LLM only, never a provider the
