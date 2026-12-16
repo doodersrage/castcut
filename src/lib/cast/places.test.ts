@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
   castPlacePhotoFor,
@@ -11,6 +12,7 @@ import {
   withPlacePhotoInAdultPrompt,
   withPlacePhotoInLongAdultBrief,
   withPlacePhotoInPrompt,
+  withRoomAsImage4,
   withRoomPhotoAsImage2,
 } from './places';
 
@@ -272,3 +274,27 @@ describe('withPlacePhotoInLongAdultBrief', () => {
     assert.match(street, /Place: the room shown in Image 2\./);
   });
 });
+
+describe('withRoomAsImage4: the room photo as Image 4 (#322)', () => {
+  // One shot per engine as the #322 run logged it: arm A = today's words, arm B = without them.
+  const logged = JSON.parse(
+    readFileSync(new URL('../__fixtures__/gpu322-room-prompts.json', import.meta.url), 'utf8')
+  ) as Record<'rapidDuo' | 'editGroup', { stillModel: string; A: string; B: string }>;
+
+  it('the Rapid AIO adult duo keeps its words: the prompt is the logged arm-B text', () => {
+    const { stillModel, A, B } = logged.rapidDuo;
+    assert.match(stillModel, /rapid-aio/);
+    assert.equal(withRoomAsImage4(B, 'rapid-adult-duo'), B);
+    assert.doesNotMatch(withRoomAsImage4(B, 'rapid-adult-duo'), /Image 4/);
+    // What it sent before: the brief's scene sentence named the room (the logged arm A).
+    assert.equal(withPlacePhotoInLongAdultBrief(B, 4), A);
+  });
+
+  it('the Edit 2511 group still is unchanged: still the logged arm-A text', () => {
+    const { stillModel, A, B } = logged.editGroup;
+    assert.match(stillModel, /2511/);
+    assert.equal(withRoomAsImage4(B, 'group'), A);
+    assert.equal(withRoomAsImage4(B, 'group'), withPlacePhotoInPrompt(B, 4, { lead: true }));
+  });
+});
+

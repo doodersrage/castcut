@@ -6,8 +6,8 @@ import { takeShotGroups } from '@/lib/day/take-made-from';
 import {
   castPlacePhotoFor,
   withPlacePhotoInAdultPrompt,
-  withPlacePhotoInLongAdultBrief,
   withPlacePhotoInPrompt,
+  withRoomAsImage4,
   withRoomPhotoAsImage2,
 } from '@/lib/cast/places';
 
@@ -1830,6 +1830,7 @@ export async function runDayTake(
     // the two-skeleton map of the long adult duo brief. Its ReferenceLatent carries the room
     // (the text encoder reads only three pictures). Live 2026-10-17: group stills the room
     // 8/8 (three people, own clothes); two-skeleton duos the room 4/4, both people.
+    // The Rapid adult duo's words no longer name it (#322, withRoomAsImage4); the photo still goes.
     const roomAsImage4 =
       !placePhoto &&
       !adultPlacePhoto &&
@@ -2173,14 +2174,14 @@ export async function runDayTake(
       withNudeDuoBody(
         thirdPerson
           ? roomAsImage4
-            ? withPlacePhotoInPrompt(withThirdPerson(finalized, thirdPerson), 4, { lead: true })
+            ? withRoomAsImage4(withThirdPerson(finalized, thirdPerson), 'group')
             : roomAsImage5
               ? withPlacePhotoInPrompt(withThirdPerson(finalized, thirdPerson, fourthPerson), 5, {
                   lead: true,
                 })
               : withThirdPerson(finalized, thirdPerson, fourthPerson)
           : roomAsImage4
-            ? withPlacePhotoInLongAdultBrief(finalized, 4)
+            ? withRoomAsImage4(finalized, 'rapid-adult-duo')
             : placePhoto?.asImage === 2
               ? (withRoomPhotoAsImage2(finalized, {
                   beat: queueTarget.sceneHints,
