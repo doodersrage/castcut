@@ -28,6 +28,7 @@ import {
 } from '@/lib/app/system-tray-panel';
 import { Button } from '@/components/ui/Button';
 import ModalPortal from '@/components/ui/ModalPortal';
+import { Z_INDEX } from '@/components/ui/z-index';
 
 /** Whether a modal (a sheet, a dialog: portalled onto document.body) is open. */
 function useModalOpen(): boolean {
@@ -289,16 +290,31 @@ export default function SystemTray() {
     <ModalPortal>
       <div
         ref={rootRef}
-        className={`pointer-events-none fixed right-4 z-[90] flex w-[min(24rem,calc(100vw-2rem))] flex-col ui-tray-stack transition-[bottom] duration-200 ${
-          anchor === 'top' && expanded
-            ? 'top-[calc(4.75rem+env(safe-area-inset-top))] max-h-[calc(100dvh-6rem)] overflow-y-auto'
-            : // Above a page's bar pinned at the bottom too: the phone Shot bar
-              // (--page-action-bar-height) and any data-sticky-bottom bar while it is pinned
-              // (--sticky-bottom-pinned, useStickyBottomBars).
-              'bottom-[calc(max(var(--bottom-dock-height,0px),env(safe-area-inset-bottom),0.25rem)+max(var(--page-action-bar-height,0px),var(--sticky-bottom-pinned,0px))+0.75rem)]'
+        className={`pointer-events-none fixed right-4 flex w-[min(24rem,calc(100vw-2rem))] flex-col ui-tray-stack transition-[bottom] duration-200 ${
+          modalOpen
+            ? // Off the open sheet's footer and close button: the top on a phone (a bottom
+              // sheet), bottom-left over the backdrop on desk (a sheet on the right).
+              'max-sm:top-[calc(0.75rem+env(safe-area-inset-top))] sm:right-auto sm:left-4 sm:bottom-[calc(max(env(safe-area-inset-bottom),0.25rem)+0.75rem)]'
+            : anchor === 'top' && expanded
+              ? 'top-[calc(4.75rem+env(safe-area-inset-top))] max-h-[calc(100dvh-6rem)] overflow-y-auto'
+              : // Above a page's bar pinned at the bottom too: the phone Shot bar
+                // (--page-action-bar-height) and any data-sticky-bottom bar while it is pinned
+                // (--sticky-bottom-pinned, useStickyBottomBars).
+                'bottom-[calc(max(var(--bottom-dock-height,0px),env(safe-area-inset-bottom),0.25rem)+max(var(--page-action-bar-height,0px),var(--sticky-bottom-pinned,0px))+0.75rem)]'
         }`}
+        style={{ zIndex: Z_INDEX.tray }}
         data-testid="system-tray"
+        data-modal-open={modalOpen ? 'true' : undefined}
         aria-live="polite"
+        onClick={event => {
+          // A tray action while a sheet or dialog is open: focus goes back into it, so its Tab
+          // trap and Escape work again (they only hear keys from inside the panel).
+          if (!modalOpen || !(event.target as Element).closest?.('button, a')) return;
+          requestAnimationFrame(() => {
+            const panel = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].at(-1);
+            if (panel && !panel.contains(document.activeElement)) panel.focus();
+          });
+        }}
       >
         {visibleNotices.map((message: SystemTrayMessage, index) => (
           <TrayNotice

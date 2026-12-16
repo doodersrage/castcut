@@ -936,6 +936,20 @@ test('day mid-flow: one Cut, folded cut options, honest render status', async ({
   await closeDaySheets(page);
 });
 
+/** The tray's notice box overlaps neither the open slot sheet's footer nor its close button. */
+async function expectNoticeClearOfSheet(page: Page) {
+  const box = (await page.getByTestId('system-tray').locator('.ui-tray-notice').first().boundingBox())!;
+  for (const id of ['day-slot-sheet-footer', 'day-slot-sheet-close']) {
+    const other = (await page.getByTestId(id).boundingBox())!;
+    const overlaps =
+      box.x < other.x + other.width &&
+      other.x < box.x + box.width &&
+      box.y < other.y + other.height &&
+      other.y < box.y + box.height;
+    expect(overlaps, `the notice covers ${id}`).toBe(false);
+  }
+}
+
 test("day end pose: pick another still as the clip's last frame, warn on framing, clear", async ({
   page,
 }) => {
@@ -1013,7 +1027,10 @@ test("day end pose: pick another still as the clip's last frame, warn on framing
   // Clear can be put back (the delete rule): its notice's Undo, clicked with the slot sheet still
   // open (the tray sits above sheets), links the end pose again and the sheet stays open.
   const tray = page.getByTestId('system-tray');
-  await expect(tray.getByText('Cleared the end pose')).toBeVisible();
+  const notice = tray.getByText('Cleared the end pose');
+  await expect(notice).toBeVisible();
+  // While the sheet is open the notice keeps off its footer and its close button.
+  await expectNoticeClearOfSheet(page);
   await tray.getByRole('button', { name: 'Undo' }).click();
   await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
   await expect(page.getByTestId('day-slot-sheet')).toBeVisible();
@@ -1022,6 +1039,35 @@ test("day end pose: pick another still as the clip's last frame, warn on framing
   await expect(endPose.getByTestId('day-end-pose-preview')).toHaveCount(0);
   await page.keyboard.press('Alt+Shift+Z');
   await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
+  // The command palette opens above the tray: at the notice's place, the palette is on top.
+  await endPose.getByTestId('day-end-pose-clear').click();
+  await expect(notice).toBeVisible();
+  const palette = page.getByRole('dialog', { name: /Command palette/i });
+  await expect
+    .poll(
+      async () => {
+        if (await palette.isVisible().catch(() => false)) return true;
+        await page.keyboard.press('Control+K');
+        return palette.isVisible().catch(() => false);
+      },
+      { timeout: 20_000, intervals: [200, 400, 800] }
+    )
+    .toBeTruthy();
+  const at = (await notice.boundingBox())!;
+  const onTop = await page.evaluate(
+    ([x, y]) => Boolean(document.elementFromPoint(x!, y!)?.closest('.ui-command-overlay')),
+    [at.x + at.width / 2, at.y + at.height / 2]
+  );
+  expect(onTop).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
+  // On a phone the sheet comes up from the bottom; the notice goes to the top, clear of it.
+  await page.keyboard.press('Alt+Shift+Z');
+  await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await endPose.getByTestId('day-end-pose-clear').click();
+  await expect(notice).toBeVisible();
+  await expectNoticeClearOfSheet(page);
 });
 
 async function seedStoryMidFlow(
