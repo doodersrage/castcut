@@ -187,6 +187,77 @@ describe('a run cuts a voice clip for itself (B11)', () => {
   });
 });
 
+describe('blank words are known: heard, and the clip says nothing', () => {
+  it('a kept clip with blank words speaks on the page and on a run, nothing re-read', async () => {
+    let reads = 0;
+    const run = await runSide(juno({ clip: CUT, clipWords: '' }), {
+      words: async () => {
+        reads += 1;
+        return undefined;
+      },
+    });
+    const sentRun = await talkingClip(run);
+    assert.equal(sentRun?.videoVoiceClip, CUT);
+    assert.equal(sentRun?.videoVoiceClipWords, undefined);
+    assert.equal(reads, 0);
+    const pageRecord = juno({ clip: CUT, clipWords: '   ' });
+    const sentPage = await talkingClip({
+      lookup: id => (id === 'juno' ? pageRecord : undefined),
+      ensureVoiceClip: async () => CUT,
+    });
+    assert.equal(sentPage?.videoVoiceClip, CUT);
+  });
+
+  it('a cut that hears nothing ("") is kept and spoken in', async () => {
+    const side = await runSide(juno({ fromClipUrl: FROM_CLIP }), {
+      cut: async () => ({ clip: CUT, words: '' }),
+    });
+    const sent = await talkingClip(side);
+    assert.equal(sent?.videoVoiceClip, CUT);
+  });
+});
+
+describe('the page shows the refusal where it shows clip failures', () => {
+  it('stored garbage words: no clip queued, and the message is the page’s error', async () => {
+    const { VoiceClipNotReadyError, voiceClipNotMadeText, VOICE_WORDS_UNREADABLE } = await import(
+      '@/lib/cast/voice-words'
+    );
+    const pageRecord = juno({ clip: CUT, clipWords: 'people people people people' });
+    let queued = false;
+    const attempt = talkingClip({
+      lookup: id => (id === 'juno' ? pageRecord : undefined),
+      // ensureCastVoiceClip asked again and got the same answer: the stored words stay.
+      ensureVoiceClip: async () => CUT,
+    }).then(sent => {
+      queued = sent !== null;
+    });
+    let message = '';
+    await assert.rejects(attempt, (error: unknown) => {
+      message = error instanceof VoiceClipNotReadyError ? error.message : '';
+      return Boolean(message);
+    });
+    assert.equal(queued, false);
+    assert.equal(message, voiceClipNotMadeText('Juno', VOICE_WORDS_UNREADABLE));
+    // The Day/Scene page's animate catches it into its error (useDayPlannerToolOrchestrationPart2.ts)…
+    const hook = fs.readFileSync(
+      new URL('../../hooks/day-planner/useDayPlannerToolOrchestrationPart2.ts', import.meta.url),
+      'utf8'
+    );
+    assert.match(
+      hook,
+      /await runDayAnimate\([\s\S]*?\} catch \(err\) \{\s*setError\(err instanceof Error \? err\.message/
+    );
+    // …which Day and Scene show on screen, not only in the console.
+    for (const file of ['MobileDayToolSections.tsx', 'MobileSceneToolSections.tsx']) {
+      const source = fs.readFileSync(
+        new URL(`../../components/mobile/${file}`, import.meta.url),
+        'utf8'
+      );
+      assert.match(source, /<FieldError>\{error\}<\/FieldError>/, file);
+    }
+  });
+});
+
 describe('page and run refuse alike when a voice clip’s words are unknown (the words-unknown rule)', () => {
   it('the same refusal, word for word, on the page and on a run', async () => {
     const { VoiceClipNotReadyError } = await import('@/lib/cast/voice-words');
@@ -218,8 +289,12 @@ describe('page and run refuse alike when a voice clip’s words are unknown (the
     assert.equal(isRepeatedWordAnswer('People, people. People!'), true);
     assert.equal(isRepeatedWordAnswer('no no'), false);
     assert.equal(isRepeatedWordAnswer('no, no, no, I said no'), false);
-    assert.equal(voiceWordsUnknown(undefined), true);
-    assert.equal(voiceWordsUnknown('  '), true);
+    assert.equal(voiceWordsUnknown(undefined), true, 'never read');
+    assert.equal(voiceWordsUnknown(null), true, 'never read');
+    assert.equal(voiceWordsUnknown('people people people'), true, 'the #376 signature');
+    // Blank is known: heard, and it says nothing.
+    assert.equal(voiceWordsUnknown(''), false);
+    assert.equal(voiceWordsUnknown('  '), false);
     assert.equal(voiceWordsUnknown(WORDS), false);
   });
 });

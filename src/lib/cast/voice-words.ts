@@ -1,7 +1,7 @@
 /**
  * A Cast voice clip's words (CastVoice.clipWords): MiniMax-H3 is told never to say them, or the
  * clip's own words leak into a talking clip (the audition's "This is what I sound like", issue
- * #114). Words that are unknown — none, or ComfyUI Whisper's broken answer (#376: one word over
+ * #114). Words that are unknown — never read, or ComfyUI Whisper's broken answer (#376: one word over
  * and over, "people people people") — make no talking clip, on the page and on a run alike
  * (settings-parity audit B11, the words-unknown rule). The clip itself is always kept.
  */
@@ -21,9 +21,12 @@ export function isRepeatedWordAnswer(words: string | null | undefined): boolean 
   return typeof words === 'string' && REPEATED_WORD.test(words.trim());
 }
 
-/** Words unknown: none, blank, or the #376 signature. */
+/**
+ * Words unknown: never read (undefined or null), or the #376 signature. Blank words are known:
+ * the clip was heard and says nothing, so it never blocks a talking clip.
+ */
 export function voiceWordsUnknown(words: string | null | undefined): boolean {
-  return !words?.trim() || isRepeatedWordAnswer(words);
+  return words === undefined || words === null || isRepeatedWordAnswer(words);
 }
 
 /**
