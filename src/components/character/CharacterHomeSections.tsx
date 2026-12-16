@@ -176,7 +176,7 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
       />
       {props.continueError ? <FieldError>{props.continueError}</FieldError> : null}
       {/* Kept in reach under the app header on a long tab. */}
-      <div className="ui-sticky-surface sticky top-16 z-10 w-fit max-w-full rounded-[var(--radius-md)]">
+      <div className="cast-tabs ui-sticky-surface sticky top-16 z-10 w-fit max-w-full rounded-[var(--radius-md)]">
         <SegmentedControl
           aria-label="Character sections"
           value={props.homeTab}

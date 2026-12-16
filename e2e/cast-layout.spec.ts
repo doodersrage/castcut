@@ -94,3 +94,35 @@ test('a Cast page leads with its profile: add a plate, looks, voice, what next',
   await expect(page.getByTestId('cast-bible-jump')).toBeVisible();
   await expect(page.getByTestId('cast-voice-section')).toBeInViewport({ timeout: 10_000 });
 });
+
+test('a phone wraps the Cast tabs onto two rows rather than hide one past the edge', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: 'e2e-tabs-phone' },
+    characters: {
+      version: 1,
+      characters: [{ id: 'e2e-tabs-phone', name: 'Phone Cast', version: 1, updatedAt: now }],
+      removedIds: [],
+    },
+  });
+  await gotoStable(page, '/characters/e2e-tabs-phone');
+  await dismissBlockingOverlays(page);
+  const tabs = page.getByRole('tablist', { name: 'Character sections' });
+  await expect(tabs.getByRole('tab', { name: 'Character bible' })).toBeVisible({
+    timeout: 30_000,
+  });
+  // "Character bible" is longer than "Bible": at 360 px the last tabs went past the edge, where a
+  // phone shows no scrollbar, so under 640 px the tabs wrap instead (2026-12-16).
+  const fit = await tabs.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const tabsIn = [...el.querySelectorAll('[role="tab"]')].map(t => t.getBoundingClientRect());
+    return {
+      overflows: el.scrollWidth > el.clientWidth + 1,
+      hidden: tabsIn.filter(r => r.left < box.left - 0.5 || r.right > box.right + 0.5).length,
+      rows: new Set(tabsIn.map(r => Math.round(r.top))).size,
+    };
+  });
+  expect(fit).toEqual({ overflows: false, hidden: 0, rows: 2 });
+});
