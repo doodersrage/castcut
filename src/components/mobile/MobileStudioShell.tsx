@@ -169,7 +169,8 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
       <main className="mx-auto w-full max-w-lg flex-1 px-4 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
         <div className="mb-3 space-y-3">
           <RenderOfflineBanner />
-          <PlayHabitNudgeBanner />
+          {/* On Film the page picks its one solid button (film-main-action.ts). */}
+          <PlayHabitNudgeBanner solid={tab !== 'film'} />
           {/* Film, Day and Story show their own step pills; a second row above them repeated the
               dock (UI review 2026-10-15). */}
           {tab !== 'film' && tab !== 'day' && tab !== 'story' ? <PlayFunnelStrip compact /> : null}
