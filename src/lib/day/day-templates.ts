@@ -129,6 +129,36 @@ export function deleteDayTemplate(id: string): DayTemplate[] {
   return writeTemplates(loadDayTemplates().filter(entry => entry.id !== id));
 }
 
+/** `list` with `template` back at `index` (Undo of a delete); unchanged if it is there already. */
+export function withDayTemplateBack(
+  list: readonly DayTemplate[],
+  template: DayTemplate,
+  index: number
+): DayTemplate[] {
+  if (list.some(entry => entry.id === template.id)) return [...list];
+  const at = Math.max(0, Math.min(index, list.length));
+  return [...list.slice(0, at), template, ...list.slice(at)];
+}
+
+/** Undo of a delete: the template back where it was (stamped anew, so sync keeps it). */
+export function restoreDayTemplate(template: DayTemplate, index: number): DayTemplate[] {
+  return writeTemplates(withDayTemplateBack(loadDayTemplates(), template, index));
+}
+
+/** The question when notices are off (no Undo to offer): it names the template. */
+export function deleteDayTemplateQuestion(name: string) {
+  return {
+    what: 'Delete',
+    lost: [`the template “${name.trim() || 'Untitled'}”`],
+    confirmLabel: 'Delete',
+    testId: 'day-template-delete-confirm',
+  };
+}
+
+/** The Undo notice after a delete. */
+export const deletedDayTemplateNotice = (name: string) =>
+  `Deleted the template “${name.trim() || 'Untitled'}”`;
+
 /** The templates as synced (studio-extras): this device's list replaced, nothing stamped. */
 export function replaceDayTemplates(entries: unknown): DayTemplate[] {
   return Array.isArray(entries)

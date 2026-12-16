@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applyDayTemplate, normalizeDayTemplates, templateFromDay } from './day-templates';
+import { lossQuestion } from '@/lib/app/loss-question';
+import {
+  applyDayTemplate,
+  deleteDayTemplateQuestion,
+  deletedDayTemplateNotice,
+  normalizeDayTemplates,
+  templateFromDay,
+  withDayTemplateBack,
+} from './day-templates';
 import { daySlotsForLength } from './planner';
 
 describe('Day templates', () => {
@@ -87,5 +95,23 @@ describe('Short templates across devices (studio-extras dayTemplates)', () => {
   it('an old saved list (no edit stamps) still reads as it was', () => {
     const old = [t('a', 1), { id: 'bad' }, t('b', 2)];
     assert.deepEqual(normalizeDayTemplates(old).map(entry => entry.id), ['a', 'b']);
+  });
+});
+
+describe('deleting a template (the delete rule)', () => {
+  const make = (id: string) =>
+    ({ ...templateFromDay({ name: id, slots: daySlotsForLength(2), dayMood: 'everyday' }), id });
+
+  it('Undo puts it back where it was, once', () => {
+    const [a, b, c] = [make('a'), make('b'), make('c')];
+    const after = withDayTemplateBack([a, c], b, 1);
+    assert.deepEqual(after.map(entry => entry.id), ['a', 'b', 'c']);
+    assert.deepEqual(withDayTemplateBack(after, b, 1).map(entry => entry.id), ['a', 'b', 'c']);
+    assert.deepEqual(withDayTemplateBack([], b, 5).map(entry => entry.id), ['b']);
+  });
+
+  it('names the template in the question and the notice', () => {
+    assert.equal(lossQuestion(deleteDayTemplateQuestion('Beach day')).title, 'Delete the template “Beach day”?');
+    assert.equal(deletedDayTemplateNotice('Beach day'), 'Deleted the template “Beach day”');
   });
 });
