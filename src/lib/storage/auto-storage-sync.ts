@@ -15,6 +15,7 @@ import {
   markLocalResetPullFirst,
 } from './reset-pull-first';
 import { initAppDb } from '../app/db-init';
+import { COMFYUI_GALLERY_UPDATED_EVENT } from '../gallery/comfyui-gallery-storage-meta';
 import { loadSettingsCache, saveSettingsCache, type SettingsCache } from '../settings/cache';
 import {
   clearSettingsPushPending,
@@ -375,8 +376,52 @@ export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
     return await withStoragePullMemo(autoPullStorageIfEmptyInner);
   } finally {
     // A page whose pull failed pushes nothing (#402) — said in Settings → Server storage.
-    noteStartupPull(isSettingsSyncedWithServer());
+    const pulled = isSettingsSyncedWithServer();
+    noteStartupPull(pulled);
+    if (pulled) cancelStartupPullRetry();
+    else scheduleStartupPullRetry();
   }
+}
+
+/**
+ * How long a page whose startup pull failed waits before it tries again (#411), one wait per
+ * try; the last repeats. Before, it held every push until the user reloaded the page.
+ */
+const STARTUP_PULL_RETRY_DELAYS_MS = [30_000, 60_000, 120_000, 300_000];
+let startupPullRetryDelaysMs = STARTUP_PULL_RETRY_DELAYS_MS;
+let startupPullRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let startupPullRetries = 0;
+
+function cancelStartupPullRetry(): void {
+  if (startupPullRetryTimer) clearTimeout(startupPullRetryTimer);
+  startupPullRetryTimer = null;
+  startupPullRetries = 0;
+}
+
+/** One retry of the startup pull at a time, waiting longer after each failed try. */
+function scheduleStartupPullRetry(): void {
+  if (typeof window === 'undefined' || startupPullRetryTimer) return;
+  const delays = startupPullRetryDelaysMs;
+  const delay = delays[Math.min(startupPullRetries, delays.length - 1)]!;
+  startupPullRetries += 1;
+  startupPullRetryTimer = setTimeout(() => {
+    startupPullRetryTimer = null;
+    void autoPullStorageIfEmpty()
+      .then(result => {
+        // As the page's own startup does: what the pull brought in is shown at once.
+        if (result.pulledIntoEmpty) {
+          window.dispatchEvent(new Event(COMFYUI_GALLERY_UPDATED_EVENT));
+          window.dispatchEvent(new Event('prompt-history-updated'));
+        }
+      })
+      .catch(() => undefined);
+  }, delay);
+}
+
+/** Test hook: the retry waits (ms), and no retry pending. */
+export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELAYS_MS): void {
+  cancelStartupPullRetry();
+  startupPullRetryDelaysMs = delaysMs.length ? delaysMs : STARTUP_PULL_RETRY_DELAYS_MS;
 }
 
 async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
