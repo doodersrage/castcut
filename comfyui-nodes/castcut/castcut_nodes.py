@@ -1699,6 +1699,8 @@ TRANSCRIBE_TOKENS_MAX = 440
 #: The longest phrase a loop repeats. Longer, and a line said again and again (a sentence read
 #: four times over) would read as a loop: measured on real speech, a 9-word sentence 8 times.
 TRANSCRIBE_LOOP_WORDS = 4
+#: A clip longer than Whisper's window is heard in windows this long (seconds).
+TRANSCRIBE_CHUNK_S = 30
 # Tests: a stand-in for `torch` (its default dtype) and for the pipeline loader.
 _TORCH_FOR_TESTS = None
 _TRANSCRIBER_FACTORY = None
@@ -1809,16 +1811,23 @@ def hear_audio(audio, model="openai/whisper-base", language="en", _pipeline=None
     if rate != 16000:
         count = int(round(len(mono) * 16000 / rate))
         mono = np.interp(np.linspace(0, len(mono) - 1, count), np.arange(len(mono)), mono).astype(np.float32)
-    max_tokens = transcribe_max_tokens(len(mono) / 16000)
+    seconds = len(mono) / 16000
+    # Each 30 s window may write at most this many tokens; the whole clip, about 8 a second.
+    max_tokens = transcribe_max_tokens(seconds)
+    whole_cap = TRANSCRIBE_TOKENS_BASE + math.ceil(seconds * TRANSCRIBE_TOKENS_PER_SECOND)
+    # Longer than Whisper's 30 s window: heard in 30 s windows (overlapping, joined by the
+    # pipeline). Before, a clip over 30 s failed ("requires return_timestamps").
+    chunked = {"chunk_length_s": TRANSCRIBE_CHUNK_S} if seconds > TRANSCRIBE_CHUNK_S else {}
 
     def run(asr):
         with _Float32Default():
             result = asr(
                 {"raw": mono, "sampling_rate": 16000},
                 generate_kwargs={"language": language, "task": "transcribe", "max_new_tokens": max_tokens},
+                **chunked,
             )
         text = str(result.get("text", "") if isinstance(result, dict) else result).strip()
-        return text, transcript_unheard_reason(text, max_tokens, _token_count(asr, text))
+        return text, transcript_unheard_reason(text, whole_cap, _token_count(asr, text))
 
     if _pipeline is not None:
         return run(_pipeline)

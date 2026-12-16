@@ -744,6 +744,21 @@ class Transcribe(unittest.TestCase):
         # A 2 s clip: at most 24 + 2 x 8 tokens (#376).
         self.assertEqual(seen["kwargs"], {"language": "en", "task": "transcribe", "max_new_tokens": 40})
 
+    def test_a_clip_over_30_s_is_heard_in_30_s_windows(self):
+        seen = []
+
+        def fake(inputs, generate_kwargs=None, **kw):
+            seen.append((len(inputs["raw"]) / 16000, generate_kwargs["max_new_tokens"], kw))
+            return {"text": "Hi there."}
+
+        castcut.hear_audio(self._audio(0.3, seconds=38), _pipeline=fake)
+        castcut.hear_audio(self._audio(0.3, seconds=30), _pipeline=fake)
+        # Before, a clip over 30 s failed in Whisper ("requires return_timestamps"): heard as nothing.
+        self.assertEqual(seen[0], (38.0, 264, {"chunk_length_s": 30}))
+        self.assertEqual(seen[1], (30.0, 264, {}))
+        # The cap on the whole text grows with the clip: 38 s of a loop still reads as garbled.
+        self.assertEqual(castcut.transcript_unheard_reason("x", 24 + 38 * 8, tokens=24 + 38 * 8), "token-cap")
+
     def test_node_reports_the_text(self):
         node = castcut.CastcutTranscribe()
         castcut._TRANSCRIBERS["fake"] = lambda inputs, generate_kwargs=None: {"text": "Hello."}

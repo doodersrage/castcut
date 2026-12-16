@@ -149,7 +149,8 @@ through the render queue:
   render leaves on it no longer garble it: a ComfyUI could answer "people people people …" for
   every clip (#376). A garbled answer (one word or short phrase over and over, or a transcript
   that never ended) is flagged in the job's history, and Castcut reads it as "couldn't hear",
-  never as the clip's words or as silence. Needs a ComfyUI restart after updating.
+  never as the clip's words or as silence. A clip longer than 30 s is heard in 30 s windows;
+  before, Whisper refused it. Needs a ComfyUI restart after updating.
 
 Without 1.2.0 (or when a route fails) everything works as before, through queued graphs. The
 queue position of a waiting still now comes from ComfyUI's jobs list rather than the whole
