@@ -1,0 +1,1219 @@
+{
+  "$comment": "Every browser-storage key the app uses, with its store, class, how it syncs, its owner file and why. Checked by scripts/check-browser-storage-keys.mjs (npm run lint) and src/lib/storage/browser-keys.test.ts. Adding a key: see the saved-data-changes skill.",
+  "knownSyncGaps": [
+    {
+      "key": "play-series-v1",
+      "reason": "Known sync gap: on the durable list, so a change starts a push, but no namespace collects it, so Short seasons never reach the server (App-wide 1 report, 2026-12-15). The \"Film progress on the server\" release adds the play-progress namespace and removes this entry."
+    }
+  ],
+  "keys": [
+    {
+      "key": "comfy-prompt-tool-settings-v1",
+      "store": "idb",
+      "class": "synced",
+      "syncs": "settings-cache",
+      "owner": "src/lib/settings/cache.ts",
+      "why": "All tool settings and shared settings"
+    },
+    {
+      "key": "comfy-prompt-tool-settings-tools-v1",
+      "store": "idb",
+      "class": "synced",
+      "syncs": "settings-cache",
+      "owner": "src/lib/settings/cache.ts",
+      "why": "Per-tool settings, stored apart"
+    },
+    {
+      "key": "comfy-prompt-tool-settings-plugins-v1",
+      "store": "idb",
+      "class": "synced",
+      "syncs": "settings-cache",
+      "owner": "src/lib/settings/cache.ts",
+      "why": "Plugin settings, stored apart"
+    },
+    {
+      "key": "comfy-prompt-tool-settings-maps-v1",
+      "store": "idb",
+      "class": "synced",
+      "syncs": "settings-cache",
+      "owner": "src/lib/settings/cache.ts",
+      "why": "Model and workflow maps, stored apart"
+    },
+    {
+      "key": "comfy-use-system-workflows-v1",
+      "store": "idb",
+      "class": "synced",
+      "syncs": "settings-cache",
+      "owner": "src/lib/settings/cache.ts",
+      "why": "\"Use system workflows\" switch (also copied to localStorage)"
+    },
+    {
+      "key": "comfy-session-lora-prefs-v1",
+      "store": "idb",
+      "class": "synced",
+      "syncs": "settings-cache",
+      "owner": "src/lib/settings/cache.ts",
+      "why": "LoRA stack per model (also copied to localStorage)"
+    },
+    {
+      "key": "comfy-prompt-tool-history-v1",
+      "store": "idb",
+      "class": "synced",
+      "syncs": "prompt-history",
+      "owner": "src/lib/prompt/history.ts",
+      "why": "Prompt history (\":user:<id>\" copy when signed in)"
+    },
+    {
+      "key": "comfyui-gallery-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "comfy-gallery",
+      "owner": "src/lib/gallery/comfyui-gallery-storage-meta.ts",
+      "why": "Gallery entries (the Dexie galleryEntries table holds the list)"
+    },
+    {
+      "key": "prompt-studio.gallery-deleted-ids",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "gallery-deleted-ids",
+      "owner": "src/lib/gallery/deleted-ids.ts",
+      "why": "Deleted Gallery ids"
+    },
+    {
+      "key": "comfy-prompt-characters-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/character/os.ts",
+      "why": "The Cast"
+    },
+    {
+      "key": "comfy-prompt-roleplay-library-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/story/roleplay-library.ts",
+      "why": "Saved stories"
+    },
+    {
+      "key": "comfy-sync-tombstones-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/storage/record-tombstones.ts",
+      "why": "Deletion records for the merged record lists"
+    },
+    {
+      "key": "castcut-locations-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/location/records.ts",
+      "why": "Location records"
+    },
+    {
+      "key": "castcut-trash-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/gallery/trash.ts",
+      "why": "Recently deleted (14 days)"
+    },
+    {
+      "key": "comfy-continuity-decisions-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/checks/finding-decisions.ts",
+      "why": "Decisions on continuity findings"
+    },
+    {
+      "key": "comfy-my-poses-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/pose/my-poses.ts",
+      "why": "\"My poses\""
+    },
+    {
+      "key": "footwear-saved",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/wardrobe/footwear-saved.ts",
+      "why": "Saved shoes"
+    },
+    {
+      "key": "comfyui-workflow-files-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/comfyui/workflow-files.ts",
+      "why": "Workflow library"
+    },
+    {
+      "key": "comfyui-workflow-files-trash-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/comfyui/workflow-files.ts",
+      "why": "Deleted workflows"
+    },
+    {
+      "key": "comfyui-workflow-presets-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/comfyui/workflow-presets.ts",
+      "why": "Workflow presets"
+    },
+    {
+      "key": "comfyui-workflow-preset-packs-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/workflow/preset-packs.ts",
+      "why": "Preset packs"
+    },
+    {
+      "key": "comfyui-settings-v4",
+      "store": "idb",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/comfyui/settings.ts",
+      "why": "ComfyUI connection and graph settings"
+    },
+    {
+      "key": "comfy-pose-outcomes-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/pose/outcome-stats.ts",
+      "why": "Keeps per pose and engine, bucketed by device"
+    },
+    {
+      "key": "comfy-prompt-location-blocklist-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/prompt/history.ts",
+      "why": "Blocked locations"
+    },
+    {
+      "key": "comfy-prompt-scene-presets-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/scene/presets.ts",
+      "why": "Scene presets"
+    },
+    {
+      "key": "comfy-prompt-user-templates-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/user/templates.ts",
+      "why": "User templates"
+    },
+    {
+      "key": "comfy-prompt-avoided-tokens-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/prompt/avoided-tokens.ts",
+      "why": "Avoided words"
+    },
+    {
+      "key": "comfy-prompt-webhook-log-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/server/webhook-log.ts",
+      "why": "Webhook log"
+    },
+    {
+      "key": "comfy-prompt-webhook-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/settings/webhook-settings.ts",
+      "why": "Webhook settings"
+    },
+    {
+      "key": "comfy-prompt-projects-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/prompt/projects.ts",
+      "why": "Projects"
+    },
+    {
+      "key": "comfy-prompt-active-project-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/prompt/projects.ts",
+      "why": "Active project"
+    },
+    {
+      "key": "comfy-scheduled-batch-v2",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/batch/scheduled-batch.ts",
+      "why": "Scheduled batch"
+    },
+    {
+      "key": "comfy-prompt-session-recipes-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/prompt/session-recipes.ts",
+      "why": "Session recipes"
+    },
+    {
+      "key": "comfy-prompt-recipes-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/prompt/recipes.ts",
+      "why": "Prompt recipes"
+    },
+    {
+      "key": "prompt-campaign-templates-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/batch/campaign-templates.ts",
+      "why": "Batch campaign templates"
+    },
+    {
+      "key": "comfy-prompt-user-nsfw-presets-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/adult/user-nsfw-generator-presets.ts",
+      "why": "User adult presets"
+    },
+    {
+      "key": "comfy-prompt-nsfw-preset-prefs-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/adult/user-nsfw-generator-presets.ts",
+      "why": "Adult preset preferences"
+    },
+    {
+      "key": "comfy-prompt-user-scene-starter-presets-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/user/scene-starter-presets.ts",
+      "why": "Scene starters"
+    },
+    {
+      "key": "comfy-gallery-saved-views-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/gallery/saved-views.ts",
+      "why": "Saved Gallery views"
+    },
+    {
+      "key": "comfy-history-saved-views-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/history/saved-views.ts",
+      "why": "Saved History views"
+    },
+    {
+      "key": "comfyui-gallery-view-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/gallery/comfyui-gallery.ts",
+      "why": "Gallery view preferences"
+    },
+    {
+      "key": "comfy-gallery-lightbox-ui-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/gallery/lightbox-prefs.ts",
+      "why": "Lightbox preferences"
+    },
+    {
+      "key": "comfy-gallery-density-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/gallery/density.ts",
+      "why": "Gallery density"
+    },
+    {
+      "key": "studio-history-density-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/history/density.ts",
+      "why": "History density"
+    },
+    {
+      "key": "comfy-plugin-origin-allowlist-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/plugin/origin-allowlist.ts",
+      "why": "Plugin origins allowed"
+    },
+    {
+      "key": "tool-plugin-registry-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/tool-plugin-registry.ts",
+      "why": "Installed tool plugins"
+    },
+    {
+      "key": "plugin-queue-hooks-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/plugin/queue-hooks.ts",
+      "why": "Plugin queue hooks"
+    },
+    {
+      "key": "comfy-keyboard-shortcuts-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/keyboard-shortcuts-store.ts",
+      "why": "Keyboard shortcuts"
+    },
+    {
+      "key": "comfy-nav-favorites-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/nav-favorites.ts",
+      "why": "Pinned nav items"
+    },
+    {
+      "key": "comfy-nav-expanded-groups-v2",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/nav-expanded-groups.ts",
+      "why": "Nav groups open"
+    },
+    {
+      "key": "comfy-recent-destinations-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/history/recent-destinations.ts",
+      "why": "Recent pages"
+    },
+    {
+      "key": "comfy-collapsible-open-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/collapsible-persist.ts",
+      "why": "Which sections are open"
+    },
+    {
+      "key": "comfy-tool-context-memory-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/tool-context-memory.ts",
+      "why": "Per-tool context"
+    },
+    {
+      "key": "comfy-last-tool-draft-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/tool-draft-memory.ts",
+      "why": "Last tool draft"
+    },
+    {
+      "key": "comfy-last-tool-route-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/last-tool-route.ts",
+      "why": "Last tool page"
+    },
+    {
+      "key": "comfy-last-failed-queue-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/queue/last-failed-queue.ts",
+      "why": "Last failed queue, for Retry"
+    },
+    {
+      "key": "prompt-studio.held-max-jobs.v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/queue/held-max-queue.ts",
+      "why": "Jobs held back by the max-jobs limit"
+    },
+    {
+      "key": "comfy-queue-params-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/queue/params-settings.ts",
+      "why": "Queue parameters"
+    },
+    {
+      "key": "comfy-experiment-winners-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/experiment/winners.ts",
+      "why": "Experiment winners"
+    },
+    {
+      "key": "comfy-gallery-elo-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/gallery/elo-store.ts",
+      "why": "Pairwise ratings"
+    },
+    {
+      "key": "comfy-catalog-rating-bias-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/search/catalog-rating-bias.ts",
+      "why": "Rating bias per word"
+    },
+    {
+      "key": "comfy-negative-suggestions-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/prompt/negative-learner.ts",
+      "why": "Learned negatives"
+    },
+    {
+      "key": "comfy-onboarding-v2",
+      "store": "idb",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/onboarding-store.ts",
+      "why": "Onboarding done"
+    },
+    {
+      "key": "comfy-first-queue-setup-dismiss-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/first-run-dismiss.ts",
+      "why": "Setup card dismissed"
+    },
+    {
+      "key": "comfy-notification-center-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/notification-center.ts",
+      "why": "Inbox (50 max)"
+    },
+    {
+      "key": "comfy-local-observability-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/server/local-observability.ts",
+      "why": "Local counters"
+    },
+    {
+      "key": "studio-backup-last-export-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/storage/studio-backup-meta.ts",
+      "why": "Last backup time"
+    },
+    {
+      "key": "comfy-workspace-mode-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/workspace-mode.ts",
+      "why": "Simple / Play / Studio / Full (also a cookie)"
+    },
+    {
+      "key": "comfy-workspace-mode-chosen-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/workspace-mode.ts",
+      "why": "Workspace mode chosen once"
+    },
+    {
+      "key": "comfy-app-theme-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/app/theme-store.ts",
+      "why": "Theme (copied to localStorage for first paint)"
+    },
+    {
+      "key": "comfy-ambient-intensity-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/settings/ambient-settings.ts",
+      "why": "Ambient (copied to localStorage for first paint)"
+    },
+    {
+      "key": "comfy-ui-density-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/settings/density-settings.ts",
+      "why": "Density (copied to localStorage for first paint)"
+    },
+    {
+      "key": "comfy-calm-ui-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/settings/calm-settings.ts",
+      "why": "Calm UI (copied to localStorage for first paint)"
+    },
+    {
+      "key": "fitting-saved-garments",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/fitting/saved-garments.ts",
+      "why": "Saved outfits (Play section)"
+    },
+    {
+      "key": "dress-plates",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/day/dress-plate-store.ts",
+      "why": "Dress plates (Play section)"
+    },
+    {
+      "key": "comfy-my-pose-packs-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/pose/my-pose-packs.ts",
+      "why": "\"My packs\" (Play section)"
+    },
+    {
+      "key": "castcut-directions-v2",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/director/store.ts",
+      "why": "Director's directions (Play section)"
+    },
+    {
+      "key": "day-templates",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/day/day-templates.ts",
+      "why": "Short templates (Play section)"
+    },
+    {
+      "key": "play-campaign-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/play/campaign.ts",
+      "why": "The Film page's one film (Play section; last push wins)"
+    },
+    {
+      "key": "comfy-play-metrics-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/play/metrics.ts",
+      "why": "Film firsts, cut history and counters (Play section; last push wins)"
+    },
+    {
+      "key": "castcut-scene-scripts-v1",
+      "store": "idb",
+      "class": "synced",
+      "syncs": "server store: scene_scripts via /api/scene-scripts",
+      "owner": "src/lib/day/scene-script-store.ts",
+      "why": "Screenplays; the browser key caches the server rows"
+    },
+    {
+      "key": "film-read-lines",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "server store: read_lines via /api/film/read-lines",
+      "owner": "src/lib/film/read-lines.ts",
+      "why": "Lines Cut read aloud; the browser key caches the server rows"
+    },
+    {
+      "key": "castcut.poseLibrary.v1",
+      "store": "local",
+      "class": "synced",
+      "syncs": "studio-extras",
+      "owner": "src/lib/pose/library.ts",
+      "why": "Poses learned from kept stills (studio-extras poseLibrary)"
+    },
+    {
+      "key": "play-series-v1",
+      "store": "kv",
+      "class": "synced",
+      "syncs": "play-progress",
+      "owner": "src/lib/play/series.ts",
+      "why": "Short seasons, user data. Known sync gap: see knownSyncGaps"
+    },
+    {
+      "key": "comfy-play-habit-nudge-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/play/habit-nudge.ts",
+      "why": "A dismissal; another device may nudge once, nothing is lost"
+    },
+    {
+      "key": "castcut.director.snoozed",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/film/production-snooze.ts",
+      "why": "\"Later\" on next actions; a convenience, not production data"
+    },
+    {
+      "key": "film-wide-stills",
+      "store": "kv",
+      "class": "cache",
+      "syncs": "no: cache, rebuilt here",
+      "owner": "src/lib/film/wide-stills.ts",
+      "why": "Widened 16:9 copies of stills; rebuilt in about 10 s per still"
+    },
+    {
+      "key": "cut-sound-lanes",
+      "store": "kv",
+      "class": "view",
+      "syncs": "no: view preference for this device",
+      "owner": "src/lib/film/cut-layout-prefs.ts",
+      "why": "One or five sound lanes; the owner chose view-only (2026-12-11)"
+    },
+    {
+      "key": "cut-monitor-height",
+      "store": "kv",
+      "class": "view",
+      "syncs": "no: view preference for this device",
+      "owner": "src/lib/film/cut-layout-prefs.ts",
+      "why": "Monitor height; the owner chose view-only (2026-12-11)"
+    },
+    {
+      "key": "gallery-show-experiment-tools-v1",
+      "store": "kv",
+      "class": "view",
+      "syncs": "no: view preference for this device",
+      "owner": "src/lib/gallery/experiment-tools.ts",
+      "why": "\"Show experiment tools\"; a device view preference by design (Gallery 7)"
+    },
+    {
+      "key": "auto-improve-log-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/edit/auto-improve-log.ts",
+      "why": "What rating automations queued; the jobs themselves are in the Gallery"
+    },
+    {
+      "key": "castcut-clip-jobs-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/clip/clip-jobs-tracker.ts",
+      "why": "Clip jobs this browser started, until the clip is in the Gallery (App-wide 2)"
+    },
+    {
+      "key": "comfy-gallery-pending-polls-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/gallery/pending-polls.ts",
+      "why": "ComfyUI prompt ids this page still polls (App-wide 2)"
+    },
+    {
+      "key": "comfy-update-seen-version-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/components/AppUpdateWatcher.tsx",
+      "why": "Update notice seen; a dismissal"
+    },
+    {
+      "key": "comfy-first-run-goal-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/app/first-run-goal.ts",
+      "why": "First-run landing pick only; onboarding itself syncs"
+    },
+    {
+      "key": "comfy-setup-readiness-dismiss-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/app/first-run-dismiss.ts",
+      "why": "Readiness card dismissed; a dismissal"
+    },
+    {
+      "key": "comfy-mobile-studio-offer-dismiss-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/app/mobile-studio-offer.ts",
+      "why": "Phone offer dismissed on this device"
+    },
+    {
+      "key": "comfy-queue-intent-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/comfyui/comfy-setup-intent.ts",
+      "why": "\"User tried to queue\" flag for setup on this device"
+    },
+    {
+      "key": "comfy-model-list-fingerprint-v1",
+      "store": "kv",
+      "class": "cache",
+      "syncs": "no: cache, rebuilt here",
+      "owner": "src/lib/workflow/library-watch.ts",
+      "why": "Fingerprint of ComfyUI's model list"
+    },
+    {
+      "key": "workflow-library-watch-seen-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/workflow/library-watch.ts",
+      "why": "Workflow-check problems already shown on this device"
+    },
+    {
+      "key": "comfy-app-toast-enabled-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/app/system-tray-messages.ts",
+      "why": "Desktop toasts on or off for this device"
+    },
+    {
+      "key": "__comfyui_avoided_tokens_snapshot",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/prompt/avoided-tokens.ts",
+      "why": "Short-lived undo snapshot for avoided words"
+    },
+    {
+      "key": "plate-stance-nudge-dismissed",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/components/character/PlateStanceNudge.tsx",
+      "why": "A nudge dismissal"
+    },
+    {
+      "key": "castcut-pose-editor-mode-v1",
+      "store": "local",
+      "class": "view",
+      "syncs": "no: view preference for this device",
+      "owner": "src/components/pose/PoseEditor.tsx",
+      "why": "Pose editor mode"
+    },
+    {
+      "key": "comfy-pose-editor-backdrop-v1",
+      "store": "local",
+      "class": "view",
+      "syncs": "no: view preference for this device",
+      "owner": "src/components/pose/pose-joint-editor-model.ts",
+      "why": "Pose editor display"
+    },
+    {
+      "key": "comfy-pose-editor-start-ghost-v1",
+      "store": "local",
+      "class": "view",
+      "syncs": "no: view preference for this device",
+      "owner": "src/components/pose/pose-joint-editor-model.ts",
+      "why": "Pose editor display"
+    },
+    {
+      "key": "comfy-pose-editor-backdrop-opacity-v1",
+      "store": "local",
+      "class": "view",
+      "syncs": "no: view preference for this device",
+      "owner": "src/components/pose/pose-joint-editor-model.ts",
+      "why": "Pose editor display"
+    },
+    {
+      "key": "plate-check-v1",
+      "store": "local",
+      "class": "cache",
+      "syncs": "no: cache, rebuilt here",
+      "owner": "src/hooks/usePlateCheck.ts",
+      "why": "DWPose results per plate, 80 max"
+    },
+    {
+      "key": "castcut-reference-checks-v1",
+      "store": "local",
+      "class": "cache",
+      "syncs": "no: cache, rebuilt here",
+      "owner": "src/lib/checks/reference-check-client.ts",
+      "why": "Reference-check answers, 300 max"
+    },
+    {
+      "key": "castcut.comfyInventoryFingerprint.v1",
+      "store": "local",
+      "class": "cache",
+      "syncs": "no: cache, rebuilt here",
+      "owner": "src/lib/comfyui/comfy-inventory-auto-sync.ts",
+      "why": "ComfyUI inventory fingerprint"
+    },
+    {
+      "key": "castcut-run-lock-v1",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/day/run-lock.ts",
+      "why": "Which tab renders a run; shared by the tabs of one browser by design"
+    },
+    {
+      "prefix": "castcut-server-run-seq:",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/day/run-patches-client.ts",
+      "why": "Last run patch this browser saw, per run"
+    },
+    {
+      "prefix": "castcut-run-end-said:",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/day/run-notice-client.ts",
+      "why": "Run end already announced here, per run"
+    },
+    {
+      "key": "castcut-server-notice-seq-v1",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/app/server-notices-client.ts",
+      "why": "Server notices seen on this device, by design"
+    },
+    {
+      "key": "castcut-server-notice-said-v1",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/app/server-notices-client.ts",
+      "why": "Server notices said on this device, by design"
+    },
+    {
+      "key": "comfy-gallery-manage-v1",
+      "store": "local",
+      "class": "view",
+      "syncs": "no: view preference for this device",
+      "owner": "src/lib/gallery/manage-mode.ts",
+      "why": "Gallery Browse or Manage"
+    },
+    {
+      "key": "comfy-gallery-session-v1",
+      "store": "local",
+      "class": "view",
+      "syncs": "no: view preference for this device",
+      "owner": "src/lib/gallery/session-state.ts",
+      "why": "Last Gallery page and browse state"
+    },
+    {
+      "key": "gallery-stacks-v1",
+      "store": "local",
+      "class": "view",
+      "syncs": "no: view preference for this device",
+      "owner": "src/lib/gallery/stack-view.ts",
+      "why": "Gallery stacked or flat (Gallery 4)"
+    },
+    {
+      "key": "castcut.poseOutcomes.device",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/pose/outcome-stats.ts",
+      "why": "This browser's id for its pose-outcome bucket; must differ per device"
+    },
+    {
+      "key": "comfy-prompt-sync-status-v1",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/storage/sync-status.ts",
+      "why": "This browser's own last push and pull"
+    },
+    {
+      "key": "wardrobe-kit-recent-ids",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/wardrobe/kit-picker.ts",
+      "why": "Recent kit picks, 18 max; a convenience"
+    },
+    {
+      "key": "castcut-autotag-after-run-v1",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/gallery/auto-vision-tags.ts",
+      "why": "Entries to tag when the run ends (App-wide 2 may move it)"
+    },
+    {
+      "prefix": "castcut-unsaved-writes-v1:",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/storage/browser-storage.ts",
+      "why": "Journal of writes not yet in IndexedDB; crash recovery for this browser"
+    },
+    {
+      "key": "play-campaign-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/play/campaign.ts",
+      "why": "Tab copy of the campaign for e2e seeds and handoffs; merges into the stored campaign on read"
+    },
+    {
+      "key": "moodboard-look-pack-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/look/pack.ts",
+      "why": "The Look pack being made; saved packs live on the Cast record"
+    },
+    {
+      "key": "castcut-cut-history-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/film/cut-history.ts",
+      "why": "Cut's undo history, 1.5 MB max"
+    },
+    {
+      "key": "prompt-studio.gallery-archive-purge-pending",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/gallery/archive-purge.ts",
+      "why": "An archive-and-purge in progress; falls back to the server's latest"
+    },
+    {
+      "key": "castcut-import-check-progress-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/gallery/import-check-progress.ts",
+      "why": "Import check total"
+    },
+    {
+      "key": "scheduled-batch-tracker-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/batch/scheduled-batch-tracker.ts",
+      "why": "Scheduled batch progress"
+    },
+    {
+      "key": "gallery-handoff-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/gallery/handoff.ts",
+      "why": "Page-to-page handoff"
+    },
+    {
+      "key": "gallery-variations-handoff-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/gallery/variations-handoff.ts",
+      "why": "Page-to-page handoff"
+    },
+    {
+      "key": "generate-prompt-stack-handoff-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/history/generate-handoff.ts",
+      "why": "Page-to-page handoff"
+    },
+    {
+      "key": "preset-variations-handoff-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/variation/preset-variations-handoff.ts",
+      "why": "Page-to-page handoff"
+    },
+    {
+      "key": "topics-variations-handoff-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/variation/topics-variations-handoff.ts",
+      "why": "Page-to-page handoff"
+    },
+    {
+      "key": "prompt-lineage-parent-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/prompt/lineage-session.ts",
+      "why": "Parent of the next prompt"
+    },
+    {
+      "key": "moodboard-gallery-slot-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/scene/moodboard-scene.ts",
+      "why": "Which mood-board slot a Gallery pick fills"
+    },
+    {
+      "key": "qwen-prompt-recent-locations",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/scene/recent-locations.ts",
+      "why": "Recent picks this tab"
+    },
+    {
+      "key": "qwen-prompt-recent-clothing",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/wardrobe/recent-clothing.ts",
+      "why": "Recent picks this tab"
+    },
+    {
+      "key": "prompt-studio.storage-sync.dismissed",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/components/AutoStorageSyncInit.tsx",
+      "why": "\"Dismissed for this tab\""
+    },
+    {
+      "key": "castcut-comfy-install-notice-dismissed",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/components/ComfyNewInstallNotice.tsx",
+      "why": "\"Dismissed for this tab\""
+    },
+    {
+      "key": "castcut-llm-offline-dismissed-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/components/LlmOfflineBanner.tsx",
+      "why": "\"Dismissed for this tab\""
+    },
+    {
+      "key": "castcut-ready-to-cut-dismissed-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/components/play/ReadyToCutBanner.tsx",
+      "why": "\"Dismissed for this tab\""
+    },
+    {
+      "key": "comfyui-settings-v1",
+      "store": "kv",
+      "class": "legacy",
+      "syncs": "no: read once and moved to comfyui-settings-v4",
+      "owner": "src/lib/comfyui/settings.ts",
+      "why": "Old name of comfyui-settings-v4"
+    },
+    {
+      "key": "comfyui-settings-v2",
+      "store": "kv",
+      "class": "legacy",
+      "syncs": "no: read once and moved to comfyui-settings-v4",
+      "owner": "src/lib/comfyui/settings.ts",
+      "why": "Old name of comfyui-settings-v4"
+    },
+    {
+      "key": "comfyui-settings-v3",
+      "store": "kv",
+      "class": "legacy",
+      "syncs": "no: read once and moved to comfyui-settings-v4",
+      "owner": "src/lib/comfyui/settings.ts",
+      "why": "Old name of comfyui-settings-v4"
+    },
+    {
+      "key": "comfy-onboarding-v1",
+      "store": "kv",
+      "class": "legacy",
+      "syncs": "no: read once and moved to comfy-onboarding-v2",
+      "owner": "src/lib/app/onboarding-store.ts",
+      "why": "Old name of comfy-onboarding-v2"
+    },
+    {
+      "key": "castcut-directions-v1",
+      "store": "kv",
+      "class": "legacy",
+      "syncs": "no: read once and moved to castcut-directions-v2",
+      "owner": "src/lib/director/store.ts",
+      "why": "Old name of castcut-directions-v2"
+    },
+    {
+      "key": "comfy-scheduled-batch-v1",
+      "store": "kv",
+      "class": "legacy",
+      "syncs": "no: read once and moved to comfy-scheduled-batch-v2",
+      "owner": "src/lib/batch/scheduled-batch.ts",
+      "why": "Old name of comfy-scheduled-batch-v2"
+    },
+    {
+      "key": "castcut.gpuMatchOffered.v1",
+      "store": "local",
+      "class": "legacy",
+      "syncs": "no: read only",
+      "owner": "src/components/InventorySyncNotice.tsx",
+      "why": "Old GPU-match offer flag, read only"
+    },
+    {
+      "key": "comfy-workspace-mode-v1",
+      "store": "cookie",
+      "class": "cache",
+      "syncs": "no: a copy of the synced key, for server rendering",
+      "owner": "src/lib/app/workspace-mode.ts",
+      "why": "Workspace mode for server rendering; rewritten from the synced key"
+    },
+    {
+      "key": "castcut-view",
+      "store": "cookie",
+      "class": "view",
+      "syncs": "no: view preference for this device",
+      "owner": "src/lib/app/phone-view.ts",
+      "why": "Phone or desk view for this device"
+    }
+  ]
+}

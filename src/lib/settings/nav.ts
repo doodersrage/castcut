@@ -27,7 +27,7 @@ export type SettingsTabDefinition = {
 export const SETTINGS_TABS: SettingsTabDefinition[] = [
   {
     id: 'overview',
-    label: 'Overview',
+    label: UI_LABELS.settingsOverviewTab,
     description: 'Is everything running, and the server’s settings.',
   },
   {

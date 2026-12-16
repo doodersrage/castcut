@@ -51,6 +51,7 @@ export const SHARDS = {
     'smoke.spec.ts',
     'starter-ask-first.spec.ts',
     'talked-every-try.spec.ts',
+    'wardrobe-plan.spec.ts',
     'workflow-heal-auth.spec.ts',
   ],
   2: [
