@@ -341,6 +341,8 @@ export type ServerRunDeps = ServerTakeDeps & {
   cutFromMaster?: (input: {
     masterUrl: string;
     cut: { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'head' };
+    /** The shot's name (the Queue page's Interrupt question names its cut's jobs by it). */
+    shot?: string;
   }) => Promise<{
     imageUrl?: string;
     reason?: string;
@@ -1720,6 +1722,7 @@ export async function runSceneRunOnServer(
             .cutFromMaster({
               masterUrl: masterTake.imageUrl,
               cut: { who: cutPlan.who, shot: cutPlan.shot },
+              shot: scene.name,
             })
             .catch(
               error =>

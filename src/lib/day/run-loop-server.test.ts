@@ -997,6 +997,43 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  it('a take stopped from the Queue page (Interrupt queue): the run pauses on it, the shot not queued again', async () => {
+    // ComfyUI's history for an interrupted prompt: status_str "error", no outputs (statusMessage
+    // "error"); its jobs API says "cancelled". Either way the take failed — the run records it and
+    // pauses (the owner's rule, 2026-12-15: never the same shot again straight away).
+    for (const statusMessage of ['error', 'cancelled']) {
+      const original = globalThis.fetch;
+      const { bundle, deps, queued } = await harness();
+      globalThis.fetch = deps.fetchImpl;
+      try {
+        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+        const state = serverRunState(bundle as never)!;
+        const run = await runSceneRunOnServer(bundle as never, state, {
+          ...deps,
+          checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+          jobStatus: async (promptId: string) =>
+            promptId === 'job-1'
+              ? { promptId, status: 'error' as const, statusMessage, comfyUrl: COMFY }
+              : {
+                  promptId,
+                  status: 'completed' as const,
+                  comfyUrl: COMFY,
+                  images: [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+                },
+        } as never);
+        assert.equal(run?.state, 'paused', statusMessage);
+        assert.equal(run?.outcomes?.s1, 'failed');
+        assert.match(run?.stopReason ?? '', /^Kitchen’s take failed \(.+\) — the run stopped there\.$/);
+        // Kitchen's one take, and Window's queued ahead before it failed — Kitchen never again.
+        const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+        assert.equal(stills.length, 2, statusMessage);
+        assert.equal(run?.attempts?.s1 ?? 1, 1);
+      } finally {
+        globalThis.fetch = original;
+      }
+    }
+  });
+
   it('ComfyUI hung under a take: the run pauses in minutes and says so, the take still in flight', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, queued } = await harness();
@@ -2014,7 +2051,7 @@ describe('a covered moment cut from its wide on a server run (Cover this moment)
         },
       } as never);
       assert.equal(run?.state, 'done');
-      assert.deepEqual(asked, [{ masterUrl: '/wide.png', cut: { who: 'lead', shot: 'head' } }]);
+      assert.deepEqual(asked, [{ masterUrl: '/wide.png', cut: { who: 'lead', shot: 'head' }, shot: 'Window' }]);
       assert.equal(queued.length, 0, 'no still rendered');
       const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
       const kept = s2.takes.find(take => take.id === s2.keptTakeId);
