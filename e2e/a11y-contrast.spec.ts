@@ -727,3 +727,77 @@ test('Short phase strip on a phone: reachable and scrollable from the keyboard',
   await page.setViewportSize(DESK);
   await expect(strip).not.toHaveAttribute('tabindex', '0');
 });
+
+// The clickable rule's tokens (docs/ui-clickables.md, line 10 and Choice): the focus ring is at
+// least 3:1 against the page and card backgrounds, and a picked Choice value's border at least
+// 3:1 against its track and against its own raised fill, in both themes and on Cut's dark
+// surround (WCAG 1.4.11, non-text contrast).
+for (const theme of THEMES) {
+  test(`clickable tokens: focus ring and picked-value border at 3:1 or more (${theme})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(DESK);
+    await openDemo(page, `/day?character=${NORA}`, theme);
+    const pairs = await page.evaluate(() => {
+      const rgba = (value: string): number[] => {
+        const m = value.match(/rgba?\(([^)]+)\)/);
+        if (!m) throw new Error(`not a colour: ${value}`);
+        const parts = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+        return [parts[0], parts[1], parts[2], parts[3] ?? 1];
+      };
+      const resolve = (host: Element, prop: string, token: string, under?: number[]): number[] => {
+        const probe = document.createElement('span');
+        probe.style.setProperty(prop, `var(${token})`);
+        host.appendChild(probe);
+        const [r, g, b, a] = rgba(getComputedStyle(probe).getPropertyValue(prop));
+        probe.remove();
+        if (a >= 1 || !under) return [r, g, b];
+        return [r, g, b].map((c, i) => c * a + under[i] * (1 - a));
+      };
+      const lum = ([r, g, b]: number[]) => {
+        const f = (c: number) => {
+          const s = c / 255;
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const ratio = (x: number[], y: number[]) => {
+        const [a, b] = [lum(x), lum(y)].sort((p, q) => q - p);
+        return Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100;
+      };
+      const out: Array<{ where: string; what: string; ratio: number }> = [];
+      const surround = document.createElement('div');
+      surround.className = 'cut-surround';
+      document.body.appendChild(surround);
+      for (const [where, host] of [
+        ['page', document.body],
+        ['Cut surround', surround],
+      ] as const) {
+        // Cut's surround is drawn on its own dark --bg-muted, not the page's --bg-base.
+        const base = resolve(host, 'color', where === 'page' ? '--bg-base' : '--bg-muted');
+        const card = resolve(host, 'color', '--bg-elevated', base);
+        const ring = resolve(host, 'color', '--focus-ring');
+        const track = resolve(host, 'color', '--pick-track');
+        const raised = resolve(host, 'color', '--pick-raised');
+        const border = resolve(host, 'color', '--pick-border');
+        out.push({ where, what: 'focus ring on the page', ratio: ratio(ring, base) });
+        out.push({ where, what: 'focus ring on a card', ratio: ratio(ring, card) });
+        out.push({ where, what: 'focus ring on a picked value', ratio: ratio(ring, raised) });
+        if (where === 'page') {
+          out.push({ where, what: 'picked border on the track', ratio: ratio(border, track) });
+          out.push({ where, what: 'picked border on its fill', ratio: ratio(border, raised) });
+        }
+      }
+      surround.remove();
+      return out;
+    });
+    const low = pairs.filter(pair => pair.ratio < 3).map(pair => `${pair.where}: ${pair.what} ${pair.ratio}:1`);
+    expect(low, JSON.stringify(pairs)).toEqual([]);
+    // The tokens exist (an unset var would resolve to the default colour and could pass by luck).
+    const set = await page.evaluate(() =>
+      ['--focus-ring', '--pick-track', '--pick-raised', '--pick-border'].filter(
+        name => !getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+      )
+    );
+    expect(set, 'tokens missing').toEqual([]);
+  });
+}
