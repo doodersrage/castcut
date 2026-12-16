@@ -60,7 +60,7 @@ import {
 
 import { fetchClothingSelectOptions } from '@/lib/wardrobe/clothing-catalog-client';
 
-import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
+import { loadComfyGallery, type ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import { clothedOnlyHandOffNote, resolveAdultNudePlateQueueModel } from '@/lib/queue/tool-model';
 
 import {
@@ -417,6 +417,11 @@ export type DayTakeSteps = {
   getCharacter: typeof getCharacter;
   locations: typeof loadLocations;
   poseLibrary: typeof loadPoseLibrary;
+  /**
+   * The gallery a Cast's kept pictures are read from (the partner's Outfit Keep): a run's
+   * bundle's keepers (page.gallery). Unset: this browser's gallery.
+   */
+  plateGallery?: () => ComfyGalleryEntry[];
   /** A picture put in ComfyUI's inputs (the pose guide). */
   upload: (file: File, model?: string) => Promise<{ filename?: string } | null | undefined>;
   imageSize: typeof probeImage1Size;
@@ -1975,7 +1980,8 @@ export async function runDayTake(
     ) {
       const partnerKeep = resolveDayPlate({
         character: partnerCharacter,
-        gallery: loadComfyGallery(),
+        // A run's take reads the bundle's keepers (this process has no gallery store: B10).
+        gallery: steps.plateGallery?.() ?? loadComfyGallery(),
       });
       let partnerBody: { filename?: string; imageUrl?: string } | null =
         partnerKeep?.source === 'keeper' ? partnerKeep : null;

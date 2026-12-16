@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parseScript } from './parse';
+import { parseScript, scriptSceneLabel } from './parse';
 
 const SCRIPT = `Title: The Rooftop
 Author: Rae Ortiz
@@ -223,5 +223,12 @@ describe('a direction inside the words (live Short, 2026-11-19)', () => {
       scene.elements.find(element => element.kind === 'dialogue')!.text,
       'I need... You know what I need. Thanks, love.'
     );
+  });
+});
+
+describe('scriptSceneLabel', () => {
+  it('names a scene by its heading, or Scene N without one (docs/glossary.md; it said Beat N)', () => {
+    assert.equal(scriptSceneLabel({ heading: 'INT. KITCHEN - MORNING' }, 0), 'INT. KITCHEN - MORNING');
+    assert.equal(scriptSceneLabel({ heading: '' }, 2), 'Scene 3');
   });
 });

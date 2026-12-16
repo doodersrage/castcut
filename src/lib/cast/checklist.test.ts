@@ -54,6 +54,12 @@ describe('castChecklist', () => {
     );
   });
 
+  it('names the Character bible tab by its glossary name (was "Bible")', () => {
+    const bible = castChecklist(NOTHING).items.find(item => item.id === 'bible');
+    assert.equal(bible?.label, 'Character bible written');
+    assert.equal(bible?.action, 'Character bible');
+  });
+
   it('links each step to its tab or page for this Cast', () => {
     const list = castChecklist({ ...NOTHING, characterId: 'char a' });
     const target = (id: string) => list.items.find(item => item.id === id)?.target;

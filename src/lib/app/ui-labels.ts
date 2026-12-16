@@ -34,6 +34,8 @@ export const UI_LABELS = {
   bestEnginePerPose: 'Pick the best engine per pose',
   /** Settings' Overview tab (settings/nav.ts). */
   settingsOverviewTab: 'Overview',
+  /** Cast home's tab for who a Cast member is (CharacterHomeSections; was "Bible"). */
+  castBibleTab: 'Character bible',
   /** The checks' readiness list on that tab (PlayChecksReadinessRows; was "Play checks"). */
   checksSection: 'Checks',
 };
