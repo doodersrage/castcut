@@ -23,6 +23,7 @@ import {
   normalizeQueueQualityProfile,
   type QueueQualityProfile,
 } from '../queue/quality-profile';
+import { runCheckLlmNote } from './run-check-llm-server';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -1586,6 +1587,13 @@ export async function runSceneRunOnServer(
   }
   // It re-reads each Scene as saved (3b): What it did leaves your kept take's clip to it.
   if (deps.savedScenes && !runOf()!.readsSaved) setRun({ ...runOf()!, readsSaved: true });
+  // A hosted LLM picked in Settings: its checks asked the server's LLM (run-check-llm-server.ts).
+  // Said once in What it did — the provider's name only.
+  const checkLlmNote = runCheckLlmNote(bundle.queue?.shared);
+  if (checkLlmNote && !(runOf()!.planNotes ?? []).includes(checkLlmNote)) {
+    const latest = runOf()!;
+    setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), checkLlmNote] });
+  }
   // How every line is said, asked before the first take: ComfyUI is idle now, so the LLM has
   // room; asked per clip mid-run, its load failed beside ComfyUI's models (2026-12-06).
   if (deps.prepareDeliveries && !state.deliveries) {
