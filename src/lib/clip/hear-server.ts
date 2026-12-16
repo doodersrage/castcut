@@ -207,7 +207,7 @@ export async function hearClip(input: {
   if (!uploaded) return { heard: false, wrong: false, why: 'its clip couldn’t be sent to ComfyUI' };
   const transcript = await transcribeInComfy(baseUrl, uploaded.name);
   if (transcript === null) {
-    return { heard: false, wrong: false, why: 'Whisper gave nothing back' };
+    return { heard: false, wrong: false, why: 'Whisper gave nothing usable back' };
   }
   return {
     heard: true,
@@ -267,7 +267,9 @@ async function hearSoundOnlyClip(
       }).catch(() => null);
       if (!uploaded) return { unheard: 'its clip couldn’t be sent to ComfyUI' };
       const transcript = await transcribeInComfy(baseUrl, uploaded.name);
-      return transcript === null ? { unheard: 'Whisper gave nothing back' } : { heard: transcript };
+      return transcript === null
+        ? { unheard: 'Whisper gave nothing usable back' }
+        : { heard: transcript };
     },
   });
   return soundLineClipHearing(hearing);

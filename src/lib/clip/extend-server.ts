@@ -1096,7 +1096,7 @@ export type PartHearing = { heard: string } | { unheard: string };
  * What a rendered part (a local MP4) says, transcribed on ComfyUI by CastcutTranscribe; why not
  * when the node is missing or the hearing fails.
  */
-async function hearPart(baseUrl: string, file: string): Promise<PartHearing> {
+export async function hearPart(baseUrl: string, file: string): Promise<PartHearing> {
   const transcriber = await checkComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]);
   if (transcriber.state !== 'found') {
     // Unknown (ComfyUI slow or down) is "couldn't be heard" too — never a pass (#294).
@@ -1110,7 +1110,9 @@ async function hearPart(baseUrl: string, file: string): Promise<PartHearing> {
   }).catch(() => null);
   if (!uploaded) return { unheard: 'its part couldn’t be sent to ComfyUI' };
   const transcript = await transcribeInComfy(baseUrl, uploaded.name);
-  return transcript === null ? { unheard: 'Whisper gave nothing back' } : { heard: transcript };
+  return transcript === null
+    ? { unheard: 'Whisper gave nothing usable back' }
+    : { heard: transcript };
 }
 
 /** A part's hearing: heard wrong or not; `unheard` (why) when it couldn't be heard at all. */
