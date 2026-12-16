@@ -44,6 +44,7 @@ import { bringBackSetAsideDayPatch, dayEpisodeSnapshot } from '@/lib/day/episode
 import { dayPosterSubtitle, loadPlaySeriesStore, nextDayFilmTitleCard } from '@/lib/play/series';
 import { runDayAnimate } from '@/hooks/day-planner/day-animate-run';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { pushAppToast } from '@/lib/app/toast';
 import {
   assembleAndStampFilm,
   downloadFilmBlob,
@@ -1085,14 +1086,30 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     stillsRef.current = patch.stills ?? [];
     updateToolSettings(patch);
   }, [stillsRef, toolSettings, updateToolSettings]);
+  // The set-aside short as it is now, for an Undo that runs after later renders.
+  const setAsideDayRef = useRef(toolSettings.setAsideDay);
+  useEffect(() => {
+    setAsideDayRef.current = toolSettings.setAsideDay;
+  }, [toolSettings.setAsideDay]);
   // "Keep this one" lets go of the short set aside: at once, with Undo (the delete rule).
   const dismissSetAsideDay = useCallback(() => {
     const aside = toolSettings.setAsideDay;
     if (!aside) return;
     const stills = aside.stills?.filter(still => still.status === 'completed').length ?? 0;
     void loseWithUndo({
-      act: () => updateToolSettings({ setAsideDay: undefined }),
-      undo: () => updateToolSettings({ setAsideDay: aside }),
+      act: () => {
+        setAsideDayRef.current = undefined;
+        updateToolSettings({ setAsideDay: undefined });
+      },
+      undo: () => {
+        // Another short set aside since takes its place: don't overwrite it.
+        if (setAsideDayRef.current && setAsideDayRef.current !== aside) {
+          pushAppToast({ text: 'A newer short was set aside since — nothing put back' });
+          return;
+        }
+        setAsideDayRef.current = aside;
+        updateToolSettings({ setAsideDay: aside });
+      },
       text: 'Let go of the short you had',
       ask: letGoSetAsideQuestion(stills),
     });

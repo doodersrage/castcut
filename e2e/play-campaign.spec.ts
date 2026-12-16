@@ -1010,6 +1010,10 @@ test("day end pose: pick another still as the clip's last frame, warn on framing
   await expect(endPose.getByTestId('day-end-pose-repose')).toBeEnabled();
   await endPose.getByTestId('day-end-pose-clear').click();
   await expect(endPose.getByTestId('day-end-pose-preview')).toHaveCount(0);
+  // Clear can be put back (the delete rule): its notice's Undo links the end pose again.
+  await expect(page.getByTestId('system-tray').getByText('Cleared the end pose')).toBeVisible();
+  await page.getByTestId('system-tray').getByRole('button', { name: 'Undo' }).click();
+  await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
 });
 
 async function seedStoryMidFlow(

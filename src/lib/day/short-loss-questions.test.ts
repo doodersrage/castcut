@@ -3,7 +3,10 @@ import { describe, it } from 'node:test';
 import { lossQuestion } from '@/lib/app/loss-question';
 import {
   backToBeatQuestion,
+  CLEAR_END_POSE_QUESTION,
   CLEAR_SKETCH_QUESTION,
+  CLEARED_END_POSE_NOTICE,
+  letGoWaitingEpisodeQuestion,
   forgetWriterEditsQuestion,
   letGoSetAsideQuestion,
   newOutlineQuestion,
@@ -32,10 +35,14 @@ describe('Short: the question before a step that loses work names what and how m
     assert.equal(newOutlineQuestion(0), null);
   });
 
-  it('Taking out a scene names it and counts the written scenes from it on', () => {
+  it('Taking out a scene names it and the written scenes it loses, by number', () => {
     assert.equal(
       title(takeOutSceneQuestion(1, 'The diner', 4)),
-      'Take out scene 2 “The diner” and the 3 scenes written from it on?'
+      'Take out scene 2 “The diner” and lose the writing of scenes 2 to 4 (3 scenes)?'
+    );
+    assert.equal(
+      title(takeOutSceneQuestion(3, '', 4)),
+      'Take out scene 4 and lose the writing of scene 4?'
     );
     assert.equal(title(takeOutSceneQuestion(4, '', 2)), 'Take out scene 5?');
   });
@@ -48,5 +55,17 @@ describe('Short: the question before a step that loses work names what and how m
   it('Keep this one and sketch Clear name what goes (asked only when notices are off)', () => {
     assert.equal(title(letGoSetAsideQuestion(6)), 'Let go of the short you had (6 stills)?');
     assert.equal(title(CLEAR_SKETCH_QUESTION), 'Clear your drawing?');
+  });
+
+  it('Don’t make it on a waiting autopilot names the episode it drops', () => {
+    const q = letGoWaitingEpisodeQuestion('The diner');
+    assert.equal(title(q), 'Let go of the episode “The diner” (it isn’t kept as a script)?');
+    assert.equal(q.kept, 'Nothing was rendered.');
+    assert.equal(q.confirmLabel, 'Let it go');
+  });
+
+  it('Clearing the end pose asks only when notices are off, and says what it did', () => {
+    assert.equal(title(CLEAR_END_POSE_QUESTION), 'Clear the end pose?');
+    assert.equal(CLEARED_END_POSE_NOTICE, 'Cleared the end pose');
   });
 });
