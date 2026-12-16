@@ -61,25 +61,31 @@ export function readNamespaceStorage<T>(
   return readKv<T>(scope, namespace);
 }
 
+/** What a namespace write did that its caller may report (a Gallery push only, for now). */
+export type NamespaceWriteResult = {
+  /** Gallery rows refused because the server has deleted their id (sqlite/gallery.ts). */
+  refusedDeleted?: number;
+};
+
 export function writeNamespaceStorage(
   namespace: StorageNamespace,
   data: unknown,
   userId?: string | null
-): void {
+): NamespaceWriteResult {
   const owner = userId?.trim() || '';
   const scope = kvScopeForUser(userId);
   if (namespace === 'comfy-gallery') {
-    upsertGalleryEntries(owner, data);
-    return;
+    return { refusedDeleted: upsertGalleryEntries(owner, data).refusedDeleted };
   }
   if (namespace === 'gallery-deleted-ids') {
     const before = new Set(readGalleryDeletedIds(owner));
     writeGalleryDeletedIds(owner, data);
     const deleted = readGalleryDeletedIds(owner).filter(id => !before.has(id));
     if (deleted.length > 0) removeDeletedEntryMediaSoon(userId, deleted);
-    return;
+    return {};
   }
   writeKv(scope, namespace, data);
+  return {};
 }
 
 export function countNamespaceGallery(userId?: string | null): number {
