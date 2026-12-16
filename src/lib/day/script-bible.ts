@@ -21,6 +21,12 @@ export type ScriptBible = {
 };
 
 export const BIBLE_PEOPLE_MAX = 1200;
+
+/** The bible panel's title and its people field's label (ScriptBibleFields), named in notes. */
+export const SCRIPT_BIBLE_TITLE = 'Story bible';
+export const SCRIPT_BIBLE_TITLE_HINT = 'what the writer reads before every scene';
+export const BIBLE_PEOPLE_LABEL = 'The people';
+export const BIBLE_PEOPLE_LABEL_HINT = 'who they are, how they talk';
 /**
  * How much of the writer's drafted people is read before they are fitted into BIBLE_PEOPLE_MAX
  * whole line by whole line (bibleAfterDraft): a draft cut at 1,200 here lost its last people
@@ -288,32 +294,46 @@ export function scriptPeopleFromCast(
   return { people: clean(people, BIBLE_PEOPLE_MAX), shortened };
 }
 
+/** "A", "A and B", "A, B and C". */
+function andList(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
 /**
- * What the script says when its copy of the people was shortened or someone was left out to fit
- * the 1,200-character people text; '' when neither. Nobody is dropped without being named here
- * (writer test review, 2026-12-16): each shortened person with what went, and how many of the
- * writer's people didn't fit, by name.
+ * What the writer sheet says when the script's copy of the people was shortened, or some of the
+ * writer's people were left out, to fit the people text (BIBLE_PEOPLE_MAX, 1,200 characters —
+ * not said on screen); '' when neither. Up to two sentences, each only when it applies (reviewer's
+ * wording, 2026-12-16). Nobody is left out without being named or counted here.
  */
 export function scriptPeopleShortenedNote(
   shortened: ReadonlyArray<{ name: string; cut: readonly BiblePersonCut[] }>,
-  /** The writer's people that didn't fit (withDraftedPeople `left`). */
+  /** How many of the writer's people didn't fit (withDraftedPeople `left`). */
   left = 0,
-  /** Their names, as far as the draft gives them (withDraftedPeople `leftNames`). */
-  leftNames: readonly string[] = []
+  /** Their names, each once (withDraftedPeople `leftNames`). */
+  leftNames: readonly string[] = [],
+  /** How many of them gave no name (withDraftedPeople `leftUnnamed`). */
+  leftUnnamed = 0
 ): string {
-  if (!shortened.length && left <= 0) return '';
-  const named = leftNames.filter(Boolean);
-  const parts = [
-    ...shortened.map(entry => `${entry.name} (${entry.cut.join(', ')})`),
-    ...(left > 0
-      ? [
-          `${left} of the writer’s people left out, no room within ${BIBLE_PEOPLE_MAX.toLocaleString('en-US')} characters${
-            named.length ? `: ${named.join(', ')}` : ''
-          }`,
-        ]
-      : []),
-  ];
-  return `To fit the writer, this script’s copy of the people is shortened: ${parts.join('; ')}. The Cast is unchanged.`;
+  const sentences: string[] = [];
+  if (shortened.length) {
+    const who = andList(shortened.map(entry => `${entry.name} (${entry.cut.join(', ')})`));
+    sentences.push(
+      `To fit, this script’s ${SCRIPT_BIBLE_TITLE} holds less about ${who}. ${
+        shortened.length === 1 ? 'Their Cast page is unchanged.' : 'Their Cast pages are unchanged.'
+      }`
+    );
+  }
+  if (left > 0) {
+    const names = leftNames.filter(Boolean);
+    const listed = names.length
+      ? `: ${names.join(', ')}${leftUnnamed > 0 ? ` and ${leftUnnamed} more` : ''}`
+      : '';
+    sentences.push(
+      `The writer suggested ${left} more ${left === 1 ? 'person' : 'people'}, but the ${SCRIPT_BIBLE_TITLE} had no room${listed}. To add them, shorten “${BIBLE_PEOPLE_LABEL}” in the ${SCRIPT_BIBLE_TITLE}.`
+    );
+  }
+  return sentences.join(' ');
 }
 
 /**
@@ -337,7 +357,14 @@ export function withDraftedPeople(
   castPeople: string,
   castNames: readonly string[],
   draft: string
-): { people: string; added: number; saidNone: boolean; left: number; leftNames: string[] } {
+): {
+  people: string;
+  added: number;
+  saidNone: boolean;
+  left: number;
+  leftNames: string[];
+  leftUnnamed: number;
+} {
   const names = castNames.map(name => name.trim().toLowerCase()).filter(Boolean);
   const startsWithCast = (line: string) => {
     const lower = line.replace(/^[\s*•\-–—\d.)]+/, '').toLowerCase();
@@ -355,37 +382,51 @@ export function withDraftedPeople(
   let people = castPeople.trim();
   let added = 0;
   let left = 0;
+  let leftUnnamed = 0;
   const leftNames: string[] = [];
-  for (const line of lines.filter(line => !isNone(line) && !startsWithCast(line))) {
+  const personLines = lines.filter(
+    line => !isNone(line) && !startsWithCast(line) && !isDraftHeading(line)
+  );
+  for (const line of personLines) {
     const next = people ? `${people}\n${line}` : line;
     if (next.length > BIBLE_PEOPLE_MAX) {
       left += 1;
       const name = draftedPersonName(line);
-      if (name) leftNames.push(name);
+      if (!name) leftUnnamed += 1;
+      else if (!leftNames.some(entry => entry.toLowerCase() === name.toLowerCase())) {
+        leftNames.push(name);
+      }
       continue;
     }
     people = next;
     added += 1;
   }
-  return { people, added, saidNone, left, leftNames };
+  return { people, added, saidNone, left, leftNames, leftUnnamed };
+}
+
+/** A heading in the draft ("People:", "**Others:**"): not a person, never kept or counted. */
+function isDraftHeading(line: string): boolean {
+  return /^[\s*•#\-–—]*[^:]{1,40}:[\s*]*$/.test(line);
 }
 
 /**
  * Who a drafted people line is about, for saying they were left out: its first words before a
- * bracket, dash, colon or comma ("- Mr. Andersson (an old man …" → "Mr. Andersson"), at most
- * 40 characters; '' when there is none.
+ * bracket, a colon, a comma, a semicolon, an en or em dash (with or without spaces) or a hyphen
+ * with spaces ("Mary-Jane" stays whole) — "- Mr. Andersson (an old man …" → "Mr. Andersson".
+ * At most 5 words, then "…"; '' when there is none.
  */
 export function draftedPersonName(line: string): string {
   const text = line
-    .replace(/^[\s*•\-–—\d.)]+/, '')
+    .replace(/^[\s*•\-–—\d.)#]+/, '')
     .replace(/\*\*/g, '')
     .trim();
   const name = text
-    .split(/\s*(?:\(|\s[-–—]\s|:|,|;)/)[0]!
+    .split(/\s*(?:\(|[–—]|\s-\s|:|,|;)/)[0]!
     .trim()
     .replace(/[.\s]+$/, '');
   if (!name) return '';
-  return name.length <= 40 ? name : `${name.slice(0, 39).replace(/\s+\S*$/, '')}…`;
+  const words = name.split(/\s+/);
+  return words.length <= 5 ? name : `${words.slice(0, 5).join(' ')}…`;
 }
 
 /** What a scene's note adds: what it made true (appended), what is unresolved now (replaced). */
@@ -516,7 +557,13 @@ export function bibleAfterDraft(input: {
   castNames: readonly string[];
   draft: { people?: string; open?: string } | null;
   failed: unknown | null;
-}): { bible: ScriptBible; failed: unknown | null; left: number; leftNames: string[] } {
+}): {
+  bible: ScriptBible;
+  failed: unknown | null;
+  left: number;
+  leftNames: string[];
+  leftUnnamed: number;
+} {
   const people = input.draft?.people?.trim() ?? '';
   const open = input.draft?.open?.trim() ?? '';
   const merged = input.series
@@ -535,5 +582,6 @@ export function bibleAfterDraft(input: {
     failed: input.failed ?? (answered ? null : new Error('empty reply')),
     left: (merged ?? fitted)?.left ?? 0,
     leftNames: (merged ?? fitted)?.leftNames ?? [],
+    leftUnnamed: (merged ?? fitted)?.leftUnnamed ?? 0,
   };
 }

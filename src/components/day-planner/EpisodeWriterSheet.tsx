@@ -236,7 +236,12 @@ export default function EpisodeWriterSheet({
       setBible(after.bible);
       // Whoever was shortened or left out to fit is named (a series' next episode too).
       setShortenedNote(
-        scriptPeopleShortenedNote(castPeople?.shortened ?? [], after.left, after.leftNames)
+        scriptPeopleShortenedNote(
+          castPeople?.shortened ?? [],
+          after.left,
+          after.leftNames,
+          after.leftUnnamed
+        )
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not write the outline.');

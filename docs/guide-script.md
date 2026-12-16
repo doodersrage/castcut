@@ -119,9 +119,11 @@ characters, built once when the script starts: the lead about 450, everyone else
 the rest (at least 60 each). When it doesn't all fit, each person's history goes first, then
 would never, then wants, each whole (nothing is cut mid-word); personality and how they talk last; past that, the people
 furthest down keep their name and what they are to the lead. Nobody is left out, only the script's
-copy is shortened, and the sheet says whose (*To fit the writer, this script's copy of the people is
-shortened: …*); the Cast is never changed. The writer's draft then adds lines only for people who
-are not Cast (a series' next episode starts from the episode before's people, as before). With the
+copy is shortened, and the sheet says whose (*To fit, this script's Story bible holds less about …*);
+the Cast is never changed. The writer's draft then adds lines only for people who are not Cast (a
+series' next episode starts from the episode before's people, as before), each whole; anyone who
+doesn't fit is named under the bible (*The writer suggested 2 more people, but the Story bible had
+no room: …*), and shortening "The people" makes room for them. With the
 LLM off, the Cast's lines are the people. The bible is shown under the outline to read and change
 before the scenes are written, and
 grown after each scene — what it made true is added, the open threads updated. Every scene is

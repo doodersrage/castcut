@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { episodeCastAbout, episodeCastRelation } from './episode-cast';
@@ -12,6 +13,8 @@ import {
   withDraftedPeople,
   scriptPeopleFromCast,
   scriptPeopleShortenedNote,
+  SCRIPT_BIBLE_TITLE,
+  BIBLE_PEOPLE_LABEL,
   draftedPersonName,
   parseBibleDraft,
 } from './script-bible';
@@ -246,8 +249,41 @@ describe('the story bible’s start: the Characters, within the budget', () => {
     assert.equal(scriptPeopleShortenedNote([]), '');
     assert.equal(
       scriptPeopleShortenedNote([{ name: 'Ivo', cut: ['history', 'wants'] }]),
-      'To fit the writer, this script’s copy of the people is shortened: Ivo (history, wants). The Cast is unchanged.'
+      'To fit, this script’s Story bible holds less about Ivo (history, wants). Their Cast page is unchanged.'
     );
+    assert.equal(
+      scriptPeopleShortenedNote([
+        { name: 'Ana', cut: ['history', 'wants'] },
+        { name: 'Ben', cut: ['how they talk'] },
+      ]),
+      'To fit, this script’s Story bible holds less about Ana (history, wants) and Ben (how they talk). Their Cast pages are unchanged.'
+    );
+    assert.equal(
+      scriptPeopleShortenedNote([
+        { name: 'Ana', cut: ['history'] },
+        { name: 'Ben', cut: ['wants'] },
+        { name: 'Cy', cut: ['about'] },
+      ]),
+      'To fit, this script’s Story bible holds less about Ana (history), Ben (wants) and Cy (about). Their Cast pages are unchanged.'
+    );
+  });
+
+  // Review 2026-12-16: the note names the panel and the field by the words on screen, from the same
+  // constants ScriptBibleFields shows; renaming either on screen changes the note with it.
+  it('the note names the Story bible and its people field by the labels on screen', () => {
+    const fields = readFileSync(
+      new URL('../../components/day-planner/ScriptBibleFields.tsx', import.meta.url),
+      'utf8'
+    );
+    assert.equal(SCRIPT_BIBLE_TITLE, 'Story bible');
+    assert.equal(BIBLE_PEOPLE_LABEL, 'The people');
+    assert.match(fields, /\{SCRIPT_BIBLE_TITLE\} — \{SCRIPT_BIBLE_TITLE_HINT\}/);
+    assert.match(fields, /\{BIBLE_PEOPLE_LABEL\} — \{BIBLE_PEOPLE_LABEL_HINT\}/);
+    assert.doesNotMatch(fields, />\s*(Story bible|The people) —/, 'no second copy of either label');
+    const note = scriptPeopleShortenedNote([{ name: 'Ivo', cut: ['history'] }], 1, ['Sara']);
+    assert.ok(note.includes(`this script’s ${SCRIPT_BIBLE_TITLE} holds less`));
+    assert.ok(note.includes(`shorten “${BIBLE_PEOPLE_LABEL}” in the ${SCRIPT_BIBLE_TITLE}.`));
+    assert.doesNotMatch(note, /\d,\d{3}|characters/, 'no character count on screen');
   });
 });
 
@@ -315,11 +351,15 @@ describe('the bible after the LLM’s draft', () => {
     assert.deepEqual(after.leftNames, ['The harbour master']);
     assert.equal(
       scriptPeopleShortenedNote([{ name: 'Ivo', cut: ['history'] }], after.left, after.leftNames),
-      'To fit the writer, this script’s copy of the people is shortened: Ivo (history); 1 of the writer’s people left out, no room within 1,200 characters: The harbour master. The Cast is unchanged.'
+      'To fit, this script’s Story bible holds less about Ivo (history). Their Cast page is unchanged. The writer suggested 1 more person, but the Story bible had no room: The harbour master. To add them, shorten “The people” in the Story bible.'
     );
     assert.equal(
-      scriptPeopleShortenedNote([], 2),
-      'To fit the writer, this script’s copy of the people is shortened: 2 of the writer’s people left out, no room within 1,200 characters. The Cast is unchanged.'
+      scriptPeopleShortenedNote([], 2, ['Mr. Andersson', 'Sara']),
+      'The writer suggested 2 more people, but the Story bible had no room: Mr. Andersson, Sara. To add them, shorten “The people” in the Story bible.'
+    );
+    assert.equal(
+      scriptPeopleShortenedNote([], 2, ['Mr. Andersson'], 1),
+      'The writer suggested 2 more people, but the Story bible had no room: Mr. Andersson and 1 more. To add them, shorten “The people” in the Story bible.'
     );
   });
 
@@ -354,7 +394,53 @@ describe('the bible after the LLM’s draft', () => {
     assert.equal(after.leftNames.length, after.left);
     const note = scriptPeopleShortenedNote([], after.left, after.leftNames);
     for (const name of after.leftNames) assert.ok(note.includes(name), name);
-    assert.match(note, new RegExp(`${after.left} of the writer’s people left out, no room within 1,200 characters: `));
+    assert.match(note, new RegExp(`The writer suggested ${after.left} more people, but the Story bible had no room: `));
+  });
+
+  // Review 2026-12-16, draftedPersonName edge cases, one each.
+  it('a name: an en or em dash splits with or without spaces; a hyphen only with spaces', () => {
+    assert.equal(draftedPersonName('Sara—her neighbour'), 'Sara');
+    assert.equal(draftedPersonName('Sara–her neighbour'), 'Sara');
+    assert.equal(draftedPersonName('Mary-Jane, the cook'), 'Mary-Jane');
+    assert.equal(draftedPersonName('Mary-Jane - the cook'), 'Mary-Jane');
+  });
+
+  it('a name: a long line with no separator gives its first 5 words and “…”', () => {
+    assert.equal(
+      draftedPersonName('A tall quiet fisherman who never speaks to anyone at the harbour'),
+      'A tall quiet fisherman who…'
+    );
+    assert.equal(draftedPersonName('The old harbour master Jonas'), 'The old harbour master Jonas');
+  });
+
+  it('a heading line is not a person: not kept, not counted as added or left out', () => {
+    const full = 'Mara. ' + 'x'.repeat(1192);
+    const drafted = withDraftedPeople(full, ['Mara'], 'People:\n**Others:**\n- Sam: a neighbour');
+    assert.equal(drafted.added, 0);
+    assert.equal(drafted.left, 1);
+    assert.deepEqual(drafted.leftNames, ['Sam']);
+    const roomy = withDraftedPeople('Mara.', ['Mara'], 'People:\n**Others:**\n- Sam: a neighbour');
+    assert.equal(roomy.people, 'Mara.\n- Sam: a neighbour');
+    assert.equal(roomy.added, 1);
+  });
+
+  it('a line that gives no name is still counted, shown as “and N more”', () => {
+    const full = 'Mara. ' + 'x'.repeat(1192);
+    const drafted = withDraftedPeople(full, ['Mara'], '- Sara: a cook\n- (a stranger)');
+    assert.equal(drafted.left, 2);
+    assert.deepEqual(drafted.leftNames, ['Sara']);
+    assert.equal(drafted.leftUnnamed, 1);
+    assert.match(
+      scriptPeopleShortenedNote([], drafted.left, drafted.leftNames, drafted.leftUnnamed),
+      /suggested 2 more people, but the Story bible had no room: Sara and 1 more\./
+    );
+  });
+
+  it('a name given twice is listed once', () => {
+    const full = 'Mara. ' + 'x'.repeat(1192);
+    const drafted = withDraftedPeople(full, ['Mara'], '- Sara: a cook\n- Sara (again)\n- Tom: a boy');
+    assert.equal(drafted.left, 3);
+    assert.deepEqual(drafted.leftNames, ['Sara', 'Tom']);
   });
 
   it('a series’ next episode: its people fitted whole line by whole line, and whoever is left out named', () => {
