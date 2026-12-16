@@ -186,7 +186,7 @@ test('Make it 30 s without H3’s reference model: the talking parts’ made-up 
   page,
 }) => {
   const voiceFallback =
-    'The longer clip’s talking parts are in voices MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.';
+    'The added parts speak in a voice MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.';
   let polls = 0;
   await page.route('**/api/clip/extend**', async route => {
     const request = route.request();

@@ -171,18 +171,26 @@ export type H3ReferenceGaps = { nodes: string[]; files: string[] };
  * the files download under Settings → ComfyUI → Models → Get models (ui-labels.ts). '' with
  * nothing missing.
  */
-export function extendVoiceFallbackNote(gaps: H3ReferenceGaps): string {
+export function extendVoiceFallbackNote(
+  gaps: H3ReferenceGaps,
+  { partner = false }: { partner?: boolean } = {}
+): string {
   const nodes = gaps.nodes.map(node => node.trim()).filter(Boolean);
   const files = gaps.files.map(file => file.trim()).filter(Boolean);
-  const said =
-    'The longer clip’s talking parts are in voices MiniMax-H3 made up, not the kept voice';
+  if (!nodes.length && !files.length) return '';
+  // Both people speak: both voices made up (#426 review).
+  const said = partner
+    ? 'The added parts speak in voices MiniMax-H3 made up, not their kept voices'
+    : 'The added parts speak in a voice MiniMax-H3 made up, not the kept voice';
+  const nodesSaid = `MiniMax-H3’s voice-reference node${nodes.length === 1 ? '' : 's'} (${nodes.join(', ')})`;
+  const filesSaid = `reference model files (${files.join(', ')})`;
+  if (nodes.length && files.length) {
+    return `${said}: this ComfyUI doesn’t have ${nodesSaid} or its ${filesSaid}. Update ComfyUI and get the files under ${getModelsPath()}, then make it longer again.`;
+  }
   if (nodes.length) {
-    return `${said}: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node${nodes.length === 1 ? '' : 's'} (${nodes.join(', ')}). Update ComfyUI, then make it longer again.`;
+    return `${said}: this ComfyUI doesn’t have ${nodesSaid}. Update ComfyUI, then make it longer again.`;
   }
-  if (files.length) {
-    return `${said}: this ComfyUI doesn’t have MiniMax-H3’s reference model (${files.join(', ')}). Get it under ${getModelsPath()}, then make it longer again.`;
-  }
-  return '';
+  return `${said}: this ComfyUI doesn’t have MiniMax-H3’s ${filesSaid}. Get them under ${getModelsPath()}, then make it longer again.`;
 }
 
 /**

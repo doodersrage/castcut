@@ -245,10 +245,36 @@ describe('Make longer checks H3’s reference model before a talking part uses i
     for (const [setup, gaps] of cases) {
       const comfy = await standIn(setup);
       try {
-        assert.deepEqual(await h3ReferenceModelGaps(comfy.base), gaps, JSON.stringify(setup.nodes));
+        assert.deepEqual(
+          await h3ReferenceModelGaps(comfy.base, { guide: true }),
+          gaps,
+          JSON.stringify(setup.nodes)
+        );
       } finally {
         await comfy.close();
       }
+    }
+  });
+
+  it('the Cast pictures need no guide node: reference node and files there, guide missing → ready (#426)', async () => {
+    const { h3ReferenceModelGaps, h3ReferenceModelState } = await import('./extend-server');
+    const { H3_REF_FILES } = await import('../engine/h3-renderer');
+    const comfy = await standIn({
+      nodes: ['MiniMaxH3ReferenceToVideo'],
+      unets: [H3_REF_FILES.transformer],
+      loras: [H3_REF_FILES.turboLora],
+    });
+    try {
+      // The pictures' graph (withH3References) pins no frames: ready without the guide node.
+      assert.equal(await h3ReferenceModelState(comfy.base), 'ready');
+      assert.deepEqual(await h3ReferenceModelGaps(comfy.base, { guide: false }), {
+        nodes: [],
+        files: [],
+      });
+      // A voice anchor or a two-person part pins its frames with it: missing.
+      assert.equal(await h3ReferenceModelState(comfy.base, { guide: true }), 'missing');
+    } finally {
+      await comfy.close();
     }
   });
 
@@ -256,7 +282,7 @@ describe('Make longer checks H3’s reference model before a talking part uses i
     const { h3ReferenceModelGaps } = await import('./extend-server');
     const comfy = await standIn({ nodes: [], down: true });
     try {
-      await assert.rejects(() => h3ReferenceModelGaps(comfy.base));
+      await assert.rejects(() => h3ReferenceModelGaps(comfy.base, { guide: true }));
     } finally {
       await comfy.close();
     }
@@ -265,7 +291,7 @@ describe('Make longer checks H3’s reference model before a talking part uses i
   it('the job’s notice says it; the journal leaves it out (live answer only)', async () => {
     const { extendJobNotice, storedExtendJob } = await import('./extend-server');
     const voiceFallback =
-      'The longer clip’s talking parts are in voices MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.';
+      'The added parts speak in a voice MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.';
     const job: ClipExtendJob = {
       id: 'j',
       status: 'completed',

@@ -822,7 +822,8 @@ async function duoFacePictures(
   baseUrl: string,
   framePath: string
 ): Promise<{ pictures: Array<{ image: string; shows: string }>; look: string } | null> {
-  if (!(await h3ReferenceModelReady(baseUrl))) return null;
+  // Its parts pin their frames with the guide node (withH3Speakers).
+  if (!(await h3ReferenceModelReady(baseUrl, { guide: true }))) return null;
   const sharp = (await import('sharp')).default;
   const frame = await fs.readFile(/* turbopackIgnore: true */ framePath);
   const staged = await uploadComfyInputContent({
@@ -942,12 +943,16 @@ const DUO_LOOK_VIDEO =
   'shows how the two people and the place really look: their skin, hair and light — every frame keeps exactly that look and fine detail, natural skin, never waxy, painted or grainy.';
 
 /**
- * What this ComfyUI lacks of H3's reference model (#418): its node and the guide node that pins
- * its frames — the first clip's queue needs both too (h3RefModelReady) — and its transformer and
- * turbo LoRA. Both lists empty: ready. Throws when ComfyUI couldn't be asked (unreachable, an
+ * What this ComfyUI lacks of H3's reference model (#418): its node, its transformer and turbo LoRA
+ * — and, with `guide`, the guide node that pins a part's frames, which only the graphs built by
+ * withH3VoiceAnchor and the two-person parts (withH3Speakers) use; the Cast pictures don't
+ * (#426 review). Both lists empty: ready. Throws when ComfyUI couldn't be asked (unreachable, an
  * unreadable answer), so that isn't read as "not installed" (2026-12-09, #294).
  */
-export async function h3ReferenceModelGaps(baseUrl: string): Promise<H3ReferenceGaps> {
+export async function h3ReferenceModelGaps(
+  baseUrl: string,
+  { guide }: { guide: boolean }
+): Promise<H3ReferenceGaps> {
   const ask = async (loader: string) => {
     const response = await fetch(`${baseUrl}/object_info/${loader}`, {
       signal: AbortSignal.timeout(8000),
@@ -959,7 +964,7 @@ export async function h3ReferenceModelGaps(baseUrl: string): Promise<H3Reference
   // ComfyUI answered: a node it can't find is not installed. Asked fresh; a lookup ComfyUI didn't
   // answer throws, like the reads above — never "not installed" (#294).
   const nodes: string[] = [];
-  for (const node of [H3_REF_NODE, H3_GUIDE_NODE]) {
+  for (const node of guide ? [H3_REF_NODE, H3_GUIDE_NODE] : [H3_REF_NODE]) {
     const check = await checkComfyNode(baseUrl, [node], { fresh: true });
     if (check.state === 'unknown') throw new Error(check.why);
     if (!foundComfyNode(check)) nodes.push(node);
@@ -982,17 +987,25 @@ export async function h3ReferenceModelGaps(baseUrl: string): Promise<H3Reference
 }
 
 /**
- * Whether this ComfyUI has H3's reference model (both nodes, transformer and turbo LoRA): 'ready',
- * 'missing' — or it throws when ComfyUI couldn't be asked.
+ * Whether this ComfyUI has H3's reference model (its node, transformer and turbo LoRA; with
+ * `guide`, the guide node too): 'ready', 'missing' — or it throws when ComfyUI couldn't be asked.
  */
-async function h3ReferenceModelState(baseUrl: string): Promise<'ready' | 'missing'> {
-  const gaps = await h3ReferenceModelGaps(baseUrl);
+export async function h3ReferenceModelState(
+  baseUrl: string,
+  { guide = false }: { guide?: boolean } = {}
+): Promise<'ready' | 'missing'> {
+  const gaps = await h3ReferenceModelGaps(baseUrl, { guide });
   return gaps.nodes.length || gaps.files.length ? 'missing' : 'ready';
 }
 
 /** Whether this ComfyUI has H3's reference model; false when it couldn't be asked too. */
-async function h3ReferenceModelReady(baseUrl: string): Promise<boolean> {
-  return (await h3ReferenceModelState(baseUrl).catch(() => 'missing' as const)) === 'ready';
+async function h3ReferenceModelReady(
+  baseUrl: string,
+  options: { guide?: boolean } = {}
+): Promise<boolean> {
+  return (
+    (await h3ReferenceModelState(baseUrl, options).catch(() => 'missing' as const)) === 'ready'
+  );
 }
 
 async function h3ReferencePictures(
@@ -1803,7 +1816,9 @@ export async function extendClip(
     // parts then speak on the plain model, as a first clip does (#393), and the job says why.
     // Couldn't ask ComfyUI: tried as before.
     const talks = Boolean(h3 && input.lines?.some(line => line?.trim()));
-    const voiceGaps = talks ? await h3ReferenceModelGaps(baseUrl).catch(() => null) : null;
+    const voiceGaps = talks
+      ? await h3ReferenceModelGaps(baseUrl, { guide: true }).catch(() => null)
+      : null;
     const voiceModel = !voiceGaps || (!voiceGaps.nodes.length && !voiceGaps.files.length);
     // Said only when a voice would have been kept: the Cast's, the first clip's own, or the first
     // talking part's for the parts after it. A line made only of sounds goes with none (#302).
@@ -1814,7 +1829,11 @@ export async function extendClip(
         input.voiceClip?.trim() || input.voiceSample?.trim() || firstSpeaks || spoken.length > 1
       );
     const voiceFallback =
-      voiceGaps && !voiceModel && voiceKept ? extendVoiceFallbackNote(voiceGaps) : '';
+      voiceGaps && !voiceModel && voiceKept
+        ? extendVoiceFallbackNote(voiceGaps, {
+            partner: Boolean(input.speakers?.includes('partner')),
+          })
+        : '';
     let voiceAnchor: VoiceAnchor | null =
       h3 && voiceModel && input.lines?.some(line => line?.trim())
         ? (input.voiceClip?.trim()
