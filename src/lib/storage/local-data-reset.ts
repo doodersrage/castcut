@@ -15,12 +15,13 @@ import { COMFY_WORKFLOW_PRESETS_KEY } from '../comfyui/workflow-presets';
 import { USER_TEMPLATES_KEY } from '../user/templates';
 import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
 import { withSuppressedDurableSyncPush } from './browser-storage';
+import { markLocalResetPullFirst } from './reset-pull-first';
 
 /**
  * Settings → Data → "Reset local data": clears this browser only. Nothing reaches the server: no
  * Gallery deletion records (they deleted the server's entries and media), and no push of the
  * cleared copies (they replaced the server's settings, Film progress and ComfyUI settings). The
- * page stops pushing until it has pulled again, so the next start pulls the server's copy first.
+ * page stops pushing until it has pulled again, and the next start takes the server's copy first.
  */
 export function clearAllLocalPromptData(): void {
   if (typeof window === 'undefined') {
@@ -30,6 +31,8 @@ export function clearAllLocalPromptData(): void {
   // First, so that no push started from here on (a write below, the page-exit flush) sends the
   // cleared copies: every push waits for a pull from the server.
   markSettingsNotSyncedWithServer();
+  // And the next start takes the server's copy before it pushes anything (reset-pull-first.ts).
+  markLocalResetPullFirst();
   withSuppressedDurableSyncPush(() => {
     saveLocationBlocklist([]);
     saveSettingsCache({ shared: DEFAULT_SHARED_SETTINGS, tools: {} });

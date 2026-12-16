@@ -133,5 +133,8 @@ describe('Reset local data sends nothing to the server', () => {
       { deletionsRecorded: [], storagePosts: [] },
       'no deletion is recorded and nothing is posted to /api/storage'
     );
+    // The next start takes the server's copy first (reset-pull-first.ts).
+    const { isLocalResetPullFirst } = await import('./reset-pull-first');
+    assert.equal(isLocalResetPullFirst(), true, 'the next start pulls first');
   });
 });

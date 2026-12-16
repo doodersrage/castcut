@@ -9,6 +9,7 @@ import {
   withStoragePullMemo,
 } from './sync';
 import { withLocalWritesPreserved } from './browser-storage';
+import { clearLocalResetPullFirst, isLocalResetPullFirst } from './reset-pull-first';
 import { initAppDb } from '../app/db-init';
 import { loadSettingsCache, saveSettingsCache, type SettingsCache } from '../settings/cache';
 import {
@@ -378,13 +379,18 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     .catch(() => null);
   if (!(health as { storage?: { enabled?: boolean } } | null)?.storage?.enabled) {
     // No server copy to wait for (health unreachable leaves pushes gated as before).
-    if (health) markSettingsSyncedWithServer();
+    if (health) {
+      markSettingsSyncedWithServer();
+      clearLocalResetPullFirst();
+    }
     return { synced: [], conflicts: [], skipped: true };
   }
 
   const history = loadPromptHistoryStore();
   const gallery = loadComfyGallery();
-  if (history.length === 0 && gallery.length === 0) {
+  // After "Reset local data" this browser's copies are defaults, not edits: the server's copy is
+  // taken as on an empty browser (reset-pull-first.ts), even if a Gallery pull came in first.
+  if ((history.length === 0 && gallery.length === 0) || isLocalResetPullFirst()) {
     const synced: StorageNamespace[] = [];
     const settingsBeforePull = loadSettingsCache();
     const serverDeleted = await pullNamespaceFromServer<string[] | { ids?: string[] }>(
@@ -453,6 +459,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     }
     if (settingsPull.ok && extrasPull.ok) {
       markSettingsSyncedWithServer();
+      clearLocalResetPullFirst();
       if (keptLocalEdits > 0) {
         scheduleAutoPushStorage();
       }
