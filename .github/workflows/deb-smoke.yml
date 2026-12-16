@@ -67,7 +67,11 @@ jobs:
           echo "::error::No .deb on release ${TAG}."
           exit 1
 
+      # The official ubuntu:24.04 image from the public ECR mirror: Docker Hub pulls failed on the
+      # runners on 2026-12-16 ("authentication required - incorrect username or password").
       - name: Smoke test
+        env:
+          DEB_SMOKE_IMAGE: public.ecr.aws/docker/library/ubuntu:24.04
         run: |
           set -euo pipefail
           shopt -s nullglob
