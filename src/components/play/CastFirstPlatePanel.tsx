@@ -22,8 +22,11 @@ import { loadSettingsCache } from '@/lib/settings/cache';
 export default function CastFirstPlatePanel({
   characterId,
   mapHref,
+  solid = true,
 }: {
   characterId: string;
+  /** Plan the short is the page's one solid button (film-main-action.ts). */
+  solid?: boolean;
   /** Desk → phone route mapping on the phone Film page. */
   mapHref?: (href: string) => string;
 }) {
@@ -99,7 +102,7 @@ export default function CastFirstPlatePanel({
         <div className="flex flex-wrap gap-2">
           <ButtonLink
             size="sm"
-            variant="primary"
+            variant={solid ? 'primary' : 'secondary'}
             href={href(`/day?character=${id}`)}
             data-testid="play-campaign-first-plate-day"
           >
