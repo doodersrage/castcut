@@ -1,0 +1,142 @@
+name: Image upgrade
+
+# The image-to-image upgrade test (#108, scripts/image-upgrade-check.sh): the previous release's
+# published image is started on a fresh volume and seeded with a made-up project, then the new
+# image is started on the same volume. A count that went down, a 5xx or an error in either
+# server's log fails it.
+#
+# - Release: the Release workflow calls it after the image is pushed (new_tag = the release).
+# - By hand: Actions → Image upgrade → Run workflow. new_tag empty builds this branch's image.
+# - Pull requests that change the test itself run it against an image built from the branch.
+# Not part of CI's required checks (core, test, e2e-shard-*, e2e).
+
+on:
+  workflow_call:
+    inputs:
+      new_tag:
+        description: The release just published (vX.Y.Z); its image is the new one.
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      new_tag:
+        description: Release to upgrade to (vX.Y.Z). Empty builds this branch's image.
+        type: string
+        default: ''
+      previous_tag:
+        description: Release to upgrade from (vX.Y.Z). Empty uses the release before new_tag (or the newest release).
+        type: string
+        default: ''
+  pull_request:
+    paths:
+      - .github/workflows/image-upgrade.yml
+      - scripts/image-upgrade-check.sh
+      - scripts/upgrade-seed.mjs
+      - scripts/upgrade-check.mjs
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  upgrade:
+    name: Image upgrade (previous release → new)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Which images
+        id: images
+        env:
+          NEW_TAG: ${{ inputs.new_tag }}
+          PREVIOUS_TAG: ${{ inputs.previous_tag }}
+        run: |
+          set -euo pipefail
+          REPO="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for given in "${NEW_TAG:-}" "${PREVIOUS_TAG:-}"; do
+            if [ -n "$given" ] && ! [[ "$given" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Not a release tag: ${given}"
+              exit 1
+            fi
+          done
+          TAGS="$(git ls-remote --tags --refs origin 'v*' | awk '{sub("refs/tags/", "", $2); print $2}' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)"
+          if [ -n "${NEW_TAG:-}" ]; then
+            NEW_TAG="v${NEW_TAG#v}"
+            echo "new=${REPO}:${NEW_TAG#v}" >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            # The newest release below the new one.
+            BEFORE="$(printf '%s\n' "$TAGS" "$NEW_TAG" | sort -Vu | awk -v t="$NEW_TAG" '$0 == t { print prev; exit } { prev = $0 }')"
+          else
+            echo "new=castcut:upgrade-new" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            BEFORE="$(printf '%s\n' "$TAGS" | tail -n 1)"
+          fi
+          if [ -n "${PREVIOUS_TAG:-}" ]; then
+            BEFORE="v${PREVIOUS_TAG#v}"
+          fi
+          if [ -z "$BEFORE" ]; then
+            echo "::error::No earlier release to upgrade from."
+            exit 1
+          fi
+          echo "previous=${REPO}:${BEFORE#v}" >> "$GITHUB_OUTPUT"
+          echo "Upgrade from ${REPO}:${BEFORE#v}"
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.images.outputs.build == 'true'
+
+      - name: Build this branch's image
+        if: steps.images.outputs.build == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: castcut:upgrade-new
+          cache-from: type=gha
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull the images
+        env:
+          PREVIOUS: ${{ steps.images.outputs.previous }}
+          NEW: ${{ steps.images.outputs.new }}
+          BUILD: ${{ steps.images.outputs.build }}
+        run: |
+          set -euo pipefail
+          docker pull "$PREVIOUS"
+          if [ "$BUILD" != "true" ]; then
+            # The release's image can take a moment to show up after its push.
+            for attempt in 1 2 3 4 5; do
+              docker pull "$NEW" && exit 0
+              sleep $((attempt * 15))
+            done
+            echo "::error::Could not pull ${NEW}."
+            exit 1
+          fi
+
+      - name: Upgrade check
+        env:
+          UPGRADE_CHECK_OUT: ${{ runner.temp }}/upgrade-check
+          PREVIOUS: ${{ steps.images.outputs.previous }}
+          NEW: ${{ steps.images.outputs.new }}
+        run: bash scripts/image-upgrade-check.sh "$PREVIOUS" "$NEW"
+
+      # Made-up data only: the counts before and after, and both servers' logs.
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-upgrade-check
+          path: ${{ runner.temp }}/upgrade-check
+          if-no-files-found: ignore
+          retention-days: 14
