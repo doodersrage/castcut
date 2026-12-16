@@ -61,7 +61,10 @@ type PlayCampaignCharacterSectionProps = Pick<
   | 'persistCharacter'
   | 'createCharacter'
   | 'setStatus'
->;
+> & {
+  /** Create is the page's one solid button (film-main-action.ts). */
+  solidCreate?: boolean;
+};
 
 /** The create form's Hair / Face / Body pickers (Basics are laid out above them), in group order. */
 const CREATE_TRAIT_SELECTS = [
@@ -90,6 +93,7 @@ export default function PlayCampaignCharacterSection({
   persistCharacter,
   createCharacter,
   setStatus,
+  solidCreate = true,
 }: PlayCampaignCharacterSectionProps) {
   const intimateEnabled = useNsfwGeneratorEnabled();
   const [draftName, setDraftName] = useState('');
@@ -224,7 +228,7 @@ export default function PlayCampaignCharacterSection({
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
-              variant="primary"
+              variant={solidCreate ? 'primary' : 'secondary'}
               data-testid="play-campaign-create-continue"
               loading={creating}
               disabled={creating}
