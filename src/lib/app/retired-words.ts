@@ -36,6 +36,11 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /\bCut film →/, use: 'Open Cut → (only the encode button on Cut says Cut film)' },
   // App-wide 6, the owner's accepted names (2026-12-11): the Settings list is Checks.
   { pattern: /\bPlay[- ]checks?\b/, use: 'Checks (Settings → Overview → Checks)' },
+  // Cast's tab is the Character bible (was Bible).
+  {
+    pattern: /\*\*Bible\*\*|(?<!Character |Story )\bBible →|→ Bible\b/,
+    use: 'Character bible (the Cast tab)',
+  },
 ];
 
 /**
