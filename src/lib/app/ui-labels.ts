@@ -8,6 +8,8 @@ export const UI_LABELS = {
   settings: 'Settings',
   /** Settings' ComfyUI tab (settings/nav.ts). */
   settingsComfyUiTab: 'ComfyUI',
+  /** That tab's engine section, in Castcut (SettingsInferenceEnginePanel). */
+  engineSection: 'Engine for Generate & Video',
   /** That tab's Models section (SettingsModelAssetsPanel). */
   modelsSection: 'Models',
   /** The Models section's download view (ModelsManager). */

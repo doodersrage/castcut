@@ -17,6 +17,7 @@ import {
 } from '@/lib/engine/settings';
 import { workshopCropToApi } from '@/lib/engine/diffusers-defaults';
 import { formatDiffusersQueueRouting } from '@/lib/engine/diffusers-workflow-support';
+import { comfyOnlyTakeNote } from '@/lib/engine/play-tools';
 import { toastQueueOutcome } from '@/lib/app/toast';
 import { joinQueueStatusNotes } from '@/lib/queue/status-notes';
 import { dispatchWebhook } from '@/lib/settings/webhook-settings';
@@ -34,6 +35,8 @@ type QueueRuntime = Awaited<
 
 export async function postQueueSinglePrompt(input: {
   engineAdapter: ReturnType<typeof import('@/lib/engine').getEngineAdapter>;
+  /** The page's tool (its queue config): Short, Shot, Film, Outfit and Story say they rendered on ComfyUI. */
+  pageTool?: string;
   preparedPrompt: string;
   negativePrompt: string | undefined;
   queueModel: ComfyImageModel;
@@ -132,6 +135,8 @@ export async function postQueueSinglePrompt(input: {
 
     const actualEngineId: EngineId = parseEngineId(queued.engineId) ?? engineAdapter.id;
     if (queued.queueNotes?.length) options?.onQueueNotes?.(queued.queueNotes);
+    // The engine setting isn't ComfyUI, but this page's takes render there (engine/play-tools.ts).
+    const comfyOnly = comfyOnlyTakeNote(input.pageTool, engineSettings.engine);
     const routing = formatDiffusersQueueRouting({
       preferredEngineId: engineAdapter.id,
       actualEngineId,
@@ -147,6 +152,7 @@ export async function postQueueSinglePrompt(input: {
           queueModel !== configModel ? `as ${queueModel}` : null,
           queued.workflowSource ? `workflow: ${queued.workflowSource}` : null,
           routing.statusNote,
+          comfyOnly,
           negativePrompt ? 'with negative' : null,
           ...(queued.queueNotes ?? []),
           options?.identityLock && cloudEngine
@@ -184,9 +190,13 @@ export async function postQueueSinglePrompt(input: {
     setComfyUiJob({
       promptId: queued.promptId,
       status: 'pending',
-      statusMessage: routing.statusNote
-        ? `Submitted to ${engineDisplayName(actualEngineId)} · ${routing.statusNote}`
-        : `Submitted to ${engineDisplayName(actualEngineId)}`,
+      statusMessage: [
+        `Submitted to ${engineDisplayName(actualEngineId)}`,
+        routing.statusNote,
+        comfyOnly,
+      ]
+        .filter(Boolean)
+        .join(' · '),
       comfyUrl: queued.engineUrl,
       engineId: actualEngineId,
     });

@@ -17,6 +17,7 @@ import { getCharacter } from '@/lib/character/os';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import { continueClipActionLabel } from '@/lib/video/clip-mode';
 import { loadEngineSettings } from '@/lib/engine/settings';
+import { engineIdForTool } from '@/lib/engine/play-tools';
 import {
   canRetryRoleplayClip,
   canRetryRoleplayStill,
@@ -436,7 +437,7 @@ export function RoleplayStoryBeatCard({
                 >
                   {continueClipActionLabel({
                     parentUrl: beat.clipUrl,
-                    engine: loadEngineSettings().engine,
+                    engine: engineIdForTool('roleplay', loadEngineSettings().engine),
                   })}
                 </button>
               ) : null}

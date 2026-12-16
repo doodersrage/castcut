@@ -7,6 +7,7 @@ import { lumaEngineAdapter } from './luma-adapter';
 import { runwayEngineAdapter } from './runway-adapter';
 import { geminiEngineAdapter, grokEngineAdapter, openaiEngineAdapter } from './cloud-adapter';
 import type { EngineAdapter, EngineId } from './types';
+import { engineIdForTool } from './play-tools';
 
 export type {
   EngineAdapter,
@@ -119,6 +120,10 @@ export function getEngineAdapterById(id: EngineId | undefined): EngineAdapter {
 }
 
 /** Active inference engine (Comfy-primary; Diffusers / cloud APIs optional). */
-export function getEngineAdapter(): EngineAdapter {
-  return getEngineAdapterById(loadEngineSettings().engine);
+/**
+ * The engine a queue goes to: Settings → Engine, except for the tools that render on ComfyUI only
+ * (play-tools.ts: Short, Shot, Film, Outfit, Story) when `tool` names one.
+ */
+export function getEngineAdapter(tool?: string | null): EngineAdapter {
+  return getEngineAdapterById(engineIdForTool(tool, loadEngineSettings().engine));
 }

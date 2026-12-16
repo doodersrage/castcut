@@ -443,7 +443,7 @@ export async function requeueUpscaleFromGalleryEntry(
           : `Queueing Lanczos upscale${imageCount > 1 ? ` ${imageIndex + 1}/${imageCount}` : ''}…`
     );
 
-    const queued = await getEngineAdapter().postPrompt({
+    const queued = await getEngineAdapter(entry.tool).postPrompt({
       prompt: entry.prompt.trim() || 'upscale',
       negativePrompt: entry.negativePrompt,
       model,
@@ -614,7 +614,7 @@ export async function requeueMoireCleanFromGalleryEntry(
       : 'Queueing moiré clean (Final: soft blur only)…'
   );
 
-  const queued = await getEngineAdapter().postPrompt({
+  const queued = await getEngineAdapter(entry.tool).postPrompt({
     prompt: entry.prompt.trim() || 'moire clean',
     negativePrompt: entry.negativePrompt,
     model,
@@ -1006,7 +1006,7 @@ export async function requeueFaceDetailFromGalleryEntry(
     workflowFileId ? `Queueing library face-detail workflow…` : 'Queueing auto FaceDetailer graph…'
   );
 
-  const queued = await getEngineAdapter().postPrompt({
+  const queued = await getEngineAdapter(entry.tool).postPrompt({
     prompt: entry.prompt.trim() || 'face detail',
     negativePrompt: entry.negativePrompt,
     model,
@@ -1657,7 +1657,7 @@ export async function requeueComfyJob(input: RequeueComfyJobInput): Promise<Requ
         }
     : comfyRuntime;
 
-  const queued = await getEngineAdapter().postPrompt({
+  const queued = await getEngineAdapter(input.tool).postPrompt({
     prompt: input.prompt.trim(),
     negativePrompt,
     model,

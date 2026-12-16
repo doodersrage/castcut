@@ -449,7 +449,8 @@ export const PAGE_TAKE_STEPS: DayTakeSteps = {
   getCharacter,
   locations: loadLocations,
   poseLibrary: loadPoseLibrary,
-  upload: (file, model) => resolveQueueInputImage({ file, filename: file.name, model }),
+  upload: (file, model) =>
+    resolveQueueInputImage({ file, filename: file.name, model, tool: TOOL_ID }),
   imageSize: probeImage1Size,
   checkStillReferences,
   nodeTypes: fetchComfyObjectInfoNodeTypesCached,

@@ -74,7 +74,7 @@ export function usePromptResultComfyUiPreviewTracker(config: PromptResultActions
   const trackComfyUiJob = useCallback(
     (input: TrackComfyUiJobInput, showPreview = true) => {
       const generation = previewGenerationRef.current;
-      const engineId = input.engineId ?? getEngineAdapter().id;
+      const engineId = input.engineId ?? getEngineAdapter(input.tool ?? config.tool).id;
       const galleryEntry = registerComfyGalleryJob({
         promptId: input.promptId,
         prompt: input.prompt,
