@@ -5594,7 +5594,7 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTestId('day-intimate-playful').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('day-intimate-playful').first()).toHaveAttribute(
-    'aria-pressed',
+    'aria-checked',
     'true'
   );
 });
