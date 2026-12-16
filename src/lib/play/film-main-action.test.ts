@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { filmMainAction, filmRenderBusy, type FilmMainActionInput } from './film-main-action';
+import {
+  filmMainAction,
+  filmRenderBusy,
+  firstPlateSolid,
+  type FilmMainActionInput,
+} from './film-main-action';
 
 const midFilm: FilmMainActionInput = {
   hasCast: true,
@@ -68,5 +73,19 @@ describe('a render for the film going', () => {
       assert.equal(filmRenderBusy({ stills: [{ status: 'completed', clipStatus: status }] }), true);
     }
     assert.equal(filmRenderBusy({ stills: [], runningJobs: 1 }), true);
+  });
+});
+
+describe("the first-plate panel's Plan the short", () => {
+  it('solid once the plate is there, failed, or not asked for', () => {
+    assert.equal(firstPlateSolid({ picked: true, plateUrl: '/p.png', status: null }), true);
+    assert.equal(firstPlateSolid({ picked: true, plateUrl: '/p.png', status: 'rendering' }), true);
+    assert.equal(firstPlateSolid({ picked: true, plateUrl: '', status: 'failed' }), true);
+    assert.equal(firstPlateSolid({ picked: true, plateUrl: '', status: null }), true);
+  });
+  it('outlined while the plate is queueing or rendering, and when not the pick', () => {
+    assert.equal(firstPlateSolid({ picked: true, plateUrl: '', status: 'queueing' }), false);
+    assert.equal(firstPlateSolid({ picked: true, plateUrl: null, status: 'rendering' }), false);
+    assert.equal(firstPlateSolid({ picked: false, plateUrl: '/p.png', status: null }), false);
   });
 });

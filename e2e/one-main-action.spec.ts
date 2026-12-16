@@ -517,6 +517,34 @@ const FILM: State[] = [
     },
   },
   {
+    // Create a Cast with no photo: its first plate is queued on Film. While it is queueing or
+    // rendering (the ComfyUI requests held here), Plan the short is outlined and nothing is solid.
+    name: 'the first plate rendering: none',
+    settings: noActiveCast,
+    campaign: null,
+    noCast: true,
+    query: 'new=1',
+    before: async page => {
+      await page.route('**/api/comfyui/**', async route => {
+        await new Promise(resolve => setTimeout(resolve, 600_000));
+        await route.abort().catch(() => undefined);
+      });
+    },
+    act: async page => {
+      const name = page.getByTestId('play-campaign-create-name');
+      await expect(async () => {
+        await name.fill('Test lead');
+        await expect(name).toHaveValue('Test lead');
+        await page.getByTestId('play-campaign-create-continue').click();
+        await expect(page.getByTestId('play-campaign-first-plate')).toBeVisible({
+          timeout: 5_000,
+        });
+      }).toPass({ timeout: 45_000 });
+    },
+    shows: 'play-campaign-first-plate-day',
+    solid: { desk: null, phone: null },
+  },
+  {
     name: 'a Short still rendering: none',
     settings: () =>
       demo(tools => {

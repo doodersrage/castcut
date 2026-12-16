@@ -7,7 +7,8 @@
  * - No Cast and no film yet: Make a starter film; with Characters' "New character" (?new=1),
  *   the create form's Create instead.
  * - The Cast just created: its first-plate panel's own button (Plan the short), as Short's
- *   first-cut card has its own.
+ *   first-cut card has its own — once its plate is there or could not be queued; while the plate
+ *   is queueing or rendering nothing is solid (firstPlateSolid).
  * - Mid-film: the Continue card's button (the next step's label).
  * - A Cast and no saved film: Start at Short, or Open Cut when the Short already has its stills.
  * - Film complete: the next step's button there — Cut another short once the film was
@@ -73,4 +74,18 @@ export function filmRenderBusy(input: {
 }): boolean {
   if ((input.runningJobs ?? 0) > 0) return true;
   return (input.stills ?? []).some(still => live(still.status) || live(still.clipStatus));
+}
+
+/**
+ * The first-plate panel's Plan the short is drawn solid only when the panel is the pick and its
+ * plate is not being made: the plate is there, it failed to queue, or none was asked for. While
+ * it is queueing or rendering it is outlined, and nothing on the page is solid.
+ */
+export function firstPlateSolid(input: {
+  picked: boolean;
+  plateUrl?: string | null;
+  status: 'queueing' | 'rendering' | 'failed' | null;
+}): boolean {
+  if (!input.picked) return false;
+  return Boolean(input.plateUrl) || input.status === 'failed' || input.status === null;
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { firstPlateSolid } from '@/lib/play/film-main-action';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ButtonLink } from '@/components/ui/Button';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
@@ -102,7 +103,7 @@ export default function CastFirstPlatePanel({
         <div className="flex flex-wrap gap-2">
           <ButtonLink
             size="sm"
-            variant={solid ? 'primary' : 'secondary'}
+            variant={firstPlateSolid({ picked: solid, plateUrl, status }) ? 'primary' : 'secondary'}
             href={href(`/day?character=${id}`)}
             data-testid="play-campaign-first-plate-day"
           >
