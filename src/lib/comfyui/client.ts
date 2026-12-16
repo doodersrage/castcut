@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { workflowNotFoundNote } from './workflow-not-found';
 import {
   clampQwenImage21MultiReferenceCfg,
   convertQwenEditWorkflowToImage21,
@@ -1063,10 +1064,15 @@ export async function queuePromptToComfyUi(
             objectInfo?.nodeTypes
           )
         : null;
+    // The user's mapped or picked workflow wasn't found: the system workflow stood in (B5).
+    const missingWorkflow = runtime?.workflowNotFound?.trim();
+    const leadNotes = [
+      handOffNote,
+      h3VoiceNote,
+      missingWorkflow ? workflowNotFoundNote(runtime?.workflowNotFoundName) : null,
+    ].filter((note): note is string => Boolean(note));
     const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
-      const all = [handOffNote, h3VoiceNote, ...notes].filter((note): note is string =>
-        Boolean(note)
-      );
+      const all = [...leadNotes, ...notes];
       return all.length > 0 ? { queueNotes: all } : {};
     };
     if (activePromptBody.prompt && typeof activePromptBody.prompt === 'object') {

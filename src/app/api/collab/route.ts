@@ -71,6 +71,9 @@ function draftForPage(draft: CollabRoomState['draft']): CollabDraftPayload | nul
   }
 }
 
+/** Presence beats in a row whose room read failed before the stream is closed (#358). */
+const ROOM_READ_FAILURES_BEFORE_CLOSE = 3;
+
 const PAGE_EVENTS = new Set(['hello', 'presence', 'draft', 'ping']);
 
 /** GET SSE stream — presence snapshots every few seconds + draft pushes. */
@@ -110,6 +113,7 @@ export async function GET(request: Request) {
       // Listen first, then send the room as it is: a draft posted while the room is read still
       // arrives (at worst twice, which the page shows once).
       let stopped = false;
+      let loggedReadFailure = false;
       let timer: ReturnType<typeof setInterval> | undefined = undefined;
       const unsubscribe = subscribeCollabRoom(roomKey, send);
       // Set up before the room is read: a page gone by then, or a read that fails, leaves nothing.
@@ -149,9 +153,31 @@ export async function GET(request: Request) {
         send('draft', room.draft);
       }
 
+      // The stream's own 4 s presence beat (#358). A room read that fails is logged once for
+      // this stream and the beat goes on (the ping still goes); a room still unreadable after
+      // ROOM_READ_FAILURES_BEFORE_CLOSE beats in a row closes this stream cleanly. Before, the
+      // rejection went unhandled.
+      let readFailures = 0;
       timer = setInterval(async () => {
-        const current = await getCollabRoom(roomKey);
-        send('presence', { peers: pruneStalePeers(current.peers) });
+        try {
+          const current = await getCollabRoom(roomKey);
+          readFailures = 0;
+          send('presence', { peers: pruneStalePeers(current.peers) });
+        } catch (error) {
+          readFailures += 1;
+          if (!loggedReadFailure) {
+            loggedReadFailure = true;
+            console.warn(
+              `[collab] a room couldn’t be read for the presence beat: ${
+                error instanceof Error ? error.message : String(error)
+              }`
+            );
+          }
+          if (readFailures >= ROOM_READ_FAILURES_BEFORE_CLOSE) {
+            stop();
+            return;
+          }
+        }
         send('ping', { at: Date.now() });
       }, 4000);
     },

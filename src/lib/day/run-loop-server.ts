@@ -77,6 +77,11 @@ function alsoLoadedOf(result: unknown): string[] {
   return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
 }
 import type { DaySlotStill } from './planner';
+import {
+  isWorkflowNotFoundCountLine,
+  workflowNotFoundCountLine,
+  workflowNotFoundName,
+} from '../comfyui/workflow-not-found';
 import { recordSlotDecision, type SlotQualityLedger } from '../play/slot-quality';
 import {
   nextRunStep,
@@ -741,7 +746,39 @@ export async function runSceneRunOnServer(
     const base = state.sentShots[scene.id];
     if (base) rememberSent(scene, base);
   }
+  // Takes that went out on the system workflow because the user's wasn't found (B5): counted
+  // once per job, said in What it did (the take says it too).
+  const missingWorkflowJobs = new Map<string, Set<string>>();
+  const countMissingWorkflow = (takes: RunPatch['takes']) => {
+    let changed = false;
+    for (const take of takes ?? []) {
+      for (const note of take.queueNotes ?? []) {
+        const name = workflowNotFoundName(note);
+        if (name === null || !take.promptId) continue;
+        const jobs = missingWorkflowJobs.get(name) ?? new Set<string>();
+        if (!jobs.has(take.promptId)) {
+          jobs.add(take.promptId);
+          missingWorkflowJobs.set(name, jobs);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) return;
+    const latest = runOf();
+    if (!latest) return;
+    const lines = [...missingWorkflowJobs].map(([name, jobs]) =>
+      workflowNotFoundCountLine(name, jobs.size)
+    );
+    setRun({
+      ...latest,
+      planNotes: [
+        ...(latest.planNotes ?? []).filter(line => !isWorkflowNotFoundCountLine(line)),
+        ...lines,
+      ],
+    });
+  };
   const emit = (extra: Omit<RunPatch, 'run' | 'sceneBase'> = {}) => {
+    countMissingWorkflow(extra.takes);
     const run = runOf();
     if (!run) return;
     // The Scene with the shot the page had of it from the run: the page keeps its own edit since.
