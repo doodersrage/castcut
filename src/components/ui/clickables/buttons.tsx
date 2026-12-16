@@ -272,7 +272,9 @@ export function dangerRunner(deps: DangerDeps): (step: DangerStep) => Promise<vo
     try {
       await go(step);
     } catch (error) {
-      deps.showError(error instanceof Error && error.message ? error.message : 'That didn’t work.');
+      deps.showError(
+        error instanceof Error && error.message ? error.message : 'Something went wrong.'
+      );
     } finally {
       pending = false;
     }

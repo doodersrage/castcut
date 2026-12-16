@@ -247,6 +247,13 @@ describe('clickables: DangerAction (dangerRunner)', () => {
       confirm: null,
     });
     assert.ok(log.includes('error The pack is in use.'));
+    await run({
+      onClick: () => {
+        throw 'no message';
+      },
+      confirm: null,
+    });
+    assert.ok(log.includes('error Something went wrong.'));
   });
 });
 

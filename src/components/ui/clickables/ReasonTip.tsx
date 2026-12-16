@@ -31,8 +31,8 @@ export function placeReasonTip(
  *
  * The tip is a manual popover in the top layer, placed from the control's box and kept inside the
  * viewport, so a scrolling row, an overflow-hidden card or a screen edge can't clip it. Hover and
- * keyboard focus show it; a tap (touch or pen) toggles it; a tap anywhere else, or Escape, closes
- * it.
+ * keyboard focus show it; a tap (touch or pen) toggles it; a tap anywhere else closes it, and
+ * Escape closes it however it was opened.
  */
 export function ReasonTip({
   id,
@@ -82,12 +82,14 @@ export function ReasonTip({
       if (tipRef.current?.matches(':popover-open')) place();
     };
     const onOutside = (event: Event) => {
-      if (!why.current.tap) return;
       if (event instanceof KeyboardEvent) {
-        if (event.key !== 'Escape') return;
-      } else if (wrapRef.current?.contains(event.target as Node)) {
+        // Escape closes it however it was opened, until the next pointer enter or focus.
+        if (event.key !== 'Escape' || !tipRef.current?.matches(':popover-open')) return;
+        why.current = { hover: false, focus: false, tap: false };
+        update();
         return;
       }
+      if (!why.current.tap || wrapRef.current?.contains(event.target as Node)) return;
       why.current.tap = false;
       update();
     };
