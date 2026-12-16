@@ -17,6 +17,11 @@ export type SyncStatus = {
   };
   /** A push is scheduled (changes not on the server yet). */
   pending?: boolean;
+  /**
+   * When this page's startup pull from the server failed: it pushes nothing until a pull succeeds
+   * (#402), so changes stay in this browser. Per page, like `pending`.
+   */
+  pullFailedAt?: number;
 };
 
 const STORAGE_KEY = 'comfy-prompt-sync-status-v1';
@@ -30,8 +35,9 @@ function load(): SyncStatus {
     const raw = typeof window === 'undefined' ? null : window.localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? (JSON.parse(raw) as SyncStatus) : null;
     if (parsed && typeof parsed === 'object') {
-      // A push scheduled by a page that has since closed is not waiting any more.
-      status = { ...parsed, pending: false };
+      // A push scheduled by a page that has since closed is not waiting any more, and that
+      // page's failed pull is not this page's.
+      status = { ...parsed, pending: false, pullFailedAt: undefined };
     }
   } catch {
     // Unreadable storage: start empty.
@@ -91,6 +97,12 @@ export function noteSyncPull(ok: boolean, now = Date.now()): void {
   update(current => ({ ...current, lastPullAt: now }));
 }
 
+/** This page's startup pull from the server: done, or failed (nothing is pushed then). */
+export function noteStartupPull(ok: boolean, now = Date.now()): void {
+  if (ok ? load().pullFailedAt === undefined : load().pullFailedAt !== undefined) return;
+  update(current => ({ ...current, pullFailedAt: ok ? undefined : now }));
+}
+
 export function noteSyncPending(pending: boolean): void {
   if (Boolean(load().pending) === pending) return;
   update(current => ({ ...current, pending }));
@@ -138,6 +150,12 @@ export function describeSyncStatus(
   current: SyncStatus,
   now = Date.now()
 ): { text: string; tone: 'ok' | 'waiting' | 'error' | 'none' } {
+  if (current.pullFailedAt !== undefined) {
+    return {
+      tone: 'error',
+      text: `Couldn't load the server's copy ${ago(current.pullFailedAt, now)}, so nothing from this browser is sent to it. Changes stay in this browser; reload the page to try again.`,
+    };
+  }
   if (current.failed?.unreadable?.length) {
     const what = [
       ...new Set(current.failed.unreadable.map(name => NAMESPACE_LABELS[name] ?? name)),

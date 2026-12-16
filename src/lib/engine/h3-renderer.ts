@@ -677,6 +677,47 @@ function h3Time(seconds: number): string {
   return `00:${seconds.toFixed(3).padStart(6, '0')}`;
 }
 
+/**
+ * Words a delivery label may have (issue #281). The owner heard one-word labels change the read on
+ * 6 of 6 pairs (2026-12-15, voice engine off) and none was spoken; 2–3 word labels are untested,
+ * and the hearing check misses one or two extra spoken words. Widen only after a GPU check.
+ */
+export const DELIVERY_LABEL_MAX_WORDS = 1;
+/** And characters. */
+export const DELIVERY_LABEL_MAX_CHARS = 32;
+
+/** A label that reads as a sentence, not a delivery ("She says it quietly"). */
+const DELIVERY_LABEL_SENTENCE = /\b(?:i|you|he|she|we|they|says|said|say)\b/i;
+
+/**
+ * The LLM's delivery for a line ("whispering, close to tears") as the label after the line in an
+ * H3 prompt (`Delivery: whispering.`, {@link h3VoiceLinePrompt}), or null when it doesn't make
+ * one: its first clause only, with no markup, quote or bracket characters, and skipped — never
+ * shortened — when longer than {@link DELIVERY_LABEL_MAX_WORDS} words or
+ * {@link DELIVERY_LABEL_MAX_CHARS} characters, or a sentence. Also cleans the queue param, which
+ * comes from the page.
+ */
+export function deliveryLabel(note: unknown): string | null {
+  if (typeof note !== 'string') return null;
+  let text = note
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    // Markup ("</d>", "[English]", "<Audio 1>") ends the clause: nothing in it is a delivery.
+    .replace(/<[^>]*>?|\[[^\]]*\]?|\{[^}]*\}?/g, ',')
+    .replace(/[<>[\]{}"“”`\\]/g, '')
+    .replace(/(^|\s)['‘’]+|['‘’]+(?=\s|$)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(?:delivery|tone)\s*:\s*/i, '');
+  const clause = text.search(/[,;:(—–.!?]| - /);
+  if (clause >= 0) text = text.slice(0, clause);
+  text = text.replace(/[\s.,;:!?'‘’-]+$/, '').trim();
+  if (!/\p{L}/u.test(text)) return null;
+  if (text.length > DELIVERY_LABEL_MAX_CHARS) return null;
+  if (text.split(/\s+/).length > DELIVERY_LABEL_MAX_WORDS) return null;
+  if (DELIVERY_LABEL_SENTENCE.test(text)) return null;
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 /** Seconds a line takes to say: 2.5 words a second, or 4 characters of a script without spaces. */
 function h3LineSeconds(line: string): number {
   const unspaced = line.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g)?.length ?? 0;
@@ -696,14 +737,20 @@ function h3LineSeconds(line: string): number {
  *
  * `noVoice`: no recording is sent (a line made only of sounds, {@link withH3VoiceLine}), so no
  * section or phrase names <Audio 1>.
+ *
+ * `delivery` (issue #281): how the line is said, as ` Delivery: whispering.` right after `</d>`
+ * ({@link deliveryLabel}). Live, voice engine off, one-word labels: the owner heard the read change
+ * on 6 of 6 before/after pairs, and none said the label. Never with `noVoice`: the sound is its own
+ * delivery.
  */
 export function h3VoiceLinePrompt(
   source: string,
   who: 'She' | 'He' = 'She',
   frames: number = H3_MIN_FRAMES,
-  options: { noVoice?: boolean } = {}
+  options: { noVoice?: boolean; delivery?: string } = {}
 ): string | null {
   const noVoice = options.noVoice === true;
+  const label = noVoice ? null : deliveryLabel(options.delivery);
   // The timeline says what the long clip's tail did.
   const prompt = source.replace(H3_LONG_TALK_TAIL, '').replace(/ {2,}/g, ' ').trim();
   const quoted = prompt.match(SAID_LINE);
@@ -720,10 +767,15 @@ export function h3VoiceLinePrompt(
   const head = named ? before.slice(0, named.index) : before;
   const noun = named?.[1] ?? (who === 'He' ? 'man' : 'woman');
   const at = !head.trim() || /[.!?]\s*$/.test(head) ? 'At' : 'at';
-  const rest = prompt
+  const after = prompt
     .slice(quoted.index + quoted[0].length)
     .replace(/^ to them\b/, '')
     .trim();
+  // After the label a dash ("— her lips move …") would hang: a sentence of its own.
+  const rest =
+    label && /^[—–-]\s*/.test(after)
+      ? after.replace(/^[—–-]\s*(.)/, (_, first: string) => first.toUpperCase())
+      : after;
   // At the end at least ~1.2 s stay quiet: 10–14 word lines still came out whole (12 of 12).
   const clipSeconds = (Number.isFinite(frames) ? frames : H3_MIN_FRAMES) / H3_FPS;
   const end = h3Time(
@@ -741,6 +793,7 @@ export function h3VoiceLinePrompt(
       : `retention_analysis:\n<Audio 1>: reference - the target speaker follows <Audio 1>'s voice timbre and delivery without copying the original signal.`,
     `detailed_description:\n${[
       `[Shot 1] ${head}${at} ${h3Time(0.5)}, the ${noun} (S1) ${how}${noVoice ? '' : ' in the voice referenced from <Audio 1>'}, <d>[${language}] ${line}</d>`,
+      label ? `Delivery: ${label}.` : '',
       rest,
       `The line ends by ${end}. From ${end} to the end of the video, the ${noun}'s lips stay closed in a quiet pause, breathing softly, and only the room tone is heard. ${who} silently keeps looking, lips closed, until the shot ends.`,
     ]
@@ -768,19 +821,27 @@ export function h3VoiceLinePrompt(
  */
 export function withH3VoiceLine(
   source: Workflow,
-  input: { voiceSound?: string; voiceAudio?: string; clipWords?: string; who?: 'She' | 'He' }
+  input: {
+    voiceSound?: string;
+    voiceAudio?: string;
+    clipWords?: string;
+    who?: 'She' | 'He';
+    /** How the line is said, as a label after it (h3VoiceLinePrompt, issue #281). */
+    delivery?: string;
+  }
 ): Workflow | null {
   const h3 = Object.values(source).find(node => node?.class_type === H3_REQUIRED_NODE);
   const line = String(h3?.inputs?.prompt ?? '').match(SAID_LINE)?.[2] ?? '';
   const noVoice = lineSounds(line) !== null;
-  const graph = withH3VoiceAnchor(source, noVoice ? { noVoice, who: input.who } : input);
+  const { delivery, ...voice } = input;
+  const graph = withH3VoiceAnchor(source, noVoice ? { noVoice, who: input.who } : voice);
   const node = Object.values(graph ?? {}).find(other => other?.class_type === H3_REF_NODE);
   if (!h3 || !node?.inputs) return graph;
   const said = h3VoiceLinePrompt(
     String(h3.inputs?.prompt ?? ''),
     input.who,
     Number(h3.inputs?.length),
-    { noVoice }
+    { noVoice, ...(delivery ? { delivery } : {}) }
   );
   if (said) node.inputs.prompt = said;
   return graph;
@@ -798,6 +859,14 @@ function voiceWordsLine(words: string | undefined, who: 'She' | 'He', audio = 1)
 
 /** The guide node that pins a picture (or a clip with its sound) at a frame of an H3 video. */
 export const H3_GUIDE_NODE = 'MiniMaxH3AddGuide';
+
+/**
+ * Whether a talking clip can go on H3's reference model (a kept voice, a conversation): its node
+ * and the guide node, or the node list isn't known (null: built as if they are, as before).
+ */
+export function h3RefModelReady(nodeTypes: ReadonlySet<string> | null | undefined): boolean {
+  return !nodeTypes || (nodeTypes.has(H3_REF_NODE) && nodeTypes.has(H3_GUIDE_NODE));
+}
 /** Frames of the voice reference clip (H3's 17k+5 grid): ~1.6 s at 24 fps. */
 export const H3_VOICE_CLIP_FRAMES = 39;
 

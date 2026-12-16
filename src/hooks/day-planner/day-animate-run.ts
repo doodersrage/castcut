@@ -10,7 +10,8 @@ import { withCameraMove, type ClipCameraMove } from '@/lib/video/camera-move';
 import { inSpokenLanguage, normalizeDubLanguage } from '@/lib/day/dub';
 import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
 import { pairInShot } from '@/lib/cast/pair-names';
-import { isH3Model } from '@/lib/engine/h3-renderer';
+import { deliveryLabel, h3RefModelReady, isH3Model } from '@/lib/engine/h3-renderer';
+import { lineSounds } from '@/lib/clip/sound-line';
 import { stillWordsSeated } from '@/lib/clip/talking-clip-framing';
 import { clipLineHash } from '@/lib/day/take-made-from';
 import {
@@ -408,6 +409,21 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
   // and says so — the delivery written for the read never reaches the clip (issue #281). A tone
   // set by hand still does, through the prompt's wording.
   const voiceReadFile = typeof voiceRead === 'string' && voiceRead.trim() ? voiceRead : undefined;
+  // Not read, the delivery still reaches the clip (issue #281): a label after the line in an H3
+  // prompt in the kept voice (h3VoiceLinePrompt). Never over a read (it already carries the
+  // delivery, and Cut lays the read over the clip), nor for a sound line or a dubbed one.
+  const lineDelivery =
+    speaking &&
+    !conversation &&
+    isH3Model(videoModel) &&
+    !slot.lineTone &&
+    !voiceReadFile &&
+    !lineSounds(spokenLine) &&
+    !normalizeDubLanguage(slot.lineLanguage) &&
+    // Without H3's reference model the clip goes on the plain model, which never puts it in.
+    h3RefModelReady(await steps.nodeTypes().catch(() => null))
+      ? deliveryLabel(readDelivery)
+      : null;
   const voiceMissed =
     speaking && !conversation && isH3Model(videoModel) && !voiceReadFile
       ? voiceReadNote({
@@ -418,7 +434,8 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
           why:
             (voiceRead && typeof voiceRead === 'object' && voiceRead.notRead.trim()) ||
             VOICE_READ_NOTHING,
-          ...(readDelivery ? { delivery: readDelivery } : {}),
+          // Sent as the label, it wasn't unused.
+          ...(readDelivery && !lineDelivery ? { delivery: readDelivery } : {}),
         })
       : undefined;
   // A reaction shot (no line): it reacts out loud without words — a laugh — on MiniMax-H3.
@@ -622,6 +639,7 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
                 : {
                     ...castVoiceSampleFor(voiceOf, lookup),
                     ...(voiceReadFile ? { videoVoiceRead: voiceReadFile } : {}),
+                    ...(lineDelivery ? { videoLineDelivery: lineDelivery } : {}),
                     ...(partnerSays ? { videoVoiceWho: partnerWho } : {}),
                   }),
               // Not cropped chest-up: render larger so the small face holds.

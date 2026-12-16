@@ -399,6 +399,8 @@ export async function runComfyUtilityGraph<T>(input: {
   keepResultOnAbort?: boolean;
   /** Internal: this is the run again past ComfyUI's cache (once). */
   uncached?: boolean;
+  /** Told the prompt id once ComfyUI queued it (a Scene run names it to the Queue page). */
+  onQueued?: (promptId: string) => void;
 }): Promise<{ result: T } | { result: undefined; completed: true }> {
   const { baseUrl, label } = input;
   throwIfAbandoned(input.signal, label);
@@ -444,6 +446,7 @@ export async function runComfyUtilityGraph<T>(input: {
   }
   // Whose job this is, and (below) whose its outputs are: the owner rule (comfy-file-owners.ts).
   await noteQueuedComfyJob(promptId, baseUrl);
+  input.onQueued?.(promptId);
   const deadline = Date.now() + (input.timeoutMs ?? 180_000);
   const readHistory = async (): Promise<ComfyHistoryEntry | undefined> => {
     const response = await fetch(`${baseUrl}/history/${encodeURIComponent(promptId)}`, {

@@ -341,6 +341,8 @@ export type ServerRunDeps = ServerTakeDeps & {
   cutFromMaster?: (input: {
     masterUrl: string;
     cut: { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'head' };
+    /** The shot's name (the Queue page's Interrupt question names its cut's jobs by it). */
+    shot?: string;
   }) => Promise<{
     imageUrl?: string;
     reason?: string;
@@ -639,6 +641,14 @@ function anotherStartState(bundle: RunBundle, saved: unknown): ServerRunState | 
     fresh.sceneTool = { ...fresh.sceneTool, run: rest };
   }
   const old = saved as Partial<ServerRunState>;
+  // The earlier start's still prompts (audit A6): "Animate the kept takes" animates takes it made,
+  // and a clip's engine and words are read from its still's prompt — as the page reads it from
+  // the Gallery. Without them an adult two-person still went to LTX instead of WAN, and a clothed
+  // solo, close-up or talking take lost its prompt-based choice.
+  if (old.takePrompts && typeof old.takePrompts === 'object') {
+    const prompts = stringMapOf(old.takePrompts);
+    if (Object.keys(prompts).length) fresh.takePrompts = prompts;
+  }
   const queue = normalizeRunRecheckQueue(old.recheck);
   if (Object.keys(queue).length) {
     fresh.recheck = queue;
@@ -1720,6 +1730,7 @@ export async function runSceneRunOnServer(
             .cutFromMaster({
               masterUrl: masterTake.imageUrl,
               cut: { who: cutPlan.who, shot: cutPlan.shot },
+              shot: scene.name,
             })
             .catch(
               error =>

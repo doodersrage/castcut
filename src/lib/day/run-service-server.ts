@@ -6,6 +6,7 @@
  * patches are kept in the server store (sqlite/scene-run-patches.ts); the page applies them.
  */
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
+import { withNamedRunJobs } from '@/lib/server/run-utility-jobs';
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { fetchComfyObjectInfoPayload } from '@/lib/comfyui/object-info';
@@ -411,16 +412,23 @@ async function renderOnServer(
       },
       // A covered moment's shot cut from its wide, its detail given back (scene-master-server.ts).
       // A master with no detail-pass settings isn't cut soft: said, and the shot rendered instead.
-      cutFromMaster: async ({ masterUrl, cut }) => {
+      cutFromMaster: async ({ masterUrl, cut, shot }) => {
         let result: Awaited<ReturnType<typeof cutShotFromMaster>>;
         try {
-          result = await cutShotFromMaster({
-            masterUrl,
-            cut,
-            comfyUrl,
-            requestOrigin: appOrigin,
-            userId,
-          });
+          // Its ComfyUI jobs named to the Queue page's Interrupt question while the run waits on
+          // them (run-utility-jobs.ts, in memory) — forgotten when the cut ends, a stop included.
+          result = await withNamedRunJobs(
+            { next: 'pauses', ...(shot?.trim() ? { label: `Shot · ${shot.trim()}` } : {}) },
+            onQueued =>
+              cutShotFromMaster({
+                masterUrl,
+                cut,
+                comfyUrl,
+                requestOrigin: appOrigin,
+                userId,
+                onQueued,
+              })
+          );
         } catch (error) {
           // Stopped in ComfyUI (Interrupt queue): the run stops there, never renders it at once.
           if (isComfyJobInterrupted(error)) return { reason: error.message, interrupted: true };
