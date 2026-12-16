@@ -66,6 +66,20 @@ describe('retired words in the docs', () => {
     assert.equal(hits[0]!.use, 'Checks (Settings → Overview → Checks)');
   });
 
+  it("finds Cast's old Bible tab, now the Character bible", () => {
+    const hits = findRetiredWords(
+      ['Open Bible → Voice.', 'In the **Bible** tab.', 'Cast → Bible.'].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['Bible →', '**Bible**', '→ Bible']
+    );
+    assert.deepEqual(
+      findRetiredWords('Character bible → Voice; the Story bible; a bible.'),
+      []
+    );
+  });
+
   it('leaves the Film item 1 words that still mean something', () => {
     assert.deepEqual(
       findRetiredWords(
