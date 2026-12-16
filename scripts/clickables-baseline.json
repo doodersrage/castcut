@@ -945,6 +945,9 @@
       "retired": 1,
       "raw": 2
     },
+    "src/components/queue/PoolQueueCount.tsx": {
+      "retired": 1
+    },
     "src/components/queue/QueueJobTitle.tsx": {
       "raw": 1,
       "design-class": 1
