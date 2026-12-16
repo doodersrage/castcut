@@ -67,7 +67,8 @@ export type EngineSettings = {
   lumaT2vModel: string;
 };
 
-function envDefaultEngine(): EngineId {
+/** The engine when Settings → Engine was never set: NEXT_PUBLIC_PROMPT_ENGINE / PROMPT_ENGINE, else ComfyUI. */
+export function envDefaultEngine(): EngineId {
   if (typeof process !== 'undefined') {
     const raw =
       process.env.NEXT_PUBLIC_PROMPT_ENGINE?.trim().toLowerCase() ||

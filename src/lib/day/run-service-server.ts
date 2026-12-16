@@ -37,6 +37,7 @@ import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-s
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
 import { reviewServerTake } from './run-review-server';
 import { runLlmOptions, runServerAnimate } from './run-animate-server';
+import { runEngineRefusal } from './run-engine';
 import { prepareRunDeliveries, runDeliveryAsks } from './run-deliveries-server';
 import { carriedStateDropped } from './story-carry';
 import type { SavedScene } from './scenes';
@@ -136,6 +137,9 @@ export function startServerRun(
       status: 409,
     };
   }
+  // Settings → Engine not ComfyUI: a run would still render on ComfyUI (audit B12). Refused.
+  const engineRefusal = runEngineRefusal(bundle.queue.shared);
+  if (engineRefusal) return { ok: false, error: engineRefusal, status: 409 };
   const saved = readRunState(scope, runId);
   const state = serverRunState(bundle, saved);
   if (!state?.sceneTool.run)
