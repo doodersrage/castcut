@@ -46,6 +46,7 @@ import {
 import type { ServerTakeReview } from './run-review-server';
 import type { MarksRepairOutcome } from './run-checks-server';
 import { clipOutputOf, type ServerAnimateResult } from './run-animate-server';
+import { runCheckPosesNote } from './run-check-poses-note';
 import type { DayAnimateOptions } from '@/hooks/day-planner/day-animate-run';
 import type { ChainStart } from './continuous-take-client';
 import {
@@ -1554,6 +1555,12 @@ export async function runSceneRunOnServer(
   if (checkLlmNote && !(runOf()!.planNotes ?? []).includes(checkLlmNote)) {
     const latest = runOf()!;
     setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), checkLlmNote] });
+  }
+  // Check poses on with Auto-review off: not on runs yet (B3) — said once, never silent.
+  const checkPosesNote = runCheckPosesNote(state.sceneTool);
+  if (checkPosesNote && !(runOf()!.planNotes ?? []).includes(checkPosesNote)) {
+    const latest = runOf()!;
+    setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), checkPosesNote] });
   }
   // How every line is said, asked before the first take: ComfyUI is idle now, so the LLM has
   // room; asked per clip mid-run, its load failed beside ComfyUI's models (2026-12-06).

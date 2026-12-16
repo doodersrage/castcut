@@ -24,6 +24,10 @@ export const UI_LABELS = {
   advancedChecks: 'Checks',
   /** The per-pose engine switch in that row (DayAdvancedDrawer). */
   bestEnginePerPose: 'Pick the best engine per pose',
+  /** The Auto-review switch in that row (DayAdvancedDrawer). */
+  autoReviewStills: 'Auto-review stills',
+  /** The pose-check switch in that row (DayAdvancedDrawer; stored as `redoPoseMisses`). */
+  checkPoses: 'Check poses',
   /** Settings' Overview tab (settings/nav.ts). */
   settingsOverviewTab: 'Overview',
   /** The checks' readiness list on that tab (PlayChecksReadinessRows; was "Play checks"). */

@@ -3610,3 +3610,44 @@ describe('a single take on a server run, before its adult check (2026-12-14)', (
     assert.deepEqual([card?.status, card?.adultHold, card?.imageUrl], ['error', 'withheld', undefined]);
   });
 });
+
+describe('Check poses with Auto-review off on a server run (settings-parity B3, interim)', () => {
+  for (const [autoReview, checkPoses, said] of [
+    [false, true, true],
+    [true, true, false],
+    [false, false, false],
+  ] as const) {
+    it(`Auto-review ${autoReview ? 'on' : 'off'}, Check poses ${checkPoses ? 'on' : 'off'}: ${said ? 'said once' : 'nothing said'}`, async () => {
+      const original = globalThis.fetch;
+      const { bundle, deps } = await harness(tool => {
+        tool.run.items = [{ sceneId: 's1', include: true }];
+        (tool as Record<string, unknown>).autoReviewStills = autoReview;
+        (tool as Record<string, unknown>).redoPoseMisses = checkPoses;
+      });
+      globalThis.fetch = deps.fetchImpl;
+      try {
+        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+        const { UI_LABELS } = await import('@/lib/app/ui-labels');
+        const run = await runSceneRunOnServer(bundle as never, serverRunState(bundle as never)!, {
+          ...deps,
+          checkTake: async () => undefined,
+        } as never);
+        const line = `${UI_LABELS.checkPoses} doesn’t run on runs yet; turn on ${UI_LABELS.autoReviewStills} to check poses on a run.`;
+        assert.equal(line, 'Check poses doesn’t run on runs yet; turn on Auto-review stills to check poses on a run.');
+        assert.equal((run?.planNotes ?? []).filter(entry => entry === line).length, said ? 1 : 0);
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+  }
+
+  it('the switch labels come from UI_LABELS', async () => {
+    const fs = await import('node:fs');
+    const drawer = fs.readFileSync(
+      new URL('../../components/day-planner/DayAdvancedDrawer.tsx', import.meta.url),
+      'utf8'
+    );
+    assert.match(drawer, /\{UI_LABELS\.autoReviewStills\}/);
+    assert.match(drawer, /\{UI_LABELS\.checkPoses\}/);
+  });
+});
