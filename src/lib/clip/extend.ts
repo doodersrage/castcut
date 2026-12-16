@@ -766,11 +766,13 @@ export const FACE_HELD_MIN = 0.4;
 
 /**
  * What to say about the faces of a longer clip's parts (M11 T4): '' when every scored part held,
- * else which parts may not look like the Cast. `faces[k]` is part k + 2's start frame.
+ * else which parts may not look like the Cast. `faces[k]` is the start frame of new part k + 1
+ * (the first clip isn't counted, #392).
  */
 export function extendFacesNote(faces: ReadonlyArray<number | null> | undefined): string {
   const off = (faces ?? []).flatMap((similarity, k) =>
-    typeof similarity === 'number' && similarity < FACE_HELD_MIN ? [k + 2] : []
+    // The first new part is part 1, as the page and the other notes number them (#392).
+    typeof similarity === 'number' && similarity < FACE_HELD_MIN ? [extendPartNumber(k)] : []
   );
   if (!off.length) return '';
   const parts =
@@ -889,6 +891,27 @@ export function betterKeyframeDraft(a: KeyframeDraftScore, b: KeyframeDraftScore
 }
 
 /** What the longer clip's job says of a part whose keyframe wasn't fully checked. */
+/**
+ * A part's number in a longer clip's notes, from its 0-based index among the new parts: the first
+ * new part is part 1, as the Make it 30 s sheet and its progress number them (#392). Every note —
+ * keyframe, face, hearing — counts this way, so "part 3" is one piece of the clip.
+ */
+export function extendPartNumber(index: number): number {
+  return index + 1;
+}
+
+/** A new part's keyframe notes (M12 T3): its failed drafts' misses and what wasn't checked. */
+export function keyframeNoteLines(
+  index: number,
+  drawn: { misses: readonly string[]; unchecked: readonly string[] }
+): { miss?: string; unchecked?: string } {
+  const part = extendPartNumber(index);
+  return {
+    ...(drawn.misses.length ? { miss: `part ${part}: ${drawn.misses.join(', ')}` } : {}),
+    ...(drawn.unchecked.length ? { unchecked: keyframeUncheckedLine(part, drawn.unchecked) } : {}),
+  };
+}
+
 export function keyframeUncheckedLine(part: number, unchecked: readonly string[]): string {
   return `part ${part}: ${unchecked.join(', ')}`;
 }

@@ -76,7 +76,8 @@ import {
   betterKeyframeDraft,
   keyframeDraftClean,
   keyframeDraftWorthRedrawing,
-  keyframeUncheckedLine,
+  keyframeNoteLines,
+  extendPartNumber,
   scoreKeyframeDraft,
   type KeyframeCheckAnswer,
   type KeyframeDraftScore,
@@ -2010,10 +2011,12 @@ export async function extendClip(
           facesImage
         );
         const png = drawn.png;
-        // Every draft failed and the least-bad one is used (M12 T3): said on the clip.
-        if (drawn.misses.length) keyframeMisses.push(`part ${k + 2}: ${drawn.misses.join(', ')}`);
-        if (drawn.unchecked.length) {
-          keyframeUnchecked.push(keyframeUncheckedLine(k + 2, drawn.unchecked));
+        // Every draft failed and the least-bad one is used (M12 T3): said on the clip. Numbered as
+        // the page numbers the parts (the first new part is part 1, as the hearing notes, #392).
+        const notes = keyframeNoteLines(k, drawn);
+        if (notes.miss) keyframeMisses.push(notes.miss);
+        if (notes.unchecked) {
+          keyframeUnchecked.push(notes.unchecked);
           keyframeUncheckedReason ??= drawn.uncheckedReason;
         }
         // The part runs the beat its keyframe was drawn with (a safe one when every draft failed).
@@ -2289,16 +2292,18 @@ export async function extendClip(
             : false;
         if (!cut && !wrong) {
           // Kept, but a part that couldn't be heard is never passed: listed (#240).
-          if (lastUnheard) linesUnheard.push(`part ${k + 1}: couldn’t be heard — ${lastUnheard}`);
+          if (lastUnheard)
+            linesUnheard.push(`part ${extendPartNumber(k)}: couldn’t be heard — ${lastUnheard}`);
           break;
         }
         if (retry > CUT_RETRIES) {
           lineWrong = wrong;
           // A talking part that never said its line is kept, but never as if it passed (#240).
           if (wrong && partLine && lastHeard) {
-            linesHeardWrong.push(`part ${k + 1}: “${lastHeard.slice(0, 120)}”`);
+            linesHeardWrong.push(`part ${extendPartNumber(k)}: “${lastHeard.slice(0, 120)}”`);
           }
-          if (lastUnheard) linesUnheard.push(`part ${k + 1}: couldn’t be heard — ${lastUnheard}`);
+          if (lastUnheard)
+            linesUnheard.push(`part ${extendPartNumber(k)}: couldn’t be heard — ${lastUnheard}`);
           break;
         }
         const again = await runComfyUtilityGraph<ComfyImageRef>({
