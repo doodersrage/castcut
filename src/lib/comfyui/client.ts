@@ -1057,7 +1057,7 @@ export async function queuePromptToComfyUi(
     const missingWorkflow = runtime?.workflowNotFound?.trim();
     const leadNotes = [
       handOffNote,
-      missingWorkflow ? workflowNotFoundNote(missingWorkflow) : null,
+      missingWorkflow ? workflowNotFoundNote(runtime?.workflowNotFoundName) : null,
     ].filter((note): note is string => Boolean(note));
     const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
       const all = [...leadNotes, ...notes];

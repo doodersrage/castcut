@@ -12,6 +12,8 @@ import {
 import type { ComfyImageModel } from '../comfy-models/client';
 import {
   loadComfyWorkflowFiles,
+  loadDeletedComfyWorkflowFiles,
+  workflowFileDisplayName,
   mergeCustomWorkflowTokens,
   collectLightningLoraTokenFromWorkflowLibrary,
 } from './workflow-files';
@@ -121,6 +123,11 @@ export type RuntimeSettingsSource = {
   shared: ReturnType<typeof loadSettingsCache>['shared'];
   workflowFiles: ReturnType<typeof loadComfyWorkflowFiles>;
   comfyUi: ComfyUiSettings;
+  /**
+   * The names of mapped or picked workflows missing from the library but in Recently deleted,
+   * frozen at a run's Start (id → name): a take's note names the workflow, never its id.
+   */
+  deletedWorkflowNames?: Record<string, string>;
 };
 
 const sharedOf = (options?: ResolveRuntimeOptions) =>
@@ -404,9 +411,40 @@ export function resolveRuntimeForModel(
   options?: ResolveRuntimeOptions
 ): ComfyUiRuntimeConfig {
   const runtime = resolveRuntimeForModelOf(model, tool, options);
-  // Never silent (#437 review): the take says the system workflow stood in for the user's.
+  // Never silent (#437 review): the take says the system workflow stood in for the user's —
+  // by its name from Recently deleted when known, never its id.
   const missing = missingUserWorkflow(model, options);
-  return missing ? { ...runtime, workflowNotFound: missing } : runtime;
+  if (!missing) return runtime;
+  const name = options?.settings
+    ? options.settings.deletedWorkflowNames?.[missing]?.trim()
+    : deletedWorkflowName(missing);
+  return { ...runtime, workflowNotFound: missing, ...(name ? { workflowNotFoundName: name } : {}) };
+}
+
+/** A workflow's name in this browser's Recently deleted, or undefined. */
+function deletedWorkflowName(id: string): string | undefined {
+  const entry = loadDeletedComfyWorkflowFiles().find(item => item.file.id === id);
+  return entry ? workflowFileDisplayName(entry.file) : undefined;
+}
+
+/**
+ * For a run's bundle, at Start (run-bundle-client.ts): the names of the mapped or picked
+ * workflows missing from the library but in Recently deleted, id → name.
+ */
+export function deletedWorkflowNamesFor(
+  shared: RuntimeSettingsSource['shared'],
+  workflowFiles: readonly { id: string }[]
+): Record<string, string> {
+  const ids = new Set(
+    [...Object.values(shared.modelWorkflowMap ?? {}), shared.selectedWorkflowFileId]
+      .map(id => (typeof id === 'string' ? id.trim() : ''))
+      .filter(id => id && !id.startsWith('server:') && !workflowFiles.some(file => file.id === id))
+  );
+  const names: Record<string, string> = {};
+  for (const entry of loadDeletedComfyWorkflowFiles()) {
+    if (ids.has(entry.file.id)) names[entry.file.id] = workflowFileDisplayName(entry.file);
+  }
+  return names;
 }
 
 function resolveRuntimeForModelOf(

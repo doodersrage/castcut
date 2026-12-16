@@ -377,6 +377,8 @@ export type ComfyUiRuntimeConfig = {
    * on the system workflow, and says so (workflowNotFoundNote; settings-parity audit B5).
    */
   workflowNotFound?: string;
+  /** That workflow's name, from Recently deleted (never its id, which is shown nowhere). */
+  workflowNotFoundName?: string;
   positiveToken?: string;
   negativeToken?: string;
   queueParams?: WorkflowParamValues;
@@ -2386,6 +2388,10 @@ export function stripEmptyComfyUiRuntime(
   const workflowNotFound = runtime.workflowNotFound?.trim().slice(0, 200);
   if (workflowNotFound) {
     result.workflowNotFound = workflowNotFound;
+    const workflowNotFoundName = runtime.workflowNotFoundName?.trim().slice(0, 200);
+    if (workflowNotFoundName) {
+      result.workflowNotFoundName = workflowNotFoundName;
+    }
   }
 
   const workflowFileId = runtime.workflowFileId?.trim();

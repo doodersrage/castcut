@@ -753,7 +753,7 @@ export async function runSceneRunOnServer(
     for (const take of takes ?? []) {
       for (const note of take.queueNotes ?? []) {
         const name = workflowNotFoundName(note);
-        if (!name || !take.promptId) continue;
+        if (name === null || !take.promptId) continue;
         const jobs = missingWorkflowJobs.get(name) ?? new Set<string>();
         if (!jobs.has(take.promptId)) {
           jobs.add(take.promptId);

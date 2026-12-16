@@ -246,13 +246,16 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
 
   it('B5: a mapped workflow that isn’t there: the takes still render, say so, and What it did counts them', async () => {
     const original = globalThis.fetch;
+    const GONE = '5f0c9e2a-7b1d-4c3e-9a8f-2d6b1e4c7a90';
     const { bundle, deps, queued, patches } = await harness();
+    // Frozen at Start from the page's Recently deleted (run-bundle-client.ts).
+    Object.assign(bundle.queue, { deletedWorkflowNames: { [GONE]: 'Old portrait' } });
     Object.assign(bundle.queue.shared, {
       useSystemWorkflows: false,
       // The run's stills go out on the edit model (the Cast's plate), its own model besides.
       modelWorkflowMap: {
-        [bundle.queue.shared.model as string]: 'gone-wf',
-        'qwen-image-edit-2511': 'gone-wf',
+        [bundle.queue.shared.model as string]: GONE,
+        'qwen-image-edit-2511': GONE,
       },
     });
     globalThis.fetch = deps.fetchImpl;
@@ -264,33 +267,40 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
       const run = await runSceneRunOnServer(bundle as never, state, {
         ...deps,
         // As the server's queue answers (client.ts): the runtime's missing workflow, as a note.
-        queue: async (body: { comfy?: { workflowNotFound?: string } }, prompt: string) => {
+        queue: async (
+          body: { comfy?: { workflowNotFound?: string; workflowNotFoundName?: string } },
+          prompt: string
+        ) => {
           queued.push(prompt);
-          const name = body.comfy?.workflowNotFound;
-          missing.push(name);
+          missing.push(body.comfy?.workflowNotFound);
           return {
             ok: true,
             promptId: `job-${queued.length}`,
-            ...(name ? { queueNotes: [workflowNotFoundNote(name)] } : {}),
+            ...(body.comfy?.workflowNotFound
+              ? { queueNotes: [workflowNotFoundNote(body.comfy.workflowNotFoundName)] }
+              : {}),
           } as never;
         },
         checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
       } as never);
       assert.ok(missing.length > 0);
-      assert.ok(missing.every(name => name === 'gone-wf'), JSON.stringify(missing));
+      assert.ok(missing.every(name => name === GONE), JSON.stringify(missing));
       const takes = patches.flatMap(patch => (patch as { takes?: unknown[] }).takes ?? []);
       assert.ok(
         takes.some(take =>
           ((take as { queueNotes?: string[] }).queueNotes ?? []).includes(
-            "Your workflow gone-wf wasn't found, so the system workflow was used."
+            'Your workflow “Old portrait” was deleted, so the system workflow was used. You can restore it from Recently deleted.'
           )
         )
       );
       const counted = (run?.planNotes ?? []).filter(line => line.startsWith('Your workflow'));
       assert.deepEqual(counted, [
-        `Your workflow gone-wf wasn't found, so the system workflow was used for ${queued.length} takes.`,
+        `Your workflow “Old portrait” was deleted, so the system workflow was used for ${queued.length} takes.`,
       ]);
       assert.equal(run?.state, 'done', 'not a failure');
+      // The id (a UUID) is shown nowhere: not on a take, in What it did or in the log.
+      const shown = JSON.stringify({ takes, notes: run?.planNotes, log: run?.log });
+      assert.ok(!shown.includes(GONE));
     } finally {
       globalThis.fetch = original;
     }

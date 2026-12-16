@@ -13,6 +13,8 @@ import { buildWorkflowScaffoldForModel } from '../workflow/scaffold';
 
 const MODEL = 'qwen-image-2512';
 const MARK = 'B5 the user’s own workflow';
+/** Workflow ids are UUIDs: never shown. */
+const GONE = '5f0c9e2a-7b1d-4c3e-9a8f-2d6b1e4c7a90';
 
 function userWorkflow() {
   const graph = JSON.parse(buildWorkflowScaffoldForModel(MODEL).json) as Record<string, unknown>;
@@ -52,19 +54,43 @@ describe('a server run uses the user’s own workflow file (audit B5)', () => {
   it('a mapped or picked workflow that isn’t there: the take still renders and is marked (page and run)', async () => {
     const { stripEmptyComfyUiRuntime } = await import('./config');
     const { workflowNotFoundNote } = await import('./workflow-not-found');
-    for (const shared of [{ modelWorkflowMap: { [MODEL]: 'gone-wf' } }, { selectedWorkflowFileId: 'gone-wf', modelWorkflowMap: {} }]) {
+    for (const shared of [{ modelWorkflowMap: { [MODEL]: GONE } }, { selectedWorkflowFileId: GONE, modelWorkflowMap: {} }]) {
       const runtime = resolveRuntimeForModel(MODEL, 'day', {
         settings: source(shared),
         inventory: null,
       });
-      assert.equal(runtime.workflowNotFound, 'gone-wf', JSON.stringify(shared));
+      assert.equal(runtime.workflowNotFound, GONE, JSON.stringify(shared));
       // Through the queue route as the page sends it, too.
-      assert.equal(stripEmptyComfyUiRuntime(runtime)?.workflowNotFound, 'gone-wf');
+      assert.equal(stripEmptyComfyUiRuntime(runtime)?.workflowNotFound, GONE);
     }
+    // Named from the run's frozen Recently deleted names; the id never shown.
+    const named = resolveRuntimeForModel(MODEL, 'day', {
+      settings: {
+        ...(source({ modelWorkflowMap: { [MODEL]: GONE } }) as object),
+        deletedWorkflowNames: { [GONE]: 'Old portrait' },
+      } as never,
+      inventory: null,
+    });
+    assert.equal(named.workflowNotFoundName, 'Old portrait');
+    assert.equal(stripEmptyComfyUiRuntime(named)?.workflowNotFoundName, 'Old portrait');
     assert.equal(
-      workflowNotFoundNote('gone-wf'),
-      "Your workflow gone-wf wasn't found, so the system workflow was used."
+      workflowNotFoundNote(named.workflowNotFoundName),
+      'Your workflow “Old portrait” was deleted, so the system workflow was used. You can restore it from Recently deleted.'
     );
+    // No name source: the general sentence.
+    assert.equal(
+      workflowNotFoundNote(undefined),
+      'A workflow you picked or mapped is no longer in your library, so the system workflow was used.'
+    );
+    const { workflowNotFoundCountLine } = await import('./workflow-not-found');
+    for (const note of [
+      workflowNotFoundNote('Old portrait'),
+      workflowNotFoundNote(undefined),
+      workflowNotFoundCountLine('Old portrait', 3),
+      workflowNotFoundCountLine('', 1),
+    ]) {
+      assert.ok(!note.includes(GONE), note);
+    }
     // Found: no mark.
     const found = resolveRuntimeForModel(MODEL, 'day', {
       settings: source({ modelWorkflowMap: { [MODEL]: 'user-wf' } }),
@@ -73,10 +99,10 @@ describe('a server run uses the user’s own workflow file (audit B5)', () => {
     assert.equal(found.workflowNotFound, undefined);
     // The server's queue says it on the take (client.ts), before its other notes.
     const client = (await import('node:fs')).readFileSync(new URL('./client.ts', import.meta.url), 'utf8');
-    assert.match(client, /missingWorkflow \? workflowNotFoundNote\(missingWorkflow\)/);
+    assert.match(client, /missingWorkflow \? workflowNotFoundNote\(runtime\?\.workflowNotFoundName\)/);
   });
 
-  it('the page reads its browser’s files: a mapped file that isn’t there is marked too', async () => {
+  it('the page reads its browser’s files: a mapped file that isn’t there is marked, named from Recently deleted', async () => {
     const storage = new Map<string, string>();
     Object.defineProperty(globalThis, 'window', {
       configurable: true,
@@ -98,10 +124,36 @@ describe('a server run uses the user’s own workflow file (audit B5)', () => {
         ...loadSettingsCache().shared,
         useSystemWorkflows: false,
         model: MODEL,
-        modelWorkflowMap: { [MODEL]: 'gone-wf' },
+        modelWorkflowMap: { [MODEL]: GONE },
       });
       const runtime = resolveRuntimeForModel(MODEL, 'day', { inventory: null });
-      assert.equal(runtime.workflowNotFound, 'gone-wf');
+      assert.equal(runtime.workflowNotFound, GONE);
+      assert.equal(runtime.workflowNotFoundName, undefined, 'not in Recently deleted: no name');
+      // In Recently deleted: the page names it from there (workflowFileDisplayName).
+      const { saveDeletedComfyWorkflowFiles } = await import('./workflow-files');
+      saveDeletedComfyWorkflowFiles([
+        {
+          file: { id: GONE, name: 'Old portrait', workflowJson: '{}', createdAt: 1 },
+          deletedAt: Date.now(),
+        } as never,
+      ]);
+      const named = resolveRuntimeForModel(MODEL, 'day', { inventory: null });
+      assert.equal(named.workflowNotFoundName, 'Old portrait');
+      // And frozen for a run's bundle at Start (run-bundle-client.ts captureRunQueueSettings).
+      const { deletedWorkflowNamesFor } = await import('./runtime-for-model');
+      assert.deepEqual(deletedWorkflowNamesFor(loadSettingsCache().shared, []), {
+        [GONE]: 'Old portrait',
+      });
+      assert.deepEqual(
+        deletedWorkflowNamesFor(loadSettingsCache().shared, [{ id: GONE }]),
+        {},
+        'still in the library: nothing to name'
+      );
+      const client = (await import('node:fs')).readFileSync(
+        new URL('../day/run-bundle-client.ts', import.meta.url),
+        'utf8'
+      );
+      assert.match(client, /deletedWorkflowNamesFor\(shared, workflowFiles\)/);
     } finally {
       delete (globalThis as { window?: unknown }).window;
     }
