@@ -197,6 +197,7 @@ import {
   rerollBeatKey,
   rerollProneLayouts,
   weakPoseLayouts,
+  cuePoseLayouts,
 } from '@/lib/play/metrics';
 import { getReformatTargetModel } from '@/lib/edit/reformat-target';
 
@@ -1084,6 +1085,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         ),
         metrics: {
           weakLayouts: [...weakPoseLayouts()],
+          cueLayouts: [...cuePoseLayouts()],
           poseReport: blendedPoseEngineReport(),
         },
         // Read at Start from this browser's stores, as the run's takes' queue reads them.
