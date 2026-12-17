@@ -66,6 +66,44 @@ describe('retired words in the docs', () => {
     assert.equal(hits[0]!.use, 'Checks (Settings → Overview → Checks)');
   });
 
+  it("finds Story's old beats, now scenes", () => {
+    const hits = findRetiredWords(
+      ['Each Story beat card.', '**1–4** pick a beat · **R** rolls new beats.'].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['Story beat', 'pick a beat']
+    );
+    assert.deepEqual(
+      findRetiredWords('**R** rolls new beats.').map(hit => hit.found),
+      ['new beats']
+    );
+    assert.deepEqual(
+      findRetiredWords('- **Beat picker first** (desk + phone).').map(hit => hit.found),
+      ['Beat picker']
+    );
+    // Still allowed: Short's action line, the Move director, the writer's beat board, new beats
+    // a writer adds, the Story bible, and a script's Scene.
+    assert.deepEqual(
+      findRetiredWords(
+        '+ Add a beat; beats on the 3D body; a beat board; write new beats; the Story bible; Scene 3 of the script.'
+      ),
+      []
+    );
+  });
+
+  it("finds Short's old slot, now a moment", () => {
+    const hits = findRetiredWords(
+      ['Open its **slot sheet**.', '⋯ → *Edit slot*.', 'Queue this slot only.'].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['slot sheet', 'Edit slot', 'this slot only']
+    );
+    // An image slot, and the plan's slots in general, keep the word.
+    assert.deepEqual(findRetiredWords('Image 2 takes the slot; four time slots.'), []);
+  });
+
   it('finds the old plate names, now plate and dressed plate', () => {
     const hits = findRetiredWords(
       [

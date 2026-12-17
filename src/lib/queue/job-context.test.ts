@@ -97,13 +97,13 @@ describe('what a queue job is', () => {
     assert.equal(groups[0]?.batchLabel, 'Shot · 2 jobs');
   });
 
-  it('names Story beats, retries and clips', () => {
-    assert.equal(describeQueueJob({ promptId: 'p-b1-1' }, index).label, 'Story · beat 1 “The letter”');
+  it('names Story scenes, retries and clips', () => {
+    assert.equal(describeQueueJob({ promptId: 'p-b1-1' }, index).label, 'Story · scene 1 “The letter”');
     assert.equal(
       describeQueueJob({ promptId: 'p-b1-2' }, index).label,
-      'Story · beat 1 “The letter” · retry'
+      'Story · scene 1 “The letter” · retry'
     );
-    assert.equal(describeQueueJob({ promptId: 'c-b2' }, index).label, 'Story · beat 2 “The train” · clip');
+    assert.equal(describeQueueJob({ promptId: 'c-b2' }, index).label, 'Story · scene 2 “The train” · clip');
     assert.equal(describeQueueJob({ promptId: 'p-b2' }, index).openLabel, 'Open in Story');
   });
 

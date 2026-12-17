@@ -93,6 +93,11 @@ import {
 export type DayStillPromptFacts = {
   /** The slot's brief or recipe (buildDaySlotPrompt). */
   slotPrompt: string;
+  /**
+   * The take's own draws (day-take-run.ts takeDrawRandom): a composed companion's look is drawn
+   * from them, so a page and a server run invent the same friend for the same seed.
+   */
+  drawRandom?: () => number;
   beat?: string | null;
   /** The beat is the player's own words (dayBeatIsTyped). */
   beatTyped?: boolean;
@@ -456,6 +461,7 @@ export function assembleDayStillPrompt(facts: DayStillPromptFacts): AssembledDay
         companionLook: facts.partner?.descriptor,
         leadOutfit: facts.leadOutfit,
         partnerOutfit: facts.partnerOutfit,
+        ...(facts.drawRandom ? { random: facts.drawRandom } : {}),
       });
   // A custom pose leads with its own words: in the recipe's Pose: sentence, or as the brief's
   // first line. Edit 2511 and Rapid take the pose from the words, not the map (live A/B,
