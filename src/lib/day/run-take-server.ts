@@ -20,6 +20,7 @@ import type { ComfyPromptStatus } from '@/lib/comfyui/status';
 import { normalizeIsolateSubject } from '@/lib/edit/isolate-subject';
 import { serverFacePlateOps } from '@/lib/day/face-plate-ops-server';
 import { checkReferenceOnServer } from '@/lib/checks/reference-check-server';
+import { stillReferenceNote } from '@/lib/checks/reference-note';
 import { renderEmptyPlace } from '@/lib/location/picture-client';
 import { serverEmptyPlaceSteps } from '@/lib/location/picture-server';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
@@ -519,7 +520,9 @@ export async function runServerTake(
           return null;
         }
       },
-      checkStillReferences: async () => undefined,
+      // The card's reference note from the server's own check, as the page builds it from its
+      // route (settings-parity C3).
+      checkStillReferences: input => stillReferenceNote(input, checkReferenceOnServer),
       nodeTypes: async () => null,
       metrics: {
         weakLayouts,
