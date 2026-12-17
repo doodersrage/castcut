@@ -177,6 +177,36 @@ export function cutSavedBeforeThisRelease(stored: {
 }
 
 /**
+ * A cut with nothing in it yet: no scripts picked (for any Cast), no scenes added, no extras and
+ * no shot edits. A restored short's lead picked on a new machine makes only such a cut play the
+ * short; a cut with any of these is left as it was (V5 walkthrough, 2026-12-16). Saved versions
+ * don't count: they are kept apart.
+ */
+export function cutIsEmpty(stored: {
+  scripts?: unknown;
+  castScripts?: unknown;
+  scenesScriptId?: unknown;
+  scriptId?: unknown;
+  scenesAdded?: unknown;
+  extras?: unknown;
+  options?: { shotEdits?: unknown } | unknown;
+}): boolean {
+  const listed = (value: unknown) => Array.isArray(value) && value.length > 0;
+  const keyed = (value: unknown) =>
+    Boolean(value && typeof value === 'object' && Object.keys(value).length > 0);
+  const edits = (stored.options as { shotEdits?: unknown } | undefined)?.shotEdits;
+  return !(
+    listed(stored.scripts) ||
+    keyed(stored.castScripts) ||
+    stored.scenesScriptId ||
+    stored.scriptId ||
+    listed(stored.scenesAdded) ||
+    listed(stored.extras) ||
+    keyed(edits)
+  );
+}
+
+/**
  * A cut's loose shots (after its scripts, oldest first): a kept shot never leaves a film unless
  * it is taken out. With loose shots on: every kept Scene of the Cast no picked script plays —
  * made with no script, its script deleted or another Cast's, or no longer on its script's shot

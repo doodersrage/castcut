@@ -1605,6 +1605,49 @@ describe('Animate on a server run', () => {
     assert.equal(again.deliveries?.asked, 3);
   });
 
+  it('a delivery written before the run for an LTX-2.5 talking clip: What it did says it went unused (#281)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.scenes[0]!.slot as { line?: string }).line = 'Dinner is ready.';
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ face: 0.9 }),
+        prepareDeliveries: async () => ({ byLine: { 'dinner is ready.': 'warm' }, asked: 1, missed: 0 }),
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: promptId.startsWith('clip-')
+            ? [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }]
+            : [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        }),
+        animate: async () => ({ promptId: 'clip-1', endPoseNote: '', deliveryUnfit: 'ltx' }),
+        hearClip: async () => ({ wrong: false }),
+        clipDrift: async () => ({ drifted: false, reasons: [] }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.ok(
+        run?.log.some(
+          entry =>
+            entry.event === 'animated' &&
+            /the written delivery \(“warm”\) went unused — an LTX-2\.5 talking clip can’t take one/.test(
+              entry.detail ?? ''
+            )
+        ),
+        JSON.stringify(run?.log)
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('an episode run animates its kept take: the clip filed on it, heard, redone once when it says the wrong thing', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, patches } = await harness(tool => {
