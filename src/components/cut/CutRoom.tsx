@@ -678,6 +678,8 @@ export default function CutRoom() {
       />
       <CutProblemsDialog
         problems={vm.problems}
+        offerUseStill
+        missingClip={vm.problemsMissingClip}
         onResolve={action =>
           void vm.resolveProblems(action).then(next => {
             if (next) router.push(href(next));

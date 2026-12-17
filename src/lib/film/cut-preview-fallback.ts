@@ -7,10 +7,15 @@
 import type { FilmPlaylistShot } from '../media/kind';
 import { clipPiece } from './cut-preview';
 
-/** A clip that couldn't load, as the preview plays it: its still, held for the clip's planned length. */
-export function clipFallbackShot(shot: FilmPlaylistShot): FilmPlaylistShot {
+/**
+ * A clip that couldn't load, as the preview plays it and the film renders it (cut-missing-export.ts):
+ * its still, held for the clip's planned length. The clip's own line goes with it — its only
+ * recording was the clip's file, so it can't be heard, and a subtitle for words nobody says would
+ * mislead (#504 review). A voice-over over the slot (`narrationUrl`) and its words stay.
+ */
+export function clipFallbackShot<S extends FilmPlaylistShot>(shot: S): S {
   const { durSec } = clipPiece(shot, null);
-  return {
+  const still: S = {
     ...shot,
     kind: 'still',
     url: shot.thumbUrl?.trim() ?? '',
@@ -18,6 +23,8 @@ export function clipFallbackShot(shot: FilmPlaylistShot): FilmPlaylistShot {
     holdFixed: true,
     motion: 'none',
   };
+  delete still.spoken;
+  return still;
 }
 
 /**

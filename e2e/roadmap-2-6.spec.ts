@@ -573,6 +573,184 @@ test('a still that will not load holds black for its length and the preview carr
   await expect.poll(brightness, { timeout: 10_000 }).toBeGreaterThan(20);
 });
 
+test('Cut film with a missing clip: Use the still renders its planned length from the still', async ({
+  page,
+}) => {
+  const castId = 'e2e-use-still';
+  const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
+  const clipStill = (slotId: string, clipUrl: string) => ({
+    slotId,
+    status: 'completed',
+    imageUrl: thumb,
+    promptId: `us-${slotId}`,
+    clipStatus: 'completed',
+    clipUrl,
+    clipPromptId: `us-${slotId}-clip`,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: castId },
+    characters: {
+      version: 1,
+      characters: [{ id: castId, name: 'Ida', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      day: {
+        stillsCharacterId: castId,
+        slots: [
+          { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
+          // The missing clip had its own line: it isn't said or subtitled (#504 review).
+          { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'waves', line: 'Hi!' },
+          { id: 'evening', label: 'Evening', location: 'bar', sceneHints: 'laughs' },
+        ],
+        stills: [
+          clipStill('morning', '/e2e-media/talk-2s.mp4'),
+          clipStill('afternoon', '/e2e-media/gone.mp4'),
+          clipStill('evening', '/e2e-media/talk-2s.mp4?evening'),
+        ],
+      },
+      // Tight lines on: the film's own step must not ask where the missing clip's line is.
+      cut: { options: { tightLines: true } },
+    },
+  });
+  const spanAsks: string[] = [];
+  let cutting = false;
+  await page.route('**/api/film/speech-spans', async route => {
+    const { shots } = route.request().postDataJSON() as { shots: Array<{ url: string }> };
+    if (cutting) spanAsks.push(...shots.map(shot => shot.url));
+    await route.fulfill({ json: { spans: {} } });
+  });
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/talk-2s.mp4*', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  await page.route('**/e2e-media/gone.mp4', route => route.fulfill({ status: 404, body: '' }));
+  await page.route('**/api/cut/playable?url=*gone.mp4*', route =>
+    route.fulfill({ status: 404, json: { error: 'gone' } })
+  );
+  // The file check: the afternoon clip is gone.
+  await page.route('**/api/film/check', async route => {
+    const { shots } = route.request().postDataJSON() as { shots: Array<{ key: string }> };
+    await route.fulfill({
+      json: {
+        ok: true,
+        ffmpeg: true,
+        results: shots.map(shot =>
+          shot.key === 'day:afternoon' ? { key: shot.key, missing: 'not found' } : { key: shot.key }
+        ),
+      },
+    });
+  });
+  // The film's render request — kept, then answered with an error so nothing encodes.
+  let body: {
+    shots?: Array<{ kind?: string; url?: string; holdSec?: number; key?: string; spoken?: string }>;
+  } | null = null;
+  await page.route('**/api/film/assemble', async route => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ json: { ok: true, available: true, encoder: 'ffmpeg' } });
+      return;
+    }
+    body = route.request().postDataJSON() as typeof body;
+    await route.fulfill({ status: 503, json: { error: 'e2e: no encode' } });
+  });
+  await gotoStable(page, '/cut?from=day');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-shots')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('cut-film').first().click();
+  const dialog = page.getByTestId('cut-problems');
+  const blocked = page.getByTestId('cut-blocked-dialog');
+  await expect(dialog.or(blocked)).toBeVisible({ timeout: 20_000 });
+  if (await blocked.isVisible()) await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  await expect(dialog.getByTestId('cut-problem-day:afternoon')).toContainText(
+    'the file is missing (not found)'
+  );
+  // A missing file: Use the still (first), Leave it out, Cancel — no Retry or Cut anyway.
+  const buttons = dialog.locator(
+    'button[data-testid^="cut-problems-"]:not([data-testid="cut-problems-close"])'
+  );
+  await expect(buttons).toHaveText(['Use the still', 'Leave it out', 'Cancel']);
+  cutting = true;
+  await dialog.getByTestId('cut-problems-use-still').click();
+  await expect.poll(() => body?.shots?.length ?? 0, { timeout: 60_000 }).toBe(3);
+  const middle = body!.shots![1]!;
+  expect(middle.kind).toBe('still');
+  expect(middle.url).toContain('outfit-cropped-sage-slip-dress');
+  expect(middle.holdSec).toBe(4);
+  expect(middle.spoken).toBeUndefined();
+  // Tight lines asked about the clips that are there, never the missing one.
+  expect(spanAsks.some(url => url.includes('gone.mp4'))).toBe(false);
+  expect(body!.shots![0]!.kind).toBe('clip');
+  expect(body!.shots![2]!.kind).toBe('clip');
+});
+
+test('Cut film with only a still missing: Cut anyway, not Use the still', async ({ page }) => {
+  const castId = 'e2e-still-missing';
+  const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: castId },
+    characters: {
+      version: 1,
+      characters: [{ id: castId, name: 'Ida', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      day: {
+        stillsCharacterId: castId,
+        slots: [
+          { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
+          { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'waves' },
+        ],
+        stills: [
+          { slotId: 'morning', status: 'completed', imageUrl: thumb, promptId: 'sm-m' },
+          { slotId: 'afternoon', status: 'completed', imageUrl: thumb, promptId: 'sm-a' },
+        ],
+      },
+    },
+  });
+  // The file check: the afternoon still is gone.
+  await page.route('**/api/film/check', async route => {
+    const { shots } = route.request().postDataJSON() as { shots: Array<{ key: string }> };
+    await route.fulfill({
+      json: {
+        ok: true,
+        ffmpeg: true,
+        results: shots.map(shot =>
+          shot.key === 'day:afternoon' ? { key: shot.key, missing: 'not found' } : { key: shot.key }
+        ),
+      },
+    });
+  });
+  let body: { shots?: Array<{ kind?: string; url?: string; holdSec?: number }> } | null = null;
+  await page.route('**/api/film/assemble', async route => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ json: { ok: true, available: true, encoder: 'ffmpeg' } });
+      return;
+    }
+    body = route.request().postDataJSON() as typeof body;
+    await route.fulfill({ status: 503, json: { error: 'e2e: no encode' } });
+  });
+  await gotoStable(page, '/cut?from=day');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-shots')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('cut-film').first().click();
+  const dialog = page.getByTestId('cut-problems');
+  const blocked = page.getByTestId('cut-blocked-dialog');
+  await expect(dialog.or(blocked)).toBeVisible({ timeout: 20_000 });
+  if (await blocked.isVisible()) await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  // Only a still is missing: nothing to "use" — Cut anyway (black for its length), Leave it out, Cancel.
+  const buttons = dialog.locator(
+    'button[data-testid^="cut-problems-"]:not([data-testid="cut-problems-close"])'
+  );
+  await expect(buttons).toHaveText(['Cut anyway', 'Leave it out', 'Cancel']);
+  await dialog.getByTestId('cut-problems-cut-anyway').click();
+  await expect.poll(() => body?.shots?.length ?? 0, { timeout: 60_000 }).toBe(2);
+  const gone = body!.shots![1]!;
+  expect(gone.kind).toBe('still');
+  expect(gone.url).toMatch(/^data:image\/png;base64,/);
+});
+
 test('Animate opens a sheet with the engine and an editable direction', async ({ page }) => {
   const castId = 'e2e-animate';
   const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
