@@ -125,6 +125,8 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
         // A part that never said its line (#240): said, and on its Gallery checks above.
         const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
         if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
+        // A last frame that couldn't be looked at (#417): what the parts were made for, and why.
+        if (job.shotUnread?.trim()) pushAppToast({ text: job.shotUnread.trim(), tone: 'warning' });
         // Parts made with LTX-2.5 because the first clip's graph was missing (#389): said, and in
         // the kept clip's notes.
         if (job.engineFallback?.trim()) {

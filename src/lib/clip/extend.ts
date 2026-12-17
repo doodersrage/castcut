@@ -1286,6 +1286,12 @@ export type ClipExtendJob = {
    */
   linesUnheard?: string[];
   /**
+   * The clip's last frame couldn't be looked at (#417): what the parts were made for (one person,
+   * or two when the lines name a partner) and why, in words. Said in the notice and a toast. Live
+   * answer only: never journaled (storedExtendJob).
+   */
+  shotUnread?: string;
+  /**
    * The parts fell back to LTX-2.5 because the first clip's graph is missing from ComfyUI's
    * history (#389): "The added parts were made with LTX-2.5, …". Said in the notice,
    * a toast and the kept clip's Gallery notes. Live answer only: never journaled (storedExtendJob).

@@ -93,7 +93,11 @@ import {
   soundNotSaidText,
   type SoundLevel,
 } from './sound-line';
-import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
+import {
+  LLM_FALLBACK_REASON_TEXT,
+  llmFailureReason,
+  type LlmFallbackReason,
+} from '../llm/fallback-tally';
 import {
   buildLtx25ExtendGraph,
   extendSegmentPrompt,
@@ -235,11 +239,21 @@ async function startFrameSoft(png: Buffer, target: DetailTarget): Promise<boolea
  */
 const KEYFRAME_TRIES = 3;
 /** What the frame shows the person holding (the vision model; nothing when it can't say). */
-async function describeShot(png: Buffer, llm?: LlmRequestOptions): Promise<ShotInventory> {
+/**
+ * What the clip's last frame shows (the vision model): what is held, and how many people. When it
+ * can't say — the LLM off, unreachable, busy, an empty or unreadable reply — `unread` says why
+ * (#417): the parts are then made as for one person (or for two, when the lines name a partner,
+ * shotForParts), and the job says so, never quietly.
+ */
+export async function describeShot(
+  png: Buffer,
+  llm?: LlmRequestOptions
+): Promise<ShotInventory & { unread?: LlmFallbackReason }> {
+  let reply: string;
   try {
     const { resolveGalleryVisionTarget } = await import('../gallery/vision-review');
     const target = await resolveGalleryVisionTarget({ llm });
-    const reply = await visionCompletion({
+    reply = await visionCompletion({
       ...target,
       systemPrompt: SHOT_INVENTORY_SYSTEM,
       textPrompt: 'What is the person holding?',
@@ -248,10 +262,46 @@ async function describeShot(png: Buffer, llm?: LlmRequestOptions): Promise<ShotI
       temperature: 0.1,
       usageContext: { route: 'clip-extend' },
     });
-    return parseShotInventory(reply);
-  } catch {
-    return { held: [] };
+  } catch (error) {
+    return { held: [], unread: llmFailureReason(error) };
   }
+  const text = (reply ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  if (!text) return { held: [], unread: 'empty' };
+  const json = text.match(/\{[\s\S]*\}/)?.[0];
+  let readable = false;
+  try {
+    readable = Boolean(json && JSON.parse(json));
+  } catch {
+    readable = false;
+  }
+  return readable ? parseShotInventory(reply) : { held: [], unread: 'unreadable' };
+}
+
+/**
+ * The shot the parts are made for. A last frame the vision model couldn't look at is taken as one
+ * person — unless the lines give a part to a partner, which only a two-shot has (#417): then two.
+ * `unreadLine` says what was done and why (the job, its notice, a toast); undefined when the
+ * frame was looked at.
+ */
+export function shotForParts(
+  shot: ShotInventory & { unread?: LlmFallbackReason },
+  input: Pick<ClipExtendInput, 'speakers'>
+): { shot: ShotInventory; unreadLine?: string } {
+  const { unread, ...seen } = shot;
+  if (!unread) return { shot: seen };
+  const partner = Boolean(input.speakers?.includes('partner'));
+  return {
+    shot: partner ? { ...seen, people: Math.max(2, seen.people ?? 2) } : seen,
+    unreadLine: extendShotUnreadLine(unread, partner),
+  };
+}
+
+/** Said when the clip's last frame couldn't be looked at (#417), in plain words. */
+export function extendShotUnreadLine(reason: LlmFallbackReason, twoPeople: boolean): string {
+  const why = LLM_FALLBACK_REASON_TEXT[reason] ?? LLM_FALLBACK_REASON_TEXT.other;
+  return twoPeople
+    ? `The clip’s last frame couldn’t be looked at (${why}), so the added parts were made for two people because the lines give a part to a partner, and anything held in it may not stay in hand.`
+    : `The clip’s last frame couldn’t be looked at (${why}), so the added parts were made as for one person, and anything held in it may not stay in hand.`;
 }
 
 /** A yes/no reply read; neither is an answer it couldn't give ('unreadable'). */
@@ -1700,6 +1750,8 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
   beats: string[];
   partSec: number;
   engine: ClipExtendEngine;
+  /** The last frame couldn't be looked at: what the parts were made for, and why (#417). */
+  shotUnread?: string;
   /** The parts fall back to LTX-2.5: the first clip's graph is missing (#389), said. */
   engineFallback?: string;
   people?: number;
@@ -1731,11 +1783,15 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
     if (!total) throw new Error('This clip is already that long.');
     const end = path.join(/* turbopackIgnore: true */ dir, 'end.png');
     await grabFrame(ffmpeg, at24, Math.max(0, (clip.frames - 1) / 24), end);
-    const shot = await describeShot(await fs.readFile(/* turbopackIgnore: true */ end), input.llm);
+    const { shot, unreadLine } = shotForParts(
+      await describeShot(await fs.readFile(/* turbopackIgnore: true */ end), input.llm),
+      input
+    );
     return {
       total,
       partSec,
       engine,
+      ...(unreadLine ? { shotUnread: unreadLine } : {}),
       ...(engineFallback ? { engineFallback } : {}),
       beats: await resolveBeats({ ...input, beats: [] }, total, shot),
       ...(shot.people ? { people: shot.people } : {}),
@@ -1749,19 +1805,19 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
 
 /**
  * A job as the journal keeps it (sqlite/server-jobs.ts): its stored shape, without the live
- * answer's linesHeardWrong and linesUnheard (#240), engineFallback (#389) and the restore counts
- * (#373), so no stored job
- * record gains a field.
+ * answer's linesHeardWrong and linesUnheard (#240), shotUnread (#417), engineFallback (#389) and
+ * the restore counts (#373), so no stored job record gains a field.
  */
 export function storedExtendJob(
   job: ClipExtendJob
 ): Omit<
   ClipExtendJob,
-  'linesHeardWrong' | 'linesUnheard' | 'engineFallback' | keyof ExtendRestoreReport
+  'linesHeardWrong' | 'linesUnheard' | 'shotUnread' | 'engineFallback' | keyof ExtendRestoreReport
 > {
   const {
     linesHeardWrong: _heard,
     linesUnheard: _unheard,
+    shotUnread: _shot,
     engineFallback: _engine,
     restoreSkipped: _restore,
     restoreSkippedParts: _restoreParts,
@@ -1791,6 +1847,7 @@ export function extendJobNotice(job: ClipExtendJob): {
       title: 'Your longer clip is ready — check what it says',
       body: [
         extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard),
+        job.shotUnread?.trim() ?? '',
         job.engineFallback?.trim() ?? '',
         extendDoneNoticeBody(job),
         extendRestoreSkippedNote(job),
@@ -1800,10 +1857,11 @@ export function extendJobNotice(job: ClipExtendJob): {
       tone: 'danger',
     };
   }
-  // The Cast's pictures it was made without (2026-12-09), and the engine it fell back to (#389),
-  // said here too: the page that started it may be closed. And a start frame left unrestored,
-  // with why (#373).
+  // The Cast's pictures it was made without (2026-12-09), a last frame that couldn't be looked at
+  // (#417) and the engine it fell back to (#389), said here too: the page that started it may be
+  // closed. And a start frame left unrestored, with why (#373).
   const body = [
+    job.shotUnread?.trim() ?? '',
     job.engineFallback?.trim() ?? '',
     extendDoneNoticeBody(job),
     extendRestoreSkippedNote(job),
@@ -1868,6 +1926,7 @@ export async function extendClip(
   referenceModelMissing?: boolean;
   linesHeardWrong?: string[];
   linesUnheard?: string[];
+  shotUnread?: string;
   engineFallback?: string;
   restoreSkipped?: ExtendRestoreSkip;
   restoreSkippedParts?: number;
@@ -1917,9 +1976,10 @@ export async function extendClip(
     onProgress({ total, done: 0 });
     // What she holds at the end of the clip, kept in hand by the beats, keyframes and parts.
     await grabFrame(ffmpeg, at('piece0.mp4'), Math.max(0, (first.frames - 1) / 24), at('end0.png'));
-    const shot = await describeShot(
-      await fs.readFile(/* turbopackIgnore: true */ at('end0.png')),
-      input.llm
+    // A frame it couldn't look at is said (#417): one person, or two when the lines name a partner.
+    const { shot, unreadLine: shotUnread } = shotForParts(
+      await describeShot(await fs.readFile(/* turbopackIgnore: true */ at('end0.png')), input.llm),
+      input
     );
     const { held } = shot;
     const beats = await resolveBeats(input, total, shot);
@@ -2673,6 +2733,7 @@ export async function extendClip(
       ...(keyframeMisses.length ? { keyframeMisses } : {}),
       ...(linesHeardWrong.length ? { linesHeardWrong } : {}),
       ...(linesUnheard.length ? { linesUnheard } : {}),
+      ...(shotUnread ? { shotUnread } : {}),
       ...(engineFallback ? { engineFallback } : {}),
       ...(keyframeUnchecked.length
         ? {
