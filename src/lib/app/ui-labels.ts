@@ -8,6 +8,8 @@ export const UI_LABELS = {
   settings: 'Settings',
   /** Settings' ComfyUI tab (settings/nav.ts). */
   settingsComfyUiTab: 'ComfyUI',
+  /** That tab's engine section, in Castcut (SettingsInferenceEnginePanel). */
+  engineSection: 'Engine for Generate & Video',
   /** That tab's Models section (SettingsModelAssetsPanel). */
   modelsSection: 'Models',
   /** The Models section's download view (ModelsManager). */
@@ -16,6 +18,12 @@ export const UI_LABELS = {
   shortPage: 'Short',
   /** The Shot page in the app nav (/scene). */
   shotPage: 'Shot',
+  /** The Film page in the app nav (/play). */
+  filmPage: 'Film',
+  /** The Outfit page in the app nav (/fitting). */
+  outfitPage: 'Outfit',
+  /** The Story page in the app nav (/story). */
+  storyPage: 'Story',
   /** The Cast page in the app nav (/characters). */
   castPage: 'Cast',
   /** The Cast page's Voice section (CastVoiceSection). */
@@ -26,8 +34,24 @@ export const UI_LABELS = {
   planAdvanced: 'Advanced',
   /** The Advanced drawer's Checks row (DayAdvancedDrawer). */
   advancedChecks: 'Checks',
+  /** The Cast's base picture for the current look (was look / Cast / body plate; glossary). */
+  plate: 'Plate',
+  /** The plate in an outfit (was Outfit plate). */
+  dressedPlate: 'Dressed plate',
+  /** Cut's colour setting (FilmCutOptionsControls; was Look). */
+  cutColour: 'Colour',
+  /** A clip restyle's choice (ClipRestyleHost; was Look). */
+  clipStyle: 'Style',
+  /** Story bible editor's field for how someone looks (RoleplayBibleEditor; was Look). */
+  bibleLook: 'How they look',
+  /** Where the Cast looks, in the pose picks (PosePreview; was Look). */
+  poseEyes: 'Eyes',
   /** The per-pose engine switch in that row (DayAdvancedDrawer). */
   bestEnginePerPose: 'Pick the best engine per pose',
+  /** The Auto-review switch in that row (DayAdvancedDrawer). */
+  autoReviewStills: 'Auto-review stills',
+  /** The pose-check switch in that row (DayAdvancedDrawer; stored as `redoPoseMisses`). */
+  checkPoses: 'Check poses',
   /** Settings' Overview tab (settings/nav.ts). */
   settingsOverviewTab: 'Overview',
   /** Cast home's tab for who a Cast member is (CharacterHomeSections; was "Bible"). */
@@ -36,9 +60,14 @@ export const UI_LABELS = {
   checksSection: 'Checks',
 };
 
-/** Where the per-pose switch is, from the Short or Shot page: "Quality → Advanced → Checks". */
-export function bestEngineSwitchPath(): string {
+/** The Advanced drawer's Checks row, from the Short or Shot page: "Quality → Advanced → Checks". */
+export function checksRowPath(): string {
   return [UI_LABELS.planQuality, UI_LABELS.planAdvanced, UI_LABELS.advancedChecks].join(' → ');
+}
+
+/** Where the per-pose switch is: the Checks row ({@link checksRowPath}). */
+export function bestEngineSwitchPath(): string {
+  return checksRowPath();
 }
 
 /** The pages with that switch: "Short or Shot page". */

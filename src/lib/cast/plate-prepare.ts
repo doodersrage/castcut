@@ -307,7 +307,7 @@ export async function snapshotPlate(
   });
   const filename = uploaded?.filename?.trim();
   if (!filename) {
-    throw new Error('Could not upload the look plate to ComfyUI.');
+    throw new Error('Could not upload the plate to ComfyUI.');
   }
   const imageUrl =
     collectIsolateSourceUrls({ filename, comfyUrl }).find(url =>
@@ -353,17 +353,17 @@ export async function prepareCastPlate(input: {
   if (!hasCastPlatePrepareStep(input.options)) {
     throw new Error('Pick at least one change.');
   }
-  input.onStatus?.('Preparing the look plate…');
+  input.onStatus?.('Preparing the plate…');
   let before: CastPlateSnapshot;
   try {
     before = await snapshotPlate(input.plate, input.model);
   } catch (err) {
     const detail =
       err instanceof Error && err.message !== 'fetch failed' ? ` (${err.message})` : '';
-    throw new Error(`Could not send the look plate to ComfyUI — is it running?${detail}`);
+    throw new Error(`Could not send the plate to ComfyUI — is it running?${detail}`);
   }
 
-  input.onStatus?.('Editing the look plate…');
+  input.onStatus?.('Editing the plate…');
   const { stand, whiteBackground } = input.options;
   const prompt = buildCastPlatePreparePrompt({
     options: input.options,
@@ -405,7 +405,7 @@ export async function prepareCastPlate(input: {
   const similarity = await measurePrepareFaceMatch(before.imageUrl, resultUrl);
   const faceDrift = similarity !== null && similarity < STILL_MIN_FACE_MATCH;
 
-  input.onStatus?.('Saving the new look plate…');
+  input.onStatus?.('Saving the new plate…');
   const blob = await loadImageBlobFromUrls([resultUrl]);
   const file = new File([blob], `cast-plate-prepared-${Date.now()}.png`, {
     type: blob.type || 'image/png',

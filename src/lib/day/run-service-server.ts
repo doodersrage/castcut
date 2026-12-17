@@ -6,6 +6,7 @@
  * patches are kept in the server store (sqlite/scene-run-patches.ts); the page applies them.
  */
 import { runCheckLlmOptions, runCheckLlmRefusal } from './run-check-llm-server';
+import { FACE_FINISH_NO_ONE, faceFinishSkipsPlace } from './finish-order';
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
 import { withNamedRunJobs } from '@/lib/server/run-utility-jobs';
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
@@ -14,6 +15,9 @@ import { fetchComfyObjectInfoPayload } from '@/lib/comfyui/object-info';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
 import { requeueLostJob, watchedPromptStatus } from '@/lib/server/run-watcher-server';
 import { getStudioDb } from '@/lib/sqlite/studio-db';
+import { readGalleryPromptByPromptId } from '@/lib/sqlite/gallery';
+import { isServerStorageEnabled } from '@/lib/storage/server-storage';
+import { serverStillWords, stillWordsMissedNote } from './run-still-words-server';
 import { claimRunLease, releaseRunLease } from '@/lib/sqlite/scene-run-leases';
 import { readRunBundle } from '@/lib/sqlite/scene-run-bundles';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
@@ -40,6 +44,7 @@ import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-s
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
 import { reviewServerTake } from './run-review-server';
 import { runLlmOptions, runServerAnimate } from './run-animate-server';
+import { freeVramAfterMaxSteps } from './run-free-vram-server';
 import { readComfyVramOnServer } from '../queue/comfy-vram-server';
 import { prepareRunDeliveries, runDeliveryAsks } from './run-deliveries-server';
 import { carriedStateDropped } from './story-carry';
@@ -337,6 +342,20 @@ async function renderOnServer(
       plate,
     ])
   );
+  // Settings → Free VRAM after Max (audit B9): a finished Max take or clip frees ComfyUI's
+  // memory, as the page's completion hook does.
+  const freeAfterMax = freeVramAfterMaxSteps({
+    enabled: bundle.queue?.shared?.freeVramAfterMax,
+    comfyUrl,
+    scope,
+    counted: (state.sceneTool.run as SceneRun | undefined)?.freeVram ?? null,
+  });
+  /** A job's status as the run waits on it — every wait (takes, their steps, clips) through it. */
+  const jobStatus = async (promptId: string) => {
+    const status = await watchedPromptStatus(promptId, { apiUrl: comfyUrl });
+    await freeAfterMax.seen(status, promptId);
+    return status;
+  };
   // The VRAM guard's card reading (audit B1), for takes and clips: the card of the ComfyUI this
   // run renders on, as the page's guard reads it through /api/health. Without it a Max take was
   // never lowered on a full card on runs. Only the run's own address is read.
@@ -359,7 +378,10 @@ async function renderOnServer(
         find: key => plates.get(key) ?? null,
         save: plate => void plates.set(plate.key, plate),
       },
-      jobStatus: promptId => watchedPromptStatus(promptId, { apiUrl: comfyUrl }),
+      jobStatus,
+      status: jobStatus,
+      queue: freeAfterMax.queue,
+      freeVramCounts: freeAfterMax.counts,
       readVram,
       requeueLost: (promptId, sceneId) => requeueLostJob(promptId, { runId, sceneId }),
       // Kept for the job watcher: what it re-queues needs the job on its list; a landed job's
@@ -493,8 +515,16 @@ async function renderOnServer(
         };
       },
       // Make the short's clips: a kept take animated on the server (run-animate-server.ts).
-      animate: ({ sceneId, state: now, options }) =>
-        runServerAnimate(
+      animate: async ({ sceneId, state: now, options }) => {
+        // The still's words: the run's own record of its takes, else the server's Gallery (a
+        // kept take made by hand), as the page reads its Gallery (settings-parity A6b).
+        const words = serverStillWords({
+          owner: ownerOfRunScope(scope),
+          takePrompts: now.takePrompts,
+          storageEnabled: isServerStorageEnabled,
+          read: readGalleryPromptByPromptId,
+        });
+        const result = await runServerAnimate(
           bundle,
           now,
           sceneId,
@@ -503,6 +533,8 @@ async function renderOnServer(
             appOrigin,
             userId,
             inventory,
+            queue: freeAfterMax.queue,
+            status: jobStatus,
             readVram,
             catalog: catalog as never,
             dressPlateStore: {
@@ -511,10 +543,13 @@ async function renderOnServer(
               save: plate => void plates.set(plate.key, plate),
             },
           },
-          id => now.takePrompts?.[id],
+          words.prompt,
           options,
           now.deliveries?.byLine
-        ),
+        );
+        const missed = words.missed();
+        return missed ? { ...result, stillWordsNote: stillWordsMissedNote(missed) } : result;
+      },
       // How each line is said, written before the first take (run-deliveries-server.ts).
       prepareDeliveries: (runBundle, run) =>
         prepareRunDeliveries(runDeliveryAsks(runBundle, run), runLlmOptions(runBundle)),
@@ -586,7 +621,11 @@ async function renderOnServer(
       },
       // Face finish (the run's settings have it on): the lead's face against the Cast's crop.
       finishLead: async ({ imageUrl, report }) => {
-        if (report.toolSettings.faceFinish !== true || report.slot.placeOnly) return null;
+        if (report.toolSettings.faceFinish !== true) return null;
+        // The empty place: nobody's face to finish — said, as the page says it.
+        if (faceFinishSkipsPlace(report.slot)) {
+          return { note: `Face finish skipped — ${FACE_FINISH_NO_ONE}` };
+        }
         const mood = normalizeDayMood(report.toolSettings.dayMood);
         const companionsPossible =
           report.toolSettings.allowCompanions === true ||

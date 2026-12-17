@@ -364,8 +364,8 @@ export default function CharacterBibleSection({
                 className="type-caption text-[var(--text-muted)]"
                 data-testid="character-bible-picture-hint"
               >
-                Add a look plate on Overview first to picture this bible — the picture keeps the
-                face from it.
+                Add a plate on Overview first to picture this bible — the picture keeps the face
+                from it.
               </p>
             )}
             {pictureError ? (

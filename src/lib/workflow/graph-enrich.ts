@@ -825,6 +825,8 @@ function enrichNeuralUpscaleNodes(input: {
   enrichSharpen?: boolean;
   model?: string;
   supportsNeuralUpscaleTileSize?: boolean;
+  /** Upscale tile size from the queue's settings (Settings: Upscale tile size); unset: the default. */
+  neuralUpscaleTileSize?: number;
 }): WorkflowQueueOptimizeChange[] {
   if (isQwenLightningModel(input.model)) {
     return [];
@@ -866,7 +868,7 @@ function enrichNeuralUpscaleNodes(input: {
     const upscaleNodeId = nextWorkflowNodeId(input.workflow);
     const tileSize =
       input.supportsNeuralUpscaleTileSize === true
-        ? neuralUpscaleTileSizeForProfile(input.qualityProfile)
+        ? neuralUpscaleTileSizeForProfile(input.qualityProfile, input.neuralUpscaleTileSize)
         : 0;
     const upscaleInputs: Record<string, unknown> = {
       upscale_model: [loaderNodeId, 0],
@@ -962,6 +964,8 @@ function enrichUpscaleNodes(input: {
   model?: string;
   availableUpscaleModels?: string[] | null;
   supportsNeuralUpscaleTileSize?: boolean;
+  /** Upscale tile size from the queue's settings (Settings: Upscale tile size); unset: the default. */
+  neuralUpscaleTileSize?: number;
   hasInputImage?: boolean;
 }): WorkflowQueueOptimizeChange[] {
   // Rapid AIO / Edit Lightning T2I: skip Final/Max output upscale (moiré or mush).
@@ -1048,6 +1052,7 @@ function enrichUpscaleNodes(input: {
         enrichSharpen: input.enrichSharpen,
         model: input.model,
         supportsNeuralUpscaleTileSize: input.supportsNeuralUpscaleTileSize,
+        neuralUpscaleTileSize: input.neuralUpscaleTileSize,
       }),
     ];
   }
@@ -1324,6 +1329,8 @@ export function enrichWorkflowGraph(input: {
   availableUpscaleModels?: string[] | null;
   availableCheckpoints?: string[] | null;
   supportsNeuralUpscaleTileSize?: boolean;
+  /** Upscale tile size from the queue's settings (Settings: Upscale tile size); unset: the default. */
+  neuralUpscaleTileSize?: number;
   hasInputImage?: boolean;
 }): {
   workflow: Record<string, unknown>;
@@ -1376,6 +1383,7 @@ export function enrichWorkflowGraph(input: {
         model: input.model,
         availableUpscaleModels: input.availableUpscaleModels,
         supportsNeuralUpscaleTileSize: input.supportsNeuralUpscaleTileSize,
+        neuralUpscaleTileSize: input.neuralUpscaleTileSize,
         hasInputImage: input.hasInputImage,
       })
     );

@@ -233,7 +233,7 @@ describe('talking clips in the cut', () => {
     assert.match(filter, /\[2:a\].*adelay=7000:all=1,asetpts=N\/SR\/TB\[s2\]/);
     assert.match(filter, /\[s1\]\[s2\]amix=inputs=2/);
     assert.match(filter, /\[3:a\].*\[bed\]/);
-    assert.match(filter, /\[bed\]\[sp1\]sidechaincompress/);
+    assert.match(filter, /\[bed\]\[sp1\]amerge=inputs=2,.*sidechaincompress/);
     assert.match(filter, /\[ducked\]\[sp2\]amix=inputs=2:duration=first/);
   });
 

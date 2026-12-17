@@ -459,6 +459,8 @@ test.describe('Play dogfood glue', () => {
       .then(() => true)
       .catch(() => false);
     if (cutSucceeded) {
+      // The status says what the film was made with: a profile, or its own settings (#481).
+      await expect(page.getByTestId('cut-status')).toContainText('Made with', { timeout: 15_000 });
       const watch = page.getByTestId('cut-watch-cast');
       const keptOnCast = (await watch.count()) > 0;
       if (keptOnCast) {
