@@ -1,7 +1,8 @@
 /**
  * A Cut preview whose clip won't load (its file gone, a timeout): that shot plays as its own
- * still for its planned length, and the rest of the preview — the other shots, Music by scene,
- * Room tone — carries on. One clip used to blank the whole preview (Promise.all). Pure.
+ * still for its planned length; a still that won't load holds black for its planned length. The
+ * rest of the preview — the other shots, Music by scene, Room tone — carries on. One missing
+ * file used to blank the whole preview (Promise.all). Pure.
  */
 import type { FilmPlaylistShot } from '../media/kind';
 import { clipPiece } from './cut-preview';
@@ -30,4 +31,25 @@ export function unloadedClipsNotice(shotNumbers: readonly number[]): string | nu
     return `Shot ${first} couldn't load its clip, so its still shows instead. Re-render the clip or keep the still.`;
   }
   return `Shot ${first} and ${rest.length} more couldn't load their clips, so their stills show instead. Re-render the clip or keep the still.`;
+}
+
+/** The notice for stills that couldn't load (their slots hold black); null for none. */
+export function unloadedStillsNotice(shotNumbers: readonly number[]): string | null {
+  if (!shotNumbers.length) return null;
+  const [first, ...rest] = [...shotNumbers].sort((a, b) => a - b);
+  if (!rest.length) {
+    return `Shot ${first} couldn't load its still, so its slot shows black instead. Re-render the still or relink the shot.`;
+  }
+  return `Shot ${first} and ${rest.length} more couldn't load their stills, so their slots show black instead. Re-render the stills or relink the shots.`;
+}
+
+/** The preview's notice for missing media: the clips' line, then the stills', each when it applies. */
+export function unloadedMediaNotice(input: {
+  clips: readonly number[];
+  stills: readonly number[];
+}): string | null {
+  const parts = [unloadedClipsNotice(input.clips), unloadedStillsNotice(input.stills)].filter(
+    (part): part is string => Boolean(part)
+  );
+  return parts.length ? parts.join(' ') : null;
 }
