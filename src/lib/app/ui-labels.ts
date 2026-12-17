@@ -34,6 +34,18 @@ export const UI_LABELS = {
   planAdvanced: 'Advanced',
   /** The Advanced drawer's Checks row (DayAdvancedDrawer). */
   advancedChecks: 'Checks',
+  /** The Cast's base picture for the current look (was look / Cast / body plate; glossary). */
+  plate: 'Plate',
+  /** The plate in an outfit (was Outfit plate). */
+  dressedPlate: 'Dressed plate',
+  /** Cut's colour setting (FilmCutOptionsControls; was Look). */
+  cutColour: 'Colour',
+  /** A clip restyle's choice (ClipRestyleHost; was Look). */
+  clipStyle: 'Style',
+  /** Story bible editor's field for how someone looks (RoleplayBibleEditor; was Look). */
+  bibleLook: 'How they look',
+  /** Where the Cast looks, in the pose picks (PosePreview; was Look). */
+  poseEyes: 'Eyes',
   /** The per-pose engine switch in that row (DayAdvancedDrawer). */
   bestEnginePerPose: 'Pick the best engine per pose',
   /** The Auto-review switch in that row (DayAdvancedDrawer). */

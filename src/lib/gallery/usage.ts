@@ -14,6 +14,7 @@
  * same rule the cap and Archive & purge keep entries by).
  */
 
+import { UI_LABELS } from '../app/ui-labels';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { galleryEntryMatchTokens, galleryMediaMatchTokens } from './protected-ids';
 
@@ -50,8 +51,8 @@ export const GALLERY_USE_KIND_LABELS: Record<GalleryUseKind, string> = {
   master: 'Master',
   'cut-version': 'Cut version',
   film: 'Finished film',
-  'cast-plate': 'Cast plate',
-  'outfit-plate': 'Outfit plate',
+  'cast-plate': UI_LABELS.plate,
+  'outfit-plate': UI_LABELS.dressedPlate,
   room: 'Room',
   reference: 'Reference',
 };

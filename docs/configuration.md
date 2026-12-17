@@ -109,7 +109,7 @@ docker run --rm -v docker_castcut_data:/data -v /path/to/old-data:/src alpine \
 docker compose up -d
 ```
 
-(The volume is named `<compose project>_castcut_data`, which is `docker_castcut_data` when run from `docker/`; `docker volume ls` shows it.) Cast plates are pictures in ComfyUI's `input/` and `output/` folders. If the new server uses a different ComfyUI, the Pictures backup carries them; with a folder copy, copy those ComfyUI folders too.
+(The volume is named `<compose project>_castcut_data`, which is `docker_castcut_data` when run from `docker/`; `docker volume ls` shows it.) plates are pictures in ComfyUI's `input/` and `output/` folders. If the new server uses a different ComfyUI, the Pictures backup carries them; with a folder copy, copy those ComfyUI folders too.
 
 **Without compose** (published image, from [GitHub Releases](https://github.com/doodersrage/castcut/releases); see [Releases](releasing.md)). This publishes on your network, so other machines can open `http://<docker host>:47832`, and sign-in is required:
 

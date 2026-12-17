@@ -345,7 +345,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
         </div>
       ) : castId ? (
         <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] px-4 py-8 text-center">
-          <p className="text-sm text-[var(--text-muted)]">No look plate yet — set one on Cast.</p>
+          <p className="text-sm text-[var(--text-muted)]">No plate yet — set one on Cast.</p>
           <Link
             href={`/characters/${encodeURIComponent(castId)}`}
             className="ui-btn-secondary mt-3 inline-flex justify-center"

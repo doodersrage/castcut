@@ -8,7 +8,7 @@ are in the [Gallery](#gallery) too.
 | -------------------------------------- | -------- | ----------------- | ---------------------------- |
 | [Sharpen & smooth](#sharpen-smooth)    | A clip   | 3 min             | —                            |
 | [Make more realistic](#realism)        | A clip   | A few min per 5 s | —                            |
-| [Restyle](#restyle)                    | A clip   | 6 min for 5 s     | A look                       |
+| [Restyle](#restyle)                    | A clip   | 6 min for 5 s     | A style                      |
 | [Remove or replace](#remove)           | A clip   | 6 min for 5 s     | What goes, painted           |
 | [Change the background](#background)   | A clip   | 6 min for 5 s     | The new place, in words      |
 | [Copy moves from a video](#copy-moves) | A still  | 5 min for 5 s     | A video of one person        |
@@ -94,8 +94,8 @@ detail turn into real texture. Motion, framing and faces stay. The clip's own so
 
 ## Restyle { #restyle }
 
-Repaints a clip in a look — **Anime**, **Film noir**, **Claymation**, **Watercolour**,
-**Vintage film**, **3D animated**, or **your own look** in a few words ("1980s VHS", "oil
+Repaints a clip in a style — **Anime**, **Film noir**, **Claymation**, **Watercolour**,
+**Vintage film**, **3D animated**, or **your own style** in a few words ("1980s VHS", "oil
 painting") — keeping its scene, framing and motion. The clip's depth
 guides the new picture, and the vision model names what's in it and its colours first, so a red
 dress stays red. The sound is kept.

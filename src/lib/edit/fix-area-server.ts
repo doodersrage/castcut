@@ -117,10 +117,10 @@ export async function resolveFaceReference(input: {
   }
   // A whole plate: cut the face out of it (the padded square the Cast face crop uses).
   const plate = await readInput(found.plate);
-  if (!plate) return { name: null, note: 'The Cast plate the still used is no longer in ComfyUI.' };
+  if (!plate) return { name: null, note: 'The plate the still used is no longer in ComfyUI.' };
   const located = await locate(found.plate, plate.info);
   if (!located?.available || !located.face) {
-    return { name: null, note: 'No face was found on the Cast plate the still used.' };
+    return { name: null, note: 'No face was found on the plate the still used.' };
   }
   const rect = computeFaceBoxCropRect(plate.info.width, plate.info.height, located.face);
   const crop = await sharp(Buffer.from(plate.data), {
