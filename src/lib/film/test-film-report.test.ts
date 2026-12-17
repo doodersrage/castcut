@@ -265,7 +265,7 @@ describe('testFilmReportHtml', () => {
 
 describe('the run folders', () => {
   it('have their own prefix, and the accepted ones sit beside them', () => {
-    const name = testFilmRunFolderName(new Date('2026-12-10T21:00:00Z'), 'signin-on');
+    const name = testFilmRunFolderName(new Date(2026, 11, 10, 21), 'signin-on');
     assert.equal(name, 'testfilm-2026-12-10-signin-on');
     assert.ok(isTestFilmRunFolder(name));
     assert.ok(isTestFilmRunFolder('testfilm-2026-12-10-signin-off-2'));
