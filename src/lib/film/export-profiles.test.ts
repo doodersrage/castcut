@@ -7,6 +7,8 @@ import {
   cutHasSound,
   cutLoudnessTarget,
   cutPreflight,
+  exportProfileInUse,
+  exportSettingsLabel,
   verifyFilmOutput,
 } from './export-profiles';
 
@@ -190,5 +192,40 @@ describe('export profiles, preflight and the finished film (M4 F6)', () => {
     const animatic = cutPreflight({ ...base, unmade: { count: 1, rendered: true } });
     assert.match(animatic.checks.find(check => check.id === 'unmade')!.detail, /^1 shot not made yet — rendered as cards/);
     assert.equal(cutPreflight(base).checks.some(check => check.id === 'unmade'), false);
+  });
+});
+
+describe('the profile in use is the one shown (V5 walkthrough, #481)', () => {
+  it('a picked profile is in use while its settings are', () => {
+    for (const id of ['review', 'master', 'vertical', 'square'] as const) {
+      const options = applyExportProfile(DEFAULT_FILM_CUT_OPTIONS, id);
+      assert.equal(exportProfileInUse(options)?.id, id, id);
+    }
+    // Picked, then its size changed by hand: no longer that profile.
+    const master = applyExportProfile(DEFAULT_FILM_CUT_OPTIONS, 'master');
+    assert.equal(exportProfileInUse({ ...master, quality: '720p' }), null);
+  });
+
+  it('settings a profile has count as it, picked or not', () => {
+    assert.equal(
+      exportProfileInUse({ shape: 'wide', quality: '1080p', subtitles: false })?.id,
+      'master'
+    );
+    assert.equal(
+      exportProfileInUse({ shape: 'square', quality: '1080p', subtitles: true })?.id,
+      'square'
+    );
+  });
+
+  it('the defaults are no profile: the cut’s own settings, said', () => {
+    assert.equal(exportProfileInUse(DEFAULT_FILM_CUT_OPTIONS), null);
+    assert.equal(
+      exportSettingsLabel(DEFAULT_FILM_CUT_OPTIONS),
+      'its own settings (720p widescreen, subtitles on)'
+    );
+    assert.equal(
+      exportSettingsLabel(applyExportProfile(DEFAULT_FILM_CUT_OPTIONS, 'vertical')),
+      'Vertical social'
+    );
   });
 });

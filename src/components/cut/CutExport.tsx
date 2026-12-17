@@ -50,12 +50,16 @@ function Checks({ checks, testId }: { checks: ExportCheck[]; testId: string }) {
  */
 export default function CutExport({
   profile,
+  settingsLabel,
   preflight,
   output,
   disabled,
   onProfile,
 }: {
+  /** The profile the cut is made with now (exportProfileInUse); unset: its own settings. */
   profile?: ExportProfileId;
+  /** Its own settings said, for when no profile is in use (exportSettingsLabel). */
+  settingsLabel?: string;
   preflight: { checks: ExportCheck[]; remains: string[]; blocks: boolean };
   output: ExportCheck[] | null;
   disabled?: boolean;
@@ -84,6 +88,10 @@ export default function CutExport({
         {profile ? (
           <p className="type-caption mt-1 text-[var(--text-muted)]">
             {EXPORT_PROFILES.find(entry => entry.id === profile)?.hint}
+          </p>
+        ) : settingsLabel ? (
+          <p className="type-caption mt-1 text-[var(--text-muted)]" data-testid="cut-profile-own">
+            None of these: it is made with {settingsLabel}. Pick one to change them.
           </p>
         ) : null}
       </div>

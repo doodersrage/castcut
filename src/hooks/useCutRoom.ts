@@ -262,6 +262,7 @@ import {
   applyExportProfile,
   cutHasSound,
   cutLoudnessTarget,
+  exportSettingsLabel,
   verifyFilmOutput,
   type ExportProfileId,
 } from '@/lib/film/export-profiles';
@@ -3529,8 +3530,12 @@ export function useCutRoom() {
           );
         }
         setLastChapters(result.chapters ?? null);
+        // Which profile it was made with, or its own settings said (V5 walkthrough, #481).
+        const madeWith = exportSettingsLabel(cutOptions);
         if (over && !master && !part) {
-          setStatus(`Downloaded ${result.filename} — a queued render, not kept on the Cast.`);
+          setStatus(
+            `Downloaded ${result.filename} — a queued render, not kept on the Cast. Made with ${madeWith}.`
+          );
           return true;
         }
         if (master && !part) {
@@ -3611,12 +3616,12 @@ export function useCutRoom() {
         // Not kept with a Cast chosen says why, not "pick a Cast" (M6 D16).
         setStatus(
           cast && result.persisted
-            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${notes}) and started the download.`
+            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${notes}) and started the download. Saved with ${madeWith}.`
             : !cast
-              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — pick a Cast lead on Short or Story to keep films on the Cast.`
+              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — pick a Cast lead on Short or Story to keep films on the Cast. Made with ${madeWith}.`
               : result.reason === 'too-large'
-                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — too large to keep on ${cast.name}; keep the downloaded file.`
-                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.`
+                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — too large to keep on ${cast.name}; keep the downloaded file. Made with ${madeWith}.`
+                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file. Made with ${madeWith}.`
         );
         markOnboardingFirstPlayCampaign();
         // The first-cut burst is the guide's ("Guide me through the steps", guide-me.ts).

@@ -66,7 +66,12 @@ import CutEffects from '@/components/cut/CutEffects';
 import { CutTrackHeader, CutTracksNote } from '@/components/cut/CutTracks';
 import CutExport from '@/components/cut/CutExport';
 import CutPackage from '@/components/cut/CutPackage';
-import { cutHasSound, cutPreflight } from '@/lib/film/export-profiles';
+import {
+  cutHasSound,
+  cutPreflight,
+  exportProfileInUse,
+  exportSettingsLabel,
+} from '@/lib/film/export-profiles';
 import { filmSubtitleCues, subtitleIssues } from '@/lib/video/cut-subtitle-track';
 import CutSubtitles, { type CutSubtitleRow } from '@/components/cut/CutSubtitles';
 import { filmShotSubtitle } from '@/lib/media/kind';
@@ -1257,7 +1262,8 @@ export default function CutRoom() {
                         />
                         <div className="border-t border-[var(--border-subtle)] pt-3">
                           <CutExport
-                            profile={vm.options.exportProfile}
+                            profile={exportProfileInUse(vm.options)?.id}
+                            settingsLabel={exportSettingsLabel(vm.options)}
                             preflight={preflight}
                             output={vm.outputChecks}
                             disabled={busy}
