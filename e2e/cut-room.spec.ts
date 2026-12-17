@@ -843,6 +843,82 @@ test('a sound-to-sound cut plays as the export cuts it, and a trim keeps the cli
   await expect.poll(total, { timeout: 10_000 }).toBe('00:00:05:20');
 });
 
+// #505: with Tight lines on, a speech-span request that fails keeps nothing ("none" used to be
+// kept for every talking clip, so Tight lines never tightened them again), the clips are asked
+// again on the next build, and a clip whose file is gone isn't asked about at all.
+test('Tight lines: a failed speech-span request keeps nothing and asks again; a gone clip isn’t asked', async ({
+  page,
+}) => {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/talk-2s.mp4*', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  await page.route('**/e2e-media/gone.mp4', route => route.fulfill({ status: 404, body: '' }));
+  const asked: string[][] = [];
+  await page.route('**/api/film/speech-spans', async route => {
+    const { shots } = route.request().postDataJSON() as { shots: Array<{ url: string }> };
+    asked.push(shots.map(shot => shot.url));
+    await route.fulfill({ status: 500, json: { error: 'e2e: busy' } });
+  });
+  const kept: Array<Record<string, string>> = [];
+  await page.route('**/api/film/read-lines', async route => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as { lines?: Record<string, string> };
+      kept.push(body.lines ?? {});
+      await route.fulfill({ json: { ok: true } });
+      return;
+    }
+    await route.fallback();
+  });
+  // Tight lines finds the lines of Scene clips (the Cut's own Scenes source).
+  const scene = (id: string, name: string, clipUrl: string) => ({
+    id,
+    castId: CAST,
+    name,
+    slot: { id: 'evening', label: name, location: 'hallway', line: `${name}, hello.` },
+    takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: thumb, clipUrl, at: 1 }],
+    keptTakeId: `${id}-t`,
+    createdAt: id === 'tl-a' ? 1 : 2,
+    updatedAt: 1,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      scene: {
+        scenes: [
+          scene('tl-a', 'Morning', '/e2e-media/talk-2s.mp4'),
+          scene('tl-b', 'Noon', '/e2e-media/gone.mp4'),
+        ],
+      },
+      cut: { options: { tightLines: true } },
+    },
+  });
+  await gotoStable(page, '/cut?from=scenes');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-scenes:tl-a')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThan(0);
+  // Only the clip that is there is asked about.
+  expect(asked.flat()).toContain('/e2e-media/talk-2s.mp4');
+  expect(asked.flat()).not.toContain('/e2e-media/gone.mp4');
+  // The request failed: nothing is kept, in this browser or on the server.
+  await page.waitForTimeout(1_000);
+  const keptSpans = kept.flatMap(lines => Object.keys(lines).filter(key => key.startsWith('line-span')));
+  expect(keptSpans).toEqual([]);
+  const stored = await page.evaluate(() => window.localStorage.getItem('film-read-lines') ?? '');
+  expect(stored).not.toContain('line-span');
+  // The next build asks again.
+  const before = asked.length;
+  await page.reload();
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-scenes:tl-a')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThan(before);
+});
+
 // J / K / L shuttle: L forward 1× → 2× → 4×, J the same in reverse, K stops (the speed picked
 // before comes back).
 test('shuttle: L plays faster each press, J plays in reverse, K stops', async ({ page }) => {

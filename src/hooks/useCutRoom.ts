@@ -166,7 +166,7 @@ import { mergeDeliveryProblems } from '@/lib/film/delivery-check';
 import { fitLineToClip } from '@/lib/audio/line-fit-client';
 import { lineSpanCap, roomForSceneBreaks, tightLineTrim } from '@/lib/audio/line-fit';
 import { SCENE_BREAK_SEC } from '@/lib/film/cut-media';
-import { requestSpeechSpans } from '@/lib/film/speech-span-client';
+import { requestSpeechSpans, speechSpansToKeep } from '@/lib/film/speech-span-client';
 import { ROOM_TONE_PREFIX } from '@/lib/film/room-tone';
 import { checkCutDelivery } from '@/lib/film/delivery-check-client';
 import {
@@ -711,7 +711,12 @@ export function useCutRoom() {
       if (Object.keys(keptSpans).length) {
         setSpeechSpanMap(current => ({ ...current, ...keptSpans }));
       }
-      const unknown = talking.filter(shot => !(shot.url in keptSpans));
+      const notKept = talking.filter(shot => !(shot.url in keptSpans));
+      if (!notKept.length) return;
+      // A clip whose file is missing isn't asked about: there is nothing to find a line in (#505).
+      const fileStatus = await checkMediaUrls(notKept.map(shot => shot.url));
+      if (cancelled) return;
+      const unknown = notKept.filter(shot => fileStatus.get(shot.url) !== 'missing');
       if (!unknown.length) return;
       const spans = await requestSpeechSpans(
         unknown.map(shot => ({
@@ -722,16 +727,22 @@ export function useCutRoom() {
         }))
       );
       if (cancelled) return;
+      // Only what the server answered is kept: a failed request or a clip it couldn't read keeps
+      // nothing, so it is asked again next time (#505: it used to keep "none" for every clip).
+      const answered = speechSpansToKeep(
+        unknown.map(shot => shot.url),
+        spans
+      );
       const found: Record<string, string> = {};
-      for (const shot of unknown) {
-        const span = spans[shot.url] ?? null;
-        found[spanKey(shot.url)] = span ? JSON.stringify(span) : 'none';
-        rememberReadLine(spanKey(shot.url), found[spanKey(shot.url)]!);
+      for (const [url, value] of Object.entries(answered)) {
+        found[spanKey(url)] = value;
+        rememberReadLine(spanKey(url), value);
       }
       void keepServerReadLines(found);
+      if (!Object.keys(answered).length) return;
       setSpeechSpanMap(current => ({
         ...current,
-        ...Object.fromEntries(unknown.map(shot => [shot.url, spans[shot.url] ?? null])),
+        ...Object.fromEntries(Object.keys(answered).map(url => [url, spans?.[url] ?? null])),
       }));
     })();
     return () => {
@@ -3386,9 +3397,15 @@ export function useCutRoom() {
                 spoken,
               }))
             );
+            // Only what the server answered is kept (#505): a clip with no answer is cut whole
+            // this time and asked again next time.
+            const answered = speechSpansToKeep(
+              unknown.map(entry => entry.key),
+              spans
+            );
             for (const entry of unknown) {
-              const span = spans[entry.key];
-              const value = span ? JSON.stringify(span) : 'none';
+              const value = answered[entry.key];
+              if (value === undefined) continue;
               keepReadLine(spanKey(entry.url), value);
               spansBefore[spanKey(entry.url)] = value;
             }
