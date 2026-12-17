@@ -163,7 +163,6 @@
       "fake": 1,
       "raw": 3,
       "design-class": 3,
-      "retired": 1,
       "no-reason": 1
     },
     "src/components/MediaScaffoldReadyPanel.tsx": {
@@ -552,7 +551,7 @@
     },
     "src/components/day-planner/SceneRunPanel.tsx": {
       "segmented": 2,
-      "no-reason": 5
+      "no-reason": 4
     },
     "src/components/day-planner/SceneScriptAndRun.tsx": {
       "raw": 1,

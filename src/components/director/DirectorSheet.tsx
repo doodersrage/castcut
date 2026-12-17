@@ -3,6 +3,8 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
 import Dialog from '@/components/ui/Dialog';
 import { ChipButton, FieldError, TextInput } from '@/components/ui/Field';
 import type { PoseRig3d, Rig3dBodyKind } from '@/lib/pose/rig3d';
@@ -87,7 +89,9 @@ import {
 } from '@/lib/director/types';
 import {
   loadDirections,
+  loadAllDirections,
   removeDirection,
+  restoreDirection,
   saveDirection,
   subscribeDirections,
   type SavedDirection,
@@ -918,15 +922,30 @@ function DirectorSheetOpen({
                           >
                             ↓
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
+                          <DangerAction
+                            // Acts with Undo via loseWithUndo.
+                            confirm={null}
                             aria-label={`Remove beat ${index + 1}`}
-                            data-testid={`${p}-beat-${index}-remove`}
-                            onClick={() => update(removeBeat(direction, index))}
+                            testId={`${p}-beat-${index}-remove`}
+                            onClick={() => {
+                              const previous = structuredClone(direction);
+                              const next = removeBeat(direction, index);
+                              if (next === direction) return;
+                              void loseWithUndo({
+                                act: () => update(next),
+                                undo: () => update(previous),
+                                text: `Removed beat ${index + 1}`,
+                                ask: {
+                                  what: 'Remove',
+                                  lost: [`beat ${index + 1} from this direction`],
+                                  confirmLabel: 'Remove beat',
+                                  testId: 'director-beat-remove-question',
+                                },
+                              });
+                            }}
                           >
                             ✕
-                          </Button>
+                          </DangerAction>
                         </>
                       ) : null}
                     </div>
@@ -1068,7 +1087,21 @@ function DirectorSheetOpen({
                   <ChipButton
                     key={preset.id}
                     active={false}
-                    onClick={() => update(applyPreset(direction, preset))}
+                    onClick={() => {
+                      const previous = structuredClone(direction);
+                      const next = applyPreset(direction, preset);
+                      void loseWithUndo({
+                        act: () => update(next),
+                        undo: () => update(previous),
+                        text: `Applied “${preset.label}”`,
+                        ask: {
+                          what: 'Replace',
+                          lost: [`the beats after the start with “${preset.label}”`],
+                          confirmLabel: 'Apply preset',
+                          testId: 'director-preset-apply-question',
+                        },
+                      });
+                    }}
                     data-testid={`${p}-preset-${preset.id}`}
                   >
                     {preset.label}
@@ -1254,20 +1287,52 @@ function DirectorSheetOpen({
                         variant="ghost"
                         data-testid={`${p}-load-${entry.id}`}
                         onClick={() => {
-                          update(entry.direction);
-                          setTime(0);
+                          const previous = structuredClone(direction);
+                          const previousTime = time;
+                          void loseWithUndo({
+                            act: () => {
+                              update(entry.direction);
+                              setTime(0);
+                            },
+                            undo: () => {
+                              update(previous);
+                              setTime(previousTime);
+                            },
+                            text: `Loaded “${entry.name}”`,
+                            ask: {
+                              what: 'Replace',
+                              lost: [`the current direction with “${entry.name}”`],
+                              confirmLabel: 'Load',
+                              testId: 'director-load-question',
+                            },
+                          });
                         }}
                       >
                         Load
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
+                      <DangerAction
+                        // Acts with Undo via loseWithUndo.
+                        confirm={null}
                         aria-label={`Delete ${entry.name}`}
-                        onClick={() => setSaved(removeDirection(castId, entry.id))}
+                        onClick={() => {
+                          const snapshot = structuredClone(entry);
+                          const index = loadAllDirections().findIndex(item => item.id === entry.id);
+                          void loseWithUndo({
+                            act: () => setSaved(removeDirection(castId, entry.id)),
+                            undo: () =>
+                              setSaved(restoreDirection(castId, snapshot, Math.max(0, index))),
+                            text: `Deleted direction “${entry.name}”`,
+                            ask: {
+                              what: 'Delete',
+                              lost: [`saved direction “${entry.name}”`],
+                              confirmLabel: 'Delete',
+                              testId: 'director-delete-question',
+                            },
+                          });
+                        }}
                       >
                         ✕
-                      </Button>
+                      </DangerAction>
                     </li>
                   ))}
                 </ul>

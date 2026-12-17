@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { loadComfyUiSettings, saveComfyUiSettings } from '@/lib/comfyui/settings';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
 import {
   clampLoraStrength,
   clearSessionLoraStrengthOverride,
@@ -364,15 +366,32 @@ export default function LoraStackSessionPicker({
                     >
                       {preset.name} · {preset.loraIds.length}
                     </ChipButton>
-                    <Button
-                      variant="quiet"
-                      type="button"
+                    <DangerAction
+                      // Acts with Undo via loseWithUndo.
+                      confirm={null}
                       aria-label={`Delete saved stack ${preset.name}`}
-                      onClick={() => savePresets(deleteLoraStackPreset(presets, preset.id))}
-                      className="text-2xs hover:text-[var(--accent-text)]"
+                      onClick={() => {
+                        const snapshot = structuredClone(preset);
+                        const index = presets.findIndex(item => item.id === preset.id);
+                        const without = deleteLoraStackPreset(presets, preset.id);
+                        void loseWithUndo({
+                          act: () => savePresets(without),
+                          undo: () => {
+                            const at = Math.max(0, Math.min(index, without.length));
+                            savePresets([...without.slice(0, at), snapshot, ...without.slice(at)]);
+                          },
+                          text: `Deleted stack “${preset.name}”`,
+                          ask: {
+                            what: 'Delete',
+                            lost: [`saved LoRA stack “${preset.name}”`],
+                            confirmLabel: 'Delete',
+                            testId: 'lora-stack-delete-question',
+                          },
+                        });
+                      }}
                     >
                       ×
-                    </Button>
+                    </DangerAction>
                   </span>
                 ))}
               </div>

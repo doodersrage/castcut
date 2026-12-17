@@ -181,6 +181,21 @@ export function removeDirection(castId: string | null | undefined, id: string): 
   return loadDirections(castId);
 }
 
+/** Put a removed saved direction back at `index` (clamped), unless already present. */
+export function restoreDirection(
+  castId: string | null | undefined,
+  entry: SavedDirection,
+  index = 0
+): SavedDirection[] {
+  const all = loadAllDirections();
+  if (all.some(item => item.id === entry.id)) {
+    return loadDirections(castId);
+  }
+  const at = Math.max(0, Math.min(index, all.length));
+  writeAll([...all.slice(0, at), entry, ...all.slice(at)]);
+  return loadDirections(castId);
+}
+
 /** Server pull (studio-extras): the merged list as it is, no edit stamps or deletions. */
 export function replaceDirections(entries: unknown): void {
   if (!Array.isArray(entries)) return;
