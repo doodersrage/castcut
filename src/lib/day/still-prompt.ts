@@ -1035,7 +1035,8 @@ export function buildDaySlotPromptForStill(
     ? setting
     : location
       ? withLocation(setting, location)
-      : withCastPlace(setting, state.character);
+      : // Her own home or workplace among the Locations first (Cast item 4), as on the server.
+        withCastPlace(setting, state.character, 'woman', state.locations);
   const placedSlot = placed && placed !== setting ? { ...beatSlot, location: placed } : beatSlot;
   const built = buildDaySlotPrompt({
     // Weather / season rides on the Setting (SCENE lead, SETTING line, recipe room).

@@ -14,6 +14,7 @@ import {
 /** Who a Cast id is: the page's store by default; a server run passes its own copy of the Cast. */
 export type CastLookup = (id: string) => CharacterRecord | undefined;
 import { normalizeCastAccent } from './speech';
+import { voiceWordsUnknown } from './voice-words';
 
 /** ID-LoRA was trained on ~5 s references; longer or shorter ones transfer worse. */
 export const CAST_VOICE_SAMPLE_SEC = 5;
@@ -154,13 +155,14 @@ export async function ensureCastVoiceClip(
   if (!voice) return null;
   const kept = voice.clip?.trim();
   if (kept) {
-    if (voice.clipWords === undefined) {
+    // Words unknown (none, or Whisper's #376 answer): asked again; only real words are kept.
+    if (voiceWordsUnknown(voice.clipWords)) {
       const words = await castVoiceRequest<{ clipWords?: string }>({
         clip: kept,
         wordsOnly: true,
         ...(comfyUrl ? { comfyUrl } : {}),
       });
-      if (typeof words?.clipWords === 'string') {
+      if (typeof words?.clipWords === 'string' && !voiceWordsUnknown(words.clipWords)) {
         saveCastVoice(castId!.trim(), { ...voice, clipWords: words.clipWords });
       }
     }
@@ -176,7 +178,9 @@ export async function ensureCastVoiceClip(
   saveCastVoice(castId!.trim(), {
     ...voice,
     clip: data.clip,
-    ...(typeof data.clipWords === 'string' ? { clipWords: data.clipWords } : {}),
+    ...(typeof data.clipWords === 'string' && !voiceWordsUnknown(data.clipWords)
+      ? { clipWords: data.clipWords }
+      : {}),
   });
   return data.clip;
 }

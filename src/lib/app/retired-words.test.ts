@@ -92,6 +92,48 @@ describe('retired words in the docs', () => {
     );
   });
 
+  it("finds Short's old slot, now a moment", () => {
+    const hits = findRetiredWords(
+      ['Open its **slot sheet**.', '⋯ → *Edit slot*.', 'Queue this slot only.'].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['slot sheet', 'Edit slot', 'this slot only']
+    );
+    // An image slot, and the plan's slots in general, keep the word.
+    assert.deepEqual(findRetiredWords('Image 2 takes the slot; four time slots.'), []);
+  });
+
+  it('finds the old plate names, now plate and dressed plate', () => {
+    const hits = findRetiredWords(
+      [
+        'Add a look plate on Cast.',
+        'The Cast plate on white.',
+        'Outfit plates made by a job.',
+        'Face plate + face finish.',
+      ].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['look plate', 'Cast plate', 'Outfit plates', 'Face plate']
+    );
+    assert.deepEqual(findRetiredWords('The plate, the dressed plate, a full-body plate.'), []);
+  });
+
+  it("finds Cast's old Bible tab, now the Character bible", () => {
+    const hits = findRetiredWords(
+      ['Open Bible → Voice.', 'In the **Bible** tab.', 'Cast → Bible.'].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['Bible →', '**Bible**', '→ Bible']
+    );
+    assert.deepEqual(
+      findRetiredWords('Character bible → Voice; the Story bible; a bible.'),
+      []
+    );
+  });
+
   it('leaves the Film item 1 words that still mean something', () => {
     assert.deepEqual(
       findRetiredWords(

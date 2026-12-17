@@ -87,6 +87,6 @@ export function judgeStillBackdrop(
     return { status: 'ok' };
   }
   return shares.whole >= STILL_PLATE_COPY_MIN_WHOLE
-    ? { status: 'plate', reason: 'came back as the Cast plate on white — no scene' }
+    ? { status: 'plate', reason: 'came back as the plate on white — no scene' }
     : { status: 'void', reason: 'came back on a white backdrop — no scene' };
 }

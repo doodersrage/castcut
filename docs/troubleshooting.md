@@ -105,12 +105,12 @@ skeleton") because OpenPose colors mark limbs, not people. When that guide does 
 arrive, the still keeps the pose of the Image 1 plate, which looks like "the beat was ignored"
 and like "every slot has the same pose".
 
-The Short status strip (under the slot board, desk and phone) now says what happened after each
+The Short status strip (under the moment board, desk and phone) now says what happened after each
 queue:
 
 | Line | Meaning | What to do |
 | --- | --- | --- |
-| `Pose guide (OpenPose) attached on 4 of 4 slots.` | Image 3 reached the queue for every slot | Posing problems are prompt/model quality, not plumbing. If the map itself looks wrong in **Show pose guides**, the beat text picked the wrong layout |
+| `Pose guide (OpenPose) attached on 4 of 4 moments.` | Image 3 reached the queue for every slot | Posing problems are prompt/model quality, not plumbing. If the map itself looks wrong in **Show pose guides**, the beat text picked the wrong layout |
 | `Pose guide failed on … — <reason>` | The canvas render or the ComfyUI upload threw | Check the reason; most are ComfyUI upload failures (offline, auth, wrong URL). Full error is in the browser console |
 | `Pose guide attached on a non-Edit model (…)` | The guide went to a text-to-image model | Switch the engine in Short to an Edit model — a T2I model copies the wireframe into the still instead of reading it as a pose |
 | `Pose guide off on … — no plate` | No plate is set, so there is nothing to pose | Set a Short plate (Look or Outfit Keep) |
@@ -188,9 +188,9 @@ sometimes draw one instead of the hand-placed mannequin, and every other reroll 
 
 Edit-2511 anchors the body pose from **Image 1**, and everyday Short stills keep the whole standing
 Outfit Keep plate as Image 1 — so the plate's catalog stance could win even with a pose guide
-attached, intermittently. Everyday prompts now lead with the slot's **Beat** (the baseline pose is
+attached, intermittently. Everyday prompts now lead with the moment's **Beat** (the baseline pose is
 only the fallback for a vague beat) and add an explicit instruction to discard the plate's standing
-stance on Edit-2511 models. If a slot still freezes, give the beat a concrete stance
+stance on Edit-2511 models. If a moment still freezes, give the beat a concrete stance
 ("leaning on the rail, hip cocked") rather than a mood ("relaxed morning").
 
 ### Three of four stills come back standing
@@ -198,8 +198,8 @@ stance on Edit-2511 models. If a slot still freezes, give the beat a concrete st
 Beat selection used to de-duplicate beat *text* without looking at posture, and the everyday
 pools were mostly upright actions — four different beats could all be "standing near something".
 Beats are now spread across postures (seated, crouching, kneeling, lying, leaning, walking,
-dancing, upright) so a four-slot day gets at least three distinct stances, and the pools carry
-enough non-upright options to spread into. If a slot still freezes, write the beat with a
+dancing, upright) so a four-moment day gets at least three distinct stances, and the pools carry
+enough non-upright options to spread into. If a moment still freezes, write the beat with a
 concrete posture verb the pose guide recognises — sit, crouch, kneel, lie, lean, stride — rather
 than a mood.
 

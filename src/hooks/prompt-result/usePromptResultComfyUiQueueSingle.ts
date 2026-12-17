@@ -118,7 +118,8 @@ export function usePromptResultComfyUiQueueSingle(
         const pluginDenoise = pluginPreflight.payload.denoise;
         const pluginCfg = pluginPreflight.payload.cfg;
 
-        const engineAdapter = getEngineAdapter();
+        // Short, Shot, Film, Outfit and Story render on ComfyUI only (engine/play-tools.ts).
+        const engineAdapter = getEngineAdapter(config.tool);
         const engineSettings = loadEngineSettings();
         const cloudEngine = isCloudEngine(engineAdapter.id);
         const effectiveTool = options?.queueTool ?? config.tool;
@@ -264,6 +265,7 @@ export function usePromptResultComfyUiQueueSingle(
           effectiveTool,
           cloudEngine,
           engineAdapter,
+          pageTool: config.tool,
           setComfyUiStatus,
         });
 
@@ -342,6 +344,7 @@ export function usePromptResultComfyUiQueueSingle(
 
         return await postQueueSinglePrompt({
           engineAdapter,
+          pageTool: config.tool,
           preparedPrompt: faceRefPrompt,
           negativePrompt,
           queueModel,

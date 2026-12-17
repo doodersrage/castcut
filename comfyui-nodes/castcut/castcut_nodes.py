@@ -32,7 +32,7 @@ try:  # numpy ships with ComfyUI; the pose functions below don't need it.
 except ImportError:  # pragma: no cover - only without numpy
     np = None
 
-CASTCUT_VERSION = "1.10.0"
+CASTCUT_VERSION = "1.11.0"
 
 # Every node's object_info `description` ends with this marker, so the app can tell which version
 # is installed without running anything (src/lib/castcut-nodes-setup.ts parses it). Keep the
@@ -1691,14 +1691,119 @@ _TRANSCRIBERS = {}
 #: Below this loudness (dB, its loudest 30% of 50 ms windows) a clip is taken as silent: Whisper
 #: makes words up on room tone ("Thank you for watching." on a wordless balcony clip, live).
 TRANSCRIBE_SILENT_DB = -50.0
+#: The most tokens Whisper may write for a clip: about 8 a second of audio (speech runs 3-4) plus
+#: a little, never past the decoder's 448 (#376). A transcript that reaches it ran away.
+TRANSCRIBE_TOKENS_PER_SECOND = 8
+TRANSCRIBE_TOKENS_BASE = 24
+TRANSCRIBE_TOKENS_MAX = 440
+#: The longest phrase a loop repeats. Longer, and a whole sentence said again and again would
+#: read as a loop (tests: a 9-word line said 8 times is speech).
+TRANSCRIBE_LOOP_WORDS = 4
+#: A clip longer than Whisper's window is heard in windows this long (seconds).
+TRANSCRIBE_CHUNK_S = 30
+# Tests: a stand-in for `torch` (its default dtype) and for the pipeline loader.
+_TORCH_FOR_TESTS = None
+_TRANSCRIBER_FACTORY = None
 
 
-def transcribe_audio(audio, model="openai/whisper-base", language="en", _pipeline=None):
-    """What `audio` says, as text ('' when it is silent). `_pipeline` replaces Whisper in tests."""
+def _torch_module():
+    if _TORCH_FOR_TESTS is not None:
+        return _TORCH_FOR_TESTS
+    try:
+        import torch  # noqa: PLC0415 - ComfyUI's own
+
+        return torch
+    except ImportError:  # pragma: no cover - the plain tests have no torch
+        return None
+
+
+class _Float32Default:
+    """torch's default dtype as float32 while Whisper loads and runs, then back as it was (#376).
+
+    Another node can leave the process's default dtype at float16, bfloat16 or float64
+    (torch.set_default_dtype, never restored); Whisper's generate builds some tensors from it, and
+    the running ComfyUI's Whisper then wrote one word until its token cap ("people people ...").
+    """
+
+    def __init__(self):
+        self.torch = _torch_module()
+        self.previous = None
+
+    def __enter__(self):
+        if self.torch is not None:
+            self.previous = self.torch.get_default_dtype()
+            self.torch.set_default_dtype(self.torch.float32)
+        return self
+
+    def __exit__(self, *_exc):
+        if self.torch is not None and self.previous is not None:
+            self.torch.set_default_dtype(self.previous)
+        return False
+
+
+def _load_transcriber(model):
+    """Whisper on the CPU, in float32 (#376): small and fast enough for a line check, and clear of
+    the GPU's memory and of whatever state a render left on it."""
+    if _TRANSCRIBER_FACTORY is not None:
+        return _TRANSCRIBER_FACTORY(model)
+    from transformers import pipeline  # noqa: PLC0415 - ComfyUI's own
+
+    asr = pipeline("automatic-speech-recognition", model=model, device=-1)
+    asr.model.float()
+    return asr
+
+
+def transcribe_max_tokens(seconds):
+    """Whisper's token cap for `seconds` of audio (one 30 s window at most)."""
+    window = min(max(float(seconds), 0.0), 30.0)
+    return int(min(TRANSCRIBE_TOKENS_MAX, TRANSCRIBE_TOKENS_BASE + math.ceil(window * TRANSCRIBE_TOKENS_PER_SECOND)))
+
+
+def transcript_unheard_reason(text, max_tokens=None, tokens=None):
+    """Why a transcript is not what the clip said (#376), or None.
+
+    'repeated': one word or a short phrase (up to 4 words) over and over, most of the text: a
+    Whisper stuck in a loop ("people people ...", "thank you so much" x20). 'token-cap': it wrote
+    as many tokens as it was allowed, so it never ended on its own.
+    """
+    import re  # noqa: PLC0415
+
+    words = re.findall(r"[a-z']+", str(text or "").lower())
+    for n in range(1, TRANSCRIBE_LOOP_WORDS + 1):
+        if len(words) < max(12, 4 * n):
+            break
+        grams = {}
+        for start in range(0, len(words) - n + 1):
+            gram = tuple(words[start:start + n])
+            grams[gram] = grams.get(gram, 0) + 1
+        top = max(grams.values())
+        if top >= max(4, math.ceil(12 / n)) and top * n / len(words) >= 0.6:
+            return "repeated"
+    if max_tokens is not None:
+        count = tokens if tokens is not None else len(words)
+        if count >= max_tokens - 2:
+            return "token-cap"
+    return None
+
+
+def _token_count(asr, text):
+    tokenizer = getattr(asr, "tokenizer", None)
+    if tokenizer is None:
+        return None
+    try:
+        return len(tokenizer(text, add_special_tokens=False)["input_ids"])
+    except Exception:  # noqa: BLE001 - a count is only a check
+        return None
+
+
+def hear_audio(audio, model="openai/whisper-base", language="en", _pipeline=None):
+    """What `audio` says, and why it couldn't be heard: (text, None) for a transcript ('' when the
+    clip is silent), (text, reason) when Whisper's answer is garbled (#376). The text is kept as
+    Whisper gave it; the reason says it is not the clip's words."""
     levels = _audio_db_levels(audio["waveform"], audio["sample_rate"])
     loud = float(np.mean(np.sort(levels)[-max(1, int(len(levels) * 0.3)):]))
     if loud < TRANSCRIBE_SILENT_DB:
-        return ""
+        return "", None
     data = audio["waveform"]
     data = data.detach().cpu().numpy() if hasattr(data, "detach") else np.asarray(data)
     mono = np.asarray(data, dtype=np.float32).reshape(-1, data.shape[-1]).mean(axis=0)
@@ -1706,30 +1811,49 @@ def transcribe_audio(audio, model="openai/whisper-base", language="en", _pipelin
     if rate != 16000:
         count = int(round(len(mono) * 16000 / rate))
         mono = np.interp(np.linspace(0, len(mono) - 1, count), np.arange(len(mono)), mono).astype(np.float32)
-    asr = _pipeline
-    if asr is None:
-        if model not in _TRANSCRIBERS:
-            import torch
-            from transformers import pipeline
+    seconds = len(mono) / 16000
+    # Each 30 s window may write at most this many tokens; the whole clip, about 8 a second.
+    max_tokens = transcribe_max_tokens(seconds)
+    whole_cap = TRANSCRIBE_TOKENS_BASE + math.ceil(seconds * TRANSCRIBE_TOKENS_PER_SECOND)
+    # Longer than Whisper's 30 s window: heard in 30 s windows (overlapping, joined by the
+    # pipeline). Before, a clip over 30 s failed ("requires return_timestamps").
+    chunked = {"chunk_length_s": TRANSCRIBE_CHUNK_S} if seconds > TRANSCRIBE_CHUNK_S else {}
 
-            _TRANSCRIBERS[model] = pipeline(
-                "automatic-speech-recognition",
-                model=model,
-                device=0 if torch.cuda.is_available() else -1,
+    def run(asr):
+        with _Float32Default():
+            result = asr(
+                {"raw": mono, "sampling_rate": 16000},
+                generate_kwargs={"language": language, "task": "transcribe", "max_new_tokens": max_tokens},
+                **chunked,
             )
-        asr = _TRANSCRIBERS[model]
-    result = asr(
-        {"raw": mono, "sampling_rate": 16000},
-        generate_kwargs={"language": language, "task": "transcribe"},
-    )
-    return str(result.get("text", "") if isinstance(result, dict) else result).strip()
+        text = str(result.get("text", "") if isinstance(result, dict) else result).strip()
+        return text, transcript_unheard_reason(text, whole_cap, _token_count(asr, text))
+
+    if _pipeline is not None:
+        return run(_pipeline)
+    if model not in _TRANSCRIBERS:
+        with _Float32Default():
+            _TRANSCRIBERS[model] = _load_transcriber(model)
+    text, reason = run(_TRANSCRIBERS[model])
+    if reason:
+        # A Whisper left in a bad state answers garbled every time: load it again, once.
+        print(f"[castcut] Whisper's answer was garbled ({reason}); loading {model} again once.")
+        with _Float32Default():
+            _TRANSCRIBERS[model] = _load_transcriber(model)
+        text, reason = run(_TRANSCRIBERS[model])
+    return text, reason
+
+
+def transcribe_audio(audio, model="openai/whisper-base", language="en", _pipeline=None):
+    """What `audio` says, as text ('' when it is silent). `_pipeline` replaces Whisper in tests."""
+    return hear_audio(audio, model=model, language=language, _pipeline=_pipeline)[0]
 
 
 class CastcutTranscribe:
     """What a clip says (Whisper): Castcut checks a talking part said its line and nothing more."""
 
     DESCRIPTION = _describe(
-        "Transcribe audio with Whisper (transformers). Silent audio gives ''. The text is also in the job's history (ui castcut_text)."
+        "Transcribe audio with Whisper (transformers, on the CPU). Silent audio gives ''. The text is also in the job's history (ui castcut_text); a garbled answer is flagged there (ui castcut_unheard)."
     )
 
     @classmethod
@@ -1749,8 +1873,13 @@ class CastcutTranscribe:
     OUTPUT_NODE = True
 
     def transcribe(self, audio, model="openai/whisper-base", language="en"):
-        text = transcribe_audio(audio, model=model, language=(language or "en").strip() or "en")
-        return {"ui": {"castcut_text": [text]}, "result": (text,)}
+        text, unheard = hear_audio(audio, model=model, language=(language or "en").strip() or "en")
+        ui = {"castcut_text": [text]}
+        if unheard:
+            # Not the clip's words (#376): the app reads this as "couldn't hear". The text stays, so
+            # an older app's own check (one word over and over) still catches it.
+            ui["castcut_unheard"] = [unheard]
+        return {"ui": ui, "result": (text,)}
 
 
 QWEN21_ENCODE_IMAGES = 8

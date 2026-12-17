@@ -8,8 +8,9 @@ import { FAKE_COMFY_URL, startFakeComfyUi } from './helpers/fake-comfyui';
 /**
  * "Interrupt queue" on the Queue page asks first (2026-12-15): an untargeted `/interrupt` stops
  * whatever ComfyUI runs, whoever queued it. Against the stand-in ComfyUI holding two jobs Castcut
- * didn't start (one running, one waiting): the question names them; Cancel (and Escape) send
- * ComfyUI nothing; Interrupt, reached by keyboard, sends one `/interrupt`. When the queue can't be
+ * didn't start (one running, one waiting): the question says the running one wasn't started by
+ * Castcut, that its progress is lost and what stays; Keep running (and Escape) send ComfyUI
+ * nothing; Stop this render, reached by keyboard, sends one `/interrupt`. When the queue can't be
  * read, it still asks, and says it couldn't check.
  */
 
@@ -39,7 +40,7 @@ async function openQueue(page: Page) {
   return button;
 }
 
-test('Interrupt queue asks first: Cancel and Escape send nothing, Interrupt sends it', async ({
+test('Interrupt queue asks first: Keep running and Escape send nothing, Stop this render sends it', async ({
   page,
 }) => {
   const fake = await startHoldingForeignJobs();
@@ -49,9 +50,9 @@ test('Interrupt queue asks first: Cancel and Escape send nothing, Interrupt send
 
     await button.click();
     await expect(dialog).toBeVisible({ timeout: 15_000 });
-    await expect(dialog).toContainText("Stop a job Castcut didn't start?");
+    await expect(dialog).toContainText('Stop the running job?');
     await expect(dialog).toContainText(
-      "1 waiting job Castcut didn't start stays in ComfyUI's queue."
+      "This job wasn't started by Castcut. Its progress is lost. 1 job Castcut didn't start stays in ComfyUI's queue."
     );
     // Danger tone: Cancel has the focus first, so Enter keeps the job running.
     await expect(page.getByTestId('confirm-dialog-cancel')).toBeFocused();
@@ -68,18 +69,19 @@ test('Interrupt queue asks first: Cancel and Escape send nothing, Interrupt send
     await page.waitForTimeout(1500);
     expect(fake.interrupts).toEqual([]);
 
-    // Interrupt, by keyboard: Tab from Cancel to the red button, then Enter.
+    // Stop this render, by keyboard: Tab from Keep running to the red button, then Enter.
     await button.click();
     await expect(dialog).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('confirm-dialog-cancel')).toBeFocused();
     await page.keyboard.press('Tab');
     const confirm = page.getByTestId('confirm-dialog-confirm');
     await expect(confirm).toBeFocused();
-    await expect(confirm).toHaveText('Interrupt');
+    await expect(confirm).toHaveText('Stop this render');
     await page.keyboard.press('Enter');
     await expect(dialog).toBeHidden();
     await expect.poll(() => fake.interrupts.length, { timeout: 15_000 }).toBe(1);
-    // Untargeted, as before: whatever runs.
+    // To that ComfyUI only, while that job is the one running there (#369); untargeted, as the
+    // stand-in doesn't say its version (a targeted interrupt needs v0.3.57+).
     expect(fake.interrupts[0]).toEqual({});
     await expect(page.getByText('ComfyUI interrupt sent.')).toBeVisible();
   } finally {

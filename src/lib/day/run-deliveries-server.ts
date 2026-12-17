@@ -21,6 +21,28 @@ import { dayPartnerNoun, inventedDayPartner } from './partner';
 import type { RunBundle } from './run-bundle';
 import type { SceneRun } from './scene-run';
 
+/** The line a shot's clip says, as the clip picks it: hers, else the partner's. */
+export function runDeliveryLine(slot: { line?: string; partnerLine?: string }): string {
+  return normalizeSpokenLine(slot.line) || normalizeSpokenLine(slot.partnerLine);
+}
+
+/**
+ * What it did says of a clip whose line had a delivery written before the run but can't take
+ * one (issue #281: an LTX-2.5 talking clip, two people talking): null when nothing was written
+ * for it, or it isn't such a clip.
+ */
+export function unusedDeliveryNote(
+  unfit: 'ltx' | 'conversation' | undefined,
+  byLine: Record<string, string> | undefined,
+  slot: { line?: string; partnerLine?: string }
+): string | null {
+  if (!unfit || !byLine) return null;
+  const delivery = byLine[runDeliveryKey(runDeliveryLine(slot))]?.trim();
+  if (!delivery) return null;
+  const clip = unfit === 'ltx' ? 'an LTX-2.5 talking clip' : 'a clip of two people talking';
+  return `the written delivery (“${delivery}”) went unused — ${clip} can’t take one`;
+}
+
 /** A line's key: its words, spaced and cased alike (the clip asks with the same words). */
 export function runDeliveryKey(text: string): string {
   return normalizeSpokenLine(text).replace(/\s+/g, ' ').trim().toLowerCase();
@@ -51,7 +73,7 @@ export function runDeliveryAsks(
     if (slot.placeOnly || slot.lineTone || !episodeAnimates(run.auto, slot)) continue;
     const leadLine = normalizeSpokenLine(slot.line);
     const partnerLine = leadLine ? '' : normalizeSpokenLine(slot.partnerLine);
-    const text = leadLine || partnerLine;
+    const text = runDeliveryLine(slot);
     if (!text || asks.has(runDeliveryKey(text))) continue;
     // Whose voice reads it, as the clip picks it: the partner's for their line, else the lead's.
     const partnerId = scene.partnerCharacterId?.trim();

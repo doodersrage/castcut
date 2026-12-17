@@ -33,8 +33,8 @@ const PAGES: Array<{ match: RegExp; page: string; keys: PageShortcut[] }> = [
     match: /^\/day(?:\/|$)/,
     page: 'Short',
     keys: [
-      { keys: '← →', does: 'The slot before / after' },
-      { keys: 'Enter', does: 'Edit the slot' },
+      { keys: '← →', does: `The ${UI_LABELS.shortCard} before / after` },
+      { keys: 'Enter', does: `Edit the ${UI_LABELS.shortCard}` },
       { keys: 'Q · A', does: 'Queue (or requeue) its still · animate it' },
     ],
   },

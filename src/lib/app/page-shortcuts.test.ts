@@ -23,3 +23,10 @@ test("Story's keys name its choices scenes (docs/glossary.md; was beats)", () =>
   assert.ok(does?.includes('Roll new scenes'), JSON.stringify(does));
   assert.ok(!does?.some(text => /\bbeats?\b/i.test(text)), JSON.stringify(does));
 });
+
+test("Short's keys name its cards moments (docs/glossary.md; was slots)", () => {
+  const does = pageShortcuts('/day')?.keys.map(key => key.does);
+  assert.ok(does?.includes('The moment before / after'), JSON.stringify(does));
+  assert.ok(does?.includes('Edit the moment'), JSON.stringify(does));
+  assert.ok(!does?.some(text => /\bslots?\b/i.test(text)), JSON.stringify(does));
+});

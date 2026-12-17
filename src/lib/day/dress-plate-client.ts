@@ -516,6 +516,7 @@ export async function registerDressPlateFromImage(
     const blob = await loadImageBlobFromUrls([url]);
     const name = `day-dress-plate-${Date.now()}.png`;
     const uploaded = await resolveQueueInputImage({
+      tool: 'day',
       file: new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
       filename: name,
       model: request.model,

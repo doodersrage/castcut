@@ -13,6 +13,7 @@ import {
   type DayAnimateSteps,
 } from '@/hooks/day-planner/day-animate-run';
 import { VOICE_READ_FAILED, VOICE_READ_NO_VOICE } from '@/lib/cast/voice-read-url';
+import { H3_GUIDE_NODE, H3_REF_NODE, H3_REQUIRED_NODE } from '@/lib/engine/h3-renderer';
 import type { CharacterRecord } from '@/lib/character/os';
 import type { DaySlot, DaySlotStill } from './planner';
 import type { DayToolCache } from '@/lib/play/settings';
@@ -36,6 +37,12 @@ async function animate(input: {
   slot?: Partial<DaySlot>;
   lead?: string;
   engine?: string;
+  /** The LLM's delivery for the line. */
+  delivery?: string;
+  /** ComfyUI's node types (null: not known). */
+  nodeTypes?: Set<string> | null;
+  /** The still's prompt (two people: a reply makes it a conversation). */
+  stillPrompt?: string;
   read: DayAnimateSteps['readLine'];
 }) {
   const lead = input.lead ?? 'cast-lead';
@@ -43,17 +50,17 @@ async function animate(input: {
   const reads: Array<{ delivery?: string }> = [];
   let queued: Record<string, unknown> | undefined;
   const steps: DayAnimateSteps = {
-    galleryEntry: () => ({ id: 'still-entry', prompt: 'A woman in a kitchen.' }),
+    galleryEntry: () => ({ id: 'still-entry', prompt: input.stillPrompt ?? 'A woman in a kitchen.' }),
     clipEngine: () => input.engine ?? 'minimax-h3',
     videoTool: () => ({}),
-    nodeTypes: async () => null,
+    nodeTypes: async () => input.nodeTypes ?? null,
     uploadInput: async () => undefined,
     framing: async () => 'close',
     framedStill: async () => null,
     stillBody: async () => null,
     lineDeliveries: async lines => {
       asked.push(...lines.map(line => line.text));
-      return { line: 'whispering, close to tears' };
+      return { line: input.delivery ?? 'whispering, close to tears' };
     },
     readLine: async read => {
       reads.push(read);
@@ -95,17 +102,72 @@ async function animate(input: {
 }
 
 describe('a talking clip whose line wasn’t read in the kept voice says so (#281)', () => {
-  it('the voice engine not running: the clip goes ahead, and the note names the unused delivery', async () => {
+  it('the voice engine not running: the clip goes ahead with the delivery as its label, and says the voice wasn’t used', async () => {
     const { result, reads, queued } = await animate({
       read: async () => ({ notRead: 'the voice engine failed' }),
     });
     assert.equal(result.promptId, 'clip-job');
     assert.equal(reads[0]?.delivery, 'whispering, close to tears');
     assert.equal(queued.videoVoiceRead, undefined);
+    assert.equal(queued.videoLineDelivery, 'whispering');
+    // The delivery reached the clip: it didn't go unused.
     assert.equal(
       result.voiceReadNote,
-      'Oriel’s kept voice wasn’t used for this line — the voice engine failed; the written delivery (“whispering, close to tears”) went unused'
+      'Oriel’s kept voice wasn’t used for this line — the voice engine failed'
     );
+  });
+
+  it('ComfyUI without H3’s reference model: no label (the plain model never puts it in), and the note says the delivery went unused', async () => {
+    const { result, queued } = await animate({
+      nodeTypes: new Set([H3_REQUIRED_NODE, H3_GUIDE_NODE, 'LoadImage']),
+      read: async () => ({ notRead: 'the voice engine failed' }),
+    });
+    assert.equal(queued.videoLineDelivery, undefined);
+    assert.match(result.voiceReadNote ?? '', /the written delivery \(“whispering, close to tears”\) went unused$/);
+    // With the node list it has both: the label goes.
+    const ready = await animate({
+      nodeTypes: new Set([H3_REQUIRED_NODE, H3_REF_NODE, H3_GUIDE_NODE]),
+      read: async () => ({ notRead: 'the voice engine failed' }),
+    });
+    assert.equal(ready.queued.videoLineDelivery, 'whispering');
+  });
+
+  it('a delivery too long for a label: not sent, and the note still says it went unused', async () => {
+    const { result, queued } = await animate({
+      delivery: 'soft and slow as if remembering something painful',
+      read: async () => ({ notRead: 'the voice engine failed' }),
+    });
+    assert.equal(queued.videoLineDelivery, undefined);
+    assert.equal(
+      result.voiceReadNote,
+      'Oriel’s kept voice wasn’t used for this line — the voice engine failed; the written delivery (“soft and slow as if remembering something painful”) went unused'
+    );
+  });
+
+  it('no label when the read worked, a tone is set, the line is a sound or dubbed, or no kept voice', async () => {
+    const failed: DayAnimateSteps['readLine'] = async () => ({ notRead: 'the voice engine failed' });
+    const cases: Array<[string, Parameters<typeof animate>[0]]> = [
+      ['read', { read: async () => 'audio/oriel-line.wav' }],
+      ['tone', { slot: { lineTone: 'angry' } as Partial<DaySlot>, read: failed }],
+      ['sound line', { slot: { line: 'Haaah...' } as Partial<DaySlot>, read: failed }],
+      ['dubbed', { slot: { lineLanguage: 'French' } as Partial<DaySlot>, read: failed }],
+      ['no kept voice', { lead: 'cast-quiet', read: async () => ({ notRead: VOICE_READ_NO_VOICE }) }],
+      ['LTX', { engine: 'ltx-video-2.5', read: failed }],
+      [
+        'conversation',
+        {
+          slot: { replyLine: 'Then go.' } as Partial<DaySlot>,
+          stillPrompt: 'Two people in a kitchen: a woman and a man.',
+          read: failed,
+        },
+      ],
+    ];
+    for (const [name, input] of cases) {
+      const { queued, reads } = await animate(input);
+      assert.equal(queued.videoLineDelivery, undefined, name);
+      // Really a conversation: nothing is read for it.
+      if (name === 'conversation') assert.equal(reads.length, 0);
+    }
   });
 
   it('read: no note, the read goes to the clip', async () => {
@@ -115,7 +177,10 @@ describe('a talking clip whose line wasn’t read in the kept voice says so (#28
   });
 
   it('a reader that answers nothing (an older one): said, as the engine giving back nothing', async () => {
-    const { result } = await animate({ read: async () => undefined });
+    const { result } = await animate({
+      delivery: 'soft and slow',
+      read: async () => undefined,
+    });
     assert.match(result.voiceReadNote ?? '', /— the voice engine gave back nothing; the written delivery/);
   });
 
@@ -162,5 +227,27 @@ describe('a talking clip whose line wasn’t read in the kept voice says so (#28
     assert.equal(reads.length, 0);
     assert.deepEqual(asked, []);
     assert.equal(result.voiceReadNote, undefined);
+  });
+});
+
+describe('a talking clip that can’t take a delivery says what it is (#281)', () => {
+  const failed: DayAnimateSteps['readLine'] = async () => ({ notRead: 'the voice engine failed' });
+  it('LTX-2.5, two people talking: marked; one speaker on MiniMax-H3, a tone, a sound line: not', async () => {
+    const ltx = await animate({ engine: 'ltx-video-2.5', read: failed });
+    assert.equal(ltx.result.deliveryUnfit, 'ltx');
+    const conversation = await animate({
+      slot: { replyLine: 'Then go.' } as Partial<DaySlot>,
+      stillPrompt: 'Two people in a kitchen: a woman and a man.',
+      read: failed,
+    });
+    assert.equal(conversation.result.deliveryUnfit, 'conversation');
+    for (const [name, input] of [
+      ['one speaker on H3', { read: failed }],
+      ['tone', { engine: 'ltx-video-2.5', slot: { lineTone: 'angry' } as Partial<DaySlot>, read: failed }],
+      ['sound line', { engine: 'ltx-video-2.5', slot: { line: 'Haaah...' } as Partial<DaySlot>, read: failed }],
+    ] as Array<[string, Parameters<typeof animate>[0]]>) {
+      const { result } = await animate(input);
+      assert.equal(result.deliveryUnfit, undefined, name);
+    }
   });
 });

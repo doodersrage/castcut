@@ -41,6 +41,23 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
     pattern: /\bStory beats?\b|\b[Pp]ick a beat\b|(?<=\b[Rr]olls? )new beats\b|\bBeat picker\b/,
     use: 'Story scene (one of Story’s choices)',
   },
+  // A card on Short is a moment (was slot).
+  {
+    pattern:
+      /\b[Ss]lot sheet\b|\bEdit slot\b|\bthis slot only\b|\bSlot cards\b|\bslot before \/ after\b/,
+    use: 'moment (a card on Short): the moment sheet, Edit moment',
+  },
+  // The Cast's base picture is the plate; in an outfit, the dressed plate.
+  {
+    pattern:
+      /(?<!full-)\b(?:[Ll]ook|Cast|[Bb]ody|[Cc]haracter|[Oo]utfit) plates?\b|\b[Ff]ace plates?\b/,
+    use: 'plate (or dressed plate for one in an outfit; face crop for the face alone)',
+  },
+  // Cast's tab is the Character bible (was Bible).
+  {
+    pattern: /\*\*Bible\*\*|(?<!Character |Story )\bBible →|→ Bible\b/,
+    use: 'Character bible (the Cast tab)',
+  },
 ];
 
 /**

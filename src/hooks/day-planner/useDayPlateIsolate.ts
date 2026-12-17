@@ -151,6 +151,7 @@ export function useDayPlateIsolate(input: {
         }
 
         const originalUploaded = await resolveQueueInputImage({
+          tool: 'day',
           file: sourceFile,
           filename: originalName,
           model: model ?? undefined,
@@ -196,6 +197,7 @@ export function useDayPlateIsolate(input: {
               return;
             }
             const cutoutUploaded = await resolveQueueInputImage({
+              tool: 'day',
               file: cutout,
               filename: cutout.name,
               model: model ?? undefined,

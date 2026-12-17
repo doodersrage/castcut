@@ -65,7 +65,12 @@ export function PlayFilmHero({
     >
       <div className="min-w-0" data-testid="play-film-hero-player">
         {shots.length ? (
-          <FilmWatchPlayer key={film?.id ?? 'stills'} compact shots={shots} />
+          <FilmWatchPlayer
+            key={film?.id ?? 'stills'}
+            compact
+            shots={shots}
+            watchVariant="secondary"
+          />
         ) : (
           <div className="flex aspect-video items-center justify-center rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--bg-muted)] px-6 text-center">
             <p className="type-caption text-[var(--text-muted)]">
@@ -173,6 +178,7 @@ export function PlayFilmWhatNext({
           onLater={next.later}
           onShowSnoozed={next.showSnoozed}
           notes={{ status: notesStatus, retry: retryNotes }}
+          noShots={base.overview?.scenes.total === 0}
         />
       )}
     </section>

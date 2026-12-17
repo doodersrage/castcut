@@ -20,6 +20,7 @@ import {
 } from '@/lib/storage/media-backup-server';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { comfyReaderOf } from '@/lib/comfyui/file-read-server';
+import { localDateStamp } from '@/lib/app/local-date';
 
 export const runtime = 'nodejs';
 export const maxDuration = 3600;
@@ -138,7 +139,7 @@ export async function GET(request: Request) {
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Invalid ComfyUI URL.', 400);
   }
-  const day = new Date().toISOString().slice(0, 10);
+  const day = localDateStamp();
   const stream = mediaBackupWebStream({
     owner,
     comfyUrl,

@@ -1,6 +1,10 @@
+/**
+ * The base of the clickable looks. Pages use the components in `@/components/ui/clickables`
+ * (one per line of the clickable rule, docs/ui-clickables.md), not <Button variant=…> directly;
+ * scripts/check-clickables.mts counts what still does.
+ */
 import Link from 'next/link';
-import type { LinkProps } from 'next/link';
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
+import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, ReactNode, Ref } from 'react';
 
 type ButtonVariant =
   | 'primary'
@@ -208,7 +212,7 @@ export function Button({
   );
 }
 
-type ButtonLinkProps = Omit<LinkProps, 'className'> & {
+type ButtonLinkProps = Omit<ComponentProps<typeof Link>, 'className' | 'children'> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
   className?: string;

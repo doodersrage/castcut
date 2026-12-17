@@ -65,8 +65,8 @@ finished file back — its size, length, frame rate, sound and loudness — agai
 | **Smooth motion**      | Clips made slower than the film (16 fps) get the frames in between drawn (RIFE), so motion is smooth; clips at the film's 24 fps are left as they are                                                                                                  |
 | **Sharpen**            | A light sharpen over the finished film                                                                                                                                                                                                                 |
 | **Follow faces**       | Vertical / square cuts: each wide shot's crop follows the face instead of the centre (on by default)                                                                                                                                                   |
-| **LUT**                | A colour grade from a `.cube` file (Resolve, Premiere, a LUT pack), after the look. Kept with the cut; the film applies it exactly, the monitor closely (its nearest colour matrix)                                                                    |
-| **Look**               | As shot · Natural · Warm · Cool · Filmic · Vivid · Faded · Black & white — with a strength slider                                                                                                                                                      |
+| **LUT**                | A colour grade from a `.cube` file (Resolve, Premiere, a LUT pack), after the Colour setting. Kept with the cut; the film applies it exactly, the monitor closely (its nearest colour matrix)                                                                    |
+| **Colour**             | As shot · Natural · Warm · Cool · Filmic · Vivid · Faded · Black & white — with a strength slider                                                                                                                                                      |
 | **Match shots** _(on)_ | Each shot's colour and exposure moved toward its own scene's (a script scene's shots grade as one; a night scene stays night), else the film's                                                                                                         |
 | **Polish**             | Crossfade · Slow zoom on stills · Title & captions                                                                                                                                                                                                     |
 | **Subtitles** _(on)_   | Each shot's subtitle — what is said in its talking clip, else its narration, or what you set in **Subtitles** — burned in at the bottom                                                                                                                |
@@ -92,7 +92,7 @@ what is said. **Drag** a card by its ⠿ grip to move it (or ↑ ↓), untick to
 its caption, hold a still longer, **frame** a still (waist up, chest up), **trim** a clip, pick
 the **poster**, set a still's **move** (push in, pull out, hold still) and a clip's
 **sound** (as recorded, louder, quieter, muted). **colour** opens the shot's own correction —
-exposure, contrast, saturation and warmth — under the film's look; the monitor shows it as you
+exposure, contrast, saturation and warmth — under the film's Colour setting; the monitor shows it as you
 drag, the film is rendered with the same numbers, and **As shot** clears it (double-click a
 slider to reset just that one). **Copy** a shot's colour and **Paste** it on another, or
 **Paste to all shots**; **Match the others to this shot** makes _Match shots_ move every other
@@ -155,7 +155,7 @@ in the film's shape, graded as you see it, without text over it.
 
 **Scopes** under the monitor shows a waveform (each column's brightness, black at the bottom,
 white at the top) and a vectorscope (hue and saturation, with the skin-tone line) of the frame on
-the monitor — look, LUT and shot colour included — and how much of it is crushed or blown.
+the monitor — Colour, LUT and shot colour included — and how much of it is crushed or blown.
 
 **Speed from here…** (beside Split): a speed ramp — from the playhead the clip eases over a second
 into ½×, ¼× (smooth slow motion) or 2× and plays on at it: two half-second pieces at the speeds in
@@ -194,16 +194,16 @@ Every film Castcut renders is **Rec. 709, limited range**, and says so in the fi
 shots are: stills, WebP clips (WAN, LTX silent), H3 and LTX talking clips, or a mix. Each shot is
 read as it was made — a still as sRGB, an H3 or LTX clip as its tags say (Rec. 709), an animated
 WebP as WebP's own Rec. 601, a clip with no tags as Rec. 601 (how Castcut's own clip tools write
-them) — and worked on in 16-bit RGB: the framing, the look, the shot match, a hand grade and the
+them) — and worked on in 16-bit RGB: the framing, the Colour setting, the shot match, a hand grade and the
 LUT (one step, as one 3D LUT), titles and joins. It is converted to Rec. 709 once, at the end; a
-ProRes master stays 10-bit 4:2:2 from there. The look matches the monitor: what is black or white
+ProRes master stays 10-bit 4:2:2 from there. The Colour setting matches the monitor: what is black or white
 on the monitor is black or white in the film. Browsers and editors show the film as it was made
 (within a level or two; browsers decode Rec. 709 with a small error of their own, worst on
 saturated yellow).
 
 Films rendered before this release are left as they are. **Cut again** an older film and it is
 rendered the new way: stills and WebP clips look as they do on the monitor (before, a browser
-showed them slightly off — reds, greens and skin by up to 13 levels of 255); a cut with a look
+showed them slightly off — reds, greens and skin by up to 13 levels of 255); a cut with a Colour setting
 changes a little, because the looks now pivot on Rec. 709 brightness, as the scopes always have; a
 cut with H3 or LTX clips only hardly changes. The first recut renders every piece again (the
 cache has nothing in the new standard yet).
@@ -232,7 +232,7 @@ server's data folder, under `cut-renders/`, for **7 days** after they finish, th
 **Remove** or **Clear finished** removes them sooner. They aren't kept on the Cast.
 
 **Since the last cut** (under **Cut film**, after a film is made): what changed in the edit since —
-shots left out, put back, moved or trimmed, new takes, colour, the look, the music, text — for
+shots left out, put back, moved or trimmed, new takes, colour, the Colour setting, the music, text — for
 whoever reviews the next one.
 
 **+ Audio-described** in the render queue makes an accessible version: every shot with nothing said
@@ -457,7 +457,7 @@ Stills are shot 16:9 to begin with: **Frame · 16:9** (Short's and shot's advanc
 default) renders each still on a wide canvas, its pose drawn wide too, so two people stand across
 the frame instead of in its middle third. Cut sees a still is already wide and leaves it as it is;
 so does Animate. **Frame · Portrait** shoots tall stills — more of the picture on one person, for a
-vertical film — and a widescreen cut widens them as above. Cast plates stay portrait either way.
+vertical film — and a widescreen cut widens them as above. plates stay portrait either way.
 
 ## Content Credentials
 
@@ -505,7 +505,7 @@ Short's **Dub** (beside **Animate all**) translates every line and reply with yo
 makes the talking clips again with the lines said in that language — lip-synced, like English.
 Spanish, French, German, Italian, Portuguese, Japanese, Korean and Chinese.
 
-- The translated lines show in each slot's **Line** — fix any wording there and Animate again.
+- The translated lines show in each moment's **Line** — fix any wording there and Animate again.
 - **As written** puts the original lines back.
 
 !!! tip "Use a capable LLM"

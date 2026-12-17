@@ -171,6 +171,16 @@ function sceneWithTakes() {
 }
 
 /** Scripts and Locations have their own page on the desk (/script, 2026-11-08). */
+/**
+ * No writer job left on the shared server for this Cast: the sheet's "the Cast's latest not yet
+ * kept" asks get none (`?castId=`). Its own job (started, polled by `?id=`) still goes through.
+ */
+async function noLeftoverWriterJob(page: Page): Promise<void> {
+  await page.route(/\/api\/script-episode\/writer\?castId=/, route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { job: null } }) : route.fallback()
+  );
+}
+
 async function openScriptPage(page: Page, query = `character=${CAST}`): Promise<void> {
   await gotoStable(page, `/script?${query}`);
   await dismissBlockingOverlays(page);
@@ -1693,7 +1703,8 @@ test('Make it a short: Day’s idea opens the writer, counted in scenes', async 
   await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('day-idea-short')).toHaveCount(0);
+  // Nothing typed yet: Write it as a script is greyed, its reason beside it (the clickable rule).
+  await expect(page.getByTestId('day-idea-short')).toHaveAttribute('aria-disabled', 'true');
   // Typed before the page settles, the text is wiped: type, open, until Script opens.
   await expect(async () => {
     if (!/\/script\?/.test(page.url())) {
@@ -1791,6 +1802,9 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   });
   // The LLM's shot plan fails (asked on the server, autopilot-job-server.ts): the rules draft it.
   await routeScriptShots(page, route => route.fulfill({ status: 502, json: { error: 'down' } }));
+  // A fresh writer: an earlier test's writer job for this Cast (not kept) would open in the sheet,
+  // and "Write a new outline" now asks before it loses that job's written scenes (#399).
+  await noLeftoverWriterJob(page);
   await openScriptPage(page);
   await page.getByTestId('script-write-episode').click({ timeout: 60_000 });
   const sheet = page.getByTestId('episode-writer');
@@ -1911,6 +1925,9 @@ test('the autopilot ticked before writing: the server hands on when written, the
   });
   // The LLM's shot plan fails (asked on the server, autopilot-job-server.ts): the rules draft it.
   await routeScriptShots(page, route => route.fulfill({ status: 502, json: { error: 'down' } }));
+  // A fresh writer: an earlier test's writer job for this Cast (not kept) would open in the sheet,
+  // and "Write a new outline" now asks before it loses that job's written scenes (#399).
+  await noLeftoverWriterJob(page);
   await openScriptPage(page);
   await page.getByTestId('script-write-episode').click({ timeout: 60_000 });
   const sheet = page.getByTestId('episode-writer');
@@ -3577,6 +3594,46 @@ test('Short shows its short’s run here: how far, paused, with Resume', async (
   await expect(page.getByTestId('day-short-run')).toHaveCount(0);
 });
 
+// A paused server run says, next to Resume, that changes made while it is paused apply when it is
+// started again (settings-parity C8): Resume picks it up as the server saved it.
+test('a paused server run says changes made while paused apply when it is started again', async ({ page }) => {
+  await isolateServerStorage(page);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      scene: {
+        ...sceneWithTakes(),
+        run: {
+          id: 'run-paused-c8',
+          castId: CAST,
+          label: 'Paused run',
+          items: [{ sceneId: 'scene-e2e', include: true }],
+          maxTakes: 4,
+          maxMinutes: 60,
+          skipKept: false,
+          onServer: true,
+          state: 'paused',
+          position: 0,
+          log: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+    },
+  });
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const controls = page.getByTestId('scene-run-controls').first();
+  await expect(controls.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'paused', {
+    timeout: 60_000,
+  });
+  await expect(controls.getByTestId('scene-run-start')).toHaveText('Resume');
+  await expect(controls.getByTestId('scene-run-paused-changes')).toHaveText(
+    'Changes made while paused apply when you start the run again.'
+  );
+});
+
 // Archive and Save as a file (Script brief item 7): Save as a file downloads the whole script and
 // changes nothing; Archive keeps it in the app, off the list, and Restore brings it back — the same
 // script; Import a script with the file brings it back too, the same id.
@@ -4219,6 +4276,121 @@ for (const [width, height] of [
     await page.getByTestId('scene-copy-moves').tap();
     await expect(page.getByTestId('slot-media-sheet')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
+    await context.close();
+  });
+}
+
+/** The bar's controls that something else covers at their centre or lower edge (a notice). */
+async function barControlsCovered(page: Page, testIds: string[]): Promise<string[]> {
+  return page.evaluate(
+    ids =>
+      ids.flatMap(id => {
+        const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+        if (!el) return [`no ${id}`];
+        const box = el.getBoundingClientRect();
+        return (
+          [
+            ['centre', box.top + box.height / 2],
+            ['lower edge', box.bottom - 2],
+          ] as const
+        ).flatMap(([where, y]) => {
+          const hit = document.elementFromPoint(box.left + box.width / 2, y);
+          if (hit && el.contains(hit)) return [];
+          const over = hit?.closest<HTMLElement>('[data-testid]')?.dataset.testid ?? hit?.tagName;
+          return [`${id} ${where}: under ${over}`];
+        });
+      }),
+    testIds
+  );
+}
+
+/** A notice long enough to wrap to three lines or more on a phone. */
+const TALL_NOTICE =
+  'A long notice for the layout check: it says enough to take three or four lines in the corner of the screen.';
+
+for (const [width, height, notice] of [
+  [360, 780, 'short'],
+  [390, 844, 'short'],
+  [360, 780, 'tall'],
+] as const) {
+  test(`phone ${width}×${height}, ${notice} notice: it never covers the Shot bar at the page’s end (#445)`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      isMobile: true,
+      hasTouch: true,
+      storageState: undefined,
+    });
+    const page = await context.newPage();
+    await isolateServerStorage(page);
+    await ensureAuthenticated(page);
+    await stubComfyQueue(page);
+    // A notice that stays: a newer release (the test server never asks GitHub, #438), or a
+    // server notice long enough to make the tray tall.
+    if (notice === 'tall') {
+      await page.route('**/api/notices?**', route =>
+        route.fulfill({
+          json: { notices: [{ key: `e2e-445-${Date.now()}`, title: TALL_NOTICE, at: Date.now() }], seq: 1 },
+        })
+      );
+    } else await page.route('**/api/version', route =>
+      route.fulfill({
+        json: {
+          enabled: true,
+          currentVersion: '1.0.0',
+          latestVersion: '99.0.0',
+          updateAvailable: true,
+          releaseUrl: null,
+          releaseName: 'v99.0.0',
+          publishedAt: null,
+          checkedAt: Date.now(),
+          error: null,
+        },
+      })
+    );
+    // A second shot, so the bar has Next shot too.
+    const scene = sceneWithTakes();
+    const next = { ...scene.scenes[0], id: 'scene-e2e-next', name: 'Hallway', takes: [], createdAt: 3 };
+    await seedSettingsCacheOnNextLoad(page, {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: { scene: { ...scene, scenes: [...scene.scenes, next] } },
+    });
+    await gotoStable(page, `/m/scene?character=${CAST}`);
+    await dismissBlockingOverlays(page);
+    await expect(page.getByTestId('scene-take')).toHaveCount(2, { timeout: 60_000 });
+    await expect(page.getByTestId('scene-next-shot')).toBeVisible();
+    const shown = page
+      .getByTestId('system-tray')
+      .getByText(notice === 'tall' ? TALL_NOTICE : 'Castcut 99.0.0 is available');
+    await expect(shown).toBeVisible({ timeout: 20_000 });
+    if (notice === 'tall') {
+      // Three lines or more: the tray is tall.
+      const lines = await shown.evaluate(
+        el => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)
+      );
+      expect(lines).toBeGreaterThanOrEqual(2.9);
+    }
+    const controls = ['scene-action-edit', 'scene-queue-take', 'scene-next-shot'];
+
+    // Scrolling, the bar is pinned above the dock and the notice above it.
+    const floor = await page.evaluate(
+      () =>
+        window.innerHeight -
+        (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bottom-dock-height')) || 0)
+    );
+    const pinned = await page.getByTestId('scene-action-bar').boundingBox();
+    expect(Math.abs(pinned!.y + pinned!.height - floor)).toBeLessThanOrEqual(1);
+    expect(await barControlsCovered(page, controls)).toEqual([]);
+
+    // At the page's end the bar sits in the page: still clear of the notice.
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement!.scrollHeight));
+    await expect.poll(() => barControlsCovered(page, controls)).toEqual([]);
+    await shot(page, `scene-phone-notice-end-${width}-${notice}`);
+    // And a tap there opens the shot.
+    await page.getByTestId('scene-action-edit').tap();
+    await expect(page.getByTestId('scene-shot-sheet')).toBeVisible({ timeout: 30_000 });
     await context.close();
   });
 }
@@ -4953,7 +5125,7 @@ test('Animate on MiniMax-H3: each part its own beat and length, written and kept
   expect(asked).toBe(3);
   await sheet.getByTestId('day-animate-part-beat-1').fill('She sits on the sill.');
   await sheet.getByTestId('day-animate-part-0-sec-3').click();
-  await expect(sheet.getByTestId('day-animate-part-0-sec-3')).toHaveAttribute('aria-selected', 'true');
+  await expect(sheet.getByTestId('day-animate-part-0-sec-3')).toHaveAttribute('aria-checked', 'true');
   // A part can say a line; the other stays wordless.
   await sheet.getByTestId('day-animate-part-line-1').fill('The view never gets old.');
   await expect(sheet.getByTestId('day-animate-part-tone-0')).toBeDisabled();

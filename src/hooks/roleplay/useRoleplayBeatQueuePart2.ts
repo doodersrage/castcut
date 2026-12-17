@@ -37,6 +37,7 @@ import { RAPID_DUO_RECIPE_MARK } from '@/lib/prompt/recipe-mark';
 import { useCallback, useEffect, useRef } from 'react';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { loadEngineSettings } from '@/lib/engine/settings';
+import { engineIdForTool } from '@/lib/engine/play-tools';
 import { resolveFalExtendParentUrl } from '@/lib/cloud/fal-extend-upload';
 import {
   DEFAULT_VIDEO_TOOL_CACHE,
@@ -139,7 +140,8 @@ export function useRoleplayBeatQueuePart2(
         story: patchRoleplayStoryBeat(storyRef.current, latest, startPatch),
       });
 
-      const engine = loadEngineSettings().engine;
+      // Story renders on ComfyUI only (engine/play-tools.ts): its continue path is ComfyUI's.
+      const engine = engineIdForTool('roleplay', loadEngineSettings().engine);
       const parentClipUrl = source?.fromClip ? source.imageUrl : '';
       let continuePath: VideoContinuePath = 'last-frame';
       let extendUrl = '';

@@ -1,5 +1,6 @@
 'use client';
 
+import { CardAction, StepButton } from '@/components/ui/clickables';
 import { useRef, useState, type ReactNode } from 'react';
 import PortraitTileStrip from '@/components/ui/PortraitTileStrip';
 import ClothingSheet, { ClothingSummaryThumbStrip } from '@/components/wardrobe/ClothingSheet';
@@ -149,32 +150,32 @@ export default function DayOutfitRow({
                   {differ === 1 ? '1 moment differs' : `${differ} moments differ`}
                 </span>
                 {' · '}
-                <button
-                  type="button"
-                  className="ui-text-link"
-                  disabled={busy}
-                  data-testid="day-outfit-use-everywhere"
+                <CardAction
+                  label="Use for every moment"
+                  busy={busy}
+
+                  testId="day-outfit-use-everywhere"
                   onClick={() => {
                     onUseForEverySlot();
                     focusChoose();
                   }}
                 >
                   Use for every moment
-                </button>
+                </CardAction>
               </p>
             ) : null}
           </div>
         </div>
-        <button
+        <StepButton
+          size="sm"
+          busy={busy}
           ref={chooseRef}
-          type="button"
-          className="ui-btn-secondary ui-btn-sm shrink-0"
-          disabled={busy}
-          data-testid="day-outfit-choose"
+
+          testId="day-outfit-choose"
           onClick={() => setOpen(true)}
         >
           Choose…
-        </button>
+        </StepButton>
       </div>
       {kept > 0 ? (
         <div
@@ -190,30 +191,28 @@ export default function DayOutfitRow({
             </span>{' '}
             <span className="text-[var(--text-muted)]">— picked by hand, Outfit left them.</span>
           </p>
-          <button
-            type="button"
-            className="ui-text-link type-caption"
-            disabled={busy}
-            data-testid="day-outfit-handoff-use"
+          <CardAction
+            label="Use the new one everywhere"
+            busy={busy}
+
+            testId="day-outfit-handoff-use"
             onClick={() => {
               onUseHandoffEverywhere();
               focusChoose();
             }}
           >
             Use the new one everywhere
-          </button>
-          <button
-            type="button"
-            className="ui-btn-ghost ui-btn-sm !px-2"
-            aria-label="Dismiss"
-            data-testid="day-outfit-handoff-dismiss"
+          </CardAction>
+          <CardAction
+            label="Dismiss"
+            icon="×"
+
+            testId="day-outfit-handoff-dismiss"
             onClick={() => {
               onDismissHandoff();
               focusChoose();
             }}
-          >
-            ×
-          </button>
+          />
         </div>
       ) : null}
       <ClothingSheet
