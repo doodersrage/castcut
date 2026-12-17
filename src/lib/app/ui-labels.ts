@@ -16,6 +16,10 @@ export const UI_LABELS = {
   shortPage: 'Short',
   /** The Shot page in the app nav (/scene). */
   shotPage: 'Shot',
+  /** The Cast page in the app nav (/characters). */
+  castPage: 'Cast',
+  /** The Cast page's Voice section (CastVoiceSection). */
+  castVoiceSection: 'Voice',
   /** The plan bar's Quality group (DayPlanBar). */
   planQuality: 'Quality',
   /** The plan bar's Advanced drawer toggle (DayPlanBar). */
