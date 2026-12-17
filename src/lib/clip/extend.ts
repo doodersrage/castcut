@@ -460,6 +460,8 @@ export type PartTry = {
   cut: boolean;
   /** Judged wrong: its words, or the other person's voice. */
   wrong: boolean;
+  /** Spoken in the other person's voice (spokeInOtherVoice), whatever its words. */
+  otherVoice: boolean;
   /** What Whisper heard in it ('' for nothing); undefined when it wasn't or couldn't be heard. */
   words?: string;
   /** Why it couldn't be heard. */
@@ -480,18 +482,21 @@ function partTryWords(words: string, lines: readonly string[]): { said: boolean;
 
 /**
  * Which render of a part to keep (#443 review; the last one was kept whatever it said): no cut to
- * a new shot, then heard right, then every line said (saysLine, so a word misheard is fine), then
- * the fewest words over the lines. A tie keeps the earlier one. One that couldn't be heard counts
+ * a new shot, then heard right in the right voice, then every line said (saysLine, so a word
+ * misheard is fine), then the right voice, then the fewest words over the lines (#531 review: a
+ * line with words over it in the right voice beats it said exactly in the other person's voice).
+ * A tie keeps the earlier one. One that couldn't be heard counts
  * as not saying its line, with no telling how much more it says: it never beats one that was heard.
  * `lines` is empty for a wordless part, where every word heard is one too many.
  */
 export function bestPartTry(tries: readonly PartTry[], lines: readonly string[]): number {
   const score = (entry: PartTry): number[] => {
-    if (entry.cut) return [1, 0, 0, 0];
-    if (entry.unheard) return [0, 1, 1, Infinity];
-    if (!entry.wrong) return [0, 0, 0, 0];
+    const voice = entry.otherVoice ? 1 : 0;
+    if (entry.cut) return [1, 0, 0, 0, 0];
+    if (entry.unheard) return [0, 1, 1, voice, Infinity];
+    if (!entry.wrong) return [0, 0, 0, 0, 0];
     const { said, extra } = partTryWords(entry.words ?? '', lines);
-    return [0, 1, said ? 0 : 1, extra];
+    return [0, 1, said ? 0 : 1, voice, extra];
   };
   const scores = tries.map(score);
   let best = 0;

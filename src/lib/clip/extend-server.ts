@@ -20,6 +20,7 @@ import { spawn } from 'node:child_process';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
   extendDoneNoticeBody,
+  EXTEND_OTHER_VOICE,
   extendLinesHeardWrongNote,
   extendVoiceFallbackNote,
   type H3ReferenceGaps,
@@ -2554,7 +2555,9 @@ export async function extendClip(
       // kept, not the last (bestPartTry), and what follows reads that one's only.
       const partLines = [input.lines?.[k]?.trim() ?? '', reply].filter(Boolean);
       // (`heard` is what the log line and the player's note say: a sound line's has its level.)
-      const tries: Array<PartTry & { file: string; tails?: ComfyImageRef[]; heard: string }> = [];
+      const tries: Array<
+        PartTry & { file: string; tails?: ComfyImageRef[]; heard: string; wordsWrong: boolean }
+      > = [];
       let file = at(`seg${k}.bin`);
       for (let render = 1; h3 && render <= CUT_RETRIES + 1; render += 1) {
         const cut = await hasHardCut(ffmpeg, file);
@@ -2590,18 +2593,26 @@ export async function extendClip(
                 { voiceClipWords: partClipWords, lines: partLines }
               ).catch((): PartHearingVerdict => ({ wrong: false, unheard: 'the hearing failed' }))
             : null;
-        const wrong =
-          !cut && (partLine || wordlessPart)
-            ? Boolean(hearing?.wrong) ||
-              (speakerHz > 0 &&
-                otherHz > 0 &&
-                spokeInOtherVoice(
-                  await filePitches(ffmpeg, file).catch(() => []),
-                  speakerHz,
-                  otherHz
-                ))
-            : false;
-        tries.push({ file, tails: tailFiles, cut, wrong, heard, words, unheard: hearing?.unheard });
+        // Its words and its voice, apart: a part wrong only for the voice is said as that.
+        const wordsWrong = Boolean(!cut && hearing?.wrong);
+        const otherVoice =
+          !cut &&
+          Boolean(partLine || wordlessPart) &&
+          speakerHz > 0 &&
+          otherHz > 0 &&
+          spokeInOtherVoice(await filePitches(ffmpeg, file).catch(() => []), speakerHz, otherHz);
+        const wrong = wordsWrong || otherVoice;
+        tries.push({
+          file,
+          tails: tailFiles,
+          cut,
+          wrong,
+          wordsWrong,
+          otherVoice,
+          heard,
+          words,
+          unheard: hearing?.unheard,
+        });
         if ((!cut && !wrong) || render > CUT_RETRIES) break;
         let againTails: ComfyImageRef[] | undefined;
         const again = await runComfyUtilityGraph<ComfyImageRef>({
@@ -2636,13 +2647,18 @@ export async function extendClip(
           );
         }
         // Kept, but never as if it passed (#240): a talking part that never said its line, with
-        // what was heard, and any part that couldn't be heard or had nothing to hear.
-        if (lineWrong && partLine && keptTry.heard) {
+        // what was heard; one said in the other person's voice (its words may be right); and any
+        // part that couldn't be heard or had nothing to hear.
+        if (keptTry.wordsWrong && partLine && keptTry.heard) {
           linesHeardWrong.push(`part ${extendPartNumber(k)}: “${keptTry.heard.slice(0, 120)}”`);
+        } else if (keptTry.otherVoice && partLine) {
+          linesHeardWrong.push(`part ${extendPartNumber(k)}: ${EXTEND_OTHER_VOICE}`);
         }
         const unheard =
           keptTry.unheard ||
-          (lineWrong && partLine && !keptTry.heard ? 'Whisper gave nothing usable back' : '');
+          (keptTry.wordsWrong && partLine && !keptTry.heard
+            ? 'Whisper gave nothing usable back'
+            : '');
         if (unheard) {
           linesUnheard.push(`part ${extendPartNumber(k)}: couldn’t be heard — ${unheard}`);
         }

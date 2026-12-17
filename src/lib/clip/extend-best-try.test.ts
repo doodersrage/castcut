@@ -11,7 +11,7 @@ import {
   resolvePlaceholderTokens,
   resolveQueueParams,
 } from '../comfyui/config';
-import { H3_REF_FILES, H3_REF_NODE, H3_REQUIRED_NODE } from '../engine/h3-renderer';
+import { H3_GUIDE_NODE, H3_REF_FILES, H3_REF_NODE, H3_REQUIRED_NODE } from '../engine/h3-renderer';
 import { buildWorkflowScaffoldForModel } from '../workflow/scaffold';
 import { extendClipGalleryChecks, extendLinesHeardWrongNote } from './extend-references';
 import type { ClipExtendInput } from './extend-server';
@@ -32,8 +32,14 @@ const PIXEL = Buffer.from(
 /** A try's picture: a white bar on the left, in the middle or on the right; 'cut' jumps mid-clip. */
 const LOOKS = ['left', 'middle', 'right'] as const;
 type Look = (typeof LOOKS)[number] | 'cut';
-/** One render of a part: what it looks like and what Whisper hears in it; null gives no file. */
-type Try = { look: Look; heard?: string } | null;
+/** The two voices' pitches: the lead's voice clip, the partner's. */
+const LEAD_HZ = 220;
+const PARTNER_HZ = 150;
+/**
+ * One render of a part: what it looks like, what Whisper hears in it and the pitch it is said in
+ * (the lead's by default); null gives no file.
+ */
+type Try = { look: Look; heard?: string; hz?: number } | null;
 
 /**
  * Make longer's whole server path (extendClip) against a stand-in ComfyUI on loopback: which try
@@ -49,13 +55,15 @@ describe('Make longer keeps a part’s best try (#443)', () => {
     COMFYUI_API_URL: '',
   };
   const saved = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
-  const clips = {} as Record<Look | 'first', Buffer>;
+  const clips: Record<string, Buffer> = {};
   let server: Server;
   let base = '';
   let queued: Graph[] = [];
   let tries: Try[] = [];
   let heard: string[] = [];
   let viewed: string[] = [];
+  /** Faces found in the last frame: two for a two-person part. */
+  let faces = 0;
   /** Longer clips sent back to ComfyUI, by name (one already there isn't sent again). */
   const uploads = new Map<string, Buffer>();
 
@@ -90,7 +98,8 @@ describe('Make longer keeps a part’s best try (#443)', () => {
     });
     if (name === 'UNETLoader') return choices('unet_name', H3_REF_FILES.transformer);
     if (name === 'LoraLoaderModelOnly') return choices('lora_name', H3_REF_FILES.turboLora);
-    return [H3_REF_NODE, TRANSCRIBE_NODE].includes(name)
+    return [H3_REF_NODE, H3_GUIDE_NODE, TRANSCRIBE_NODE].includes(name) ||
+      /^(FaceAnalysisModels|FaceBoundingBox|PreviewAny)$/.test(name)
       ? { [name]: { input: { required: {} } } }
       : {};
   };
@@ -98,6 +107,11 @@ describe('Make longer keeps a part’s best try (#443)', () => {
   /** What job `index` left behind: a transcript, or a try's clip and its 30 last frames. */
   const outputs = (index: number): Record<string, unknown> => {
     const graph = queued[index]!;
+    if ('fx' in graph) {
+      // Where the faces are (two people): side by side.
+      const list = (one: number, two: number) => ({ text: [JSON.stringify([one, two].slice(0, faces))] });
+      return { fx: list(20, 110), fy: list(40, 40), fw: list(50, 50), fh: list(60, 60) };
+    }
     if (graph.hear3) {
       const at = queued.slice(0, index).filter(entry => entry.hear3).length;
       return { hear3: { castcut_text: [heard[at] ?? ''] } };
@@ -106,7 +120,9 @@ describe('Make longer keeps a part’s best try (#443)', () => {
     const render = tries[at];
     if (!render) return {};
     return {
-      '20': { images: [{ filename: `${render.look}.mp4`, subfolder: '', type: 'output' }] },
+      '20': {
+        images: [{ filename: `${render.look}-${render.hz ?? LEAD_HZ}.mp4`, subfolder: '', type: 'output' }],
+      },
       castcut_tail_preview: {
         images: Array.from({ length: 30 }, (_, i) => ({
           filename: `tail-of-render-${at + 1}-${i}.png`,
@@ -119,18 +135,23 @@ describe('Make longer keeps a part’s best try (#443)', () => {
 
   before(async () => {
     Object.assign(process.env, env);
-    const make = (name: Look | 'first', video: string[]) => {
+    const make = (name: string, video: string[], hz = LEAD_HZ) => {
       const file = path.join(root, `${name}.mp4`);
       execFileSync('ffmpeg', [
-        '-v', 'error', ...video, '-f', 'lavfi', '-i', 'sine=frequency=220,volume=12dB',
+        '-v', 'error', ...video, '-f', 'lavfi', '-i', `sine=frequency=${hz},volume=12dB`,
         '-frames:v', '124', '-t', '5.1667', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file,
       ]); // prettier-ignore
       clips[name] = readFileSync(file);
     };
     const bar = (x: number) => `color=black:s=192x256:r=24,drawbox=x=${x}:y=0:w=64:h=256:c=white:t=fill`;
     make('first', ['-f', 'lavfi', '-i', 'testsrc=size=192x256:rate=24']);
-    LOOKS.forEach((look, i) => make(look, ['-f', 'lavfi', '-i', bar(i * 64)]));
-    make('cut', [
+    for (const hz of [LEAD_HZ, PARTNER_HZ]) {
+      LOOKS.forEach((look, i) => make(`${look}-${hz}`, ['-f', 'lavfi', '-i', bar(i * 64)], hz));
+    }
+    // The two people's voice clips.
+    make('voice', ['-f', 'lavfi', '-i', bar(0)], LEAD_HZ);
+    make('partner', ['-f', 'lavfi', '-i', bar(0)], PARTNER_HZ);
+    make(`cut-${LEAD_HZ}`, [
       '-f', 'lavfi', '-i',
       `color=black:s=192x256:r=24,drawbox=c=white:t=fill:enable='gte(n,60)'`,
     ]); // prettier-ignore
@@ -170,7 +191,7 @@ describe('Make longer keeps a part’s best try (#443)', () => {
         const file = url.searchParams.get('filename') ?? '';
         if (url.pathname === '/view' && req.method === 'GET') {
           viewed.push(file);
-          const clip = clips[file.replace(/\.mp4$/, '') as Look];
+          const clip = clips[file.replace(/\.mp4$/, '')];
           if (clip || file.endsWith('.png')) {
             res.writeHead(200, { 'content-type': clip ? 'video/mp4' : 'image/png' });
             return res.end(clip ?? PIXEL);
@@ -195,11 +216,13 @@ describe('Make longer keeps a part’s best try (#443)', () => {
   });
 
   /** Two parts added: the first rendered as `first`, the second right at once. */
-  async function longer(first: Try[], input: Partial<ClipExtendInput> = {}) {
+  async function longer(first: Try[], input: Partial<ClipExtendInput> = {}, people = 0) {
     const { extendClip } = await import('./extend-server');
+    faces = people;
     queued = [];
     viewed = [];
-    tries = [...first, { look: 'left', heard: 'Look at me.' }];
+    // Part 2 is right at once, in its speaker's voice.
+    tries = [...first, { look: 'left', heard: 'Look at me.', hz: people ? PARTNER_HZ : LEAD_HZ }];
     heard = tries.flatMap(render => (render?.heard === undefined ? [] : [render.heard]));
     const job = await extendClip({
       clipUrl: `data:video/mp4;base64,${clips.first.toString('base64')}`,
@@ -293,6 +316,47 @@ describe('Make longer keeps a part’s best try (#443)', () => {
     assert.deepEqual(job.linesUnheard, ['part 1: couldn’t be heard — Whisper gave nothing usable back']);
     assert.equal(job.linesHeardWrong, undefined);
     assert.equal(look, 'middle', 'a tie keeps the earlier try');
+  });
+
+  // Two people, the partner speaking both parts (a line and the other's answer would share a
+  // part, with no voice check): the partner's voice clip is lower than the lead's.
+  const duo: Partial<ClipExtendInput> = {
+    voiceSample: undefined,
+    voiceClip: 'voice.mp4',
+    partnerVoiceClip: 'partner.mp4',
+    speakers: ['partner', 'partner'],
+  };
+
+  it('the right voice with words over the line beats the line exactly in the other voice', async () => {
+    const { job, look, tails } = await longer(
+      [
+        { look: 'left', heard: 'Sit down.', hz: LEAD_HZ },
+        { look: 'middle', heard: 'Sit down. My name is Robin.', hz: PARTNER_HZ },
+        { look: 'right', heard: 'Sit down.', hz: LEAD_HZ },
+      ],
+      duo,
+      2
+    );
+    assert.equal(look, 'middle');
+    assert.deepEqual(tails, ['2']);
+    assert.deepEqual(job.linesHeardWrong, ['part 1: “Sit down. My name is Robin.”']);
+  });
+
+  it('kept in the other person’s voice: said as that, not by its own words', async () => {
+    const { job, look } = await longer(
+      [
+        { look: 'middle', heard: 'Sit down.', hz: LEAD_HZ },
+        { look: 'left', heard: 'Sit down.', hz: LEAD_HZ },
+        { look: 'right', heard: 'Sit down.', hz: LEAD_HZ },
+      ],
+      duo,
+      2
+    );
+    assert.equal(look, 'middle');
+    assert.deepEqual(job.linesHeardWrong, ['part 1: in the other person’s voice']);
+    const note = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
+    assert.equal(note, 'Part 1 may be in the other person’s voice. Check it before you use the clip.');
+    assert.equal(extendClipGalleryChecks(job)?.clipSpeechMiss, 'part 1 may be in the other person’s voice');
   });
 
   it('a try heard right is kept, and nothing is listed', async () => {

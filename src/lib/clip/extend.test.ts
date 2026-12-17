@@ -491,9 +491,14 @@ describe('a part heard with the voice sample in it (#240)', () => {
 
 describe('which try of a part is kept (#443)', () => {
   const line = ['We could stay until the sun goes down.'];
-  const wrong = (words: string) => ({ cut: false, wrong: true, words });
-  const cut = { cut: true, wrong: false };
-  const unheard = { cut: false, wrong: false, unheard: 'Whisper gave nothing usable back' };
+  const wrong = (words: string) => ({ cut: false, wrong: true, otherVoice: false, words });
+  const cut = { cut: true, wrong: false, otherVoice: false };
+  const unheard = {
+    cut: false,
+    wrong: false,
+    otherVoice: false,
+    unheard: 'Whisper gave nothing usable back',
+  };
   const whole = 'We could stay until the sun goes down.';
 
   it('no cut, then the whole line, then the fewest extra words', () => {
@@ -511,7 +516,7 @@ describe('which try of a part is kept (#443)', () => {
   });
   it('a try heard right wins, whatever the words count to', () => {
     // Two of the voice clip's words over the line are wrong (#275); two others are let through.
-    const right = { cut: false, wrong: false, words: `${whole} Yes please.` };
+    const right = { cut: false, wrong: false, otherVoice: false, words: `${whole} Yes please.` };
     assert.equal(bestPartTry([wrong(`I honestly. ${whole}`), right], line), 1);
     assert.equal(bestPartTry([unheard, right], line), 1);
   });
@@ -519,6 +524,13 @@ describe('which try of a part is kept (#443)', () => {
     assert.equal(bestPartTry([wrong('Brought out yet, and I will come.'), unheard], line), 0);
     assert.equal(bestPartTry([unheard, wrong(`${whole} This is what I sound like.`)], line), 1);
     assert.equal(bestPartTry([cut, unheard], line), 1);
+  });
+  it('the right voice with words over the line beats the line exactly in the other voice', () => {
+    const otherVoice = { cut: false, wrong: true, otherVoice: true, words: whole };
+    assert.equal(bestPartTry([otherVoice, wrong(`${whole} This is what I sound like.`)], line), 1);
+    // The line itself still comes first: said in the other voice beats not said at all.
+    assert.equal(bestPartTry([wrong('Brought out yet.'), otherVoice], line), 1);
+    assert.equal(bestPartTry([otherVoice, { ...otherVoice, words: `${whole} Yes.` }], line), 0);
   });
   it('a line and its answer: both said; a wordless part: the fewest words', () => {
     const both = ['Are you coming with me?', 'Yes.'];
