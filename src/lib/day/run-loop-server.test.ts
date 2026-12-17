@@ -1698,6 +1698,60 @@ describe('Animate on a server run', () => {
     }
   });
 
+  it('Free VRAM after Max: a finished Max clip frees ComfyUI once, counted on the run’s record (audit B9)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { freeVramAfterMaxSteps } = await import('./run-free-vram-server');
+      const state = serverRunState(bundle as never)!;
+      const freed: string[] = [];
+      // The run's steps as renderOnServer makes them (sign-in off; ComfyUI idle).
+      const steps = freeVramAfterMaxSteps({
+        enabled: true,
+        comfyUrl: COMFY,
+        scope: 'global',
+        queue: (async () => ({ ok: true, promptId: 'clip-1' })) as never,
+        readQueue: async () => ({ running: 0, pending: 0 }),
+        free: async url => (freed.push(url), true),
+      });
+      const jobStatus = async (promptId: string) => {
+        const status = {
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: promptId.startsWith('clip-')
+            ? [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }]
+            : [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        };
+        await steps.seen(status, promptId);
+        return status;
+      };
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.9 }),
+        jobStatus,
+        // The clip goes out at Max through the run's queue (the stills here are not Max).
+        animate: async () =>
+          steps.queue({ comfy: { queueQualityProfile: 'max' } } as never, 'a clip') as never,
+        hearClip: async () => ({ wrong: false }),
+        clipDrift: async () => ({ drifted: false, reasons: [] }),
+        freeVramCounts: steps.counts,
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(freed, [COMFY], 'freed once, after the clip');
+      assert.deepEqual(run?.freeVram, { freed: 1 }, 'on the run’s record');
+      const last = patches.at(-1) as { run?: { freeVram?: unknown } };
+      assert.deepEqual(last.run?.freeVram, { freed: 1 }, 'and on the page’s copy');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('its clip’s drift couldn’t be checked: unchecked on the clip, flagged, the take counted unchecked once', async () => {
     const original = globalThis.fetch;
     const { bundle, deps } = await harness(tool => {
