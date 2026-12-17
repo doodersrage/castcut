@@ -228,6 +228,7 @@ export function serverClipGalleryJob(
     ...(parentGalleryEntryId ? { parentGalleryEntryId } : {}),
     ...(characterId ? { characterId } : {}),
     ...(take.queueParams ? { queueParams: take.queueParams } : {}),
+    ...(take.queueNotes?.length ? { queueNotes: [...take.queueNotes] } : {}),
     // Its adult mark from the server; what it inherits from its parent is added on filing.
     ...(take.adultCheck ? { adultCheck: { ...take.adultCheck, at: now } } : {}),
     comfyUrl: take.comfyUrl ?? 'http://127.0.0.1:8188',

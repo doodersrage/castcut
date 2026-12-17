@@ -15,6 +15,7 @@ import {
   clipExtendProgressNote,
   extendFacesNote,
   extendKeyframeUncheckedNote,
+  extendRestoreSkippedNote,
   startClipExtend,
   waitForClipExtend,
   type ClipExtendRequest,
@@ -23,6 +24,7 @@ import { keepClipInGallery } from '@/lib/clip/gallery-keep';
 import {
   extendClipGalleryChecks,
   extendLinesHeardWrongNote,
+  extendGalleryQueueNotes,
   extendReferenceDropNote,
 } from '@/lib/clip/extend-references';
 import { upsertDaySlotStill, type DaySlot, type DaySlotStill } from '@/lib/day/planner';
@@ -117,11 +119,20 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
         // A keyframe a check couldn't look at is not clean: said, whatever page started it.
         const keyframeUnchecked = extendKeyframeUncheckedNote(job.keyframeUnchecked);
         if (keyframeUnchecked) pushAppToast({ text: keyframeUnchecked, tone: 'warning' });
+        // A start frame left unrestored between parts, and why (#373).
+        const restoreSkipped = extendRestoreSkippedNote(job);
+        if (restoreSkipped) pushAppToast({ text: restoreSkipped, tone: 'warning' });
         // A part that never said its line (#240): said, and on its Gallery checks above.
         const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
         if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
         // A last frame that couldn't be looked at (#417): what the parts were made for, and why.
         if (job.shotUnread?.trim()) pushAppToast({ text: job.shotUnread.trim(), tone: 'warning' });
+        // Parts made with LTX-2.5 because the first clip's graph was missing (#389): said, and in
+        // the kept clip's notes.
+        if (job.engineFallback?.trim()) {
+          pushAppToast({ text: job.engineFallback.trim(), tone: 'warning' });
+        }
+        const queueNotes = extendGalleryQueueNotes(job);
         const kept = await keepClipInGallery({
           url: job.url!,
           kind: 'extend',
@@ -131,6 +142,7 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
           // A part's keyframe that failed every draft (M12 T3): a finding on the clip; one a
           // check couldn't look at: unchecked, with why — never clean.
           ...(keyframeChecks ? { checks: keyframeChecks } : {}),
+          ...(queueNotes ? { queueNotes } : {}),
         });
         patchStill(slotId, {
           clipUrl: kept.url,

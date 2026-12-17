@@ -16,6 +16,10 @@ export const UI_LABELS = {
   shortPage: 'Short',
   /** The Shot page in the app nav (/scene). */
   shotPage: 'Shot',
+  /** The Cast page in the app nav (/characters). */
+  castPage: 'Cast',
+  /** The Cast page's Voice section (CastVoiceSection). */
+  castVoiceSection: 'Voice',
   /** The plan bar's Quality group (DayPlanBar). */
   planQuality: 'Quality',
   /** The plan bar's Advanced drawer toggle (DayPlanBar). */
@@ -26,6 +30,8 @@ export const UI_LABELS = {
   bestEnginePerPose: 'Pick the best engine per pose',
   /** Settings' Overview tab (settings/nav.ts). */
   settingsOverviewTab: 'Overview',
+  /** Cast home's tab for who a Cast member is (CharacterHomeSections; was "Bible"). */
+  castBibleTab: 'Character bible',
   /** The checks' readiness list on that tab (PlayChecksReadinessRows; was "Play checks"). */
   checksSection: 'Checks',
 };

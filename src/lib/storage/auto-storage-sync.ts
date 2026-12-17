@@ -1,6 +1,13 @@
 import { settingsWithLocalSecrets } from '../settings/secret-fields';
 import type { StorageNamespace } from './namespaces';
-import { noteSyncPending } from './sync-status';
+import {
+  noteReplacedOnLoad,
+  noteStartupPull,
+  noteSyncPending,
+  type SyncStatus,
+} from './sync-status';
+import { clearHeldEdits, readHeldEdits } from './held-edits';
+import { studioExtrasFieldLabel } from '../app/studio-extras-labels';
 import { SYNC_STORAGE_NAMESPACES } from './namespaces';
 import {
   pullNamespaceFromServer,
@@ -9,8 +16,13 @@ import {
   withStoragePullMemo,
 } from './sync';
 import { withLocalWritesPreserved } from './browser-storage';
-import { clearLocalResetPullFirst, isLocalResetPullFirst } from './reset-pull-first';
+import {
+  clearLocalResetPullFirst,
+  isLocalResetPullFirst,
+  markLocalResetPullFirst,
+} from './reset-pull-first';
 import { initAppDb } from '../app/db-init';
+import { COMFYUI_GALLERY_UPDATED_EVENT } from '../gallery/comfyui-gallery-storage-meta';
 import { loadSettingsCache, saveSettingsCache, type SettingsCache } from '../settings/cache';
 import {
   clearSettingsPushPending,
@@ -42,6 +54,8 @@ import {
   localStudioExtrasLooksEmpty,
   mergeStudioExtras,
   type StudioExtrasPayload,
+  studioExtrasKeyFields,
+  studioExtrasPlainFieldLoaders,
 } from '../app/studio-extras';
 import {
   buildLoaderMapDiffSamples,
@@ -367,12 +381,84 @@ export async function applyStorageMerge(
 export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
   // The inner sync marks settings as synced only after a successful pull. Its steps pull the
   // same namespaces more than once; they share one download.
-  return withStoragePullMemo(autoPullStorageIfEmptyInner);
+  try {
+    return await withStoragePullMemo(autoPullStorageIfEmptyInner);
+  } finally {
+    // A page whose pull failed pushes nothing (#402) — said in Settings → Server storage.
+    const pulled = isSettingsSyncedWithServer();
+    noteStartupPull(pulled);
+    if (pulled) {
+      // Everything held has reached the server or was kept over its copy: nothing held now.
+      clearHeldEdits();
+      heldSince = null;
+      cancelStartupPullRetry();
+    } else {
+      // Kept from the FIRST failed try: everything this page wrote since then beats the server
+      // copy a later try brings back (#432 review) — not only what it wrote since that try.
+      heldSince ??= thisTry;
+      scheduleStartupPullRetry();
+    }
+  }
+}
+
+/**
+ * A page whose startup pull failed: when its first try started, and its settings then. Every
+ * retry keeps local writes made since `at` and reads settings edits against `settingsBeforePull`
+ * (the user goes on editing while the pushes are held). Cleared once a pull succeeds.
+ */
+type HeldSince = { at: number; settingsBeforePull: SettingsCache };
+let heldSince: HeldSince | null = null;
+/** The try running now (set as it starts). */
+let thisTry: HeldSince | null = null;
+
+/**
+ * How long a page whose startup pull failed waits before it tries again (#411), one wait per
+ * try; the last repeats. Before, it held every push until the user reloaded the page.
+ */
+const STARTUP_PULL_RETRY_DELAYS_MS = [30_000, 60_000, 120_000, 300_000];
+let startupPullRetryDelaysMs = STARTUP_PULL_RETRY_DELAYS_MS;
+let startupPullRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let startupPullRetries = 0;
+
+function cancelStartupPullRetry(): void {
+  if (startupPullRetryTimer) clearTimeout(startupPullRetryTimer);
+  startupPullRetryTimer = null;
+  startupPullRetries = 0;
+}
+
+/** One retry of the startup pull at a time, waiting longer after each failed try. */
+function scheduleStartupPullRetry(): void {
+  if (typeof window === 'undefined' || startupPullRetryTimer) return;
+  const delays = startupPullRetryDelaysMs;
+  const delay = delays[Math.min(startupPullRetries, delays.length - 1)]!;
+  startupPullRetries += 1;
+  startupPullRetryTimer = setTimeout(() => {
+    startupPullRetryTimer = null;
+    void autoPullStorageIfEmpty()
+      .then(result => {
+        // As the page's own startup does: what the pull brought in is shown at once.
+        if (result.pulledIntoEmpty) {
+          window.dispatchEvent(new Event(COMFYUI_GALLERY_UPDATED_EVENT));
+          window.dispatchEvent(new Event('prompt-history-updated'));
+        }
+      })
+      .catch(() => undefined);
+  }, delay);
+}
+
+/** Test hook: the retry waits (ms), and no retry pending. */
+export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELAYS_MS): void {
+  cancelStartupPullRetry();
+  heldSince = null;
+  startupPullRetryDelaysMs = delaysMs.length ? delaysMs : STARTUP_PULL_RETRY_DELAYS_MS;
 }
 
 async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
-  // Edits made while the pull is in flight beat the server copy it brings back.
-  const pullStartedAt = Date.now();
+  // Edits made while the pull is in flight beat the server copy it brings back — on a retry,
+  // every edit since the first failed try (#411).
+  const pullStartedAt = heldSince?.at ?? Date.now();
+  const settingsBeforePull = heldSince?.settingsBeforePull ?? loadSettingsCache();
+  thisTry = { at: pullStartedAt, settingsBeforePull };
   await initAppDb();
   const health = await fetch('/api/health')
     .then(response => response.json())
@@ -390,12 +476,24 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   const gallery = loadComfyGallery();
   // After "Reset local data" this browser's copies are defaults, not edits: the server's copy is
   // taken as on an empty browser (reset-pull-first.ts), even if a Gallery pull came in first.
-  if ((history.length === 0 && gallery.length === 0) || isLocalResetPullFirst()) {
+  // Read before this start marks the browser itself: an earlier page here held its pushes, and
+  // which keys it wrote then (held-edits.ts, #411).
+  const heldBefore = isLocalResetPullFirst();
+  const heldEdits = heldBefore ? readHeldEdits() : null;
+  if ((history.length === 0 && gallery.length === 0) || heldBefore) {
+    // #402: this path writes the server's history and Gallery into this browser before it pulls
+    // studio-extras and settings. A page that leaves in between left a browser that no longer
+    // looks empty, and the next start merged only record lists into its extras and pushed them
+    // back — the server's Film campaign went null. The mark sends the next start down this path
+    // again until a pull here completes (cleared below).
+    markLocalResetPullFirst();
     const synced: StorageNamespace[] = [];
-    const settingsBeforePull = loadSettingsCache();
-    const serverDeleted = await pullNamespaceFromServer<string[] | { ids?: string[] }>(
+    // Its result opens the gate too (#410 review): the deletion list this page pushes replaces the
+    // server's, so a page that could not read the server's has not pulled.
+    const deletedPull = await pullNamespaceFromServerResult<string[] | { ids?: string[] }>(
       'gallery-deleted-ids'
     );
+    const serverDeleted = deletedPull.data;
     const serverDeletedIds = Array.isArray(serverDeleted)
       ? serverDeleted
       : Array.isArray(serverDeleted?.ids)
@@ -432,10 +530,16 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     if (serverExtras) {
       // Records this browser has that the server may not yet (a Cast member imported just before
       // a reload) are merged in, not replaced, and pushed once the pull is done.
-      const { apply, ownRecords } = extrasForEmptyStartup(collectStudioExtras(), serverExtras);
+      const localBefore = collectStudioExtras();
+      const { apply, ownRecords } = extrasForEmptyStartup(localBefore, serverExtras);
       keptLocalEdits =
         withLocalWritesPreserved(pullStartedAt, () => applyStudioExtras(apply)) +
         (ownRecords ? 1 : 0);
+      if (heldBefore) {
+        noteReplacedOnLoad(
+          replacedOnLoad(localBefore, serverExtras, collectStudioExtras(), heldEdits)
+        );
+      }
       synced.push('studio-extras');
     } else if (extrasPull.ok) {
       await syncNamespaceToServer('studio-extras', collectStudioExtras());
@@ -443,9 +547,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     }
     const settingsPull = await pullNamespaceFromServerResult<SettingsCache>('settings-cache');
     const serverSettings = settingsPull.data;
+    let keptSettingsEdits = false;
     if (serverSettings?.shared) {
       // Settings changed on this page while the pulls ran are kept (mergeStartupServerSettings).
       const current = loadSettingsCache();
+      keptSettingsEdits =
+        JSON.stringify(settingsBeforePull.shared ?? {}) !== JSON.stringify(current.shared ?? {});
       saveSettingsCache(
         settingsWithLocalSecrets(
           mergeStartupServerSettings(settingsBeforePull, current, serverSettings),
@@ -457,10 +564,10 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       // profile's copy has no maps, and pushing it replaced the server's.
       await syncNamespaceToServer('settings-cache', loadSettingsCache());
     }
-    if (settingsPull.ok && extrasPull.ok) {
+    if (settingsPull.ok && extrasPull.ok && deletedPull.ok) {
       markSettingsSyncedWithServer();
       clearLocalResetPullFirst();
-      if (keptLocalEdits > 0) {
+      if (keptLocalEdits > 0 || keptSettingsEdits) {
         scheduleAutoPushStorage();
       }
     }
@@ -475,7 +582,8 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   const serverSettings = settingsPull.data;
   const localSettings = loadSettingsCache();
   const extrasReachable = (await pullNamespaceFromServerResult<unknown>('studio-extras')).ok;
-  if (settingsPull.ok && extrasReachable) {
+  // The deletion list as well (#410 review): see the empty path above.
+  if (settingsPull.ok && extrasReachable && galleryPull.deletedListPulled) {
     markSettingsSyncedWithServer();
   }
   if (
@@ -501,6 +609,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     withLocalWritesPreserved(pullStartedAt, () => {
       mergeServerRecordListsIntoLocal(serverExtras);
     });
+  }
+
+  // The settings or studio-extras pull failed: this page has not pulled, so it pushes nothing —
+  // the merge below sent this browser's copies wherever the server's could not be read (#402).
+  if (!isSettingsSyncedWithServer()) {
+    return { synced: [], conflicts: [], skipped: false, pulledIntoEmpty: galleryPull.changed };
   }
 
   const conflicts = await probeStorageConflicts();
@@ -535,6 +649,31 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     // A history merge brought in another device's entries — lists on screen need a refresh.
     pulledIntoEmpty: galleryPull.changed || result.synced.includes('prompt-history'),
   };
+}
+
+/**
+ * What a start that took the server's copy first replaced of this browser's own (#411): the plain
+ * fields whose keys an earlier page wrote while its pushes were held (`held`) and whose value the
+ * server's copy changed. With no list of held keys (an older build set the mark, or it can't be
+ * read), only that something may have been, when any plain field changed.
+ */
+export function replacedOnLoad(
+  before: StudioExtrasPayload,
+  server: StudioExtrasPayload,
+  after: StudioExtrasPayload,
+  held: readonly string[] | null
+): SyncStatus['replacedOnLoad'] | null {
+  const value = (payload: StudioExtrasPayload, field: string) =>
+    JSON.stringify((payload as Record<string, unknown>)[field] ?? null);
+  const replaced = (field: string) =>
+    value(before, field) !== value(server, field) && value(after, field) !== value(before, field);
+  const plain = Object.keys(studioExtrasPlainFieldLoaders());
+  if (held === null) return plain.some(replaced) ? { unknown: true } : null;
+  const keyFields = studioExtrasKeyFields();
+  const fields = [
+    ...new Set(held.map(key => keyFields.get(key)).filter((f): f is string => Boolean(f))),
+  ].filter(field => plain.includes(field) && replaced(field));
+  return fields.length ? { names: fields.map(studioExtrasFieldLabel) } : null;
 }
 
 export async function autoPushStorageDebounced(): Promise<void> {

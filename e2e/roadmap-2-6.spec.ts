@@ -182,6 +182,13 @@ test('an episode shows what went into it, and its Day opens again without losing
   await expect(page.getByTestId('day-progress-scene-morning')).toContainText('gym');
   // And the episode's Day can come back again.
   await expect(page.getByTestId('day-set-aside')).toContainText('the episode you opened');
+  // Keep this one lets the kept-aside short go at once, with Undo (the delete rule).
+  await page.getByTestId('day-set-aside-dismiss').click();
+  await expect(page.getByTestId('day-set-aside')).toHaveCount(0);
+  const notice = page.getByTestId('system-tray').getByText('Let go of the short you had');
+  await expect(notice).toBeVisible();
+  await page.getByTestId('system-tray').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('day-set-aside')).toContainText('the episode you opened');
 });
 
 test('the Day plan undoes and redoes an edit', async ({ page }) => {
@@ -427,6 +434,81 @@ test('Preview the cut plays the edit in its shape before encoding', async ({ pag
   await expect(page.locator('[data-testid^="cut-timeline-shot-"]')).toHaveCount(3);
 });
 
+test('a clip that will not load plays as its still and the preview carries on', async ({ page }) => {
+  const castId = 'e2e-missing-clip';
+  const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
+  const clipStill = (slotId: string, clipUrl: string) => ({
+    slotId,
+    status: 'completed',
+    imageUrl: thumb,
+    promptId: `mc-${slotId}`,
+    clipStatus: 'completed',
+    clipUrl,
+    clipPromptId: `mc-${slotId}-clip`,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: castId },
+    characters: {
+      version: 1,
+      characters: [{ id: castId, name: 'Lio', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      day: {
+        stillsCharacterId: castId,
+        slots: [
+          { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
+          { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'waves' },
+          { id: 'evening', label: 'Evening', location: 'bar', sceneHints: 'laughs' },
+        ],
+        stills: [
+          clipStill('morning', '/e2e-media/talk-2s.mp4'),
+          // Its clip is gone: the file and the playable copy both answer 404.
+          clipStill('afternoon', '/e2e-media/gone.mp4'),
+          clipStill('evening', '/e2e-media/talk-2s.mp4?evening'),
+        ],
+      },
+    },
+  });
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/talk-2s.mp4*', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  await page.route('**/e2e-media/gone.mp4', route => route.fulfill({ status: 404, body: '' }));
+  await page.route('**/api/cut/playable?url=*gone.mp4*', route =>
+    route.fulfill({ status: 404, json: { error: 'gone' } })
+  );
+  await gotoStable(page, '/cut?from=day');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-shots')).toBeVisible({ timeout: 30_000 });
+  const preview = page.getByTestId('cut-preview');
+  // The preview builds with all three shots; the missing clip holds its planned 4 s.
+  await expect(preview.getByTestId('cut-preview-notes')).toContainText('3 shots', {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('cut-preview-clip-notice')).toHaveText(
+    "Shot 2 couldn't load its clip, so its still shows instead. Re-render the clip or keep the still."
+  );
+  // Inside the missing clip's slot the canvas shows its still, not black.
+  const canvas = preview.getByTestId('cut-preview-canvas');
+  await preview.getByTestId('cut-preview-scrub').fill('3.5');
+  await expect
+    .poll(
+      () =>
+        canvas.evaluate(element => {
+          const context = (element as HTMLCanvasElement).getContext('2d')!;
+          const { width, height } = element as HTMLCanvasElement;
+          const data = context.getImageData(width / 2 - 40, height / 2 - 40, 80, 80).data;
+          let sum = 0;
+          for (let i = 0; i < data.length; i += 4) sum += data[i]! + data[i + 1]! + data[i + 2]!;
+          return sum / (data.length / 4) / 3;
+        }),
+      { timeout: 10_000 }
+    )
+    .toBeGreaterThan(20);
+  await expect(page.locator('[data-testid^="cut-timeline-shot-"]')).toHaveCount(3);
+});
+
 test('Animate opens a sheet with the engine and an editable direction', async ({ page }) => {
   const castId = 'e2e-animate';
   const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
@@ -466,7 +548,11 @@ test('Animate opens a sheet with the engine and an editable direction', async ({
   await direction.fill('turns to the window and laughs');
   await expect(sheet.getByTestId('day-animate-prompt')).toContainText('turns to the window and laughs');
   await expect(sheet.getByTestId('day-animate-prompt')).not.toContainText('pours coffee');
+  // Back to the beat drops the typed direction, so it asks first (the delete rule).
   await sheet.getByTestId('day-animate-reset').click();
+  const resetQuestion = page.getByTestId('day-animate-reset-confirm');
+  await expect(resetQuestion).toContainText('the direction you typed');
+  await resetQuestion.getByTestId('confirm-dialog-confirm').click();
   await expect(direction).toHaveValue('pours coffee by the window');
   // Length: the default is picked; a longer pick shows the render-time note.
   await expect(sheet.getByTestId('day-animate-length-0')).toHaveAttribute('aria-selected', 'true');

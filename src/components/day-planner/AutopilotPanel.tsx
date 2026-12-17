@@ -1,11 +1,13 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { confirmLoss } from '@/components/ui/confirm-loss';
 import type { AutopilotJob } from '@/lib/day/autopilot-job-client';
 import { clockOf, scriptRunningTime } from '@/lib/day/script-read';
 import { fallbackLines } from '@/lib/llm/fallback-tally';
 import type { SavedScript } from '@/lib/day/scene-scripts';
 import { parseScript } from '@/lib/script/parse';
+import { letGoWaitingEpisodeQuestion } from '@/lib/day/short-loss-questions';
 import { GivenVoicesList } from './GivenVoicesList';
 
 const names = (list: readonly string[]) => list.join(', ').replace(/, ([^,]*)$/, ' and $1');
@@ -137,7 +139,16 @@ export function AutopilotPanel({
             >
               Choose one to archive…
             </Button>
-            <Button size="sm" variant="ghost" data-testid="script-autopilot-stop" onClick={onStop}>
+            <Button
+              size="sm"
+              variant="ghost"
+              data-testid="script-autopilot-stop"
+              onClick={() =>
+                void confirmLoss(letGoWaitingEpisodeQuestion(review.title)).then(
+                  yes => yes && onStop()
+                )
+              }
+            >
               Don’t make it
             </Button>
           </div>

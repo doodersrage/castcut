@@ -92,6 +92,8 @@ export function runTakeState(page: RunBundlePage): RunTakeState {
 
 export type ServerTakeDeps = {
   comfyUrl: string;
+  /** A run's voice clip cut and words step (tests); the Cast → Voice ones otherwise (B11). */
+  voiceClip?: import('./run-voice-clip-server').RunVoiceClipSteps;
   /** Where the app's own picture paths are fetched from (the server's own origin). */
   appOrigin?: string;
   /** Whose kept pictures (/api/gallery/media/…) a run reads: its user; null with sign-in off. */
@@ -434,6 +436,7 @@ export async function runServerTake(
           ?.fromScript,
         character,
         leadNoun,
+        locations: page.locations,
         render: (place, filename) =>
           renderEmptyPlace(
             place,
@@ -478,7 +481,9 @@ export async function runServerTake(
         ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
         ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
         ...(deps.queue ? { queue: deps.queue } : {}),
-      }).queue!(placeShotJob(slot, { character, leadNoun })).catch(() => null);
+      }).queue!(placeShotJob(slot, { character, leadNoun, locations: page.locations })).catch(
+        () => null
+      );
       const id = queued?.ok && queued.promptId ? queued.promptId.trim() : '';
       const nextStills = upsertDaySlotStill(stillsRef.current, placeShotStill(slot, id));
       stillsRef.current = nextStills;
@@ -503,6 +508,8 @@ export async function runServerTake(
       getCharacter: ((id: string) => getCharacter(id)) as DayTakeSteps['getCharacter'],
       locations: () => page.locations,
       poseLibrary: () => page.poseLibrary,
+      // The partner's Outfit Keep, from the bundle's keepers (settings-parity audit B10).
+      plateGallery: () => page.gallery,
       upload: (file, model) => io.upload(file, model),
       imageSize: async url => {
         if (!url?.trim()) return null;

@@ -214,6 +214,36 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  it('OpenRouter picked (B7): What it did says the checks used the server’s LLM, once; no key kept', async () => {
+    const KEY = 'sk-or-never-kept-1234';
+    const original = globalThis.fetch;
+    const { bundle, deps, patches, saved } = await harness();
+    // As a hand-made bundle might: the page never sends a key (sharedWithoutSecrets).
+    Object.assign(bundle.queue.shared, { sessionLlmProvider: 'openrouter', sessionLlmApiKey: KEY });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      const note = "Checks used the server's LLM, not OpenRouter.";
+      assert.deepEqual(
+        (run?.planNotes ?? []).filter(line => line === note),
+        [note],
+        'said once'
+      );
+      const written = JSON.stringify([saved(), patches]);
+      assert.ok(written.includes(note));
+      assert.ok(!written.includes(KEY), 'no key in the run record or its patches');
+      assert.ok(!/llmApiKey|sessionLlmApiKey/.test(JSON.stringify(run)), 'no key field on the run');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('what the queue changed: on the run’s "queued" line and on the take the page files (#317)', async () => {
     const note =
       'Image 4 still guided the picture, but the prompt can’t refer to it: the edit model here reads 3 pictures.';
@@ -239,6 +269,68 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
       assert.ok(
         takes.every(take => JSON.stringify((take as { queueNotes?: unknown }).queueNotes) === JSON.stringify([note]))
       );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('B5: a mapped workflow that isn’t there: the takes still render, say so, and What it did counts them', async () => {
+    const original = globalThis.fetch;
+    const GONE = '5f0c9e2a-7b1d-4c3e-9a8f-2d6b1e4c7a90';
+    const { bundle, deps, queued, patches } = await harness();
+    // Frozen at Start from the page's Recently deleted (run-bundle-client.ts).
+    Object.assign(bundle.queue, { deletedWorkflowNames: { [GONE]: 'Old portrait' } });
+    Object.assign(bundle.queue.shared, {
+      useSystemWorkflows: false,
+      // The run's stills go out on the edit model (the Cast's plate), its own model besides.
+      modelWorkflowMap: {
+        [bundle.queue.shared.model as string]: GONE,
+        'qwen-image-edit-2511': GONE,
+      },
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { workflowNotFoundNote } = await import('../comfyui/workflow-not-found');
+      const missing: Array<string | undefined> = [];
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        // As the server's queue answers (client.ts): the runtime's missing workflow, as a note.
+        queue: async (
+          body: { comfy?: { workflowNotFound?: string; workflowNotFoundName?: string } },
+          prompt: string
+        ) => {
+          queued.push(prompt);
+          missing.push(body.comfy?.workflowNotFound);
+          return {
+            ok: true,
+            promptId: `job-${queued.length}`,
+            ...(body.comfy?.workflowNotFound
+              ? { queueNotes: [workflowNotFoundNote(body.comfy.workflowNotFoundName)] }
+              : {}),
+          } as never;
+        },
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      } as never);
+      assert.ok(missing.length > 0);
+      assert.ok(missing.every(name => name === GONE), JSON.stringify(missing));
+      const takes = patches.flatMap(patch => (patch as { takes?: unknown[] }).takes ?? []);
+      assert.ok(
+        takes.some(take =>
+          ((take as { queueNotes?: string[] }).queueNotes ?? []).includes(
+            'Your workflow “Old portrait” was deleted, so the system workflow was used. You can restore it from Recently deleted.'
+          )
+        )
+      );
+      const counted = (run?.planNotes ?? []).filter(line => line.startsWith('Your workflow'));
+      assert.deepEqual(counted, [
+        `Your workflow “Old portrait” was deleted, so the system workflow was used for ${queued.length} takes.`,
+      ]);
+      assert.equal(run?.state, 'done', 'not a failure');
+      // The id (a UUID) is shown nowhere: not on a take, in What it did or in the log.
+      const shown = JSON.stringify({ takes, notes: run?.planNotes, log: run?.log });
+      assert.ok(!shown.includes(GONE));
     } finally {
       globalThis.fetch = original;
     }
@@ -1735,6 +1827,52 @@ describe('animating kept takes on a server run (Short’s Animate the ticked mom
         0,
         'a clip on the take: no line'
       );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('voice clips (B11): one Prepared line per Cast; talking clips not made counted by scene, with why', async () => {
+    const original = globalThis.fetch;
+    const kept = (id: string) => ({
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1 }],
+      keptTakeId: `${id}-t`,
+    });
+    const { bundle, deps } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, kept('s1'));
+      Object.assign(tool.scenes[1]!, kept('s2'));
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { voiceClipNotMadeText, VOICE_WORDS_UNREADABLE } = await import('@/lib/cast/voice-words');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        animate: async () => ({
+          endPoseNote: '',
+          error: voiceClipNotMadeText('Juno', VOICE_WORDS_UNREADABLE),
+          voiceClipsPrepared: [{ castId: 'mira', who: 'Mira' }],
+          voiceClipNotMade: { castId: 'juno', who: 'Juno', reason: VOICE_WORDS_UNREADABLE },
+        }),
+      } as never);
+      const notes = run?.planNotes ?? [];
+      assert.deepEqual(
+        notes.filter(line => line.startsWith('Prepared ')),
+        ['Prepared Mira’s voice clip for this run. Open Cast → Voice once to keep it.']
+      );
+      assert.deepEqual(
+        notes.filter(line => line.startsWith('Juno’s talking clips')),
+        [
+          'Juno’s talking clips weren’t made (2): the voice clip couldn’t be prepared (the clip’s words couldn’t be read). Open Cast → Voice, then make the clips again.',
+        ]
+      );
+      assert.equal(run?.outcomes?.s1, 'failed');
+      assert.equal(run?.outcomes?.s2, 'failed');
     } finally {
       globalThis.fetch = original;
     }
