@@ -120,7 +120,7 @@ import {
   withH3References,
   withH3Dialogue,
   H3_VOICE_CLIP_FRAMES,
-  withH3VoiceAnchor,
+  withH3PartVoiceLine,
   h3PartVoiceAnchor,
   isH3ClipGraph,
   patchH3ReplayGraph,
@@ -1652,7 +1652,10 @@ export type ClipExtendInput = {
   voiceClip?: string;
   /** What the voice clip says (Whisper, kept with the Cast's voice): H3 is told never to say it. */
   voiceClipWords?: string;
-  /** Or, with no clip (a voice from the player's recording), its sample alone (ComfyUI input). */
+  /**
+   * Or, with no clip (a voice from the player's recording), its sample alone (ComfyUI input): its
+   * parts get the first clip's form of prompt, or they said the recording's words (#443).
+   */
   voiceSample?: string;
   /** A spoken line per beat (same order; empty = no line). LTX parts only — WAN cannot lip-sync. */
   lines?: string[];
@@ -2331,9 +2334,10 @@ export async function extendClip(
         const anchored = twoVoices
           ? twoVoices
           : speaks && !duoTalk
-            ? withH3VoiceAnchor(
+            ? withH3PartVoiceLine(
                 patched.graph,
-                // A line made only of sounds goes with no voice clip or sample (#302).
+                // A line made only of sounds goes with no voice clip or sample (#302). A sample
+                // alone (the player's own recording) gets the first clip's form of prompt (#443).
                 h3PartVoiceAnchor(
                   input.lines?.[k],
                   voiceAnchor
