@@ -165,6 +165,38 @@ describe('a run’s take on the server (Phase 3)', () => {
       },
     },
     {
+      // A Shot that isn't the open one: the run renders its own Shot as stored, never the open
+      // Shot's working copy (another place, beat and mood) — the same requests as when it is open.
+      name: 'another-shot-open',
+      golden: 'lead-alone',
+      scene: base => {
+        const openSlot = {
+          id: 'evening',
+          label: 'Evening',
+          location: 'rooftop bar',
+          sceneHints: 'laughing with friends around a small table',
+        };
+        const open = {
+          id: 'scene-open',
+          castId: CAST,
+          name: 'Rooftop',
+          slot: openSlot,
+          dayMood: 'suggestive',
+          takes: [],
+          createdAt: 1,
+          updatedAt: 3,
+        };
+        return {
+          ...base,
+          scenes: [open, ...base.scenes],
+          activeSceneId: 'scene-open',
+          slots: [openSlot],
+          stills: [],
+          dayMood: 'suggestive',
+        };
+      },
+    },
+    {
       name: 'place-no-beat',
       scene: base => {
         const slot = { id: 'evening', label: 'Evening', location: 'rooftop bar' };
