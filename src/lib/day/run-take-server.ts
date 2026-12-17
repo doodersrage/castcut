@@ -434,6 +434,7 @@ export async function runServerTake(
           ?.fromScript,
         character,
         leadNoun,
+        locations: page.locations,
         render: (place, filename) =>
           renderEmptyPlace(
             place,
@@ -478,7 +479,9 @@ export async function runServerTake(
         ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
         ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
         ...(deps.queue ? { queue: deps.queue } : {}),
-      }).queue!(placeShotJob(slot, { character, leadNoun })).catch(() => null);
+      }).queue!(placeShotJob(slot, { character, leadNoun, locations: page.locations })).catch(
+        () => null
+      );
       const id = queued?.ok && queued.promptId ? queued.promptId.trim() : '';
       const nextStills = upsertDaySlotStill(stillsRef.current, placeShotStill(slot, id));
       stillsRef.current = nextStills;

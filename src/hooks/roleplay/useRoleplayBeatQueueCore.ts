@@ -118,6 +118,7 @@ import { PLAY_FACE_CROP_CANVAS } from '@/lib/plate/render-size';
 import type { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import type { MutableRefObject } from 'react';
 import { useLatestRef } from '@/hooks/useLatestRef';
+import { loadLocations } from '@/lib/location/records';
 
 /** The pose guide's forcePeople option, when Story's words settle the headcount. */
 const withForcedPeople = (people: 1 | 2 | undefined) => (people ? { forcePeople: people } : {});
@@ -906,6 +907,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           setting: castRef.current.setting,
           undressed: adult,
           man: leadIsMan(),
+          locations: loadLocations(),
         }),
       ]
         .filter(Boolean)

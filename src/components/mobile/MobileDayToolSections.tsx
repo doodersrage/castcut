@@ -967,6 +967,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             locks={dayContinuityLocks({
               eventPlace: activeDayEvent(toolSettings.dayEvent, slots)?.place,
               cast: character,
+              locations,
               hasPlate,
               faceFinish,
               clothing: {
