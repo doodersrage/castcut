@@ -305,10 +305,13 @@ jobs:
       # Adult stays off for the rest; E2E_EXPECT_ADULT makes the test fail rather than skip. The
       # public flag is set empty: next.config falls back to PROMPT_NSFW_GENERATOR_ENABLED only when
       # it is unset, and the build would then have Adult built in (no loading, nothing tested).
+      # Also the Adult-on golden take: an Intimate Shot's page requests against the server's build
+      # of the same take, in memory (no stored file; a difference prints paths and offsets only).
       - if: matrix.adult
-        run: npx playwright test e2e/sign-in-paths.spec.ts -g "Render the short on an Adult Short" --workers=1
+        run: npx playwright test e2e/sign-in-paths.spec.ts e2e/scene.spec.ts -g "Render the short on an Adult Short|golden take requests, Adult on" --workers=1
         env:
           CI: true
+          GOLDEN_TAKES: '1'
           PROMPT_AUTH_ENABLED: 'true'
           PROMPT_E2E_AUTH: '1'
           PROMPT_NSFW_GENERATOR_ENABLED: 'true'
