@@ -218,7 +218,7 @@ in from the last frame and has quiet room tone under it where the clip had sound
   if it still runs out of memory the clip goes ahead on the still as it is and the job says
   _Done, without the seat_. Copy moves itself, out of memory, frees the GPU and tries once more
   straight away (next in the queue, without stopping anyone's running job).
-- **Place** starts as the slot's place. She leans on whatever the still shows: a beat that
+- **Place** starts as the moment's place. She leans on whatever the still shows: a beat that
   leans well over (or sits, with the seat edit off) warns you, and one tap — **Add a wall to
   Place** (or a chair) — writes it into Place.
 - **Saved directions** keeps directions by name for this Cast member. They sync like My poses,

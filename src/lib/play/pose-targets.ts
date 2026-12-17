@@ -55,7 +55,7 @@ export function storyBeatPoseTargets(): PoseTargetOption[] {
   const story = (loadSettingsCache().tools.roleplay?.story ?? []) as RoleplayStoryBeat[];
   return story.map((beat, index) => ({
     key: storyBeatKey(beat),
-    label: `${index + 1}. ${beat.title?.trim() || 'Beat'}`,
+    label: `${index + 1}. ${beat.title?.trim() || 'Scene'}`,
   }));
 }
 

@@ -38,13 +38,14 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /\bPlay[- ]checks?\b/, use: 'Checks (Settings → Overview → Checks)' },
   // Story's four choices are scenes (was beats); Short's action line and the Move director keep "beat".
   {
-    pattern: /\bStory beats?\b|\b[Pp]ick a beat\b|(?<=\b[Rr]olls? )new beats\b|\bBeat picker\b/,
+    pattern:
+      /\b[Ss]tory beats?\b|\b[Pp]ick a beat\b|\b[Tt]ap a beat\b|(?<=\b[Rr]olls? )new beats\b|\bBeat picker\b/,
     use: 'Story scene (one of Story’s choices)',
   },
   // A card on Short is a moment (was slot).
   {
     pattern:
-      /\b[Ss]lot sheet\b|\bEdit slot\b|\bthis slot only\b|\bSlot cards\b|\bslot before \/ after\b/,
+      /\b[Ss]lot sheet\b|\bEdit slot\b|\bthis slot only\b|\bSlot cards\b|\bslot before \/ after\b|\b[Dd]ay slots?\b|\bslot to slot\b|\b(?:[Ee]ach|[Ee]very|[Ss]econd) slot\b|\bthe slot['’]s\b|\bthe slot has\b/,
     use: 'moment (a card on Short): the moment sheet, Edit moment',
   },
   // The Cast's base picture is the plate; in an outfit, the dressed plate.

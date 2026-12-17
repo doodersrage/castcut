@@ -24,7 +24,7 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   Comfy → Auto-improve) for an automatic UltraReal/Klein soft-pass; the refine model must
   be installed/mapped like any other queue model.
   Diffusers video stays parked.
-- **A short is 2, 3, 4, 6 or 8 stills.** Longer shorts add a second slot inside a daypart
+- **A short is 2, 3, 4, 6 or 8 stills.** Longer shorts add a second moment inside a daypart
   ("Late morning", "Late night") with its own later-hours activities on every mood; themed
   remixes script the four base moments only (late moments keep their own plan).
 - **Auto-review stills** judges face coherence, hands, outfit, and head-count from a single
