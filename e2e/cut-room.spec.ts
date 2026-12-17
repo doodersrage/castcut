@@ -1284,14 +1284,9 @@ test('a packaged cut restores elsewhere: its media stored there, opened as a ver
   await other.close();
 });
 
-// FINISHING_PLAN Phase 2 (format 2): a short packaged from Cut carries its script, Scenes with
-// their takes, its Short board and its Cast; on an empty machine it is restored beside what's
-// there — Cut plays it, Script has it, and its board is the lead's Short.
-test('a short packaged with its media restores on an empty machine: script, Scenes, board, Cast', async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(240_000);
+/** Rae's short, made as a user makes it (Short → These moments as a script), packaged from Cut with
+ * its media: the zip's path and the script's id. */
+async function packageRaesShort(page: Page): Promise<{ zipPath: string; SCRIPT: string }> {
   await seedSettingsCacheOnNextLoad(
     page,
     {
@@ -1331,6 +1326,18 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   await page.getByTestId('cut-package-full').click();
   const zipPath = (await (await download).path())!;
   await expect(page.getByTestId('cut-status')).toContainText('and its short, “Rae’s short” (2 shots, 1 Cast)');
+  return { zipPath, SCRIPT };
+}
+
+// FINISHING_PLAN Phase 2 (format 2): a short packaged from Cut carries its script, Scenes with
+// their takes, its Short board and its Cast; on an empty machine it is restored beside what's
+// there — Cut plays it, Script has it, and its board is the lead's Short.
+test('a short packaged with its media restores on an empty machine: script, Scenes, board, Cast', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { zipPath, SCRIPT } = await packageRaesShort(page);
 
   // Another machine: no Cast, no script, no Scenes, no board, and the original files aren't there.
   const other = await browser.newContext();
@@ -1403,6 +1410,82 @@ test('a short packaged with its media restores on an empty machine: script, Scen
     'href',
     new RegExp(`script=${SCRIPT}$`)
   );
+  await other.close();
+});
+
+/** The cut stored in this browser, less its versions and stamps (the settings' schemaVersion is
+ * stamped on any save): what it plays. */
+async function storedCutBody(page: Page): Promise<string> {
+  return page.evaluate(
+    () =>
+      new Promise<string>(resolve => {
+        const request = indexedDB.open('comfy-prompt-studio-v1');
+        request.onerror = () => resolve('');
+        request.onsuccess = () => {
+          const db = request.result;
+          const get = db
+            .transaction('kv', 'readonly')
+            .objectStore('kv')
+            .get('comfy-prompt-tool-settings-tools-v1');
+          get.onsuccess = () => {
+            db.close();
+            const {
+              versions: _versions,
+              removedVersionAt: _removed,
+              editedAt: _edited,
+              editBase: _base,
+              schemaVersion: _schema,
+              ...body
+            } = get.result?.value?.tools?.cut ?? {};
+            resolve(JSON.stringify(body));
+          };
+          get.onerror = () => {
+            db.close();
+            resolve('');
+          };
+        };
+      })
+  );
+}
+
+// The reviewer's case (2026-12-16): a machine with a cut of its own and no Cast picked. The lead
+// is picked, and the cut stays as it was, byte for byte: the short is under Versions.
+test('a short restored where a cut is already made: its lead is picked, the cut is left as it was', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { zipPath } = await packageRaesShort(page);
+
+  const other = await browser.newContext();
+  const elsewhere = await other.newPage();
+  await isolateServerStorage(elsewhere);
+  await ensureAuthenticated(elsewhere);
+  await seedSettingsCacheOnNextLoad(
+    elsewhere,
+    {
+      shared: {},
+      characters: { version: 1, characters: [], removedIds: [] },
+      tools: { cut: { extras: [{ key: 'text-e2e', kind: 'text', text: 'Opening card' }] } },
+    },
+    { once: true }
+  );
+  await gotoStable(elsewhere, '/cut');
+  await dismissBlockingOverlays(elsewhere);
+  await expect.poll(() => storedCutBody(elsewhere), { timeout: 30_000 }).toContain('Opening card');
+  const before = await storedCutBody(elsewhere);
+  await elsewhere.getByTestId('cut-tab-package').click();
+  await elsewhere.getByTestId('cut-package-import').setInputFiles(zipPath);
+  const status = elsewhere.getByTestId('cut-status');
+  await expect(status).toContainText('Rae is the Cast here now', { timeout: 60_000 });
+  await expect(status).toContainText('open it under Versions');
+  await elsewhere.getByTestId('cut-tab-versions').click();
+  await expect(elsewhere.locator('[data-testid^="cut-version-open-Imported"]')).toBeVisible({
+    timeout: 30_000,
+  });
+  // Saved, then read: the cut itself is what it was.
+  await elsewhere.waitForTimeout(1500);
+  expect(await storedCutBody(elsewhere)).toBe(before);
   await other.close();
 });
 

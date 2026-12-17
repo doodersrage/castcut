@@ -13,6 +13,7 @@ import {
   aliasedCutEdits,
   CUT_SCRIPTS_MODEL,
   cutCastChoice,
+  cutIsEmpty,
   cutKeyAliases,
   cutSavedBeforeThisRelease,
   cutLooseScenes,
@@ -2707,7 +2708,11 @@ export function useCutRoom() {
         const leadRecord =
           restored && !sceneCastId && restored.leadId ? getCharacter(restored.leadId) : null;
         if (leadRecord) updateShared(applyCharacterRecord(leadRecord));
-        const showShort = restored && (restored.leadId === sceneCastId || Boolean(leadRecord));
+        // The cut plays the short only when the cut here is empty: one already made here stays as
+        // it was, byte for byte (the reviewer, 2026-12-16) — the short is then under Versions.
+        const takeCut = Boolean(leadRecord) && cutIsEmpty(cut.toolSettings);
+        const showShort =
+          restored && (restored.leadId === sceneCastId || (Boolean(leadRecord) && takeCut));
         // As setScenesScript: added scenes from before entries said which cut keep the old one.
         const tagged = showShort
           ? cutAddedScenesTagged(scenesAddedAll, scenesScriptId || undefined)
@@ -2717,7 +2722,7 @@ export function useCutRoom() {
           ...(showShort ? { scenesScriptId: restored!.scriptId } : {}),
           // Its lead just picked: the cut plays the short alone, as setScenesScript picks one
           // (else it said it plays "as it did before this release").
-          ...(leadRecord ? { scripts: [restored!.scriptId], loose: false } : {}),
+          ...(takeCut ? { scripts: [restored!.scriptId], loose: false } : {}),
           ...(JSON.stringify(tagged) !== JSON.stringify(scenesAddedAll)
             ? { scenesAdded: tagged }
             : {}),
