@@ -186,6 +186,12 @@ describe('clearPosePackFromSlots / activePosePack', () => {
     // walk + lean_wall: Street style (in that order); Beach has walk but not lean_wall.
     assert.equal(activePosePack(slots, BUILT_IN_POSE_PACKS)?.id, 'street');
   });
+
+  it('your pack saved from a built-in’s poses is the active one, so Remove pack shows', () => {
+    const applied = applyPosePackToSlots(sixSlots(), fitness).slots;
+    const mine = { ...posePackFromSlots(applied, 'Gym day', 'mine-gym', 1)!, mine: true };
+    assert.equal(activePosePack(applied, [...BUILT_IN_POSE_PACKS, mine])?.id, 'mine-gym');
+  });
 });
 
 describe('posePackFromSlots / normalizePosePack', () => {

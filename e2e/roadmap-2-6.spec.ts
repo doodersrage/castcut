@@ -182,6 +182,13 @@ test('an episode shows what went into it, and its Day opens again without losing
   await expect(page.getByTestId('day-progress-scene-morning')).toContainText('gym');
   // And the episode's Day can come back again.
   await expect(page.getByTestId('day-set-aside')).toContainText('the episode you opened');
+  // Keep this one lets the kept-aside short go at once, with Undo (the delete rule).
+  await page.getByTestId('day-set-aside-dismiss').click();
+  await expect(page.getByTestId('day-set-aside')).toHaveCount(0);
+  const notice = page.getByTestId('system-tray').getByText('Let go of the short you had');
+  await expect(notice).toBeVisible();
+  await page.getByTestId('system-tray').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('day-set-aside')).toContainText('the episode you opened');
 });
 
 test('the Day plan undoes and redoes an edit', async ({ page }) => {
@@ -466,7 +473,11 @@ test('Animate opens a sheet with the engine and an editable direction', async ({
   await direction.fill('turns to the window and laughs');
   await expect(sheet.getByTestId('day-animate-prompt')).toContainText('turns to the window and laughs');
   await expect(sheet.getByTestId('day-animate-prompt')).not.toContainText('pours coffee');
+  // Back to the beat drops the typed direction, so it asks first (the delete rule).
   await sheet.getByTestId('day-animate-reset').click();
+  const resetQuestion = page.getByTestId('day-animate-reset-confirm');
+  await expect(resetQuestion).toContainText('the direction you typed');
+  await resetQuestion.getByTestId('confirm-dialog-confirm').click();
   await expect(direction).toHaveValue('pours coffee by the window');
   // Length: the default is picked; a longer pick shows the render-time note.
   await expect(sheet.getByTestId('day-animate-length-0')).toHaveAttribute('aria-selected', 'true');
