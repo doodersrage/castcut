@@ -179,7 +179,7 @@ describe('adult-appearance gate', () => {
 
 describe('no scene before the vision question (still-backdrop.ts, live 2026-11-20)', () => {
   it('redoes a take with no scene once on a new seed, then withholds it; a scene goes on', () => {
-    const plate = { status: 'plate' as const, reason: 'came back as the Cast plate on white — no scene' };
+    const plate = { status: 'plate' as const, reason: 'came back as the plate on white — no scene' };
     assert.deepEqual(decideBackdropGate(plate, false), {
       verdict: 'requeue',
       reason: plate.reason,

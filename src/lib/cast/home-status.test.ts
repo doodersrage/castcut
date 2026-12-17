@@ -18,7 +18,8 @@ describe('cast-home-status', () => {
     assert.match(status.statusLine, /2 looks/);
     assert.match(status.statusLine, /0 films/);
     assert.match(status.statusLine, /3 stills/);
-    assert.match(status.plateHint ?? '', /look plate/i);
+    assert.match(status.plateHint ?? '', /need a plate/);
+    assert.doesNotMatch(status.plateHint ?? '', /look plate/i);
   });
 
   it('buildCastHomeStatus reports plate ready without hint', () => {

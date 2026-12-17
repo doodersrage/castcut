@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
+import { SAY_THE_POSE } from '@/lib/day/short-action-reasons';
 import { TextInput } from '@/components/ui/Field';
 import PortraitTileStrip from '@/components/ui/PortraitTileStrip';
 import {
@@ -96,15 +97,15 @@ export default function DayEndPoseControl({
                 </figure>
               </div>
             ))}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={disabled}
-              data-testid="day-end-pose-clear"
+            {/* Acts at once: onClear offers Undo (or asks with notices off). */}
+            <DangerAction
+              confirm={null}
+              busy={disabled}
+              testId="day-end-pose-clear"
               onClick={onClear}
             >
               Clear
-            </Button>
+            </DangerAction>
           </div>
           {warning ? (
             <p className="type-caption mt-1 text-[var(--tint-warning-text)]" role="note">
@@ -140,15 +141,15 @@ export default function DayEndPoseControl({
           onChange={event => setWords(event.target.value)}
           className="min-w-0 flex-1"
         />
-        <Button
+        <StepButton
           size="sm"
-          variant="secondary"
           type="submit"
-          disabled={disabled || !words.trim()}
-          data-testid="day-end-pose-repose"
+          busy={disabled}
+          disabledReason={words.trim() ? null : SAY_THE_POSE}
+          testId="day-end-pose-repose"
         >
           {reposing ? 'Re-posing…' : 'Re-pose this still'}
-        </Button>
+        </StepButton>
       </form>
       {status ? (
         <p className="type-caption text-[var(--text-muted)]" role="status">

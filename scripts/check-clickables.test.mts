@@ -27,6 +27,11 @@ describe('check-clickables: what it counts', () => {
 
   it('leaves menu entries alone', () => {
     assert.deepEqual(rules('const a = <button type="button" className={ACTION_MENU_ITEM_CLASS}>Share</button>;'), []);
+    assert.deepEqual(rules('const a = <a role="menuitem" className={ITEM} href="/cut">Cut →</a>;'), []);
+    assert.deepEqual(
+      rules('const a = <button type="button" className={SHOT_CARD_MENU_ITEM_CLASS} disabled={!ok}>Retry</button>;'),
+      []
+    );
   });
 
   it('does not count a <button> or <Link> with no className, or a look component with layout classes', () => {
@@ -46,11 +51,18 @@ describe('check-clickables: what it counts', () => {
     assert.deepEqual(rules('const a = <span role="button" tabIndex={0}>x</span>;'), ['fake']);
   });
 
-  it('counts retired variants, and any Button in a strict file', () => {
+  it('counts retired variants, and any other Button in a strict file', () => {
     assert.deepEqual(rules('const a = <Button variant="quiet">x</Button>;'), ['retired']);
     assert.deepEqual(rules('const a = <Button variant={on ? "underline" : "ghost"}>x</Button>;'), ['retired']);
     assert.deepEqual(rules('const a = <Button variant="secondary">x</Button>;'), []);
     assert.deepEqual(rules('const a = <Button variant="secondary">x</Button>;', true), ['retired']);
+  });
+
+  it('a strict file keeps tiles, rows and a sheet’s own Cancel / Close / Done', () => {
+    assert.deepEqual(rules('const a = <Button variant="plain">x</Button>;', true), []);
+    assert.deepEqual(rules('const a = <ButtonLink variant="plain" href="/s">x</ButtonLink>;', true), []);
+    assert.deepEqual(rules('const a = <Button variant="ghost" onClick={close}>Cancel</Button>;', true), []);
+    assert.deepEqual(rules('const a = <Button variant="ghost" onClick={go}>Cancel run</Button>;', true), ['retired']);
   });
 
   it('counts SegmentedControl', () => {

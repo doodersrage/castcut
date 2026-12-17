@@ -3,13 +3,13 @@
 import { UI_LABELS } from '@/lib/app/ui-labels';
 import QualityPresetSegments from '@/components/ui/QualityPresetSegments';
 import { DAY_PARTS, type DayPart } from '@/lib/day/parts';
-import { SelectInput } from '@/components/ui/Field';
+import { SelectInput, SwitchButton } from '@/components/ui/Field';
+import { CardAction, Choice, StepButton } from '@/components/ui/clickables';
 import {
   DAY_QUALITY_PRESET_OPTIONS,
   type DayQualityPreset,
   type DayQualityPresetChoice,
 } from '@/lib/day/quality-preset';
-import { Button } from '@/components/ui/Button';
 import { DAY_THEME_OPTIONS, dayThemeOf } from '@/lib/day/themes';
 import { DAY_WEATHER_OPTIONS } from '@/lib/day/weather';
 import type { DayPartnerNoun } from '@/lib/day/partner';
@@ -237,66 +237,68 @@ export default function DayPlanBar({
     <div className={className} data-testid={testId}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
         {showLength ? (
-          <div className={group} role="group" aria-label="Short length" data-testid="day-length">
+          // Wraps: on a phone the picker's 44 px options push − / + past the edge.
+          <div
+            className={`${group} flex-wrap gap-y-2`}
+            role="group"
+            aria-label="Short length"
+            data-testid="day-length"
+          >
             <span className={groupLabel}>{fromScript ? 'Moments' : 'Stills'}</span>
             {fromScript ? null : (
-              <div className="ui-segmented">
-                {DAY_LENGTHS.map(length => (
-                  <button
-                    key={length}
-                    type="button"
-                    className="ui-segmented-item"
-                    aria-pressed={dayLength === length}
-                    data-active={dayLength === length ? 'true' : 'false'}
-                    disabled={busy}
-                    data-testid={`day-length-${length}`}
-                    title={
-                      length > 4
-                        ? `${length} stills — adds late-morning / late-night moments`
-                        : `${length} stills`
-                    }
-                    onClick={() => onDayLengthChange(length)}
-                  >
-                    {length}
-                  </button>
-                ))}
-              </div>
+              <Choice
+                aria-label="Stills"
+                busy={busy}
+                value={String(dayLength)}
+                onChange={next => onDayLengthChange(Number(next) as DayLength)}
+                options={DAY_LENGTHS.map(length => ({
+                  value: String(length),
+                  label: String(length),
+                  testId: `day-length-${length}`,
+                  title:
+                    length > 4
+                      ? `${length} stills — adds late-morning / late-night moments`
+                      : `${length} stills`,
+                }))}
+              />
             )}
-            {/* Any count in between and past them (2–12): a moment less, a moment more. */}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || current <= DAY_LENGTH_MIN}
-              aria-label="One moment fewer"
-              data-testid="day-length-less"
-              onClick={() => onDayLengthChange(current - 1)}
-            >
-              −
-            </Button>
-            {!fromScript && (DAY_LENGTHS as readonly number[]).includes(current) ? null : (
-              <span
-                className="type-caption font-medium"
-                data-testid="day-length-count"
-                title={fromScript ? 'The script’s scenes — + adds one to the script' : undefined}
+            {/* Any count in between and past them (2–12): a moment less, a moment more — kept
+                together when the row wraps. */}
+            <span className="inline-flex items-center gap-x-2">
+              <CardAction
+                label="One moment fewer"
+                busy={busy}
+                disabledReason={
+                  current <= DAY_LENGTH_MIN ? `${DAY_LENGTH_MIN} moments at least.` : null
+                }
+                testId="day-length-less"
+                onClick={() => onDayLengthChange(current - 1)}
               >
-                {current}
-              </span>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || current >= DAY_LENGTH_BOARD_MAX}
-              aria-label="One moment more"
-              data-testid="day-length-more"
-              title={
-                current >= DAY_LENGTH_BOARD_MAX
-                  ? `${DAY_LENGTH_BOARD_MAX} at most — for a longer film, Write it as a script`
-                  : 'One moment more'
-              }
-              onClick={() => onDayLengthChange(current + 1)}
-            >
-              +
-            </Button>
+                −
+              </CardAction>
+              {!fromScript && (DAY_LENGTHS as readonly number[]).includes(current) ? null : (
+                <span
+                  className="type-caption font-medium"
+                  data-testid="day-length-count"
+                  title={fromScript ? 'The script’s scenes — + adds one to the script' : undefined}
+                >
+                  {current}
+                </span>
+              )}
+              <CardAction
+                label="One moment more"
+                busy={busy}
+                disabledReason={
+                  current >= DAY_LENGTH_BOARD_MAX
+                    ? `${DAY_LENGTH_BOARD_MAX} at most — for a longer film, Write it as a script`
+                    : null
+                }
+                testId="day-length-more"
+                onClick={() => onDayLengthChange(current + 1)}
+              >
+                +
+              </CardAction>
+            </span>
           </div>
         ) : null}
         {onShortTimeChange ? (
@@ -322,28 +324,23 @@ export default function DayPlanBar({
             </SelectInput>
           </label>
         ) : null}
-        <div className={group} role="group" aria-label="Rating" data-testid="day-rating">
+        <div className={group} data-testid="day-rating">
           <span className={groupLabel}>Rating</span>
-          <div className="ui-segmented">
-            {ratingOptions.map(option => (
-              <button
-                key={option.id}
-                type="button"
-                className="ui-segmented-item"
-                aria-pressed={rating === option.id}
-                data-active={rating === option.id ? 'true' : 'false'}
-                disabled={busy}
-                data-testid={`day-rating-${option.id}`}
-                title={option.hint}
-                onClick={() => {
-                  if (option.id === rating) return;
-                  onDayMoodChange(option.mood);
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <Choice
+            aria-label="Rating"
+            busy={busy}
+            value={rating}
+            onChange={next => {
+              const option = ratingOptions.find(item => item.id === next);
+              if (option) onDayMoodChange(option.mood);
+            }}
+            options={ratingOptions.map(option => ({
+              value: option.id,
+              label: option.label,
+              title: option.hint,
+              testId: `day-rating-${option.id}`,
+            }))}
+          />
         </div>
         {rating === 'general' ? (
           <label className={group}>
@@ -380,49 +377,34 @@ export default function DayPlanBar({
             <span className="type-caption">From the script</span>
           </div>
         ) : (
-          <div
-            className={group}
-            role="radiogroup"
-            aria-label="People in each still"
-            data-testid="day-intimate-mix"
-          >
+          <div className={group} data-testid="day-intimate-mix">
             <span className={groupLabel}>People</span>
-            <div className="ui-segmented">
-              {peopleOptions.map(option => (
-                <button
-                  key={option.id}
-                  type="button"
-                  role="radio"
-                  className="ui-segmented-item"
-                  aria-checked={people === option.id}
-                  data-active={people === option.id ? 'true' : 'false'}
-                  disabled={busy}
-                  data-testid={`day-intimate-mix-${option.id}`}
-                  title={option.hint}
-                  onClick={() => onPeopleChange(option.id)}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            <Choice
+              aria-label="People in each still"
+              busy={busy}
+              value={people}
+              onChange={onPeopleChange}
+              options={peopleOptions.map(option => ({
+                value: option.id,
+                label: option.label,
+                title: option.hint,
+                testId: `day-intimate-mix-${option.id}`,
+              }))}
+            />
           </div>
         )}
         {showPlayful ? (
           <div className={group} data-testid="day-intimate-playful-group">
-            <div className="ui-segmented">
-              <button
-                type="button"
-                className="ui-segmented-item"
-                aria-pressed={picked.playful}
-                data-active={picked.playful ? 'true' : 'false'}
-                disabled={busy}
-                data-testid="day-intimate-playful"
-                title={DAY_INTIMATE_PLAYFUL_HINT}
-                onClick={() => onIntimatePlayfulChange?.(!picked.playful)}
-              >
-                {DAY_INTIMATE_PLAYFUL_LABEL}
-              </button>
-            </div>
+            <SwitchButton
+              checked={picked.playful}
+              disabled={busy}
+              className="ui-focus ui-hit"
+              data-testid="day-intimate-playful"
+              title={DAY_INTIMATE_PLAYFUL_HINT}
+              onChange={next => onIntimatePlayfulChange?.(next)}
+            >
+              {DAY_INTIMATE_PLAYFUL_LABEL}
+            </SwitchButton>
           </div>
         ) : null}
         <label className={group}>
@@ -455,20 +437,20 @@ export default function DayPlanBar({
             options={DAY_QUALITY_PRESET_OPTIONS}
             value={qualityPreset}
             disabled={busy}
+            look="choice"
             testId="day-quality-preset"
             onChange={onQualityPresetChange}
           />
         </div>
-        <button
-          type="button"
-          className="ui-text-link type-caption"
+        <StepButton
+          size="sm"
           aria-expanded={advancedOpen}
           aria-controls={advancedId}
-          data-testid="day-quality-advanced"
+          testId="day-quality-advanced"
           onClick={onAdvancedToggle}
         >
           {UI_LABELS.planAdvanced} {advancedOpen ? '▴' : '▾'}
-        </button>
+        </StepButton>
       </div>
     </div>
   );

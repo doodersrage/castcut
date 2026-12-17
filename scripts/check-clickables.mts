@@ -7,11 +7,12 @@
  * `exempt` list) it counts, per file:
  *
  *   raw          <button>, <a> or <Link> with a className: a hand-made look. Use a look component.
- *                (Not a menu entry: className={ACTION_MENU_ITEM_CLASS}.)
+ *                (Not a menu entry: role="menuitem…" or a *_MENU_ITEM_CLASS class.)
  *   fake         role="button" on a non-button, or onClick on a div / span / li / img / label /
  *                section / p / td / tr: a clickable with no keyboard or focus. Use a look component.
  *   retired      <Button> / <ButtonLink> with a retired variant (quiet, underline, outline, tint,
- *                info, accent-outline, pill). In a strict file: any <Button> / <ButtonLink>.
+ *                info, accent-outline, pill). In a strict file: any <Button> / <ButtonLink> but
+ *                plain / row / filled and a sheet's own Cancel, Close or Done.
  *   look         a look component (MainButton, StepButton, CardAction, DangerAction, ToggleChip,
  *                NavLink, JumpLink, JumpRow, Tabs, TabLinks, Choice) given colour, border,
  *                background, padding, height, text, weight, rounded, shadow, underline or opacity
@@ -20,7 +21,7 @@
  *                look written by hand.
  *   segmented    <SegmentedControl>: becomes Tabs (what is shown) or Choice (a value).
  *   no-reason    disabled={…} on a <button> / <Button> / <ButtonLink> / <PrimaryButton> that isn't
- *                a busy flag (busy, loading, saving, pending…): say why with disabledReason.
+ *                a busy flag (busy, loading, saving, pending…), outside a menu: say why with disabledReason.
  *
  * scripts/clickables-baseline.json holds today's counts per file and rule (a ratchet):
  *   - a count above the baseline, or an offender in a file not in it, fails;
@@ -53,6 +54,19 @@ export type Baseline = {
   strict: string[];
   files: Record<string, Counts>;
 };
+
+/** Button variants outside the rule (picture tiles, list rows, a player's Play): fine in a strict file. */
+const OUTSIDE_VARIANTS = new Set(['plain', 'row', 'filled']);
+
+/** A sheet or dialog's own Cancel / Close / Done (outside the rule): its words are just that. */
+function closesASheet(node: ts.JsxOpeningElement | ts.JsxSelfClosingElement): boolean {
+  if (!ts.isJsxOpeningElement(node) || !ts.isJsxElement(node.parent)) return false;
+  const text = node.parent.children
+    .map(child => (ts.isJsxText(child) ? child.getText() : '\u0000'))
+    .join('')
+    .trim();
+  return /^(Cancel|Close|Done)$/.test(text);
+}
 
 const RETIRED = new Set([
   'quiet',
@@ -177,8 +191,10 @@ export function scanSource(file: string, source: string, strict = false): Findin
       const tag = tagName(node);
       const className = attr(node, 'className');
       const classTexts = literalTexts(className?.initializer);
-      // A menu entry (ACTION_MENU_ITEM_CLASS) is outside the rule.
-      const menuItem = /\bACTION_MENU_ITEM_CLASS\b/.test(className?.initializer?.getText(sf) ?? '');
+      // A menu entry (role="menuitem…", or a *_MENU_ITEM_CLASS class) is outside the rule.
+      const menuRole = /^menuitem/.test(literalTexts(attr(node, 'role')?.initializer).join(''));
+      const menuItem =
+        menuRole || /\b[A-Z_]*MENU_ITEM_CLASS\b/.test(className?.initializer?.getText(sf) ?? '');
       if (RAW_TAGS.has(tag) && className && !menuItem) add(node, 'raw');
       const role = attr(node, 'role');
       const roleText = literalTexts(role?.initializer).join(' ');
@@ -190,7 +206,11 @@ export function scanSource(file: string, source: string, strict = false): Findin
       }
       if (tag === 'Button' || tag === 'ButtonLink') {
         const variant = literalTexts(attr(node, 'variant')?.initializer);
-        if (strict || variant.some(v => RETIRED.has(v))) add(node, 'retired');
+        const outside =
+          variant.length > 0 && variant.every(v => OUTSIDE_VARIANTS.has(v))
+            ? true
+            : closesASheet(node);
+        if (variant.some(v => RETIRED.has(v)) || (strict && !outside)) add(node, 'retired');
       }
       if (LOOK_COMPONENTS.has(tag)) {
         const classes = classTexts.join(' ').split(/\s+/).filter(Boolean);
@@ -198,7 +218,7 @@ export function scanSource(file: string, source: string, strict = false): Findin
       }
       if (classTexts.some(text => DESIGN_CLASS.test(` ${text}`))) add(node, 'design-class');
       if (tag === 'SegmentedControl') add(node, 'segmented');
-      if (DISABLED_TAGS.has(tag)) {
+      if (DISABLED_TAGS.has(tag) && !menuItem) {
         const disabled = attr(node, 'disabled');
         if (disabled) {
           const init = disabled.initializer;

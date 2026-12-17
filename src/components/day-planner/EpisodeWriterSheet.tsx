@@ -14,7 +14,13 @@ import {
   scriptBibleFromCast,
   type ScriptBible,
 } from '@/lib/day/script-bible';
-import { Button } from '@/components/ui/Button';
+import {
+  CardAction,
+  DangerAction,
+  MainButton,
+  StepButton,
+  StepOrMain,
+} from '@/components/ui/clickables';
 import { FieldError, FieldLabel, TextInput } from '@/components/ui/Field';
 import SideSheet from '@/components/ui/SideSheet';
 import {
@@ -48,6 +54,9 @@ import { normalizeWriterEdits, writerEditFor } from '@/lib/day/writer-edits';
 import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
+
+/** Why the outline waits: no idea typed yet. */
+const IDEA_FIRST = 'Type an idea first.';
 
 const AREA =
   'w-full rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] p-2 text-sm';
@@ -469,12 +478,12 @@ export default function EpisodeWriterSheet({
                 minutes · {episodeSceneCount(minutes)} scenes
               </label>
             )}
-            <Button
-              type="button"
+            <StepButton
+              busy={busy !== null}
+
               size="sm"
-              variant="ghost"
-              disabled={busy !== null}
-              data-testid="episode-length-unit"
+
+              testId="episode-length-unit"
               onClick={() =>
                 setScenes(
                   scenes
@@ -487,7 +496,7 @@ export default function EpisodeWriterSheet({
               }
             >
               {scenes ? 'In minutes' : 'In scenes'}
-            </Button>
+            </StepButton>
             <label
               className="flex items-center gap-1"
               title="Each scene checked for what a still can't hold (three on screen, a crowd, a camera direction…) and rewritten once by the LLM if it finds something"
@@ -550,15 +559,16 @@ export default function EpisodeWriterSheet({
               >
                 Writes like your{' '}
                 {yourEdits.length === 1 ? 'last edit' : `last ${yourEdits.length} edits`}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy !== null}
-                  data-testid="episode-forget-edits"
+                <DangerAction
+                  // forgetEdits asks first (it names the count).
+                  confirm={null}
+                  busy={busy !== null}
+
+                  testId="episode-forget-edits"
                   onClick={() => void forgetEdits()}
                 >
                   Forget them
-                </Button>
+                </DangerAction>
               </span>
             ) : null}
             <label className="flex min-w-48 flex-1 items-center gap-1">
@@ -573,11 +583,13 @@ export default function EpisodeWriterSheet({
               />
             </label>
           </div>
-          <Button
+          <StepOrMain
+            main={!outline}
+            busy={busy !== null}
+            disabledReason={premise.trim() ? null : IDEA_FIRST}
             size="sm"
-            variant={outline ? 'ghost' : 'primary'}
-            disabled={busy !== null || !premise.trim()}
-            data-testid="episode-write-outline"
+
+            testId="episode-write-outline"
             onClick={async () => {
               const question = outline ? newOutlineQuestion(written.length) : null;
               if (question && !(await confirmLoss(question))) return;
@@ -585,7 +597,7 @@ export default function EpisodeWriterSheet({
             }}
           >
             {outline ? 'Write a new outline' : 'Write the outline'}
-          </Button>
+          </StepOrMain>
         </div>
         {outline && overrun ? (
           <div
@@ -594,15 +606,16 @@ export default function EpisodeWriterSheet({
             data-testid="episode-outline-overrun"
           >
             <p className="type-caption flex-1">{episodeOutlineOverrunNote(overrun)}</p>
-            <Button
+            <StepButton
+              busy={busy !== null}
+              disabledReason={premise.trim() ? null : IDEA_FIRST}
               size="sm"
-              variant="secondary"
-              disabled={busy !== null || !premise.trim()}
-              data-testid="episode-outline-again"
+
+              testId="episode-outline-again"
               onClick={() => void writeOutline()}
             >
               Write it again
-            </Button>
+            </StepButton>
           </div>
         ) : null}
 
@@ -641,11 +654,14 @@ export default function EpisodeWriterSheet({
                     <span className="type-caption shrink-0 text-[var(--text-muted)]">
                       {index < written.length ? 'written' : ''}
                     </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy !== null || outline.scenes.length <= 2}
-                      aria-label={`Take out scene ${index + 1}`}
+                    <CardAction
+                      label={`Take out scene ${index + 1}`}
+                      icon="✕"
+                      busy={busy !== null}
+                      disabledReason={
+                        outline.scenes.length <= 2 ? 'An outline keeps at least 2 scenes.' : null
+                      }
+
                       onClick={async () => {
                         const question = takeOutSceneQuestion(index, scene.heading, written.length);
                         if (!(await confirmLoss(question))) return;
@@ -659,9 +675,7 @@ export default function EpisodeWriterSheet({
                         );
                         setWritten(list => list.slice(0, index));
                       }}
-                    >
-                      ✕
-                    </Button>
+                    />
                   </div>
                   <textarea
                     aria-label={`Scene ${index + 1}: what happens`}
@@ -676,31 +690,33 @@ export default function EpisodeWriterSheet({
             </ol>
             <div className="flex flex-wrap items-center gap-2">
               {busy && busy.startsWith('Writing scene') ? (
-                <Button
+                <StepButton
                   size="sm"
-                  variant="secondary"
-                  data-testid="episode-stop"
+
+                  testId="episode-stop"
                   onClick={stopWriting}
                 >
                   Stop after this scene
-                </Button>
+                </StepButton>
               ) : complete ? null : (
-                <Button
+                <MainButton
+                  busy={busy !== null}
                   size="sm"
-                  variant="primary"
-                  disabled={busy !== null}
-                  data-testid="episode-write-scenes"
+
+                  testId="episode-write-scenes"
                   title="Each scene is one call to your LLM — a half hour takes a while on a local model"
                   onClick={() => void writeScenes()}
                 >
                   {written.length ? 'Carry on writing' : 'Write the screenplay'}
-                </Button>
+                </MainButton>
               )}
-              <Button
+              <StepOrMain
+                main={complete}
+                busy={busy !== null}
+                disabledReason={written.length ? null : 'Write a scene first.'}
                 size="sm"
-                variant={complete ? 'primary' : 'ghost'}
-                disabled={busy !== null || !written.length}
-                data-testid="episode-use"
+
+                testId="episode-use"
                 title={
                   autopilotOn
                     ? 'Keep it, cast it, plan the shots, render every one and keep the best — then the cut'
@@ -728,7 +744,7 @@ export default function EpisodeWriterSheet({
                   : complete
                     ? 'Put it in the script box'
                     : `Use the ${written.length} written so far`}
-              </Button>
+              </StepOrMain>
             </div>
             {fallbackLines(fallbacks).length ? (
               <ul className="space-y-0.5" data-testid="episode-fallbacks">

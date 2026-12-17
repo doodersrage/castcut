@@ -3639,7 +3639,7 @@ export function dayQueueBlockReason(input: {
     return 'Pick a Cast character in Setup first.';
   }
   if (!input.hasPlate) {
-    return 'Add a look plate on Cast (or Keep a try-on in Outfit) before Queue day.';
+    return 'Add a plate on Cast (or Keep a try-on in Outfit) before Queue day.';
   }
   if (input.isolateSubject && input.isolatePending) {
     return 'Waiting for the plate’s cut-out to finish.';

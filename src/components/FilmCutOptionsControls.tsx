@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import CutLutControl from '@/components/cut/CutLutControl';
 import type { StoredLut } from '@/lib/video/cut-lut';
 import type { CutMarker } from '@/lib/film/cut-markers';
@@ -371,7 +372,7 @@ export default function FilmCutOptionsControls({
         persistKey={groupKey('picture')}
         testId={`${testIdPrefix}-options-picture`}
       >
-        <OptionRow label="Look" htmlFor={`${testIdPrefix}-look`}>
+        <OptionRow label={UI_LABELS.cutColour} htmlFor={`${testIdPrefix}-look`}>
           <select
             id={`${testIdPrefix}-look`}
             disabled={disabled}
