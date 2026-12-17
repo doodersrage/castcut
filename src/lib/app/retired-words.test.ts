@@ -66,6 +66,18 @@ describe('retired words in the docs', () => {
     assert.equal(hits[0]!.use, 'Checks (Settings → Overview → Checks)');
   });
 
+  it("finds Short's old slot, now a moment", () => {
+    const hits = findRetiredWords(
+      ['Open its **slot sheet**.', '⋯ → *Edit slot*.', 'Queue this slot only.'].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['slot sheet', 'Edit slot', 'this slot only']
+    );
+    // An image slot, and the plan's slots in general, keep the word.
+    assert.deepEqual(findRetiredWords('Image 2 takes the slot; four time slots.'), []);
+  });
+
   it('finds the old plate names, now plate and dressed plate', () => {
     const hits = findRetiredWords(
       [

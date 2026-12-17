@@ -1,5 +1,6 @@
 'use client';
 
+import { shortEmptyKitLabel } from '@/lib/app/ui-labels';
 import { useMemo } from 'react';
 import ClothingPicker from '@/components/wardrobe/ClothingPickerLazy';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
@@ -94,6 +95,7 @@ export default function DayClothingPicker({
         accent={accent}
         busy={busy}
         testIdPrefix="day"
+        emptyKitLabel={shortEmptyKitLabel(scope)}
         garment={{
           uploading: garmentUploading,
           scanStatus: garmentScanStatus,

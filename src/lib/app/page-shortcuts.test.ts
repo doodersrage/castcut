@@ -16,3 +16,10 @@ test('no keys elsewhere, and no prefix false-match', () => {
   assert.equal(pageShortcuts('/cutter'), null);
   assert.equal(pageShortcuts(null), null);
 });
+
+test("Short's keys name its cards moments (docs/glossary.md; was slots)", () => {
+  const does = pageShortcuts('/day')?.keys.map(key => key.does);
+  assert.ok(does?.includes('The moment before / after'), JSON.stringify(does));
+  assert.ok(does?.includes('Edit the moment'), JSON.stringify(does));
+  assert.ok(!does?.some(text => /\bslots?\b/i.test(text)), JSON.stringify(does));
+});

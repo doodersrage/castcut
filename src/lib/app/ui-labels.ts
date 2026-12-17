@@ -34,6 +34,10 @@ export const UI_LABELS = {
   planAdvanced: 'Advanced',
   /** The Advanced drawer's Checks row (DayAdvancedDrawer). */
   advancedChecks: 'Checks',
+  /** A card on the Short board (was "slot"; docs/glossary.md). */
+  shortCard: 'moment',
+  /** Cards on the Short board, plural. */
+  shortCards: 'moments',
   /** The Cast's base picture for the current look (was look / Cast / body plate; glossary). */
   plate: 'Plate',
   /** The plate in an outfit (was Outfit plate). */
@@ -88,4 +92,11 @@ export function getModelsPath(): string {
 /** Where the checks' readiness list is: "Settings → Overview → Checks". */
 export function checksSectionPath(): string {
   return [UI_LABELS.settings, UI_LABELS.settingsOverviewTab, UI_LABELS.checksSection].join(' → ');
+}
+
+/** Short's Clothing sheet with no kit picked: one moment's sheet, or the whole short's row. */
+export function shortEmptyKitLabel(scope: 'slot' | 'day'): string {
+  return scope === 'day'
+    ? `No kit picked — the planner chooses one for each ${UI_LABELS.shortCard}.`
+    : `No kit picked — the planner chooses one for this ${UI_LABELS.shortCard}.`;
 }
