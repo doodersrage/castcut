@@ -10,18 +10,23 @@ export type CutProblemsAction = 'retry' | 'leave-out' | 'cut-anyway' | 'use-stil
 /**
  * Before a cut: shots Auto-review flagged or that missed their pose / face. Retry them first,
  * leave them out of this cut, or cut anyway. With a shot whose file is missing (and
- * `offerUseStill`): "Use the still" renders its planned length from its still (cut-missing-export.ts),
- * "Leave out" drops it, or Cancel. Escape, the backdrop and ✕ cancel.
+ * `offerUseStill`): "Use the still" (only when a missing shot is a clip, `missingClip`) renders
+ * its planned length from its still (cut-missing-export.ts) — with only stills missing, "Cut
+ * anyway" renders them black for their length — "Leave out" drops it, or Cancel. Escape, the
+ * backdrop and ✕ cancel.
  */
 export default function CutProblemsDialog({
   problems,
   onResolve,
   offerUseStill = false,
+  missingClip = false,
 }: {
   problems: CutShotProblem[] | null;
   onResolve: (action: CutProblemsAction) => void;
   /** Cut can render a missing shot from its still; other callers keep the usual choices. */
   offerUseStill?: boolean;
+  /** A missing shot is a clip (it has a still to show); else only stills are missing. */
+  missingClip?: boolean;
 }) {
   const open = Boolean(problems && problems.length > 0);
   const count = problems?.length ?? 0;
@@ -36,14 +41,25 @@ export default function CutProblemsDialog({
       footer={
         missingFile ? (
           <>
-            <Button
-              size="sm"
-              variant="primary"
-              data-testid="cut-problems-use-still"
-              onClick={() => onResolve('use-still')}
-            >
-              Use the still
-            </Button>
+            {missingClip ? (
+              <Button
+                size="sm"
+                variant="primary"
+                data-testid="cut-problems-use-still"
+                onClick={() => onResolve('use-still')}
+              >
+                Use the still
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="primary"
+                data-testid="cut-problems-cut-anyway"
+                onClick={() => onResolve('cut-anyway')}
+              >
+                Cut anyway
+              </Button>
+            )}
             <Button
               size="sm"
               variant="secondary"

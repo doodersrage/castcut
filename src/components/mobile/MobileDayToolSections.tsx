@@ -1002,6 +1002,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           dayMood={dayMood}
           intimateMix={intimateMix}
           intimateEnabled={intimateEnabled}
+          short
         />
         <DayPartnerRow
           busy={busy}

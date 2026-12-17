@@ -83,9 +83,8 @@ describe('a missing clip in the film build', { skip: !hasFfmpeg && 'no ffmpeg' }
   it('Use the still: 96 frames of its still, C at the plan’s frame; no still: black; left out: shorter', async () => {
     const { encodeFilmPlaylistServer } = await import('../video/server-encode');
     const { previewTimeline } = await import('./cut-preview');
-    const { withMissingShotsAsStills, missingShotNotes, leftOutLossSec } = await import(
-      './cut-missing-export'
-    );
+    const { withMissingShotsAsStills, missingShotNotes, leftOutLossSec, missingStillsThatFail } =
+      await import('./cut-missing-export');
     const stillFile = path.join(root, 'green.png');
     run(['-f', 'lavfi', '-i', 'color=c=0x00ff00:size=640x360', '-frames:v', '1', stillFile]);
     const bedFile = path.join(root, 'bed.wav');
@@ -138,7 +137,8 @@ describe('a missing clip in the film build', { skip: !hasFfmpeg && 'no ffmpeg' }
     const soundSec = audioSec(filmFile);
     assert.ok(Math.abs(soundSec - 8) <= 0.25, `the sound runs the film’s length (${soundSec} s)`);
     assert.deepEqual(missingShotNotes({ stills: swapped.stills }), [
-      'Shot 2 had no clip file, so its still plays for its planned 4 s.',
+      // B's own line ("Middle line.") was only in its clip.
+      "Shot 2 had no clip file, so its still plays for its planned 4 s. Its line isn't heard.",
     ]);
 
     // No still: the slot is black for the same 96 frames.
@@ -154,7 +154,22 @@ describe('a missing clip in the film build', { skip: !hasFfmpeg && 'no ffmpeg' }
     assert.equal(darkFrames.filter(c => c === 1).length, 96);
     assert.equal(darkFrames.indexOf(2), 144);
     assert.deepEqual(missingShotNotes({ black: dark.black }), [
-      'Shot 2 had no clip file or still, so its planned 4 s are black.',
+      "Shot 2 had no clip file or still, so its planned 4 s are black. Its line isn't heard.",
+    ]);
+
+    // The clip and its still both gone (#504 review): checked first, black for its 96 frames —
+    // the film is made, not failed on the still's fetch.
+    const bothGone = [A, { ...B, thumbUrl: 'https://example.invalid/gone.png' }, C];
+    const stillFails = await missingStillsThatFail(bothGone, new Set(['b']), async () => false);
+    const gone = withMissingShotsAsStills(bothGone, new Set(['b']), number, stillFails);
+    const goneFile = path.join(root, 'both-gone.mp4');
+    writeFileSync(goneFile, (await encodeFilmPlaylistServer(gone.shots, options)).buffer);
+    const goneFrames = frameColours(goneFile, [RED, BLACK, BLUE]);
+    assert.equal(goneFrames.length, 192);
+    assert.equal(goneFrames.filter(c => c === 1).length, 96);
+    assert.equal(goneFrames.indexOf(2), 144);
+    assert.deepEqual(missingShotNotes({ black: gone.black }), [
+      "Shot 2 had no clip file or still, so its planned 4 s are black. Its line isn't heard.",
     ]);
 
     // Left out, as chosen: the note's loss is the export's own join plan — B's 96 frames plus
