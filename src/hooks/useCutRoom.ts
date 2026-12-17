@@ -3616,7 +3616,7 @@ export function useCutRoom() {
         // Not kept with a Cast chosen says why, not "pick a Cast" (M6 D16).
         setStatus(
           cast && result.persisted
-            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${notes}) and started the download. Saved with ${madeWith}.`
+            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${notes}) and started the download. Made with ${madeWith}.`
             : !cast
               ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — pick a Cast lead on Short or Story to keep films on the Cast. Made with ${madeWith}.`
               : result.reason === 'too-large'

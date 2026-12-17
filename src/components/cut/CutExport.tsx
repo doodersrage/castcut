@@ -91,7 +91,7 @@ export default function CutExport({
           </p>
         ) : settingsLabel ? (
           <p className="type-caption mt-1 text-[var(--text-muted)]" data-testid="cut-profile-own">
-            None of these: it is made with {settingsLabel}. Pick one to change them.
+            None of these: the film is made with {settingsLabel}. Pick one to change them.
           </p>
         ) : null}
       </div>

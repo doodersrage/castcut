@@ -217,6 +217,30 @@ describe('the profile in use is the one shown (V5 walkthrough, #481)', () => {
     );
   });
 
+  it('the burn-in decides a review copy (reviewer, #495)', () => {
+    const review = applyExportProfile(DEFAULT_FILM_CUT_OPTIONS, 'review');
+    assert.equal(exportProfileInUse({ ...review, reviewBurnIn: undefined }), null);
+    assert.equal(
+      exportProfileInUse({ ...DEFAULT_FILM_CUT_OPTIONS, reviewBurnIn: true })?.id,
+      'review'
+    );
+    assert.equal(
+      exportProfileInUse({ ...DEFAULT_FILM_CUT_OPTIONS, quality: '1080p', subtitles: false })?.id,
+      'master'
+    );
+  });
+
+  it('says its own settings: shape, size, subtitles and burn-in', () => {
+    assert.equal(
+      exportSettingsLabel({ shape: 'vertical', subtitles: false }),
+      'its own settings (720p vertical, no subtitles)'
+    );
+    assert.equal(
+      exportSettingsLabel({ quality: '1080p', reviewBurnIn: true }),
+      'its own settings (1080p widescreen, subtitles on, REVIEW burned in)'
+    );
+  });
+
   it('the defaults are no profile: the cut’s own settings, said', () => {
     assert.equal(exportProfileInUse(DEFAULT_FILM_CUT_OPTIONS), null);
     assert.equal(
