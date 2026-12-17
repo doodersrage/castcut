@@ -417,6 +417,10 @@ export type PickPackOptions = {
    * settings-parity audit B5).
    */
   comfyUi?: ComfyUiSettings;
+  /** An edit source image is set — the given settings' (a run's); unset: this browser's. */
+  editSourceImage?: boolean;
+  /** The Video tool has an init image — the given settings' (a run's); unset: this browser's. */
+  videoInitImage?: boolean;
 };
 
 /**
@@ -1091,11 +1095,18 @@ export function videoInitImageConfigured(): boolean {
   }
 }
 
+/** True when these shared settings have an IP-Adapter / source reference image. */
+export function sharedHasEditSource(shared: {
+  ipAdapterImageUrl?: string;
+  ipAdapterImageFilename?: string;
+}): boolean {
+  return Boolean(shared.ipAdapterImageUrl?.trim() || shared.ipAdapterImageFilename?.trim());
+}
+
 /** True when a shared IP-Adapter / source reference image is configured. */
 export function editSourceImageConfigured(): boolean {
   try {
-    const shared = loadSettingsCache().shared;
-    return Boolean(shared.ipAdapterImageUrl?.trim() || shared.ipAdapterImageFilename?.trim());
+    return sharedHasEditSource(loadSettingsCache().shared);
   } catch {
     return false;
   }
@@ -1105,7 +1116,7 @@ function resolvePreferI2v(model: ComfyImageModel, options?: PickPackOptions): bo
   if (options?.preferI2v != null) {
     return options.preferI2v;
   }
-  return isVideoModel(model) && videoInitImageConfigured();
+  return isVideoModel(model) && (options?.videoInitImage ?? videoInitImageConfigured());
 }
 
 function resolvePreferEdit(model: ComfyImageModel, options?: PickPackOptions): boolean {
@@ -1115,7 +1126,7 @@ function resolvePreferEdit(model: ComfyImageModel, options?: PickPackOptions): b
   if (isEditQueueTool(options?.tool)) {
     return true;
   }
-  return isEditCapableModel(model) && editSourceImageConfigured();
+  return isEditCapableModel(model) && (options?.editSourceImage ?? editSourceImageConfigured());
 }
 
 function resolvePreferMultiRef(model: ComfyImageModel, options?: PickPackOptions): boolean {
