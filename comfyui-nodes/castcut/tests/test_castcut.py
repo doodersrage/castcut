@@ -17,6 +17,7 @@ import sys
 import tempfile
 import types
 import unittest
+from contextlib import redirect_stdout
 import io
 
 
@@ -740,7 +741,23 @@ class Transcribe(unittest.TestCase):
         self.assertEqual(text, "Hi there.")
         self.assertEqual(seen["rate"], 16000)
         self.assertEqual(seen["len"], 32000)
-        self.assertEqual(seen["kwargs"], {"language": "en", "task": "transcribe"})
+        # A 2 s clip: at most 24 + 2 x 8 tokens (#376).
+        self.assertEqual(seen["kwargs"], {"language": "en", "task": "transcribe", "max_new_tokens": 40})
+
+    def test_a_clip_over_30_s_is_heard_in_30_s_windows(self):
+        seen = []
+
+        def fake(inputs, generate_kwargs=None, **kw):
+            seen.append((len(inputs["raw"]) / 16000, generate_kwargs["max_new_tokens"], kw))
+            return {"text": "Hi there."}
+
+        castcut.hear_audio(self._audio(0.3, seconds=38), _pipeline=fake)
+        castcut.hear_audio(self._audio(0.3, seconds=30), _pipeline=fake)
+        # Before, a clip over 30 s failed in Whisper ("requires return_timestamps"): heard as nothing.
+        self.assertEqual(seen[0], (38.0, 264, {"chunk_length_s": 30}))
+        self.assertEqual(seen[1], (30.0, 264, {}))
+        # The cap on the whole text grows with the clip: 38 s of a loop still reads as garbled.
+        self.assertEqual(castcut.transcript_unheard_reason("x", 24 + 38 * 8, tokens=24 + 38 * 8), "token-cap")
 
     def test_node_reports_the_text(self):
         node = castcut.CastcutTranscribe()
@@ -748,6 +765,99 @@ class Transcribe(unittest.TestCase):
         out = node.transcribe(self._audio(0.3), model="fake")
         self.assertEqual(out["ui"]["castcut_text"], ["Hello."])
         self.assertEqual(out["result"], ("Hello.",))
+        self.assertNotIn("castcut_unheard", out["ui"])
+
+    # #376: a Whisper stuck in a loop wrote "people people ..." for every clip, read as its words.
+
+    def tearDown(self):
+        castcut._TRANSCRIBERS.pop("fake", None)
+        castcut._TORCH_FOR_TESTS = None
+        castcut._TRANSCRIBER_FACTORY = None
+
+    def test_a_loop_is_flagged_not_silent_and_keeps_its_text(self):
+        people = " ".join(["people"] * 448)
+        text, reason = castcut.hear_audio(self._audio(0.3), _pipeline=lambda *a, **k: {"text": people})
+        self.assertEqual(text, people, "the text is kept: never '' (that reads as a silent clip)")
+        self.assertIn(reason, ("repeated", "token-cap"))
+        castcut._TRANSCRIBERS["fake"] = lambda inputs, generate_kwargs=None: {"text": people}
+        castcut._TRANSCRIBER_FACTORY = lambda model: (lambda inputs, generate_kwargs=None: {"text": people})
+        with redirect_stdout(io.StringIO()):
+            out = castcut.CastcutTranscribe().transcribe(self._audio(0.3), model="fake")
+        self.assertEqual(out["ui"]["castcut_text"], [people])
+        self.assertIn(out["ui"]["castcut_unheard"][0], ("repeated", "token-cap"))
+
+    def test_a_repeated_phrase_is_flagged(self):
+        for said in [" ".join(["thank you so much"] * 20), " ".join(["I am here."] * 8), " ".join(["no"] * 12)]:
+            self.assertEqual(castcut.transcript_unheard_reason(said), "repeated", said[:30])
+
+    def test_real_lines_are_not_flagged(self):
+        for said in [
+            "I love you. I love you.",
+            "Hahaha",
+            "Heh, heh, heh.",
+            "I honestly, uh...",
+            " ".join(["no"] * 11),
+            "You always say that, and every single time you say it I believe you again for a while.",
+            "Come here. Come here. Come here, I said, and bring the keys with you when you do.",
+            # A whole sentence said again and again is speech, not a loop (a 9-word line 8 times).
+            " ".join(["Every morning I walk down to the water and wait."] * 8),
+        ]:
+            self.assertIsNone(castcut.transcript_unheard_reason(said), said)
+
+    def test_reaching_the_token_cap_is_flagged(self):
+        self.assertEqual(castcut.transcript_unheard_reason("a b c", max_tokens=40, tokens=40), "token-cap")
+        self.assertIsNone(castcut.transcript_unheard_reason("a b c", max_tokens=40, tokens=12))
+        self.assertEqual(castcut.transcribe_max_tokens(2), 40)
+        self.assertEqual(castcut.transcribe_max_tokens(300), 264)
+
+    def test_whisper_runs_with_a_float32_default_dtype_and_gives_it_back(self):
+        state = {"dtype": "float16", "seen": []}
+        fake_torch = types.SimpleNamespace(
+            float32="float32",
+            get_default_dtype=lambda: state["dtype"],
+            set_default_dtype=lambda dtype: state.update(dtype=dtype),
+        )
+        castcut._TORCH_FOR_TESTS = fake_torch
+
+        def factory(model):
+            state["seen"].append(("load", state["dtype"]))
+
+            def asr(inputs, generate_kwargs=None):
+                state["seen"].append(("run", state["dtype"]))
+                return {"text": "Hello."}
+
+            return asr
+
+        castcut._TRANSCRIBER_FACTORY = factory
+        text, reason = castcut.hear_audio(self._audio(0.3), model="fake")
+        self.assertEqual((text, reason), ("Hello.", None))
+        self.assertEqual(state["seen"], [("load", "float32"), ("run", "float32")])
+        self.assertEqual(state["dtype"], "float16", "another node's default is given back")
+
+    def test_a_garbled_answer_reloads_whisper_once_and_says_so(self):
+        people = " ".join(["people"] * 60)
+        answers = [people, "Hello."]
+        loads = []
+
+        def factory(model):
+            said = answers[len(loads)]
+            loads.append(model)
+            return lambda inputs, generate_kwargs=None: {"text": said}
+
+        castcut._TRANSCRIBER_FACTORY = factory
+        log = io.StringIO()
+        with redirect_stdout(log):
+            self.assertEqual(castcut.hear_audio(self._audio(0.3), model="fake"), ("Hello.", None))
+        self.assertEqual(len(loads), 2)
+        self.assertIn("garbled (repeated)", log.getvalue())
+        # Garbled again after the reload: flagged, never a third load.
+        castcut._TRANSCRIBERS.pop("fake", None)
+        loads.clear()
+        answers[:] = [people, people]
+        with redirect_stdout(io.StringIO()):
+            text, reason = castcut.hear_audio(self._audio(0.3), model="fake")
+        self.assertEqual((text, reason), (people, "repeated"))
+        self.assertEqual(len(loads), 2)
 
 
 class StageTimerTests(unittest.TestCase):
