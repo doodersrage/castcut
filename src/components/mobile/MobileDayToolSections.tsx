@@ -36,6 +36,7 @@ import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore 
 import CharacterOsPicker from '@/components/shared-tool-controls/CharacterOsPicker';
 import FilmWatchPlayer from '@/components/FilmWatchPlayer';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
+import { ShortSceneSwitchesAsk } from '@/components/day-planner/ShortSceneSwitchesAsk';
 import DayAdvancedDrawer, {
   DayQualityStatusLines,
 } from '@/components/day-planner/DayAdvancedDrawer';
@@ -1026,6 +1027,13 @@ export default function MobileDayToolSections(vm: ViewModel) {
           bestOfTwoStatus={bestOfTwoStatus}
           twoTakesIntimate={twoTakesIntimate}
           twoTakesOrderStatus={twoTakesOrderStatus}
+        />
+        <ShortSceneSwitchesAsk
+          asks={vm.shortSwitches.asks}
+          day={vm.shortSwitches.day}
+          scene={vm.shortSwitches.scene}
+          busy={busy}
+          onPick={vm.shortSwitches.pick}
         />
         <div {...setup.regionProps('advanced', 'empty:hidden')}>
           {advancedOpen ? (

@@ -1,5 +1,6 @@
 'use client';
 
+import { ShortSceneSwitchesAsk } from './ShortSceneSwitchesAsk';
 import Link from 'next/link';
 import ShortMomentScene, {
   ShortClipFailedBadge,
@@ -338,6 +339,13 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
             twoTakesOrderStatus={twoTakesOrderStatus}
           />
         </div>
+        <ShortSceneSwitchesAsk
+          asks={s.vm.shortSwitches.asks}
+          day={s.vm.shortSwitches.day}
+          scene={s.vm.shortSwitches.scene}
+          busy={busy}
+          onPick={s.vm.shortSwitches.pick}
+        />
         <div {...setup.regionProps('advanced')}>
           {advancedOpen ? (
             <DayAdvancedDrawer
