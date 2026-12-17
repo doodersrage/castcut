@@ -72,7 +72,10 @@ starts (settings parity, 2026-12-13). A few things stay on the page:
 
 - **Kept seeds for a pose aren't reused.** The page sometimes reuses a seed you kept for a pose
   layout. Choosing one moves a saved rotation in this browser's learned stats, and runs don't
-  change learned stats, so a run's take draws a new seed.
+  change learned stats, so a run's take draws a new seed. The design kept for later, not built: the page
+  would choose the kept seed when the run starts and send it in the run's bundle. Nothing shows
+  it's needed yet, and it would change which seeds a run uses, so it waits for before/after
+  examples.
 - **Browser plugins' queue hooks don't run.** Runtime plugins (More tools → Plugins) can change a
   take's prompt, negative, denoise or cfg, or stop it, when it is queued from the page. They don't
   apply to runs. Server plugins (installed under the server's data folder) run their queue
