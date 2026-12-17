@@ -8,6 +8,7 @@ import {
   runGalleryArchiveJob,
   type GalleryArchiveEntryDescriptor,
 } from '@/lib/gallery/archive-job';
+import { archivePictureUrls } from '@/lib/gallery/archive-job-client';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import {
   adultHeldLeftOutMessage,
@@ -91,20 +92,11 @@ export async function POST(request: Request) {
     return apiError(adultRegisterUnreadableMessage('ZIP'), 503, { adultRegisterUnreadable: true });
   }
   const parentOf = adultParentLookup(normalized);
-  const imageUrls = (entry: GalleryArchiveEntryDescriptor) =>
-    entry.images.map(
-      image =>
-        `/view?${new URLSearchParams({
-          filename: String(image?.filename ?? ''),
-          subfolder: String(image?.subfolder ?? ''),
-          type: String(image?.type ?? ''),
-        }).toString()}`
-    );
   const leaving = normalized.filter(
     entry =>
       adultEntryMayLeave(entry, parentOf) &&
       !heldIndex.held({ entryId: entry.id, promptId: entry.promptId }) &&
-      !imageUrls(entry).some(url => heldIndex.held({ url }))
+      !archivePictureUrls(entry.images).some(url => heldIndex.held({ url }))
   );
   const leftOut = normalized.length - leaving.length;
   // Films the server can't check from their clips: said apart, with how many.
@@ -145,7 +137,7 @@ export async function POST(request: Request) {
       entries: normalized.map(entry => ({
         entryId: entry.id,
         promptId: entry.promptId,
-        urls: imageUrls(entry),
+        urls: archivePictureUrls(entry.images),
       })),
     },
   });

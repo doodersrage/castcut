@@ -4,9 +4,13 @@
  * download + purge instead of leaving the gallery full.
  */
 
-import { loadCharacters } from '../character/os';
+import { loadCharacters, type CharacterRecord } from '../character/os';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
-import { toArchiveEntryDescriptor, type GalleryArchiveEntryDescriptor } from './archive-job-client';
+import {
+  archivePictureUrls,
+  toArchiveEntryDescriptor,
+  type GalleryArchiveEntryDescriptor,
+} from './archive-job-client';
 import { partitionGalleryForArchivePurge } from './protected-ids';
 import { adultEntryMayLeave, adultHeldLeftOutMessage, adultParentLookup } from './adult-check';
 
@@ -25,6 +29,22 @@ export type ArchiveThenPurgeProgress = {
   total: number;
   progress: number;
   message: string;
+};
+
+/** Asked once the ZIP has downloaded, before anything is removed. */
+export type ZipSavedQuestion = {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  cancelLabel: string;
+};
+
+type PurgeCallbacks = {
+  removeEntries: (ids: string[]) => void;
+  /** The Gallery and Cast as they are now, read again just before anything is removed. */
+  readCurrent: () => { entries: ComfyGalleryEntry[]; characters: CharacterRecord[] };
+  /** Asks whether the ZIP is saved. Without it nothing is removed. */
+  confirmSaved?: (question: ZipSavedQuestion) => Promise<boolean>;
 };
 
 export type PendingArchivePurge = {
@@ -52,6 +72,8 @@ type ArchiveJobStatusResponse = {
   downloadName?: string;
   /** The takes whose every picture is in the ZIP. Missing: none may be removed. */
   purgeIds?: string[];
+  /** The pictures each of those had when the ZIP was started. */
+  purgePictures?: Record<string, string[]>;
   /** Not (all) in the ZIP, so they stay: which, and how many and why. */
   leftOutIds?: string[];
   leftOutMessage?: string;
@@ -188,80 +210,172 @@ async function pollArchiveJob(
   throw new Error('Archive timed out.');
 }
 
-async function downloadArchiveZip(jobId: string, _downloadName: string): Promise<void> {
+/** A download with no news for this long has stopped (a large ZIP may take far longer in all). */
+const DOWNLOAD_STALL_MS = 120_000;
+
+const DOWNLOAD_STOPPED_MESSAGE =
+  'The ZIP download stopped before it finished. Nothing was removed. Use Finish purge to download it again.';
+
+class ArchiveDownloadStopped extends Error {
+  constructor() {
+    super(DOWNLOAD_STOPPED_MESSAGE);
+  }
+}
+
+type ArchiveDownloadResponse = {
+  status: string;
+  message: string;
+  error?: string | null;
+  download?: { state: string; sent: number } | null;
+};
+
+async function downloadArchiveZip(jobId: string): Promise<void> {
   // Stream to disk via the browser — do not buffer the ZIP as a Blob in tab RAM.
-  const url = `/api/gallery/archive/${encodeURIComponent(jobId)}/download`;
+  // This download's own id: an earlier download of the same ZIP says nothing about this one.
+  const downloadId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+  const job = `/api/gallery/archive/${encodeURIComponent(jobId)}`;
   const anchor = document.createElement('a');
-  anchor.href = url;
+  anchor.href = `${job}/download?download=${downloadId}`;
   anchor.rel = 'noopener';
   anchor.style.display = 'none';
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
 
-  // Wait until the download handler marks the job downloaded (stream started).
-  const started = Date.now();
-  while (Date.now() - started < 120_000) {
-    const response = await fetch(`/api/gallery/archive/${encodeURIComponent(jobId)}`, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!response.ok) {
+  // Wait until the server has sent the whole of it.
+  let sent = 0;
+  let newsAt = Date.now();
+  while (Date.now() - newsAt < DOWNLOAD_STALL_MS) {
+    let response: Response | null = null;
+    try {
+      response = await fetch(`${job}?download=${downloadId}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8_000),
+      });
+    } catch {
+      // The server is busy or out of reach: no news.
+    }
+    if (response && !response.ok) {
       const text = await response.text().catch(() => '');
-      throw new Error(text || `Archive status HTTP ${response.status}`);
+      throw new Error(errorText(text) || `Archive status HTTP ${response.status}`);
     }
-    const status = (await response.json()) as ArchiveJobStatusResponse;
-    if (status.status === 'downloaded') {
-      return;
-    }
-    if (status.status === 'error') {
+    const status = (await response?.json().catch(() => null)) as ArchiveDownloadResponse | null;
+    if (status?.status === 'error') {
       throw new Error(status.error || status.message || 'Archive download failed.');
     }
-    // Already ready — keep waiting for the download request to flip status.
+    if (status?.download?.state === 'done') {
+      return;
+    }
+    if (status?.download?.state === 'stopped') {
+      throw new ArchiveDownloadStopped();
+    }
+    if (status?.download && status.download.sent > sent) {
+      sent = status.download.sent;
+      newsAt = Date.now();
+    }
     await new Promise(resolve => setTimeout(resolve, 400));
   }
-  throw new Error('Archive download did not start in time.');
+  throw new ArchiveDownloadStopped();
 }
 
-async function finishDownloadAndPurge(input: {
-  jobId: string;
-  /** The page's own list. Of these, only what `ready` says is all in the ZIP is removed. */
-  listedIds: string[];
-  ready: ArchiveJobStatusResponse;
-  /** Takes the page didn't send: its keepers, and the ones the adult check holds. */
-  keptCount: number;
-  heldCount: number;
-  downloadName: string;
-  imageCount: number;
-  removeEntries: (ids: string[]) => void;
-  onProgress?: (progress: ArchiveThenPurgeProgress) => void;
-  downloadArchive?: typeof downloadArchiveZip;
-  resumed?: boolean;
-  /** When true, skip the browser download (ZIP already saved). */
-  skipDownload?: boolean;
-}): Promise<ArchiveThenPurgeResult> {
+function zipSavedQuestion(count: number, downloadName: string): ZipSavedQuestion {
+  const takes = count === 1 ? 'this take' : `these ${count} takes`;
+  return {
+    title: 'Is the ZIP saved?',
+    body: `Check that ${downloadName}.zip is in your downloads and opens. Then remove ${takes} from the Gallery. Only the newest 200 can be restored from Recently deleted.`,
+    confirmLabel: `Remove ${count} ${count === 1 ? 'take' : 'takes'}`,
+    cancelLabel: 'Keep them',
+  };
+}
+
+async function finishDownloadAndPurge(
+  input: {
+    jobId: string;
+    /** The page's own list. Of these, only what `ready` says is all in the ZIP is removed. */
+    listedIds: string[];
+    ready: ArchiveJobStatusResponse;
+    /** Takes the page didn't send: its keepers, and the ones the adult check holds. */
+    keptCount: number;
+    heldCount: number;
+    downloadName: string;
+    imageCount: number;
+    onProgress?: (progress: ArchiveThenPurgeProgress) => void;
+    downloadArchive?: typeof downloadArchiveZip;
+    resumed?: boolean;
+    /** The user said the ZIP is already saved: once it has been sent whole, no download or question. */
+    skipDownload?: boolean;
+  } & PurgeCallbacks
+): Promise<ArchiveThenPurgeResult> {
   const whole = new Set(input.ready.purgeIds ?? []);
   const leftOut = new Set(input.ready.leftOutIds ?? []);
-  const purgeIds = input.listedIds.filter(id => whole.has(id));
+  const confirmed = input.listedIds.filter(id => whole.has(id));
   const unconfirmed = input.listedIds.filter(id => !whole.has(id) && !leftOut.has(id)).length;
   const keepers = input.keptCount - input.heldCount;
-  // One the server left out may not be on the list (resumed from the server's own, already trimmed).
-  const listed = new Set(input.listedIds);
-  const unlisted = [...leftOut].filter(id => !listed.has(id)).length;
-  const kept = input.keptCount + input.listedIds.length - purgeIds.length + unlisted;
+  const stays = input.keptCount + unconfirmed + leftOut.size;
 
-  if (!input.skipDownload) {
+  /** Of the takes in the ZIP, the ones still free to go, and how many aren't any more. */
+  const recheck = () => {
+    const now = input.readCurrent();
+    const inZip = new Set(confirmed);
+    const present = now.entries.filter(entry => inZip.has(entry.id));
+    const free = partitionGalleryForArchivePurge(present, now.characters).purgeable.filter(
+      entry =>
+        JSON.stringify(archivePictureUrls(entry.images)) ===
+        JSON.stringify(input.ready.purgePictures?.[entry.id])
+    );
+    return { ids: free.map(entry => entry.id), changed: present.length - free.length };
+  };
+
+  // Skipping is only for a ZIP that was sent whole once: after a download that stopped, it downloads.
+  const skipDownload = input.skipDownload === true && input.ready.status === 'downloaded';
+
+  if (!skipDownload) {
     const download = input.downloadArchive ?? downloadArchiveZip;
     input.onProgress?.({
       phase: 'downloading',
-      processed: purgeIds.length,
-      total: purgeIds.length,
+      processed: confirmed.length,
+      total: confirmed.length,
       progress: 1,
       message: input.resumed ? 'Resuming — downloading ZIP…' : 'Downloading ZIP…',
     });
-    await download(input.jobId, input.downloadName);
+    try {
+      await download(input.jobId);
+    } catch (error) {
+      if (!(error instanceof ArchiveDownloadStopped)) throw error;
+      // The tab's record stays, so Finish purge carries on from here.
+      return {
+        archived: 0,
+        purged: 0,
+        kept: stays + confirmed.length,
+        skipped: true,
+        zipCount: 0,
+        message: error.message,
+      };
+    }
   }
+
+  const before = recheck();
+  if (before.ids.length > 0 && !skipDownload) {
+    const saved = await input.confirmSaved?.(
+      zipSavedQuestion(before.ids.length, input.downloadName)
+    );
+    if (saved !== true) {
+      // Not carried on after a reload. The server's job is left alone, for Finish purge.
+      clearPendingArchivePurge();
+      return {
+        archived: 0,
+        purged: 0,
+        kept: stays + before.changed + before.ids.length,
+        skipped: true,
+        zipCount: 1,
+        message:
+          'Nothing was removed. The ZIP stays on the server for about an hour: use Finish purge once you have it.',
+      };
+    }
+  }
+  // The question may have been open for a while.
+  const { ids: purgeIds, changed } = recheck();
 
   input.onProgress?.({
     phase: 'purge',
@@ -283,8 +397,9 @@ async function finishDownloadAndPurge(input: {
     // best-effort — local purge already happened
   }
 
+  const kept = stays + changed;
   const prefix = input.resumed ? 'Resumed archive: ' : '';
-  const downloadNote = input.skipDownload ? ' (download skipped)' : '';
+  const downloadNote = skipDownload ? ' (download skipped)' : '';
   return {
     archived: purgeIds.length,
     purged: purgeIds.length,
@@ -301,6 +416,7 @@ async function finishDownloadAndPurge(input: {
       unconfirmed > 0
         ? `${unconfirmed} kept: the server didn’t confirm ${unconfirmed === 1 ? 'it is' : 'they are'} all in the ZIP.`
         : '',
+      changed > 0 ? `${changed} kept: changed since the ZIP was started.` : '',
     ]
       .filter(Boolean)
       .join(' '),
@@ -313,16 +429,17 @@ async function finishDownloadAndPurge(input: {
  * ready/downloaded job (purgeEntryIds stored on the job).
  * Returns null when there is nothing to resume.
  */
-export async function resumePendingArchivePurge(options: {
-  removeEntries: (ids: string[]) => void;
-  /** Only purge ids that still exist in the gallery (optional filter). */
-  remainingEntryIds?: Set<string> | string[];
-  onProgress?: (progress: ArchiveThenPurgeProgress) => void;
-  pollArchive?: typeof pollArchiveJob;
-  downloadArchive?: typeof downloadArchiveZip;
-  /** Skip browser download when the ZIP is already saved. */
-  skipDownload?: boolean;
-}): Promise<ArchiveThenPurgeResult | null> {
+export async function resumePendingArchivePurge(
+  options: PurgeCallbacks & {
+    /** Only purge ids that still exist in the gallery (optional filter). */
+    remainingEntryIds?: Set<string> | string[];
+    onProgress?: (progress: ArchiveThenPurgeProgress) => void;
+    pollArchive?: typeof pollArchiveJob;
+    downloadArchive?: typeof downloadArchiveZip;
+    /** The user said the ZIP is already saved: once it has been sent whole, no download or question. */
+    skipDownload?: boolean;
+  }
+): Promise<ArchiveThenPurgeResult | null> {
   let pending = readPendingArchivePurge();
 
   if (!pending) {
@@ -415,6 +532,8 @@ export async function resumePendingArchivePurge(options: {
       downloadName: ready.downloadName || pending.downloadName,
       imageCount: ready.imageCount,
       removeEntries: options.removeEntries,
+      readCurrent: options.readCurrent,
+      confirmSaved: options.confirmSaved,
       onProgress: options.onProgress,
       downloadArchive: options.downloadArchive,
       resumed: true,
@@ -471,8 +590,7 @@ export function purgeGalleryRestOnly(
 /** Server-staged archive: one ZIP on disk, then purge after download. */
 export async function archiveThenPurgeGalleryEntries(
   entries: ComfyGalleryEntry[],
-  options: {
-    removeEntries: (ids: string[]) => void;
+  options: PurgeCallbacks & {
     characters?: ReturnType<typeof loadCharacters>;
     filename?: string;
     onProgress?: (progress: ArchiveThenPurgeProgress) => void;
@@ -577,6 +695,8 @@ export async function archiveThenPurgeGalleryEntries(
       downloadName: ready.downloadName || downloadName,
       imageCount: ready.imageCount,
       removeEntries: options.removeEntries,
+      readCurrent: options.readCurrent,
+      confirmSaved: options.confirmSaved,
       onProgress: options.onProgress,
       downloadArchive: options.downloadArchive,
     });

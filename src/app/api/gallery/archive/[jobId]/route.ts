@@ -39,6 +39,24 @@ export async function GET(request: Request, context: RouteContext) {
     return apiError('Archive job not found.', 404);
   }
 
+  // The page following one download asks for that alone (the lists below can be long).
+  const downloadId = new URL(request.url).searchParams.get('download');
+  if (downloadId !== null) {
+    const download = isValidGalleryArchiveJobId(downloadId)
+      ? job.downloads?.[downloadId]
+      : undefined;
+    return apiJson({
+      jobId: job.id,
+      status: job.status,
+      message: job.message,
+      error: job.error ?? null,
+      download: download ? { state: download.state, sent: download.sent } : null,
+    });
+  }
+
+  const purgeIds = job.purgeEntryIds ?? [];
+  const purgeSet = new Set(purgeIds);
+
   return apiJson({
     jobId: job.id,
     status: job.status,
@@ -50,11 +68,20 @@ export async function GET(request: Request, context: RouteContext) {
     message: job.message,
     error: job.error ?? null,
     downloadName: job.downloadName,
-    // Once the ZIP is made: the takes that are all in it (the page removes no others), and the ones
-    // that aren't, with how many and why.
+    // Once the ZIP is made: the takes that are all in it (the page removes no others), with the
+    // pictures each had when it was made, and the ones that aren't, with how many and why.
     ...(job.status === 'ready' || job.status === 'downloaded'
       ? {
-          ...(job.purgeChecked ? { purgeIds: job.purgeEntryIds ?? [] } : {}),
+          ...(job.purgeChecked
+            ? {
+                purgeIds,
+                purgePictures: Object.fromEntries(
+                  (job.adultRefs?.entries ?? [])
+                    .filter(entry => purgeSet.has(entry.entryId))
+                    .map(entry => [entry.entryId, entry.urls])
+                ),
+              }
+            : {}),
           ...(job.leftOut
             ? { leftOutIds: job.leftOut.ids, leftOutMessage: job.leftOut.message }
             : {}),

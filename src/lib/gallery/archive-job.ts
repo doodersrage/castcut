@@ -53,6 +53,15 @@ export type GalleryArchiveJob = {
    * version made doesn't have it, so its list can't be trusted for a purge.
    */
   purgeChecked?: boolean;
+  /** Its downloads by the page's own id for each, the newest ones: whether each was sent whole. */
+  downloads?: Record<string, GalleryArchiveDownload>;
+};
+
+export type GalleryArchiveDownload = {
+  state: 'sending' | 'done' | 'stopped';
+  /** Bytes sent so far. */
+  sent: number;
+  at: number;
 };
 
 export type GalleryArchiveLeftOut = { ids: string[]; message: string };
@@ -67,6 +76,7 @@ function partlyInZipMessage(count: number): string {
 
 const JOB_ID = /^[a-zA-Z0-9_-]{8,64}$/;
 const JOB_TTL_MS = 60 * 60 * 1000;
+const KEPT_DOWNLOADS = 20;
 const runningJobs = new Set<string>();
 
 function jobsRoot(): string {
@@ -232,10 +242,11 @@ async function stageEntryImages(input: {
   let imageCount = 0;
   const listed = input.entry.images?.length ?? 0;
   // A picture kept past the ones it lists isn't packed below, and a purge would remove it too.
-  const unlisted = keptGalleryFileIndexes({
+  const kept = keptGalleryFileIndexes({
     userId: input.ownerId === '_global' ? null : input.ownerId,
     entryId: input.entry.id,
-  }).originals.some(index => index >= listed);
+  }).originals;
+  const unlisted = kept.some(index => index >= listed);
 
   if (input.entry.status !== 'completed' || listed === 0) {
     return { diskEntries, imageCount, partly: unlisted || listed > 0 };
@@ -249,10 +260,10 @@ async function stageEntryImages(input: {
     }
     let buffer: Buffer | null = null;
 
-    const durable =
-      input.entry.durableOriginalPaths?.[imageIndex] ??
-      (imageIndex === 0 ? input.entry.durableOriginalPath : undefined);
-    if (durable) {
+    // The server's own copy first, whether or not the page listed it: the engine may have given the
+    // name to another picture since. One that is there but can't be read isn't replaced by that.
+    const isKept = kept.includes(imageIndex);
+    if (isKept) {
       try {
         const file = readGalleryOriginalFile({
           userId: input.ownerId === '_global' ? null : input.ownerId,
@@ -263,11 +274,11 @@ async function stageEntryImages(input: {
           buffer = file.buffer;
         }
       } catch {
-        // fall through to engine fetch
+        // Not in the ZIP, so the take stays.
       }
     }
 
-    if (!buffer) {
+    if (!buffer && !isKept) {
       const filename = sanitizeComfyViewFilename(image.filename);
       if (!filename) {
         continue;
@@ -469,7 +480,27 @@ export function getGalleryArchiveZipPath(jobId: string): string | null {
   return fs.existsSync(zipPath) ? zipPath : null;
 }
 
+/** How far one download of the ZIP has got. The job's own status stays as it is. */
+export function noteGalleryArchiveDownload(
+  jobId: string,
+  downloadId: string,
+  download: Pick<GalleryArchiveDownload, 'state' | 'sent'>
+): void {
+  const job = readGalleryArchiveJob(jobId);
+  if (!job) return;
+  const newest = Object.entries({
+    ...job.downloads,
+    [downloadId]: { ...download, at: Date.now() },
+  })
+    .sort(([, a], [, b]) => b.at - a.at)
+    .slice(0, KEPT_DOWNLOADS);
+  patchJob(jobId, { downloads: Object.fromEntries(newest) });
+}
+
+/** The whole ZIP was sent (never called for one that stopped partway). */
 export function markGalleryArchiveDownloaded(jobId: string): void {
+  const status = readGalleryArchiveJob(jobId)?.status;
+  if (status !== 'ready' && status !== 'downloaded') return;
   patchJob(jobId, {
     status: 'downloaded',
     phase: 'downloaded',

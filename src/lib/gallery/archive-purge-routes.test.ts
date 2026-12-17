@@ -82,8 +82,9 @@ function request(url: string, init: RequestInit = {}, as = cookie): Request {
 }
 
 /** The page's fetch, answered by the real routes. */
-async function route(url: string, init: RequestInit = {}, as = cookie): Promise<Response> {
-  const req = request(url, init, as);
+async function route(address: string, init: RequestInit = {}, as = cookie): Promise<Response> {
+  const req = request(address, init, as);
+  const [url = ''] = address.split('?');
   if (url === '/api/gallery/archive') {
     return req.method === 'POST' ? m.start.POST(req) : m.start.GET(req);
   }
@@ -188,10 +189,17 @@ async function saveZip(jobId: string): Promise<void> {
   await response.arrayBuffer();
 }
 
+/** The Gallery unchanged since, and the ZIP saved. */
+const unchanged = (entries: ComfyGalleryEntry[]) => ({
+  readCurrent: () => ({ entries, characters: [] }),
+  confirmSaved: async () => true,
+});
+
 /** Press Archive & purge with these takes in the Gallery. */
 async function press(entries: ComfyGalleryEntry[]) {
   const removed: string[] = [];
   const result = await m.client.archiveThenPurgeGalleryEntries(entries, {
+    ...unchanged(entries),
     removeEntries: ids => void removed.push(...ids),
     characters: [],
     downloadArchive: saveZip,
@@ -271,7 +279,12 @@ for (const signedIn of [false, true]) {
       await assert.rejects(
         m.client.archiveThenPurgeGalleryEntries(
           [take('n1', { promptId: '' }), take('n2', { promptId: '' })],
-          { removeEntries: ids => void removed.push(...ids), characters: [], downloadArchive: saveZip }
+          {
+            ...unchanged([]),
+            removeEntries: ids => void removed.push(...ids),
+            characters: [],
+            downloadArchive: saveZip,
+          }
         ),
         /^Error: 2 takes kept in the Gallery: the app has no record of the jobs that made them, so they can’t go in the ZIP\.$/
       );
@@ -358,6 +371,7 @@ for (const signedIn of [false, true]) {
       });
       const removed: string[] = [];
       const result = await m.client.resumePendingArchivePurge({
+        ...unchanged(entries),
         removeEntries: gone => void removed.push(...gone),
         remainingEntryIds: ids,
         downloadArchive: saveZip,
@@ -372,16 +386,18 @@ for (const signedIn of [false, true]) {
     it('carried on from the server’s latest job (another tab): the same', async () => {
       const partly = take('partly', { images: [picture('p-a.png'), picture('p-b.png')] });
       unreadable('p-b.png');
-      await settled(await startJob([take('whole'), partly]));
+      const entries = [take('whole'), partly];
+      await settled(await startJob(entries));
       const body = (await (await route('/api/gallery/archive')).json()) as {
         pending: { purgeIds: string[] };
       };
       assert.deepEqual(body.pending.purgeIds, ['whole']);
       const removed: string[] = [];
       const result = await m.client.resumePendingArchivePurge({
+        ...unchanged(entries),
         removeEntries: gone => void removed.push(...gone),
         remainingEntryIds: ['whole', 'partly'],
-        skipDownload: true,
+        downloadArchive: saveZip,
       });
       assert.deepEqual(removed, ['whole']);
       assert.equal(result?.kept, 1);
@@ -401,8 +417,8 @@ for (const signedIn of [false, true]) {
         JSON.stringify({
           id,
           ownerId: owner ?? '_global',
-          status: 'ready',
-          phase: 'ready',
+          status: 'downloaded',
+          phase: 'downloaded',
           progress: 1,
           processed: 2,
           total: 2,
@@ -416,6 +432,7 @@ for (const signedIn of [false, true]) {
       );
       const removed: string[] = [];
       const result = await m.client.resumePendingArchivePurge({
+        ...unchanged([take('a'), take('b')]),
         removeEntries: gone => void removed.push(...gone),
         remainingEntryIds: ['a', 'b'],
         skipDownload: true,
@@ -443,3 +460,280 @@ describe('the status route’s list is the owner’s (sign-in on)', () => {
     }
   });
 });
+
+/** What the browser does with the ZIP when the page clicks its link. */
+type Browser = (response: Response) => Promise<void>;
+const saves: Browser = async response => void (await response.arrayBuffer());
+/** Takes the first part, then gives up. */
+const breaksOff: Browser = async response => {
+  const reader = response.body!.getReader();
+  await reader.read();
+  await reader.cancel();
+};
+
+for (const signedIn of [false, true]) {
+describe(`what happens after the ZIP is made: the page’s own download, question and last look (sign-in ${signedIn ? 'on' : 'off'})`, () => {
+  const owner = signedIn ? 'alice' : null;
+  const realDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  let browser: Browser;
+  let downloads: Promise<void>[] = [];
+  /** The takes in the Gallery now, and what was asked and removed. */
+  let gallery: ComfyGalleryEntry[] = [];
+  let removed: string[] = [];
+  let asked: { title: string; body: string; confirmLabel: string; cancelLabel: string }[] = [];
+
+  beforeEach(() => {
+    if (signedIn) {
+      signIn('admin', 'alice', 'bob');
+      cookie = cookies.alice;
+    }
+    browser = saves;
+    downloads = [];
+    removed = [];
+    asked = [];
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        body: { appendChild: () => undefined },
+        createElement: () => {
+          const anchor = {
+            href: '',
+            style: {},
+            remove: () => undefined,
+            click: () => void downloads.push(route(anchor.href).then(response => browser(response))),
+          };
+          return anchor;
+        },
+      },
+    });
+  });
+
+  afterEach(async () => {
+    // One the page gave up on may never end.
+    await Promise.race([Promise.all(downloads), new Promise(resolve => setTimeout(resolve, 500))]);
+    if (realDocument) Object.defineProperty(globalThis, 'document', realDocument);
+    else delete (globalThis as { document?: unknown }).document;
+  });
+
+  const callbacks = (answer: boolean | (() => boolean) = true) => ({
+    removeEntries: (ids: string[]) => void removed.push(...ids),
+    readCurrent: () => ({ entries: gallery, characters: [] }),
+    confirmSaved: async (question: (typeof asked)[number]) => {
+      asked.push(question);
+      return typeof answer === 'function' ? answer() : answer;
+    },
+  });
+  const run = (over: Partial<ReturnType<typeof callbacks>> = callbacks()) =>
+    m.client.archiveThenPurgeGalleryEntries(gallery, {
+      ...callbacks(),
+      characters: [],
+      filename: 'my-takes',
+      ...over,
+    });
+  const resume = (over: Parameters<typeof m.client.resumePendingArchivePurge>[0] = callbacks()) =>
+    m.client.resumePendingArchivePurge(over);
+
+  /** Larger than one read of the file, so it can stop partway. */
+  function bigTake(id: string) {
+    const entry = take(id);
+    engineFiles[`/${id}.png`] = 'x'.repeat(2_000_000);
+    return entry;
+  }
+  const onlyJob = () => {
+    const [id] = fs.readdirSync(path.join(tempDir, 'gallery-archive-jobs'));
+    return m.job.readGalleryArchiveJob(id!)!;
+  };
+
+  const STOPPED =
+    'The ZIP download stopped before it finished. Nothing was removed. Use Finish purge to download it again.';
+
+  it('a full download and a yes: the takes are removed', async () => {
+    gallery = [take('one'), take('two')];
+    const result = await run();
+    assert.deepEqual(removed, ['one', 'two']);
+    assert.equal(result.purged, 2);
+    assert.deepEqual(asked, [
+      {
+        title: 'Is the ZIP saved?',
+        body: 'Check that my-takes.zip is in your downloads and opens. Then remove these 2 takes from the Gallery. Only the newest 200 can be restored from Recently deleted.',
+        confirmLabel: 'Remove 2 takes',
+        cancelLabel: 'Keep them',
+      },
+    ]);
+    assert.equal(m.client.readPendingArchivePurge(), null);
+  });
+
+  it('a cancelled download removes nothing, asks nothing, and can be done again', async () => {
+    gallery = [bigTake('big')];
+    browser = breaksOff;
+    const result = await run();
+    assert.deepEqual(removed, []);
+    assert.deepEqual(asked, []);
+    assert.equal(result.message, STOPPED);
+    assert.equal(result.kept, 1);
+    assert.equal(onlyJob().status, 'ready');
+    const [download] = Object.values(onlyJob().downloads ?? {});
+    assert.equal(download?.state, 'stopped');
+    assert.ok(download.sent > 0 && download.sent < 2_000_000);
+
+    browser = saves;
+    await resume();
+    assert.deepEqual(removed, ['big']);
+    assert.equal(asked.length, 1);
+  });
+
+  it('carried on with an old finished download and a new one that breaks: nothing is removed', async () => {
+    gallery = [bigTake('big')];
+    await run(callbacks(false));
+    assert.equal(onlyJob().status, 'downloaded');
+    asked = [];
+    browser = breaksOff;
+    const result = await resume();
+    assert.deepEqual(removed, []);
+    assert.deepEqual(asked, []);
+    assert.equal(result?.message, STOPPED);
+  });
+
+  it('Finish purge with the download skipped: not while no download has finished', async () => {
+    gallery = [bigTake('big')];
+    browser = breaksOff;
+    await run();
+    const again = await resume({ ...callbacks(), skipDownload: true });
+    assert.deepEqual(removed, []);
+    assert.deepEqual(asked, []);
+    assert.equal(again?.message, STOPPED);
+    // It downloads after all, and asks.
+    browser = saves;
+    await resume({ ...callbacks(), skipDownload: true });
+    assert.equal(asked.length, 1);
+    assert.deepEqual(removed, ['big']);
+  });
+
+  it('“Keep them” removes nothing and isn’t carried on after a reload; Finish purge still works', async () => {
+    gallery = [take('one')];
+    const result = await run(callbacks(false));
+    assert.equal(asked[0]?.confirmLabel, 'Remove 1 take');
+    assert.match(asked[0]?.body ?? '', /Then remove this take from the Gallery\./);
+    assert.deepEqual(removed, []);
+    assert.equal(result.purged, 0);
+    assert.equal(result.kept, 1);
+    assert.equal(m.client.readPendingArchivePurge(), null);
+    // Finish purge, the ZIP said to be saved: that was the question, so it isn't asked again.
+    await resume({ ...callbacks(), skipDownload: true });
+    assert.deepEqual(removed, ['one']);
+    assert.equal(asked.length, 1);
+  });
+
+  it('nobody to ask: nothing is removed', async () => {
+    gallery = [take('one')];
+    await run({ ...callbacks(), confirmSaved: undefined });
+    assert.deepEqual(removed, []);
+  });
+
+  it('a take favorited, or given another picture, while the question is open stays', async () => {
+    gallery = [take('one'), take('two'), take('three')];
+    const result = await run(
+      callbacks(() => {
+        gallery = [
+          gallery[0]!,
+          { ...gallery[1]!, favorite: true },
+          { ...gallery[2]!, images: [picture('three.png'), picture('three-b.png')] },
+        ];
+        return true;
+      })
+    );
+    assert.deepEqual(removed, ['one']);
+    assert.equal(result.kept, 2);
+    assert.match(result.message, /2 kept: changed since the ZIP was started\.$/);
+  });
+
+  it('every take favorited while the ZIP was made: nothing to remove, so no question', async () => {
+    gallery = [take('one')];
+    browser = async response => {
+      gallery = [{ ...gallery[0]!, favorite: true }];
+      await saves(response);
+    };
+    const result = await run();
+    assert.deepEqual(asked, []);
+    assert.deepEqual(removed, []);
+    assert.match(result.message, /1 kept: changed since the ZIP was started\.$/);
+  });
+
+  it('the server’s kept picture is the one in the ZIP, though the page didn’t list it', async () => {
+    gallery = [take('one')];
+    engineFiles['/one.png'] = 'another picture of that name';
+    m.media.persistGalleryOriginalFile({ userId: owner, entryId: 'one', buffer: Buffer.from('the kept picture') });
+    await run();
+    const [zip] = ZIPS();
+    assert.ok(zip?.includes('the kept picture'));
+    assert.ok(!zip?.includes('another picture of that name'));
+    assert.deepEqual(removed, ['one']);
+  });
+
+  it('a kept picture that can’t be read: ComfyUI’s isn’t used for it, and the take stays', async () => {
+    gallery = [take('whole'), take('one')];
+    m.media.persistGalleryOriginalFile({ userId: owner, entryId: 'one', buffer: Buffer.from('') });
+    const result = await run();
+    assert.deepEqual(removed, ['whole']);
+    assert.match(result.message, /1 take kept in the Gallery: not all of its pictures/);
+  });
+
+  /** Runs `work` on a clock that jumps, so minutes pass at once. */
+  async function onFastClock<T>(work: () => Promise<T>): Promise<T> {
+    const realTimeout = setTimeout;
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    try {
+      let over = false;
+      const result = work().finally(() => {
+        over = true;
+      });
+      while (!over) {
+        // Files are read off this thread: give them real time, then move the clock on.
+        await new Promise(resolve => realTimeout(resolve, 2));
+        mock.timers.tick(400);
+      }
+      return await result;
+    } finally {
+      mock.timers.reset();
+    }
+  }
+
+  it('a download that goes quiet for two minutes has stopped', async () => {
+    gallery = [bigTake('big')];
+    let letGo = () => {};
+    browser = async response => {
+      const reader = response.body!.getReader();
+      await reader.read();
+      await new Promise<void>(resolve => (letGo = resolve));
+      await reader.cancel();
+    };
+    let waited = 0;
+    const result = await onFastClock(async () => {
+      const from = Date.now();
+      const answer = await run();
+      waited = Date.now() - from;
+      return answer;
+    });
+    assert.ok(waited >= 120_000 && waited < 180_000, `${waited} ms`);
+    letGo();
+    assert.equal(result.message, STOPPED);
+    assert.deepEqual(removed, []);
+    assert.deepEqual(asked, []);
+  });
+
+  it('a slow download that takes longer than that in all is waited for', async () => {
+    gallery = [bigTake('big')];
+    let minutes = 0;
+    browser = async response => {
+      const reader = response.body!.getReader();
+      while (!(await reader.read()).done) {
+        await new Promise(resolve => setTimeout(resolve, 60_000));
+        minutes += 1;
+      }
+    };
+    await onFastClock(() => run());
+    assert.ok(minutes > 3, `${minutes} minutes`);
+    assert.deepEqual(removed, ['big']);
+  });
+});
+}
