@@ -99,18 +99,18 @@ See [configuration — production checklist](configuration.md#production-checkli
 Short and Story stills get their stance from an **Image 3 pose guide** — an OpenPose keypoint map
 (optionally with hand keypoints: **Settings → Prompt quality → Pose guide style**) drawn on a
 canvas in your browser, uploaded to ComfyUI, and attached as the third
-image. Open **Show pose guides** under the status line to see exactly what each slot sent. With
+image. Open **Show pose guides** under the status line to see exactly what each moment sent. With
 more than one person, the prompt names the Cast lead by position ("the lower (underneath)
 skeleton") because OpenPose colors mark limbs, not people. When that guide does not
 arrive, the still keeps the pose of the Image 1 plate, which looks like "the beat was ignored"
-and like "every slot has the same pose".
+and like "every moment has the same pose".
 
 The Short status strip (under the moment board, desk and phone) now says what happened after each
 queue:
 
 | Line | Meaning | What to do |
 | --- | --- | --- |
-| `Pose guide (OpenPose) attached on 4 of 4 moments.` | Image 3 reached the queue for every slot | Posing problems are prompt/model quality, not plumbing. If the map itself looks wrong in **Show pose guides**, the beat text picked the wrong layout |
+| `Pose guide (OpenPose) attached on 4 of 4 moments.` | Image 3 reached the queue for every moment | Posing problems are prompt/model quality, not plumbing. If the map itself looks wrong in **Show pose guides**, the beat text picked the wrong layout |
 | `Pose guide failed on … — <reason>` | The canvas render or the ComfyUI upload threw | Check the reason; most are ComfyUI upload failures (offline, auth, wrong URL). Full error is in the browser console |
 | `Pose guide attached on a non-Edit model (…)` | The guide went to a text-to-image model | Switch the engine in Short to an Edit model — a T2I model copies the wireframe into the still instead of reading it as a pose |
 | `Pose guide off on … — no plate` | No plate is set, so there is nothing to pose | Set a Short plate (Look or Outfit Keep) |
@@ -229,7 +229,7 @@ sprawl, recline, lean against, foot up on, climbing the stairs.
 A white pose guide (Image 3) or clothing packshot (Image 2) can be copied as the scene background.
 The ban that prevents this was previously applied only on Suggestive / Vacation / Sport / adult
 moods; it now applies to every mood whenever a white reference image is attached. If it still
-happens, check that the slot has a **Setting** — an empty Setting leaves nothing to put behind the
+happens, check that the moment has a **Setting** — an empty Setting leaves nothing to put behind the
 subject.
 
 ## Play funnel {#play-funnel}

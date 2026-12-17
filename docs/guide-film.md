@@ -258,7 +258,7 @@ Each clip has a **speed** (0.25×–4×, slow motion is smooth), **reverse**, an
 | Sound          | Where it comes from                                                     |
 | -------------- | ----------------------------------------------------------------------- |
 | **Lines**      | Talking clips — the Cast's voice                                        |
-| **Narration**  | Each slot's (or Story scene's) Narration, recorded when the film is cut |
+| **Narration**  | Each moment's (or Story scene's) Narration, recorded when the film is cut |
 | **Room sound** | Under talking clips, and **Add sound** on silent ones                   |
 | **Music**      | Your track or **Score this film**                                       |
 
