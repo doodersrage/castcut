@@ -505,10 +505,21 @@ export function withRoomPhotoAsImage2(
 }
 
 /**
+ * A still's words when the room photo rides as Image 4 (the hook's roomAsImage4). A group still
+ * (a third face in Image 3) names the room: `withPlacePhotoInPrompt(prompt, 4, { lead: true })`.
+ * The Rapid AIO adult duo (Image 3 the two-skeleton map) keeps its words as written and only
+ * sends the photo (#322, 2026-12-15, six pairs: faults 5 → 3 of 6, the room 0 → 1, both people
+ * 6/6 either way). Edit 2511's group still kept its words (a tie by the test's rule).
+ */
+export function withRoomAsImage4(prompt: string, still: 'group' | 'rapid-adult-duo'): string {
+  return still === 'group' ? withPlacePhotoInPrompt(prompt, 4, { lead: true }) : prompt;
+}
+
+/**
  * The long adult brief (qwen-rapid-nude-edit.ts, where Image 3 is the two-skeleton map) with a
  * room photo as Image `image`: its "Change the scene so she is indoors at …" names that room.
  * Live (Rapid AIO NSFW v23, 2026-10-17, the room as Image 4 with only its ReferenceLatent): see
- * the hook's roomAsImage4.
+ * the hook's roomAsImage4. No longer applied there since #322 (withRoomAsImage4).
  */
 export function withPlacePhotoInLongAdultBrief(prompt: string, image = 4): string {
   const scene = /\bChange the scene so (she|he) is indoors at [^.]*?(?= — |, lit )/;

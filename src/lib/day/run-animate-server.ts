@@ -44,6 +44,9 @@ import {
   talkingStillFramingOnServer,
 } from '@/lib/clip/talking-clip-framing-server';
 import { dayClipEngineFor } from './clip-engine';
+import { runEnsureVoiceClip, runVoiceClips } from './run-voice-clip-server';
+import { voiceAnchorFromClipUrl, voiceAnchorWords } from '@/lib/cast/voice-anchor-server';
+import { VoiceClipNotReadyError } from '@/lib/cast/voice-words';
 import { serverDressPlateDeps } from './dress-plate-server';
 import { serverFacePlateOps } from './face-plate-ops-server';
 import { normalizeDaySlotStills } from './planner';
@@ -70,7 +73,14 @@ export type ServerClipQueued = {
   queueNotes?: string[];
 };
 
-export type ServerAnimateResult = DayAnimateResult & { error?: string; queued?: ServerClipQueued };
+export type ServerAnimateResult = DayAnimateResult & {
+  error?: string;
+  queued?: ServerClipQueued;
+  /** Voice clips this run cut for itself, said once per Cast in What it did (B11). */
+  voiceClipsPrepared?: Array<{ castId: string; who: string }>;
+  /** No talking clip: the speaker's voice clip couldn't be prepared (B11; voice-words.ts). */
+  voiceClipNotMade?: { castId: string; who: string; reason: string };
+};
 
 /** The queue settings a clip's Gallery entry keeps (as the page's queue stores them). */
 const CLIP_QUEUE_PARAMS = [
@@ -167,6 +177,25 @@ export async function runServerAnimate(
   const lookup = (id: string | undefined | null) =>
     (id ? castById.get(id) : undefined) as CharacterRecord | undefined;
   const character = lookup(shared.activeCharacterId) ?? lookup(bundle.castId);
+  // The run's voice clips (B11): cut once per run per Cast, on this run's ComfyUI.
+  const voiceClips = runVoiceClips(
+    bundle,
+    deps.voiceClip ?? {
+      cut: async fromClipUrl => {
+        const anchor = await voiceAnchorFromClipUrl({
+          clipUrl: fromClipUrl,
+          baseUrl: deps.comfyUrl,
+          ...(deps.appOrigin ? { requestOrigin: deps.appOrigin } : {}),
+          userId: deps.userId ?? null,
+        });
+        return anchor
+          ? { clip: anchor.clip, ...(anchor.words !== undefined ? { words: anchor.words } : {}) }
+          : null;
+      },
+      words: clip => voiceAnchorWords(deps.comfyUrl, clip),
+    }
+  );
+  const prepared: Array<{ castId: string; who: string }> = [];
   const video = bundle.video ?? {};
 
   const plateDeps = serverDressPlateDeps({
@@ -274,8 +303,9 @@ export async function runServerAnimate(
           );
           return voiceReadOutcome(read);
         },
-        // A voice kept before voice clips were cut gets its clip on the page (it writes the Cast).
-        ensureVoiceClip: async () => null,
+        // A voice kept before voice clips were cut: cut for this run only, in memory, the Cast
+        // left as it is (B11, run-voice-clip-server.ts); couldn't be: no talking clip.
+        ensureVoiceClip: runEnsureVoiceClip(castById, voiceClips, prepared),
         wideStill: async (_slotId, url) => {
           // Shot 16:9 to begin with: it starts the clip as it is.
           const blob = await io.loadBlob([url]).catch(() => null);
@@ -324,11 +354,16 @@ export async function runServerAnimate(
         },
       },
     });
-    return result.promptId && queued ? { ...result, queued } : result;
+    const said = prepared.length ? { voiceClipsPrepared: prepared } : {};
+    return result.promptId && queued ? { ...result, queued, ...said } : { ...result, ...said };
   } catch (error) {
     return {
       endPoseNote: '',
       error: error instanceof Error ? error.message : 'Could not queue the clip.',
+      ...(prepared.length ? { voiceClipsPrepared: prepared } : {}),
+      ...(error instanceof VoiceClipNotReadyError
+        ? { voiceClipNotMade: { castId: error.castId, who: error.who, reason: error.reason } }
+        : {}),
     };
   }
 }

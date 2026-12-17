@@ -47,6 +47,11 @@ import {
 import type { ServerTakeReview } from './run-review-server';
 import type { MarksRepairOutcome } from './run-checks-server';
 import { clipOutputOf, type ServerAnimateResult } from './run-animate-server';
+import {
+  isVoiceClipsNotMadeLine,
+  voiceClipPreparedLine,
+  voiceClipsNotMadeLine,
+} from '@/lib/cast/voice-words';
 import type { DayAnimateOptions } from '@/hooks/day-planner/day-animate-run';
 import type { ChainStart } from './continuous-take-client';
 import {
@@ -920,6 +925,30 @@ export async function runSceneRunOnServer(
    * waited for, and filed on that take (serverRunWriteBack). Why not when it didn't queue or land
    * (one short reason per cause, animate-kept.ts clipFailedReason): never silent (2026-12-08).
    */
+  // Voice clips a run cut for itself, and talking clips not made for want of one (B11): said in
+  // What it did once per Cast, the not-made count by distinct scene.
+  const voiceNotMadeScenes = new Map<string, Set<string>>();
+  const noteVoiceClips = (sceneId: string, result: ServerAnimateResult) => {
+    const lines = [...(runOf()!.planNotes ?? [])];
+    for (const { who } of result.voiceClipsPrepared ?? []) {
+      const line = voiceClipPreparedLine(who);
+      if (!lines.includes(line)) lines.push(line);
+    }
+    const notMade = result.voiceClipNotMade;
+    if (notMade) {
+      const scenes = voiceNotMadeScenes.get(notMade.castId) ?? new Set<string>();
+      scenes.add(sceneId);
+      voiceNotMadeScenes.set(notMade.castId, scenes);
+      const line = voiceClipsNotMadeLine(notMade.who, scenes.size, notMade.reason);
+      const at = lines.findIndex(existing => isVoiceClipsNotMadeLine(existing, notMade.who));
+      if (at >= 0) lines[at] = line;
+      else lines.push(line);
+    }
+    const before = runOf()!.planNotes ?? [];
+    if (lines.length !== before.length || lines.some((line, i) => line !== before[i])) {
+      setRun({ ...runOf()!, planNotes: lines });
+    }
+  };
   const clipOfCard = async (
     sceneId: string,
     name: string,
@@ -973,6 +1002,7 @@ export async function runSceneRunOnServer(
           endPoseNote: '',
           error: error instanceof Error ? error.message : 'not queued',
         }));
+      noteVoiceClips(sceneId, queued);
       if (!queued.promptId) {
         settled(false);
         log('redo', `${name}: its clip didn't queue${queued.error ? ` — ${queued.error}` : ''}`);
