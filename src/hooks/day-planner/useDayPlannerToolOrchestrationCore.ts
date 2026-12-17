@@ -449,6 +449,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         )?.fromScript,
         character,
         leadNoun,
+        locations: loadLocations(),
         render: async (place, filename) => {
           const { renderEmptyPlace } = await import('@/lib/location/picture-client');
           return renderEmptyPlace(place, filename);
@@ -1106,7 +1107,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       actions.resetStatuses();
       const { requeueComfyJob } = await import('@/lib/comfyui/requeue');
       const queued = await requeueComfyJob({
-        ...placeShotJob(slot, { character, leadNoun }),
+        ...placeShotJob(slot, { character, leadNoun, locations: loadLocations() }),
         tool: 'scene',
         workflowFinal: true,
       }).catch(() => null);

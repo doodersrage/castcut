@@ -1,5 +1,7 @@
 'use client';
 
+import { confirmLoss } from '@/components/ui/confirm-loss';
+import { removePosePackQuestion } from '@/lib/day/short-loss-questions';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import PoseBodiesSvg from '@/components/pose/PoseBodiesSvg';
 import { Button } from '@/components/ui/Button';
@@ -290,7 +292,8 @@ export default function DayPosePackPicker({
             variant="ghost"
             disabled={busy}
             data-testid="day-pose-pack-remove"
-            onClick={() => {
+            onClick={async () => {
+              if (!(await confirmLoss(removePosePackQuestion(active.name)))) return;
               removeMyPosePack(active.id);
               setStatus(`Removed “${active.name}” from My packs. The moments keep their poses.`);
             }}

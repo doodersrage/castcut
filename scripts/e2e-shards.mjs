@@ -30,6 +30,7 @@ export const SHARDS = {
     'push-before-pull.spec.ts',
     'automation.spec.ts',
     'cast-layout.spec.ts',
+    'clickables-colours.spec.ts',
     'clip-parity.spec.ts',
     'comfy-abandoned-request.spec.ts',
     'cut-layout.spec.ts',
