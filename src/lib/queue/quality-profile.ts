@@ -22,6 +22,12 @@ export function isDistilledFewStepImageModel(model?: string | null): boolean {
 
 export type QueueQualityProfile = 'followSettings' | 'draft' | 'final' | 'max';
 
+/**
+ * The take note when the VRAM guard lowered Max to Final (vram-queue-guard.ts): on the page's
+ * takes (queue-single-post-prompt.ts) and on server runs (dress-plate-server.ts) alike.
+ */
+export const VRAM_DOWNGRADE_NOTE = 'Best → Good (VRAM)';
+
 export const DEFAULT_QUEUE_QUALITY_PROFILE: QueueQualityProfile = 'followSettings';
 
 export const QUEUE_QUALITY_PROFILE_OPTIONS: {
@@ -305,7 +311,7 @@ export function formatQueuePipelineStatusNotes(input: {
   const notes: string[] = [];
 
   if (input.vramDowngraded) {
-    notes.push('Best → Good (VRAM)');
+    notes.push(VRAM_DOWNGRADE_NOTE);
   } else if (profile === 'final' || profile === 'max' || profile === 'draft') {
     notes.push(formatQueueQualityProfileLabel(profile));
   }

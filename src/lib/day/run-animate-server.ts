@@ -69,6 +69,8 @@ export type ServerClipQueued = {
   prompt: string;
   model?: string;
   queueParams?: Record<string, string | number | boolean>;
+  /** What the queue changed in its graph (ComfyQueueResult.queueNotes), as the page's entry keeps. */
+  queueNotes?: string[];
 };
 
 export type ServerAnimateResult = DayAnimateResult & {
@@ -340,8 +342,15 @@ export async function runServerAnimate(
           return (entry ? plateDeps.resultUrl(entry)?.trim() : '') || null;
         },
         sendComfyUi: (prompt, queueOptions) => {
-          queued = serverClipQueued(prompt, queueOptions);
-          return plateDeps.sendComfyUi(prompt, null, undefined, queueOptions);
+          const clip = serverClipQueued(prompt, queueOptions);
+          queued = clip;
+          return plateDeps.sendComfyUi(prompt, null, undefined, {
+            ...queueOptions,
+            // Kept with the clip, as the page's queue keeps them (#393: a dropped kept voice).
+            onQueueNotes: (notes: string[]) => {
+              clip.queueNotes = [...new Set([...(clip.queueNotes ?? []), ...notes])];
+            },
+          } as typeof queueOptions);
         },
       },
     });

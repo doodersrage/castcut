@@ -550,9 +550,15 @@ type CharacterStore = {
 const EMPTY_CHARACTERS: CharacterRecord[] = [];
 let charactersSnapshot: CharacterRecord[] = EMPTY_CHARACTERS;
 let charactersSnapshotKey = '';
+/**
+ * Bumped on every write through writeStore. Two writes in the same millisecond carry the same
+ * updatedAt (Suggest saves the personality, then the parts): keyed on id:updatedAt alone, the list
+ * stayed the first write's and the page showed an empty History the store held (2026-12-16).
+ */
+let charactersStoreWrites = 0;
 
 function charactersSnapshotKeyFor(characters: CharacterRecord[]): string {
-  return characters.map(character => `${character.id}:${character.updatedAt}`).join('|');
+  return `${charactersStoreWrites}#${characters.map(character => `${character.id}:${character.updatedAt}`).join('|')}`;
 }
 
 function cacheCharactersSnapshot(characters: CharacterRecord[]): CharacterRecord[] {
@@ -1151,6 +1157,7 @@ export function writeStore(store: CharacterStore): void {
       Object.entries(store.removedAt ?? {}).filter(([id]) => (store.removedIds ?? []).includes(id))
     ),
   });
+  charactersStoreWrites += 1;
   notifyCharactersUpdated();
 }
 
