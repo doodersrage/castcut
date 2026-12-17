@@ -19,6 +19,7 @@ import {
   runStaleKeptEntries,
   runClipFailedEntries,
   runVersionWaitingEntries,
+  runPausedChangesLine,
   type SceneRun,
 } from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
@@ -190,6 +191,14 @@ export default function SceneRunControls({
             {run.state === 'prepared' ? 'Start the run' : 'Resume'}
           </Button>
         ) : null}
+        {!live && runPausedChangesLine(run) ? (
+          <span
+            className="type-caption text-[var(--text-muted)]"
+            data-testid="scene-run-paused-changes"
+          >
+            {runPausedChangesLine(run)}
+          </span>
+        ) : null}
         {waitingForCutout ? (
           <span
             className="type-caption text-[var(--text-muted)]"
@@ -308,7 +317,8 @@ export default function SceneRunControls({
         <ul className="space-y-0.5" data-testid="scene-run-plan-notes">
           {(run.planNotes ?? []).map(note => (
             <li key={note} className="type-caption ui-status-warning">
-              {note}
+              {/* A setting path it names (Quality → Advanced → Checks) is a link. */}
+              <NoteText text={note} />
             </li>
           ))}
           {checkLine ? (
