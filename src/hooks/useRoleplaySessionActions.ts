@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useState, type MutableRefObject } from 'react';
+import { countOf } from '@/lib/app/loss-question';
+import { undoNotice } from '@/lib/app/undo-notice';
 import {
   roleplayUndoSceneQuestion,
   CUSTOM_ROLEPLAY_PERSONA_ID,
@@ -173,9 +175,17 @@ export function useRoleplaySessionActions({
 
   /** Clear the scenes, keep the bible. The question is asked in the page (StoryStartOverDialog). */
   const restartStory = useCallback(() => {
+    const previousStory = structuredClone(storyRef.current);
+    const previousRejected = structuredClone(toolSettings.rejectedScenes ?? []);
     updateToolSettings({ story: [], rejectedScenes: [] });
     setScenes([]);
-  }, [setScenes, updateToolSettings]);
+    if (previousStory.length > 0) {
+      undoNotice({
+        text: `Cleared ${countOf(previousStory.length, 'scene')} from the story`,
+        undo: () => updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
+      });
+    }
+  }, [setScenes, storyRef, toolSettings.rejectedScenes, updateToolSettings]);
 
   /** Take the last scene back out of the reel — the step before it is open again. */
   const undoLastScene = useCallback(async () => {

@@ -5,6 +5,8 @@ import StoryOwnScene from '@/components/roleplay/StoryOwnScene';
 import { storyMainAction, storyRenderBusy } from '@/lib/play/story-main-action';
 import { StoryBeatEditProvider } from '@/components/roleplay/StoryBeatEditContext';
 import StoryScenePoseFigure from '@/components/roleplay/StoryScenePoseFigure';
+import { countOf } from '@/lib/app/loss-question';
+import { undoNotice } from '@/lib/app/undo-notice';
 import StoryStartOverDialog from '@/components/roleplay/StoryStartOverDialog';
 import { storyBeatAwaitsRewrite } from '@/hooks/roleplay/story-beat-edit';
 import { useStoryScenePoses } from '@/hooks/roleplay/useStoryScenePoses';
@@ -144,8 +146,17 @@ export default function MobilePlayToolSections({ description: _description, ...v
   // Asked in the page, as on desk: keep the bible, or have a new one written for this lead.
   const startOver = useStoryStartOver({
     clearStory: () => {
+      const previousStory = structuredClone(storyRef.current);
+      const previousRejected = structuredClone(toolSettings.rejectedScenes ?? []);
       updateToolSettings({ story: [], rejectedScenes: [] });
       setScenes([]);
+      if (previousStory.length > 0) {
+        undoNotice({
+          text: `Cleared ${countOf(previousStory.length, 'scene')} from the story`,
+          undo: () =>
+            updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
+        });
+      }
     },
     clearScenes: () => setScenes([]),
     writeBio,
