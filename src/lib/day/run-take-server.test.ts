@@ -739,3 +739,98 @@ describe('an adult Shot with Adult off: the run refuses it, and its run-list row
     assert.match(line, /^Everyday/);
   });
 });
+
+describe('Best of two’s one-job pair on a server take (settings-parity B4)', () => {
+  const HARD = 'lying on her side on the sofa, propped on one elbow, reading a book';
+  /** The take's requests, with Math.random seeded as the golden test seeds it. */
+  async function hardPoseTake(bestOfTwoHardPoses: boolean) {
+    let seed = TAKE_DRAW_SEED;
+    const random = Math.random;
+    Math.random = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const bodies: unknown[] = [];
+    try {
+      await takeOnFirstShot({}, finishedCutout, undefined, {
+        bodies,
+        toolSettings: base => {
+          const scenes = (base.scenes as Array<Record<string, unknown>>).map(entry => ({
+            ...entry,
+            slot: { ...(entry.slot as object), sceneHints: HARD },
+          }));
+          return {
+            ...base,
+            scenes,
+            slots: [scenes[0]!.slot],
+            autoReviewStills: false,
+            bestOfTwoHardPoses,
+          };
+        },
+      });
+    } finally {
+      Math.random = random;
+    }
+    return normalized(bodies.map(body => JSON.stringify(body)));
+  }
+
+  it('POSE_MISS_MAY_ACT off: the request is the same with Best of two on as off, object_info never asked', async () => {
+    const { POSE_MISS_MAY_ACT } = await import('../pose/score');
+    assert.equal(POSE_MISS_MAY_ACT, false, 'this test is for the flag as shipped');
+    const asked: string[] = [];
+    const wrap = globalThis.fetch;
+    const spy = ((input: string | URL | Request, init?: RequestInit) => {
+      asked.push(String(input instanceof Request ? input.url : input));
+      return wrap(input, init);
+    }) as typeof fetch;
+    globalThis.fetch = spy;
+    try {
+      const on = await hardPoseTake(true);
+      const off = await hardPoseTake(false);
+      assert.ok(on.length > 0);
+      assert.deepEqual(on, off);
+    } finally {
+      globalThis.fetch = wrap;
+    }
+    assert.ok(!asked.some(url => url.includes('/object_info')), asked.join('\n'));
+  });
+
+  it('the run’s node types come from its own ComfyUI only, read-only (no more a fixed "none")', async () => {
+    const { serverTakeNodeTypes } = await import('./run-take-server');
+    const comfy = 'http://127.0.0.1:18199';
+    const asked: Array<{ url: string; method: string }> = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      asked.push({ url, method: (init?.method ?? 'GET').toUpperCase() });
+      if (url.endsWith('/object_info')) {
+        return Response.json({ CastcutBestOfTwo: {}, KSampler: {} });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    const { resetEngineAddressesForTests } = await import('@/lib/server/engine-addresses');
+    const savedUrl = process.env.COMFYUI_API_URL;
+    try {
+      // An address the server isn't configured with is never asked: no node types.
+      process.env.COMFYUI_API_URL = 'http://127.0.0.1:18198';
+      resetEngineAddressesForTests();
+      assert.equal(await serverTakeNodeTypes(comfy), null);
+      assert.equal(asked.length, 0);
+      // The run's own, configured ComfyUI: its node types.
+      process.env.COMFYUI_API_URL = comfy;
+      resetEngineAddressesForTests();
+      const types = await serverTakeNodeTypes(comfy);
+      assert.ok(types?.has('CastcutBestOfTwo'));
+    } finally {
+      globalThis.fetch = original;
+      if (savedUrl === undefined) delete process.env.COMFYUI_API_URL;
+      else process.env.COMFYUI_API_URL = savedUrl;
+      resetEngineAddressesForTests();
+    }
+    assert.ok(asked.length > 0);
+    assert.ok(asked.every(entry => entry.url.startsWith(`${comfy}/`)), JSON.stringify(asked));
+    assert.ok(asked.every(entry => entry.method === 'GET'), JSON.stringify(asked));
+  });
+});

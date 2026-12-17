@@ -8,26 +8,17 @@ import { loadComfyGallery, recordGalleryPlayChecks } from '@/lib/gallery/comfyui
 import { isIntimateDuoStillPrompt } from '@/lib/still/clip-prompt';
 import { notePoseTakePair } from '@/lib/pose/outcome-stats';
 import {
-  bestOfTwoDecision,
   bestOfTwoFailedPatch,
-  bestOfTwoFirstTake,
   bestOfTwoJobPatch,
   bestOfTwoJobPending,
   bestOfTwoMark,
   bestOfTwoPending,
-  bestOfTwoPickPatch,
+  bestOfTwoReadSkip,
+  bestOfTwoStep,
   bestOfTwoTakeId,
-  isDayHardPose,
 } from '@/lib/day/best-of-two';
+import { readBestOfTwoTake } from '@/lib/day/best-of-two-read';
 import { dayTwoTakesJudged, dayTwoTakesPending } from '@/lib/day/two-takes';
-import {
-  DEFAULT_MIN_POSE_MATCH,
-  poseAllowsEitherSeat,
-  poseTakeRankScore,
-  scorePoseMatch,
-  isCustomPoseKey,
-} from '@/lib/pose/score';
-import { realismRankedScore } from '@/lib/still/realism';
 import { fetchCastcutBestOfTwoReport } from '@/lib/castcut/report-client';
 import { dayStillShownImage, dayStillsCachePatch, upsertDaySlotStill } from '@/lib/day/planner';
 import { detectStillPose } from '@/lib/pose/detect-client';
@@ -178,18 +169,21 @@ export function useDayBestOfTwo(
       return;
     }
     const expectation = poseGuideExpectRef.current[target.id];
-    // Nothing to decide without a hard-pose guide, or with a same-seed compare open (it reads
-    // the guide anyway for a pair's second take, queued with the same guide).
-    const pending = bestOfTwoPending(still);
-    // Two-person intimate stills never start a pose-scored pair: the pose check can't judge them
-    // (isIntimateDuoStillPrompt) — Two takes lets the player pick instead.
-    const intimateDuo = isIntimateDuoStillPrompt(
-      loadComfyGallery().find(entry => entry.promptId === still.promptId)?.prompt
-    );
-    if (
-      !expectation ||
-      (!pending && (!isDayHardPose(expectation.poseKey) || still.previousTake || intimateDuo))
-    ) {
+    // Which takes are read: one gate with server runs (best-of-two.ts bestOfTwoReadSkip). The
+    // second take of an open pair is always read (queued with the same guide).
+    const stillPrompt = loadComfyGallery().find(entry => entry.promptId === still.promptId)?.prompt;
+    const skip = bestOfTwoReadSkip({
+      enabled: bestOfTwoHardPoses,
+      autoReview: autoReviewStills,
+      still,
+      poseKey: expectation?.poseKey,
+      hasGuide: Boolean(expectation),
+      // Two-person intimate stills never start a pose-scored pair: the pose check can't judge
+      // them — Two takes lets the player pick instead.
+      intimateDuo: isIntimateDuoStillPrompt(stillPrompt),
+      twoTakes: false,
+    });
+    if (skip || !expectation) {
       setTick(value => value + 1);
       return;
     }
@@ -199,55 +193,48 @@ export function useDayBestOfTwo(
     void (async () => {
       try {
         setStatus(`Checking ${target.label} pose…`);
-        const detected = await detectStillPose(checkUrl);
-        if (!detected.available) {
-          poseCheckOffRef.current = detected.reason;
-          setStatus(`Best of two off: ${detected.reason}`);
-          return;
-        }
-        // The Gallery keeps the whole check's score; the pair is ranked on poseTakeRankScore below.
-        const scored = scorePoseMatch({
-          guide: expectation.keypoints,
-          guideAspect: expectation.aspect,
-          detected: detected.pose,
-          customPose: isCustomPoseKey(expectation.poseKey),
-          plannedPosture: expectation.plannedPosture,
-          eitherSeat: poseAllowsEitherSeat(
-            expectation.poseKey,
-            expectation.beat ?? target.sceneHints
-          ),
-        });
         const { checkStillPoseVision } = await import('@/lib/pose/gesture-vision-client');
-        const { match, realism } = await checkStillPoseVision({
+        const read = await readBestOfTwoTake({
           imageUrl: still.imageUrl!,
-          beat: expectation.beat ?? target.sceneHints,
-          poseKey: expectation.poseKey,
+          checkUrl,
+          expectation,
+          sceneHints: target.sceneHints,
           lead: leadNoun,
-          guide: expectation.keypoints,
-          guideAspect: expectation.aspect,
-          detected: detected.pose,
-          match: scored,
-          realism: true,
           shared,
+          tools: { detectPose: detectStillPose, poseVision: checkStillPoseVision },
         });
-        recordGalleryPlayChecks(still.promptId, { pose: match.score });
-        // The pair's ranking: a computer-made take sits below any take that isn't.
-        const score = realismRankedScore(poseTakeRankScore(match), realism, DEFAULT_MIN_POSE_MATCH);
+        if (read.kind === 'off') poseCheckOffRef.current = read.reason;
+        if (read.kind === 'scored')
+          recordGalleryPlayChecks(still.promptId, { pose: read.poseScore });
         // The still may have moved on while DWPose ran (a requeue, a pick by hand).
         const current = stillsRef.current.find(entry => entry.slotId === target.id);
         if (!current || bestOfTwoTakeId(current) !== take) return;
-        const decision = bestOfTwoDecision({
+        const step = bestOfTwoStep({
           enabled: bestOfTwoHardPoses,
           autoReview: autoReviewStills,
           still: current,
           poseKey: expectation.poseKey,
-          poseScore: score,
+          // A read that couldn't run is never a score: no pick, the first take stays.
+          score: read.kind === 'scored' ? read.score : null,
+          shownImage: dayStillShownImage(current),
         });
-        if (decision.action === 'pick') {
-          const next = upsertDaySlotStill(
-            stillsRef.current,
-            bestOfTwoPickPatch(current, dayStillShownImage(current), decision)
+        if (step.action === 'first-stays') {
+          if (step.patch) {
+            const next = upsertDaySlotStill(stillsRef.current, step.patch);
+            stillsRef.current = next;
+            updateToolSettings(dayStillsCachePatch(next, characterId));
+            const kept = next.find(entry => entry.slotId === target.id);
+            if (kept) checkedRef.current[target.id] = bestOfTwoTakeId(kept);
+          }
+          setStatus(
+            read.kind === 'off'
+              ? `Best of two off: ${read.reason}`
+              : `${target.label} best of two skipped (the pose couldn’t be checked${read.kind === 'unchecked' ? `: ${read.reason}` : ''}).`
           );
+          return;
+        }
+        if (step.action === 'pick') {
+          const next = upsertDaySlotStill(stillsRef.current, step.patch);
           stillsRef.current = next;
           updateToolSettings(dayStillsCachePatch(next, characterId));
           // A swap back puts the first take on the card; it was already seen.
@@ -255,28 +242,25 @@ export function useDayBestOfTwo(
           if (kept) checkedRef.current[target.id] = bestOfTwoTakeId(kept);
           notePoseTakePair(kept?.promptId, kept?.previousTake?.promptId);
           const keptPct = Math.round(
-            (decision.keep === 'first' ? decision.firstScore : decision.secondScore) * 100
+            (step.keep === 'first' ? step.firstScore : step.secondScore) * 100
           );
           const otherPct = Math.round(
-            (decision.keep === 'first' ? decision.secondScore : decision.firstScore) * 100
+            (step.keep === 'first' ? step.secondScore : step.firstScore) * 100
           );
           setStatus(
-            realism?.computerMade && decision.keep === 'first'
+            read.kind === 'scored' && read.realism?.computerMade && step.keep === 'first'
               ? `${target.label}: kept the first take — the second looked computer-made.`
-              : `${target.label}: kept the ${decision.keep} take for the pose (${keptPct}% vs ${otherPct}%).`
+              : `${target.label}: kept the ${step.keep} take for the pose (${keptPct}% vs ${otherPct}%).`
           );
           return;
         }
-        if (decision.action !== 'queue-second') return;
+        if (step.action !== 'queue-second') return;
         // One event: a second take would change a moment the later ones were made from.
         if (dayEventActive) return;
-        const shown = dayStillShownImage(current);
         setStatus(
-          `${target.label}: second take for the pose (first ${Math.round(decision.firstScore * 100)}%).`
+          `${target.label}: second take for the pose (first ${Math.round(step.firstScore * 100)}%).`
         );
-        await queueSlot(target, {
-          keepTake: bestOfTwoFirstTake(current, shown, decision.firstScore),
-        });
+        await queueSlot(target, { keepTake: step.keepTake });
       } catch (error) {
         setStatus(
           `${target.label} best of two skipped (${error instanceof Error ? error.message : 'error'}).`

@@ -37,7 +37,7 @@ import {
 import { previewChainNote } from './continuous-take';
 import { normalizeRunRecheckQueue, recheckEntryOf, type RunRecheckQueue } from './run-recheck';
 import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
-import { normalizeDaySlotStills, upsertDaySlotStill } from './planner';
+import { dayStillShownImage, normalizeDaySlotStills, upsertDaySlotStill } from './planner';
 import type { RunBundle } from './run-bundle';
 import { runDeliveriesNote, type RunDeliveries } from './run-deliveries-server';
 import {
@@ -59,6 +59,19 @@ import {
 } from './run-pose-check-server';
 import type { PoseCheckRedo } from './pose-check';
 import type { PoseRedoLedger } from './pose-redo';
+import {
+  bestOfTwoFailedPatch,
+  bestOfTwoFirstStaysPatch,
+  bestOfTwoPending,
+  bestOfTwoStep,
+} from './best-of-two';
+import type { BestOfTwoRead } from './best-of-two-read';
+import {
+  BEST_OF_TWO_SECOND_WAITING,
+  bestOfTwoNotReadWhy,
+  serverBestOfTwoReads,
+} from './run-best-of-two-server';
+import { activeDayEvent } from './event';
 import type { DayAnimateOptions } from '@/hooks/day-planner/day-animate-run';
 import type { ChainStart } from './continuous-take-client';
 import {
@@ -279,6 +292,17 @@ export type ServerRunState = RunTakeState & {
    * and that redo's take — once per take, as the page's ledger (pose-redo.ts).
    */
   poseRedo?: PoseRedoLedger;
+  /**
+   * Best of two for hard poses (Auto-review off; run-best-of-two-server.ts): per Scene, the first
+   * take kept beside the second while it renders, and the second's job once queued.
+   */
+  bestOfTwo?: Record<string, ServerBestOfTwoPair>;
+};
+
+/** A Best of two pair in flight on a run: the first take, and the second's job once queued. */
+export type ServerBestOfTwoPair = {
+  first: NonNullable<DaySlotStill['previousTake']>;
+  second?: string;
 };
 
 /** A landed take through the adult check and its checks (runSceneRunOnServer's landTake). */
@@ -289,6 +313,8 @@ type TakeLanding =
       reviewed: ServerTakeReview | null;
       /** Check poses asked for a redo (Auto-review off). */
       posed?: { redo: PoseCheckRedo; line: string } | null;
+      /** It passed, but its hold couldn't be let go: it stays held (never picked as a pair's). */
+      held?: boolean;
     }
   | {
       kind: 'withheld';
@@ -349,6 +375,17 @@ export type ServerRunDeps = ServerTakeDeps & {
     report: ServerTakeReport;
     state: ServerRunState;
   }) => Promise<ServerPoseCheck>;
+  /**
+   * Best of two for hard poses with Auto-review off (run-best-of-two-server.ts): a passed take's
+   * pose read for its pair, on the takes the page's gate lets through. Unset: never paired.
+   */
+  readBestOfTwo?: (input: {
+    imageUrl: string;
+    sceneId: string;
+    promptId: string;
+    report: ServerTakeReport;
+    state: ServerRunState;
+  }) => Promise<BestOfTwoRead>;
   /**
    * A kept take's clip queued (run-animate-server.ts runServerAnimate). Unset: the run doesn't
    * animate (the page animates the kept takes, as before).
@@ -607,6 +644,31 @@ function poseRedoLedgerOf(value: object): PoseRedoLedger {
   return out;
 }
 
+/** A saved run state's Best of two pairs read back: entries with a first take, the rest dropped. */
+function bestOfTwoPairsOf(value: object): Record<string, ServerBestOfTwoPair> {
+  const out: Record<string, ServerBestOfTwoPair> = {};
+  for (const [sceneId, raw] of Object.entries(value)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const entry = raw as Record<string, unknown>;
+    const first = entry.first as Record<string, unknown> | undefined;
+    if (!first || typeof first.imageUrl !== 'string' || !first.imageUrl) continue;
+    out[sceneId] = {
+      first: {
+        imageUrl: first.imageUrl,
+        ...(typeof first.promptId === 'string' && first.promptId
+          ? { promptId: first.promptId }
+          : {}),
+        kind: 'best-of-two',
+        ...(typeof first.poseScore === 'number' && Number.isFinite(first.poseScore)
+          ? { poseScore: first.poseScore }
+          : {}),
+      },
+      ...(typeof entry.second === 'string' && entry.second ? { second: entry.second } : {}),
+    };
+  }
+  return out;
+}
+
 /** A saved run state's id map read back (clips made: Scene → take; second takes: take → take). */
 function stringMapOf(value: object): Record<string, string> {
   return Object.fromEntries(
@@ -667,6 +729,9 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
         : {}),
       ...(restored.poseRedo && typeof restored.poseRedo === 'object'
         ? { poseRedo: poseRedoLedgerOf(restored.poseRedo) }
+        : {}),
+      ...(restored.bestOfTwo && typeof restored.bestOfTwo === 'object'
+        ? { bestOfTwo: bestOfTwoPairsOf(restored.bestOfTwo) }
         : {}),
       ...(restored.pairRedo && typeof restored.pairRedo === 'object'
         ? {
@@ -1920,6 +1985,9 @@ export async function runSceneRunOnServer(
       const before = activeStill(state)?.promptId;
       // A take the adult check withheld is redone once with the line it needs (as on the page).
       const gateRedo = state.gateRedo?.[sceneId];
+      // Best of two's second take: a new seed, the first kept beside it (the page's keepTake).
+      const pair = state.bestOfTwo?.[sceneId];
+      const keepTake = pair && !pair.second ? pair.first : undefined;
       const result = await runServerTake(
         bundle,
         state,
@@ -1929,6 +1997,7 @@ export async function runSceneRunOnServer(
           ...(gateRedo === 'bare' ? { coverageLine: true } : {}),
           ...(gateRedo === 'age' ? { strongAgeLine: true } : {}),
           ...(gateRedo === 'anatomy' ? { anatomyLine: true } : {}),
+          ...(keepTake ? { keepTake } : {}),
         },
         takeReviewHints(state, sceneId),
         { oneTake: oneTakeFor(sceneId, runOf()!) }
@@ -1939,6 +2008,23 @@ export async function runSceneRunOnServer(
         still?.promptId && still.promptId !== before && still.status !== 'error'
           ? still.promptId
           : undefined;
+      if (keepTake) {
+        if (queued) {
+          state.bestOfTwo = { ...state.bestOfTwo, [sceneId]: { first: keepTake, second: queued } };
+        } else {
+          const { [sceneId]: _unqueued, ...pairs } = state.bestOfTwo ?? {};
+          state.bestOfTwo = pairs;
+          // Not queued: the first goes back on the card on its own (as a failed second does).
+          const left = activeStill(state);
+          const back = left ? bestOfTwoFailedPatch(left) : null;
+          if (back) {
+            state.sceneTool = {
+              ...state.sceneTool,
+              stills: upsertDaySlotStill(state.sceneTool.stills, back),
+            };
+          }
+        }
+      }
       if (!queued) {
         const paused = pausedNotQueued(runOf()!, sceneId, scene.name, result.error, now());
         setRun(paused);
@@ -2288,7 +2374,9 @@ export async function runSceneRunOnServer(
 
       // Passed the adult check (or none was asked for it): filed, and its hold let go.
       if (!second) fileLanded();
+      let stillHeld = false;
       if (!takeHold(promptId, heldUrls, null)) {
+        stillHeld = true;
         heldAfterPass += 1;
         const note = `Held: ${heldAfterPass} take${heldAfterPass === 1 ? '' : 's'} the run let through stay held (the hold couldn’t be let go) — films and exports refuse them until they are checked again.`;
         const latest = runOf()!;
@@ -2436,7 +2524,7 @@ export async function runSceneRunOnServer(
         ...(state.checks[promptId] ? { playChecks: state.checks[promptId] } : {}),
         ...(adultCheck ? { adultCheck } : {}),
       };
-      return { kind: 'passed', take, reviewed, posed };
+      return { kind: 'passed', take, reviewed, posed, ...(stillHeld ? { held: true } : {}) };
     };
     const imageUrl = landed.status === 'completed' ? comfyOutputViewUrl(landed) : null;
     // Two takes (the owner's rule, 2026-12-14): both takes are finished and checked, the adult
@@ -2571,9 +2659,39 @@ export async function runSceneRunOnServer(
       }
       // Neither rendered: a failed take, below (the first's error), as one take is.
     }
+    // Best of two: is this take the second of a pair (queued with the first kept beside it)?
+    const pairSecond = Boolean(promptId && state.bestOfTwo?.[sceneId]?.second === promptId);
+    const landedTakeId = promptId;
+    /** The pair is over: its entry dropped, and the card's still patched (when it shows it). */
+    const endPair = (patchOf?: (still: DaySlotStill) => DaySlotStill | null) => {
+      const { [sceneId]: _ended, ...pairs } = state.bestOfTwo ?? {};
+      state.bestOfTwo = pairs;
+      const still = activeStill(state);
+      const patch = still && still.promptId === landedTakeId && patchOf ? patchOf(still) : null;
+      if (!patch) return;
+      state.sceneTool = {
+        ...state.sceneTool,
+        stills: upsertDaySlotStill(state.sceneTool.stills, patch),
+      };
+      state.sceneTool = serverRunWriteBack(state.sceneTool, now());
+    };
+    const pairLine = (detail: string) =>
+      setRun(
+        withRunLog(runOf()!, {
+          at: now(),
+          sceneId,
+          event: 'finished',
+          detail: `${scene.name}: ${detail}`,
+        })
+      );
     if (!pairLanding && !imageUrl) {
       let why = landed.statusMessage?.trim() || landed.status || 'it timed out';
       markStill(state, promptId, { status: 'error' });
+      // Best of two: the second take failed — the first goes back on its own (as on the page).
+      if (pairSecond) {
+        endPair(bestOfTwoFailedPatch);
+        pairLine('Best of two: the second take failed, so the first stays');
+      }
       // Out of memory (the LLM stays loaded for the run): the LLM unloaded and the take tried
       // once more — a new take of the same Scene, queued next; its retry failing again stops the
       // run as any failed take does (run-oom.ts).
@@ -2646,6 +2764,38 @@ export async function runSceneRunOnServer(
     setRun(withOomSettled(runOf()!, sceneId, true));
 
     const landing = pairLanding ?? (await landTake(promptId, landed, imageUrl!));
+    // Best of two: a second take withheld (or its check couldn't run) is never picked — the first
+    // passed its own check and stays; the Shot isn't rendered again for it.
+    if (landing.kind === 'withheld' && pairSecond) {
+      endPair(bestOfTwoFirstStaysPatch);
+      const pairRun = runOf()!;
+      setRun(
+        withRunOutcome(
+          withRunLog(
+            {
+              ...pairRun,
+              // The second's try counted, as any take is (one job per try).
+              attempts: {
+                ...(pairRun.attempts ?? {}),
+                [sceneId]: (pairRun.attempts?.[sceneId] ?? 0) + 1,
+              },
+            },
+            {
+              at: now(),
+              sceneId,
+              event: 'finished',
+              detail: `${scene.name}: ${BEST_OF_TWO_SECOND_WAITING}`,
+            }
+          ),
+          sceneId,
+          'landed',
+          `${scene.name}: a take landed`,
+          now()
+        )
+      );
+      emit({ scene: sceneOf(sceneId), takes: [landing.take] });
+      continue;
+    }
     if (landing.kind === 'withheld') {
       const { decision, cause, take: withheld } = landing;
       if (decision.verdict === 'requeue') {
@@ -2687,6 +2837,131 @@ export async function runSceneRunOnServer(
     const { take, reviewed, posed } = landing;
     // What the page is sent of this shot's takes: both of a pair.
     const emitted = pairTakes ?? [take];
+
+    // Best of two for hard poses (the run's Auto-review off; run-best-of-two-server.ts), as the
+    // page pairs a still (useDayBestOfTwo): only from a take that passed the adult check, and
+    // never on a read that couldn't run (no score: the first stays).
+    const recordPairRead = (read: BestOfTwoRead) => {
+      const found =
+        read.kind === 'scored'
+          ? { pose: read.poseScore }
+          : {
+              unchecked: [
+                read.kind === 'off'
+                  ? uncheckedEntry('pose', 'other', read.reason, now())
+                  : uncheckedEntry('pose', read.reason, read.detail, now()),
+              ],
+            };
+      state.checks[promptId!] = withPlayChecks(state.checks[promptId!], found, now());
+      take.playChecks = state.checks[promptId!];
+    };
+    const readPair = async (): Promise<BestOfTwoRead> =>
+      deps.readBestOfTwo!({
+        imageUrl: take.imageUrl!,
+        sceneId,
+        promptId: promptId!,
+        report: report!,
+        state,
+      }).catch((error: unknown): BestOfTwoRead => ({
+        kind: 'unchecked',
+        reason: llmFailureReason(error),
+        ...(error instanceof Error && llmFailureReason(error) === 'other'
+          ? { detail: error.message }
+          : {}),
+      }));
+    if (pairSecond) {
+      const still = activeStill(state);
+      if (landing.held || !deps.readBestOfTwo || !report || !take.imageUrl) {
+        endPair(bestOfTwoFirstStaysPatch);
+        pairLine(BEST_OF_TWO_SECOND_WAITING);
+      } else {
+        const read = await readPair();
+        recordPairRead(read);
+        const step =
+          still && still.promptId === promptId && bestOfTwoPending(still)
+            ? bestOfTwoStep({
+                enabled: report.toolSettings.bestOfTwoHardPoses === true,
+                autoReview: report.toolSettings.autoReviewStills === true,
+                still,
+                poseKey: report.poseExpectation?.poseKey,
+                score: read.kind === 'scored' ? read.score : null,
+                shownImage: dayStillShownImage(still),
+              })
+            : null;
+        if (step?.action === 'pick') {
+          endPair(() => step.patch);
+          const keptPct = Math.round(
+            (step.keep === 'first' ? step.firstScore : step.secondScore) * 100
+          );
+          const otherPct = Math.round(
+            (step.keep === 'first' ? step.secondScore : step.firstScore) * 100
+          );
+          pairLine(
+            read.kind === 'scored' && read.realism?.computerMade && step.keep === 'first'
+              ? 'Best of two: kept the first take — the second looked computer-made'
+              : `Best of two: kept the ${step.keep} take for the pose (${keptPct}% vs ${otherPct}%)`
+          );
+        } else {
+          endPair(bestOfTwoFirstStaysPatch);
+          pairLine(
+            read.kind === 'scored'
+              ? BEST_OF_TWO_SECOND_WAITING
+              : `Best of two: the pose couldn’t be checked (${bestOfTwoNotReadWhy(read)}), so the first stays`
+          );
+        }
+      }
+    } else if (
+      deps.readBestOfTwo &&
+      report &&
+      take.imageUrl &&
+      !pairTakes &&
+      !landing.held &&
+      !runOf()!.auto?.keep &&
+      serverBestOfTwoReads(
+        report,
+        (() => {
+          const still = activeStill(state);
+          return still?.promptId === promptId ? still : {};
+        })(),
+        { preview: runOf()!.tier === 'preview', paired: false }
+      )
+    ) {
+      const read = await readPair();
+      recordPairRead(read);
+      const step = bestOfTwoStep({
+        enabled: true,
+        autoReview: false,
+        still: { slotId: report.slot.id, status: 'completed', imageUrl: take.imageUrl, promptId },
+        poseKey: report.poseExpectation?.poseKey,
+        score: read.kind === 'scored' ? read.score : null,
+        shownImage: take.imageUrl,
+      });
+      const tool = report.toolSettings;
+      const run = runOf()!;
+      if (step.action === 'first-stays' && read.kind !== 'scored') {
+        pairLine(
+          `Best of two: the pose couldn’t be checked (${bestOfTwoNotReadWhy(read)}), so the take stays on its own`
+        );
+      } else if (
+        step.action === 'queue-second' &&
+        !activeDayEvent(tool.dayEvent, tool.slots ?? [])
+      ) {
+        if (runTakesTaken(run) + 1 < run.maxTakes) {
+          state.bestOfTwo = { ...state.bestOfTwo, [sceneId]: { first: step.keepTake } };
+          setRun(
+            withRunRedo(
+              run,
+              sceneId,
+              `${scene.name}: Best of two: a second take for the pose (first ${Math.round(step.firstScore * 100)}%)`,
+              now()
+            )
+          );
+          emit({ scene: sceneOf(sceneId), takes: emitted });
+          continue;
+        }
+        pairLine('Best of two: one take, not two — the take limit has room for one');
+      }
+    }
 
     const now0 = runOf()!;
     // Not an episode run: Auto-review's redo verdict renders it again (the page requeues it),

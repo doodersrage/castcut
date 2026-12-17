@@ -15,7 +15,7 @@ import type { StillPoseExpectation } from './still-review';
 import type { DayPlate } from './plate';
 import type { DayDressPlateDeps } from './dress-plate-client';
 import type { CharacterRecord } from '@/lib/character/os';
-import type { ComfyUiModelLists } from '@/lib/comfyui/object-info';
+import { fetchComfyObjectInfoNodeTypes, type ComfyUiModelLists } from '@/lib/comfyui/object-info';
 import type { ComfyPromptStatus } from '@/lib/comfyui/status';
 import { normalizeIsolateSubject } from '@/lib/edit/isolate-subject';
 import { serverFacePlateOps } from '@/lib/day/face-plate-ops-server';
@@ -76,6 +76,14 @@ import { runTierEngine } from './run-tier';
 import { dayAdultQueueBlocked } from './still-prompt';
 
 type Fetch = typeof fetch;
+
+/**
+ * The node types the run's own ComfyUI has (object_info, read-only): the page's `nodeTypes` step
+ * on a server run, asked only at the address the run renders on. Null when it can't be read.
+ */
+export function serverTakeNodeTypes(comfyUrl: string): Promise<Set<string> | null> {
+  return fetchComfyObjectInfoNodeTypes({ apiUrl: comfyUrl } as never).catch(() => null);
+}
 
 /** The run's working copy of the Scene settings, and what changed in it (the patch queue). */
 export type RunTakeState = {
@@ -515,7 +523,10 @@ export async function runServerTake(
         }
       },
       checkStillReferences: async () => undefined,
-      nodeTypes: async () => null,
+      // The Castcut node pack, read from the run's own ComfyUI (settings-parity B4): Best of two
+      // in one job when the pack is in. Asked only when a pose miss may act (POSE_MISS_MAY_ACT),
+      // as on the page; read-only, to the configured address alone.
+      nodeTypes: () => serverTakeNodeTypes(deps.comfyUrl),
       metrics: {
         weakLayouts,
         cueLayouts: (() => new Set<string>()) as DayTakeSteps['metrics']['cueLayouts'],

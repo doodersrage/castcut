@@ -3770,3 +3770,344 @@ describe('Check poses with Auto-review off on a server run (settings-parity B3)'
     assert.match(drawer, /\{UI_LABELS\.checkPoses\}/);
   });
 });
+
+describe('Best of two for hard poses on a server run (settings-parity B4)', () => {
+  type Read = import('./best-of-two-read').BestOfTwoRead;
+  const HARD = 'lying on her side on the sofa, propped on one elbow, reading a book';
+  const run1 = (tool: ReturnType<typeof sceneTool>, settings: Record<string, unknown>) => {
+    tool.run.items = [{ sceneId: 's1', include: true }];
+    tool.run.auto = { keep: false, redo: 0, animate: false };
+    tool.scenes[0]!.slot.sceneHints = HARD;
+    tool.slots = [tool.scenes[0]!.slot];
+    Object.assign(tool, settings);
+  };
+  const on = { autoReviewStills: false, bestOfTwoHardPoses: true, redoPoseMisses: false };
+  const scored = (score: number): Read => ({ kind: 'scored', score, poseScore: score, realism: null });
+
+  /** One Shot, its takes read with these answers in turn; what the run left. */
+  async function pairRun(
+    reads: Array<Read | Error>,
+    settings: Record<string, unknown> = on,
+    extra: (deps: Record<string, unknown>) => Record<string, unknown> = () => ({}),
+    edit: (tool: ReturnType<typeof sceneTool>) => void = () => undefined
+  ) {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued, patches } = await harness(tool => {
+      run1(tool, settings);
+      edit(tool);
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const read: string[] = [];
+      const poseKeys: string[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        reviewTake: async () => null,
+        readBestOfTwo: async (input: {
+          promptId: string;
+          report: { poseExpectation?: { poseKey: string } };
+        }) => {
+          read.push(input.promptId);
+          poseKeys.push(input.report.poseExpectation?.poseKey ?? '');
+          const answer = reads[read.length - 1] ?? scored(0.5);
+          if (answer instanceof Error) throw answer;
+          return answer;
+        },
+        ...extra(deps),
+      } as never);
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      const still = state.sceneTool.stills?.find(entry => entry.slotId === 'evening');
+      const takes = patches.flatMap(
+        patch =>
+          (patch as { takes?: Array<{ promptId: string; playChecks?: Record<string, unknown> }> })
+            .takes ?? []
+      );
+      return { run, state, stills, still, read, poseKeys, takes };
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+  const lines = (run: { log: Array<{ detail?: string }> } | null | undefined) =>
+    (run?.log ?? []).map(entry => entry.detail ?? '');
+
+  it('the Shot’s guide is a hard pose (the test’s premise)', async () => {
+    const { poseKeys } = await pairRun([{ kind: 'unchecked', reason: 'busy' }]);
+    const { isDayHardPose } = await import('./best-of-two');
+    assert.ok(poseKeys[0] && isDayHardPose(poseKeys[0]), poseKeys.join());
+  });
+
+  for (const autoReviewStills of [false, true]) {
+    for (const bestOfTwoHardPoses of [false, true]) {
+      for (const preview of [false, true]) {
+        const reads = bestOfTwoHardPoses && !autoReviewStills && !preview;
+        it(`Auto-review ${autoReviewStills ? 'on' : 'off'}, Best of two ${bestOfTwoHardPoses ? 'on' : 'off'}${preview ? ', a Preview' : ''}: ${reads ? 'paired' : 'one take'}`, async () => {
+          const { run, stills, read } = await pairRun(
+            [scored(0.5), scored(0.7)],
+            { autoReviewStills, bestOfTwoHardPoses, redoPoseMisses: false },
+            () => ({}),
+            tool => {
+              if (preview) Object.assign(tool.run, { tier: 'preview' });
+            }
+          );
+          assert.equal(run?.state, 'done');
+          assert.equal(read.length, reads ? 2 : 0);
+          assert.equal(stills.length, reads ? 2 : 1);
+        });
+      }
+    }
+  }
+
+  /** The page's pair of the same two takes (useDayBestOfTwo's steps), from the run's own ids. */
+  async function pagePair(first: { promptId: string; imageUrl: string }, second: { promptId: string; imageUrl: string }, scores: [number, number]) {
+    const { bestOfTwoStep } = await import('./best-of-two');
+    const { upsertDaySlotStill } = await import('./planner');
+    const landedFirst = { slotId: 'evening' as const, status: 'completed' as const, ...first };
+    const one = bestOfTwoStep({
+      enabled: true,
+      autoReview: false,
+      still: landedFirst,
+      poseKey: 'lie_side:1',
+      score: scores[0],
+      shownImage: first.imageUrl,
+    });
+    assert.equal(one.action, 'queue-second');
+    // queueSlot(target, { keepTake }) then the second landing, as day-take-run.ts writes them.
+    let stills = upsertDaySlotStill([landedFirst], {
+      slotId: 'evening',
+      promptId: second.promptId,
+      status: 'queued',
+      imageUrl: undefined,
+      previousTake: one.action === 'queue-second' ? one.keepTake : undefined,
+      bestOfTwo: undefined,
+    });
+    stills = upsertDaySlotStill(stills, {
+      slotId: 'evening',
+      promptId: second.promptId,
+      status: 'completed',
+      imageUrl: second.imageUrl,
+    });
+    const evening = (list: typeof stills) => list.find(entry => entry.slotId === 'evening')!;
+    const two = bestOfTwoStep({
+      enabled: true,
+      autoReview: false,
+      still: evening(stills),
+      poseKey: 'lie_side:1',
+      score: scores[1],
+      shownImage: second.imageUrl,
+    });
+    assert.equal(two.action, 'pick');
+    return evening(upsertDaySlotStill(stills, two.action === 'pick' ? two.patch : evening(stills)));
+  }
+  const record = (still: Record<string, unknown> | undefined) => ({
+    promptId: still?.promptId,
+    imageUrl: still?.imageUrl,
+    previousTake: still?.previousTake,
+    bestOfTwo: still?.bestOfTwo,
+  });
+
+  for (const [keep, scores] of [
+    ['second', [0.5, 0.8]],
+    ['first', [0.8, 0.5]],
+  ] as const) {
+    it(`a pair: the second take on a new seed, the ${keep} kept — the same still record the page leaves`, async () => {
+      const { run, stills, still, read, state } = await pairRun([scored(scores[0]), scored(scores[1])]);
+      assert.equal(run?.state, 'done');
+      assert.equal(stills.length, 2, 'rendered once more');
+      assert.equal(stills[1], stills[0], 'the same shot, words and all');
+      assert.equal(run?.attempts?.s1, 2, 'the second take counted');
+      const [firstId, secondId] = read;
+      const takes = state.sceneTool.scenes!.find(entry => entry.id === 's1')!.takes;
+      assert.deepEqual(takes.map(take => take.promptId), [firstId, secondId], 'both filed on the Shot');
+      const page = await pagePair(
+        { promptId: firstId!, imageUrl: takes[0]!.imageUrl },
+        { promptId: secondId!, imageUrl: takes[1]!.imageUrl },
+        [...scores]
+      );
+      assert.deepEqual(record(still as never), record(page as never));
+      assert.equal((still?.bestOfTwo as { keptScore: number })?.keptScore, Math.max(...scores));
+      assert.ok(lines(run).includes('Kitchen: Best of two: a second take for the pose (first ' + Math.round(scores[0] * 100) + '%)'));
+      assert.ok(
+        lines(run).includes(
+          `Kitchen: Best of two: kept the ${keep} take for the pose (${Math.round(Math.max(...scores) * 100)}% vs ${Math.round(Math.min(...scores) * 100)}%)`
+        ),
+        lines(run).join('\n')
+      );
+      assert.equal(state.bestOfTwo?.s1, undefined, 'the pair is over');
+      assert.equal(state.checks[firstId!]?.pose, scores[0]);
+      assert.equal(state.checks[secondId!]?.pose, scores[1]);
+    });
+  }
+
+  const pass = { verdict: 'pass', reason: 'clearly adult (95%)' };
+  /** Every take goes to the adult check: the picture check flags it (an Everyday Shot keeps its
+   *  hard-pose guide, where an adult mood's beats pick their own stance). */
+  const gated = (extra: Record<string, unknown>) => ({
+    pictureCheck: async () => ({ flag: 'adult' }),
+    ...extra,
+  });
+  const firstStays = async (
+    name: string,
+    extra: (deps: Record<string, unknown>) => Record<string, unknown>
+  ) =>
+    it(`the second take ${name}: never picked, the first stays, and What it did says so`, async () => {
+      const { run, still, read, stills } = await pairRun([scored(0.5), scored(0.9)], on, deps =>
+        gated(extra(deps))
+      );
+      assert.equal(stills.length, 2, `${read.join()}\n${lines(run).join('\n')}`);
+      assert.equal(read.length, 1, 'the second is never read');
+      assert.equal(still?.promptId, read[0]);
+      assert.equal(still?.status, 'completed');
+      assert.equal(still?.adultHold, undefined);
+      assert.equal(still?.bestOfTwo, undefined);
+      assert.equal(still?.previousTake, undefined);
+      assert.equal(
+        lines(run).filter(line => line === 'Kitchen: Best of two: the second take is waiting for its check, so the first stays').length,
+        1
+      );
+      assert.equal(run?.attempts?.s1, 2, 'not rendered again for it');
+      assert.equal(run?.outcomes?.s1, 'landed');
+    });
+  firstStays('withheld by the adult check', () => {
+    let asked = 0;
+    return {
+      adultGate: async () => {
+        asked += 1;
+        return asked === 1 ? pass : { verdict: 'requeue', reason: 'bare chest', cause: 'bare' };
+      },
+    };
+  });
+  firstStays('held (its hold couldn’t be let go)', () => {
+    let lets = 0;
+    return {
+      adultGate: async () => pass,
+      holdTake: (_take: { promptId: string }, hold: string | null) => {
+        if (hold === null && ++lets === 2) throw new Error('register unreadable');
+      },
+    };
+  });
+  firstStays('still pending (its pending hold couldn’t be written)', () => {
+    let pendings = 0;
+    return {
+      adultGate: async () => pass,
+      holdTake: (_take: { promptId: string }, hold: string | null) => {
+        if (hold === 'pending' && ++pendings === 2) throw new Error('register unreadable');
+      },
+    };
+  });
+  firstStays('its adult check couldn’t run', () => {
+    let asked = 0;
+    return {
+      adultGate: async () => {
+        asked += 1;
+        if (asked === 1) return pass;
+        throw new Error('LLM request failed (400): Failed to load model');
+      },
+    };
+  });
+
+  it('the first take not passed by the adult check never starts a pair', async () => {
+    let asked = 0;
+    const { read } = await pairRun([scored(0.5)], on, () =>
+      gated({
+        adultGate: async () => {
+          asked += 1;
+          return asked === 1 ? { verdict: 'requeue', reason: 'bare chest', cause: 'bare' } : pass;
+        },
+      })
+    );
+    // The redo with the coverage line is a first take of its own: read, and paired from there.
+    assert.equal(asked >= 2, true);
+    assert.ok(!read.includes('job-1'));
+  });
+
+  for (const [name, reads] of [
+    ['the second’s pose read failed', [scored(0.5), new Error('pose read failed')]],
+    ['the second’s vision question went unanswered', [scored(0.5), { kind: 'unchecked', reason: 'busy' }]],
+    ['DWPose went missing for the second', [scored(0.5), { kind: 'off', reason: 'DWPose is not installed' }]],
+  ] as const) {
+    it(`could-not-check is never a score (${name}): no pick, the first stays, why said once, no scores`, async () => {
+      const { run, still, read, state } = await pairRun([...reads] as never);
+      assert.equal(read.length, 2);
+      assert.equal(still?.promptId, read[0]);
+      assert.equal(still?.bestOfTwo, undefined);
+      assert.equal(still?.previousTake, undefined);
+      const said = lines(run).filter(line => line.startsWith('Kitchen: Best of two: the pose couldn’t be checked ('));
+      assert.equal(said.length, 1, lines(run).join('\n'));
+      assert.match(said[0]!, /so the first stays$/);
+      assert.equal(state.checks[read[1]!]?.pose, undefined);
+      assert.equal(state.checks[read[1]!]?.unchecked?.length, 1);
+      assert.equal(state.checks[read[1]!]?.unchecked?.[0]?.check, 'pose');
+    });
+  }
+
+  it('the first take’s read couldn’t run: no second take, why said once', async () => {
+    const { run, stills, still, read, state } = await pairRun([{ kind: 'unchecked', reason: 'busy' }]);
+    assert.equal(stills.length, 1);
+    assert.equal(read.length, 1);
+    assert.equal(still?.previousTake, undefined);
+    assert.equal(
+      lines(run).filter(line => line === 'Kitchen: Best of two: the pose couldn’t be checked (busy), so the take stays on its own').length,
+      1
+    );
+    assert.equal(state.checks[read[0]!]?.pose, undefined);
+    assert.equal(state.checks[read[0]!]?.unchecked?.[0]?.reason, 'busy');
+  });
+
+  it('the take limit with room for one: one take, and said', async () => {
+    const { run, stills } = await pairRun([scored(0.5)], on, () => ({}), tool => {
+      tool.run.maxTakes = 1;
+    });
+    assert.equal(stills.length, 1);
+    assert.ok(lines(run).includes('Kitchen: Best of two: one take, not two — the take limit has room for one'));
+  });
+
+  it('an episode run (keep-best) is left to keep-best: never paired', async () => {
+    const { read, stills } = await pairRun([scored(0.5)], on, () => ({}), tool => {
+      tool.run.auto = { keep: true, redo: 0, animate: false };
+    });
+    assert.equal(read.length, 0);
+    assert.equal(stills.length, 1);
+  });
+
+  it('the second take failed in ComfyUI: the first back on its own, said', async () => {
+    const stillJobs: string[] = [];
+    const { run, still, read } = await pairRun([scored(0.5)], on, deps => ({
+      queue: async (body: unknown, prompt: string) => {
+        const queued = await (deps.queue as (b: unknown, p: string) => Promise<{ promptId: string }>)(
+          body,
+          prompt
+        );
+        if (!/outfit try-on/i.test(prompt)) stillJobs.push(queued.promptId);
+        return queued;
+      },
+      jobStatus: async (promptId: string) => {
+        const landed = await (deps.jobStatus as (id: string) => Promise<Record<string, unknown>>)(
+          promptId
+        );
+        // The Shot's second still fails in ComfyUI.
+        return promptId === stillJobs[1]
+          ? { ...landed, status: 'error', statusMessage: 'it broke', images: [] }
+          : landed;
+      },
+    }));
+    assert.equal(read.length, 1);
+    assert.equal(still?.promptId, read[0]);
+    assert.equal(still?.status, 'completed');
+    assert.equal(still?.previousTake, undefined);
+    assert.ok(lines(run).includes('Kitchen: Best of two: the second take failed, so the first stays'));
+  });
+
+  it('the pair is remembered with the run’s state: picked up after a restart', async () => {
+    const { serverRunState } = await import('./run-loop-server');
+    const { bundle } = await harness(tool => run1(tool, on));
+    const first = { imageUrl: '/first.png', promptId: 'job-1', kind: 'best-of-two' as const, poseScore: 0.5 };
+    const restored = serverRunState(bundle as never, {
+      ...serverRunState(bundle as never)!,
+      bestOfTwo: { s1: { first, second: 'job-2' }, s2: { junk: true } },
+    });
+    assert.deepEqual(restored?.bestOfTwo, { s1: { first, second: 'job-2' } });
+  });
+});
