@@ -132,10 +132,9 @@ describe('a missing clip in the film build', { skip: !hasFfmpeg && 'no ffmpeg' }
     assert.equal(frames.indexOf(2), 144, 'C starts at the plan’s frame');
     assert.match(film.subtitlesSrt ?? '', /00:00:06,000 --> [^\n]*\nGoodbye now\./);
     assert.doesNotMatch(film.subtitlesSrt ?? '', /Middle line/);
-    // The sound's length within 0.25 s: on a busy machine the encode's sound can end up to
-    // 0.2 s short (issue #497, main's encode); the frame counts above stay exact.
+    // The sound runs the film's length, to one AAC frame (1024 samples at 48 kHz).
     const soundSec = audioSec(filmFile);
-    assert.ok(Math.abs(soundSec - 8) <= 0.25, `the sound runs the film’s length (${soundSec} s)`);
+    assert.ok(Math.abs(soundSec - 8) <= 1024 / 48000, `the sound runs the film’s length (${soundSec} s)`);
     assert.deepEqual(missingShotNotes({ stills: swapped.stills }), [
       // B's own line ("Middle line.") was only in its clip.
       "Shot 2 had no clip file, so its still plays for its planned 4 s. Its line isn't heard.",

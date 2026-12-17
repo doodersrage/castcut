@@ -214,6 +214,59 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  it('the review-set harness (#111): every filed take recorded once, as filed; a failing log never stops the run', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness();
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const recorded: Array<{ take: { promptId: string; playChecks?: unknown }; sceneId: string; scene?: string; second: boolean }> = [];
+      let checked = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => {
+          checked += 1;
+          return checked === 1
+            ? { outfitChecked: true, outfitMiss: 'a red dress', face: 0.7 }
+            : { outfitChecked: true, face: 0.8 };
+        },
+        recordReviewTake: (input: (typeof recorded)[number]) => recorded.push(input),
+      } as never);
+      assert.equal(run?.state, 'done');
+      const filed = patches.flatMap(
+        patch => (patch as { takes?: Array<{ promptId: string; playChecks?: unknown }> }).takes ?? []
+      );
+      assert.deepEqual(
+        recorded.map(entry => entry.take.promptId),
+        filed.map(take => take.promptId),
+        'one line per take, in the order filed'
+      );
+      assert.deepEqual(
+        recorded.map(entry => [entry.sceneId, entry.scene, entry.second]),
+        // The Kitchen's redo comes after the Window's first take.
+        [
+          ['s1', 'Kitchen', false],
+          ['s2', 'Window', false],
+          ['s1', 'Kitchen', false],
+        ]
+      );
+      assert.deepEqual(recorded[0]!.take.playChecks, filed[0]!.playChecks);
+      // A harness that throws never stops the run.
+      const again = await harness();
+      const rerun = await runSceneRunOnServer(again.bundle as never, serverRunState(again.bundle as never)!, {
+        ...again.deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        recordReviewTake: () => {
+          throw new Error('disk full');
+        },
+      } as never);
+      assert.equal(rerun?.state, 'done');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('OpenRouter picked (B7): What it did says the checks used the server’s LLM, once; no key kept', async () => {
     const KEY = 'sk-or-never-kept-1234';
     const original = globalThis.fetch;
@@ -540,7 +593,7 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
           return asked.length === 1
             ? {
                 verdict: 'requeue',
-                reason: 'came back as the Cast plate on white — no scene',
+                reason: 'came back as the plate on white — no scene',
                 cause: 'backdrop',
               }
             : { verdict: 'pass', reason: 'clearly adult (95%)' };
@@ -1793,6 +1846,49 @@ describe('Animate on a server run', () => {
     }
   });
 
+  it('a clip chosen without the still’s words: said once for the Shot, the clip still made (A6b)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.scenes[0]!.slot as { line?: string }).line = 'The bus leaves at noon.';
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let clips = 0;
+      let heard = 0;
+      const note =
+        'its clip engine and words were chosen without the still’s words (its Gallery entry isn’t on the server yet)';
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ face: 0.9 }),
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: promptId.startsWith('clip-')
+            ? [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }]
+            : [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        }),
+        animate: async () => {
+          clips += 1;
+          return { promptId: `clip-${clips}`, endPoseNote: '', stillWordsNote: note };
+        },
+        // The first try's words heard wrong: tried once more, the note not said again.
+        hearClip: async () => ({ wrong: ++heard === 1 }),
+        clipDrift: async () => ({ drifted: false, reasons: [] }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(clips, 2, 'tried twice');
+      const said = (run?.log ?? []).filter(entry => entry.detail === `Kitchen: ${note}`);
+      assert.equal(said.length, 1, `${clips} clip(s)\n${(run?.log ?? []).map(entry => entry.detail).join('\n')}`);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('a run that doesn’t animate, or no server Animate: no clip', async () => {
     const original = globalThis.fetch;
     const { bundle, deps } = await harness(tool => {
@@ -2119,6 +2215,52 @@ describe('animating kept takes on a server run (Short’s Animate the ticked mom
       const clipped = window.takes.find(take => take.id === 'w-1')!;
       assert.match(clipped.clipUrl ?? '', /clip-s2/);
       assert.equal(clipped.clipLine, 'abc123');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('mood plan 3b: a run-kept take made before its Shot followed the Short’s mood stays kept; the run adds a take beside it and says so', async () => {
+    const original = globalThis.fetch;
+    const { sceneShotGroups, staleParts } = await import('./take-made-from');
+    const { bundle, deps, queued } = await harness(tool => {
+      const [kitchen, window] = tool.scenes as unknown as Array<import('./scenes').SavedScene>;
+      // The Kitchen's kept take, kept by a run, was made while the Short (and so the Shot) was
+      // Suggestive; the Shot has since followed the Short to Everyday.
+      const olderMood = { ...kitchen!, dayMood: 'suggestive' as const };
+      Object.assign(kitchen!, {
+        takes: [{ id: 'k-old', promptId: 'k-old', imageUrl: '/k-old.png', at: 1, madeFrom: sceneShotGroups(olderMood) }],
+        keptTakeId: 'k-old',
+        keptBy: { takeId: 'k-old', by: 'run' },
+      });
+      Object.assign(window!, {
+        takes: [{ id: 'w-1', promptId: 'w-1', imageUrl: '/w-1.png', at: 1, madeFrom: sceneShotGroups(window!) }],
+        keptTakeId: 'w-1',
+        keptBy: { takeId: 'w-1', by: 'run' },
+      });
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: false };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      assert.equal(stills.length, 1, 'one new still: the Kitchen');
+      const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      assert.equal(kitchen.keptTakeId, 'k-old', 'the run-kept take stays kept');
+      assert.equal(kitchen.takes.length, 2, 'the new take is beside it');
+      assert.deepEqual(staleParts(kitchen.takes[0], kitchen), ['mood'], 'and it is marked');
+      assert.ok(run?.staleKept?.s1, 'What it did says so');
+      assert.ok(
+        (run?.log ?? []).some(entry => /Kitchen: its kept take stays kept/.test(entry.detail ?? '')),
+        JSON.stringify(run?.log?.map(entry => entry.detail))
+      );
     } finally {
       globalThis.fetch = original;
     }

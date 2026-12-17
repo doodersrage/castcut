@@ -760,6 +760,322 @@ test('slip and roll: a rolled cut keeps the length, a slipped clip keeps its pla
   await expect.poll(total).toBe(length);
 });
 
+// #477: the monitor lays a cut between two clips with sound out as the export cuts it (2 frames
+// off each side), and a trim saves the clip's own in / out, never those 2 frames.
+test('a sound-to-sound cut plays as the export cuts it, and a trim keeps the clip’s own frames', async ({
+  page,
+}) => {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/talk-2s.mp4', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  // The server's sound read (it can't fetch the browser's stand-in clip): both have sound.
+  const asked: string[] = [];
+  await page.route('**/api/film/clip-sound', async route => {
+    const body = route.request().postDataJSON() as { clips: Array<{ key: string; url: string }> };
+    asked.push(...body.clips.map(entry => entry.url));
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ sound: Object.fromEntries(body.clips.map(entry => [entry.key, true])) }),
+    });
+  });
+  const clipStill = (slotId: string) => ({
+    slotId,
+    status: 'completed',
+    imageUrl: thumb,
+    promptId: `jp-${slotId}`,
+    clipStatus: 'completed',
+    clipUrl: '/e2e-media/talk-2s.mp4',
+    clipPromptId: `jp-${slotId}-clip`,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      day: {
+        stillsCharacterId: CAST,
+        slots: [
+          { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
+          { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'waves' },
+          { id: 'evening', label: 'Evening', location: 'porch', sceneHints: 'sits' },
+        ],
+        stills: [
+          clipStill('morning'),
+          clipStill('afternoon'),
+          { slotId: 'evening', status: 'completed', imageUrl: thumb, promptId: 'jp-e' },
+        ],
+      },
+    },
+  });
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  const morning = page.getByTestId('cut-timeline-shot-day:morning');
+  await expect(morning).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  const total = async () =>
+    ((await page.getByTestId('cut-preview-time').textContent()) ?? '').split(' / ')[1]?.trim();
+  // 2 s + 2 s + the still's 2.5 s, less the 4 frames the clip–clip cut loses: 6 s 8 frames.
+  await expect.poll(total).toBe('00:00:06:08');
+  expect(asked).toContain('/e2e-media/talk-2s.mp4');
+
+  // Trim the morning clip's end 0.5 s sooner (Alt: no snapping). Its out point is 1.5 s, so the
+  // film is 5 s 20 frames — had the trim saved the 2 frames the join cuts, it would be 5 s 18.
+  const width = async () => (await morning.boundingBox())!.width;
+  await expect.poll(async () => Math.round(await width())).toBeGreaterThan(40);
+  const pps = ((await width()) + 2) / ((48 - 2) / 24);
+  const handle = page.getByTestId('cut-timeline-trim-end-day:morning');
+  await handle.scrollIntoViewIfNeeded();
+  const box = (await handle.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.keyboard.down('Alt');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let step = 1; step <= 6; step++) await page.mouse.move(x - (0.5 * pps * step) / 6, y);
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  await expect.poll(total, { timeout: 10_000 }).toBe('00:00:05:20');
+});
+
+// #505: with Tight lines on, a speech-span request that fails keeps nothing ("none" used to be
+// kept for every talking clip, so Tight lines never tightened them again), the clips are asked
+// again on the next build, and a clip whose file is gone isn't asked about at all.
+test('Tight lines: a failed speech-span request keeps nothing and asks again; a gone clip isn’t asked', async ({
+  page,
+}) => {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/talk-2s.mp4*', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  await page.route('**/e2e-media/gone.mp4', route => route.fulfill({ status: 404, body: '' }));
+  const asked: string[][] = [];
+  await page.route('**/api/film/speech-spans', async route => {
+    const { shots } = route.request().postDataJSON() as { shots: Array<{ url: string }> };
+    asked.push(shots.map(shot => shot.url));
+    await route.fulfill({ status: 500, json: { error: 'e2e: busy' } });
+  });
+  const kept: Array<Record<string, string>> = [];
+  await page.route('**/api/film/read-lines', async route => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as { lines?: Record<string, string> };
+      kept.push(body.lines ?? {});
+      await route.fulfill({ json: { ok: true } });
+      return;
+    }
+    await route.fallback();
+  });
+  // Tight lines finds the lines of Scene clips (the Cut's own Scenes source).
+  const scene = (id: string, name: string, clipUrl: string) => ({
+    id,
+    castId: CAST,
+    name,
+    slot: { id: 'evening', label: name, location: 'hallway', line: `${name}, hello.` },
+    takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: thumb, clipUrl, at: 1 }],
+    keptTakeId: `${id}-t`,
+    createdAt: id === 'tl-a' ? 1 : 2,
+    updatedAt: 1,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      scene: {
+        scenes: [
+          scene('tl-a', 'Morning', '/e2e-media/talk-2s.mp4'),
+          scene('tl-b', 'Noon', '/e2e-media/gone.mp4'),
+        ],
+      },
+      cut: { options: { tightLines: true } },
+    },
+  });
+  await gotoStable(page, '/cut?from=scenes');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-scenes:tl-a')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThan(0);
+  // Only the clip that is there is asked about.
+  expect(asked.flat()).toContain('/e2e-media/talk-2s.mp4');
+  expect(asked.flat()).not.toContain('/e2e-media/gone.mp4');
+  // The request failed: nothing is kept, in this browser or on the server.
+  await page.waitForTimeout(1_000);
+  const keptSpans = kept.flatMap(lines => Object.keys(lines).filter(key => key.startsWith('line-span')));
+  expect(keptSpans).toEqual([]);
+  const stored = await page.evaluate(() => window.localStorage.getItem('film-read-lines') ?? '');
+  expect(stored).not.toContain('line-span');
+  // The next build asks again.
+  const before = asked.length;
+  await page.reload();
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-scenes:tl-a')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThan(before);
+});
+
+// #491: a clip whose sound couldn't be checked, where that moves the timing, is said under the
+// monitor; once the check answers, the notice goes.
+test('a clip whose sound couldn’t be checked is said under the monitor, and goes once it is', async ({
+  page,
+}) => {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/talk-2s.mp4*', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  let answer: boolean | null = null;
+  await page.route('**/api/film/clip-sound', async route => {
+    const body = route.request().postDataJSON() as { clips: Array<{ key: string }> };
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ sound: Object.fromEntries(body.clips.map(entry => [entry.key, answer])) }),
+    });
+  });
+  const clipStill = (slotId: string) => ({
+    slotId,
+    status: 'completed',
+    imageUrl: thumb,
+    promptId: `us-${slotId}`,
+    clipStatus: 'completed',
+    clipUrl: `/e2e-media/talk-2s.mp4?${slotId}`,
+    clipPromptId: `us-${slotId}-clip`,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      day: {
+        stillsCharacterId: CAST,
+        slots: [
+          { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
+          { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'waves' },
+          { id: 'evening', label: 'Evening', location: 'porch', sceneHints: 'sits' },
+        ],
+        stills: [clipStill('morning'), clipStill('afternoon'), clipStill('evening')],
+      },
+    },
+  });
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-day:morning')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  // The check answers "unknown" for all three: their straight cuts may be cut in the film.
+  const notice = page.getByTestId('cut-preview-clip-notice');
+  await expect(notice).toHaveText(
+    "Shot 1 and 2 more couldn't have their sound checked, so the monitor keeps all their frames at their cuts. The film may be up to 4 frames shorter at each of those cuts. Reload the page to check again."
+  );
+  // Checked: they have sound — the monitor plans their cuts as the film does, and says nothing.
+  answer = true;
+  await page.reload();
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-day:morning')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  const total = async () =>
+    ((await page.getByTestId('cut-preview-time').textContent()) ?? '').split(' / ')[1]?.trim();
+  // 3 × 2 s less 4 frames at each of the two clip–clip cuts: 5 s 16 frames.
+  await expect.poll(total).toBe('00:00:05:16');
+  await expect(notice).toHaveCount(0);
+});
+
+// The read-only "no speech" count (speech-recheck review, 2026-12-17): under Tighten talking
+// shots, counts only, nothing written.
+test('Count clips marked no speech: the clips, cuts and shots, counts only', async ({ page }) => {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/*.mp4*', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  // The server: counts only; a clip's value only for an address the page asks about.
+  await page.route('**/api/film/read-lines/no-speech', route =>
+    route.fulfill({ json: { available: true, noSpeech: 2, rows: 37, cap: 20000 } })
+  );
+  const asked: string[] = [];
+  await page.route('**/api/film/read-lines', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const { keys } = route.request().postDataJSON() as { keys: string[] };
+    asked.push(...keys);
+    await route.fulfill({
+      json: {
+        lines: Object.fromEntries(
+          keys.filter(key => key === 'line-span-v4:/e2e-media/ns-a.mp4').map(key => [key, 'none'])
+        ),
+      },
+    });
+  });
+  const writes: string[] = [];
+  page.on('request', request => {
+    // A write: PUT (keeping lines). Its read (POST with keys) is a question, not a write.
+    if (request.method() === 'PUT' && request.url().includes('/api/film/read-lines')) {
+      writes.push(request.url());
+    }
+  });
+  const scene = (id: string, name: string, clipUrl: string, createdAt: number) => ({
+    id,
+    castId: CAST,
+    name,
+    slot: { id: 'evening', label: name, location: 'hallway', line: `${name}, hello.` },
+    takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: thumb, clipUrl, at: 1 }],
+    keptTakeId: `${id}-t`,
+    createdAt,
+    updatedAt: 1,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      scene: {
+        scenes: [
+          scene('ns-a', 'Morning', '/e2e-media/ns-a.mp4', 1),
+          scene('ns-b', 'Noon', '/e2e-media/ns-b.mp4', 2),
+        ],
+      },
+      cut: { options: { tightLines: true } },
+    },
+  });
+  await gotoStable(page, '/cut?from=scenes');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-scenes:ns-a')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('cut-tab-options').click();
+  await page.getByTestId('cut-options-sound').evaluate(el => {
+    (el as HTMLDetailsElement).open = true;
+  });
+  const writesBefore = writes.length;
+  asked.length = 0;
+  await page.getByTestId('cut-no-speech-count-run').click();
+  const result = page.getByTestId('cut-no-speech-count-result');
+  await expect(result).toContainText('Clips marked no speech, saved on the server: 2');
+  await expect(result).toContainText('More marked no speech only in this browser: 0');
+  await expect(result).toContainText(
+    'Cuts that use one: 1 (the current cut and saved versions, for each Cast), 1 of them with Tighten talking shots on'
+  );
+  await expect(result).toContainText('Different clips those cuts use: 1');
+  await expect(result).toContainText('Shots that use one, counted in each cut: 1 (0 pinned, 1 not pinned)');
+  await expect(result).toContainText(
+    'Lines remembered: 37 of 20,000 on the server, 0 of 4,000 in this browser. Past these, the oldest are forgotten.'
+  );
+  await expect(result).toContainText('Counts only. Nothing was changed.');
+  // It asked about its own clips' addresses only.
+  expect([...new Set(asked)].sort()).toEqual([
+    'line-span-v4:/e2e-media/ns-a.mp4',
+    'line-span-v4:/e2e-media/ns-b.mp4',
+  ]);
+  // Counting wrote nothing.
+  expect(writes.slice(writesBefore)).toEqual([]);
+});
+
 // J / K / L shuttle: L forward 1× → 2× → 4×, J the same in reverse, K stops (the speed picked
 // before comes back).
 test('shuttle: L plays faster each press, J plays in reverse, K stops', async ({ page }) => {
@@ -1682,6 +1998,10 @@ test('look and speed: the monitor shows the grade, a 2× clip halves its block, 
   await page.getByTestId('cut-options-picture').evaluate(el => {
     (el as HTMLDetailsElement).open = true;
   });
+  // Cut's colour setting is Colour (docs/glossary.md; it said Look).
+  await expect(
+    page.getByTestId('cut-options-picture').getByLabel('Colour', { exact: true })
+  ).toHaveAttribute('data-testid', 'cut-look');
   await page.getByTestId('cut-look').selectOption('mono');
   await expect.poll(spread, { timeout: 10_000 }).toBeLessThan(1.5);
   // A 2× clip: its block on the timeline is about half as wide.

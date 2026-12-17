@@ -13,6 +13,8 @@ export type ResolveQueueInputImageOptions = {
     subfolder?: string;
     type?: string;
   };
+  /** The page tool it's for (uploadComfyInputImage's `tool`). */
+  tool?: string;
 };
 
 export type ResolvedQueueInputImage = {
@@ -42,6 +44,7 @@ export async function resolveQueueInputImage(
       comfyUrl: options.comfyUrl,
       kind: options.kind,
       originalRef: options.originalRef,
+      tool: options.tool,
     });
     return {
       filename: uploaded.name,
@@ -68,6 +71,7 @@ export async function resolveQueueInputImage(
       kind: options.kind,
       originalRef: options.originalRef,
       sourceUrl: options.imageUrl,
+      tool: options.tool,
     });
     return {
       filename: uploaded.name,

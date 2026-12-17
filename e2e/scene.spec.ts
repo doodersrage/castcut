@@ -1703,7 +1703,8 @@ test('Make it a short: Day’s idea opens the writer, counted in scenes', async 
   await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('day-idea-short')).toHaveCount(0);
+  // Nothing typed yet: Write it as a script is greyed, its reason beside it (the clickable rule).
+  await expect(page.getByTestId('day-idea-short')).toHaveAttribute('aria-disabled', 'true');
   // Typed before the page settles, the text is wiped: type, open, until Script opens.
   await expect(async () => {
     if (!/\/script\?/.test(page.url())) {
@@ -5124,7 +5125,7 @@ test('Animate on MiniMax-H3: each part its own beat and length, written and kept
   expect(asked).toBe(3);
   await sheet.getByTestId('day-animate-part-beat-1').fill('She sits on the sill.');
   await sheet.getByTestId('day-animate-part-0-sec-3').click();
-  await expect(sheet.getByTestId('day-animate-part-0-sec-3')).toHaveAttribute('aria-selected', 'true');
+  await expect(sheet.getByTestId('day-animate-part-0-sec-3')).toHaveAttribute('aria-checked', 'true');
   // A part can say a line; the other stays wordless.
   await sheet.getByTestId('day-animate-part-line-1').fill('The view never gets old.');
   await expect(sheet.getByTestId('day-animate-part-tone-0')).toBeDisabled();

@@ -1,5 +1,6 @@
 'use client';
 
+import { NavLink } from '@/components/ui/clickables';
 import { useEffect } from 'react';
 import SceneRunControls from '@/components/day-planner/SceneRunControls';
 import { runScriptHref } from '@/lib/day/run-links';
@@ -42,13 +43,11 @@ export default function ShortRun({
   return (
     <div data-testid="day-short-run-here">
       {/* The same run as Script's panel (Script brief item 6): its controls here, the rest there. */}
-      <a
-        className="ui-text-link type-caption"
-        href={runScriptHref(run, vm.character?.id)}
-        data-testid="day-short-run-script"
-      >
-        The whole run on Script →
-      </a>
+      <p className="type-caption">
+        <NavLink href={runScriptHref(run, vm.character?.id)} testId="day-short-run-script">
+          The whole run on Script
+        </NavLink>
+      </p>
       <SceneRunControls
         run={run}
         scenes={page.castScenes}

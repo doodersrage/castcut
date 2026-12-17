@@ -1,7 +1,7 @@
 'use client';
 
+import { CardAction, MainButton } from '@/components/ui/clickables';
 import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
 import {
   CastVoiceAuditionButton,
   CastVoiceAuditions,
@@ -93,32 +93,28 @@ export function GivenVoicesList({
       <div className="flex flex-wrap gap-2">
         {waiting ? (
           <>
-            <Button
+            <MainButton
               size="sm"
-              variant="primary"
-              data-testid="script-autopilot-voices-start"
+
+              testId="script-autopilot-voices-start"
               onClick={onStart}
             >
               Start the run
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              data-testid="script-autopilot-voices-stop"
+            </MainButton>
+            <CardAction
+              label="Don’t render it"
+
+              testId="script-autopilot-voices-stop"
               onClick={onStop}
-            >
-              Don’t render it
-            </Button>
+            />
           </>
         ) : (
-          <Button
-            size="sm"
-            variant="ghost"
-            data-testid="script-autopilot-voices-done"
+          <CardAction
+            label="Done"
+
+            testId="script-autopilot-voices-done"
             onClick={onStop}
-          >
-            Done
-          </Button>
+          />
         )}
       </div>
     </div>

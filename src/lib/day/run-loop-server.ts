@@ -125,7 +125,7 @@ import {
   withRunStaleKept,
   type SceneRun,
 } from './scene-run';
-import { keptAsYours, keptStaleOfYours, masterCutMadeFrom } from './take-made-from';
+import { keptAsYours, keptStaleOfYours, keptStaleStays, masterCutMadeFrom } from './take-made-from';
 import {
   SCENE_TAKE_NOTE_MAX,
   keepSceneTake,
@@ -347,6 +347,18 @@ export type ServerRunDeps = ServerTakeDeps & {
     state: ServerRunState;
     bundle: RunBundle;
   }) => Promise<ServerTakeReview | null>;
+  /**
+   * The review-set harness (#111, CASTCUT_REVIEW_LOG): each take as filed or withheld, with what
+   * its marks repair found. Unset (every install's run): nothing is recorded.
+   */
+  recordReviewTake?: (input: {
+    take: RunPatchTake;
+    sceneId: string;
+    scene?: string;
+    second: boolean;
+    report?: ServerTakeReport;
+    marks?: 'pass' | 'miss' | 'could-not-check';
+  }) => void;
   /**
    * A kept take's clip queued (run-animate-server.ts runServerAnimate). Unset: the run doesn't
    * animate (the page animates the kept takes, as before).
@@ -962,6 +974,8 @@ export async function runSceneRunOnServer(
     const kept = scene?.takes.find(take => take.id === scene.keptTakeId);
     return kept ? { clipUrl: kept.clipUrl, clipPromptId: kept.clipPromptId } : null;
   };
+  // The Shots whose clip has said it was chosen without the still's words (once each, A6b).
+  const stillWordsSaid = new Set<string>();
   /** Animate a Scene's kept take on the server, as the page's run does (animate-kept.ts). */
   /**
    * A clip made of the still `card` puts on the card (its kept take, or a preview), queued and
@@ -1059,6 +1073,11 @@ export async function runSceneRunOnServer(
           queued.voiceReadNote ??
           unusedDeliveryNote(queued.deliveryUnfit, state.deliveries?.byLine, card.slot) ??
           undefined;
+      }
+      // Its engine and words chosen without the still's words: said once for the Shot (A6b).
+      if (queued.stillWordsNote && !stillWordsSaid.has(sceneId)) {
+        stillWordsSaid.add(sceneId);
+        log('animated', `${name}: ${queued.stillWordsNote}`);
       }
       // Filed in the page's Gallery as a page run's clip is (sent with its checks: clipTakesOut).
       const stillPromptId = activeStill(state)?.promptId;
@@ -2164,6 +2183,29 @@ export async function runSceneRunOnServer(
         if (marks && ('unchecked' in marks || marks.imageUrl || marks.marksMissing))
           logged(`${scene.name}: ${marks.note}`);
       }
+      // What the marks repair found, for the review-set harness: a pass leaves nothing on the take.
+      const marksState: 'pass' | 'miss' | 'could-not-check' | undefined = !marks
+        ? undefined
+        : 'unchecked' in marks
+          ? 'could-not-check'
+          : marks.marksMissing
+            ? 'miss'
+            : 'pass';
+      const recordTake = (take: RunPatchTake) => {
+        if (!deps.recordReviewTake) return;
+        try {
+          deps.recordReviewTake({
+            take,
+            sceneId,
+            scene: scene.name,
+            second,
+            ...(report ? { report } : {}),
+            ...(marksState ? { marks: marksState } : {}),
+          });
+        } catch {
+          // The harness's log never stops a run.
+        }
+      };
       let faceFinished = false;
       if (deps.finishLead && report && runOf()?.tier !== 'preview') {
         const finished = await deps.finishLead({ imageUrl, report }).catch(() => null);
@@ -2346,6 +2388,7 @@ export async function runSceneRunOnServer(
             ...queueNotesOf(report),
           };
           takeHold(promptId, heldUrls, 'withheld');
+          recordTake(withheld);
           // Never filed: off the card (and out of its Scene's takes still rendering).
           if (!second) dropWithheld(sceneId, promptId);
           return { kind: 'withheld', decision, cause, take: withheld };
@@ -2471,6 +2514,7 @@ export async function runSceneRunOnServer(
         ...(state.checks[promptId] ? { playChecks: state.checks[promptId] } : {}),
         ...(adultCheck ? { adultCheck } : {}),
       };
+      recordTake(take);
       return { kind: 'passed', take, reviewed };
     };
     const imageUrl = landed.status === 'completed' ? comfyOutputViewUrl(landed) : null;
@@ -2823,7 +2867,7 @@ export async function runSceneRunOnServer(
     }
     // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take is
     // beside it, not kept, not animated; What it did says so.
-    if (keptStaleOfYours(filedScene, state.sceneTool.scenes)) {
+    if (keptStaleStays(filedScene, state.sceneTool.scenes)) {
       const said = withRunStaleKept(
         { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } },
         filedScene,
@@ -2836,7 +2880,7 @@ export async function runSceneRunOnServer(
             at: now(),
             sceneId,
             event: 'kept',
-            detail: `${scene.name}: your kept take stays kept`,
+            detail: `${scene.name}: ${keptAsYours(filedScene) ? 'your' : 'its'} kept take stays kept`,
           }),
           sceneId,
           'landed',
