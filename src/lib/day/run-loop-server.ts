@@ -67,8 +67,10 @@ import {
 } from './best-of-two';
 import type { BestOfTwoRead } from './best-of-two-read';
 import {
+  BEST_OF_TWO_CARD_CHANGED,
   BEST_OF_TWO_SECOND_WAITING,
   bestOfTwoNotReadWhy,
+  bestOfTwoOffNote,
   serverBestOfTwoReads,
 } from './run-best-of-two-server';
 import { activeDayEvent } from './event';
@@ -1483,6 +1485,9 @@ export async function runSceneRunOnServer(
   let pairGateRedo: AdultGateCause | undefined;
   /** Takes that passed but whose hold couldn't be let go (said in What it did, counted). */
   let heldAfterPass = 0;
+  // Best of two's pose read can't run here (DWPose missing): off for the rest of the run, said
+  // once — as the page turns it off for the session.
+  let bestOfTwoOff = false;
   const takeHold = (
     promptId: string,
     urls: readonly string[],
@@ -2869,14 +2874,27 @@ export async function runSceneRunOnServer(
           ? { detail: error.message }
           : {}),
       }));
+    /** DWPose missing: Best of two off for the rest of the run, said once in What it did. */
+    const turnBestOfTwoOff = (reason: string) => {
+      bestOfTwoOff = true;
+      const note = bestOfTwoOffNote(reason);
+      const latest = runOf()!;
+      if (!(latest.planNotes ?? []).includes(note)) {
+        setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), note] });
+      }
+    };
     if (pairSecond) {
-      const still = activeStill(state);
       if (landing.held || !deps.readBestOfTwo || !report || !take.imageUrl) {
         endPair(bestOfTwoFirstStaysPatch);
         pairLine(BEST_OF_TWO_SECOND_WAITING);
+      } else if (bestOfTwoOff) {
+        // Turned off since it was queued (said once): the first stays on its own.
+        endPair(bestOfTwoFirstStaysPatch);
       } else {
         const read = await readPair();
         recordPairRead(read);
+        // The card as it is once read (it may have been picked or changed meanwhile).
+        const still = activeStill(state);
         const step =
           still && still.promptId === promptId && bestOfTwoPending(still)
             ? bestOfTwoStep({
@@ -2901,17 +2919,24 @@ export async function runSceneRunOnServer(
               ? 'Best of two: kept the first take — the second looked computer-made'
               : `Best of two: kept the ${step.keep} take for the pose (${keptPct}% vs ${otherPct}%)`
           );
+        } else if (read.kind === 'scored') {
+          // Scored, but the card isn't this pair's open second any more (picked or changed while
+          // it rendered): left as it is.
+          endPair();
+          pairLine(BEST_OF_TWO_CARD_CHANGED);
         } else {
           endPair(bestOfTwoFirstStaysPatch);
-          pairLine(
-            read.kind === 'scored'
-              ? BEST_OF_TWO_SECOND_WAITING
-              : `Best of two: the pose couldn’t be checked (${bestOfTwoNotReadWhy(read)}), so the first stays`
-          );
+          if (read.kind === 'off') turnBestOfTwoOff(read.reason);
+          else {
+            pairLine(
+              `Best of two: the pose couldn’t be checked (${bestOfTwoNotReadWhy(read)}), so the first stays`
+            );
+          }
         }
       }
     } else if (
       deps.readBestOfTwo &&
+      !bestOfTwoOff &&
       report &&
       take.imageUrl &&
       !pairTakes &&
@@ -2938,7 +2963,9 @@ export async function runSceneRunOnServer(
       });
       const tool = report.toolSettings;
       const run = runOf()!;
-      if (step.action === 'first-stays' && read.kind !== 'scored') {
+      if (read.kind === 'off') {
+        turnBestOfTwoOff(read.reason);
+      } else if (step.action === 'first-stays' && read.kind !== 'scored') {
         pairLine(
           `Best of two: the pose couldn’t be checked (${bestOfTwoNotReadWhy(read)}), so the take stays on its own`
         );

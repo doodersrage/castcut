@@ -4034,14 +4034,75 @@ describe('Best of two for hard poses on a server run (settings-parity B4)', () =
       assert.equal(still?.promptId, read[0]);
       assert.equal(still?.bestOfTwo, undefined);
       assert.equal(still?.previousTake, undefined);
-      const said = lines(run).filter(line => line.startsWith('Kitchen: Best of two: the pose couldn’t be checked ('));
+      const said = [
+        ...lines(run).filter(line =>
+          line.startsWith('Kitchen: Best of two: the pose couldn’t be checked (')
+        ),
+        ...(run?.planNotes ?? []).filter(note => note.startsWith('Best of two is off')),
+      ];
       assert.equal(said.length, 1, lines(run).join('\n'));
-      assert.match(said[0]!, /so the first stays$/);
+      assert.match(said[0]!, /so the first stays$|\(DWPose is not installed\)\.$/);
       assert.equal(state.checks[read[1]!]?.pose, undefined);
       assert.equal(state.checks[read[1]!]?.unchecked?.length, 1);
       assert.equal(state.checks[read[1]!]?.unchecked?.[0]?.check, 'pose');
     });
   }
+
+  it('the card changed while the second take rendered: left alone, said so (never “waiting for its check”)', async () => {
+    const read2: string[] = [];
+    let reads = 0;
+    const { run, still, read } = await pairRun([scored(0.5), scored(0.9)], on, () => ({
+      readBestOfTwo: async (input: {
+        promptId: string;
+        state: { sceneTool: { stills?: Array<Record<string, unknown>> } };
+      }) => {
+        reads += 1;
+        read2.push(input.promptId);
+        if (reads === 2) {
+          // Picked by hand while the second rendered: the card no longer holds the open pair.
+          const stills = input.state.sceneTool.stills ?? [];
+          input.state.sceneTool.stills = stills.map(entry =>
+            entry.slotId === 'evening' ? { ...entry, previousTake: undefined } : entry
+          );
+        }
+        return reads === 1 ? scored(0.5) : scored(0.9);
+      },
+    }));
+    assert.equal(read.length, 0, 'the stand-in above answered');
+    assert.equal(read2.length, 2);
+    assert.equal(still?.promptId, read2[1], 'the card is left as it was');
+    assert.equal(still?.bestOfTwo, undefined);
+    assert.ok(
+      lines(run).includes(
+        'Kitchen: Best of two: the card changed while the second take rendered, so the pair was left alone'
+      ),
+      lines(run).join('\n')
+    );
+    assert.ok(!lines(run).some(line => line.includes('waiting for its check')));
+  });
+
+  it('DWPose missing: Best of two off for the rest of the run, said once (two hard-pose Shots)', async () => {
+    const { run, read, stills } = await pairRun(
+      [{ kind: 'off', reason: 'DWPose is not installed' }, scored(0.5)],
+      on,
+      () => ({}),
+      tool => {
+        tool.run.items = [
+          { sceneId: 's1', include: true },
+          { sceneId: 's2', include: true },
+        ];
+        tool.scenes[1]!.slot.sceneHints = HARD;
+        tool.slots = [tool.scenes[0]!.slot];
+      }
+    );
+    assert.equal(read.length, 1, 'the second Shot is never read');
+    assert.equal(stills.length, 2, 'one take per Shot');
+    const notes = (run?.planNotes ?? []).filter(note => note.startsWith('Best of two is off'));
+    assert.deepEqual(notes, [
+      'Best of two is off for the rest of this run: the pose can’t be read (DWPose is not installed).',
+    ]);
+    assert.ok(!lines(run).some(line => line.includes('Best of two: the pose couldn’t be checked')));
+  });
 
   it('the first take’s read couldn’t run: no second take, why said once', async () => {
     const { run, stills, still, read, state } = await pairRun([{ kind: 'unchecked', reason: 'busy' }]);

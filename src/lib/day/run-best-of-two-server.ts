@@ -20,6 +20,15 @@ import type { ServerTakeReport } from './run-take-server';
 export const BEST_OF_TWO_SECOND_WAITING =
   'Best of two: the second take is waiting for its check, so the first stays';
 
+/** What it did, when the card was picked or changed while the second take rendered. */
+export const BEST_OF_TWO_CARD_CHANGED =
+  'Best of two: the card changed while the second take rendered, so the pair was left alone';
+
+/** What it did, once per run, when the pose can't be read here (DWPose missing). */
+export function bestOfTwoOffNote(reason: string): string {
+  return `Best of two is off for the rest of this run: the pose can’t be read (${reason}).`;
+}
+
 /** Does Best of two read this run take? The page's gate (best-of-two.ts bestOfTwoReadSkip). */
 export function serverBestOfTwoReads(
   report: Pick<ServerTakeReport, 'toolSettings' | 'prompt' | 'poseExpectation'>,
