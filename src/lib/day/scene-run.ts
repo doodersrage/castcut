@@ -1594,6 +1594,26 @@ export function keptTakesWithoutClip(run: SceneRun, scenes: readonly SavedScene[
 }
 
 /**
+ * The run's shots with a take to choose from and none kept, in run order: a run that never keeps
+ * ("you choose") ends with these (V5 walkthrough, 2026-12-16: the finished run had no way on to
+ * them). A shot left out of the run, gone, or with only rejected takes isn't one.
+ */
+export function runShotsToChoose(run: SceneRun, scenes: readonly SavedScene[]): string[] {
+  const byId = new Map(scenes.map(scene => [scene.id, scene]));
+  return run.items
+    .filter(item => {
+      const scene = byId.get(item.sceneId);
+      return Boolean(
+        item.include &&
+        scene &&
+        !scene.keptTakeId &&
+        scene.takes.some(take => take.review !== 'rejected')
+      );
+    })
+    .map(item => item.sceneId);
+}
+
+/**
  * A finished run made again to animate what it kept: every Scene of it, nothing rendered anew
  * (`skipKept`), each kept take animated (nextRunStep's `animate` step) — on the server, as every
  * run (its clips heard and checked there; the page's until 2026-12-03).

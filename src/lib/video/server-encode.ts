@@ -73,6 +73,7 @@ import {
 } from './subtitle-style';
 import { cuesToSrt, speechSpanFromSilence, subtitleCues, type SubtitleCue } from './cut-subtitles';
 import {
+  duckUnderLinesFilter,
   effectsFilterParts,
   heardEffects,
   normalizeAmbienceLevel,
@@ -1230,9 +1231,7 @@ export function buildFilterComplex(input: {
     if (speechCount > 0) {
       // Duck the music under the lines, then lay the lines on top.
       parts.push(`[speech]asplit=2[sp1][sp2]`);
-      parts.push(
-        `[bed][sp1]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400${input.stems ? '[ducked0]' : '[ducked]'}`
-      );
+      parts.push(duckUnderLinesFilter('bed', 'sp1', input.stems ? 'ducked0' : 'ducked'));
       // The music stem is the music as it is in the mix: ducked under the lines.
       if (input.stems) stemTap('ducked0', 'ducked', 'music', true);
       parts.push(
@@ -2880,7 +2879,7 @@ export async function encodeFilmLongFormServer(
       }
       parts.push(
         `[speech]asplit=2[sp1][sp2]`,
-        `[bed][sp1]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[ducked]`,
+        duckUnderLinesFilter('bed', 'sp1', 'ducked'),
         `[ducked][sp2]amix=inputs=2:duration=first:normalize=0[withbed]`
       );
       label = 'withbed';
