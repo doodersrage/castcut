@@ -919,6 +919,74 @@ test('Tight lines: a failed speech-span request keeps nothing and asks again; a 
   await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThan(before);
 });
 
+// #491: a clip whose sound couldn't be checked, where that moves the timing, is said under the
+// monitor; once the check answers, the notice goes.
+test('a clip whose sound couldn’t be checked is said under the monitor, and goes once it is', async ({
+  page,
+}) => {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/talk-2s.mp4*', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  let answer: boolean | null = null;
+  await page.route('**/api/film/clip-sound', async route => {
+    const body = route.request().postDataJSON() as { clips: Array<{ key: string }> };
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ sound: Object.fromEntries(body.clips.map(entry => [entry.key, answer])) }),
+    });
+  });
+  const clipStill = (slotId: string) => ({
+    slotId,
+    status: 'completed',
+    imageUrl: thumb,
+    promptId: `us-${slotId}`,
+    clipStatus: 'completed',
+    clipUrl: `/e2e-media/talk-2s.mp4?${slotId}`,
+    clipPromptId: `us-${slotId}-clip`,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      day: {
+        stillsCharacterId: CAST,
+        slots: [
+          { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
+          { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'waves' },
+          { id: 'evening', label: 'Evening', location: 'porch', sceneHints: 'sits' },
+        ],
+        stills: [clipStill('morning'), clipStill('afternoon'), clipStill('evening')],
+      },
+    },
+  });
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-day:morning')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  // The check answers "unknown" for all three: their straight cuts may be cut in the film.
+  const notice = page.getByTestId('cut-preview-clip-notice');
+  await expect(notice).toHaveText(
+    "Shot 1 and 2 more couldn't have their sound checked, so the monitor keeps all their frames at their cuts. The film may be up to 4 frames shorter at each of those cuts. Reload the page to check again."
+  );
+  // Checked: they have sound — the monitor plans their cuts as the film does, and says nothing.
+  answer = true;
+  await page.reload();
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-day:morning')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  const total = async () =>
+    ((await page.getByTestId('cut-preview-time').textContent()) ?? '').split(' / ')[1]?.trim();
+  // 3 × 2 s less 4 frames at each of the two clip–clip cuts: 5 s 16 frames.
+  await expect.poll(total).toBe('00:00:05:16');
+  await expect(notice).toHaveCount(0);
+});
+
 // J / K / L shuttle: L forward 1× → 2× → 4×, J the same in reverse, K stops (the speed picked
 // before comes back).
 test('shuttle: L plays faster each press, J plays in reverse, K stops', async ({ page }) => {

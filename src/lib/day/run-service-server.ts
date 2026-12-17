@@ -35,6 +35,8 @@ import {
 } from './run-bundle';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
+import { appendReviewLogLine, reviewLogPath } from '@/lib/checks/review-log-server';
+import type { ReviewCheckNote } from '@/lib/checks/review-set';
 import { installedModelCheckFrom, resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
 import { resolveDayVacationFaceBreakPlate } from './vacation-face-crop';
 import { serverFacePlateOps } from './face-plate-ops-server';
@@ -329,6 +331,10 @@ async function renderOnServer(
   // Whose kept pictures the run reads (kvScopeForUser: "user:<id>", or "global" with sign-in off).
   const userId = scope.startsWith('user:') ? scope.slice('user:'.length) : null;
   const io = serverPictureIo({ comfyUrl, appOrigin, userId });
+  // The review-set harness (#111): off unless CASTCUT_REVIEW_LOG names a file. What the checks
+  // saw that a take doesn't keep, by take, until its line is written.
+  const reviewLog = reviewLogPath();
+  const reviewNotes = new Map<string, ReviewCheckNote>();
   // The run's own dressed plates (the page's shared store reaches it through the patches).
   const plates = new Map<string, DayDressPlateEntry>(
     ((state as { dressPlates?: DayDressPlateEntry[] }).dressPlates ?? []).map(plate => [
@@ -662,11 +668,17 @@ async function renderOnServer(
         const finished = comfyOutputViewUrl({ images: [result.image], comfyUrl });
         return finished ? { imageUrl: finished, note: 'Face finish applied' } : null;
       },
-      checkTake: async ({ imageUrl, report, sceneId, state: now, marksDone }) => {
+      checkTake: async ({ promptId, imageUrl, report, sceneId, state: now, marksDone }) => {
         const checks = report
           ? await checkServerTake({
               imageUrl,
               report,
+              ...(reviewLog
+                ? {
+                    record: (note: ReviewCheckNote) =>
+                      reviewNotes.set(promptId, { ...reviewNotes.get(promptId), ...note }),
+                  }
+                : {}),
               ...(marksDone ? { skipMarks: true } : {}),
               // The scene's room photo or first kept shot: the same-room check (advisory).
               roomReferenceUrl: roomReferenceFor(now.sceneTool, sceneId),
@@ -680,6 +692,34 @@ async function renderOnServer(
         const dropped = stateDroppedOnRun(now.sceneTool, sceneId);
         return dropped ? { ...(checks ?? { at: Date.now() }), stateDropped: dropped } : checks;
       },
+      // The review-set harness (#111): each take as filed, to the log CASTCUT_REVIEW_LOG names.
+      ...(reviewLog
+        ? {
+            recordReviewTake: ({ take, sceneId, scene, second, report, marks }) => {
+              const note: ReviewCheckNote = {
+                ...reviewNotes.get(take.promptId),
+                ...(marks ? { marks } : {}),
+              };
+              reviewNotes.delete(take.promptId);
+              appendReviewLogLine(reviewLog, {
+                at: Date.now(),
+                runId,
+                sceneId,
+                ...(scene ? { scene } : {}),
+                ...(report?.character?.id ? { castId: report.character.id } : {}),
+                promptId: take.promptId,
+                ...(take.imageUrl ? { imageUrl: take.imageUrl } : {}),
+                ...(take.model ? { engine: take.model } : {}),
+                ...(report ? { mood: normalizeDayMood(report.toolSettings.dayMood) } : {}),
+                ...(report ? { autoReview: report.toolSettings.autoReviewStills === true } : {}),
+                ...(second ? { second: true } : {}),
+                adult: take.adultCheck?.state ?? 'none',
+                ...(take.playChecks ? { playChecks: take.playChecks } : {}),
+                ...(Object.keys(note).length ? { note } : {}),
+              });
+            },
+          }
+        : {}),
       // Auto-review (when the run's settings have it on), as the page reviews its stills.
       reviewTake: ({ imageUrl, sceneId, report, state: now }) =>
         reviewServerTake({
