@@ -8,6 +8,8 @@ export const UI_LABELS = {
   settings: 'Settings',
   /** Settings' ComfyUI tab (settings/nav.ts). */
   settingsComfyUiTab: 'ComfyUI',
+  /** That tab's engine section, in Castcut (SettingsInferenceEnginePanel). */
+  engineSection: 'Engine for Generate & Video',
   /** That tab's Models section (SettingsModelAssetsPanel). */
   modelsSection: 'Models',
   /** The Models section's download view (ModelsManager). */
@@ -16,6 +18,12 @@ export const UI_LABELS = {
   shortPage: 'Short',
   /** The Shot page in the app nav (/scene). */
   shotPage: 'Shot',
+  /** The Film page in the app nav (/play). */
+  filmPage: 'Film',
+  /** The Outfit page in the app nav (/fitting). */
+  outfitPage: 'Outfit',
+  /** The Story page in the app nav (/story). */
+  storyPage: 'Story',
   /** The Cast page in the app nav (/characters). */
   castPage: 'Cast',
   /** The Cast page's Voice section (CastVoiceSection). */
