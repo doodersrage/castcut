@@ -56,6 +56,7 @@
     "wardrobe:thumbs:comfy:all": "node --import tsx scripts/generate-wardrobe-thumbs.mjs --comfy --add all",
     "wardrobe:thumbs:comfy:curated": "node --import tsx scripts/generate-wardrobe-thumbs.mjs --comfy",
     "prompt:cli": "node scripts/qwen-prompt.mjs",
+    "test:models": "node --import tsx scripts/fetch-test-models.mts",
     "test": "node scripts/run-unit-tests.mjs && npm run compose:validate",
     "check:private-names": "node --import tsx scripts/check-private-names.mts",
     "check:docs-words": "node --import tsx scripts/check-docs-words.mts",
