@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss, insertAtClamped } from '@/lib/character/cast-loss';
 import { ChipButton, SelectInput, TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
@@ -104,13 +106,31 @@ export function CastMarksEditor({
               </option>
             ))}
           </SelectInput>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => save(saved.filter(other => other.id !== mark.id))}
+          <DangerAction
+            // Acts with Undo via loseWithUndo.
+            confirm={null}
+            onClick={() => {
+              const snapshot = structuredClone(mark);
+              const index = saved.findIndex(other => other.id === mark.id);
+              const without = saved.filter(other => other.id !== mark.id);
+              void loseWithUndo({
+                act: () => save(without),
+                undo: () =>
+                  save(
+                    insertAtClamped(without, snapshot, Math.max(0, index), (a, b) => a.id === b.id)
+                  ),
+                ...castUndoLoss({
+                  text: `Removed mark “${mark.what}”`,
+                  what: 'Remove',
+                  lost: `the mark “${mark.what}”`,
+                  confirmLabel: 'Remove',
+                  testId: 'cast-mark-remove-question',
+                }),
+              });
+            }}
           >
             Remove
-          </Button>
+          </DangerAction>
         </div>
       ))}
       {saved.length ? (

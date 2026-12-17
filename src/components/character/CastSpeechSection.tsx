@@ -2,6 +2,9 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss, insertAtClamped } from '@/lib/character/cast-loss';
 import { TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
@@ -71,18 +74,40 @@ export default function CastSpeechSection({
               <span className="text-[var(--text-primary)]">{item.word}</span>
               <span className="text-[var(--text-muted)]">→</span>
               <span className="text-[var(--text-secondary)]">{item.sayAs}</span>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  save({
+              <DangerAction
+                // Acts with Undo via loseWithUndo.
+                confirm={null}
+                onClick={() => {
+                  const snapshot = { ...item };
+                  const index = pronunciations.findIndex(other => other.word === item.word);
+                  const nextSpeech = {
                     ...speech,
                     pronunciations: pronunciations.filter(other => other.word !== item.word),
-                  })
-                }
+                  };
+                  void loseWithUndo({
+                    act: () => save(nextSpeech),
+                    undo: () =>
+                      save({
+                        ...nextSpeech,
+                        pronunciations: insertAtClamped(
+                          nextSpeech.pronunciations ?? [],
+                          snapshot,
+                          Math.max(0, index),
+                          (a, b) => a.word === b.word
+                        ),
+                      }),
+                    ...castUndoLoss({
+                      text: `Removed pronunciation for “${item.word}”`,
+                      what: 'Remove',
+                      lost: `the pronunciation for “${item.word}”`,
+                      confirmLabel: 'Remove',
+                      testId: 'cast-pronunciation-remove-question',
+                    }),
+                  });
+                }}
               >
                 Remove
-              </Button>
+              </DangerAction>
             </div>
           ))}
           {pronunciations.length < CAST_PRONUNCIATIONS_MAX ? (
@@ -140,15 +165,39 @@ export default function CastSpeechSection({
           {catchphrases.map(item => (
             <div key={item} className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-[var(--text-secondary)]">“{item}”</span>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  save({ ...speech, catchphrases: catchphrases.filter(other => other !== item) })
-                }
+              <DangerAction
+                // Acts with Undo via loseWithUndo.
+                confirm={null}
+                onClick={() => {
+                  const index = catchphrases.indexOf(item);
+                  const nextSpeech = {
+                    ...speech,
+                    catchphrases: catchphrases.filter(other => other !== item),
+                  };
+                  void loseWithUndo({
+                    act: () => save(nextSpeech),
+                    undo: () =>
+                      save({
+                        ...nextSpeech,
+                        catchphrases: insertAtClamped(
+                          nextSpeech.catchphrases ?? [],
+                          item,
+                          Math.max(0, index),
+                          (a, b) => a === b
+                        ),
+                      }),
+                    ...castUndoLoss({
+                      text: `Removed line “${item}”`,
+                      what: 'Remove',
+                      lost: `the line “${item}”`,
+                      confirmLabel: 'Remove',
+                      testId: 'cast-catchphrase-remove-question',
+                    }),
+                  });
+                }}
               >
                 Remove
-              </Button>
+              </DangerAction>
             </div>
           ))}
           {catchphrases.length < CAST_CATCHPHRASES_MAX ? (

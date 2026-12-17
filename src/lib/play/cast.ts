@@ -142,6 +142,34 @@ export function removeCharacterLookPack(
   return getCharacter(characterId);
 }
 
+/** Put a removed look pack back at `index` (clamped), unless an entry with its id is already there. */
+export function restoreCharacterLookPack(
+  characterId: string,
+  entry: CharacterLookPack,
+  index: number
+): CharacterRecord | undefined {
+  const character = getCharacter(characterId);
+  if (!character) {
+    return undefined;
+  }
+  const existing = lookPacksOf(character);
+  if (existing.some(item => item.id === entry.id)) {
+    return character;
+  }
+  const at = Math.max(0, Math.min(index, existing.length));
+  const lookPacks = [...existing.slice(0, at), entry, ...existing.slice(at)].slice(
+    0,
+    MAX_LOOK_PACKS
+  );
+  upsertCharacter({
+    ...character,
+    looks: looksOf(character),
+    lookPacks,
+    updatedAt: Date.now(),
+  });
+  return getCharacter(characterId);
+}
+
 export function characterFromRoleplaySession(
   session: RoleplayLibrarySession
 ): CharacterRecord | null {

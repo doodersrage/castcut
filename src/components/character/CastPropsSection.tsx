@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss, insertAtClamped } from '@/lib/character/cast-loss';
 import { ChipButton, TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
@@ -83,13 +85,36 @@ export default function CastPropsSection({
                 }
                 onBlur={() => commit(prop)}
               />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => save(saved.filter(other => other.id !== prop.id))}
+              <DangerAction
+                // Acts with Undo via loseWithUndo.
+                confirm={null}
+                onClick={() => {
+                  const snapshot = structuredClone(prop);
+                  const index = saved.findIndex(other => other.id === prop.id);
+                  const currentSaved = saved;
+                  void loseWithUndo({
+                    act: () => save(currentSaved.filter(other => other.id !== prop.id)),
+                    undo: () =>
+                      save(
+                        insertAtClamped(
+                          currentSaved.filter(other => other.id !== prop.id),
+                          snapshot,
+                          Math.max(0, index),
+                          (a, b) => a.id === b.id
+                        )
+                      ),
+                    ...castUndoLoss({
+                      text: `Removed prop “${prop.name}”`,
+                      what: 'Remove',
+                      lost: `the prop “${prop.name}”`,
+                      confirmLabel: 'Remove',
+                      testId: 'cast-prop-remove-question',
+                    }),
+                  });
+                }}
               >
                 Remove
-              </Button>
+              </DangerAction>
             </div>
           );
         })}

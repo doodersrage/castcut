@@ -1,6 +1,10 @@
 'use client';
 
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss } from '@/lib/character/cast-loss';
+import { restoreCharacterLookPack } from '@/lib/play/cast';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import type { useCharacterHomeOrchestration } from '@/hooks/useCharacterHomeOrchestration';
 
@@ -116,13 +120,28 @@ export default function CharacterLookPacksSection({
                 >
                   Export
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => removeCharacterLookPack(character.id, entry.id)}
+                <DangerAction
+                  // Acts with Undo via loseWithUndo.
+                  confirm={null}
+                  onClick={() => {
+                    const castId = character.id;
+                    const snapshot = structuredClone(entry);
+                    const index = savedLookPacks.findIndex(item => item.id === entry.id);
+                    void loseWithUndo({
+                      act: () => removeCharacterLookPack(castId, entry.id),
+                      undo: () => restoreCharacterLookPack(castId, snapshot, Math.max(0, index)),
+                      ...castUndoLoss({
+                        text: `Removed look pack “${entry.name}”`,
+                        what: 'Remove',
+                        lost: `the look pack “${entry.name}”`,
+                        confirmLabel: 'Remove',
+                        testId: 'cast-look-pack-remove-question',
+                      }),
+                    });
+                  }}
                 >
                   Remove
-                </Button>
+                </DangerAction>
               </div>
             </li>
           ))}

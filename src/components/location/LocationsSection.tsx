@@ -5,7 +5,10 @@ import { storyboardHtml } from '@/lib/print/print-sheets';
 import { openPrintSheet } from '@/lib/print/print-sheets-client';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss } from '@/lib/character/cast-loss';
 import { SelectInput, TextArea, TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
@@ -68,7 +71,21 @@ export default function LocationsSection({
   const setPhoto = async (location: LocationRecord, file: File | null) => {
     setPhotoError(null);
     if (!file) {
-      saveLocation({ ...location, photo: undefined });
+      const previousPhoto = location.photo;
+      if (!previousPhoto) return;
+      const snapshot = structuredClone(location);
+      void loseWithUndo({
+        act: () => saveLocation({ ...snapshot, photo: undefined }),
+        undo: () => saveLocation({ ...snapshot, photo: previousPhoto }),
+        ...castUndoLoss({
+          text: `Removed picture for ${location.name}`,
+          what: 'Remove',
+          lost: `the picture for ${location.name}`,
+          kept: 'The file stays in ComfyUI input.',
+          confirmLabel: 'Remove picture',
+          testId: 'location-photo-remove-question',
+        }),
+      });
       return;
     }
     setPhotoBusy(location.id);
@@ -218,14 +235,15 @@ export default function LocationsSection({
                   <option value="INT">Inside</option>
                   <option value="EXT">Outdoors</option>
                 </SelectInput>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-testid="location-delete"
+                <DangerAction
+                  // Asks via confirmAction in remove (refuses if any shot uses this location).
+                  confirm={null}
+                  className="ml-auto"
+                  testId="location-delete"
                   onClick={() => void remove(location)}
                 >
                   Delete
-                </Button>
+                </DangerAction>
               </div>
               <TextArea
                 rows={2}
@@ -258,14 +276,14 @@ export default function LocationsSection({
                       url={`/api/comfyui/view?${new URLSearchParams({ filename: location.photo, type: 'input' }).toString()}`}
                       testId="location-photo-arrival"
                     />
-                    <button
-                      type="button"
-                      className="ui-chip"
-                      data-testid="location-photo-remove"
+                    <DangerAction
+                      // Acts with Undo via loseWithUndo in setPhoto.
+                      confirm={null}
+                      testId="location-photo-remove"
                       onClick={() => void setPhoto(location, null)}
                     >
                       Remove picture
-                    </button>
+                    </DangerAction>
                     <button
                       type="button"
                       className="ui-chip"
