@@ -6,7 +6,12 @@
  * question about Shots with their own mood and no record of it being set by hand.
  */
 import { Button } from '@/components/ui/Button';
-import { shortFollowQuestion, type ShortFollowField } from '@/lib/day/short-mood-follow';
+import {
+  SHORT_FOLLOW_USE_LABEL,
+  shortFollowKeepLabel,
+  shortFollowQuestion,
+  type ShortFollowField,
+} from '@/lib/day/short-mood-follow';
 
 export default function ShortFollowNote({
   follow,
@@ -46,7 +51,7 @@ export default function ShortFollowNote({
               data-testid="short-follow-keep"
               onClick={() => onAnswer('keep')}
             >
-              Keep theirs
+              {shortFollowKeepLabel(follow.askCount)}
             </Button>
             <Button
               size="sm"
@@ -54,7 +59,7 @@ export default function ShortFollowNote({
               data-testid="short-follow-follow"
               onClick={() => onAnswer('follow')}
             >
-              Use the Short’s
+              {SHORT_FOLLOW_USE_LABEL}
             </Button>
           </>
         ) : (

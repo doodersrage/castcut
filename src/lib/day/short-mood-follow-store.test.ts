@@ -78,7 +78,7 @@ describe('followShortMood (3b)', () => {
     assert.equal(first?.askCount, 1);
     assert.equal(
       first?.line,
-      'The Short’s change: 1 Shot follows it, 1 Shot keeps its own (set by hand), 1 Shot has its own and no record.'
+      'The Short’s change: 1 Shot follows it, 1 Shot keeps its own (set by hand), 1 Shot keeps its own (not known who set it).'
     );
     assert.equal(stored('copy')?.dayMood, 'everyday');
     assert.equal(sceneTool().dayMood, 'everyday', 'the open Shot shows its new mood');

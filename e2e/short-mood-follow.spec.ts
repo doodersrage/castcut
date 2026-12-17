@@ -98,11 +98,13 @@ for (const where of [
     await page.getByTestId('day-rating-general').first().click();
     const line = page.getByTestId('short-follow-line');
     await expect(line).toHaveText(
-      'The Short’s change: 1 Shot follows it, 1 Shot keeps its own (set by hand), 1 Shot has its own and no record.'
+      'The Short’s change: 1 Shot follows it, 1 Shot keeps its own (set by hand), 1 Shot keeps its own (not known who set it).'
     );
     await expect(page.getByTestId('short-follow-ask')).toHaveText(
       '1 Shot has its own mood. Keep its own, or change it to the Short’s?'
     );
+    await expect(page.getByTestId('short-follow-keep')).toHaveText('Keep its own');
+    await expect(page.getByTestId('short-follow-follow')).toHaveText('Use the Short’s');
     await page.getByTestId('short-follow-keep').click();
     await expect(page.getByTestId('short-follow-ask')).toHaveCount(0);
     await expect(line).toHaveText(

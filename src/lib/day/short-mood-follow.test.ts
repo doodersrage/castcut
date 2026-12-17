@@ -10,6 +10,8 @@ import type { SavedScene } from './scenes';
 import { normalizeSavedScenes } from './scenes';
 import { shortScenesWithBoard } from './day-as-short';
 import {
+  SHORT_FOLLOW_USE_LABEL,
+  shortFollowKeepLabel,
   shortFollowQuestion,
   shortFollowChangedFields,
   shortFollowLine,
@@ -174,7 +176,7 @@ describe('a Short’s Shots follow its mood (3b)', () => {
   it('says what it did in three groups', () => {
     assert.equal(
       shortFollowLine({ followed: 9, handSet: 2, noRecord: 1 }),
-      'The Short’s change: 9 Shots follow it, 2 Shots keep their own (set by hand), 1 Shot has its own and no record.'
+      'The Short’s change: 9 Shots follow it, 2 Shots keep their own (set by hand), 1 Shot keeps its own (not known who set it).'
     );
     assert.equal(shortFollowLine({ followed: 0, handSet: 0, noRecord: 0 }), null);
   });
@@ -198,6 +200,16 @@ describe('a Short’s Shots follow its mood (3b)', () => {
     );
   });
 
+  it('the buttons: "Keep its own" for one Shot, "Keep theirs" for more; "Use the Short’s"', () => {
+    assert.equal(shortFollowKeepLabel(1), 'Keep its own');
+    assert.equal(shortFollowKeepLabel(2), 'Keep theirs');
+    assert.equal(SHORT_FOLLOW_USE_LABEL, 'Use the Short’s');
+    assert.equal(
+      shortFollowLine({ followed: 1, handSet: 1, noRecord: 2, scriptPeople: 1 }),
+      'The Short’s change: 1 Shot follows it, 1 Shot keeps its own (set by hand), 2 Shots keep their own (not known who set it), 1 Shot keeps the script’s partner.'
+    );
+  });
+
   it('the mark names the field: the mix or the partner, never the mood for another field', () => {
     const was = shot('s', { dayMood: 'intimate', intimateMix: 'mixed', partnerCharacterId: 'p-old' });
     const take = { id: 't', promptId: 't', imageUrl: '/t.png', at: 1, madeFrom: sceneShotGroups(was) };
@@ -212,6 +224,14 @@ describe('a Short’s Shots follow its mood (3b)', () => {
       mark({ partnerCharacterId: 'p-new' }, [was]),
       'Made before the partner changed'
     );
+    // Not known to be the partner alone (another Cast came in too): who is in it.
+    assert.equal(
+      mark({ partnerCharacterId: 'p-new', allowCompanions: true }, [was]),
+      'Made before who is in it changed'
+    );
+    // Each field named only if it really changed: Playful is the mood, not the mix.
+    assert.doesNotMatch(mark({ intimatePlayful: true }), /mix/);
+    assert.doesNotMatch(mark({ intimateMix: 'duo' }), /mood/);
   });
 
   it('an upgrade or a sync changes no Shot and shows no mark', () => {

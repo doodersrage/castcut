@@ -103,6 +103,7 @@ export const SHARDS = {
     'qwen-edit-encoder-inputs.spec.ts',
     'ready-to-cut.spec.ts',
     'reference-check.spec.ts',
+    'short-mood-follow.spec.ts',
     'short-options.spec.ts',
     'sticky-bars.spec.ts',
     'story-cast-bleed.spec.ts',

@@ -155,6 +155,14 @@ const FIELD_LABEL: Record<ShortFollowField, string> = {
   partnerCharacterId: 'partner',
 };
 
+/** The question's keep button: "Keep its own" for one Shot, "Keep theirs" for more. */
+export function shortFollowKeepLabel(count: number): string {
+  return count === 1 ? 'Keep its own' : 'Keep theirs';
+}
+
+/** The question's other button. */
+export const SHORT_FOLLOW_USE_LABEL = 'Use the Short’s';
+
 /**
  * The once-only question (reviewer wording 2026-12-16): "3 Shots have their own mood. Keep
  * theirs, or change them to the Short's?" — the field named as its menu names it.
@@ -239,7 +247,7 @@ const shots = (n: number) => `${n} Shot${n === 1 ? '' : 's'}`;
 /**
  * The line saying what a follow did, in three groups (reviewer decision): Shots that followed,
  * Shots that kept their own because it was set by hand, and Shots with no record (asked about, or
- * kept as they are). Null when the Short has no Shots the change reached.
+ * kept as they are: "not known who set it"). Null when the Short has no Shots the change reached.
  */
 export function shortFollowLine(counts: {
   followed: number;
@@ -252,7 +260,11 @@ export function shortFollowLine(counts: {
   const parts = [
     one(counts.followed, 'follows it', 'follow it'),
     one(counts.handSet, 'keeps its own (set by hand)', 'keep their own (set by hand)'),
-    one(counts.noRecord, 'has its own and no record', 'have their own and no record'),
+    one(
+      counts.noRecord,
+      'keeps its own (not known who set it)',
+      'keep their own (not known who set it)'
+    ),
     one(counts.scriptPeople ?? 0, 'keeps the script’s partner', 'keep the script’s partner'),
   ].filter(Boolean);
   return parts.length ? `The Short’s change: ${parts.join(', ')}.` : null;
