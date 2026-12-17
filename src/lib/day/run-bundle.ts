@@ -287,6 +287,7 @@ export function normalizeRunQueueSettings(raw: unknown): ServerQueueSettings | n
     comfyUi: raw.comfyUi as ServerQueueSettings['comfyUi'],
     workflowFiles: files as unknown as ServerQueueSettings['workflowFiles'],
     ...(Object.keys(deletedWorkflowNames).length ? { deletedWorkflowNames } : {}),
+    ...(raw.videoInitImage === true ? { videoInitImage: true } : {}),
     ...(isRec(raw.queueParams)
       ? { queueParams: raw.queueParams as NonNullable<ServerQueueSettings['queueParams']> }
       : {}),

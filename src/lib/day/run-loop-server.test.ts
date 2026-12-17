@@ -1832,6 +1832,52 @@ describe('animating kept takes on a server run (Short’s Animate the ticked mom
     }
   });
 
+  it('voice clips (B11): one Prepared line per Cast; talking clips not made counted by scene, with why', async () => {
+    const original = globalThis.fetch;
+    const kept = (id: string) => ({
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1 }],
+      keptTakeId: `${id}-t`,
+    });
+    const { bundle, deps } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, kept('s1'));
+      Object.assign(tool.scenes[1]!, kept('s2'));
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { voiceClipNotMadeText, VOICE_WORDS_UNREADABLE } = await import('@/lib/cast/voice-words');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        animate: async () => ({
+          endPoseNote: '',
+          error: voiceClipNotMadeText('Juno', VOICE_WORDS_UNREADABLE),
+          voiceClipsPrepared: [{ castId: 'mira', who: 'Mira' }],
+          voiceClipNotMade: { castId: 'juno', who: 'Juno', reason: VOICE_WORDS_UNREADABLE },
+        }),
+      } as never);
+      const notes = run?.planNotes ?? [];
+      assert.deepEqual(
+        notes.filter(line => line.startsWith('Prepared ')),
+        ['Prepared Mira’s voice clip for this run. Open Cast → Voice once to keep it.']
+      );
+      assert.deepEqual(
+        notes.filter(line => line.startsWith('Juno’s talking clips')),
+        [
+          'Juno’s talking clips weren’t made (2): the voice clip couldn’t be prepared (the clip’s words couldn’t be read). Open Cast → Voice, then make the clips again.',
+        ]
+      );
+      assert.equal(run?.outcomes?.s1, 'failed');
+      assert.equal(run?.outcomes?.s2, 'failed');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('a shot with no line that talks on every try: its clip set aside on the kept take, the still shown, on To check — and the page is sent both', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, patches } = await harness(tool => {
