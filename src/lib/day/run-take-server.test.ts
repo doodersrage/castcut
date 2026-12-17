@@ -439,6 +439,11 @@ async function takeOnFirstShot(
     bodies?: unknown[];
     /** Each send as runDayTake hands it over (its options). */
     onSend?: (prompt: string, options: unknown) => void;
+    /** The take's reference picture check, and the pictures it is asked of (C3). */
+    referenceCheck?: import('../checks/reference-note').StillReferenceCheck;
+    referenceInput?: (
+      input: import('../checks/reference-note').StillReferencesInput
+    ) => import('../checks/reference-note').StillReferencesInput;
   }
 ) {
   const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
@@ -529,6 +534,8 @@ async function takeOnFirstShot(
         images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
       }),
       ...(extra?.onSend ? { onSend: extra.onSend } : {}),
+      ...(extra?.referenceCheck ? { referenceCheck: extra.referenceCheck } : {}),
+      ...(extra?.referenceInput ? { referenceInput: extra.referenceInput } : {}),
       queue: async body => {
         extra?.bodies?.push(JSON.parse(JSON.stringify(body)));
         queued += 1;
@@ -602,6 +609,27 @@ describe('what the queue changed reaches the take (#317)', () => {
     // The take's still (the last job queued) says it, in the run and in the page's patch.
     const still = runState.sceneTool.stills?.find(entry => entry.promptId === `e2e-cutout-${queued}`);
     assert.match(String(still?.referenceNote ?? ''), /Image 4 still guided the picture/);
+  });
+
+  it('a reference picture that doesn’t fit its role: the run’s take carries the card’s note (settings-parity C3)', async () => {
+    // The face crop is forced: a stand-in take never has one to check (its 1×1 plate has no
+    // face to crop), so the take's own step is handed one; the rest is the take's own path.
+    const asked: string[] = [];
+    const { result, runState, queued } = await takeOnFirstShot({}, finishedCutout, undefined, {
+      referenceInput: input => ({ ...input, face: { filename: 'stand-in-face.png' } }),
+      referenceCheck: async input => {
+        asked.push(`${input.role}:${input.filename}`);
+        return {
+          status: 'mismatch',
+          issues: [],
+          message: 'Stand-in: this picture does not fit its role.',
+        };
+      },
+    });
+    assert.equal(result.error, null);
+    assert.ok(asked.includes('face:stand-in-face.png'), asked.join());
+    const still = runState.sceneTool.stills?.find(entry => entry.promptId === `e2e-cutout-${queued}`);
+    assert.match(String(still?.referenceNote ?? ''), /Stand-in: this picture does not fit its role\./);
   });
 
   it('nothing changed: no notes on the report', async () => {
