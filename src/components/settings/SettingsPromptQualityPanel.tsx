@@ -5,7 +5,17 @@ import RenderRealismHints from '@/components/RenderRealismHints';
 import AnatomyGuardHints from '@/components/AnatomyGuardHints';
 import { useState, useSyncExternalStore } from 'react';
 import { ChipButton } from '@/components/ui/Field';
-import { clearPoseLibrary, poseLibraryCount, subscribePoseLibrary } from '@/lib/pose/library';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { countOf } from '@/lib/app/loss-question';
+import {
+  clearPoseLibrary,
+  poseLibraryCount,
+  poseLibrarySnapshot,
+  replacePoseLibrary,
+  subscribePoseLibrary,
+  type PoseLibraryEntry,
+} from '@/lib/pose/library';
 import { POSE_IMPORT_GROUPS, POSE_IMPORT_LAYOUTS } from '@/lib/pose/import-layouts';
 import { poseLayoutLabel } from '@/lib/pose/layout-labels';
 import VramAutoThresholdNote from '@/components/settings/VramAutoThresholdNote';
@@ -124,9 +134,34 @@ function PoseLibraryControl() {
           stills or imported from photos (needs DWPose in ComfyUI).
         </span>
         {count > 0 ? (
-          <ChipButton active={false} onClick={() => clearPoseLibrary()}>
+          <DangerAction
+            // Acts with Undo via loseWithUndo.
+            confirm={null}
+            onClick={() => {
+              const raw = poseLibrarySnapshot();
+              const label = countOf(count, 'pose');
+              void loseWithUndo({
+                act: () => clearPoseLibrary(),
+                undo: () => {
+                  if (!raw) return;
+                  try {
+                    replacePoseLibrary(JSON.parse(raw) as PoseLibraryEntry[]);
+                  } catch {
+                    // ignore malformed snapshot
+                  }
+                },
+                text: `Cleared pose library (${label})`,
+                ask: {
+                  what: 'Clear',
+                  lost: [`the pose library (${label})`],
+                  confirmLabel: 'Clear library',
+                  testId: 'pose-library-clear-question',
+                },
+              });
+            }}
+          >
             Clear
-          </ChipButton>
+          </DangerAction>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">

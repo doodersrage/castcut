@@ -1,6 +1,9 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { countOf } from '@/lib/app/loss-question';
 import { useMemo, useState } from 'react';
 import {
   DEFAULT_WILDCARDS,
@@ -65,10 +68,32 @@ export default function WildcardListsEditor({
     if (!active) {
       return;
     }
+    const name = active;
+    const previousLines = structuredClone(custom[name] ?? []);
+    const previous = structuredClone(custom);
     const next = { ...custom };
-    delete next[active];
-    onChange(next);
-    setSelected(Object.keys(next).sort()[0] ?? '');
+    delete next[name];
+    const lineCount = previousLines.filter(
+      line => line.trim() && !line.trim().startsWith('#')
+    ).length;
+    const desc = lineCount > 0 ? `__${name}__ (${countOf(lineCount, 'option')})` : `__${name}__`;
+    void loseWithUndo({
+      act: () => {
+        onChange(next);
+        setSelected(Object.keys(next).sort()[0] ?? '');
+      },
+      undo: () => {
+        onChange(previous);
+        setSelected(name);
+      },
+      text: `Removed wildcard list ${desc}`,
+      ask: {
+        what: 'Remove',
+        lost: [`wildcard list ${desc}`],
+        confirmLabel: 'Remove',
+        testId: 'wildcard-list-remove-question',
+      },
+    });
   };
 
   return (
@@ -103,15 +128,15 @@ export default function WildcardListsEditor({
             )}
           </select>
         </div>
-        <Button
-          variant="outline"
-          type="button"
-          disabled={disabled || !active}
+        <DangerAction
+          // Acts with Undo via loseWithUndo in removeList.
+          confirm={null}
+          disabledReason={!active ? 'No custom list selected' : null}
+          busy={disabled && Boolean(active)}
           onClick={removeList}
-          className="rounded-lg px-3 py-2 text-sm text-[var(--text-secondary)] transition hover:border-[var(--tint-danger-border)] hover:text-[var(--tint-danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] disabled:opacity-40"
         >
           Remove
-        </Button>
+        </DangerAction>
       </div>
 
       {active ? (

@@ -1068,8 +1068,8 @@
       "design-class": 1
     },
     "src/components/settings/WildcardListsEditor.tsx": {
-      "retired": 2,
-      "no-reason": 2
+      "retired": 1,
+      "no-reason": 1
     },
     "src/components/settings/comfy-model-assets/ComfyModelAssetsDownloadQueue.tsx": {
       "no-reason": 2
@@ -1185,8 +1185,8 @@
       "no-reason": 1
     },
     "src/components/settings/panels/sections/SettingsComfyConnectionQueueAutomationSection.tsx": {
-      "raw": 2,
-      "design-class": 2
+      "raw": 1,
+      "design-class": 1
     },
     "src/components/settings/tabs/SettingsAutomationTab.tsx": {
       "raw": 2,
