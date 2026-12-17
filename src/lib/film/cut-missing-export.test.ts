@@ -9,6 +9,7 @@ import type { KeyedShot } from './cut-plan';
 import {
   BLACK_STILL_URL,
   isMissingFileReason,
+  leftOutLossSec,
   missingShotForExport,
   missingShotNotes,
   plannedShotSec,
@@ -89,5 +90,103 @@ describe('a missing shot in the film (cut-missing-export)', () => {
   it('a missing file is the delivery check’s own reason', () => {
     assert.equal(isMissingFileReason('the file is missing (not found)'), true);
     assert.equal(isMissingFileReason("doesn't look like the Cast"), false);
+  });
+});
+
+describe('Leave out: the film is shorter by the export\'s own join plan (leftOutLossSec)', () => {
+  // A 2 s, B 3 s, C 2 s clips, 24 fps; A and C have sound tracks.
+  const a: KeyedShot = { key: 'a', title: 'A', url: '/a.mp4', kind: 'clip' };
+  const b: KeyedShot = { key: 'b', title: 'B', url: '/gone.mp4', kind: 'clip', holdSec: 3, thumbUrl: '/b.png' };
+  const c: KeyedShot = { key: 'c', title: 'C', url: '/c.mp4', kind: 'clip' };
+  const facts = new Map([
+    ['a', { durationSec: 2, hasAudio: true }],
+    ['c', { durationSec: 2, hasAudio: true }],
+  ]);
+  const frames = (sec: number) => Math.round(sec * 24);
+
+  it('a missing B left out: B\'s 72 frames plus the 4 the new A–C hard cut loses', () => {
+    const sec = leftOutLossSec({
+      shots: [a, b, c],
+      leftKeys: new Set(['b']),
+      missingKeys: new Set(['b']),
+      facts,
+      crossfadeSec: 0,
+    }).sec;
+    assert.equal(frames(sec), 72 + 4);
+    assert.deepEqual(missingShotNotes({ leftOut: [{ number: 2, sec: 3 }], leftOutSec: sec }), [
+      'Shot 2 was left out, as you chose: the film is 3.2 s shorter, and the shots after it start earlier.',
+    ]);
+  });
+
+  it('silent clips: no join loses frames, so just B\'s 72', () => {
+    const silent = new Map([
+      ['a', { durationSec: 2, hasAudio: false }],
+      ['c', { durationSec: 2, hasAudio: false }],
+    ]);
+    const sec = leftOutLossSec({
+      shots: [a, b, c],
+      leftKeys: new Set(['b']),
+      missingKeys: new Set(['b']),
+      facts: silent,
+      crossfadeSec: 0,
+    }).sec;
+    assert.equal(frames(sec), 72);
+  });
+
+  it('a present B with sound: its own planned 68 frames (its two joins already cut 2 each)', () => {
+    const withB = new Map([...facts, ['b', { durationSec: 3, hasAudio: true }]]);
+    const sec = leftOutLossSec({
+      shots: [a, { ...b, url: '/b.mp4' }, c],
+      leftKeys: new Set(['b']),
+      missingKeys: new Set(),
+      facts: withB,
+      crossfadeSec: 0,
+    }).sec;
+    assert.equal(frames(sec), 68);
+  });
+
+  it('a shot whose sound could not be read: "about" B\'s own frames, and which shot', () => {
+    const unknown = new Map([
+      ['a', { durationSec: 2 }],
+      ['c', { durationSec: 2, hasAudio: true }],
+    ]);
+    const loss = leftOutLossSec({
+      shots: [a, b, c],
+      leftKeys: new Set(['b']),
+      missingKeys: new Set(['b']),
+      facts: unknown,
+      crossfadeSec: 0,
+    });
+    assert.equal(frames(loss.sec), 72);
+    assert.deepEqual(loss.unsureKeys, ['a']);
+    assert.deepEqual(
+      missingShotNotes({ leftOut: [{ number: 2, sec: 3 }], leftOutSec: loss.sec, leftOutUnsure: [1] }),
+      [
+        'Shot 2 was left out, as you chose: the film is about 72 frames shorter (could not check the sound of shot 1), and the shots after it start earlier.',
+      ]
+    );
+  });
+
+  it('unknown sound that cannot change the answer (crossfaded joins): the exact length', () => {
+    const loss = leftOutLossSec({
+      shots: [a, b, c],
+      leftKeys: new Set(['b']),
+      missingKeys: new Set(['b']),
+      facts: new Map([['a', { durationSec: 2 }], ['c', { durationSec: 2 }]]),
+      crossfadeSec: 0.5,
+    });
+    assert.deepEqual(loss.unsureKeys, []);
+    assert.equal(frames(loss.sec), 72 - 12);
+  });
+
+  it('crossfaded joins: B\'s length less one crossfade (two overlaps become one)', () => {
+    const sec = leftOutLossSec({
+      shots: [a, b, c],
+      leftKeys: new Set(['b']),
+      missingKeys: new Set(['b']),
+      facts,
+      crossfadeSec: 0.5,
+    }).sec;
+    assert.equal(frames(sec), 72 - 12);
   });
 });

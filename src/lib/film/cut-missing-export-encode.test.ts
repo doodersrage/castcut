@@ -3,7 +3,7 @@
  * "Cut anyway" failed the export, "Leave out" shifted everything after it). With "Use the still"
  * the missing shot's planned 4 s (96 frames) are its still, the next shot starts at the plan's
  * frame, its subtitle with it, and the sound runs the film's length; without a still the slot is
- * black; left out, the film is that much shorter.
+ * black; left out, the film is shorter by exactly what the note says (new joins counted).
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -83,7 +83,9 @@ describe('a missing clip in the film build', { skip: !hasFfmpeg && 'no ffmpeg' }
   it('Use the still: 96 frames of its still, C at the plan’s frame; no still: black; left out: shorter', async () => {
     const { encodeFilmPlaylistServer } = await import('../video/server-encode');
     const { previewTimeline } = await import('./cut-preview');
-    const { withMissingShotsAsStills, missingShotNotes } = await import('./cut-missing-export');
+    const { withMissingShotsAsStills, missingShotNotes, leftOutLossSec } = await import(
+      './cut-missing-export'
+    );
     const stillFile = path.join(root, 'green.png');
     run(['-f', 'lavfi', '-i', 'color=c=0x00ff00:size=640x360', '-frames:v', '1', stillFile]);
     const bedFile = path.join(root, 'bed.wav');
@@ -152,15 +154,26 @@ describe('a missing clip in the film build', { skip: !hasFfmpeg && 'no ffmpeg' }
       'Shot 2 had no clip file or still, so its planned 4 s are black.',
     ]);
 
-    // Left out, as chosen: 96 frames shorter, C straight after A, and the note says so.
+    // Left out, as chosen: the note's loss is the export's own join plan — B's 96 frames plus
+    // the 4 the new A–C hard cut loses (both clips have sound) — and the film is exactly that.
     const outFile = path.join(root, 'left-out.mp4');
     const left = await encodeFilmPlaylistServer([A, C], options);
     writeFileSync(outFile, left.buffer);
     const leftFrames = frameColours(outFile, [RED, GREEN, BLUE]);
-    // Two 2 s clips (a clip-to-clip join loses up to 4 frames today: the join-drift issue).
-    assert.ok(leftFrames.length >= 88 && leftFrames.length <= 96, `left out: ${leftFrames.length} frames`);
-    assert.deepEqual(missingShotNotes({ leftOut: [{ number: 2, sec: 4 }] }), [
-      'Shot 2 was left out, as you chose: the film is 4 s shorter, and the shots after it start earlier.',
+    const lossSec = leftOutLossSec({
+      shots: [A, B, C],
+      leftKeys: new Set(['b']),
+      missingKeys: new Set(['b']),
+      facts: new Map([
+        ['a', { durationSec: 2, hasAudio: true }],
+        ['c', { durationSec: 2, hasAudio: true }],
+      ]),
+      crossfadeSec: 0,
+    }).sec;
+    assert.equal(Math.round(lossSec * FPS), 96 + 4);
+    assert.equal(leftFrames.length, 192 - Math.round(lossSec * FPS), 'left out: the film is the note’s length shorter');
+    assert.deepEqual(missingShotNotes({ leftOut: [{ number: 2, sec: 4 }], leftOutSec: lossSec }), [
+      'Shot 2 was left out, as you chose: the film is 4.2 s shorter, and the shots after it start earlier.',
     ]);
   });
 });

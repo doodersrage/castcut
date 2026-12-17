@@ -185,6 +185,8 @@ import {
 import {
   isMissingFileReason,
   missingShotNotes,
+  leftOutLossSec,
+  type ClipFileFacts,
   plannedShotSec,
   withMissingShotsAsStills,
   type MissingShotOutcome,
@@ -2907,6 +2909,8 @@ export function useCutRoom() {
   const [assembling, setAssembling] = useState(false);
   const [checking, setChecking] = useState(false);
   const [problems, setProblems] = useState<CutShotProblem[] | null>(null);
+  /** The last delivery check's clip lengths and sound tracks (the Leave out note's join plan). */
+  const clipFactsRef = useRef<ReadonlyMap<string, ClipFileFacts>>(new Map());
   const [lastFilmEntryId, setLastFilmEntryId] = useState<string | undefined>(undefined);
   /** The last cut, for what comes next (watch it, tomorrow's Day, a Story). */
   const [cutDone, setCutDone] = useState<{
@@ -2999,7 +3003,14 @@ export function useCutRoom() {
        * frames from their still (black without one); `leftOut` were left out, as chosen — both
        * said in the export notes.
        */
-      missing?: { stillKeys?: readonly string[]; leftOut?: MissingShotOutcome[] }
+      missing?: {
+        stillKeys?: readonly string[];
+        leftOut?: MissingShotOutcome[];
+        /** How much shorter the film is, new joins counted (leftOutLossSec). */
+        leftOutSec?: number;
+        /** Shots whose sound couldn't be checked: the loss is "about". */
+        leftOutUnsure?: number[];
+      }
     ) => {
       // Muted tracks (M4 F4) are left out of the encode, and the status says so.
       const { options: cutOptions, left: mutedLeft } = withMutedTracksLeftOut(
@@ -3459,7 +3470,13 @@ export function useCutRoom() {
           missingNotes.push(...missingShotNotes({ stills: swapped.stills, black: swapped.black }));
         }
         if (missing?.leftOut?.length) {
-          missingNotes.push(...missingShotNotes({ leftOut: missing.leftOut }));
+          missingNotes.push(
+            ...missingShotNotes({
+              leftOut: missing.leftOut,
+              leftOutSec: missing.leftOutSec,
+              leftOutUnsure: missing.leftOutUnsure,
+            })
+          );
         }
         setStatus('Checking shots…');
         const assembleInput: Parameters<typeof assembleAndStampFilm>[0] = {
@@ -3806,6 +3823,7 @@ export function useCutRoom() {
         ? Boolean(slots.find(slot => slot.id === key)?.line?.trim())
         : Boolean(beatByKey.get(key)?.line?.trim());
     }).finally(() => setChecking(false));
+    clipFactsRef.current = delivery?.clipFacts ?? new Map();
     const all = mergeDeliveryProblems(found, picked, delivery?.reasons);
     if (all.length > 0) {
       setProblems(all);
@@ -3842,13 +3860,25 @@ export function useCutRoom() {
             sec: plannedShotSec(shot, clipSec ?? null),
           });
         }
+        const loss = leftOutLossSec({
+          shots: listed,
+          leftKeys: new Set(current.map(problem => problem.key)),
+          missingKeys: missing,
+          facts: clipFactsRef.current,
+          crossfadeSec: options.crossfadeSec,
+        });
         await cutNow(
           current.map(problem => problem.key),
           undefined,
           false,
           undefined,
           undefined,
-          { leftOut }
+          {
+            leftOut,
+            // The export's own join plan on the cut before and after (a new clip–clip join counted).
+            leftOutSec: loss.sec,
+            leftOutUnsure: loss.unsureKeys.map(key => listKeys.indexOf(key) + 1),
+          }
         );
       } else if (action === 'cut-anyway' || action === 'use-still') {
         await cutNow([], undefined, false, undefined, undefined, { stillKeys: missingKeys });
@@ -3858,7 +3888,7 @@ export function useCutRoom() {
       }
       return null;
     },
-    [cutNow, options.shotEdits, problems, shots, sources]
+    [cutNow, options.crossfadeSec, options.shotEdits, problems, shots, sources]
   );
 
   // The Cast's films (newest first) — re-cut, export or share them here.
