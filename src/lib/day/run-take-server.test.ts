@@ -142,12 +142,35 @@ describe('a run’s take on the server (Phase 3)', () => {
     asStored?: boolean;
     /** Checked after the take, on the run's copy of the page. */
     then?: (sceneTool: Record<string, unknown>) => void;
+    /** The bundle's settings over the base (as the page captured them). */
+    settings?: Record<string, unknown>;
     /** The bundle's play metrics (default: none learned). */
     metrics?: Record<string, unknown>;
     /** How the requests must relate to the golden file (default: equal). */
     compare?: (got: unknown, golden: unknown) => void;
   }> = [
     { name: 'lead-alone', scene: base => base },
+    // People: Mixed with companions allowed: the invented friend, drawn from the take's own seed,
+    // is the one the page invented (golden e2e: mixed-companions).
+    {
+      name: 'mixed-companions',
+      settings: { allowCompanions: true },
+      scene: base => {
+        const slot = {
+          id: 'evening',
+          label: 'Evening',
+          location: 'small kitchen',
+          sceneHints: 'laughing with a friend over coffee at the counter',
+        };
+        return {
+          ...base,
+          allowCompanions: true,
+          intimateMix: 'mixed',
+          slots: [slot],
+          scenes: base.scenes.map(entry => ({ ...entry, slot })),
+        };
+      },
+    },
     {
       // The pose cue's layouts are only tested against the drawn layout (settings-parity C1):
       // strings that are no layout add nothing — the requests stay the page's own.
@@ -387,6 +410,7 @@ describe('a run’s take on the server (Phase 3)', () => {
           allowCompanions: false,
           bestEnginePerPose: false,
           clothingGender: 'women' as const,
+          ...(variant.settings ?? {}),
         },
         pagePlate: { hasPlate: true },
         cast: cast as never,
