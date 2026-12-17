@@ -65,6 +65,31 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   subtitles, look, LUT or shot match. The cut says so when it finishes; install ffmpeg on the
   server (or set `FFMPEG_PATH`) for the full film.
 
+## What a Scene run does differently from the page
+
+A Scene run renders its takes on the server with the page's own settings, sent when the run
+starts (settings parity, 2026-12-13). A few things stay on the page:
+
+- **Kept seeds for a pose aren't reused.** The page sometimes reuses a seed you kept for a pose
+  layout. Choosing one moves a saved rotation in this browser's learned stats, and runs don't
+  change learned stats, so a run's take draws a new seed.
+- **Browser plugins' queue hooks don't run.** Runtime plugins (More tools → Plugins) can change a
+  take's prompt, negative, denoise or cfg, or stop it, when it is queued from the page. They don't
+  apply to Scene runs. Server plugins (installed under the server's data folder) run their queue
+  hooks on both.
+- **No waiting, and no installing, before a take.** The page can hold a Max-quality take until
+  ComfyUI is idle; a run queues it straight away. The page's workflow check can install a missing
+  custom node; a run doesn't install anything. A take that needs a node ComfyUI doesn't have isn't
+  queued: the run pauses and says which node is missing ("…’s take wasn’t queued: Workflow node
+  type “…” is not installed in ComfyUI…"), in the run's status and in What it did.
+- **No moving the identity picture to another host.** When the ComfyUI holding the identity
+  picture is down, the page uploads it again to a live host in the pool and tries once more. A run
+  uses one ComfyUI (below): a picture that ComfyUI has lost is put back from the app's own copy,
+  and if it can't be, the take isn't queued and the run pauses, naming the picture, in the same
+  two places.
+- **One ComfyUI per run.** On the page, a take can go to any host in the ComfyUI pool (and the
+  preferred pool host). A run sends all its takes to the one ComfyUI it renders on.
+
 ## Generation engines
 
 - **A run keeps the local LLM loaded, and ComfyUI has less room for it.** While a run
