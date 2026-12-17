@@ -509,6 +509,70 @@ test('a clip that will not load plays as its still and the preview carries on', 
   await expect(page.locator('[data-testid^="cut-timeline-shot-"]')).toHaveCount(3);
 });
 
+test('a still that will not load holds black for its length and the preview carries on', async ({
+  page,
+}) => {
+  const castId = 'e2e-missing-still';
+  const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: castId },
+    characters: {
+      version: 1,
+      characters: [{ id: castId, name: 'Ove', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      day: {
+        stillsCharacterId: castId,
+        slots: [
+          { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
+          { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'waves' },
+          { id: 'evening', label: 'Evening', location: 'bar', sceneHints: 'laughs' },
+        ],
+        stills: [
+          { slotId: 'morning', status: 'completed', imageUrl: thumb, promptId: 'ms-m' },
+          // Its still is gone: the file answers 404.
+          {
+            slotId: 'afternoon',
+            status: 'completed',
+            imageUrl: '/e2e-media/gone-still.png',
+            promptId: 'ms-a',
+          },
+          { slotId: 'evening', status: 'completed', imageUrl: thumb, promptId: 'ms-e' },
+        ],
+      },
+    },
+  });
+  await page.route('**/e2e-media/gone-still.png', route => route.fulfill({ status: 404, body: '' }));
+  await gotoStable(page, '/cut?from=day');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-shots')).toBeVisible({ timeout: 30_000 });
+  const preview = page.getByTestId('cut-preview');
+  await expect(preview.getByTestId('cut-preview-notes')).toContainText('3 shots', {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('cut-preview-clip-notice')).toHaveText(
+    "Shot 2 couldn't load its still, so its slot shows black instead. Relink the shot or re-render the still."
+  );
+  const canvas = preview.getByTestId('cut-preview-canvas');
+  const brightness = () =>
+    canvas.evaluate(element => {
+      const context = (element as HTMLCanvasElement).getContext('2d')!;
+      const { width, height } = element as HTMLCanvasElement;
+      const data = context.getImageData(width / 2 - 40, height / 2 - 40, 80, 80).data;
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) sum += data[i]! + data[i + 1]! + data[i + 2]!;
+      return sum / (data.length / 4) / 3;
+    });
+  // The first still shows; inside the missing one's slot the canvas is black; the third shows.
+  await preview.getByTestId('cut-preview-scrub').fill('1');
+  await expect.poll(brightness, { timeout: 10_000 }).toBeGreaterThan(20);
+  await preview.getByTestId('cut-preview-scrub').fill('3.75');
+  await expect.poll(brightness, { timeout: 10_000 }).toBeLessThan(5);
+  await preview.getByTestId('cut-preview-scrub').fill('6.25');
+  await expect.poll(brightness, { timeout: 10_000 }).toBeGreaterThan(20);
+});
+
 test('Animate opens a sheet with the engine and an editable direction', async ({ page }) => {
   const castId = 'e2e-animate';
   const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
