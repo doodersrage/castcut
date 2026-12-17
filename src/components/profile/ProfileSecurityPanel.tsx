@@ -11,6 +11,7 @@ import {
 } from '@/lib/app/keyboard-shortcuts-store';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { userAgentLabel } from '@/lib/user/agent-label';
+import McpTokensSection from '@/components/settings/panels/McpTokensSection';
 
 type ApiKeyRow = {
   id: string;
@@ -134,6 +135,8 @@ export default function ProfileSecurityPanel() {
           ))}
         </ul>
       </ToolSection>
+
+      <McpTokensSection />
 
       <ToolSection title="Active sessions">
         {sessions.length > 1 ? (

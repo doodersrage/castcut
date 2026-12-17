@@ -22,6 +22,7 @@ import UserScheduledCampaignSection from '@/components/settings/UserScheduledCam
 import WebhookSettingsPanel from '@/components/settings/panels/WebhookSettingsPanel';
 import AvoidedTokensPanel from '@/components/settings/panels/AvoidedTokensPanel';
 import ScheduledBatchPanel from '@/components/settings/panels/ScheduledBatchPanel';
+import McpTokensSection from '@/components/settings/panels/McpTokensSection';
 import { APP_HAS_PLAY } from '@/lib/app/profile';
 
 export type SettingsAutomationTabProps = {
@@ -241,6 +242,8 @@ export default function SettingsAutomationTab({
           </ol>
         )}
       </ToolSection>
+
+      <McpTokensSection onlyWhenAuthOff />
 
       {APP_HAS_PLAY ? null : (
         <ScheduledBatchPanel
