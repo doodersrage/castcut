@@ -18,6 +18,7 @@ import { parseScript } from '../script/parse';
 import { normalizeFallbackTally, type LlmFallbackTally } from '../llm/fallback-tally';
 import { episodeAnimates, normalizeEpisodeRunAuto, type EpisodeRunAuto } from './episode-run';
 import { normalizeRunOutOfMemory, type RunOutOfMemory } from './run-oom';
+import { normalizeRunFreeVram, type RunFreeVram } from './run-free-vram';
 import {
   isFinalEngineChoice,
   isRunTier,
@@ -191,6 +192,12 @@ export type SceneRun = {
    * none.
    */
   outOfMemory?: RunOutOfMemory;
+  /**
+   * Settings → Free VRAM after Max on a server run (audit B9): how often it freed ComfyUI after a
+   * Max take or clip, and how often it skipped and why (run-free-vram.ts) — said in What it did.
+   * Absent before 2026-12-16 and when the setting never came up.
+   */
+  freeVram?: RunFreeVram;
   /**
    * Shots where the run kept a take but yours is kept (Scene revision design, step 4, the user's
    * rule 2026-12-07): you kept another by hand during the run — yours wins — or rejected or took
@@ -659,6 +666,19 @@ export function runRecheckDoneLine(run: Pick<SceneRun, 'recheck'> | null | undef
   return [head, waits].filter(Boolean).join(' ');
 }
 
+/**
+ * Said next to Resume on a paused server run, always (settings-parity C8): Resume picks up the
+ * run as the server saved it, so Shot and setting changes made while paused aren't read until
+ * the run is started again.
+ */
+export const RUN_PAUSED_CHANGES_LINE =
+  'Changes made while paused apply when you start the run again.';
+
+/** {@link RUN_PAUSED_CHANGES_LINE} for a paused server run; empty otherwise. */
+export function runPausedChangesLine(run: Pick<SceneRun, 'state' | 'onServer'>): string {
+  return run.state === 'paused' && run.onServer === true ? RUN_PAUSED_CHANGES_LINE : '';
+}
+
 export const RUN_DEFAULT_MAX_TAKES = 8;
 export const RUN_DEFAULT_MAX_MINUTES = 30;
 /**
@@ -987,6 +1007,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
       : {}),
     ...(normalizeRunOutOfMemory(run.outOfMemory)
       ? { outOfMemory: normalizeRunOutOfMemory(run.outOfMemory)! }
+      : {}),
+    ...(normalizeRunFreeVram(run.freeVram)
+      ? { freeVram: normalizeRunFreeVram(run.freeVram)! }
       : {}),
     ...countsField('keptByHand', run.keptByHand, value =>
       typeof value === 'string' && value.trim() ? value.trim().slice(0, 160) : null
@@ -1578,6 +1601,26 @@ export function keptTakesWithoutClip(run: SceneRun, scenes: readonly SavedScene[
     const scene = byId.get(item.sceneId);
     return Boolean(scene && !scene.slot.placeOnly && keptClipNeeded(scene, scenes));
   }).length;
+}
+
+/**
+ * The run's shots with a take to choose from and none kept, in run order: a run that never keeps
+ * ("you choose") ends with these (V5 walkthrough, 2026-12-16: the finished run had no way on to
+ * them). A shot left out of the run, gone, or with only rejected takes isn't one.
+ */
+export function runShotsToChoose(run: SceneRun, scenes: readonly SavedScene[]): string[] {
+  const byId = new Map(scenes.map(scene => [scene.id, scene]));
+  return run.items
+    .filter(item => {
+      const scene = byId.get(item.sceneId);
+      return Boolean(
+        item.include &&
+        scene &&
+        !scene.keptTakeId &&
+        scene.takes.some(take => take.review !== 'rejected')
+      );
+    })
+    .map(item => item.sceneId);
 }
 
 /**
