@@ -416,6 +416,15 @@ export default function CutMonitor({
           <span className={`${loaded ? '' : 'ml-auto '}flex items-center gap-1`}>{extra}</span>
         ) : null}
       </div>
+      {loaded?.clipNotice ? (
+        <p
+          className="type-caption col-span-full min-w-0 text-[var(--tint-warning-text)]"
+          role="status"
+          data-testid="cut-preview-clip-notice"
+        >
+          {loaded.clipNotice}
+        </p>
+      ) : null}
       {raiseNote ? (
         <p
           className="type-caption col-span-full min-w-0 text-[var(--tint-warning-text)]"

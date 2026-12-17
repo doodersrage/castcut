@@ -659,6 +659,19 @@ export function runRecheckDoneLine(run: Pick<SceneRun, 'recheck'> | null | undef
   return [head, waits].filter(Boolean).join(' ');
 }
 
+/**
+ * Said next to Resume on a paused server run, always (settings-parity C8): Resume picks up the
+ * run as the server saved it, so Shot and setting changes made while paused aren't read until
+ * the run is started again.
+ */
+export const RUN_PAUSED_CHANGES_LINE =
+  'Changes made while paused apply when you start the run again.';
+
+/** {@link RUN_PAUSED_CHANGES_LINE} for a paused server run; empty otherwise. */
+export function runPausedChangesLine(run: Pick<SceneRun, 'state' | 'onServer'>): string {
+  return run.state === 'paused' && run.onServer === true ? RUN_PAUSED_CHANGES_LINE : '';
+}
+
 export const RUN_DEFAULT_MAX_TAKES = 8;
 export const RUN_DEFAULT_MAX_MINUTES = 30;
 /**

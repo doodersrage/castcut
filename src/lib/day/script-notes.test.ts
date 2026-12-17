@@ -74,6 +74,31 @@ describe('script notes', () => {
     const acts = sceneOf(['INT. CAFE - NIGHT', '', 'The café glows. Lena wipes the counter.', '', 'ROB', 'Late.', '']);
     assert.deepEqual(scriptNotes({ scriptId: 's', scene: acts }), []);
   });
+
+  it('someone finding or handling something is doing something (V5 walkthrough, #479)', () => {
+    const key = sceneOf([
+      'INT. STUDY - NIGHT',
+      '',
+      'Juno Pell finds an old brass key in a drawer.',
+      '',
+      'JUNO',
+      'There you are.',
+      '',
+    ]);
+    assert.deepEqual(scriptNotes({ scriptId: 's', scene: key }), []);
+    for (const line of [
+      'Rob searches the shelves.',
+      'Lena unlocks the back door.',
+      'He climbs the ladder.',
+      'She hides the letter under a cushion.',
+      'Rob checks the oven.',
+      'Lena fixes the hinge.',
+      'He ties his apron.',
+    ]) {
+      const scene = sceneOf(['INT. CAFE - DAY', '', line, '', 'ROB', 'Late.', '']);
+      assert.deepEqual(scriptNotes({ scriptId: 's', scene }), [], line);
+    }
+  });
 });
 
 
