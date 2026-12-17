@@ -39,6 +39,7 @@ import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './pla
 import { reviewServerTake } from './run-review-server';
 import { runLlmOptions, runServerAnimate } from './run-animate-server';
 import { freeVramAfterMaxSteps } from './run-free-vram-server';
+import { readComfyVramOnServer } from '../queue/comfy-vram-server';
 import { prepareRunDeliveries, runDeliveryAsks } from './run-deliveries-server';
 import { carriedStateDropped } from './story-carry';
 import type { SavedScene } from './scenes';
@@ -345,6 +346,10 @@ async function renderOnServer(
     await freeAfterMax.seen(status, promptId);
     return status;
   };
+  // The VRAM guard's card reading (audit B1), for takes and clips: the card of the ComfyUI this
+  // run renders on, as the page's guard reads it through /api/health. Without it a Max take was
+  // never lowered on a full card on runs. Only the run's own address is read.
+  const readVram = () => readComfyVramOnServer(comfyUrl);
   let leaseLost = false;
   const renew = setInterval(() => {
     const claim = claimRunLease(scope, runId, SERVER_RUN_HOLDER);
@@ -367,6 +372,7 @@ async function renderOnServer(
       status: jobStatus,
       queue: freeAfterMax.queue,
       freeVramCounts: freeAfterMax.counts,
+      readVram,
       requeueLost: (promptId, sceneId) => requeueLostJob(promptId, { runId, sceneId }),
       // Kept for the job watcher: what it re-queues needs the job on its list; a landed job's
       // status answers for it once ComfyUI forgets it.
@@ -511,6 +517,7 @@ async function renderOnServer(
             inventory,
             queue: freeAfterMax.queue,
             status: jobStatus,
+            readVram,
             catalog: catalog as never,
             dressPlateStore: {
               all: () => [...plates.values()],

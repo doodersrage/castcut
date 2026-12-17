@@ -25,6 +25,7 @@ import {
   withH3VoiceLine,
   deliveryLabel,
   h3RefModelReady,
+  h3ConversationSpeakers,
 } from '../engine/h3-renderer';
 import {
   convertImage21WorkflowToFibo2,
@@ -2213,7 +2214,7 @@ export function injectPromptsWithFallbacks(
         const voiceSound = readsClipSound || !voiceSample ? conversationClip : undefined;
         const refModel = h3RefModelReady(nodeTypes);
         // Two people talking (M11 T21): the line in the lead's voice, the reply in the partner's.
-        const speakers = input.params?.videoConversation?.split('|').map(noun => noun.trim());
+        const speakers = h3ConversationSpeakers(input.params?.videoConversation);
         const conversation =
           speakers?.length === 2 && input.params?.videoSpeech === 'on' && refModel
             ? withH3Conversation(converted.workflow, {
