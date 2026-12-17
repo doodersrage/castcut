@@ -182,6 +182,14 @@ import {
   CLIP_LINE_END_PAUSE_SEC,
   quietTalkingClips,
 } from '@/lib/film/cut-plan';
+import {
+  isMissingFileReason,
+  missingShotNotes,
+  plannedShotSec,
+  withMissingShotsAsStills,
+  type MissingShotOutcome,
+} from '@/lib/film/cut-missing-export';
+import type { CutProblemsAction } from '@/components/CutProblemsDialog';
 import { renderNarrationLine, renderSpokenLine } from '@/lib/film/narration-client';
 import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { loadWideStills, rememberWideStill } from '@/lib/film/wide-stills';
@@ -2985,7 +2993,13 @@ export function useCutRoom() {
       /** The options for this render only (a queued profile); the cut keeps its own. */
       over?: FilmCutOptionsValue,
       /** Line it up in the render queue (on the server) under this name, instead of cutting now. */
-      queueAs?: string
+      queueAs?: string,
+      /**
+       * Shots whose file is missing (cut-missing-export.ts): `stillKeys` render their planned
+       * frames from their still (black without one); `leftOut` were left out, as chosen — both
+       * said in the export notes.
+       */
+      missing?: { stillKeys?: readonly string[]; leftOut?: MissingShotOutcome[] }
     ) => {
       // Muted tracks (M4 F4) are left out of the encode, and the status says so.
       const { options: cutOptions, left: mutedLeft } = withMutedTracksLeftOut(
@@ -3020,6 +3034,7 @@ export function useCutRoom() {
         );
         return;
       }
+      const missingNotes: string[] = [];
       // The film keeps the media it is rendered with: a re-cut brings the same shots back.
       const inFilm = new Set(picked.map(shot => shot.key));
       const now = stateRef.current.options;
@@ -3431,6 +3446,21 @@ export function useCutRoom() {
                   name,
                 })
             : [];
+        // A missing shot renders its planned frames from its still (or black), so the shots after
+        // it keep their place, their subtitles and their music; the notes say so.
+        if (missing?.stillKeys?.length) {
+          const listKeys = applyCutShotEdits(shots, cutOptions.shotEdits).map(shot => shot.key);
+          const swapped = withMissingShotsAsStills(
+            picked,
+            new Set(missing.stillKeys),
+            key => listKeys.indexOf(key) + 1
+          );
+          picked.splice(0, picked.length, ...swapped.shots);
+          missingNotes.push(...missingShotNotes({ stills: swapped.stills, black: swapped.black }));
+        }
+        if (missing?.leftOut?.length) {
+          missingNotes.push(...missingShotNotes({ leftOut: missing.leftOut }));
+        }
         setStatus('Checking shots…');
         const assembleInput: Parameters<typeof assembleAndStampFilm>[0] = {
           source: cutRoomRecipeSource(sources),
@@ -3608,15 +3638,16 @@ export function useCutRoom() {
         ]
           .map(note => ` · ${note}`)
           .join('');
+        const missingTail = missingNotes.length ? ` ${missingNotes.join(' ')}` : '';
         // Not kept with a Cast chosen says why, not "pick a Cast" (M6 D16).
         setStatus(
           cast && result.persisted
-            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${notes}) and started the download.`
+            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${notes}) and started the download.${missingTail}`
             : !cast
-              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — pick a Cast lead on Short or Story to keep films on the Cast.`
+              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — pick a Cast lead on Short or Story to keep films on the Cast.${missingTail}`
               : result.reason === 'too-large'
-                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — too large to keep on ${cast.name}; keep the downloaded file.`
-                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.`
+                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — too large to keep on ${cast.name}; keep the downloaded file.${missingTail}`
+                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.${missingTail}`
         );
         markOnboardingFirstPlayCampaign();
         // The first-cut burst is the guide's ("Guide me through the steps", guide-me.ts).
@@ -3786,18 +3817,48 @@ export function useCutRoom() {
 
   /** The check's answer. Redo sends you to the shots' page (its Retry flagged redoes them). */
   const resolveProblems = useCallback(
-    async (action: 'retry' | 'leave-out' | 'cut-anyway' | 'cancel'): Promise<string | null> => {
+    async (action: CutProblemsAction): Promise<string | null> => {
       const current = problems ?? [];
       setProblems(null);
-      if (action === 'leave-out') await cutNow(current.map(problem => problem.key));
-      else if (action === 'cut-anyway') await cutNow();
-      else if (action === 'retry') {
+      // Shots whose file is gone: "Use the still" and "Cut anyway" render them from their still.
+      const missingKeys = current
+        .filter(problem => problem.reasons.some(isMissingFileReason))
+        .map(problem => problem.key);
+      if (action === 'leave-out') {
+        // Their planned length, for the note: a still's hold, a clip's planned piece.
+        const listed = applyCutShotEdits(shots, options.shotEdits);
+        const listKeys = listed.map(shot => shot.key);
+        const missing = new Set(missingKeys);
+        const leftOut: MissingShotOutcome[] = [];
+        for (const problem of current) {
+          const shot = listed.find(entry => entry.key === problem.key);
+          if (!shot) continue;
+          const clipSec =
+            shot.kind === 'clip' && !missing.has(shot.key)
+              ? await probeMediaDurationSec(shot.url, 'video').catch(() => null)
+              : null;
+          leftOut.push({
+            number: listKeys.indexOf(shot.key) + 1,
+            sec: plannedShotSec(shot, clipSec ?? null),
+          });
+        }
+        await cutNow(
+          current.map(problem => problem.key),
+          undefined,
+          false,
+          undefined,
+          undefined,
+          { leftOut }
+        );
+      } else if (action === 'cut-anyway' || action === 'use-still') {
+        await cutNow([], undefined, false, undefined, undefined, { stillKeys: missingKeys });
+      } else if (action === 'retry') {
         const first = current[0] ? splitCutRoomKey(current[0].key).source : sources[0];
         return CUT_SOURCES.find(entry => entry.id === first)?.href ?? '/day';
       }
       return null;
     },
-    [cutNow, problems, sources]
+    [cutNow, options.shotEdits, problems, shots, sources]
   );
 
   // The Cast's films (newest first) — re-cut, export or share them here.
