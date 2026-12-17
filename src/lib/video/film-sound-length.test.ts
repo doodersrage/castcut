@@ -7,7 +7,7 @@
  * AAC frame (1024 samples) of the picture.
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -56,6 +56,40 @@ function clip(name: string, colour: string): string {
   ]);
   return dataUrl(file, 'video/mp4');
 }
+
+describe('the music ducked under the lines', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
+  // The lines arriving late (read at real speed), the music at once: the old single
+  // sidechaincompress ended when the music did and came out up to 0.4 s short.
+  it('runs to the end of both inputs when one arrives late', async () => {
+    const { duckUnderLinesFilter } = await import('./cut-sound');
+    const tone = (name: string, frequency: number) => {
+      const file = path.join(root, `${name}.wav`);
+      run(['-f', 'lavfi', '-i', `sine=frequency=${frequency}:sample_rate=48000:duration=3`, '-ac', '2', file]);
+      return file;
+    };
+    const bed = tone('duck-bed', 220);
+    const side = tone('duck-side', 440);
+    const stereo = 'aformat=sample_fmts=fltp:channel_layouts=stereo';
+    const args = [
+      '-hide_banner', '-v', 'error', '-i', bed, '-readrate', '1', '-i', side,
+      '-filter_complex', `[0:a]${stereo}[bed];[1:a]${stereo}[side];${duckUnderLinesFilter('bed', 'side', 'out')}`,
+      '-map', '[out]', '-f', 's16le', '-ac', '2', '-',
+    ];
+    // Four at once (each takes the side's 3 s): how far the music gets ahead varies run to run.
+    const samples = await Promise.all(
+      Array.from(
+        { length: 4 },
+        () =>
+          new Promise<number>((resolve, reject) =>
+            execFile('ffmpeg', args, { encoding: 'buffer', maxBuffer: 1 << 26 }, (error, out) =>
+              error ? reject(error) : resolve(out.length / 4)
+            )
+          )
+      )
+    );
+    assert.deepEqual(samples, [144000, 144000, 144000, 144000], 'every sample of the 3 s, none dropped');
+  });
+});
 
 describe('the film’s sound length', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
   it('runs the picture’s length with music under the lines, six encodes at once', async () => {
