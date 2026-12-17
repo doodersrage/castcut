@@ -1942,6 +1942,7 @@ describe("gallery handoff", () => {
       parseGalleryPickTarget,
       galleryHandoffHomePath,
       galleryPickActionLabel,
+      galleryPickPurposeLabel,
     } = await import("../gallery/handoff");
     assert.equal(galleryPickPath("roleplay"), "/gallery?pickFor=roleplay");
     assert.equal(
@@ -1958,6 +1959,10 @@ describe("gallery handoff", () => {
     assert.equal(galleryPickActionLabel("video"), "Use for Video");
     assert.equal(galleryPickActionLabel("fitting"), "Use for Outfit");
     assert.equal(galleryPickActionLabel("moodboard"), "Use for Look");
+    // docs/glossary.md: the Cast's base picture is the plate (was look plate / Cast look plate).
+    assert.equal(galleryPickActionLabel("cast"), "Use as plate");
+    assert.equal(galleryPickPurposeLabel("cast"), "Plate");
+    assert.equal(galleryPickPurposeLabel("fitting"), "Plate for Outfit");
   });
 });
 

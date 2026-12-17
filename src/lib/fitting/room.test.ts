@@ -276,7 +276,7 @@ describe('fitting compare lightbox', () => {
         hasPlate: false,
         hasGarmentSource: true,
       }),
-      'Add a look plate (upload, Gallery, or Extract look) before Queue try-on.'
+      'Add a plate (upload, Gallery, or Extract look) before Queue try-on.'
     );
     assert.equal(
       fittingQueueBlockReason({

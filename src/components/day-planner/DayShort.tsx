@@ -1,5 +1,6 @@
 'use client';
 
+import { NavLink, StepButton } from '@/components/ui/clickables';
 import ActionMenu, { ACTION_MENU_ITEM_CLASS } from '@/components/ui/ActionMenu';
 import { useId, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
@@ -310,7 +311,8 @@ function DayShortOptions({ short, busy }: { short: DayShortView; busy?: boolean 
       label="Short options"
       testId="day-short-options"
       panelTestId="day-short-options-panel"
-      summaryClassName="ui-btn-ghost ui-btn-sm type-caption max-md:!min-h-11"
+      // The same grey-bordered look as Advanced ▾ (a ▾ opener is line 3, a step).
+      summaryClassName="ui-btn-secondary ui-btn-sm max-md:!min-h-11"
       panelClassName="max-md:min-w-[16rem]"
     >
       <div role="group" aria-labelledby={goTo} className="flex flex-col gap-0.5">
@@ -423,9 +425,9 @@ function AnimaticReview({ short }: { short: DayShortView }) {
     <div className="space-y-1.5" data-testid="day-short-animatic">
       <p className="type-caption">
         Its stills are kept.{' '}
-        <a className="ui-text-link" href={watch} data-testid="day-short-animatic-watch">
-          Watch the animatic →
-        </a>{' '}
+        <NavLink href={watch} testId="day-short-animatic-watch">
+          Watch the animatic
+        </NavLink>{' '}
         <span className="text-[var(--text-muted)]">
           (Cut, its lines read over the stills) before any clip is made.
         </span>
@@ -455,16 +457,15 @@ function AnimaticReview({ short }: { short: DayShortView }) {
             ) : null}
           </label>
         ))}
-        <Button
+        <StepButton
           size="sm"
-          variant="secondary"
-          disabled={review.chosen === 0}
-          data-testid="day-short-animate-go"
+          disabledReason={review.chosen === 0 ? 'Tick a moment to animate.' : null}
+          testId="day-short-animate-go"
           title="Animate the ticked moments on the server (this page can be closed); the unticked stay stills. Cut cuts the short again when they're done."
           onClick={review.animate}
         >
           Animate {review.chosen} shot{review.chosen === 1 ? '' : 's'}
-        </Button>
+        </StepButton>
       </div>
     </div>
   );
@@ -657,17 +658,16 @@ export function DayShortPanel({
                     : 'it renders with the Shot page open.'
                 }`}{' '}
           {progress.state !== 'done' && progress.state !== 'cancelled' ? (
-            <a
-              className="ui-text-link"
+            <NavLink
               href={
                 short.link
                   ? `/script?${new URLSearchParams({ script: short.link.scriptId }).toString()}#run`
                   : short.scenePath()
               }
-              data-testid="day-short-run-open"
+              testId="day-short-run-open"
             >
-              The run on Script →
-            </a>
+              The run on Script
+            </NavLink>
           ) : null}
         </p>
       ) : null}

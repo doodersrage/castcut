@@ -80,6 +80,11 @@ export type ServerAnimateResult = DayAnimateResult & {
   voiceClipsPrepared?: Array<{ castId: string; who: string }>;
   /** No talking clip: the speaker's voice clip couldn't be prepared (B11; voice-words.ts). */
   voiceClipNotMade?: { castId: string; who: string; reason: string };
+  /**
+   * Its engine and words were chosen without the still's words, and why (the still's prompt
+   * wasn't found: run-still-words-server.ts). What it did says it once for the Shot.
+   */
+  stillWordsNote?: string;
 };
 
 /** The queue settings a clip's Gallery entry keeps (as the page's queue stores them). */

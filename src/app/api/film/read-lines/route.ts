@@ -5,8 +5,7 @@
  * Without server storage, nothing is found and nothing is kept (`{ lines: {} }`, `{ kept: 0 }`).
  */
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
-import { resolveRequestUser } from '@/lib/auth/access';
-import { isAuthEnabled } from '@/lib/auth/store';
+import { readLinesOwnerOf } from '@/lib/auth/request-owner';
 import { keepServerLines, readServerLines } from '@/lib/sqlite/read-lines';
 
 export const runtime = 'nodejs';
@@ -15,12 +14,8 @@ export const runtime = 'nodejs';
 const KEYS_MAX = 5000;
 const BODY_MAX = 8 * 1024 * 1024;
 
-function ownerOf(request: Request): { owner: string | null } | Response {
-  if (!isAuthEnabled()) return { owner: null };
-  const user = resolveRequestUser(request);
-  if (!user?.enabled) return apiError('Authentication required.', 401);
-  return { owner: user.id };
-}
+/** The owner rule shared with /api/film/read-lines/no-speech (auth/request-owner.ts). */
+const ownerOf = readLinesOwnerOf;
 
 async function bodyOf(request: Request): Promise<Record<string, unknown> | Response> {
   const text = await request.text().catch(() => '');

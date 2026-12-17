@@ -757,6 +757,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         });
         const poseFile = poseBuild.file;
         const uploaded = await resolveQueueInputImage({
+          tool: 'roleplay',
           file: poseFile,
           filename: poseFile.name,
           model: shared.model,
