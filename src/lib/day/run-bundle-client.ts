@@ -3,6 +3,7 @@
  * a take never waits for them, and without server storage they go nowhere.
  */
 import { deletedWorkflowNamesFor } from '../comfyui/runtime-for-model';
+import { videoInitImageConfigured } from '../workflow/system-workflow-runtime';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import { loadComfyWorkflowFiles } from '@/lib/comfyui/workflow-files';
 import { loadModelSamplerMemory } from '@/lib/history/sampler-memory';
@@ -27,6 +28,8 @@ export function captureRunQueueSettings(): ServerQueueSettings {
     comfyUi: loadComfyUiSettings(),
     workflowFiles,
     ...(Object.keys(deletedWorkflowNames).length ? { deletedWorkflowNames } : {}),
+    // The Video tool's init image, as the page's pack pick reads it (settings-parity audit B6).
+    ...(videoInitImageConfigured() ? { videoInitImage: true } : {}),
     queueParams: loadQueueParamsSettings(),
     samplerMemory: loadModelSamplerMemory(),
   };
