@@ -797,10 +797,10 @@ test('Animate opens a sheet with the engine and an editable direction', async ({
   await resetQuestion.getByTestId('confirm-dialog-confirm').click();
   await expect(direction).toHaveValue('pours coffee by the window');
   // Length: the default is picked; a longer pick shows the render-time note.
-  await expect(sheet.getByTestId('day-animate-length-0')).toHaveAttribute('aria-selected', 'true');
+  await expect(sheet.getByTestId('day-animate-length-0')).toHaveAttribute('aria-checked', 'true');
   await expect(sheet.getByTestId('day-animate-length-0')).toContainText('(default)');
   await sheet.getByTestId('day-animate-length-4').click();
-  await expect(sheet.getByTestId('day-animate-length-4')).toHaveAttribute('aria-selected', 'true');
+  await expect(sheet.getByTestId('day-animate-length-4')).toHaveAttribute('aria-checked', 'true');
   await expect(sheet.getByTestId('day-animate-length')).toContainText('take longer to render');
   await expect(sheet.getByTestId('day-animate-prompt')).toContainText('8s clip');
   // Camera (2026-11-05): picked by sight on the still; the move takes the locked camera's place.

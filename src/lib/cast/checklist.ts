@@ -77,8 +77,8 @@ export function castChecklist(facts: CastChecklistFacts): CastChecklist {
         ? facts.platePrepared
           ? 'ready · prepared'
           : 'ready'
-        : 'add a look plate',
-      action: facts.plateReady ? 'Look plate' : 'Add plate',
+        : 'add a plate',
+      action: facts.plateReady ? UI_LABELS.plate : 'Add plate',
       target: { kind: 'tab', tab: 'overview' },
     },
     {
