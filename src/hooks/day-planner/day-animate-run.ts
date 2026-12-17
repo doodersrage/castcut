@@ -177,6 +177,12 @@ export type DayAnimateResult = {
    * page's notice and in a run's What it did; unset when it was read, or no read was tried.
    */
   voiceReadNote?: string;
+  /**
+   * A talking clip that can't take a written delivery (issue #281): LTX-2.5 ('ltx') or two people
+   * talking ('conversation'). A server run says so when it wrote one for the line before the run
+   * (run-deliveries-server.ts unusedDeliveryNote); unset otherwise, or with a tone set by hand.
+   */
+  deliveryUnfit?: 'ltx' | 'conversation';
 };
 
 /**
@@ -442,6 +448,16 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
           // Sent as the label, it wasn't unused.
           ...(readDelivery && !lineDelivery ? { delivery: readDelivery } : {}),
         })
+      : undefined;
+  // A delivery is only ever taken by one speaker on MiniMax-H3 (the read, or the label above):
+  // an LTX-2.5 talking clip and two people talking never take one (issue #281).
+  const deliveryUnfit: DayAnimateResult['deliveryUnfit'] =
+    speaking && !slot.lineTone && !lineSounds(spokenLine)
+      ? isLtx25Model(videoModel)
+        ? 'ltx'
+        : conversation
+          ? 'conversation'
+          : undefined
       : undefined;
   // A reaction shot (no line): it reacts out loud without words — a laugh — on MiniMax-H3.
   const reactor = !speaking && isH3Model(videoModel) ? slotReactor(slot) : null;
@@ -727,6 +743,7 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
     ...(voiceMissed && typeof promptId === 'string' && promptId
       ? { voiceReadNote: voiceMissed }
       : {}),
+    ...(deliveryUnfit && typeof promptId === 'string' && promptId ? { deliveryUnfit } : {}),
     ...(dialogue ? { dialogue } : {}),
     ...(options?.chain && promptId
       ? {

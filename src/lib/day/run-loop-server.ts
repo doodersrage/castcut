@@ -34,7 +34,7 @@ import { normalizeRunRecheckQueue, recheckEntryOf, type RunRecheckQueue } from '
 import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import { normalizeDaySlotStills, upsertDaySlotStill } from './planner';
 import type { RunBundle } from './run-bundle';
-import { runDeliveriesNote, type RunDeliveries } from './run-deliveries-server';
+import { runDeliveriesNote, unusedDeliveryNote, type RunDeliveries } from './run-deliveries-server';
 import {
   runServerTake,
   runTakeState,
@@ -1002,7 +1002,14 @@ export async function runSceneRunOnServer(
         return failed('not-queued', queued.error);
       }
       const clipPromptId = queued.promptId;
-      if (said) said.voiceNote = queued.voiceReadNote;
+      // Not in the kept voice (voiceReadNote), or a delivery written for a clip that can't take
+      // one (issue #281): said in What it did.
+      if (said) {
+        said.voiceNote =
+          queued.voiceReadNote ??
+          unusedDeliveryNote(queued.deliveryUnfit, state.deliveries?.byLine, card.slot) ??
+          undefined;
+      }
       // Filed in the page's Gallery as a page run's clip is (sent with its checks: clipTakesOut).
       const stillPromptId = activeStill(state)?.promptId;
       const clipTake = (status: 'completed' | 'error', extra: Partial<RunPatchTake> = {}) => {
