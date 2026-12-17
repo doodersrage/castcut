@@ -1070,20 +1070,80 @@ async function h3ReferencePictures(
 
 type Graph = Record<string, { class_type?: string; inputs?: Record<string, unknown> }>;
 
-async function readHistoryGraph(
+/**
+ * The first clip's graph from ComfyUI's history, to replay its engine for the parts (#389). A
+ * graph ComfyUI no longer has (`/history` answers 404, or has no entry or graph for the id — after
+ * a restart, its history lives in memory) is `missing`, with why: the parts fall back to LTX-2.5,
+ * said. A history that can't be read (a network error, a timeout, another status) throws with
+ * why: guessing the engine then would render the wrong one, quietly.
+ */
+export async function readFirstClipGraph(
   baseUrl: string,
   promptId: string | undefined
-): Promise<Graph | null> {
-  if (!promptId?.trim()) return null;
-  try {
-    const response = await fetch(`${baseUrl}/history/${encodeURIComponent(promptId.trim())}`);
-    if (!response.ok) return null;
-    const body = (await response.json()) as Record<string, { prompt?: unknown[] }>;
-    const graph = body[promptId.trim()]?.prompt?.[2];
-    return graph && typeof graph === 'object' ? (graph as never) : null;
-  } catch {
-    return null;
+): Promise<{ graph: Graph; missing?: undefined } | { graph: null; missing: string }> {
+  const id = promptId?.trim();
+  if (!id) {
+    return { graph: null, missing: 'the first clip has no ComfyUI job to read its graph from' };
   }
+  const gone = {
+    graph: null,
+    missing: 'ComfyUI no longer has the first clip’s graph (it may have restarted since)',
+  } as const;
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}/history/${encodeURIComponent(id)}`, {
+      signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
+    });
+  } catch (error) {
+    throw new Error(firstClipGraphUnreadable(unreachableWhy(error)));
+  }
+  if (response.status === 404) return gone;
+  if (!response.ok) {
+    throw new Error(firstClipGraphUnreadable(`it answered HTTP ${response.status}`));
+  }
+  let body: Record<string, { prompt?: unknown[] }>;
+  try {
+    body = (await response.json()) as typeof body;
+  } catch (error) {
+    throw new Error(
+      firstClipGraphUnreadable(
+        isTimedOut(error) ? 'it didn’t answer in time' : 'its answer wasn’t readable'
+      )
+    );
+  }
+  const graph = body?.[id]?.prompt?.[2];
+  return graph && typeof graph === 'object' ? { graph: graph as Graph } : gone;
+}
+
+const isTimedOut = (error: unknown) =>
+  error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+
+/** Why ComfyUI couldn't be read, in plain words (as nodeLookupFailure says it): never the raw error. */
+const unreachableWhy = (error: unknown) =>
+  isTimedOut(error) ? 'it didn’t answer in time' : 'it couldn’t be reached';
+
+const firstClipGraphUnreadable = (why: string) =>
+  `Couldn’t read the first clip’s graph from ComfyUI (${why}), so nothing was made. Try again when ComfyUI answers.`;
+
+/** Said when the parts fall back to LTX-2.5 because the first clip's graph is missing (#389). */
+export function extendEngineFallbackLine(missing: string): string {
+  return `The added parts were made with LTX-2.5, not the first clip’s engine: ${missing}.`;
+}
+
+/**
+ * The parts' engine from the first clip's graph (its H3 reference graph replayed as the
+ * first/last-frame one it was made from), and the fallback line when the graph is missing.
+ */
+export async function firstClipEngine(baseUrl: string, promptId: string | undefined) {
+  const read = await readFirstClipGraph(baseUrl, promptId);
+  const raw = read.graph;
+  const history = raw ? ((h3ReplaySource(raw) as Graph | null) ?? raw) : null;
+  return {
+    raw,
+    history,
+    engine: partEngine(history),
+    ...(read.missing ? { engineFallback: extendEngineFallbackLine(read.missing) } : {}),
+  };
 }
 
 /**
@@ -1640,6 +1700,8 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
   beats: string[];
   partSec: number;
   engine: ClipExtendEngine;
+  /** The parts fall back to LTX-2.5: the first clip's graph is missing (#389), said. */
+  engineFallback?: string;
   people?: number;
 }> {
   const ffmpeg = await resolveFfmpegBinary();
@@ -1661,9 +1723,10 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
       width: original.width & ~1,
       height: original.height & ~1,
     });
-    const raw = await readHistoryGraph(comfyBaseUrl(input.comfyUrl), input.clipPromptId);
-    const history = raw ? ((h3ReplaySource(raw) as Graph | null) ?? raw) : null;
-    const engine = partEngine(history);
+    const { engine, engineFallback } = await firstClipEngine(
+      comfyBaseUrl(input.comfyUrl),
+      input.clipPromptId
+    );
     const { total, partSec } = partCount(input, clip.frames / 24, engine, clip.frames / 24);
     if (!total) throw new Error('This clip is already that long.');
     const end = path.join(/* turbopackIgnore: true */ dir, 'end.png');
@@ -1673,6 +1736,7 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
       total,
       partSec,
       engine,
+      ...(engineFallback ? { engineFallback } : {}),
       beats: await resolveBeats({ ...input, beats: [] }, total, shot),
       ...(shot.people ? { people: shot.people } : {}),
     };
@@ -1685,15 +1749,20 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
 
 /**
  * A job as the journal keeps it (sqlite/server-jobs.ts): its stored shape, without the live
- * answer's linesHeardWrong and linesUnheard (#240) or the restore counts (#373), so no stored job
+ * answer's linesHeardWrong and linesUnheard (#240), engineFallback (#389) and the restore counts
+ * (#373), so no stored job
  * record gains a field.
  */
 export function storedExtendJob(
   job: ClipExtendJob
-): Omit<ClipExtendJob, 'linesHeardWrong' | 'linesUnheard' | keyof ExtendRestoreReport> {
+): Omit<
+  ClipExtendJob,
+  'linesHeardWrong' | 'linesUnheard' | 'engineFallback' | keyof ExtendRestoreReport
+> {
   const {
     linesHeardWrong: _heard,
     linesUnheard: _unheard,
+    engineFallback: _engine,
     restoreSkipped: _restore,
     restoreSkippedParts: _restoreParts,
     restoreJoins: _restoreJoins,
@@ -1722,6 +1791,7 @@ export function extendJobNotice(job: ClipExtendJob): {
       title: 'Your longer clip is ready — check what it says',
       body: [
         extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard),
+        job.engineFallback?.trim() ?? '',
         extendDoneNoticeBody(job),
         extendRestoreSkippedNote(job),
       ]
@@ -1730,9 +1800,16 @@ export function extendJobNotice(job: ClipExtendJob): {
       tone: 'danger',
     };
   }
-  // The Cast's pictures it was made without (2026-12-09), said here too: the page that started
-  // it may be closed. And a start frame left unrestored, with why (#373).
-  const body = [extendDoneNoticeBody(job), extendRestoreSkippedNote(job)].filter(Boolean).join(' ');
+  // The Cast's pictures it was made without (2026-12-09), and the engine it fell back to (#389),
+  // said here too: the page that started it may be closed. And a start frame left unrestored,
+  // with why (#373).
+  const body = [
+    job.engineFallback?.trim() ?? '',
+    extendDoneNoticeBody(job),
+    extendRestoreSkippedNote(job),
+  ]
+    .filter(Boolean)
+    .join(' ');
   return {
     title: 'Your longer clip is ready',
     ...(body ? { body } : {}),
@@ -1791,13 +1868,20 @@ export async function extendClip(
   referenceModelMissing?: boolean;
   linesHeardWrong?: string[];
   linesUnheard?: string[];
+  engineFallback?: string;
   restoreSkipped?: ExtendRestoreSkip;
   restoreSkippedParts?: number;
   restoreJoins?: number;
 }> {
+  const baseUrl = comfyBaseUrl(input.comfyUrl);
+  // The parts' engine first (#389): a history that can't be read fails the job before anything is
+  // made; a missing graph falls back to LTX-2.5, said in the job, its notice and What it did.
+  const { raw, history, engine, engineFallback } = await firstClipEngine(
+    baseUrl,
+    input.clipPromptId
+  );
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
-  const baseUrl = comfyBaseUrl(input.comfyUrl);
   const { fetchFilmShotBytes } = await import('../video/shot-fetch');
   const fetched = await fetchFilmShotBytes({
     url: input.clipUrl,
@@ -1818,10 +1902,7 @@ export async function extendClip(
     await grabFrame(ffmpeg, at('piece0.mp4'), 0, at('reference.png'));
     const referenceDetail = await detailTarget(at('reference.png'));
     // A clip on H3's reference model (a kept voice, two people talking) is replayed as the
-    // first/last-frame graph it was made from (h3ReplaySource).
-    const raw = await readHistoryGraph(baseUrl, input.clipPromptId);
-    const history = raw ? ((h3ReplaySource(raw) as Graph | null) ?? raw) : null;
-    const engine = partEngine(history);
+    // first/last-frame graph it was made from (h3ReplaySource; read above, firstClipEngine).
     const wan = engine === 'wan' ? history : null;
     const h3 = engine === 'h3' ? history : null;
     // H3 parts on the reference model, with the Cast's pictures (M11), when this ComfyUI has it.
@@ -2592,6 +2673,7 @@ export async function extendClip(
       ...(keyframeMisses.length ? { keyframeMisses } : {}),
       ...(linesHeardWrong.length ? { linesHeardWrong } : {}),
       ...(linesUnheard.length ? { linesUnheard } : {}),
+      ...(engineFallback ? { engineFallback } : {}),
       ...(keyframeUnchecked.length
         ? {
             keyframeUnchecked,

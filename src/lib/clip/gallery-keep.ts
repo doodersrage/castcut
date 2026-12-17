@@ -93,6 +93,8 @@ export async function keepClipInGallery(input: {
   sourceEntryId?: string;
   /** Checks the clip already carries (a longer clip's failed keyframe, M12 T3). */
   checks?: Omit<GalleryPlayChecks, 'at'>;
+  /** What it did that its maker should know (the entry's queueNotes: a fallback engine, #389). */
+  queueNotes?: string[];
   /** The address it was made from, when the source has no id here (its mark is inherited). */
   sourceUrl?: string;
   fetchImpl?: typeof fetch;
@@ -131,6 +133,7 @@ export async function keepClipInGallery(input: {
       sourceImageUrl: persisted.originalUrl,
       userTags: [CLIP_KEEP_TAG[input.kind]],
       ...(input.checks ? { playChecks: { ...input.checks, at: Date.now() } } : {}),
+      ...(input.queueNotes?.length ? { queueNotes: [...input.queueNotes] } : {}),
     });
     return { url: persisted.originalUrl, entryId: id, promptId: `${input.kind}-${id}` };
   } catch {

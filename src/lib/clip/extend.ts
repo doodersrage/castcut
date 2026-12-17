@@ -1286,6 +1286,12 @@ export type ClipExtendJob = {
    */
   linesUnheard?: string[];
   /**
+   * The parts fell back to LTX-2.5 because the first clip's graph is missing from ComfyUI's
+   * history (#389): "The added parts were made with LTX-2.5, …". Said in the notice,
+   * a toast and the kept clip's Gallery notes. Live answer only: never journaled (storedExtendJob).
+   */
+  engineFallback?: string;
+  /**
    * Why a part's start frame went on without its detail restored (#373): SeedVR2 not installed,
    * ComfyUI couldn't be checked for it, or the restore failed. Once per job, the first reason. Live
    * answer only: never journaled (storedExtendJob), so no stored job changes shape.
