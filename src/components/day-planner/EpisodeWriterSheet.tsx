@@ -1,5 +1,11 @@
 'use client';
 
+import { confirmLoss } from '@/components/ui/confirm-loss';
+import {
+  forgetWriterEditsQuestion,
+  newOutlineQuestion,
+  takeOutSceneQuestion,
+} from '@/lib/day/short-loss-questions';
 import { useEffect, useRef, useState } from 'react';
 import ScriptBibleFields from '@/components/day-planner/ScriptBibleFields';
 import {
@@ -150,7 +156,9 @@ export default function EpisodeWriterSheet({
   const [yourEdits, setYourEdits] = useState(() =>
     normalizeWriterEdits(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).writerEdits)
   );
-  const forgetEdits = () => {
+  const forgetEdits = async () => {
+    const question = forgetWriterEditsQuestion(yourEdits.length);
+    if (question && !(await confirmLoss(question))) return;
     saveToolSettings('scene', { writerEdits: [] });
     setYourEdits([]);
   };
@@ -547,7 +555,7 @@ export default function EpisodeWriterSheet({
                   variant="ghost"
                   disabled={busy !== null}
                   data-testid="episode-forget-edits"
-                  onClick={forgetEdits}
+                  onClick={() => void forgetEdits()}
                 >
                   Forget them
                 </Button>
@@ -570,7 +578,11 @@ export default function EpisodeWriterSheet({
             variant={outline ? 'ghost' : 'primary'}
             disabled={busy !== null || !premise.trim()}
             data-testid="episode-write-outline"
-            onClick={() => void writeOutline()}
+            onClick={async () => {
+              const question = outline ? newOutlineQuestion(written.length) : null;
+              if (question && !(await confirmLoss(question))) return;
+              void writeOutline();
+            }}
           >
             {outline ? 'Write a new outline' : 'Write the outline'}
           </Button>
@@ -634,11 +646,17 @@ export default function EpisodeWriterSheet({
                       variant="ghost"
                       disabled={busy !== null || outline.scenes.length <= 2}
                       aria-label={`Take out scene ${index + 1}`}
-                      onClick={() => {
-                        setOutline({
-                          ...outline,
-                          scenes: outline.scenes.filter((_, i) => i !== index),
-                        });
+                      onClick={async () => {
+                        const question = takeOutSceneQuestion(index, scene.heading, written.length);
+                        if (!(await confirmLoss(question))) return;
+                        setOutline(current =>
+                          current
+                            ? {
+                                ...current,
+                                scenes: current.scenes.filter((_, i) => i !== index),
+                              }
+                            : current
+                        );
                         setWritten(list => list.slice(0, index));
                       }}
                     >

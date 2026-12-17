@@ -143,7 +143,10 @@ export default function SideSheet({
             {children}
           </div>
           {footer ? (
-            <div className="shrink-0 border-t border-[var(--border-subtle)] px-4 py-3">
+            <div
+              className="shrink-0 border-t border-[var(--border-subtle)] px-4 py-3"
+              data-testid={testId ? `${testId}-footer` : undefined}
+            >
               {footer}
             </div>
           ) : null}

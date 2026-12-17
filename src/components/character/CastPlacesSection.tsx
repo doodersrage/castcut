@@ -11,7 +11,7 @@ import {
   normalizeCastPlaces,
   PLACE_PHOTO_ROOMS,
   placePhotoKey,
-  resolveCastPlace,
+  castPlaceNote,
   saveCastPlace,
   saveCastPlacePhoto,
   WORK_DESIGNS,
@@ -19,6 +19,7 @@ import {
 } from '@/lib/cast/places';
 import type { CharacterRecord } from '@/lib/character/os';
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
+import { useLocations } from '@/components/location/useLocations';
 
 const KINDS: Array<{ kind: CastPlaceKind; title: string; rooms: string }> = [
   {
@@ -41,6 +42,9 @@ export default function CastPlacesSection({
   onUpdated?: (character: CharacterRecord) => void;
 }) {
   const places = normalizeCastPlaces(character.places) ?? {};
+  // What each place is shows her own Location first (Cast item 4); the choices below still edit
+  // the Cast record (the editor moves to her Location with the import).
+  const locations = useLocations();
   const [drafts, setDrafts] = useState<Partial<Record<CastPlaceKind, string>>>({});
   const save = (kind: CastPlaceKind, choice: Parameters<typeof saveCastPlace>[2]) => {
     const next = saveCastPlace(character.id, kind, choice);
@@ -82,7 +86,6 @@ export default function CastPlacesSection({
             choice && 'design' in choice ? choice.design : choice ? null : fallback.id;
           const own = Boolean(choice && 'custom' in choice);
           const off = Boolean(choice && 'off' in choice);
-          const resolved = resolveCastPlace(character, kind);
           const draft = drafts[kind] ?? (choice && 'custom' in choice ? choice.custom : '');
           return (
             <div key={kind} className="space-y-2" data-testid={`cast-place-${kind}`}>
@@ -137,9 +140,7 @@ export default function CastPlacesSection({
                 className="type-caption text-[var(--text-muted)]"
                 data-testid={`cast-place-${kind}-note`}
               >
-                {resolved
-                  ? `${resolved.style.charAt(0).toUpperCase()}${resolved.style.slice(1)}. Used for: ${rooms}.`
-                  : 'Off — each still in these rooms is made up on its own.'}
+                {castPlaceNote(character, kind, rooms, locations)}
               </p>
             </div>
           );
