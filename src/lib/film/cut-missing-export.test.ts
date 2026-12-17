@@ -12,6 +12,7 @@ import {
   leftOutLossSec,
   missingShotForExport,
   missingShotNotes,
+  missingStillsThatFail,
   plannedShotSec,
   withMissingShotsAsStills,
 } from './cut-missing-export';
@@ -61,7 +62,8 @@ describe('a missing shot in the film (cut-missing-export)', () => {
     assert.equal(out.shots[0], A);
     assert.equal(out.shots[2], C);
     assert.equal(out.shots[1]!.kind, 'still');
-    assert.deepEqual(out.stills, [{ number: 2, sec: 4 }]);
+    // B's line has a voice-over over it, so nothing goes unheard.
+    assert.deepEqual(out.stills, [{ number: 2, sec: 4, kind: 'clip' }]);
     assert.deepEqual(out.black, []);
   });
 
@@ -85,6 +87,129 @@ describe('a missing shot in the film (cut-missing-export)', () => {
     assert.deepEqual(missingShotNotes({ leftOut: [{ number: 12, sec: 4 }] }), [
       'Shot 12 was left out, as you chose: the film is 4 s shorter, and the shots after it start earlier.',
     ]);
+  });
+
+  it('black notes say what was missing: a clip and its still, or a still (#504 review)', () => {
+    assert.deepEqual(
+      missingShotNotes({
+        black: [
+          { number: 15, sec: 4, kind: 'clip' },
+          { number: 12, sec: 2, kind: 'clip' },
+        ],
+      }),
+      ['Shots 12 and 15 had no clip files or stills, so they are black for their planned length.']
+    );
+    assert.deepEqual(missingShotNotes({ black: [{ number: 12, sec: 4, kind: 'still' }] }), [
+      'Shot 12 had no still file, so its planned 4 s are black.',
+    ]);
+    assert.deepEqual(
+      missingShotNotes({
+        black: [
+          { number: 12, sec: 4, kind: 'still' },
+          { number: 15, sec: 3, kind: 'still' },
+        ],
+      }),
+      ['Shots 12 and 15 had no still files, so they are black for their planned length.']
+    );
+  });
+
+  it('a line no one will hear is said: its, their, or which shots’', () => {
+    assert.deepEqual(missingShotNotes({ stills: [{ number: 12, sec: 4, lineLost: true }] }), [
+      "Shot 12 had no clip file, so its still plays for its planned 4 s. Its line isn't heard.",
+    ]);
+    assert.deepEqual(
+      missingShotNotes({ black: [{ number: 12, sec: 4, kind: 'still', lineLost: true }] }),
+      ["Shot 12 had no still file, so its planned 4 s are black. Its line isn't heard."]
+    );
+    assert.deepEqual(
+      missingShotNotes({
+        black: [
+          { number: 12, sec: 4, kind: 'clip', lineLost: true },
+          { number: 15, sec: 4, kind: 'clip', lineLost: true },
+        ],
+      }),
+      [
+        "Shots 12 and 15 had no clip files or stills, so they are black for their planned length. Their lines aren't heard.",
+      ]
+    );
+    assert.deepEqual(
+      missingShotNotes({
+        stills: [
+          { number: 12, sec: 4, lineLost: true },
+          { number: 15, sec: 4 },
+        ],
+      }),
+      [
+        "Shots 12 and 15 had no clip files, so their stills play for their planned length. Shot 12's line isn't heard.",
+      ]
+    );
+  });
+
+  it('a missing shot’s line: lost unless a voice-over plays it', () => {
+    const talking: KeyedShot = { key: 't', title: 'T', url: '/t.mp4', kind: 'clip', spoken: 'Hi!', thumbUrl: '/t.png' };
+    const lost = withMissingShotsAsStills([talking], new Set(['t']), () => 3);
+    assert.deepEqual(lost.stills, [{ number: 3, sec: 4, kind: 'clip', lineLost: true }]);
+    assert.equal(lost.shots[0]!.spoken, undefined);
+    // A still whose line is read in a voice keeps it (the voice still plays it).
+    const read: KeyedShot = { key: 'r', title: 'R', url: '/r.png', kind: 'still', holdSec: 3, spoken: 'Hi!', narrationUrl: '/hi.wav' };
+    const kept = withMissingShotsAsStills([read], new Set(['r']), () => 1);
+    assert.deepEqual(kept.black, [{ number: 1, sec: 3, kind: 'still' }]);
+    assert.equal(kept.shots[0]!.spoken, 'Hi!');
+    // A still with an unread line loses it.
+    const unread = withMissingShotsAsStills([{ ...read, narrationUrl: undefined }], new Set(['r']), () => 1);
+    assert.deepEqual(unread.black, [{ number: 1, sec: 3, kind: 'still', lineLost: true }]);
+  });
+
+  it('a missing clip whose still won’t load either is black, not a failed film', async () => {
+    const shots = [A, B, C];
+    const fails = await missingStillsThatFail(shots, new Set(['b']), async url => url !== '/b.png');
+    assert.deepEqual([...fails], ['b']);
+    const out = withMissingShotsAsStills(shots, new Set(['b']), key => ['a', 'b', 'c'].indexOf(key) + 1, fails);
+    assert.equal(out.shots[1]!.url, BLACK_STILL_URL);
+    assert.equal(out.shots[1]!.holdSec, 4);
+    assert.deepEqual(out.black, [{ number: 2, sec: 4, kind: 'clip' }]);
+    assert.deepEqual(missingShotNotes({ black: out.black }), [
+      'Shot 2 had no clip file or still, so its planned 4 s are black.',
+    ]);
+    // Only missing clips with a still are checked; a loader that throws counts as "won't load".
+    const asked: string[] = [];
+    const none = await missingStillsThatFail(shots, new Set(['a']), async url => {
+      asked.push(url);
+      throw new Error('offline');
+    });
+    assert.deepEqual(asked, []);
+    assert.deepEqual([...none], []);
+    const thrown = await missingStillsThatFail(shots, new Set(['b']), async () => {
+      throw new Error('offline');
+    });
+    assert.deepEqual([...thrown], ['b']);
+  });
+
+  it('Leave out with lines read or tightened: "about" the left-out shots’ own frames', () => {
+    // Read lines on; B a still held 3.5 s for its line.
+    assert.deepEqual(
+      missingShotNotes({
+        leftOut: [{ number: 2, sec: 3.5 }],
+        leftOutSec: 3.5,
+        leftOutLinesChanged: true,
+      }),
+      [
+        'Shot 2 was left out, as you chose: the film is about 84 frames shorter (lines are read or tightened in this cut), and the shots after it start earlier.',
+      ]
+    );
+    assert.deepEqual(
+      missingShotNotes({
+        leftOut: [
+          { number: 2, sec: 3.5 },
+          { number: 4, sec: 2 },
+        ],
+        leftOutLinesChanged: true,
+        leftOutUnsure: [1],
+      }),
+      [
+        'Shots 2 and 4 were left out, as you chose: the film is about 132 frames shorter (lines are read or tightened in this cut), and the shots after them start earlier.',
+      ]
+    );
   });
 
   it('a missing file is the delivery check’s own reason', () => {
