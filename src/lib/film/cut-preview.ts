@@ -37,6 +37,21 @@ export const CREDITS_SHOT = -2;
 
 export type PreviewTimeline = { items: PreviewItem[]; totalSec: number; crossfadeSec: number };
 
+/**
+ * A clip's piece of the cut: how long it plays, where in the file it starts and how fast. With
+ * its length unknown (`fullSec` null) it is the planned length — its trim, else its hold, else 4 s.
+ */
+export function clipPiece(
+  shot: FilmPlaylistShot,
+  fullSec: number | null
+): { durSec: number; fromSec: number; speed: number } {
+  const trim = clipTrimWindow(shot, fullSec);
+  const end = trim.end ?? fullSec ?? (shot.holdSec && shot.holdSec > 0 ? shot.holdSec : 4);
+  const speed =
+    typeof shot.speed === 'number' && shot.speed > 0 ? Math.min(4, Math.max(0.25, shot.speed)) : 1;
+  return { durSec: Math.max(0.5, (end - trim.start) / speed), fromSec: trim.start, speed };
+}
+
 export function previewTimeline(input: {
   shots: FilmPlaylistShot[];
   /** Measured clip lengths (null when unknown). */
@@ -63,19 +78,13 @@ export function previewTimeline(input: {
   input.shots.forEach((shot, index) => {
     const caption = input.captions ? filmShotCaption(shot) : '';
     if (shot.kind === 'clip') {
-      const full = input.clipSecs[index] ?? null;
-      const trim = clipTrimWindow(shot, full);
-      const end = trim.end ?? full ?? (shot.holdSec && shot.holdSec > 0 ? shot.holdSec : 4);
-      const speed =
-        typeof shot.speed === 'number' && shot.speed > 0
-          ? Math.min(4, Math.max(0.25, shot.speed))
-          : 1;
+      const { durSec, fromSec, speed } = clipPiece(shot, input.clipSecs[index] ?? null);
       pieces.push({
         kind: 'clip',
         shot: index,
         stillIndex: -1,
-        durSec: Math.max(0.5, (end - trim.start) / speed),
-        fromSec: trim.start,
+        durSec,
+        fromSec,
         ...(speed !== 1 ? { speed } : {}),
         caption,
       });
