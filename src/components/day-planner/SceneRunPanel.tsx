@@ -10,6 +10,7 @@ import { installedComfyModels } from '@/lib/model/picker';
 import { useComfyInventoryWatch } from '@/hooks/useComfyInventoryWatch';
 import { useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { SegmentedControl, ToolSection } from '@/components/ui/ToolPageShell';
 import { EPISODE_REDO_MAX } from '@/lib/day/episode-run';
@@ -624,16 +625,15 @@ export default function SceneRunPanel({
         <div className="flex flex-wrap items-center gap-2">
           {children}
           {choosing && onOpenScene ? (
-            <Button
+            <StepButton
               size="sm"
-              variant="secondary"
-              disabled={disabled}
-              data-testid="scene-run-choose"
+              busy={disabled}
+              testId="scene-run-choose"
               title="Opens the first shot without a kept take on Shot: keep its best take (★), then the next"
               onClick={() => onOpenScene(toChoose[0]!)}
             >
               Choose the keepers ({toChoose.length})
-            </Button>
+            </StepButton>
           ) : null}
           {/* A prepared run too, once not already made to animate: every shot kept before it ran
               (cut from its master) leaves nothing to render, and nothing to start (2026-11-18). */}
