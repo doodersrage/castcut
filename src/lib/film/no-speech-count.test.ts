@@ -8,7 +8,12 @@ import { describe, it } from 'node:test';
 import { normalizeSavedScenes } from '../day/scenes';
 import type { SavedScript } from '../day/scene-scripts';
 import type { CutToolCache } from './cut-room';
-import { browserNoSpeechUrls, countNoSpeech, noSpeechCuts } from './no-speech-count';
+import {
+  browserNoSpeechUrls,
+  countNoSpeech,
+  noSpeechCuts,
+  noSpeechKeysToAsk,
+} from './no-speech-count';
 
 const scene = (id: string, castId: string, createdAt: number, line: string, scriptId?: string) => ({
   id,
@@ -45,8 +50,13 @@ const base = { activeCastId: 'c1', scripts, scenes, dayShort: undefined, day: nu
 const lines = (urls: string[], value = 'none') =>
   Object.fromEntries(urls.map(url => [`line-span-v4:${url}`, value]));
 
+const server = (noSpeech: number, rows = 0) => ({ available: true, noSpeech, rows, cap: 20000 });
+/** The server's answer for asked keys: `line-span-v4:<url>` → value. */
+const kept = (entries: Record<string, string>) =>
+  Object.fromEntries(Object.entries(entries).map(([url, value]) => [`line-span-v4:${url}`, value]));
+
 describe('the "no speech" count', () => {
-  it('server and browser clips overlapping are counted once; the browser’s extras apart', () => {
+  it('this browser’s extras: its "none" keys the server has nothing for (each once)', () => {
     assert.deepEqual(
       browserNoSpeechUrls({
         ...lines(['/a1.mp4', '/l1.mp4']),
@@ -56,9 +66,8 @@ describe('the "no speech" count', () => {
       ['/a1.mp4', '/l1.mp4']
     );
     const count = countNoSpeech({
-      serverUrls: ['/a1.mp4', '/gone.mp4'],
-      serverRows: 12,
-      serverCap: 20000,
+      server: server(2, 12),
+      serverValues: kept({ '/a1.mp4': 'none' }),
       browserLines: { ...lines(['/a1.mp4', '/l1.mp4']), 'narration:x': '/x.wav' },
       cuts: [],
     });
@@ -67,6 +76,38 @@ describe('the "no speech" count', () => {
     assert.equal(count.serverRows, 12);
     assert.equal(count.browserRows, 3);
     assert.equal(count.browserCap, 4000);
+    assert.equal(count.serverAvailable, true);
+  });
+
+  it('Cut’s precedence: a span on the server beats this browser’s "none", counted nowhere', () => {
+    const cuts = noSpeechCuts({
+      ...base,
+      stored: { scriptsModel: 2, castScripts: { c1: { scripts: ['S1'], loose: true } }, options: { tightLines: true } } as unknown as CutToolCache,
+    });
+    const count = countNoSpeech({
+      server: server(0),
+      serverValues: kept({ '/l1.mp4': '{"startSec":0.1,"endSec":1.2}' }),
+      browserLines: lines(['/l1.mp4']),
+      cuts,
+    });
+    assert.deepEqual(
+      [count.browserOnly, count.cuts, count.clips, count.shots],
+      [0, 0, 0, 0]
+    );
+    // The same browser "none" with nothing on the server: it is what Cut uses.
+    const alone = countNoSpeech({ server: server(0), serverValues: {}, browserLines: lines(['/l1.mp4']), cuts });
+    assert.deepEqual([alone.browserOnly, alone.cuts, alone.clips, alone.shots], [1, 1, 1, 1]);
+  });
+
+  it('asks the server only about addresses the page has: its cuts’ talking clips and its own "none" keys', () => {
+    const cuts = noSpeechCuts({ ...base, stored: {} });
+    assert.deepEqual(noSpeechKeysToAsk(cuts, lines(['/elsewhere.mp4'])).sort(), [
+      'line-span-v4:/a1.mp4',
+      'line-span-v4:/a2.mp4',
+      'line-span-v4:/elsewhere.mp4',
+      'line-span-v4:/l1.mp4',
+      'line-span-v4:/x1.mp4',
+    ]);
   });
 
   it('a new cut, its Tight lines on, a version, and Cast c2: each cut once, pinned apart', () => {
@@ -92,26 +133,65 @@ describe('the "no speech" count', () => {
     // Two cuts (the current one and the version) × two Casts (c1, c2).
     assert.equal(cuts.length, 4);
     const count = countNoSpeech({
-      serverUrls: ['/a1.mp4'],
-      serverRows: 1,
-      serverCap: 20000,
+      server: server(1, 1),
+      serverValues: kept({ '/a1.mp4': 'none' }),
       browserLines: lines(['/l1.mp4']),
       cuts,
     });
     // c1's current cut plays a1 (pinned) and l1 (loose); its version a1 only (loose off, and the
     // version's own options: no pin, Tight lines off); c2's play x1 only.
     assert.deepEqual(
-      { cuts: count.cuts, tight: count.cutsTightLines, shots: count.shots, pinned: count.pinned, notPinned: count.notPinned },
-      { cuts: 2, tight: 1, shots: 3, pinned: 1, notPinned: 2 }
+      {
+        cuts: count.cuts,
+        tight: count.cutsTightLines,
+        clips: count.clips,
+        shots: count.shots,
+        pinned: count.pinned,
+        notPinned: count.notPinned,
+      },
+      { cuts: 2, tight: 1, clips: 2, shots: 3, pinned: 1, notPinned: 2 }
     );
+  });
+
+  it('a board clip plays in every Cast’s cut: one different clip, a shot in each cut', () => {
+    const day = {
+      slots: [{ id: 'morning', label: 'Morning', location: 'kitchen', line: 'Good morning.' }],
+      stills: [
+        {
+          slotId: 'morning',
+          status: 'completed',
+          imageUrl: '/m.png',
+          promptId: 'm',
+          clipStatus: 'completed',
+          clipUrl: '/board.mp4',
+          clipPromptId: 'm-clip',
+        },
+      ],
+    } as unknown as Parameters<typeof noSpeechCuts>[0]['day'];
+    const cuts = noSpeechCuts({ ...base, scenes: [], stored: { editedAt: 5, sources: ['day'] }, day });
+    // Cast c1 (active) and c2 (its choice kept in Cut): both cuts play the board.
+    const withC2 = noSpeechCuts({
+      ...base,
+      scenes: [],
+      stored: { editedAt: 5, sources: ['day'], castScripts: { c2: { scripts: [], loose: true } } } as unknown as CutToolCache,
+      day,
+    });
+    const count = countNoSpeech({
+      server: server(1),
+      serverValues: kept({ '/board.mp4': 'none' }),
+      browserLines: {},
+      cuts: withC2,
+    });
+    assert.equal(cuts.length, 1);
+    assert.equal(withC2.length, 2);
+    assert.deepEqual([count.cuts, count.clips, count.shots], [2, 1, 2]);
   });
 
   it('an old-shape cut (v4.4.0: no script choice) reads every kept Scene of the Cast', () => {
     const cuts = noSpeechCuts({ ...base, stored: { editedAt: 5, sources: ['scenes'] } });
     const count = countNoSpeech({
-      serverUrls: ['/a2.mp4', '/x1.mp4'],
-      serverRows: 2,
-      serverCap: 20000,
+      server: server(2, 2),
+      serverValues: kept({ '/a2.mp4': 'none', '/x1.mp4': 'none' }),
       browserLines: {},
       cuts,
     });
@@ -127,9 +207,8 @@ describe('the "no speech" count', () => {
     } as unknown as CutToolCache;
     const cuts = noSpeechCuts({ ...base, stored });
     const count = countNoSpeech({
-      serverUrls: ['/l1.mp4'],
-      serverRows: 1,
-      serverCap: 20000,
+      server: server(1, 1),
+      serverValues: kept({ '/l1.mp4': 'none' }),
       browserLines: {},
       cuts,
     });
@@ -137,11 +216,20 @@ describe('the "no speech" count', () => {
     assert.equal(count.pinned, 0);
   });
 
+  it('server storage off: said, and only this browser counted', () => {
+    const count = countNoSpeech({
+      server: { available: false, noSpeech: 0, rows: 0, cap: 20000 },
+      serverValues: {},
+      browserLines: lines(['/a1.mp4']),
+      cuts: noSpeechCuts({ ...base, stored: {} }),
+    });
+    assert.deepEqual([count.serverAvailable, count.browserOnly, count.cuts, count.clips], [false, 1, 1, 1]);
+  });
+
   it('nothing kept as "no speech": nothing counted', () => {
     const count = countNoSpeech({
-      serverUrls: [],
-      serverRows: 0,
-      serverCap: 20000,
+      server: server(0),
+      serverValues: {},
       browserLines: lines(['/a1.mp4'], '{"startSec":0,"endSec":1}'),
       cuts: noSpeechCuts({ ...base, stored: {} }),
     });

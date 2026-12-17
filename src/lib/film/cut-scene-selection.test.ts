@@ -133,6 +133,8 @@ const scenes = normalizeSavedScenes([
   scene('l1', 'c1', 4),
   scene('l2', 'c1', 5),
   scene('x1', 'c2', 6, 'S3', 'r1'),
+  // A Scene of a script since deleted: a picked deleted script's shots stay in the film.
+  scene('g1', 'c1', 7, 'S-gone', 'z1'),
 ]);
 const script = (id: string, castId: string, updatedAt: number, shots: Array<[string, string]>): SavedScript => ({
   id,
@@ -162,6 +164,20 @@ const cases: Array<[string, CutToolCache, DayShortLink | undefined]> = [
   ['a v4.4.0 cut with a Scenes script', { editedAt: 5, sources: ['scenes'], scenesScriptId: 'S1' }, undefined],
   ['a v4.4.0 cut with Short in Short’s source', { editedAt: 5 }, dayShort],
   ['another Cast’s script stored', { editedAt: 5, scenesScriptId: 'S3' }, undefined],
+  [
+    'a Cast choice naming a script since deleted',
+    { scriptsModel: 2, castScripts: { c1: { scripts: ['S1', 'S-gone'], loose: false } } },
+    undefined,
+  ],
+  [
+    'two picked scripts with scenes added (ignored: no one script’s cut)',
+    {
+      scriptsModel: 2,
+      castScripts: { c1: { scripts: ['S1', 'S2'], loose: true } },
+      scenesAdded: [{ scriptId: 'S2', sceneIds: ['b1'], toScriptId: 'S1' }],
+    } as CutToolCache,
+    undefined,
+  ],
   ['a malformed record', { castScripts: 'nope', scripts: 7, scenesAdded: [{}] } as unknown as CutToolCache, undefined],
 ];
 
@@ -192,15 +208,20 @@ describe('cutSceneSelection: the Cut room’s Scene selection, unchanged by the 
     // The Cast's own picks: S2, then S1 in its shot order, then the loose shots.
     assert.deepEqual(
       order({ scriptsModel: 2, castScripts: { c1: { scripts: ['S2', 'S1'], loose: true } } }),
-      ['b1', 'a2', 'a1', 'l1', 'l2']
+      ['b1', 'a2', 'a1', 'l1', 'l2', 'g1']
     );
     assert.deepEqual(
       order({ scriptsModel: 2, castScripts: { c1: { scripts: ['S1'], loose: false } } }),
       ['a2', 'a1']
     );
+    // A picked script since deleted: its Scenes stay in the film (loose off or not).
+    assert.deepEqual(
+      order({ scriptsModel: 2, castScripts: { c1: { scripts: ['S1', 'S-gone'], loose: false } } }),
+      ['a2', 'a1', 'g1']
+    );
     // v4.4.0: every kept Scene, oldest first; its Scenes script; Short left to Short's source.
-    assert.deepEqual(order({ editedAt: 5, sources: ['scenes'] }), ['a1', 'a2', 'b1', 'l1', 'l2']);
+    assert.deepEqual(order({ editedAt: 5, sources: ['scenes'] }), ['a1', 'a2', 'b1', 'l1', 'l2', 'g1']);
     assert.deepEqual(order({ editedAt: 5, sources: ['scenes'], scenesScriptId: 'S1' }), ['a2', 'a1']);
-    assert.deepEqual(order({ editedAt: 5 }, dayShort), ['a1', 'a2', 'l1', 'l2']);
+    assert.deepEqual(order({ editedAt: 5 }, dayShort), ['a1', 'a2', 'l1', 'l2', 'g1']);
   });
 });

@@ -12,6 +12,7 @@ import { cutSceneSelection } from '@/lib/film/cut-scene-selection';
 import {
   countNoSpeech as countNoSpeechClips,
   noSpeechCuts,
+  noSpeechKeysToAsk,
   type NoSpeechCount,
 } from '@/lib/film/no-speech-count';
 import { speakerKey } from '@/lib/day/script-cast';
@@ -203,10 +204,12 @@ import { loadWideStills, rememberWideStill } from '@/lib/film/wide-stills';
 import { loadReadLines, rememberReadLine } from '@/lib/film/read-lines';
 import {
   fetchServerReadLines,
+  fetchServerReadLinesOrThrow,
   keepReadLineEverywhere,
   keepServerReadLines,
   readLinesKept,
   readLinesOnServer,
+  ReadLinesCountError,
   type LineToReadOnServer,
 } from '@/lib/film/read-lines-client';
 import { requestLineDeliveries, type LineDeliveryAsk } from '@/lib/film/line-delivery';
@@ -3818,24 +3821,38 @@ export function useCutRoom() {
       credentials: 'same-origin',
       cache: 'no-store',
     });
-    if (!response.ok) throw new Error(`The server couldn't count (HTTP ${response.status}).`);
-    const server = (await response.json()) as { urls?: unknown; rows?: unknown; cap?: unknown };
+    if (!response.ok) throw new ReadLinesCountError(response.status);
+    const server = (await response.json()) as {
+      available?: unknown;
+      noSpeech?: unknown;
+      rows?: unknown;
+      cap?: unknown;
+    };
+    const available = server.available === true;
+    const cuts = noSpeechCuts({
+      stored: cut.toolSettings,
+      activeCastId: sceneCastId,
+      scripts: storedScripts,
+      scenes: savedScenes,
+      dayShort,
+      day: { slots, stills: dayStills },
+      story: beats,
+    });
+    const browserLines = loadReadLines();
+    // Each clip's value as Cut sees it: the server's (asked by address), else this browser's.
+    const serverValues = available
+      ? await fetchServerReadLinesOrThrow(noSpeechKeysToAsk(cuts, browserLines))
+      : {};
     return countNoSpeechClips({
-      serverUrls: Array.isArray(server.urls)
-        ? server.urls.filter((url): url is string => typeof url === 'string')
-        : [],
-      serverRows: typeof server.rows === 'number' ? server.rows : 0,
-      serverCap: typeof server.cap === 'number' ? server.cap : 0,
-      browserLines: loadReadLines(),
-      cuts: noSpeechCuts({
-        stored: cut.toolSettings,
-        activeCastId: sceneCastId,
-        scripts: storedScripts,
-        scenes: savedScenes,
-        dayShort,
-        day: { slots, stills: dayStills },
-        story: beats,
-      }),
+      server: {
+        available,
+        noSpeech: typeof server.noSpeech === 'number' ? server.noSpeech : 0,
+        rows: typeof server.rows === 'number' ? server.rows : 0,
+        cap: typeof server.cap === 'number' ? server.cap : 0,
+      },
+      serverValues,
+      browserLines,
+      cuts,
     });
   }, [
     beats,

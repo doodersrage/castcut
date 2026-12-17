@@ -29,21 +29,25 @@ import {
 } from './cut-room';
 import { aliasedCutEdits, cutKeyAliases } from './cut-scripts';
 import { cutSceneSelection } from './cut-scene-selection';
-import { READ_LINES_MAX } from './read-lines';
+import { pickReadLines, READ_LINES_MAX } from './read-lines';
 
 /** A talking clip's speech span, as Cut keeps it (sqlite/read-lines.ts LINE_SPAN_KEY_PREFIX). */
 const LINE_SPAN_KEY_PREFIX = 'line-span-v4:';
 
 export type NoSpeechCount = {
+  /** Server storage is on (else nothing on the server to count). */
+  serverAvailable: boolean;
   /** Clips kept as "no speech" on the server (for this owner, as Cut reads them). */
   server: number;
-  /** More kept as "no speech" only in this browser (not on the server). */
+  /** More kept as "no speech" only in this browser (no value for them on the server). */
   browserOnly: number;
-  /** Cuts (the current cut and saved versions, per Cast) with at least one such talking clip. */
+  /** Cuts (the current cut and saved versions, for each Cast) with at least one such clip. */
   cuts: number;
-  /** Of those, with Tight lines on. */
+  /** Of those, with Tighten talking shots on. */
   cutsTightLines: number;
-  /** Their shots that use one (each shot in each cut once). */
+  /** Different clips those cuts use (a board's clip plays in every Cast's cut: counted once). */
+  clips: number;
+  /** Their shots that use one, counted in each cut. */
   shots: number;
   pinned: number;
   notPinned: number;
@@ -61,12 +65,30 @@ export type NoSpeechCut = {
   pinnedKeys: ReadonlySet<string>;
 };
 
+const spanKey = (url: string) => `${LINE_SPAN_KEY_PREFIX}${url}`;
+
 /** The "no speech" clip addresses kept in this browser's read lines (film-read-lines). */
 export function browserNoSpeechUrls(lines: Readonly<Record<string, string>>): string[] {
   return Object.entries(lines)
     .filter(([key, value]) => key.startsWith(LINE_SPAN_KEY_PREFIX) && value === 'none')
     .map(([key]) => key.slice(LINE_SPAN_KEY_PREFIX.length))
     .filter(Boolean);
+}
+
+/**
+ * The span keys to ask the server about (POST /api/film/read-lines: addresses the page already
+ * has): every talking clip the cuts play, and each clip this browser keeps as "no speech".
+ */
+export function noSpeechKeysToAsk(
+  cuts: readonly NoSpeechCut[],
+  browserLines: Readonly<Record<string, string>>
+): string[] {
+  return [
+    ...new Set([
+      ...cuts.flatMap(cut => cut.talking.map(shot => spanKey(shot.url))),
+      ...browserNoSpeechUrls(browserLines).map(spanKey),
+    ]),
+  ];
 }
 
 /**
@@ -244,43 +266,52 @@ export function noSpeechCasts(input: {
   return [...ids].sort();
 }
 
-/** The count, from the server's and this browser's "no speech" clips and the cuts. */
+/**
+ * The count. Each clip's value is the one Cut uses (read-lines.ts pickReadLines: the server's,
+ * else this browser's): a clip with a span on the server isn't "no speech", whatever this browser
+ * kept. `serverValues`: the server's answer for the keys asked (noSpeechKeysToAsk).
+ */
 export function countNoSpeech(input: {
-  serverUrls: readonly string[];
-  serverRows: number;
-  serverCap: number;
+  server: { available: boolean; noSpeech: number; rows: number; cap: number };
+  serverValues: Readonly<Record<string, string>>;
   browserLines: Readonly<Record<string, string>>;
   cuts: readonly NoSpeechCut[];
 }): NoSpeechCount {
-  const server = new Set(input.serverUrls);
-  const browser = browserNoSpeechUrls(input.browserLines);
-  const browserOnly = new Set(browser.filter(url => !server.has(url)));
-  const none = new Set([...server, ...browserOnly]);
+  const browserOnly = browserNoSpeechUrls(input.browserLines).filter(
+    url => !input.serverValues[spanKey(url)]
+  ).length;
+  const keys = noSpeechKeysToAsk(input.cuts, input.browserLines);
+  const seen = pickReadLines(keys, { ...input.serverValues }, { ...input.browserLines });
+  const isNone = (url: string) => seen[spanKey(url)] === 'none';
   let cuts = 0;
   let cutsTightLines = 0;
   let pinned = 0;
   let notPinned = 0;
+  const clips = new Set<string>();
   for (const cut of input.cuts) {
-    const hits = new Map<string, true>();
-    for (const shot of cut.talking) if (none.has(shot.url)) hits.set(shot.key, true);
+    const hits = new Map<string, string>();
+    for (const shot of cut.talking) if (isNone(shot.url)) hits.set(shot.key, shot.url);
     if (!hits.size) continue;
     cuts += 1;
     if (cut.tightLines) cutsTightLines += 1;
-    for (const key of hits.keys()) {
+    for (const [key, url] of hits) {
+      clips.add(url);
       if (cut.pinnedKeys.has(key)) pinned += 1;
       else notPinned += 1;
     }
   }
   return {
-    server: server.size,
-    browserOnly: browserOnly.size,
+    serverAvailable: input.server.available,
+    server: input.server.noSpeech,
+    browserOnly,
     cuts,
     cutsTightLines,
+    clips: clips.size,
     shots: pinned + notPinned,
     pinned,
     notPinned,
-    serverRows: input.serverRows,
-    serverCap: input.serverCap,
+    serverRows: input.server.rows,
+    serverCap: input.server.cap,
     browserRows: Object.keys(input.browserLines).length,
     browserCap: READ_LINES_MAX,
   };

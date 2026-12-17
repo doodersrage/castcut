@@ -926,12 +926,27 @@ test('Count clips marked no speech: the clips, cuts and shots, counts only', asy
   await page.route('**/e2e-media/*.mp4*', route =>
     route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
   );
+  // The server: counts only; a clip's value only for an address the page asks about.
   await page.route('**/api/film/read-lines/no-speech', route =>
-    route.fulfill({ json: { urls: ['/e2e-media/ns-a.mp4', '/e2e-media/elsewhere.mp4'], rows: 37, cap: 20000 } })
+    route.fulfill({ json: { available: true, noSpeech: 2, rows: 37, cap: 20000 } })
   );
+  const asked: string[] = [];
+  await page.route('**/api/film/read-lines', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const { keys } = route.request().postDataJSON() as { keys: string[] };
+    asked.push(...keys);
+    await route.fulfill({
+      json: {
+        lines: Object.fromEntries(
+          keys.filter(key => key === 'line-span-v4:/e2e-media/ns-a.mp4').map(key => [key, 'none'])
+        ),
+      },
+    });
+  });
   const writes: string[] = [];
   page.on('request', request => {
-    if (request.method() !== 'GET' && request.url().includes('/api/film/read-lines')) {
+    // A write: PUT (keeping lines). Its read (POST with keys) is a question, not a write.
+    if (request.method() === 'PUT' && request.url().includes('/api/film/read-lines')) {
       writes.push(request.url());
     }
   });
@@ -970,16 +985,25 @@ test('Count clips marked no speech: the clips, cuts and shots, counts only', asy
     (el as HTMLDetailsElement).open = true;
   });
   const writesBefore = writes.length;
+  asked.length = 0;
   await page.getByTestId('cut-no-speech-count-run').click();
   const result = page.getByTestId('cut-no-speech-count-result');
-  await expect(result).toContainText('Clips marked no speech on the server: 2');
-  await expect(result).toContainText('More held only in this browser: 0');
+  await expect(result).toContainText('Clips marked no speech, saved on the server: 2');
+  await expect(result).toContainText('More marked no speech only in this browser: 0');
   await expect(result).toContainText(
-    'Cuts using at least one (the current cut and saved versions, per Cast): 1 — 1 with Tighten talking shots on'
+    'Cuts that use one: 1 (the current cut and saved versions, for each Cast), 1 of them with Tighten talking shots on'
   );
-  await expect(result).toContainText('Shots using them: 1 (0 pinned, 1 not pinned)');
-  await expect(result).toContainText('Server store: 37 of 20,000 rows');
-  await expect(result).toContainText('Counts only — nothing was changed.');
+  await expect(result).toContainText('Different clips those cuts use: 1');
+  await expect(result).toContainText('Shots that use one, counted in each cut: 1 (0 pinned, 1 not pinned)');
+  await expect(result).toContainText(
+    'Lines remembered: 37 of 20,000 on the server, 0 of 4,000 in this browser. Past these, the oldest are forgotten.'
+  );
+  await expect(result).toContainText('Counts only. Nothing was changed.');
+  // It asked about its own clips' addresses only.
+  expect([...new Set(asked)].sort()).toEqual([
+    'line-span-v4:/e2e-media/ns-a.mp4',
+    'line-span-v4:/e2e-media/ns-b.mp4',
+  ]);
   // Counting wrote nothing.
   expect(writes.slice(writesBefore)).toEqual([]);
 });

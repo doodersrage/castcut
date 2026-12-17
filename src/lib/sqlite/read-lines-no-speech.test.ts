@@ -44,7 +44,7 @@ describe('the "no speech" count route', () => {
     assert.equal(response.status, 401);
   });
 
-  it('own rows, then no one’s (own first), never another owner’s; counts this owner’s rows', async () => {
+  it('counts only: own rows, then no one’s (own first), never another owner’s; no addresses', async () => {
     const { keepServerLines, readServerLines } = await import('./read-lines');
     keepServerLines('ann', {
       'line-span-v4:/a.mp4': 'none',
@@ -55,28 +55,37 @@ describe('the "no speech" count route', () => {
       'line-span-v4:/b.mp4': 'none', // Ann's own span stands
       'line-span-v4:/c.mp4': 'none',
     });
-    keepServerLines('bob', { 'line-span-v4:/d.mp4': 'none' });
+    keepServerLines('bob', { 'line-span-v4:/d.mp4': 'none', 'line-span-v4:/e.mp4': 'none' });
     const before = readServerLines('ann', ['line-span-v4:/a.mp4', 'line-span-v4:/b.mp4']);
 
     signIn = true;
     user = { id: 'ann', enabled: true };
-    const ann = (await (await get()).json()) as { urls: string[]; rows: number; cap: number };
-    assert.deepEqual([...ann.urls].sort(), ['/a.mp4', '/c.mp4']);
-    assert.equal(ann.rows, 3);
-    assert.equal(ann.cap, 20000);
+    const ann = (await (await get()).json()) as Record<string, unknown>;
+    // a (her own) and c (no one's); b is her span; Bob's two are never hers.
+    assert.deepEqual(ann, { available: true, noSpeech: 2, rows: 3, cap: 20000 });
+    assert.ok(!('urls' in ann));
 
     // Sign-in off: only the rows no one owns, as /api/film/read-lines reads them.
     signIn = false;
     user = null;
-    const anyone = (await (await get()).json()) as { urls: string[]; rows: number };
-    assert.deepEqual([...anyone.urls].sort(), ['/b.mp4', '/c.mp4']);
-    assert.equal(anyone.rows, 2);
+    const anyone = (await (await get()).json()) as Record<string, unknown>;
+    assert.deepEqual(anyone, { available: true, noSpeech: 2, rows: 2, cap: 20000 });
 
-    // Bob's row is never in anyone else's count, and nothing was written.
-    assert.ok(!ann.urls.includes('/d.mp4') && !anyone.urls.includes('/d.mp4'));
-    assert.deepEqual(
-      readServerLines('ann', ['line-span-v4:/a.mp4', 'line-span-v4:/b.mp4']),
-      before
-    );
+    // Nothing was written.
+    assert.deepEqual(readServerLines('ann', ['line-span-v4:/a.mp4', 'line-span-v4:/b.mp4']), before);
+  });
+
+  it('server storage off: available false, never a silent zero', async () => {
+    delete process.env.PROMPT_DATA_DIR;
+    const body = (await (await get()).json()) as Record<string, unknown>;
+    assert.deepEqual(body, { available: false, noSpeech: 0, rows: 0, cap: 20000 });
+    process.env.PROMPT_DATA_DIR = tempDir;
+  });
+
+  it('a database error: 500, never read as zero', async () => {
+    const { getStudioDb } = await import('./studio-db');
+    getStudioDb().exec('DROP TABLE read_lines');
+    const response = await get();
+    assert.equal(response.status, 500);
   });
 });
