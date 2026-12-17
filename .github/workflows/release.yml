@@ -318,6 +318,20 @@ jobs:
           echo "::error::GHCR denied the image push (usually permission_denied: write_package). Open https://github.com/users/${GITHUB_REPOSITORY_OWNER}/packages/container/package/castcut/settings → Manage Actions access → add ${GITHUB_REPOSITORY} with Write. Or set repo secret GHCR_TOKEN to a classic PAT with write:packages. GitHub Release assets can still succeed."
           exit 1
 
+  # #108: the previous release's image, seeded with a made-up project, upgraded in place to this
+  # one on the same volume (scripts/image-upgrade-check.sh). A lost count, a 5xx or a server-log
+  # error fails it. It runs after the push, so a failure means: pull :latest back or fix forward.
+  upgrade:
+    name: Image upgrade check
+    needs: [release, docker]
+    if: needs.release.outputs.dry_run != 'true' && needs.release.outputs.tag != '' && needs.release.outputs.desktop_only != 'true'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/image-upgrade.yml
+    with:
+      new_tag: ${{ needs.release.outputs.tag }}
+
   desktop:
     name: Desktop ${{ matrix.label }}
     needs: release

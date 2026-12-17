@@ -20,6 +20,7 @@ Clone from [github.com/doodersrage/castcut](https://github.com/doodersrage/castc
    - bumps `package.json` / `package-lock.json` and pushes `Release vX.Y.Z` plus tag `vX.Y.Z`
    - creates the GitHub Release with generated notes
    - builds and pushes `ghcr.io/doodersrage/castcut:X.Y.Z` and `:latest` (`:latest` only for the newest tag)
+   - runs the image upgrade check (below) on the pushed image
    - builds desktop installers and attaches them to the GitHub Release
 
 Use **dry run** to print the next version without tagging.
@@ -56,6 +57,37 @@ The container keeps Docker's own network (apt needs it) and publishes no port. N
 `--network host`: on a machine running Castcut, 47832 is that app. The AppImage, `.dmg` and `.exe` are
 not covered: the AppImage leaves Wayland and GL libraries to the desktop it runs on, which a bare
 container does not have.
+
+### Image upgrade check
+
+After the image is pushed, the **Image upgrade check** job (`.github/workflows/image-upgrade.yml`,
+`scripts/image-upgrade-check.sh`) starts the previous release's image on a fresh volume, seeds it
+with a made-up project through the API (`scripts/upgrade-seed.mjs`: Casts with looks, Scenes with
+takes and kept takes, a script, Cut versions, Gallery rows, history), and records
+`scripts/upgrade-check.mjs` counts. It then stops that container, starts the new image on the same
+volume and counts again. A count that went down, a 5xx from a page or data route, or an error line
+in either server's log fails the job; the reports and logs are kept as the run's
+`image-upgrade-check` artifact. Sign-in is on with throwaway values, and ComfyUI and the LLM point
+at dead ports.
+
+**A red check means the release is not done.** The image is already published when the
+`upgrade` job runs, and the installers when the `deb-smoke` job (Desktop .deb smoke) runs. If
+either is red:
+
+- don't announce the release, and don't publish any security advisory that points to it;
+- fix forward with a new release, or, for the image, move `:latest` back to the previous version.
+
+A release is "confirmed" only when the release session has seen both jobs green on its run.
+
+Run it by hand from Actions → **Image upgrade** (empty `new_tag` builds the branch's image), or
+locally against images you have:
+
+```bash
+bash scripts/image-upgrade-check.sh ghcr.io/doodersrage/castcut:4.43.0 ghcr.io/doodersrage/castcut:4.44.0
+```
+
+It publishes on `127.0.0.1:47991` (`UPGRADE_CHECK_PORT`; 47832 is refused) and removes its
+container and volume when done.
 
 Releases must be cut from **`main`**. `GITHUB_TOKEN` cannot start a second workflow, so the same run both tags and publishes.
 

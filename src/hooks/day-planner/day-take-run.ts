@@ -1698,12 +1698,14 @@ export async function runDayTake(
     // Set in a location record (M8): its picture, when it has one — never a room of her home
     // (a photo added beside the Setting is kept on one). The adult and group prompts below
     // say "the room shown in Image N": an outdoor location's photo is not theirs.
-    const slotLocations = queueTarget.locationId?.trim() ? steps.locations() : [];
+    // Her own home's room photos are read from her Location first (Cast item 4), so the list
+    // is read for every shot, not only one set in a Location.
+    const slotLocations = steps.locations();
     const settingPhoto = (indoorsOnly = false) =>
       shotPlacePhoto(
         queueTarget.locationId,
         slotLocations,
-        () => castPlacePhotoFor(lookCharacter, queueTarget.location),
+        () => castPlacePhotoFor(lookCharacter, queueTarget.location, slotLocations),
         { indoorsOnly }
       );
     // One room a scene (a run's oneRoom): the scene's own room when nothing else gives one.
