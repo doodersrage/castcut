@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@/components/ui/Button';
+import { CardAction, StepButton } from '@/components/ui/clickables';
 import type { SetAsideDay } from '@/lib/day/episode-snapshot';
 
 /**
@@ -31,17 +31,15 @@ export default function DaySetAsideBanner({
         kept aside.
       </p>
       <span className="flex gap-2">
-        <Button
+        <StepButton
           size="sm"
-          variant="secondary"
-          data-testid="day-set-aside-back"
+
+          testId="day-set-aside-back"
           onClick={onBringBack}
         >
           Bring back the short you had
-        </Button>
-        <Button size="sm" variant="ghost" data-testid="day-set-aside-dismiss" onClick={onDismiss}>
-          Keep this one
-        </Button>
+        </StepButton>
+        <CardAction label="Keep this one" testId="day-set-aside-dismiss" onClick={onDismiss} />
       </span>
     </div>
   );

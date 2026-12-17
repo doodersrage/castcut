@@ -109,7 +109,7 @@ docker run --rm -v docker_castcut_data:/data -v /path/to/old-data:/src alpine \
 docker compose up -d
 ```
 
-(The volume is named `<compose project>_castcut_data`, which is `docker_castcut_data` when run from `docker/`; `docker volume ls` shows it.) Cast plates are pictures in ComfyUI's `input/` and `output/` folders. If the new server uses a different ComfyUI, the Pictures backup carries them; with a folder copy, copy those ComfyUI folders too.
+(The volume is named `<compose project>_castcut_data`, which is `docker_castcut_data` when run from `docker/`; `docker volume ls` shows it.) plates are pictures in ComfyUI's `input/` and `output/` folders. If the new server uses a different ComfyUI, the Pictures backup carries them; with a folder copy, copy those ComfyUI folders too.
 
 **Without compose** (published image, from [GitHub Releases](https://github.com/doodersrage/castcut/releases); see [Releases](releasing.md)). This publishes on your network, so other machines can open `http://<docker host>:47832`, and sign-in is required:
 
@@ -318,7 +318,7 @@ The generator calls any **OpenAI-compatible** chat completions API. Configure vi
 
 **Invite and password reset:** With auth and SMTP enabled, admins send `POST /api/auth/invite` from Settings → Users. Users request `POST /api/email/forgot-password` and complete `POST /api/auth/reset-password`. Links are `{PROMPT_API_URL}/login?reset=…` and expire in **1 hour**. Tokens live in SQLite (`password_reset_tokens`).
 
-**Queue interrupt:** `POST /api/comfyui/interrupt` forwards an interrupt to ComfyUI (also available on the Queue page, which asks first: it names the running job and counts the jobs on ComfyUI that Castcut didn't start).
+**Queue interrupt:** `POST /api/comfyui/interrupt` forwards an interrupt to ComfyUI (also available on the Queue page, which asks first: it names the running job, says its progress is lost and what a going run does next, and counts the waiting jobs that carry on, Castcut's and those it didn't start; with nothing rendering it says so, with only Close). With several ComfyUIs (a pool), the button stops the job on whichever one is rendering it: the question names the machine (host:port); with two or more rendering it lists each running job with its machine and you pick; a machine that doesn't answer is said, and nothing there is stopped. The button shows only when a ComfyUI that answered is rendering a job. The Queue strip's count is a total; with more than one ComfyUI, each machine's share shows on hover or tap.
 
 **ComfyUI restart:** `POST /api/comfyui/restart` asks ComfyUI-Manager to reboot (`/api/manager/reboot` or `/manager/reboot`). Vanilla ComfyUI has no restart API — without Manager the route returns HTTP 501. Also on Queue and Settings → Connection / LoRA library.
 

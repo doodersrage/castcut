@@ -150,6 +150,8 @@ export async function uploadComfyInputImage(input: {
   keepName?: boolean;
   /** The gallery address the picture was read from: a cloud engine never gets a held take's. */
   sourceUrl?: string;
+  /** The page tool it's for: Short, Shot, Film, Outfit and Story upload to ComfyUI (play-tools.ts). */
+  tool?: string;
 }): Promise<ComfyUploadedImage> {
   const runtime = input.model ? resolveRuntimeForModel(input.model as ComfyImageModel) : undefined;
   const comfyUrl = input.comfyUrl?.trim() || runtime?.apiUrl?.trim() || undefined;
@@ -183,7 +185,7 @@ export async function uploadComfyInputImage(input: {
   }
 
   const { getEngineAdapter } = await import('../engine');
-  const adapter = getEngineAdapter();
+  const adapter = getEngineAdapter(input.tool);
   if (adapter.id !== 'comfyui') {
     const { isCloudEngine } = await import('../engine/capabilities');
     if (isCloudEngine(adapter.id) && input.sourceUrl) {

@@ -9,6 +9,33 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.44.0] - 2026-12-16
+
+- Delivery label: only when ComfyUI has H3's reference model (#388 review)
+- Gallery: the server doesn't bring back an entry it has deleted
+- Clickables: Escape closes a reason tip however it opened; failure fallback uses the app's wording (#397)
+- Clickable rule piece 1: review changes (#397)
+- Reset fix: list the two device keys; check the pull-first mark clears (#400 review)
+- Unit tests: each run's temp folders go in one folder, removed when the run ends
+- Interrupt queue: the owner's wording — progress lost, what a run does, what carries on (refs #368)
+- Clickable rule, piece 1: one shared look per rule line, and a drift check
+- Reset local data: the next start takes the server's copy first
+- Print: a picture made in the page (data:, blob:) is held, not trusted (#395 review)
+- Wardrobe e2e: two kitchen Shots, so Day 1 keeps its kit by today's rule
+- Script: a read-only Wardrobe panel; scripts keep a stored wardrobe plan through
+- Glossary: settle the owner-accepted names; Play checks is Checks (App-wide 6)
+- Reset local data clears only this browser
+- CI: every browser-storage key is listed with its class
+- Day clips: the line's delivery as a label in the H3 prompt when the voice engine is off (#281)
+- Cast page wording guard: the whole Cast page, any case (#385 review)
+- Cast line pronoun: the picked sex first; non-binary is "their" (#384 review)
+- Cast: the Clear description dialog says Character bible
+- Cast line: the lead's own pronoun for the relationship
+- Scene run: a pair with a failed take and a withheld one pauses there (#382 review)
+- Scene run: a take or cut stopped in ComfyUI is never rendered again at once (2026-12-15)
+- Starter film resets the mood to Everyday (#379 review)
+- Starter film keeps the board's switches (#365 follow-up)
+
 ## [v4.43.0] - 2026-12-16
 
 - Voice-read notes: owner's wording B (#281)

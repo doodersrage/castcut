@@ -936,6 +936,20 @@ test('day mid-flow: one Cut, folded cut options, honest render status', async ({
   await closeDaySheets(page);
 });
 
+/** The tray's notice box overlaps neither the open slot sheet's footer nor its close button. */
+async function expectNoticeClearOfSheet(page: Page) {
+  const box = (await page.getByTestId('system-tray').locator('.ui-tray-notice').first().boundingBox())!;
+  for (const id of ['day-slot-sheet-footer', 'day-slot-sheet-close']) {
+    const other = (await page.getByTestId(id).boundingBox())!;
+    const overlaps =
+      box.x < other.x + other.width &&
+      other.x < box.x + box.width &&
+      box.y < other.y + other.height &&
+      other.y < box.y + box.height;
+    expect(overlaps, `the notice covers ${id}`).toBe(false);
+  }
+}
+
 test("day end pose: pick another still as the clip's last frame, warn on framing, clear", async ({
   page,
 }) => {
@@ -1005,11 +1019,55 @@ test("day end pose: pick another still as the clip's last frame, warn on framing
   await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
   await expect(endPose).toContainText(/different camera framing makes the clip cut/);
   // Re-pose needs words before it can queue.
-  await expect(endPose.getByTestId('day-end-pose-repose')).toBeDisabled();
+  await expect(endPose.getByTestId('day-end-pose-repose')).toHaveAttribute('aria-disabled', 'true');
   await endPose.getByTestId('day-end-pose-words').fill('arms raised');
-  await expect(endPose.getByTestId('day-end-pose-repose')).toBeEnabled();
+  await expect(endPose.getByTestId('day-end-pose-repose')).not.toHaveAttribute('aria-disabled');
   await endPose.getByTestId('day-end-pose-clear').click();
   await expect(endPose.getByTestId('day-end-pose-preview')).toHaveCount(0);
+  // Clear can be put back (the delete rule): its notice's Undo, clicked with the slot sheet still
+  // open (the tray sits above sheets), links the end pose again and the sheet stays open.
+  const tray = page.getByTestId('system-tray');
+  const notice = tray.getByText('Cleared the end pose');
+  await expect(notice).toBeVisible();
+  // While the sheet is open the notice keeps off its footer and its close button.
+  await expectNoticeClearOfSheet(page);
+  await tray.getByRole('button', { name: 'Undo' }).click();
+  await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
+  await expect(page.getByTestId('day-slot-sheet')).toBeVisible();
+  // Undo by its keys too (Alt+Shift+Z, from anywhere on the page).
+  await endPose.getByTestId('day-end-pose-clear').click();
+  await expect(endPose.getByTestId('day-end-pose-preview')).toHaveCount(0);
+  await page.keyboard.press('Alt+Shift+Z');
+  await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
+  // The command palette opens above the tray: at the notice's place, the palette is on top.
+  await endPose.getByTestId('day-end-pose-clear').click();
+  await expect(notice).toBeVisible();
+  const palette = page.getByRole('dialog', { name: /Command palette/i });
+  await expect
+    .poll(
+      async () => {
+        if (await palette.isVisible().catch(() => false)) return true;
+        await page.keyboard.press('Control+K');
+        return palette.isVisible().catch(() => false);
+      },
+      { timeout: 20_000, intervals: [200, 400, 800] }
+    )
+    .toBeTruthy();
+  const at = (await notice.boundingBox())!;
+  const onTop = await page.evaluate(
+    ([x, y]) => Boolean(document.elementFromPoint(x!, y!)?.closest('.ui-command-overlay')),
+    [at.x + at.width / 2, at.y + at.height / 2]
+  );
+  expect(onTop).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
+  // On a phone the sheet comes up from the bottom; the notice goes to the top, clear of it.
+  await page.keyboard.press('Alt+Shift+Z');
+  await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await endPose.getByTestId('day-end-pose-clear').click();
+  await expect(notice).toBeVisible();
+  await expectNoticeClearOfSheet(page);
 });
 
 async function seedStoryMidFlow(
@@ -2268,6 +2326,16 @@ test('day pose pack poses every slot, fills only empty beats, saves and clears',
   await expect(
     page.getByTestId('day-pose-pack-select').locator('optgroup[label="My packs"] option')
   ).toHaveText(['Gym day']);
+  // Remove pack deletes a saved pack for good, so it asks first, naming the pack (the delete
+  // rule); Cancel keeps it.
+  await page.getByTestId('day-pose-pack-remove').click();
+  const removeQuestion = page.getByTestId('day-pose-pack-remove-confirm');
+  await expect(removeQuestion).toContainText('Delete the pose pack “Gym day” from My packs?');
+  await removeQuestion.getByTestId('confirm-dialog-cancel').click();
+  await expect(removeQuestion).toBeHidden();
+  await expect(
+    page.getByTestId('day-pose-pack-select').locator('optgroup[label="My packs"] option')
+  ).toHaveText(['Gym day']);
   // Clear: every slot back to the beat; the pack's beats go, the typed one stays.
   await page.getByTestId('day-pose-pack-clear').click();
   await expect(picker).toHaveAttribute('data-active-pack', '');
@@ -3176,7 +3244,7 @@ test('a Cast whose look was made up offers Describe from photo', async ({ page }
   });
   await gotoStable(page, '/characters/e2e-made-up');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('cast-bible-look-made-up')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('cast-bible-describe-photo')).toBeVisible();
   // Appearance: the made-up body is replaced by the picked traits only; the bible stays.
@@ -3228,7 +3296,7 @@ test('Appearance clears a description no trait made (an old bible copy); the bib
   );
   await gotoStable(page, '/characters/e2e-lone-description');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('cast-appearance-description')).toContainText(copied, {
     timeout: 30_000,
   });
@@ -3238,14 +3306,14 @@ test('Appearance clears a description no trait made (an old bible copy); the bib
   await expect(page.getByTestId('cast-appearance-clear-description')).toHaveCount(0);
   await expect(page.getByTestId('cast-bible-preview')).toContainText('grey wool coat');
   await page.reload();
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('cast-appearance-description')).toContainText('No description', {
     timeout: 30_000,
   });
   // No picture: nothing would show the person, so no Clear — Save appearance replaces it instead.
   await gotoStable(page, '/characters/e2e-lone-no-picture');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('cast-appearance-description')).toContainText(copied, {
     timeout: 30_000,
   });
@@ -3277,7 +3345,7 @@ test('Appearance locks who the Cast is after the first plate; Start over unlocks
   });
   await gotoStable(page, '/characters/e2e-locked');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('cast-appearance-identity-locked')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('cast-trait-eyeColor')).toBeDisabled();
   await expect(page.getByTestId('cast-trait-ageBand')).toBeDisabled();
@@ -3369,7 +3437,7 @@ test('a Cast with a bible and a picture offers Picture this bible', async ({ pag
   });
   await gotoStable(page, '/characters/e2e-bible-picture');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('character-bible-picture')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('character-bible-picture-hint')).toHaveCount(0);
   // The last picture shows again on a revisit.
@@ -4274,8 +4342,10 @@ test('cast home: tabs, plate empty state, no server/client title swap', async ({
   await expect(empty.getByText('Add plate')).toBeVisible();
   await expect(page.getByTestId('character-film-studio')).toHaveCount(0);
 
-  await page.getByRole('tab', { name: 'Bible' }).click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('bible-paste')).not.toHaveAttribute('open', '');
+  // The bible's field for how someone looks (docs/glossary.md: "look" is a Cast's look; it said Look).
+  await expect(page.getByText('How they look', { exact: true })).toBeVisible();
 
   await page.getByRole('tab', { name: /Film & media/i }).click();
   await expect(page.getByTestId('character-film-studio')).toBeVisible();
@@ -5474,20 +5544,20 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
   await dismissBlockingOverlays(page);
 
   // Rating (2026-11-12, once the Mood list): Adult is the one adult choice, no Raunchy entry.
-  await expect(page.getByTestId('day-rating-adult')).toHaveAttribute('aria-pressed', 'true', {
+  await expect(page.getByTestId('day-rating-adult')).toHaveAttribute('aria-checked', 'true', {
     timeout: 30_000,
   });
   await expect(page.getByTestId('day-rating-adult')).toHaveCount(1);
   await expect(page.getByTestId('day-mood-raunchy')).toHaveCount(0);
   await openShortSetup(page);
   const playful = page.getByTestId('day-intimate-playful');
-  await expect(playful).toHaveAttribute('aria-pressed', 'true');
+  await expect(playful).toHaveAttribute('aria-checked', 'true');
   await expect(playful).toHaveAttribute('title', /wardrobe fails & slapstick/);
   await expect(page.getByTestId('day-mood-hint').first()).toContainText('Intimate · Playful duo');
 
   // Off: plain Intimate, saved as Intimate + Playful off (the old 'raunchy' is gone).
   await playful.click();
-  await expect(playful).toHaveAttribute('aria-pressed', 'false');
+  await expect(playful).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByTestId('day-mood-hint').first()).toContainText(
     'Intimate duo — every still is a partner scene.'
   );
@@ -5515,18 +5585,18 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
 
   // On again, then away and back: Playful is only shown on Intimate, and is remembered.
   await page.getByTestId('day-intimate-playful').click();
-  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-checked', 'true');
   await expect.poll(storedDay, { timeout: 15_000 }).toEqual({ dayMood: 'intimate', intimatePlayful: true });
   await page.getByTestId('day-rating-general').click();
   await expect(page.getByTestId('day-intimate-playful')).toHaveCount(0);
   await page.getByTestId('day-rating-adult').click();
-  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-checked', 'true');
 
   // Phone: the same toggle beside People.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTestId('day-intimate-playful').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('day-intimate-playful').first()).toHaveAttribute(
-    'aria-pressed',
+    'aria-checked',
     'true'
   );
 });

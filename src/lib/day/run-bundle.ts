@@ -255,15 +255,39 @@ const isRec = (value: unknown): value is Record<string, unknown> =>
  */
 export function normalizeRunQueueSettings(raw: unknown): ServerQueueSettings | null {
   if (!isRec(raw) || !isRec(raw.shared) || !isRec(raw.comfyUi)) return null;
+  // A library file's graph is `workflowJson` (workflow-files.ts ComfyWorkflowFile); checking a
+  // `json` field dropped every file, so a run never had the user's own workflows (B5).
   const files = Array.isArray(raw.workflowFiles)
-    ? raw.workflowFiles.filter(
-        file => isRec(file) && typeof file.id === 'string' && typeof file.json === 'string'
-      )
+    ? raw.workflowFiles
+        .filter(isRec)
+        .filter(file => typeof file.id === 'string')
+        .map(file =>
+          typeof file.workflowJson === 'string'
+            ? file
+            : typeof file.json === 'string'
+              ? { ...file, workflowJson: file.json }
+              : null
+        )
+        .filter(file => file !== null)
     : [];
+  // Recently deleted names of mapped or picked workflows, frozen at Start: strings only, capped.
+  const deletedWorkflowNames = isRec(raw.deletedWorkflowNames)
+    ? Object.fromEntries(
+        Object.entries(raw.deletedWorkflowNames)
+          .filter(
+            (entry): entry is [string, string] =>
+              typeof entry[1] === 'string' && entry[0].trim() !== '' && entry[1].trim() !== ''
+          )
+          .slice(0, 50)
+          .map(([id, name]) => [id.trim().slice(0, 200), name.trim().slice(0, 200)])
+      )
+    : {};
   return {
     shared: raw.shared as ServerQueueSettings['shared'],
     comfyUi: raw.comfyUi as ServerQueueSettings['comfyUi'],
     workflowFiles: files as unknown as ServerQueueSettings['workflowFiles'],
+    ...(Object.keys(deletedWorkflowNames).length ? { deletedWorkflowNames } : {}),
+    ...(raw.videoInitImage === true ? { videoInitImage: true } : {}),
     ...(isRec(raw.queueParams)
       ? { queueParams: raw.queueParams as NonNullable<ServerQueueSettings['queueParams']> }
       : {}),

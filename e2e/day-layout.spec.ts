@@ -152,3 +152,25 @@ test('Day templates: save the plan, change it, use the template — the plan com
   await page.getByTestId('day-template-use').click();
   await expect(page.getByTestId('day-action-bar')).toBeVisible();
 });
+
+test('Day templates: × deletes at once with an Undo that names it, and Undo brings it back', async ({
+  page,
+}) => {
+  await seed(page);
+  await gotoStable(page, `/day?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('day-templates-menu-trigger').click();
+  await page.getByTestId('day-template-save').click();
+  await page.getByTestId('day-templates-menu-trigger').click();
+  await expect(page.getByTestId('day-template-use')).toHaveCount(1);
+  // By its name, as on main (where × deleted with no notice).
+  await page.getByRole('button', { name: /^Delete the template / }).click();
+  await expect(page.getByTestId('day-template-use')).toHaveCount(0);
+  const tray = page.getByTestId('system-tray');
+  await expect(tray.getByText(/^Deleted the template “/)).toBeVisible();
+  await tray.getByRole('button', { name: 'Undo' }).click();
+  if (!(await page.getByTestId('day-template-use').isVisible().catch(() => false))) {
+    await page.getByTestId('day-templates-menu-trigger').click();
+  }
+  await expect(page.getByTestId('day-template-use')).toHaveCount(1);
+});

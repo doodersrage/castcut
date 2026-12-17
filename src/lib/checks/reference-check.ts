@@ -214,7 +214,7 @@ function issueClause(issue: ReferenceIssue): string {
     case 'face-too-small':
       return 'is a whole-body picture, not a face crop';
     case 'cast-plate-name':
-      return 'is a Cast plate (a whole body), not a face crop';
+      return 'is a plate (a whole body), not a face crop';
     case 'face-crop':
       return 'is a face crop, not clothing';
     case 'other-person':

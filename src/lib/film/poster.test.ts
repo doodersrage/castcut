@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { localDateStamp } from '../app/local-date';
 import { DEFAULT_DAY_SLOTS, type DaySlotStill } from '../day/planner';
 import {
   coverRect,
@@ -41,7 +42,7 @@ describe('film poster', () => {
   });
 
   it('slugs the poster filename and dates it', () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDateStamp();
     assert.equal(posterFilename('Robin Vance'), `robin-vance-poster-${today}.jpg`);
     assert.equal(posterFilename('  '), `character-poster-${today}.jpg`);
     assert.equal(posterFilename('Ana', 'png'), `ana-poster-${today}.png`);

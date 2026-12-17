@@ -259,6 +259,10 @@ The bodies are Blender Studio's *Human Base Meshes* (CC0).
 - A moment with a **line** becomes a **talking clip** — lip-synced, in the Cast's voice.
 - **Add sound** gives a silent clip the sound of its place.
 - **Make it 30 s** carries a clip on in parts that continue from each other.
+  Its parts are made on the first clip's own engine (WAN or MiniMax-H3), read back from ComfyUI's
+  history. When ComfyUI no longer has that clip's graph (after a restart, say), the added parts are made
+  with LTX-2.5 and the clip says so: in the notice, a warning and the kept clip's Gallery notes.
+  When ComfyUI's history can't be read at all, nothing is made, and the job says why.
 - The **Animate** sheet's **Camera** picks a move for a clip without a line — **Still** (the
   default, a locked-off camera), **Push in**, **Pull out**, **Pan left**, **Pan right**,
   **Orbit**, **Rise** or **Handheld**. Each tile plays the move on the moment's own still; the
@@ -295,7 +299,7 @@ The bodies are Blender Studio's *Human Base Meshes* (CC0).
   its first and last frames (about 3½ min a part instead of 3).
   With MiniMax-H3's reference model in ComfyUI (`minimax_h3_ref2va_pruned_int8_convrot` in
   `models/diffusion_models` and the `minimax_h3_ref2v_turbo_8step` LoRA), each part also sees the
-  Cast's face lock and look plate, so her face holds; her clothes stay as the clip has them.
+  Cast's face lock and plate, so her face holds; her clothes stay as the clip has them.
   When the still was dressed from a dressed plate, that plate is shown instead, so her clothes
   also keep their colour and shoes. Shot's Make it longer sends the Cast's face lock and plate too.
 

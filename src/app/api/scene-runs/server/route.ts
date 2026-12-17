@@ -10,7 +10,11 @@
  */
 import { apiError, apiJson } from '@/lib/api/response';
 import { isAuthEnabled } from '@/lib/auth/store';
-import { pauseServerRun, serverRunActive, startServerRun } from '@/lib/day/run-service-server';
+import {
+  pauseServerRun,
+  serverRunActive,
+  startServerRunFromPage,
+} from '@/lib/day/run-service-server';
 import { SERVER_RUN_CANCELLED } from '@/lib/day/run-loop-server';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
 import { readRunPatches } from '@/lib/sqlite/scene-run-patches';
@@ -61,7 +65,7 @@ export async function POST(request: Request) {
     return stopped ? apiJson({ ok: true }) : apiError('The server is not rendering that run.', 409);
   }
   if (body.action !== 'start') return apiError("action must be 'start' or 'pause'.", 400);
-  const started = startServerRun(scope, runId, new URL(request.url).origin);
+  const started = await startServerRunFromPage(scope, runId, new URL(request.url).origin);
   if (!started.ok) return apiError(started.error, started.status);
   return apiJson({ ok: true, started: started.started });
 }

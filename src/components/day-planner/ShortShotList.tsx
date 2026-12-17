@@ -1,5 +1,6 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/Button';
 import { scenePagePath } from '@/lib/day/scene-links';
 import {
   shortShotGroups,
@@ -89,13 +90,14 @@ export default function ShortShotList({
                     className="whitespace-nowrap font-medium text-[var(--text-primary)]"
                   >
                     {row.sceneId ? (
-                      <a
+                      <ButtonLink
+                        variant="plain"
                         href={sceneHref(row.sceneId)}
                         className="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
                         aria-label={`Shot ${row.label} — open on Shot`}
                       >
                         {row.label}
-                      </a>
+                      </ButtonLink>
                     ) : (
                       row.label
                     )}

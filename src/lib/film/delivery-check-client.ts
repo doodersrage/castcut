@@ -19,6 +19,8 @@ export type DeliveryCheckResult = {
   reasons: Map<string, string[]>;
   /** Black frames and sound were measured (ffmpeg on the server). */
   mediaChecked: boolean;
+  /** Each clip's file length and whether it has a sound track, as read. */
+  clipFacts: Map<string, { durationSec?: number; hasAudio?: boolean }>;
 };
 
 export async function checkCutDelivery(
@@ -66,7 +68,13 @@ export async function checkCutDelivery(
     for (const [key, earlier] of twins) {
       reasons.set(key, [...(reasons.get(key) ?? []), `looks the same as ${earlier}`]);
     }
-    return { reasons, mediaChecked: json.ffmpeg === true };
+    const clipFacts = new Map<string, { durationSec?: number; hasAudio?: boolean }>();
+    for (const shot of shots) {
+      const probe = byKey.get(shot.key);
+      if (shot.kind !== 'clip' || !probe) continue;
+      clipFacts.set(shot.key, { durationSec: probe.durationSec, hasAudio: probe.hasAudio });
+    }
+    return { reasons, mediaChecked: json.ffmpeg === true, clipFacts };
   } catch {
     return null;
   }
