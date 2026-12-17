@@ -66,6 +66,12 @@ describe('the still’s words for a run’s clip (A6b)', () => {
       'its Gallery entry is held by the adult check',
     ],
     [
+      'a Gallery entry that can’t be read',
+      (): GalleryPromptRead => ({ why: 'unreadable' }),
+      {},
+      'one of its Gallery entries couldn’t be read',
+    ],
+    [
       'server storage off',
       (): GalleryPromptRead => {
         throw new Error('never read');

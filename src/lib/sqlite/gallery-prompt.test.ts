@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
-import { closeStudioDb } from './studio-db';
+import { closeStudioDb, getStudioDb } from './studio-db';
 import { readGalleryPromptByPromptId, upsertGalleryEntries } from './gallery';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
@@ -80,6 +80,20 @@ describe('the still’s words from the server Gallery (readGalleryPromptByPrompt
     assert.deepEqual(readGalleryPromptByPromptId('', 'job-1'), { why: 'missing' });
     upsertGalleryEntries('', [entry('e1', 'shared words')]);
     assert.deepEqual(readGalleryPromptByPromptId('', 'job-1'), { prompt: 'shared words' });
+  });
+
+  it('fails closed: a row that can’t be read beside a clear row gives none, and why', () => {
+    upsertGalleryEntries('u1', [entry('clear', 'clear words', { completedAt: 9 })]);
+    const insert = getStudioDb().prepare(
+      `INSERT INTO gallery_entries (owner, id, prompt_id, queued_at, completed_at, json, updated_at)
+       VALUES (?, ?, 'job-1', 1, 2, ?, 1)`
+    );
+    insert.run('u1', 'corrupt', '{not json');
+    assert.deepEqual(readGalleryPromptByPromptId('u1', 'job-1'), { why: 'unreadable' });
+    // A row with no id in its JSON is not read past either.
+    getStudioDb().prepare(`DELETE FROM gallery_entries WHERE id = 'corrupt'`).run();
+    insert.run('', 'no-id', JSON.stringify({ prompt: 'words with no entry id' }));
+    assert.deepEqual(readGalleryPromptByPromptId('u1', 'job-1'), { why: 'unreadable' });
   });
 
   it('fails closed: a held row beside a clear row of the same prompt id gives none', () => {

@@ -17,9 +17,9 @@ export function stillWordsMissedNote(why: string): string {
 
 /** Why a Gallery read found no words, in What it did's words. */
 function missedWhy(read: Exclude<GalleryPromptRead, { prompt: string }>): string {
-  return read.why === 'held'
-    ? 'its Gallery entry is held by the adult check'
-    : 'its Gallery entry isn’t on the server yet';
+  if (read.why === 'held') return 'its Gallery entry is held by the adult check';
+  if (read.why === 'unreadable') return 'one of its Gallery entries couldn’t be read';
+  return 'its Gallery entry isn’t on the server yet';
 }
 
 /**
