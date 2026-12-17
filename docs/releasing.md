@@ -41,8 +41,16 @@ takes and kept takes, a script, Cut versions, Gallery rows, history), and record
 volume and counts again. A count that went down, a 5xx from a page or data route, or an error line
 in either server's log fails the job; the reports and logs are kept as the run's
 `image-upgrade-check` artifact. Sign-in is on with throwaway values, and ComfyUI and the LLM point
-at dead ports. The image is already published when it runs: on a failure, move `:latest` back or
-fix forward.
+at dead ports.
+
+**A red check means the release is not done.** The image is already published when the
+`upgrade` job runs, and the installers when the `deb-smoke` job (Desktop .deb smoke) runs. If
+either is red:
+
+- don't announce the release, and don't publish any security advisory that points to it;
+- fix forward with a new release, or, for the image, move `:latest` back to the previous version.
+
+A release is "confirmed" only when the release session has seen both jobs green on its run.
 
 Run it by hand from Actions → **Image upgrade** (empty `new_tag` builds the branch's image), or
 locally against images you have:
