@@ -212,10 +212,7 @@
       "no-reason": 1
     },
     "src/components/QueueOrchestrationPanel.tsx": {
-      "no-reason": 3
-    },
-    "src/components/QueueRecipesPanel.tsx": {
-      "retired": 1
+      "no-reason": 2
     },
     "src/components/RegionalPromptBuilderPanel.tsx": {
       "retired": 1,

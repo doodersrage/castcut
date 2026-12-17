@@ -3,6 +3,9 @@
 import { isCancelledJob } from '@/lib/comfyui/queue-cancel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { countOf } from '@/lib/app/loss-question';
 import { ChipButton } from '@/components/ui/Field';
 import { StatCard, ToolActionRow } from '@/components/ui/ToolPageShell';
 import {
@@ -17,6 +20,7 @@ import {
   clearHeldMaxJobs,
   isComfyQueueIdle,
   removeHeldMaxJob,
+  replaceHeldMaxJobs,
   type HeldMaxJob,
 } from '@/lib/queue/held-max-queue';
 import { useHeldMaxJobs } from '@/hooks/useHeldMaxJobs';
@@ -323,17 +327,35 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
           >
             Flush held Best
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={heldJobs.length === 0}
+          <DangerAction
+            // Acts with Undo via loseWithUndo.
+            confirm={null}
+            disabledReason={heldJobs.length === 0 ? 'No held Best jobs' : null}
             onClick={() => {
-              clearHeldMaxJobs();
-              setStatus('Cleared held Best jobs.');
+              const snapshot = structuredClone(heldJobs);
+              if (snapshot.length === 0) return;
+              const label = countOf(snapshot.length, 'held Best job');
+              void loseWithUndo({
+                act: () => {
+                  clearHeldMaxJobs();
+                  setStatus('Cleared held Best jobs.');
+                },
+                undo: () => {
+                  replaceHeldMaxJobs(snapshot);
+                  setStatus(`Restored ${label}.`);
+                },
+                text: `Cleared ${label}`,
+                ask: {
+                  what: 'Clear',
+                  lost: [label],
+                  confirmLabel: 'Clear held',
+                  testId: 'queue-clear-held-question',
+                },
+              });
             }}
           >
             Clear held
-          </Button>
+          </DangerAction>
         </div>
         {heldJobs.length > 0 ? (
           <p className="type-caption text-[var(--text-muted)]">
