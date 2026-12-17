@@ -92,6 +92,7 @@ export const SHARDS = {
     'castcut-nodes.spec.ts',
     'day-camera.spec.ts',
     'fix-area.spec.ts',
+    'gallery-archive-purge.spec.ts',
     'gallery-compare-clips.spec.ts',
     'gallery-exact-replay.spec.ts',
     'gallery-experiment-tools.spec.ts',
