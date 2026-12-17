@@ -194,7 +194,7 @@ test('Copy moves: a picked video goes up with the still and the Cast look', asyn
   await mockClipJobDone(page, '/e2e-moves.mp4');
   await openDay(page);
   await page.getByTestId('day-progress-moves-morning').click();
-  await expect(page.getByTestId('slot-media-sheet-start')).toBeDisabled();
+  await expect(page.getByTestId('slot-media-sheet-start')).toHaveAttribute('aria-disabled', 'true');
   await page.getByTestId('slot-media-sheet-video').setInputFiles({
     name: 'dance.mp4',
     mimeType: 'video/mp4',

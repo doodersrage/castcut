@@ -1,7 +1,8 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { Button, ButtonLink } from '@/components/ui/Button';
+import { Button } from '@/components/ui/Button';
+import { NavLink } from '@/components/ui/clickables';
 import { startStarterFilmAsking } from '@/components/play/startStarterFilmAsking';
 import { toMobileStudioHref } from '@/lib/app/mobile-studio';
 
@@ -94,16 +95,16 @@ export default function PlayGetStartedCard({
             Make a starter film
           </Button>
         ) : (
-          <ButtonLink
-            size="sm"
-            variant="primary"
+          // A way to another page, not the page's main step (Short and Shot keep one solid button).
+          <NavLink
+            className="self-center"
             href={href(
               characterId ? `/fitting?character=${encodeURIComponent(characterId)}` : '/fitting'
             )}
-            data-testid={`${testId}-outfit`}
+            testId={`${testId}-outfit`}
           >
             Open Outfit
-          </ButtonLink>
+          </NavLink>
         )}
         <Button
           size="sm"

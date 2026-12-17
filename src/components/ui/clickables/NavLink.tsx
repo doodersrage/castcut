@@ -27,6 +27,7 @@ export function NavLink({
   disabledReason,
   className = '',
   testId,
+  title,
   children,
   'aria-label': ariaLabel,
 }: {
@@ -38,6 +39,8 @@ export function NavLink({
   /** Layout only (margin, width, flex, grid). */
   className?: string;
   testId?: string;
+  /** What it opens, on hover. */
+  title?: string;
   children: ReactNode;
   'aria-label'?: string;
 }) {
@@ -53,6 +56,7 @@ export function NavLink({
       data-testid={testId}
       data-clickable="link"
       aria-label={ariaLabel}
+      title={title}
       aria-disabled={inert || undefined}
       aria-busy={going || undefined}
       aria-describedby={inert ? reasonId : undefined}
@@ -86,8 +90,24 @@ export function NavLink({
           .finally(() => setGoing(false));
       }}
     >
-      {children}
-      {endsWithArrow ? null : <span aria-hidden> →</span>}
+      {/* inline-block: the underline stays one clean line under the words, not under the arrow. */}
+      {endsWithArrow ? (
+        // A "→" typed into the text: in the same kind of span, its space with it, so the text
+        // (textContent) stays exactly as written.
+        <>
+          {(children as string).replace(/\s*→\s*$/, '')}
+          <span className="inline-block whitespace-pre" data-nav-arrow>
+            {' →'}
+          </span>
+        </>
+      ) : (
+        <>
+          {children}
+          <span aria-hidden className="ml-1 inline-block" data-nav-arrow>
+            →
+          </span>
+        </>
+      )}
     </Link>
   );
   if (!inert) return link;

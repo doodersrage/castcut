@@ -16,6 +16,7 @@ import {
 } from '@/lib/day/end-pose';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import { endPoseClearSteps } from '@/lib/day/end-pose-clear';
+import { SAY_THE_POSE } from '@/lib/day/short-action-reasons';
 import {
   CLEAR_END_POSE_QUESTION,
   CLEARED_END_POSE_NOTICE,
@@ -139,9 +140,7 @@ export function useDayEndPose(ctx: DayPlannerToolOrchestrationCore) {
       const start = stillsRef.current.find(entry => entry.slotId === slotId);
       const imageUrl = start?.status === 'completed' ? start.imageUrl?.trim() : '';
       if (!words || !imageUrl) {
-        setStatus(
-          words ? 'That still isn’t ready yet.' : 'Say the pose to end on, e.g. “arms raised”.'
-        );
+        setStatus(words ? 'That still isn’t ready yet.' : SAY_THE_POSE);
         return;
       }
       const forTake = start?.promptId;
