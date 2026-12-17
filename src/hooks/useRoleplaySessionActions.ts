@@ -124,7 +124,7 @@ export function useRoleplaySessionActions({
 
   const downloadStory = useCallback(async () => {
     if (!bio && storyRef.current.length === 0) {
-      setError('Write a bio or a beat first.');
+      setError('Write a bio or a scene first.');
       return;
     }
     setExporting(true);

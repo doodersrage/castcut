@@ -505,7 +505,7 @@ Short's **Dub** (beside **Animate all**) translates every line and reply with yo
 makes the talking clips again with the lines said in that language — lip-synced, like English.
 Spanish, French, German, Italian, Portuguese, Japanese, Korean and Chinese.
 
-- The translated lines show in each slot's **Line** — fix any wording there and Animate again.
+- The translated lines show in each moment's **Line** — fix any wording there and Animate again.
 - **As written** puts the original lines back.
 
 !!! tip "Use a capable LLM"
@@ -527,7 +527,7 @@ the short again.
 
 ## When a shot gets a new take
 
-A shot in Cut comes from its source: a shot's kept take, a moment's still in Short or a Story beat. As long as you haven't touched it, it **follows its source**: keep another take in Shot, or redo the moment in Short, and Cut shows the new one.
+A shot in Cut comes from its source: a shot's kept take, a moment's still in Short or a Story scene. As long as you haven't touched it, it **follows its source**: keep another take in Shot, or redo the moment in Short, and Cut shows the new one.
 
 Once you **edit a shot** (trim, hold, framing, speed, caption, overlay…), **save a version** or **cut the film**, the shot is **pinned** to the take it was cut with. A new take in its source no longer replaces it. The shot's card says **New take available** instead:
 

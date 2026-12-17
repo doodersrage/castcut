@@ -4,6 +4,7 @@
  * settings wrappers.
  */
 
+import { UI_LABELS } from '../app/ui-labels';
 import type { PhotoPose } from '@/lib/pose/types';
 import type { DaySlot } from '@/lib/day/planner';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
@@ -81,11 +82,11 @@ export const PLAY_POSE_TARGET_GROUPS: PoseTargetGroup[] = [
   },
   {
     id: 'story',
-    heading: 'Use for a Story beat',
-    pickerLabel: 'Story beat',
+    heading: `Use for a Story ${UI_LABELS.storyChoice}`,
+    pickerLabel: `Story ${UI_LABELS.storyChoice}`,
     options: storyBeatPoseTargets,
     apply: applyPoseToStoryBeat,
-    doneText: "The beat's next queue or retry draws this pose.",
+    doneText: `The ${UI_LABELS.storyChoice}'s next queue or retry draws this pose.`,
     href: '/story',
   },
 ];

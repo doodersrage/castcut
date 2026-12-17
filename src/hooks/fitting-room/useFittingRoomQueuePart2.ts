@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import {
   handOffOutfitPicks,
   keptLookOutfitFromTryOn,
@@ -417,7 +418,7 @@ export function useFittingRoomQueuePart2(
       setSaveStatus(
         `Kept ${tryOn.wardrobeLabel || tryOn.wardrobeId || 'try-on'} as a Cast keeper · the short wears it in every moment` +
           (keptOwn > 0
-            ? ` (${keptOwn} slot${keptOwn === 1 ? ' keeps its' : 's keep their'} own outfit).`
+            ? ` (${keptOwn} ${keptOwn === 1 ? `${UI_LABELS.shortCard} keeps its` : `${UI_LABELS.shortCards} keep their`} own outfit).`
             : '.') +
           sharedPlate
       );
