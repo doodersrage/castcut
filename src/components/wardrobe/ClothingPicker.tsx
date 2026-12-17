@@ -3,6 +3,7 @@
 import WardrobePackButtons from '@/components/wardrobe/WardrobePackButtons';
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { FieldLabel, SelectInput, TextArea } from '@/components/ui/Field';
 import { SegmentedControl, accentFocusClass } from '@/components/ui/ToolPageShell';
 import UiIcon from '@/components/ui/UiIcon';
@@ -23,6 +24,7 @@ import type { ToolAccent } from '@/lib/app/tool-theme';
 import {
   findSavedFittingGarmentByFilename,
   loadSavedFittingGarments,
+  restoreSavedFittingGarment,
   subscribeSavedFittingGarments,
   updateSavedFittingGarmentDescription,
   type SavedFittingGarment,
@@ -426,7 +428,24 @@ export default function ClothingPicker({
                           );
                         }
                       }}
-                      onRemove={() => garment.onRemoveSaved(entry.id)}
+                      onRemove={() => {
+                        const snapshot = structuredClone(entry);
+                        const index = loadSavedFittingGarments().findIndex(
+                          item => item.id === entry.id
+                        );
+                        void loseWithUndo({
+                          act: () => garment.onRemoveSaved(entry.id),
+                          undo: () => restoreSavedFittingGarment(snapshot, Math.max(0, index)),
+                          text: `Removed “${entry.label}”`,
+                          ask: {
+                            what: 'Remove',
+                            lost: [`saved garment “${entry.label}”`],
+                            kept: 'The image file stays in ComfyUI input.',
+                            confirmLabel: 'Remove',
+                            testId: 'saved-garment-remove-question',
+                          },
+                        });
+                      }}
                     />
                   );
                 })}

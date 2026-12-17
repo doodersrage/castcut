@@ -387,3 +387,16 @@ export function removeSavedFittingGarment(id: string | null | undefined): SavedF
   }
   return writeAll(readAll().filter(entry => entry.id !== target));
 }
+
+/** Put a removed saved garment back at `index` (clamped), unless already present. */
+export function restoreSavedFittingGarment(
+  entry: SavedFittingGarment,
+  index = 0
+): SavedFittingGarment[] {
+  const existing = readAll();
+  if (existing.some(item => item.id === entry.id || item.imageFilename === entry.imageFilename)) {
+    return existing;
+  }
+  const at = Math.max(0, Math.min(index, existing.length));
+  return writeAll([...existing.slice(0, at), entry, ...existing.slice(at)]);
+}

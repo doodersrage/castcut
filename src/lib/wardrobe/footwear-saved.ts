@@ -186,3 +186,13 @@ export function removeSavedFootwear(id: string | null | undefined): SavedFootwea
   const target = id?.trim();
   return target ? writeAll(readAll().filter(entry => entry.id !== target)) : loadSavedFootwear();
 }
+
+/** Put a removed saved shoe back at `index` (clamped), unless already present. */
+export function restoreSavedFootwear(entry: SavedFootwear, index = 0): SavedFootwear[] {
+  const existing = readAll();
+  if (existing.some(item => item.id === entry.id || item.imageFilename === entry.imageFilename)) {
+    return existing;
+  }
+  const at = Math.max(0, Math.min(index, existing.length));
+  return writeAll([...existing.slice(0, at), entry, ...existing.slice(at)]);
+}

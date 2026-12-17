@@ -6,6 +6,7 @@ import {
   findSavedFootwearByFilename,
   loadSavedFootwear,
   removeSavedFootwear,
+  restoreSavedFootwear,
   replaceSavedFootwear,
   saveFootwear,
   updateSavedFootwearWords,
@@ -99,5 +100,23 @@ describe('footwear-saved', () => {
     // Not a list: the stored copy stays.
     replaceSavedFootwear({ nope: true });
     assert.equal(loadSavedFootwear().length, 1);
+  });
+
+  it('restoreSavedFootwear puts a removed pair back at its index without duplicating', () => {
+    const a = saveFootwear({ imageFilename: 'a.png', words: 'boots' });
+    const b = saveFootwear({ imageFilename: 'b.png', words: 'sneakers' });
+    const c = saveFootwear({ imageFilename: 'c.png', words: 'heels' });
+    removeSavedFootwear(b.id);
+    assert.deepEqual(
+      loadSavedFootwear().map(entry => entry.id),
+      [c.id, a.id]
+    );
+    restoreSavedFootwear(b, 1);
+    assert.deepEqual(
+      loadSavedFootwear().map(entry => entry.id),
+      [c.id, b.id, a.id]
+    );
+    restoreSavedFootwear(b, 1);
+    assert.equal(loadSavedFootwear().length, 3);
   });
 });

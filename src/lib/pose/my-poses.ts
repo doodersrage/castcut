@@ -119,6 +119,16 @@ export function removeMyPose(id: string): void {
   writeAll(loadMyPoses().filter(entry => entry.id !== id));
 }
 
+/** Put a removed saved pose back at `index` (clamped), unless already present. */
+export function restoreMyPose(entry: MyPose, index = 0): MyPose[] {
+  const existing = loadMyPoses();
+  if (existing.some(item => item.id === entry.id)) {
+    return existing;
+  }
+  const at = Math.max(0, Math.min(index, existing.length));
+  return writeAll([...existing.slice(0, at), entry, ...existing.slice(at)]);
+}
+
 /** Server pull (studio-extras). */
 export function replaceMyPoses(entries: unknown): void {
   if (!Array.isArray(entries)) return;

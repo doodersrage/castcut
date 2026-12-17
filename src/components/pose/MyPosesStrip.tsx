@@ -3,8 +3,15 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import PoseBodiesSvg from '@/components/pose/PoseBodiesSvg';
 import type { PhotoPose } from '@/lib/day/pose-guide';
-import { loadMyPoses, removeMyPose, subscribeMyPoses, type MyPose } from '@/lib/pose/my-poses';
+import {
+  loadMyPoses,
+  removeMyPose,
+  restoreMyPose,
+  subscribeMyPoses,
+  type MyPose,
+} from '@/lib/pose/my-poses';
 import { Button } from '@/components/ui/Button';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
 
 function useMyPoses(): MyPose[] {
   const json = useSyncExternalStore(
@@ -86,7 +93,23 @@ export default function MyPosesStrip({
                 aria-label={`Remove ${entry.name} from My poses`}
                 disabled={disabled}
                 className="absolute right-0.5 top-0.5 rounded-full bg-[var(--bg-elevated)]/90 px-1.5 type-caption text-[var(--text-muted)]"
-                onClick={() => removeMyPose(entry.id)}
+                onClick={() => {
+                  const snapshot = structuredClone(entry);
+                  const index = loadMyPoses().findIndex(item => item.id === entry.id);
+                  void loseWithUndo({
+                    act: () => removeMyPose(entry.id),
+                    undo: () => {
+                      restoreMyPose(snapshot, Math.max(0, index));
+                    },
+                    text: `Removed “${entry.name}” from My poses`,
+                    ask: {
+                      what: 'Remove',
+                      lost: [`“${entry.name}” from My poses`],
+                      confirmLabel: 'Remove',
+                      testId: 'my-pose-remove-question',
+                    },
+                  });
+                }}
               >
                 ×
               </Button>
