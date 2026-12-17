@@ -62,8 +62,8 @@ describe('a missing shot in the film (cut-missing-export)', () => {
     assert.equal(out.shots[0], A);
     assert.equal(out.shots[2], C);
     assert.equal(out.shots[1]!.kind, 'still');
-    // B's line has a voice-over over it, so nothing goes unheard.
-    assert.deepEqual(out.stills, [{ number: 2, sec: 4, kind: 'clip' }]);
+    // B's voice-over doesn't say B's own line (it has other words, or none given): it's lost.
+    assert.deepEqual(out.stills, [{ number: 2, sec: 4, kind: 'clip', lineLost: true }]);
     assert.deepEqual(out.black, []);
   });
 
@@ -151,13 +151,59 @@ describe('a missing shot in the film (cut-missing-export)', () => {
     assert.deepEqual(lost.stills, [{ number: 3, sec: 4, kind: 'clip', lineLost: true }]);
     assert.equal(lost.shots[0]!.spoken, undefined);
     // A still whose line is read in a voice keeps it (the voice still plays it).
-    const read: KeyedShot = { key: 'r', title: 'R', url: '/r.png', kind: 'still', holdSec: 3, spoken: 'Hi!', narrationUrl: '/hi.wav' };
+    const read: KeyedShot = { key: 'r', title: 'R', url: '/r.png', kind: 'still', holdSec: 3, spoken: 'Hi!', narrationUrl: '/hi.wav', narrationText: 'Hi!' };
     const kept = withMissingShotsAsStills([read], new Set(['r']), () => 1);
     assert.deepEqual(kept.black, [{ number: 1, sec: 3, kind: 'still' }]);
     assert.equal(kept.shots[0]!.spoken, 'Hi!');
     // A still with an unread line loses it.
     const unread = withMissingShotsAsStills([{ ...read, narrationUrl: undefined }], new Set(['r']), () => 1);
     assert.deepEqual(unread.black, [{ number: 1, sec: 3, kind: 'still', lineLost: true }]);
+  });
+
+  it('a line counts as heard only when the voice-over says those same words', () => {
+    // A clip under a different voice-over (narration, audio description): its own line is lost.
+    const narrated = withMissingShotsAsStills(
+      [{ ...B, spoken: 'Middle line.', narrationUrl: '/vo.wav', narrationText: 'Meanwhile, the park.' }],
+      new Set(['b']),
+      () => 12
+    );
+    assert.deepEqual(narrated.stills, [{ number: 12, sec: 4, kind: 'clip', lineLost: true }]);
+    assert.deepEqual(missingShotNotes({ stills: narrated.stills }), [
+      "Shot 12 had no clip file, so its still plays for its planned 4 s. Its line isn't heard.",
+    ]);
+    assert.equal(narrated.shots[0]!.narrationText, 'Meanwhile, the park.');
+    // A clip whose kept voice says its own line: heard.
+    const kept = withMissingShotsAsStills(
+      [{ ...B, spoken: 'Middle line.', narrationUrl: '/kept.wav', narrationText: 'Middle line.' }],
+      new Set(['b']),
+      () => 12
+    );
+    assert.deepEqual(kept.stills, [{ number: 12, sec: 4, kind: 'clip' }]);
+    assert.deepEqual(missingShotNotes({ stills: kept.stills }), [
+      'Shot 12 had no clip file, so its still plays for its planned 4 s.',
+    ]);
+    // A still whose read voice says its own line keeps the line.
+    const still: KeyedShot = {
+      key: 's',
+      title: 'S',
+      url: '/s.png',
+      kind: 'still',
+      holdSec: 3,
+      spoken: 'Hi!',
+      narrationUrl: '/hi.wav',
+      narrationText: 'Hi!',
+    };
+    const read = withMissingShotsAsStills([still], new Set(['s']), () => 1);
+    assert.deepEqual(read.black, [{ number: 1, sec: 3, kind: 'still' }]);
+    assert.equal(read.shots[0]!.spoken, 'Hi!');
+    // The same still under a description in another voice: its line is lost.
+    const described = withMissingShotsAsStills(
+      [{ ...still, narrationText: 'She waves from the bench.' }],
+      new Set(['s']),
+      () => 1
+    );
+    assert.deepEqual(described.black, [{ number: 1, sec: 3, kind: 'still', lineLost: true }]);
+    assert.equal(described.shots[0]!.spoken, undefined);
   });
 
   it('a missing clip whose still won’t load either is black, not a failed film', async () => {
@@ -167,9 +213,10 @@ describe('a missing shot in the film (cut-missing-export)', () => {
     const out = withMissingShotsAsStills(shots, new Set(['b']), key => ['a', 'b', 'c'].indexOf(key) + 1, fails);
     assert.equal(out.shots[1]!.url, BLACK_STILL_URL);
     assert.equal(out.shots[1]!.holdSec, 4);
-    assert.deepEqual(out.black, [{ number: 2, sec: 4, kind: 'clip' }]);
+    // B's voice-over has no words of B's line given: its line is lost.
+    assert.deepEqual(out.black, [{ number: 2, sec: 4, kind: 'clip', lineLost: true }]);
     assert.deepEqual(missingShotNotes({ black: out.black }), [
-      'Shot 2 had no clip file or still, so its planned 4 s are black.',
+      "Shot 2 had no clip file or still, so its planned 4 s are black. Its line isn't heard.",
     ]);
     // Only missing clips with a still are checked; a loader that throws counts as "won't load".
     const asked: string[] = [];
