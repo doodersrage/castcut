@@ -28,6 +28,7 @@ import {
   withSuppressedDurableSyncPush,
   writeBrowserValue,
   writeBrowserString,
+  traceBrowserReads,
 } from '../storage/browser-storage';
 import { loadLocationBlocklist, saveLocationBlocklist } from '../prompt/history';
 import { loadScenePresets, saveScenePresets } from '../scene/presets';
@@ -257,78 +258,101 @@ export type StudioExtrasPayload = {
   trash?: TrashItem[];
 };
 
+/**
+ * Each plain field of studio-extras with its loader, in payload order: before the Cast's fields,
+ * then after them. Listed per field so the key → field map (studioExtrasKeyFields) can be read off
+ * the loaders themselves.
+ */
+const FIELDS_BEFORE_CAST = {
+  locationBlocklist: () => loadLocationBlocklist(),
+  scenePresets: () => loadScenePresets(),
+  userTemplates: () => loadUserTemplates(),
+  comfyUiSettings: () => loadComfyUiSettings(),
+  comfyWorkflowPresets: () => loadComfyWorkflowPresets(),
+  comfyWorkflowFiles: () => loadComfyWorkflowFiles(),
+  comfyWorkflowTrash: () => loadDeletedComfyWorkflowFiles(),
+  avoidedTokens: () => exportAvoidedTokenList(),
+  webhookLog: () => loadWebhookLog(),
+  promptProjects: () => loadPromptProjects(),
+  activeProjectId: () => loadActiveProjectId(),
+  scheduledBatch: () => loadScheduledBatchConfig(),
+  webhookSettings: () => loadWebhookSettings(),
+  sessionRecipes: () => loadSessionRecipes(),
+  userNsfwGeneratorPresets: () => loadUserNsfwGeneratorPresets(),
+  nsfwPresetPrefs: () => loadNsfwPresetPrefs(),
+  userSceneStarterPresets: () => loadUserSceneStarterPresets(),
+  promptRecipes: () => loadPromptRecipes(),
+  campaignTemplates: () => loadCampaignTemplates(),
+  gallerySavedViews: () => loadGallerySavedViews(),
+  historySavedViews: () => loadHistorySavedViews(),
+  galleryViewPreferences: () => loadGalleryViewPreferences(),
+  galleryLightboxPreferences: () => loadGalleryLightboxUiPreferences(),
+  galleryDensity: () => loadGalleryDensity(),
+  historyDensity: () => loadHistoryDensity(),
+  pluginOriginAllowlist: () => loadPluginOriginAllowlist(),
+  keyboardShortcuts: () => loadKeyboardShortcuts(),
+  navFavorites: () => loadNavFavorites(),
+  queueParams: () => loadQueueParamsSettings(),
+  workflowPresetPacks: () => loadWorkflowPresetPacks(),
+  experimentWinners: () => loadExperimentWinners(),
+  galleryElo: () => loadGalleryEloStore(),
+  catalogRatingBias: () =>
+    readBrowserValue<{ token: string; score: number }[]>(CATALOG_RATING_BIAS_KEY) ?? [],
+  negativeLearner: () => loadNegativeSuggestions(),
+  toolPluginRegistry: () => readBrowserValue<ToolPlugin[]>(TOOL_PLUGIN_REGISTRY_KEY) ?? [],
+  pluginQueueHooks: () => loadPluginQueueHooks(),
+  onboardingDone: () => readBrowserValue<Record<string, boolean>>(ONBOARDING_KEY) ?? {},
+  workspaceMode: () => loadWorkspaceMode(),
+  workspaceModeChosen: () => hasChosenWorkspaceMode(),
+  navExpandedGroups: () => loadExpandedNavGroups() ?? [],
+  recentDestinations: () => loadRecentDestinations(),
+  // Fold states of removed sections never go back to the server (see dead-settings).
+  collapsibleOpen: () =>
+    pruneDeadCollapsibleIds(readBrowserValue<Record<string, boolean>>(COLLAPSIBLE_KEY) ?? {}).map,
+  toolContextMemory: () => loadToolContextMemory(),
+  lastToolDraft: () => loadLastToolDraft(),
+  lastFailedQueue: () => loadLastFailedQueue(),
+  heldMaxJobs: () => listHeldMaxJobs(),
+  lastToolRoute: () => loadLastToolRoute(),
+  firstQueueSetupDismissed: () => readBrowserValue<boolean>(FIRST_QUEUE_SETUP_DISMISS_KEY) === true,
+  notifications: () => loadNotifications(),
+  localObservability: () => loadLocalObservability(),
+  studioBackupLastExport: () => readBrowserValue<string>(STUDIO_BACKUP_LAST_EXPORT_KEY) ?? null,
+} satisfies { [K in keyof StudioExtrasPayload]?: () => StudioExtrasPayload[K] };
+
+const FIELDS_AFTER_CAST = {
+  recordTombstones: () => loadRecordTombstones(),
+  roleplayLibrary: () => readStoredRoleplayLibrary(),
+  poseLibrary: () => loadPoseLibrary(),
+  poseOutcomes: () => poseOutcomeStatsForSync(loadPoseOutcomeStats()),
+  appTheme: () => loadAppTheme(),
+  ambientIntensity: () => loadAmbientIntensity(),
+  uiDensity: () => loadUiDensity(),
+  calmUi: () => loadCalmUi(),
+  savedFootwear: () => loadSavedFootwear(),
+  myPoses: () => loadMyPoses(),
+  continuityDecisions: () => loadFindingDecisions(),
+  locations: () => loadLocations(),
+  trash: () => loadTrash(),
+} satisfies { [K in keyof StudioExtrasPayload]?: () => StudioExtrasPayload[K] };
+
+type FieldLoaders = Record<string, () => unknown>;
+
+/** Each field's loader called, in order. */
+export function collectFields<L extends FieldLoaders>(
+  loaders: L
+): { [K in keyof L]: ReturnType<L[K]> } {
+  return Object.fromEntries(Object.entries(loaders).map(([field, load]) => [field, load()])) as {
+    [K in keyof L]: ReturnType<L[K]>;
+  };
+}
+
 export function collectStudioExtras(): StudioExtrasPayload {
   return {
     updatedAt: Date.now(),
-    locationBlocklist: loadLocationBlocklist(),
-    scenePresets: loadScenePresets(),
-    userTemplates: loadUserTemplates(),
-    comfyUiSettings: loadComfyUiSettings(),
-    comfyWorkflowPresets: loadComfyWorkflowPresets(),
-    comfyWorkflowFiles: loadComfyWorkflowFiles(),
-    comfyWorkflowTrash: loadDeletedComfyWorkflowFiles(),
-    avoidedTokens: exportAvoidedTokenList(),
-    webhookLog: loadWebhookLog(),
-    promptProjects: loadPromptProjects(),
-    activeProjectId: loadActiveProjectId(),
-    scheduledBatch: loadScheduledBatchConfig(),
-    webhookSettings: loadWebhookSettings(),
-    sessionRecipes: loadSessionRecipes(),
-    userNsfwGeneratorPresets: loadUserNsfwGeneratorPresets(),
-    nsfwPresetPrefs: loadNsfwPresetPrefs(),
-    userSceneStarterPresets: loadUserSceneStarterPresets(),
-    promptRecipes: loadPromptRecipes(),
-    campaignTemplates: loadCampaignTemplates(),
-    gallerySavedViews: loadGallerySavedViews(),
-    historySavedViews: loadHistorySavedViews(),
-    galleryViewPreferences: loadGalleryViewPreferences(),
-    galleryLightboxPreferences: loadGalleryLightboxUiPreferences(),
-    galleryDensity: loadGalleryDensity(),
-    historyDensity: loadHistoryDensity(),
-    pluginOriginAllowlist: loadPluginOriginAllowlist(),
-    keyboardShortcuts: loadKeyboardShortcuts(),
-    navFavorites: loadNavFavorites(),
-    queueParams: loadQueueParamsSettings(),
-    workflowPresetPacks: loadWorkflowPresetPacks(),
-    experimentWinners: loadExperimentWinners(),
-    galleryElo: loadGalleryEloStore(),
-    catalogRatingBias:
-      readBrowserValue<{ token: string; score: number }[]>(CATALOG_RATING_BIAS_KEY) ?? [],
-    negativeLearner: loadNegativeSuggestions(),
-    toolPluginRegistry: readBrowserValue<ToolPlugin[]>(TOOL_PLUGIN_REGISTRY_KEY) ?? [],
-    pluginQueueHooks: loadPluginQueueHooks(),
-    onboardingDone: readBrowserValue<Record<string, boolean>>(ONBOARDING_KEY) ?? {},
-    workspaceMode: loadWorkspaceMode(),
-    workspaceModeChosen: hasChosenWorkspaceMode(),
-    navExpandedGroups: loadExpandedNavGroups() ?? [],
-    recentDestinations: loadRecentDestinations(),
-    // Fold states of removed sections never go back to the server (see dead-settings).
-    collapsibleOpen: pruneDeadCollapsibleIds(
-      readBrowserValue<Record<string, boolean>>(COLLAPSIBLE_KEY) ?? {}
-    ).map,
-    toolContextMemory: loadToolContextMemory(),
-    lastToolDraft: loadLastToolDraft(),
-    lastFailedQueue: loadLastFailedQueue(),
-    heldMaxJobs: listHeldMaxJobs(),
-    lastToolRoute: loadLastToolRoute(),
-    firstQueueSetupDismissed: readBrowserValue<boolean>(FIRST_QUEUE_SETUP_DISMISS_KEY) === true,
-    notifications: loadNotifications(),
-    localObservability: loadLocalObservability(),
-    studioBackupLastExport: readBrowserValue<string>(STUDIO_BACKUP_LAST_EXPORT_KEY) ?? null,
+    ...collectFields(FIELDS_BEFORE_CAST),
     ...castSyncSnapshot(),
-    recordTombstones: loadRecordTombstones(),
-    roleplayLibrary: readStoredRoleplayLibrary(),
-    poseLibrary: loadPoseLibrary(),
-    poseOutcomes: poseOutcomeStatsForSync(loadPoseOutcomeStats()),
-    appTheme: loadAppTheme(),
-    ambientIntensity: loadAmbientIntensity(),
-    uiDensity: loadUiDensity(),
-    calmUi: loadCalmUi(),
-    savedFootwear: loadSavedFootwear(),
-    myPoses: loadMyPoses(),
-    continuityDecisions: loadFindingDecisions(),
-    locations: loadLocations(),
-    trash: loadTrash(),
+    ...collectFields(FIELDS_AFTER_CAST),
     ...Object.assign({}, ...[...studioExtrasSections.values()].map(section => section.collect())),
   };
 }
@@ -340,6 +364,11 @@ export function collectStudioExtras(): StudioExtrasPayload {
  */
 export type StudioExtrasSection = {
   collect: () => Record<string, unknown>;
+  /**
+   * Each of `collect`'s fields with its own loader (collect = collectFields(fields)), so the
+   * key → field map can be read off them (studioExtrasKeyFields).
+   */
+  fields?: Record<string, () => unknown>;
   apply: (payload: StudioExtrasPayload) => void;
 };
 
@@ -347,6 +376,49 @@ const studioExtrasSections = new Map<string, StudioExtrasSection>();
 
 export function registerStudioExtrasSection(id: string, section: StudioExtrasSection): void {
   studioExtrasSections.set(id, section);
+}
+
+/**
+ * Fields studio-extras merges record by record (the Cast, stories, RECORD_LISTS and the lists'
+ * deletion records): never taken whole from the server, so never "replaced".
+ */
+function isRecordListField(field: string): boolean {
+  return (
+    field === 'characters' ||
+    field === 'characterRemovedIds' ||
+    field === 'characterRemovedAt' ||
+    field === 'recordTombstones' ||
+    field === 'roleplayLibrary' ||
+    field === 'comfyWorkflowTrash' ||
+    RECORD_LISTS.some(spec => spec.field === field)
+  );
+}
+
+/** The plain fields of studio-extras (taken whole from the server's copy), with their loaders. */
+export function studioExtrasPlainFieldLoaders(): Record<string, () => unknown> {
+  const loaders: Record<string, () => unknown> = {
+    ...FIELDS_BEFORE_CAST,
+    ...FIELDS_AFTER_CAST,
+  };
+  for (const section of studioExtrasSections.values()) Object.assign(loaders, section.fields ?? {});
+  return Object.fromEntries(Object.entries(loaders).filter(([field]) => !isRecordListField(field)));
+}
+
+/**
+ * Which plain field each browser-storage key feeds, read off the fields' own loaders (the keys
+ * each one reads) — never a hand-written list. A key two fields read is left out.
+ */
+export function studioExtrasKeyFields(): Map<string, string> {
+  const fields = new Map<string, string>();
+  const shared = new Set<string>();
+  for (const [field, load] of Object.entries(studioExtrasPlainFieldLoaders())) {
+    for (const key of traceBrowserReads(load).keys) {
+      if (fields.has(key) && fields.get(key) !== field) shared.add(key);
+      else fields.set(key, field);
+    }
+  }
+  for (const key of shared) fields.delete(key);
+  return fields;
 }
 
 export function applyStudioExtras(payload: StudioExtrasPayload | null | undefined): void {

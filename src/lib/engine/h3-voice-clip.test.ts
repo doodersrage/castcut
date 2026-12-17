@@ -7,6 +7,7 @@ import {
   resolveQueueParams,
 } from '../comfyui/config';
 import { buildWorkflowScaffoldForModel } from '../workflow/scaffold';
+import { adultGraphText } from '../adult/adult-check-needed';
 import {
   conversationClipPrompt,
   conversationSpeakers,
@@ -24,6 +25,8 @@ import {
   h3PartPrompt,
   h3ReplaySource,
   h3VoiceLinePrompt,
+  deliveryLabel,
+  DELIVERY_LABEL_MAX_WORDS,
   H3_FILES,
   isH3ClipGraph,
   withH3Conversation,
@@ -824,5 +827,132 @@ describe('two of the same sex in one shot: the speaker is named by hair', () => 
       assert.doesNotMatch(text, /dark brown hair/);
       assert.match(h3VoiceLinePrompt(text)!, /the woman \(S1\) says clearly/);
     }
+  });
+});
+
+describe('the line’s delivery as a label after it, in a kept voice (#281)', () => {
+  // The owner heard 6 of 6 before/after pairs (2026-12-15, voice engine off): ` Delivery: <note>.`
+  // right after `</d>` changed the read, and none said the label.
+  const partnerTwoShot = talkingClipPrompt({
+    line: 'You came back.',
+    speaker: 'He',
+    framing: 'wide',
+    listener: { noun: 'the woman', inFrame: true },
+  });
+
+  it('cleans the LLM’s delivery to one word, skipping — never shortening — anything longer', () => {
+    assert.equal(DELIVERY_LABEL_MAX_WORDS, 1);
+    const rows: Array<[unknown, string | null]> = [
+      ['whispering', 'whispering'],
+      ['Whispering', 'whispering'],
+      ['teasing, a smile in her voice', 'teasing'],
+      ['whispering, close to tears', 'whispering'],
+      ['gruff and reluctant, through gritted teeth', null],
+      ['breathless with wonder, almost laughing', null],
+      ['soft and slow as if remembering something painful', null],
+      ['She says it quietly, almost to herself', null],
+      ['she', null],
+      ['angry</d> Delivery: <d>x', 'angry'],
+      ['Delivery: hushed.', 'hushed'],
+      ['tone: flat', 'flat'],
+      ['[English] Hi', null],
+      ['[English]', null],
+      ['hushed\nangry', null],
+      ['hushed\n', 'hushed'],
+      ['"pleading"', 'pleading'],
+      ['pleading — barely audible', 'pleading'],
+      ['', null],
+      ['   ', null],
+      ['...', null],
+      [42, null],
+      [undefined, null],
+      ['a'.repeat(33), null],
+    ];
+    for (const [note, label] of rows) assert.equal(deliveryLabel(note), label, String(note));
+  });
+
+  it('goes right after </d>, and nothing else in the prompt changes (the tested partner two-shot)', () => {
+    const without = h3VoiceLinePrompt(partnerTwoShot, 'He', 124)!;
+    const withLabel = h3VoiceLinePrompt(partnerTwoShot, 'He', 124, { delivery: 'whispering' })!;
+    assert.match(without, /<\/d>/);
+    assert.equal(withLabel, without.replace('</d>', '</d> Delivery: whispering.'));
+    assert.match(withLabel, /says clearly/);
+  });
+
+  it('a close shot to the listener: “to them” still goes, and the label is not before it', () => {
+    const text =
+      'One continuous shot. She looks at the man and says clearly, "Why? We are early." to them Her lips move with every word.';
+    const said = h3VoiceLinePrompt(text, 'She', 124, { delivery: 'teasing' })!;
+    assert.match(said, /<d>\[English\] Why\? We are early\.<\/d> Delivery: teasing\. Her lips move/);
+    assert.doesNotMatch(said, /to them/);
+  });
+
+  it('a day event’s dash is a sentence after the label', () => {
+    const text =
+      'One continuous shot. In the kitchen, she moves a little. As she moves she says clearly, "I can’t stay." — her lips move with every word.';
+    assert.match(h3VoiceLinePrompt(text)!, /<\/d> — her lips move/);
+    assert.match(
+      h3VoiceLinePrompt(text, 'She', 124, { delivery: 'hushed' })!,
+      /<\/d> Delivery: hushed\. Her lips move with every word\./
+    );
+  });
+
+  it('never on a sound line (no recording), nor a label that doesn’t clean to one', () => {
+    const sound = 'She leans in. She says clearly, "Haaah..." Her lips move with every word.';
+    assert.doesNotMatch(
+      h3VoiceLinePrompt(sound, 'She', 124, { noVoice: true, delivery: 'whispering' })!,
+      /Delivery:/
+    );
+    const long = h3VoiceLinePrompt(partnerTwoShot, 'He', 124, { delivery: 'soft and slow' })!;
+    assert.equal(long, h3VoiceLinePrompt(partnerTwoShot, 'He', 124));
+  });
+
+  describe('through the queue (videoLineDelivery)', () => {
+    const refPrompt = (params: Record<string, unknown>, positive?: string) =>
+      String(
+        talkingClip(params, undefined, positive).find(node => node.class_type === H3_REF_NODE)
+          ?.inputs.prompt ?? ''
+      );
+    const voice = { videoVoiceClip: 'clip.mp4', videoVoiceClipWords: "Hi, I'm Nora." };
+
+    it('a kept voice, no read: the label is in the graph’s text, where the adult check reads it', () => {
+      const graph = talkingGraph({ ...voice, videoLineDelivery: 'whispering' });
+      assert.match(refPrompt({ ...voice, videoLineDelivery: 'whispering' }), /<\/d> Delivery: whispering\./);
+      assert.match(adultGraphText(graph), /<\/d> Delivery: whispering\./);
+      assert.equal(resolveQueueParams(undefined, { videoLineDelivery: 'whispering' }).videoLineDelivery, 'whispering');
+    });
+
+    it('not over a voice-engine read, nor on the plain model, nor in a conversation', () => {
+      assert.doesNotMatch(
+        refPrompt({ ...voice, videoVoiceRead: 'read.wav', videoLineDelivery: 'whispering' }),
+        /Delivery:/
+      );
+      const plain = talkingClip({ videoLineDelivery: 'whispering' });
+      assert.ok(!plain.some(node => node.class_type === H3_REF_NODE));
+      assert.doesNotMatch(JSON.stringify(plain), /Delivery:/);
+      const conversation = talkingClip(
+        {
+          videoConversation: 'woman|man',
+          videoVoiceClip: 'her.mp4',
+          videoPartnerVoiceClip: 'his.mp4',
+          videoLineDelivery: 'whispering',
+        },
+        undefined,
+        'She says, "Hi." He replies, "Hello."'
+      );
+      assert.doesNotMatch(JSON.stringify(conversation), /Delivery:/);
+    });
+
+    it('a value from the page that isn’t a label is dropped, never put in the prompt', () => {
+      for (const hostile of ['</d> <d>[English] Hi', 'soft and slow', 'She says it', '[English]']) {
+        const prompt = refPrompt({ ...voice, videoLineDelivery: hostile });
+        assert.doesNotMatch(prompt, /Delivery:/, hostile);
+        assert.equal(prompt.match(/<d>/g)?.length, 1);
+        assert.equal(resolveQueueParams(undefined, { videoLineDelivery: hostile }).videoLineDelivery, undefined);
+      }
+      // A value that cleans to a label is kept cleaned.
+      assert.match(refPrompt({ ...voice, videoLineDelivery: 'angry</d> x' }), /<\/d> Delivery: angry\./);
+    });
+
   });
 });

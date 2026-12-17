@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import CastMoodBoard from '@/components/character/CastMoodBoard';
 import { FILM_STYLES, normalizeFilmStyle } from '@/lib/character/film-style';
 import dynamic from 'next/dynamic';
@@ -113,7 +114,7 @@ export default function CharacterBibleSection({
     setSavedBio(saved.bio);
     onUpdated?.(saved);
     setEditorOpen(false);
-    setStatus('Bible saved on Cast — Story will continue from this.');
+    setStatus(`${UI_LABELS.castBibleTab} saved on Cast — Story will continue from this.`);
   };
 
   const castPicture = castReferenceImage(character);
@@ -164,7 +165,7 @@ export default function CharacterBibleSection({
     setSavedBio(undefined);
     setEditorOpen(true);
     onUpdated?.(cleared);
-    setStatus('Bible cleared on Cast.');
+    setStatus(`${UI_LABELS.castBibleTab} cleared on Cast.`);
   };
 
   const rewriteBible = async () => {
@@ -215,7 +216,7 @@ export default function CharacterBibleSection({
         );
       }
       persistBio(data.bio);
-      setStatus('Bible rewritten on Cast — Story will continue from this.');
+      setStatus(`${UI_LABELS.castBibleTab} rewritten on Cast — Story will continue from this.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not rewrite the bible.');
     } finally {

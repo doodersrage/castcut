@@ -42,6 +42,11 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
       /(?<!full-)\b(?:[Ll]ook|Cast|[Bb]ody|[Cc]haracter|[Oo]utfit) plates?\b|\b[Ff]ace plates?\b/,
     use: 'plate (or dressed plate for one in an outfit; face crop for the face alone)',
   },
+  // Cast's tab is the Character bible (was Bible).
+  {
+    pattern: /\*\*Bible\*\*|(?<!Character |Story )\bBible →|→ Bible\b/,
+    use: 'Character bible (the Cast tab)',
+  },
 ];
 
 /**

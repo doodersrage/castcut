@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import { useMemo } from 'react';
 import { ButtonLink } from '@/components/ui/Button';
 import { CollapsibleSection, ToolSection } from '@/components/ui/ToolPageShell';
@@ -83,8 +84,8 @@ export default function RoleplayCastSection(props: RoleplayCastSectionProps) {
     <>
       <p className="text-sm text-[var(--text-muted)]">
         Story continues {displayName || 'this Cast lead'}
-        {part ? ` · Part: ${part}` : ''}. Bible, Part, and plate live on Cast — edit them there,
-        then continue beats here.
+        {part ? ` · Part: ${part}` : ''}. {UI_LABELS.castBibleTab}, Part and plate live on Cast —
+        edit them there, then continue beats here.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         <ButtonLink href={castHomeHref} variant="secondary" size="sm" data-testid="story-edit-cast">

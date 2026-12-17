@@ -984,6 +984,30 @@
       "why": "Entries to tag when the run ends (App-wide 2 may move it)"
     },
     {
+      "key": "castcut-local-reset-pull-first-v1",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/storage/reset-pull-first.ts",
+      "why": "After Reset, the next start pulls before it pushes"
+    },
+    {
+      "key": "castcut-held-edit-keys-v1",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/storage/held-edits.ts",
+      "why": "Names of keys written while pushes were held, so the next start can say what the server's copy replaced"
+    },
+    {
+      "key": "castcut-e2e-startup-sync",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/components/AutoStorageSyncInit.tsx",
+      "why": "Read only in test builds; turns the startup sync on"
+    },
+    {
       "prefix": "castcut-unsaved-writes-v1:",
       "store": "local",
       "class": "device",

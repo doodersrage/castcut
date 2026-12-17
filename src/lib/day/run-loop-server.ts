@@ -16,6 +16,7 @@
  * (run-review-server.ts). Stills only for now: no Animate (an episode run's clips stay the
  * page's).
  */
+import { runCheckLlmNote } from './run-check-llm-server';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -76,6 +77,11 @@ function alsoLoadedOf(result: unknown): string[] {
   return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
 }
 import type { DaySlotStill } from './planner';
+import {
+  isWorkflowNotFoundCountLine,
+  workflowNotFoundCountLine,
+  workflowNotFoundName,
+} from '../comfyui/workflow-not-found';
 import { recordSlotDecision, type SlotQualityLedger } from '../play/slot-quality';
 import {
   nextRunStep,
@@ -341,6 +347,8 @@ export type ServerRunDeps = ServerTakeDeps & {
   cutFromMaster?: (input: {
     masterUrl: string;
     cut: { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'head' };
+    /** The shot's name (the Queue page's Interrupt question names its cut's jobs by it). */
+    shot?: string;
   }) => Promise<{
     imageUrl?: string;
     reason?: string;
@@ -639,6 +647,14 @@ function anotherStartState(bundle: RunBundle, saved: unknown): ServerRunState | 
     fresh.sceneTool = { ...fresh.sceneTool, run: rest };
   }
   const old = saved as Partial<ServerRunState>;
+  // The earlier start's still prompts (audit A6): "Animate the kept takes" animates takes it made,
+  // and a clip's engine and words are read from its still's prompt — as the page reads it from
+  // the Gallery. Without them an adult two-person still went to LTX instead of WAN, and a clothed
+  // solo, close-up or talking take lost its prompt-based choice.
+  if (old.takePrompts && typeof old.takePrompts === 'object') {
+    const prompts = stringMapOf(old.takePrompts);
+    if (Object.keys(prompts).length) fresh.takePrompts = prompts;
+  }
   const queue = normalizeRunRecheckQueue(old.recheck);
   if (Object.keys(queue).length) {
     fresh.recheck = queue;
@@ -730,7 +746,39 @@ export async function runSceneRunOnServer(
     const base = state.sentShots[scene.id];
     if (base) rememberSent(scene, base);
   }
+  // Takes that went out on the system workflow because the user's wasn't found (B5): counted
+  // once per job, said in What it did (the take says it too).
+  const missingWorkflowJobs = new Map<string, Set<string>>();
+  const countMissingWorkflow = (takes: RunPatch['takes']) => {
+    let changed = false;
+    for (const take of takes ?? []) {
+      for (const note of take.queueNotes ?? []) {
+        const name = workflowNotFoundName(note);
+        if (name === null || !take.promptId) continue;
+        const jobs = missingWorkflowJobs.get(name) ?? new Set<string>();
+        if (!jobs.has(take.promptId)) {
+          jobs.add(take.promptId);
+          missingWorkflowJobs.set(name, jobs);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) return;
+    const latest = runOf();
+    if (!latest) return;
+    const lines = [...missingWorkflowJobs].map(([name, jobs]) =>
+      workflowNotFoundCountLine(name, jobs.size)
+    );
+    setRun({
+      ...latest,
+      planNotes: [
+        ...(latest.planNotes ?? []).filter(line => !isWorkflowNotFoundCountLine(line)),
+        ...lines,
+      ],
+    });
+  };
   const emit = (extra: Omit<RunPatch, 'run' | 'sceneBase'> = {}) => {
+    countMissingWorkflow(extra.takes);
     const run = runOf();
     if (!run) return;
     // The Scene with the shot the page had of it from the run: the page keeps its own edit since.
@@ -937,6 +985,7 @@ export async function runSceneRunOnServer(
             prompt: queued.queued?.prompt ?? '',
             ...(queued.queued?.model ? { model: queued.queued.model } : {}),
             ...(queued.queued?.queueParams ? { queueParams: queued.queued.queueParams } : {}),
+            ...(queued.queued?.queueNotes?.length ? { queueNotes: queued.queued.queueNotes } : {}),
             ...(stillPromptId ? { stillPromptId } : {}),
             ...extra,
           },
@@ -1537,6 +1586,13 @@ export async function runSceneRunOnServer(
   }
   // It re-reads each Scene as saved (3b): What it did leaves your kept take's clip to it.
   if (deps.savedScenes && !runOf()!.readsSaved) setRun({ ...runOf()!, readsSaved: true });
+  // A hosted LLM picked in Settings: its checks asked the server's LLM (run-check-llm-server.ts).
+  // Said once in What it did — the provider's name only.
+  const checkLlmNote = runCheckLlmNote(bundle.queue?.shared);
+  if (checkLlmNote && !(runOf()!.planNotes ?? []).includes(checkLlmNote)) {
+    const latest = runOf()!;
+    setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), checkLlmNote] });
+  }
   // How every line is said, asked before the first take: ComfyUI is idle now, so the LLM has
   // room; asked per clip mid-run, its load failed beside ComfyUI's models (2026-12-06).
   if (deps.prepareDeliveries && !state.deliveries) {
@@ -1720,6 +1776,7 @@ export async function runSceneRunOnServer(
             .cutFromMaster({
               masterUrl: masterTake.imageUrl,
               cut: { who: cutPlan.who, shot: cutPlan.shot },
+              shot: scene.name,
             })
             .catch(
               error =>

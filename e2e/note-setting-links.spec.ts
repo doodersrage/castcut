@@ -242,3 +242,52 @@ test('phone Shot page: ?advanced=checks opens the mood sheet at Checks', async (
   await expect(page.getByTestId('day-options')).toBeInViewport();
   await expect(page).toHaveURL(new RegExp(`/m/scene\\?character=${SHOT_CAST}$`));
 });
+
+/**
+ * A Make longer notice (#380) whose detail wasn't restored for want of SeedVR2: the server's
+ * notice, said in the tray and kept in Alerts, has its Get models path as the link that opens it.
+ * /api/notices answers with it; no job runs.
+ */
+test('a finished Make longer notice links Get models, in the tray and in Alerts', async ({
+  page,
+}) => {
+  const body = `Detail wasn’t restored at 3 of 5 part joins: this ComfyUI has no SeedVR2 model. Those start frames were sharpened instead, so the joins may look a little softer. To restore detail, install SeedVR2 from ${getModelsPath()}, then make it longer again.`;
+  // The tray's default lifetime is held, so the notice stays while it is checked.
+  await page.addInitScript(() => {
+    const plain = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) =>
+      delay === 6500 ? 0 : plain(handler, delay, ...rest)) as typeof window.setTimeout;
+  });
+  let served = false;
+  await page.route(/\/api\/notices(?:\?.*)?$/, route => {
+    const notices = served
+      ? []
+      : [
+          {
+            seq: 1,
+            key: `extend:e2e-restore-${Date.now()}`,
+            at: Date.now(),
+            title: 'Your longer clip is ready',
+            body,
+            tone: 'success',
+          },
+        ];
+    served = true;
+    return route.fulfill({ json: { seq: 1, notices } });
+  });
+  await gotoStable(page, '/day');
+  await dismissBlockingOverlays(page);
+
+  const tray = page.getByTestId('system-tray');
+  const trayLink = tray.getByTestId('note-link-get-models');
+  await expect(trayLink).toHaveText(getModelsPath(), { timeout: 30_000 });
+  await expect(tray).toContainText('then make it longer again.');
+
+  // Alerts keeps it, with the same link.
+  await page.getByRole('button', { name: /^Alerts/ }).click();
+  const kept = page.getByTestId('notification-bell-panel');
+  const alertsLink = kept.getByTestId('note-link-get-models');
+  await expect(alertsLink).toHaveText(getModelsPath());
+  await alertsLink.click();
+  await expect(page).toHaveURL(/\/settings\?tab=comfyui&section=model-assets&models=get$/);
+});

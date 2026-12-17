@@ -259,6 +259,10 @@ The bodies are Blender Studio's *Human Base Meshes* (CC0).
 - A slot with a **line** becomes a **talking clip** — lip-synced, in the Cast's voice.
 - **Add sound** gives a silent clip the sound of its place.
 - **Make it 30 s** carries a clip on in parts that continue from each other.
+  Its parts are made on the first clip's own engine (WAN or MiniMax-H3), read back from ComfyUI's
+  history. When ComfyUI no longer has that clip's graph (after a restart, say), the added parts are made
+  with LTX-2.5 and the clip says so: in the notice, a warning and the kept clip's Gallery notes.
+  When ComfyUI's history can't be read at all, nothing is made, and the job says why.
 - The **Animate** sheet's **Camera** picks a move for a clip without a line — **Still** (the
   default, a locked-off camera), **Push in**, **Pull out**, **Pan left**, **Pan right**,
   **Orbit**, **Rise** or **Handheld**. Each tile plays the move on the slot's own still; the

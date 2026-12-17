@@ -26,11 +26,21 @@ const STILL_ENTRY = (sceneId: string) => `entry-${sceneId}-t`;
 
 /** The clip each path queues: the same words and settings (day-animate-run.ts's options). */
 const CLIP_PROMPT = 'She stays where she is with small natural movements.';
+/** What the queue said of the clip's graph (#393: its kept voice dropped), on both paths' entries. */
+const CLIP_QUEUE_NOTES = [
+  'The voice is one MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make the clip again.',
+];
 const CLIP_OPTIONS = {
   queueTool: 'video',
   queueModel: 'minimax-h3',
   derivedKind: 'i2v',
-  queueParamsBase: { videoFrames: 97, videoFps: 16, videoStillHold: 'on' },
+  queueParamsBase: {
+    videoFrames: 97,
+    videoFps: 16,
+    videoStillHold: 'on',
+    // The line's delivery label (issue #281): kept on both paths' entries.
+    videoLineDelivery: 'whispering',
+  },
 };
 
 type Verdict = { wrong: boolean; transcript?: string; talksAtSec?: number; lineEndSec?: number };
@@ -148,6 +158,7 @@ async function pageRun() {
             parentGalleryEntryId: STILL_ENTRY(sceneId),
             characterId: CAST,
             queueParams: { ...CLIP_OPTIONS.queueParamsBase },
+            queueNotes: [...CLIP_QUEUE_NOTES],
             status: 'completed',
             images,
           });
@@ -300,7 +311,7 @@ async function serverRun() {
           promptId: `clip-${sceneId}-${tries[sceneId]}`,
           endPoseNote: '',
           ...(VOICE_NOTE[sceneId] ? { voiceReadNote: VOICE_NOTE[sceneId] } : {}),
-          queued: serverClipQueued(CLIP_PROMPT, CLIP_OPTIONS),
+          queued: { ...serverClipQueued(CLIP_PROMPT, CLIP_OPTIONS), queueNotes: [...CLIP_QUEUE_NOTES] },
         };
       },
       hearClip: async (kept: { clipPromptId?: string }) =>
@@ -356,10 +367,18 @@ function clipRecord(entry: Entry | undefined) {
     status: entry.status,
     images: entry.images,
     queueParams: Object.fromEntries(
-      ['videoSpeech', 'videoVoiceRead', 'videoStillHold', 'videoFrames', 'videoFps']
+      [
+        'videoSpeech',
+        'videoVoiceRead',
+        'videoLineDelivery',
+        'videoStillHold',
+        'videoFrames',
+        'videoFps',
+      ]
         .filter(key => key in params)
         .map(key => [key, params[key]])
     ),
+    queueNotes: entry.queueNotes,
     playChecks: checks,
   };
 }
