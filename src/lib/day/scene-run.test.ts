@@ -629,3 +629,19 @@ describe('one run mode (Scene brief item 5, 2026-12-03)', () => {
     assert.equal(normalizeSceneRun(old)?.onServer, undefined);
   });
 });
+
+describe('changes made while a run is paused (settings-parity C8)', () => {
+  it('a paused server run always says they apply when it is started again; nothing otherwise', async () => {
+    const { RUN_PAUSED_CHANGES_LINE, runPausedChangesLine } = await import('./scene-run');
+    assert.equal(
+      RUN_PAUSED_CHANGES_LINE,
+      'Changes made while paused apply when you start the run again.'
+    );
+    assert.equal(runPausedChangesLine({ state: 'paused', onServer: true }), RUN_PAUSED_CHANGES_LINE);
+    for (const state of ['prepared', 'running', 'done', 'cancelled', 'handed'] as const) {
+      assert.equal(runPausedChangesLine({ state, onServer: true }), '', state);
+    }
+    // A run stored before every run went to the server renders on the page, not on the server.
+    assert.equal(runPausedChangesLine({ state: 'paused' }), '');
+  });
+});

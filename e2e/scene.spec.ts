@@ -3593,6 +3593,46 @@ test('Short shows its short’s run here: how far, paused, with Resume', async (
   await expect(page.getByTestId('day-short-run')).toHaveCount(0);
 });
 
+// A paused server run says, next to Resume, that changes made while it is paused apply when it is
+// started again (settings-parity C8): Resume picks it up as the server saved it.
+test('a paused server run says changes made while paused apply when it is started again', async ({ page }) => {
+  await isolateServerStorage(page);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      scene: {
+        ...sceneWithTakes(),
+        run: {
+          id: 'run-paused-c8',
+          castId: CAST,
+          label: 'Paused run',
+          items: [{ sceneId: 'scene-e2e', include: true }],
+          maxTakes: 4,
+          maxMinutes: 60,
+          skipKept: false,
+          onServer: true,
+          state: 'paused',
+          position: 0,
+          log: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+    },
+  });
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const controls = page.getByTestId('scene-run-controls').first();
+  await expect(controls.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'paused', {
+    timeout: 60_000,
+  });
+  await expect(controls.getByTestId('scene-run-start')).toHaveText('Resume');
+  await expect(controls.getByTestId('scene-run-paused-changes')).toHaveText(
+    'Changes made while paused apply when you start the run again.'
+  );
+});
+
 // Archive and Save as a file (Script brief item 7): Save as a file downloads the whole script and
 // changes nothing; Archive keeps it in the app, off the list, and Restore brings it back — the same
 // script; Import a script with the file brings it back too, the same id.
