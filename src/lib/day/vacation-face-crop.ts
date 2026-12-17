@@ -53,7 +53,15 @@ const PAGE_FACE_PLATE_OPS: DayFacePlateOps = {
   loadBlob: urls => loadImageBlobFromUrls(urls),
   isolateOnWhite: file => isolateFaceCropOnWhite(file),
   upload: async (file, model, comfyUrl) =>
-    (await resolveQueueInputImage({ file, filename: file.name, model, comfyUrl }))?.filename,
+    (
+      await resolveQueueInputImage({
+        tool: 'day',
+        file,
+        filename: file.name,
+        model,
+        comfyUrl,
+      })
+    )?.filename,
 };
 let identityVlCache: { key: string; plate: DayPlate } | null = null;
 
@@ -142,6 +150,7 @@ export async function uploadDayOutfitVlPlate(input: {
       lastModified: stamp,
     });
     const outfitUploaded = await resolveQueueInputImage({
+      tool: 'day',
       file: outfitFile,
       filename: outfitFile.name,
       model: input.model ?? undefined,

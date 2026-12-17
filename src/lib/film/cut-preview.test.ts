@@ -3,9 +3,12 @@ import { describe, it } from 'node:test';
 import {
   CREDITS_SHOT,
   formatCutTimecode,
+  plannedClipPiece,
   previewFrameAt,
   previewTimeline,
 } from './cut-preview';
+import { cutJoins } from '../video/cut-timeline';
+import { planJoinCrossfades } from '../video/join-crossfade';
 import { creditsDurationSec, creditsRollTop, normalizeFilmCredits } from '../video/polish';
 
 const shots = [
@@ -112,5 +115,94 @@ describe('end credits', () => {
     assert.equal(last.kind, 'title');
     assert.equal(last.durSec, 6);
     assert.equal(timeline.totalSec, last.startSec + 6);
+  });
+});
+
+describe('the export\'s join plan (#477): a hard cut between two clips with sound', () => {
+  // A 2 s, B 3 s, C 2 s clips at 24 fps (48 / 72 / 48 frames), straight cuts.
+  const clips = [
+    { title: 'A', url: '/a.mp4', kind: 'clip' as const },
+    { title: 'B', url: '/b.mp4', kind: 'clip' as const },
+    { title: 'C', url: '/c.mp4', kind: 'clip' as const },
+  ];
+  const base = { clipSecs: [2, 3, 2], crossfadeSec: 0, titleCard: false, captions: false };
+  const frames = (timeline: ReturnType<typeof previewTimeline>) =>
+    timeline.items.map(item => Math.round(item.durSec * 24));
+  const startFrames = (timeline: ReturnType<typeof previewTimeline>) =>
+    timeline.items.map(item => Math.round(item.startSec * 24));
+
+  it('with sound: 2 frames off each side of each cut, as the export cuts it (160 frames, not 168)', () => {
+    const timeline = previewTimeline({ ...base, shots: clips, voiced: [true, true, true] });
+    assert.deepEqual(frames(timeline), [46, 68, 46]);
+    assert.deepEqual(startFrames(timeline), [0, 46, 114]);
+    assert.equal(Math.round(timeline.totalSec * 24), 160);
+    // B and C play from 2 frames in; the frames cut are kept apart from the planned piece.
+    assert.equal(Math.round(timeline.items[1]!.fromSec * 24), 2);
+    assert.deepEqual(
+      timeline.items.map(item => [item.shaveInSec ?? 0, item.shaveOutSec ?? 0].map(s => Math.round(s * 24))),
+      [[0, 2], [2, 2], [2, 0]]
+    );
+    assert.deepEqual(
+      timeline.items.map(plannedClipPiece).map(p => [p.fromSec, p.durSec]),
+      [[0, 2], [0, 3], [0, 2]]
+    );
+  });
+
+  it('the same numbers as the export\'s own plan (planJoinCrossfades, as server-encode.ts calls it)', () => {
+    const plan = planJoinCrossfades({
+      kinds: ['clip', 'clip', 'clip'],
+      holdSecs: [2, 3, 2],
+      trimStarts: [null, null, null],
+      soundLeads: [0, 0, 0],
+      soundTails: [0, 0, 0],
+      voiced: [true, true, true],
+      overlaps: cutJoins({ count: 3, crossfadeSec: 0 }).overlaps,
+      fps: 24,
+    });
+    const timeline = previewTimeline({ ...base, shots: clips, voiced: [true, true, true] });
+    assert.deepEqual(timeline.items.map(item => item.durSec), plan.holdSecs);
+    assert.deepEqual(
+      timeline.items.map(item => item.fromSec),
+      plan.trimStarts.map(start => start ?? 0)
+    );
+  });
+
+  it('every frame kept: no sound, sound unknown, a muted clip, a J cut set by hand, a crossfade', () => {
+    const whole = [48, 72, 48];
+    assert.deepEqual(frames(previewTimeline({ ...base, shots: clips })), whole);
+    assert.deepEqual(frames(previewTimeline({ ...base, shots: clips, voiced: [false, false, false] })), whole);
+    assert.deepEqual(frames(previewTimeline({ ...base, shots: clips, voiced: [null, null, null] })), whole);
+    // B muted: neither of its cuts is sound-to-sound.
+    assert.deepEqual(
+      frames(
+        previewTimeline({
+          ...base,
+          shots: [clips[0]!, { ...clips[1]!, volume: 0 }, clips[2]!],
+          voiced: [true, true, true],
+        })
+      ),
+      whole
+    );
+    // A J cut into C (its sound starts 0.5 s early; the file has 1 s before its in point).
+    const jCut = previewTimeline({
+      ...base,
+      clipSecs: [2, 3, 3],
+      shots: [clips[0]!, clips[1]!, { ...clips[2]!, trimStartSec: 1, soundLeadSec: 0.5 }],
+      voiced: [true, true, true],
+    });
+    assert.deepEqual(frames(jCut), [46, 70, 48]);
+    // A crossfade join isn't a hard cut.
+    assert.deepEqual(
+      frames(previewTimeline({ ...base, crossfadeSec: 0.5, shots: clips, voiced: [true, true, true] })),
+      whole
+    );
+  });
+
+  it('a clip between two stills, or next to a still, keeps its frames', () => {
+    const mixed = [clips[0]!, { title: 'S', url: '/s.png', kind: 'still' as const, holdSec: 2 }, clips[2]!];
+    assert.deepEqual(
+      frames(previewTimeline({ ...base, shots: mixed, voiced: [true, null, true] })),
+      [48, 48, 48]
+    );
   });
 });

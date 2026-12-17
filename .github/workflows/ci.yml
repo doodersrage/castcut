@@ -177,6 +177,19 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # GitHub's runner image carries a Microsoft apt source (packages.microsoft.com) that answered
+      # 403 "repository no longer signed" (#415's e2e-shard-2), failing apt-get update and so the
+      # browser deps below before any spec ran. Nothing here installs from it.
+      - name: Drop the Microsoft apt source
+        run: |
+          mapfile -t ms_sources < <(grep -rlsE 'packages\.microsoft\.com' /etc/apt/sources.list.d/ || true)
+          for f in /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources; do
+            if [ -e "$f" ]; then ms_sources+=("$f"); fi
+          done
+          if [ "${#ms_sources[@]}" -gt 0 ]; then
+            printf 'Removing %s\n' "${ms_sources[@]}"
+            sudo rm -f -- "${ms_sources[@]}"
+          fi
       - if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
       - if: steps.playwright-cache.outputs.cache-hit == 'true'

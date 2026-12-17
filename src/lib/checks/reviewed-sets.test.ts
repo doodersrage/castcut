@@ -106,3 +106,62 @@ describe('the checks on the reviewed sets (FINISHING_PLAN Phase 4)', () => {
     assert.deepEqual(reviewedTakeEntry({ promptId: 'q', checked: false }), { promptId: 'q' });
   });
 });
+
+/** Review sets with every check's state (#111): made-up takes, no real run. */
+describe('a review set with check states (#111)', () => {
+  const take = (promptId: string, extra: Partial<ReviewedTake> = {}): ReviewedTake => ({
+    promptId,
+    checked: true,
+    face: 0.8,
+    faceMiss: false,
+    autoReview: { outfitMiss: '', placeMiss: '' },
+    checks: { face: 'pass', outfit: 'pass', place: 'pass' },
+    ...extra,
+  });
+
+  it('a rejected take no check flagged, where a check could not look, is not a findless reject', () => {
+    const measured = measureReviewedSet(
+      [
+        take('looked'),
+        take('could-not', { checks: { face: 'pass', outfit: 'pass', place: 'could-not-check' } }),
+      ],
+      { findings: [], looksWrong: ['looked', 'could-not'] }
+    );
+    assert.equal(measured.rejected, 2);
+    assert.equal(measured.rejectedNoFinding, 1, 'only the take every check looked at');
+    assert.equal(measured.rejectedCouldNotCheck, 1);
+  });
+
+  it('the other checks’ misses count as findings: room, marks, realism, anatomy', () => {
+    const measured = measureReviewedSet(
+      [
+        take('room', { misses: { roomMiss: 'another kitchen' } }),
+        take('marks', { misses: { marksMissing: 'round glasses' } }),
+        take('realism', { misses: { realismMiss: '3/10' } }),
+        take('anatomy', { misses: { anatomyMiss: true } }),
+      ],
+      { findings: [], looksWrong: ['room', 'marks', 'realism', 'anatomy'] }
+    );
+    assert.deepEqual(
+      measured.rows.map(row => row.rule).sort(),
+      ['anatomy-miss', 'marks-missing', 'realism-miss', 'room-miss']
+    );
+    assert.equal(measured.rejectedNoFinding, 0);
+  });
+
+  it('colour rejects the outfit check missed are counted (a colour check only past 10% of 10 or more)', () => {
+    const measured = measureReviewedSet(
+      [take('caught', { autoReview: { outfitMiss: 'a white boiler suit' } }), take('missed')],
+      { findings: [], looksWrong: ['caught', 'missed'], wrongBecause: { caught: ['colour'], missed: ['colour', 'hands'] } }
+    );
+    assert.deepEqual(measured.colour, { rejected: 2, missedByOutfit: 1 });
+    const outfit = measured.misses.find(row => row.rule === 'outfit-miss');
+    assert.deepEqual([outfit?.wrong, outfit?.missed], [2, 1]);
+  });
+
+  it('T5, V3 and the pose set have no check states: their numbers stand', () => {
+    for (const name of ['t5', 'v3', 'pose']) {
+      assert.equal(measure(name).rejectedCouldNotCheck, 0, name);
+    }
+  });
+});

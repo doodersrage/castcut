@@ -17,7 +17,10 @@ import { createDeterministicRandom } from '../prompt/wildcard-expand';
 import { serverOwnOrigin } from '../server/own-origin';
 import { uploadKind } from '../comfyui/upload-kind-test-helper';
 import { runBundleSceneOf } from './run-bundle';
+import { POSE_PICKER_GROUPS } from '../pose/layout-labels';
+import { poseLayoutCueLine } from '../pose/coaching';
 import { sceneWorkingBaseOf, settleWorking, withMoodByHand } from './scenes';
+import { shortFollowPlan, shortFollowScenes } from './short-mood-follow';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-run-take-'));
@@ -104,6 +107,9 @@ function intimateShot(base: ReturnType<typeof sceneWithTakes>, mood = 'intimate'
 /** The golden take test's draw seed (e2e/scene.spec.ts sets the same on the page). */
 const TAKE_DRAW_SEED = 0x2f6b1e35;
 
+/** Every pose layout the pose picker offers (the pose cue test cues them all). */
+const ALL_POSE_LAYOUTS = POSE_PICKER_GROUPS.flatMap(group => [...group.ids]);
+
 /** As the golden test normalizes them: seeds, client ids and upload names made stable. */
 function normalized(raw: readonly string[]): unknown[] {
   const uploads = new Map<string, string>();
@@ -160,7 +166,11 @@ describe('a run’s take on the server (Phase 3)', () => {
     /** The take is refused, saying this (nothing queued): its golden file is empty. */
     refused?: RegExp;
     /** Instead of equal to a golden file (none kept: an Adult-on take): checked so. */
-    compare?: (got: unknown[], report: unknown) => void;
+    checkBuild?: (got: unknown[], report: unknown) => void;
+    /** The bundle's play metrics (default: none learned). */
+    metrics?: Record<string, unknown>;
+    /** How the requests must relate to the golden file (default: equal). */
+    compare?: (got: unknown, golden: unknown) => void;
   }> = [
     { name: 'lead-alone', scene: base => base },
     // People: Mixed with companions allowed: the invented friend, drawn from the take's own seed,
@@ -194,7 +204,7 @@ describe('a run’s take on the server (Phase 3)', () => {
     {
       name: 'intimate-beat-as-everyday',
       scene: base => intimateShot(base, 'everyday'),
-      compare: got => {
+      checkBuild: got => {
         builds.everyday = got;
       },
     },
@@ -205,7 +215,7 @@ describe('a run’s take on the server (Phase 3)', () => {
       name: 'intimate-adult-on',
       settings: { intimateEnabled: true },
       scene: base => intimateShot(base),
-      compare: (got, report) => {
+      checkBuild: (got, report) => {
         assert.equal(
           (report as { toolSettings?: { dayMood?: string } }).toolSettings?.dayMood,
           'intimate'
@@ -215,6 +225,58 @@ describe('a run’s take on the server (Phase 3)', () => {
         const sameRequests = size(got) === size(builds.everyday!) &&
           JSON.stringify(got) === JSON.stringify(builds.everyday);
         assert.equal(sameRequests, false, 'the Intimate take is not the Everyday take');
+      },
+    },
+    {
+      // The pose cue's layouts are only tested against the drawn layout (settings-parity C1):
+      // strings that are no layout add nothing — the requests stay the page's own.
+      name: 'unknown-cue-layouts',
+      golden: 'lead-alone',
+      scene: base => base,
+      metrics: { weakLayouts: [], cueLayouts: ['not-a-layout', 'POSE DETAIL: anything', ''] },
+    },
+    {
+      // The pose cue on (settings-parity C1): every layout cued, so the drawn one is. The take
+      // sends the page's requests with the page's own cue line for it added, nothing else.
+      name: 'pose-cue-on',
+      golden: 'lead-alone',
+      scene: base => base,
+      metrics: { weakLayouts: [], cueLayouts: ALL_POSE_LAYOUTS },
+      compare: (got, golden) => {
+        // The page's cue line for each layout; the image it names is numbered as the take's
+        // pictures are (the pose guide is Image 2 here).
+        const lines = ALL_POSE_LAYOUTS.map(layout => poseLayoutCueLine(layout, 1))
+          .filter(Boolean)
+          .map(
+            line =>
+              new RegExp(
+                `\\n?${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('Image 3', 'Image \\d')}`,
+                'g'
+              )
+          );
+        const cued = new Set<string>();
+        // Each text the take sends, its cue line taken out.
+        const strip = (value: unknown): unknown => {
+          if (typeof value === 'string') {
+            let text = value;
+            for (const line of lines) {
+              if (!line.test(text)) continue;
+              cued.add(line.source);
+              // The cue line ends the sentence before it ("…in frame\nPOSE DETAIL …: cue."):
+              // taken out, that sentence gets its own full stop back.
+              text = text.replace(line, found => (found.startsWith('\n') ? '.' : ''));
+            }
+            return text;
+          }
+          if (Array.isArray(value)) return value.map(strip);
+          if (value && typeof value === 'object') {
+            return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, strip(entry)]));
+          }
+          return value;
+        };
+        const without = strip(got);
+        assert.equal(cued.size, 1, 'one cue line, the drawn layout’s');
+        assert.deepEqual(without, golden);
       },
     },
     {
@@ -240,6 +302,38 @@ describe('a run’s take on the server (Phase 3)', () => {
           allowCompanions: true,
           slots: [slot],
           scenes: base.scenes.map(entry => ({ ...entry, slot, partnerCharacterId: PARTNER })),
+        };
+      },
+    },
+    {
+      // A Shot that isn't the open one: the run renders its own Shot as stored, never the open
+      // Shot's working copy (another place, beat and mood) — the same requests as when it is open.
+      name: 'another-shot-open',
+      golden: 'lead-alone',
+      scene: base => {
+        const openSlot = {
+          id: 'evening',
+          label: 'Evening',
+          location: 'rooftop bar',
+          sceneHints: 'laughing with friends around a small table',
+        };
+        const open = {
+          id: 'scene-open',
+          castId: CAST,
+          name: 'Rooftop',
+          slot: openSlot,
+          dayMood: 'suggestive',
+          takes: [],
+          createdAt: 1,
+          updatedAt: 3,
+        };
+        return {
+          ...base,
+          scenes: [open, ...base.scenes],
+          activeSceneId: 'scene-open',
+          slots: [openSlot],
+          stills: [],
+          dayMood: 'suggestive',
         };
       },
     },
@@ -280,6 +374,40 @@ describe('a run’s take on the server (Phase 3)', () => {
         );
         assert.equal(shot?.dayMood, 'suggestive');
         assert.deepEqual(shot?.moodByHand, ['dayMood', 'intimatePlayful']);
+      },
+    },
+    {
+      // The parity test for mood plan step 3b: the Short's Mood changed to Suggestive on the
+      // Short page, followed by its Shot (a copy of the Short's old mood) as followShortMood
+      // writes it — the stored Shot and the open Shot's working copy — and queued by
+      // runServerTake: the same requests as a Shot stored Suggestive.
+      name: 'suggestive-followed-from-the-short',
+      golden: 'suggestive',
+      scene: base => {
+        const link = { castId: CAST, scriptId: 'script-short' };
+        const before = { dayMood: 'everyday' };
+        const after = { dayMood: 'suggestive' };
+        const scenes = base.scenes as never as import('./scenes').SavedScene[];
+        const plan = shortFollowPlan({
+          scenes: scenes.map(entry => ({
+            ...entry,
+            fromScript: { scriptId: link.scriptId, sceneId: 'scene-1', shotId: 'shot-1' },
+          })),
+          link,
+          before,
+          after,
+        });
+        assert.deepEqual(plan.follow, { 'scene-e2e': ['dayMood'] });
+        const [followed] = shortFollowScenes({ scenes, plan, after, now: 5 });
+        assert.equal(followed?.dayMood, 'suggestive');
+        assert.equal(followed?.moodByHand, undefined, 'a follow is not a hand edit');
+        return { ...base, dayMood: followed!.dayMood, scenes: [followed] };
+      },
+      then: sceneTool => {
+        const shot = (sceneTool.scenes as Array<Record<string, unknown>>).find(
+          entry => entry.id === 'scene-e2e'
+        );
+        assert.equal(shot?.dayMood, 'suggestive');
       },
     },
   ];
@@ -343,7 +471,7 @@ describe('a run’s take on the server (Phase 3)', () => {
         pagePlate: { hasPlate: true },
         cast: cast as never,
         scenes: variant.asStored ? (setOnShot.scenes ?? []) : [],
-        metrics: { weakLayouts: [] },
+        metrics: variant.metrics ?? { weakLayouts: [] },
         queue: {
           shared,
           comfyUi: loadComfyUiSettings(),
@@ -418,8 +546,8 @@ describe('a run’s take on the server (Phase 3)', () => {
         const { apiUrl: _apiUrl, ...comfy } = (body as { comfy: Record<string, unknown> }).comfy;
         return { ...(body as object), comfy };
       });
-      if (variant.compare) {
-        variant.compare(got, result.report);
+      if (variant.checkBuild) {
+        variant.checkBuild(got, result.report);
         return;
       }
       const golden = JSON.parse(
@@ -438,7 +566,8 @@ describe('a run’s take on the server (Phase 3)', () => {
         path.join(os.tmpdir(), `run-take-got-${variant.name}.json`),
         JSON.stringify(got, null, 1)
       );
-      assert.deepEqual(got, golden);
+      if (variant.compare) variant.compare(got, golden);
+      else assert.deepEqual(got, golden);
     } finally {
       globalThis.fetch = original;
       Math.random = random;
@@ -466,6 +595,11 @@ async function takeOnFirstShot(
     bodies?: unknown[];
     /** Each send as runDayTake hands it over (its options). */
     onSend?: (prompt: string, options: unknown) => void;
+    /** The take's reference picture check, and the pictures it is asked of (C3). */
+    referenceCheck?: import('../checks/reference-note').StillReferenceCheck;
+    referenceInput?: (
+      input: import('../checks/reference-note').StillReferencesInput
+    ) => import('../checks/reference-note').StillReferencesInput;
   }
 ) {
   const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
@@ -556,6 +690,8 @@ async function takeOnFirstShot(
         images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
       }),
       ...(extra?.onSend ? { onSend: extra.onSend } : {}),
+      ...(extra?.referenceCheck ? { referenceCheck: extra.referenceCheck } : {}),
+      ...(extra?.referenceInput ? { referenceInput: extra.referenceInput } : {}),
       queue: async body => {
         extra?.bodies?.push(JSON.parse(JSON.stringify(body)));
         queued += 1;
@@ -629,6 +765,27 @@ describe('what the queue changed reaches the take (#317)', () => {
     // The take's still (the last job queued) says it, in the run and in the page's patch.
     const still = runState.sceneTool.stills?.find(entry => entry.promptId === `e2e-cutout-${queued}`);
     assert.match(String(still?.referenceNote ?? ''), /Image 4 still guided the picture/);
+  });
+
+  it('a reference picture that doesn’t fit its role: the run’s take carries the card’s note (settings-parity C3)', async () => {
+    // The face crop is forced: a stand-in take never has one to check (its 1×1 plate has no
+    // face to crop), so the take's own step is handed one; the rest is the take's own path.
+    const asked: string[] = [];
+    const { result, runState, queued } = await takeOnFirstShot({}, finishedCutout, undefined, {
+      referenceInput: input => ({ ...input, face: { filename: 'stand-in-face.png' } }),
+      referenceCheck: async input => {
+        asked.push(`${input.role}:${input.filename}`);
+        return {
+          status: 'mismatch',
+          issues: [],
+          message: 'Stand-in: this picture does not fit its role.',
+        };
+      },
+    });
+    assert.equal(result.error, null);
+    assert.ok(asked.includes('face:stand-in-face.png'), asked.join());
+    const still = runState.sceneTool.stills?.find(entry => entry.promptId === `e2e-cutout-${queued}`);
+    assert.match(String(still?.referenceNote ?? ''), /Stand-in: this picture does not fit its role\./);
   });
 
   it('nothing changed: no notes on the report', async () => {

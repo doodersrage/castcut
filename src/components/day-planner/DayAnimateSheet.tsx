@@ -1,6 +1,6 @@
 'use client';
 
-import { confirmLoss } from '@/components/ui/confirm-loss';
+import { Choice, DangerAction, MainButton, StepButton } from '@/components/ui/clickables';
 import { backToBeatQuestion } from '@/lib/day/short-loss-questions';
 import CameraMovePicker from '@/components/video/CameraMovePicker';
 import { withCameraMove, type ClipCameraMove } from '@/lib/video/camera-move';
@@ -8,7 +8,6 @@ import { useId, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import Dialog from '@/components/ui/Dialog';
 import { FieldError, SelectInput, TextInput } from '@/components/ui/Field';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
 import { suggestLineForActiveCast } from '@/lib/audio/spoken-line-context';
 import type { SpokenLineHeat } from '@/lib/audio/spoken-line';
 import { requestClipBeats } from '@/lib/clip/extend';
@@ -306,18 +305,14 @@ export default function DayAnimateSheet({
                   : 'The moment’s beat. Write what should happen instead, in plain words.'}
             </span>
             {edited ? (
-              <Button
-                variant="underline"
-                type="button"
-                onClick={async () => {
-                  const question = backToBeatQuestion(direction);
-                  if (question && !(await confirmLoss(question))) return;
-                  setDirection(initial.defaultDirection);
-                }}
-                data-testid="day-animate-reset"
+              <DangerAction
+                confirm={backToBeatQuestion(direction)}
+                onClick={() => setDirection(initial.defaultDirection)}
+
+                testId="day-animate-reset"
               >
                 Back to the beat
-              </Button>
+              </DangerAction>
             ) : null}
           </span>
         </label>
@@ -334,7 +329,7 @@ export default function DayAnimateSheet({
       {talk ? (
         <div className="space-y-2" data-testid="day-animate-length">
           <span className="type-caption block text-[var(--text-muted)]">Length</span>
-          <SegmentedControl
+          <Choice
             aria-label="Dialogue length"
             value={String(talkTotal)}
             onChange={value => setTalkTotal(normalizeDayTalkTotalSeconds(value))}
@@ -361,16 +356,15 @@ export default function DayAnimateSheet({
                   <span className="type-caption text-[var(--text-muted)]">
                     Then {pronoun} says…
                   </span>
-                  <Button
+                  <StepButton
+                    busy={writing}
                     size="sm"
-                    variant="ghost"
-                    type="button"
-                    disabled={writing}
+
                     onClick={() => void writeRest()}
-                    data-testid="day-animate-write-lines"
+                    testId="day-animate-write-lines"
                   >
                     {writing ? 'Writing…' : 'Write the rest'}
-                  </Button>
+                  </StepButton>
                 </span>
                 {Array.from({ length: parts }, (_, index) => (
                   <div key={index} className="flex flex-wrap items-center gap-2">
@@ -401,7 +395,7 @@ export default function DayAnimateSheet({
       ) : chain ? (
         <div className="space-y-1" data-testid="day-animate-length">
           <span className="type-caption block text-[var(--text-muted)]">Length</span>
-          <SegmentedControl
+          <Choice
             aria-label="Clip length"
             value={String(talkTotal)}
             onChange={value => setTalkTotal(normalizeDayTalkTotalSeconds(value))}
@@ -434,16 +428,15 @@ export default function DayAnimateSheet({
               <div className="space-y-2" data-testid="day-animate-parts">
                 <span className="flex items-center justify-between gap-2">
                   <span className="type-caption text-[var(--text-muted)]">Each part</span>
-                  <Button
+                  <StepButton
+                    busy={writing}
                     size="sm"
-                    variant="ghost"
-                    type="button"
-                    disabled={writing}
+
                     onClick={() => void writeBeats()}
-                    data-testid="day-animate-write-beats"
+                    testId="day-animate-write-beats"
                   >
                     {writing ? 'Writing…' : 'Write the beats'}
-                  </Button>
+                  </StepButton>
                 </span>
                 <div
                   className="space-y-1 rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-2"
@@ -523,7 +516,7 @@ export default function DayAnimateSheet({
                         </SelectInput>
                       ) : null}
                     </div>
-                    <SegmentedControl
+                    <Choice
                       aria-label={`Length of part ${index + 2}`}
                       value={String(partSeconds[index] ?? 0)}
                       onChange={value =>
@@ -549,7 +542,7 @@ export default function DayAnimateSheet({
       ) : (
         <div className="space-y-1" data-testid="day-animate-length">
           <span className="type-caption block text-[var(--text-muted)]">Length</span>
-          <SegmentedControl
+          <Choice
             aria-label="Clip length"
             value={String(extraSeconds)}
             onChange={value => setExtraSeconds(normalizeDayClipExtraSeconds(value))}
@@ -572,7 +565,7 @@ export default function DayAnimateSheet({
       {current.draftSize ? (
         <div className="space-y-1" data-testid="day-animate-size">
           <span className="type-caption block text-[var(--text-muted)]">Size</span>
-          <SegmentedControl
+          <Choice
             aria-label="Clip size"
             value={draft ? 'draft' : 'full'}
             onChange={value => setDraft(value === 'draft')}
@@ -603,15 +596,15 @@ export default function DayAnimateSheet({
         </p>
       </details>
       <div className="flex flex-wrap gap-2">
-        <Button
+        <MainButton
+          busy={busy || writing}
           size="sm"
-          variant="primary"
-          disabled={busy || writing}
-          data-testid="day-animate-submit"
+
+          testId="day-animate-submit"
           onClick={submit}
         >
           Animate
-        </Button>
+        </MainButton>
         <Button size="sm" variant="ghost" onClick={onClose} data-testid="day-animate-cancel">
           Cancel
         </Button>

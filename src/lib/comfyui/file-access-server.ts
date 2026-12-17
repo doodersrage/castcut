@@ -414,7 +414,30 @@ export function comfyQueueWideAllowed(request: Request): boolean {
     if (!requester) return false;
     if (requester.kind !== 'user') return true;
     const user = resolveRequestUser(request);
-    return Boolean(user?.enabled && user.id === requester.id && user.role === 'admin');
+    return Boolean(user && user.id === requester.id && accountActsOnWholeQueue(user));
+  } catch {
+    return false;
+  }
+}
+
+/** The whole-queue rule for a signed-in account: an enabled administrator. */
+function accountActsOnWholeQueue(
+  user: { enabled?: boolean; role?: string } | null | undefined
+): boolean {
+  return Boolean(user?.enabled && user.role === 'admin');
+}
+
+/**
+ * {@link comfyQueueWideAllowed} for work with no request: a server run, by its scope ("user:<id>",
+ * or "global" with sign-in off). Sign-in off: yes. Sign-in on: only an enabled administrator's
+ * run; "global" (no account) is no. Never throws (no answer: no).
+ */
+export function comfyQueueWideAllowedForScope(scope: string): boolean {
+  try {
+    if (!isAuthEnabled()) return true;
+    if (!scope.startsWith('user:')) return false;
+    const id = scope.slice('user:'.length);
+    return accountActsOnWholeQueue(listUsers().find(user => user.id === id));
   } catch {
     return false;
   }

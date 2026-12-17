@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
+import { localDateStamp } from '../app/local-date';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery';
 import type { RoleplayStoryBeat } from './roleplay';
 
@@ -296,7 +297,7 @@ describe('roleplay-export', async () => {
         story: [],
         bio: { name: 'Captain Nib', look: 'x', personality: 'y' },
       });
-      const today = new Date().toISOString().slice(0, 10);
+      const today = localDateStamp();
       assert.equal(downloads[0], `roleplay-captain-nib-${today}.zip`);
     });
   });

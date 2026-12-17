@@ -167,7 +167,7 @@ export const LOOK_PLAY_PHASES: Array<{
 }> = [
   { id: 'tiles', label: 'Tiles', description: 'Stack look references or notes' },
   { id: 'extract', label: 'Extract', description: 'Build a session look pack' },
-  { id: 'plate', label: 'Plate', description: 'Lock a Cast look plate for Outfit' },
+  { id: 'plate', label: 'Plate', description: 'Lock a plate for Outfit' },
   { id: 'continue', label: 'Continue', description: 'Hand off to Outfit or Short' },
 ];
 
