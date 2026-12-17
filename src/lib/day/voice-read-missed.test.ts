@@ -229,3 +229,25 @@ describe('a talking clip whose line wasn’t read in the kept voice says so (#28
     assert.equal(result.voiceReadNote, undefined);
   });
 });
+
+describe('a talking clip that can’t take a delivery says what it is (#281)', () => {
+  const failed: DayAnimateSteps['readLine'] = async () => ({ notRead: 'the voice engine failed' });
+  it('LTX-2.5, two people talking: marked; one speaker on MiniMax-H3, a tone, a sound line: not', async () => {
+    const ltx = await animate({ engine: 'ltx-video-2.5', read: failed });
+    assert.equal(ltx.result.deliveryUnfit, 'ltx');
+    const conversation = await animate({
+      slot: { replyLine: 'Then go.' } as Partial<DaySlot>,
+      stillPrompt: 'Two people in a kitchen: a woman and a man.',
+      read: failed,
+    });
+    assert.equal(conversation.result.deliveryUnfit, 'conversation');
+    for (const [name, input] of [
+      ['one speaker on H3', { read: failed }],
+      ['tone', { engine: 'ltx-video-2.5', slot: { lineTone: 'angry' } as Partial<DaySlot>, read: failed }],
+      ['sound line', { engine: 'ltx-video-2.5', slot: { line: 'Haaah...' } as Partial<DaySlot>, read: failed }],
+    ] as Array<[string, Parameters<typeof animate>[0]]>) {
+      const { result } = await animate(input);
+      assert.equal(result.deliveryUnfit, undefined, name);
+    }
+  });
+});

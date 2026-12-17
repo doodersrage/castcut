@@ -39,7 +39,11 @@ import {
 import { resolveWorkflowForModel, resolveWorkflowForModelSelection } from '../model/workflow-map';
 import { resolveSelectedWorkflowRuntime, getSelectedWorkflowFileId } from './runtime';
 import type { ComfyUiRuntimeConfig } from './config';
-import { resolveQueueQualityProfile, normalizeQueueQualityProfile } from '../queue/quality-profile';
+import {
+  DEFAULT_NEURAL_UPSCALE_TILE_SIZE,
+  resolveQueueQualityProfile,
+  normalizeQueueQualityProfile,
+} from '../queue/quality-profile';
 import { isVideoModel, resolveModelForQueueTool } from '../queue/tool-model';
 import { workflowGraphIsVideo } from '../workflow/graph-kind';
 import { rankWorkflowFilesForModel } from '../workflow/category-defaults';
@@ -370,6 +374,13 @@ function sharedQueueFlags(
       tool,
       anchorMax
     ),
+    // The Upscale tile size the user set (the default 512 isn't sent: the server's default).
+    ...(typeof shared.neuralUpscaleTileSize === 'number' &&
+    Number.isInteger(shared.neuralUpscaleTileSize) &&
+    shared.neuralUpscaleTileSize >= 0 &&
+    shared.neuralUpscaleTileSize !== DEFAULT_NEURAL_UPSCALE_TILE_SIZE
+      ? { neuralUpscaleTileSize: shared.neuralUpscaleTileSize }
+      : {}),
     queueTargetModel: model,
     queueQualityProfile: profile,
     modelCheckpointMap: shared.modelCheckpointMap,

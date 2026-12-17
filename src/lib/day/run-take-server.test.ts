@@ -20,6 +20,7 @@ import { runBundleSceneOf } from './run-bundle';
 import { POSE_PICKER_GROUPS } from '../pose/layout-labels';
 import { poseLayoutCueLine } from '../pose/coaching';
 import { sceneWorkingBaseOf, settleWorking, withMoodByHand } from './scenes';
+import { shortFollowPlan, shortFollowScenes } from './short-mood-follow';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-run-take-'));
@@ -226,6 +227,38 @@ describe('a run’s take on the server (Phase 3)', () => {
       },
     },
     {
+      // A Shot that isn't the open one: the run renders its own Shot as stored, never the open
+      // Shot's working copy (another place, beat and mood) — the same requests as when it is open.
+      name: 'another-shot-open',
+      golden: 'lead-alone',
+      scene: base => {
+        const openSlot = {
+          id: 'evening',
+          label: 'Evening',
+          location: 'rooftop bar',
+          sceneHints: 'laughing with friends around a small table',
+        };
+        const open = {
+          id: 'scene-open',
+          castId: CAST,
+          name: 'Rooftop',
+          slot: openSlot,
+          dayMood: 'suggestive',
+          takes: [],
+          createdAt: 1,
+          updatedAt: 3,
+        };
+        return {
+          ...base,
+          scenes: [open, ...base.scenes],
+          activeSceneId: 'scene-open',
+          slots: [openSlot],
+          stills: [],
+          dayMood: 'suggestive',
+        };
+      },
+    },
+    {
       name: 'place-no-beat',
       scene: base => {
         const slot = { id: 'evening', label: 'Evening', location: 'rooftop bar' };
@@ -262,6 +295,40 @@ describe('a run’s take on the server (Phase 3)', () => {
         );
         assert.equal(shot?.dayMood, 'suggestive');
         assert.deepEqual(shot?.moodByHand, ['dayMood', 'intimatePlayful']);
+      },
+    },
+    {
+      // The parity test for mood plan step 3b: the Short's Mood changed to Suggestive on the
+      // Short page, followed by its Shot (a copy of the Short's old mood) as followShortMood
+      // writes it — the stored Shot and the open Shot's working copy — and queued by
+      // runServerTake: the same requests as a Shot stored Suggestive.
+      name: 'suggestive-followed-from-the-short',
+      golden: 'suggestive',
+      scene: base => {
+        const link = { castId: CAST, scriptId: 'script-short' };
+        const before = { dayMood: 'everyday' };
+        const after = { dayMood: 'suggestive' };
+        const scenes = base.scenes as never as import('./scenes').SavedScene[];
+        const plan = shortFollowPlan({
+          scenes: scenes.map(entry => ({
+            ...entry,
+            fromScript: { scriptId: link.scriptId, sceneId: 'scene-1', shotId: 'shot-1' },
+          })),
+          link,
+          before,
+          after,
+        });
+        assert.deepEqual(plan.follow, { 'scene-e2e': ['dayMood'] });
+        const [followed] = shortFollowScenes({ scenes, plan, after, now: 5 });
+        assert.equal(followed?.dayMood, 'suggestive');
+        assert.equal(followed?.moodByHand, undefined, 'a follow is not a hand edit');
+        return { ...base, dayMood: followed!.dayMood, scenes: [followed] };
+      },
+      then: sceneTool => {
+        const shot = (sceneTool.scenes as Array<Record<string, unknown>>).find(
+          entry => entry.id === 'scene-e2e'
+        );
+        assert.equal(shot?.dayMood, 'suggestive');
       },
     },
   ];

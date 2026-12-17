@@ -49,7 +49,9 @@ import {
 } from '@/lib/video/cut-sound';
 import { frameCutStills, prepareCutShots } from '@/lib/film/cut-media';
 import { applyCutShotEdits, framingAspect, type KeyedShot } from '@/lib/film/cut-plan';
-import { clipFallbackShot, unloadedClipsNotice } from '@/lib/film/cut-preview-fallback';
+import { clipFallbackShot, unloadedMediaNotice } from '@/lib/film/cut-preview-fallback';
+import { clipSoundTracks } from '@/lib/film/clip-sound-client';
+import { monitorUncheckedSoundNotice, uncheckedSoundShots } from '@/lib/film/clip-sound-notice';
 import {
   CREDITS_SHOT,
   previewFrameAt,
@@ -110,7 +112,10 @@ export type CutPreviewLoaded = {
   /** Each prepared shot's colour (cut-look.ts) — the look and the shot match read it. */
   stats: Array<ShotColourStats | null>;
   notes: string[];
-  /** Clips that couldn't load and play as their stills (cut-preview-fallback.ts); null: none. */
+  /**
+   * Clips that couldn't load and play as their stills, and stills that couldn't load and hold
+   * black (cut-preview-fallback.ts); null: none.
+   */
   clipNotice: string | null;
 };
 
@@ -399,6 +404,13 @@ export function useCutPreview(input: {
         // Clips settle one by one: one that won't load plays as its own still for its planned
         // length (cut-preview-fallback.ts), and the rest of the preview carries on — with
         // Promise.all one missing clip blanked it, and Music by scene and Room tone with it.
+        // Which clips have a sound track (read on the server as the export reads it), asked
+        // while the clips load: the join plan cuts a sound-to-sound cut as the export does (#477).
+        const soundTracks = clipSoundTracks(
+          framed.shots.flatMap(shot =>
+            shot.kind === 'clip' ? [{ url: shot.url, entryId: shot.entryId }] : []
+          )
+        ).catch(() => new Map<string, boolean | null>());
         const clipLoads = await Promise.allSettled(
           framed.shots.map(shot => (shot.kind === 'clip' ? cachedVideo(shot.url) : null))
         );
@@ -408,6 +420,7 @@ export function useCutPreview(input: {
           if (result.status === 'fulfilled' && result.value) videos.set(index, result.value);
           else unloaded.add(index);
         });
+        const stillsUnloaded = new Set<number>();
         const played = framed.shots.map((shot, index) =>
           unloaded.has(index) ? clipFallbackShot(shot) : shot
         );
@@ -420,18 +433,24 @@ export function useCutPreview(input: {
               if (image) images.set(index, image);
               return;
             }
-            images.set(index, await cachedImage(shot.url));
+            // A still that won't load holds black for its planned length, as a missing clip
+            // with no still does — one missing picture no longer blanks the whole preview.
+            const image = await cachedImage(shot.url).catch(() => null);
+            if (image) images.set(index, image);
+            else stillsUnloaded.add(index);
           })
         );
         // Shot numbers as the shot list counts them (the prepared shots can differ from it).
         const listKeys = edited.map(shot => (shot as KeyedShot).key ?? null);
-        const clipNotice = unloadedClipsNotice(
-          [...unloaded].map(index => {
-            const key = (framed.shots[index] as KeyedShot).key;
-            const at = key ? listKeys.indexOf(key) : -1;
-            return (at >= 0 ? at : index) + 1;
-          })
-        );
+        const shotNumber = (index: number) => {
+          const key = (framed.shots[index] as KeyedShot).key;
+          const at = key ? listKeys.indexOf(key) : -1;
+          return (at >= 0 ? at : index) + 1;
+        };
+        const clipNotice = unloadedMediaNotice({
+          clips: [...unloaded].map(shotNumber),
+          stills: [...stillsUnloaded].map(shotNumber),
+        });
         // A line that will not load is left out, as the encode leaves it out.
         const voices = new Map<number, HTMLAudioElement>();
         await Promise.all(
@@ -451,14 +470,30 @@ export function useCutPreview(input: {
           const duration = videos.get(index)?.duration;
           return shot.kind === 'clip' && duration && Number.isFinite(duration) ? duration : null;
         });
+        const sound = await soundTracks;
+        // A clip that didn't load plays as its still (no sound of its own).
+        const voiced = played.map((shot, index) =>
+          shot.kind === 'clip' && !unloaded.has(index) ? (sound.get(shot.url) ?? null) : null
+        );
         const timeline = previewTimeline({
           shots: played,
           clipSecs,
+          voiced,
           crossfadeSec: value.crossfadeSec,
           titleCard: titleCardOn,
           captions: titles,
           creditsSec: creditsDurationSec(normalizeFilmCredits(value.credits)),
         });
+        // A clip whose sound couldn't be checked, where it moves the timing (#491, Notice A).
+        const soundNotice = monitorUncheckedSoundNotice(
+          uncheckedSoundShots({
+            shots: played,
+            clipSecs,
+            crossfadeSec: value.crossfadeSec,
+            titleCard: titleCardOn,
+            voiced,
+          }).map(shotNumber)
+        );
         const bedUrl = value.audioBedUrl.trim();
         if (bedRef.current?.url !== bedUrl) {
           bedRef.current?.audio.pause();
@@ -486,7 +521,7 @@ export function useCutPreview(input: {
           clipSecs,
           stats,
           notes: [...prepared.notes, ...framed.notes],
-          clipNotice,
+          clipNotice: [clipNotice, soundNotice].filter(Boolean).join(' ') || null,
         });
         // Keep the playhead where it was (inside the new length).
         const t = Math.min(timeRef.current, timeline.totalSec);
