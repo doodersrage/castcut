@@ -97,7 +97,7 @@ import {
   withRunStaleKept,
   type SceneRun,
 } from './scene-run';
-import { keptAsYours, keptStaleOfYours, masterCutMadeFrom } from './take-made-from';
+import { keptAsYours, keptStaleOfYours, keptStaleStays, masterCutMadeFrom } from './take-made-from';
 import {
   SCENE_TAKE_NOTE_MAX,
   keepSceneTake,
@@ -2700,7 +2700,7 @@ export async function runSceneRunOnServer(
     }
     // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take is
     // beside it, not kept, not animated; What it did says so.
-    if (keptStaleOfYours(filedScene, state.sceneTool.scenes)) {
+    if (keptStaleStays(filedScene, state.sceneTool.scenes)) {
       const said = withRunStaleKept(
         { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } },
         filedScene,
@@ -2713,7 +2713,7 @@ export async function runSceneRunOnServer(
             at: now(),
             sceneId,
             event: 'kept',
-            detail: `${scene.name}: your kept take stays kept`,
+            detail: `${scene.name}: ${keptAsYours(filedScene) ? 'your' : 'its'} kept take stays kept`,
           }),
           sceneId,
           'landed',
