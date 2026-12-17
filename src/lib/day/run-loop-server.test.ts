@@ -214,6 +214,59 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  it('the review-set harness (#111): every filed take recorded once, as filed; a failing log never stops the run', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness();
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const recorded: Array<{ take: { promptId: string; playChecks?: unknown }; sceneId: string; scene?: string; second: boolean }> = [];
+      let checked = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => {
+          checked += 1;
+          return checked === 1
+            ? { outfitChecked: true, outfitMiss: 'a red dress', face: 0.7 }
+            : { outfitChecked: true, face: 0.8 };
+        },
+        recordReviewTake: (input: (typeof recorded)[number]) => recorded.push(input),
+      } as never);
+      assert.equal(run?.state, 'done');
+      const filed = patches.flatMap(
+        patch => (patch as { takes?: Array<{ promptId: string; playChecks?: unknown }> }).takes ?? []
+      );
+      assert.deepEqual(
+        recorded.map(entry => entry.take.promptId),
+        filed.map(take => take.promptId),
+        'one line per take, in the order filed'
+      );
+      assert.deepEqual(
+        recorded.map(entry => [entry.sceneId, entry.scene, entry.second]),
+        // The Kitchen's redo comes after the Window's first take.
+        [
+          ['s1', 'Kitchen', false],
+          ['s2', 'Window', false],
+          ['s1', 'Kitchen', false],
+        ]
+      );
+      assert.deepEqual(recorded[0]!.take.playChecks, filed[0]!.playChecks);
+      // A harness that throws never stops the run.
+      const again = await harness();
+      const rerun = await runSceneRunOnServer(again.bundle as never, serverRunState(again.bundle as never)!, {
+        ...again.deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        recordReviewTake: () => {
+          throw new Error('disk full');
+        },
+      } as never);
+      assert.equal(rerun?.state, 'done');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('OpenRouter picked (B7): What it did says the checks used the server’s LLM, once; no key kept', async () => {
     const KEY = 'sk-or-never-kept-1234';
     const original = globalThis.fetch;
