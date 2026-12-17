@@ -987,6 +987,95 @@ test('a clip whose sound couldn’t be checked is said under the monitor, and go
   await expect(notice).toHaveCount(0);
 });
 
+// The read-only "no speech" count (speech-recheck review, 2026-12-17): under Tighten talking
+// shots, counts only, nothing written.
+test('Count clips marked no speech: the clips, cuts and shots, counts only', async ({ page }) => {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/*.mp4*', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  // The server: counts only; a clip's value only for an address the page asks about.
+  await page.route('**/api/film/read-lines/no-speech', route =>
+    route.fulfill({ json: { available: true, noSpeech: 2, rows: 37, cap: 20000 } })
+  );
+  const asked: string[] = [];
+  await page.route('**/api/film/read-lines', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const { keys } = route.request().postDataJSON() as { keys: string[] };
+    asked.push(...keys);
+    await route.fulfill({
+      json: {
+        lines: Object.fromEntries(
+          keys.filter(key => key === 'line-span-v4:/e2e-media/ns-a.mp4').map(key => [key, 'none'])
+        ),
+      },
+    });
+  });
+  const writes: string[] = [];
+  page.on('request', request => {
+    // A write: PUT (keeping lines). Its read (POST with keys) is a question, not a write.
+    if (request.method() === 'PUT' && request.url().includes('/api/film/read-lines')) {
+      writes.push(request.url());
+    }
+  });
+  const scene = (id: string, name: string, clipUrl: string, createdAt: number) => ({
+    id,
+    castId: CAST,
+    name,
+    slot: { id: 'evening', label: name, location: 'hallway', line: `${name}, hello.` },
+    takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: thumb, clipUrl, at: 1 }],
+    keptTakeId: `${id}-t`,
+    createdAt,
+    updatedAt: 1,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      scene: {
+        scenes: [
+          scene('ns-a', 'Morning', '/e2e-media/ns-a.mp4', 1),
+          scene('ns-b', 'Noon', '/e2e-media/ns-b.mp4', 2),
+        ],
+      },
+      cut: { options: { tightLines: true } },
+    },
+  });
+  await gotoStable(page, '/cut?from=scenes');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-scenes:ns-a')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('cut-tab-options').click();
+  await page.getByTestId('cut-options-sound').evaluate(el => {
+    (el as HTMLDetailsElement).open = true;
+  });
+  const writesBefore = writes.length;
+  asked.length = 0;
+  await page.getByTestId('cut-no-speech-count-run').click();
+  const result = page.getByTestId('cut-no-speech-count-result');
+  await expect(result).toContainText('Clips marked no speech, saved on the server: 2');
+  await expect(result).toContainText('More marked no speech only in this browser: 0');
+  await expect(result).toContainText(
+    'Cuts that use one: 1 (the current cut and saved versions, for each Cast), 1 of them with Tighten talking shots on'
+  );
+  await expect(result).toContainText('Different clips those cuts use: 1');
+  await expect(result).toContainText('Shots that use one, counted in each cut: 1 (0 pinned, 1 not pinned)');
+  await expect(result).toContainText(
+    'Lines remembered: 37 of 20,000 on the server, 0 of 4,000 in this browser. Past these, the oldest are forgotten.'
+  );
+  await expect(result).toContainText('Counts only. Nothing was changed.');
+  // It asked about its own clips' addresses only.
+  expect([...new Set(asked)].sort()).toEqual([
+    'line-span-v4:/e2e-media/ns-a.mp4',
+    'line-span-v4:/e2e-media/ns-b.mp4',
+  ]);
+  // Counting wrote nothing.
+  expect(writes.slice(writesBefore)).toEqual([]);
+});
+
 // J / K / L shuttle: L forward 1× → 2× → 4×, J the same in reverse, K stops (the speed picked
 // before comes back).
 test('shuttle: L plays faster each press, J plays in reverse, K stops', async ({ page }) => {

@@ -77,6 +77,7 @@ import CutSubtitles, { type CutSubtitleRow } from '@/components/cut/CutSubtitles
 import { filmShotSubtitle } from '@/lib/media/kind';
 import FilmLoudness from '@/components/cut/FilmLoudness';
 import { CUT_TRACKS, cutTrackGain, type CutTrack } from '@/lib/video/cut-sound';
+import CutNoSpeechCount from '@/components/cut/CutNoSpeechCount';
 import CutVersions from '@/components/cut/CutVersions';
 import { importLocalImagesToGallery } from '@/lib/gallery/local-import';
 import CutMarkers from '@/components/cut/CutMarkers';
@@ -1252,6 +1253,7 @@ export default function CutRoom() {
                         <FilmCutOptionsControls
                           value={vm.options}
                           onChange={vm.setOptions}
+                          tightLinesExtra={<CutNoSpeechCount count={vm.countNoSpeech} />}
                           disabled={busy}
                           testIdPrefix="cut"
                           shots={vm.previewShots}
