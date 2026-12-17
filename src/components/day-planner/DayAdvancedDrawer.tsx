@@ -318,7 +318,7 @@ export default function DayAdvancedDrawer({
             title="Vision-check each finished still and requeue broken faces, hands, or outfits (needs a vision model)"
             onChange={onAutoReviewStillsChange}
           >
-            Auto-review stills
+            {UI_LABELS.autoReviewStills}
           </SwitchButton>
           <SwitchButton
             checked={redoPoseMisses}
@@ -331,7 +331,7 @@ export default function DayAdvancedDrawer({
             }
             onChange={onRedoPoseMissesChange}
           >
-            Check poses
+            {UI_LABELS.checkPoses}
           </SwitchButton>
           {onPoseMissRedoChange ? (
             <SwitchButton

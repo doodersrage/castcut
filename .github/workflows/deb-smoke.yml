@@ -1,0 +1,90 @@
+name: Desktop .deb smoke
+
+# The Linux .deb smoke test (#108, scripts/deb-smoke.sh): the release's .deb is installed in a
+# clean ubuntu:24.04 container with apt-get (a dependency the package forgot fails), started under
+# Xvfb with an empty HOME, and its server (/api/health and /), app-data folder and logs are
+# checked; a screenshot of the window is kept; then it is uninstalled.
+#
+# - Release: the Release workflow calls it after the installers are attached (tag = the release).
+# - By hand: Actions → Desktop .deb smoke → Run workflow (empty tag: the newest release).
+# - Pull requests that change the test itself run it on the newest release's .deb.
+# Not part of CI's required checks (core, test, e2e-shard-*, e2e).
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release whose .deb is tested (vX.Y.Z).
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to test (vX.Y.Z). Empty uses the newest release.
+        type: string
+        default: ''
+  pull_request:
+    paths:
+      - .github/workflows/deb-smoke.yml
+      - scripts/deb-smoke.sh
+      - scripts/deb-smoke-inside.sh
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Desktop .deb smoke (ubuntu:24.04)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download the .deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${TAG:-}" ] && ! [[ "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Not a release tag: ${TAG}"
+            exit 1
+          fi
+          if [ -z "${TAG:-}" ]; then
+            TAG="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+          fi
+          TAG="v${TAG#v}"
+          mkdir -p "$RUNNER_TEMP/deb"
+          # The Linux leg attaches the .deb near the end of the desktop job: wait for it.
+          for attempt in 1 2 3 4 5; do
+            if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*_amd64.deb' \
+              --dir "$RUNNER_TEMP/deb" --clobber; then
+              ls -l "$RUNNER_TEMP/deb"
+              exit 0
+            fi
+            sleep $((attempt * 20))
+          done
+          echo "::error::No .deb on release ${TAG}."
+          exit 1
+
+      # The official ubuntu:24.04 image from the public ECR mirror: Docker Hub pulls failed on the
+      # runners on 2026-12-16 ("authentication required - incorrect username or password").
+      - name: Smoke test
+        env:
+          DEB_SMOKE_IMAGE: public.ecr.aws/docker/library/ubuntu:24.04
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          debs=("$RUNNER_TEMP"/deb/*.deb)
+          [ ${#debs[@]} -eq 1 ] || { echo "::error::Expected one .deb, found ${#debs[@]}."; exit 1; }
+          bash scripts/deb-smoke.sh "${debs[0]}" "$RUNNER_TEMP/deb-smoke"
+
+      # The window's screenshot, the app's logs and apt's output (no user data: a fresh HOME).
+      - name: Keep the screenshot and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-smoke
+          path: ${{ runner.temp }}/deb-smoke
+          if-no-files-found: ignore
+          retention-days: 14

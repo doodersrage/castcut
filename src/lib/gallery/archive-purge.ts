@@ -258,7 +258,7 @@ async function finishDownloadAndPurge(input: {
     kept: input.keptCount,
     skipped: false,
     zipCount: 1,
-    message: `${prefix}Archived ${input.purgeIds.length} (${input.imageCount} image${input.imageCount === 1 ? '' : 's'} in 1 ZIP)${downloadNote} then purged ${input.purgeIds.length}; ${input.keptCount} kept (favorites, ratings, Cast look plates).`,
+    message: `${prefix}Archived ${input.purgeIds.length} (${input.imageCount} image${input.imageCount === 1 ? '' : 's'} in 1 ZIP)${downloadNote} then purged ${input.purgeIds.length}; ${input.keptCount} kept (favorites, ratings, plates).`,
   };
 }
 
@@ -405,7 +405,7 @@ export function purgeGalleryRestOnly(
       zipCount: 0,
       message:
         kept.length > 0
-          ? `Nothing to purge — ${kept.length} keeper(s), Cast look plate(s) and renders in use stay.`
+          ? `Nothing to purge — ${kept.length} keeper(s), plate(s) and renders in use stay.`
           : 'Gallery is empty.',
     };
   }
@@ -417,7 +417,7 @@ export function purgeGalleryRestOnly(
     kept: kept.length,
     skipped: false,
     zipCount: 0,
-    message: `Purged ${purgeable.length} without a new archive; ${kept.length} kept (favorites, ratings, Cast look plates).`,
+    message: `Purged ${purgeable.length} without a new archive; ${kept.length} kept (favorites, ratings, plates).`,
   };
 }
 
@@ -453,7 +453,7 @@ export async function archiveThenPurgeGalleryEntries(
       zipCount: 0,
       message:
         kept.length > 0
-          ? `Nothing to purge — ${kept.length} keeper(s), Cast look plate(s) and renders in use stay.`
+          ? `Nothing to purge — ${kept.length} keeper(s), plate(s) and renders in use stay.`
           : 'Gallery is empty.',
     };
   }

@@ -160,7 +160,7 @@ export default function MobileFittingToolSections(vm: ViewModel) {
           <input
             type="file"
             accept="image/*"
-            aria-label="Upload Cast plate photo"
+            aria-label="Upload plate photo"
             disabled={busy || referenceUploading}
             className="sr-only"
             onChange={event => {
@@ -247,7 +247,7 @@ export default function MobileFittingToolSections(vm: ViewModel) {
         <input
           type="file"
           accept="image/*"
-          aria-label="Upload Cast plate photo"
+          aria-label="Upload plate photo"
           disabled={busy || referenceUploading}
           className="sr-only"
           onChange={event => {

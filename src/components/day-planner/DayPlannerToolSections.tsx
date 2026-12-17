@@ -170,7 +170,10 @@ export default function DayPlannerToolSections(props: Props) {
       />
       <CutProblemsDialog
         problems={cutProblems}
-        onResolve={action => void resolveCutProblems(action)}
+        // Day's own cut never offers "Use the still" (offerUseStill is Cut's).
+        onResolve={action =>
+          void resolveCutProblems(action === 'use-still' ? 'cut-anyway' : action)
+        }
       />
       <ToolLayout
         width="full"

@@ -145,7 +145,7 @@ test('Restyle: a look picked on the card restyles the slot clip', async ({ page 
   await dialog.getByTestId('clip-restyle-noir').click();
   await dialog.getByTestId('clip-restyle-go').click();
   await expect(page.getByTestId('day-progress-media-note-morning')).toContainText(
-    'in its new look',
+    'in its new style',
     { timeout: 30_000 }
   );
   expect(posts[0]?.clipUrl).toBe('/e2e-clip-morning.mp4');
@@ -166,12 +166,15 @@ test('Restyle: your own look in words', async ({ page }) => {
   await openDay(page);
   await page.getByTestId('day-progress-restyle-morning').click();
   const dialog = page.getByTestId('clip-restyle-dialog');
+  // A clip restyle picks a style (docs/glossary.md; it said look).
+  await expect(dialog.getByRole('radiogroup', { name: 'Style' })).toBeVisible();
   await dialog.getByTestId('clip-restyle-own').click();
+  await expect(dialog.getByTestId('clip-restyle-own')).toHaveText('Your own style');
   await expect(dialog.getByTestId('clip-restyle-go')).toBeDisabled();
   await dialog.getByTestId('clip-restyle-look').fill('1980s VHS');
   await dialog.getByTestId('clip-restyle-go').click();
   await expect(page.getByTestId('day-progress-media-note-morning')).toContainText(
-    'in its new look',
+    'in its new style',
     { timeout: 30_000 }
   );
   expect(posts[0]?.look).toBe('1980s VHS');

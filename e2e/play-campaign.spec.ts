@@ -4344,6 +4344,8 @@ test('cast home: tabs, plate empty state, no server/client title swap', async ({
 
   await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('bible-paste')).not.toHaveAttribute('open', '');
+  // The bible's field for how someone looks (docs/glossary.md: "look" is a Cast's look; it said Look).
+  await expect(page.getByText('How they look', { exact: true })).toBeVisible();
 
   await page.getByRole('tab', { name: /Film & media/i }).click();
   await expect(page.getByTestId('character-film-studio')).toBeVisible();

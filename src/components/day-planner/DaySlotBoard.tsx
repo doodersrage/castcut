@@ -153,7 +153,7 @@ export type DaySlotBoardProps = {
 const MEDIA_DONE: Record<DaySlotMediaTool, string> = {
   finish: 'Done — the clip is sharper and smoother.',
   realism: 'Done — the clip looks more real (the original is in the Gallery).',
-  restyle: 'Done — the clip is in its new look (the original is in the Gallery).',
+  restyle: 'Done — the clip is in its new style (the original is in the Gallery).',
   remove: 'Done — it is gone from the clip (the original is in the Gallery).',
   background: 'Done — the clip has its new background (the original is in the Gallery).',
   motion: 'Done — the still moves along your strokes (the original is in the Gallery).',

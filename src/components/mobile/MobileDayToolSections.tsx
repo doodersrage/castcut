@@ -673,7 +673,10 @@ export default function MobileDayToolSections(vm: ViewModel) {
       />
       <CutProblemsDialog
         problems={cutProblems}
-        onResolve={action => void resolveCutProblems(action)}
+        // Day's own cut never offers "Use the still" (offerUseStill is Cut's).
+        onResolve={action =>
+          void resolveCutProblems(action === 'use-still' ? 'cut-anyway' : action)
+        }
       />
       <div className="space-y-1">
         <div className="flex items-start justify-between gap-2">
@@ -1005,6 +1008,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           dayMood={dayMood}
           intimateMix={intimateMix}
           intimateEnabled={intimateEnabled}
+          short
         />
         <DayPartnerRow
           busy={busy}
@@ -1624,7 +1628,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
               ? isolateSubject && isolatePending
                 ? 'Isolating plate on white…'
                 : 'Plate ready.'
-              : 'No plate — upload one (it becomes the Cast look plate) or Keep in Outfit.'}
+              : 'No plate — upload one (it becomes the Cast’s plate) or Keep in Outfit.'}
           </p>
           {!hasPlate && character ? (
             <div className="flex flex-wrap gap-2">
@@ -1632,7 +1636,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
                 label={plateUploading ? 'Uploading…' : 'Upload plate'}
                 variant="primary"
                 disabled={busy || plateUploading}
-                ariaLabel="Upload a look plate for this Cast"
+                ariaLabel="Upload a plate for this Cast"
                 testId="day-plate-upload"
                 onFile={file => void uploadCastPlate(file)}
               />

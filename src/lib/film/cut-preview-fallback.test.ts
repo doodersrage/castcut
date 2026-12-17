@@ -7,7 +7,12 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import type { FilmPlaylistShot } from '../media/kind';
 import { previewTimeline } from './cut-preview';
-import { clipFallbackShot, unloadedClipsNotice } from './cut-preview-fallback';
+import {
+  clipFallbackShot,
+  unloadedClipsNotice,
+  unloadedMediaNotice,
+  unloadedStillsNotice,
+} from './cut-preview-fallback';
 
 const clip = (key: string, extra: Partial<FilmPlaylistShot> = {}): FilmPlaylistShot => ({
   key,
@@ -44,6 +49,21 @@ describe('a Cut preview clip that will not load (cut-preview-fallback)', () => {
     assert.equal(timeline.totalSec, 6.5);
   });
 
+  it('the clip’s own line goes with it (preview and film alike); a voice-over stays', () => {
+    const still = clipFallbackShot({
+      title: 'B',
+      url: '/gone.mp4',
+      kind: 'clip',
+      thumbUrl: '/b.png',
+      spoken: 'Middle line.',
+      narrationUrl: '/vo.wav',
+      narrationText: 'Over the top.',
+    });
+    assert.equal(still.spoken, undefined);
+    assert.equal(still.narrationUrl, '/vo.wav');
+    assert.equal(still.narrationText, 'Over the top.');
+  });
+
   it('the planned length: trim, else hold, else 4 s; speed counts', () => {
     assert.equal(clipFallbackShot(clip('x')).holdSec, 4);
     assert.equal(clipFallbackShot(clip('x', { holdSec: 6 })).holdSec, 6);
@@ -60,6 +80,48 @@ describe('a Cut preview clip that will not load (cut-preview-fallback)', () => {
       unloadedClipsNotice([14, 12]),
       "Shot 12 and 1 more couldn't load their clips, so their stills show instead. Re-render the clip or keep the still."
     );
+  });
+
+  it('a still that will not load: black for its length, said in the same notice', () => {
+    assert.equal(unloadedStillsNotice([]), null);
+    assert.equal(
+      unloadedStillsNotice([3]),
+      "Shot 3 couldn't load its still, so its slot shows black instead. Relink the shot or re-render the still."
+    );
+    assert.equal(
+      unloadedStillsNotice([5, 3]),
+      "Shot 3 and 1 more couldn't load their stills, so their slots show black instead. Relink the shots or re-render the stills."
+    );
+    assert.equal(unloadedMediaNotice({ clips: [], stills: [] }), null);
+    assert.equal(
+      unloadedMediaNotice({ clips: [2], stills: [3] }),
+      `${unloadedClipsNotice([2])} ${unloadedStillsNotice([3])}`
+    );
+    // Its slot keeps the still's planned hold: the timeline doesn't change.
+    const timeline = previewTimeline({
+      shots: [
+        { key: 'a', title: 'a', url: '/a.png', kind: 'still', holdSec: 2.5 },
+        { key: 'b', title: 'b', url: '/gone.png', kind: 'still', holdSec: 2.5 },
+      ],
+      clipSecs: [null, null],
+      crossfadeSec: 0,
+      titleCard: false,
+      captions: false,
+    });
+    assert.deepEqual(
+      timeline.items.map(item => [item.kind, item.startSec, item.durSec]),
+      [
+        ['still', 0, 2.5],
+        ['still', 2.5, 2.5],
+      ]
+    );
+  });
+
+  it('the preview hook keeps a still that will not load (no throw for one missing picture)', () => {
+    const hook = readFileSync(new URL('../../hooks/useCutPreview.ts', import.meta.url), 'utf8');
+    assert.match(hook, /const image = await cachedImage\(shot\.url\)\.catch\(\(\) => null\);/);
+    assert.match(hook, /stillsUnloaded\.add\(index\)/);
+    assert.doesNotMatch(hook, /images\.set\(index, await cachedImage\(shot\.url\)\)/);
   });
 
   it('the preview hook settles clips one by one (not Promise.all over them)', () => {
