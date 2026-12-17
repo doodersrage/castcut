@@ -1701,7 +1701,7 @@ describe('Animate on a server run', () => {
     const { bundle, deps } = await harness(tool => {
       tool.run.items = [{ sceneId: 's1', include: true }];
       tool.run.auto = { keep: true, redo: 0, animate: true };
-      tool.scenes[0]!.slot.line = 'The bus leaves at noon.';
+      (tool.scenes[0]!.slot as { line?: string }).line = 'The bus leaves at noon.';
     });
     globalThis.fetch = deps.fetchImpl;
     try {
