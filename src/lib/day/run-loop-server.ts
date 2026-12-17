@@ -16,6 +16,7 @@
  * (run-review-server.ts). Stills only for now: no Animate (an episode run's clips stay the
  * page's).
  */
+import type { RunFreeVram } from './run-free-vram';
 import { runCheckLlmNote } from './run-check-llm-server';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
@@ -450,6 +451,11 @@ export type ServerRunDeps = ServerTakeDeps & {
    * re-read (as before).
    */
   savedScenes?: () => SavedScenesNow | null;
+  /**
+   * Settings → Free VRAM after Max (audit B9): what the run's frees and skips count so far
+   * (run-free-vram-server.ts), put on its record for What it did with each update.
+   */
+  freeVramCounts?: () => RunFreeVram | null;
   /** Where the run's state and patches are kept (sqlite/scene-run-patches.ts). */
   saveState: (state: ServerRunState) => void;
   appendPatch: (patch: RunPatch) => void;
@@ -784,6 +790,8 @@ export async function runSceneRunOnServer(
     });
   };
   const emit = (extra: Omit<RunPatch, 'run' | 'sceneBase'> = {}) => {
+    const freeVram = deps.freeVramCounts?.();
+    if (freeVram && runOf()) setRun({ ...runOf()!, freeVram });
     countMissingWorkflow(extra.takes);
     const run = runOf();
     if (!run) return;

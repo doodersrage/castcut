@@ -39,6 +39,7 @@ import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-s
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
 import { reviewServerTake } from './run-review-server';
 import { runLlmOptions, runServerAnimate } from './run-animate-server';
+import { freeVramAfterMaxSteps } from './run-free-vram-server';
 import { readComfyVramOnServer } from '../queue/comfy-vram-server';
 import { prepareRunDeliveries, runDeliveryAsks } from './run-deliveries-server';
 import { carriedStateDropped } from './story-carry';
@@ -332,6 +333,20 @@ async function renderOnServer(
       plate,
     ])
   );
+  // Settings → Free VRAM after Max (audit B9): a finished Max take or clip frees ComfyUI's
+  // memory, as the page's completion hook does.
+  const freeAfterMax = freeVramAfterMaxSteps({
+    enabled: bundle.queue?.shared?.freeVramAfterMax,
+    comfyUrl,
+    scope,
+    counted: (state.sceneTool.run as SceneRun | undefined)?.freeVram ?? null,
+  });
+  /** A job's status as the run waits on it — every wait (takes, their steps, clips) through it. */
+  const jobStatus = async (promptId: string) => {
+    const status = await watchedPromptStatus(promptId, { apiUrl: comfyUrl });
+    await freeAfterMax.seen(status, promptId);
+    return status;
+  };
   // The VRAM guard's card reading (audit B1), for takes and clips: the card of the ComfyUI this
   // run renders on, as the page's guard reads it through /api/health. Without it a Max take was
   // never lowered on a full card on runs. Only the run's own address is read.
@@ -354,7 +369,10 @@ async function renderOnServer(
         find: key => plates.get(key) ?? null,
         save: plate => void plates.set(plate.key, plate),
       },
-      jobStatus: promptId => watchedPromptStatus(promptId, { apiUrl: comfyUrl }),
+      jobStatus,
+      status: jobStatus,
+      queue: freeAfterMax.queue,
+      freeVramCounts: freeAfterMax.counts,
       readVram,
       requeueLost: (promptId, sceneId) => requeueLostJob(promptId, { runId, sceneId }),
       // Kept for the job watcher: what it re-queues needs the job on its list; a landed job's
@@ -498,6 +516,8 @@ async function renderOnServer(
             appOrigin,
             userId,
             inventory,
+            queue: freeAfterMax.queue,
+            status: jobStatus,
             readVram,
             catalog: catalog as never,
             dressPlateStore: {
