@@ -674,7 +674,10 @@ export default function MobileDayToolSections(vm: ViewModel) {
       />
       <CutProblemsDialog
         problems={cutProblems}
-        onResolve={action => void resolveCutProblems(action)}
+        // Day's own cut never offers "Use the still" (offerUseStill is Cut's).
+        onResolve={action =>
+          void resolveCutProblems(action === 'use-still' ? 'cut-anyway' : action)
+        }
       />
       <div className="space-y-1">
         <div className="flex items-start justify-between gap-2">
@@ -999,6 +1002,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           dayMood={dayMood}
           intimateMix={intimateMix}
           intimateEnabled={intimateEnabled}
+          short
         />
         <DayPartnerRow
           busy={busy}

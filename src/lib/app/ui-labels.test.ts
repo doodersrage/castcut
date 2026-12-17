@@ -30,10 +30,18 @@ describe('a note’s directions are the menus’ own labels', () => {
     assert.match(menus.planBar, new RegExp(`>${UI_LABELS.planAdvanced} ▾<`));
     assert.match(menus.drawer, new RegExp(`>${UI_LABELS.advancedChecks}<`));
     assert.ok(menus.drawer.includes(UI_LABELS.bestEnginePerPose));
+    // The Checks row's Auto-review and Check poses switches, as notes name them.
+    assert.equal(UI_LABELS.autoReviewStills, 'Auto-review stills');
+    assert.equal(UI_LABELS.checkPoses, 'Check poses');
+    assert.ok(menus.drawer.includes(`>${UI_LABELS.autoReviewStills}<`), 'the drawer shows Auto-review stills');
+    assert.ok(menus.drawer.includes(`>${UI_LABELS.checkPoses}<`), 'the drawer shows Check poses');
     const { APP_NAV_GROUPS, APP_NAV_SETTINGS_LINK } = await import('./nav-catalog');
     const links = APP_NAV_GROUPS.flatMap(group => group.links);
     assert.equal(links.find(link => link.href === '/day')?.label, UI_LABELS.shortPage);
     assert.equal(links.find(link => link.href === '/scene')?.label, UI_LABELS.shotPage);
+    assert.equal(links.find(link => link.href === '/play')?.label, UI_LABELS.filmPage);
+    assert.equal(links.find(link => link.href === '/fitting')?.label, UI_LABELS.outfitPage);
+    assert.equal(links.find(link => link.href === '/story')?.label, UI_LABELS.storyPage);
     assert.equal(links.find(link => link.href === '/characters')?.label, UI_LABELS.castPage);
     // The install path: the nav's Settings, its ComfyUI tab, the Models section, Get models.
     assert.ok(notes.fiboNoTurbo.includes(`go to ${getModelsPath()} and choose`));

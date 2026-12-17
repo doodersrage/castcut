@@ -5,6 +5,18 @@ import { speakerKey } from './script-cast';
 import { DOING_RE } from './script-shots';
 
 /**
+ * Verbs of finding and handling the "only atmosphere" note also counts as someone doing something
+ * ("Juno finds an old brass key in a drawer", V5 walkthrough #479). `DOING_RE` itself is left as it
+ * is: it also picks the action line a still is posed from, so widening it would change renders.
+ */
+const NOTE_DOING_RE =
+  /\b(?:finds?|found|search(?:es|ing)|unlocks?|climbs?|drops|hides|checks|fix(?:es|ing)|ties|tying|unties|digs|rummages|unpacks|sweeps|empties)\b/i;
+
+function noteDoing(text: string): boolean {
+  return DOING_RE.test(text) || NOTE_DOING_RE.test(text);
+}
+
+/**
  * Script notes (2026-11-08): what Castcut can't film, or films badly, found in a script's words
  * by rule — not by the LLM — the moment it's written or imported, before any shot is planned.
  * The writer is told all of this (episode-writer.ts) and still slips; an imported script was
@@ -121,7 +133,7 @@ export function scriptNotes(input: {
       'Nothing is seen happening — only lines',
       'Give it an action line: where they are and what they do while they talk.'
     );
-  } else if (action.length && !action.some(element => DOING_RE.test(element.text))) {
+  } else if (action.length && !action.some(element => noteDoing(element.text))) {
     add(
       'script-no-action',
       'Its action is only atmosphere — no one is doing anything',

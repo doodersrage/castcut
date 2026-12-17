@@ -10,6 +10,7 @@ import type { CutLevelKey } from '../video/cut-sound';
 import type { CutTransitionIn } from '../video/cut-timeline';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import { isHtmlVideoViewUrl, isMotionViewUrl } from '../comfyui/outputs';
+import { localDateStamp } from '../app/local-date';
 
 export function isVideoLikeEntry(
   entry: Pick<ComfyGalleryEntry, 'derivedKind' | 'tool'> | undefined
@@ -228,6 +229,6 @@ export function filmDownloadFilename(characterName: string, extension = 'webm'):
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 40) || 'character';
-  const day = new Date().toISOString().slice(0, 10);
+  const day = localDateStamp();
   return `${slug}-film-${day}.${extension}`;
 }
