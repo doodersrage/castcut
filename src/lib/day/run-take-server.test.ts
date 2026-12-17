@@ -84,6 +84,23 @@ function sceneWithTakes() {
   };
 }
 
+/** An Intimate Shot, its beat short, invented and not explicit (golden e2e: intimateShot). */
+function intimateShot(base: ReturnType<typeof sceneWithTakes>, mood = 'intimate') {
+  const slot = {
+    id: 'evening',
+    label: 'Evening',
+    location: 'bedroom',
+    sceneHints: 'stretching slowly on the bed in the evening light',
+  };
+  return {
+    ...base,
+    dayMood: mood,
+    intimateMix: 'solo',
+    slots: [slot],
+    scenes: base.scenes.map(entry => ({ ...entry, slot, dayMood: mood })),
+  };
+}
+
 /** The golden take test's draw seed (e2e/scene.spec.ts sets the same on the page). */
 const TAKE_DRAW_SEED = 0x2f6b1e35;
 
@@ -125,6 +142,8 @@ async function serverCatalog() {
 describe('a run’s take on the server (Phase 3)', () => {
   after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
+  /** Requests a variant kept for a later one to compare with (in memory, never written). */
+  const builds: { everyday?: unknown[] } = {};
   /** The parity test's run (mood plan step 3a): its Shot as stored, and the bundle as sent. */
   const setOnShot: { stored?: Record<string, unknown>; scenes?: unknown[] } = {};
   const variants: Array<{
@@ -138,6 +157,10 @@ describe('a run’s take on the server (Phase 3)', () => {
     then?: (sceneTool: Record<string, unknown>) => void;
     /** The bundle's settings over the base (as the page captured them). */
     settings?: Record<string, unknown>;
+    /** The take is refused, saying this (nothing queued): its golden file is empty. */
+    refused?: RegExp;
+    /** Instead of equal to a golden file (none kept: an Adult-on take): checked so. */
+    compare?: (got: unknown[], report: unknown) => void;
   }> = [
     { name: 'lead-alone', scene: base => base },
     // People: Mixed with companions allowed: the invented friend, drawn from the take's own seed,
@@ -159,6 +182,39 @@ describe('a run’s take on the server (Phase 3)', () => {
           slots: [slot],
           scenes: base.scenes.map(entry => ({ ...entry, slot })),
         };
+      },
+    },
+    // An Intimate Shot with Adult off: refused, nothing queued (golden e2e: intimate-adult-off).
+    {
+      name: 'intimate-adult-off',
+      scene: base => intimateShot(base),
+      refused: /turn Adult on to render it/,
+    },
+    // The same beat as an Everyday Shot: kept for the Adult-on comparison below (no file).
+    {
+      name: 'intimate-beat-as-everyday',
+      scene: base => intimateShot(base, 'everyday'),
+      compare: got => {
+        builds.everyday = got;
+      },
+    },
+    // Adult on (golden e2e, in memory): the server builds the Intimate take as Intimate — never
+    // the Everyday take of the same beat. Read by the mood and the request's size only, never its
+    // words (the app's Adult-on wording is not kept or printed).
+    {
+      name: 'intimate-adult-on',
+      settings: { intimateEnabled: true },
+      scene: base => intimateShot(base),
+      compare: (got, report) => {
+        assert.equal(
+          (report as { toolSettings?: { dayMood?: string } }).toolSettings?.dayMood,
+          'intimate'
+        );
+        assert.ok(builds.everyday?.length, 'the Everyday build ran first');
+        const size = (requests: unknown[]) => JSON.stringify(requests).length;
+        const sameRequests = size(got) === size(builds.everyday!) &&
+          JSON.stringify(got) === JSON.stringify(builds.everyday);
+        assert.equal(sameRequests, false, 'the Intimate take is not the Everyday take');
       },
     },
     {
@@ -342,6 +398,10 @@ describe('a run’s take on the server (Phase 3)', () => {
         // e2e), fresh per take: a drawn beat is the same here, alone or in this file (#180).
         drawRandom: createDeterministicRandom(TAKE_DRAW_SEED),
       });
+      if (variant.refused) {
+        assert.match(result.error ?? '', variant.refused);
+        assert.equal(bodies.filter(body => !/outfit try-on/i.test(body)).length, 0, 'no still sent');
+      } else {
       assert.equal(result.error, null);
       // The take on its still, in the run's working copy and in the patches the page applies.
       const last = `e2e-scene-${bodies.length}`;
@@ -352,6 +412,16 @@ describe('a run’s take on the server (Phase 3)', () => {
         'the take reaches the page through the patch queue'
       );
       variant.then?.(runState.sceneTool as Record<string, unknown>);
+      }
+      // The server names its ComfyUI where the page leaves it to the route's default: the same one.
+      const got = normalized(bodies).map(body => {
+        const { apiUrl: _apiUrl, ...comfy } = (body as { comfy: Record<string, unknown> }).comfy;
+        return { ...(body as object), comfy };
+      });
+      if (variant.compare) {
+        variant.compare(got, result.report);
+        return;
+      }
       const golden = JSON.parse(
         fs.readFileSync(
           path.join(
@@ -364,11 +434,6 @@ describe('a run’s take on the server (Phase 3)', () => {
           'utf8'
         )
       );
-      // The server names its ComfyUI where the page leaves it to the route's default: the same one.
-      const got = normalized(bodies).map(body => {
-        const { apiUrl: _apiUrl, ...comfy } = (body as { comfy: Record<string, unknown> }).comfy;
-        return { ...(body as object), comfy };
-      });
       fs.writeFileSync(
         path.join(os.tmpdir(), `run-take-got-${variant.name}.json`),
         JSON.stringify(got, null, 1)
