@@ -1245,13 +1245,19 @@ test('export: a profile sets the shape, and the preflight flags too little disk 
     )
     .toBeGreaterThan(0);
 
+  // No profile picked, and the defaults are none of them: it says the settings it is made with.
+  await expect(page.getByTestId('cut-profile-own')).toContainText(
+    'its own settings (720p widescreen, subtitles on)'
+  );
   await page.getByTestId('cut-profile-vertical').click();
   await expect(page.getByTestId('cut-profile-vertical')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('cut-profile-own')).toHaveCount(0);
   await expect(page.getByTestId('cut-preflight-size')).toContainText('1080×1920');
   // Subtitles are on now, and no shot has any.
   await expect(page.getByTestId('cut-preflight-subtitles')).toHaveAttribute('data-status', 'warn');
   await page.getByTestId('cut-undo').click();
   await expect(page.getByTestId('cut-profile-vertical')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('cut-profile-own')).toBeVisible();
 });
 
 // M4 F6: a real server encode reads its own output back (skipped without ffmpeg).
