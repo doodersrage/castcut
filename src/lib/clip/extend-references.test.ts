@@ -258,3 +258,47 @@ describe('a Make it 30 s part that couldn’t be heard (#240 review)', () => {
     );
   });
 });
+
+describe('the talking parts not in the kept voice, said (#418)', () => {
+  it('names the missing nodes (update ComfyUI), the files (Get models), or both', async () => {
+    const { extendVoiceFallbackNote } = await import('./extend-references');
+    const said = 'The added parts speak in a voice MiniMax-H3 made up, not the kept voice: ';
+    assert.equal(
+      extendVoiceFallbackNote({ nodes: ['MiniMaxH3AddGuide'], files: [] }),
+      `${said}this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.`
+    );
+    assert.equal(
+      extendVoiceFallbackNote({ nodes: [], files: ['a.safetensors', 'b.safetensors'] }),
+      `${said}this ComfyUI doesn’t have MiniMax-H3’s reference model files (a.safetensors, b.safetensors). Get them under Settings → ComfyUI → Models → Get models, then make it longer again.`
+    );
+    assert.equal(
+      extendVoiceFallbackNote({
+        nodes: ['MiniMaxH3ReferenceToVideo', 'MiniMaxH3AddGuide'],
+        files: ['a.safetensors'],
+      }),
+      `${said}this ComfyUI doesn’t have MiniMax-H3’s voice-reference nodes (MiniMaxH3ReferenceToVideo, MiniMaxH3AddGuide) or its reference model files (a.safetensors). Update ComfyUI and get the files under Settings → ComfyUI → Models → Get models, then make it longer again.`
+    );
+    assert.equal(extendVoiceFallbackNote({ nodes: [], files: [] }), '');
+  });
+
+  it('the kept clip’s Gallery notes say it too, beside the engine its parts fell back to', async () => {
+    const { extendGalleryQueueNotes } = await import('./extend-references');
+    assert.deepEqual(extendGalleryQueueNotes({ voiceFallback: ' Made-up voice. ' }), [
+      'Made-up voice.',
+    ]);
+    assert.deepEqual(
+      extendGalleryQueueNotes({ engineFallback: 'On LTX-2.5.', voiceFallback: 'Made-up voice.' }),
+      ['On LTX-2.5.', 'Made-up voice.']
+    );
+    assert.deepEqual(extendGalleryQueueNotes({ engineFallback: 'On LTX-2.5.' }), ['On LTX-2.5.']);
+    assert.equal(extendGalleryQueueNotes({ voiceFallback: ' ' }), undefined);
+  });
+
+  it('both people speak: both voices made up', async () => {
+    const { extendVoiceFallbackNote } = await import('./extend-references');
+    assert.equal(
+      extendVoiceFallbackNote({ nodes: ['MiniMaxH3AddGuide'], files: [] }, { partner: true }),
+      'The added parts speak in voices MiniMax-H3 made up, not their kept voices: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.'
+    );
+  });
+});

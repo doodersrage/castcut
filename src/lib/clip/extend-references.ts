@@ -1,5 +1,6 @@
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 import { extendKeyframeChecks, renumberH3Pictures, type ClipExtendJob } from './extend';
+import { getModelsPath } from '../app/ui-labels';
 
 /**
  * Why one of the Cast's pictures wasn't sent to H3's reference model for a longer clip's parts:
@@ -161,18 +162,53 @@ export function extendReferenceDropNote(job: ExtendReferenceReport): string {
     : `The longer clip’s parts were made without some of the Cast’s pictures — ${dropsSaid(lines)}. They may not look like the Cast: make it again.`;
 }
 
+/** What a ComfyUI lacks of MiniMax-H3's reference model: its nodes, and its model files. */
+export type H3ReferenceGaps = { nodes: string[]; files: string[] };
+
+/**
+ * The longer clip's talking parts spoke on H3's plain model, not in the kept voice, for want of its
+ * reference model (#418): what's missing and what to do. The nodes come with ComfyUI (update it);
+ * the files download under Settings → ComfyUI → Models → Get models (ui-labels.ts). '' with
+ * nothing missing.
+ */
+export function extendVoiceFallbackNote(
+  gaps: H3ReferenceGaps,
+  { partner = false }: { partner?: boolean } = {}
+): string {
+  const nodes = gaps.nodes.map(node => node.trim()).filter(Boolean);
+  const files = gaps.files.map(file => file.trim()).filter(Boolean);
+  if (!nodes.length && !files.length) return '';
+  // Both people speak: both voices made up (#426 review).
+  const said = partner
+    ? 'The added parts speak in voices MiniMax-H3 made up, not their kept voices'
+    : 'The added parts speak in a voice MiniMax-H3 made up, not the kept voice';
+  const nodesSaid = `MiniMax-H3’s voice-reference node${nodes.length === 1 ? '' : 's'} (${nodes.join(', ')})`;
+  const filesSaid = `reference model files (${files.join(', ')})`;
+  if (nodes.length && files.length) {
+    return `${said}: this ComfyUI doesn’t have ${nodesSaid} or its ${filesSaid}. Update ComfyUI and get the files under ${getModelsPath()}, then make it longer again.`;
+  }
+  if (nodes.length) {
+    return `${said}: this ComfyUI doesn’t have ${nodesSaid}. Update ComfyUI, then make it longer again.`;
+  }
+  return `${said}: this ComfyUI doesn’t have MiniMax-H3’s ${filesSaid}. Get them under ${getModelsPath()}, then make it longer again.`;
+}
+
 /**
  * The body of the "Your longer clip is ready" notice: the dropped pictures (it reaches someone whose
  * page was closed), or one quiet line when this ComfyUI has no H3 reference model; '' otherwise.
  */
 export function extendDoneNoticeBody(
-  job: ExtendReferenceReport & { referenceModelMissing?: boolean }
+  job: ExtendReferenceReport & { referenceModelMissing?: boolean; voiceFallback?: string }
 ): string {
+  // The kept voice not used (#418) first: it's what the user hears.
+  const voice = job.voiceFallback?.trim() ?? '';
   const dropped = extendReferenceDropNote(job);
-  if (dropped) return dropped;
-  return job.referenceModelMissing === true
-    ? 'Made without the Cast’s pictures: this ComfyUI has no MiniMax-H3 reference model.'
-    : '';
+  const pictures =
+    dropped ||
+    (job.referenceModelMissing === true
+      ? 'Made without the Cast’s pictures: this ComfyUI has no MiniMax-H3 reference model.'
+      : '');
+  return [voice, pictures].filter(Boolean).join(' ');
 }
 
 /**
@@ -237,9 +273,15 @@ export function extendClipGalleryChecks(
 
 /**
  * The longer clip's Gallery notes (its entry's queueNotes, What it did): the engine its parts fell
- * back to when the first clip's graph was missing (#389). Undefined when there is none.
+ * back to when the first clip's graph was missing (#389), and the kept voice its talking parts
+ * don't speak in, for want of H3's reference model (#418). Undefined when there is none.
  */
-export function extendGalleryQueueNotes(job: { engineFallback?: string }): string[] | undefined {
-  const line = job.engineFallback?.trim();
-  return line ? [line] : undefined;
+export function extendGalleryQueueNotes(job: {
+  engineFallback?: string;
+  voiceFallback?: string;
+}): string[] | undefined {
+  const lines = [job.engineFallback, job.voiceFallback]
+    .map(line => line?.trim() ?? '')
+    .filter(Boolean);
+  return lines.length ? lines : undefined;
 }
