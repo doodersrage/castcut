@@ -20,14 +20,16 @@ describe('the Short’s Intimate note', () => {
     );
   });
 
-  it('shows under the Short’s picker only while Intimate is picked (Playful too)', () => {
-    for (const mood of ['intimate', 'raunchy']) {
-      assert.equal(html(mood, true).match(/short-intimate-every-moment/g)?.length, 1, mood);
-    }
+  it('shows under the Short’s picker only while Intimate is picked', () => {
+    assert.equal(html('intimate', true).match(/short-intimate-every-moment/g)?.length, 1);
     for (const mood of ['everyday', 'suggestive', 'sport', 'vacation']) {
       assert.doesNotMatch(html(mood, true), /short-intimate-every-moment/, mood);
     }
     assert.doesNotMatch(html('intimate', false), /short-intimate-every-moment/, 'not on Scene');
+  });
+
+  it('shows no note for Intimate · Playful', () => {
+    assert.doesNotMatch(html('raunchy', true), /short-intimate-every-moment/);
   });
 
 });

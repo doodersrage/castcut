@@ -122,7 +122,8 @@ export function DayMoodHints({
           {hint}
         </p>
       ) : null}
-      {short && isDayAdultMood(mood) ? (
+      {/* Intimate itself; Intimate · Playful (`'raunchy'`) shows no note. */}
+      {short && mood === 'intimate' ? (
         <p
           className="type-caption text-[var(--text-muted)]"
           data-testid="short-intimate-every-moment"
