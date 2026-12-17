@@ -70,7 +70,15 @@ export type ServerClipQueued = {
   queueNotes?: string[];
 };
 
-export type ServerAnimateResult = DayAnimateResult & { error?: string; queued?: ServerClipQueued };
+export type ServerAnimateResult = DayAnimateResult & {
+  error?: string;
+  queued?: ServerClipQueued;
+  /**
+   * Its engine and words were chosen without the still's words, and why (the still's prompt
+   * wasn't found: run-still-words-server.ts). What it did says it once for the Shot.
+   */
+  stillWordsNote?: string;
+};
 
 /** The queue settings a clip's Gallery entry keeps (as the page's queue stores them). */
 const CLIP_QUEUE_PARAMS = [

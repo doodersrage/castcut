@@ -906,6 +906,8 @@ export async function runSceneRunOnServer(
     const kept = scene?.takes.find(take => take.id === scene.keptTakeId);
     return kept ? { clipUrl: kept.clipUrl, clipPromptId: kept.clipPromptId } : null;
   };
+  // The Shots whose clip has said it was chosen without the still's words (once each, A6b).
+  const stillWordsSaid = new Set<string>();
   /** Animate a Scene's kept take on the server, as the page's run does (animate-kept.ts). */
   /**
    * A clip made of the still `card` puts on the card (its kept take, or a preview), queued and
@@ -972,6 +974,11 @@ export async function runSceneRunOnServer(
       }
       const clipPromptId = queued.promptId;
       if (said) said.voiceNote = queued.voiceReadNote;
+      // Its engine and words chosen without the still's words: said once for the Shot (A6b).
+      if (queued.stillWordsNote && !stillWordsSaid.has(sceneId)) {
+        stillWordsSaid.add(sceneId);
+        log('animated', `${name}: ${queued.stillWordsNote}`);
+      }
       // Filed in the page's Gallery as a page run's clip is (sent with its checks: clipTakesOut).
       const stillPromptId = activeStill(state)?.promptId;
       const clipTake = (status: 'completed' | 'error', extra: Partial<RunPatchTake> = {}) => {

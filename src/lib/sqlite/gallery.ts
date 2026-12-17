@@ -159,6 +159,47 @@ export function readGalleryEntryById(owner: string, id: string): ComfyGalleryEnt
   }
 }
 
+/** A still's words from the Gallery, or why there are none (readGalleryPromptByPromptId). */
+export type GalleryPromptRead =
+  | { prompt: string }
+  /** No entry for it here (not pushed from the page yet), or one without words. */
+  | { why: 'missing' }
+  /** An entry for it is held or withheld by the adult check: a text-free stub. */
+  | { why: 'held' };
+
+/**
+ * The words a ComfyUI job's still was queued with, as the page's Gallery finds them
+ * (`loadComfyGallery().find(entry => entry.promptId === id)` over the owner's rows merged with
+ * the shared ones: namespace-storage.ts mergeOwnedAndGlobalGallery): the rows of this owner and
+ * the shared owner ('') with that prompt id, by id with the owner's row winning, newest first.
+ * Fails closed: when any of those rows is held or withheld, none is read. Read-only.
+ */
+export function readGalleryPromptByPromptId(owner: string, promptId: string): GalleryPromptRead {
+  const rows = getStudioDb()
+    .prepare(`SELECT owner, id, json FROM gallery_entries WHERE prompt_id = ? AND owner IN (?, '')`)
+    .all(promptId, owner) as Array<{ owner?: string; id?: string; json?: string }>;
+  const byId = new Map<string, ComfyGalleryEntry>();
+  // The shared rows first, so the owner's row of the same id replaces them.
+  for (const row of [...rows].sort((a, b) => (a.owner ? 1 : 0) - (b.owner ? 1 : 0))) {
+    if (typeof row.json !== 'string') continue;
+    let parsed: ComfyGalleryEntry | null;
+    try {
+      parsed = decodeJson<ComfyGalleryEntry>(row.json);
+    } catch {
+      // A corrupt row is skipped, as the Gallery read skips it.
+      continue;
+    }
+    if (!parsed?.id) continue;
+    if (isGalleryEntryHidden(parsed)) return { why: 'held' };
+    byId.set(parsed.id, parsed);
+  }
+  const newest = [...byId.values()].sort(
+    (a, b) => (b.completedAt ?? b.queuedAt ?? 0) - (a.completedAt ?? a.queuedAt ?? 0)
+  )[0];
+  const prompt = newest?.prompt?.trim();
+  return prompt ? { prompt: newest!.prompt } : { why: 'missing' };
+}
+
 export function isGalleryEntryIdHidden(owner: string, id: string): boolean {
   const rows = getStudioDb()
     .prepare(`SELECT json FROM gallery_entries WHERE id = ? AND owner IN (?, '')`)

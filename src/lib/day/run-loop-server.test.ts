@@ -1696,6 +1696,49 @@ describe('Animate on a server run', () => {
     }
   });
 
+  it('a clip chosen without the still’s words: said once for the Shot, the clip still made (A6b)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      tool.scenes[0]!.slot.line = 'The bus leaves at noon.';
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let clips = 0;
+      let heard = 0;
+      const note =
+        'its clip engine and words were chosen without the still’s words (its Gallery entry isn’t on the server yet)';
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ face: 0.9 }),
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: promptId.startsWith('clip-')
+            ? [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }]
+            : [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        }),
+        animate: async () => {
+          clips += 1;
+          return { promptId: `clip-${clips}`, endPoseNote: '', stillWordsNote: note };
+        },
+        // The first try's words heard wrong: tried once more, the note not said again.
+        hearClip: async () => ({ wrong: ++heard === 1 }),
+        clipDrift: async () => ({ drifted: false, reasons: [] }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(clips, 2, 'tried twice');
+      const said = (run?.log ?? []).filter(entry => entry.detail === `Kitchen: ${note}`);
+      assert.equal(said.length, 1, `${clips} clip(s)\n${(run?.log ?? []).map(entry => entry.detail).join('\n')}`);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('a run that doesn’t animate, or no server Animate: no clip', async () => {
     const original = globalThis.fetch;
     const { bundle, deps } = await harness(tool => {
