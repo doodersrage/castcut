@@ -760,6 +760,89 @@ test('slip and roll: a rolled cut keeps the length, a slipped clip keeps its pla
   await expect.poll(total).toBe(length);
 });
 
+// #477: the monitor lays a cut between two clips with sound out as the export cuts it (2 frames
+// off each side), and a trim saves the clip's own in / out, never those 2 frames.
+test('a sound-to-sound cut plays as the export cuts it, and a trim keeps the clip’s own frames', async ({
+  page,
+}) => {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/talk-2s.mp4', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  // The server's sound read (it can't fetch the browser's stand-in clip): both have sound.
+  const asked: string[] = [];
+  await page.route('**/api/film/clip-sound', async route => {
+    const body = route.request().postDataJSON() as { clips: Array<{ key: string; url: string }> };
+    asked.push(...body.clips.map(entry => entry.url));
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ sound: Object.fromEntries(body.clips.map(entry => [entry.key, true])) }),
+    });
+  });
+  const clipStill = (slotId: string) => ({
+    slotId,
+    status: 'completed',
+    imageUrl: thumb,
+    promptId: `jp-${slotId}`,
+    clipStatus: 'completed',
+    clipUrl: '/e2e-media/talk-2s.mp4',
+    clipPromptId: `jp-${slotId}-clip`,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      day: {
+        stillsCharacterId: CAST,
+        slots: [
+          { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
+          { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'waves' },
+          { id: 'evening', label: 'Evening', location: 'porch', sceneHints: 'sits' },
+        ],
+        stills: [
+          clipStill('morning'),
+          clipStill('afternoon'),
+          { slotId: 'evening', status: 'completed', imageUrl: thumb, promptId: 'jp-e' },
+        ],
+      },
+    },
+  });
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  const morning = page.getByTestId('cut-timeline-shot-day:morning');
+  await expect(morning).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  const total = async () =>
+    ((await page.getByTestId('cut-preview-time').textContent()) ?? '').split(' / ')[1]?.trim();
+  // 2 s + 2 s + the still's 2.5 s, less the 4 frames the clip–clip cut loses: 6 s 8 frames.
+  await expect.poll(total).toBe('00:00:06:08');
+  expect(asked).toContain('/e2e-media/talk-2s.mp4');
+
+  // Trim the morning clip's end 0.5 s sooner (Alt: no snapping). Its out point is 1.5 s, so the
+  // film is 5 s 20 frames — had the trim saved the 2 frames the join cuts, it would be 5 s 18.
+  const width = async () => (await morning.boundingBox())!.width;
+  await expect.poll(async () => Math.round(await width())).toBeGreaterThan(40);
+  const pps = ((await width()) + 2) / ((48 - 2) / 24);
+  const handle = page.getByTestId('cut-timeline-trim-end-day:morning');
+  await handle.scrollIntoViewIfNeeded();
+  const box = (await handle.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.keyboard.down('Alt');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let step = 1; step <= 6; step++) await page.mouse.move(x - (0.5 * pps * step) / 6, y);
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  await expect.poll(total, { timeout: 10_000 }).toBe('00:00:05:20');
+});
+
 // #505: with Tight lines on, a speech-span request that fails keeps nothing ("none" used to be
 // kept for every talking clip, so Tight lines never tightened them again), the clips are asked
 // again on the next build, and a clip whose file is gone isn't asked about at all.
