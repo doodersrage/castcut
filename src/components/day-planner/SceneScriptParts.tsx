@@ -17,7 +17,8 @@ import {
   type ScriptCastMember,
   type ScriptPlaceChoice,
 } from '@/lib/day/script-cast';
-import type { LocationRecord } from '@/lib/location/records';
+import { sharedLocations, type LocationRecord } from '@/lib/location/records';
+import { useCastIds } from '@/components/location/useLocations';
 import type { SavedScript } from '@/lib/day/scene-scripts';
 import { partDisplayName, recurringScriptParts } from '@/lib/day/script-new-cast';
 
@@ -72,6 +73,10 @@ export function NamesAndPlaces({
     script.placeMap,
     locations
   );
+  // The Locations offered: a Cast member's own home and workplace are not (Cast item 4); the one a
+  // place is already set to stays.
+  const castIds = useCastIds();
+  const listedFor = (keepId?: string) => sharedLocations(locations, castIds, keepId);
   const nameOf = (id: string | null | undefined) =>
     id === null ? 'Not in the Cast' : (cast.find(member => member.id === id)?.name ?? '');
   const recurring = onMakeCast ? recurringScriptParts(parsed, speakers) : [];
@@ -193,9 +198,9 @@ export function NamesAndPlaces({
                       {PLACE_LABELS[choice]}
                     </option>
                   ))}
-                  {locations.length ? (
+                  {listedFor(place.locationId).length ? (
                     <optgroup label="Locations">
-                      {locations.map(location => (
+                      {listedFor(place.locationId).map(location => (
                         <option key={location.id} value={locationChoice(location.id)}>
                           {location.name}
                         </option>

@@ -38,6 +38,7 @@ import {
 } from '@/lib/day/planner';
 import type { PoseMissView } from '@/lib/pose/coaching';
 import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { useSharedLocations } from '@/components/location/useLocations';
 import { DAY_PARTS, slotDayPart, type DayPart } from '@/lib/day/parts';
 import { ROLEPLAY_SETTING_PRESETS } from '@/lib/story/roleplay';
 
@@ -131,6 +132,9 @@ export default function DaySlotEditor({
   storyState = false,
 }: DaySlotEditorProps) {
   const [clothingOpen, setClothingOpen] = useState(false);
+  // The Location menu: a Cast member's own home and workplace are not offered (Cast item 4);
+  // the one this shot is already set in stays.
+  const listedLocations = useSharedLocations(locations ?? [], slot.locationId);
   const outfitRef = useRef<HTMLDivElement>(null);
   const still = stills.find(entry => entry.slotId === slot.id);
   // The beat the still was rendered from (rolled when the slot has no scene of its own).
@@ -328,7 +332,7 @@ export default function DaySlotEditor({
                 {slot.locationId && !locations.some(entry => entry.id === slot.locationId) ? (
                   <option value={slot.locationId}>A location no longer here</option>
                 ) : null}
-                {locations.map(entry => (
+                {listedLocations.map(entry => (
                   <option key={entry.id} value={entry.id}>
                     {entry.name}
                   </option>

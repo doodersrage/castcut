@@ -111,6 +111,7 @@ export const SHARDS = {
     'sticky-bars.spec.ts',
     'story-cast-bleed.spec.ts',
     'talking-places.spec.ts',
+    'cast-own-locations.spec.ts',
     'two-people-outfits.spec.ts',
   ],
   4: [
