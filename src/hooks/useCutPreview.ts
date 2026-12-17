@@ -49,6 +49,7 @@ import {
 } from '@/lib/video/cut-sound';
 import { frameCutStills, prepareCutShots } from '@/lib/film/cut-media';
 import { applyCutShotEdits, framingAspect, type KeyedShot } from '@/lib/film/cut-plan';
+import { clipFallbackShot, unloadedClipsNotice } from '@/lib/film/cut-preview-fallback';
 import {
   CREDITS_SHOT,
   previewFrameAt,
@@ -109,6 +110,8 @@ export type CutPreviewLoaded = {
   /** Each prepared shot's colour (cut-look.ts) — the look and the shot match read it. */
   stats: Array<ShotColourStats | null>;
   notes: string[];
+  /** Clips that couldn't load and play as their stills (cut-preview-fallback.ts); null: none. */
+  clipNotice: string | null;
 };
 
 const STATS_SIZE = 48;
@@ -375,31 +378,64 @@ export function useCutPreview(input: {
         );
         const images = new Map<number, HTMLImageElement>();
         const videos = new Map<number, HTMLVideoElement>();
+        const cachedVideo = (url: string) => {
+          let pending = videoCache.current.get(url);
+          if (!pending) {
+            pending = loadVideo(url);
+            videoCache.current.set(url, pending);
+            pending.catch(() => videoCache.current.delete(url));
+          }
+          return pending;
+        };
+        const cachedImage = (url: string) => {
+          let pending = imageCache.current.get(url);
+          if (!pending) {
+            pending = loadImage(url);
+            imageCache.current.set(url, pending);
+            pending.catch(() => imageCache.current.delete(url));
+          }
+          return pending;
+        };
+        // Clips settle one by one: one that won't load plays as its own still for its planned
+        // length (cut-preview-fallback.ts), and the rest of the preview carries on — with
+        // Promise.all one missing clip blanked it, and Music by scene and Room tone with it.
+        const clipLoads = await Promise.allSettled(
+          framed.shots.map(shot => (shot.kind === 'clip' ? cachedVideo(shot.url) : null))
+        );
+        const unloaded = new Set<number>();
+        clipLoads.forEach((result, index) => {
+          if (framed.shots[index]!.kind !== 'clip') return;
+          if (result.status === 'fulfilled' && result.value) videos.set(index, result.value);
+          else unloaded.add(index);
+        });
+        const played = framed.shots.map((shot, index) =>
+          unloaded.has(index) ? clipFallbackShot(shot) : shot
+        );
         await Promise.all(
-          framed.shots.map(async (shot, index) => {
-            if (shot.kind === 'clip') {
-              let pending = videoCache.current.get(shot.url);
-              if (!pending) {
-                pending = loadVideo(shot.url);
-                videoCache.current.set(shot.url, pending);
-                pending.catch(() => videoCache.current.delete(shot.url));
-              }
-              videos.set(index, await pending);
-            } else {
-              let pending = imageCache.current.get(shot.url);
-              if (!pending) {
-                pending = loadImage(shot.url);
-                imageCache.current.set(shot.url, pending);
-                pending.catch(() => imageCache.current.delete(shot.url));
-              }
-              images.set(index, await pending);
+          played.map(async (shot, index) => {
+            if (shot.kind === 'clip') return;
+            if (unloaded.has(index)) {
+              // Its still, if there is one; without it the slot holds black for its length.
+              const image = shot.url ? await cachedImage(shot.url).catch(() => null) : null;
+              if (image) images.set(index, image);
+              return;
             }
+            images.set(index, await cachedImage(shot.url));
+          })
+        );
+        // Shot numbers as the shot list counts them (the prepared shots can differ from it).
+        const listKeys = edited.map(shot => (shot as KeyedShot).key ?? null);
+        const clipNotice = unloadedClipsNotice(
+          [...unloaded].map(index => {
+            const key = (framed.shots[index] as KeyedShot).key;
+            const at = key ? listKeys.indexOf(key) : -1;
+            return (at >= 0 ? at : index) + 1;
           })
         );
         // A line that will not load is left out, as the encode leaves it out.
         const voices = new Map<number, HTMLAudioElement>();
         await Promise.all(
-          framed.shots.map(async (shot, index) => {
+          played.map(async (shot, index) => {
             const url = shot.narrationUrl?.trim();
             if (!url) return;
             let pending = audioCache.current.get(url);
@@ -411,12 +447,12 @@ export function useCutPreview(input: {
             if (audio) voices.set(index, audio);
           })
         );
-        const clipSecs = framed.shots.map((shot, index) => {
+        const clipSecs = played.map((shot, index) => {
           const duration = videos.get(index)?.duration;
           return shot.kind === 'clip' && duration && Number.isFinite(duration) ? duration : null;
         });
         const timeline = previewTimeline({
-          shots: framed.shots,
+          shots: played,
           clipSecs,
           crossfadeSec: value.crossfadeSec,
           titleCard: titleCardOn,
@@ -434,7 +470,7 @@ export function useCutPreview(input: {
         for (const [, voice] of mediaRef.current.voices) voice.pause();
         mediaRef.current = { images, videos, voices, bed: bedRef.current?.audio ?? null };
         // Each shot's colour, for the look and the shot match (as the encode measures it).
-        const stats = framed.shots.map((_, index) => {
+        const stats = played.map((_, index) => {
           const image = images.get(index);
           if (image) return sampleColourStats(image, image.naturalWidth, image.naturalHeight);
           const video = videos.get(index);
@@ -445,11 +481,12 @@ export function useCutPreview(input: {
         setError(null);
         setLoaded({
           timeline,
-          shots: framed.shots,
-          keys: framed.shots.map(shot => (shot as KeyedShot).key ?? null),
+          shots: played,
+          keys: played.map(shot => (shot as KeyedShot).key ?? null),
           clipSecs,
           stats,
           notes: [...prepared.notes, ...framed.notes],
+          clipNotice,
         });
         // Keep the playhead where it was (inside the new length).
         const t = Math.min(timeRef.current, timeline.totalSec);

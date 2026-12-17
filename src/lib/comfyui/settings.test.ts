@@ -190,3 +190,46 @@ describe("comfyUiSettingsToRuntime LoRA guards", () => {
     );
   });
 });
+
+describe("Reset to server defaults (Settings → ComfyUI)", () => {
+  it("keeps the libraries the user built; the rest goes back to the defaults", async () => {
+    const { serverDefaultsKeepingLibraries, DEFAULT_COMFYUI_SETTINGS } = await import("./settings");
+    const lora = {
+      id: "realism",
+      label: "Realism",
+      triggerPhrase: "",
+      tokenValue: "realism_v2.safetensors",
+      strengthModel: 0.8,
+      strengthClip: 1,
+      enabled: true,
+    };
+    const next = serverDefaultsKeepingLibraries({
+      ...DEFAULT_COMFYUI_SETTINGS,
+      useServerDefaults: false,
+      apiUrl: "http://example.test:8188",
+      workflowJson: '{"1":{}}',
+      queueParams: { width: "1024", height: "1024", cfg: "4", steps: "30" },
+      autoVisionTags: false,
+      loraLibrary: [lora],
+      loraStackPresets: [{ id: "p1", name: "Soft", family: "qwen", loraIds: ["realism"] }],
+      loraStrengthBudget: 1.5,
+      customTokens: [{ token: "{{CHECKPOINT}}", value: "model.safetensors" }],
+      negativeProfiles: [{ id: "mine", label: "Mine", extra: "blurry" }],
+      autoSkinRefineOnPlayStill: true,
+    } as Parameters<typeof serverDefaultsKeepingLibraries>[0]);
+
+    // Kept.
+    assert.deepEqual(next.loraLibrary, [lora]);
+    assert.deepEqual(next.loraStackPresets, [{ id: "p1", name: "Soft", family: "qwen", loraIds: ["realism"] }]);
+    assert.equal(next.loraStrengthBudget, 1.5);
+    assert.deepEqual(next.customTokens, [{ token: "{{CHECKPOINT}}", value: "model.safetensors" }]);
+    assert.deepEqual(next.negativeProfiles, [{ id: "mine", label: "Mine", extra: "blurry" }]);
+    assert.equal(next.autoSkinRefineOnPlayStill, true);
+    // Back to the defaults.
+    assert.equal(next.useServerDefaults, true);
+    assert.equal(next.apiUrl, "");
+    assert.equal(next.workflowJson, "");
+    assert.deepEqual(next.queueParams, DEFAULT_COMFYUI_SETTINGS.queueParams);
+    assert.equal(next.autoVisionTags, DEFAULT_COMFYUI_SETTINGS.autoVisionTags);
+  });
+});

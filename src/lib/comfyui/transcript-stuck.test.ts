@@ -9,7 +9,7 @@ mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const people = Array(400).fill('people').join(' ');
 
 /** A stand-in ComfyUI whose transcribe node answers `said`; each base URL is its own (no cache). */
-function standIn(said: string): { base: string; restore: () => void } {
+function standIn(said: string, unheard?: string): { base: string; restore: () => void } {
   const base = `http://comfy-${Math.random().toString(36).slice(2)}`;
   const original = globalThis.fetch;
   globalThis.fetch = (async (url: string | URL) => {
@@ -25,7 +25,12 @@ function standIn(said: string): { base: string; restore: () => void } {
     if (at.includes('/history/hear-1')) {
       return new Response(
         JSON.stringify({
-          'hear-1': { outputs: { hear3: { castcut_text: [said] } }, status: { completed: true } },
+          'hear-1': {
+            outputs: {
+              hear3: { castcut_text: [said], ...(unheard ? { castcut_unheard: [unheard] } : {}) },
+            },
+            status: { completed: true },
+          },
         })
       );
     }
@@ -98,6 +103,25 @@ describe('a Whisper stuck on one word is not what a clip said (#376)', () => {
       warn.mock.restore();
       comfy.restore();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a node that flags its answer as garbled (castcut_unheard) is couldn’t hear, never its words or silence', async () => {
+    const { transcribeInComfy } = await import('./comfy-utility-graph-server');
+    const warn = mock.method(console, 'warn', () => {});
+    try {
+      // A phrase loop the app's one-word check doesn't catch, and a garbled answer that is empty.
+      for (const said of [Array(20).fill('thank you so much').join(' '), '']) {
+        const comfy = standIn(said, 'repeated');
+        try {
+          assert.equal(await transcribeInComfy(comfy.base, 'clip.mp4'), null, said.slice(0, 20));
+        } finally {
+          comfy.restore();
+        }
+      }
+      assert.ok(warn.mock.calls.some(call => String(call.arguments[0]).includes('garbled (repeated)')));
+    } finally {
+      warn.mock.restore();
     }
   });
 });
