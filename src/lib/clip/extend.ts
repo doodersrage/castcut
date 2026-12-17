@@ -454,6 +454,54 @@ export function voiceClipWordsHeard(
   );
 }
 
+/** One render of a Make longer part, as it is ranked against the part's other renders. */
+export type PartTry = {
+  /** It cuts to a new shot part-way (never heard then). */
+  cut: boolean;
+  /** Judged wrong: its words, or the other person's voice. */
+  wrong: boolean;
+  /** What Whisper heard in it ('' for nothing); undefined when it wasn't or couldn't be heard. */
+  words?: string;
+  /** Why it couldn't be heard. */
+  unheard?: string;
+};
+
+/** A heard try's words against its lines, by the line check's own rules (lineHeardWrong). */
+function partTryWords(words: string, lines: readonly string[]): { said: boolean; extra: number } {
+  const left = spokenWords(words).map(squashStretched);
+  const said = lines.map(line => spokenWords(line).map(squashStretched));
+  const all = said.every(line => saysLine(left.join(' '), line.join(' ')));
+  for (const word of said.flat()) {
+    const at = left.indexOf(word);
+    if (at >= 0) left.splice(at, 1);
+  }
+  return { said: all, extra: left.filter(word => !HEARD_FILLER_WORDS.has(word)).length };
+}
+
+/**
+ * Which render of a part to keep (#443 review; the last one was kept whatever it said): no cut to
+ * a new shot, then heard right, then every line said (saysLine, so a word misheard is fine), then
+ * the fewest words over the lines. A tie keeps the earlier one. One that couldn't be heard counts
+ * as not saying its line, with no telling how much more it says: it never beats one that was heard.
+ * `lines` is empty for a wordless part, where every word heard is one too many.
+ */
+export function bestPartTry(tries: readonly PartTry[], lines: readonly string[]): number {
+  const score = (entry: PartTry): number[] => {
+    if (entry.cut) return [1, 0, 0, 0];
+    if (entry.unheard) return [0, 1, 1, Infinity];
+    if (!entry.wrong) return [0, 0, 0, 0];
+    const { said, extra } = partTryWords(entry.words ?? '', lines);
+    return [0, 1, said ? 0 : 1, extra];
+  };
+  const scores = tries.map(score);
+  let best = 0;
+  scores.forEach((entry, at) => {
+    const differs = entry.findIndex((value, i) => value !== scores[best]![i]);
+    if (differs >= 0 && entry[differs]! < scores[best]![differs]!) best = at;
+  });
+  return best;
+}
+
 const GREETING_RE = /^\W*(?:hi|hello|hey)\b/i;
 
 /**
