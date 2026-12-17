@@ -65,9 +65,9 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   subtitles, look, LUT or shot match. The cut says so when it finishes; install ffmpeg on the
   server (or set `FFMPEG_PATH`) for the full film.
 
-## What a Scene run does differently from the page
+## What a run does differently from the page
 
-A Scene run renders its takes on the server with the page's own settings, sent when the run
+A run renders its takes on the server with the page's own settings, sent when the run
 starts (settings parity, 2026-12-13). A few things stay on the page:
 
 - **Kept seeds for a pose aren't reused.** The page sometimes reuses a seed you kept for a pose
@@ -75,7 +75,7 @@ starts (settings parity, 2026-12-13). A few things stay on the page:
   change learned stats, so a run's take draws a new seed.
 - **Browser plugins' queue hooks don't run.** Runtime plugins (More tools → Plugins) can change a
   take's prompt, negative, denoise or cfg, or stop it, when it is queued from the page. They don't
-  apply to Scene runs. Server plugins (installed under the server's data folder) run their queue
+  apply to runs. Server plugins (installed under the server's data folder) run their queue
   hooks on both.
 - **No waiting, and no installing, before a take.** The page can hold a Max-quality take until
   ComfyUI is idle; a run queues it straight away. The page's workflow check can install a missing
