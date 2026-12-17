@@ -34,6 +34,9 @@ export async function startFakeComfyUi(
   let objectInfo = options.objectInfo ? { ...repoNodeTypes(), ...options.objectInfo } : null;
   const renderMs = options.renderMs ?? 500;
   const jobs: FakeComfyJob[] = [];
+  // Ids no other stand-in used, as ComfyUI's are: a retry starts a new one on the same server, and a
+  // repeated id is a repeated file name that another account may already own.
+  const started = Date.now().toString(36);
   let uploads = 0;
   /** Each `/interrupt` ComfyUI received (its JSON body; `{}` for none). */
   const interrupts: unknown[] = [];
@@ -95,7 +98,7 @@ export async function startFakeComfyUi(
       const body = Buffer.concat(chunks);
       if (req.method === 'POST' && url.pathname === '/prompt') {
         const parsed = JSON.parse(body.toString('utf8') || '{}') as { prompt?: unknown };
-        const id = `fake-${jobs.length + 1}`;
+        const id = `fake-${started}-${jobs.length + 1}`;
         jobs.push({
           id,
           prompt: parsed.prompt,
