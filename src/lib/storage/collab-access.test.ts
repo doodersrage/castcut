@@ -427,6 +427,62 @@ describe('collab on, sign-in off: one room for the install', () => {
     while (!done) done = (await reader.read()).done;
     controller.abort();
   });
+
+  it('the stream’s 4 s presence beat: an unreadable room is logged once, then the stream closes, with no unhandled rejection (#358)', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    const warned: string[] = [];
+    mock.method(console, 'warn', (...args: unknown[]) => warned.push(String(args[0])));
+    mock.timers.enable({ apis: ['setInterval'] });
+    const controller = new AbortController();
+    const settle = () => new Promise(resolve => setTimeout(resolve, 30));
+    try {
+      const response = await m.route.GET(
+        request('/api/collab', {}, { signal: controller.signal })
+      );
+      assert.equal(response.status, 200);
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      let text = '';
+      while (!text.includes('event: presence')) {
+        text += decoder.decode((await reader.read()).value);
+      }
+      // Damaged after the stream opened: the next presence beat's read throws.
+      await m.collab.updateCollabRoom('user:local', () => ({ peers: null as unknown as [] }));
+      mock.timers.tick(4000);
+      await settle();
+      assert.deepEqual(unhandled, []);
+      // The beat goes on: its ping still goes.
+      text += decoder.decode((await reader.read()).value);
+      assert.match(text, /event: ping/);
+      mock.timers.tick(4000);
+      await settle();
+      mock.timers.tick(4000);
+      await settle();
+      // Still unreadable after three beats: the stream closes, and no listener is left behind.
+      let done = false;
+      const deadline = Date.now() + 2000;
+      while (!done && Date.now() < deadline) {
+        const next = await Promise.race([
+          reader.read(),
+          new Promise<null>(resolve => setTimeout(() => resolve(null), 500)),
+        ]);
+        done = next === null ? false : next.done;
+      }
+      assert.ok(done, 'the stream closed');
+      assert.equal(listeners(), 0);
+      assert.deepEqual(unhandled, []);
+      // Logged once for the stream, with the reason.
+      assert.equal(warned.length, 1);
+      assert.match(warned[0]!, /^\[collab\] a room couldn’t be read for the presence beat: /);
+    } finally {
+      controller.abort();
+      mock.timers.reset();
+      mock.restoreAll();
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 });
 
 describe('a draft never carries anything from a held or pending picture', () => {

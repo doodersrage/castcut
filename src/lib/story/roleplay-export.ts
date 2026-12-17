@@ -14,6 +14,7 @@ import {
   type RoleplayStoryBeat,
 } from './roleplay';
 import { adultHeldIndexFromEntries, adultHeldLeftOutMessage } from '../gallery/adult-check';
+import { localDateStamp } from '../app/local-date';
 
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -205,7 +206,7 @@ export async function downloadRoleplayStoryBundle(input: {
 
   const blob = buildZipBlob(files);
   const who = slugRoleplayExportPart(input.bio?.name || 'story', 'story');
-  const day = new Date().toISOString().slice(0, 10);
+  const day = localDateStamp();
   triggerDownload(blob, `roleplay-${who}-${day}.zip`);
   return {
     files: files.length,

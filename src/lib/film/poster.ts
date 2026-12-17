@@ -15,6 +15,7 @@ import {
 } from '../video/resolution';
 import { coverRect } from '../edit/cover-rect';
 import { persistGalleryOriginal } from '../gallery/media-client';
+import { localDateStamp } from '../app/local-date';
 
 export const POSTER_TAG = 'poster';
 
@@ -36,7 +37,7 @@ export function posterFilename(name: string, extension = 'jpg'): string {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 40) || 'character';
-  const day = new Date().toISOString().slice(0, 10);
+  const day = localDateStamp();
   return `${slug}-poster-${day}.${extension}`;
 }
 

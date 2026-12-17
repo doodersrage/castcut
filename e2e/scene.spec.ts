@@ -16,6 +16,7 @@ import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { startRun } from './helpers/scene-run';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { apiGet } from './helpers/read-retry';
 import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { dayShortFingerprint } from '../src/lib/day/day-as-short';
 import type { DayToolCache } from '../src/lib/play/settings';
@@ -171,6 +172,16 @@ function sceneWithTakes() {
 }
 
 /** Scripts and Locations have their own page on the desk (/script, 2026-11-08). */
+/**
+ * No writer job left on the shared server for this Cast: the sheet's "the Cast's latest not yet
+ * kept" asks get none (`?castId=`). Its own job (started, polled by `?id=`) still goes through.
+ */
+async function noLeftoverWriterJob(page: Page): Promise<void> {
+  await page.route(/\/api\/script-episode\/writer\?castId=/, route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { job: null } }) : route.fallback()
+  );
+}
+
 async function openScriptPage(page: Page, query = `character=${CAST}`): Promise<void> {
   await gotoStable(page, `/script?${query}`);
   await dismissBlockingOverlays(page);
@@ -1693,7 +1704,8 @@ test('Make it a short: Day’s idea opens the writer, counted in scenes', async 
   await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('day-idea-short')).toHaveCount(0);
+  // Nothing typed yet: Write it as a script is greyed, its reason beside it (the clickable rule).
+  await expect(page.getByTestId('day-idea-short')).toHaveAttribute('aria-disabled', 'true');
   // Typed before the page settles, the text is wiped: type, open, until Script opens.
   await expect(async () => {
     if (!/\/script\?/.test(page.url())) {
@@ -1791,6 +1803,9 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   });
   // The LLM's shot plan fails (asked on the server, autopilot-job-server.ts): the rules draft it.
   await routeScriptShots(page, route => route.fulfill({ status: 502, json: { error: 'down' } }));
+  // A fresh writer: an earlier test's writer job for this Cast (not kept) would open in the sheet,
+  // and "Write a new outline" now asks before it loses that job's written scenes (#399).
+  await noLeftoverWriterJob(page);
   await openScriptPage(page);
   await page.getByTestId('script-write-episode').click({ timeout: 60_000 });
   const sheet = page.getByTestId('episode-writer');
@@ -1911,6 +1926,9 @@ test('the autopilot ticked before writing: the server hands on when written, the
   });
   // The LLM's shot plan fails (asked on the server, autopilot-job-server.ts): the rules draft it.
   await routeScriptShots(page, route => route.fulfill({ status: 502, json: { error: 'down' } }));
+  // A fresh writer: an earlier test's writer job for this Cast (not kept) would open in the sheet,
+  // and "Write a new outline" now asks before it loses that job's written scenes (#399).
+  await noLeftoverWriterJob(page);
   await openScriptPage(page);
   await page.getByTestId('script-write-episode').click({ timeout: 60_000 });
   const sheet = page.getByTestId('episode-writer');
@@ -3577,6 +3595,46 @@ test('Short shows its short’s run here: how far, paused, with Resume', async (
   await expect(page.getByTestId('day-short-run')).toHaveCount(0);
 });
 
+// A paused server run says, next to Resume, that changes made while it is paused apply when it is
+// started again (settings-parity C8): Resume picks it up as the server saved it.
+test('a paused server run says changes made while paused apply when it is started again', async ({ page }) => {
+  await isolateServerStorage(page);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      scene: {
+        ...sceneWithTakes(),
+        run: {
+          id: 'run-paused-c8',
+          castId: CAST,
+          label: 'Paused run',
+          items: [{ sceneId: 'scene-e2e', include: true }],
+          maxTakes: 4,
+          maxMinutes: 60,
+          skipKept: false,
+          onServer: true,
+          state: 'paused',
+          position: 0,
+          log: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+    },
+  });
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const controls = page.getByTestId('scene-run-controls').first();
+  await expect(controls.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'paused', {
+    timeout: 60_000,
+  });
+  await expect(controls.getByTestId('scene-run-start')).toHaveText('Resume');
+  await expect(controls.getByTestId('scene-run-paused-changes')).toHaveText(
+    'Changes made while paused apply when you start the run again.'
+  );
+});
+
 // Archive and Save as a file (Script brief item 7): Save as a file downloads the whole script and
 // changes nothing; Archive keeps it in the app, off the list, and Restore brings it back — the same
 // script; Import a script with the file brings it back too, the same id.
@@ -4219,6 +4277,121 @@ for (const [width, height] of [
     await page.getByTestId('scene-copy-moves').tap();
     await expect(page.getByTestId('slot-media-sheet')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
+    await context.close();
+  });
+}
+
+/** The bar's controls that something else covers at their centre or lower edge (a notice). */
+async function barControlsCovered(page: Page, testIds: string[]): Promise<string[]> {
+  return page.evaluate(
+    ids =>
+      ids.flatMap(id => {
+        const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+        if (!el) return [`no ${id}`];
+        const box = el.getBoundingClientRect();
+        return (
+          [
+            ['centre', box.top + box.height / 2],
+            ['lower edge', box.bottom - 2],
+          ] as const
+        ).flatMap(([where, y]) => {
+          const hit = document.elementFromPoint(box.left + box.width / 2, y);
+          if (hit && el.contains(hit)) return [];
+          const over = hit?.closest<HTMLElement>('[data-testid]')?.dataset.testid ?? hit?.tagName;
+          return [`${id} ${where}: under ${over}`];
+        });
+      }),
+    testIds
+  );
+}
+
+/** A notice long enough to wrap to three lines or more on a phone. */
+const TALL_NOTICE =
+  'A long notice for the layout check: it says enough to take three or four lines in the corner of the screen.';
+
+for (const [width, height, notice] of [
+  [360, 780, 'short'],
+  [390, 844, 'short'],
+  [360, 780, 'tall'],
+] as const) {
+  test(`phone ${width}×${height}, ${notice} notice: it never covers the Shot bar at the page’s end (#445)`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      isMobile: true,
+      hasTouch: true,
+      storageState: undefined,
+    });
+    const page = await context.newPage();
+    await isolateServerStorage(page);
+    await ensureAuthenticated(page);
+    await stubComfyQueue(page);
+    // A notice that stays: a newer release (the test server never asks GitHub, #438), or a
+    // server notice long enough to make the tray tall.
+    if (notice === 'tall') {
+      await page.route('**/api/notices?**', route =>
+        route.fulfill({
+          json: { notices: [{ key: `e2e-445-${Date.now()}`, title: TALL_NOTICE, at: Date.now() }], seq: 1 },
+        })
+      );
+    } else await page.route('**/api/version', route =>
+      route.fulfill({
+        json: {
+          enabled: true,
+          currentVersion: '1.0.0',
+          latestVersion: '99.0.0',
+          updateAvailable: true,
+          releaseUrl: null,
+          releaseName: 'v99.0.0',
+          publishedAt: null,
+          checkedAt: Date.now(),
+          error: null,
+        },
+      })
+    );
+    // A second shot, so the bar has Next shot too.
+    const scene = sceneWithTakes();
+    const next = { ...scene.scenes[0], id: 'scene-e2e-next', name: 'Hallway', takes: [], createdAt: 3 };
+    await seedSettingsCacheOnNextLoad(page, {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: { scene: { ...scene, scenes: [...scene.scenes, next] } },
+    });
+    await gotoStable(page, `/m/scene?character=${CAST}`);
+    await dismissBlockingOverlays(page);
+    await expect(page.getByTestId('scene-take')).toHaveCount(2, { timeout: 60_000 });
+    await expect(page.getByTestId('scene-next-shot')).toBeVisible();
+    const shown = page
+      .getByTestId('system-tray')
+      .getByText(notice === 'tall' ? TALL_NOTICE : 'Castcut 99.0.0 is available');
+    await expect(shown).toBeVisible({ timeout: 20_000 });
+    if (notice === 'tall') {
+      // Three lines or more: the tray is tall.
+      const lines = await shown.evaluate(
+        el => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)
+      );
+      expect(lines).toBeGreaterThanOrEqual(2.9);
+    }
+    const controls = ['scene-action-edit', 'scene-queue-take', 'scene-next-shot'];
+
+    // Scrolling, the bar is pinned above the dock and the notice above it.
+    const floor = await page.evaluate(
+      () =>
+        window.innerHeight -
+        (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bottom-dock-height')) || 0)
+    );
+    const pinned = await page.getByTestId('scene-action-bar').boundingBox();
+    expect(Math.abs(pinned!.y + pinned!.height - floor)).toBeLessThanOrEqual(1);
+    expect(await barControlsCovered(page, controls)).toEqual([]);
+
+    // At the page's end the bar sits in the page: still clear of the notice.
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement!.scrollHeight));
+    await expect.poll(() => barControlsCovered(page, controls)).toEqual([]);
+    await shot(page, `scene-phone-notice-end-${width}-${notice}`);
+    // And a tap there opens the shot.
+    await page.getByTestId('scene-action-edit').tap();
+    await expect(page.getByTestId('scene-shot-sheet')).toBeVisible({ timeout: 30_000 });
     await context.close();
   });
 }
@@ -4953,7 +5126,7 @@ test('Animate on MiniMax-H3: each part its own beat and length, written and kept
   expect(asked).toBe(3);
   await sheet.getByTestId('day-animate-part-beat-1').fill('She sits on the sill.');
   await sheet.getByTestId('day-animate-part-0-sec-3').click();
-  await expect(sheet.getByTestId('day-animate-part-0-sec-3')).toHaveAttribute('aria-selected', 'true');
+  await expect(sheet.getByTestId('day-animate-part-0-sec-3')).toHaveAttribute('aria-checked', 'true');
   // A part can say a line; the other stays wordless.
   await sheet.getByTestId('day-animate-part-line-1').fill('The view never gets old.');
   await expect(sheet.getByTestId('day-animate-part-tone-0')).toBeDisabled();
@@ -6937,7 +7110,12 @@ const goldenCast = {
     },
   ],
 };
-const goldenVariants: Array<{ name: string; scene: (base: ReturnType<typeof sceneWithTakes>) => ReturnType<typeof sceneWithTakes> }> = [
+const goldenVariants: Array<{
+  name: string;
+  scene: (base: ReturnType<typeof sceneWithTakes>) => ReturnType<typeof sceneWithTakes>;
+  /** The page refuses the take (says why) and sends no still: what its golden file holds. */
+  refused?: RegExp;
+}> = [
   { name: 'lead-alone', scene: base => base },
   {
     name: 'suggestive',
@@ -6972,7 +7150,51 @@ const goldenVariants: Array<{ name: string; scene: (base: ReturnType<typeof scen
       return { ...base, slots: [slot], scenes: base.scenes.map(entry => ({ ...entry, slot })) };
     },
   },
+  // People: Mixed, companions allowed (no Cast partner): the take invents a friend, drawn from
+  // the take's own seed — the page and the server invent the same one.
+  {
+    name: 'mixed-companions',
+    scene: base => {
+      const slot = {
+        id: 'evening',
+        label: 'Evening',
+        location: 'small kitchen',
+        sceneHints: 'laughing with a friend over coffee at the counter',
+      };
+      return {
+        ...base,
+        allowCompanions: true,
+        intimateMix: 'mixed',
+        slots: [slot],
+        scenes: base.scenes.map(entry => ({ ...entry, slot })),
+      } as ReturnType<typeof sceneWithTakes>;
+    },
+  },
+  // An Intimate Shot with Adult off on the server: never rendered — the page says to turn Adult
+  // on and sends no still (Adult on: the in-memory comparison below, never a stored file).
+  {
+    name: 'intimate-adult-off',
+    scene: base => intimateShot(base),
+    refused: /turn Adult on to render it/,
+  },
 ];
+
+/** An Intimate Shot, its beat short, invented and not explicit (golden variant). */
+function intimateShot(base: ReturnType<typeof sceneWithTakes>): ReturnType<typeof sceneWithTakes> {
+  const slot = {
+    id: 'evening',
+    label: 'Evening',
+    location: 'bedroom',
+    sceneHints: 'stretching slowly on the bed in the evening light',
+  };
+  return {
+    ...base,
+    dayMood: 'intimate',
+    intimateMix: 'solo',
+    slots: [slot],
+    scenes: base.scenes.map(entry => ({ ...entry, slot, dayMood: 'intimate' })),
+  } as ReturnType<typeof sceneWithTakes>;
+}
 
 /** A take's requests with what changes run to run (seeds, upload names) made stable. */
 function normalizedTakeRequests(raw: readonly string[]): unknown[] {
@@ -6998,103 +7220,149 @@ function normalizedTakeRequests(raw: readonly string[]): unknown[] {
   });
 }
 
+/**
+ * One page take of `scene` and the server's build of the same calls (FINISHING_PLAN Phase 3,
+ * queue-request-server.ts), both normalized: what the golden take tests compare.
+ */
+async function captureGoldenTake(
+  page: Page,
+  scene: ReturnType<typeof sceneWithTakes>,
+  refused?: RegExp,
+  /** Adult on, read by the page from /api/health: the take waits until the page knows it. */
+  adult?: boolean
+): Promise<{ got: unknown[]; rebuilt: unknown[] }> {
+  // The app's random picks from a seeded sequence. How many numbers the page draws before the
+  // take varies with timing, so the take's own draws (a blank beat filled, a beat drawn again)
+  // come from a seed of their own, fresh per take (window.__castcutTakeDrawSeed, #180); the
+  // server test (run-take-server.test.ts) passes the same seed.
+  await page.addInitScript(() => {
+    (window as unknown as { __castcutTakeDrawSeed: number }).__castcutTakeDrawSeed = 0x2f6b1e35;
+    let state = 0x2f6b1e35;
+    Math.random = () => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  });
+  // Each sendComfyUi call noted (queue-call-record.ts), to rebuild on the server below.
+  await page.addInitScript(() => {
+    (window as unknown as { __castcutQueueCalls: unknown[] }).__castcutQueueCalls = [];
+  });
+  // An empty server each time: what one take records (an outfit worn) chose the next one's.
+  await isolateServerStorage(page);
+  const queued = await stubComfyQueue(page);
+  await seedSettingsCacheOnNextLoad(
+    page,
+    { shared: { activeCharacterId: CAST }, characters: goldenCast, tools: { scene: scene } },
+    { once: true }
+  );
+  const adultRead = adult
+    ? page.waitForResponse(
+        response => new URL(response.url()).pathname === '/api/health' && response.ok(),
+        { timeout: 90_000 }
+      )
+    : null;
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  if (adultRead) await adultRead;
+  await page.getByTestId('scene-queue-take').click({ timeout: 60_000 });
+  // The take's still, not only its dress plate: the still is queued after the plate has been
+  // polled done, fetched, shoe-checked and uploaded again, which can take longer than the quiet
+  // spell below (on `next dev`, each new route compiles first). Issue #170.
+  if (refused) {
+    // Refused, said where the take was asked for; nothing reaches the queue.
+    await expect(page.getByText(refused).first()).toBeVisible({ timeout: 90_000 });
+  } else {
+    if (adult) {
+      // Until the page has read Adult, an Adult take says to try again in a moment: then it is
+      // asked again, as the player would.
+      const checking = page.getByText(/still checking whether Adult is on/).first();
+      for (let tries = 0; tries < 5 && queuedTakes(queued).length === 0; tries += 1) {
+        const said = await checking.isVisible().catch(() => false);
+        if (!said) {
+          await page.waitForTimeout(3000);
+          continue;
+        }
+        await page.waitForTimeout(3000);
+        await page.getByTestId('scene-queue-take').click({ timeout: 60_000 });
+      }
+    }
+    await expect.poll(() => queuedTakes(queued).length, { timeout: 90_000 }).toBeGreaterThan(0);
+  }
+  // Everything one take sends: settled once nothing new comes.
+  let count = -1;
+  while (count !== queued.length) {
+    count = queued.length;
+    await page.waitForTimeout(4000);
+  }
+  if (refused) expect(queuedTakes(queued), 'no still is sent').toEqual([]);
+  const got = normalizedTakeRequests(queued);
+  // The server's build of the same calls (FINISHING_PLAN Phase 3, queue-request-server.ts) sends
+  // exactly what the page sent.
+  const calls = await page.evaluate(
+    () => (window as unknown as { __castcutQueueCalls: unknown[] }).__castcutQueueCalls
+  );
+  const { buildServerQueueRequest } = await import('../src/lib/queue/queue-request-server');
+  let uploadsOnServer = 0;
+  const rebuilt: string[] = [];
+  for (const call of calls as Array<Parameters<typeof buildServerQueueRequest>[0] extends string
+    ? {
+        prompt: string;
+        sport?: Parameters<typeof buildServerQueueRequest>[4];
+        options?: Parameters<typeof buildServerQueueRequest>[1];
+        config: Parameters<typeof buildServerQueueRequest>[2];
+        settings: Parameters<typeof buildServerQueueRequest>[3]['settings'];
+        inventory: Parameters<typeof buildServerQueueRequest>[3]['inventory'];
+        character?: Parameters<typeof buildServerQueueRequest>[3]['character'];
+      }
+    : never>) {
+    const body = await buildServerQueueRequest(
+      call.prompt,
+      call.options,
+      call.config,
+      {
+        settings: call.settings,
+        inventory: call.inventory,
+        character: call.character,
+        // As the page's upload: a name in ComfyUI, and the size of the picture it got.
+        upload: async (url: string, name?: string) => {
+          // Measured as the page measures it (its routes, its decoder).
+          const size = await page.evaluate(async src => {
+            try {
+              const bitmap = await createImageBitmap(await (await fetch(src)).blob());
+              return { width: bitmap.width, height: bitmap.height };
+            } catch {
+              // probeImageUrlDimensions' fallback (an SVG plate): an <img>.
+              return new Promise<{ width?: number; height?: number }>(resolve => {
+                const img = new Image();
+                img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+                img.onerror = () => resolve({});
+                img.src = src;
+              });
+            }
+          }, url);
+          return { filename: `e2e-upload-${uploadKind(name)}-${900_000 + ++uploadsOnServer}.png`, ...size };
+        },
+      },
+      call.sport
+    );
+    rebuilt.push(JSON.stringify({ ...body, clientId: 'server' }));
+  }
+  return { got, rebuilt: normalizedTakeRequests(rebuilt) };
+}
+
 for (const variant of goldenVariants) {
   test(`golden take requests: ${variant.name}`, async ({ page }) => {
     test.skip(!GOLDEN_MODE, 'GOLDEN_TAKES=1 or UPDATE_GOLDEN=1 (CI sets GOLDEN_TAKES)');
     test.setTimeout(240_000);
-    // The app's random picks from a seeded sequence. How many numbers the page draws before the
-    // take varies with timing, so the take's own draws (a blank beat filled, a beat drawn again)
-    // come from a seed of their own, fresh per take (window.__castcutTakeDrawSeed, #180); the
-    // server test (run-take-server.test.ts) passes the same seed.
-    await page.addInitScript(() => {
-      (window as unknown as { __castcutTakeDrawSeed: number }).__castcutTakeDrawSeed = 0x2f6b1e35;
-      let state = 0x2f6b1e35;
-      Math.random = () => {
-        state = (state + 0x6d2b79f5) | 0;
-        let t = Math.imul(state ^ (state >>> 15), 1 | state);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-      };
-    });
-    // Each sendComfyUi call noted (queue-call-record.ts), to rebuild on the server below.
-    await page.addInitScript(() => {
-      (window as unknown as { __castcutQueueCalls: unknown[] }).__castcutQueueCalls = [];
-    });
-    // An empty server each time: what one take records (an outfit worn) chose the next one's.
-    await isolateServerStorage(page);
-    const queued = await stubComfyQueue(page);
-    await seedSettingsCacheOnNextLoad(
+    const { got, rebuilt } = await captureGoldenTake(
       page,
-      { shared: { activeCharacterId: CAST }, characters: goldenCast, tools: { scene: variant.scene(sceneWithTakes()) } },
-      { once: true }
+      variant.scene(sceneWithTakes()),
+      variant.refused
     );
-    await gotoStable(page, `/scene?character=${CAST}`);
-    await dismissBlockingOverlays(page);
-    await page.getByTestId('scene-queue-take').click({ timeout: 60_000 });
-    // The take's still, not only its dress plate: the still is queued after the plate has been
-    // polled done, fetched, shoe-checked and uploaded again, which can take longer than the quiet
-    // spell below (on `next dev`, each new route compiles first). Issue #170.
-    await expect.poll(() => queuedTakes(queued).length, { timeout: 90_000 }).toBeGreaterThan(0);
-    // Everything one take sends: settled once nothing new comes.
-    let count = -1;
-    while (count !== queued.length) {
-      count = queued.length;
-      await page.waitForTimeout(4000);
-    }
+    expect(rebuilt, 'the server builds the requests the page sent').toEqual(got);
     const file = path.join(__dirname, 'golden', 'take-requests', `${variant.name}.json`);
-    const got = normalizedTakeRequests(queued);
-    // The server's build of the same calls (FINISHING_PLAN Phase 3, queue-request-server.ts) sends
-    // exactly what the page sent.
-    const calls = await page.evaluate(
-      () => (window as unknown as { __castcutQueueCalls: unknown[] }).__castcutQueueCalls
-    );
-    const { buildServerQueueRequest } = await import('../src/lib/queue/queue-request-server');
-    let uploadsOnServer = 0;
-    const rebuilt: string[] = [];
-    for (const call of calls as Array<Parameters<typeof buildServerQueueRequest>[0] extends string
-      ? {
-          prompt: string;
-          sport?: Parameters<typeof buildServerQueueRequest>[4];
-          options?: Parameters<typeof buildServerQueueRequest>[1];
-          config: Parameters<typeof buildServerQueueRequest>[2];
-          settings: Parameters<typeof buildServerQueueRequest>[3]['settings'];
-          inventory: Parameters<typeof buildServerQueueRequest>[3]['inventory'];
-          character?: Parameters<typeof buildServerQueueRequest>[3]['character'];
-        }
-      : never>) {
-      const body = await buildServerQueueRequest(
-        call.prompt,
-        call.options,
-        call.config,
-        {
-          settings: call.settings,
-          inventory: call.inventory,
-          character: call.character,
-          // As the page's upload: a name in ComfyUI, and the size of the picture it got.
-          upload: async (url: string, name?: string) => {
-            // Measured as the page measures it (its routes, its decoder).
-            const size = await page.evaluate(async src => {
-              try {
-                const bitmap = await createImageBitmap(await (await fetch(src)).blob());
-                return { width: bitmap.width, height: bitmap.height };
-              } catch {
-                // probeImageUrlDimensions' fallback (an SVG plate): an <img>.
-                return new Promise<{ width?: number; height?: number }>(resolve => {
-                  const img = new Image();
-                  img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-                  img.onerror = () => resolve({});
-                  img.src = src;
-                });
-              }
-            }, url);
-            return { filename: `e2e-upload-${uploadKind(name)}-${900_000 + ++uploadsOnServer}.png`, ...size };
-          },
-        },
-        call.sport
-      );
-      rebuilt.push(JSON.stringify({ ...body, clientId: 'server' }));
-    }
-    expect(normalizedTakeRequests(rebuilt), 'the server builds the requests the page sent').toEqual(got);
     if (GOLDEN_MODE === 'write') {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, `${JSON.stringify(got, null, 1)}\n`);
@@ -7103,6 +7371,55 @@ for (const variant of goldenVariants) {
     expect(got).toEqual(JSON.parse(fs.readFileSync(file, 'utf8')));
   });
 }
+
+/**
+ * Where two requests differ, as field paths and the first differing character's offset only —
+ * never their text (an Adult take's prompt; CI logs are public).
+ */
+function requestDifferences(a: unknown, b: unknown, at = '$'): string[] {
+  if (typeof a === 'string' && typeof b === 'string') {
+    if (a === b) return [];
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+    return [`${at} (first difference at character ${i}; lengths ${a.length} and ${b.length})`];
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return [...keys].flatMap(key =>
+      requestDifferences(
+        (a as Record<string, unknown>)[key],
+        (b as Record<string, unknown>)[key],
+        `${at}.${key}`
+      )
+    );
+  }
+  return JSON.stringify(a) === JSON.stringify(b) ? [] : [`${at} (a different value or type)`];
+}
+
+// An Intimate Shot with Adult on: the page's requests and the server's build of the same take,
+// compared in memory — no stored file (the app's Adult-on wording is not kept in the repo). CI
+// runs it in the Adult step (E2E_EXPECT_ADULT), where it must run, never skip.
+test('golden take requests, Adult on: an Intimate Shot, page and server alike (in memory)', async ({ page }) => {
+  test.skip(!GOLDEN_MODE, 'GOLDEN_TAKES=1 or UPDATE_GOLDEN=1');
+  test.setTimeout(240_000);
+  const health = (await (await apiGet(page.request, '/api/health')).json()) as {
+    serverEnv?: { groups?: { fields: { key: string; value: string }[] }[] };
+  };
+  const adultOn = (health.serverEnv?.groups ?? []).some(group =>
+    group.fields.some(field => field.key === 'PROMPT_NSFW_GENERATOR_ENABLED' && field.value === 'true')
+  );
+  if (process.env.E2E_EXPECT_ADULT === '1') expect(adultOn, 'Adult on on the test server').toBe(true);
+  test.skip(!adultOn, 'Adult is off on this test server (PROMPT_NSFW_GENERATOR_ENABLED)');
+  const { got, rebuilt } = await captureGoldenTake(
+    page,
+    intimateShot(sceneWithTakes()),
+    undefined,
+    true
+  );
+  expect(got.length, 'the take sent its requests').toBeGreaterThan(0);
+  const differences = requestDifferences(rebuilt, got);
+  expect(differences, 'the server builds the requests the page sent').toEqual([]);
+});
 
 // The run on Script (Script brief item 6): a shot the run left to check shows its place in the
 // run on Shot, with Next to check → and Back to the run; another script open says where the run

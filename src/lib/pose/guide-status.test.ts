@@ -21,9 +21,9 @@ describe('pose guide status', () => {
   it('confirms a clean run', () => {
     assert.equal(
       summarizePoseGuideOutcomes([attached('morning', 'Morning'), attached('night', 'Night')]),
-      'Pose guide attached on 2 of 2 slots.'
+      'Pose guide attached on 2 of 2 moments.'
     );
-    assert.match(summarizePoseGuideOutcomes([attached('m', 'Morning')]) ?? '', /1 of 1 slot\./);
+    assert.match(summarizePoseGuideOutcomes([attached('m', 'Morning')]) ?? '', /1 of 1 moment\./);
   });
 
   it('warns first when a guide attached on a text-to-image model', () => {
@@ -50,7 +50,7 @@ describe('pose guide status', () => {
           editCapableModel: true,
         },
       ]) ?? '',
-      /attached on 1 of 1 slot\./
+      /attached on 1 of 1 moment\./
     );
   });
 
@@ -79,7 +79,7 @@ describe('pose guide status', () => {
     ]);
     assert.equal(
       mixed,
-      'Pose guide on 2 of 3 slots; off on Night — Lightning identity path.'
+      'Pose guide on 2 of 3 moments; off on Night — Lightning identity path.'
     );
   });
 

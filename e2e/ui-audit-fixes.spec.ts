@@ -75,9 +75,15 @@ test('ComfyUI offline: banner, named chip, Queue and Animate disabled', async ({
   const chip = page.locator('[data-testid="app-status-line"]:visible').first();
   await expect(chip).toHaveAttribute('data-engine', 'offline');
   await expect(chip).toContainText('ComfyUI offline');
-  await expect(page.getByTestId('day-queue-all').first()).toBeDisabled();
-  await expect(page.getByTestId('day-animate-all').first()).toBeDisabled();
-  await expect(page.getByTestId('day-queue-block-reason').first()).toContainText('ComfyUI is offline');
+  // Greyed, still focusable, and each says why (clickable rule line 9).
+  const queue = page.getByTestId('day-queue-all').first();
+  await expect(queue).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('day-animate-all').first()).toHaveAttribute('aria-disabled', 'true');
+  const reasonId = await queue.getAttribute('aria-describedby');
+  expect(reasonId).toBeTruthy();
+  await expect(page.locator(`[id="${reasonId}"]`)).toHaveText(
+    'ComfyUI is offline. Quick stills waits until it’s back.'
+  );
 });
 
 test('Animate all on MiniMax-H3: a Full / Draft size, kept after a reload', async ({ page }) => {
@@ -95,19 +101,19 @@ test('Animate all on MiniMax-H3: a Full / Draft size, kept after a reload', asyn
   const size = page.getByTestId('day-animate-all-size').first();
   await expect(size).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('day-animate-all-size-full').first()).toHaveAttribute(
-    'aria-selected',
+    'aria-checked',
     'true'
   );
   const draft = page.getByTestId('day-animate-all-size-draft').first();
   await expect(async () => {
     await draft.click();
-    await expect(draft).toHaveAttribute('aria-selected', 'true', { timeout: 1_000 });
+    await expect(draft).toHaveAttribute('aria-checked', 'true', { timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
   await page.waitForTimeout(1_500); // the settings cache saves after a short delay
   await page.reload();
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('day-animate-all-size-draft').first()).toHaveAttribute(
-    'aria-selected',
+    'aria-checked',
     'true',
     { timeout: 30_000 }
   );

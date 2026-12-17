@@ -119,7 +119,17 @@ export type RunBundle = {
   /** The lead, and every Cast a take may name (the partner). */
   cast: CharacterRecord[];
   scenes: RunBundleScene[];
-  metrics: { weakLayouts: string[]; poseReport?: PoseEngineReport };
+  metrics: {
+    weakLayouts: string[];
+    /**
+     * Layouts whose take spells the drawn pose out in words (the play record's cuePoseLayouts,
+     * still-prompt.ts cueLine), read on the page at Start. Only tested for membership against
+     * the drawn layout: a string the page sends never reaches the prompt. Absent in bundles
+     * saved before 2026-12-16: no cue, as before (settings-parity C1).
+     */
+    cueLayouts?: string[];
+    poseReport?: PoseEngineReport;
+  };
   /**
    * What the page's queue reads from this browser, as it read it at Start (FINISHING_PLAN Phase 3):
    * the shared settings (no credentials — the server's environment has those), ComfyUI's settings,
@@ -255,15 +265,39 @@ const isRec = (value: unknown): value is Record<string, unknown> =>
  */
 export function normalizeRunQueueSettings(raw: unknown): ServerQueueSettings | null {
   if (!isRec(raw) || !isRec(raw.shared) || !isRec(raw.comfyUi)) return null;
+  // A library file's graph is `workflowJson` (workflow-files.ts ComfyWorkflowFile); checking a
+  // `json` field dropped every file, so a run never had the user's own workflows (B5).
   const files = Array.isArray(raw.workflowFiles)
-    ? raw.workflowFiles.filter(
-        file => isRec(file) && typeof file.id === 'string' && typeof file.json === 'string'
-      )
+    ? raw.workflowFiles
+        .filter(isRec)
+        .filter(file => typeof file.id === 'string')
+        .map(file =>
+          typeof file.workflowJson === 'string'
+            ? file
+            : typeof file.json === 'string'
+              ? { ...file, workflowJson: file.json }
+              : null
+        )
+        .filter(file => file !== null)
     : [];
+  // Recently deleted names of mapped or picked workflows, frozen at Start: strings only, capped.
+  const deletedWorkflowNames = isRec(raw.deletedWorkflowNames)
+    ? Object.fromEntries(
+        Object.entries(raw.deletedWorkflowNames)
+          .filter(
+            (entry): entry is [string, string] =>
+              typeof entry[1] === 'string' && entry[0].trim() !== '' && entry[1].trim() !== ''
+          )
+          .slice(0, 50)
+          .map(([id, name]) => [id.trim().slice(0, 200), name.trim().slice(0, 200)])
+      )
+    : {};
   return {
     shared: raw.shared as ServerQueueSettings['shared'],
     comfyUi: raw.comfyUi as ServerQueueSettings['comfyUi'],
     workflowFiles: files as unknown as ServerQueueSettings['workflowFiles'],
+    ...(Object.keys(deletedWorkflowNames).length ? { deletedWorkflowNames } : {}),
+    ...(raw.videoInitImage === true ? { videoInitImage: true } : {}),
     ...(isRec(raw.queueParams)
       ? { queueParams: raw.queueParams as NonNullable<ServerQueueSettings['queueParams']> }
       : {}),
@@ -400,6 +434,11 @@ export function normalizeRunBundle(raw: unknown): RunBundle | null {
     metrics: {
       weakLayouts: Array.isArray((raw.metrics as RunBundle['metrics'] | undefined)?.weakLayouts)
         ? (raw.metrics as RunBundle['metrics']).weakLayouts.filter(
+            (entry): entry is string => typeof entry === 'string'
+          )
+        : [],
+      cueLayouts: Array.isArray((raw.metrics as RunBundle['metrics'] | undefined)?.cueLayouts)
+        ? (raw.metrics as RunBundle['metrics']).cueLayouts!.filter(
             (entry): entry is string => typeof entry === 'string'
           )
         : [],

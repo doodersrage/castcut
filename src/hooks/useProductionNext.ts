@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
 import { useSceneScripts } from '@/hooks/day-planner/useSceneScripts';
-import { useLocations } from '@/components/location/useLocations';
+import { useLocations, useSharedLocations } from '@/components/location/useLocations';
 import {
   findingDecisionMap,
   loadFindingDecisions,
@@ -79,7 +79,7 @@ export function useProductionOverview(castIdIn?: string | null) {
   const settings = sceneTool.toolSettings;
   // Scripts keep their own store (M6 V6); any still in the settings move there.
   const { scripts } = useSceneScripts(sceneTool);
-  const locations = useLocations();
+  const locations = useSharedLocations(useLocations());
 
   const overview = useMemo(() => {
     if (!castId) return null;

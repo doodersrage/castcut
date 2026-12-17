@@ -182,8 +182,8 @@ describe('Make it 30 s', () => {
   it('says which parts may not look like her', () => {
     assert.equal(extendFacesNote([0.62, null, 0.55]), '');
     assert.equal(extendFacesNote(undefined), '');
-    assert.match(extendFacesNote([0.62, 0.31]), /^Part 3 of the longer clip/);
-    assert.match(extendFacesNote([0.2, 0.62, 0.31]), /^Parts 2 and 4 /);
+    assert.match(extendFacesNote([0.62, 0.31]), /^Part 2 of the longer clip/);
+    assert.match(extendFacesNote([0.2, 0.62, 0.31]), /^Parts 1 and 3 /);
   });
 
   it('reads numbered beats and falls back to gentle ones', () => {
@@ -714,5 +714,28 @@ describe('keyframe drafts: unchecked is not clean (2026-12-06)', () => {
       1
     );
     assert.equal(checks?.unchecked?.[0]?.reason, 'other');
+  });
+});
+
+describe('a longer clip’s notes number each part one way (#392)', () => {
+  it('the first new part is part 1 in the keyframe, face and hearing notes alike', async () => {
+    const { extendPartNumber, keyframeNoteLines, extendKeyframeUncheckedNote } = await import(
+      './extend'
+    );
+    const { extendLinesHeardWrongNote } = await import('./extend-references');
+    // The second new part (index 1): part 2 everywhere, as the sheet and "Rendering part 2 of 5".
+    assert.equal(extendPartNumber(1), 2);
+    const keyframe = keyframeNoteLines(1, { misses: ['a new lamp'], unchecked: ['new things'] });
+    assert.deepEqual(keyframe, { miss: 'part 2: a new lamp', unchecked: 'part 2: new things' });
+    assert.equal(
+      extendKeyframeUncheckedNote([keyframe.unchecked]),
+      'Part 2’s keyframe couldn’t be checked — look at it.'
+    );
+    assert.equal(extendFacesNote([0.62, 0.31]).split(' of ')[0], 'Part 2');
+    assert.equal(
+      extendLinesHeardWrongNote([`part ${extendPartNumber(1)}: “hello”`]).split(' still')[0],
+      'Part 2'
+    );
+    assert.deepEqual(keyframeNoteLines(0, { misses: [], unchecked: [] }), {});
   });
 });

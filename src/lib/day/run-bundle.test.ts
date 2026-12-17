@@ -76,6 +76,18 @@ describe('a run’s bundle (Phase 3, step 2)', () => {
     assert.equal(normalizeRunBundle(null), null);
   });
 
+  it('the pose cue’s layouts (settings-parity C1): strings kept, the rest dropped; none before', () => {
+    const read = (metrics: unknown) =>
+      normalizeRunBundle(JSON.parse(JSON.stringify({ ...bundle, metrics })))?.metrics;
+    assert.deepEqual(read({ weakLayouts: [], cueLayouts: ['lie_side', 7, null, 'kneel'] })?.cueLayouts, [
+      'lie_side',
+      'kneel',
+    ]);
+    // A bundle saved before C1: no cue, as before.
+    assert.deepEqual(read({ weakLayouts: [] })?.cueLayouts, []);
+    assert.deepEqual(read({ weakLayouts: [], cueLayouts: 'lie_side' })?.cueLayouts, []);
+  });
+
   it('a take’s settings and look: its Scene’s own over the page’s', () => {
     // A Scene never opened has no settings of its own: none (as its take on the page reads).
     assert.deepEqual(takeInputsFromBundle(bundle, 's1'), {
@@ -194,15 +206,27 @@ describe('a bundle’s queue settings (Phase 3)', () => {
           { id: 'wf-1', name: 'One', json: '{}' },
           { id: 'wf-2', name: 'No graph' },
           'junk',
+          // As the page's library keeps a file (workflow-files.ts): its graph is `workflowJson`.
+          { id: 'wf-3', name: 'Mine', workflowJson: '{"1":{}}', createdAt: 1 },
         ],
+        deletedWorkflowNames: { 'gone-id': 'Old portrait', bad: 3, '': 'x' },
         queueParams: { enabled: true, steps: '8' },
         samplerMemory: { 'sdxl-base': { cfg: '5', updatedAt: 1 } },
       },
     });
     assert.deepEqual(
       loaded?.queue?.workflowFiles.map(file => file.id),
-      ['wf-1']
+      ['wf-1', 'wf-3']
     );
+    // The library's own shape is kept (B5: a run used to drop every file the page sent).
+    assert.equal(loaded?.queue?.workflowFiles[1]?.workflowJson, '{"1":{}}');
+    assert.equal(loaded?.queue?.workflowFiles[0]?.workflowJson, '{}');
+    // Recently deleted names frozen at Start: strings only.
+    assert.deepEqual(loaded?.queue?.deletedWorkflowNames, { 'gone-id': 'Old portrait' });
+    // Round trip.
+    const again = normalizeRunBundle(JSON.parse(JSON.stringify(loaded)));
+    assert.deepEqual(again?.queue?.deletedWorkflowNames, { 'gone-id': 'Old portrait' });
+    assert.deepEqual(again?.queue?.workflowFiles.map(file => file.id), ['wf-1', 'wf-3']);
     assert.equal(loaded?.queue?.shared.model, 'qwen-image-edit-2511');
     assert.equal(loaded?.queue?.queueParams?.steps, '8');
     assert.equal(loaded?.queue?.samplerMemory?.['sdxl-base']?.cfg, '5');

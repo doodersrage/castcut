@@ -21,6 +21,7 @@ export default function WhatNextList({
   onLater,
   onShowSnoozed,
   notes,
+  noShots,
 }: {
   /** Prefix of every test id (`director-next`, `play-film-next`). */
   testId: string;
@@ -40,6 +41,11 @@ export default function WhatNextList({
   onShowSnoozed: () => void;
   /** The review notes' fetch: still asking, or it failed (the list is then missing them). */
   notes?: { status: 'ready' | 'loading' | 'error'; retry: () => void };
+  /**
+   * The Cast has no shots yet: "every shot has a kept take" would be said of none (V5
+   * walkthrough, 2026-12-16 — a new Cast's Film page said it).
+   */
+  noShots?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   // An item put off leaves the list; focus stays in the list rather than falling to the page.
@@ -89,7 +95,10 @@ export default function WhatNextList({
       ) : notes && notes.status !== 'ready' ? null : (
         <p className="type-caption text-[var(--text-muted)]" data-testid={`${testId}-none`}>
           <span className="font-medium text-[var(--text-secondary)]">What next:</span> nothing
-          waiting on you — every shot has a kept take, no job failed and nothing is flagged.
+          waiting on you —{' '}
+          {noShots
+            ? 'no shots yet.'
+            : 'every shot has a kept take, no job failed and nothing is flagged.'}
         </p>
       )}
       {more || (allHref && total) ? (

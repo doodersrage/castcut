@@ -11,6 +11,7 @@ import {
   wardrobePackDuplicate,
   type WardrobePackItemInput,
 } from '@/lib/wardrobe/pack';
+import { localDateStamp } from '@/lib/app/local-date';
 
 export type WardrobePackKind = 'clothing' | 'shoes';
 
@@ -64,7 +65,7 @@ export async function exportWardrobePack(
     clothing: kind === 'clothing' ? items : [],
     shoes: kind === 'shoes' ? items : [],
   });
-  download(blob, `castcut-${kind}-pack-${new Date().toISOString().slice(0, 10)}.zip`);
+  download(blob, `castcut-${kind}-pack-${localDateStamp()}.zip`);
   return { exported: items.length, missing };
 }
 

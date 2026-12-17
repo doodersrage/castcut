@@ -96,7 +96,9 @@ jobs:
         if: inputs.only != 'desktop'
       - run: npm test
         if: inputs.only != 'desktop'
-      - run: npm run build
+      # Release builds must not carry the e2e flag: checked in the build's own step, so it sees
+      # that step's environment (scripts/check-release-env.mjs).
+      - run: node scripts/check-release-env.mjs && npm run build
         if: inputs.only != 'desktop'
       - run: npm run size
         if: inputs.only != 'desktop'
@@ -316,6 +318,20 @@ jobs:
           echo "::error::GHCR denied the image push (usually permission_denied: write_package). Open https://github.com/users/${GITHUB_REPOSITORY_OWNER}/packages/container/package/castcut/settings → Manage Actions access → add ${GITHUB_REPOSITORY} with Write. Or set repo secret GHCR_TOKEN to a classic PAT with write:packages. GitHub Release assets can still succeed."
           exit 1
 
+  # #108: the previous release's image, seeded with a made-up project, upgraded in place to this
+  # one on the same volume (scripts/image-upgrade-check.sh). A lost count, a 5xx or a server-log
+  # error fails it. It runs after the push, so a failure means: pull :latest back or fix forward.
+  upgrade:
+    name: Image upgrade check
+    needs: [release, docker]
+    if: needs.release.outputs.dry_run != 'true' && needs.release.outputs.tag != '' && needs.release.outputs.desktop_only != 'true'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/image-upgrade.yml
+    with:
+      new_tag: ${{ needs.release.outputs.tag }}
+
   desktop:
     name: Desktop ${{ matrix.label }}
     needs: release
@@ -348,6 +364,21 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # GitHub's runner image carries a Microsoft apt source (packages.microsoft.com) that answered
+      # 403 "repository no longer signed" in CI (#415), failing apt-get update. Nothing here
+      # installs from it.
+      - name: Drop the Microsoft apt source
+        if: runner.os == 'Linux'
+        run: |
+          mapfile -t ms_sources < <(grep -rlsE 'packages\.microsoft\.com' /etc/apt/sources.list.d/ || true)
+          for f in /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources; do
+            if [ -e "$f" ]; then ms_sources+=("$f"); fi
+          done
+          if [ "${#ms_sources[@]}" -gt 0 ]; then
+            printf 'Removing %s\n' "${ms_sources[@]}"
+            sudo rm -f -- "${ms_sources[@]}"
+          fi
+
       - name: Linux WebKit
         if: runner.os == 'Linux'
         run: |
@@ -357,8 +388,10 @@ jobs:
             patchelf libfuse2 squashfs-tools file
 
       - run: npm ci
+      # Release builds must not carry the e2e flag: checked in the build's own step, so it sees
+      # that step's environment (scripts/check-release-env.mjs).
       - name: Next.js standalone (desktop flags)
-        run: npm run build
+        run: node scripts/check-release-env.mjs && npm run build
         env:
           # Node's default heap ran out in the type check on macos-latest (~7 GB) for v4.3.5, twice
           # (2026-12-02); Linux, Windows and the image built. 4 GB leaves room for the rest.
@@ -490,3 +523,16 @@ jobs:
             exit 1
           fi
           gh release upload "$TAG" "${files[@]}" --clobber
+
+  # #108: the .deb just attached, installed in a clean ubuntu:24.04 container, started under Xvfb
+  # and checked (scripts/deb-smoke.sh). It runs once the desktop legs are done, whatever the macOS
+  # or Windows legs did; if the Linux leg failed there is no .deb and this fails too.
+  deb-smoke:
+    name: Desktop .deb smoke
+    needs: [release, desktop]
+    if: ${{ !cancelled() && needs.release.outputs.dry_run != 'true' && needs.release.outputs.tag != '' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deb-smoke.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}

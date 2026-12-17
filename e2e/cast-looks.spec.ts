@@ -79,7 +79,7 @@ test('Cast page: What next checklist, and Film & media by look', async ({ page }
   await expect(page.getByTestId('cast-checklist-compact')).toContainText('Next:');
   await checklist.locator('summary').click();
   await page.getByTestId('cast-checklist-bible').click();
-  await expect(page.getByRole('tab', { name: 'Bible' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Character bible' })).toHaveAttribute('aria-selected', 'true');
 
   await page.getByRole('tab', { name: /Film & media/i }).click();
   const media = page.getByTestId('cast-media');
