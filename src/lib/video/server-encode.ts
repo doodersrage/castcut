@@ -148,6 +148,7 @@ import {
   takeCachedFilmEncode,
 } from './film-piece-cache';
 import { soundLineRaiseFilter, type SoundLineRaise } from '../clip/sound-line-raise';
+import { endsWithPage } from '../server/page-child-server';
 
 export {
   FILM_RESOLUTION_PRESETS,
@@ -459,12 +460,26 @@ async function ensureDir(dir: string): Promise<void> {
   await fs.mkdir(/* turbopackIgnore: true */ dir, { recursive: true });
 }
 
+/**
+ * Opt-in limits for a read that answers a page (clip-sound-server.ts): killed after `timeoutMs`,
+ * and with the page (`withPage`, page-child-server.ts endsWithPage). The export and encode steps
+ * pass none.
+ */
+export type CaptureLimits = { timeoutMs?: number; withPage?: boolean };
+
 async function runCapture(
   bin: string,
-  args: string[]
+  args: string[],
+  limits?: CaptureLimits
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const spawned = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = limits?.withPage ? endsWithPage(spawned) : spawned;
+    const timeoutMs = limits?.timeoutMs;
+    const timer = timeoutMs ? setTimeout(() => child.kill('SIGKILL'), timeoutMs) : null;
+    child.on('close', () => {
+      if (timer) clearTimeout(timer);
+    });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', chunk => {
@@ -518,19 +533,19 @@ async function speechSpan(
   }
 }
 
-async function clipAudioSec(ffmpeg: string, file: string): Promise<number | null> {
+export async function clipAudioSec(
+  ffmpeg: string,
+  file: string,
+  /** The Cut preview's read (clip-sound-server.ts) only; the export passes none. */
+  limits?: CaptureLimits
+): Promise<number | null> {
   if (!/\.(mp4|webm|mov|mkv)$/i.test(file)) return null;
   try {
-    const { stderr } = await runCapture(ffmpeg, [
-      '-hide_banner',
-      '-i',
-      file,
-      '-map',
-      '0:a:0',
-      '-f',
-      'null',
-      '-',
-    ]);
+    const { stderr } = await runCapture(
+      ffmpeg,
+      ['-hide_banner', '-i', file, '-map', '0:a:0', '-f', 'null', '-'],
+      limits
+    );
     const match = stderr.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
     if (!match) return null;
     const sec = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);

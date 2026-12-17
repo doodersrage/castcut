@@ -22,7 +22,7 @@ import { pressKitHtml, tableSheetHtml } from '@/lib/print/print-sheets';
 import { normalizeFilmCredits } from '@/lib/video/polish';
 import { openPrintSheet } from '@/lib/print/print-sheets-client';
 import CutRenderQueue from '@/components/cut/CutRenderQueue';
-import { formatCutTimecode } from '@/lib/film/cut-preview';
+import { formatCutTimecode, plannedClipPiece } from '@/lib/film/cut-preview';
 import { srtToVtt } from '@/lib/video/film-finish';
 import {
   Fragment,
@@ -419,8 +419,10 @@ export default function CutRoom() {
             title: shot.title,
             kind: item.kind,
             entryId: shot.entryId,
-            fromSec: item.kind === 'clip' ? item.fromSec : 0,
-            durSec: item.durSec,
+            // The planned piece (the editor's hard cut keeps every frame; the 2-frame sound
+            // join is the film encode's own, join-crossfade.ts): the project as before #477.
+            fromSec: item.kind === 'clip' ? plannedClipPiece(item).fromSec : 0,
+            durSec: item.kind === 'clip' ? plannedClipPiece(item).durSec : item.durSec,
           },
         ];
       });
