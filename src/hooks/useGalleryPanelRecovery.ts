@@ -11,6 +11,9 @@ import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import { loadCharacters } from '@/lib/character/os';
 import { partitionGalleryForArchivePurge } from '@/lib/gallery/protected-ids';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { confirmLoss } from '@/components/ui/confirm-loss';
+import { galleryFinishPurgeQuestion, withGalleryTrashCapNote } from '@/lib/gallery/gallery-loss';
+import { loadTrash } from '@/lib/gallery/trash';
 import { hasLocalStoredWorkflow } from '@/lib/gallery/comfyui-gallery';
 
 export type UseGalleryPanelRecoveryOptions = {
@@ -175,7 +178,11 @@ export function useGalleryPanelRecovery({
     if (
       !(await confirmAction({
         title: `Archive ${purgeable.length} entr${purgeable.length === 1 ? 'y' : 'ies'}, then remove them?`,
-        body: `They go into one ZIP on the server, which then downloads. Favorites, 4–5★, plates, look keepers and renders still in use stay (${kept.length} kept).\n\nIf you already saved the ZIP, use “Purge rest” or “Finish purge” instead.`,
+        body: withGalleryTrashCapNote(
+          `They go into one ZIP on the server, which then downloads. Favorites, 4–5★, plates, look keepers and renders still in use stay (${kept.length} kept).\n\nIf you already saved the ZIP, use “Purge rest” or “Finish purge” instead.`,
+          loadTrash().length,
+          purgeable.length
+        ),
         confirmLabel: 'Archive and remove',
         tone: 'danger',
       }))
@@ -214,7 +221,11 @@ export function useGalleryPanelRecovery({
     if (
       !(await confirmAction({
         title: `Remove ${purgeable.length} entr${purgeable.length === 1 ? 'y' : 'ies'} without a new archive?`,
-        body: `Only do this if you already have the ZIP, or are fine losing those files.\n\nFavorites, 4–5★, plates, look keepers and renders still in use stay (${kept.length} kept).`,
+        body: withGalleryTrashCapNote(
+          `Only do this if you already have the ZIP, or are fine losing those files.\n\nFavorites, 4–5★, plates, look keepers and renders still in use stay (${kept.length} kept).`,
+          loadTrash().length,
+          purgeable.length
+        ),
         confirmLabel: 'Remove without archive',
         tone: 'danger',
       }))
@@ -232,14 +243,11 @@ export function useGalleryPanelRecovery({
       setRequeueStatus('Archive still running — wait for it to finish.');
       return;
     }
-    if (
-      !(await confirmAction({
-        title: 'Finish the purge for the latest server archive?',
-        body: 'This uses the ZIP already on the server — it does not fetch the images again.',
-        confirmLabel: 'Finish purge',
-        tone: 'danger',
-      }))
-    ) {
+    const { readPendingArchivePurge } = await import('@/lib/gallery/archive-purge');
+    const pending = readPendingArchivePurge();
+    const entryIds = new Set(entries.map(entry => entry.id));
+    const pendingCount = pending ? pending.purgeIds.filter(id => entryIds.has(id)).length : null;
+    if (!(await confirmLoss(galleryFinishPurgeQuestion(pendingCount, loadTrash().length)))) {
       return;
     }
     const skipDownload = await confirmAction({
