@@ -8,6 +8,7 @@ import {
   type ReferenceVerdict,
 } from '@/lib/checks/reference-check';
 import { isComfyViewUrl } from '@/lib/comfyui/still-comfy-url';
+import { stillReferenceNote, type StillReferencesInput } from './reference-note';
 
 /**
  * Browser: check a reference picture against its role through `/api/reference-check`
@@ -190,40 +191,9 @@ export async function checkReferenceImage(input: ReferenceCheckInput): Promise<R
 /**
  * The checks a still's plain references get at queue time (Day, Story, Outfit): Image 1 when it
  * is meant to be a face crop, and the clothing image. Mismatch messages, joined for the card;
- * undefined when everything passed or nothing could be checked.
+ * undefined when everything passed or nothing could be checked. Server runs build the same note
+ * from the server's own check (reference-note.ts).
  */
-export async function checkStillReferences(input: {
-  face?: { filename?: string | null; imageUrl?: string | null } | null;
-  clothing?: { filename?: string | null; imageUrl?: string | null } | null;
-  subject?: string | null;
-  comfyUrl?: string | null;
-}): Promise<string | undefined> {
-  const checks: Promise<ReferenceVerdict>[] = [];
-  if (input.face && (input.face.filename?.trim() || input.face.imageUrl?.trim())) {
-    checks.push(
-      checkReferenceImage({
-        role: 'face',
-        filename: input.face.filename,
-        imageUrl: input.face.imageUrl,
-        subject: input.subject,
-        comfyUrl: input.comfyUrl,
-      })
-    );
-  }
-  if (input.clothing && (input.clothing.filename?.trim() || input.clothing.imageUrl?.trim())) {
-    checks.push(
-      checkReferenceImage({
-        role: 'clothing',
-        filename: input.clothing.filename,
-        imageUrl: input.clothing.imageUrl,
-        comfyUrl: input.comfyUrl,
-      })
-    );
-  }
-  if (checks.length === 0) return undefined;
-  const verdicts = await Promise.all(checks);
-  const notes = verdicts
-    .filter(verdict => verdict.status === 'mismatch' && verdict.message)
-    .map(verdict => verdict.message as string);
-  return notes.length > 0 ? notes.join(' ') : undefined;
+export function checkStillReferences(input: StillReferencesInput): Promise<string | undefined> {
+  return stillReferenceNote(input, checkReferenceImage);
 }
