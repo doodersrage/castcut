@@ -7103,6 +7103,26 @@ const goldenVariants: Array<{ name: string; scene: (base: ReturnType<typeof scen
       return { ...base, slots: [slot], scenes: base.scenes.map(entry => ({ ...entry, slot })) };
     },
   },
+  // People: Mixed, companions allowed (no Cast partner): the take invents a friend, drawn from
+  // the take's own seed — the page and the server invent the same one.
+  {
+    name: 'mixed-companions',
+    scene: base => {
+      const slot = {
+        id: 'evening',
+        label: 'Evening',
+        location: 'small kitchen',
+        sceneHints: 'laughing with a friend over coffee at the counter',
+      };
+      return {
+        ...base,
+        allowCompanions: true,
+        intimateMix: 'mixed',
+        slots: [slot],
+        scenes: base.scenes.map(entry => ({ ...entry, slot })),
+      } as ReturnType<typeof sceneWithTakes>;
+    },
+  },
 ];
 
 /** A take's requests with what changes run to run (seeds, upload names) made stable. */
