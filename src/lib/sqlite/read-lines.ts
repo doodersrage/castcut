@@ -91,6 +91,48 @@ export function readServerLinesKeptSince(
   return found;
 }
 
+/** A talking clip's speech span, as Cut keeps it (film/read-lines.ts): `line-span-v4:<clip url>`. */
+export const LINE_SPAN_KEY_PREFIX = 'line-span-v4:';
+
+/**
+ * The clips kept as "no speech" (`line-span-v4:<url>` = `'none'`) that this owner reads — their
+ * own row first, then the row no one owns, exactly as {@link readServerLines} picks — and how
+ * many rows the owner holds against {@link SERVER_READ_LINES_MAX}. Read-only: for the count
+ * Cut shows before any recheck (speech-recheck review, 2026-12-17). Addresses go to the page
+ * only to be matched against cuts there; the page shows counts.
+ */
+export function serverNoSpeechClips(owner: string | null | undefined): {
+  urls: string[];
+  rows: number;
+} {
+  try {
+    if (!isServerStorageEnabled()) return { urls: [], rows: 0 };
+    const who = ownerKey(owner);
+    const owners = who ? [who, ''] : [''];
+    const db = getStudioDb();
+    const value = new Map<string, string>();
+    for (const from of owners) {
+      const rows = db
+        .prepare(
+          `SELECT key, value FROM read_lines WHERE owner = ? AND substr(key, 1, ${LINE_SPAN_KEY_PREFIX.length}) = ?`
+        )
+        .all(from, LINE_SPAN_KEY_PREFIX) as { key: string; value: string }[];
+      for (const row of rows) if (!value.has(row.key)) value.set(row.key, row.value);
+    }
+    const urls = [...value]
+      .filter(([, kept]) => kept === 'none')
+      .map(([key]) => key.slice(LINE_SPAN_KEY_PREFIX.length))
+      .filter(Boolean);
+    const rows = (
+      db.prepare('SELECT COUNT(*) AS n FROM read_lines WHERE owner = ?').get(who) as { n: number }
+    ).n;
+    return { urls, rows };
+  } catch (error) {
+    console.warn('Could not count the kept lines:', error);
+    return { urls: [], rows: 0 };
+  }
+}
+
 let prunedAt = 0;
 
 /** Keep `lines` (key → value) for this owner as the newest. Returns how many were kept. */

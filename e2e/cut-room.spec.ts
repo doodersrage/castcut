@@ -919,6 +919,71 @@ test('Tight lines: a failed speech-span request keeps nothing and asks again; a 
   await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThan(before);
 });
 
+// The read-only "no speech" count (speech-recheck review, 2026-12-17): under Tighten talking
+// shots, counts only, nothing written.
+test('Count clips marked no speech: the clips, cuts and shots, counts only', async ({ page }) => {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/*.mp4*', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  await page.route('**/api/film/read-lines/no-speech', route =>
+    route.fulfill({ json: { urls: ['/e2e-media/ns-a.mp4', '/e2e-media/elsewhere.mp4'], rows: 37, cap: 20000 } })
+  );
+  const writes: string[] = [];
+  page.on('request', request => {
+    if (request.method() !== 'GET' && request.url().includes('/api/film/read-lines')) {
+      writes.push(request.url());
+    }
+  });
+  const scene = (id: string, name: string, clipUrl: string, createdAt: number) => ({
+    id,
+    castId: CAST,
+    name,
+    slot: { id: 'evening', label: name, location: 'hallway', line: `${name}, hello.` },
+    takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: thumb, clipUrl, at: 1 }],
+    keptTakeId: `${id}-t`,
+    createdAt,
+    updatedAt: 1,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      scene: {
+        scenes: [
+          scene('ns-a', 'Morning', '/e2e-media/ns-a.mp4', 1),
+          scene('ns-b', 'Noon', '/e2e-media/ns-b.mp4', 2),
+        ],
+      },
+      cut: { options: { tightLines: true } },
+    },
+  });
+  await gotoStable(page, '/cut?from=scenes');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-scenes:ns-a')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('cut-tab-options').click();
+  await page.getByTestId('cut-options-sound').evaluate(el => {
+    (el as HTMLDetailsElement).open = true;
+  });
+  const writesBefore = writes.length;
+  await page.getByTestId('cut-no-speech-count-run').click();
+  const result = page.getByTestId('cut-no-speech-count-result');
+  await expect(result).toContainText('Clips marked no speech on the server: 2');
+  await expect(result).toContainText('More held only in this browser: 0');
+  await expect(result).toContainText(
+    'Cuts using at least one (the current cut and saved versions, per Cast): 1 — 1 with Tighten talking shots on'
+  );
+  await expect(result).toContainText('Shots using them: 1 (0 pinned, 1 not pinned)');
+  await expect(result).toContainText('Server store: 37 of 20,000 rows');
+  await expect(result).toContainText('Counts only — nothing was changed.');
+  // Counting wrote nothing.
+  expect(writes.slice(writesBefore)).toEqual([]);
+});
+
 // J / K / L shuttle: L forward 1× → 2× → 4×, J the same in reverse, K stops (the speed picked
 // before comes back).
 test('shuttle: L plays faster each press, J plays in reverse, K stops', async ({ page }) => {

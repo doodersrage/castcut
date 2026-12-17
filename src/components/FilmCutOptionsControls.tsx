@@ -3,6 +3,7 @@
 import CutLutControl from '@/components/cut/CutLutControl';
 import type { StoredLut } from '@/lib/video/cut-lut';
 import type { CutMarker } from '@/lib/film/cut-markers';
+import type { ReactNode } from 'react';
 import {
   normalizeSubtitleStyle,
   SUBTITLE_STYLES,
@@ -154,6 +155,8 @@ export const DEFAULT_FILM_CUT_OPTIONS: FilmCutOptionsValue = {
 };
 
 type FilmCutOptionsControlsProps = {
+  /** Shown under Tighten talking shots (Cut's read-only "no speech" count). */
+  tightLinesExtra?: ReactNode;
   value: FilmCutOptionsValue;
   onChange: (next: FilmCutOptionsValue) => void;
   disabled?: boolean;
@@ -196,6 +199,7 @@ export default function FilmCutOptionsControls({
   storyExtras = false,
   narrationToRecord,
   withShotPanels = true,
+  tightLinesExtra,
 }: FilmCutOptionsControlsProps) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -537,6 +541,7 @@ export default function FilmCutOptionsControls({
           onChange={next => onChange({ ...value, tightLines: next })}
           testId={`${testIdPrefix}-tight-lines`}
         />
+        {tightLinesExtra}
         <OptionRow label="Music">
           <span
             className="min-w-0 flex-1 truncate type-caption text-[var(--text-primary)]"
