@@ -266,6 +266,13 @@ export const PARTNER_LEAD_IN_WORDS = 3;
 export type LineHearingOptions = {
   /** The clip's line is the partner's (a two-shot where only the partner speaks). */
   partner?: boolean;
+  /**
+   * What each voice clip sent with the part says (CastVoice.clipWords; both people's in a
+   * two-person part): two of its words in a row heard outside the line make it wrong (#275).
+   */
+  voiceClipWords?: ReadonlyArray<string | undefined>;
+  /** The lines the part says, each taken out as one span (a line and its reply): `line` alone by default. */
+  lines?: readonly string[];
 };
 
 /**
@@ -288,6 +295,12 @@ export function lineHeardWrong(
   // A line that is only a sound ("Mmm...", "*sighs*"): the matching sound is right, words are not.
   const soundRight = soundLineHeardRight(transcript, line);
   if (soundRight !== null) return !soundRight;
+  if (
+    options.voiceClipWords?.length &&
+    voiceClipWordsHeard(transcript, options.lines ?? [line], options.voiceClipWords)
+  ) {
+    return true;
+  }
   if (!lineHeardWrongStrict(transcript, line)) return false;
   if (opensWithSampleGreeting(transcript, line)) return true;
   const heard = spokenWords(transcript).map(squashStretched);
@@ -361,6 +374,84 @@ export function saysPartAgain(transcript: string, line: string): boolean {
     if (at >= 0) left.splice(at, 1);
   }
   return left.length >= 2 && left.every(word => said.includes(word));
+}
+
+/**
+ * Where a line was said in what was heard: the span of `heard` holding most of the line's words in
+ * order (a word misheard is skipped), the shortest such span; null when none of them is heard.
+ */
+function lineSpan(
+  heard: readonly string[],
+  said: readonly string[]
+): { from: number; to: number; found: number } | null {
+  let best: { from: number; to: number; found: number } | null = null;
+  for (let from = 0; from < heard.length; from += 1) {
+    if (!said.includes(heard[from]!)) continue;
+    // In-order matches of the line in heard[from..to], grown one heard word at a time.
+    let row = new Array<number>(said.length + 1).fill(0);
+    for (let to = from; to < heard.length; to += 1) {
+      const next = new Array<number>(said.length + 1).fill(0);
+      for (let j = 1; j <= said.length; j += 1) {
+        next[j] = said[j - 1] === heard[to] ? row[j - 1]! + 1 : Math.max(row[j]!, next[j - 1]!);
+      }
+      row = next;
+      const found = row[said.length]!;
+      if (!said.includes(heard[to]!)) continue;
+      if (
+        !best ||
+        found > best.found ||
+        (found === best.found && to - from < best.to - best.from)
+      ) {
+        best = { from, to, found };
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * A voice clip's own words heard outside the part's lines (#275): two or more in a row, as the
+ * clip says them. Each line (a line and its reply) is taken out as one span, in order, so a word
+ * the line shares with the clip ("I") is not taken from the clip's words in front of it. Live
+ * (2026-12-11, a two-person Make it 30 s part): "I honestly... You never told me you were
+ * leaving." — the other person's clip says "I honestly"; two words over passed the line check.
+ */
+export function voiceClipWordsHeard(
+  transcript: string,
+  lines: readonly string[],
+  clipWords: ReadonlyArray<string | undefined>
+): boolean {
+  const pairs = new Set<string>();
+  for (const words of clipWords) {
+    const said = spokenWords(words ?? '').map(squashStretched);
+    for (let i = 0; i + 1 < said.length; i += 1) pairs.add(`${said[i]} ${said[i + 1]}`);
+  }
+  if (!pairs.size) return false;
+  // What was heard, in pieces: words either side of a line taken out are not in a row.
+  const pieces: string[][] = [spokenWords(transcript).map(squashStretched)];
+  for (const line of lines) {
+    const said = spokenWords(line).map(squashStretched);
+    if (!said.length) continue;
+    let best: { piece: number; from: number; to: number; found: number } | null = null;
+    pieces.forEach((piece, at) => {
+      const span = lineSpan(piece, said);
+      if (
+        span &&
+        (!best ||
+          span.found > best.found ||
+          (span.found === best.found && span.to - span.from < best.to - best.from))
+      ) {
+        best = { piece: at, ...span };
+      }
+    });
+    const found = best as { piece: number; from: number; to: number; found: number } | null;
+    if (!found || found.found < said.length * 0.6) continue;
+    const piece = pieces[found.piece]!;
+    pieces.splice(found.piece, 1, piece.slice(0, found.from), piece.slice(found.to + 1));
+  }
+  return pieces.some(piece =>
+    piece.some((word, i) => i + 1 < piece.length && pairs.has(`${word} ${piece[i + 1]}`))
+  );
 }
 
 const GREETING_RE = /^\W*(?:hi|hello|hey)\b/i;
@@ -1171,6 +1262,12 @@ export type ClipExtendJob = {
    * notice, never passed. Live answer only: never journaled (storedExtendJob).
    */
   linesUnheard?: string[];
+  /**
+   * The parts fell back to LTX-2.5 because the first clip's graph is missing from ComfyUI's
+   * history (#389): "The added parts were made with LTX-2.5, …". Said in the notice,
+   * a toast and the kept clip's Gallery notes. Live answer only: never journaled (storedExtendJob).
+   */
+  engineFallback?: string;
   /**
    * Why a part's start frame went on without its detail restored (#373): SeedVR2 not installed,
    * ComfyUI couldn't be checked for it, or the restore failed. Once per job, the first reason. Live

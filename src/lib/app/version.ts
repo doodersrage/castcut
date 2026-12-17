@@ -6,7 +6,7 @@
  * /api/version and surfaced in Settings → Overview and the system tray.
  *
  * Self-hosted / air-gapped installs can disable the outbound check entirely
- * with UPDATE_CHECK_ENABLED=false.
+ * with UPDATE_CHECK_ENABLED=false. An e2e build never asks GitHub (#438).
  */
 
 import packageJson from '../../../package.json';
@@ -68,7 +68,17 @@ export function isNewerVersion(current: string, candidate: string): boolean {
   return cmp !== null && cmp < 0;
 }
 
+/**
+ * Whether to ask GitHub for the newest release. Never in an e2e build (NEXT_PUBLIC_PLAYWRIGHT=1,
+ * written as the literal so Next.js inlines it at `next build`; a release build answers as its
+ * settings say): asked live, every branch still on the previous version showed "update
+ * available" after each release, and the tests that measure a page with a notice failed (#438).
+ * A spec that wants the notice answers /api/version itself (e2e/update-check.spec.ts).
+ */
 export function isUpdateCheckEnabled(): boolean {
+  if (process.env.NEXT_PUBLIC_PLAYWRIGHT === '1') {
+    return false;
+  }
   return process.env.UPDATE_CHECK_ENABLED?.trim().toLowerCase() !== 'false';
 }
 

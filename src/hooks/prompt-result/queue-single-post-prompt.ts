@@ -19,6 +19,7 @@ import { workshopCropToApi } from '@/lib/engine/diffusers-defaults';
 import { formatDiffusersQueueRouting } from '@/lib/engine/diffusers-workflow-support';
 import { toastQueueOutcome } from '@/lib/app/toast';
 import { joinQueueStatusNotes } from '@/lib/queue/status-notes';
+import { VRAM_DOWNGRADE_NOTE } from '@/lib/queue/quality-profile';
 import { dispatchWebhook } from '@/lib/settings/webhook-settings';
 import { markOnboardingFirstQueue } from '@/lib/app/onboarding-hooks';
 import type {
@@ -131,7 +132,12 @@ export async function postQueueSinglePrompt(input: {
     }
 
     const actualEngineId: EngineId = parseEngineId(queued.engineId) ?? engineAdapter.id;
-    if (queued.queueNotes?.length) options?.onQueueNotes?.(queued.queueNotes);
+    // The take's notes: the VRAM guard's drop to Final first (audit B1), as runs say it.
+    const takeNotes = [
+      ...(vramGuard.downgraded ? [VRAM_DOWNGRADE_NOTE] : []),
+      ...(queued.queueNotes ?? []),
+    ];
+    if (takeNotes.length) options?.onQueueNotes?.(takeNotes);
     const routing = formatDiffusersQueueRouting({
       preferredEngineId: engineAdapter.id,
       actualEngineId,
