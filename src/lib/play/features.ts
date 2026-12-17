@@ -60,6 +60,8 @@ import { openDirector } from '../director/open-event';
 import { registerCommandActions } from '../app/command-actions';
 import { PLAY_APP_COMMAND_ACTIONS } from './command-actions';
 import { registerServerJobsSource } from '../app/server-jobs-poll';
+import { registerStartupPullHook } from '../storage/startup-pull-hooks';
+import { runCastPlaceImport } from '../cast/place-import-client';
 import { countJobSummaries, listJobSummaries } from './job-status';
 
 registerCastChangeScrubber(scrubPlayToolCachesOnCastChange);
@@ -71,6 +73,8 @@ registerCommandActions(PLAY_APP_COMMAND_ACTIONS);
 registerStudioExtrasSection('play', PLAY_STUDIO_EXTRAS_SECTION);
 // Global search finds the production's records by name (M9 T1).
 registerGlobalSearchSource('production', searchProduction);
+// Cast item 4: Cast → Places become her own Locations, once, after the startup pull.
+registerStartupPullHook('cast-place-import', input => void runCastPlaceImport(input));
 // Cast records: Look packs are tidied with the rest of the record.
 registerCharacterNormalizer(normalizeCharacterLookPacks);
 // A save from a screen that doesn't know them keeps the film cut and Look packs.

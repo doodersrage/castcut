@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable } from './helpers/navigation';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
@@ -141,4 +141,125 @@ test('turning her home off is refused while a Scene is set in it', async ({ page
   // Nothing changed: her Location still reads, and the Cast record still has its design.
   await expect(note).toContainText('White-painted brick walls');
   await expect(page.getByTestId('cast-place-home-scandi')).toHaveAttribute('aria-pressed', 'true');
+});
+
+// ── PR 2: the import, and the Cast page writing her Location ──────────────────────────────────
+
+/** A row of the app's kv store (IndexedDB), read from the page: a list, or empty. */
+async function storedList(page: Page, key: string): Promise<Array<Record<string, unknown>>> {
+  return page.evaluate(
+    name =>
+      new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
+        const request = indexedDB.open('comfy-prompt-studio-v1');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const read = db.transaction('kv', 'readonly').objectStore('kv').get(name);
+          read.onsuccess = () => {
+            db.close();
+            const value = (read.result as { value?: unknown } | undefined)?.value;
+            resolve(Array.isArray(value) ? (value as Array<Record<string, unknown>>) : []);
+          };
+          read.onerror = () => reject(read.error);
+        };
+      }),
+    key
+  );
+}
+
+const storedLocations = (page: Page) => storedList(page, 'castcut-locations-v1');
+/** The titles in the app's notifications (Alerts). */
+const alertTitles = async (page: Page) =>
+  (await storedList(page, 'comfy-notification-center-v1')).map(entry => entry.title);
+
+const startupSyncOn = (page: Page) =>
+  page.addInitScript(() => {
+    try {
+      window.localStorage.setItem('castcut-e2e-startup-sync', '1');
+    } catch {
+      // ignore
+    }
+  });
+
+const changedCast = {
+  ...cast,
+  characters: [{ ...cast.characters[0]!, places: { home: { design: 'old-flat' } } }],
+};
+
+test('after the startup pull, her changed home becomes her own Location, and it says so', async ({
+  page,
+}) => {
+  await startupSyncOn(page);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: changedCast,
+  });
+  await gotoStable(page, `/characters/${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect
+    .poll(async () => (await storedLocations(page)).map(entry => [entry.id, entry.name]), {
+      timeout: 60_000,
+    })
+    .toEqual([[OWNED_ID, 'Cozy old flat']]);
+  await expect.poll(() => alertTitles(page)).toContain('Homes and workplaces are now Locations');
+  // Shown in Alerts.
+  await page.getByRole('button', { name: /^Alerts/ }).first().click();
+  await expect(page.getByTestId('notification-bell-panel')).toContainText(
+    'Homes and workplaces are now Locations'
+  );
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Character bible' }).click();
+  // The same place as before, now read from her Location.
+  await expect(page.getByTestId('cast-place-home-note')).toContainText('Warm cream walls');
+  await expect(page.getByTestId('cast-place-home-old-flat')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+});
+
+test('a start whose pull fails moves nothing and says so', async ({ page }) => {
+  await startupSyncOn(page);
+  // After isolateServerStorage: this route wins, and every pull fails.
+  await page.route(/\/api\/storage(?:\?.*)?$/, route =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({ status: 503, json: { error: 'down' } })
+      : route.fulfill({ json: { ok: true } })
+  );
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: changedCast,
+  });
+  await gotoStable(page, `/characters/${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect
+    .poll(() => alertTitles(page), { timeout: 60_000 })
+    .toContain('Homes and workplaces not moved yet');
+  expect(await storedLocations(page)).toEqual([]);
+});
+
+test('her first change on Places makes her own Location; Off removes it', async ({ page }) => {
+  await seedSettingsCacheOnNextLoad(
+    page,
+    { shared: { activeCharacterId: CAST }, characters: { ...cast, characters: [{ ...cast.characters[0]!, places: undefined }] } },
+    { once: true }
+  );
+  await gotoStable(page, `/characters/${CAST}`);
+  await dismissBlockingOverlays(page);
+  await page.getByRole('tab', { name: 'Character bible' }).click();
+  await expect(page.getByTestId('cast-place-home-note')).toBeVisible({ timeout: 30_000 });
+  expect(await storedLocations(page)).toEqual([]);
+  await page.getByTestId('cast-place-home-brick-loft').click();
+  await expect(page.getByTestId('cast-place-home-note')).toContainText('White-painted brick walls');
+  await expect
+    .poll(async () => (await storedLocations(page)).map(entry => [entry.id, entry.name, entry.castId]))
+    .toEqual([[OWNED_ID, 'Brick loft', CAST]]);
+  await page.reload();
+  await dismissBlockingOverlays(page);
+  await page.getByRole('tab', { name: 'Character bible' }).click();
+  await expect(page.getByTestId('cast-place-home-note')).toContainText('White-painted brick walls', {
+    timeout: 30_000,
+  });
+  await page.getByTestId('cast-place-home-off').click();
+  await expect(page.getByTestId('cast-place-home-note')).toContainText('Off');
+  await expect.poll(async () => storedLocations(page)).toEqual([]);
 });

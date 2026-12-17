@@ -38,6 +38,7 @@ import { loadSettingsCache, loadToolSettings, saveToolSettings } from '../settin
 import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
 import { castFileScenes, normalizeSavedScenes, placeImportedScenes } from '../day/scenes';
 import { loadDayBoard } from '../day/day-board-client';
+import { loadLocations, ownedLocation, saveLocation } from '../location/records';
 
 /** The Cast's own picture: its face lock, else its reference photo. */
 export function castPictureUrl(character: CharacterRecord): string {
@@ -329,6 +330,7 @@ export async function exportCast(characterId: string): Promise<{
       stories: story ? [story] : [],
       day: plan,
       scenes,
+      locations: loadLocations(),
     }),
     filename: castFileName(character.name),
     pictureMissing:
@@ -421,6 +423,11 @@ export async function importCastData(parsed: CastFile): Promise<CastImportResult
   );
   const character = getCharacter(placed.character.id) ?? placed.character;
   for (const story of placed.stories) upsertRoleplayLibrarySession(story);
+  // Her own home and workplace (Cast item 4), unless she has one of that kind here already.
+  const here = loadLocations();
+  for (const location of placed.locations) {
+    if (location.kind && !ownedLocation(character.id, location.kind, here)) saveLocation(location);
+  }
   if (parsed.day) {
     // Parked under the Cast: it comes back when the Cast is picked on Day.
     const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);

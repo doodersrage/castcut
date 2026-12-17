@@ -104,6 +104,14 @@
       "why": "Deletion records for the merged record lists"
     },
     {
+      "key": "castcut-cast-place-import-v1",
+      "store": "kv",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/cast/place-import-client.ts",
+      "why": "Marks the one-time Places import done here; other devices run it too, and fixed ids and deletion records keep it from making anything twice"
+    },
+    {
       "key": "castcut-locations-v1",
       "store": "kv",
       "class": "synced",
