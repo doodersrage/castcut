@@ -39,6 +39,9 @@ describe('a note’s directions are the menus’ own labels', () => {
     const links = APP_NAV_GROUPS.flatMap(group => group.links);
     assert.equal(links.find(link => link.href === '/day')?.label, UI_LABELS.shortPage);
     assert.equal(links.find(link => link.href === '/scene')?.label, UI_LABELS.shotPage);
+    assert.equal(links.find(link => link.href === '/play')?.label, UI_LABELS.filmPage);
+    assert.equal(links.find(link => link.href === '/fitting')?.label, UI_LABELS.outfitPage);
+    assert.equal(links.find(link => link.href === '/story')?.label, UI_LABELS.storyPage);
     assert.equal(links.find(link => link.href === '/characters')?.label, UI_LABELS.castPage);
     // The install path: the nav's Settings, its ComfyUI tab, the Models section, Get models.
     assert.ok(notes.fiboNoTurbo.includes(`go to ${getModelsPath()} and choose`));

@@ -277,7 +277,7 @@ export default function MobileCaptureTool() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={displayUrl}
-            alt={active?.name || 'Character plate'}
+            alt={active?.name || 'Plate'}
             className="max-h-80 w-full object-contain"
           />
         </div>

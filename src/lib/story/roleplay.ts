@@ -3233,7 +3233,7 @@ export function roleplayQueueBlockReason(input: {
     return 'Set a character bible on Cast before rolling scenes.';
   }
   if (input.playAsPhoto && !input.hasPlate) {
-    return 'Add a look plate on Cast (From photo) before queuing stills.';
+    return 'Add a plate on Cast (From photo) before queuing stills.';
   }
   if (input.playAsPhoto && input.isolateSubject && input.isolatePending) {
     return 'Waiting for the plate’s cut-out to finish.';

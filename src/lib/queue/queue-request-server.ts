@@ -21,6 +21,7 @@ import { MAX_INPUT_IMAGE_FILENAMES } from '../workflow/load-image-bindings';
 import type { ResolveQueueParamsOptions } from './params-settings';
 import { prepareQueuePrompts } from './prompt-prep';
 import { resolveModelForQueueTool } from './tool-model';
+import { engineIdForTool } from '../engine/play-tools';
 import { guardQueueQualityForVram, type VramSnapshot } from './vram-queue-guard';
 import { buildQueueSingleParams } from '@/hooks/prompt-result/queue-single-params';
 import type { SendComfyUiOptions } from '@/hooks/prompt-result/comfy-ui-types';
@@ -58,6 +59,12 @@ export async function buildServerQueueRequest(
 ): Promise<ComfyUiQueueRequest & { vramDowngraded?: boolean }> {
   const { settings } = ctx;
   const shared = settings.shared;
+  // The queue engine, by the page's rule (engine/play-tools.ts): Short, Shot, Film, Outfit and
+  // Story render on ComfyUI whatever Settings → Engine says. This request is ComfyUI's only.
+  const engine = engineIdForTool(config.tool, shared.inferenceEngine);
+  if (engine !== 'comfyui') {
+    throw new Error(`The server queues to ComfyUI only; ${config.tool} renders on ${engine}.`);
+  }
   const effectiveTool = options?.queueTool ?? config.tool;
   const requestedModel = (options?.queueModel ?? config.model) as ComfyImageModel;
   const queueModel = resolveModelForQueueTool(requestedModel, effectiveTool);

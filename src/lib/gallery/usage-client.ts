@@ -41,7 +41,7 @@ export type GalleryUsageState =
  * delete doesn't break them) but can't be traced back to a file yet.
  */
 export const GALLERY_USAGE_UNTRACED_NOTE =
-  'Rooms, Location pictures and outfit plates made by a job keep their own copy, so they can’t be traced to a Gallery file yet. Deleting the file doesn’t break them.';
+  'Rooms, Location pictures and dressed plates made by a job keep their own copy, so they can’t be traced to a Gallery file yet. Deleting the file doesn’t break them.';
 
 let state: GalleryUsageState = { status: 'idle' };
 let inFlight: Promise<GalleryUsageState> | null = null;
