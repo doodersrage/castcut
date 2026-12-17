@@ -103,6 +103,11 @@ export type ResolveQueueParamsOptions = {
     queueParams?: QueueParamsSettings;
     /** The 4–5★ sampler memory (history/sampler-memory.ts); none when absent. */
     samplerMemory?: Parameters<typeof rememberedSamplerOverrides>[1];
+    /**
+     * The upscale models ComfyUI has (object_info), as the page reads its cached list: a server
+     * run passes its own ComfyUI's (settings-parity C7). Unset: not known — the mapped name.
+     */
+    upscaleModels?: string[] | null;
   };
 };
 
@@ -469,7 +474,7 @@ export function resolveQueueParams(
         availableUpscaleModels:
           typeof window !== 'undefined'
             ? (readCachedComfyObjectInfoModels()?.upscaleModels ?? null)
-            : null,
+            : (given?.upscaleModels ?? null),
       }) || SUGGESTED_MODEL_UPSCALE_MAP.default;
     if (upscaleModel) {
       merged.upscaleModelFilename = upscaleModel;
