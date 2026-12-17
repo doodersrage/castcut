@@ -148,9 +148,11 @@ export function normalizeLineClearedByApp(
 /**
  * What marks a take beside its shot's groups ({@link TAKE_GROUPS}): `master`, a shot cut from a
  * master take whose master take has changed since (take-made-from.ts masterTakeStale). Named
- * last in a mark: "Made before the beat and the master take changed".
+ * last in a mark: "Made before the beat and the master take changed". `mix` and `partner` name the
+ * part of the `mood` and `people` groups that changed, when it can be told (take-made-from.ts
+ * staleParts): the mark then says "the mix" or "the partner", never "the mood" for another field.
  */
-export const STALE_PARTS = [...TAKE_GROUPS, 'master'] as const;
+export const STALE_PARTS = [...TAKE_GROUPS, 'mix', 'partner', 'master'] as const;
 
 export type StalePart = (typeof STALE_PARTS)[number];
 

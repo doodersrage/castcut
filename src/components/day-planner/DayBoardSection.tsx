@@ -36,6 +36,7 @@ import DayAdvancedDrawer, {
   DayQualityStatusLines,
 } from '@/components/day-planner/DayAdvancedDrawer';
 import DayPartnerRow from '@/components/day-planner/DayPartnerRow';
+import ShortFollowNote from '@/components/day-planner/ShortFollowNote';
 import DayPlanBar, { DayMoodHints } from '@/components/day-planner/DayPlanBar';
 import DaySlotBoard from '@/components/day-planner/DaySlotBoard';
 import DayOutfitRow from '@/components/day-planner/DayOutfitRow';
@@ -111,6 +112,9 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     identityBoost,
     intimateEnabled,
     intimateMix,
+    shortFollow,
+    answerShortFollow,
+    dismissShortFollow,
     keepPartnerAsCast,
     leadNoun,
     leaveDayEvent,
@@ -327,6 +331,11 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
             intimateMix={intimateMix}
             intimateEnabled={intimateEnabled}
             short
+          />
+          <ShortFollowNote
+            follow={shortFollow}
+            onAnswer={answerShortFollow}
+            onDismiss={dismissShortFollow}
           />
           <DayPartnerRow
             busy={busy}

@@ -2220,6 +2220,52 @@ describe('animating kept takes on a server run (Short’s Animate the ticked mom
     }
   });
 
+  it('mood plan 3b: a run-kept take made before its Shot followed the Short’s mood stays kept; the run adds a take beside it and says so', async () => {
+    const original = globalThis.fetch;
+    const { sceneShotGroups, staleParts } = await import('./take-made-from');
+    const { bundle, deps, queued } = await harness(tool => {
+      const [kitchen, window] = tool.scenes as unknown as Array<import('./scenes').SavedScene>;
+      // The Kitchen's kept take, kept by a run, was made while the Short (and so the Shot) was
+      // Suggestive; the Shot has since followed the Short to Everyday.
+      const olderMood = { ...kitchen!, dayMood: 'suggestive' as const };
+      Object.assign(kitchen!, {
+        takes: [{ id: 'k-old', promptId: 'k-old', imageUrl: '/k-old.png', at: 1, madeFrom: sceneShotGroups(olderMood) }],
+        keptTakeId: 'k-old',
+        keptBy: { takeId: 'k-old', by: 'run' },
+      });
+      Object.assign(window!, {
+        takes: [{ id: 'w-1', promptId: 'w-1', imageUrl: '/w-1.png', at: 1, madeFrom: sceneShotGroups(window!) }],
+        keptTakeId: 'w-1',
+        keptBy: { takeId: 'w-1', by: 'run' },
+      });
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: false };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      assert.equal(stills.length, 1, 'one new still: the Kitchen');
+      const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      assert.equal(kitchen.keptTakeId, 'k-old', 'the run-kept take stays kept');
+      assert.equal(kitchen.takes.length, 2, 'the new take is beside it');
+      assert.deepEqual(staleParts(kitchen.takes[0], kitchen), ['mood'], 'and it is marked');
+      assert.ok(run?.staleKept?.s1, 'What it did says so');
+      assert.ok(
+        (run?.log ?? []).some(entry => /Kitchen: its kept take stays kept/.test(entry.detail ?? '')),
+        JSON.stringify(run?.log?.map(entry => entry.detail))
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('stale takes kept by hand: the run renders a new take beside yours, keeps yours, animates neither, and says so', async () => {
     const original = globalThis.fetch;
     const { clipLineHash, sceneShotGroups, staleGroups } = await import('./take-made-from');
