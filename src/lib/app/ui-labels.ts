@@ -62,6 +62,12 @@ export const UI_LABELS = {
   castBibleTab: 'Character bible',
   /** The checks' readiness list on that tab (PlayChecksReadinessRows; was "Play checks"). */
   checksSection: 'Checks',
+  /** One of Story's four choices (was "beat"; docs/glossary.md). */
+  storyChoice: 'scene',
+  /** Story's choices, plural. */
+  storyChoices: 'scenes',
+  /** The same, starting a label ("Scene The letter progress"). */
+  storyChoiceTitle: 'Scene',
 };
 
 /** The Advanced drawer's Checks row, from the Short or Shot page: "Quality → Advanced → Checks". */

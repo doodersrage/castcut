@@ -63,8 +63,8 @@ const PAGES: Array<{ match: RegExp; page: string; keys: PageShortcut[] }> = [
     match: /^\/story(?:\/|$)/,
     page: 'Story',
     keys: [
-      { keys: '1–4', does: 'Pick a beat' },
-      { keys: 'R', does: 'Roll new beats' },
+      { keys: '1–4', does: `Pick a ${UI_LABELS.storyChoice}` },
+      { keys: 'R', does: `Roll new ${UI_LABELS.storyChoices}` },
       { keys: 'U', does: 'Take back the last scene' },
       { keys: '← →', does: 'The scene before / after' },
     ],

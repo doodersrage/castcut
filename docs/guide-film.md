@@ -527,7 +527,7 @@ the short again.
 
 ## When a shot gets a new take
 
-A shot in Cut comes from its source: a shot's kept take, a moment's still in Short or a Story beat. As long as you haven't touched it, it **follows its source**: keep another take in Shot, or redo the moment in Short, and Cut shows the new one.
+A shot in Cut comes from its source: a shot's kept take, a moment's still in Short or a Story scene. As long as you haven't touched it, it **follows its source**: keep another take in Shot, or redo the moment in Short, and Cut shows the new one.
 
 Once you **edit a shot** (trim, hold, framing, speed, caption, overlay…), **save a version** or **cut the film**, the shot is **pinned** to the take it was cut with. A new take in its source no longer replaces it. The shot's card says **New take available** instead:
 

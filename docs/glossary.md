@@ -4,8 +4,8 @@ Castcut's names for its pages and tools. Each row gives the name to use and the 
 replaces, so the release notes and older pages still make sense.
 
 Only the names below are settled. The web addresses, saved data and settings keep their old
-names (for example `/play`, `/day`, `/scene`), so links and saved work keep working. Some text in
-the app still uses an old name; it is being changed page by page.
+names (for example `/play`, `/day`, `/scene`), so links and saved work keep working. The app's
+own text now uses these names.
 
 ## Settled names
 
@@ -37,10 +37,3 @@ the app still uses an old name; it is being changed page by page.
 
 See also: [Film Director](guide-director.md), [Shot](guide-scene.md), [Short](guide-day.md),
 [Script](guide-script.md).
-
-## Not yet in the app everywhere
-
-The owner accepted the names above on 2026-12-11. The app is being changed to them page by page;
-until then some pages still show the old word:
-
-- Story still calls its choices beats in places ("Pick a beat", "Roll new beats").

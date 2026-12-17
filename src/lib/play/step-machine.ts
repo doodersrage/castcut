@@ -112,7 +112,7 @@ export const PLAY_CAMPAIGN_STEPS: PlayCampaignStep[] = [
   {
     id: 'roleplay',
     label: 'Story',
-    description: 'Optional — story beats after your first Short is cut.',
+    description: 'Optional — Story scenes after your first Short is cut.',
     optional: true,
     href: ({ characterId, pack }) =>
       pack ? lookPackRoleplayHref(pack) : `/story?character=${encodeURIComponent(characterId)}`,
@@ -856,7 +856,7 @@ export function resolvePlayStall(artifacts: PlayArtifacts = {}): PlayFunnelStall
     moodboard: 'Plan the moments in Short and queue stills before Cut film.',
     fitting: 'Queue try-ons in Outfit and Keep a plate before Short.',
     day: 'Plan the moments in Short and queue stills before Cut film.',
-    roleplay: 'Optional — cut in Short instead, or run a Story beat then Cut film.',
+    roleplay: 'Optional — cut in Short instead, or run a Story scene then Cut film.',
   };
 
   return {
