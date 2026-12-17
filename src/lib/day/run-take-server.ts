@@ -97,6 +97,8 @@ export function runTakeState(page: RunBundlePage): RunTakeState {
 
 export type ServerTakeDeps = {
   comfyUrl: string;
+  /** A run's voice clip cut and words step (tests); the Cast → Voice ones otherwise (B11). */
+  voiceClip?: import('./run-voice-clip-server').RunVoiceClipSteps;
   /** Where the app's own picture paths are fetched from (the server's own origin). */
   appOrigin?: string;
   /** Whose kept pictures (/api/gallery/media/…) a run reads: its user; null with sign-in off. */
