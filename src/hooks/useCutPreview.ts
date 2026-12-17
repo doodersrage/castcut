@@ -49,7 +49,7 @@ import {
 } from '@/lib/video/cut-sound';
 import { frameCutStills, prepareCutShots } from '@/lib/film/cut-media';
 import { applyCutShotEdits, framingAspect, type KeyedShot } from '@/lib/film/cut-plan';
-import { clipFallbackShot, unloadedClipsNotice } from '@/lib/film/cut-preview-fallback';
+import { clipFallbackShot, unloadedMediaNotice } from '@/lib/film/cut-preview-fallback';
 import {
   CREDITS_SHOT,
   previewFrameAt,
@@ -110,7 +110,10 @@ export type CutPreviewLoaded = {
   /** Each prepared shot's colour (cut-look.ts) — the look and the shot match read it. */
   stats: Array<ShotColourStats | null>;
   notes: string[];
-  /** Clips that couldn't load and play as their stills (cut-preview-fallback.ts); null: none. */
+  /**
+   * Clips that couldn't load and play as their stills, and stills that couldn't load and hold
+   * black (cut-preview-fallback.ts); null: none.
+   */
   clipNotice: string | null;
 };
 
@@ -408,6 +411,7 @@ export function useCutPreview(input: {
           if (result.status === 'fulfilled' && result.value) videos.set(index, result.value);
           else unloaded.add(index);
         });
+        const stillsUnloaded = new Set<number>();
         const played = framed.shots.map((shot, index) =>
           unloaded.has(index) ? clipFallbackShot(shot) : shot
         );
@@ -420,18 +424,24 @@ export function useCutPreview(input: {
               if (image) images.set(index, image);
               return;
             }
-            images.set(index, await cachedImage(shot.url));
+            // A still that won't load holds black for its planned length, as a missing clip
+            // with no still does — one missing picture no longer blanks the whole preview.
+            const image = await cachedImage(shot.url).catch(() => null);
+            if (image) images.set(index, image);
+            else stillsUnloaded.add(index);
           })
         );
         // Shot numbers as the shot list counts them (the prepared shots can differ from it).
         const listKeys = edited.map(shot => (shot as KeyedShot).key ?? null);
-        const clipNotice = unloadedClipsNotice(
-          [...unloaded].map(index => {
-            const key = (framed.shots[index] as KeyedShot).key;
-            const at = key ? listKeys.indexOf(key) : -1;
-            return (at >= 0 ? at : index) + 1;
-          })
-        );
+        const shotNumber = (index: number) => {
+          const key = (framed.shots[index] as KeyedShot).key;
+          const at = key ? listKeys.indexOf(key) : -1;
+          return (at >= 0 ? at : index) + 1;
+        };
+        const clipNotice = unloadedMediaNotice({
+          clips: [...unloaded].map(shotNumber),
+          stills: [...stillsUnloaded].map(shotNumber),
+        });
         // A line that will not load is left out, as the encode leaves it out.
         const voices = new Map<number, HTMLAudioElement>();
         await Promise.all(

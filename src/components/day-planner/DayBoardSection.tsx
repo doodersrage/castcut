@@ -315,6 +315,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
             dayMood={dayMood}
             intimateMix={intimateMix}
             intimateEnabled={intimateEnabled}
+            short
           />
           <ShortFollowNote
             follow={shortFollow}

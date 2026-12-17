@@ -74,14 +74,24 @@ export type DayPlanBarProps = {
 
 const isHeatMood = (id: DayMoodSetting) => id === 'suggestive' || isDayAdultMood(id);
 
+/**
+ * Under a Short's mood picker while Intimate is picked: the mood applies to every moment (no
+ * moment is read for whether it is intimate — measured 2026-12-16 and not shipped).
+ */
+export const SHORT_INTIMATE_EVERY_MOMENT_NOTE =
+  'The Intimate mood applies to every moment of this Short. Set a Shot’s own mood to change one.';
+
 /** One line on what the picked mood does to the plan (the NSFW flag note is the mood's title). */
 export function DayMoodHints({
   dayMood,
   intimateMix,
+  short = false,
 }: {
   dayMood: DayMoodSetting;
   intimateMix: DayIntimateMix;
   intimateEnabled?: boolean;
+  /** The Short's own picker (Day, desk and phone): says Intimate applies to every moment. */
+  short?: boolean;
 }) {
   const mood = normalizeDayMood(dayMood);
   const mix = intimateMix;
@@ -110,6 +120,15 @@ export function DayMoodHints({
       {hint ? (
         <p className="type-caption text-[var(--text-muted)]" data-testid="day-mood-hint">
           {hint}
+        </p>
+      ) : null}
+      {/* Intimate itself; Intimate · Playful (`'raunchy'`) shows no note. */}
+      {short && mood === 'intimate' ? (
+        <p
+          className="type-caption text-[var(--text-muted)]"
+          data-testid="short-intimate-every-moment"
+        >
+          {SHORT_INTIMATE_EVERY_MOMENT_NOTE}
         </p>
       ) : null}
     </>

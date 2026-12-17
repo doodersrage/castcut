@@ -46,3 +46,14 @@ export function faceFinishAwaitsChecks(
   if (!gate || gate.checksOff) return false;
   return gate.settledTakes[slotId] !== take;
 }
+
+/** Why Face finish leaves an empty-place shot alone: there is nobody's face to finish. */
+export const FACE_FINISH_NO_ONE = 'no one in this shot';
+
+/**
+ * Face finish skips a shot of the empty place (its slot's `placeOnly`), on the page and on a
+ * server run alike, and says so (run-service-server.ts finishLead, useDayFaceFinish).
+ */
+export function faceFinishSkipsPlace(slot: { placeOnly?: boolean } | null | undefined): boolean {
+  return slot?.placeOnly === true;
+}
