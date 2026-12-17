@@ -986,8 +986,9 @@ export function withH3VoiceAnchor(
     /**
      * Or, with no clip, a ComfyUI input audio of her voice alone (a voice from the player's own
      * recording): <Audio 1>. Live (2026-10-30, the same two clips): pitch 232 / 186 Hz against
-     * 235 / 188 with the clip; the user: "Sounds just like her". The prompt written here lets the
-     * recording's own words through in a Make longer part (#443): see {@link withH3PartVoiceLine}.
+     * 235 / 188 with the clip; the user: "Sounds just like her". A
+     * Make longer part can say the recording's own words (#443), in this prompt and in
+     * {@link withH3PartVoiceLine}'s.
      */
     voiceAudio?: string;
     /** Or the voice clip's sound alone, as <Audio 1>: never its picture (withH3VoiceLine). */
@@ -1094,10 +1095,11 @@ export function withH3VoiceAnchor(
  * A one-speaker Make longer part in a voice that is only a sample (a voice from the player's own
  * recording): {@link withH3VoiceAnchor}'s graph, with the first clip's form of prompt
  * ({@link h3VoiceLinePrompt}) — the line on the timeline, the recording a timbre reference only.
- * Live (#443, 2026-12-17, two made-up recordings): 4 of 4 parts spoke the recording before the line
- * in the anchor's own prompt; 0 of 12 first clips did in this form, the same samples sent the same
- * way. Anything else (a voice clip, a reading of the line, a line made only of sounds) keeps the
- * anchor's prompt, as does a part whose line isn't found (said in the log).
+ * This does not stop a part saying the recording's words. Live (#443, 2026-12-17, two made-up
+ * recordings): 5 of 8 parts said them in this form, 4 of 4 in the anchor's own prompt, too few to
+ * show a difference; 0 of 12 first clips did. The cause in a part is not known yet. Anything else
+ * (a voice clip, a reading of the line, a line made only of sounds) keeps the anchor's prompt, as
+ * does a part whose line isn't found (said in the log).
  */
 export function withH3PartVoiceLine(
   source: Workflow,

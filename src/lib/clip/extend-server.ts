@@ -1654,7 +1654,7 @@ export type ClipExtendInput = {
   voiceClipWords?: string;
   /**
    * Or, with no clip (a voice from the player's recording), its sample alone (ComfyUI input): its
-   * parts get the first clip's form of prompt, or they said the recording's words (#443).
+   * parts get the first clip's form of prompt. They can still say the recording's words (#443).
    */
   voiceSample?: string;
   /** A spoken line per beat (same order; empty = no line). LTX parts only — WAN cannot lip-sync. */
