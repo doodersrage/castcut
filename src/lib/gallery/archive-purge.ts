@@ -31,6 +31,8 @@ export type PendingArchivePurge = {
   jobId: string;
   purgeIds: string[];
   keptCount: number;
+  /** Of those, the ones the adult check holds (said apart from the keepers). */
+  heldCount?: number;
   downloadName: string;
   startedAt: number;
 };
@@ -48,6 +50,11 @@ type ArchiveJobStatusResponse = {
   message: string;
   error?: string | null;
   downloadName?: string;
+  /** The takes whose every picture is in the ZIP. Missing: none may be removed. */
+  purgeIds?: string[];
+  /** Not (all) in the ZIP, so they stay: which, and how many and why. */
+  leftOutIds?: string[];
+  leftOutMessage?: string;
 };
 
 export function readPendingArchivePurge(): PendingArchivePurge | null {
@@ -91,6 +98,16 @@ export function clearPendingArchivePurge(): void {
     return;
   }
   sessionStorage.removeItem(PENDING_ARCHIVE_PURGE_KEY);
+}
+
+/** What a route's error answer says, not its JSON. */
+function errorText(body: string): string {
+  try {
+    const { error } = JSON.parse(body) as { error?: unknown };
+    return typeof error === 'string' && error ? error : body;
+  } catch {
+    return body;
+  }
 }
 
 async function pollArchiveJob(
@@ -209,8 +226,12 @@ async function downloadArchiveZip(jobId: string, _downloadName: string): Promise
 
 async function finishDownloadAndPurge(input: {
   jobId: string;
-  purgeIds: string[];
+  /** The page's own list. Of these, only what `ready` says is all in the ZIP is removed. */
+  listedIds: string[];
+  ready: ArchiveJobStatusResponse;
+  /** Takes the page didn't send: its keepers, and the ones the adult check holds. */
   keptCount: number;
+  heldCount: number;
   downloadName: string;
   imageCount: number;
   removeEntries: (ids: string[]) => void;
@@ -220,12 +241,22 @@ async function finishDownloadAndPurge(input: {
   /** When true, skip the browser download (ZIP already saved). */
   skipDownload?: boolean;
 }): Promise<ArchiveThenPurgeResult> {
+  const whole = new Set(input.ready.purgeIds ?? []);
+  const leftOut = new Set(input.ready.leftOutIds ?? []);
+  const purgeIds = input.listedIds.filter(id => whole.has(id));
+  const unconfirmed = input.listedIds.filter(id => !whole.has(id) && !leftOut.has(id)).length;
+  const keepers = input.keptCount - input.heldCount;
+  // One the server left out may not be on the list (resumed from the server's own, already trimmed).
+  const listed = new Set(input.listedIds);
+  const unlisted = [...leftOut].filter(id => !listed.has(id)).length;
+  const kept = input.keptCount + input.listedIds.length - purgeIds.length + unlisted;
+
   if (!input.skipDownload) {
     const download = input.downloadArchive ?? downloadArchiveZip;
     input.onProgress?.({
       phase: 'downloading',
-      processed: input.purgeIds.length,
-      total: input.purgeIds.length,
+      processed: purgeIds.length,
+      total: purgeIds.length,
       progress: 1,
       message: input.resumed ? 'Resuming — downloading ZIP…' : 'Downloading ZIP…',
     });
@@ -234,12 +265,14 @@ async function finishDownloadAndPurge(input: {
 
   input.onProgress?.({
     phase: 'purge',
-    processed: input.purgeIds.length,
-    total: input.purgeIds.length,
+    processed: purgeIds.length,
+    total: purgeIds.length,
     progress: 1,
-    message: `Purging ${input.purgeIds.length}…`,
+    message: `Purging ${purgeIds.length}…`,
   });
-  input.removeEntries(input.purgeIds);
+  if (purgeIds.length > 0) {
+    input.removeEntries(purgeIds);
+  }
   clearPendingArchivePurge();
   try {
     await fetch(`/api/gallery/archive/${encodeURIComponent(input.jobId)}/complete`, {
@@ -253,12 +286,24 @@ async function finishDownloadAndPurge(input: {
   const prefix = input.resumed ? 'Resumed archive: ' : '';
   const downloadNote = input.skipDownload ? ' (download skipped)' : '';
   return {
-    archived: input.purgeIds.length,
-    purged: input.purgeIds.length,
-    kept: input.keptCount,
+    archived: purgeIds.length,
+    purged: purgeIds.length,
+    kept,
     skipped: false,
     zipCount: 1,
-    message: `${prefix}Archived ${input.purgeIds.length} (${input.imageCount} image${input.imageCount === 1 ? '' : 's'} in 1 ZIP)${downloadNote} then purged ${input.purgeIds.length}; ${input.keptCount} kept (favorites, ratings, plates).`,
+    message: [
+      `${prefix}Archived ${purgeIds.length} (${input.imageCount} image${input.imageCount === 1 ? '' : 's'} in 1 ZIP)${downloadNote} then purged ${purgeIds.length}; ${kept} kept.`,
+      keepers > 0
+        ? `${keepers} kept: favorites, rated takes, Cast look plates or renders in use.`
+        : '',
+      input.heldCount > 0 ? adultHeldLeftOutMessage(input.heldCount) : '',
+      input.ready.leftOutMessage ?? '',
+      unconfirmed > 0
+        ? `${unconfirmed} kept: the server didn’t confirm ${unconfirmed === 1 ? 'it is' : 'they are'} all in the ZIP.`
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' '),
   };
 }
 
@@ -363,8 +408,10 @@ export async function resumePendingArchivePurge(options: {
     }
     return await finishDownloadAndPurge({
       jobId: pending.jobId,
-      purgeIds,
+      listedIds: purgeIds,
+      ready,
       keptCount: pending.keptCount,
+      heldCount: pending.heldCount ?? 0,
       downloadName: ready.downloadName || pending.downloadName,
       imageCount: ready.imageCount,
       removeEntries: options.removeEntries,
@@ -481,7 +528,7 @@ export async function archiveThenPurgeGalleryEntries(
       });
       if (!response.ok) {
         const text = await response.text().catch(() => '');
-        throw new Error(text || `Archive start HTTP ${response.status}`);
+        throw new Error(errorText(text) || `Archive start HTTP ${response.status}`);
       }
       return (await response.json()) as { jobId: string };
     });
@@ -491,6 +538,7 @@ export async function archiveThenPurgeGalleryEntries(
     jobId,
     purgeIds: purgeable.map(entry => entry.id),
     keptCount: kept.length,
+    ...(held.length > 0 ? { heldCount: held.length } : {}),
     downloadName,
     startedAt: Date.now(),
   });
@@ -509,25 +557,29 @@ export async function archiveThenPurgeGalleryEntries(
         kept: kept.length,
         skipped: true,
         zipCount: 0,
-        message: expectsImages
-          ? 'Archive failed (no images in ZIP) — nothing was deleted.'
-          : 'Archive failed — nothing was deleted.',
+        message: [
+          expectsImages
+            ? 'Archive failed (no images in ZIP) — nothing was deleted.'
+            : 'Archive failed — nothing was deleted.',
+          ready.leftOutMessage ?? '',
+        ]
+          .filter(Boolean)
+          .join(' '),
       };
     }
 
-    const done = await finishDownloadAndPurge({
+    return await finishDownloadAndPurge({
       jobId,
-      purgeIds: purgeable.map(entry => entry.id),
+      listedIds: purgeable.map(entry => entry.id),
+      ready,
       keptCount: kept.length,
+      heldCount: held.length,
       downloadName: ready.downloadName || downloadName,
       imageCount: ready.imageCount,
       removeEntries: options.removeEntries,
       onProgress: options.onProgress,
       downloadArchive: options.downloadArchive,
     });
-    return held.length > 0
-      ? { ...done, message: `${done.message} ${adultHeldLeftOutMessage(held.length)}` }
-      : done;
   } catch (error) {
     // Leave pending in sessionStorage so a remount can resume after refresh.
     throw error;

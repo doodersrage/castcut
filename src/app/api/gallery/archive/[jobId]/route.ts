@@ -50,6 +50,16 @@ export async function GET(request: Request, context: RouteContext) {
     message: job.message,
     error: job.error ?? null,
     downloadName: job.downloadName,
+    // Once the ZIP is made: the takes that are all in it (the page removes no others), and the ones
+    // that aren't, with how many and why.
+    ...(job.status === 'ready' || job.status === 'downloaded'
+      ? {
+          ...(job.purgeChecked ? { purgeIds: job.purgeEntryIds ?? [] } : {}),
+          ...(job.leftOut
+            ? { leftOutIds: job.leftOut.ids, leftOutMessage: job.leftOut.message }
+            : {}),
+        }
+      : {}),
   });
 }
 

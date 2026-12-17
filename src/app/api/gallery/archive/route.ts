@@ -32,6 +32,14 @@ function resolveArchiveOwnerId(request: Request): string | null {
   return user.id;
 }
 
+/** Takes with no job id: they can't go in the ZIP, so they stay. */
+function noJobIdMessage(count: number): string {
+  if (count <= 0) return '';
+  return count === 1
+    ? '1 take kept in the Gallery: the app has no record of the job that made it, so it can’t go in the ZIP.'
+    : `${count} takes kept in the Gallery: the app has no record of the jobs that made them, so they can’t go in the ZIP.`;
+}
+
 export async function POST(request: Request) {
   const ownerId = resolveArchiveOwnerId(request);
   if (!ownerId) {
@@ -54,6 +62,7 @@ export async function POST(request: Request) {
   }
 
   const normalized: GalleryArchiveEntryDescriptor[] = [];
+  const noJobId: string[] = [];
   for (const raw of entries) {
     if (!raw || typeof raw !== 'object') {
       continue;
@@ -61,6 +70,7 @@ export async function POST(request: Request) {
     const id = typeof raw.id === 'string' ? raw.id.trim() : '';
     const promptId = typeof raw.promptId === 'string' ? raw.promptId.trim() : '';
     if (!id || !promptId) {
+      if (id) noJobId.push(id);
       continue;
     }
     normalized.push({
@@ -103,8 +113,9 @@ export async function POST(request: Request) {
     .map(entry => ({ entryId: entry.id, promptId: entry.promptId }));
   const legacyFilms = adultLegacyFilmCount(heldIndex, leftOutRefs);
   const leftOutMessage = [
-    adultHeldLeftOutMessage(leftOut),
+    leftOut > 0 ? adultHeldLeftOutMessage(leftOut) : '',
     adultLegacyFilmNote(heldIndex, leftOutRefs),
+    noJobIdMessage(noJobId.length),
   ]
     .filter(Boolean)
     .join(' ');
@@ -116,7 +127,7 @@ export async function POST(request: Request) {
           adultHeldLeftOut: leftOut,
           ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
         })
-      : apiError('No valid entries to archive.', 400);
+      : apiError(leftOutMessage || 'No valid entries to archive.', 400);
   }
 
   cleanupStaleGalleryArchiveJobs();
@@ -125,6 +136,10 @@ export async function POST(request: Request) {
     total: normalized.length,
     downloadName: body.downloadName,
     purgeEntryIds: normalized.map(entry => entry.id),
+    leftOut: {
+      ids: [...leftOutRefs.map(ref => ref.entryId), ...noJobId],
+      message: leftOutMessage,
+    },
     // Kept so its download is checked again (a take withheld since holds the ZIP).
     adultRefs: {
       entries: normalized.map(entry => ({
@@ -142,13 +157,9 @@ export async function POST(request: Request) {
     jobId: job.id,
     status: job.status,
     total: job.total,
-    ...(leftOut > 0
-      ? {
-          adultHeldLeftOut: leftOut,
-          message: leftOutMessage,
-          ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
-        }
-      : {}),
+    ...(leftOut > 0 ? { adultHeldLeftOut: leftOut } : {}),
+    ...(leftOutMessage ? { message: leftOutMessage } : {}),
+    ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
   });
 }
 

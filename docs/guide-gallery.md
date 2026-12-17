@@ -50,6 +50,11 @@ Clean-ups that remove many files at once (the Gallery's size limit, **Purge rest
 purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates and
 the film's pictures, but not every place listed here.
 
+**Archive & purge** removes a take only when all its pictures are in the ZIP. A take stays in the
+Gallery when a picture couldn't be read, when the server keeps a picture the Gallery entry doesn't
+list, when it has pictures but didn't finish, or when the app has no record of the job that made
+it. The message at the end says how many were kept and why.
+
 ### What it can't see yet
 
 - **Rooms, Location pictures and most dressed plates.** These are copied into ComfyUI under a new

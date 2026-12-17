@@ -93,6 +93,7 @@ describe('archiveThenPurgeGalleryEntries (server job client)', () => {
           total: 2,
           imageCount: 2,
           message: 'Ready',
+          purgeIds: ['a', 'b', 'fav'],
           downloadName: 'test-archive',
         }),
         downloadArchive: downloaded,
@@ -104,6 +105,58 @@ describe('archiveThenPurgeGalleryEntries (server job client)', () => {
     assert.equal(downloaded.mock.callCount(), 1);
     assert.equal(removeEntries.mock.callCount(), 1);
     assert.deepEqual(removeEntries.mock.calls[0]?.arguments[0], ['a', 'b']);
+  });
+
+  const readyJob = (over: { purgeIds?: string[]; leftOutIds?: string[]; leftOutMessage?: string }) => ({
+    jobId: 'job2',
+    status: 'ready',
+    phase: 'ready',
+    progress: 1,
+    processed: 2,
+    total: 2,
+    imageCount: 2,
+    message: 'Ready',
+    ...over,
+  });
+
+  async function purgeWith(over: Parameters<typeof readyJob>[0]) {
+    const removed: string[] = [];
+    const result = await archiveThenPurgeGalleryEntries([entry('a'), entry('b'), entry('fav', true)], {
+      removeEntries: ids => void removed.push(...ids),
+      characters: [],
+      startArchive: async () => ({ jobId: 'job2' }),
+      pollArchive: async () => readyJob(over),
+      downloadArchive: async () => undefined,
+    });
+    return { removed, result };
+  }
+
+  it('keeps what the server left out, and says how many and why', async () => {
+    const { removed, result } = await purgeWith({
+      purgeIds: ['a'],
+      leftOutIds: ['b'],
+      leftOutMessage: '1 take kept in the Gallery: a reason.',
+    });
+    assert.deepEqual(removed, ['a']);
+    assert.equal(result.purged, 1);
+    assert.equal(result.kept, 2);
+    assert.match(
+      result.message,
+      /then purged 1; 2 kept\. 1 kept: favorites, rated takes, Cast look plates or renders in use\. 1 take kept in the Gallery: a reason\.$/
+    );
+  });
+
+  it('removes only ids in both lists', async () => {
+    const { removed, result } = await purgeWith({ purgeIds: ['b', 'fav', 'other'] });
+    assert.deepEqual(removed, ['b']);
+    assert.match(result.message, /1 kept: the server didn’t confirm it is all in the ZIP\.$/);
+  });
+
+  it('removes nothing when the server doesn’t say what is in the ZIP', async () => {
+    const { removed, result } = await purgeWith({});
+    assert.deepEqual(removed, []);
+    assert.equal(result.purged, 0);
+    assert.match(result.message, /2 kept: the server didn’t confirm they are all in the ZIP\.$/);
   });
 
   it('does not purge when the archive job errors', async () => {
@@ -182,6 +235,7 @@ describe('archiveThenPurgeGalleryEntries (server job client)', () => {
         total: 2,
         imageCount: 2,
         message: 'Downloaded',
+        purgeIds: ['a', 'b'],
         downloadName: 'resume-archive',
       }),
       downloadArchive: downloaded,
