@@ -3970,14 +3970,7 @@ html[data-theme='light'] {
     }
   }
 
-  /* Line 6: delete or lose work. A small text action in red (the card action's shape). */
-  .ui-btn-ghost.ui-danger-action {
-    color: var(--tint-danger-text);
-  }
-  .ui-btn-ghost.ui-danger-action:hover:not(:disabled):not([aria-disabled='true']) {
-    color: var(--tint-danger-text);
-    background: var(--tint-danger-bg);
-  }
+  /* Line 6 (red danger action) and line 9 (greyed hover) are outside this layer: see below. */
 
   /* Line 7: toggle or filter chip, its size its own (className is layout only). */
   .ui-toggle-chip {
@@ -4145,28 +4138,6 @@ html[data-theme='light'] {
     cursor: not-allowed;
     opacity: 0.45;
   }
-  .ui-btn-primary.ui-clickable[aria-disabled='true']:hover {
-    background: var(--accent);
-    box-shadow: var(--shadow-btn);
-  }
-  .ui-btn-secondary.ui-clickable[aria-disabled='true']:hover {
-    border-color: var(--border-default);
-    background: var(--bg-subtle);
-  }
-  .ui-btn-ghost.ui-clickable[aria-disabled='true']:hover {
-    background: transparent;
-    color: var(--accent-text);
-  }
-  .ui-btn-ghost.ui-danger-action[aria-disabled='true']:hover {
-    color: var(--tint-danger-text);
-  }
-  .ui-text-link.ui-clickable[aria-disabled='true']:hover {
-    color: var(--accent-text);
-  }
-  .ui-btn-chip.ui-clickable[aria-disabled='true']:hover {
-    border-color: var(--border-subtle);
-    color: var(--text-muted);
-  }
   .ui-reason {
     position: relative;
     display: inline-flex;
@@ -4195,4 +4166,48 @@ html[data-theme='light'] {
     box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.45);
     pointer-events: none;
   }
+}
+
+/* Clickables line 6 and line 9 colours, unlayered on purpose: the button looks (.ui-btn-ghost and
+   friends, above) are unlayered, and an unlayered rule beats any rule in a layer whatever its
+   specificity. Inside @layer components these lost: DangerAction showed the ghost's blue, and a
+   greyed control took the normal hover. */
+
+/* Line 6: delete or lose work. A small text action in red (the card action's shape). */
+.ui-btn-ghost.ui-danger-action {
+  color: var(--tint-danger-text);
+}
+.ui-btn-ghost.ui-danger-action:hover:not(:disabled):not([aria-disabled='true']) {
+  color: var(--tint-danger-text);
+  background: var(--tint-danger-bg);
+}
+
+/* Line 9: a greyed control keeps its look on hover. */
+.ui-btn-primary.ui-clickable[aria-disabled='true']:hover {
+  background: var(--accent);
+  box-shadow: var(--shadow-btn);
+}
+.ui-btn-secondary.ui-clickable[aria-disabled='true']:hover {
+  border-color: var(--border-default);
+  background: var(--bg-subtle);
+}
+.ui-btn-ghost.ui-clickable[aria-disabled='true']:hover {
+  background: transparent;
+  color: var(--accent-text);
+}
+.ui-btn-ghost.ui-danger-action[aria-disabled='true']:hover {
+  color: var(--tint-danger-text);
+}
+.ui-text-link.ui-clickable[aria-disabled='true']:hover {
+  color: var(--accent-text);
+}
+.ui-btn-chip.ui-clickable[aria-disabled='true']:not([data-active='true']):hover {
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+}
+/* A greyed chip that is on (data-active) keeps its on colours, as at rest. */
+.ui-btn-chip.ui-clickable[aria-disabled='true'][data-active='true']:hover {
+  border-color: var(--accent-border);
+  background-color: var(--accent-muted);
+  color: var(--accent-text);
 }

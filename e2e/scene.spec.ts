@@ -171,6 +171,16 @@ function sceneWithTakes() {
 }
 
 /** Scripts and Locations have their own page on the desk (/script, 2026-11-08). */
+/**
+ * No writer job left on the shared server for this Cast: the sheet's "the Cast's latest not yet
+ * kept" asks get none (`?castId=`). Its own job (started, polled by `?id=`) still goes through.
+ */
+async function noLeftoverWriterJob(page: Page): Promise<void> {
+  await page.route(/\/api\/script-episode\/writer\?castId=/, route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { job: null } }) : route.fallback()
+  );
+}
+
 async function openScriptPage(page: Page, query = `character=${CAST}`): Promise<void> {
   await gotoStable(page, `/script?${query}`);
   await dismissBlockingOverlays(page);
@@ -1791,6 +1801,9 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   });
   // The LLM's shot plan fails (asked on the server, autopilot-job-server.ts): the rules draft it.
   await routeScriptShots(page, route => route.fulfill({ status: 502, json: { error: 'down' } }));
+  // A fresh writer: an earlier test's writer job for this Cast (not kept) would open in the sheet,
+  // and "Write a new outline" now asks before it loses that job's written scenes (#399).
+  await noLeftoverWriterJob(page);
   await openScriptPage(page);
   await page.getByTestId('script-write-episode').click({ timeout: 60_000 });
   const sheet = page.getByTestId('episode-writer');
@@ -1911,6 +1924,9 @@ test('the autopilot ticked before writing: the server hands on when written, the
   });
   // The LLM's shot plan fails (asked on the server, autopilot-job-server.ts): the rules draft it.
   await routeScriptShots(page, route => route.fulfill({ status: 502, json: { error: 'down' } }));
+  // A fresh writer: an earlier test's writer job for this Cast (not kept) would open in the sheet,
+  // and "Write a new outline" now asks before it loses that job's written scenes (#399).
+  await noLeftoverWriterJob(page);
   await openScriptPage(page);
   await page.getByTestId('script-write-episode').click({ timeout: 60_000 });
   const sheet = page.getByTestId('episode-writer');

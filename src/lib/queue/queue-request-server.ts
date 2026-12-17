@@ -55,7 +55,7 @@ export async function buildServerQueueRequest(
   config: ServerQueueConfig,
   ctx: ServerQueueContext,
   sport?: AthleticSport | null
-): Promise<ComfyUiQueueRequest> {
+): Promise<ComfyUiQueueRequest & { vramDowngraded?: boolean }> {
   const { settings } = ctx;
   const shared = settings.shared;
   const effectiveTool = options?.queueTool ?? config.tool;
@@ -178,5 +178,8 @@ export async function buildServerQueueRequest(
     params,
     front: true,
     comfy: runtime,
+    // The VRAM guard lowered Max to Final: said on the take (dress-plate-server.ts), as the page
+    // says it.
+    ...(vramGuard.downgraded ? { vramDowngraded: true } : {}),
   };
 }
