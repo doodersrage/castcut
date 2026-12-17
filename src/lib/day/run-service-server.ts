@@ -15,6 +15,9 @@ import { fetchComfyObjectInfoPayload } from '@/lib/comfyui/object-info';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
 import { requeueLostJob, watchedPromptStatus } from '@/lib/server/run-watcher-server';
 import { getStudioDb } from '@/lib/sqlite/studio-db';
+import { readGalleryPromptByPromptId } from '@/lib/sqlite/gallery';
+import { isServerStorageEnabled } from '@/lib/storage/server-storage';
+import { serverStillWords, stillWordsMissedNote } from './run-still-words-server';
 import { claimRunLease, releaseRunLease } from '@/lib/sqlite/scene-run-leases';
 import { readRunBundle } from '@/lib/sqlite/scene-run-bundles';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
@@ -506,8 +509,16 @@ async function renderOnServer(
         };
       },
       // Make the short's clips: a kept take animated on the server (run-animate-server.ts).
-      animate: ({ sceneId, state: now, options }) =>
-        runServerAnimate(
+      animate: async ({ sceneId, state: now, options }) => {
+        // The still's words: the run's own record of its takes, else the server's Gallery (a
+        // kept take made by hand), as the page reads its Gallery (settings-parity A6b).
+        const words = serverStillWords({
+          owner: ownerOfRunScope(scope),
+          takePrompts: now.takePrompts,
+          storageEnabled: isServerStorageEnabled,
+          read: readGalleryPromptByPromptId,
+        });
+        const result = await runServerAnimate(
           bundle,
           now,
           sceneId,
@@ -526,10 +537,13 @@ async function renderOnServer(
               save: plate => void plates.set(plate.key, plate),
             },
           },
-          id => now.takePrompts?.[id],
+          words.prompt,
           options,
           now.deliveries?.byLine
-        ),
+        );
+        const missed = words.missed();
+        return missed ? { ...result, stillWordsNote: stillWordsMissedNote(missed) } : result;
+      },
       // How each line is said, written before the first take (run-deliveries-server.ts).
       prepareDeliveries: (runBundle, run) =>
         prepareRunDeliveries(runDeliveryAsks(runBundle, run), runLlmOptions(runBundle)),
