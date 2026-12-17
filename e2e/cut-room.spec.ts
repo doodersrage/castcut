@@ -1353,10 +1353,17 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   });
   await expect(status).toContainText(/stored here|already here|kept in the cut itself/);
   await expect(status).toContainText('opens when Rae is picked on Short');
+  // No Cast was picked here: its lead is now (Cut has no Cast menu to pick her from — V5).
+  await expect(status).toContainText('Rae is the Cast here now');
+  await expect(status).not.toContainText('as the Cast to see it');
   // A server with file storage keeps the takes' pictures; one without (CI: no data folder) keeps
   // them in the imported cut version only — Scenes don't hold inline pictures — and says so.
   const stored = !/couldn’t be stored on this server/.test((await status.textContent()) ?? '');
   if (stored) {
+    // Already on this page, without a reload: the short is what the cut plays.
+    await expect(elsewhere.getByTestId('cut-scenes-script')).toContainText('Rae’s short', {
+      timeout: 30_000,
+    });
     // Its lead picked: Cut plays the short's kept shot from this machine's copy of the take.
     await gotoStable(elsewhere, `/cut?from=scenes&character=${CAST}&script=${SCRIPT}`);
     await dismissBlockingOverlays(elsewhere);
