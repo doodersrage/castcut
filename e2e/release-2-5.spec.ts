@@ -301,3 +301,65 @@ test('Make it 30 s: a job still running when the page was left is picked up agai
     { timeout: 30_000 }
   );
 });
+
+test('Make it 30 s: a last frame that couldn’t be looked at is said (#417)', async ({ page }) => {
+  const unread =
+    'The clip’s last frame couldn’t be looked at (the LLM is off), so the added parts were made as for one person, and anything held in it may not stay in hand.';
+  let polls = 0;
+  await page.route('**/api/clip/extend**', async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          body.plan === true
+            ? {
+                plan: {
+                  total: 2,
+                  partSec: 4.3,
+                  engine: 'ltx',
+                  shotUnread: unread,
+                  beats: ['She sets the mug down.', 'She heads for the door.'],
+                },
+              }
+            : { job: { id: 'job-417', status: 'running', done: 0, total: 2 } }
+        ),
+      });
+    }
+    polls += 1;
+    const done = polls >= 2;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        job: {
+          id: 'job-417',
+          status: done ? 'completed' : 'running',
+          done: done ? 2 : 1,
+          total: 2,
+          ...(done ? { url: '/e2e-extended.mp4', seconds: 14, shotUnread: unread } : {}),
+        },
+      }),
+    });
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: { day: finishedDay() },
+  });
+  await gotoStable(page, '/day');
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('day-progress-menu-morning').first().click();
+  await page.getByTestId('day-progress-extend-morning').click();
+  await expect(page.getByTestId('day-extend-sheet')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('day-extend-sheet-write').click();
+  await expect(page.getByTestId('day-extend-sheet-beat-1')).toHaveValue('She heads for the door.');
+  await page.getByTestId('day-extend-sheet-start').click();
+  await expect(page.getByTestId('day-progress-extend-note-morning')).toContainText('Done', {
+    timeout: 30_000,
+  });
+  // Said as a warning, whatever page started it.
+  await expect(page.getByText(unread).first()).toBeVisible({ timeout: 10_000 });
+});

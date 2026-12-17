@@ -6,6 +6,7 @@
  * patches are kept in the server store (sqlite/scene-run-patches.ts); the page applies them.
  */
 import { runCheckLlmOptions, runCheckLlmRefusal } from './run-check-llm-server';
+import { FACE_FINISH_NO_ONE, faceFinishSkipsPlace } from './finish-order';
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
 import { withNamedRunJobs } from '@/lib/server/run-utility-jobs';
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
@@ -580,7 +581,11 @@ async function renderOnServer(
       },
       // Face finish (the run's settings have it on): the lead's face against the Cast's crop.
       finishLead: async ({ imageUrl, report }) => {
-        if (report.toolSettings.faceFinish !== true || report.slot.placeOnly) return null;
+        if (report.toolSettings.faceFinish !== true) return null;
+        // The empty place: nobody's face to finish — said, as the page says it.
+        if (faceFinishSkipsPlace(report.slot)) {
+          return { note: `Face finish skipped — ${FACE_FINISH_NO_ONE}` };
+        }
         const mood = normalizeDayMood(report.toolSettings.dayMood);
         const companionsPossible =
           report.toolSettings.allowCompanions === true ||
