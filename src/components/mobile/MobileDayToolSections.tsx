@@ -22,7 +22,6 @@ import PlateStanceNudge from '@/components/character/PlateStanceNudge';
 import { continueDayAsStoryHref } from '@/lib/day/story-seed';
 import type { KeyedShot } from '@/lib/film/cut-plan';
 import CutProblemsDialog from '@/components/CutProblemsDialog';
-import Link from 'next/link';
 import { useShortDialogue } from '@/components/day-planner/useShortDialogue';
 import ShortMomentScene, {
   ShortClipFailedBadge,
@@ -56,7 +55,8 @@ import DayStatusStrip from '@/components/day-planner/DayStatusStrip';
 import PlaySoftAdvanceBanner from '@/components/PlaySoftAdvanceBanner';
 import SharedToolControls from '@/components/SharedToolControls';
 import ActionMenu, { ACTION_MENU_ITEM_CLASS } from '@/components/ui/ActionMenu';
-import { Button, ButtonLink } from '@/components/ui/Button';
+import { Choice, MainButton, NavLink, StepButton, StepOrMain } from '@/components/ui/clickables';
+import { animateAllReason, quickStillsReason } from '@/lib/day/short-action-reasons';
 import DayIdeaRow from '@/components/day-planner/DayIdeaRow';
 import ShortSetupLine, { useShortSetupDisclosure } from '@/components/day-planner/ShortSetupLine';
 import { shortHasMoments, shortSetupSummary } from '@/lib/day/short-setup';
@@ -67,7 +67,7 @@ import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import type { FixAreaTarget } from '@/lib/edit/fix-area-client';
 import type { ImageLightboxSlideChrome } from '@/components/ui/image-lightbox/types';
 import SideSheet from '@/components/ui/SideSheet';
-import { CollapsibleSection, SegmentedControl } from '@/components/ui/ToolPageShell';
+import { CollapsibleSection } from '@/components/ui/ToolPageShell';
 import ClothingPicker from '@/components/wardrobe/ClothingPickerLazy';
 import { usePlaySoftAdvance } from '@/hooks/usePlaySoftAdvance';
 import { useDayQualityPreset } from '@/hooks/day-planner/useDayQualityPreset';
@@ -463,7 +463,6 @@ export default function MobileDayToolSections(vm: ViewModel) {
     clips: completedClipCount,
     canAnimate: canAnimateAll && !animateFilesMissing && !renderOffline,
   });
-  const solid = (action: typeof mainAction) => (mainAction === action ? 'primary' : 'secondary');
   const batchPlan = useDayPlannerBatchPlan({ slots, stills, model: shared.model });
   const cutReadiness = useDayCutReadiness({
     slots,
@@ -678,7 +677,10 @@ export default function MobileDayToolSections(vm: ViewModel) {
       />
       <CutProblemsDialog
         problems={cutProblems}
-        onResolve={action => void resolveCutProblems(action)}
+        // Day's own cut never offers "Use the still" (offerUseStill is Cut's).
+        onResolve={action =>
+          void resolveCutProblems(action === 'use-still' ? 'cut-anyway' : action)
+        }
       />
       <div className="space-y-1">
         <div className="flex items-start justify-between gap-2">
@@ -749,70 +751,69 @@ export default function MobileDayToolSections(vm: ViewModel) {
           </p>
           <div className="mt-3 grid gap-2">
             {filmNeedsCast ? (
-              <Button
-                variant={solid('first-cut')}
-                className="w-full justify-center"
-                disabled={busy || assemblingFilm}
+              <StepOrMain
+                main={mainAction === 'first-cut'}
+                className="w-full"
+                busy={busy || assemblingFilm}
                 onClick={saveFilmToCast}
-                data-testid="day-save-film-cast"
+                testId="day-save-film-cast"
               >
                 Save film to Cast
-              </Button>
+              </StepOrMain>
             ) : null}
             {filmNeedsCast && !character ? (
-              <Link
-                href="/m"
-                className="ui-btn-secondary w-full justify-center text-center text-sm"
-                data-testid="day-pick-cast"
-              >
+              <NavLink href="/m" className="justify-self-center" testId="day-pick-cast">
                 Pick Cast character
-              </Link>
+              </NavLink>
             ) : null}
             {character && !filmNeedsCast ? (
-              <Link
-                href={watchCastHref}
-                className={`ui-btn-${solid('first-cut')} w-full justify-center text-center text-sm`}
-                data-testid="day-first-cut-watch"
-              >
-                Watch on Cast
-              </Link>
+              mainAction === 'first-cut' ? (
+                <MainButton href={watchCastHref} className="w-full" testId="day-first-cut-watch">
+                  Watch on Cast
+                </MainButton>
+              ) : (
+                <NavLink
+                  href={watchCastHref}
+                  className="justify-self-center"
+                  testId="day-first-cut-watch"
+                >
+                  Watch on Cast
+                </NavLink>
+              )
             ) : null}
             {character && !filmNeedsCast ? (
-              <Link
+              <NavLink
                 href={galleryFilmHref}
-                className="ui-btn-secondary w-full justify-center text-center text-sm"
-                data-testid="day-first-cut-gallery"
+                className="justify-self-center"
+                testId="day-first-cut-gallery"
               >
                 Open in Gallery
-              </Link>
+              </NavLink>
             ) : null}
-            <Button
-              variant="secondary"
-              className="w-full justify-center"
-              data-testid="day-first-cut-share"
+            <StepButton
+              className="w-full"
+              testId="day-first-cut-share"
               onClick={() => void shareLastCut()}
             >
               Share cut
-            </Button>
-            <Button
-              variant="secondary"
-              className="w-full justify-center"
+            </StepButton>
+            <StepButton
+              className="w-full"
               loading={posterBusy}
               loadingLabel="Saving"
-              data-testid="day-first-cut-poster"
+              testId="day-first-cut-poster"
               onClick={() => void saveFilmPoster()}
             >
               Save poster
-            </Button>
+            </StepButton>
             {character ? (
-              <Button
-                variant="secondary"
-                className="w-full justify-center"
-                data-testid="day-first-cut-remix"
+              <StepButton
+                className="w-full"
+                testId="day-first-cut-remix"
                 onClick={remixSameLookDay}
               >
                 Same look, new short
-              </Button>
+              </StepButton>
             ) : null}
             {character ? (
               <DayRemixMenu
@@ -825,17 +826,17 @@ export default function MobileDayToolSections(vm: ViewModel) {
               />
             ) : null}
             {character ? (
-              <Button
-                variant="secondary"
-                className="w-full justify-center"
-                data-testid="day-first-cut-story"
-                onClick={() => {
+              <NavLink
+                href="/story"
+                className="justify-self-center"
+                testId="day-first-cut-story"
+                go={() => {
                   cancelSoftAdvance();
                   goRoleplay();
                 }}
               >
                 Story unlocked
-              </Button>
+              </NavLink>
             ) : null}
           </div>
         </div>
@@ -862,40 +863,48 @@ export default function MobileDayToolSections(vm: ViewModel) {
             testId="mobile-day-cut-readiness"
           />
           {silentClipSlotIds.length > 0 ? (
-            <Button
+            <StepButton
               size="sm"
-              variant="ghost"
               className="mt-1"
-              disabled={assemblingFilm || Boolean(voicingSlotId)}
-              data-testid="day-cut-add-sound"
+              busy={assemblingFilm || Boolean(voicingSlotId)}
+              testId="day-cut-add-sound"
               title="WAN clips have no sound — give each one LTX-2.5's room sound (and its line, if it has one), picture unchanged"
               onClick={() => void addSoundToSilentClips()}
             >
               {voicingSlotId
                 ? 'Adding sound…'
                 : `Give the ${silentClipSlotIds.length} silent clip${silentClipSlotIds.length === 1 ? '' : 's'} sound`}
-            </Button>
+            </StepButton>
           ) : null}
           <div className="mt-3 grid gap-2">
             {/* Cut is the film's own step: options, preview and the cut live there. */}
-            <ButtonLink
-              href="/m/cut?from=day"
-              variant={solid('open-cut')}
-              className="w-full justify-center"
-              data-testid="day-cut-coach-cut"
-            >
-              Open Cut →
-            </ButtonLink>
+            {mainAction === 'open-cut' ? (
+              <MainButton href="/m/cut?from=day" className="w-full" testId="day-cut-coach-cut">
+                Open Cut →
+              </MainButton>
+            ) : (
+              <NavLink
+                href="/m/cut?from=day"
+                className="justify-self-center"
+                testId="day-cut-coach-cut"
+              >
+                Open Cut
+              </NavLink>
+            )}
             {completedShotCount < slotTotal ? (
-              <Button
-                variant="ghost"
-                disabled={busy || queueBlocked}
-                className="w-full justify-center"
-                data-testid="day-cut-coach-queue"
+              <StepButton
+                busy={busy}
+                disabledReason={quickStillsReason({
+                  renderOffline,
+                  queueBlockReason: shownQueueBlockReason,
+                  runHere: false,
+                })}
+                className="w-full"
+                testId="day-cut-coach-queue"
                 onClick={() => void queueAll()}
               >
                 Queue rest
-              </Button>
+              </StepButton>
             ) : null}
           </div>
         </div>
@@ -1156,13 +1165,14 @@ export default function MobileDayToolSections(vm: ViewModel) {
         {character?.id ? (
           // One script path (2026-11-06): a script is imported on Scene, where every scene and line is
           // kept — not squeezed onto a Day's eight cards.
-          <Link
-            className="ui-text-link type-caption mt-2 inline-block"
-            href={`/script?character=${encodeURIComponent(character.id)}&script=import`}
-            data-testid="day-script-open"
-          >
-            Import a script… (on Script)
-          </Link>
+          <p className="type-caption mt-2">
+            <NavLink
+              href={`/script?character=${encodeURIComponent(character.id)}&script=import`}
+              testId="day-script-open"
+            >
+              Import a script… (on Script)
+            </NavLink>
+          </p>
         ) : null}
         <DayShortPanel
           short={short}
@@ -1177,19 +1187,26 @@ export default function MobileDayToolSections(vm: ViewModel) {
           }}
         />
         <div className="grid gap-2" data-testid="day-queue-actions">
-          <Button
-            variant={solid('quick-stills')}
-            disabled={busy || queueBlocked || short.runHere}
-            loading={busy}
-            data-testid="day-queue-all"
-            onClick={() => void queueAll()}
-            className="w-full justify-center"
-          >
-            {completedShotCount > 0 ? 'Quick stills for the rest' : 'Quick stills'}
-          </Button>
+          {/* Can't apply: greyed with the reason on tap (clickable rule line 9). */}
+          {
+            <StepOrMain
+              main={mainAction === 'quick-stills'}
+              loading={busy}
+              disabledReason={quickStillsReason({
+                renderOffline,
+                queueBlockReason: shownQueueBlockReason,
+                runHere: short.runHere,
+              })}
+              testId="day-queue-all"
+              onClick={() => void queueAll()}
+              className="w-full"
+            >
+              {completedShotCount > 0 ? 'Quick stills for the rest' : 'Quick stills'}
+            </StepOrMain>
+          }
           {canAnimateAll && animateAllOffersDraft ? (
             <div data-testid="day-animate-all-size">
-              <SegmentedControl
+              <Choice
                 aria-label="Animate all size"
                 value={animateAllDraft ? 'draft' : 'full'}
                 onChange={value => setAnimateAllDraft(value === 'draft')}
@@ -1200,17 +1217,25 @@ export default function MobileDayToolSections(vm: ViewModel) {
               />
             </div>
           ) : null}
-          {canAnimateAll ? (
-            <Button
-              variant={solid('animate-all')}
-              disabled={busy || renderOffline}
-              data-testid="day-animate-all"
+          {/* Never hidden (line 9): with nothing to animate it says why. */}
+          {
+            <StepOrMain
+              main={mainAction === 'animate-all'}
+              busy={busy}
+              disabledReason={animateAllReason({
+                stills: completedShotCount,
+                clips: completedClipCount,
+                firstCut: firstCutCelebrate,
+                assembling: assemblingFilm,
+                renderOffline,
+              })}
+              testId="day-animate-all"
               onClick={() => void animateAllClips()}
-              className="w-full justify-center"
+              className="w-full"
             >
               Animate all
-            </Button>
-          ) : null}
+            </StepOrMain>
+          }
           {slots.some(slot => slot.line?.trim()) ? (
             <DayDubControl
               language={slots.find(slot => slot.lineLanguage)?.lineLanguage}
@@ -1233,36 +1258,38 @@ export default function MobileDayToolSections(vm: ViewModel) {
                 .join(' — ')}
             </p>
           ) : null}
-          <Button
-            variant="secondary"
-            disabled={busy}
-            data-testid="day-suggest"
+          <StepButton
+            busy={busy}
+            testId="day-suggest"
             onClick={() => suggestDayScenes()}
-            className="w-full justify-center"
+            className="w-full"
           >
             Suggest moments
-          </Button>
+          </StepButton>
           {flaggedRetryCount > 0 ? (
-            <Button
-              variant="secondary"
-              disabled={busy || queueBlocked}
-              data-testid="day-retry-flagged"
+            <StepButton
+              busy={busy}
+              disabledReason={
+                renderOffline
+                  ? 'ComfyUI is offline. Retry waits until it’s back.'
+                  : shownQueueBlockReason || null
+              }
+              testId="day-retry-flagged"
               onClick={() => void retryFlagged()}
-              className="w-full justify-center"
+              className="w-full"
             >
               Retry {flaggedRetryCount} flagged
-            </Button>
+            </StepButton>
           ) : null}
           {showDemoEscape ? (
-            <Button
-              variant="ghost"
-              disabled={busy}
-              data-testid="day-demo-stills"
+            <StepButton
+              busy={busy}
+              testId="day-demo-stills"
               onClick={seedDemoStills}
-              className="w-full justify-center"
+              className="w-full"
             >
               Demo stills
-            </Button>
+            </StepButton>
           ) : null}
         </div>
         {animateFilesMissing && canAnimateAll && !renderOffline ? (
@@ -1271,14 +1298,6 @@ export default function MobileDayToolSections(vm: ViewModel) {
             data-testid="day-animate-files-missing"
           >
             Animate needs a few ComfyUI files (listed in Reel). Cut film works without them.
-          </p>
-        ) : null}
-        {shownQueueBlockReason ? (
-          <p
-            className="type-caption text-[var(--accent-text)]"
-            data-testid="day-queue-block-reason"
-          >
-            {shownQueueBlockReason}
           </p>
         ) : null}
       </div>
@@ -1313,60 +1332,63 @@ export default function MobileDayToolSections(vm: ViewModel) {
         {!firstCutCelebrate ? (
           <div className="grid gap-2">
             {!showCutCoach ? (
-              <ButtonLink
-                href="/m/cut?from=day"
-                variant={solid('open-cut')}
-                className="w-full justify-center"
-                data-testid="mobile-day-cut"
-              >
-                Open Cut →
-              </ButtonLink>
+              mainAction === 'open-cut' ? (
+                <MainButton href="/m/cut?from=day" className="w-full" testId="mobile-day-cut">
+                  Open Cut →
+                </MainButton>
+              ) : (
+                <NavLink
+                  href="/m/cut?from=day"
+                  className="justify-self-center"
+                  testId="mobile-day-cut"
+                >
+                  Open Cut
+                </NavLink>
+              )
             ) : null}
             {character && completedShotCount > 0 ? (
-              <Link
+              <NavLink
                 href={toMobileStudioHref(continueDayAsStoryHref(character.id))}
-                className="ui-btn-secondary w-full justify-center text-center text-sm"
-                data-testid="day-continue-story"
+                className="justify-self-center"
+                testId="day-continue-story"
               >
                 Continue as a story
-              </Link>
+              </NavLink>
             ) : null}
             {showSampleEscape ? (
-              <Button
-                variant="ghost"
-                className="w-full justify-center"
-                data-testid="day-watch-sample-cut"
+              <StepButton
+                className="w-full"
+                testId="day-watch-sample-cut"
                 onClick={() => setSampleWatch(prev => !prev)}
               >
                 {sampleWatch ? 'Show my reel' : 'Watch sample cut'}
-              </Button>
+              </StepButton>
             ) : null}
           </div>
         ) : null}
         {filmStatus && !firstCutCelebrate ? (
           <div className="grid gap-2" data-testid="day-after-cut">
             {filmNeedsCast ? (
-              <Button
-                variant="secondary"
-                disabled={busy || assemblingFilm}
+              <StepButton
+                busy={busy || assemblingFilm}
                 onClick={saveFilmToCast}
-                className="w-full justify-center"
-                data-testid="day-save-film-cast"
+                className="w-full"
+                testId="day-save-film-cast"
               >
                 Save film to Cast
-              </Button>
+              </StepButton>
             ) : null}
             {character && !assemblingFilm ? (
               <>
-                <Link
+                <NavLink
                   href={toMobileStudioHref(
                     `/characters/${encodeURIComponent(character.id)}?media=films`
                   )}
-                  className="ui-btn-secondary w-full justify-center text-center text-sm"
-                  data-testid="day-open-cast-film"
+                  className="justify-self-center"
+                  testId="day-open-cast-film"
                 >
                   Watch on Cast
-                </Link>
+                </NavLink>
                 <DayRemixMenu
                   stacked
                   testIdPrefix="day-remix"
@@ -1462,48 +1484,48 @@ export default function MobileDayToolSections(vm: ViewModel) {
             <div className="grid gap-2">
               {character ? (
                 <>
-                  <Link
+                  <NavLink
                     href={`/m/fitting?character=${encodeURIComponent(character.id)}${
                       fittingWardrobe ? `&wardrobe=${encodeURIComponent(fittingWardrobe)}` : ''
                     }`}
-                    className="ui-btn-ghost w-full justify-center text-center text-sm"
+                    className="justify-self-center"
                   >
                     Open Outfit
-                  </Link>
+                  </NavLink>
                 </>
               ) : null}
-              <Button
-                variant="secondary"
-                className="w-full justify-center"
-                disabled={busy}
-                data-testid="day-after-cut-story"
-                onClick={goRoleplay}
+              <NavLink
+                href="/story"
+                className="justify-self-center"
+                disabledReason={busy ? 'Waits until the stills are queued.' : null}
+                testId="day-after-cut-story"
+                go={goRoleplay}
               >
                 Story unlocked
-              </Button>
+              </NavLink>
             </div>
           </CollapsibleSection>
         ) : (
           <div className="grid gap-2">
             {character ? (
               <>
-                <Link
+                <NavLink
                   href={`/m/fitting?character=${encodeURIComponent(character.id)}${
                     fittingWardrobe ? `&wardrobe=${encodeURIComponent(fittingWardrobe)}` : ''
                   }`}
-                  className="ui-btn-ghost w-full justify-center text-center text-sm"
+                  className="justify-self-center"
                 >
                   Open Outfit
-                </Link>
+                </NavLink>
                 {firstFilmDone ? (
-                  <Button
-                    variant="secondary"
-                    className="w-full justify-center"
-                    onClick={goRoleplay}
-                    data-testid="mobile-day-story"
+                  <NavLink
+                    href="/story"
+                    className="justify-self-center"
+                    go={goRoleplay}
+                    testId="mobile-day-story"
                   >
                     Story unlocked
-                  </Button>
+                  </NavLink>
                 ) : null}
               </>
             ) : null}
@@ -1515,42 +1537,37 @@ export default function MobileDayToolSections(vm: ViewModel) {
         <div className="space-y-2">
           <FieldError>{error}</FieldError>
           <div className="grid gap-2">
-            <Button
-              variant="secondary"
-              disabled={busy}
-              data-testid="day-error-demo-stills"
+            <StepButton
+              busy={busy}
+              testId="day-error-demo-stills"
               onClick={seedDemoStills}
-              className="w-full justify-center"
+              className="w-full"
             >
               Use demo stills
-            </Button>
-            <Button
-              variant="secondary"
-              data-testid="day-error-watch-sample"
+            </StepButton>
+            <StepButton
+              testId="day-error-watch-sample"
               onClick={() => setSampleWatch(true)}
-              className="w-full justify-center"
+              className="w-full"
             >
               Watch sample cut
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={busy}
-              data-testid="day-error-retry-queue"
+            </StepButton>
+            <StepButton
+              busy={busy}
+              testId="day-error-retry-queue"
               onClick={() => void queueAll()}
-              className="w-full justify-center"
+              className="w-full"
             >
               Retry queue
-            </Button>
+            </StepButton>
             {playbookHref ? (
-              <ButtonLink
+              <NavLink
                 href={playbookHref}
-                size="sm"
-                variant="ghost"
-                className="justify-center"
-                data-testid="film-failure-playbook-link"
+                className="justify-self-center"
+                testId="film-failure-playbook-link"
               >
                 {resolveQueueFailureGuideLabel(playbookHref)}
-              </ButtonLink>
+              </NavLink>
             ) : null}
           </div>
         </div>
@@ -1566,6 +1583,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
         character={character}
         busy={busy}
         queueBlocked={queueBlocked}
+        queueBlockReason={shownQueueBlockReason}
         dayMood={dayMood}
         intimateEnabled={intimateEnabled}
         intimateMix={intimateMix}
@@ -1619,7 +1637,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
               ? isolateSubject && isolatePending
                 ? 'Isolating plate on white…'
                 : 'Plate ready.'
-              : 'No plate — upload one (it becomes the Cast look plate) or Keep in Outfit.'}
+              : 'No plate — upload one (it becomes the Cast’s plate) or Keep in Outfit.'}
           </p>
           {!hasPlate && character ? (
             <div className="flex flex-wrap gap-2">
@@ -1627,7 +1645,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
                 label={plateUploading ? 'Uploading…' : 'Upload plate'}
                 variant="primary"
                 disabled={busy || plateUploading}
-                ariaLabel="Upload a look plate for this Cast"
+                ariaLabel="Upload a plate for this Cast"
                 testId="day-plate-upload"
                 onFile={file => void uploadCastPlate(file)}
               />

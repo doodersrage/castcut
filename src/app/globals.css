@@ -4098,9 +4098,12 @@ html[data-theme='light'] {
     cursor: not-allowed;
     opacity: 0.45;
   }
-  .ui-pick-item:hover:not([data-active='true']):not([aria-disabled='true']):not(:disabled) {
-    color: var(--text-primary);
-    background: var(--bg-hover);
+  /* Only where a pointer can rest: on a phone a tapped option kept the hover fill (sticky hover). */
+  @media (hover: hover) {
+    .ui-pick-item:hover:not([data-active='true']):not([aria-disabled='true']):not(:disabled) {
+      color: var(--text-primary);
+      background: var(--bg-hover);
+    }
   }
   .ui-pick-item[data-active='true'] {
     border-color: var(--pick-border);

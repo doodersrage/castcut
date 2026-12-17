@@ -86,6 +86,7 @@ export function useKeeperStandIn(input: Pick<FittingRoomQueueInput, 'shared' | '
         const blob = await loadImageBlobFromUrls([job.imageUrl]);
         const name = `outfit-standing-${Date.now()}.png`;
         const uploaded = await resolveQueueInputImage({
+          tool: 'fitting',
           file: new File([blob], name, {
             type: blob.type || 'image/png',
             lastModified: Date.now(),

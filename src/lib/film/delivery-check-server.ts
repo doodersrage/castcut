@@ -125,6 +125,12 @@ async function probeFile(
   }
   const duration = durationFrom(frames.stderr);
   if (duration && shot.kind === 'clip') out.durationSec = duration;
+  // Whether the clip has a sound track at all (the input's stream list): the Cut's join plan
+  // needs it (join-crossfade.ts). A talking clip's sound read below says it again, measured.
+  // Unset (unknown) when the stream list couldn't be read — never a guessed "no sound".
+  if (shot.kind === 'clip' && /Stream #\d+:\d+[^\n]*: Video:/.test(frames.stderr)) {
+    out.hasAudio = /Stream #\d+:\d+[^\n]*: Audio:/.test(frames.stderr);
+  }
   if (shot.kind === 'clip') {
     // A hard cut inside the clip (a model "cutting" to a close-up): frames at the cut pass's size.
     const fine = await run(ffmpeg, [

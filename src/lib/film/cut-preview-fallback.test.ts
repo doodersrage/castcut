@@ -49,6 +49,21 @@ describe('a Cut preview clip that will not load (cut-preview-fallback)', () => {
     assert.equal(timeline.totalSec, 6.5);
   });
 
+  it('the clip’s own line goes with it (preview and film alike); a voice-over stays', () => {
+    const still = clipFallbackShot({
+      title: 'B',
+      url: '/gone.mp4',
+      kind: 'clip',
+      thumbUrl: '/b.png',
+      spoken: 'Middle line.',
+      narrationUrl: '/vo.wav',
+      narrationText: 'Over the top.',
+    });
+    assert.equal(still.spoken, undefined);
+    assert.equal(still.narrationUrl, '/vo.wav');
+    assert.equal(still.narrationText, 'Over the top.');
+  });
+
   it('the planned length: trim, else hold, else 4 s; speed counts', () => {
     assert.equal(clipFallbackShot(clip('x')).holdSec, 4);
     assert.equal(clipFallbackShot(clip('x', { holdSec: 6 })).holdSec, 6);

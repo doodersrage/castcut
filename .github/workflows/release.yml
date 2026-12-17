@@ -364,6 +364,21 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # GitHub's runner image carries a Microsoft apt source (packages.microsoft.com) that answered
+      # 403 "repository no longer signed" in CI (#415), failing apt-get update. Nothing here
+      # installs from it.
+      - name: Drop the Microsoft apt source
+        if: runner.os == 'Linux'
+        run: |
+          mapfile -t ms_sources < <(grep -rlsE 'packages\.microsoft\.com' /etc/apt/sources.list.d/ || true)
+          for f in /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources; do
+            if [ -e "$f" ]; then ms_sources+=("$f"); fi
+          done
+          if [ "${#ms_sources[@]}" -gt 0 ]; then
+            printf 'Removing %s\n' "${ms_sources[@]}"
+            sudo rm -f -- "${ms_sources[@]}"
+          fi
+
       - name: Linux WebKit
         if: runner.os == 'Linux'
         run: |
