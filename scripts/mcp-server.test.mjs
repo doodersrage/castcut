@@ -68,7 +68,7 @@ describe('scripts/mcp-server-core', () => {
     assert.equal(listReply.result.tools.length, MCP_TOOLS.length);
     const readCount = listReply.result.tools.filter(t => t.annotations.readOnlyHint).length;
     const writeCount = listReply.result.tools.filter(t => !t.annotations.readOnlyHint).length;
-    assert.equal(readCount, 6);
+    assert.equal(readCount, 7);
     assert.equal(writeCount, 3);
 
     const statusReply = await server.handleMessage({

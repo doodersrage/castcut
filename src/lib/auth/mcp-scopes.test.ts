@@ -41,6 +41,8 @@ describe('auth/mcp-scopes', () => {
     assert.equal(matchMcpRoute('POST', '/api/mcp/runs/run-1/action')?.scope, 'write:runs');
     assert.equal(matchMcpRoute('POST', '/api/mcp/gallery/recheck')?.scope, 'write:recheck');
     assert.equal(matchMcpRoute('POST', '/api/mcp/gallery/recheck')?.feature, 'gallery');
+    assert.equal(matchMcpRoute('GET', '/api/mcp/gallery/g-1/media')?.scope, 'read:media');
+    assert.equal(matchMcpRoute('GET', '/api/mcp/gallery/g-1/media')?.feature, 'gallery');
 
     // Denied by default
     assert.equal(matchMcpRoute('GET', '/api/mcp/tokens'), null);

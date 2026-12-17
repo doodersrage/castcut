@@ -7,7 +7,13 @@ export const MCP_READ_SCOPES = ['read:status', 'read:runs', 'read:gallery'] as c
 
 export const MCP_WRITE_SCOPES = ['write:queue', 'write:runs', 'write:recheck'] as const;
 
-export const MCP_ALL_SCOPES = [...MCP_READ_SCOPES, ...MCP_WRITE_SCOPES] as const;
+export const MCP_MEDIA_SCOPES = ['read:media'] as const;
+
+export const MCP_ALL_SCOPES = [
+  ...MCP_READ_SCOPES,
+  ...MCP_WRITE_SCOPES,
+  ...MCP_MEDIA_SCOPES,
+] as const;
 
 export type McpScope = (typeof MCP_ALL_SCOPES)[number];
 
@@ -49,6 +55,12 @@ export const MCP_SCOPE_DEFINITIONS: readonly McpScopeDefinition[] = [
     label: 'Re-check pictures (write)',
     description:
       'Run the server adult-appearance check on one of your Gallery entries. Requires explicit confirmation.',
+  },
+  {
+    id: 'read:media',
+    label: 'Gallery pictures',
+    description:
+      'Fetch thumbnails or images for your own Gallery entries that have no held or withheld adult-check mark.',
   },
 ];
 
@@ -108,6 +120,12 @@ export const MCP_ROUTE_ALLOWLIST: readonly McpRouteRule[] = [
     method: 'POST',
     pattern: /^\/api\/mcp\/gallery\/recheck$/,
     scope: 'write:recheck',
+    feature: 'gallery',
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/mcp\/gallery\/[^/]+\/media$/,
+    scope: 'read:media',
     feature: 'gallery',
   },
 ];
