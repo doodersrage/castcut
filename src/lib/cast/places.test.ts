@@ -11,6 +11,7 @@ import {
   withPlacePhotoInAdultPrompt,
   withPlacePhotoInLongAdultBrief,
   withPlacePhotoInPrompt,
+  withRoomAsImage4,
   withRoomPhotoAsImage2,
 } from './places';
 
@@ -272,3 +273,28 @@ describe('withPlacePhotoInLongAdultBrief', () => {
     assert.match(street, /Place: the room shown in Image 2\./);
   });
 });
+
+describe('withRoomAsImage4: the room photo as Image 4 (#322)', () => {
+  it('the Rapid AIO adult duo keeps its words: nothing names Image 4', () => {
+    const brief =
+      'Change the scene so she is indoors at a sunny loft with a green sofa, lit only by indoor lamp or window light. Image 3 has two skeletons: the two of them on the sofa.';
+    const out = withRoomAsImage4(brief, 'rapid-adult-duo');
+    assert.equal(out, brief);
+    assert.doesNotMatch(out, /Image 4/);
+    assert.doesNotMatch(out, /the room shown in/);
+    // What main sent: the old wrapper names the room in the scene sentence.
+    assert.match(
+      withPlacePhotoInLongAdultBrief(brief, 4),
+      /^Change the scene so she is indoors in the room shown in Image 4 — exactly that room/
+    );
+  });
+
+  it('a group still is unchanged: the room is named as Image 4', () => {
+    const group =
+      'SCENE: she is in the bright kitchen, in her flat: white tiles — show that place around her. Three people at the counter, each in their own clothes; Image 3 is the third person’s face.';
+    const out = withRoomAsImage4(group, 'group');
+    assert.equal(out, withPlacePhotoInPrompt(group, 4, { lead: true }));
+    assert.match(out, /the room shown in Image 4/);
+  });
+});
+
