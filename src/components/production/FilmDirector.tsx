@@ -152,6 +152,7 @@ export default function FilmDirector() {
               onLater={next.later}
               onShowSnoozed={next.showSnoozed}
               notes={{ status: home.notesStatus, retry: home.retryNotes }}
+              noShots={overview.scenes.total === 0}
             />
           </ToolSection>
 

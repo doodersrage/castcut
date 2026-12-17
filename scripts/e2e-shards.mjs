@@ -28,8 +28,10 @@ export const SHARDS = {
   1: [
     'reset-local-only.spec.ts',
     'push-before-pull.spec.ts',
+    'settings-reset-defaults.spec.ts',
     'automation.spec.ts',
     'cast-layout.spec.ts',
+    'clickables-colours.spec.ts',
     'clip-parity.spec.ts',
     'comfy-abandoned-request.spec.ts',
     'cut-layout.spec.ts',
