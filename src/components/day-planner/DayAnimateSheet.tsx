@@ -1,5 +1,7 @@
 'use client';
 
+import { confirmLoss } from '@/components/ui/confirm-loss';
+import { backToBeatQuestion } from '@/lib/day/short-loss-questions';
 import CameraMovePicker from '@/components/video/CameraMovePicker';
 import { withCameraMove, type ClipCameraMove } from '@/lib/video/camera-move';
 import { useId, useState } from 'react';
@@ -307,7 +309,11 @@ export default function DayAnimateSheet({
               <Button
                 variant="underline"
                 type="button"
-                onClick={() => setDirection(initial.defaultDirection)}
+                onClick={async () => {
+                  const question = backToBeatQuestion(direction);
+                  if (question && !(await confirmLoss(question))) return;
+                  setDirection(initial.defaultDirection);
+                }}
                 data-testid="day-animate-reset"
               >
                 Back to the beat

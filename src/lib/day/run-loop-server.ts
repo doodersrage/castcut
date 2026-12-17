@@ -986,6 +986,7 @@ export async function runSceneRunOnServer(
             prompt: queued.queued?.prompt ?? '',
             ...(queued.queued?.model ? { model: queued.queued.model } : {}),
             ...(queued.queued?.queueParams ? { queueParams: queued.queued.queueParams } : {}),
+            ...(queued.queued?.queueNotes?.length ? { queueNotes: queued.queued.queueNotes } : {}),
             ...(stillPromptId ? { stillPromptId } : {}),
             ...extra,
           },

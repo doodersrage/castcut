@@ -232,6 +232,9 @@ test('nothing waiting: one line says so', async ({ page }) => {
   await expect(page.getByTestId('play-film-next-none')).toContainText('nothing waiting on you', {
     timeout: 30_000,
   });
+  // A Cast with no shots: never "every shot has a kept take" (V5 walkthrough, 2026-12-16).
+  await expect(page.getByTestId('play-film-next-none')).toContainText('no shots yet');
+  await expect(page.getByTestId('play-film-next-none')).not.toContainText('every shot has a kept take');
   await expect(page.getByTestId('play-film-next').locator('li')).toHaveCount(0);
   await expect(page.getByTestId('play-film-next-all')).toHaveCount(0);
 });
