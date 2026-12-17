@@ -52,6 +52,7 @@ import { workflowHasLoraLoader } from '../workflow/lightning-queue';
 import {
   applySystemWorkflowToRuntime,
   usesSystemWorkflowPath,
+  sharedHasEditSource,
 } from '../workflow/system-workflow-runtime';
 import { resolveIdentityLockApiUrl } from '../character/identity-lock-host';
 
@@ -128,6 +129,11 @@ export type RuntimeSettingsSource = {
    * frozen at a run's Start (id → name): a take's note names the workflow, never its id.
    */
   deletedWorkflowNames?: Record<string, string>;
+  /**
+   * The Video tool has an init image (videoInitImageConfigured), frozen at a run's Start: the
+   * system pack pick prefers an image-to-video pack, as on the page (settings-parity audit B6).
+   */
+  videoInitImage?: boolean;
 };
 
 const sharedOf = (options?: ResolveRuntimeOptions) =>
@@ -495,7 +501,15 @@ function resolveRuntimeForModelOf(
       inventory,
       {
         tool: videoRequest ? (tool ?? 'video') : tool,
-        ...(options?.settings ? { comfyUi: options.settings.comfyUi } : {}),
+        ...(options?.settings
+          ? {
+              comfyUi: options.settings.comfyUi,
+              // The pack pick's edit source and init image from the given settings, not this
+              // browser's stores (empty on the server: settings-parity audit B6).
+              editSourceImage: sharedHasEditSource(shared),
+              videoInitImage: options.settings.videoInitImage === true,
+            }
+          : {}),
       }
     );
     const lightning = attachLightningTokens(model, base.customTokens, base.workflowCustomTokens);

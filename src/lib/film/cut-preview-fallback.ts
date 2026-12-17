@@ -38,9 +38,9 @@ export function unloadedStillsNotice(shotNumbers: readonly number[]): string | n
   if (!shotNumbers.length) return null;
   const [first, ...rest] = [...shotNumbers].sort((a, b) => a - b);
   if (!rest.length) {
-    return `Shot ${first} couldn't load its still, so its slot shows black instead. Re-render the still or relink the shot.`;
+    return `Shot ${first} couldn't load its still, so its slot shows black instead. Relink the shot or re-render the still.`;
   }
-  return `Shot ${first} and ${rest.length} more couldn't load their stills, so their slots show black instead. Re-render the stills or relink the shots.`;
+  return `Shot ${first} and ${rest.length} more couldn't load their stills, so their slots show black instead. Relink the shots or re-render the stills.`;
 }
 
 /** The preview's notice for missing media: the clips' line, then the stills', each when it applies. */

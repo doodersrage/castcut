@@ -37,11 +37,14 @@ import ShortSetupLine from './ShortSetupLine';
 import { CUT_TIME_CHECKS } from '@/lib/film/delivery-check';
 
 import type { DayPlannerSectionsState } from '@/components/day-planner/useDayPlannerSectionsState';
+import { useLocations } from '@/components/location/useLocations';
 /**
  * Short's board: the idea, the plan, the moment cards and the short's panel (split out of
  * DayPlannerToolSections.tsx; no behaviour change).
  */
 export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
+  // Her own home or workplace among the Locations is read first (Cast item 4).
+  const locations = useLocations();
   const {
     activeSlotId,
     addSoundToSilentClips,
@@ -276,6 +279,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
               locks={dayContinuityLocks({
                 eventPlace: activeDayEvent(toolSettings.dayEvent, slots)?.place,
                 cast: character,
+                locations,
                 hasPlate,
                 faceFinish,
                 clothing: {

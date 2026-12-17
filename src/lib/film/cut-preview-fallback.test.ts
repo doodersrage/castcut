@@ -71,9 +71,12 @@ describe('a Cut preview clip that will not load (cut-preview-fallback)', () => {
     assert.equal(unloadedStillsNotice([]), null);
     assert.equal(
       unloadedStillsNotice([3]),
-      "Shot 3 couldn't load its still, so its slot shows black instead. Re-render the still or relink the shot."
+      "Shot 3 couldn't load its still, so its slot shows black instead. Relink the shot or re-render the still."
     );
-    assert.match(unloadedStillsNotice([5, 3]) ?? '', /^Shot 3 and 1 more couldn't load their stills/);
+    assert.equal(
+      unloadedStillsNotice([5, 3]),
+      "Shot 3 and 1 more couldn't load their stills, so their slots show black instead. Relink the shots or re-render the stills."
+    );
     assert.equal(unloadedMediaNotice({ clips: [], stills: [] }), null);
     assert.equal(
       unloadedMediaNotice({ clips: [2], stills: [3] }),
