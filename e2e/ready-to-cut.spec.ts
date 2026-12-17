@@ -278,7 +278,7 @@ test('a run that makes talking clips: the new voices are heard before it starts;
   // Mara had a talking clip made before, without a voice: her Cast page says so.
   await gotoStable(page, `/characters/${LEAD}`);
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   const note = page.getByTestId('cast-voice-given-note');
   await expect(note).toContainText(/Voice given on .+ for The Spare Key lines/, { timeout: 30_000 });
   await expect(note).toContainText('Clips made before this may sound different.');

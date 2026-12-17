@@ -5,6 +5,8 @@ import { freeComfyUiMemoryServer } from '@/lib/comfyui/free-server';
 import { normalizeQueueQualityProfile } from '@/lib/queue/quality-profile';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { NextResponse } from 'next/server';
+import { throwIfAbandoned } from '@/lib/server/request-abort';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 90;
@@ -51,7 +53,12 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/diffusers');
 }
 
-export async function POST(request: Request) {
+/**
+ * Wrapped with stopsWithPage (#356): a page gone while the engine starts stops waiting there, and
+ * nothing is freed or queued for it (the quiet empty 499). A job already queued keeps rendering:
+ * the queue call itself is never cut off (its job would have no owner record).
+ */
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as DiffusersRequestBody;
     const prompt = body.prompt?.trim();
@@ -98,6 +105,7 @@ export async function POST(request: Request) {
     const ensured = await ensureDiffusersRunning({
       engineUrl: engineUrlHint,
       autoStart: body.autoStart !== false,
+      signal: request.signal,
     });
     if (!ensured.ok) {
       return apiError(ensured.error ?? 'Diffusers engine unavailable.', 503, {
@@ -106,8 +114,11 @@ export async function POST(request: Request) {
       });
     }
 
+    // The page went while the engine started: nothing is freed or queued for nobody.
+    throwIfAbandoned(request.signal, 'The Diffusers request');
     // Park Comfy before Diffusers claims the GPU (shared 24GB card).
     await freeComfyUiMemoryServer();
+    throwIfAbandoned(request.signal, 'The Diffusers request');
 
     const result = await queueDiffusersTxt2Img(
       {
@@ -165,6 +176,8 @@ export async function POST(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Diffusers queue failed.', 502);
   }
 }
+
+export const POST = stopsWithPage(handlePost);
 
 export function OPTIONS() {
   return new NextResponse(null, {

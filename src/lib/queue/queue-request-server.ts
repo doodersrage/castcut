@@ -55,7 +55,7 @@ export async function buildServerQueueRequest(
   config: ServerQueueConfig,
   ctx: ServerQueueContext,
   sport?: AthleticSport | null
-): Promise<ComfyUiQueueRequest> {
+): Promise<ComfyUiQueueRequest & { vramDowngraded?: boolean }> {
   const { settings } = ctx;
   const shared = settings.shared;
   const effectiveTool = options?.queueTool ?? config.tool;
@@ -168,7 +168,11 @@ export async function buildServerQueueRequest(
     // they are applied over the resolved params; the server does the same.
     pluginDenoise: options?.queueParamsBase?.denoise,
     pluginCfg: options?.queueParamsBase?.cfg,
-    settings,
+    // The upscaler picked from this ComfyUI's own list, as the page picks from its cached one
+    // (settings-parity C7).
+    settings: ctx.inventory?.upscaleModels
+      ? { ...settings, upscaleModels: ctx.inventory.upscaleModels }
+      : settings,
   });
 
   return {
@@ -178,5 +182,8 @@ export async function buildServerQueueRequest(
     params,
     front: true,
     comfy: runtime,
+    // The VRAM guard lowered Max to Final: said on the take (dress-plate-server.ts), as the page
+    // says it.
+    ...(vramGuard.downgraded ? { vramDowngraded: true } : {}),
   };
 }

@@ -23,6 +23,7 @@ import {
   normalizeQueueQualityProfile,
   type QueueQualityProfile,
 } from '../queue/quality-profile';
+import type { RunFreeVram } from './run-free-vram';
 import { runCheckLlmNote } from './run-check-llm-server';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
@@ -41,7 +42,7 @@ import { normalizeRunRecheckQueue, recheckEntryOf, type RunRecheckQueue } from '
 import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import { normalizeDaySlotStills, upsertDaySlotStill } from './planner';
 import type { RunBundle } from './run-bundle';
-import { runDeliveriesNote, type RunDeliveries } from './run-deliveries-server';
+import { runDeliveriesNote, unusedDeliveryNote, type RunDeliveries } from './run-deliveries-server';
 import {
   runServerTake,
   runTakeState,
@@ -53,6 +54,12 @@ import {
 import type { ServerTakeReview } from './run-review-server';
 import type { MarksRepairOutcome } from './run-checks-server';
 import { clipOutputOf, type ServerAnimateResult } from './run-animate-server';
+import { runCheckPosesNote } from './run-check-poses-note';
+import {
+  isVoiceClipsNotMadeLine,
+  voiceClipPreparedLine,
+  voiceClipsNotMadeLine,
+} from '@/lib/cast/voice-words';
 import type { DayAnimateOptions } from '@/hooks/day-planner/day-animate-run';
 import type { ChainStart } from './continuous-take-client';
 import {
@@ -98,6 +105,11 @@ function alsoLoadedOf(result: unknown): string[] {
   return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
 }
 import type { DaySlotStill } from './planner';
+import {
+  isWorkflowNotFoundCountLine,
+  workflowNotFoundCountLine,
+  workflowNotFoundName,
+} from '../comfyui/workflow-not-found';
 import { recordSlotDecision, type SlotQualityLedger } from '../play/slot-quality';
 import {
   nextRunStep,
@@ -460,6 +472,11 @@ export type ServerRunDeps = ServerTakeDeps & {
    * re-read (as before).
    */
   savedScenes?: () => SavedScenesNow | null;
+  /**
+   * Settings → Free VRAM after Max (audit B9): what the run's frees and skips count so far
+   * (run-free-vram-server.ts), put on its record for What it did with each update.
+   */
+  freeVramCounts?: () => RunFreeVram | null;
   /** Where the run's state and patches are kept (sqlite/scene-run-patches.ts). */
   saveState: (state: ServerRunState) => void;
   appendPatch: (patch: RunPatch) => void;
@@ -783,7 +800,41 @@ export async function runSceneRunOnServer(
     const base = state.sentShots[scene.id];
     if (base) rememberSent(scene, base);
   }
+  // Takes that went out on the system workflow because the user's wasn't found (B5): counted
+  // once per job, said in What it did (the take says it too).
+  const missingWorkflowJobs = new Map<string, Set<string>>();
+  const countMissingWorkflow = (takes: RunPatch['takes']) => {
+    let changed = false;
+    for (const take of takes ?? []) {
+      for (const note of take.queueNotes ?? []) {
+        const name = workflowNotFoundName(note);
+        if (name === null || !take.promptId) continue;
+        const jobs = missingWorkflowJobs.get(name) ?? new Set<string>();
+        if (!jobs.has(take.promptId)) {
+          jobs.add(take.promptId);
+          missingWorkflowJobs.set(name, jobs);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) return;
+    const latest = runOf();
+    if (!latest) return;
+    const lines = [...missingWorkflowJobs].map(([name, jobs]) =>
+      workflowNotFoundCountLine(name, jobs.size)
+    );
+    setRun({
+      ...latest,
+      planNotes: [
+        ...(latest.planNotes ?? []).filter(line => !isWorkflowNotFoundCountLine(line)),
+        ...lines,
+      ],
+    });
+  };
   const emit = (extra: Omit<RunPatch, 'run' | 'sceneBase'> = {}) => {
+    const freeVram = deps.freeVramCounts?.();
+    if (freeVram && runOf()) setRun({ ...runOf()!, freeVram });
+    countMissingWorkflow(extra.takes);
     const run = runOf();
     if (!run) return;
     // The Scene with the shot the page had of it from the run: the page keeps its own edit since.
@@ -917,6 +968,30 @@ export async function runSceneRunOnServer(
    * waited for, and filed on that take (serverRunWriteBack). Why not when it didn't queue or land
    * (one short reason per cause, animate-kept.ts clipFailedReason): never silent (2026-12-08).
    */
+  // Voice clips a run cut for itself, and talking clips not made for want of one (B11): said in
+  // What it did once per Cast, the not-made count by distinct scene.
+  const voiceNotMadeScenes = new Map<string, Set<string>>();
+  const noteVoiceClips = (sceneId: string, result: ServerAnimateResult) => {
+    const lines = [...(runOf()!.planNotes ?? [])];
+    for (const { who } of result.voiceClipsPrepared ?? []) {
+      const line = voiceClipPreparedLine(who);
+      if (!lines.includes(line)) lines.push(line);
+    }
+    const notMade = result.voiceClipNotMade;
+    if (notMade) {
+      const scenes = voiceNotMadeScenes.get(notMade.castId) ?? new Set<string>();
+      scenes.add(sceneId);
+      voiceNotMadeScenes.set(notMade.castId, scenes);
+      const line = voiceClipsNotMadeLine(notMade.who, scenes.size, notMade.reason);
+      const at = lines.findIndex(existing => isVoiceClipsNotMadeLine(existing, notMade.who));
+      if (at >= 0) lines[at] = line;
+      else lines.push(line);
+    }
+    const before = runOf()!.planNotes ?? [];
+    if (lines.length !== before.length || lines.some((line, i) => line !== before[i])) {
+      setRun({ ...runOf()!, planNotes: lines });
+    }
+  };
   const clipOfCard = async (
     sceneId: string,
     name: string,
@@ -970,13 +1045,21 @@ export async function runSceneRunOnServer(
           endPoseNote: '',
           error: error instanceof Error ? error.message : 'not queued',
         }));
+      noteVoiceClips(sceneId, queued);
       if (!queued.promptId) {
         settled(false);
         log('redo', `${name}: its clip didn't queue${queued.error ? ` — ${queued.error}` : ''}`);
         return failed('not-queued', queued.error);
       }
       const clipPromptId = queued.promptId;
-      if (said) said.voiceNote = queued.voiceReadNote;
+      // Not in the kept voice (voiceReadNote), or a delivery written for a clip that can't take
+      // one (issue #281): said in What it did.
+      if (said) {
+        said.voiceNote =
+          queued.voiceReadNote ??
+          unusedDeliveryNote(queued.deliveryUnfit, state.deliveries?.byLine, card.slot) ??
+          undefined;
+      }
       // Filed in the page's Gallery as a page run's clip is (sent with its checks: clipTakesOut).
       const stillPromptId = activeStill(state)?.promptId;
       const clipTake = (status: 'completed' | 'error', extra: Partial<RunPatchTake> = {}) => {
@@ -990,6 +1073,7 @@ export async function runSceneRunOnServer(
             prompt: queued.queued?.prompt ?? '',
             ...(queued.queued?.model ? { model: queued.queued.model } : {}),
             ...(queued.queued?.queueParams ? { queueParams: queued.queued.queueParams } : {}),
+            ...(queued.queued?.queueNotes?.length ? { queueNotes: queued.queued.queueNotes } : {}),
             ...(stillPromptId ? { stillPromptId } : {}),
             ...extra,
           },
@@ -1593,6 +1677,12 @@ export async function runSceneRunOnServer(
   if (checkLlmNote && !(runOf()!.planNotes ?? []).includes(checkLlmNote)) {
     const latest = runOf()!;
     setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), checkLlmNote] });
+  }
+  // Check poses on with Auto-review off: not on runs yet (B3) — said once, never silent.
+  const checkPosesNote = runCheckPosesNote(state.sceneTool);
+  if (checkPosesNote && !(runOf()!.planNotes ?? []).includes(checkPosesNote)) {
+    const latest = runOf()!;
+    setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), checkPosesNote] });
   }
   // How every line is said, asked before the first take: ComfyUI is idle now, so the LLM has
   // room; asked per clip mid-run, its load failed beside ComfyUI's models (2026-12-06).

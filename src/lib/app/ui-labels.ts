@@ -16,6 +16,10 @@ export const UI_LABELS = {
   shortPage: 'Short',
   /** The Shot page in the app nav (/scene). */
   shotPage: 'Shot',
+  /** The Cast page in the app nav (/characters). */
+  castPage: 'Cast',
+  /** The Cast page's Voice section (CastVoiceSection). */
+  castVoiceSection: 'Voice',
   /** The plan bar's Quality group (DayPlanBar). */
   planQuality: 'Quality',
   /** The plan bar's Advanced drawer toggle (DayPlanBar). */
@@ -24,15 +28,26 @@ export const UI_LABELS = {
   advancedChecks: 'Checks',
   /** The per-pose engine switch in that row (DayAdvancedDrawer). */
   bestEnginePerPose: 'Pick the best engine per pose',
+  /** The Auto-review switch in that row (DayAdvancedDrawer). */
+  autoReviewStills: 'Auto-review stills',
+  /** The pose-check switch in that row (DayAdvancedDrawer; stored as `redoPoseMisses`). */
+  checkPoses: 'Check poses',
   /** Settings' Overview tab (settings/nav.ts). */
   settingsOverviewTab: 'Overview',
+  /** Cast home's tab for who a Cast member is (CharacterHomeSections; was "Bible"). */
+  castBibleTab: 'Character bible',
   /** The checks' readiness list on that tab (PlayChecksReadinessRows; was "Play checks"). */
   checksSection: 'Checks',
 };
 
-/** Where the per-pose switch is, from the Short or Shot page: "Quality → Advanced → Checks". */
-export function bestEngineSwitchPath(): string {
+/** The Advanced drawer's Checks row, from the Short or Shot page: "Quality → Advanced → Checks". */
+export function checksRowPath(): string {
   return [UI_LABELS.planQuality, UI_LABELS.planAdvanced, UI_LABELS.advancedChecks].join(' → ');
+}
+
+/** Where the per-pose switch is: the Checks row ({@link checksRowPath}). */
+export function bestEngineSwitchPath(): string {
+  return checksRowPath();
 }
 
 /** The pages with that switch: "Short or Shot page". */
