@@ -215,17 +215,24 @@ body {
 
 /* Phones: the floating job pill / notices sit over the page's bottom-right corner. Leave that
    much room after the last control so it can always be scrolled clear of them (capped — an
-   opened tray is an overlay, not something to scroll past). */
+   opened tray is an overlay, not something to scroll past). --tray-page-room is that room: the
+   phone Shot bar counts it (MobileSceneToolSections, #445). */
 @media (max-width: 767px) {
+  :root {
+    --tray-page-room: min(var(--system-tray-height, 0px), 5rem);
+  }
   body {
-    padding-bottom: min(var(--system-tray-height, 0px), 5rem);
+    padding-bottom: var(--tray-page-room);
   }
 }
 /* Desk too (2026-12-11): a notice in the corner covered the page's last controls, with nothing
    to scroll past it. Capped higher: desk notices run longer. */
 @media (min-width: 768px) {
+  :root {
+    --tray-page-room: min(var(--system-tray-height, 0px), 10rem);
+  }
   body {
-    padding-bottom: min(var(--system-tray-height, 0px), 10rem);
+    padding-bottom: var(--tray-page-room);
   }
 }
 
