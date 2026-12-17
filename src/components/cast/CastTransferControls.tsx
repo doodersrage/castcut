@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { characterHomeHref } from '@/lib/character/os';
 import { adultHeldLeftOutMessage } from '@/lib/gallery/adult-check';
+import { castOnlyNote } from '@/lib/cast/transfer';
 
 /** "Export" for one Cast: a file with its record, picture, Story and Day plan; or a bundle. */
 export function CastExportButton({ characterId }: { characterId: string }) {
@@ -179,9 +180,11 @@ export function CastImportButton() {
                   result.pictureError
                     ? ` The picture could not be set up (${result.pictureError}) — add one on its page.`
                     : ''
-                }`
+                }${castOnlyNote(result.placesOnCastOnly)}`
               );
-              if (!result.pictureError) router.push(characterHomeHref(result.character.id));
+              if (!result.pictureError && !result.placesOnCastOnly) {
+                router.push(characterHomeHref(result.character.id));
+              }
             })
             .catch(err => setError(err instanceof Error ? err.message : 'Could not import.'))
             .finally(() => setBusy(false));

@@ -70,16 +70,13 @@ export default function AutoStorageSyncInit() {
 
     return deferIdle(() => {
       void import('@/lib/storage/auto-storage-sync').then(async ({ autoPullStorageIfEmpty }) => {
-        const result = await autoPullStorageIfEmpty();
-        // Work waiting for this pull (Play: the one-time Cast → Places import), told whether this
-        // start has the server's Cast, Locations and deletion records.
-        const [{ isSettingsSyncedWithServer }, { runStartupPullHooks }] = await Promise.all([
+        // Work waiting for this pull (Play: the one-time Cast → Places import) is told whether
+        // this start has the server's Cast, Locations and deletion records — also when it threw.
+        const [{ isSettingsSyncedWithServer }, { pullThenRunHooks }] = await Promise.all([
           import('@/lib/settings/push-flush'),
           import('@/lib/storage/startup-pull-hooks'),
         ]);
-        runStartupPullHooks({
-          pulled: isSettingsSyncedWithServer() && result.conflicts.length === 0,
-        });
+        const result = await pullThenRunHooks(autoPullStorageIfEmpty, isSettingsSyncedWithServer);
         // Startup path auto-merges; conflicts here are a rare fallback only.
         if (result.conflicts.length > 0 && !wasDismissedThisSession()) {
           setConflicts(result.conflicts);

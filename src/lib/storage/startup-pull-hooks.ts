@@ -23,3 +23,23 @@ export function runStartupPullHooks(input: { pulled: boolean }): void {
     }
   }
 }
+
+/**
+ * The startup pull, then the hooks: told it pulled only when the pull finished, the server's copy
+ * is in (`isPulled`) and nothing conflicts. A pull that throws still tells them it didn't pull
+ * (so the work waiting for it says so), then throws as before.
+ */
+export async function pullThenRunHooks<R extends { conflicts: readonly unknown[] }>(
+  pull: () => Promise<R>,
+  isPulled: () => boolean
+): Promise<R> {
+  let result: R;
+  try {
+    result = await pull();
+  } catch (error) {
+    runStartupPullHooks({ pulled: false });
+    throw error;
+  }
+  runStartupPullHooks({ pulled: isPulled() && result.conflicts.length === 0 });
+  return result;
+}

@@ -379,6 +379,11 @@ export type CastImportResult = {
   scenes: number;
   /** The picture could not be set up as the plate (ComfyUI unreachable, …). */
   pictureError?: string;
+  /**
+   * Her home or workplace Locations from the file that weren't kept as Locations here (not
+   * saved, or an id too long): each stays on the Cast record, which her stills read the same.
+   */
+  placesOnCastOnly?: number;
 };
 
 /** Read a Cast file and add the Cast here. Never replaces a Cast that is already here. */
@@ -425,8 +430,10 @@ export async function importCastData(parsed: CastFile): Promise<CastImportResult
   for (const story of placed.stories) upsertRoleplayLibrarySession(story);
   // Her own home and workplace (Cast item 4), unless she has one of that kind here already.
   const here = loadLocations();
+  let placesOnCastOnly = placed.locationsDropped;
   for (const location of placed.locations) {
-    if (location.kind && !ownedLocation(character.id, location.kind, here)) saveLocation(location);
+    if (!location.kind || ownedLocation(character.id, location.kind, here)) continue;
+    if (!saveLocation(location)) placesOnCastOnly += 1;
   }
   if (parsed.day) {
     // Parked under the Cast: it comes back when the Cast is picked on Day.
@@ -479,5 +486,6 @@ export async function importCastData(parsed: CastFile): Promise<CastImportResult
     dayPlan: Boolean(parsed.day),
     scenes: importedScenes.length,
     ...(pictureError ? { pictureError } : {}),
+    ...(placesOnCastOnly ? { placesOnCastOnly } : {}),
   };
 }

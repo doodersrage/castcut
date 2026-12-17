@@ -64,11 +64,19 @@ export function changeCastPlace(
       createdAt: owned?.createdAt ?? now,
       ...(owned?.aliases.length ? { aliases: owned.aliases } : {}),
     });
-    if (!kept) throw new Error("Saved on the Cast record, but her Location couldn't be updated.");
+    if (!kept) {
+      throw new Error(
+        owned
+          ? "Saved on the Cast record, but this place's Location couldn't be updated, so stills still use the old place."
+          : "Saved on the Cast record, but this place's Location couldn't be made."
+      );
+    }
   } else if (owned) {
     const result = stores.deleteLocation(owned.id, scenes);
     if (!result.deleted) {
-      throw new Error("Saved on the Cast record, but her Location couldn't be removed.");
+      throw new Error(
+        "Saved on the Cast record, but this place's Location couldn't be removed, so stills still use the old place."
+      );
     }
   }
   return { character: saved };

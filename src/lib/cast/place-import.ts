@@ -54,7 +54,9 @@ export type CastPlaceSkip =
   /** `loc-<kind>-<castId>` would be longer than an id may be; never cut short. */
   | 'idTooLong'
   /** It would not read back byte for byte the same (or a room photo it can't carry). */
-  | 'mismatch';
+  | 'mismatch'
+  /** Made, but writing it failed (the import's run only). */
+  | 'notSaved';
 
 const roomsOf = (kind: CastPlaceKind): readonly string[] =>
   kind === 'home' ? HOME_ROOM_NAMES : WORK_ROOM_NAMES;
@@ -203,7 +205,15 @@ export type CastPlaceImportCounts = {
 export function emptyImportCounts(): CastPlaceImportCounts {
   return {
     created: { home: 0, work: 0, roomPhotos: 0 },
-    skipped: { off: 0, alreadyOwned: 0, deletedBefore: 0, limit: 0, idTooLong: 0, mismatch: 0 },
+    skipped: {
+      off: 0,
+      alreadyOwned: 0,
+      deletedBefore: 0,
+      limit: 0,
+      idTooLong: 0,
+      mismatch: 0,
+      notSaved: 0,
+    },
   };
 }
 
@@ -264,8 +274,8 @@ export function planCastPlaceImport(input: {
 
 /** How many places a count says were left on the Cast for a reason the user should know. */
 export function importProblems(counts: CastPlaceImportCounts): number {
-  const { limit, idTooLong, mismatch } = counts.skipped;
-  return limit + idTooLong + mismatch;
+  const { limit, idTooLong, mismatch, notSaved } = counts.skipped;
+  return limit + idTooLong + mismatch + notSaved;
 }
 
 /** The import's report in words, for the notification (null when there is nothing to say). */
@@ -284,8 +294,9 @@ export function importReport(
     ]
       .filter(Boolean)
       .join(' and ');
+    const one = home + work === 1;
     parts.push(
-      `${which} from Cast → Places ${home + work === 1 ? 'is' : 'are'} now ${home + work === 1 ? 'a Location' : 'Locations'} of the Cast member's own. Stills come out as before.`
+      `${which} from Cast → Places ${one ? 'is' : 'are'} now kept as ${one ? 'a Location' : 'Locations'} too. ${one ? 'It stays' : 'They stay'} on the Cast page, where ${one ? 'it is' : 'they are'} still edited, and stills come out as before.`
     );
   }
   if (problems) {
@@ -297,6 +308,7 @@ export function importReport(
       counts.skipped.idTooLong
         ? `${counts.skipped.idTooLong} belong${counts.skipped.idTooLong === 1 ? 's' : ''} to a Cast member whose id is too long`
         : '',
+      counts.skipped.notSaved ? `${counts.skipped.notSaved} couldn't be saved` : '',
     ].filter(Boolean);
     parts.push(
       `${plural(problems, 'place stays', 'places stay')} on the Cast page as before (${why.join('; ')}).`

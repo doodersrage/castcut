@@ -40,10 +40,14 @@ let saidNotPulled = false;
  * Locations and deletion records (or this install keeps no server copy). Returns what it did,
  * or null when it did nothing (done before, or not pulled).
  */
-export function runCastPlaceImport(input: {
-  pulled: boolean;
-  now?: number;
-}): CastPlaceImportMark | null {
+export function runCastPlaceImport(
+  input: {
+    pulled: boolean;
+    now?: number;
+  },
+  /** Test hook: the Location write. */
+  options: { saveLocation?: typeof saveLocation } = {}
+): CastPlaceImportMark | null {
   if (typeof window === 'undefined' || loadCastPlaceImportMark()) return null;
   if (!input.pulled) {
     if (!saidNotPulled) {
@@ -58,24 +62,43 @@ export function runCastPlaceImport(input: {
     return null;
   }
   const now = input.now ?? Date.now();
-  const { create, counts } = planCastPlaceImport({
-    characters: loadCharacters(),
-    removedIds: readStore().removedIds,
-    locations: loadLocations(),
-    deleted: loadRecordTombstones().locations,
-    now,
-  });
-  const created: string[] = [];
-  for (const location of create) {
-    const saved = saveLocation(location, now);
-    if (saved) created.push(saved.id);
-    else counts.skipped.mismatch += 1;
+  const save = options.saveLocation ?? saveLocation;
+  try {
+    const { create, counts } = planCastPlaceImport({
+      characters: loadCharacters(),
+      removedIds: readStore().removedIds,
+      locations: loadLocations(),
+      deleted: loadRecordTombstones().locations,
+      now,
+    });
+    const created: string[] = [];
+    for (const location of create) {
+      const saved = save(location, now);
+      if (saved) {
+        created.push(saved.id);
+      } else {
+        // Planned as made: counted as not saved instead.
+        counts.skipped.notSaved += 1;
+        if (location.kind) counts.created[location.kind] -= 1;
+        counts.created.roomPhotos -= Object.keys(location.roomPhotos ?? {}).length;
+      }
+    }
+    const mark: CastPlaceImportMark = { doneAt: now, created, counts };
+    writeBrowserValue(CAST_PLACE_IMPORT_KEY, mark);
+    const report = importReport(counts);
+    if (report) pushNotification({ kind: 'system', ...report, href: '/characters' });
+    return mark;
+  } catch {
+    // Not marked: it runs again on the next start. Anything already made is kept; the fixed ids
+    // and "she owns one already" stop a second copy.
+    pushNotification({
+      kind: 'system',
+      title: 'Homes and workplaces not moved',
+      body: 'Something went wrong while moving them, so they stay on the Cast page. Castcut tries again the next time it starts.',
+      href: '/characters',
+    });
+    return null;
   }
-  const mark: CastPlaceImportMark = { doneAt: now, created, counts };
-  writeBrowserValue(CAST_PLACE_IMPORT_KEY, mark);
-  const report = importReport(counts);
-  if (report) pushNotification({ kind: 'system', ...report, href: '/characters' });
-  return mark;
 }
 
 /** Test hook. */

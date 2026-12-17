@@ -18,7 +18,7 @@ import {
   withCastPlace,
 } from './places';
 import { castPlaceRefusal, changeCastPlace } from './place-writes';
-import { buildCastFile, parseCastFile, placeImportedCast } from './transfer';
+import { buildCastFile, castOnlyNote, parseCastFile, placeImportedCast } from './transfer';
 import { loadNotifications } from '../app/notification-center';
 import {
   LOCATIONS_LIMIT,
@@ -241,7 +241,7 @@ describe('the import plan', () => {
     const { counts } = planCastPlaceImport({ characters, locations: [], now: 1 });
     assert.deepEqual(importReport(counts), {
       title: 'Homes and workplaces are now Locations',
-      body: "3 homes from Cast → Places are now Locations of the Cast member's own. Stills come out as before.",
+      body: '3 homes from Cast → Places are now kept as Locations too. They stay on the Cast page, where they are still edited, and stills come out as before.',
     });
     counts.skipped.mismatch = 1;
     counts.skipped.limit = 1;
@@ -294,6 +294,41 @@ describe('in the browser', () => {
     assert.equal(loadLocations().length, 1);
     // The Cast record keeps its places (the way back).
     assert.deepEqual(getCharacter('w1')?.places, { home: { design: 'scandi' } });
+  });
+
+  it('a Location that fails to save is counted as not saved, and said', () => {
+    seed();
+    const mark = runCastPlaceImport({ pulled: true }, { saveLocation: () => null });
+    assert.deepEqual(mark?.created, []);
+    assert.equal(mark?.counts.skipped.notSaved, 1);
+    assert.equal(mark?.counts.skipped.mismatch, 0);
+    const [note] = loadNotifications();
+    assert.equal(note!.title, 'Homes and workplaces not moved');
+    assert.equal(
+      note!.body,
+      "1 place stays on the Cast page as before (1 couldn't be saved)."
+    );
+  });
+
+  it('a throw while moving: no mark, it says so, and it runs again next start', () => {
+    seed();
+    const result = runCastPlaceImport(
+      { pulled: true },
+      {
+        saveLocation: () => {
+          throw new Error('quota');
+        },
+      }
+    );
+    assert.equal(result, null);
+    assert.equal(loadCastPlaceImportMark(), null);
+    const [note] = loadNotifications();
+    assert.equal(note!.title, 'Homes and workplaces not moved');
+    assert.equal(
+      note!.body,
+      'Something went wrong while moving them, so they stay on the Cast page. Castcut tries again the next time it starts.'
+    );
+    assert.deepEqual(runCastPlaceImport({ pulled: true })?.created, ['loc-home-w1']);
   });
 
   it('nothing to move: marked done, nothing said', () => {
@@ -363,9 +398,25 @@ describe('the Cast page writes both', () => {
     upsertCharacter(cast('x4'));
     assert.throws(
       () => changeCastPlace('x4', 'home', design('scandi'), [], { stores: { saveLocation: () => null } }),
-      /her Location couldn't be updated/
+      /Saved on the Cast record, but this place's Location couldn't be made\.$/
     );
     assert.deepEqual(getCharacter('x4')?.places, { home: { design: 'scandi' } });
+    // Her Location exists now: a failed update says stills still use the old place.
+    changeCastPlace('x4', 'home', design('scandi'), []);
+    assert.throws(
+      () =>
+        changeCastPlace('x4', 'home', design('old-flat'), [], {
+          stores: { saveLocation: () => null },
+        }),
+      /this place's Location couldn't be updated, so stills still use the old place\.$/
+    );
+    assert.throws(
+      () =>
+        changeCastPlace('x4', 'home', record => castWithPlace(record, 'home', { off: true }), [], {
+          stores: { deleteLocation: () => ({ deleted: false, usedBy: [] }) },
+        }),
+      /this place's Location couldn't be removed, so stills still use the old place\.$/
+    );
     // A failed Cast write stops before the Location.
     let locationWritten = false;
     assert.throws(() =>
@@ -418,6 +469,22 @@ describe('the Cast file', () => {
     assert.deepEqual(parseCastFile(asOlder)!.character, parseCastFile(file)!.character);
     assert.deepEqual(parseCastFile(asOlder)!.character.places, wren.places);
     assert.deepEqual(parseCastFile(asOlder)!.character.placePhotos, wren.placePhotos);
+  });
+
+  it('an id too long here is dropped and counted, and the import says so', () => {
+    const file = parseCastFile(
+      JSON.parse(JSON.stringify(buildCastFile({ character: wren, stories: [], locations: [owned], now: 1 })))
+    )!;
+    const placed = placeImportedCast(file, {
+      idTaken: () => true,
+      nameTaken: () => false,
+      newId: () => 'n'.repeat(80),
+      sessionIdFor: id => `cast-${id}`,
+    });
+    assert.deepEqual(placed.locations, []);
+    assert.equal(placed.locationsDropped, 1);
+    assert.equal(castOnlyNote(1), ' 1 home/workplace kept on the Cast record only.');
+    assert.equal(castOnlyNote(0), '');
   });
 
   it('an old file makes no Location here, and her stills read as before', () => {

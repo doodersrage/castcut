@@ -346,6 +346,8 @@ export function placeImportedCast(
   renamed: boolean;
   /** Her own Locations, under the id she lands with (each kind's fixed id). */
   locations: LocationRecord[];
+  /** Her own Locations left out: the id she lands with would make an id too long. */
+  locationsDropped: number;
 } {
   // renamed: the Cast got a new id because its own was in use here.
   const wanted = file.character.id?.trim();
@@ -380,13 +382,17 @@ export function placeImportedCast(
       },
     };
   });
+  let locationsDropped = 0;
   const locations = (file.locations ?? []).flatMap(location => {
     if (!location.kind) return [];
     const locationId = ownedLocationId(id, location.kind);
-    if (locationId.length > LOCATION_ID_MAX) return [];
+    if (locationId.length > LOCATION_ID_MAX) {
+      locationsDropped += 1;
+      return [];
+    }
     return [{ ...location, id: locationId, castId: id, createdAt: now, updatedAt: now }];
   });
-  return { character, stories, renamed, locations };
+  return { character, stories, renamed, locations, locationsDropped };
 }
 
 export function castFileName(name: string): string {
@@ -397,4 +403,9 @@ export function castFileName(name: string): string {
       .replace(/^-+|-+$/g, '')
       .slice(0, 40) || 'cast';
   return `${slug}.castcut-cast.json`;
+}
+
+/** The import note's words for homes and workplaces kept on the Cast record only (Cast item 4). */
+export function castOnlyNote(count: number | undefined): string {
+  return count ? ` ${count} home/workplace kept on the Cast record only.` : '';
 }
