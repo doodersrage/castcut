@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  EXTEND_OTHER_VOICE,
   extendClipGalleryChecks,
   extendDoneNoticeBody,
+  extendLinesHeardWrongNote,
   extendReferenceDropNote,
   extendReferenceMiss,
   extendReferenceReport,
@@ -220,6 +222,17 @@ describe('referenceMiss on a Gallery entry', () => {
 });
 
 describe('a Make it 30 s part that never said its line (#240)', () => {
+  it('a part in the other person’s voice is said as that, not by its words (#531 review)', () => {
+    const lines = ['part 1: “hello”', `part 2: ${EXTEND_OTHER_VOICE}`];
+    assert.equal(
+      extendLinesHeardWrongNote(lines),
+      'Part 1 still says something else: “hello” Part 2 may be in the other person’s voice. Check it before you use the clip.'
+    );
+    assert.equal(
+      extendClipGalleryChecks({ linesHeardWrong: lines }, 5)?.clipSpeechMiss,
+      'may say something else (part 1: “hello”); part 2 may be in the other person’s voice'
+    );
+  });
   it('is said in the notice and on the clip’s Gallery checks, never as a pass', async () => {
     const { extendLinesHeardWrongNote, extendClipGalleryChecks } = await import('./extend-references');
     assert.equal(extendLinesHeardWrongNote(undefined), '');
