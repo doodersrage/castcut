@@ -13,6 +13,7 @@ import {
   aliasedCutEdits,
   CUT_SCRIPTS_MODEL,
   cutCastChoice,
+  cutIsEmpty,
   cutKeyAliases,
   cutSavedBeforeThisRelease,
   cutLooseScenes,
@@ -2703,7 +2704,16 @@ export function useCutRoom() {
         const theirs = packageVersions(manifest, packaged.versions, now);
         const added = theirs.slice(0, CUT_VERSIONS_LIMIT - yours - 1);
         // Its short's Scenes on Cut when its lead is the Cast here; else the status says whose.
-        const showShort = restored && restored.leadId === sceneCastId;
+        // With no Cast picked here (a restore on a new machine: V5 walkthrough, 2026-12-16), its
+        // lead becomes the Cast — Cut has no Cast menu, and "pick … as the Cast" led nowhere.
+        const leadRecord =
+          restored && !sceneCastId && restored.leadId ? getCharacter(restored.leadId) : null;
+        if (leadRecord) updateShared(applyCharacterRecord(leadRecord));
+        // The cut plays the short only when the cut here is empty: one already made here stays as
+        // it was, byte for byte (the reviewer, 2026-12-16) — the short is then under Versions.
+        const takeCut = Boolean(leadRecord) && cutIsEmpty(cut.toolSettings);
+        const showShort =
+          restored && (restored.leadId === sceneCastId || (Boolean(leadRecord) && takeCut));
         // As setScenesScript: added scenes from before entries said which cut keep the old one.
         const tagged = showShort
           ? cutAddedScenesTagged(scenesAddedAll, scenesScriptId || undefined)
@@ -2711,6 +2721,9 @@ export function useCutRoom() {
         updateCut({
           ...saveCutVersionsPatch(cut.toolSettings, [...added].reverse().concat(main)),
           ...(showShort ? { scenesScriptId: restored!.scriptId } : {}),
+          // Its lead just picked: the cut plays the short alone, as setScenesScript picks one
+          // (else it said it plays "as it did before this release").
+          ...(takeCut ? { scripts: [restored!.scriptId], loose: false } : {}),
           ...(JSON.stringify(tagged) !== JSON.stringify(scenesAddedAll)
             ? { scenesAdded: tagged }
             : {}),
@@ -2720,7 +2733,7 @@ export function useCutRoom() {
             restored
               ? `Imported the short “${restored.scriptName}” (${restored.scenes} shot${restored.scenes === 1 ? '' : 's'}${
                   restored.castAdded.length ? `; Cast added: ${restored.castAdded.join(', ')}` : ''
-                })${showShort ? '' : ` — pick ${restored.leadName || 'its lead'} as the Cast to see it`}, and its cut as a version — open it under Versions.`
+                })${leadRecord ? ` — ${leadRecord.name} is the Cast here now` : showShort ? '' : ` — pick ${restored.leadName || 'its lead'} as the Cast to see it`}, and its cut as a version — open it under Versions.`
               : `Imported “${manifest.name}” as a version${added.length ? ` (with ${added.length} of its own)` : ''} — open it under Versions.`,
             restored?.takesNotStored
               ? `${restored.takesNotStored} take${restored.takesNotStored === 1 ? '' : 's'} couldn’t be stored on this server (no data folder: set PROMPT_DATA_DIR) — the shots come without ${restored.takesNotStored === 1 ? 'it' : 'them'}; the imported version plays them.`
@@ -2759,7 +2772,7 @@ export function useCutRoom() {
         setPackaging(false);
       }
     },
-    [cut.toolSettings, scenesAddedAll, scenesScriptId, sceneCastId, updateCut]
+    [cut.toolSettings, scenesAddedAll, scenesScriptId, sceneCastId, updateCut, updateShared]
   );
   /** "Back to the earlier take": the take and trim the shot had before Use it here. */
   const backToEarlierTake = useCallback(

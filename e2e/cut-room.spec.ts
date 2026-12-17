@@ -1290,14 +1290,9 @@ test('a packaged cut restores elsewhere: its media stored there, opened as a ver
   await other.close();
 });
 
-// FINISHING_PLAN Phase 2 (format 2): a short packaged from Cut carries its script, Scenes with
-// their takes, its Short board and its Cast; on an empty machine it is restored beside what's
-// there — Cut plays it, Script has it, and its board is the lead's Short.
-test('a short packaged with its media restores on an empty machine: script, Scenes, board, Cast', async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(240_000);
+/** Rae's short, made as a user makes it (Short → These moments as a script), packaged from Cut with
+ * its media: the zip's path and the script's id. */
+async function packageRaesShort(page: Page): Promise<{ zipPath: string; SCRIPT: string }> {
   await seedSettingsCacheOnNextLoad(
     page,
     {
@@ -1337,6 +1332,18 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   await page.getByTestId('cut-package-full').click();
   const zipPath = (await (await download).path())!;
   await expect(page.getByTestId('cut-status')).toContainText('and its short, “Rae’s short” (2 shots, 1 Cast)');
+  return { zipPath, SCRIPT };
+}
+
+// FINISHING_PLAN Phase 2 (format 2): a short packaged from Cut carries its script, Scenes with
+// their takes, its Short board and its Cast; on an empty machine it is restored beside what's
+// there — Cut plays it, Script has it, and its board is the lead's Short.
+test('a short packaged with its media restores on an empty machine: script, Scenes, board, Cast', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { zipPath, SCRIPT } = await packageRaesShort(page);
 
   // Another machine: no Cast, no script, no Scenes, no board, and the original files aren't there.
   const other = await browser.newContext();
@@ -1359,10 +1366,17 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   });
   await expect(status).toContainText(/stored here|already here|kept in the cut itself/);
   await expect(status).toContainText('opens when Rae is picked on Short');
+  // No Cast was picked here: its lead is now (Cut has no Cast menu to pick her from — V5).
+  await expect(status).toContainText('Rae is the Cast here now');
+  await expect(status).not.toContainText('as the Cast to see it');
   // A server with file storage keeps the takes' pictures; one without (CI: no data folder) keeps
   // them in the imported cut version only — Scenes don't hold inline pictures — and says so.
   const stored = !/couldn’t be stored on this server/.test((await status.textContent()) ?? '');
   if (stored) {
+    // Already on this page, without a reload: the short is what the cut plays.
+    await expect(elsewhere.getByTestId('cut-scenes-script')).toContainText('Rae’s short', {
+      timeout: 30_000,
+    });
     // Its lead picked: Cut plays the short's kept shot from this machine's copy of the take.
     await gotoStable(elsewhere, `/cut?from=scenes&character=${CAST}&script=${SCRIPT}`);
     await dismissBlockingOverlays(elsewhere);
@@ -1402,6 +1416,94 @@ test('a short packaged with its media restores on an empty machine: script, Scen
     'href',
     new RegExp(`script=${SCRIPT}$`)
   );
+  await other.close();
+});
+
+/** The cut stored in this browser: its body (less its versions and edit stamps: what it plays)
+ * and how many saved versions it has. */
+async function storedCut(page: Page): Promise<{ body: string; versions: number }> {
+  return page.evaluate(
+    () =>
+      new Promise<{ body: string; versions: number }>(resolve => {
+        const request = indexedDB.open('comfy-prompt-studio-v1');
+        request.onerror = () => resolve({ body: '', versions: 0 });
+        request.onsuccess = () => {
+          const db = request.result;
+          const get = db
+            .transaction('kv', 'readonly')
+            .objectStore('kv')
+            .get('comfy-prompt-tool-settings-tools-v1');
+          get.onsuccess = () => {
+            db.close();
+            const {
+              versions,
+              removedVersionAt: _removed,
+              editedAt: _edited,
+              editBase: _base,
+              ...body
+            } = get.result?.value?.tools?.cut ?? {};
+            resolve({
+              body: JSON.stringify(body),
+              versions: Array.isArray(versions) ? versions.length : 0,
+            });
+          };
+          get.onerror = () => {
+            db.close();
+            resolve({ body: '', versions: 0 });
+          };
+        };
+      })
+  );
+}
+
+// The reviewer's case (2026-12-16): a machine with a cut of its own and no Cast picked. The lead
+// is picked, and the cut stays as it was, byte for byte: the short is under Versions.
+test('a short restored where a cut is already made: its lead is picked, the cut is left as it was', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { zipPath } = await packageRaesShort(page);
+
+  const other = await browser.newContext();
+  const elsewhere = await other.newPage();
+  await isolateServerStorage(elsewhere);
+  await ensureAuthenticated(elsewhere);
+  await seedSettingsCacheOnNextLoad(
+    elsewhere,
+    {
+      shared: {},
+      characters: { version: 1, characters: [], removedIds: [] },
+      // Stamped, as a cut saved here is.
+      tools: {
+        cut: {
+          schemaVersion: 1,
+          extras: [{ key: 'text-e2e', kind: 'text', text: 'Opening card' }],
+        },
+      },
+    },
+    { once: true }
+  );
+  await gotoStable(elsewhere, '/cut');
+  await dismissBlockingOverlays(elsewhere);
+  await expect
+    .poll(async () => (await storedCut(elsewhere)).body, { timeout: 30_000 })
+    .toContain('Opening card');
+  const before = await storedCut(elsewhere);
+  await elsewhere.getByTestId('cut-tab-package').click();
+  await elsewhere.getByTestId('cut-package-import').setInputFiles(zipPath);
+  const status = elsewhere.getByTestId('cut-status');
+  await expect(status).toContainText('Rae is the Cast here now', { timeout: 60_000 });
+  await expect(status).toContainText('open it under Versions');
+  await elsewhere.getByTestId('cut-tab-versions').click();
+  await expect(elsewhere.locator('[data-testid^="cut-version-open-Imported"]')).toBeVisible({
+    timeout: 30_000,
+  });
+  // Once the import's version is saved, the cut itself is what it was.
+  await expect
+    .poll(async () => (await storedCut(elsewhere)).versions, { timeout: 30_000 })
+    .toBe(before.versions + 1);
+  expect((await storedCut(elsewhere)).body).toBe(before.body);
   await other.close();
 });
 
