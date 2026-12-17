@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { RunTwoPeopleOutfits } from '@/components/fitting/TwoPeopleOutfits';
 import { checksOffLine } from '@/lib/day/episode-run';
 import { outOfMemoryLine } from '@/lib/day/run-oom';
+import { freeVramLine } from '@/lib/day/run-free-vram';
 import { clipsNotCheckedLine, runClipsNotChecked } from '@/lib/day/run-clip-adult';
 import {
   animateKeptHref,
@@ -18,6 +19,7 @@ import {
   runStaleKeptEntries,
   runClipFailedEntries,
   runVersionWaitingEntries,
+  runPausedChangesLine,
   type SceneRun,
 } from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
@@ -116,6 +118,8 @@ export default function SceneRunControls({
   const recheckDone = runRecheckDoneLine(run);
   // Takes ComfyUI ran out of memory on (the LLM unloaded, each tried once more): counted.
   const oomLine = outOfMemoryLine(run.outOfMemory);
+  // Settings → Free VRAM after Max on a server run: freed, and skipped with why (audit B9).
+  const freeVramDid = freeVramLine(run.freeVram);
   const router = useRouter();
   const pathname = usePathname();
   // Shots where the take you kept by hand stood over the run's (Scene revision design, step 4) —
@@ -149,7 +153,8 @@ export default function SceneRunControls({
     (offLine ? 1 : 0) +
     (notCheckedLine ? 1 : 0) +
     (recheckDone ? 1 : 0) +
-    (oomLine ? 1 : 0);
+    (oomLine ? 1 : 0) +
+    (freeVramDid ? 1 : 0);
   const finished = run.state === 'done' || run.state === 'cancelled';
   // Rendering on the server (one run mode, Scene brief item 5): the page has no loop of its own
   // to watch, but Pause and Cancel work the same — the server stops after the take it is on.
@@ -185,6 +190,14 @@ export default function SceneRunControls({
           >
             {run.state === 'prepared' ? 'Start the run' : 'Resume'}
           </Button>
+        ) : null}
+        {!live && runPausedChangesLine(run) ? (
+          <span
+            className="type-caption text-[var(--text-muted)]"
+            data-testid="scene-run-paused-changes"
+          >
+            {runPausedChangesLine(run)}
+          </span>
         ) : null}
         {waitingForCutout ? (
           <span
@@ -304,7 +317,8 @@ export default function SceneRunControls({
         <ul className="space-y-0.5" data-testid="scene-run-plan-notes">
           {(run.planNotes ?? []).map(note => (
             <li key={note} className="type-caption ui-status-warning">
-              {note}
+              {/* A setting path it names (Quality → Advanced → Checks) is a link. */}
+              <NoteText text={note} />
             </li>
           ))}
           {checkLine ? (
@@ -370,6 +384,11 @@ export default function SceneRunControls({
         {oomLine ? (
           <p className="mt-1 type-caption" data-event="out-of-memory">
             <span className="font-medium">memory</span> · {oomLine}
+          </p>
+        ) : null}
+        {freeVramDid ? (
+          <p className="mt-1 type-caption" data-event="free-vram" data-testid="scene-run-free-vram">
+            <span className="font-medium">memory</span> · {freeVramDid}
           </p>
         ) : null}
         {clipFailed.map(entry => (

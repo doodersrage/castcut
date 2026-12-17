@@ -175,7 +175,11 @@ export async function buildServerQueueRequest(
     // they are applied over the resolved params; the server does the same.
     pluginDenoise: options?.queueParamsBase?.denoise,
     pluginCfg: options?.queueParamsBase?.cfg,
-    settings,
+    // The upscaler picked from this ComfyUI's own list, as the page picks from its cached one
+    // (settings-parity C7).
+    settings: ctx.inventory?.upscaleModels
+      ? { ...settings, upscaleModels: ctx.inventory.upscaleModels }
+      : settings,
   });
 
   return {
