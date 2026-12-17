@@ -32,8 +32,8 @@ export function plannedShotSec(shot: FilmPlaylistShot, clipSec: number | null = 
  * A missing shot as the film renders it: a clip's still (its thumbUrl, clipFallbackShot — the
  * preview's own rule) held for its planned length, else black for that length — black too when
  * that still won't load either (`stillFails`), and always for a missing still. The clip's own line
- * goes (clipFallbackShot); a missing still's line goes unless it is read in a voice (a voice-over
- * over the slot plays). `lineLost`: the shot had a line no one will hear.
+ * goes (clipFallbackShot); a missing still's line goes unless its voice-over says those words (a
+ * voice-over over the slot plays). `lineLost`: the shot had a line no one will hear.
  */
 export function missingShotForExport<S extends FilmPlaylistShot>(
   shot: S,
@@ -41,7 +41,11 @@ export function missingShotForExport<S extends FilmPlaylistShot>(
 ): { shot: S; black: boolean; plannedSec: number; kind: 'clip' | 'still'; lineLost: boolean } {
   const plannedSec = plannedShotSec(shot);
   const kind = shot.kind === 'clip' ? 'clip' : 'still';
-  const lineLost = Boolean(shot.spoken?.trim()) && !shot.narrationUrl?.trim();
+  // Heard only when a voice-over says those same words (a still's read line, a kept voice); a
+  // different voice-over (narration, audio description) doesn't say the shot's own line.
+  const spoken = shot.spoken?.trim() ?? '';
+  const lineLost =
+    Boolean(spoken) && !(shot.narrationUrl?.trim() && shot.narrationText?.trim() === spoken);
   const still = kind === 'clip' ? clipFallbackShot(shot) : { ...shot };
   const fromStill = kind === 'clip' && !options.stillFails ? still.url.trim() : '';
   const out = {
