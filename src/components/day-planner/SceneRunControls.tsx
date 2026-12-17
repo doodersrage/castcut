@@ -18,6 +18,7 @@ import {
   runStaleKeptEntries,
   runClipFailedEntries,
   runVersionWaitingEntries,
+  runPausedChangesLine,
   type SceneRun,
 } from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
@@ -185,6 +186,14 @@ export default function SceneRunControls({
           >
             {run.state === 'prepared' ? 'Start the run' : 'Resume'}
           </Button>
+        ) : null}
+        {!live && runPausedChangesLine(run) ? (
+          <span
+            className="type-caption text-[var(--text-muted)]"
+            data-testid="scene-run-paused-changes"
+          >
+            {runPausedChangesLine(run)}
+          </span>
         ) : null}
         {waitingForCutout ? (
           <span
