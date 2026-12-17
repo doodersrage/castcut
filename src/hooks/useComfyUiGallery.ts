@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, startTransition } from 'reac
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { pushAppToast } from '@/lib/app/toast';
 import { restoreGalleryTrashItem } from '@/lib/gallery/trash-restore';
+import { undoGalleryDeletes } from '@/lib/gallery/trash-undo';
 
 /** A delete from the Gallery went to the trash (M10 T2): say so, with Undo. */
 function undoToast(trashIds: string[]): void {
@@ -12,8 +13,12 @@ function undoToast(trashIds: string[]): void {
     text: `Deleted ${trashIds.length === 1 ? 'a render' : `${trashIds.length} renders`} — kept in Recently deleted for 14 days.`,
     action: {
       label: 'Undo',
+      // Some may already have left Recently deleted (it keeps 200): Undo says how many came back.
       onClick: () => {
-        for (const id of trashIds) void restoreGalleryTrashItem(id);
+        void undoGalleryDeletes(trashIds, {
+          restore: restoreGalleryTrashItem,
+          toast: pushAppToast,
+        });
       },
     },
   });

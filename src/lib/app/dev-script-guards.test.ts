@@ -100,6 +100,18 @@ describe('the app address dev scripts use', () => {
     assert.doesNotMatch(other.stderr, /refused/);
   });
 
+  it('upgrade-seed.mjs (writes) needs --url and never runs against the live app', () => {
+    const none = run(script('upgrade-seed.mjs'), []);
+    assert.equal(none.status, 3, none.stderr);
+    assert.match(none.stderr, /refused — no app address: give --url/);
+    const live = run(script('upgrade-seed.mjs'), ['--url', LIVE, '--allow-live-app']);
+    assert.equal(live.status, 3);
+    assert.match(live.stderr, /never runs against it/);
+    const other = run(script('upgrade-seed.mjs'), ['--url', 'http://127.0.0.1:1']);
+    assert.notEqual(other.status, 3, other.stderr);
+    assert.doesNotMatch(other.stderr, /refused/);
+  });
+
   it('screenshots.mts needs an address and refuses the live app without --allow-live-app', () => {
     const none = run(script('screenshots.mts'), []);
     assert.equal(none.status, 3, none.stderr);
