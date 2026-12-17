@@ -281,6 +281,19 @@ describe('the talking parts not in the kept voice, said (#418)', () => {
     assert.equal(extendVoiceFallbackNote({ nodes: [], files: [] }), '');
   });
 
+  it('the kept clip’s Gallery notes say it too, beside the engine its parts fell back to', async () => {
+    const { extendGalleryQueueNotes } = await import('./extend-references');
+    assert.deepEqual(extendGalleryQueueNotes({ voiceFallback: ' Made-up voice. ' }), [
+      'Made-up voice.',
+    ]);
+    assert.deepEqual(
+      extendGalleryQueueNotes({ engineFallback: 'On LTX-2.5.', voiceFallback: 'Made-up voice.' }),
+      ['On LTX-2.5.', 'Made-up voice.']
+    );
+    assert.deepEqual(extendGalleryQueueNotes({ engineFallback: 'On LTX-2.5.' }), ['On LTX-2.5.']);
+    assert.equal(extendGalleryQueueNotes({ voiceFallback: ' ' }), undefined);
+  });
+
   it('both people speak: both voices made up', async () => {
     const { extendVoiceFallbackNote } = await import('./extend-references');
     assert.equal(

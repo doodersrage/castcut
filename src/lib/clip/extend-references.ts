@@ -273,9 +273,15 @@ export function extendClipGalleryChecks(
 
 /**
  * The longer clip's Gallery notes (its entry's queueNotes, What it did): the engine its parts fell
- * back to when the first clip's graph was missing (#389). Undefined when there is none.
+ * back to when the first clip's graph was missing (#389), and the kept voice its talking parts
+ * don't speak in, for want of H3's reference model (#418). Undefined when there is none.
  */
-export function extendGalleryQueueNotes(job: { engineFallback?: string }): string[] | undefined {
-  const line = job.engineFallback?.trim();
-  return line ? [line] : undefined;
+export function extendGalleryQueueNotes(job: {
+  engineFallback?: string;
+  voiceFallback?: string;
+}): string[] | undefined {
+  const lines = [job.engineFallback, job.voiceFallback]
+    .map(line => line?.trim() ?? '')
+    .filter(Boolean);
+  return lines.length ? lines : undefined;
 }

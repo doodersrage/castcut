@@ -1274,8 +1274,8 @@ export type ClipExtendJob = {
   referenceModelMissing?: boolean;
   /**
    * The talking parts spoke on H3's plain model, not in the kept voice, because this ComfyUI lacks
-   * its reference model (#418): the note in words (extendVoiceFallbackNote). Live answer only:
-   * never journaled (storedExtendJob), so no stored job changes shape.
+   * its reference model (#418): the note in words (extendVoiceFallbackNote). Said in the notice, a
+   * toast and the kept clip's Gallery notes. Live answer only: never journaled (storedExtendJob).
    */
   voiceFallback?: string;
   /**
