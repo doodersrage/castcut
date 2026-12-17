@@ -18,13 +18,18 @@ Give the token a label, pick only the scopes the client needs, and click **Creat
 
 You can revoke a token at any time from the same section. Revocation takes effect immediately.
 
-### Phase 1 scopes (read-only)
+### Scopes
 
-| Scope | What it allows |
-| --- | --- |
-| `read:status` | Server health (LLM, ComfyUI, storage, sign-in), your active job summaries, and your ComfyUI queue jobs on the server-configured instance. |
-| `read:runs` | List your runs and read each run's summary and sanitized "What it did" log. |
-| `read:gallery` | Search your Gallery metadata (ids, prompts, tags, ratings). No pictures, URLs, or workflows. |
+| Scope | Kind | What it allows |
+| --- | --- | --- |
+| `read:status` | Read | Server health (LLM, ComfyUI, storage, sign-in), your active job summaries, and your ComfyUI queue jobs on the server-configured instance. |
+| `read:runs` | Read | List your runs and read each run's summary and sanitized "What it did" log. |
+| `read:gallery` | Read | Search your Gallery metadata (ids, prompts, tags, ratings). No pictures, URLs, or workflows. |
+| `write:queue` | Write (confirm) | Queue a single still prompt to the server-configured ComfyUI (`confirm: true` required). |
+| `write:runs` | Write (confirm) | Start, pause, or cancel your own shot runs (`confirm: true` required). |
+| `write:recheck` | Write (confirm) | Run the server's adult-appearance check on one of your kept Gallery entries (`confirm: true` required). |
+
+Delete, export, archive, backup/restore, settings, and user/token management are never exposed to MCP tokens.
 
 ## 2. Configure your MCP client
 
@@ -74,6 +79,9 @@ claude mcp add castcut \
 | `castcut_run_detail` | `read:runs` | One run's summary and recent "What it did" log (`id`, `logLimit`). |
 | `castcut_what_it_did` | `read:runs` | Sanitized "What it did" log entries (`id`, `limit`, `after`). |
 | `castcut_gallery_search` | `read:gallery` | Paged metadata search (`q`, `tag`, `status`, `favorite`, `minRating`, `limit`, `offset`). Requires `gallery` feature when sign-in is on. |
+| `castcut_queue_still` | `write:queue` | Queue a single still (`confirm: true`, `prompt`, optional `negativePrompt`, `model`, `seed`, `width`, `height`, `steps`, `cfg`). Ignores custom URLs/workflows. Requires `comfyui-api`. |
+| `castcut_run_action` | `write:runs` | Start, pause, or cancel your own run (`confirm: true`, `id`, `action`). |
+| `castcut_recheck` | `write:recheck` | Run the server's own vision LLM adult-appearance check on a kept Gallery entry (`confirm: true`, `entryId`, optional `clothed`, `index`). Requires `gallery`. |
 
 ## Security and data model
 
@@ -84,5 +92,5 @@ claude mcp add castcut \
 - **Adult gate:** `castcut_gallery_search` skips every row hidden by `isGalleryEntryHidden` as well as any row whose adult check is `pending`, `withheld`, or `unchecked`. No pictures, `workflowJson`, file paths, or check reasons are returned.
 - **No wildcard CORS or caching:** `/api/mcp/*` responses omit `Access-Control-Allow-Origin` and return `Cache-Control: private, no-store`.
 - **Single-user (sign-in off) note:** `/api/mcp/tokens` requires a same-origin request (`Origin`/`Referer`/`Sec-Fetch-Site: same-origin`) and `Content-Type: application/json` on `POST`/`DELETE`. That blocks cross-origin browser pages, not another local process running on the same host.
-- **Audit logging:** token creation, revocation, and throttled denied calls for recognized `mcp_` tokens are recorded in `audit_log`.
+- **Audit logging:** token creation, revocation, every confirmed write action (without prompt text or raw tokens), and throttled denied calls for recognized `mcp_` tokens are recorded in `audit_log`.
 - **Rollback safety:** `mcp_` tokens live in their own `mcp_tokens` table and use a distinct prefix. Older Castcut releases only accept `pt_` personal API keys and reject `mcp_` tokens.

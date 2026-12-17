@@ -317,3 +317,25 @@ export function logMcpDenied(input: {
 export function resetMcpDeniedLogThrottleForTests(): void {
   deniedLogSeen.clear();
 }
+
+/**
+ * Durably records every confirmed Phase 2 MCP write action (never raw tokens, prompts, or bytes).
+ */
+export function logMcpAction(input: {
+  token: McpTokenSummary;
+  action: 'queue_still' | 'run_start' | 'run_pause' | 'run_cancel' | 'recheck';
+  target?: string;
+  outcome: string;
+}): void {
+  try {
+    appendAuditLog({
+      actorUserId: input.token.userId || 'local',
+      actorUsername: `mcp:${input.token.label}`,
+      action: `mcp.action.${input.action}`,
+      ...(input.target ? { target: input.target } : {}),
+      details: `${input.token.prefix}… (${input.outcome})`,
+    });
+  } catch {
+    // Audit logging must not break request handling.
+  }
+}
