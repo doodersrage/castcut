@@ -234,3 +234,12 @@ export function extendClipGalleryChecks(
     ...(clipSpeechMiss ? { clipSpeechMiss } : {}),
   };
 }
+
+/**
+ * The longer clip's Gallery notes (its entry's queueNotes, What it did): the engine its parts fell
+ * back to when the first clip's graph was missing (#389). Undefined when there is none.
+ */
+export function extendGalleryQueueNotes(job: { engineFallback?: string }): string[] | undefined {
+  const line = job.engineFallback?.trim();
+  return line ? [line] : undefined;
+}

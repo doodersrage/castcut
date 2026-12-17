@@ -178,6 +178,7 @@ export function PlayFilmWhatNext({
           onLater={next.later}
           onShowSnoozed={next.showSnoozed}
           notes={{ status: notesStatus, retry: retryNotes }}
+          noShots={base.overview?.scenes.total === 0}
         />
       )}
     </section>
