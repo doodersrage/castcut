@@ -545,7 +545,7 @@ test('a still that will not load holds black for its length and the preview carr
     timeout: 30_000,
   });
   await expect(page.getByTestId('cut-preview-clip-notice')).toHaveText(
-    "Shot 2 couldn't load its still, so its slot shows black instead. Re-render the still or relink the shot."
+    "Shot 2 couldn't load its still, so its slot shows black instead. Relink the shot or re-render the still."
   );
   const canvas = preview.getByTestId('cut-preview-canvas');
   const brightness = () =>
