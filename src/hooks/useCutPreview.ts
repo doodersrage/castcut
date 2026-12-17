@@ -51,6 +51,7 @@ import { frameCutStills, prepareCutShots } from '@/lib/film/cut-media';
 import { applyCutShotEdits, framingAspect, type KeyedShot } from '@/lib/film/cut-plan';
 import { clipFallbackShot, unloadedMediaNotice } from '@/lib/film/cut-preview-fallback';
 import { clipSoundTracks } from '@/lib/film/clip-sound-client';
+import { monitorUncheckedSoundNotice, uncheckedSoundShots } from '@/lib/film/clip-sound-notice';
 import {
   CREDITS_SHOT,
   previewFrameAt,
@@ -470,18 +471,29 @@ export function useCutPreview(input: {
           return shot.kind === 'clip' && duration && Number.isFinite(duration) ? duration : null;
         });
         const sound = await soundTracks;
+        // A clip that didn't load plays as its still (no sound of its own).
+        const voiced = played.map((shot, index) =>
+          shot.kind === 'clip' && !unloaded.has(index) ? (sound.get(shot.url) ?? null) : null
+        );
         const timeline = previewTimeline({
           shots: played,
           clipSecs,
-          // A clip that didn't load plays as its still (no sound of its own).
-          voiced: played.map((shot, index) =>
-            shot.kind === 'clip' && !unloaded.has(index) ? (sound.get(shot.url) ?? null) : null
-          ),
+          voiced,
           crossfadeSec: value.crossfadeSec,
           titleCard: titleCardOn,
           captions: titles,
           creditsSec: creditsDurationSec(normalizeFilmCredits(value.credits)),
         });
+        // A clip whose sound couldn't be checked, where it moves the timing (#491, Notice A).
+        const soundNotice = monitorUncheckedSoundNotice(
+          uncheckedSoundShots({
+            shots: played,
+            clipSecs,
+            crossfadeSec: value.crossfadeSec,
+            titleCard: titleCardOn,
+            voiced,
+          }).map(shotNumber)
+        );
         const bedUrl = value.audioBedUrl.trim();
         if (bedRef.current?.url !== bedUrl) {
           bedRef.current?.audio.pause();
@@ -509,7 +521,7 @@ export function useCutPreview(input: {
           clipSecs,
           stats,
           notes: [...prepared.notes, ...framed.notes],
-          clipNotice,
+          clipNotice: [clipNotice, soundNotice].filter(Boolean).join(' ') || null,
         });
         // Keep the playhead where it was (inside the new length).
         const t = Math.min(timeRef.current, timeline.totalSec);

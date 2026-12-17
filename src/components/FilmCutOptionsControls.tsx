@@ -988,9 +988,20 @@ function SoundMixControls({
     setPreviewState('loading');
     setPreviewNote(null);
     try {
-      const { playMixPreview } = await import('@/lib/film/mix-preview');
+      const [{ playMixPreview }, { clipSoundTracks }] = await Promise.all([
+        import('@/lib/film/mix-preview'),
+        import('@/lib/film/clip-sound-client'),
+      ]);
+      const mixShots = applyCutShotEdits(shots ?? [], value.shotEdits);
+      // Which clips have a sound track, as the Cut monitor has it (#491): the same join plan.
+      const sound = await clipSoundTracks(
+        mixShots.flatMap(shot =>
+          shot.kind === 'clip' ? [{ url: shot.url, entryId: shot.entryId }] : []
+        )
+      ).catch(() => new Map<string, boolean | null>());
       const preview = await playMixPreview({
-        shots: applyCutShotEdits(shots ?? [], value.shotEdits),
+        shots: mixShots,
+        voiced: mixShots.map(shot => (shot.kind === 'clip' ? (sound.get(shot.url) ?? null) : null)),
         audioBedUrl: value.audioBedUrl,
         crossfadeSec: value.crossfadeSec,
         titleCard: value.titles === true || value.openingTitle === true,
@@ -1006,7 +1017,10 @@ function SoundMixControls({
       previewRef.current = preview;
       setPreviewState('playing');
       setPreviewNote(
-        `${Math.round(preview.totalSec)} s · ${preview.lines} line${preview.lines === 1 ? '' : 's'}`
+        [
+          `${Math.round(preview.totalSec)} s · ${preview.lines} line${preview.lines === 1 ? '' : 's'}`,
+          ...preview.notes,
+        ].join(' · ')
       );
     } catch (error) {
       setPreviewState('idle');
