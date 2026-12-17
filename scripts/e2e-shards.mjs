@@ -46,6 +46,7 @@ export const SHARDS = {
     'jobs-status.spec.ts',
     'queue-recovery.spec.ts',
     'roadmap-2-6.spec.ts',
+    'run-choose-keepers.spec.ts',
     'scene-line-kept.spec.ts',
     'scene-run-engine-pin.spec.ts',
     'scene-versions.spec.ts',

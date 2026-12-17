@@ -18,6 +18,7 @@ import {
   runFromScript,
   runProgress,
   runQueue,
+  runShotsToChoose,
   withRunPairTake,
   runTakesPerShot,
   runTakesTaken,
@@ -627,5 +628,43 @@ describe('one run mode (Scene brief item 5, 2026-12-03)', () => {
     // Stored by an earlier release with no say: it renders on the page, as it did.
     const { onServer: _was, ...old } = run;
     assert.equal(normalizeSceneRun(old)?.onServer, undefined);
+  });
+});
+
+describe('a finished run that never keeps: the shots to choose (V5 walkthrough)', () => {
+  const take = (id: string, review?: 'rejected') => ({
+    id,
+    promptId: id,
+    imageUrl: `/${id}.png`,
+    at: 1,
+    ...(review ? { review } : {}),
+  });
+  const scenes = [
+    scene('a', { takes: [take('a1')] }),
+    scene('b', { takes: [take('b1')], keptTakeId: 'b1' }),
+    scene('c'),
+    scene('d', { takes: [take('d1', 'rejected')] }),
+    scene('e', { takes: [take('e1'), take('e2')] }),
+    scene('f', { takes: [take('f1')] }),
+  ];
+  const run: SceneRun = {
+    ...runFromScript({ script: scriptWith(), scenes: [], now: 1, id: 'r' }),
+    items: ['a', 'b', 'c', 'd', 'e', 'f', 'gone'].map(sceneId => ({
+      sceneId,
+      include: sceneId !== 'f',
+    })),
+    state: 'done',
+  };
+
+  it('lists, in run order, the shots with a take and none kept', () => {
+    // b kept one, c has no take, d only a rejected one, f was left out, gone is gone.
+    assert.deepEqual(runShotsToChoose(run, scenes), ['a', 'e']);
+  });
+
+  it('is empty once every shot of it has a kept take', () => {
+    const kept = scenes.map(entry =>
+      entry.takes[0] ? { ...entry, keptTakeId: entry.takes[0].id } : entry
+    );
+    assert.deepEqual(runShotsToChoose(run, kept), []);
   });
 });

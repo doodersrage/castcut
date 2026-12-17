@@ -24,6 +24,7 @@ import {
   RUN_MAX_TAKES,
   runQueue,
   runTakesPerShot,
+  runShotsToChoose,
   sceneKeptForRun,
   type SceneRun,
 } from '@/lib/day/scene-run';
@@ -124,6 +125,14 @@ export default function SceneRunPanel({
   const set = (patch: Partial<SceneRun>) => onChange({ ...run, ...patch, updatedAt: Date.now() });
   const toAnimate = useMemo(() => keptTakesWithoutClip(run, scenes), [run, scenes]);
   const previewsWaiting = useMemo(() => previewsToAnimate(run, scenes), [run, scenes]);
+  // A run that never keeps ends with takes to choose: the way on to them (V5, 2026-12-16).
+  const toChoose = useMemo(() => runShotsToChoose(run, scenes), [run, scenes]);
+  const choosing =
+    !run.auto?.keep &&
+    run.tier !== 'preview' &&
+    !run.animatePreviews &&
+    (run.state === 'done' || run.state === 'cancelled' || run.state === 'paused') &&
+    toChoose.length > 0;
   // A Final run holds back the shots whose newest preview you rejected (run-tier.ts).
   const heldCount =
     run.tier === 'final'
@@ -614,6 +623,18 @@ export default function SceneRunPanel({
         </ol>
         <div className="flex flex-wrap items-center gap-2">
           {children}
+          {choosing && onOpenScene ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={disabled}
+              data-testid="scene-run-choose"
+              title="Opens the first shot without a kept take on Shot: keep its best take (★), then the next"
+              onClick={() => onOpenScene(toChoose[0]!)}
+            >
+              Choose the keepers ({toChoose.length})
+            </Button>
+          ) : null}
           {/* A prepared run too, once not already made to animate: every shot kept before it ran
               (cut from its master) leaves nothing to render, and nothing to start (2026-11-18). */}
           {(run.state === 'done' ||
