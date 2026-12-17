@@ -105,7 +105,7 @@ Allowlist miss: HTTP 400 `{ "error": "Host … is not on COMFYUI_ALLOWED_HOSTS�
 | `/api/lora-train` | GET, POST | Admin LoRA train jobs (SQLite-durable). POST actions: `export-dataset`, `start` (accepts `datasetPath`; the trainer command and kohya script come from `TRAINER_COMMAND` / `TRAINER_KOHYA_SCRIPT` only, and a `trainerCommand` or `kohyaScript` in the body is refused with 400), `progress`, `complete` |
 | `/api/plugins/server` | GET, POST, DELETE | Server plugin registry under `PROMPT_DATA_DIR/plugins` (ZIP/URL install — URL from a public host only, 8 MB cap; optional HMAC). Feature `plugins`; admin when auth on |
 
-Operator walkthrough: [operator.md](operator.md). Env names: [configuration.md](configuration.md).
+Operator walkthrough: [operator.md](operator.md). Env names: [configuration.md](configuration.md). Local stdio MCP server: [mcp.md](mcp.md).
 
 ## Auth
 

@@ -1,0 +1,71 @@
+import { NextResponse } from 'next/server';
+import { mcpGetOnlyOptions, requireMcpScope } from '@/lib/auth/mcp-request-server';
+import { mcpJsonResponse } from '@/lib/auth/mcp-tokens-server';
+import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
+import {
+  clampInt,
+  matchesMcpGalleryFilter,
+  projectMcpGalleryEntry,
+  type McpGalleryItem,
+} from '@/lib/mcp/read-format';
+import { decodeJson, getStudioDb } from '@/lib/sqlite/studio-db';
+
+export const runtime = 'nodejs';
+
+export async function GET(request: Request) {
+  const ctx = requireMcpScope(request, 'read:gallery');
+  if (ctx instanceof NextResponse) return ctx;
+
+  const { searchParams } = new URL(request.url);
+  const limit = clampInt(searchParams.get('limit'), 20, 1, 100);
+  const offset = clampInt(searchParams.get('offset'), 0, 0, 100_000);
+  const q = searchParams.get('q')?.trim() || undefined;
+  const tag = searchParams.get('tag')?.trim() || undefined;
+  const status = searchParams.get('status')?.trim() || undefined;
+  const favorite = searchParams.get('favorite') === 'true' ? true : undefined;
+  const minRatingRaw = searchParams.get('minRating');
+  const minRating =
+    minRatingRaw !== null && minRatingRaw.trim() !== '' ? Number(minRatingRaw) : undefined;
+
+  const filter = {
+    q,
+    tag,
+    status,
+    favorite,
+    minRating: typeof minRating === 'number' && Number.isFinite(minRating) ? minRating : undefined,
+  };
+
+  // Stream rows with stmt.iterate so we never materialize up to 20,000 rows in memory.
+  // Collect up to offset + limit + 1 to determine `hasMore` accurately without scanning further.
+  const targetCount = offset + limit + 1;
+  const stmt = getStudioDb().prepare(
+    `SELECT json FROM gallery_entries
+     WHERE owner = ?
+     ORDER BY COALESCE(completed_at, queued_at, 0) DESC`
+  );
+
+  const matched: McpGalleryItem[] = [];
+  for (const row of stmt.iterate(ctx.galleryOwner) as Iterable<{ json?: string }>) {
+    if (typeof row.json !== 'string') continue;
+    let parsed: ComfyGalleryEntry;
+    try {
+      parsed = decodeJson<ComfyGalleryEntry>(row.json);
+    } catch {
+      continue;
+    }
+    const projected = projectMcpGalleryEntry(parsed);
+    if (!projected) continue;
+    if (!matchesMcpGalleryFilter(projected, filter)) continue;
+    matched.push(projected);
+    if (matched.length >= targetCount) break;
+  }
+
+  const hasMore = matched.length > offset + limit;
+  const items = matched.slice(offset, offset + limit);
+
+  return mcpJsonResponse({ items, limit, offset, hasMore });
+}
+
+export async function OPTIONS() {
+  return mcpGetOnlyOptions();
+}
