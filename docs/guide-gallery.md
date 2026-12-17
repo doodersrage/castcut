@@ -50,6 +50,19 @@ Clean-ups that remove many files at once (the Gallery's size limit, **Purge rest
 purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates and
 the film's pictures, but not every place listed here.
 
+**Archive & purge** removes a take only when all its pictures are in the ZIP. A take stays in the
+Gallery when a picture couldn't be read, when the server keeps a picture the Gallery entry doesn't
+list, when it has pictures but didn't finish, or when the app has no record of the job that made
+it. The message at the end says how many were kept and why.
+
+Nothing is removed until the whole ZIP has downloaded and you've said it's saved. Castcut then asks
+**Is the ZIP saved?** Check that the ZIP is in your downloads and opens, then choose **Remove**, or
+**Keep them** to leave everything in the Gallery. Only the newest 200 removed files can be restored
+from **Recently deleted**. A take you favourite, rate or use while the ZIP is being made stays.
+
+If the download stops partway, nothing is removed. **Finish purge** downloads the same ZIP again. It
+stays on the server for about an hour.
+
 ### What it can't see yet
 
 - **Rooms, Location pictures and most dressed plates.** These are copied into ComfyUI under a new

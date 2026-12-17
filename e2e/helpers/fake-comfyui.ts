@@ -29,6 +29,8 @@ export async function startFakeComfyUi(
      * passes as on a full ComfyUI.
      */
     objectInfo?: Record<string, unknown>;
+    /** What /view answers for these file names (null: not found); any other gets the 1×1 picture. */
+    files?: Record<string, Buffer | null>;
   } = {}
 ) {
   let objectInfo = options.objectInfo ? { ...repoNodeTypes(), ...options.objectInfo } : null;
@@ -156,6 +158,12 @@ export async function startFakeComfyUi(
         });
       }
       if (url.pathname === '/view') {
+        const own = options.files?.[url.searchParams.get('filename') ?? ''];
+        if (own === null) return json(res, 404, { error: 'not here' });
+        if (own) {
+          res.writeHead(200, { 'content-type': 'image/png' });
+          return res.end(own);
+        }
         // A picture uploaded here comes back as it was received, as ComfyUI does.
         const kept = uploadedImages.find(image => image.name === url.searchParams.get('filename'));
         res.writeHead(200, { 'content-type': 'image/png' });
