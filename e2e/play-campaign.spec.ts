@@ -825,7 +825,7 @@ test('forgetting a Cast lead asks first', async ({ page }) => {
     .getByTestId('cast-picker-character-e2e-forget');
   await expect(picked).toBeChecked({ timeout: 30_000 });
   await page.getByTestId('fitting-character').getByRole('button', { name: 'Remove from cast…' }).click();
-  const confirm = page.getByTestId('confirm-dialog');
+  const confirm = page.getByTestId('cast-remove-question');
   await expect(confirm).toContainText(/Remove Keep Me from the cast/);
   await confirm.getByTestId('confirm-dialog-cancel').click();
   await expect(confirm).toHaveCount(0);
