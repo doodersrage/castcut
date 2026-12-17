@@ -1413,14 +1413,14 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   await other.close();
 });
 
-/** The cut stored in this browser, less its versions and stamps (the settings' schemaVersion is
- * stamped on any save): what it plays. */
-async function storedCutBody(page: Page): Promise<string> {
+/** The cut stored in this browser: its body (less its versions and edit stamps: what it plays)
+ * and how many saved versions it has. */
+async function storedCut(page: Page): Promise<{ body: string; versions: number }> {
   return page.evaluate(
     () =>
-      new Promise<string>(resolve => {
+      new Promise<{ body: string; versions: number }>(resolve => {
         const request = indexedDB.open('comfy-prompt-studio-v1');
-        request.onerror = () => resolve('');
+        request.onerror = () => resolve({ body: '', versions: 0 });
         request.onsuccess = () => {
           const db = request.result;
           const get = db
@@ -1430,18 +1430,20 @@ async function storedCutBody(page: Page): Promise<string> {
           get.onsuccess = () => {
             db.close();
             const {
-              versions: _versions,
+              versions,
               removedVersionAt: _removed,
               editedAt: _edited,
               editBase: _base,
-              schemaVersion: _schema,
               ...body
             } = get.result?.value?.tools?.cut ?? {};
-            resolve(JSON.stringify(body));
+            resolve({
+              body: JSON.stringify(body),
+              versions: Array.isArray(versions) ? versions.length : 0,
+            });
           };
           get.onerror = () => {
             db.close();
-            resolve('');
+            resolve({ body: '', versions: 0 });
           };
         };
       })
@@ -1466,14 +1468,22 @@ test('a short restored where a cut is already made: its lead is picked, the cut 
     {
       shared: {},
       characters: { version: 1, characters: [], removedIds: [] },
-      tools: { cut: { extras: [{ key: 'text-e2e', kind: 'text', text: 'Opening card' }] } },
+      // Stamped, as a cut saved here is.
+      tools: {
+        cut: {
+          schemaVersion: 1,
+          extras: [{ key: 'text-e2e', kind: 'text', text: 'Opening card' }],
+        },
+      },
     },
     { once: true }
   );
   await gotoStable(elsewhere, '/cut');
   await dismissBlockingOverlays(elsewhere);
-  await expect.poll(() => storedCutBody(elsewhere), { timeout: 30_000 }).toContain('Opening card');
-  const before = await storedCutBody(elsewhere);
+  await expect
+    .poll(async () => (await storedCut(elsewhere)).body, { timeout: 30_000 })
+    .toContain('Opening card');
+  const before = await storedCut(elsewhere);
   await elsewhere.getByTestId('cut-tab-package').click();
   await elsewhere.getByTestId('cut-package-import').setInputFiles(zipPath);
   const status = elsewhere.getByTestId('cut-status');
@@ -1483,9 +1493,11 @@ test('a short restored where a cut is already made: its lead is picked, the cut 
   await expect(elsewhere.locator('[data-testid^="cut-version-open-Imported"]')).toBeVisible({
     timeout: 30_000,
   });
-  // Saved, then read: the cut itself is what it was.
-  await elsewhere.waitForTimeout(1500);
-  expect(await storedCutBody(elsewhere)).toBe(before);
+  // Once the import's version is saved, the cut itself is what it was.
+  await expect
+    .poll(async () => (await storedCut(elsewhere)).versions, { timeout: 30_000 })
+    .toBe(before.versions + 1);
+  expect((await storedCut(elsewhere)).body).toBe(before.body);
   await other.close();
 });
 
