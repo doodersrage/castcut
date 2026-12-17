@@ -17,6 +17,8 @@ import { createDeterministicRandom } from '../prompt/wildcard-expand';
 import { serverOwnOrigin } from '../server/own-origin';
 import { uploadKind } from '../comfyui/upload-kind-test-helper';
 import { runBundleSceneOf } from './run-bundle';
+import { POSE_PICKER_GROUPS } from '../pose/layout-labels';
+import { poseLayoutCueLine } from '../pose/coaching';
 import { sceneWorkingBaseOf, settleWorking, withMoodByHand } from './scenes';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
@@ -87,6 +89,9 @@ function sceneWithTakes() {
 /** The golden take test's draw seed (e2e/scene.spec.ts sets the same on the page). */
 const TAKE_DRAW_SEED = 0x2f6b1e35;
 
+/** Every pose layout the pose picker offers (the pose cue test cues them all). */
+const ALL_POSE_LAYOUTS = POSE_PICKER_GROUPS.flatMap(group => [...group.ids]);
+
 /** As the golden test normalizes them: seeds, client ids and upload names made stable. */
 function normalized(raw: readonly string[]): unknown[] {
   const uploads = new Map<string, string>();
@@ -136,8 +141,64 @@ describe('a run’s take on the server (Phase 3)', () => {
     asStored?: boolean;
     /** Checked after the take, on the run's copy of the page. */
     then?: (sceneTool: Record<string, unknown>) => void;
+    /** The bundle's play metrics (default: none learned). */
+    metrics?: Record<string, unknown>;
+    /** How the requests must relate to the golden file (default: equal). */
+    compare?: (got: unknown, golden: unknown) => void;
   }> = [
     { name: 'lead-alone', scene: base => base },
+    {
+      // The pose cue's layouts are only tested against the drawn layout (settings-parity C1):
+      // strings that are no layout add nothing — the requests stay the page's own.
+      name: 'unknown-cue-layouts',
+      golden: 'lead-alone',
+      scene: base => base,
+      metrics: { weakLayouts: [], cueLayouts: ['not-a-layout', 'POSE DETAIL: anything', ''] },
+    },
+    {
+      // The pose cue on (settings-parity C1): every layout cued, so the drawn one is. The take
+      // sends the page's requests with the page's own cue line for it added, nothing else.
+      name: 'pose-cue-on',
+      golden: 'lead-alone',
+      scene: base => base,
+      metrics: { weakLayouts: [], cueLayouts: ALL_POSE_LAYOUTS },
+      compare: (got, golden) => {
+        // The page's cue line for each layout; the image it names is numbered as the take's
+        // pictures are (the pose guide is Image 2 here).
+        const lines = ALL_POSE_LAYOUTS.map(layout => poseLayoutCueLine(layout, 1))
+          .filter(Boolean)
+          .map(
+            line =>
+              new RegExp(
+                `\\n?${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('Image 3', 'Image \\d')}`,
+                'g'
+              )
+          );
+        const cued = new Set<string>();
+        // Each text the take sends, its cue line taken out.
+        const strip = (value: unknown): unknown => {
+          if (typeof value === 'string') {
+            let text = value;
+            for (const line of lines) {
+              if (!line.test(text)) continue;
+              cued.add(line.source);
+              // The cue line ends the sentence before it ("…in frame\nPOSE DETAIL …: cue."):
+              // taken out, that sentence gets its own full stop back.
+              text = text.replace(line, found => (found.startsWith('\n') ? '.' : ''));
+            }
+            return text;
+          }
+          if (Array.isArray(value)) return value.map(strip);
+          if (value && typeof value === 'object') {
+            return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, strip(entry)]));
+          }
+          return value;
+        };
+        const without = strip(got);
+        assert.equal(cued.size, 1, 'one cue line, the drawn layout’s');
+        assert.deepEqual(without, golden);
+      },
+    },
     {
       name: 'suggestive',
       scene: base => ({
@@ -263,7 +324,7 @@ describe('a run’s take on the server (Phase 3)', () => {
         pagePlate: { hasPlate: true },
         cast: cast as never,
         scenes: variant.asStored ? (setOnShot.scenes ?? []) : [],
-        metrics: { weakLayouts: [] },
+        metrics: variant.metrics ?? { weakLayouts: [] },
         queue: {
           shared,
           comfyUi: loadComfyUiSettings(),
@@ -349,7 +410,8 @@ describe('a run’s take on the server (Phase 3)', () => {
         path.join(os.tmpdir(), `run-take-got-${variant.name}.json`),
         JSON.stringify(got, null, 1)
       );
-      assert.deepEqual(got, golden);
+      if (variant.compare) variant.compare(got, golden);
+      else assert.deepEqual(got, golden);
     } finally {
       globalThis.fetch = original;
       Math.random = random;
