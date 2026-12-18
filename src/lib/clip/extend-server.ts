@@ -2433,8 +2433,8 @@ export async function extendClip(
             ? oneVoice(duoFaces?.pictures ?? h3Pictures)
             : null;
         // One person speaking in a kept voice with the Cast's face picture: a redo after other
-        // words than the line goes without it (#443; owner, 2026-12-18). With it, the recording's
-        // words were said with the line in 6 of 8 live parts; without it, in none. Two people, and a
+        // words than the line goes without it (#443; owner, 2026-12-18): on an earlier test prompt,
+        // the face picture led the recording's words to be said with the line. Two people, and a
         // Cast with only a face picture, keep theirs.
         const faceless =
           anchored && !twoVoices && !duoFaces ? h3PicturesWithoutFace(h3Pictures) : null;
