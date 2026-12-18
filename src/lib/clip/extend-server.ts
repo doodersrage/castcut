@@ -24,6 +24,7 @@ import {
   EXTEND_OTHER_VOICE,
   extendLinesHeardWrongNote,
   extendVoiceFallbackNote,
+  extendWithoutFaceNote,
   type H3ReferenceGaps,
   extendReferenceReport,
   gatherH3References,
@@ -129,6 +130,7 @@ import {
   H3_VOICE_CLIP_FRAMES,
   withH3VoiceAnchor,
   h3PartVoiceAnchor,
+  h3PicturesWithoutFace,
   isH3ClipGraph,
   patchH3ReplayGraph,
 } from '../engine/h3-renderer';
@@ -1858,6 +1860,7 @@ export function storedExtendJob(
   | 'shotUnread'
   | 'engineFallback'
   | 'voiceFallback'
+  | 'faceDropped'
   | keyof ExtendRestoreReport
 > {
   const {
@@ -1866,6 +1869,7 @@ export function storedExtendJob(
     shotUnread: _shot,
     engineFallback: _engine,
     voiceFallback: _voice,
+    faceDropped: _faceDropped,
     restoreSkipped: _restore,
     restoreSkippedParts: _restoreParts,
     restoreJoins: _restoreJoins,
@@ -1896,6 +1900,7 @@ export function extendJobNotice(job: ClipExtendJob): {
         extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard),
         job.shotUnread?.trim() ?? '',
         job.engineFallback?.trim() ?? '',
+        job.faceDropped?.trim() ?? '',
         extendDoneNoticeBody(job),
         extendRestoreSkippedNote(job),
       ]
@@ -1910,6 +1915,7 @@ export function extendJobNotice(job: ClipExtendJob): {
   const body = [
     job.shotUnread?.trim() ?? '',
     job.engineFallback?.trim() ?? '',
+    job.faceDropped?.trim() ?? '',
     extendDoneNoticeBody(job),
     extendRestoreSkippedNote(job),
   ]
@@ -1976,6 +1982,7 @@ export async function extendClip(
   linesUnheard?: string[];
   shotUnread?: string;
   engineFallback?: string;
+  faceDropped?: string;
   restoreSkipped?: ExtendRestoreSkip;
   restoreSkippedParts?: number;
   restoreJoins?: number;
@@ -2198,6 +2205,8 @@ export async function extendClip(
     const linesHeardWrong: string[] = [];
     // Parts that couldn't be heard at all, and why (#240): listed like linesHeardWrong.
     const linesUnheard: string[] = [];
+    // Parts kept from a redo made without the face picture (#443), and whether each says its line.
+    const withoutFace: Array<{ part: number; lineRight: boolean }> = [];
     const keyframeMisses: string[] = [];
     // Parts whose keyframe a check couldn't look at: said, never "clean" (2026-12-06).
     const keyframeUnchecked: string[] = [];
@@ -2299,6 +2308,8 @@ export async function extendClip(
       let saveNode: string | undefined;
       // What the voice clips sent with this part say: never to be heard outside its line (#275).
       let partClipWords: Array<string | undefined> = [];
+      // The same part without the face picture: its redo after other words than its line (#443).
+      let faceFreePrompt: Record<string, unknown> | null = null;
       // The keyframe this part ends on: the start edited a few seconds on, by its beat.
       let endFrame: string | undefined;
       if (keyframes) {
@@ -2399,26 +2410,34 @@ export async function extendClip(
                   look: duoFaces?.look,
                 })
             : null;
+        const oneVoice = (pictures: ReadonlyArray<{ image: string; shows: string }>) =>
+          withH3VoiceAnchor(
+            patched.graph,
+            // A line made only of sounds goes with no voice clip or sample (#302).
+            h3PartVoiceAnchor(
+              input.lines?.[k],
+              voiceAnchor
+                ? { voiceClip: voiceAnchor.clip, clipWords: voiceAnchor.words }
+                : { voiceAudio },
+              {
+                pictures,
+                // The start frame is pinned here, not sent as <Picture 1>: her pictures start at 1.
+                look: duoFaces?.look ?? h3LookWithoutStartFrame(h3Look),
+                who: input.lead === 'man' ? 'He' : 'She',
+              }
+            )
+          );
         const anchored = twoVoices
           ? twoVoices
           : speaks && !duoTalk
-            ? withH3VoiceAnchor(
-                patched.graph,
-                // A line made only of sounds goes with no voice clip or sample (#302).
-                h3PartVoiceAnchor(
-                  input.lines?.[k],
-                  voiceAnchor
-                    ? { voiceClip: voiceAnchor.clip, clipWords: voiceAnchor.words }
-                    : { voiceAudio },
-                  {
-                    pictures: duoFaces?.pictures ?? h3Pictures,
-                    // The start frame is pinned here, not sent as <Picture 1>: her pictures start at 1.
-                    look: duoFaces?.look ?? h3LookWithoutStartFrame(h3Look),
-                    who: input.lead === 'man' ? 'He' : 'She',
-                  }
-                )
-              )
+            ? oneVoice(duoFaces?.pictures ?? h3Pictures)
             : null;
+        // One person speaking in a kept voice with the Cast's face picture: a redo after other
+        // words than the line goes without it (#443; owner, 2026-12-18). With it, the recording's
+        // words led the line in 6 of 8 live parts; without it, in none. Two people keep theirs.
+        const faceless =
+          anchored && !twoVoices && !duoFaces ? h3PicturesWithoutFace(h3Pictures) : null;
+        faceFreePrompt = faceless ? oneVoice(faceless) : null;
         // The reference model has no end frame of its own: without a voice to keep, keyframed
         // parts keep the first/last-frame one (a talking part pins its frames with guides).
         // A talking part with no voice to keep (the plain model): its line timed all the same.
@@ -2456,7 +2475,10 @@ export async function extendClip(
           : anchored && voiceAnchor
             ? [voiceAnchor.words]
             : [];
-        if (!endFrame) withTailPreview(prompt, partFrames);
+        if (!endFrame) {
+          withTailPreview(prompt, partFrames);
+          if (faceFreePrompt) withTailPreview(faceFreePrompt, partFrames);
+        }
       } else if (wan) {
         const patched = patchWanReplayGraph(wan, {
           lastFrame: lastFrame.name,
@@ -2557,9 +2579,17 @@ export async function extendClip(
       const partLines = [input.lines?.[k]?.trim() ?? '', reply].filter(Boolean);
       // (`heard` is what the log line and the player's note say: a sound line's has its level.)
       const tries: Array<
-        PartTry & { file: string; tails?: ComfyImageRef[]; heard: string; wordsWrong: boolean }
+        PartTry & {
+          file: string;
+          tails?: ComfyImageRef[];
+          heard: string;
+          wordsWrong: boolean;
+          withoutFace?: boolean;
+        }
       > = [];
       let file = at(`seg${k}.bin`);
+      // This render was made without the face picture (#443): never the first one.
+      let renderWithoutFace = false;
       for (let render = 1; h3 && render <= CUT_RETRIES + 1; render += 1) {
         const cut = await hasHardCut(ffmpeg, file);
         let heard = '';
@@ -2613,15 +2643,22 @@ export async function extendClip(
           heard,
           words,
           unheard: hearing?.unheard,
+          ...(renderWithoutFace ? { withoutFace: true } : {}),
         });
         if ((!cut && !wrong) || render > CUT_RETRIES) break;
+        // Other words than its line (not a cut, not only the other voice): made again without the
+        // face picture, and so is every try after it (#443).
+        if (wordsWrong && faceFreePrompt) renderWithoutFace = true;
         let againTails: ComfyImageRef[] | undefined;
         const again = await runComfyUtilityGraph<ComfyImageRef>({
           baseUrl,
           label: 'clip-extend',
           priority: 'queue',
           timeoutMs: 45 * 60_000,
-          prompt: reseeded(prompt, seed + k * 7 + render * 1009),
+          prompt: reseeded(
+            renderWithoutFace && faceFreePrompt ? faceFreePrompt : prompt,
+            seed + k * 7 + render * 1009
+          ),
           read: entry => {
             againTails = (
               entry.outputs?.[TAIL_PREVIEW_NODE] as { images?: ComfyImageRef[] } | undefined
@@ -2644,8 +2681,13 @@ export async function extendClip(
         if (best > 0) await fs.rename(keptTry.file, at(`seg${k}.bin`));
         if (tries.length > 1) {
           console.info(
-            `[extend] part ${k + 1}/${renders}: kept render ${best + 1} of ${tries.length}`
+            `[extend] part ${k + 1}/${renders}: kept render ${best + 1} of ${tries.length}${
+              keptTry.withoutFace ? ' (made without the face picture)' : ''
+            }`
           );
+        }
+        if (keptTry.withoutFace) {
+          withoutFace.push({ part: extendPartNumber(k), lineRight: !keptTry.wordsWrong });
         }
         // Kept, but never as if it passed (#240): a talking part that never said its line, with
         // what was heard; one said in the other person's voice (its words may be right); and any
@@ -2842,6 +2884,7 @@ export async function extendClip(
       ...(linesUnheard.length ? { linesUnheard } : {}),
       ...(shotUnread ? { shotUnread } : {}),
       ...(engineFallback ? { engineFallback } : {}),
+      ...(withoutFace.length ? { faceDropped: extendWithoutFaceNote(withoutFace) } : {}),
       ...(keyframeUnchecked.length
         ? {
             keyframeUnchecked,

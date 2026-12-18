@@ -1357,6 +1357,13 @@ export type ClipExtendJob = {
    */
   engineFallback?: string;
   /**
+   * Parts kept from a redo made without the Cast's face picture (#443), after they said other words
+   * than their line: "Part 2 was made again without the face picture, so it says only its line."
+   * Said in the notice, a toast and the kept clip's Gallery notes. Live answer only: never
+   * journaled (storedExtendJob).
+   */
+  faceDropped?: string;
+  /**
    * Why a part's start frame went on without its detail restored (#373): SeedVR2 not installed,
    * ComfyUI couldn't be checked for it, or the restore failed. Once per job, the first reason. Live
    * answer only: never journaled (storedExtendJob), so no stored job changes shape.
