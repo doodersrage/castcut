@@ -31,13 +31,13 @@ describe('clip prompt from a still prompt', () => {
     const beat = [
       'POSE FIRST: she is standing, her left arm (on the right of the picture) raised overhead.',
       'OUTFIT (mandatory): she wears exactly the outfit and the shoes she has on in Image 1 — unchanged, fully dressed.',
-      'Replace the scene with breezy Bandit leans forward mid-pour, thermos tilted low as she dumps her brew into a puddle.',
+      'Replace the scene with Marlow Finch leans forward mid-pour, thermos tilted low as she dumps her brew into a puddle.',
       'POSE DETAIL (as Image 2 shows): kneeling upright on both knees.',
       'The requested change is required — do not return an unchanged photo.',
     ].join('\n');
     assert.equal(
       stripStillPromptForClip(beat),
-      'breezy Bandit leans forward mid-pour, thermos tilted low as she dumps her brew into a puddle.'
+      'Marlow Finch leans forward mid-pour, thermos tilted low as she dumps her brew into a puddle.'
     );
   });
 

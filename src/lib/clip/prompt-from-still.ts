@@ -14,7 +14,7 @@ const STILL_INPUT_SENTENCE_RE =
 /**
  * Sentences that only steer how the still is made: the pose map's own wording ("POSE FIRST: she
  * is standing, her left arm raised overhead") and the edit model's must-change line. A clip starts
- * from the finished still, which already shows that pose. Live 2026-12-17: Story's "Thermos Pour
+ * from the finished still, which already shows that pose. Live 2026-12-17: Story's "Teacup Tips
  * Over" clip got "standing, left arm raised overhead" beside "leans forward mid-pour", the writer
  * joined them as "A woman stands poised, left arm raised overhead — then cuts to…", and H3 cut to
  * a different picture mid-clip.
