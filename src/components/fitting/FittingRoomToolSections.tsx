@@ -22,6 +22,7 @@ import { useFittingTryOnReview } from '@/hooks/fitting-room/useFittingTryOnRevie
 import { useOutfitQualityPreset } from '@/hooks/fitting-room/useOutfitQualityPreset';
 import { outfitQualityPresetLabel } from '@/lib/fitting/outfit-quality-preset';
 import FittingPlateSection from '@/components/fitting/FittingPlateSection';
+import { outfitMainAction } from '@/lib/fitting/outfit-main-action';
 import FittingWardrobeKitSection from '@/components/fitting/FittingWardrobeKitSection';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
 import OutfitPoseSection from '@/components/fitting/OutfitPoseSection';
@@ -214,8 +215,15 @@ export default function FittingRoomToolSections({ description, ...vm }: Props) {
     void queueTryOnAndSwipe();
   };
   const pending = toolSettings.pendingTryOn;
+  // The one solid button (owner's item 4): by the room's state (outfit-main-action.ts).
+  const mainAction = outfitMainAction({
+    hasPlate: hasReference,
+    busy: busy || Boolean(pending),
+    continueDay: Boolean(continueDayHref && !softAdvance),
+  });
   const plateSection = (
     <FittingPlateSection
+      mainAction={mainAction}
       busy={busy}
       referenceUploading={referenceUploading}
       isolateSubject={isolateSubject}
@@ -538,6 +546,7 @@ export default function FittingRoomToolSections({ description, ...vm }: Props) {
           <div className="w-full min-w-0 space-y-1 sm:w-auto sm:shrink-0">
             <FittingActionRow
               variant="panel"
+              mainAction={mainAction}
               continueDayHref={softAdvance ? null : continueDayHref}
               dayPlannerHref={dayPlannerHref}
               queueBlocked={queueBlocked}

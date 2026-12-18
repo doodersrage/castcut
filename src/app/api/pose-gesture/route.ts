@@ -3,6 +3,7 @@ import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { MAX_STILL_VISION_QUESTIONS, type GestureQuestion } from '@/lib/pose/gesture';
 import { askGestureVision } from '@/lib/pose/gesture-vision-server';
 import { normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -32,7 +33,7 @@ function readQuestions(raw: unknown): GestureQuestion[] {
  * realism rating in the same call, and with `place` whether the still is there (still-place.ts):
  * `{ answers: GestureAnswer[] | null, realism: number | null, place: PlaceVerdict | null }`.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json().catch(() => ({}))) as {
       image?: string;
@@ -76,3 +77,6 @@ export async function POST(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Gesture check failed.', 500);
   }
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

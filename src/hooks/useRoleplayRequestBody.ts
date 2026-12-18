@@ -20,6 +20,7 @@ import {
 } from '@/lib/story/roleplay';
 import type { SharedToolSettings } from '@/lib/settings/cache';
 import type { RoleplayToolCache } from '@/lib/play/settings';
+import { loadLocations } from '@/lib/location/records';
 
 type UseRoleplayRequestBodyOptions = {
   shared: SharedToolSettings;
@@ -78,7 +79,8 @@ export function useRoleplayRequestBody({
           withCastPlace(
             toolSettings.setting,
             getCharacter(shared.activeCharacterId),
-            leadIsMan() ? 'man' : 'woman'
+            leadIsMan() ? 'man' : 'woman',
+            loadLocations()
           ) ?? toolSettings.setting,
         tone,
         content,
@@ -96,6 +98,7 @@ export function useRoleplayRequestBody({
         hasGarmentReference: wardrobe.hasGarmentReference,
         intimateMix: toolSettings.intimateMix,
         lead: getCharacter(shared.activeCharacterId),
+        storyFacts: toolSettings.storyFacts,
       });
     },
     [
@@ -109,6 +112,7 @@ export function useRoleplayRequestBody({
       shared,
       tone,
       toolSettings.allowGore,
+      toolSettings.storyFacts,
       toolSettings.characterName,
       toolSettings.customGarmentDescription,
       toolSettings.customGarmentImageFilename,

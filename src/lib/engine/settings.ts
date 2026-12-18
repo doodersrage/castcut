@@ -90,31 +90,92 @@ function envDefaultDiffusersUrl(): string {
   return DEFAULT_DIFFUSERS_API_URL;
 }
 
-function envOr(keys: string[], fallback: string): string {
+/**
+ * The page's build-time value (`NEXT_PUBLIC_…`), else the server's run-time value, else `fallback`.
+ * The public value is passed in already read: Next builds only the literal
+ * `process.env.NEXT_PUBLIC_…` form into the page, never a computed `process.env[name]` (#297).
+ * The server-only name is read by key — the browser never has it anyway.
+ */
+function envOr(publicValue: string | undefined, serverKey: string, fallback: string): string {
   if (typeof process !== 'undefined') {
-    for (const key of keys) {
-      const raw = process.env[key]?.trim();
-      if (raw) {
-        return raw;
-      }
+    const raw = publicValue?.trim() || process.env[serverKey]?.trim();
+    if (raw) {
+      return raw;
     }
   }
   return fallback;
 }
 
+type PublicCloudModelEnv = {
+  txt2img?: string;
+  img2img?: string;
+  i2v?: string;
+  t2v?: string;
+  extend?: string;
+};
+
+/** Literal reads of each cloud engine's public model overrides (see envOr). */
+function publicCloudModelEnv(id: CloudEngineId): PublicCloudModelEnv {
+  if (typeof process === 'undefined') return {};
+  switch (id) {
+    case 'fal':
+      return {
+        txt2img: process.env.NEXT_PUBLIC_FAL_MODEL,
+        img2img: process.env.NEXT_PUBLIC_FAL_IMG2IMG_MODEL,
+        i2v: process.env.NEXT_PUBLIC_FAL_I2V_MODEL,
+        t2v: process.env.NEXT_PUBLIC_FAL_T2V_MODEL,
+        extend: process.env.NEXT_PUBLIC_FAL_EXTEND_MODEL,
+      };
+    case 'replicate':
+      return {
+        txt2img: process.env.NEXT_PUBLIC_REPLICATE_MODEL,
+        img2img: process.env.NEXT_PUBLIC_REPLICATE_IMG2IMG_MODEL,
+        i2v: process.env.NEXT_PUBLIC_REPLICATE_I2V_MODEL,
+        t2v: process.env.NEXT_PUBLIC_REPLICATE_T2V_MODEL,
+      };
+    case 'openai':
+      return {
+        txt2img: process.env.NEXT_PUBLIC_OPENAI_MODEL,
+        img2img: process.env.NEXT_PUBLIC_OPENAI_IMG2IMG_MODEL,
+      };
+    case 'gemini':
+      return {
+        txt2img: process.env.NEXT_PUBLIC_GEMINI_MODEL,
+        img2img: process.env.NEXT_PUBLIC_GEMINI_IMG2IMG_MODEL,
+      };
+    case 'grok':
+      return {
+        txt2img: process.env.NEXT_PUBLIC_GROK_MODEL,
+        img2img: process.env.NEXT_PUBLIC_GROK_IMG2IMG_MODEL,
+      };
+    case 'runway':
+      return {
+        txt2img: process.env.NEXT_PUBLIC_RUNWAY_MODEL,
+        img2img: process.env.NEXT_PUBLIC_RUNWAY_IMG2IMG_MODEL,
+        i2v: process.env.NEXT_PUBLIC_RUNWAY_I2V_MODEL,
+        t2v: process.env.NEXT_PUBLIC_RUNWAY_T2V_MODEL,
+        extend: process.env.NEXT_PUBLIC_RUNWAY_EXTEND_MODEL,
+      };
+    case 'luma':
+      return {
+        txt2img: process.env.NEXT_PUBLIC_LUMA_MODEL,
+        img2img: process.env.NEXT_PUBLIC_LUMA_IMG2IMG_MODEL,
+        i2v: process.env.NEXT_PUBLIC_LUMA_I2V_MODEL,
+        t2v: process.env.NEXT_PUBLIC_LUMA_T2V_MODEL,
+      };
+  }
+}
+
 function envCloudTxt2Img(id: CloudEngineId): string {
   const option = cloudEngineOption(id)!;
   const prefix = id.toUpperCase();
-  return envOr([`NEXT_PUBLIC_${prefix}_MODEL`, `${prefix}_MODEL`], option.defaultTxt2Img);
+  return envOr(publicCloudModelEnv(id).txt2img, `${prefix}_MODEL`, option.defaultTxt2Img);
 }
 
 function envCloudImg2Img(id: CloudEngineId): string {
   const option = cloudEngineOption(id)!;
   const prefix = id.toUpperCase();
-  return envOr(
-    [`NEXT_PUBLIC_${prefix}_IMG2IMG_MODEL`, `${prefix}_IMG2IMG_MODEL`],
-    option.defaultImg2Img
-  );
+  return envOr(publicCloudModelEnv(id).img2img, `${prefix}_IMG2IMG_MODEL`, option.defaultImg2Img);
 }
 
 function cloudModelsFromEnv(): Pick<
@@ -147,20 +208,23 @@ function cloudModelsFromEnv(): Pick<
   return {
     falModel: envCloudTxt2Img('fal'),
     falImg2ImgModel: envCloudImg2Img('fal'),
-    falI2vModel: envOr(['NEXT_PUBLIC_FAL_I2V_MODEL', 'FAL_I2V_MODEL'], DEFAULT_FAL_I2V_MODEL),
-    falT2vModel: envOr(['NEXT_PUBLIC_FAL_T2V_MODEL', 'FAL_T2V_MODEL'], DEFAULT_FAL_T2V_MODEL),
+    falI2vModel: envOr(publicCloudModelEnv('fal').i2v, 'FAL_I2V_MODEL', DEFAULT_FAL_I2V_MODEL),
+    falT2vModel: envOr(publicCloudModelEnv('fal').t2v, 'FAL_T2V_MODEL', DEFAULT_FAL_T2V_MODEL),
     falExtendModel: envOr(
-      ['NEXT_PUBLIC_FAL_EXTEND_MODEL', 'FAL_EXTEND_MODEL'],
+      publicCloudModelEnv('fal').extend,
+      'FAL_EXTEND_MODEL',
       DEFAULT_FAL_EXTEND_MODEL
     ),
     replicateModel: envCloudTxt2Img('replicate'),
     replicateImg2ImgModel: envCloudImg2Img('replicate'),
     replicateI2vModel: envOr(
-      ['NEXT_PUBLIC_REPLICATE_I2V_MODEL', 'REPLICATE_I2V_MODEL'],
+      publicCloudModelEnv('replicate').i2v,
+      'REPLICATE_I2V_MODEL',
       DEFAULT_REPLICATE_I2V_MODEL
     ),
     replicateT2vModel: envOr(
-      ['NEXT_PUBLIC_REPLICATE_T2V_MODEL', 'REPLICATE_T2V_MODEL'],
+      publicCloudModelEnv('replicate').t2v,
+      'REPLICATE_T2V_MODEL',
       DEFAULT_REPLICATE_T2V_MODEL
     ),
     openaiModel: envCloudTxt2Img('openai'),
@@ -172,21 +236,24 @@ function cloudModelsFromEnv(): Pick<
     runwayModel: envCloudTxt2Img('runway'),
     runwayImg2ImgModel: envCloudImg2Img('runway'),
     runwayI2vModel: envOr(
-      ['NEXT_PUBLIC_RUNWAY_I2V_MODEL', 'RUNWAY_I2V_MODEL'],
+      publicCloudModelEnv('runway').i2v,
+      'RUNWAY_I2V_MODEL',
       DEFAULT_RUNWAY_I2V_MODEL
     ),
     runwayT2vModel: envOr(
-      ['NEXT_PUBLIC_RUNWAY_T2V_MODEL', 'RUNWAY_T2V_MODEL'],
+      publicCloudModelEnv('runway').t2v,
+      'RUNWAY_T2V_MODEL',
       DEFAULT_RUNWAY_T2V_MODEL
     ),
     runwayExtendModel: envOr(
-      ['NEXT_PUBLIC_RUNWAY_EXTEND_MODEL', 'RUNWAY_EXTEND_MODEL'],
+      publicCloudModelEnv('runway').extend,
+      'RUNWAY_EXTEND_MODEL',
       DEFAULT_RUNWAY_EXTEND_MODEL
     ),
     lumaModel: envCloudTxt2Img('luma'),
     lumaImg2ImgModel: envCloudImg2Img('luma'),
-    lumaI2vModel: envOr(['NEXT_PUBLIC_LUMA_I2V_MODEL', 'LUMA_I2V_MODEL'], DEFAULT_LUMA_I2V_MODEL),
-    lumaT2vModel: envOr(['NEXT_PUBLIC_LUMA_T2V_MODEL', 'LUMA_T2V_MODEL'], DEFAULT_LUMA_T2V_MODEL),
+    lumaI2vModel: envOr(publicCloudModelEnv('luma').i2v, 'LUMA_I2V_MODEL', DEFAULT_LUMA_I2V_MODEL),
+    lumaT2vModel: envOr(publicCloudModelEnv('luma').t2v, 'LUMA_T2V_MODEL', DEFAULT_LUMA_T2V_MODEL),
   };
 }
 

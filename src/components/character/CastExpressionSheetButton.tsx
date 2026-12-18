@@ -61,7 +61,7 @@ export default function CastExpressionSheetButton({ character }: { character: Ch
       >
         {status ?? 'Expression sheet'}
       </Button>
-      {error ? <span className="type-caption text-[var(--danger)]">{error}</span> : null}
+      {error ? <span className="type-caption text-[var(--tint-danger-text)]">{error}</span> : null}
     </span>
   );
 }

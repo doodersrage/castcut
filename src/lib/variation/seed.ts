@@ -153,15 +153,19 @@ const POOLS: VariationPools = {
   ],
 };
 
-function randomInt(max: number): number {
+/** A draw in [0, 1): a take's own (seeded in tests), else none (crypto below). */
+type DrawRandom = () => number;
+
+function randomInt(max: number, random?: DrawRandom): number {
   if (max <= 0) return 0;
+  if (random) return Math.min(max - 1, Math.floor(random() * max));
   const array = new Uint32Array(1);
   crypto.getRandomValues(array);
   return array[0] % max;
 }
 
-function pick<T>(items: T[]): T {
-  return items[randomInt(items.length)]!;
+function pick<T>(items: T[], random?: DrawRandom): T {
+  return items[randomInt(items.length, random)]!;
 }
 
 function shuffle<T>(items: T[]): T[] {
@@ -231,7 +235,7 @@ const IDENTITY_WOMEN = SUBJECTS_WOMEN;
 const IDENTITY_MEN = SUBJECTS_MEN;
 
 /** Orthogonal face traits — composed into fresh identities so rolls do not cluster. */
-const COMPOSE_ANCESTRY = [
+export const COMPOSE_ANCESTRY = [
   'Black',
   'Latina',
   'Latino',
@@ -248,7 +252,7 @@ const COMPOSE_ANCESTRY = [
   'white',
 ] as const;
 
-const COMPOSE_AGE_WOMEN = [
+export const COMPOSE_AGE_WOMEN = [
   'in her early twenties',
   'in her late twenties',
   'in her early thirties',
@@ -258,7 +262,7 @@ const COMPOSE_AGE_WOMEN = [
   'in her sixties',
 ] as const;
 
-const COMPOSE_AGE_MEN = [
+export const COMPOSE_AGE_MEN = [
   'in his early twenties',
   'in his late twenties',
   'in his early thirties',
@@ -268,7 +272,7 @@ const COMPOSE_AGE_MEN = [
   'in his sixties',
 ] as const;
 
-const COMPOSE_FACE = [
+export const COMPOSE_FACE = [
   'a wide nose bridge and spaced-apart dark eyes',
   'a narrow aquiline nose and close-set hazel eyes',
   'asymmetric brows and a soft rounded jaw',
@@ -286,7 +290,7 @@ const COMPOSE_FACE = [
   'a delicate jaw, sparse freckles, and slightly protruding ears',
 ] as const;
 
-const COMPOSE_HAIR_WOMEN = [
+export const COMPOSE_HAIR_WOMEN = [
   'box braids past the shoulders',
   'locs tied in a high bun',
   'a short natural afro going silver at the temples',
@@ -303,7 +307,7 @@ const COMPOSE_HAIR_WOMEN = [
   'henna-red coils around the shoulders',
 ] as const;
 
-const COMPOSE_HAIR_MEN = [
+export const COMPOSE_HAIR_MEN = [
   'close-cropped black hair',
   'a salt-and-pepper beard and thinning crown',
   'messy dark curls',
@@ -318,7 +322,7 @@ const COMPOSE_HAIR_MEN = [
   'an undercut with longer wavy top',
 ] as const;
 
-const COMPOSE_BODY_ARCHETYPES = [
+export const COMPOSE_BODY_ARCHETYPES = [
   {
     height: 'very short',
     size: 'petite and slight',
@@ -426,8 +430,8 @@ function pickAvoidingRecent(candidates: readonly string[]): string {
   return chosen;
 }
 
-function composeBodyBlock(): string {
-  const body = pick([...COMPOSE_BODY_ARCHETYPES]);
+function composeBodyBlock(random?: DrawRandom): string {
+  const body = pick([...COMPOSE_BODY_ARCHETYPES], random);
   return `${body.height}, ${body.size}, ${body.proportions}, ${body.posture}, and ${body.mark}`;
 }
 
@@ -435,10 +439,14 @@ function articleFor(word: string): 'a' | 'an' {
   return /^[aeiou]/i.test(word.trim()) ? 'an' : 'a';
 }
 
-function composeCharacterSubject(gender: SubjectGender, allowMinimalHair = false): string {
-  const women = gender === 'women' || (gender === 'any' && Math.random() < 0.5);
+function composeCharacterSubject(
+  gender: SubjectGender,
+  allowMinimalHair = false,
+  random?: DrawRandom
+): string {
+  const women = gender === 'women' || (gender === 'any' && (random ?? Math.random)() < 0.5);
   const noun = women ? 'woman' : 'man';
-  const ancestry = pick([...COMPOSE_ANCESTRY]);
+  const ancestry = pick([...COMPOSE_ANCESTRY], random);
   // Avoid "Latina man" / "Latino woman" mismatches.
   const ancestryWord =
     ancestry === 'Latina' && !women
@@ -446,13 +454,13 @@ function composeCharacterSubject(gender: SubjectGender, allowMinimalHair = false
       : ancestry === 'Latino' && women
         ? 'Latina'
         : ancestry;
-  const age = pick([...(women ? COMPOSE_AGE_WOMEN : COMPOSE_AGE_MEN)]);
-  const face = pick([...COMPOSE_FACE]);
-  let hair = pick([...(women ? COMPOSE_HAIR_WOMEN : COMPOSE_HAIR_MEN)]);
+  const age = pick([...(women ? COMPOSE_AGE_WOMEN : COMPOSE_AGE_MEN)], random);
+  const face = pick([...COMPOSE_FACE], random);
+  let hair = pick([...(women ? COMPOSE_HAIR_WOMEN : COMPOSE_HAIR_MEN)], random);
   if (!allowMinimalHair && MINIMAL_HAIR_PATTERN.test(hair)) {
     hair = women ? 'loose gray-streaked waves' : 'thick dark hair swept back';
   }
-  const body = composeBodyBlock();
+  const body = composeBodyBlock(random);
   return `${articleFor(ancestryWord)} ${ancestryWord} ${noun} ${age} with ${face}, ${hair}, and a body that is ${body}`;
 }
 
@@ -557,9 +565,20 @@ function filterIdentityPool(
   });
 }
 
-export function pickDistinctSubjects(count: number, gender: SubjectGender = 'any'): string[] {
+/**
+ * `count` composed strangers, no two alike. `random`: the draws to use (a take's own, so a page
+ * and a server run draw the same for the same seed); else the default.
+ */
+export function pickDistinctSubjects(
+  count: number,
+  gender: SubjectGender = 'any',
+  random?: DrawRandom
+): string[] {
   if (gender === 'mixed' && count >= 2) {
-    return [composeCharacterSubject('men'), composeCharacterSubject('women')];
+    return [
+      composeCharacterSubject('men', false, random),
+      composeCharacterSubject('women', false, random),
+    ];
   }
 
   const out: string[] = [];
@@ -568,7 +587,9 @@ export function pickDistinctSubjects(count: number, gender: SubjectGender = 'any
   const maxAttempts = Math.max(count * 24, 120);
   for (let attempt = 0; attempt < maxAttempts && out.length < count; attempt += 1) {
     const next = composeCharacterSubject(
-      gender === 'any' ? (attempt % 2 === 0 ? 'women' : 'men') : gender
+      gender === 'any' ? (attempt % 2 === 0 ? 'women' : 'men') : gender,
+      false,
+      random
     );
     if (seen.has(next)) {
       continue;

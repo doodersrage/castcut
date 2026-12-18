@@ -3,6 +3,8 @@
 import { galleryCardCaption } from '@/lib/gallery/card-caption';
 import GalleryPlayChecksBadge from '@/components/gallery/GalleryPlayChecksBadge';
 import GalleryUsedInBadge from '@/components/gallery/GalleryUsedInBadge';
+import { GalleryTakeBadges } from '@/components/gallery/GalleryTakeBadges';
+import { GalleryTakeActions } from '@/components/gallery/GalleryTakeActions';
 import GalleryCardMenu from '@/components/gallery/GalleryCardMenu';
 import { CustomGroupBadge, statusLabel, statusTone } from '@/components/gallery/galleryCardStatus';
 import type { ComfyGalleryEntry, GalleryLayoutMode } from '@/lib/gallery/comfyui-gallery';
@@ -188,6 +190,7 @@ export default function GalleryCardBodyBlock({
             <span className="text-3xs text-[var(--accent-text)]">{entry.reviewRating}★</span>
           ) : null}
           <GalleryPlayChecksBadge entry={entry} />
+          <GalleryTakeBadges entry={entry} />
           <GalleryUsedInBadge entry={entry} />
           {entry.customGroup?.trim() ? (
             <CustomGroupBadge name={entry.customGroup.trim()} onClick={onCustomGroupClick} />
@@ -443,6 +446,7 @@ export default function GalleryCardBodyBlock({
         >
           {promptExpanded ? 'Less' : 'Prompt'}
         </button>
+        <GalleryTakeActions entry={entry} />
         {layout === 'list' ? (
           <button
             type="button"

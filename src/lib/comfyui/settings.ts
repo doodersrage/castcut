@@ -96,6 +96,13 @@ export type ComfyUiSettings = {
   autoNegativeOnQueue?: boolean;
   /** Save to Studio history when queueing from a result panel (skips if already saved). */
   autoSaveHistoryOnQueue?: boolean;
+  /**
+   * Let ratings of film takes (a Shot's takes) teach the prompt tools and start the rating steps
+   * (Gallery item 5, PR 2): the catalogue score, sampler memory, avoided tokens, the negative
+   * learner, Refine on 1–2★, the 4–5★ upscales and mutations. Off by default: rating a take only
+   * rates it.
+   */
+  filmTakeRatingsTeach?: boolean;
   /** Open Refine with corrective intent when a gallery output is rated 1–2★. */
   autoRefineOnLowRating?: boolean;
   /** Queue mutations when a gallery output is rated 4–5★. */
@@ -148,6 +155,7 @@ export const DEFAULT_COMFYUI_SETTINGS: ComfyUiSettings = {
   autoVisionTags: true,
   autoNegativeOnQueue: true,
   autoSaveHistoryOnQueue: true,
+  filmTakeRatingsTeach: false,
   autoRefineOnLowRating: true,
   autoMutateOnHighRating: false,
   autoSeedExperimentOnHighRating: false,
@@ -430,6 +438,32 @@ export function saveComfyUiSettings(settings: ComfyUiSettings): void {
   for (const legacyKey of LEGACY_SETTINGS_KEYS) {
     removeBrowserKey(legacyKey);
   }
+}
+
+/**
+ * What Settings → ComfyUI's "Reset to server defaults" keeps: the libraries the user built (the
+ * LoRA library, its saved stacks and strength cap, custom tokens, negative profiles) and the
+ * switch that section doesn't show. Everything else goes back to DEFAULT_COMFYUI_SETTINGS.
+ * (Settings → Data's "Reset local data" still clears it all, through resetComfyUiSettings.)
+ */
+export const SERVER_DEFAULTS_RESET_KEEPS = [
+  'loraLibrary',
+  'loraStackPresets',
+  'loraStrengthBudget',
+  'customTokens',
+  'negativeProfiles',
+  'autoSkinRefineOnPlayStill',
+] as const satisfies readonly (keyof ComfyUiSettings)[];
+
+/** The settings after "Reset to server defaults": the defaults, with the kept fields as they were. */
+export function serverDefaultsKeepingLibraries(current: ComfyUiSettings): ComfyUiSettings {
+  const next: ComfyUiSettings = { ...DEFAULT_COMFYUI_SETTINGS };
+  for (const key of SERVER_DEFAULTS_RESET_KEEPS) {
+    if (current[key] !== undefined) {
+      (next as Record<string, unknown>)[key] = current[key];
+    }
+  }
+  return next;
 }
 
 export function resetComfyUiSettings(): void {

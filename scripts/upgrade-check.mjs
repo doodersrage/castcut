@@ -100,7 +100,7 @@ async function read(url, namespace, headers) {
 }
 
 /** Sign in and return the session cookie (only what `cookie:` needs: name=value pairs). */
-async function signIn(url, username, password, token) {
+export async function signIn(url, username, password, token) {
   const response = await fetch(`${url}/api/auth/login`, {
     method: 'POST',
     headers: {
@@ -116,7 +116,7 @@ async function signIn(url, username, password, token) {
   return pairs.join('; ');
 }
 
-async function report(url, token, cookie) {
+export async function report(url, token, cookie) {
   const headers = {
     ...(token ? { 'x-prompt-api-token': token } : {}),
     ...(cookie ? { cookie } : {}),

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { choosePhoneView } from '@/lib/app/phone-view';
 import BrandMark from '@/components/BrandMark';
-import ActiveJobsChip from '@/components/ActiveJobsChip';
+import AppStatusLine from '@/components/AppStatusLine';
 import { AppNavSidebarContent } from '@/components/app-nav/AppNavSidebarContent';
 import { Button } from '@/components/ui/Button';
 
@@ -40,8 +40,8 @@ export default function AppNav() {
             wordmarkClassName="type-brand type-heading tracking-tight"
           />
         </Link>
-        <div className="flex items-center gap-2">
-          <ActiveJobsChip trayToggle="top" />
+        <div className="flex min-w-0 items-center gap-2 [&>*]:shrink-0 [&>[data-testid=app-status]]:shrink">
+          <AppStatusLine />
           <Link href="/m" className="ui-btn-secondary px-3 py-2" onClick={() => choosePhoneView()}>
             Phone
           </Link>

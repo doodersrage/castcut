@@ -463,7 +463,7 @@ function samePose(slot: DaySlot, entry: PosePackEntry): boolean {
 
 /**
  * The pack the Day's slots are posed from, or null: every slot has a pick and each pick is one
- * of the pack's poses. Ties go to the pack whose order matches best.
+ * of the pack's poses. Ties go to the pack whose order matches best, then to your own pack.
  */
 export function activePosePack(
   slots: readonly DaySlot[],
@@ -477,7 +477,9 @@ export function activePosePack(
     const score = slots.filter((slot, index) =>
       samePose(slot, pack.entries[index % pack.entries.length]!)
     ).length;
-    if (!best || score > best.score) best = { pack, score };
+    // A tie goes to your own pack (one saved from a built-in's poses), so it shows as yours.
+    const yoursWins = Boolean(best && score === best.score && pack.mine && !best.pack.mine);
+    if (!best || score > best.score || yoursWins) best = { pack, score };
   }
   return best?.pack ?? null;
 }

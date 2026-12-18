@@ -5,6 +5,7 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { countComfyQueue } from '@/lib/castcut/nodes-setup-server';
 import { requestComfyUiRestart } from '@/lib/comfyui/restart';
+import { COMFY_RUN_READ_MS } from '@/lib/comfyui/read-limits';
 
 export const runtime = 'nodejs';
 
@@ -44,11 +45,21 @@ export async function POST(request: Request) {
   // A restart stops every running render and empties the queue for everyone (the queue is shared):
   // refuse while anything is running or waiting, unless the caller explicitly forces it.
   if (body.force !== true) {
-    const queue = await fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(5000) })
+    const queue = await fetch(`${baseUrl}/queue`, {
+      signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
+    })
       .then(response => (response.ok ? response.json() : null))
       .then(countComfyQueue)
       .catch(() => null);
-    const busy = queue ? queue.running + queue.pending : 0;
+    // A queue that couldn't be read is not an empty one (#294): not restarted blind.
+    if (!queue) {
+      return apiError(
+        'Couldn’t read ComfyUI’s queue, so it wasn’t restarted — try again when ComfyUI answers.',
+        409,
+        { busy: false, unchecked: true }
+      );
+    }
+    const busy = queue.running + queue.pending;
     if (busy > 0) {
       return apiError(
         `ComfyUI has ${busy} job${busy === 1 ? '' : 's'} running or waiting — restart it when its queue is empty.`,

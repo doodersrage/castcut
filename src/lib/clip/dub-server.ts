@@ -4,6 +4,8 @@
  * LTX-2.5 writes only its soundtrack. Returns the new MP4's ComfyUI view URL.
  */
 
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
 import { randomUUID } from 'node:crypto';
@@ -23,10 +25,12 @@ import {
   ltx25DubFrames,
 } from '../video/ltx25-renderer';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
+import { endsWithPage } from '../server/page-child-server';
 
 function run(bin: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    endsWithPage(child);
     let stderr = '';
     child.stderr.on('data', chunk => {
       stderr += String(chunk);
@@ -84,6 +88,8 @@ export async function dubClipWithVoice(input: {
   requestOrigin?: string;
   userId?: string | null;
   seed?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<string> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
@@ -130,12 +136,13 @@ export async function dubClipWithVoice(input: {
       baseUrl,
       label: 'add-voice',
       timeoutMs: 240_000,
+      signal: input.signal,
       prompt: buildLtx25DubGraph({
         video: uploaded.name,
         prompt: input.soundPrompt?.trim() || dubPrompt(input),
         frames: dubFrames,
         ...dubEncodeSize(Number(size[1]), Number(size[2])),
-        seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+        seed: input.seed ?? renderSeed('dub'),
         prefix: 'Castcut-voiced',
       }),
       read: entry => {
@@ -147,6 +154,8 @@ export async function dubClipWithVoice(input: {
     });
     const clip = run2.result;
     if (!clip) throw new Error('Add voice finished without a clip — check the ComfyUI log.');
+    // Held while its source is (adult/tool-output-server.ts).
+    linkToolOutput(input.userId, { url: input.clipUrl, bytes: fetched.buffer }, [clip]);
     // Wordless dubs come out quiet (about −50 dB mean live): bring the sound up to a steady level,
     // picture copied as it is, and keep that as the clip (a ComfyUI input).
     const view = new URLSearchParams({
@@ -170,6 +179,9 @@ export async function dubClipWithVoice(input: {
       filename: 'castcut-voiced.mp4',
       mimeType: 'video/mp4',
     });
+    linkToolOutput(input.userId, { url: input.clipUrl, bytes: fetched.buffer }, [
+      { ...kept, filename: kept.name },
+    ]);
     return `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`;
   } finally {
     await fs

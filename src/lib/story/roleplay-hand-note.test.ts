@@ -53,7 +53,27 @@ describe('Story hand note (no silent fallbacks)', () => {
     }
     for (const file of ['src/hooks/useRoleplaySceneFlow.ts', 'src/hooks/useRoleplayBioFlow.ts']) {
       const source = fs.readFileSync(path.join(root, file), 'utf8');
-      assert.match(source, /showHand\([^)]*\.fallback\)/, `${file} deals with the reply's fallback`);
+      assert.match(source, /showHand\([^)]*\.fallback[,)]/, `${file} deals with the reply's fallback`);
     }
+  });
+});
+
+describe('Story hand note: facts not updated (Story item 5)', () => {
+  const hand = [
+    { id: 'a', title: 'A', blurb: 'a' },
+    { id: 'b', title: 'B', blurb: 'b' },
+  ];
+  it('says so on its own, or after the built-in note', () => {
+    assert.match(
+      roleplayHandNote(hand, null, { factsMissing: true })!.text,
+      /^The story facts couldn’t be updated/
+    );
+    assert.match(
+      roleplayHandNote(hand, { cards: 1, of: 2, reason: 'it wrote fewer than four cards' }, {
+        factsMissing: true,
+      })!.text,
+      /^Built-in cards: 1 of 2.*The story facts couldn’t be updated/
+    );
+    assert.equal(roleplayHandNote(hand, null), null);
   });
 });

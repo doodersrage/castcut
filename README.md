@@ -43,7 +43,7 @@ and export the film in the same app.
 
 | Step | What you do |
 | --- | --- |
-| **Cast** | Create a character once: a face plate, traits, marks, a voice, their home and workplace. |
+| **Cast** | Create a character once: a face close-up, traits, marks, a voice, their home and workplace. |
 | **Outfit** | Dress them from a kit, your own photo or words. Edit a piece ("make it red", "a lower heel"). |
 | **Short** | Plan a short as moments. Each becomes a still, then a clip. Give a moment a line and it's spoken, lip-synced, in the character's voice. |
 | **Script** | Import a screenplay (Fountain or plain text) or write one from a premise with the LLM. Cast the parts, plan each scene's shots, and render them in a run. |

@@ -4,6 +4,8 @@
  * comes back (an output file; the caller keeps it in the Gallery).
  */
 
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import { renderSeed } from '../comfyui/test-seed';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl, type ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
 import {
@@ -80,7 +82,7 @@ export async function makeMotionBrushClip(input: {
         ...size,
         tracks: motionTracks(input.strokes, MOTION_BRUSH_FRAMES, size.width, size.height),
         prompt: input.prompt,
-        seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+        seed: input.seed ?? renderSeed('motion-brush'),
         prefix: 'Castcut-motion',
       }),
       read: entry => {
@@ -92,6 +94,12 @@ export async function makeMotionBrushClip(input: {
     });
     const out = result.result;
     if (!out) throw new Error('No clip came back — check the ComfyUI log.');
+    // Held while its source is (adult/tool-output-server.ts).
+    linkToolOutput(
+      input.userId,
+      { url: input.stillUrl, entryId: input.entryId, bytes: fetched.buffer },
+      [out]
+    );
     return `/api/comfyui/view?${new URLSearchParams({
       filename: out.filename,
       subfolder: out.subfolder ?? '',

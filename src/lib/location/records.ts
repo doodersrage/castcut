@@ -27,6 +27,22 @@ export const LOCATION_ALIASES_LIMIT = 12;
 
 export type LocationSetting = 'INT' | 'EXT';
 
+/** A Cast member's own place (Cast item 4): her home or her workplace. */
+export type LocationOwnedKind = 'home' | 'work';
+
+/** The rooms an owned home or workplace can describe (cast/places.ts HomeRoom and WorkRoom). */
+export const LOCATION_ROOMS: readonly string[] = [
+  'bedroom',
+  'bathroom',
+  'kitchen',
+  'living room',
+  'hallway',
+  'balcony',
+  'desk',
+  'meeting room',
+];
+export const LOCATION_ROOM_WORDS_MAX = 300;
+
 export type LocationRecord = {
   id: string;
   name: string;
@@ -41,6 +57,17 @@ export type LocationRecord = {
   createdAt: number;
   /** Last edit (record-list-sync: the newest copy wins across devices). */
   updatedAt?: number;
+  /**
+   * Cast item 4 (read first, written by a later release): the Cast member whose own place this
+   * is. An id that is not on the Cast means no owner; nothing is rewritten when a Cast goes.
+   */
+  castId?: string;
+  /** Which of her places it is: her home or her workplace. */
+  kind?: LocationOwnedKind;
+  /** Each room's own pieces ("kitchen" → "sage-green cabinets…"), as a home design has them. */
+  rooms?: Record<string, string>;
+  /** A photo per room ("kitchen" → a ComfyUI input file), as the Cast's room photos are kept. */
+  roomPhotos?: Record<string, string>;
 };
 
 const text = (value: unknown, max: number) =>
@@ -60,6 +87,33 @@ export function placeKey(name: string | null | undefined): string {
 
 export function newLocationId(now = Date.now()): string {
   return `loc-${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/** A room map (words or photos) from untrusted input: known rooms only, empty ones dropped. */
+function roomMap(raw: unknown, max: number): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const room of LOCATION_ROOMS) {
+    const value = text((raw as Record<string, unknown>)[room], max);
+    if (value) out[room] = value;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** The owner fields, only those present and valid (a record without them is left as it was). */
+function ownedFields(
+  entry: Record<string, unknown>
+): Pick<LocationRecord, 'castId' | 'kind' | 'rooms' | 'roomPhotos'> {
+  const castId = text(entry.castId, 120);
+  const kind = entry.kind === 'home' || entry.kind === 'work' ? entry.kind : undefined;
+  const rooms = roomMap(entry.rooms, LOCATION_ROOM_WORDS_MAX);
+  const roomPhotos = roomMap(entry.roomPhotos, 240);
+  return {
+    ...(castId ? { castId } : {}),
+    ...(kind ? { kind } : {}),
+    ...(rooms ? { rooms } : {}),
+    ...(roomPhotos ? { roomPhotos } : {}),
+  };
 }
 
 export function normalizeLocation(raw: unknown): LocationRecord | null {
@@ -91,7 +145,42 @@ export function normalizeLocation(raw: unknown): LocationRecord | null {
     ...(typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt)
       ? { updatedAt: entry.updatedAt }
       : {}),
+    ...ownedFields(entry),
   };
+}
+
+/**
+ * Her own home or workplace among the Locations (Cast item 4): the first owned by this Cast id
+ * with that kind. None today: until a later release moves Cast Places here, every Cast's place
+ * is read from the Cast record (cast/places.ts), as before.
+ */
+export function ownedLocation(
+  castId: string | null | undefined,
+  kind: LocationOwnedKind,
+  locations: readonly LocationRecord[] | null | undefined
+): LocationRecord | undefined {
+  const id = castId?.trim();
+  if (!id || !locations?.length) return undefined;
+  return locations.find(location => location.castId === id && location.kind === kind);
+}
+
+/**
+ * The Locations to list, pick from and search (Cast item 4): every one except a Cast member's own
+ * home or workplace while she is still on the Cast. Hers are hers, reached through her home and
+ * work (cast/places.ts), never offered for another Cast's shot. One whose Cast was removed (an
+ * unknown castId) is an ordinary Location again and stays. `keepId`: the one a shot is already
+ * set in, kept so a picker still shows it. Lookups by id keep the full list.
+ */
+export function sharedLocations(
+  locations: readonly LocationRecord[],
+  castIds: Iterable<string>,
+  keepId?: string | null
+): LocationRecord[] {
+  const owners = new Set([...castIds].map(id => id.trim()).filter(Boolean));
+  const keep = keepId?.trim();
+  return locations.filter(
+    location => !location.castId || !owners.has(location.castId) || location.id === keep
+  );
 }
 
 /** Records from storage or sync: valid ones, each id once (the first kept), within the limit. */
@@ -183,8 +272,12 @@ export function locationForPlace(
 ): LocationRecord | undefined {
   const key = placeKey(place);
   if (!key) return undefined;
+  // A Cast member's own home or workplace is never matched by name: a script place called
+  // "Brick loft" matched nothing before her places became Locations, and still doesn't (her home
+  // is reached as 'home' / 'work').
   return locations.find(
-    location => placeKey(location.name) === key || location.aliases.includes(key)
+    location =>
+      !location.castId && (placeKey(location.name) === key || location.aliases.includes(key))
   );
 }
 

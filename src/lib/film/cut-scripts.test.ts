@@ -7,6 +7,7 @@ import {
   cutScriptShots,
   CUT_SCRIPTS_MODEL,
   cutCastChoice,
+  cutIsEmpty,
   cutLooseScenes,
   cutSavedBeforeThisRelease,
   cutScriptsChoice,
@@ -220,3 +221,26 @@ describe('a cut saved before this release, or not', () => {
   });
 });
 
+
+describe('an empty cut: a restored short plays in it only then (V5 walkthrough)', () => {
+  it('nothing in it, or only saved versions: empty', () => {
+    assert.equal(cutIsEmpty({}), true);
+    assert.equal(
+      cutIsEmpty({ scripts: [], castScripts: {}, scenesAdded: [], extras: [], options: {} }),
+      true
+    );
+    assert.equal(cutIsEmpty({ options: { shotEdits: {} } }), true);
+    // Versions are kept apart (the import adds one): not counted.
+    assert.equal(cutIsEmpty({ versions: [{ id: 'v' }] } as Parameters<typeof cutIsEmpty>[0]), true);
+  });
+
+  it('any script, added scene, extra or shot edit: not empty', () => {
+    assert.equal(cutIsEmpty({ scripts: ['s1'] }), false);
+    assert.equal(cutIsEmpty({ castScripts: { nora: { scripts: ['s1'], loose: true } } }), false);
+    assert.equal(cutIsEmpty({ scenesScriptId: 's1' }), false);
+    assert.equal(cutIsEmpty({ scriptId: 's1' }), false);
+    assert.equal(cutIsEmpty({ scenesAdded: [{ scriptId: 's2', sceneIds: ['a'] }] }), false);
+    assert.equal(cutIsEmpty({ extras: [{ key: 't', kind: 'text', text: 'Title' }] }), false);
+    assert.equal(cutIsEmpty({ options: { shotEdits: { order: ['a'] } } }), false);
+  });
+});

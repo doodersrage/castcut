@@ -29,7 +29,10 @@ export async function GET(request: Request) {
     });
     clip = await playableClip({ buffer: fetched.buffer, contentType: fetched.contentType });
   } catch (error) {
-    return apiError(error instanceof Error ? error.message : 'Could not read that clip.', 502);
+    // A file this account may not have reads as not there; no reader's text is passed on.
+    const { isComfyFileRefused } = await import('@/lib/comfyui/file-read-server');
+    if (isComfyFileRefused(error)) return apiError('Not found.', 404);
+    return apiError('Could not read that clip.', 502);
   }
   const size = clip.buffer.byteLength;
   const headers: Record<string, string> = {

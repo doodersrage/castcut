@@ -93,7 +93,11 @@ import {
   type SavedDirection,
 } from '@/lib/director/store';
 import DirectorPreview from '@/components/director/DirectorPreview';
-import { liftVideoMotionAsync, readVideoPoses } from '@/lib/director/video-motion-client';
+import {
+  liftVideoMotionAsync,
+  readVideoPoses,
+  VideoReadStoppedError,
+} from '@/lib/director/video-motion-client';
 
 const PoseJointEditor3D = dynamic(() => import('@/components/pose/PoseJointEditor3D'), {
   ssr: false,
@@ -470,12 +474,15 @@ function DirectorSheetOpen({
   const videoInput = useRef<HTMLInputElement>(null);
   const videoAbort = useRef<AbortController | null>(null);
   const [videoNote, setVideoNote] = useState<string | null>(null);
+  /** A read the server stopped (nobody asked after it): its reason, and the video to read again. */
+  const [videoStopped, setVideoStopped] = useState<{ file: File; reason: string } | null>(null);
   useEffect(() => () => videoAbort.current?.abort(), []);
   const addFromVideo = async (file: File) => {
     videoAbort.current?.abort();
     const controller = new AbortController();
     videoAbort.current = controller;
     setError(null);
+    setVideoStopped(null);
     setVideoNote('Sending the video');
     try {
       const read = await readVideoPoses(file, {
@@ -492,7 +499,9 @@ function DirectorSheetOpen({
       setPlaying(false);
       setDirection(current => addBeat(current, beat));
     } catch (failure) {
-      if (!controller.signal.aborted) {
+      if (failure instanceof VideoReadStoppedError && !controller.signal.aborted) {
+        setVideoStopped({ file, reason: failure.message });
+      } else if (!controller.signal.aborted) {
         setError(failure instanceof Error ? failure.message : 'Could not read the moves.');
       }
     } finally {
@@ -1021,6 +1030,23 @@ function DirectorSheetOpen({
                 >
                   {videoNote}…
                 </p>
+              ) : null}
+              {videoStopped ? (
+                <div
+                  className="flex flex-wrap items-center gap-2"
+                  role="status"
+                  data-testid={`${p}-video-stopped`}
+                >
+                  <p className="type-caption text-[var(--text-secondary)]">{videoStopped.reason}</p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void addFromVideo(videoStopped.file)}
+                    data-testid={`${p}-video-again`}
+                  >
+                    Read it again
+                  </Button>
+                </div>
               ) : null}
               {realPoses === 'add' ? realPosePicker : null}
               <p className="type-caption text-[var(--text-muted)]">Add a ready-made move</p>

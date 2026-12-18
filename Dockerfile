@@ -38,7 +38,8 @@ COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV HUSKY=0
-RUN npm run build
+# Release builds must not carry the e2e flag (scripts/check-release-env.mjs).
+RUN node scripts/check-release-env.mjs && npm run build
 
 FROM base AS runner
 WORKDIR /app

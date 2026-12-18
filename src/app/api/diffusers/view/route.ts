@@ -1,5 +1,6 @@
 import { getDiffusersBaseUrl } from '@/lib/engine/diffusers-client';
 import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
+import { engineFileAllowedFor, engineFileUntraced } from '@/lib/engine/engine-file-owner-server';
 import { engineViewAdultCheck } from '@/lib/gallery/adult-view-server';
 import {
   contentTypeForViewBytes,
@@ -40,6 +41,12 @@ export async function GET(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Invalid view parameters.', 400);
   }
 
+  // The owner rule (engine-file-owner-server.ts), before the engine is asked: another account's
+  // file is not found.
+  if (!engineFileAllowedFor(request, 'diffusers', { filename, subfolder, type })) {
+    return apiError('Not found.', 404);
+  }
+
   const engineUrlHint =
     searchParams.get('engineUrl')?.trim() || searchParams.get('comfyUrl')?.trim() || undefined;
 
@@ -66,7 +73,25 @@ export async function GET(request: Request) {
 
     const buffer = Buffer.from(await response.arrayBuffer());
     // The adult check, as /api/comfyui/view gives it (adult-view-server.ts).
-    const adult = engineViewAdultCheck(request, { filename, subfolder, type }, buffer);
+    // No owner record: held for its picture check from this open (adult-view-server.ts).
+    const adult = engineViewAdultCheck(
+      request,
+      { filename, subfolder, type },
+      buffer,
+      engineFileUntraced('diffusers', { filename, subfolder, type })
+        ? {
+            engine: 'diffusers',
+            contentType: response.headers.get('Content-Type'),
+            load: async () => {
+              const again = await fetch(upstream.toString(), {
+                signal: AbortSignal.timeout(60_000),
+              });
+              if (!again.ok) throw new Error(`Diffusers view returned HTTP ${again.status}`);
+              return new Uint8Array(await again.arrayBuffer());
+            },
+          }
+        : null
+    );
     if (adult.refused) return adult.refused;
     const contentType = contentTypeForViewBytes(
       filename,

@@ -14,18 +14,22 @@ import {
   type LlmRequestOptions,
 } from '../llm/request-options';
 import { comfyBaseUrl, parseComfyViewRef } from '../comfyui/comfy-utility-graph-server';
+import { readComfyFileFor, type ComfyReader } from '../comfyui/file-read-server';
 import {
   parseVisionPosture,
   VISION_POSTURE_PROMPT,
   VISION_POSTURE_SYSTEM_PROMPT,
   type PhotoPosture,
 } from './vision-posture';
+import { requestGone } from '@/lib/server/request-abort';
 
 export async function readVisionPosture(input: {
   imageUrl: string;
   comfyUrl?: string;
   llm?: LlmRequestOptions;
   fetchImpl?: typeof fetch;
+  /** Who asks: the photo is read as /api/comfyui/view gives it to them (file-read-server.ts). */
+  reader: ComfyReader;
 }): Promise<PhotoPosture | null> {
   try {
     // A photo held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
@@ -35,18 +39,27 @@ export async function readVisionPosture(input: {
     if (!ref) return null;
     const model = await resolveVisionModel(llm);
     if (!model) return null;
-    const view = new URLSearchParams({
+    const file = {
       filename: ref.filename,
       subfolder: ref.subfolder ?? '',
       type: ref.type || 'input',
+    };
+    const view = new URLSearchParams(file);
+    const base = comfyBaseUrl(input.comfyUrl);
+    // Refused (someone else's, or held): no read, as when the photo can't be fetched.
+    const read = await readComfyFileFor(input.reader, file, { comfyUrl: base }, async () => {
+      const response = await (input.fetchImpl ?? fetch)(`${base}/view?${view.toString()}`, {
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) return null;
+      return {
+        bytes: Buffer.from(await response.arrayBuffer()),
+        contentType: response.headers.get('content-type'),
+      };
     });
-    const response = await (input.fetchImpl ?? fetch)(
-      `${comfyBaseUrl(input.comfyUrl)}/view?${view.toString()}`,
-      { signal: AbortSignal.timeout(20_000) }
-    );
-    if (!response.ok) return null;
-    const type = response.headers.get('content-type') || 'image/png';
-    const bytes = Buffer.from(await response.arrayBuffer());
+    if (!read) return null;
+    const type = read.contentType || 'image/png';
+    const bytes = read.bytes;
     const reply = await visionCompletion({
       systemPrompt: VISION_POSTURE_SYSTEM_PROMPT,
       textPrompt: VISION_POSTURE_PROMPT,
@@ -59,10 +72,11 @@ export async function readVisionPosture(input: {
     });
     return parseVisionPosture(reply);
   } catch (error) {
-    console.warn(
-      '[pose] vision posture read failed:',
-      error instanceof Error ? error.message : error
-    );
+    if (!requestGone())
+      console.warn(
+        '[pose] vision posture read failed:',
+        error instanceof Error ? error.message : error
+      );
     return null;
   }
 }

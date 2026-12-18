@@ -84,7 +84,7 @@ export function usePromptResultComfyUiBatchQueue(
           })
         );
 
-        const engineAdapter = getEngineAdapter();
+        const engineAdapter = getEngineAdapter(config.tool);
         if (engineAdapter.id === 'diffusers' || isCloudEngine(engineAdapter.id)) {
           throw new Error(
             `Batch queue is ComfyUI-only. Switch Settings → Inference engine to ComfyUI, or send a single prompt.`

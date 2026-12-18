@@ -7,6 +7,8 @@ import {
   cutHasSound,
   cutLoudnessTarget,
   cutPreflight,
+  exportProfileInUse,
+  exportSettingsLabel,
   verifyFilmOutput,
 } from './export-profiles';
 
@@ -94,6 +96,29 @@ describe('export profiles, preflight and the finished film (M4 F6)', () => {
     );
   });
 
+  // App-wide item 3: below 10 GB free, or twice the encode's size, the preflight warns — with the
+  // numbers — and never blocks; with no room for the encode itself it still blocks, as before.
+  it('warns, without blocking, when the server is low on space', () => {
+    const base = {
+      options: applyExportProfile(options, 'master'),
+      shotCount: 3,
+      durationSec: 60,
+      missing: [],
+      subtitleCount: 0,
+      subtitleIssueCount: 0,
+      hasSound: true,
+    };
+    const low = cutPreflight({ ...base, server: { available: true, freeBytes: 5e9 } });
+    const space = low.checks.find(check => check.id === 'space')!;
+    assert.equal(space.status, 'warn');
+    assert.match(space.detail, /5\.0 GB free on the server/);
+    assert.match(space.detail, /needs about 162 MB/);
+    assert.match(space.detail, /under 10\.0 GB/);
+    assert.equal(low.blocks, false);
+    const roomy = cutPreflight({ ...base, server: { available: true, freeBytes: 50e9 } });
+    assert.equal(roomy.checks.find(check => check.id === 'space')!.status, 'ok');
+  });
+
   // M6 D5: the browser encode burns in no subtitles — the preflight and the read-back say so.
   it('says a browser encode leaves the subtitles out, before and after the cut', () => {
     const options = { ...DEFAULT_FILM_CUT_OPTIONS, subtitles: true };
@@ -167,5 +192,64 @@ describe('export profiles, preflight and the finished film (M4 F6)', () => {
     const animatic = cutPreflight({ ...base, unmade: { count: 1, rendered: true } });
     assert.match(animatic.checks.find(check => check.id === 'unmade')!.detail, /^1 shot not made yet — rendered as cards/);
     assert.equal(cutPreflight(base).checks.some(check => check.id === 'unmade'), false);
+  });
+});
+
+describe('the profile in use is the one shown (V5 walkthrough, #481)', () => {
+  it('a picked profile is in use while its settings are', () => {
+    for (const id of ['review', 'master', 'vertical', 'square'] as const) {
+      const options = applyExportProfile(DEFAULT_FILM_CUT_OPTIONS, id);
+      assert.equal(exportProfileInUse(options)?.id, id, id);
+    }
+    // Picked, then its size changed by hand: no longer that profile.
+    const master = applyExportProfile(DEFAULT_FILM_CUT_OPTIONS, 'master');
+    assert.equal(exportProfileInUse({ ...master, quality: '720p' }), null);
+  });
+
+  it('settings a profile has count as it, picked or not', () => {
+    assert.equal(
+      exportProfileInUse({ shape: 'wide', quality: '1080p', subtitles: false })?.id,
+      'master'
+    );
+    assert.equal(
+      exportProfileInUse({ shape: 'square', quality: '1080p', subtitles: true })?.id,
+      'square'
+    );
+  });
+
+  it('the burn-in decides a review copy (reviewer, #495)', () => {
+    const review = applyExportProfile(DEFAULT_FILM_CUT_OPTIONS, 'review');
+    assert.equal(exportProfileInUse({ ...review, reviewBurnIn: undefined }), null);
+    assert.equal(
+      exportProfileInUse({ ...DEFAULT_FILM_CUT_OPTIONS, reviewBurnIn: true })?.id,
+      'review'
+    );
+    assert.equal(
+      exportProfileInUse({ ...DEFAULT_FILM_CUT_OPTIONS, quality: '1080p', subtitles: false })?.id,
+      'master'
+    );
+  });
+
+  it('says its own settings: shape, size, subtitles and burn-in', () => {
+    assert.equal(
+      exportSettingsLabel({ shape: 'vertical', subtitles: false }),
+      'its own settings (720p vertical, no subtitles)'
+    );
+    assert.equal(
+      exportSettingsLabel({ quality: '1080p', reviewBurnIn: true }),
+      'its own settings (1080p widescreen, subtitles on, REVIEW burned in)'
+    );
+  });
+
+  it('the defaults are no profile: the cut’s own settings, said', () => {
+    assert.equal(exportProfileInUse(DEFAULT_FILM_CUT_OPTIONS), null);
+    assert.equal(
+      exportSettingsLabel(DEFAULT_FILM_CUT_OPTIONS),
+      'its own settings (720p widescreen, subtitles on)'
+    );
+    assert.equal(
+      exportSettingsLabel(applyExportProfile(DEFAULT_FILM_CUT_OPTIONS, 'vertical')),
+      'Vertical social'
+    );
   });
 });

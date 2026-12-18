@@ -11,6 +11,9 @@ import { parseLlmRequestOptions, serverOwnLlmOptions } from '@/lib/llm/request-o
 import { normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
 import { isPictureRef, readPictureRef } from '@/lib/adult/picture-ref-server';
 import { askAboutClipFrames } from '@/lib/adult/clip-frame-gate-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
+import { adultCheckRetry, type AdultCheckQuestion } from '@/lib/adult/adult-check-retry-server';
+import type { AdultGateVisionResult } from '@/lib/adult/adult-appearance-gate-server';
 
 export const runtime = 'nodejs';
 
@@ -58,6 +61,20 @@ export async function GET() {
 }
 
 /**
+ * The vision question through the server's own retry (adult-check-retry-server.ts, issue #276): a
+ * call that fails (the model couldn't load) or that the page leaves is asked again in the
+ * background with backoff, and the answer handed to the next ask. The page still gets no answer
+ * for now, so the picture stays held.
+ */
+function askWithServerRetry(
+  request: Request,
+  question: AdultCheckQuestion,
+  ask: () => Promise<AdultGateVisionResult>
+): Promise<AdultGateVisionResult> {
+  return adultCheckRetry().ask(question, ask, () => request.signal.aborted);
+}
+
+/**
  * The adult-appearance gate's vision question about one still (adult-appearance-gate.ts):
  * `{ available, why?, reply }`. `available` false: the LLM is off or no vision model is set up
  * or found (withheld, `why` says which). `reply` null with `available` true: the model gave no
@@ -65,7 +82,7 @@ export async function GET() {
  * built-in LLM): a provider, address, key or vision model in the body is ignored, so a held
  * picture's kept copy read here never goes to a provider the page names (2026-12-08).
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json().catch(() => ({}))) as {
       image?: string;
@@ -104,7 +121,9 @@ export async function POST(request: Request) {
       }
       const llm = serverOwnLlmOptions(parseLlmRequestOptions(body));
       const clip = await askAboutClipFrames(file.bytes, body.frames, imageDataUrl =>
-        askAdultAppearanceVision({ imageDataUrl, llm })
+        askWithServerRetry(request, { imageDataUrl }, () =>
+          askAdultAppearanceVision({ imageDataUrl, llm })
+        )
       );
       if (clip) {
         return apiJson({
@@ -139,9 +158,8 @@ export async function POST(request: Request) {
     if (body.image.length > 12_000_000) {
       return apiError('Image payload is too large.', 400);
     }
-    const result = await askAdultAppearanceVision({
+    const question = {
       imageDataUrl: normalizeImageDataUrl(body.image.trim(), body.mimeType),
-      llm: serverOwnLlmOptions(parseLlmRequestOptions(body)),
       clothed: body.clothed === true,
       anatomy: body.clothed === true ? null : normalizeAnatomyAsk(body.anatomy),
       // Only a ComfyUI view path (the pose reader resolves it against the configured ComfyUI).
@@ -149,7 +167,11 @@ export async function POST(request: Request) {
       body.comfyImageUrl.startsWith('/api/comfyui/view?')
         ? { comfyImageUrl: body.comfyImageUrl.slice(0, 600) }
         : {}),
-    });
+    };
+    const llm = serverOwnLlmOptions(parseLlmRequestOptions(body));
+    const result = await askWithServerRetry(request, question, () =>
+      askAdultAppearanceVision({ ...question, llm })
+    );
     return apiJson({
       available: result.available,
       ...(result.why ? { why: result.why } : {}),
@@ -160,3 +182,6 @@ export async function POST(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Adult check failed.', 500);
   }
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

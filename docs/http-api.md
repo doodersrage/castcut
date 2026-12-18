@@ -27,7 +27,7 @@ curl -sS "http://localhost:47832/api/models?id=sdxl" | jq .
 | `/api/topics`       | POST   | Seed theme (optional) → list of topic ideas                                  |
 | `/api/random-scene` | POST   | Random cohesive scene prompt (also available via Generate → Random surprise) |
 | `/api/character`    | POST   | Detailed single-person prompt                                                |
-| `/api/roleplay`     | POST   | Roleplay bio, scene beats, or still prompt (`action`: bio / scenes / prompt) |
+| `/api/roleplay`     | POST   | Roleplay bio, scenes, or still prompt (`action`: bio / scenes / prompt)      |
 | `/api/background`   | POST   | People-free environment prompt                                               |
 | `/api/image-prompt` | POST   | Image upload/base64 → prompt (vision LLM)                                    |
 | `/api/compose/transfer-scan` | POST | Multi-image vision → Compose transfer instruction (pose/people recipes) |
@@ -91,7 +91,7 @@ Allowlist miss: HTTP 400 `{ "error": "Host … is not on COMFYUI_ALLOWED_HOSTS�
 | --- | --- | --- |
 | `/api/health` | GET | LLM, ComfyUI, pool, storage, email, auth, `serverEnv` catalog |
 | `/api/comfyui/probe` | POST | `{ url }` — health-check one pool member |
-| `/api/comfyui/interrupt` | POST | Forward interrupt to ComfyUI |
+| `/api/comfyui/interrupt` | GET, POST | POST: forward interrupt to ComfyUI. GET: what it would stop (running and waiting prompt ids, each marked Castcut's or not; the running one, if a going run's, with its shot, `label` "Shot · ‹name›", and what the run does next: `pauses`, `other-take` or `next-shot`; a going run's jobs count as Castcut's), for the Queue page's confirm. `GET ?pool=1`: every configured ComfyUI (with no pool, the one the page uses), each `{ url, label, ok, running, waiting }`; one that doesn't answer is `ok: false`. `POST { comfyUrl, runningPromptId }`: stops that job on that ComfyUI only (a pool member as configured; 400 for any other), only while it is the one running there (409 if not; 502 if that ComfyUI can't be reached), by its id where ComfyUI honours one |
 | `/api/settings/email` | GET, POST | SMTP overlay (admin; never returns password) |
 | `/api/settings/queue-export` | GET, POST | Queue sidecar directory overlay (admin) |
 | `/api/email/test` | POST | Send a test message (`{ to }` optional; required if auth is off) |

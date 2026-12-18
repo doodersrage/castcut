@@ -63,6 +63,16 @@ export type DiffusersQueueResult = {
   raw: Record<string, unknown>;
 };
 
+/** Whose job it is (engine-file-owner-server.ts): its outputs are served to them alone. */
+async function recordDiffusersJobOwner(promptId: string): Promise<void> {
+  try {
+    const { recordEngineJobOwner } = await import('./engine-file-owner-server');
+    await recordEngineJobOwner('diffusers', promptId);
+  } catch (error) {
+    console.warn('[file-owner] Diffusers job owner not recorded:', error);
+  }
+}
+
 export async function queueDiffusersTxt2Img(
   body: DiffusersTxt2ImgBody,
   engineUrlHint?: string
@@ -107,6 +117,7 @@ export async function queueDiffusersTxt2Img(
         engineUrl,
       };
     }
+    await recordDiffusersJobOwner(promptId);
     return {
       ok: true,
       status: response.status,
@@ -269,6 +280,7 @@ export async function queueDiffusersWorkflow(
         engineUrl,
       };
     }
+    await recordDiffusersJobOwner(promptId);
     return {
       ok: true,
       status: response.status,

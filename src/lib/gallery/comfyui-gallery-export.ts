@@ -44,6 +44,7 @@ export function buildGallerySidecar(
       parentGalleryEntryId: exportEntry.parentGalleryEntryId,
       characterId: exportEntry.characterId,
       lookId: exportEntry.lookId,
+      ...(exportEntry.queueNotes?.length ? { queueNotes: exportEntry.queueNotes } : {}),
       derivedKind: exportEntry.derivedKind,
       hasStoredWorkflow: exportEntry.hasStoredWorkflow,
       workflowJsonOmitted: exportEntry.workflowJsonOmitted,

@@ -41,6 +41,7 @@ import { initGalleryStore } from '../app/db-init';
 import { getActiveUserId } from '../user/scope';
 import { scheduleUserAnalyticsSync } from '../user/analytics-sync';
 import { capGalleryEntriesForLocalStorage } from './cap';
+import { rateGalleryTakes } from './take-marks';
 import { loadCharacters, looksOf } from '../character/os';
 import { galleryEntryMatchesLook } from './look-filter';
 import { collectGalleryProtectedEntryIds, collectGalleryReferencedEntryIds } from './protected-ids';
@@ -112,6 +113,11 @@ export type ComfyGalleryFilter = {
   projectId?: string;
   reviewMode?: boolean;
   unreviewedOnly?: boolean;
+  /**
+   * Only files no place uses (Gallery item 3: a Shot's take, a Cut version, a film, a plate…).
+   * Needs the server's answer (usage-client.ts); applied by useComfyUiGallery, not here.
+   */
+  unusedOnly?: boolean;
   reviewAutoAdvance?: boolean;
   /** Only entries with vision LLM tags. */
   visionTagsOnly?: boolean;
@@ -425,8 +431,10 @@ export function saveComfyGallery(
     if (evicted.length > 0) {
       // The local cap prefers keeping favorites/high ratings — push the full,
       // untrimmed list so server storage still has the complete history.
-      void import('../storage/sync').then(({ syncNamespaceToServer }) =>
-        syncNamespaceToServer('comfy-gallery', entries)
+      // (Not before this page has pulled from the server, #402: the push after the pull sends it.)
+      void Promise.all([import('../storage/sync'), import('../settings/push-flush')]).then(
+        ([{ syncNamespaceToServer }, { isSettingsSyncedWithServer }]) =>
+          isSettingsSyncedWithServer() ? syncNamespaceToServer('comfy-gallery', entries) : false
       );
       // Also download a local archive of evicted entries so nothing is only on the server.
       void import('./zip-export').then(({ downloadGalleryZipBundle }) =>
@@ -474,6 +482,19 @@ export function clearComfyGallery(): void {
   void import('./server-sync').then(({ pushGalleryDeletionsToServer }) =>
     pushGalleryDeletionsToServer([], deletedIds)
   );
+}
+
+/**
+ * "Reset local data": empty this browser's copy of the Gallery only. No deletion records are kept
+ * and nothing is sent: the server's entries and their media stay, and the next start pulls them.
+ * (clearComfyGallery above deletes everywhere.)
+ */
+export async function clearLocalComfyGallery(): Promise<void> {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  await clearGalleryDb();
+  notifyGalleryUpdated();
 }
 
 export function filterComfyGalleryEntries(
@@ -1071,13 +1092,7 @@ export function setGalleryReviewRating(
   id: string,
   reviewRating: ComfyGalleryEntry['reviewRating']
 ): void {
-  saveComfyGallery(
-    loadComfyGallery().map(entry =>
-      entry.id === id
-        ? { ...entry, reviewRating, favorite: reviewRating === 5 ? true : entry.favorite }
-        : entry
-    )
-  );
+  setComfyGalleryReviewRatings([id], reviewRating);
 }
 
 // The merge is shared with the server's runs (play-checks.ts).
@@ -1374,8 +1389,9 @@ export function setComfyGalleryReviewRatings(
     return;
   }
   const idSet = new Set(ids);
+  const entries = loadComfyGallery();
   saveComfyGallery(
-    loadComfyGallery().map(entry =>
+    entries.map(entry =>
       idSet.has(entry.id)
         ? {
             ...entry,
@@ -1385,6 +1401,21 @@ export function setComfyGalleryReviewRatings(
         : entry
     )
   );
+  // A film take's rating is its take's (Gallery item 5): written to the Shot too, from every
+  // place the Gallery rates (desk, phone, Compare, bulk). A Compare winner that is a take is not
+  // rated (useGalleryCompareHandlers); what a take's rating starts is decided by its callers
+  // (galleryRatingTeaches).
+  const rated = entries.filter(entry => idSet.has(entry.id));
+  const result = rateGalleryTakes(rated, reviewRating ?? null);
+  if ('failed' in result) {
+    void import('../app/toast').then(({ pushAppToast }) => {
+      pushAppToast({
+        text: `Rated in the Gallery, but the take's Shot could not be updated: ${result.failed}`,
+        tone: 'warning',
+        ttlMs: 8000,
+      });
+    });
+  }
 }
 
 export function setComfyGalleryUserTags(

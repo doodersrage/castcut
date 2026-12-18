@@ -13,12 +13,14 @@ import path from 'node:path';
 import { parseEbur128Summary, type FilmLoudness } from './loudness';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { resolveFfmpegBinary } from '../video/server-encode';
+import { endsWithPage } from '../server/page-child-server';
 
 const MEASURE_TIMEOUT_MS = 180_000;
 
 function runFfmpeg(bin: string, args: string[]): Promise<{ code: number | null; stderr: string }> {
   return new Promise(resolve => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    endsWithPage(child);
     let stderr = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), MEASURE_TIMEOUT_MS);
     child.stderr.on('data', chunk => {

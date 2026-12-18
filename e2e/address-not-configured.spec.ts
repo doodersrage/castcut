@@ -49,10 +49,10 @@ test('an unconfigured ComfyUI address: the offline banner and Settings say why a
   await expect(detail).toContainText(NOT_CONTACTED);
   await expect(detail).toContainText(SAVE_STEP);
   await expect(detail).not.toContainText('The server tried');
-  await expect(page.getByTestId('connection-health-chip').first()).toHaveAttribute(
-    'data-state',
-    'offline'
-  );
+  // The app's status line (it replaced the sidebar's health dot) says it in words.
+  const status = page.locator('[data-testid="app-status-line"]:visible').first();
+  await expect(status).toHaveAttribute('data-engine', 'offline');
+  await expect(status).toContainText('ComfyUI offline');
 
   // Settings → ComfyUI's Test connection shows the same words in the page.
   await gotoStable(page, '/settings?tab=comfyui&section=connection');

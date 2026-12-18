@@ -12,11 +12,12 @@ import PlayCampaignSavedLookPacksSection from '@/components/play/PlayCampaignSav
 import PlayCampaignStepsSection from '@/components/play/PlayCampaignStepsSection';
 import PlayCampaignActionsSection from '@/components/play/PlayCampaignActionsSection';
 import PlayHabitNudgeBanner from '@/components/PlayHabitNudgeBanner';
+import PlayGuideMeOffNote from '@/components/play/PlayGuideMeOffNote';
 import PlayPersistenceTriad from '@/components/PlayPersistenceTriad';
 import PlayIdentityReadyBanner from '@/components/PlayIdentityReadyBanner';
 import type { usePlayCampaignWizardOrchestration } from '@/hooks/usePlayCampaignWizardOrchestration';
 
-import { startStarterPlayFilm } from '@/lib/play/starter';
+import { startStarterFilmAsking } from '@/components/play/startStarterFilmAsking';
 import { hasCompletedFirstFilm, loadPlayMetrics } from '@/lib/play/metrics';
 import { welcomeSampleFilmShots } from '@/lib/film/welcome-sample-film';
 import { useState, useSyncExternalStore } from 'react';
@@ -25,7 +26,7 @@ import SideSheet from '@/components/ui/SideSheet';
 import {
   PlayCastChip,
   PlayFilmHero,
-  PlayFilmWaiting,
+  PlayFilmWhatNext,
   PlayFilmsShelf,
 } from '@/components/play/PlayFilmHome';
 import { usePlayFilmHome } from '@/hooks/usePlayFilmHome';
@@ -35,6 +36,7 @@ import { loadSettingsCache, SETTINGS_CACHE_UPDATED_EVENT } from '@/lib/settings/
 import { resolveFittingPlateFromCharacter } from '@/lib/character/plate';
 import { useCastDressedThumb } from '@/hooks/useCastDressedThumb';
 import { galleryEntryPrimaryViewUrl, galleryEntryThumbUrls } from '@/lib/gallery/comfyui-gallery';
+import { filmMainAction, filmRenderBusy } from '@/lib/play/film-main-action';
 
 // Owns a ComfyUI queue hook — loaded only once a Cast was just created.
 const CastFirstPlatePanel = dynamic(() => import('@/components/play/CastFirstPlatePanel'), {
@@ -63,6 +65,13 @@ function dayStillsJson(characterId: string | null | undefined): string {
       .filter(still => still.status === 'completed' && still.imageUrl?.trim())
       .map(still => still.imageUrl!.trim())
   );
+}
+
+/** A still or clip of this Cast's Short queued or rendering. */
+function dayRenderBusy(characterId: string | null | undefined): boolean {
+  const day = loadSettingsCache().tools?.day;
+  if (!characterId || day?.stillsCharacterId !== characterId) return false;
+  return filmRenderBusy({ stills: day.stills });
 }
 
 export default function PlayCampaignWizardSections(props: PlayCampaignWizardViewModel) {
@@ -116,6 +125,29 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
     () => '[]'
   );
   const dayStillUrls = JSON.parse(dayStills) as string[];
+  const dayBusy = useSyncExternalStore(
+    subscribeSettings,
+    () => dayRenderBusy(props.characterId),
+    () => false
+  );
+  // The page's one solid button (owner's item 4): the film's next step, as the Continue card
+  // names it; none while a still or clip renders.
+  const solid = filmMainAction({
+    hasCast: Boolean(props.characterId),
+    wantsNewCast: creating,
+    firstPlatePanel: Boolean(props.createdCastId && props.character?.id === props.createdCastId),
+    busy: dayBusy || filmRenderBusy({ runningJobs: home.jobs.length }),
+    campaignComplete: props.campaignComplete,
+    continueShown: Boolean(
+      midFilm ||
+      (props.characterId &&
+        props.savedCampaign &&
+        !props.campaignCharacterMismatch &&
+        props.nextAction)
+    ),
+    startShown: Boolean(props.characterId && !props.savedCampaign),
+    nextActionLabel: props.nextAction?.label,
+  });
   const reel = home.stills.length
     ? home.stills
         .map(entry => galleryEntryPrimaryViewUrl(entry))
@@ -144,10 +176,11 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
   };
 
   const runStarter = (existingCharacterId?: string) => {
-    const result = startStarterPlayFilm({
+    void startStarterFilmAsking({
       existingCharacterId: existingCharacterId || undefined,
+    }).then(result => {
+      if (result) props.pushPlay(result.href);
     });
-    props.pushPlay(result.href);
   };
 
   const characterBlock = (
@@ -159,6 +192,7 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
       persistCharacter={props.persistCharacter}
       createCharacter={props.createCharacter}
       setStatus={props.setStatus}
+      solidCreate={solid === 'create-cast'}
     />
   );
 
@@ -173,6 +207,7 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
       storyOpen={storyOpen}
       journey={props.journey}
       thumbs={castAsChip ? stepThumbs : undefined}
+      solidStep={solid === 'step'}
     />
   );
 
@@ -195,7 +230,7 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
           <ButtonLink
             href={props.mapHref(props.nextAction.href)}
             size="sm"
-            variant="primary"
+            variant={solid === 'continue' ? 'primary' : 'secondary'}
             data-testid="play-campaign-continue"
           >
             {props.nextAction.label}
@@ -203,7 +238,7 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
         ) : (
           <Button
             size="sm"
-            variant="primary"
+            variant={solid === 'continue' ? 'primary' : 'secondary'}
             data-testid="play-campaign-continue"
             onClick={() => props.goToStep(props.resumeStep!.id, props.activeLookPack)}
           >
@@ -274,7 +309,9 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
         }
       >
         {/* Shell already mounts habit on /m/* — avoid stacking on phone Film. */}
-        {!props.mobileStudio ? <PlayHabitNudgeBanner /> : null}
+        {!props.mobileStudio ? <PlayHabitNudgeBanner solid={false} /> : null}
+        {/* After a few films: offer once to turn the step-by-step guide off (desk and phone). */}
+        <PlayGuideMeOffNote />
         <PlayIdentityReadyBanner />
         {/* The chip names who and which look once there's a Cast. */}
         {showPersistence && !castAsChip ? <PlayPersistenceTriad compact /> : null}
@@ -292,6 +329,7 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
               {/* Compact: full width, the sample filled the first screen and hid Start. */}
               <FilmWatchPlayer
                 compact
+                watchVariant="secondary"
                 shots={welcomeSampleFilmShots()}
                 emptyLabel="Sample reel unavailable."
               />
@@ -300,7 +338,7 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <Button
                   size="sm"
-                  variant="primary"
+                  variant={solid === 'starter' ? 'primary' : 'secondary'}
                   data-testid="play-campaign-starter"
                   onClick={() => runStarter()}
                 >
@@ -316,7 +354,11 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
 
         {/* The Cast just created: its first plate and where to go next, above everything else. */}
         {props.createdCastId && props.character?.id === props.createdCastId ? (
-          <CastFirstPlatePanel characterId={props.createdCastId} mapHref={props.mapHref} />
+          <CastFirstPlatePanel
+            characterId={props.createdCastId}
+            mapHref={props.mapHref}
+            solid={solid === 'first-plate'}
+          />
         ) : null}
 
         {castAsChip ? (
@@ -364,14 +406,18 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
                     firstFilmDone={firstFilmDone}
                     compact={midFilm}
                     onOpenStory={() => props.goToStep('roleplay', props.activeLookPack)}
+                    solid={solid}
                   />
                 </div>
               }
               aside={
-                <PlayFilmWaiting
+                <PlayFilmWhatNext
+                  castId={props.characterId!}
                   jobs={home.jobs}
                   notes={home.openNotes}
-                  notesHref={props.mapHref('/cut?from=day')}
+                  notesStatus={home.notesStatus}
+                  retryNotes={home.retryNotes}
+                  mapHref={props.mapHref}
                 />
               }
             />
@@ -405,6 +451,7 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
               mapHref={props.mapHref}
               firstFilmDone={firstFilmDone}
               onOpenStory={() => props.goToStep('roleplay', props.activeLookPack)}
+              solid={solid}
             />
             {characterBlock}
             {stepsBlock}

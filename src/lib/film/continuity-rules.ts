@@ -124,7 +124,7 @@ export function crossShotFindings(
           shot,
           'outfit-jump',
           `Same place and time as “${previous.title}”, but ${what}`,
-          'Wear the same here, or pick the change in the slot so it is meant.'
+          'Wear the same here, or pick the change in its moment (or Shot) so it is meant.'
         );
       }
     }
@@ -146,7 +146,7 @@ export function crossShotFindings(
         shot,
         'crossed-line',
         `She is on the ${previous.state.leadSide} in “${previous.title}”, on the ${state.leadSide} here — the eyelines cross (180° rule)`,
-        `Put her on the ${previous.state.leadSide} here too (the slot's “stands on”), or cut in a shot that moves the camera across.`
+        `Put her on the ${previous.state.leadSide} here too (its “stands on” in the moment or Shot), or cut in a shot that moves the camera across.`
       );
     }
     if (shot.renderedLookId && state.lookId && shot.renderedLookId !== state.lookId) {

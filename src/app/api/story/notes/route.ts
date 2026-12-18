@@ -9,6 +9,7 @@ import {
   resolveRequestLlmModel,
 } from '@/lib/llm/request-options';
 import { parseStoryNotes, storyNotesMessages } from '@/lib/story/story-outline';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -19,7 +20,7 @@ const text = (value: unknown, max: number) =>
  * POST { lead, tone?, beats: [{ title, blurb, line?, replyLine?, narration? }], …llm } →
  * { notes: { logline, synopsis, notes[] } }: a story editor's read of the Story (story-outline.ts).
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: Record<string, unknown>;
@@ -63,3 +64,6 @@ export async function POST(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Could not write the notes.', 502);
   }
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

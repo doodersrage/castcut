@@ -5,10 +5,12 @@
  * narration over a shot stays a voice-over.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
+  checkComfyNode,
   comfyBaseUrl,
-  resolveComfyNode,
+  comfyNodeAbsentReason,
   runComfyUtilityGraph,
   type ComfyImageRef,
 } from '../comfyui/comfy-utility-graph-server';
@@ -38,6 +40,22 @@ export function sceneLineInstruct(delivery: string | undefined): string {
   return `${SCENE_LINE_FRAME}${delivery?.trim() || 'natural and conversational'}`;
 }
 
+/**
+ * Why an engine-only read gave nothing (#366): "not running" only when the engine wasn't up;
+ * when it ran and failed, what it said — a user sent to start a running engine was misled.
+ */
+export function voiceEngineFailure(engineReached: boolean, error: unknown): string {
+  if (!engineReached) return 'The voice engine is not running.';
+  const said = (error instanceof Error ? error.message : typeof error === 'string' ? error : '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\.+$/, '');
+  if (!said) return 'The voice engine failed to read the line.';
+  // Already in the app's words (voice-engine-server.ts): passed on as said, not wrapped again.
+  if (/^(The voice engine|That voice sample)\b/.test(said)) return `${said}.`;
+  return `The voice engine failed: ${said}.`;
+}
+
 export async function renderNarration(input: {
   line: string;
   speaker?: 'woman' | 'man';
@@ -55,6 +73,8 @@ export async function renderNarration(input: {
   /** Read as acting (sceneLineInstruct) without the scene's sound — a talking clip's anchor. */
   acted?: boolean;
   comfyUrl?: string;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<{ url: string; seconds?: number; cutShort?: boolean }> {
   const line = normalizeNarration(input.line);
   if (!line) throw new Error('Write the narration line first.');
@@ -64,7 +84,12 @@ export async function renderNarration(input: {
   // A kept voice: the voice engine reads in it when it's running (seconds a line, voice-engine-
   // server.ts) — else LTX, as below.
   // It exits when idle: a line that meets it going is tried once more after it's started again.
+  // Whether the engine was up for a read, and what its last failed read said (#366): with
+  // engineOnly, "not running" only when it wasn't — else what went wrong.
+  let engineReached = false;
+  let engineError: unknown;
   for (let attempt = 0; attempt < 2 && input.voiceSample && (await voiceEngineReady()); attempt++) {
+    engineReached = true;
     try {
       const readOnce = (seed: number | undefined) =>
         readLineWithVoiceEngine({
@@ -88,16 +113,22 @@ export async function renderNarration(input: {
         ...(lineSoundsCut(line, read.lineSeconds) ? { cutShort: true } : {}),
       };
     } catch (error) {
+      engineError = error;
       forgetVoiceEngineHealth();
       console.warn('[narration] voice engine failed:', error);
     }
   }
-  if (input.engineOnly) throw new Error('The voice engine is not running.');
+  if (input.engineOnly) throw new Error(voiceEngineFailure(engineReached, engineError));
   const voiceSample = input.voiceBase ? undefined : input.voiceSample;
   for (const node of NARRATION_REQUIRED_NODES) {
-    if (!(await resolveComfyNode(baseUrl, [node]))) {
+    const check = await checkComfyNode(baseUrl, [node]);
+    if (check.state !== 'found') {
       throw new Error(
-        'Narration needs the ComfyUI-LTXVideo nodes (LTXV Audio Only) — update that node pack.'
+        comfyNodeAbsentReason(
+          check,
+          'the narration nodes',
+          'Narration needs the ComfyUI-LTXVideo nodes (LTXV Audio Only) — update that node pack.'
+        )
       );
     }
   }
@@ -105,10 +136,11 @@ export async function renderNarration(input: {
     baseUrl,
     label: 'film-narration',
     timeoutMs: 180_000,
+    signal: input.signal,
     prompt: buildNarrationGraph({
       line,
       speaker: input.speaker === 'man' ? 'man' : 'woman',
-      seed: input.seed ?? Math.floor(Math.random() * 1_000_000_000),
+      seed: input.seed ?? renderSeed('narration'),
       ...(input.delivery ? { delivery: input.delivery } : {}),
       prefix: 'audio/Castcut-narration',
       ...(voiceSample ? { voiceSample } : {}),

@@ -182,6 +182,64 @@ describe('resolveDayPlateForIsolate', () => {
   });
 });
 
+describe('a "cut-out" that is the original picture (#264)', () => {
+  // Isolate off saves the original picture as the plate and keeps the cut-out key; with Isolate
+  // back on, the key matched and the photo went out with its background, marked as cut out.
+  const basePlate = {
+    source: 'cast' as const,
+    imageUrl: '/view?filename=lead.png&type=input',
+    filename: 'lead.png',
+    isolated: false,
+  };
+  const key = dayPlateSourceKey(basePlate);
+
+  it('is pending, never sent as cut out (by filename)', () => {
+    const cache = {
+      referenceIsolated: true,
+      plateIsolateSourceKey: key,
+      plateImageUrl: '/view?filename=lead.png&type=input',
+      plateImageFilename: 'lead.png',
+    };
+    assert.equal(dayPlateIsolatePending({ basePlate, isolateSubject: true, cache }), true);
+    const queued = resolveDayPlateForIsolate({ basePlate, isolateSubject: true, cache });
+    assert.equal(queued?.isolated, false);
+  });
+
+  it('is pending when only the URL names the original picture', () => {
+    const cache = {
+      referenceIsolated: true,
+      plateIsolateSourceKey: key,
+      plateImageUrl: '/api/comfyui/view?filename=lead.png&subfolder=&type=input',
+    };
+    assert.equal(dayPlateIsolatePending({ basePlate, isolateSubject: true, cache }), true);
+    assert.equal(resolveDayPlateForIsolate({ basePlate, isolateSubject: true, cache })?.isolated, false);
+  });
+
+  it('is pending when its own original is the picture it shows', () => {
+    const cache = {
+      referenceIsolated: true,
+      plateIsolateSourceKey: key,
+      plateImageFilename: 'lead-copy.png',
+      plateOriginalFilename: 'lead-copy.png',
+    };
+    assert.equal(dayPlateIsolatePending({ basePlate, isolateSubject: true, cache }), true);
+  });
+
+  it('a real cut-out is still ready', () => {
+    const cache = {
+      referenceIsolated: true,
+      plateIsolateSourceKey: key,
+      plateImageUrl: '/view?filename=lead-cutout-1a2b.png&type=input',
+      plateImageFilename: 'lead-cutout-1a2b.png',
+      plateOriginalFilename: 'lead.png',
+    };
+    assert.equal(dayPlateIsolatePending({ basePlate, isolateSubject: true, cache }), false);
+    const queued = resolveDayPlateForIsolate({ basePlate, isolateSubject: true, cache });
+    assert.equal(queued?.isolated, true);
+    assert.equal(queued?.filename, 'lead-cutout-1a2b.png');
+  });
+});
+
 describe('a plate whose cut-out failed (2026-12-03)', () => {
   it('is no longer pending: takes go with the photo as it is; another plate is tried again', () => {
     const basePlate = { source: 'keeper' as const, imageUrl: 'https://example.com/keep.png', isolated: false };

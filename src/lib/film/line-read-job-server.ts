@@ -19,6 +19,8 @@ import {
 import { addServerNotice } from '../sqlite/server-notices';
 import { keepServerLines, readServerLinesKeptSince, READ_LINE_KEY_MAX } from '../sqlite/read-lines';
 import { narrationInputFrom } from './narration-input';
+import { comfyReaderForOwner } from '../comfyui/file-access-server';
+import { VOICE_INPUT_GONE, voiceInputReadableBy } from '../cast/voice-input-access-server';
 
 /** What /api/film/narration takes (narration route): one line's read. */
 export type LineReadInput = Parameters<typeof renderNarration>[0];
@@ -150,6 +152,18 @@ async function readOne(job: Entry, line: LineToRead): Promise<void> {
     return;
   }
   try {
+    // A voice sample is read aloud only for the job's owner if they may have it (the ComfyUI owner
+    // rule): another account's voice is not found, and the line is not read.
+    if (
+      line.input.voiceSample &&
+      !(await voiceInputReadableBy(
+        comfyReaderForOwner(job.owner ?? null),
+        line.input.voiceSample,
+        line.input.comfyUrl
+      ))
+    ) {
+      throw new Error(VOICE_INPUT_GONE);
+    }
     const got = await readLine(line.input);
     const kept: Record<string, string> = { [line.key]: got.url };
     if (line.secsKey && got.seconds) kept[line.secsKey] = String(got.seconds);
@@ -260,6 +274,27 @@ export function lineReadJobOwner(id: string): string | null | undefined {
   if (held) return held.owner ?? null;
   const stored = readJournaledServerJob<StoredLineReadJob>('lines', id);
   return stored ? (stored.owner ?? null) : undefined;
+}
+
+/**
+ * The jobs this process holds, counts only (the jobs status, api/jobs): no line, no read; `quiet`
+ * ones read ahead for a cut-ready job, which is counted instead.
+ */
+export function listHeldLineReadJobs(): Array<
+  Pick<LineReadJob, 'id' | 'status' | 'done' | 'total' | 'startedAt'> & {
+    owner: string | null;
+    quiet: boolean;
+  }
+> {
+  return [...jobs.values()].map(job => ({
+    id: job.id,
+    status: job.status,
+    done: job.done,
+    total: job.total,
+    startedAt: job.startedAt,
+    owner: job.owner ?? null,
+    quiet: job.quiet === true,
+  }));
 }
 
 /** After a restart: each job the server was reading carries on from its next line. */

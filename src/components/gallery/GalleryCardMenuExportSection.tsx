@@ -6,6 +6,7 @@ import { GalleryMenuButton, GalleryMenuGroup } from '@/components/gallery/Galler
 import type { GalleryCardMenuSectionProps } from '@/components/gallery/gallery-card-menu-types';
 import { useOpenInComfy } from '@/components/OpenInComfyButton';
 import { hasLocalStoredWorkflow } from '@/lib/gallery/comfyui-gallery';
+import { useGalleryExperimentToolsHidden } from '@/components/gallery/GalleryExperimentToolsContext';
 
 export function GalleryExportSection({
   entry,
@@ -16,6 +17,8 @@ export function GalleryExportSection({
   setMenuOpen,
 }: GalleryCardMenuSectionProps) {
   const { busy: openingInComfy, open: openInComfy } = useOpenInComfy();
+  // Film level, "Show experiment tools" off: View workflow is hidden (Download stays).
+  const experimentsHidden = useGalleryExperimentToolsHidden();
   return (
     <GalleryMenuGroup label="Export" collapsible>
       {entry.status === 'completed' && previewUrl ? (
@@ -37,7 +40,7 @@ export function GalleryExportSection({
           setMenuOpen(false);
         }}
       />
-      {onViewWorkflow ? (
+      {!experimentsHidden && onViewWorkflow ? (
         <GalleryMenuButton
           label="View workflow"
           onClick={() => {

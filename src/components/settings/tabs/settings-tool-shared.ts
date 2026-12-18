@@ -172,10 +172,11 @@ export type HealthResponse = {
     }>;
   };
   collab?: {
+    enabled?: boolean;
     redisConfigured: boolean;
     redisConnected: boolean;
     filePersistence: boolean;
-    backend: 'redis' | 'sqlite' | 'file' | 'memory';
+    backend: 'redis' | 'sqlite' | 'file' | 'memory' | 'off';
   };
 };
 

@@ -141,3 +141,17 @@ describe('continuity findings, one shape (M2 C1)', () => {
     assert.equal(cleared.keyframeMiss, undefined);
   });
 });
+
+describe('a repeated line trimmed (#240, owner 2026-12-11)', () => {
+  it('the take says so, with where Cut ends the clip', () => {
+    const findings = findingsForGalleryEntry({
+      promptId: 'p9',
+      playChecks: { clipLineEnd: 2.25, at: 1 },
+    } as never);
+    const trimmed = findings.find(finding => finding.rule === 'clip-line-trimmed');
+    assert.ok(trimmed, 'a finding for the trimmed line');
+    assert.equal(trimmed!.severity, 'warns');
+    assert.match(trimmed!.evidence, /^A repeated line was trimmed: Cut ends the clip at 2\.3 s$|^A repeated line was trimmed: Cut ends the clip at 2\.2 s$/);
+    assert.equal(CONTINUITY_RULE_LABELS['clip-line-trimmed'], 'Repeated line trimmed');
+  });
+});

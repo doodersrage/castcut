@@ -1,9 +1,14 @@
 'use client';
 
+import NoteText from '@/components/ui/NoteText';
+import { PLATE_CUTOUT_WAITING } from '@/lib/day/run-start-cutout';
+import { RUN_START_ADULT_WAITING } from '@/lib/day/run-start-adult';
 import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
+import { RunTwoPeopleOutfits } from '@/components/fitting/TwoPeopleOutfits';
 import { checksOffLine } from '@/lib/day/episode-run';
 import { outOfMemoryLine } from '@/lib/day/run-oom';
+import { freeVramLine } from '@/lib/day/run-free-vram';
 import { clipsNotCheckedLine, runClipsNotChecked } from '@/lib/day/run-clip-adult';
 import {
   animateKeptHref,
@@ -14,6 +19,7 @@ import {
   runStaleKeptEntries,
   runClipFailedEntries,
   runVersionWaitingEntries,
+  runPausedChangesLine,
   type SceneRun,
 } from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
@@ -21,6 +27,8 @@ import { fallbackLine } from '@/lib/llm/fallback-tally';
 import { useEffect, useState } from 'react';
 import { cutReadyCoverageLine, type CutReadyMark } from '@/lib/film/cut-ready';
 import { fetchCutReadyMark } from '@/lib/film/ready-to-cut-client';
+import LowSpaceNote from '@/components/LowSpaceNote';
+import { runSpaceEstimateBytes } from '@/lib/storage/usage';
 
 /**
  * A server run done with "cut when done": how far the server got reading its lines ahead of the
@@ -75,6 +83,9 @@ export default function SceneRunControls({
   onQueueAll,
   onStop,
   clipJob,
+  waitingForCutout = false,
+  waitingForAdult = false,
+  startVariant = 'primary',
 }: {
   run: SceneRun;
   scenes: readonly SavedScene[];
@@ -86,6 +97,12 @@ export default function SceneRunControls({
   onStart: () => void;
   onQueueAll?: () => void;
   onStop: (how: 'pause' | 'cancel') => void;
+  /** Start is waiting for the plate's cut-out before it sends the run (run-start-cutout.ts). */
+  waitingForCutout?: boolean;
+  /** Start is waiting for this page's Adult status before it sends the run (run-start-adult.ts). */
+  waitingForAdult?: boolean;
+  /** Start / Resume's look: solid unless the page's one solid button is another (Short). */
+  startVariant?: 'primary' | 'secondary';
 }) {
   const progress = runProgress(run, scenes);
   const nameOf = (id?: string) => scenes.find(scene => scene.id === id)?.name ?? id ?? '';
@@ -101,6 +118,8 @@ export default function SceneRunControls({
   const recheckDone = runRecheckDoneLine(run);
   // Takes ComfyUI ran out of memory on (the LLM unloaded, each tried once more): counted.
   const oomLine = outOfMemoryLine(run.outOfMemory);
+  // Settings → Free VRAM after Max on a server run: freed, and skipped with why (audit B9).
+  const freeVramDid = freeVramLine(run.freeVram);
   const router = useRouter();
   const pathname = usePathname();
   // Shots where the take you kept by hand stood over the run's (Scene revision design, step 4) —
@@ -134,12 +153,20 @@ export default function SceneRunControls({
     (offLine ? 1 : 0) +
     (notCheckedLine ? 1 : 0) +
     (recheckDone ? 1 : 0) +
-    (oomLine ? 1 : 0);
+    (oomLine ? 1 : 0) +
+    (freeVramDid ? 1 : 0);
   const finished = run.state === 'done' || run.state === 'cancelled';
   // Rendering on the server (one run mode, Scene brief item 5): the page has no loop of its own
   // to watch, but Pause and Cancel work the same — the server stops after the take it is on.
   const live = looping || (run.onServer === true && run.state === 'running');
   const handed = run.handOff ? Object.keys(run.handOff.handed).length : 0;
+  // Before Start or Resume: warn (never block) when the disk is low for what is left to render.
+  const toRender = Math.max(0, Math.min(run.maxTakes, progress.total - progress.done));
+  const spaceEstimate = runSpaceEstimateBytes({
+    takes: toRender,
+    animate: Boolean(run.auto?.animate || run.animatePreviews),
+  });
+  const beforeStart = !finished && !live && run.state !== 'handed' && toRender > 0;
   return (
     <div className="w-full space-y-2" data-testid="scene-run-controls">
       <div className="flex flex-wrap items-center gap-2">
@@ -156,13 +183,39 @@ export default function SceneRunControls({
         {!finished && !live && run.state !== 'handed' ? (
           <Button
             size="sm"
-            variant="primary"
+            variant={startVariant}
             disabled={disabled || progress.total === progress.done}
             data-testid="scene-run-start"
             onClick={onStart}
           >
             {run.state === 'prepared' ? 'Start the run' : 'Resume'}
           </Button>
+        ) : null}
+        {!live && runPausedChangesLine(run) ? (
+          <span
+            className="type-caption text-[var(--text-muted)]"
+            data-testid="scene-run-paused-changes"
+          >
+            {runPausedChangesLine(run)}
+          </span>
+        ) : null}
+        {waitingForCutout ? (
+          <span
+            className="type-caption text-[var(--text-muted)]"
+            role="status"
+            data-testid="scene-run-waiting-cutout"
+          >
+            {PLATE_CUTOUT_WAITING}
+          </span>
+        ) : null}
+        {waitingForAdult ? (
+          <span
+            className="type-caption text-[var(--text-muted)]"
+            role="status"
+            data-testid="scene-run-waiting-adult"
+          >
+            {RUN_START_ADULT_WAITING}
+          </span>
         ) : null}
         {/* An episode run judges each take on the card: it can't hand them all off. Only a run
             stored before every run went to the server (it renders on the page) still offers it. */}
@@ -217,6 +270,18 @@ export default function SceneRunControls({
           </Button>
         ) : null}
       </div>
+      {beforeStart ? (
+        <LowSpaceNote estimateBytes={spaceEstimate} purpose="run" what="This run" />
+      ) : null}
+      {/* Before it starts: the two people of its two-person shots, side by side (Outfit brief
+          item 6) — advice only; folded on the phone. */}
+      {run.state === 'prepared' ? (
+        <RunTwoPeopleOutfits
+          run={run}
+          scenes={scenes}
+          folded={pathname?.startsWith('/m/') === true}
+        />
+      ) : null}
       {run.stopReason && run.state === 'paused' ? (
         <p className="type-caption ui-status-danger" data-testid="scene-run-stop-reason">
           {run.stopReason}
@@ -252,7 +317,8 @@ export default function SceneRunControls({
         <ul className="space-y-0.5" data-testid="scene-run-plan-notes">
           {(run.planNotes ?? []).map(note => (
             <li key={note} className="type-caption ui-status-warning">
-              {note}
+              {/* A setting path it names (Quality → Advanced → Checks) is a link. */}
+              <NoteText text={note} />
             </li>
           ))}
           {checkLine ? (
@@ -318,6 +384,11 @@ export default function SceneRunControls({
         {oomLine ? (
           <p className="mt-1 type-caption" data-event="out-of-memory">
             <span className="font-medium">memory</span> · {oomLine}
+          </p>
+        ) : null}
+        {freeVramDid ? (
+          <p className="mt-1 type-caption" data-event="free-vram" data-testid="scene-run-free-vram">
+            <span className="font-medium">memory</span> · {freeVramDid}
           </p>
         ) : null}
         {clipFailed.map(entry => (
@@ -404,7 +475,12 @@ export default function SceneRunControls({
               </span>{' '}
               <span className="font-medium">{entry.event}</span>
               {entry.sceneId ? ` · ${nameOf(entry.sceneId)}` : ''}
-              {entry.detail ? ` · ${entry.detail}` : ''}
+              {entry.detail ? (
+                <>
+                  {' · '}
+                  <NoteText text={entry.detail} />
+                </>
+              ) : null}
             </li>
           ))}
         </ol>

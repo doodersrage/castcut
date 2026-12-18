@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
-import { markJobCancelled, markJobSeen } from '@/lib/sqlite/run-watch-jobs';
+import { claimJobRequeue, markJobCancelled, markJobSeen } from '@/lib/sqlite/run-watch-jobs';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
 import { closeStudioDb } from '@/lib/sqlite/studio-db';
 import { recordSubmittedGraph, readSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
@@ -42,16 +42,22 @@ function fakeComfy() {
 
 describe('the server’s run watch (Phase 3, step 3): close the page, kill ComfyUI, no duplicates', () => {
   const previousDataDir = process.env.PROMPT_DATA_DIR;
+  const previousComfy = process.env.COMFYUI_API_URL;
+  const realFetch = globalThis.fetch;
   let tempDir = '';
   beforeEach(() => {
     closeStudioDb();
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-watch-'));
     process.env.PROMPT_DATA_DIR = tempDir;
+    process.env.COMFYUI_API_URL = COMFY;
   });
   afterEach(() => {
     closeStudioDb();
     if (previousDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
     else process.env.PROMPT_DATA_DIR = previousDataDir;
+    if (previousComfy === undefined) delete process.env.COMFYUI_API_URL;
+    else process.env.COMFYUI_API_URL = previousComfy;
+    globalThis.fetch = realFetch;
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
@@ -153,5 +159,31 @@ describe('the server’s run watch (Phase 3, step 3): close the page, kill Comfy
     const status = await watchedPromptStatus('srv-1', undefined, comfy.status);
     assert.equal(status.status, 'completed');
     assert.equal(status.promptId, 'srv-1');
+  });
+
+  it('a lost take whose ComfyUI is no longer configured stays lost: nothing sent, nothing claimed', async () => {
+    const now = Date.now();
+    const comfyUrl = 'http://comfy-before.test:8188';
+    recordSubmittedGraph({ promptId: 'old-1', comfyUrl, graph: { '1': { class_type: 'Take', inputs: {} } } });
+    markJobSeen('old-1', { runId: 'run-s', sceneId: 's1', comfyUrl }, now);
+    const comfy = fakeComfy();
+    assert.equal(
+      await requeueLostJob('old-1', { runId: 'run-s', sceneId: 's1' }, { submit: comfy.submit }),
+      null
+    );
+    assert.equal(comfy.submitted.length, 0);
+    assert.equal(claimJobRequeue('old-1', now), true, 'still there to claim');
+  });
+
+  it('a lost take is sent to the ComfyUI it was on, without following a redirect', async () => {
+    recordSubmittedGraph({ promptId: 'srv-2', comfyUrl: COMFY, graph: { '1': { class_type: 'Take', inputs: {} } } });
+    markJobSeen('srv-2', { runId: 'run-s', sceneId: 's1', comfyUrl: COMFY });
+    const sent: Array<[string, RequestInit['redirect']]> = [];
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      sent.push([String(input), init?.redirect]);
+      return Response.json({ prompt_id: 'q-2' });
+    }) as typeof fetch;
+    assert.equal(await requeueLostJob('srv-2', { runId: 'run-s', sceneId: 's1' }), 'q-2');
+    assert.deepEqual(sent, [[`${COMFY}/prompt`, 'manual']]);
   });
 });

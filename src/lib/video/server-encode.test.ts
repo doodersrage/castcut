@@ -42,7 +42,7 @@ describe('narration in the cut', async () => {
       narration: [{ input: 4, shot: 1 }],
     });
     assert.match(out.filter, /\[4:a\][^;]*adelay=3000:all=1\[n1\]/);
-    assert.match(out.filter, /\[n1\]anull,aresample=async=1:first_pts=0,apad=whole_dur=10\[speech\]/);
+    assert.match(out.filter, /\[n1\]anull,aresample=async=1:first_pts=0,asetpts=N\/SR\/TB,apad=whole_dur=10\[speech\]/);
     assert.match(out.filter, /sidechaincompress/);
     assert.equal(out.audioLabel, 'aout');
   });

@@ -34,6 +34,8 @@ import {
   subscribeSharedHealth,
   type RawHealthResponse,
 } from '@/lib/storage/shared-health-poll';
+import { serverJobsNotCountedHere, type ServerJobsSnapshot } from '@/lib/app/server-jobs-poll';
+import { useServerJobsCounts } from '@/hooks/useServerJobsCounts';
 
 export type SystemTrayAssetJob = {
   id: string;
@@ -53,7 +55,9 @@ export type SystemTrayPrimary =
   | { kind: 'asset'; job: SystemTrayAssetJob }
   | { kind: 'held'; count: number; label: string }
   | { kind: 'clip'; job: TrackedClipJob }
-  | { kind: 'queue'; pending: number; running: number };
+  | { kind: 'queue'; pending: number; running: number }
+  /** Only the server's own jobs (a writer, a Scene run, a render…), however this page started. */
+  | { kind: 'server'; live: number; active: number; waiting: number };
 
 export type SystemTrayState = {
   activeGalleryJobs: ListedGalleryJob[];
@@ -64,6 +68,10 @@ export type SystemTrayState = {
   queueHealth: SystemTrayQueueHealth | null;
   primary: SystemTrayPrimary | null;
   totalActiveCount: number;
+  /** The server's long jobs (GET /api/jobs), as last asked: unknown, or counts. */
+  serverJobs: ServerJobsSnapshot;
+  /** Of those, the live ones this page doesn't count already (in totalActiveCount). */
+  serverActiveCount: number;
   hasActivity: boolean;
   trayMessages: readonly SystemTrayMessage[];
   refresh: () => void;
@@ -129,8 +137,13 @@ function resolvePrimary(
   return null;
 }
 
-export function useSystemTrayState(options?: { pollAssets?: boolean }): SystemTrayState {
+export function useSystemTrayState(options?: {
+  pollAssets?: boolean;
+  /** The jobs panel is open: the server's jobs are asked for more often (every 4 s). */
+  serverJobsOpen?: boolean;
+}): SystemTrayState {
   const pollAssets = options?.pollAssets ?? true;
+  const serverJobs = useServerJobsCounts({ open: options?.serverJobsOpen === true });
   const [galleryEntries, setGalleryEntries] = useState<ComfyGalleryEntry[]>([]);
   const [heldJobs, setHeldJobs] = useState<HeldMaxJob[]>([]);
   const [assetJobs, setAssetJobs] = useState<SystemTrayAssetJob[]>([]);
@@ -295,14 +308,29 @@ export function useSystemTrayState(options?: { pollAssets?: boolean }): SystemTr
 
   const activeGalleryJobs = useMemo(() => activeTrayGalleryJobs(galleryEntries), [galleryEntries]);
 
+  const runningClipJobs = clipJobs.filter(job => job.state === 'running').length;
+  const serverActiveCount = serverJobsNotCountedHere(serverJobs, { runningClipJobs });
+
   const primary = useMemo(
-    () => resolvePrimary(activeGalleryJobs, assetJobs, heldJobs, queueHealth, clipJobs),
-    [activeGalleryJobs, assetJobs, heldJobs, queueHealth, clipJobs]
+    () =>
+      resolvePrimary(activeGalleryJobs, assetJobs, heldJobs, queueHealth, clipJobs) ??
+      (serverActiveCount > 0 && serverJobs.state === 'known'
+        ? {
+            kind: 'server' as const,
+            live: serverActiveCount,
+            active: Math.min(serverActiveCount, serverJobs.counts.active),
+            waiting: Math.min(serverActiveCount, serverJobs.counts.waiting),
+          }
+        : null),
+    [activeGalleryJobs, assetJobs, heldJobs, queueHealth, clipJobs, serverActiveCount, serverJobs]
   );
 
-  const runningClipJobs = clipJobs.filter(job => job.state === 'running').length;
   const totalActiveCount =
-    activeGalleryJobs.length + heldJobs.length + assetJobs.length + runningClipJobs;
+    activeGalleryJobs.length +
+    heldJobs.length +
+    assetJobs.length +
+    runningClipJobs +
+    serverActiveCount;
 
   const hasActivity =
     totalActiveCount > 0 ||
@@ -317,6 +345,8 @@ export function useSystemTrayState(options?: { pollAssets?: boolean }): SystemTr
     queueHealth,
     primary,
     totalActiveCount,
+    serverJobs,
+    serverActiveCount,
     hasActivity,
     trayMessages,
     refresh,

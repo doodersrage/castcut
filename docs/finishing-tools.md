@@ -8,7 +8,7 @@ are in the [Gallery](#gallery) too.
 | -------------------------------------- | -------- | ----------------- | ---------------------------- |
 | [Sharpen & smooth](#sharpen-smooth)    | A clip   | 3 min             | —                            |
 | [Make more realistic](#realism)        | A clip   | A few min per 5 s | —                            |
-| [Restyle](#restyle)                    | A clip   | 6 min for 5 s     | A look                       |
+| [Restyle](#restyle)                    | A clip   | 6 min for 5 s     | A style                      |
 | [Remove or replace](#remove)           | A clip   | 6 min for 5 s     | What goes, painted           |
 | [Change the background](#background)   | A clip   | 6 min for 5 s     | The new place, in words      |
 | [Copy moves from a video](#copy-moves) | A still  | 5 min for 5 s     | A video of one person        |
@@ -29,8 +29,8 @@ yet is left out.
 
 | Group                  | What's in it                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------ |
-| _(top)_                | Edit slot · Open full size                                                                       |
-| **Redo**               | Requeue · new seed · Looks wrong · redo · Retry · Queue this slot only · Reroll plan             |
+| _(top)_                | Edit moment · Open full size                                                                       |
+| **Redo**               | Requeue · new seed · Looks wrong · redo · Retry · Queue this moment only · Reroll plan             |
 | **Touch up the still** | Fix an area… · Sketch over this still… · Relight… · Upscale to 4K                                |
 | **Make it move**       | Animate · Copy moves from a video… · Direct a move… · Dance to music… · Lip-sync to a recording… |
 | **The clip**           | Sharpen & smooth clip · Make more realistic · Make it 30 s · Add sound · Use this voice          |
@@ -94,8 +94,8 @@ detail turn into real texture. Motion, framing and faces stay. The clip's own so
 
 ## Restyle { #restyle }
 
-Repaints a clip in a look — **Anime**, **Film noir**, **Claymation**, **Watercolour**,
-**Vintage film**, **3D animated**, or **your own look** in a few words ("1980s VHS", "oil
+Repaints a clip in a style — **Anime**, **Film noir**, **Claymation**, **Watercolour**,
+**Vintage film**, **3D animated**, or **your own style** in a few words ("1980s VHS", "oil
 painting") — keeping its scene, framing and motion. The clip's depth
 guides the new picture, and the vision model names what's in it and its colours first, so a red
 dress stays red. The sound is kept.
@@ -124,8 +124,8 @@ every frame of a 5 s clip, in about 6 minutes.
 
 - **Follow it as it moves** uses SAM 3.1 (1.75 GB). Off, or without it, the painted area is the
   same on every frame — fine for something that stays put.
-- Same models as [Restyle](#restyle). ComfyUI's models are unloaded when it's done, so the memory
-  comes back.
+- Same models as [Restyle](#restyle). ComfyUI's models are unloaded when it's done, if
+  nothing else is running or waiting there, so the memory comes back.
 
 ## Change the background { #background }
 
@@ -214,11 +214,11 @@ in from the last frame and has quiet room tone under it where the clip had sound
   she sits on it. When the still already shows a chair, sofa, bench, stool or bed behind or
   under her, the vision model says so (one quick question per still, asked once a beat sits)
   and the box starts **off**, so a second seat isn't added; with no vision model it stays on —
-  untick it yourself then. On a busy GPU the edit frees ComfyUI's memory before and after it;
-  if it still runs out of memory the clip goes ahead on the still as it is and the job says
-  _Done, without the seat_. Copy moves itself, out of memory, frees the GPU and tries once more
-  straight away (next in the queue, without stopping anyone's running job).
-- **Place** starts as the slot's place. She leans on whatever the still shows: a beat that
+  untick it yourself then. The edit frees ComfyUI's memory before and after it when nothing
+  else is running or waiting there; if it still runs out of memory the clip goes ahead on the
+  still as it is and the job says _Done, without the seat_. Copy moves itself, out of memory,
+  frees what it can and tries once more straight away (next in the queue, without stopping anyone's running job).
+- **Place** starts as the moment's place. She leans on whatever the still shows: a beat that
   leans well over (or sits, with the seat edit off) warns you, and one tap — **Add a wall to
   Place** (or a chair) — writes it into Place.
 - **Saved directions** keeps directions by name for this Cast member. They sync like My poses,
@@ -298,4 +298,5 @@ and fabric get real detail instead of blur.
 ## Out of GPU memory?
 
 A video model and a loaded vision LLM don't both fit on 24 GB. These tools free a
-same-machine LLM (it reloads on its next call) and ComfyUI's cache, then try once more.
+same-machine LLM (it reloads on its next call) and, when nothing else is running or waiting in
+ComfyUI, its cache, then try once more.

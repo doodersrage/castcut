@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { refuseUntracedWaitingShots } from '@/lib/adult/untraced-egress-server';
 import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { apiError, apiJson, apiOptions } from '@/lib/api/response';
@@ -12,6 +13,7 @@ import {
   refuseHeldFilmDownload,
 } from '@/lib/gallery/adult-held-server';
 import { adultFilmRefsOf, type AdultFilmRefs } from '@/lib/gallery/adult-check';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 600;
@@ -46,7 +48,7 @@ export async function OPTIONS() {
 }
 
 /** POST { recipe, name } → { url }: a film's cut as an editor package (FCPXML, EDL, SRT, media). */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const who = owner(request);
   if (!who) return apiError('Sign in required.', 401);
   let body: { recipe?: unknown; name?: unknown } = {};
@@ -59,6 +61,14 @@ export async function POST(request: Request) {
     return apiError('This film has no cut recipe to export (cut before 2.6).', 400);
   }
   if (body.recipe.shots.length > 120) return apiError('Too many shots.', 400);
+  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts):
+  // asked before the held list, so the refusal says why.
+  const waiting = await refuseUntracedWaitingShots(
+    [...body.recipe.shots, { url: body.recipe.logo?.url }],
+    { userId: isAuthEnabled() ? who : null, requestOrigin: new URL(request.url).origin },
+    'editor package'
+  );
+  if (waiting) return waiting;
   // An editor package never carries a shot the adult check hasn't passed (adult-held-server.ts).
   const held = refuseAdultHeldShots(
     adultHeldIndexFor(isAuthEnabled() ? who : null),
@@ -80,6 +90,12 @@ export async function POST(request: Request) {
       userId: isAuthEnabled() ? who : null,
       requestOrigin: new URL(request.url).origin,
     });
+    if (request.signal.aborted) {
+      // Built as the page went away: nobody gets its id, so its folder goes now (stopsWithPage
+      // answers the empty 499).
+      await fs.promises.rm(built.dir, { recursive: true, force: true }).catch(() => {});
+      return apiError('The page went away.', 499);
+    }
     const id = randomUUID();
     ready.set(id, {
       zipPath: built.zipPath,
@@ -130,3 +146,6 @@ export async function GET(request: Request) {
     },
   });
 }
+
+/** Stops when the page goes away (issue #142): its ffmpeg runs are killed, their temp files removed. */
+export const POST = stopsWithPage(handlePost);

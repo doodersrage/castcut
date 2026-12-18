@@ -1,9 +1,10 @@
 'use client';
 
+import { Choice } from '@/components/ui/clickables';
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import CastcutNodesHint from '@/components/CastcutNodesHint';
 import DayPosePackPicker from '@/components/day-planner/DayPosePackPicker';
-import { ChipButton, FieldLabel, SwitchButton, TextArea } from '@/components/ui/Field';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { FieldLabel, SwitchButton, TextArea } from '@/components/ui/Field';
 import { usePlayChecksReadiness } from '@/hooks/usePlayChecksReadiness';
 import type { DayRenderQuality } from '@/lib/day/quality-preset';
 import {
@@ -207,24 +208,26 @@ export default function DayAdvancedDrawer({
         aria-label="Render quality"
       >
         <span className={label}>Render</span>
-        <ChipButton
-          active={renderQuality === 'good'}
-          disabled={busy}
-          title="Everyday keepers — stronger sampler, medium or larger canvas."
-          data-testid="day-render-quality-good"
-          onClick={() => onRenderQualityChange('good')}
-        >
-          Good
-        </ChipButton>
-        <ChipButton
-          active={renderQuality === 'best'}
-          disabled={busy}
-          title="Full sampler, largest canvas, and extra polish."
-          data-testid="day-render-quality-best"
-          onClick={() => onRenderQualityChange('best')}
-        >
-          Best
-        </ChipButton>
+        <Choice
+          aria-label="Render"
+          busy={busy}
+          value={renderQuality}
+          onChange={next => onRenderQualityChange(next as DayRenderQuality)}
+          options={[
+            {
+              value: 'good',
+              label: 'Good',
+              title: 'Everyday keepers — stronger sampler, medium or larger canvas.',
+              testId: 'day-render-quality-good',
+            },
+            {
+              value: 'best',
+              label: 'Best',
+              title: 'Full sampler, largest canvas, and extra polish.',
+              testId: 'day-render-quality-best',
+            },
+          ]}
+        />
         <span className="type-caption text-[var(--text-muted)]">
           The Engine&rsquo;s quality for Short stills — set by the Quality preset.
         </span>
@@ -235,7 +238,7 @@ export default function DayAdvancedDrawer({
         aria-label="Short options"
         data-testid="day-options"
       >
-        <span className={`${label} pt-1.5`}>Checks</span>
+        <span className={`${label} pt-1.5`}>{UI_LABELS.advancedChecks}</span>
         <div className="flex min-w-0 flex-1 flex-wrap gap-x-2 gap-y-1">
           <SwitchButton
             checked={posePriority}
@@ -295,7 +298,7 @@ export default function DayAdvancedDrawer({
               title="16:9: each still shot wide to begin with (the pose drawn wide too), used by a widescreen cut as it is. Portrait: a tall still — more of the picture on one person; widened after for a widescreen cut."
             >
               <span className="type-caption text-[var(--text-muted)]">Frame</span>
-              <SegmentedControl<'wide' | 'portrait'>
+              <Choice<'wide' | 'portrait'>
                 aria-label="Frame"
                 value={wideStills === false ? 'portrait' : 'wide'}
                 onChange={next => {
@@ -315,7 +318,7 @@ export default function DayAdvancedDrawer({
             title="Vision-check each finished still and requeue broken faces, hands, or outfits (needs a vision model)"
             onChange={onAutoReviewStillsChange}
           >
-            Auto-review stills
+            {UI_LABELS.autoReviewStills}
           </SwitchButton>
           <SwitchButton
             checked={redoPoseMisses}
@@ -328,7 +331,7 @@ export default function DayAdvancedDrawer({
             }
             onChange={onRedoPoseMissesChange}
           >
-            Check poses
+            {UI_LABELS.checkPoses}
           </SwitchButton>
           {onPoseMissRedoChange ? (
             <SwitchButton
@@ -365,7 +368,7 @@ export default function DayAdvancedDrawer({
             title="One-person stills whose pose your engine keeps missing on the pose report card (right at most half the time) render on another installed engine that got it right every time — that still only. The card says when it happens. Also sends the stills your engine draws badly to Rapid AIO NSFW: sex-pose duos on Qwen-Image 2.1, nude stills on Edit 2511. Off: every still renders on your engine."
             onChange={onBestEnginePerPoseChange}
           >
-            Pick the best engine per pose
+            {UI_LABELS.bestEnginePerPose}
           </SwitchButton>
         </div>
       </div>

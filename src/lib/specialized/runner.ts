@@ -24,6 +24,7 @@ import { expandSparsePromptWithLlm, needsSparsePromptExpand } from '../prompt/sp
 import { withRawPrompt } from '../prompt/raw-prompt';
 import type { DetailLevel } from '../prompt/detail-level';
 import type { ToolGenerateResult, ToolLimits } from './types';
+import { requestGone } from '@/lib/server/request-abort';
 
 export function buildToolResult(
   prompt: string,
@@ -146,10 +147,11 @@ Output ONLY the raw prompt text. No quotes around the whole prompt, labels, mark
       ) {
         throw error instanceof Error ? error : new Error('Generation failed.');
       }
-      console.warn(
-        '[specialized-generator] LLM failed, using template fallback:',
-        error instanceof Error ? error.message : error
-      );
+      if (!requestGone())
+        console.warn(
+          '[specialized-generator] LLM failed, using template fallback:',
+          error instanceof Error ? error.message : error
+        );
     }
   }
 

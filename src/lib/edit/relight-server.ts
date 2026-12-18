@@ -3,6 +3,8 @@
  * installed Rapid AIO edit checkpoint with the Relight LoRA. Returns the new still's view URL.
  */
 
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
@@ -49,6 +51,8 @@ export async function relightStill(input: {
   requestOrigin?: string;
   userId?: string | null;
   seed?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<string> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const [checkpoints, loras] = await Promise.all([
@@ -81,13 +85,14 @@ export async function relightStill(input: {
   const result = await runComfyUtilityGraph<ComfyImageRef>({
     baseUrl,
     label: 'relight',
+    signal: input.signal,
     timeoutMs: 5 * 60_000,
     prompt: buildRelightGraph({
       checkpoint,
       image: uploaded.name,
       prompt: relightPrompt(input.look),
       ...relightSize(meta.width, meta.height),
-      seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+      seed: input.seed ?? renderSeed('relight'),
       prefix: 'Castcut-relit',
     }),
     read: entry => {
@@ -98,6 +103,8 @@ export async function relightStill(input: {
   });
   const image = result.result;
   if (!image) throw new Error('Relight ended without a picture — check the ComfyUI log.');
+  // Held while its source is (adult/tool-output-server.ts).
+  linkToolOutput(input.userId, { url: input.stillUrl, bytes: still.buffer }, [image]);
   return `/api/comfyui/view?${new URLSearchParams({
     filename: image.filename,
     subfolder: image.subfolder ?? '',

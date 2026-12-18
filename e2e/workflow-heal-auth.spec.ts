@@ -1,9 +1,50 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { e2eCredentials, ensureAuthenticated } from './helpers/auth';
+import { apiPost } from './helpers/read-retry';
 import { seedGalleryFixture } from './helpers/gallery';
 import { putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { gotoStable } from './helpers/navigation';
+import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
+
+/** saveToCast as stored now: IndexedDB's kv row and the localStorage mirror (null when absent). */
+async function storedSaveToCast(page: Page): Promise<{ idb: number | null; ls: number | null }> {
+  return page.evaluate(async () => {
+    const key = 'comfy-local-observability-v1';
+    const count = (value: unknown): number | null =>
+      value && typeof value === 'object' && typeof (value as { saveToCast?: unknown }).saveToCast === 'number'
+        ? (value as { saveToCast: number }).saveToCast
+        : null;
+    let ls: number | null = null;
+    try {
+      const raw = window.localStorage.getItem(key);
+      ls = raw ? count(JSON.parse(raw)) : null;
+    } catch {
+      ls = null;
+    }
+    const idb = await new Promise<number | null>(resolve => {
+      const request = indexedDB.open('comfy-prompt-studio-v1');
+      request.onerror = () => resolve(null);
+      request.onsuccess = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains('kv')) {
+          db.close();
+          resolve(null);
+          return;
+        }
+        const get = db.transaction('kv', 'readonly').objectStore('kv').get(key);
+        get.onsuccess = () => {
+          db.close();
+          resolve(count((get.result as { value?: unknown } | undefined)?.value));
+        };
+        get.onerror = () => {
+          db.close();
+          resolve(null);
+        };
+      };
+    });
+    return { idb, ls };
+  });
+}
 
 test.describe('Heal failure path', () => {
   test.beforeEach(async ({ page }) => {
@@ -48,6 +89,10 @@ test.describe('Heal failure path', () => {
       .or(connection.getByRole('button', { name: /Heal & ready/i }))
       .first();
     await expect(heal).toBeVisible({ timeout: 30_000 });
+    // The button is in the server HTML long before React hydrates it, and a click before that
+    // is lost: Heal never starts and no status shows. Under parallel workers `next dev`
+    // compiles for several pages at once and hydration came after the click (#166).
+    await waitForHydrated(heal);
     const healthAfterClick = page.waitForResponse(
       response => response.url().includes('/api/health') && response.request().method() === 'GET',
       { timeout: 45_000 }
@@ -89,7 +134,7 @@ test.describe('Auth-on optional', () => {
   test('login API responds when auth is enabled; skips cleanly when off', async ({ page }) => {
     const authRequired = process.env.PROMPT_E2E_AUTH === '1';
     const { username, password } = e2eCredentials();
-    const response = await page.request.post('/api/auth/login', {
+    const response = await apiPost(page.request, '/api/auth/login', {
       data: { username, password },
     });
     if (response.status() === 404 || response.status() === 503) {
@@ -414,9 +459,27 @@ test.describe('Play dogfood glue', () => {
       .then(() => true)
       .catch(() => false);
     if (cutSucceeded) {
+      // The status says what the film was made with: a profile, or its own settings (#481).
+      await expect(page.getByTestId('cut-status')).toContainText('Made with', { timeout: 15_000 });
       const watch = page.getByTestId('cut-watch-cast');
-      if ((await watch.count()) > 0) {
+      const keptOnCast = (await watch.count()) > 0;
+      if (keptOnCast) {
         await expect(watch).toHaveAttribute('href', /media=films/);
+        // A film Cut kept on the Cast counts as Save to Cast, once (issue #289).
+        await expect
+          .poll(
+            () =>
+              page.evaluate(() => {
+                try {
+                  const raw = window.localStorage.getItem('comfy-local-observability-v1');
+                  return raw ? ((JSON.parse(raw) as { saveToCast?: number }).saveToCast ?? 0) : 0;
+                } catch {
+                  return -1;
+                }
+              }),
+            { timeout: 15_000 }
+          )
+          .toBe(1);
       }
       // Cut checks the shots' files first, so the cut lands a moment after the click.
       await expect
@@ -436,20 +499,42 @@ test.describe('Play dogfood glue', () => {
         .toBe(true);
     }
 
+    // From here: a film cut but not kept on the Cast. The cut above counted a Save to Cast when
+    // it kept the film (#289), and three things can put that back over a reset:
+    // - the server's copy: Cut pushes the counters to /api/storage (studio-extras), and a load
+    //   with an empty gallery pulls them over the local ones. Cut this test off from it now;
+    // - a page's pending write, journaled to localStorage as it hides and replayed on the next
+    //   load (and its in-memory copy, written again with any other counter);
+    // so leave Cut, reset from a page that runs none of the app (a static file), clearing the
+    // journals, and check the reset held after the reload before reading the CTA.
+    await page.route(/\/api\/storage(?:\?.*)?$/, route =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ json: { ok: true } })
+        : route.fulfill({ json: { data: null } })
+    );
+    await gotoStable(page, '/dashboard');
+    await page.goto('/manifest.json');
+    const notSaved = {
+      version: 1,
+      firstPlayCampaign: 1,
+      firstFilmCut: 1,
+      keepTryOn: 1,
+      saveToCast: 0,
+      campaignMaxStep: 4,
+    };
+    await page.evaluate(value => {
+      for (const key of Object.keys(window.localStorage)) {
+        if (key.startsWith('castcut-unsaved-writes-v1:')) window.localStorage.removeItem(key);
+      }
+      window.localStorage.setItem('comfy-local-observability-v1', JSON.stringify(value));
+    }, notSaved);
     await putAppKv(page, {
       'comfy-play-metrics-v1': {
         version: 1,
         firstPlayCampaignAt: Date.now() - 120_000,
         firstFilmCutAt: Date.now(),
       },
-      'comfy-local-observability-v1': {
-        version: 1,
-        firstPlayCampaign: 1,
-        firstFilmCut: 1,
-        keepTryOn: 1,
-        saveToCast: 0,
-        campaignMaxStep: 4,
-      },
+      'comfy-local-observability-v1': notSaved,
       'play-campaign-v1': {
         version: 1,
         characterId,
@@ -458,12 +543,11 @@ test.describe('Play dogfood glue', () => {
         updatedAt: Date.now(),
       },
     });
-    await page.evaluate(() => {
-      window.dispatchEvent(new Event('play-metrics-updated'));
-    });
 
     await gotoStable(page, '/dashboard');
     await dismissBlockingOverlays(page);
+    // The reset held after the reload, in both stores, before the CTA is read.
+    await expect.poll(() => storedSaveToCast(page), { timeout: 15_000 }).toEqual({ idb: 0, ls: 0 });
     await expect(page.getByTestId('play-next-cta')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('play-next-cta')).toContainText(/Save film to Cast/i);
     // Look pack deep-links enrich Day with from=look + wardrobe when a pack is staged.

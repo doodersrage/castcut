@@ -1,9 +1,18 @@
 import fs from 'node:fs';
+import { workflowNotFoundNote } from './workflow-not-found';
 import {
   clampQwenImage21MultiReferenceCfg,
+  convertQwenEditWorkflowToImage21,
+  hasQwenImage21TurboCheckpoint,
+  isNudePrompt,
+  qwenImage21StayReason,
   qwenImage21TurboCheckpointFor,
 } from '../engine/qwen-image-21-renderer';
-import { fibo2InventoryFrom } from '../engine/fibo2-renderer';
+import {
+  fibo2InventoryFrom,
+  fibo2RendersStill,
+  hasQwenImage21TurboLoraRoute,
+} from '../engine/fibo2-renderer';
 import path from 'node:path';
 import {
   type ComfyUiRuntimeConfig,
@@ -19,6 +28,12 @@ import {
 } from './config';
 import { writeQueueArtifact } from '../queue/artifacts';
 import { noteQueuedComfyJob } from './file-owner-server';
+import {
+  assertGraphFilesReadable,
+  currentComfyReader,
+  isComfyGraphFileRefused,
+  type ComfyReader,
+} from './graph-file-access-server';
 import { loadServerWorkflowJson } from './server-workflows';
 import { applyUserComfyUiOverride } from './user-comfy-url';
 import {
@@ -51,6 +66,15 @@ import { runWorkflowPreflightSync } from '../workflow/preflight-sync';
 import { resolveActiveLoraStack } from '../lora/stack';
 import { fetchComfyObjectInfoPayload } from './object-info';
 import { withCastcutQwen21Encode } from '../castcut/nodes';
+import { capQwenEditEncoderForEngine } from '../workflow/lightning-qwen-edit-queue';
+import { readQueuePictureRoles } from '../workflow/picture-roles';
+import { h3VoiceFallbackNote } from '../engine/h3-renderer';
+import {
+  UI_LABELS,
+  bestEngineSwitchPages,
+  bestEngineSwitchPath,
+  getModelsPath,
+} from '../app/ui-labels';
 import { formatComfyUiQueueValidationError } from './queue-validation-error';
 import { workflowContentHash } from '../workflow/content-hash';
 import {
@@ -59,6 +83,7 @@ import {
   missingComfyInputsMessage,
 } from './comfy-input-presence';
 import { captureComfyInputs, restoreComfyInputsFromStore } from './input-store-server';
+import { withTestOutputFolder } from './test-seed';
 
 export type ComfyQueueRequest = {
   prompt: string;
@@ -90,8 +115,18 @@ export type ComfyQueueResult = {
   /** Why Diffusers classify/queue declined before Comfy accepted the job. */
   diffusersFallbackReason?: string;
   replacements?: { positive: number; negative: number };
+  /**
+   * What the queue changed in the graph that the take should say (capQwenEditEncoderImageInputs:
+   * a picture past the edit encoder's inputs, sent as a reference latent only or left out).
+   */
+  queueNotes?: string[];
   /** How a multi-host pool pick routed this queue (when COMFYUI_POOL is set). */
   poolRouting?: ComfyUiPoolRoutingMeta;
+  /**
+   * 404: the graph loads a file its reader may not open (graph-file-access-server.ts). Nothing
+   * was queued; the route answers "Not found." with this status.
+   */
+  status?: 404;
 };
 
 function mergeHookParamsIntoWorkflowParams(
@@ -273,13 +308,15 @@ export function buildComfyPromptPostBody(input: {
   clientId: string;
   front?: boolean;
 }): ComfyPromptPostBody {
+  // The release test film's renders in their own output folder (test only: unset, unchanged).
+  const prompt = withTestOutputFolder(input.prompt);
   return {
-    prompt: input.prompt,
+    prompt,
     client_id: input.clientId,
     extra_data: {
       preview_method: 'auto',
       extra_pnginfo: {
-        workflow: input.prompt,
+        workflow: prompt,
       },
     },
     ...(input.front ? { front: true } : {}),
@@ -634,6 +671,81 @@ function injectPromptsIntoWorkflow(
   );
 }
 
+/**
+ * The take's note when Qwen-Image 2.1 (or Fibo, which renders on its graph) was picked but the
+ * graph sent still encodes with the Rapid AIO edit encoder; null when it renders on the pick. The
+ * setting is named only when it was the cause: the per-pose hand-off, with "keep the picked
+ * engine" not set.
+ */
+export function qwenImage21HandOffNote(
+  prompt: Record<string, unknown>,
+  runtime?: { qwenImage21KeepEngine?: boolean; fibo2?: boolean } | null,
+  /**
+   * Whether this ComfyUI has Qwen-Image 2.1 Turbo (as config.ts's Fibo pass checks it: the
+   * checkpoint, or the base + Turbo LoRA); null when its node list wasn't read.
+   */
+  turboInstalled?: boolean | null
+): string | null {
+  const types = Object.values(prompt).map(node =>
+    String((node as { class_type?: unknown } | null)?.class_type ?? '')
+  );
+  if (!types.includes('TextEncodeQwenImageEditPlus')) return null;
+  if (types.some(type => /QwenImage21|Fibo/i.test(type))) return null;
+  const picked = runtime?.fibo2 ? 'Fibo 2.0 Edit Turbo' : 'Qwen-Image 2.1';
+  const reason = qwenImage21StayReason(prompt);
+  if (reason === 'hand-off' && runtime?.qwenImage21KeepEngine !== true) {
+    // Where the switch is, in the menus' own labels (ui-labels.ts): Short or Shot page →
+    // Quality → Advanced → Checks (DayPlanBar, DayAdvancedDrawer).
+    const handedOff = `Rendered on Rapid AIO, not ${picked}: “${UI_LABELS.bestEnginePerPose}” hands this pose to Rapid.`;
+    const pages = bestEngineSwitchPages();
+    const path = bestEngineSwitchPath();
+    const where = `${pages}, ${path}`;
+    if (!runtime?.fibo2) {
+      return `${handedOff} To keep Qwen-Image 2.1, turn it off on the ${pages}, under ${path}.`;
+    }
+    // Fibo: with the switch off, config.ts runs the 2.1 pass keeping the engine and gives the
+    // result to Fibo unless it is a nude still (fibo2RendersStill); a nude one renders on 2.1
+    // Turbo when this ComfyUI has it, else stays on Rapid. The same check here, on the same graph.
+    const kept = convertQwenEditWorkflowToImage21(structuredClone(prompt), {
+      eightStep: true,
+      eightStepTurbo: true,
+      keepEngine: true,
+    });
+    const fiboDrawsIt = kept.converted
+      ? fibo2RendersStill(kept.workflow)
+      : !isNudePrompt(
+          String(
+            (
+              Object.values(prompt).find(
+                node =>
+                  (node as { class_type?: unknown } | null)?.class_type ===
+                  'TextEncodeQwenImageEditPlus'
+              ) as { inputs?: { prompt?: unknown } } | undefined
+            )?.inputs?.prompt ?? ''
+          )
+        );
+    if (fiboDrawsIt) {
+      return `${handedOff} To keep Fibo 2.0 Edit Turbo, turn it off on the ${pages}, under ${path}.`;
+    }
+    if (turboInstalled === true) {
+      return `${handedOff} If you turn that off (${where}), this pose renders on Qwen-Image 2.1 Turbo instead, because Fibo doesn’t draw nude stills.`;
+    }
+    if (turboInstalled === false) {
+      return `${handedOff} Turning that off (${where}) won’t change it yet: Fibo doesn’t draw nude stills, and Qwen-Image 2.1 Turbo isn’t installed. To install it, go to ${getModelsPath()} and choose “Qwen-Image 2.1 Turbo (8-step)”.`;
+    }
+    return `${handedOff} If you turn that off (${where}), this pose renders on Qwen-Image 2.1 Turbo if it’s installed, or stays on Rapid if not, because Fibo doesn’t draw nude stills.`;
+  }
+  if (reason === 'no-sampler') {
+    return `Rendered on Rapid AIO, not ${picked}: this engine’s workflow couldn’t be adapted for this shot.`;
+  }
+  if (runtime?.fibo2) {
+    // Where it installs, in the menus' own labels: Settings → ComfyUI → Models → Get models, under the
+    // registry's name for it (qwen-image-2.1-edit-turbo-8).
+    return `Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here. Install “Qwen-Image 2.1 Turbo (8-step)” from ${getModelsPath()}.`;
+  }
+  return `Rendered on Rapid AIO, not ${picked}.`;
+}
+
 async function fetchComfyObjectInfoForPreflight(runtime?: ComfyUiRuntimeConfig) {
   try {
     return await fetchComfyObjectInfoPayload(runtime);
@@ -688,6 +800,11 @@ export async function queuePromptToComfyUi(
     diffusersUrl?: string;
     /** When Diffusers rejects the graph, fall back to Comfy (default true). */
     allowComfyFallback?: boolean;
+    /**
+     * Whose files the graph may load (the owner rule). Unset: the work's own (the request's user,
+     * or the server job's recorded owner: currentComfyReader).
+     */
+    fileReader?: ComfyReader;
   }
 ): Promise<ComfyQueueResult> {
   const config = await resolveComfyUiConfigForQueue(runtime);
@@ -703,9 +820,16 @@ export async function queuePromptToComfyUi(
         ? (options?.objectInfo ?? (await fetchComfyObjectInfoForPreflight(runtime)))
         : null;
 
+    // Every file the graph loads by name must be one its reader may open (the owner rule), before
+    // the preflight, before anything looks for it in ComfyUI or puts a kept copy back there.
+    const fileReader =
+      options?.fileReader !== undefined ? options.fileReader : await currentComfyReader();
+    const checkGraphFiles = (graph: Record<string, unknown> | null | undefined) =>
+      assertGraphFilesReadable(fileReader, graph, { comfyUrl: config.apiUrl });
+
     const promptBody = config.workflow
-      ? (() => {
-          const injected = injectPromptsIntoWorkflow(config.workflow, request, config, runtime, {
+      ? await (async () => {
+          const injected = injectPromptsIntoWorkflow(config.workflow!, request, config, runtime, {
             availableUpscaleModels: objectInfo?.models.upscaleModels,
             availableCheckpoints: objectInfo?.models.checkpoints,
             availableUnets: objectInfo?.models.unets,
@@ -719,6 +843,7 @@ export async function queuePromptToComfyUi(
             webpSaveAdapters: objectInfo?.webpSaveAdapters,
             fibo2Inventory: fibo2InventoryFrom(objectInfo?.models, objectInfo?.nodeTypes),
           });
+          await checkGraphFiles(injected.workflow as Record<string, unknown>);
           const unresolved = findUnresolvedLoaderPlaceholders(injected.workflow);
           if (unresolved.length > 0) {
             const modelHint = request.model ?? runtime?.queueTargetModel ?? 'unknown';
@@ -767,6 +892,10 @@ export async function queuePromptToComfyUi(
     if (promptBody.kind === 'preflight_failed') {
       return buildPreflightFailure(promptBody.preflight, config.apiUrl);
     }
+    const checkedGraph =
+      promptBody.kind === 'ready'
+        ? (promptBody.injected.workflow as Record<string, unknown>)
+        : undefined;
     // One ComfyUI only: in a pool the pictures may sit on whichever host the job is routed to.
     const singleHost =
       !poolRouting?.strategy || ['user', 'client', 'env'].includes(poolRouting.strategy);
@@ -902,8 +1031,68 @@ export async function queuePromptToComfyUi(
 
     // Last stop before /prompt (after sampler overrides and plugin hooks): a Qwen-Image 2.1
     // still with two or more references must sample at cfg 1 — above it ComfyUI segfaults.
+    let queueNoteFields: { queueNotes?: string[] } = {};
+    const comfyEncoderSlots = objectInfo ? (objectInfo.editEncoderImageSlots ?? null) : null;
+    // What each picture is, when the job says (picture-roles.ts): the notes name it.
+    const pictureRoles = readQueuePictureRoles(activeRequest.params?.inputImageRoles);
+    // Qwen-Image 2.1 picked, but the still went out on the Rapid AIO edit graph it was built
+    // from (the per-pose hand-off): said on the take, never silently (#321). It leads whichever
+    // engine's notes the take ends up with.
+    const handOffNote =
+      runtime?.qwenRenderer === 'qwen-image-2.1' &&
+      activePromptBody.prompt &&
+      typeof activePromptBody.prompt === 'object'
+        ? qwenImage21HandOffNote(
+            activePromptBody.prompt as Record<string, unknown>,
+            runtime,
+            objectInfo
+              ? hasQwenImage21TurboCheckpoint({ unets: objectInfo.models.unets }) ||
+                  hasQwenImage21TurboLoraRoute({
+                    unets: objectInfo.models.unets,
+                    loras: objectInfo.models.loras,
+                  })
+              : null
+          )
+        : null;
+    // A talking clip that went on H3's plain model because this ComfyUI lacks its reference
+    // nodes: its kept voice (or read, or a conversation's voices) went unused — said (#393).
+    const h3VoiceNote =
+      activePromptBody.prompt && typeof activePromptBody.prompt === 'object'
+        ? h3VoiceFallbackNote(
+            activePromptBody.prompt as Record<string, unknown>,
+            activeRequest.params,
+            objectInfo?.nodeTypes
+          )
+        : null;
+    // The user's mapped or picked workflow wasn't found: the system workflow stood in (B5).
+    const missingWorkflow = runtime?.workflowNotFound?.trim();
+    const leadNotes = [
+      handOffNote,
+      h3VoiceNote,
+      missingWorkflow ? workflowNotFoundNote(runtime?.workflowNotFoundName) : null,
+    ].filter((note): note is string => Boolean(note));
+    const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
+      const all = [...leadNotes, ...notes];
+      return all.length > 0 ? { queueNotes: all } : {};
+    };
     if (activePromptBody.prompt && typeof activePromptBody.prompt === 'object') {
       clampQwenImage21MultiReferenceCfg(activePromptBody.prompt);
+      // No picture link on an edit encoder input this ComfyUI's node lacks (core's
+      // TextEncodeQwenImageEditPlus: image1–3): ComfyUI fails the job on one. What was taken off
+      // goes back with the result (queueNotes), for the take's notes and the Gallery entry.
+      // A Diffusers job is capped on its own copy, at that engine's limit, in the Diffusers branch
+      // below; the graph itself is capped at ComfyUI's only if it falls back to ComfyUI. The
+      // node list: an object when it was read (an encoder it doesn't list: "not listed"), null
+      // when it wasn't.
+      if (!preferDiffusers) {
+        const { notes } = capQwenEditEncoderForEngine(
+          activePromptBody.prompt as Record<string, unknown>,
+          'comfyui',
+          comfyEncoderSlots,
+          pictureRoles
+        );
+        queueNoteFields = noteFieldsFor(notes);
+      }
       // Then a cfg-1 Qwen-Image 2.1 encode reads its pictures once (Castcut nodes 1.10.0+).
       if (!preferDiffusers) {
         activePromptBody = {
@@ -916,6 +1105,15 @@ export async function queuePromptToComfyUi(
       }
     }
 
+    // A plugin hook (or a re-injection) changed the graph: its files are checked again.
+    if (
+      activePromptBody.prompt &&
+      typeof activePromptBody.prompt === 'object' &&
+      activePromptBody.prompt !== checkedGraph
+    ) {
+      await checkGraphFiles(activePromptBody.prompt as Record<string, unknown>);
+    }
+
     const clientId =
       activeRequest.clientId?.trim() ||
       `srv${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`;
@@ -924,14 +1122,19 @@ export async function queuePromptToComfyUi(
       const { classifyDiffusersWorkflow, queueDiffusersWorkflow } =
         await import('../engine/diffusers-client');
       const graph = activePromptBody.prompt as Record<string, unknown>;
-      const classified = await classifyDiffusersWorkflow(graph, options?.diffusersUrl);
+      // What Diffusers gets: a copy capped at its own four pictures (its notes for this job).
+      const forDiffusers = capQwenEditEncoderForEngine(graph, 'diffusers', null, pictureRoles);
+      const diffusersGraph = forDiffusers.workflow;
+      queueNoteFields = noteFieldsFor(forDiffusers.notes);
+      const classified = await classifyDiffusersWorkflow(diffusersGraph, options?.diffusersUrl);
       let diffusersFallbackReason: string | undefined;
       if (classified?.supported) {
         const { freeComfyUiMemoryServer } = await import('./free-server');
+        // Only an idle ComfyUI; not freed, the job is queued on Diffusers all the same.
         await freeComfyUiMemoryServer();
         const queued = await queueDiffusersWorkflow(
           {
-            prompt: graph,
+            prompt: diffusersGraph,
             client_id: clientId,
           },
           options?.diffusersUrl
@@ -942,7 +1145,7 @@ export async function queuePromptToComfyUi(
             negativePrompt: activeRequest.negativePrompt,
             promptId: queued.promptId,
             comfyUrl: queued.engineUrl ?? options?.diffusersUrl ?? '',
-            workflow: graph,
+            workflow: diffusersGraph,
           });
           // Whose job this is (the owner rule: comfy-file-owners.ts).
           await noteQueuedComfyJob(queued.promptId, queued.engineUrl ?? options?.diffusersUrl);
@@ -955,11 +1158,12 @@ export async function queuePromptToComfyUi(
             engineId: 'diffusers',
             family: classified.family,
             replacements: activePromptBody.replacements,
+            ...queueNoteFields,
           };
           void dispatchServerQueuePost({
             request: activeRequest,
             result: success,
-            workflow: graph,
+            workflow: diffusersGraph,
           });
           return success;
         }
@@ -973,11 +1177,12 @@ export async function queuePromptToComfyUi(
             engineId: 'diffusers',
             family: classified.family,
             replacements: activePromptBody.replacements,
+            ...queueNoteFields,
           };
           void dispatchServerQueuePost({
             request: activeRequest,
             result: failure,
-            workflow: graph,
+            workflow: diffusersGraph,
           });
           return failure;
         }
@@ -994,11 +1199,12 @@ export async function queuePromptToComfyUi(
           engineId: 'diffusers',
           family: classified?.family,
           replacements: activePromptBody.replacements,
+          ...queueNoteFields,
         };
         void dispatchServerQueuePost({
           request: activeRequest,
           result: failure,
-          workflow: graph,
+          workflow: diffusersGraph,
         });
         return failure;
       } else {
@@ -1012,6 +1218,16 @@ export async function queuePromptToComfyUi(
           classified?.reason || 'Workflow not natively supported by Diffusers.'
         }${nodes}`;
       }
+
+      // Falling back to ComfyUI: the graph capped at ComfyUI's own limit, with its latent rule;
+      // the notes are this job's on ComfyUI (Diffusers' copy and its notes are not what ran).
+      const { notes: comfyNotes } = capQwenEditEncoderForEngine(
+        graph,
+        'comfyui',
+        comfyEncoderSlots,
+        pictureRoles
+      );
+      queueNoteFields = noteFieldsFor(comfyNotes);
 
       // Fall through to Comfy with an explicit fallback tag for UI honesty.
       const comfyFallbackMeta = {
@@ -1072,6 +1288,7 @@ export async function queuePromptToComfyUi(
           ...comfyFallbackMeta,
           engineId: 'comfyui',
           replacements: activePromptBody.replacements,
+          ...queueNoteFields,
           poolRouting,
         };
         void dispatchServerQueuePost({
@@ -1108,6 +1325,7 @@ export async function queuePromptToComfyUi(
         ...comfyFallbackMeta,
         engineId: 'comfyui',
         replacements: activePromptBody.replacements,
+        ...queueNoteFields,
         poolRouting,
       };
       void dispatchServerQueuePost({
@@ -1170,6 +1388,7 @@ export async function queuePromptToComfyUi(
         workflowSource: activePromptBody.workflowSource,
         engineId: 'comfyui',
         replacements: activePromptBody.replacements,
+        ...queueNoteFields,
         poolRouting,
       };
       void dispatchServerQueuePost({
@@ -1213,6 +1432,7 @@ export async function queuePromptToComfyUi(
       workflowSource: activePromptBody.workflowSource,
       engineId: 'comfyui',
       replacements: activePromptBody.replacements,
+      ...queueNoteFields,
       poolRouting,
     };
     void dispatchServerQueuePost({
@@ -1225,6 +1445,9 @@ export async function queuePromptToComfyUi(
     });
     return success;
   } catch (error) {
+    if (isComfyGraphFileRefused(error)) {
+      return { ok: false, error: 'Not found.', status: 404, comfyUrl: routedUrl };
+    }
     return {
       ok: false,
       error: error instanceof Error ? error.message : 'ComfyUI unreachable',
@@ -1250,6 +1473,8 @@ export async function queueBatchToComfyUi(
     preferDiffusers?: boolean;
     allowComfyFallback?: boolean;
     diffusersUrl?: string;
+    /** As queuePromptToComfyUi's: whose files the graphs may load. */
+    fileReader?: ComfyReader;
   }
 ): Promise<ComfyBatchQueueResult> {
   const config = await resolveComfyUiConfigForQueue(runtime);
@@ -1270,6 +1495,7 @@ export async function queueBatchToComfyUi(
         preferDiffusers: options?.preferDiffusers === true,
         allowComfyFallback: options?.allowComfyFallback !== false,
         diffusersUrl: options?.diffusersUrl,
+        ...(options?.fileReader !== undefined ? { fileReader: options.fileReader } : {}),
       })
     );
   }
