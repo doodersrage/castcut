@@ -26,6 +26,7 @@ import {
   type CharacterRecord,
   renameActiveLook,
   upsertCharacter,
+  castRemovalConfirmBody,
 } from '@/lib/character/os';
 import { prepareCharacterStore, switchCharacterLook } from '@/lib/character/hooks';
 import type { SharedToolSettings } from '@/lib/settings/cache';
@@ -252,7 +253,10 @@ export default function CharacterOsPicker({
                 if (
                   !(await confirmAction({
                     title: `Forget ${active?.name || 'this character'}?`,
-                    body: 'This deletes the Cast record and its looks from every tool. Gallery stills stay in the Gallery.',
+                    body: castRemovalConfirmBody(
+                      'This deletes the Cast record and its looks from every tool. Gallery stills stay in the Gallery.',
+                      activeId
+                    ),
                     confirmLabel: 'Forget',
                     tone: 'danger',
                   }))
