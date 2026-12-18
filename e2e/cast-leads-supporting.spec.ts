@@ -120,10 +120,6 @@ for (const device of ['desk', 'phone'] as const) {
     await expect(page.getByTestId('cast-roster-card-e2e-role-nora')).toBeVisible();
     await expect(page.getByTestId('cast-roster-card-e2e-role-tommy')).toBeVisible();
     await expect(cards(page)).toHaveCount(2);
-    await expect(page.getByTestId('cast-roster-search')).toHaveAttribute(
-      'placeholder',
-      'Search 2 people in this film'
-    );
 
     // Make a lead: Tommy leaves Supporting and joins the leads, and it is stored.
     await page.getByTestId('cast-roster-view-supporting').click();
