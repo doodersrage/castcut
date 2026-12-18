@@ -112,6 +112,17 @@ for (const viewport of VIEWPORTS) {
     await expect
       .poll(async () => relationsOf(await storedCast(page), 'e2e-rel-ana')?.[0]?.note)
       .toBe('Not speaking since the wedding');
+
+    // A full 140-character note wraps and shows whole: no sideways or hidden scroll.
+    const long = 'Grew up two doors apart, fell out over the bakery, and only talk at weddings now; she still keeps every letter he sent home from the coast.'.slice(0, 140);
+    await back.fill(long);
+    await expect(back).toHaveValue(long);
+    const overflow = await back.evaluate(node => ({
+      sideways: node.scrollWidth - node.clientWidth,
+      hidden: node.scrollHeight - node.clientHeight,
+    }));
+    expect(overflow.sideways).toBeLessThanOrEqual(0);
+    expect(overflow.hidden).toBeLessThanOrEqual(1);
   });
 
   test(`relationships (${viewport.name}): removing a Cast member says how many links go, then removes them`, async ({

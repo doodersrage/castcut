@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useSyncExternalStore } from 'react';
-import { SelectInput, TextInput } from '@/components/ui/Field';
+import { SelectInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
   CAST_RELATION_KINDS,
@@ -27,7 +27,10 @@ function castListSnapshot(): CharacterRecord[] {
   return snapshot;
 }
 
-/** The pair's one-line note: saved (on both Casts) when the field is left or Enter is pressed. */
+/**
+ * The pair's one-line note: saved (on both Casts) when the field is left or Enter is pressed. It
+ * wraps and grows with its words, so all of a 140-character note shows on a phone too.
+ */
 function RelationNoteInput({
   stored,
   label,
@@ -44,9 +47,11 @@ function RelationNoteInput({
     if (draft.trim() !== stored) onSave(draft);
   };
   return (
-    <TextInput
+    <textarea
       aria-label={label}
-      className="min-w-[12rem] flex-1"
+      // TextInput's look; a textarea so the note wraps instead of scrolling sideways.
+      className="ui-input px-(--input-padding-x) py-(--input-padding-y) type-body min-w-[12rem] flex-1 resize-none [field-sizing:content]"
+      rows={1}
       maxLength={CAST_RELATION_NOTE_MAX}
       placeholder="A line about them (optional)"
       value={draft}
