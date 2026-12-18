@@ -8,6 +8,7 @@ import { ChipButton } from '@/components/ui/Field';
 import { DangerAction } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { countOf } from '@/lib/app/loss-question';
+import { pushAppToast } from '@/lib/app/toast';
 import {
   clearPoseLibrary,
   poseLibraryCount,
@@ -143,12 +144,21 @@ function PoseLibraryControl() {
               void loseWithUndo({
                 act: () => clearPoseLibrary(),
                 undo: () => {
-                  if (!raw) return;
+                  let saved: PoseLibraryEntry[] | null = null;
                   try {
-                    replacePoseLibrary(JSON.parse(raw) as PoseLibraryEntry[]);
+                    const parsed = JSON.parse(raw) as unknown;
+                    if (Array.isArray(parsed)) saved = parsed as PoseLibraryEntry[];
                   } catch {
-                    // ignore malformed snapshot
+                    saved = null;
                   }
+                  if (saved && replacePoseLibrary(saved)) {
+                    setStatus(`Put back ${label}.`);
+                    return;
+                  }
+                  // No silent fallback: say the library stays cleared.
+                  const message = `Couldn't put the pose library back (${label}): the saved copy couldn't be read or written. The library stays cleared.`;
+                  setStatus(message);
+                  pushAppToast({ text: message, tone: 'danger' });
                 },
                 text: `Cleared pose library (${label})`,
                 ask: {
