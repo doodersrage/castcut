@@ -37,6 +37,21 @@ type Mods = {
   heldServer: typeof import('../gallery/adult-held-server');
   seal: typeof import('../gallery/adult-seal-server');
 };
+// The tools' clips are made with ffmpeg. Like the film tests, these skip without it, except where
+// CI says ffmpeg must be there (CASTCUT_REQUIRE_FFMPEG=1). The release job has no ffmpeg.
+const hasFfmpeg = (() => {
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+if (!hasFfmpeg && process.env.CASTCUT_REQUIRE_FFMPEG === '1') {
+  throw new Error('ffmpeg must be on the PATH (CASTCUT_REQUIRE_FFMPEG=1).');
+}
+const NEEDS_FFMPEG = { skip: hasFfmpeg ? false : 'ffmpeg is not on the PATH' };
+
 let m: Mods;
 let media: { png: Buffer; mp4: Buffer; wav: Buffer };
 let mediaDir = '';
@@ -75,11 +90,13 @@ before(async () => {
   mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-tool-media-'));
   const at = (name: string) => path.join(mediaDir, name);
   const ffmpeg = (...args: string[]) => execFileSync('ffmpeg', ['-y', '-v', 'error', ...args]);
+  if (hasFfmpeg) {
   ffmpeg('-f', 'lavfi', '-i', 'sine=d=4', at('a.wav'));
   ffmpeg(
     ...['-f', 'lavfi', '-i', 'testsrc=s=320x240:r=24:d=2', '-f', 'lavfi', '-i', 'sine=d=2'],
     ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', at('a.mp4')]
   );
+  }
   const graph = JSON.stringify({
     '1': {
       class_type: 'TextEncodeQwenImage21',
@@ -94,8 +111,8 @@ before(async () => {
     .toBuffer();
   media = {
     png: withText(plain, 'prompt', graph),
-    mp4: fs.readFileSync(at('a.mp4')),
-    wav: fs.readFileSync(at('a.wav')),
+    mp4: hasFfmpeg ? fs.readFileSync(at('a.mp4')) : Buffer.alloc(0),
+    wav: hasFfmpeg ? fs.readFileSync(at('a.wav')) : Buffer.alloc(0),
   };
 });
 
@@ -478,7 +495,7 @@ for (const [mode, who] of [
   ['sign-in off', { userId: null }],
   ['sign-in on', { userId: 'alice' }],
 ] as const) {
-  describe(`what a tool made is held while its source is (${mode})`, () => {
+  describe(`what a tool made is held while its source is (${mode})`, NEEDS_FFMPEG, () => {
     for (const tool of TOOLS) {
       it(`${mode}: ${tool.name}`, async () => {
         process.env.PROMPT_AUTH_ENABLED = mode === 'sign-in on' ? 'true' : 'false';
@@ -512,7 +529,7 @@ for (const [mode, who] of [
   });
 }
 
-describe('the pages’ own calls link to the person who asked', () => {
+describe('the pages’ own calls link to the person who asked', NEEDS_FFMPEG, () => {
   const ROUTES = [
     { name: 'face finish', body: { imageUrl: view(STILL), faceUrl: view('face.png') } },
     { name: 'shot reframe', body: { imageUrl: view(STILL) } },
@@ -574,7 +591,7 @@ describe('the pages’ own calls link to the person who asked', () => {
   }
 });
 
-describe('a tool whose link can’t be recorded', () => {
+describe('a tool whose link can’t be recorded', NEEDS_FFMPEG, () => {
   for (const [mode, userId] of [
     ['sign-in off', null],
     ['sign-in on', 'alice'],
