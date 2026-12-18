@@ -8,22 +8,22 @@ import {
 } from './roleplay';
 
 const previous =
-  'Replace the scene with breezy Bandit leans sideways against a rusted mailbox in the alley-turned-workshop, duct-tape square clutched between her thumb and forefinger as three kids press their palms toward it—wearing yellow vests like badges of mischief; she grins ear to ear, eyes crinkled with caffeine-fueled mischief, her moss-green cropped hoodie riding up…';
+  'Replace the scene with Marlow Finch leans sideways against a rusted mailbox in the alley-turned-workshop, duct-tape square clutched between her thumb and forefinger as three kids press their palms toward it—wearing yellow vests like badges of mischief; she grins ear to ear, eyes crinkled with caffeine-fueled mischief, her moss-green cropped hoodie riding up…';
 const story = [
   { id: 'a', title: 'Kids Ask for the Map', blurb: '', stillBrief: previous },
 ] as unknown as RoleplayStoryBeat[];
-const current = { id: 'b', title: 'Duct Tape Slips' };
+const current = { id: 'b', title: 'Kite String Snaps' };
 
 describe('Story still writer copying the previous still (live 2026-12-17)', () => {
   it('a reply that hands back the previous still is a copy', () => {
     const copied =
-      'Replace the scene with breezy Bandit leans sideways against a rusted mailbox in the alley-turned-workshop, duct-tape square clutched between her thumb and forefinger as three kids press their palms toward it—wearing yellow vests like badges of mischief; she grins ear to ear, eyes crinkled with caffeine-fueled mischief, her outfit riding up.';
+      'Replace the scene with Marlow Finch leans sideways against a rusted mailbox in the alley-turned-workshop, duct-tape square clutched between her thumb and forefinger as three kids press their palms toward it—wearing yellow vests like badges of mischief; she grins ear to ear, eyes crinkled with caffeine-fueled mischief, her outfit riding up.';
     assert.equal(storyStillCopiesPrevious(copied, story, current), true);
   });
 
   it("the beat's own action in the same place is not", () => {
     const own =
-      'Replace the scene with breezy Bandit kneels beside the toppled mailbox as a sudden breeze rips her duct-tape map from the box—she gasps, arms flailing to catch it as it flutters into a thorny bush.';
+      'Replace the scene with Marlow Finch kneels beside the toppled mailbox as a sudden breeze rips her duct-tape map from the box—she gasps, arms flailing to catch it as it flutters into a thorny bush.';
     assert.equal(storyStillCopiesPrevious(own, story, current), false);
   });
 

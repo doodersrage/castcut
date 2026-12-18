@@ -337,7 +337,7 @@ export function formatRoleplayContinuityCue(
 
 /**
  * The still writer, shown the previous still for continuity, sometimes hands it back word for word
- * (live 2026-12-17: "Duct Tape Slips" and "Mailbox Rebuild Crew" were the scene before them; with
+ * (live 2026-12-17: "Kite String Snaps" and "Fence Paint Crew" were the scene before them; with
  * the real writer 5/8 replies on those beats). True when the reply's scene shares at least
  * STORY_STILL_COPY_OVERLAP of its words with the previous still — consecutive beats of saved
  * stories shared at most 0.7, the copies 0.97–1.00.
