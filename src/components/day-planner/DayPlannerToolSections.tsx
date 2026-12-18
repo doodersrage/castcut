@@ -4,7 +4,8 @@ import {
   useDayPlannerSectionsState,
   type Props,
 } from '@/components/day-planner/useDayPlannerSectionsState';
-import { DayBoardSection } from '@/components/day-planner/DayBoardSection';
+import { DayBoardSection, ShortBoardView } from '@/components/day-planner/DayBoardSection';
+import ShortSetupLine from '@/components/day-planner/ShortSetupLine';
 import { DayReelSection } from '@/components/day-planner/DayReelSection';
 
 import DayTemplatesMenu from '@/components/day-planner/DayTemplatesMenu';
@@ -18,7 +19,7 @@ import ScenePromptResultPanel from '@/components/scene-tool/ScenePromptResultPan
 import DaySheetsMenu from '@/components/day-planner/DaySheetsMenu';
 import { dayMoodFlavor } from '@/lib/day/mood-flavor';
 import { dayThemeOf } from '@/lib/day/themes';
-import { Button, ButtonLink } from '@/components/ui/Button';
+import { MainButton, NavLink, StepButton, StepOrMain } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
 import { CollapsibleSection, ToolActionRow, ToolLayout } from '@/components/ui/ToolPageShell';
 import { TOOL_SETUP_LABELS } from '@/lib/app/tool-page-chrome';
@@ -90,6 +91,7 @@ export default function DayPlannerToolSections(props: Props) {
     keeperStandIn,
     leanChrome,
     locations,
+    mainAction,
     makeStandingPicture,
     openAsScene,
     output,
@@ -108,6 +110,7 @@ export default function DayPlannerToolSections(props: Props) {
     progressLightboxSlotIds,
     queueAll,
     queueBlockReason,
+    shownQueueBlockReason,
     queueBlocked,
     queueSlot,
     redoDressPlate,
@@ -167,7 +170,10 @@ export default function DayPlannerToolSections(props: Props) {
       />
       <CutProblemsDialog
         problems={cutProblems}
-        onResolve={action => void resolveCutProblems(action)}
+        // Day's own cut never offers "Use the still" (offerUseStill is Cut's).
+        onResolve={action =>
+          void resolveCutProblems(action === 'use-still' ? 'cut-anyway' : action)
+        }
       />
       <ToolLayout
         width="full"
@@ -217,13 +223,27 @@ export default function DayPlannerToolSections(props: Props) {
         />
         {!firstCutCelebrate ? (
           <div className="mb-3 space-y-2">
-            <DayPlayPhaseStrip
-              activePhase={dayPhase ?? 'queue'}
-              completedStills={completedShotCount}
-              completedClips={completedClipCount}
-              slotTotal={slotTotal}
-              shots={short.progress ? { done: short.progress.done, of: short.progress.of } : null}
-            />
+            {/* The moments come first (2026-12-11): once there are moments, the folded setup's line
+                and the board's view sit on the phase strip's row, so the cards start high. */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <DayPlayPhaseStrip
+                activePhase={dayPhase ?? 'queue'}
+                completedStills={completedShotCount}
+                completedClips={completedClipCount}
+                slotTotal={slotTotal}
+                shots={short.progress ? { done: short.progress.done, of: short.progress.of } : null}
+              />
+              {s.setup.folds ? (
+                <>
+                  <ShortSetupLine
+                    className="min-w-[16rem] flex-1 basis-0"
+                    disclosure={s.setup}
+                    parts={s.setupParts}
+                  />
+                  <ShortBoardView s={s} />
+                </>
+              ) : null}
+            </div>
             <PlayGetStartedCard
               hasCharacter={Boolean(character)}
               hasPlate={hasPlate}
@@ -261,74 +281,58 @@ export default function DayPlannerToolSections(props: Props) {
             </p>
             <ToolActionRow className="mt-3">
               {filmNeedsCast ? (
-                <Button
+                <StepOrMain
+                  main={mainAction === 'first-cut'}
                   size="sm"
-                  variant="primary"
-                  disabled={busy || assemblingFilm}
+                  busy={busy || assemblingFilm}
                   onClick={saveFilmToCast}
-                  data-testid="day-save-film-cast"
+                  testId="day-save-film-cast"
                 >
                   Save film to Cast
-                </Button>
+                </StepOrMain>
               ) : null}
               {filmNeedsCast && !character ? (
-                <ButtonLink
-                  href="/characters"
-                  size="sm"
-                  variant="secondary"
-                  data-testid="day-pick-cast"
-                >
+                <NavLink href="/characters" testId="day-pick-cast">
                   Pick Cast character
-                </ButtonLink>
+                </NavLink>
               ) : null}
               {character && !filmNeedsCast ? (
-                <ButtonLink
-                  href={watchCastHref}
-                  size="sm"
-                  variant="primary"
-                  data-testid="day-first-cut-watch"
-                >
-                  Watch on Cast
-                </ButtonLink>
+                mainAction === 'first-cut' ? (
+                  <MainButton href={watchCastHref} size="sm" testId="day-first-cut-watch">
+                    Watch on Cast
+                  </MainButton>
+                ) : (
+                  <NavLink href={watchCastHref} testId="day-first-cut-watch">
+                    Watch on Cast
+                  </NavLink>
+                )
               ) : null}
               {character && !filmNeedsCast ? (
-                <ButtonLink
-                  href={galleryFilmHref}
-                  size="sm"
-                  variant="secondary"
-                  data-testid="day-first-cut-gallery"
-                >
+                <NavLink href={galleryFilmHref} testId="day-first-cut-gallery">
                   Open in Gallery
-                </ButtonLink>
+                </NavLink>
               ) : null}
-              <Button
+              <StepButton
                 size="sm"
-                variant="secondary"
-                data-testid="day-first-cut-share"
+                testId="day-first-cut-share"
                 onClick={() => void shareLastCut()}
               >
                 Share cut
-              </Button>
-              <Button
+              </StepButton>
+              <StepButton
                 size="sm"
-                variant="secondary"
                 loading={posterBusy}
                 loadingLabel="Saving"
-                data-testid="day-first-cut-poster"
+                testId="day-first-cut-poster"
                 title="Save a poster frame from a finished still"
                 onClick={() => void saveFilmPoster()}
               >
                 Save poster
-              </Button>
+              </StepButton>
               {character ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  data-testid="day-first-cut-remix"
-                  onClick={remixSameLookDay}
-                >
+                <StepButton size="sm" testId="day-first-cut-remix" onClick={remixSameLookDay}>
                   Same look, new short
-                </Button>
+                </StepButton>
               ) : null}
               {character ? (
                 <DayRemixMenu
@@ -340,17 +344,16 @@ export default function DayPlannerToolSections(props: Props) {
                 />
               ) : null}
               {character ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  data-testid="day-first-cut-story"
-                  onClick={() => {
+                <NavLink
+                  href="/story"
+                  testId="day-first-cut-story"
+                  go={() => {
                     cancelSoftAdvance();
                     goRoleplay();
                   }}
                 >
                   Story unlocked
-                </Button>
+                </NavLink>
               ) : null}
             </ToolActionRow>
             {character ? (
@@ -358,7 +361,7 @@ export default function DayPlannerToolSections(props: Props) {
                 className="type-caption mt-2 text-[var(--text-muted)]"
                 data-testid="day-story-unlock-hint"
               >
-                Story is unlocked — optional beats that continue this character’s film.
+                Story is unlocked — optional scenes that continue this character’s film.
               </p>
             ) : null}
           </div>
@@ -379,40 +382,44 @@ export default function DayPlannerToolSections(props: Props) {
               <ToolActionRow>
                 {character ? (
                   <>
-                    <ButtonLink
+                    <NavLink
                       href={`/fitting?character=${encodeURIComponent(character.id)}${
                         fittingWardrobe ? `&wardrobe=${encodeURIComponent(fittingWardrobe)}` : ''
                       }`}
-                      size="sm"
-                      variant="ghost"
                     >
                       Open Outfit
-                    </ButtonLink>
+                    </NavLink>
                   </>
                 ) : null}
-                <Button size="sm" variant="ghost" disabled={busy} onClick={goRoleplay}>
+                <NavLink
+                  href="/story"
+                  disabledReason={busy ? 'Waits until the stills are queued.' : null}
+                  go={goRoleplay}
+                >
                   Optional: Story
-                </Button>
+                </NavLink>
               </ToolActionRow>
             </CollapsibleSection>
           ) : (
             <ToolActionRow>
               {character ? (
                 <>
-                  <ButtonLink
+                  <NavLink
                     href={`/fitting?character=${encodeURIComponent(character.id)}${
                       fittingWardrobe ? `&wardrobe=${encodeURIComponent(fittingWardrobe)}` : ''
                     }`}
-                    size="sm"
-                    variant="ghost"
                   >
                     Open Outfit
-                  </ButtonLink>
+                  </NavLink>
                 </>
               ) : null}
-              <Button size="sm" variant="ghost" disabled={busy} onClick={goRoleplay}>
+              <NavLink
+                href="/story"
+                disabledReason={busy ? 'Waits until the stills are queued.' : null}
+                go={goRoleplay}
+              >
                 Optional: Story
-              </Button>
+              </NavLink>
             </ToolActionRow>
           )
         ) : null}
@@ -420,41 +427,33 @@ export default function DayPlannerToolSections(props: Props) {
           <div className="space-y-2">
             <FieldError>{error}</FieldError>
             <ToolActionRow>
-              <Button
+              <StepButton
                 size="sm"
-                variant="primary"
-                disabled={busy}
-                data-testid="day-error-demo-stills"
+                busy={busy}
+                testId="day-error-demo-stills"
                 onClick={seedDemoStills}
               >
                 Use demo stills
-              </Button>
-              <Button
+              </StepButton>
+              <StepButton
                 size="sm"
-                variant="secondary"
-                data-testid="day-error-watch-sample"
+                testId="day-error-watch-sample"
                 onClick={() => setSampleWatch(true)}
               >
                 Watch sample cut
-              </Button>
-              <Button
+              </StepButton>
+              <StepButton
                 size="sm"
-                variant="secondary"
-                disabled={busy}
-                data-testid="day-error-retry-queue"
+                busy={busy}
+                testId="day-error-retry-queue"
                 onClick={() => void queueAll()}
               >
                 Retry queue
-              </Button>
+              </StepButton>
               {filmGuideHref ? (
-                <ButtonLink
-                  href={filmGuideHref}
-                  size="sm"
-                  variant="ghost"
-                  data-testid="film-failure-playbook-link"
-                >
+                <NavLink href={filmGuideHref} testId="film-failure-playbook-link">
                   {resolveQueueFailureGuideLabel(filmGuideHref)}
-                </ButtonLink>
+                </NavLink>
               ) : null}
             </ToolActionRow>
           </div>
@@ -495,6 +494,7 @@ export default function DayPlannerToolSections(props: Props) {
         character={character}
         busy={busy}
         queueBlocked={queueBlocked}
+        queueBlockReason={shownQueueBlockReason}
         dayMood={dayMood}
         intimateEnabled={intimateEnabled}
         intimateMix={intimateMix}

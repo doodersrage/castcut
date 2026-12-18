@@ -1,6 +1,7 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { suggestSpokenLine } from '@/lib/audio/spoken-line-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -16,7 +17,7 @@ const text = (value: unknown, max: number) =>
  * kind? } → { line }. kind 'narration': the film's voice-over over the shot; `continues`: the
  * lines already said in the clip, in order — the next one follows them.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as Record<string, unknown>;
     const line = await suggestSpokenLine(
@@ -54,3 +55,6 @@ export async function POST(request: Request) {
     return apiError(message, /first|needs the LLM/i.test(message) ? 400 : 502);
   }
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

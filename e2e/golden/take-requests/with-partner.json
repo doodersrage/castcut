@@ -185,7 +185,12 @@
     "upload-day-dress-plate-3.png",
     "upload-day-partner-vl-4.png",
     "upload-day-pose-guide-cook-5.png"
-   ]
+   ],
+   "inputImageRoles": {
+    "upload-day-dress-plate-3.png": "lead-plate",
+    "upload-day-partner-vl-4.png": "partner-face",
+    "upload-day-pose-guide-cook-5.png": "pose-map"
+   }
   },
   "front": true,
   "comfy": {

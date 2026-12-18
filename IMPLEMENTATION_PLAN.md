@@ -4111,6 +4111,11 @@ film generation?"):** what the overnight run's pictures showed, and what changed
   it left nothing, and the take read as clean.
 - **Not done:** the partner's reverse shots (his close-up on his line). He is rendered beside her
   only; a shot of him alone needs him as the still's subject and an over-the-shoulder pose map.
+  _Since 2026-12-10 (issue #112, the owner's choice "A, close lines, replace"):_ on a shot cut from
+  the scene's master, the partner's line framed close is cut as the partner's close-up instead of
+  the two-shot (`masterCutFor`), and its clip is directed for one person talking to her off frame
+  (`masterCutWhoOf`, day-animate-run.ts). A single rendered on its own (him as the still's
+  subject) and over-the-shoulder stay not done.
 
 **The rerun (2026-11-11 evening, castcut-s7-run, build 2bb837d5, one room a scene on):** 21 shots
 in 150 min, all kept, 7 flagged — 1 pose missed (9 the night before), 2 pose not judged, 4 face.

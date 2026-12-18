@@ -3,6 +3,7 @@
  * outfit's label, a slot's look and plates, its brief, its engine, the room of a script's scene.
  * The Day/Scene hook calls them with its state; the server's run calls them with the run's.
  */
+import { renderSeed } from '../comfyui/test-seed';
 import type { CharacterRecord } from '@/lib/character/os';
 import { withCastPlace } from '@/lib/cast/places';
 import type { ComfyUiModelLists } from '@/lib/comfyui/object-info';
@@ -204,6 +205,8 @@ export async function takeSceneRoom(
     link: { scriptId?: string; sceneId?: string } | null | undefined;
     character: CharacterRecord | null | undefined;
     leadNoun: DayPartnerNoun;
+    /** The saved Locations: her own home or workplace among them is read first (Cast item 4). */
+    locations?: readonly LocationRecord[];
     render: (
       place: Pick<LocationRecord, 'name' | 'look' | 'setting'>,
       filename: string
@@ -224,7 +227,8 @@ export async function takeSceneRoom(
   const known = input.rooms[key];
   if (known) return known;
   const place =
-    withCastPlace(slot.location, input.character, input.leadNoun)?.trim() || slot.location?.trim();
+    withCastPlace(slot.location, input.character, input.leadNoun, input.locations)?.trim() ||
+    slot.location?.trim();
   if (!place) return null;
   try {
     const outdoors = /\boutdoors\b/i.test(place);
@@ -250,10 +254,15 @@ export async function takeSceneRoom(
  */
 export function placeShotJob(
   slot: Pick<DaySlot, 'location' | 'sceneHints'>,
-  input: { character: CharacterRecord | null | undefined; leadNoun: DayPartnerNoun }
+  input: {
+    character: CharacterRecord | null | undefined;
+    leadNoun: DayPartnerNoun;
+    /** The saved Locations: her own home or workplace among them is read first (Cast item 4). */
+    locations?: readonly LocationRecord[];
+  }
 ) {
   const place =
-    withCastPlace(slot.location, input.character, input.leadNoun)?.trim() ||
+    withCastPlace(slot.location, input.character, input.leadNoun, input.locations)?.trim() ||
     slot.location?.trim() ||
     'the place';
   const where = {
@@ -265,7 +274,7 @@ export function placeShotJob(
     prompt: locationPicturePrompt(where),
     negativePrompt: LOCATION_PICTURE_NEGATIVE,
     model: LOCATION_PICTURE_MODEL,
-    workflowJson: JSON.stringify(locationPictureGraph(where, Math.floor(Math.random() * 2 ** 31))),
+    workflowJson: JSON.stringify(locationPictureGraph(where, renderSeed('place-shot'))),
   };
 }
 

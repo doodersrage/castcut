@@ -236,6 +236,12 @@ export type ComfyGalleryEntry = {
   reviewRating?: 1 | 2 | 3 | 4 | 5;
   /** Short freeform review note from lightbox / review mode. */
   reviewNote?: string;
+  /**
+   * What the queue changed in this job's graph (a picture past the edit encoder's inputs, sent as
+   * a reference latent only or left out — ComfyQueueResult.queueNotes). Absent: nothing changed,
+   * or queued before 2026-12-13.
+   */
+  queueNotes?: string[];
   /** Optional project/campaign id. */
   projectId?: string;
   /** Owner account when user auth is enabled. */

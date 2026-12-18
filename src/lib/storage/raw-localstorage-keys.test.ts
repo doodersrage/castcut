@@ -12,6 +12,8 @@ import { describe, it } from 'node:test';
  * readBrowserValue / writeBrowserValue instead.
  */
 const RAW_WRITERS: Record<string, readonly string[]> = {
+  // Reads its key only (a spec sets it); its setItem is sessionStorage's.
+  'src/components/AutoStorageSyncInit.tsx': ['castcut-e2e-startup-sync'],
   'src/components/character/PlateStanceNudge.tsx': ['plate-stance-nudge-dismissed'],
   'src/components/pose/PoseEditor.tsx': ['castcut-pose-editor-mode-v1'],
   'src/components/play/ServerClipBackfillWatcher.tsx': ['castcut-clip-backfill-lock'],
@@ -22,6 +24,8 @@ const RAW_WRITERS: Record<string, readonly string[]> = {
   ],
   'src/hooks/usePlateCheck.ts': ['plate-check-v1'],
   'src/lib/checks/reference-check-client.ts': ['castcut-reference-checks-v1'],
+  // A standalone page opened from disk (#111): its script is in a template string.
+  'src/lib/checks/review-sheet.ts': ['castcut-review-sheet:'],
   'src/lib/app/server-notices-client.ts': [
     'castcut-server-notice-seq-v1',
     'castcut-server-notice-said-v1',
@@ -33,8 +37,11 @@ const RAW_WRITERS: Record<string, readonly string[]> = {
   'src/lib/gallery/auto-vision-tags.ts': ['castcut-autotag-after-run-v1'],
   'src/lib/gallery/manage-mode.ts': ['comfy-gallery-manage-v1'],
   'src/lib/gallery/session-state.ts': ['comfy-gallery-session-v1'],
+  'src/lib/gallery/stack-view.ts': ['gallery-stacks-v1'],
   'src/lib/pose/library.ts': ['castcut.poseLibrary.v1'],
   'src/lib/pose/outcome-stats.ts': ['castcut.poseOutcomes.device'],
+  'src/lib/storage/held-edits.ts': ['castcut-held-edit-keys-v1'],
+  'src/lib/storage/reset-pull-first.ts': ['castcut-local-reset-pull-first-v1'],
   'src/lib/storage/sync-status.ts': ['comfy-prompt-sync-status-v1'],
   'src/lib/wardrobe/kit-picker.ts': ['wardrobe-kit-recent-ids'],
 };

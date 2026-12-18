@@ -10,6 +10,8 @@ import type { SpokenLineHeat } from '../audio/spoken-line';
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 import { uncheckedEntry } from '../gallery/play-checks';
 import { LLM_FALLBACK_REASON_TEXT, type LlmFallbackReason } from '../llm/fallback-tally';
+import { lineSounds, soundLineHeardRight } from './sound-line';
+import { getModelsPath } from '../app/ui-labels';
 
 /** Where "Make it 30 s" stops. */
 export const CLIP_EXTEND_TARGET_SECONDS = 30;
@@ -238,14 +240,124 @@ export function wordlessSpeaks(transcript: string, loudestDb: number): boolean {
   return new Set(spokenWords(text)).size >= 3;
 }
 
-/** A part that did not say its line as written: said something else, or more than it. */
-export function lineHeardWrong(transcript: string, line: string): boolean {
+/**
+ * Hesitation sounds that are not counted as words said over the line. Kept small: "okay", "so",
+ * "like", "you know" and the rest are left out — "Okay, okay, okay then." and "So, like what's
+ * it?" after a line are made-up words, not a voice settling in.
+ */
+export const HEARD_FILLER_WORDS: ReadonlySet<string> = new Set([
+  'oh',
+  'ah',
+  'uh',
+  'um',
+  'umm',
+  'mm',
+  'hmm',
+  'mmhmm',
+  'well',
+]);
+
+/** Three or more of the same letter as two: Whisper writes a long hum "Mmmmm" for "Mm". */
+const squashStretched = (word: string) => word.replace(/(.)\1{2,}/g, '$1$1');
+
+/** The most words a partner line may be heard with before it, nothing after (lenient check). */
+export const PARTNER_LEAD_IN_WORDS = 3;
+
+export type LineHearingOptions = {
+  /** The clip's line is the partner's (a two-shot where only the partner speaks). */
+  partner?: boolean;
+  /**
+   * What each voice clip sent with the part says (CastVoice.clipWords; both people's in a
+   * two-person part): two of its words in a row heard outside the line make it wrong (#275).
+   */
+  voiceClipWords?: ReadonlyArray<string | undefined>;
+  /** The lines the part says, each taken out as one span (a line and its reply): `line` alone by default. */
+  lines?: readonly string[];
+};
+
+/**
+ * A part that did not say its line as written: said something else, or more than it.
+ *
+ * What passes the strict check (`lineHeardWrong` before 2026-12-08) still passes; on top of it,
+ * a hearing is let through when, with stretched letters squashed ("Mmmmm" = "mm"), the line is
+ * heard, no part of it is said again, it is not heard twice, and fewer than three words are left
+ * over once hesitation sounds (HEARD_FILLER_WORDS) are out — or, for a partner's line, the words
+ * left over are a lead-in of PARTNER_LEAD_IN_WORDS or fewer before it with nothing after. A
+ * greeting in front of a line that has none ("Hi, …", the voice sample) is never let through.
+ * A replay of 28 stored rejections (2026-12-08; a small sample, 18 partner hearings) with a
+ * wider filler list accepted 2 of 5 wrongly flagged clips and let none of 14 real misses through.
+ */
+export function lineHeardWrong(
+  transcript: string,
+  line: string,
+  options: LineHearingOptions = {}
+): boolean {
+  // A line that is only a sound ("Mmm...", "*sighs*"): the matching sound is right, words are not.
+  const soundRight = soundLineHeardRight(transcript, line);
+  if (soundRight !== null) return !soundRight;
+  if (
+    options.voiceClipWords?.length &&
+    voiceClipWordsHeard(transcript, options.lines ?? [line], options.voiceClipWords)
+  ) {
+    return true;
+  }
+  if (!lineHeardWrongStrict(transcript, line)) return false;
+  if (opensWithSampleGreeting(transcript, line)) return true;
+  const heard = spokenWords(transcript).map(squashStretched);
+  const said = spokenWords(line).map(squashStretched);
+  const heardText = heard.join(' ');
+  const saidText = said.join(' ');
+  if (!said.length || !saysLine(heardText, saidText) || saysPartAgain(heardText, saidText)) {
+    return true;
+  }
+  const left = [...heard];
+  for (const word of said) {
+    const at = left.indexOf(word);
+    if (at >= 0) left.splice(at, 1);
+  }
+  // The line heard twice (saysMoreThanLine's rule), whatever else is said.
+  if (said.length >= 3 && said.filter(word => left.includes(word)).length >= said.length * 0.7) {
+    return true;
+  }
+  if (left.filter(word => !HEARD_FILLER_WORDS.has(word)).length < 3) return false;
+  return !(options.partner && partnerLeadInOnly(heard, said, left.length));
+}
+
+/**
+ * A talking clip's verdict (hearClip): its sound says a one-sentence line twice (the burst check,
+ * singleLineSaidTwice — never relaxed by the words), or its words are wrong. A line that is only a
+ * sound (lineSounds) has no burst check: a laugh or a hum comes in bursts.
+ */
+export function talkingClipHeardWrong(
+  transcript: string,
+  line: string,
+  options: LineHearingOptions & { soundSaysTwice: boolean }
+): boolean {
+  return (
+    (options.soundSaysTwice && !lineSounds(line)) ||
+    lineHeardWrong(transcript, line, { partner: options.partner })
+  );
+}
+
+function lineHeardWrongStrict(transcript: string, line: string): boolean {
   return (
     !saysLine(transcript, line) ||
     saysMoreThanLine(transcript, line) ||
     saysPartAgain(transcript, line) ||
     opensWithSampleGreeting(transcript, line)
   );
+}
+
+/**
+ * Every word over the line is heard before its first word (PARTNER_LEAD_IN_WORDS or fewer), and
+ * the line's last word is the last heard: someone settling in before the partner's line, not
+ * words made up after it.
+ */
+function partnerLeadInOnly(heard: string[], said: string[], leftOver: number): boolean {
+  const first = heard.indexOf(said[0]!);
+  const last = heard.lastIndexOf(said[said.length - 1]!);
+  if (first < 0 || last < first) return false;
+  return first <= PARTNER_LEAD_IN_WORDS && last === heard.length - 1 && leftOver === first;
 }
 
 /**
@@ -262,6 +374,137 @@ export function saysPartAgain(transcript: string, line: string): boolean {
     if (at >= 0) left.splice(at, 1);
   }
   return left.length >= 2 && left.every(word => said.includes(word));
+}
+
+/**
+ * Where a line was said in what was heard: the span of `heard` holding most of the line's words in
+ * order (a word misheard is skipped), the shortest such span; null when none of them is heard.
+ */
+function lineSpan(
+  heard: readonly string[],
+  said: readonly string[]
+): { from: number; to: number; found: number } | null {
+  let best: { from: number; to: number; found: number } | null = null;
+  for (let from = 0; from < heard.length; from += 1) {
+    if (!said.includes(heard[from]!)) continue;
+    // In-order matches of the line in heard[from..to], grown one heard word at a time.
+    let row = new Array<number>(said.length + 1).fill(0);
+    for (let to = from; to < heard.length; to += 1) {
+      const next = new Array<number>(said.length + 1).fill(0);
+      for (let j = 1; j <= said.length; j += 1) {
+        next[j] = said[j - 1] === heard[to] ? row[j - 1]! + 1 : Math.max(row[j]!, next[j - 1]!);
+      }
+      row = next;
+      const found = row[said.length]!;
+      if (!said.includes(heard[to]!)) continue;
+      if (
+        !best ||
+        found > best.found ||
+        (found === best.found && to - from < best.to - best.from)
+      ) {
+        best = { from, to, found };
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * A voice clip's own words heard outside the part's lines (#275): two or more in a row, as the
+ * clip says them. Each line (a line and its reply) is taken out as one span, in order, so a word
+ * the line shares with the clip ("I") is not taken from the clip's words in front of it. Live
+ * (2026-12-11, a two-person Make it 30 s part): "I honestly... You never told me you were
+ * leaving." — the other person's clip says "I honestly"; two words over passed the line check.
+ */
+export function voiceClipWordsHeard(
+  transcript: string,
+  lines: readonly string[],
+  clipWords: ReadonlyArray<string | undefined>
+): boolean {
+  const pairs = new Set<string>();
+  for (const words of clipWords) {
+    const said = spokenWords(words ?? '').map(squashStretched);
+    for (let i = 0; i + 1 < said.length; i += 1) pairs.add(`${said[i]} ${said[i + 1]}`);
+  }
+  if (!pairs.size) return false;
+  // What was heard, in pieces: words either side of a line taken out are not in a row.
+  const pieces: string[][] = [spokenWords(transcript).map(squashStretched)];
+  for (const line of lines) {
+    const said = spokenWords(line).map(squashStretched);
+    if (!said.length) continue;
+    let best: { piece: number; from: number; to: number; found: number } | null = null;
+    pieces.forEach((piece, at) => {
+      const span = lineSpan(piece, said);
+      if (
+        span &&
+        (!best ||
+          span.found > best.found ||
+          (span.found === best.found && span.to - span.from < best.to - best.from))
+      ) {
+        best = { piece: at, ...span };
+      }
+    });
+    const found = best as { piece: number; from: number; to: number; found: number } | null;
+    if (!found || found.found < said.length * 0.6) continue;
+    const piece = pieces[found.piece]!;
+    pieces.splice(found.piece, 1, piece.slice(0, found.from), piece.slice(found.to + 1));
+  }
+  return pieces.some(piece =>
+    piece.some((word, i) => i + 1 < piece.length && pairs.has(`${word} ${piece[i + 1]}`))
+  );
+}
+
+/** One render of a Make longer part, as it is ranked against the part's other renders. */
+export type PartTry = {
+  /** It cuts to a new shot part-way (never heard then). */
+  cut: boolean;
+  /** Judged wrong: its words, or the other person's voice. */
+  wrong: boolean;
+  /** Spoken in the other person's voice (spokeInOtherVoice), whatever its words. */
+  otherVoice: boolean;
+  /** What Whisper heard in it ('' for nothing); undefined when it wasn't or couldn't be heard. */
+  words?: string;
+  /** Why it couldn't be heard. */
+  unheard?: string;
+};
+
+/** A heard try's words against its lines, by the line check's own rules (lineHeardWrong). */
+function partTryWords(words: string, lines: readonly string[]): { said: boolean; extra: number } {
+  const left = spokenWords(words).map(squashStretched);
+  const said = lines.map(line => spokenWords(line).map(squashStretched));
+  const all = said.every(line => saysLine(left.join(' '), line.join(' ')));
+  for (const word of said.flat()) {
+    const at = left.indexOf(word);
+    if (at >= 0) left.splice(at, 1);
+  }
+  return { said: all, extra: left.filter(word => !HEARD_FILLER_WORDS.has(word)).length };
+}
+
+/**
+ * Which render of a part to keep (#443 review; the last one was kept whatever it said): no cut to
+ * a new shot, then heard right in the right voice, then every line said (saysLine, so a word
+ * misheard is fine), then the right voice, then the fewest words over the lines (#531 review: a
+ * line with words over it in the right voice beats it said exactly in the other person's voice).
+ * A tie keeps the earlier one. One that couldn't be heard counts
+ * as not saying its line, with no telling how much more it says: it never beats one that was heard.
+ * `lines` is empty for a wordless part, where every word heard is one too many.
+ */
+export function bestPartTry(tries: readonly PartTry[], lines: readonly string[]): number {
+  const score = (entry: PartTry): number[] => {
+    const voice = entry.otherVoice ? 1 : 0;
+    if (entry.cut) return [1, 0, 0, 0, 0];
+    if (entry.unheard) return [0, 1, 1, voice, Infinity];
+    if (!entry.wrong) return [0, 0, 0, 0, 0];
+    const { said, extra } = partTryWords(entry.words ?? '', lines);
+    return [0, 1, said ? 0 : 1, voice, extra];
+  };
+  const scores = tries.map(score);
+  let best = 0;
+  scores.forEach((entry, at) => {
+    const differs = entry.findIndex((value, i) => value !== scores[best]![i]);
+    if (differs >= 0 && entry[differs]! < scores[best]![differs]!) best = at;
+  });
+  return best;
 }
 
 const GREETING_RE = /^\W*(?:hi|hello|hey)\b/i;
@@ -668,11 +911,13 @@ export const FACE_HELD_MIN = 0.4;
 
 /**
  * What to say about the faces of a longer clip's parts (M11 T4): '' when every scored part held,
- * else which parts may not look like the Cast. `faces[k]` is part k + 2's start frame.
+ * else which parts may not look like the Cast. `faces[k]` is the start frame of new part k + 1
+ * (the first clip isn't counted, #392).
  */
 export function extendFacesNote(faces: ReadonlyArray<number | null> | undefined): string {
   const off = (faces ?? []).flatMap((similarity, k) =>
-    typeof similarity === 'number' && similarity < FACE_HELD_MIN ? [k + 2] : []
+    // The first new part is part 1, as the page and the other notes number them (#392).
+    typeof similarity === 'number' && similarity < FACE_HELD_MIN ? [extendPartNumber(k)] : []
   );
   if (!off.length) return '';
   const parts =
@@ -680,6 +925,66 @@ export function extendFacesNote(faces: ReadonlyArray<number | null> | undefined)
       ? `Part ${off[0]}`
       : `Parts ${off.slice(0, -1).join(', ')} and ${off[off.length - 1]}`;
   return `${parts} of the longer clip may not look like the Cast — the face changed. Make it again, or cut there in Cut.`;
+}
+
+/**
+ * Why a start frame between parts went on without its detail restored (#373): this ComfyUI has
+ * no SeedVR2 model, ComfyUI couldn't be checked for it (the read failed or timed out), or the
+ * restore itself failed. The frame is then sharpened instead, as before.
+ */
+export type ExtendRestoreSkip = 'not-installed' | 'unchecked' | 'failed';
+
+const RESTORE_SKIP_WHY: Record<ExtendRestoreSkip, string> = {
+  'not-installed': 'this ComfyUI has no SeedVR2 model',
+  unchecked: 'ComfyUI couldn’t be checked for the SeedVR2 model',
+  failed: 'the SeedVR2 restore failed',
+};
+
+/**
+ * A job's skipped restores (#373): the first reason, how many part joins were skipped, of how
+ * many went through the restore step. Live answer only: never journaled (storedExtendJob).
+ */
+export type ExtendRestoreReport = {
+  restoreSkipped?: ExtendRestoreSkip;
+  restoreSkippedParts?: number;
+  restoreJoins?: number;
+};
+
+/**
+ * What to do next, after "…sharpened instead" (#380, the owner's words): install SeedVR2 from
+ * Get models — its path built from the menus' own labels (ui-labels.ts), so NoteText makes it a
+ * link — or make it longer again to retry.
+ */
+function restoreSkipNextStep(reason: ExtendRestoreSkip, one = false): string {
+  return reason === 'not-installed'
+    ? `, so the ${one ? 'join' : 'joins'} may look a little softer. To restore detail, install SeedVR2 from ${getModelsPath()}, then make it longer again.`
+    : '. Make it longer again to retry.';
+}
+
+/**
+ * What a longer clip's notice says about its skipped restores (#373), or '' when none was:
+ * "Detail wasn’t restored at 2 of 5 part joins: <why>. Those start frames were sharpened
+ * instead<next step>."
+ */
+export function extendRestoreSkippedNote(job: ExtendRestoreReport): string {
+  const reason: unknown = job.restoreSkipped;
+  if (typeof reason !== 'string' || !Object.hasOwn(RESTORE_SKIP_WHY, reason)) return '';
+  const why = RESTORE_SKIP_WHY[reason as ExtendRestoreSkip];
+  const skipped = job.restoreSkippedParts;
+  const joins = job.restoreJoins;
+  if (
+    typeof skipped === 'number' &&
+    typeof joins === 'number' &&
+    Number.isInteger(skipped) &&
+    Number.isInteger(joins) &&
+    skipped >= 1 &&
+    joins >= skipped
+  ) {
+    // One skipped: "That start frame … so the join may look …" (#380 review).
+    const one = skipped === 1;
+    return `Detail wasn’t restored at ${skipped} of ${joins} part ${joins === 1 ? 'join' : 'joins'}: ${why}. ${one ? 'That start frame was' : 'Those start frames were'} sharpened instead${restoreSkipNextStep(reason as ExtendRestoreSkip, one)}`;
+  }
+  return `Detail between parts wasn’t restored: ${why}. The start frames were sharpened instead${restoreSkipNextStep(reason as ExtendRestoreSkip)}`;
 }
 
 /**
@@ -788,6 +1093,27 @@ export function betterKeyframeDraft(a: KeyframeDraftScore, b: KeyframeDraftScore
   if (!b) return true;
   if (a.extra !== b.extra) return a.extra < b.extra;
   return a.unchecked.length < b.unchecked.length;
+}
+
+/**
+ * A part's number in a longer clip's notes, from its 0-based index among the new parts: the first
+ * new part is part 1, as the Make it 30 s sheet and its progress number them (#392). Every note —
+ * keyframe, face, hearing — counts this way, so "part 3" is one piece of the clip.
+ */
+export function extendPartNumber(index: number): number {
+  return index + 1;
+}
+
+/** A new part's keyframe notes (M12 T3): its failed drafts' misses and what wasn't checked. */
+export function keyframeNoteLines(
+  index: number,
+  drawn: { misses: readonly string[]; unchecked: readonly string[] }
+): { miss?: string; unchecked?: string } {
+  const part = extendPartNumber(index);
+  return {
+    ...(drawn.misses.length ? { miss: `part ${part}: ${drawn.misses.join(', ')}` } : {}),
+    ...(drawn.unchecked.length ? { unchecked: keyframeUncheckedLine(part, drawn.unchecked) } : {}),
+  };
 }
 
 /** What the longer clip's job says of a part whose keyframe wasn't fully checked. */
@@ -999,6 +1325,46 @@ export type ClipExtendJob = {
   referenceDropsAll?: boolean;
   /** This ComfyUI has no H3 reference model, so no picture was tried (an expected setup case). */
   referenceModelMissing?: boolean;
+  /**
+   * The talking parts spoke on H3's plain model, not in the kept voice, because this ComfyUI lacks
+   * its reference model (#418): the note in words (extendVoiceFallbackNote). Said in the notice, a
+   * toast and the kept clip's Gallery notes. Live answer only: never journaled (storedExtendJob).
+   */
+  voiceFallback?: string;
+  /**
+   * Talking parts still heard saying something other than their line after every try (#240):
+   * "part 2: “…what was heard…”". The page puts it on the clip's Gallery checks (clipSpeechMiss),
+   * so the clip needs a look instead of passing. Only in the live answer: never journaled
+   * (startClipExtendJob's record leaves it out), so no stored job changes shape.
+   */
+  linesHeardWrong?: string[];
+  /**
+   * Parts that couldn't be heard at all, and why (#240): "part 3: couldn’t be heard — Whisper gave
+   * nothing back". Treated as linesHeardWrong: on the Gallery checks (clipSpeechMiss) and in the
+   * notice, never passed. Live answer only: never journaled (storedExtendJob).
+   */
+  linesUnheard?: string[];
+  /**
+   * The clip's last frame couldn't be looked at (#417): what the parts were made for (one person,
+   * or two when the lines name a partner) and why, in words. Said in the notice and a toast. Live
+   * answer only: never journaled (storedExtendJob).
+   */
+  shotUnread?: string;
+  /**
+   * The parts fell back to LTX-2.5 because the first clip's graph is missing from ComfyUI's
+   * history (#389): "The added parts were made with LTX-2.5, …". Said in the notice,
+   * a toast and the kept clip's Gallery notes. Live answer only: never journaled (storedExtendJob).
+   */
+  engineFallback?: string;
+  /**
+   * Why a part's start frame went on without its detail restored (#373): SeedVR2 not installed,
+   * ComfyUI couldn't be checked for it, or the restore failed. Once per job, the first reason. Live
+   * answer only: never journaled (storedExtendJob), so no stored job changes shape.
+   */
+  restoreSkipped?: ExtendRestoreSkip;
+  /** How many part joins skipped the restore, of restoreJoins that went through it (#373). Live only. */
+  restoreSkippedParts?: number;
+  restoreJoins?: number;
   error?: string;
 };
 

@@ -3,6 +3,7 @@ import { expect } from '@playwright/test';
 import { ensureStudioWorkspace } from './gallery';
 import { gotoStable } from './navigation';
 import { dismissBlockingOverlays } from './overlays';
+import { apiPost } from './read-retry';
 
 function envCredential(name: string, fallback: string): string {
   const value = process.env[name]?.trim();
@@ -46,7 +47,7 @@ export async function ensureAuthenticated(page: Page): Promise<void> {
 
 async function loginThroughApi(page: Page): Promise<void> {
   const { username, password } = e2eCredentials();
-  const response = await page.request.post('/api/auth/login', {
+  const response = await apiPost(page.request, '/api/auth/login', {
     headers: e2eApiHeaders(),
     data: { username, password },
   });

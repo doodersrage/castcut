@@ -14,7 +14,7 @@ import {
   type MarksCheckIssue,
 } from '@/lib/cast/marks-check';
 import { checkStillMarks } from '@/lib/cast/marks-check-client';
-import { resolveCastPlatePrepareModel, snapshotPlate } from '@/lib/cast/plate-prepare';
+import { resolveCastPlatePrepareModelFetched, snapshotPlate } from '@/lib/cast/plate-prepare';
 import { getCharacter } from '@/lib/character/os';
 import {
   galleryEntryPrimaryViewUrl,
@@ -141,7 +141,7 @@ export function useStoryMarksCheck(options: UseRoleplayBeatQueueOptions): {
               inputImageFilename: before.filename,
               inputImageUrl: before.imageUrl,
               identityLock: false,
-              queueModel: resolveCastPlatePrepareModel(shared.model),
+              queueModel: await resolveCastPlatePrepareModelFetched(shared.model),
               queueTool: 'fitting',
               turboEditStrength: 'balanced',
               preserveInputAspect: true,

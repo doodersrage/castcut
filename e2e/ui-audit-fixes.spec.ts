@@ -71,12 +71,19 @@ test('ComfyUI offline: banner, named chip, Queue and Animate disabled', async ({
   await expect(page.getByTestId('render-offline-banner').first()).toContainText(
     'ComfyUI is offline'
   );
-  const chip = page.getByTestId('connection-health-chip').first();
-  await expect(chip).toHaveAttribute('data-state', 'offline');
+  // The app's status line (it replaced the sidebar's health dot) says it in words.
+  const chip = page.locator('[data-testid="app-status-line"]:visible').first();
+  await expect(chip).toHaveAttribute('data-engine', 'offline');
   await expect(chip).toContainText('ComfyUI offline');
-  await expect(page.getByTestId('day-queue-all').first()).toBeDisabled();
-  await expect(page.getByTestId('day-animate-all').first()).toBeDisabled();
-  await expect(page.getByTestId('day-queue-block-reason').first()).toContainText('ComfyUI is offline');
+  // Greyed, still focusable, and each says why (clickable rule line 9).
+  const queue = page.getByTestId('day-queue-all').first();
+  await expect(queue).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('day-animate-all').first()).toHaveAttribute('aria-disabled', 'true');
+  const reasonId = await queue.getAttribute('aria-describedby');
+  expect(reasonId).toBeTruthy();
+  await expect(page.locator(`[id="${reasonId}"]`)).toHaveText(
+    'ComfyUI is offline. Quick stills waits until it’s back.'
+  );
 });
 
 test('Animate all on MiniMax-H3: a Full / Draft size, kept after a reload', async ({ page }) => {
@@ -94,19 +101,19 @@ test('Animate all on MiniMax-H3: a Full / Draft size, kept after a reload', asyn
   const size = page.getByTestId('day-animate-all-size').first();
   await expect(size).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('day-animate-all-size-full').first()).toHaveAttribute(
-    'aria-selected',
+    'aria-checked',
     'true'
   );
   const draft = page.getByTestId('day-animate-all-size-draft').first();
   await expect(async () => {
     await draft.click();
-    await expect(draft).toHaveAttribute('aria-selected', 'true', { timeout: 1_000 });
+    await expect(draft).toHaveAttribute('aria-checked', 'true', { timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
   await page.waitForTimeout(1_500); // the settings cache saves after a short delay
   await page.reload();
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('day-animate-all-size-draft').first()).toHaveAttribute(
-    'aria-selected',
+    'aria-checked',
     'true',
     { timeout: 30_000 }
   );
@@ -185,7 +192,7 @@ test('Online: no banner; the Made with tray names what a still used', async ({ p
   await expect(tray.getByTestId('day-slot-references-pose-keep')).toHaveCount(0);
 });
 
-test('Film steps: Cast, Day and Cut film are counted; the optional steps are named', async ({
+test('Film steps: Cast, Short and Cut are counted; the optional steps are named', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -200,11 +207,13 @@ test('Film steps: Cast, Day and Cut film are counted; the optional steps are nam
   });
   await gotoStable(page, '/play?character=e2e-audit');
   await dismissBlockingOverlays(page);
-  // The steps are one row of cards under the film (2026-11-05); Cut film is 3, Outfit optional.
+  // The steps are one row of cards under the film (2026-11-05); Cut is 3, Outfit optional.
   const steps = page.getByTestId('play-campaign-steps');
   await expect(steps).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('play-campaign-step-cut')).toContainText('Step 3');
-  await expect(page.getByTestId('play-campaign-step-cut')).toContainText('Cut film');
+  // Named as the Cut tab; "Cut film" is only Cut's encode button (Film item 1).
+  await expect(page.getByTestId('play-campaign-step-cut')).toContainText('Cut');
+  await expect(page.getByTestId('play-campaign-step-cut')).not.toContainText('Cut film');
   await expect(page.getByTestId('play-campaign-step-fitting')).toContainText('Optional');
   // The highlighted step is the film's (Day); the retired Look is not listed.
   await expect(page.getByTestId('play-campaign-step-day')).toContainText('Continue');

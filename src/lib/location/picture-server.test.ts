@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, describe, it, mock } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
@@ -12,6 +12,11 @@ process.env.CASTCUT_INPUT_STORE_DIR = path.join(scratch, 'comfy-inputs');
 process.env.PROMPT_DATA_DIR = scratch;
 
 const COMFY = 'http://127.0.0.1:8188';
+// The picture check's model (87 MB, from Hugging Face) is answered here: a clean picture.
+before(async () => {
+  const { setNudityClassifierForTests } = await import('../adult/nudity-classifier-server');
+  setNudityClassifierForTests({ scorer: async () => async () => 0 });
+});
 
 /** The fake ComfyUI's object_info: every node of the place's graph, its files installed. */
 async function objectInfoFor() {

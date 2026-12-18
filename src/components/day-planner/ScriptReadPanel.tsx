@@ -149,7 +149,7 @@ export default function ScriptReadPanel({
               </Button>
               <span
                 className={
-                  long || short ? 'text-[var(--warning,#b45309)]' : 'text-[var(--text-muted)]'
+                  long || short ? 'text-[var(--tint-warning-text)]' : 'text-[var(--text-muted)]'
                 }
               >
                 {clockOf(row.seconds)}
@@ -180,7 +180,7 @@ export default function ScriptReadPanel({
         </p>
       )}
       {error ? (
-        <p className="type-caption text-[var(--danger)]" role="alert">
+        <p className="type-caption text-[var(--tint-danger-text)]" role="alert">
           {error}
         </p>
       ) : null}

@@ -3,6 +3,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { RELIGHT_LOOKS } from '@/lib/edit/relight';
 import { relightStill, RelightUnavailableError } from '@/lib/edit/relight-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 320;
@@ -12,7 +13,7 @@ export async function GET() {
 }
 
 /** POST { stillUrl, look (a RELIGHT_LOOKS id or words), comfyUrl? } → { url }: the still re-lit. */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: Record<string, unknown>;
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
       comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl.trim().slice(0, 300) : undefined,
       requestOrigin: new URL(request.url).origin,
       userId: user?.id ?? null,
+      signal: request.signal,
     });
     return apiJson({ url });
   } catch (error) {
@@ -40,3 +42,5 @@ export async function POST(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Relight failed.', 502);
   }
 }
+
+export const POST = stopsWithPage(handlePost);

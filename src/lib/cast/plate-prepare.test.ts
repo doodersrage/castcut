@@ -150,3 +150,73 @@ describe('resolveCastPlatePrepareModel', () => {
     assert.equal(resolveCastPlatePrepareModel(TURBO, null), E2511);
   });
 });
+
+describe('Cast edits know Qwen-Image 2.1 Turbo is installed (2026-12-14)', () => {
+  const TURBO = 'qwen-image-2.1-edit-turbo-8';
+  const E2511 = 'qwen-image-edit-2511-lightning-8';
+  const withTurbo = {
+    checkpoints: [],
+    unets: ['qwen_image_2.1_turbo_int8_convrot.safetensors', 'qwen_image_edit_2511_bf16.safetensors'],
+    vaes: ['qwen_image_2.1_vae_bf16.safetensors', 'qwen_image_vae.safetensors'],
+    upscaleModels: [],
+    clips: ['qwen_2.5_vl_7b_fp8_scaled.safetensors', 'qwen_3_4b.safetensors'],
+    dualClipTypes: [],
+    clipLoaderTypes: ['qwen_image'],
+    loras: ['Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors'],
+    controlNets: [],
+  };
+
+  it('a server run counts Turbo from its own inventory', async () => {
+    const { installedModelCheckFrom, resolveCastPlatePrepareModel } = await import('./plate-prepare');
+    assert.equal(installedModelCheckFrom(null), null);
+    const installed = installedModelCheckFrom(withTurbo);
+    assert.ok(installed, 'an inventory gives an answer');
+    assert.equal(installed!(TURBO), true);
+    assert.equal(resolveCastPlatePrepareModel(TURBO, installed), TURBO);
+    assert.equal(resolveCastPlatePrepareModel(undefined, installed), TURBO);
+  });
+
+  it('with no ComfyUI address in the browser, the fetched inventory picks Turbo (it was always "unknown")', async () => {
+    const cache = await import('../comfyui/object-info-cache');
+    const { resolveCastPlatePrepareModel, resolveCastPlatePrepareModelFetched } = await import(
+      './plate-prepare'
+    );
+    cache.clearComfyObjectInfoCache();
+    const realFetch = globalThis.fetch;
+    let asked = 0;
+    globalThis.fetch = (async () => {
+      asked += 1;
+      return new Response(JSON.stringify({ models: withTurbo, nodeTypes: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    try {
+      assert.equal(await resolveCastPlatePrepareModelFetched(TURBO), TURBO);
+      assert.equal(asked, 1);
+      // Cached under the server's default ComfyUI: the plain call now reads it too.
+      assert.equal(resolveCastPlatePrepareModel(TURBO), TURBO);
+      assert.equal(await resolveCastPlatePrepareModelFetched(TURBO), TURBO);
+      assert.equal(asked, 1, 'a cached inventory is not asked for again');
+    } finally {
+      globalThis.fetch = realFetch;
+      cache.clearComfyObjectInfoCache();
+    }
+  });
+
+  it('ComfyUI unreachable: Edit 2511, as before', async () => {
+    const cache = await import('../comfyui/object-info-cache');
+    const { resolveCastPlatePrepareModelFetched } = await import('./plate-prepare');
+    cache.clearComfyObjectInfoCache();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('offline');
+    }) as typeof fetch;
+    try {
+      assert.equal(await resolveCastPlatePrepareModelFetched(TURBO), E2511);
+    } finally {
+      globalThis.fetch = realFetch;
+      cache.clearComfyObjectInfoCache();
+    }
+  });
+});

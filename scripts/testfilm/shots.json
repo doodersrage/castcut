@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "about": "The test film shot list (docs/releasing.md): what Draft shots (the rules, no LLM) gives for script.fountain, and what each shot renders. A unit test (src/lib/film/test-film.test.ts) fails when the rules draft something else.",
+  "lead": "JUNO",
+  "cast": {
+    "JUNO": "cast-testfilm-juno",
+    "BRAM": "cast-testfilm-bram"
+  },
+  "shots": [
+    {
+      "id": "int-greenhouse-morning~1",
+      "sceneId": "int-greenhouse-morning",
+      "purpose": "establishing",
+      "framing": "full",
+      "who": [],
+      "action": "Juno waters a row of seedlings, alone in the warm light.",
+      "seconds": 3,
+      "render": "clip"
+    },
+    {
+      "id": "int-kitchen-day~1",
+      "sceneId": "int-kitchen-day",
+      "purpose": "establishing",
+      "framing": "full",
+      "who": ["JUNO", "BRAM"],
+      "action": "Juno and Bram sit across the table, two mugs between them.",
+      "seconds": 3,
+      "render": "clip"
+    },
+    {
+      "id": "int-kitchen-day~2",
+      "sceneId": "int-kitchen-day",
+      "purpose": "dialogue",
+      "framing": "waist",
+      "who": ["JUNO"],
+      "line": "You fixed the gate.",
+      "speaker": "JUNO",
+      "seconds": 3,
+      "render": "still"
+    },
+    {
+      "id": "int-kitchen-day~3",
+      "sceneId": "int-kitchen-day",
+      "purpose": "dialogue",
+      "framing": "waist",
+      "who": ["BRAM"],
+      "line": "Somebody had to.",
+      "speaker": "BRAM",
+      "seconds": 2,
+      "render": "still"
+    },
+    {
+      "id": "int-kitchen-day~4",
+      "sceneId": "int-kitchen-day",
+      "purpose": "reaction",
+      "framing": "head",
+      "who": ["JUNO"],
+      "seconds": 2,
+      "render": "still"
+    },
+    {
+      "id": "int-hallway-evening~1",
+      "sceneId": "int-hallway-evening",
+      "purpose": "establishing",
+      "framing": "full",
+      "who": ["JUNO"],
+      "action": "Juno pauses by the hallway window.",
+      "seconds": 3,
+      "render": "still"
+    },
+    {
+      "id": "int-hallway-evening~2",
+      "sceneId": "int-hallway-evening",
+      "purpose": "dialogue",
+      "framing": "waist",
+      "who": ["JUNO"],
+      "line": "Tomorrow I start again.",
+      "speaker": "JUNO",
+      "seconds": 3,
+      "render": "talking"
+    },
+    {
+      "id": "ext-garden-path-dusk~1",
+      "sceneId": "ext-garden-path-dusk",
+      "purpose": "establishing",
+      "framing": "full",
+      "who": [],
+      "action": "Juno walks slowly down the garden path.",
+      "seconds": 3,
+      "render": "clip"
+    },
+    {
+      "id": "ext-garden-path-dusk~2",
+      "sceneId": "ext-garden-path-dusk",
+      "purpose": "action",
+      "framing": "waist",
+      "who": [],
+      "action": "She reaches the gate and rests her hand on it.",
+      "seconds": 4,
+      "render": "continuous"
+    }
+  ]
+}

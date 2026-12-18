@@ -3,6 +3,7 @@ import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { DELIVERY_BATCH, normalizeDelivery, type LineDeliveryAsk } from '@/lib/film/line-delivery';
 import { writeLineDeliveries } from '@/lib/film/line-delivery-server';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -10,7 +11,7 @@ const text = (value: unknown, max: number) =>
   typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 
 /** How each read line is said: { lines: [{ id, speaker, text, note?, context? }] } → { deliveries }. */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -56,3 +57,6 @@ export async function POST(request: Request) {
 export function GET() {
   return apiMethodNotAllowed(['POST'], '/api/film/line-delivery');
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

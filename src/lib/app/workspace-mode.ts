@@ -252,7 +252,7 @@ function playNavGroups(baseGroups: AppNavGroup[]): AppNavGroup[] {
               {
                 ...escape,
                 label: 'All tools',
-                description: 'Leave Play and open the full studio',
+                description: 'Leave Film and open the full studio',
               },
             ]),
       ],

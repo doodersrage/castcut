@@ -13,6 +13,7 @@ export default function FilmWatchPlayer({
   onWatchStart,
   compact = false,
   onOpenShot,
+  watchVariant = 'primary',
 }: {
   shots: FilmPlaylistShot[];
   emptyLabel?: string;
@@ -22,6 +23,11 @@ export default function FilmWatchPlayer({
   compact?: boolean;
   /** Open the current shot larger (Day: the slot lightbox). Click the frame or Enlarge. */
   onOpenShot?: (shot: FilmPlaylistShot, index: number) => void;
+  /**
+   * Watch's look: solid by default; secondary on a page whose one solid button is another (Short,
+   * owner's item 4).
+   */
+  watchVariant?: 'primary' | 'secondary';
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -186,7 +192,7 @@ export default function FilmWatchPlayer({
       </div>
       {shot ? <p className="type-caption truncate text-[var(--text-muted)]">{shot.title}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="primary" onClick={togglePlay} aria-pressed={playing}>
+        <Button size="sm" variant={watchVariant} onClick={togglePlay} aria-pressed={playing}>
           {playing ? 'Pause' : 'Watch'}
         </Button>
         <Button

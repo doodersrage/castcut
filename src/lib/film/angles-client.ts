@@ -9,7 +9,7 @@
  */
 
 import { waitForGalleryPromptIds } from '../best-of-n/vision-queue';
-import { resolveCastPlatePrepareModel, snapshotPlate } from '../cast/plate-prepare';
+import { resolveCastPlatePrepareModelFetched, snapshotPlate } from '../cast/plate-prepare';
 import { galleryEntryPrimaryViewUrl } from '../gallery/comfyui-gallery';
 import type { FittingPlate } from '../fitting/room';
 import type { SendComfyUiOptions } from '@/hooks/prompt-result/comfy-ui-types';
@@ -56,7 +56,7 @@ export async function makeFilmAngles(input: {
         inputImageFilename: before.filename,
         inputImageUrl: before.imageUrl,
         identityLock: false,
-        queueModel: resolveCastPlatePrepareModel(input.model),
+        queueModel: await resolveCastPlatePrepareModelFetched(input.model),
         queueTool: 'fitting',
         turboEditStrength: 'balanced',
         castPlateReference: true,

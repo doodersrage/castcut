@@ -8,6 +8,7 @@ import { loadPlayCampaignState, PLAY_CAMPAIGN_STEPS } from './campaign';
 import { getCharacter } from '../character/os';
 import { remixDayFilmHref } from './starter';
 import { loadSettingsCache } from '../settings/cache';
+import { isGuideMeOn } from './guide-me';
 
 export const PLAY_HABIT_NUDGE_KEY = 'comfy-play-habit-nudge-v1';
 
@@ -56,8 +57,13 @@ export function sinceCutLabel(elapsedMs: number): string {
 
 export function resolvePlayHabitNudge(
   metrics: PlayMetrics = loadPlayMetrics(),
-  now = Date.now()
+  now = Date.now(),
+  guided = isGuideMeOn()
 ): PlayHabitNudge | null {
+  // "Guide me through the steps" off: no habit nudge anywhere (guide-me.ts).
+  if (!guided) {
+    return null;
+  }
   const cutAt = metrics.lastFilmCutAt ?? metrics.firstFilmCutAt;
   if (typeof cutAt !== 'number' || cutAt <= 0) {
     return null;

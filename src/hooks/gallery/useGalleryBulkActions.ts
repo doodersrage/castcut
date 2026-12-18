@@ -18,7 +18,6 @@ import type {
   UseGalleryPanelActionsInput,
 } from '@/hooks/gallery/gallery-panel-actions-types';
 import { useGalleryExperimentActions } from '@/hooks/gallery/useGalleryExperimentActions';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 const loadGalleryRequeue = () => import('@/lib/comfyui/requeue');
@@ -97,11 +96,12 @@ export function useGalleryBulkActions({
       },
       onDelete: async () => {
         const count = selectedIds.length;
+        const { confirmGalleryRemove } = await import('@/components/gallery/galleryRemoveCheck');
+        // Used files are named with every place they're used in (Gallery item 3).
         if (
-          !(await confirmAction({
+          !(await confirmGalleryRemove(selectedEntries, {
             title: `Remove ${count} selected ${count === 1 ? 'entry' : 'entries'} from the Gallery?`,
             confirmLabel: 'Remove',
-            tone: 'danger',
           }))
         ) {
           return;

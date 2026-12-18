@@ -73,9 +73,14 @@ const SLOT_POLL_MS = 250;
  * writers fell back to their built-in cards whenever a still's checks held both slots
  * (2026-10-05: several rolls in a row on a two-slot server).
  */
-export async function acquireLlmSlotWaiting(maxWaitMs: number): Promise<() => void> {
+export async function acquireLlmSlotWaiting(
+  maxWaitMs: number,
+  /** Stops the wait (the page that asked went away): rejects with its reason, no slot taken. */
+  signal?: AbortSignal
+): Promise<() => void> {
   const deadline = Date.now() + Math.max(0, maxWaitMs);
   for (;;) {
+    signal?.throwIfAborted();
     if (!isLlmBusy() || Date.now() >= deadline) {
       return acquireLlmSlot();
     }
@@ -85,9 +90,12 @@ export async function acquireLlmSlotWaiting(maxWaitMs: number): Promise<() => vo
 
 export async function withLlmSlot<T>(
   fn: () => Promise<T>,
-  options?: { waitMs?: number }
+  options?: { waitMs?: number; signal?: AbortSignal }
 ): Promise<T> {
-  const release = options?.waitMs ? await acquireLlmSlotWaiting(options.waitMs) : acquireLlmSlot();
+  options?.signal?.throwIfAborted();
+  const release = options?.waitMs
+    ? await acquireLlmSlotWaiting(options.waitMs, options.signal)
+    : acquireLlmSlot();
   try {
     return await fn();
   } finally {

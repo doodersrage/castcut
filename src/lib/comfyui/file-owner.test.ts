@@ -69,6 +69,8 @@ let tempDir = '';
 /** What the stand-in ComfyUI has: files by name, history by job id; every URL asked. */
 let files: Record<string, string> = {};
 let history: Record<string, unknown> = {};
+/** ComfyUI's queue: the jobs running or waiting (their ids). */
+let running: string[] = [];
 let asked: string[] = [];
 /** Picture-check reads, by the bytes read. */
 let reads: string[] = [];
@@ -100,6 +102,7 @@ beforeEach(() => {
   resetStores();
   files = {};
   history = {};
+  running = [];
   asked = [];
   reads = [];
   readAs = () => 'clean';
@@ -139,6 +142,9 @@ beforeEach(() => {
       return Response.json(entry ? { [decodeURIComponent(job)]: entry } : {});
     }
     if (url.pathname === '/history') return Response.json(history);
+    if (url.pathname === '/queue') {
+      return Response.json({ queue_running: running.map(id => [0, id]), queue_pending: [] });
+    }
     if (url.pathname === '/api/jobs') return new Response('no jobs api', { status: 404 });
     return Response.json({});
   }) as typeof fetch;
@@ -258,6 +264,36 @@ describe('the index: who a job and its files belong to', () => {
     assert.deepEqual(m.owners.comfyFileOwners(file('gallery_00001_.png')).map(r => r.owner), [
       'alice',
     ]);
+  });
+
+  it('files from before the index: the adult check’s own records name no owner', () => {
+    m.kv.writeKv('user:bob', 'adult-derived-links', {
+      v: 1,
+      links: {
+        'made:poster': {
+          k: ['e:poster'],
+          src: ['f:0123456789abcdef'],
+          t: 1,
+          from: [{ a: viewPath('source.png') }, { e: 'old' }],
+        },
+        'file:f:0123456789abcdef': { k: [], src: [], t: 1, from: [{ a: viewPath('cut.png') }] },
+      },
+    });
+    m.kv.writeKv('global', 'adult-derived-links', {
+      v: 1,
+      links: { 'made:shared': { k: ['e:shared'], src: [], t: 1, from: [{ a: viewPath('loose.png') }] } },
+    });
+    m.kv.writeKv('global', 'adult-seals', {
+      v: 1,
+      entries: {},
+      missing: { 'f:0123456789abcdef': { id: 'g', m: 1, filename: 'sealed.png' } },
+    });
+    m.kv.writeKv('user:bob', 'settings-cache', { plate: viewPath('plate.png') });
+    m.owners.ensureComfyOwnerBackfill();
+    for (const name of ['source.png', 'cut.png', 'loose.png', 'sealed.png']) {
+      assert.deepEqual(m.owners.comfyFileOwners(file(name)), [], name);
+    }
+    assert.deepEqual(m.owners.comfyFileOwners(file('plate.png')).map(r => r.owner), ['bob']);
   });
 
   it('a back-fill that fails is not marked done: the next start tries again', () => {
@@ -426,6 +462,26 @@ describe('each queue path records its owner', () => {
     });
     assert.equal(next, 'p-again');
     assert.deepEqual(m.owners.comfyJobOwners('p-again'), ['dave']);
+  });
+
+  it('a server job’s owner, checked after queueing: written again when missing; false when it can’t be', async () => {
+    assert.equal(m.ownerCtx.ensureComfyJobOwner('p-check', 'bob', COMFY), true, 'missing: written');
+    assert.deepEqual(m.owners.comfyJobOwners('p-check'), ['bob']);
+    assert.equal(m.ownerCtx.ensureComfyJobOwner('p-check', 'bob'), true, 'already there');
+    const errors = console.error;
+    console.error = () => {};
+    // The store can't be opened (its folder is a file).
+    const blocked = path.join(tempDir, 'not-a-folder');
+    fs.writeFileSync(blocked, 'x');
+    resetStores();
+    process.env.PROMPT_DATA_DIR = blocked;
+    try {
+      assert.equal(m.ownerCtx.ensureComfyJobOwner('p-other', 'bob'), false);
+    } finally {
+      console.error = errors;
+      resetStores();
+      process.env.PROMPT_DATA_DIR = tempDir;
+    }
   });
 
   it('a server run is its user’s work, also with no request (runAsComfyOwner)', async () => {
@@ -717,6 +773,121 @@ describe('the reader: /api/comfyui/view', () => {
     await m.untraced.untracedChecksIdle();
     assert.equal(heldState('off2.png'), null);
     assert.equal((await view('off2.png', { cookie: cookie.bob! })).status, 404);
+  });
+
+  it('another user’s job still in flight: a file it may have written is no one else’s to open, the admin’s neither (2026-12-14)', async () => {
+    const cookie = signIn('alice', 'bob');
+    // Bob's job is rendering: its picture is on disk, its history not written yet.
+    m.owners.recordComfyJobOwner('p-run', 'bob', { comfyUrl: COMFY });
+    running = ['p-run'];
+    files['Castcut_00007_.png'] = 'a take before its check';
+    const early = await view('Castcut_00007_.png', { cookie: cookie.alice! });
+    assert.equal(early.status, 404, 'the administrator: not the untraced default');
+    assert.deepEqual(
+      m.owners.comfyFileOwners(file('Castcut_00007_.png')),
+      [],
+      'not recorded as untraced'
+    );
+    // Its history now lists it: traced to Bob — still not the administrator's.
+    history['p-run'] = {
+      status: { status_str: 'success', completed: true },
+      outputs: { '9': { images: [file('Castcut_00007_.png')] } },
+    };
+    m.access.resetComfyFileAccessMemo();
+    assert.equal((await view('Castcut_00007_.png', { cookie: cookie.alice! })).status, 404);
+    assert.deepEqual(
+      m.owners.comfyFileOwners(file('Castcut_00007_.png')).map(row => row.owner),
+      ['bob']
+    );
+    assert.equal((await view('Castcut_00007_.png', { cookie: cookie.bob! })).status, 200);
+  });
+
+  it('a job that failed in ComfyUI stops counting as in flight; an engine address the server isn’t set up with is never asked', async () => {
+    const cookie = signIn('alice', 'bob');
+    m.owners.recordComfyJobOwner('p-failed', 'bob', { comfyUrl: COMFY });
+    history['p-failed'] = { status: { status_str: 'error', completed: false }, outputs: {} };
+    m.owners.recordComfyJobOwner('p-elsewhere', 'bob', { comfyUrl: 'http://10.9.9.9:8188' });
+    files['made_in_comfy_2.png'] = 'an old picture made in ComfyUI';
+    // The failed job settles on this look-up; the other is never asked.
+    await view('made_in_comfy_2.png', { cookie: cookie.alice! });
+    assert.ok(!asked.some(call => call.includes('p-elsewhere')), 'not asked');
+    assert.deepEqual(
+      m.owners.comfyJobsInFlight().map(job => job.promptId),
+      ['p-elsewhere']
+    );
+  });
+
+  it('only a job on the same ComfyUI counts; one ComfyUI no longer has (lost, never run) settles', async () => {
+    const cookie = signIn('alice', 'bob');
+    // Rendering on another ComfyUI: can't have written this one's file.
+    m.owners.recordComfyJobOwner('p-there', 'bob', { comfyUrl: 'http://127.0.0.1:8189' });
+    // On this one, but neither in its history nor its queue: gone.
+    m.owners.recordComfyJobOwner('p-lost', 'bob', { comfyUrl: COMFY });
+    files['made_in_comfy_3.png'] = 'an old picture made in ComfyUI';
+    assert.equal((await view('made_in_comfy_3.png', { cookie: cookie.alice! })).status, 200);
+    assert.deepEqual(
+      m.owners.comfyJobsInFlight().map(job => job.promptId),
+      ['p-there'],
+      'the lost one settled; the other ComfyUI’s left alone'
+    );
+  });
+
+  it('the same ComfyUI under another name (localhost, upper case) still counts; a job with no address is never called gone', async () => {
+    const cookie = signIn('alice', 'bob');
+    m.owners.recordComfyJobOwner('p-alias', 'bob', { comfyUrl: 'http://LOCALHOST:8188/' });
+    running = ['p-alias'];
+    files['Castcut_00011_.png'] = 'a take before its check';
+    assert.equal((await view('Castcut_00011_.png', { cookie: cookie.alice! })).status, 404);
+    // Gone from the queue but recorded with no address: it may be on another engine — kept.
+    resetStores();
+    signIn('alice', 'bob');
+    running = [];
+    m.owners.recordComfyJobOwner('p-nowhere', 'bob');
+    m.access.resetComfyFileAccessMemo();
+    assert.equal((await view('Castcut_00011_.png', { cookie: cookie.alice! })).status, 404);
+    assert.deepEqual(
+      m.owners.comfyJobsInFlight().map(job => job.promptId),
+      ['p-nowhere']
+    );
+  });
+
+  it('the administrator’s own lost job doesn’t keep them from an untraced file', async () => {
+    const cookie = signIn('alice', 'bob');
+    m.owners.recordComfyJobOwner('p-mine-lost', 'alice', { comfyUrl: COMFY });
+    files['made_in_comfy_4.png'] = 'an old picture made in ComfyUI';
+    assert.equal((await view('made_in_comfy_4.png', { cookie: cookie.alice! })).status, 200);
+  });
+
+  it('a server run’s job whose owner record is missing: still no one else’s while it renders', async () => {
+    const cookie = signIn('alice', 'bob');
+    const watch = await import('../sqlite/run-watch-jobs');
+    watch.markJobSeen('p-ownerless', { runId: 'run-1', sceneId: 's1', comfyUrl: COMFY });
+    running = ['p-ownerless'];
+    files['Castcut_00008_.png'] = 'a take before its check';
+    assert.equal((await view('Castcut_00008_.png', { cookie: cookie.alice! })).status, 404);
+    // Landed: a file still no one can be traced to is the administrator's, held and checked.
+    watch.markJobLanded('p-ownerless', { status: 'completed' });
+    assert.equal((await view('Castcut_00008_.png', { cookie: cookie.alice! })).status, 200);
+    assert.equal(heldState('Castcut_00008_.png'), 'pending');
+  });
+
+  it('a run’s take held under its owner: the administrator is refused it, its owner record missing or not', async () => {
+    const cookie = signIn('alice', 'bob');
+    const { serverTakeHold } = await import('../day/run-clip-adult-server');
+    // No owner record, landed: untraced (the administrator's) — but held under Bob until its check.
+    files['Castcut_00009_.png'] = 'a take at its check';
+    serverTakeHold('bob', { promptId: 'p-9', imageUrl: viewPath('Castcut_00009_.png') }, 'pending');
+    assert.equal((await view('Castcut_00009_.png', { cookie: cookie.alice! })).status, 404);
+    // Traced to Bob: Bob sees his own pending take; the administrator still not.
+    m.owners.recordComfyJobOwner('p-10', 'bob');
+    m.owners.recordComfyJobOutputs('p-10', [file('Castcut_00010_.png')]);
+    files['Castcut_00010_.png'] = 'another take at its check';
+    serverTakeHold('bob', { promptId: 'p-10', imageUrl: viewPath('Castcut_00010_.png') }, 'pending');
+    assert.equal((await view('Castcut_00010_.png', { cookie: cookie.alice! })).status, 404);
+    assert.equal((await view('Castcut_00010_.png', { cookie: cookie.bob! })).status, 200);
+    // Passed: let go — its owner's as any take.
+    serverTakeHold('bob', { promptId: 'p-10', imageUrl: viewPath('Castcut_00010_.png') }, null);
+    assert.equal((await view('Castcut_00010_.png', { cookie: cookie.bob! })).status, 200);
   });
 
   it('a preview opened before its job’s status was read: traced through the asker’s own job', async () => {

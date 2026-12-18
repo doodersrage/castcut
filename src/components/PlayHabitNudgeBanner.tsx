@@ -11,10 +11,14 @@ import {
   type PlayHabitNudge,
 } from '@/lib/play/habit-nudge';
 import { PLAY_METRICS_UPDATED_EVENT } from '@/lib/play/metrics';
+import { SETTINGS_CACHE_UPDATED_EVENT } from '@/lib/settings/cache';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
 
-/** Soft 24h habit prompt after the latest film cut. */
-export default function PlayHabitNudgeBanner() {
+/**
+ * Soft 24h habit prompt after the latest film cut. `solid`: its button is drawn solid — not on
+ * the Film page, whose one solid button is its own pick (film-main-action.ts).
+ */
+export default function PlayHabitNudgeBanner({ solid = true }: { solid?: boolean } = {}) {
   const pathname = usePathname();
   const [nudge, setNudge] = useState<PlayHabitNudge | null>(null);
 
@@ -29,10 +33,13 @@ export default function PlayHabitNudgeBanner() {
     // missed on about one load in six.
     void whenBrowserStorageReady().then(refresh);
     window.addEventListener(PLAY_METRICS_UPDATED_EVENT, refresh);
+    // "Guide me through the steps" turned off (or on) hides (or shows) it straight away.
+    window.addEventListener(SETTINGS_CACHE_UPDATED_EVENT, refresh);
     window.addEventListener('focus', refresh);
     return () => {
       live = false;
       window.removeEventListener(PLAY_METRICS_UPDATED_EVENT, refresh);
+      window.removeEventListener(SETTINGS_CACHE_UPDATED_EVENT, refresh);
       window.removeEventListener('focus', refresh);
     };
   }, []);
@@ -48,7 +55,7 @@ export default function PlayHabitNudgeBanner() {
       className="rounded-[var(--radius-lg)] border border-[var(--accent-border)] bg-[var(--accent-muted)] px-4 py-3"
       data-testid="play-habit-nudge"
     >
-      <p className="type-overline text-[var(--accent-text)]">Tomorrow’s day</p>
+      <p className="type-overline text-[var(--accent-text)]">Tomorrow’s short</p>
       <p className="type-heading mt-1 text-[var(--text-primary)]">
         Cut another short for {nudge.characterName}?
       </p>
@@ -58,7 +65,12 @@ export default function PlayHabitNudgeBanner() {
           : `It’s been ${nudge.sinceCutLabel} since your last cut — same look, fresh stills.`}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <ButtonLink href={href} size="sm" variant="primary" data-testid="play-habit-nudge-open">
+        <ButtonLink
+          href={href}
+          size="sm"
+          variant={solid ? 'primary' : 'secondary'}
+          data-testid="play-habit-nudge-open"
+        >
           Same look, new short
         </ButtonLink>
         <Button

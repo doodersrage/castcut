@@ -31,7 +31,7 @@ export function serverFacePlateOps(
         const blob = await loadPictureOnServer(url, options).catch(() => null);
         if (blob && blob.size > 0) return blob;
       }
-      throw new Error('Could not load the picture for the face plate.');
+      throw new Error('Could not load the picture for the face crop.');
     },
     locate: async blob => {
       const bytes = new Uint8Array(await blob.arrayBuffer());

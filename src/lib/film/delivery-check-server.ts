@@ -23,6 +23,7 @@ import {
   CUT_SAMPLE_W,
 } from './delivery-check';
 import { resolvePromptDataDir } from '../prompt/data-paths';
+import { holdWorkFolder } from '../storage/work-folders-server';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { resolveFfmpegBinary } from '../video/server-encode';
 import { freeComfyUiMemoryServer } from '../comfyui/free-server';
@@ -35,6 +36,7 @@ import {
 } from '../llm/request-options';
 import { heldPictureAmong } from '../adult/held-picture-llm-server';
 import { resolveVisionModel } from '../vision/model-auto';
+import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
 
 export type DeliveryCheckShot = {
   key: string;
@@ -61,6 +63,7 @@ function run(
 ): Promise<{ code: number | null; stdout: Buffer; stderr: string }> {
   return new Promise(resolve => {
     const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    endsWithPage(child);
     const out: Buffer[] = [];
     let stderr = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), PROBE_TIMEOUT_MS);
@@ -122,6 +125,12 @@ async function probeFile(
   }
   const duration = durationFrom(frames.stderr);
   if (duration && shot.kind === 'clip') out.durationSec = duration;
+  // Whether the clip has a sound track at all (the input's stream list): the Cut's join plan
+  // needs it (join-crossfade.ts). A talking clip's sound read below says it again, measured.
+  // Unset (unknown) when the stream list couldn't be read — never a guessed "no sound".
+  if (shot.kind === 'clip' && /Stream #\d+:\d+[^\n]*: Video:/.test(frames.stderr)) {
+    out.hasAudio = /Stream #\d+:\d+[^\n]*: Audio:/.test(frames.stderr);
+  }
   if (shot.kind === 'clip') {
     // A hard cut inside the clip (a model "cutting" to a close-up): frames at the cut pass's size.
     const fine = await run(ffmpeg, [
@@ -198,16 +207,24 @@ type TextReader = (imageDataUrl: string) => Promise<ShotProbe['text'] | null>;
 
 /**
  * One vision read per shot for garbled writing (a sign, a label). The vision model often can't
- * load while ComfyUI keeps its models on the GPU; then ComfyUI is asked once to free memory
- * (between jobs, never interrupting one) and the read is tried again. Null: no reader.
+ * load while ComfyUI keeps its models on the GPU; then an idle ComfyUI is freed once and the read
+ * is tried again. Not freed (it has jobs): that shot's writing goes unread, and a later shot may
+ * ask again. Null: no reader.
  */
-async function shotTextReader(llm: LlmRequestOptions | undefined): Promise<TextReader | null> {
+export async function shotTextReader(
+  llm: LlmRequestOptions | undefined,
+  deps: {
+    vision?: typeof visionCompletion;
+    free?: typeof freeComfyUiMemoryServer;
+    wait?: (ms: number) => Promise<void>;
+  } = {}
+): Promise<TextReader | null> {
   const model = await resolveVisionModel(llm).catch(() => null);
   if (!model) return null;
   let freed = false;
   return async imageDataUrl => {
     const ask = () =>
-      visionCompletion({
+      (deps.vision ?? visionCompletion)({
         systemPrompt: '',
         textPrompt: SHOT_TEXT_PROMPT,
         imageDataUrl,
@@ -222,8 +239,9 @@ async function shotTextReader(llm: LlmRequestOptions | undefined): Promise<TextR
     } catch (error) {
       if (freed || !/failed to load model/i.test(String(error))) return null;
       freed = true;
-      await freeComfyUiMemoryServer();
-      await new Promise(resolve => setTimeout(resolve, 4000));
+      freed = await (deps.free ?? freeComfyUiMemoryServer)();
+      if (!freed) return null;
+      await (deps.wait ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms))))(4000);
       return parseShotText(await ask().catch(() => null));
     }
   };
@@ -257,11 +275,20 @@ export async function probeDeliveryShots(
     'film-work',
     `check-${randomUUID()}`
   );
-  await fs.mkdir(/* turbopackIgnore: true */ workDir, { recursive: true });
+  // Held while the check runs: the Storage page's clear-up never offers it.
+  const releaseWork = holdWorkFolder(workDir);
+  try {
+    await fs.mkdir(/* turbopackIgnore: true */ workDir, { recursive: true });
+  } catch (error) {
+    releaseWork();
+    throw error;
+  }
   const results: ShotProbe[] = new Array(shots.length);
   let next = 0;
   const worker = async () => {
     while (next < shots.length) {
+      // The page went away: no next shot for nobody (the work folder still goes, below).
+      stopIfPageGone();
       const index = next;
       next += 1;
       const shot = shots[index]!;
@@ -308,6 +335,7 @@ export async function probeDeliveryShots(
     await fs
       .rm(/* turbopackIgnore: true */ workDir, { recursive: true, force: true })
       .catch(() => undefined);
+    releaseWork();
   }
   return { ffmpeg: Boolean(ffmpeg), results };
 }

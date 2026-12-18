@@ -30,6 +30,9 @@ npm run build    # next build
 npm run size      # size-limit budget check
 ```
 
+One test file: `node scripts/run-unit-tests.mjs src/lib/day/scenes.test.ts`. Unit tests never reach a
+real service: the runner refuses every connection except to servers the test started itself.
+
 If you touched anything in `e2e/`, or a flow those specs cover (gallery, Play/Roleplay,
 auth/heal/workflow-editor), also run the relevant Playwright suite:
 
@@ -38,6 +41,12 @@ npm run test:e2e:gallery
 npm run test:e2e:play
 npm run test:e2e:ops
 ```
+
+CI runs these against a production build. Locally, run them with `E2E_PROD=1` as well
+(`next build --webpack` + `next start` on the `PROMPT_API_URL` port). Under `next dev`, pages
+compile on their first visit and every request is slower, so tests can time out where CI passes.
+Check a failure seen only under `next dev` on a build before treating it as real (#135). Never
+point a run at port 47832 or at your own data: `.claude/skills/e2e-tests/SKILL.md` has the setup.
 
 There's also `npm run test:e2e:a11y` — an axe-core smoke pass over Generate, Gallery,
 Compose, Inpaint, and the Workflow editor, failing only on `critical`/`serious` impact

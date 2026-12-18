@@ -79,16 +79,23 @@ export function useCutRenders() {
     [refresh]
   );
 
-  const clearFinished = useCallback(async () => {
-    const finished = renders.filter(entry => entry.status === 'done' || entry.status === 'error');
-    for (const entry of finished) {
-      await fetch(`/api/cut/renders?id=${encodeURIComponent(entry.id)}`, {
-        method: 'DELETE',
-        credentials: 'same-origin',
-      }).catch(() => null);
-    }
-    await refresh();
-  }, [refresh, renders]);
+  /** The finished ones, or only `ids` of them: the ones the question named. */
+  const clearFinished = useCallback(
+    async (ids?: readonly string[]) => {
+      const finished = renders.filter(
+        entry =>
+          (entry.status === 'done' || entry.status === 'error') && (!ids || ids.includes(entry.id))
+      );
+      for (const entry of finished) {
+        await fetch(`/api/cut/renders?id=${encodeURIComponent(entry.id)}`, {
+          method: 'DELETE',
+          credentials: 'same-origin',
+        }).catch(() => null);
+      }
+      await refresh();
+    },
+    [refresh, renders]
+  );
 
   return { renders, keepMs, refresh, remove, clearFinished };
 }

@@ -29,6 +29,31 @@ export function readRunState(scope: string, runId: string): unknown {
   }
 }
 
+/**
+ * The working copies of the runs the server holds as going (`sceneTool.run.state` "running"),
+ * newest first: what the Queue page's interrupt question reads (server/run-interrupt.ts). A row
+ * that isn't JSON is skipped, never an error.
+ */
+export function readGoingRunStates(limit = 20): unknown[] {
+  const rows = getStudioDb()
+    .prepare(
+      `SELECT json FROM scene_run_state
+       WHERE CASE WHEN json_valid(json) THEN json_extract(json, '$.sceneTool.run.state') END = 'running'
+       ORDER BY updated_at DESC LIMIT ?`
+    )
+    .all(limit) as Array<{ json?: string }>;
+  const states: unknown[] = [];
+  for (const row of rows) {
+    if (!row.json) continue;
+    try {
+      states.push(decodeJson(row.json));
+    } catch {
+      // Left out: unreadable.
+    }
+  }
+  return states;
+}
+
 /** Add a patch; its sequence number (1, 2, …) — the page asks for those after the last it applied. */
 export function appendRunPatch(scope: string, runId: string, patch: unknown, now = Date.now()) {
   const db = getStudioDb();

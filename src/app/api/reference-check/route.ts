@@ -1,6 +1,8 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 import { checkReferenceInComfy } from '@/lib/checks/reference-check-server';
 import type { ReferenceRole } from '@/lib/checks/reference-check';
+import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 
 export const runtime = 'nodejs';
 
@@ -17,7 +19,7 @@ export async function GET() {
  * / `leadReferenceUrl` view URLs it is compared with. Always 200 with a verdict: a check that
  * could not run answers `available: false` and an `unknown` verdict (callers fail open).
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   let body: {
     role?: string;
     filename?: string;
@@ -39,6 +41,22 @@ export async function POST(request: Request) {
   if (!body.filename?.trim() && !body.imageUrl?.trim()) {
     return apiError('filename or imageUrl is required.', 400);
   }
+  // A picture this account may not have is not there (file-read-server.ts): nothing is read.
+  const named = body.filename?.trim();
+  const slash = named ? named.lastIndexOf('/') : -1;
+  const filenameUrl = named
+    ? `/api/comfyui/view?${new URLSearchParams({
+        filename: named.slice(slash + 1),
+        subfolder: slash >= 0 ? named.slice(0, slash) : '',
+        type: 'input',
+      }).toString()}`
+    : undefined;
+  const unreadable = await refuseUnreadableComfyUrls(
+    comfyReaderOf(request),
+    [filenameUrl, body.imageUrl, body.partnerReferenceUrl, body.leadReferenceUrl],
+    { anyFilename: true }
+  );
+  if (unreadable) return unreadable;
   try {
     return apiJson(
       await checkReferenceInComfy({
@@ -49,6 +67,7 @@ export async function POST(request: Request) {
         subject: body.subject?.trim() || undefined,
         partnerReferenceUrl: body.partnerReferenceUrl?.trim() || undefined,
         leadReferenceUrl: body.leadReferenceUrl?.trim() || undefined,
+        signal: request.signal,
       })
     );
   } catch (error) {
@@ -57,3 +76,5 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+export const POST = stopsWithPage(handlePost);

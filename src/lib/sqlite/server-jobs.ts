@@ -24,7 +24,11 @@ export type ServerJobKind =
   | 'lines'
   | 'autopilot'
   /** A run done with "cut when done": its lines read ahead, then ready to cut (cut-ready-server.ts). */
-  | 'cut-ready';
+  | 'cut-ready'
+  /** The Storage page's scan (storage/usage-job-server.ts): sizes only, deletes nothing. */
+  | 'storage-scan'
+  /** The Storage page's clearing of rebuildable caches (storage/cache-clear-job-server.ts). */
+  | 'storage-clear';
 
 /** How long a finished or stopped job's row is kept. */
 export const SERVER_JOB_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -39,6 +43,11 @@ const ACTIVE = new Set(['queued', 'running']);
 function bootId(): string {
   const flag = globalThis as { __castcutServerBoot?: string };
   return (flag.__castcutServerBoot ??= randomUUID());
+}
+
+/** This process's mark on the rows it writes: a queued or running row with another was cut off. */
+export function serverJobBoot(): string {
+  return bootId();
 }
 
 /** Test hook: act as a new server process (as after a restart). */
@@ -151,6 +160,26 @@ export function listInterruptedServerJobs<T>(kind: ServerJobKind): T[] {
   } catch (error) {
     console.warn(`Could not list stopped ${kind} jobs:`, error);
     return [];
+  }
+}
+
+/**
+ * The kinds of job this server process has recorded as queued or running, other than `except`
+ * (the Storage page asks before it clears work folders). Null when the record couldn't be read
+ * (never "none"); an empty list without server storage, where nothing is recorded.
+ */
+export function activeServerJobKinds(except: readonly ServerJobKind[] = []): string[] | null {
+  try {
+    if (!isServerStorageEnabled()) return [];
+    const rows = getStudioDb()
+      .prepare(
+        "SELECT DISTINCT kind FROM server_jobs WHERE status IN ('queued', 'running') AND boot = ?"
+      )
+      .all(bootId()) as Array<{ kind: string }>;
+    return rows.map(row => row.kind).filter(kind => !except.includes(kind as ServerJobKind));
+  } catch (error) {
+    console.warn('Could not list the running jobs:', error);
+    return null;
   }
 }
 

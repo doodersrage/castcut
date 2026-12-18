@@ -6,11 +6,13 @@
  * with the page closed. The caller files the result on the moment's card.
  */
 
+import { VoiceClipNotReadyError, voiceClipProblem } from '@/lib/cast/voice-words';
 import { withCameraMove, type ClipCameraMove } from '@/lib/video/camera-move';
 import { inSpokenLanguage, normalizeDubLanguage } from '@/lib/day/dub';
 import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
 import { pairInShot } from '@/lib/cast/pair-names';
-import { isH3Model } from '@/lib/engine/h3-renderer';
+import { deliveryLabel, h3RefModelReady, isH3Model } from '@/lib/engine/h3-renderer';
+import { lineSounds } from '@/lib/clip/sound-line';
 import { stillWordsSeated } from '@/lib/clip/talking-clip-framing';
 import { clipLineHash } from '@/lib/day/take-made-from';
 import {
@@ -26,7 +28,12 @@ import {
   normalizeSpokenLine,
   talkingClipPrompt,
 } from '@/lib/video/ltx25-renderer';
-import { castConversationVoiceFields, castVoiceSampleFor } from '@/lib/cast/voice';
+import { castConversationVoiceFields, castVoiceOf, castVoiceSampleFor } from '@/lib/cast/voice';
+import {
+  VOICE_READ_NO_VOICE,
+  VOICE_READ_NOTHING,
+  type VoiceReadMiss,
+} from '@/lib/cast/voice-read-url';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { dayEventClipPrompt, dayEventMomentWords, activeDayEvent } from '@/lib/day/event';
 import { activeDayEndPose, dayEndPoseSupported, type DayEndPose } from '@/lib/day/end-pose';
@@ -34,6 +41,7 @@ import { dayPartnerNoun, inventedDayPartner } from '@/lib/day/partner';
 import { castLoraSessionIds } from '@/lib/character/os';
 import { type DaySlot, isDayAdultMood } from '@/lib/day/planner';
 import { buildDaySlotClipPrompt } from '@/lib/day/clip-direction';
+import { masterCutWhoOf } from '@/lib/day/scene-master';
 import { RAPID_DUO_RECIPE_MARK } from '@/lib/prompt/recipe-mark';
 import { stillPromptPeople } from '@/lib/still/clip-prompt';
 import { reactionSoundLine, slotReactor } from '@/lib/day/clip-direction';
@@ -86,13 +94,20 @@ export type DayAnimateSteps = {
     lines: Array<{ id: string; speaker: string; text: string; context?: string }>,
     llm: ReturnType<typeof sharedLlmRequestBody>
   ) => Promise<Record<string, string>>;
-  /** The line read in the speaker's kept voice: a ComfyUI input name (none without a voice). */
+  /**
+   * The line read in the speaker's kept voice: a ComfyUI input name, or why it wasn't read (no
+   * kept voice, the voice engine off or failing) — said on the clip's notice and in What it did.
+   */
   readLine: (input: {
     castId: string | null | undefined;
     line: string;
     speaker: 'woman' | 'man';
     delivery?: string;
-  }) => Promise<string | undefined>;
+  }) => Promise<string | VoiceReadMiss | undefined>;
+  /**
+   * A voice kept before voice clips were cut gets its clip (the page cuts and keeps it; a run cuts
+   * it for itself). `{ notReady: reason }`: it couldn't be prepared, and no talking clip is made.
+   */
   ensureVoiceClip: (castId: string | null | undefined) => Promise<unknown>;
   /** The still widened to 16:9 (a widescreen film), or null. */
   wideStill: (slotId: DaySlot['id'], imageUrl: string) => Promise<string | null | undefined>;
@@ -156,7 +171,34 @@ export type DayAnimateResult = {
   clipChain?: { sceneId: string; clipUrl: string; atSec: number; frame?: number; fps?: number };
   /** The words this clip says, hashed (take-made-from.ts clipLineHash): kept with the clip. */
   clipLine?: string;
+  /**
+   * The line wasn't read in the speaker's kept voice ({@link voiceReadNote}): the clip went ahead
+   * on the sample, and the delivery written for the read went unused (issue #281). Said on the
+   * page's notice and in a run's What it did; unset when it was read, or no read was tried.
+   */
+  voiceReadNote?: string;
+  /**
+   * A talking clip that can't take a written delivery (issue #281): LTX-2.5 ('ltx') or two people
+   * talking ('conversation'). A server run says so when it wrote one for the line before the run
+   * (run-deliveries-server.ts unusedDeliveryNote); unset otherwise, or with a tone set by hand.
+   */
+  deliveryUnfit?: 'ltx' | 'conversation';
 };
+
+/**
+ * What a talking clip says when its line wasn't read in a kept voice (issue #281), in What it
+ * did ("Kitchen: Nora’s kept voice wasn’t used …"): who, why, and the delivery that went unused.
+ */
+export function voiceReadNote(input: { who?: string; why: string; delivery?: string }): string {
+  const who = input.who?.trim() || 'The speaker';
+  if (input.why === VOICE_READ_NO_VOICE) {
+    return `${who} has no kept voice, so the line used the clip’s own voice`;
+  }
+  const delivery = input.delivery?.trim();
+  return `${who}’s kept voice wasn’t used for this line — ${input.why}${
+    delivery ? `; the written delivery (“${delivery}”) went unused` : ''
+  }`;
+}
 
 export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateResult> {
   const {
@@ -180,6 +222,10 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
   const leadLine = normalizeSpokenLine(slot.line);
   const partnerSays = leadLine ? '' : normalizeSpokenLine(slot.partnerLine);
   const spokenLine = leadLine || partnerSays;
+  // The partner's line on their close-up, cut from the scene's wide (scene-master.ts, issue #112):
+  // the partner alone in the picture, the lead just off frame — not the two-shot's wording.
+  const partnerAlone = Boolean(partnerSays) && masterCutWhoOf(still?.promptId) === 'partner';
+  const partnerTwoShot = Boolean(partnerSays) && !partnerAlone;
   const partnerId = partnerSays ? toolSettings.partnerCharacterId?.trim() || '' : '';
   const partnerCast = lookup(toolSettings.partnerCharacterId?.trim() || undefined);
   // "A woman (same face all day)" has no Cast record: the pick itself says it.
@@ -307,7 +353,7 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
   const framed =
     speaking &&
     !conversation &&
-    !partnerSays &&
+    !partnerTwoShot &&
     !endImageFilename &&
     !slot.lineFullFrame &&
     imageUrl
@@ -316,15 +362,15 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
   // Kept whole and not already close: wording that holds the framing, or LTX punches in
   // to her face (talking-clip-framing.ts).
   const framing =
-    speaking && !conversation && !partnerSays && !framed && imageUrl
+    speaking && !conversation && !partnerTwoShot && !framed && imageUrl
       ? await steps.framing(imageUrl)
-      : partnerSays
+      : partnerTwoShot
         ? 'wide'
         : 'close';
   // The still's pose: seated or lying (else its words) — only then the seated hold — and the
   // limbs it caught mid-action, which the clip relaxes instead of freezing.
   const stillBody =
-    speaking && !conversation && !partnerSays && imageUrl
+    speaking && !conversation && !partnerTwoShot && imageUrl
       ? await steps.stillBody(imageUrl, parentEntry?.prompt)
       : null;
   const seated =
@@ -334,8 +380,14 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
   // and H3 says it as heard there — one voice across the film (2026-11-16).
   // Directed as Cut directs its read lines (line-delivery.ts): the shot's moment turned into
   // a short delivery by the LLM — a line read with none came out flat (2026-11-16).
+  // Only for a speaker with a kept voice: with none the line is never read, and the delivery
+  // was the LLM's time for nothing (issue #281).
   const readDelivery =
-    speaking && !conversation && isH3Model(videoModel) && !slot.lineTone
+    speaking &&
+    !conversation &&
+    isH3Model(videoModel) &&
+    !slot.lineTone &&
+    castVoiceOf(voiceOf, lookup)
       ? (
           await steps
             .lineDeliveries(
@@ -363,6 +415,49 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
           speaker: (partnerSays ? partnerWho : manLead ? 'He' : 'She') === 'He' ? 'man' : 'woman',
           ...(slot.lineTone || readDelivery ? { delivery: slot.lineTone || readDelivery } : {}),
         })
+      : undefined;
+  // Not read (no kept voice, the voice engine off or failing): the clip goes ahead on the sample,
+  // and says so — the delivery written for the read never reaches the clip (issue #281). A tone
+  // set by hand still does, through the prompt's wording.
+  const voiceReadFile = typeof voiceRead === 'string' && voiceRead.trim() ? voiceRead : undefined;
+  // Not read, the delivery still reaches the clip (issue #281): a label after the line in an H3
+  // prompt in the kept voice (h3VoiceLinePrompt). Never over a read (it already carries the
+  // delivery, and Cut lays the read over the clip), nor for a sound line or a dubbed one.
+  const lineDelivery =
+    speaking &&
+    !conversation &&
+    isH3Model(videoModel) &&
+    !slot.lineTone &&
+    !voiceReadFile &&
+    !lineSounds(spokenLine) &&
+    !normalizeDubLanguage(slot.lineLanguage) &&
+    // Without H3's reference model the clip goes on the plain model, which never puts it in.
+    h3RefModelReady(await steps.nodeTypes().catch(() => null))
+      ? deliveryLabel(readDelivery)
+      : null;
+  const voiceMissed =
+    speaking && !conversation && isH3Model(videoModel) && !voiceReadFile
+      ? voiceReadNote({
+          // Whose kept voice it would have been, as voiceOf picks it: the partner's id on their
+          // line whenever one is set (an invented partner has no Cast name: "a kept voice"),
+          // else the lead's.
+          who: lookup(voiceOf || undefined)?.name ?? '',
+          why:
+            (voiceRead && typeof voiceRead === 'object' && voiceRead.notRead.trim()) ||
+            VOICE_READ_NOTHING,
+          // Sent as the label, it wasn't unused.
+          ...(readDelivery && !lineDelivery ? { delivery: readDelivery } : {}),
+        })
+      : undefined;
+  // A delivery is only ever taken by one speaker on MiniMax-H3 (the read, or the label above):
+  // an LTX-2.5 talking clip and two people talking never take one (issue #281).
+  const deliveryUnfit: DayAnimateResult['deliveryUnfit'] =
+    speaking && !slot.lineTone && !lineSounds(spokenLine)
+      ? isLtx25Model(videoModel)
+        ? 'ltx'
+        : conversation
+          ? 'conversation'
+          : undefined
       : undefined;
   // A reaction shot (no line): it reacts out loud without words — a laugh — on MiniMax-H3.
   const reactor = !speaking && isH3Model(videoModel) ? slotReactor(slot) : null;
@@ -393,8 +488,9 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
       framing !== 'close' &&
       !castVoiceSampleFor(voiceOf, lookup).videoVoiceSample,
   });
-  const talkingListener =
-    twoShot || partnerSays
+  const talkingListener = partnerAlone
+    ? { noun: 'the person they are talking to', inFrame: false }
+    : twoShot || partnerSays
       ? { noun: listenerNoun, inFrame: true }
       : sceneHasPartner
         ? { noun: 'the person they are talking to', inFrame: false }
@@ -503,15 +599,37 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
         .catch(() => undefined);
     }
   }
-  // A voice kept before voice clips were cut gets its clip now, once (MiniMax-H3 speaks in it).
+  // A voice kept before voice clips were cut gets its clip now, once (MiniMax-H3 speaks in it) —
+  // the speaker's: a partner's line made sure of the lead's, and the partner spoke over the 5 s
+  // sample, whose own words leak into clips (issue #114).
+  const ensured = new Map<string, unknown>();
+  const ensure = async (castId: string | null | undefined) => {
+    const id = castId?.trim();
+    if (!id) return;
+    ensured.set(id, await steps.ensureVoiceClip(id).catch(() => null));
+  };
   if (speaking && !conversation) {
-    await steps.ensureVoiceClip(shared.activeCharacterId).catch(() => null);
+    await ensure(voiceOf);
   }
   // Both people's, in a conversation on MiniMax-H3 (their clips' words, heard once).
   if (conversation && isH3Model(videoModel)) {
-    await steps.ensureVoiceClip(shared.activeCharacterId).catch(() => null);
+    await ensure(shared.activeCharacterId);
     if (toolSettings.partnerCharacterId?.trim()) {
-      await steps.ensureVoiceClip(toolSettings.partnerCharacterId).catch(() => null);
+      await ensure(toolSettings.partnerCharacterId);
+    }
+  }
+  // MiniMax-H3 speaks in the voice clip and is told its words: a clip that couldn't be cut, or
+  // whose words are unknown (Whisper #376), makes no talking clip — never the sample in its place,
+  // whose own words leak (the words-unknown rule; page and run alike, voice-words.ts).
+  if (speaking && isH3Model(videoModel)) {
+    for (const id of ensured.keys()) {
+      const told = ensured.get(id) as { notReady?: unknown } | null | undefined;
+      const reason =
+        (typeof told?.notReady === 'string' && told.notReady) ||
+        voiceClipProblem(castVoiceOf(id, lookup));
+      if (reason) {
+        throw new VoiceClipNotReadyError({ castId: id, who: lookup(id)?.name ?? '', reason });
+      }
     }
   }
   const promptId = await steps.sendComfyUi(prompt, {
@@ -561,7 +679,8 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
                   : {}
                 : {
                     ...castVoiceSampleFor(voiceOf, lookup),
-                    ...(voiceRead ? { videoVoiceRead: voiceRead } : {}),
+                    ...(voiceReadFile ? { videoVoiceRead: voiceReadFile } : {}),
+                    ...(lineDelivery ? { videoLineDelivery: lineDelivery } : {}),
                     ...(partnerSays ? { videoVoiceWho: partnerWho } : {}),
                   }),
               // Not cropped chest-up: render larger so the small face holds.
@@ -621,6 +740,10 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
     ...(typeof promptId === 'string' && promptId ? { promptId, clipLine: clipLineHash(slot) } : {}),
     ...(endImageFilename ? { endImageFilename } : {}),
     endPoseNote,
+    ...(voiceMissed && typeof promptId === 'string' && promptId
+      ? { voiceReadNote: voiceMissed }
+      : {}),
+    ...(deliveryUnfit && typeof promptId === 'string' && promptId ? { deliveryUnfit } : {}),
     ...(dialogue ? { dialogue } : {}),
     ...(options?.chain && promptId
       ? {

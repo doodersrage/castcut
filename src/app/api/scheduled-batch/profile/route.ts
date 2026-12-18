@@ -1,4 +1,5 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { refuseUnlessServerAdmin } from '@/lib/auth/server-admin-server';
 import {
   loadServerScheduledBatchStatus,
   saveServerScheduledBatchProfile,
@@ -20,7 +21,10 @@ export async function GET() {
   }
 }
 
+/** Saving the profile or the schedule changes what the server runs for everyone: admins only. */
 export async function POST(request: Request) {
+  const refused = refuseUnlessServerAdmin(request);
+  if (refused) return refused;
   try {
     const body = (await request.json().catch(() => ({}))) as Partial<ScheduledBatchProfile> & {
       enabled?: boolean;

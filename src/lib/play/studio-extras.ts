@@ -3,7 +3,11 @@
  * and the same apply guards as when studio-extras owned them, so the stored payload is unchanged.
  */
 
-import type { StudioExtrasPayload, StudioExtrasSection } from '../app/studio-extras';
+import {
+  collectFields,
+  type StudioExtrasPayload,
+  type StudioExtrasSection,
+} from '../app/studio-extras';
 import type { DayDressPlateEntry } from '../day/dress-plate-cache';
 import { loadDressPlates, replaceDressPlates } from '../day/dress-plate-store';
 import {
@@ -23,19 +27,22 @@ import type { PosePack } from '../day/pose-packs';
 import { loadAllDirections, replaceDirections } from '../director/store';
 import { loadDayTemplates, replaceDayTemplates } from '../day/day-templates';
 
+const PLAY_FIELDS = {
+  playMetrics: loadPlayMetrics,
+  playCampaignState: loadPlayCampaignState,
+  fittingSavedGarments: loadSavedFittingGarments,
+  dressPlates: loadDressPlates,
+  /** "My packs" — Day slot poses saved as a pose pack. */
+  myPosePacks: loadMyPosePacks,
+  /** The Director's saved directions (every Cast member). */
+  directorDirections: loadAllDirections,
+  /** Short's templates: on every device and the phone. */
+  dayTemplates: loadDayTemplates,
+};
+
 export const PLAY_STUDIO_EXTRAS_SECTION: StudioExtrasSection = {
-  collect: () => ({
-    playMetrics: loadPlayMetrics(),
-    playCampaignState: loadPlayCampaignState(),
-    fittingSavedGarments: loadSavedFittingGarments(),
-    dressPlates: loadDressPlates(),
-    /** "My packs" — Day slot poses saved as a pose pack. */
-    myPosePacks: loadMyPosePacks(),
-    /** The Director's saved directions (every Cast member). */
-    directorDirections: loadAllDirections(),
-    /** Short's templates: on every device and the phone. */
-    dayTemplates: loadDayTemplates(),
-  }),
+  collect: () => collectFields(PLAY_FIELDS),
+  fields: PLAY_FIELDS,
   apply: (payload: StudioExtrasPayload) => {
     const fittingSavedGarments = payload.fittingSavedGarments as SavedFittingGarment[] | undefined;
     if (fittingSavedGarments) {

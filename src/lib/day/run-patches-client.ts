@@ -134,6 +134,7 @@ export async function applyServerRunTakes(
           ...(take.model ? { model: take.model } : {}),
           ...(owner.characterId ? { characterId: owner.characterId } : {}),
           comfyUrl: take.comfyUrl ?? 'http://127.0.0.1:8188',
+          ...(take.queueNotes?.length ? { queueNotes: take.queueNotes } : {}),
         } as Parameters<typeof registerComfyGalleryJob>[0]);
         known.add(take.promptId);
         // The server run retries its own takes (an out-of-memory take once, the LLM unloaded:
@@ -242,6 +243,7 @@ export function serverClipGalleryJob(
     ...(parentGalleryEntryId ? { parentGalleryEntryId } : {}),
     ...(characterId ? { characterId } : {}),
     ...(take.queueParams ? { queueParams: take.queueParams } : {}),
+    ...(take.queueNotes?.length ? { queueNotes: [...take.queueNotes] } : {}),
     // Its adult mark from the server; what it inherits from its parent is added on filing.
     ...(take.adultCheck ? { adultCheck: { ...take.adultCheck, at: now } } : {}),
     comfyUrl: take.comfyUrl ?? 'http://127.0.0.1:8188',

@@ -19,6 +19,10 @@ import {
 import { normalizeComposeIdentityKind } from '@/lib/prompt/compose-identity-lock';
 import { sharedPatchFromGalleryHandoff } from '@/lib/gallery/handoff';
 import {
+  collabDraftSourceFromHandoff,
+  type CollabDraftSource,
+} from '@/lib/storage/collab-presence';
+import {
   isolateSubjectOnWhite,
   ISOLATE_QUEUE_BLOCKED_MESSAGE,
   normalizeIsolateSubject,
@@ -421,6 +425,7 @@ export function useComposeToolOrchestrationCore() {
     });
   }, [assignFigure, isolateSubject, isolating, slots]);
 
+  const [handoffSource, setHandoffSource] = useState<CollabDraftSource | null>(null);
   const applyGalleryHandoff = useCallback(
     (handoff: {
       prompt: string;
@@ -436,6 +441,8 @@ export function useComposeToolOrchestrationCore() {
       if (handoff.handoffMode === 'reedit' && handoff.prompt.trim()) {
         setInstruction(handoff.prompt.trim());
       }
+      // Named with collab drafts, so the server can check the picture (collab-draft-server.ts).
+      setHandoffSource(handoff.payload ? collabDraftSourceFromHandoff(handoff.payload) : null);
       if (handoff.handoffMode === 'reedit' && handoff.queueParams) {
         const rest = { ...handoff.queueParams };
         delete rest.width;
@@ -478,6 +485,7 @@ export function useComposeToolOrchestrationCore() {
 
   useGalleryHandoff('compose', applyGalleryHandoff);
   return {
+    handoffSource,
     autoIsolateAttemptedRef,
     cloudComposeModelId,
     extraFilledCount,

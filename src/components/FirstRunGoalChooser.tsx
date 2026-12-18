@@ -14,7 +14,7 @@ type FirstRunGoalChooserProps = {
 
 export default function FirstRunGoalChooser({
   title = 'What do you want to make?',
-  description = 'Four paths into the studio. Play stays the flagship film loop.',
+  description = 'Four paths into the studio. Film stays the flagship film loop.',
   persist = true,
 }: FirstRunGoalChooserProps) {
   return (

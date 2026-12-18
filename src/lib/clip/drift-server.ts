@@ -19,6 +19,7 @@ import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { readyFilmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { CLIP_DRIFT_PROMPT, CLIP_DRIFT_SYSTEM, parseClipDrift, type ClipDrift } from './drift';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
+import { endsWithPage } from '../server/page-child-server';
 
 /** The middle look: a clip pinned to end on its still can drift and snap back (10D). */
 const DRIFT_MIDDLE_SEC = 2.2;
@@ -47,6 +48,7 @@ function frameJpeg(ffmpeg: string, file: string, at: 'first' | 'middle' | 'last'
       ],
       { stdio: ['ignore', 'pipe', 'ignore'] }
     );
+    endsWithPage(child);
     const chunks: Buffer[] = [];
     child.stdout.on('data', chunk => chunks.push(chunk as Buffer));
     child.on('error', () => resolve(Buffer.alloc(0)));

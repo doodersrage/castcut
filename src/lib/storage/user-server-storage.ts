@@ -5,6 +5,7 @@ import {
   countNamespaceGallery,
   readNamespaceStorage,
   writeNamespaceStorage,
+  type NamespaceWriteResult,
 } from '../sqlite/namespace-storage';
 import { SYNC_STORAGE_NAMESPACES, type StorageNamespace } from './namespaces';
 
@@ -37,11 +38,11 @@ export function writeUserServerStorage<T>(
   userId: string,
   namespace: UserStorageNamespace,
   data: T
-): void {
+): NamespaceWriteResult {
   if (!isServerStorageEnabled()) {
     throw new Error('Server storage is disabled. Set PROMPT_DATA_DIR.');
   }
-  writeNamespaceStorage(namespace, data, userId);
+  return writeNamespaceStorage(namespace, data, userId);
 }
 
 export function countUserGalleryEntries(userId: string): number {

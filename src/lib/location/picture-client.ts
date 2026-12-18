@@ -1,3 +1,4 @@
+import { renderSeed } from '../comfyui/test-seed';
 import { waitForGalleryPromptIds } from '../best-of-n/vision-queue';
 import { uploadComfyInputImage } from '../comfyui/image-upload';
 import { galleryEntryPrimaryViewUrl } from '../gallery/comfyui-gallery';
@@ -48,7 +49,7 @@ export async function renderEmptyPlace(
     prompt: locationPicturePrompt(place),
     negativePrompt: LOCATION_PICTURE_NEGATIVE,
     model: LOCATION_PICTURE_MODEL,
-    workflowJson: JSON.stringify(locationPictureGraph(place, Math.floor(Math.random() * 2 ** 31))),
+    workflowJson: JSON.stringify(locationPictureGraph(place, renderSeed('empty-place'))),
   });
   if (!queued.ok || !queued.promptId) {
     throw new Error(queued.error ?? 'ComfyUI did not take the render — is it running?');

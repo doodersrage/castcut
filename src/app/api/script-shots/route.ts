@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { sceneForShotDraft, writeShotDraft } from '@/lib/day/script-shots-server';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -9,7 +10,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/script-shots');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as Record<string, unknown>;
     const scene = sceneForShotDraft(body.scene);
@@ -27,3 +28,6 @@ export async function POST(request: Request) {
     return apiError(message, /needs the LLM/i.test(message) ? 400 : 500);
   }
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

@@ -24,9 +24,9 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   Comfy → Auto-improve) for an automatic UltraReal/Klein soft-pass; the refine model must
   be installed/mapped like any other queue model.
   Diffusers video stays parked.
-- **A short is 2, 3, 4, 6 or 8 stills.** Longer shorts add a second slot inside a daypart
+- **A short is 2, 3, 4, 6 or 8 stills.** Longer shorts add a second moment inside a daypart
   ("Late morning", "Late night") with its own later-hours activities on every mood; themed
-  remixes script the four base slots only (late slots keep their own plan).
+  remixes script the four base moments only (late moments keep their own plan).
 - **Auto-review stills** judges face coherence, hands, outfit, and head-count from a single
   image with a vision LLM, and a weak vision model will miss subtle defects. Identity is
   **measured** only when ComfyUI has **ComfyUI_FaceAnalysis** (InsightFace): solo stills are
@@ -65,9 +65,37 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   subtitles, look, LUT or shot match. The cut says so when it finishes; install ffmpeg on the
   server (or set `FFMPEG_PATH`) for the full film.
 
+## What a run does differently from the page
+
+A run renders its takes on the server with the page's own settings, sent when the run
+starts (settings parity, 2026-12-13). A few things stay on the page:
+
+- **Kept seeds for a pose aren't reused.** The page sometimes reuses a seed you kept for a pose
+  layout. Choosing one moves a saved rotation in this browser's learned stats, and runs don't
+  change learned stats, so a run's take draws a new seed. The design kept for later, not built: the page
+  would choose the kept seed when the run starts and send it in the run's bundle. Nothing shows
+  it's needed yet, and it would change which seeds a run uses, so it waits for before/after
+  examples.
+- **Browser plugins' queue hooks don't run.** Runtime plugins (More tools → Plugins) can change a
+  take's prompt, negative, denoise or cfg, or stop it, when it is queued from the page. They don't
+  apply to runs. Server plugins (installed under the server's data folder) run their queue
+  hooks on both.
+- **No waiting, and no installing, before a take.** The page can hold a Max-quality take until
+  ComfyUI is idle; a run queues it straight away. The page's workflow check can install a missing
+  custom node; a run doesn't install anything. A take that needs a node ComfyUI doesn't have isn't
+  queued: the run pauses and says which node is missing ("…’s take wasn’t queued: Workflow node
+  type “…” is not installed in ComfyUI…"), in the run's status and in What it did.
+- **No moving the identity picture to another host.** When the ComfyUI holding the identity
+  picture is down, the page uploads it again to a live host in the pool and tries once more. A run
+  uses one ComfyUI (below): a picture that ComfyUI has lost is put back from the app's own copy,
+  and if it can't be, the take isn't queued and the run pauses, naming the picture, in the same
+  two places.
+- **One ComfyUI per run.** On the page, a take can go to any host in the ComfyUI pool (and the
+  preferred pool host). A run sends all its takes to the one ComfyUI it renders on.
+
 ## Generation engines
 
-- **A run keeps the local LLM loaded, and ComfyUI has less room for it.** While a Scene run
+- **A run keeps the local LLM loaded, and ComfyUI has less room for it.** While a run
   renders, a same-machine LLM (LM Studio) stays loaded between its checks instead of unloading
   after 10 s idle; when the last run ends, the model the run loaded is unloaded (one already
   loaded by hand or by another app when the run started is left alone). Measured on 24 GB (9 jobs × 3 tries,
@@ -79,7 +107,7 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   Only runs rendered on the server do this (every run starts there now); the hold is per server
   process, so a restart mid-run leaves the model to unload by itself after an hour idle.
 - **Diffusers is an optional stills sidecar — not the product bet.** txt2img/img2img
-  through Diffusers works for stills, but Play film (Short, Story clips, Cast video)
+  through Diffusers works for stills, but the film steps (Short, Story clips, Cast video)
   always routes through ComfyUI or a cloud engine. Further Diffusers parity beyond the
   documented stills surface is **parked**; hard non-goals (PuLID, FaceDetailer, Dynamic
   VRAM, Boogu/GGUF, video, etc.) stay on Comfy.
@@ -135,7 +163,7 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
 - **Topics, Audio, Mesh, Logo, and legacy Pet/Fantasy/Background pages are parked.**
   They remain reachable via ⌘K / direct URL / Character page switcher, but live under
   the sidebar **Extras** group (collapsed by default in Studio). The flagship product
-  surface is the Play film loop plus Generate / Edit / Video / Gallery.
+  surface is the Film loop plus Generate / Edit / Video / Gallery.
 
 ## Backup and data
 
@@ -180,10 +208,10 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
 
 ## Testing and platform
 
-- **The accessibility check covers the Play loop plus high-traffic tools, and only
+- **The accessibility check covers the Film loop plus high-traffic tools, and only
   two severities.** `npm run test:e2e:a11y` (`e2e/accessibility.spec.ts`) checks
-  Generate, Gallery, Compose, Inpaint, Workflow editor, Film, Look, Outfit, Short,
-  Story, Cast, and Mobile Studio routes for `critical`/`serious` axe-core
+  Generate, Gallery, Compose, Inpaint, Workflow editor, Film, Outfit, Short,
+  Story, Cast, and Phone view routes for `critical`/`serious` axe-core
   violations — it does ride along in CI (the catch-all `npm run test:e2e` step
   at the end of the `e2e` job scans all of `e2e/`), but not as its own named,
   isolated gate, and a clean run says nothing about `moderate`/`minor` findings,

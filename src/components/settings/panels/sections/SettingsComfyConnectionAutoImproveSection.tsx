@@ -218,6 +218,24 @@ export function SettingsComfyConnectionAutoImproveSection({
           Auto-open Refine when rated 1–2★
         </label>
       </CollapsibleSection>
+      <label className="mt-3 flex items-start gap-2 text-sm text-[var(--text-secondary)]">
+        <input
+          type="checkbox"
+          checked={settings.filmTakeRatingsTeach === true}
+          onChange={event => updateSettings({ filmTakeRatingsTeach: event.target.checked })}
+          className="mt-0.5 h-4 w-4 rounded border-[var(--border-default)] bg-[var(--bg-muted)] accent-[var(--accent)]"
+          data-testid="settings-film-take-ratings-teach"
+        />
+        <span>
+          Let ratings of film takes teach the prompt tools
+          <span className="block text-xs text-[var(--text-muted)]">
+            Off: rating a Shot&apos;s take in the Gallery sets its stars and starts none of the
+            steps above, and its words aren&apos;t scored, remembered or added to avoided tokens. A
+            Compare winner among takes is not rated 5★. The pose keeper stats still count a
+            take&apos;s 4–5★.
+          </span>
+        </span>
+      </label>
     </ToolSection>
   );
 }

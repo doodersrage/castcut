@@ -115,7 +115,7 @@ describe("runPromptRecipeSteps with stubbed fetch", () => {
     globalThis.fetch = originalFetch;
   });
 
-  function stubFetch(responses: Record<string, unknown>) {
+  function stubFetch(responses: Record<string, unknown>, statuses: Record<string, number> = {}) {
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
       calls.push({
         url: String(url),
@@ -123,14 +123,16 @@ describe("runPromptRecipeSteps with stubbed fetch", () => {
       });
       const body = responses[String(url)] ?? {};
       return new Response(JSON.stringify(body), {
-        status: 200,
+        status: statuses[String(url)] ?? 200,
         headers: { "content-type": "application/json" },
       });
     }) as typeof fetch;
   }
 
-  it("lint step logs 'Lint passed' when ok, 'Lint reported issues' otherwise, and never edits the prompt", async () => {
-    stubFetch({ "/api/lint": { ok: true } });
+  // /api/lint answers { issues, suggestions } (diagnostics.ts); it never had an `ok`, so every
+  // run read "Lint reported issues" before #134.
+  it("lint step says whether it found issues, and never edits the prompt", async () => {
+    stubFetch({ "/api/lint": { issues: [], suggestions: [] } });
     const resultOk = await runPromptRecipeSteps("hello", ["lint"], "qwen-image-2512");
     assert.deepEqual(resultOk, { prompt: "hello", log: ["Lint passed"] });
     assert.deepEqual(calls, [
@@ -138,12 +140,12 @@ describe("runPromptRecipeSteps with stubbed fetch", () => {
     ]);
 
     calls = [];
-    stubFetch({ "/api/lint": { ok: false } });
+    stubFetch({ "/api/lint": { issues: [{ code: "a" }, { code: "b" }], suggestions: [] } });
     const resultBad = await runPromptRecipeSteps("hello", ["lint"], "qwen-image-2512");
-    assert.deepEqual(resultBad, { prompt: "hello", log: ["Lint reported issues"] });
+    assert.deepEqual(resultBad, { prompt: "hello", log: ["Lint found 2 issues"] });
   });
 
-  it("fix step updates the prompt and logs only when a fixed prompt is returned", async () => {
+  it("fix step updates the prompt, and says so when there was nothing to change", async () => {
     stubFetch({ "/api/fix": { prompt: "fixed prompt" } });
     const resultFixed = await runPromptRecipeSteps("hello", ["fix"], "qwen-image-2512");
     assert.deepEqual(resultFixed, { prompt: "fixed prompt", log: ["Applied rule fixes"] });
@@ -151,7 +153,7 @@ describe("runPromptRecipeSteps with stubbed fetch", () => {
     calls = [];
     stubFetch({ "/api/fix": {} });
     const resultNoop = await runPromptRecipeSteps("hello", ["fix"], "qwen-image-2512");
-    assert.deepEqual(resultNoop, { prompt: "hello", log: [] });
+    assert.deepEqual(resultNoop, { prompt: "hello", log: ["Fix: nothing to change"] });
   });
 
   it("compact step updates the prompt and logs 'Compacted prompt' when a compacted prompt is returned", async () => {
@@ -162,7 +164,7 @@ describe("runPromptRecipeSteps with stubbed fetch", () => {
 
   it("threads the evolving prompt through each step's fetch body in sequence", async () => {
     stubFetch({
-      "/api/lint": { ok: true },
+      "/api/lint": { issues: [] },
       "/api/fix": { prompt: "step2-fixed" },
       "/api/compact": { prompt: "step3-compacted" },
     });
@@ -182,8 +184,42 @@ describe("runPromptRecipeSteps with stubbed fetch", () => {
     ]);
   });
 
+  it("a step the server refuses stops the recipe with its reason (no silent skip)", async () => {
+    stubFetch({ "/api/fix": { error: "Prompt is required." }, "/api/compact": { prompt: "x" } }, { "/api/fix": 400 });
+    await assert.rejects(
+      runPromptRecipeSteps("hello", ["fix", "compact"], "qwen-image-2512"),
+      /Fix failed: Prompt is required\./
+    );
+    assert.deepEqual(calls.map(call => call.url), ["/api/fix"]);
+  });
+
+  it("a lint reply it can't read is a failure, never a pass", async () => {
+    stubFetch({ "/api/lint": { ok: true } });
+    await assert.rejects(
+      runPromptRecipeSteps("hello", ["lint"], "qwen-image-2512"),
+      /Lint failed: unexpected reply/
+    );
+  });
+
   it("returns the original prompt with an empty log for an empty steps list", async () => {
     const result = await runPromptRecipeSteps("unchanged", [], "qwen-image-2512");
     assert.deepEqual(result, { prompt: "unchanged", log: [] });
+  });
+});
+
+// #134 option A: both recipe buttons run the steps in the page; neither calls the server route,
+// which has no queue step yet. The Settings button is run end to end in e2e/prompt-recipes.spec.ts.
+describe("recipe buttons run in the page (#134)", () => {
+  it("neither button posts to /api/recipes/run; both call runPromptRecipeSteps", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    for (const file of [
+      "src/components/ResultQuickActions.tsx",
+      "src/components/settings/PromptRecipesPanel.tsx",
+    ]) {
+      const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");
+      assert.doesNotMatch(source, /\/api\/recipes\/run/, `${file} still calls the server route`);
+      assert.match(source, /runPromptRecipeSteps\(/, `${file} runs the recipe in the page`);
+    }
   });
 });

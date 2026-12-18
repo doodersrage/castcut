@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { TextArea, TextInput } from '@/components/ui/Field';
@@ -86,7 +87,7 @@ export default function RoleplayBibleEditor({
           />
         </label>
         <label className="block space-y-1.5 text-sm sm:col-span-2">
-          <span className="type-caption text-[var(--text-muted)]">Look</span>
+          <span className="type-caption text-[var(--text-muted)]">{UI_LABELS.bibleLook}</span>
           <TextArea
             value={look}
             disabled={disabled}
@@ -151,7 +152,7 @@ export default function RoleplayBibleEditor({
           </Button>
         </div>
       </details>
-      {error ? <p className="text-xs text-[var(--danger-text)]">{error}</p> : null}
+      {error ? <p className="text-xs text-[var(--tint-danger-text)]">{error}</p> : null}
     </div>
   );
 }

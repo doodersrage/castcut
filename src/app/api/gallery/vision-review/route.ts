@@ -2,11 +2,12 @@ import { apiError, apiErrorFrom, apiJson, apiMethodNotAllowed } from '@/lib/api/
 import { reviewGalleryImage, VisionModelUnavailableError } from '@/lib/gallery/vision-review';
 import { parseLlmRequestOptions, type LlmRequestBody } from '@/lib/llm/request-options';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   let body: { imageDataUrl?: string; prompt?: string; optional?: boolean } & LlmRequestBody;
   try {
     body = (await request.json()) as typeof body;
@@ -36,3 +37,6 @@ export async function POST(request: Request) {
 export async function OPTIONS() {
   return apiMethodNotAllowed(['POST'], '/api/gallery/vision-review');
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

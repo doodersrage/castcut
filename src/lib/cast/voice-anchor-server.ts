@@ -14,6 +14,8 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { VOICE_SHIFT } from './voice-server';
+import { isRepeatedWordAnswer } from './voice-words';
+import { endsWithPage } from '../server/page-child-server';
 
 /** AAC bitrate of the clip (one encode, transparent at 256 kb/s). */
 const AUDIO_BITRATE = '256k';
@@ -23,6 +25,7 @@ const ANCHOR_FADE_SEC = 0.02;
 function run(bin: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    endsWithPage(child);
     let stderr = '';
     child.stderr.on('data', chunk => {
       stderr += String(chunk);
@@ -45,7 +48,10 @@ export type VoiceAnchor = { clip: string; words?: string };
  */
 export async function voiceAnchorWords(baseUrl: string, clip: string): Promise<string | undefined> {
   const words = await transcribeInComfy(baseUrl, clip);
-  return words === null ? undefined : words.trim();
+  // Whisper's broken answer (#376, one word over and over) is not what the clip says: unknown, so
+  // it's never kept and is asked again once Whisper works (voice-words.ts).
+  if (words === null || isRepeatedWordAnswer(words)) return undefined;
+  return words.trim();
 }
 
 /** The voice clip of `clip` (a local file) uploaded to ComfyUI; null when it barely speaks. */
@@ -63,6 +69,7 @@ export async function voiceAnchorClip(input: {
       ['-v', 'error', '-i', input.clip, '-vn', '-ac', '1', '-ar', String(rate), '-f', 's16le', '-'],
       { stdio: ['ignore', 'pipe', 'ignore'] }
     );
+    endsWithPage(child);
     const chunks: Buffer[] = [];
     child.stdout.on('data', chunk => chunks.push(chunk as Buffer));
     child.on('error', () => resolve(Buffer.alloc(0)));

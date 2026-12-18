@@ -6,6 +6,7 @@
 
 import { COMFYUI_SETTINGS_SECTIONS, type ComfyUiSettingsSectionId } from './comfyui-nav';
 import { SETTINGS_TABS, settingsTabHref, type SettingsTab } from './nav';
+import { UI_LABELS } from '../app/ui-labels';
 
 export type SettingsSearchEntry = {
   id: string;
@@ -160,7 +161,7 @@ const FIELD_ENTRIES: SettingsSearchEntry[] = [
   },
   {
     id: 'play-checks',
-    label: 'Play checks readiness',
+    label: `${UI_LABELS.checksSection} readiness`,
     subtitle: 'Overview · pose check, face check, still review, Cut titles',
     keywords: 'dwpose faceanalysis readiness checks node pack ffmpeg vision',
     tab: 'overview',
@@ -224,6 +225,7 @@ const TAB_KEYWORDS: Record<SettingsTab, string> = {
   automation: 'webhooks schedule batch timer avoided tokens words',
   advanced: 'recipes shootout usage storage sync compare',
   data: 'backup export import restore gallery storage reset',
+  storage: 'disk space size usage free full cache temp per film cast clear clean thumbnails',
   users: 'accounts groups access permissions admin quota audit',
 };
 

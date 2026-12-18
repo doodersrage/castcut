@@ -151,7 +151,7 @@ test('a Day card and a Story beat say when a reference picture was not what its 
             stillStatus: 'queued',
             promptId: 'p-story',
             referenceNote:
-              "Nora's face picture is a Cast plate (a whole body), not a face crop — check Cast → Nora. The face was cropped from the look's plate instead.",
+              "Nora's face picture is a plate (a whole body), not a face crop — check Cast → Nora. The face was cropped from the look's plate instead.",
           },
         ],
       },
@@ -173,5 +173,5 @@ test('a Day card and a Story beat say when a reference picture was not what its 
   await dismissBlockingOverlays(page);
   const beatNote = page.getByTestId('story-beat-reference-note').first();
   await expect(beatNote).toBeVisible({ timeout: 30_000 });
-  await expect(beatNote).toContainText("Nora's face picture is a Cast plate (a whole body), not a face crop");
+  await expect(beatNote).toContainText("Nora's face picture is a plate (a whole body), not a face crop");
 });

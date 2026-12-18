@@ -108,6 +108,7 @@ nav:
       - Server clips filed later: clip-backfill.md
       - Cut a film: guide-film.md
       - Film Director: guide-director.md
+      - Gallery: guide-gallery.md
       - Make an episode: guide-episode.md
       - Finishing tools: finishing-tools.md
       - On your phone: phone.md
@@ -115,8 +116,9 @@ nav:
       - Troubleshooting: troubleshooting.md
       - Limitations: limitations.md
       - Quick reference: quick-reference.md
+      - Glossary: glossary.md
   - Reference:
-      - Play in depth: play-guide.md
+      - Film in depth: play-guide.md
       - Features in depth: features.md
       - Operator guide: operator.md
       - Configuration: configuration.md
@@ -131,6 +133,7 @@ nav:
       - Pose reference credits: pose-reference-credits.md
   - Contributors:
       - Architecture: architecture.md
+      - Clickable controls: ui-clickables.md
       - Moving work off the page: off-the-page.md
       - Releases: releasing.md
       - Plugin iframe host: plugin-iframe-host.md

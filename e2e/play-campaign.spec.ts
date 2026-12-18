@@ -1,10 +1,16 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { putAppKv, replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { closeDaySheets, openDayAdvanced, openDaySetup, openDaySlotSheet } from './helpers/day';
+import {
+  closeDaySheets,
+  openDayAdvanced,
+  openDaySetup,
+  openDaySlotSheet,
+  openShortSetup,
+} from './helpers/day';
 import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { closeOutfitSheets, openOutfitAdvanced, openOutfitClothing } from './helpers/outfit';
-import { closeStorySheets, openStoryBeatSheet } from './helpers/story';
+import { closeStorySheets, openStoryBeatSheet, openStoryOptions } from './helpers/story';
 import {
   ensureFilmWorkspace,
   seedGalleryFixture,
@@ -13,7 +19,7 @@ import {
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
-import { apiGet } from './helpers/read-retry';
+import { apiGet, routeFetchRead } from './helpers/read-retry';
 
 function seedFirstFilmDone(page: Page) {
   return page.addInitScript(() => {
@@ -843,7 +849,7 @@ test('day planner happy path chrome loads', async ({ page }) => {
   await closeDaySheets(page);
   await expect(page.getByTestId('day-reel')).toBeVisible();
   await expect(
-    page.getByTestId('day-reel').getByRole('link', { name: /Cut film/i })
+    page.getByTestId('day-reel').getByRole('link', { name: /Open Cut/i })
   ).toBeVisible();
 });
 
@@ -930,6 +936,20 @@ test('day mid-flow: one Cut, folded cut options, honest render status', async ({
   await closeDaySheets(page);
 });
 
+/** The tray's notice box overlaps neither the open slot sheet's footer nor its close button. */
+async function expectNoticeClearOfSheet(page: Page) {
+  const box = (await page.getByTestId('system-tray').locator('.ui-tray-notice').first().boundingBox())!;
+  for (const id of ['day-slot-sheet-footer', 'day-slot-sheet-close']) {
+    const other = (await page.getByTestId(id).boundingBox())!;
+    const overlaps =
+      box.x < other.x + other.width &&
+      other.x < box.x + box.width &&
+      box.y < other.y + other.height &&
+      other.y < box.y + box.height;
+    expect(overlaps, `the notice covers ${id}`).toBe(false);
+  }
+}
+
 test("day end pose: pick another still as the clip's last frame, warn on framing, clear", async ({
   page,
 }) => {
@@ -999,11 +1019,55 @@ test("day end pose: pick another still as the clip's last frame, warn on framing
   await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
   await expect(endPose).toContainText(/different camera framing makes the clip cut/);
   // Re-pose needs words before it can queue.
-  await expect(endPose.getByTestId('day-end-pose-repose')).toBeDisabled();
+  await expect(endPose.getByTestId('day-end-pose-repose')).toHaveAttribute('aria-disabled', 'true');
   await endPose.getByTestId('day-end-pose-words').fill('arms raised');
-  await expect(endPose.getByTestId('day-end-pose-repose')).toBeEnabled();
+  await expect(endPose.getByTestId('day-end-pose-repose')).not.toHaveAttribute('aria-disabled');
   await endPose.getByTestId('day-end-pose-clear').click();
   await expect(endPose.getByTestId('day-end-pose-preview')).toHaveCount(0);
+  // Clear can be put back (the delete rule): its notice's Undo, clicked with the slot sheet still
+  // open (the tray sits above sheets), links the end pose again and the sheet stays open.
+  const tray = page.getByTestId('system-tray');
+  const notice = tray.getByText('Cleared the end pose');
+  await expect(notice).toBeVisible();
+  // While the sheet is open the notice keeps off its footer and its close button.
+  await expectNoticeClearOfSheet(page);
+  await tray.getByRole('button', { name: 'Undo' }).click();
+  await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
+  await expect(page.getByTestId('day-slot-sheet')).toBeVisible();
+  // Undo by its keys too (Alt+Shift+Z, from anywhere on the page).
+  await endPose.getByTestId('day-end-pose-clear').click();
+  await expect(endPose.getByTestId('day-end-pose-preview')).toHaveCount(0);
+  await page.keyboard.press('Alt+Shift+Z');
+  await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
+  // The command palette opens above the tray: at the notice's place, the palette is on top.
+  await endPose.getByTestId('day-end-pose-clear').click();
+  await expect(notice).toBeVisible();
+  const palette = page.getByRole('dialog', { name: /Command palette/i });
+  await expect
+    .poll(
+      async () => {
+        if (await palette.isVisible().catch(() => false)) return true;
+        await page.keyboard.press('Control+K');
+        return palette.isVisible().catch(() => false);
+      },
+      { timeout: 20_000, intervals: [200, 400, 800] }
+    )
+    .toBeTruthy();
+  const at = (await notice.boundingBox())!;
+  const onTop = await page.evaluate(
+    ([x, y]) => Boolean(document.elementFromPoint(x!, y!)?.closest('.ui-command-overlay')),
+    [at.x + at.width / 2, at.y + at.height / 2]
+  );
+  expect(onTop).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
+  // On a phone the sheet comes up from the bottom; the notice goes to the top, clear of it.
+  await page.keyboard.press('Alt+Shift+Z');
+  await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await endPose.getByTestId('day-end-pose-clear').click();
+  await expect(notice).toBeVisible();
+  await expectNoticeClearOfSheet(page);
 });
 
 async function seedStoryMidFlow(
@@ -1156,6 +1220,8 @@ test('story mid-flow: Roll leads, settings fold, no default Part', async ({ page
   const picker = page.getByTestId('story-beat-picker');
   await expect(picker).toBeVisible({ timeout: 30_000 });
   await expect(picker.getByTestId('story-roll-scenes')).toBeVisible();
+  // Set-and-forget settings are behind Story options (the pinned panel stays slim).
+  await openStoryOptions(page);
   const settings = picker.getByTestId('story-settings');
   await expect(settings).toContainText(/Story settings · .* · any setting/);
   await expect(settings).not.toHaveAttribute('open', '');
@@ -1174,12 +1240,14 @@ test('story mid-flow: start the story over after changing its settings', async (
   const picker = page.getByTestId('story-beat-picker');
   await expect(picker).toBeVisible({ timeout: 30_000 });
   // The settings say when they take effect, and offer the way back to scene one.
+  await openStoryOptions(page);
   await picker.getByTestId('story-settings').locator('summary').click();
   await expect(picker.getByTestId('story-settings-midway')).toContainText(
     'Changes apply from the next scene'
   );
   // The question is asked in the page (no browser dialog): what goes, what stays, two ways on.
   const dialog = page.getByTestId('story-start-over-dialog');
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('This clears 2 scenes from the reel');
@@ -1189,10 +1257,13 @@ test('story mid-flow: start the story over after changing its settings', async (
   // Cancel keeps the story.
   await dialog.getByTestId('story-start-over-cancel').click();
   await expect(dialog).toHaveCount(0);
+  // The menu closed for the question; the story and its Start over are still there.
+  await openStoryOptions(page);
   await expect(picker.getByTestId('story-start-over')).toBeVisible();
   // Visible ones only: the title is also in the folded Cut options shot list.
   await expect(page.getByText('The letter').filter({ visible: true }).first()).toBeVisible();
   // Keep the bible: the scenes go, the character stays.
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await dialog.getByTestId('story-start-over-keep').click();
   await expect(dialog).toHaveCount(0);
@@ -1237,6 +1308,7 @@ test('story mid-flow: start over with a new bible for the same Cast lead', async
   const picker = page.getByTestId('story-beat-picker');
   await expect(picker).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('The letter').filter({ visible: true }).first()).toBeVisible();
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await page
     .getByTestId('story-start-over-dialog')
@@ -1456,8 +1528,16 @@ test('story: the hand after a played scene says its built-in cards', async ({ pa
     { id: 'n3', title: 'The bench', blurb: 'She lies on a park bench.' },
     { id: 'n4', title: 'The wave', blurb: 'She waves at the ferry from the pier.' },
   ];
+  // The writer answers the story-facts request too, as a working LLM does (Story item 5), so the
+  // hand's note is the built-in-cards line alone.
+  const factsText = 'Who: Mara, alone. Where: the harbour town. Open question: will she make the ferry?';
+  let scenesFacts: unknown;
   await page.route('**/api/roleplay', async route => {
-    const body = route.request().postDataJSON() as { action?: string; situation?: { blurb?: string } };
+    const body = route.request().postDataJSON() as {
+      action?: string;
+      situation?: { blurb?: string };
+      storyFacts?: unknown;
+    };
     if (body.action === 'prompt') {
       await route.fulfill({
         status: 200,
@@ -1466,6 +1546,15 @@ test('story: the hand after a played scene says its built-in cards', async ({ pa
       });
       return;
     }
+    if (body.action === 'facts') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ facts: factsText }),
+      });
+      return;
+    }
+    if (body.action === 'scenes') scenesFacts = body.storyFacts;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -1488,6 +1577,8 @@ test('story: the hand after a played scene says its built-in cards', async ({ pa
   await expect(picker.getByTestId('story-roll-fallback')).toHaveText(
     'Built-in cards: 2 of 4, not the LLM’s — it wrote fewer than four cards.'
   );
+  // The hand after the pick was written with the facts just written.
+  expect(scenesFacts).toBe(factsText);
 });
 
 test('outfit pose from a photo: reads the pose and selects it', async ({ page }) => {
@@ -1647,6 +1738,7 @@ test('phone story: start over — keep the bible, or a new bible for the same le
 
   // Asked in the page, as on desk; Cancel keeps the story.
   const dialog = page.getByTestId('story-start-over-dialog');
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('This clears 2 scenes from the reel');
@@ -1655,6 +1747,7 @@ test('phone story: start over — keep the bible, or a new bible for the same le
   await expect(page.getByText('The letter').filter({ visible: true }).first()).toBeVisible();
 
   // A new bible: written for the same lead, and the story opens again from it.
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await dialog.getByTestId('story-start-over-new-bible').click();
   await expect.poll(() => bioRequest?.characterName).toBe('Story Mid');
@@ -1662,11 +1755,14 @@ test('phone story: start over — keep the bible, or a new bible for the same le
   await expect(page.getByText('The letter')).toHaveCount(0);
 
   // Keep the bible: the scenes go, the bible stays.
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await dialog.getByTestId('story-start-over-keep').click();
   await expect(dialog).toHaveCount(0);
   await expect(picker.getByTestId('story-start-over')).toHaveCount(0);
   await expect(page.getByTestId('roleplay-story-empty')).toBeVisible();
+  // Story's choices are scenes on screen (docs/glossary.md; it said "Pick a beat below").
+  await expect(page.getByTestId('roleplay-story-empty')).toContainText('Pick a scene below');
   await expect(page.getByText('Continuing as Story Mid')).toBeVisible();
 });
 
@@ -2232,6 +2328,16 @@ test('day pose pack poses every slot, fills only empty beats, saves and clears',
   await expect(
     page.getByTestId('day-pose-pack-select').locator('optgroup[label="My packs"] option')
   ).toHaveText(['Gym day']);
+  // Remove pack deletes a saved pack for good, so it asks first, naming the pack (the delete
+  // rule); Cancel keeps it.
+  await page.getByTestId('day-pose-pack-remove').click();
+  const removeQuestion = page.getByTestId('day-pose-pack-remove-confirm');
+  await expect(removeQuestion).toContainText('Delete the pose pack “Gym day” from My packs?');
+  await removeQuestion.getByTestId('confirm-dialog-cancel').click();
+  await expect(removeQuestion).toBeHidden();
+  await expect(
+    page.getByTestId('day-pose-pack-select').locator('optgroup[label="My packs"] option')
+  ).toHaveText(['Gym day']);
   // Clear: every slot back to the beat; the pack's beats go, the typed one stays.
   await page.getByTestId('day-pose-pack-clear').click();
   await expect(picker).toHaveAttribute('data-active-pack', '');
@@ -2456,6 +2562,7 @@ test('day cut: face marks, what the cut leaves out, shape, clip trim, and a miss
   await gotoStable(page, '/day?character=e2e-day-deliver');
   await dismissBlockingOverlays(page);
   // What the Day holds the same, and how long the batch buttons would take.
+  await openShortSetup(page);
   await expect(page.getByTestId('day-continuity-face')).toContainText('Face · no plate');
   await expect(page.getByTestId('day-continuity-face')).toHaveAttribute('data-held', 'false');
   await expect(page.getByTestId('day-continuity-place')).toBeVisible();
@@ -2711,8 +2818,8 @@ test('mobile desk bridge links to Film on desk', async ({ page }) => {
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('mobile-desk-bridge')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('mobile-desk-play')).toHaveAttribute('href', /\/play/);
-  // The tabs appear once the session's features have loaded (the desk's four: Film, Day,
-  // Outfit, Story; Look sits under More).
+  // The tabs appear once the session's features have loaded. At this width (from 640 px) the bar
+  // is the desk's steps, Outfit among them; on a phone Outfit is under More (phone-nav.spec.ts).
   await expect(page.getByTestId('mobile-tab-fitting')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('mobile-tab-day')).toBeVisible();
   await expect(page.getByTestId('mobile-tab-film')).toBeVisible();
@@ -2745,8 +2852,6 @@ test('mobile Story reaches phone Day/Outfit and the desk view', async ({ page })
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('mobile-play')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('mobile-play-cut')).toBeVisible();
-  // Nothing cut yet: no greyed Save to Cast.
-  await expect(page.getByTestId('roleplay-save-film-cast')).toHaveCount(0);
   await expect(page.getByTestId('mobile-continue-day')).toHaveCount(0);
   await expect(page.getByTestId('mobile-desk-play')).toBeVisible();
 });
@@ -2892,7 +2997,7 @@ test('day cut film chrome and save-to-cast testids are wired', async ({ page }) 
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('day-reel')).toBeVisible({ timeout: 30_000 });
   await expect(
-    page.getByTestId('day-reel').getByRole('link', { name: /Cut film/i })
+    page.getByTestId('day-reel').getByRole('link', { name: /Open Cut/i })
   ).toBeAttached();
 });
 
@@ -3141,7 +3246,7 @@ test('a Cast whose look was made up offers Describe from photo', async ({ page }
   });
   await gotoStable(page, '/characters/e2e-made-up');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('cast-bible-look-made-up')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('cast-bible-describe-photo')).toBeVisible();
   // Appearance: the made-up body is replaced by the picked traits only; the bible stays.
@@ -3156,6 +3261,66 @@ test('a Cast whose look was made up offers Describe from photo', async ({ page }
   );
   await expect(page.getByTestId('cast-appearance-made-up')).toHaveCount(0);
   await expect(page.getByTestId('cast-bible-preview')).toContainText('Indigenous woman');
+});
+
+test('Appearance clears a description no trait made (an old bible copy); the bible stays', async ({
+  page,
+}) => {
+  const copied = 'a red velvet coat and a feathered hat';
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: 'e2e-lone-description' },
+      characters: {
+        version: 1,
+        characters: [
+          {
+            id: 'e2e-lone-description',
+            name: 'Lone',
+            version: 1,
+            updatedAt: Date.now(),
+            descriptor: copied,
+            bio: { name: 'Lone', look: 'a grey wool coat', personality: 'calm' },
+            ipAdapter: { imageFilename: 'e2e-face.png', imageUrl: '/icon.svg' },
+          },
+          {
+            id: 'e2e-lone-no-picture',
+            name: 'Unpictured',
+            version: 1,
+            updatedAt: Date.now(),
+            descriptor: copied,
+          },
+        ],
+        removedIds: [],
+      },
+    },
+    { once: true }
+  );
+  await gotoStable(page, '/characters/e2e-lone-description');
+  await dismissBlockingOverlays(page);
+  await page.getByRole('tab', { name: 'Character bible' }).click();
+  await expect(page.getByTestId('cast-appearance-description')).toContainText(copied, {
+    timeout: 30_000,
+  });
+  await page.getByTestId('cast-appearance-clear-description').click();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(page.getByTestId('cast-appearance-description')).toContainText('No description');
+  await expect(page.getByTestId('cast-appearance-clear-description')).toHaveCount(0);
+  await expect(page.getByTestId('cast-bible-preview')).toContainText('grey wool coat');
+  await page.reload();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
+  await expect(page.getByTestId('cast-appearance-description')).toContainText('No description', {
+    timeout: 30_000,
+  });
+  // No picture: nothing would show the person, so no Clear — Save appearance replaces it instead.
+  await gotoStable(page, '/characters/e2e-lone-no-picture');
+  await dismissBlockingOverlays(page);
+  await page.getByRole('tab', { name: 'Character bible' }).click();
+  await expect(page.getByTestId('cast-appearance-description')).toContainText(copied, {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('cast-appearance-clear-description')).toHaveCount(0);
+  await expect(page.getByTestId('cast-appearance-save')).toBeEnabled();
 });
 
 test('Appearance locks who the Cast is after the first plate; Start over unlocks it', async ({ page }) => {
@@ -3182,7 +3347,7 @@ test('Appearance locks who the Cast is after the first plate; Start over unlocks
   });
   await gotoStable(page, '/characters/e2e-locked');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('cast-appearance-identity-locked')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('cast-trait-eyeColor')).toBeDisabled();
   await expect(page.getByTestId('cast-trait-ageBand')).toBeDisabled();
@@ -3274,7 +3439,7 @@ test('a Cast with a bible and a picture offers Picture this bible', async ({ pag
   });
   await gotoStable(page, '/characters/e2e-bible-picture');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('character-bible-picture')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('character-bible-picture-hint')).toHaveCount(0);
   // The last picture shows again on a revisit.
@@ -3636,7 +3801,7 @@ test('a best-of-two pair shows the kept take and can switch to the other one', a
 /** Report Intimate as switched on (PROMPT_NSFW_GENERATOR_ENABLED) in the health answer. */
 async function reportIntimateOn(page: Page) {
   await page.route('**/api/health', async route => {
-    const response = await route.fetch().catch(() => null);
+    const response = await routeFetchRead(route).catch(() => null);
     const body = (response ? await response.json().catch(() => ({})) : {}) as Record<
       string,
       unknown
@@ -3792,7 +3957,8 @@ test('two takes: a pick, and a swap, made after the board became a short stay', 
   await openTwoTakesDay(page);
   const pair = page.getByTestId('day-two-takes-morning');
   await expect(pair).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
-  await expect(page.locator('a[href*="script=script-"]').first()).toBeAttached({ timeout: 30_000 });
+  // The board is a short: the Short row's title names its script (its links are in Short options).
+  await expect(page.getByTestId('day-short-sync').first()).toBeVisible({ timeout: 30_000 });
 
   await pair.getByTestId('day-two-takes-morning-keep-second').click();
   await expect(pair).toHaveCount(0);
@@ -4014,7 +4180,10 @@ test('roleplay cut film with mocked MediaRecorder shows Cast deep-links', async 
   await gotoStable(page, '/story?character=e2e-rp-cut');
   await dismissBlockingOverlays(page);
   // Story hands off to Cut (its own step), with the Story's shots picked.
-  await page.getByTestId('story-open-cut').first().click();
+  const openCut = page.getByTestId('story-open-cut').first();
+  await expect(openCut).toHaveText('Open Cut →');
+  await expect(openCut).toHaveAttribute('href', '/cut?from=story');
+  await openCut.click();
   await expect(page).toHaveURL(/\/cut\?from=story/, { timeout: 30_000 });
   await dismissBlockingOverlays(page);
   const cutBtn = page.getByTestId('cut-film').first();
@@ -4026,6 +4195,11 @@ test('roleplay cut film with mocked MediaRecorder shows Cast deep-links', async 
   if ((await watch.count()) > 0) {
     await expect(watch).toHaveAttribute('href', /media=films/);
   }
+  // Back on Story: no first-cut card of its own (cutting is Cut's); Open Cut → is still there.
+  await page.getByTestId('cut-continue-the-story').click();
+  await expect(page).toHaveURL(/\/story/, { timeout: 30_000 });
+  await expect(page.getByTestId('story-open-cut').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('story-first-cut-celebrate')).toHaveCount(0);
 });
 
 test('mobile play cut film with mocked MediaRecorder shows Cast deep-links', async ({ page }) => {
@@ -4078,7 +4252,10 @@ test('mobile play cut film with mocked MediaRecorder shows Cast deep-links', asy
   await gotoStable(page, '/m/story');
   await dismissBlockingOverlays(page);
   // Story hands off to Cut (its own step), with the Story's shots picked.
-  await page.getByTestId('mobile-play-cut').first().click();
+  const openCut = page.getByTestId('mobile-play-cut').first();
+  await expect(openCut).toHaveText('Open Cut →');
+  await expect(openCut).toHaveAttribute('href', '/m/cut?from=story');
+  await openCut.click();
   await expect(page).toHaveURL(/\/m\/cut\?from=story/, { timeout: 30_000 });
   await dismissBlockingOverlays(page);
   const cutBtn = page.getByTestId('cut-film').first();
@@ -4090,6 +4267,11 @@ test('mobile play cut film with mocked MediaRecorder shows Cast deep-links', asy
   if ((await watch.count()) > 0) {
     await expect(watch).toHaveAttribute('href', /media=films|derivedKind=film/);
   }
+  // Back on Story: no first-cut card of its own (cutting is Cut's); Open Cut → is still there.
+  await page.getByTestId('cut-continue-the-story').click();
+  await expect(page).toHaveURL(/\/m\/story/, { timeout: 30_000 });
+  await expect(page.getByTestId('mobile-play-cut').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('story-first-cut-celebrate')).toHaveCount(0);
 });
 
 test('play campaign shows complete state after durable completedAt', async ({ page }) => {
@@ -4162,8 +4344,10 @@ test('cast home: tabs, plate empty state, no server/client title swap', async ({
   await expect(empty.getByText('Add plate')).toBeVisible();
   await expect(page.getByTestId('character-film-studio')).toHaveCount(0);
 
-  await page.getByRole('tab', { name: 'Bible' }).click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('bible-paste')).not.toHaveAttribute('open', '');
+  // The bible's field for how someone looks (docs/glossary.md: "look" is a Cast's look; it said Look).
+  await expect(page.getByText('How they look', { exact: true })).toBeVisible();
 
   await page.getByRole('tab', { name: /Film & media/i }).click();
   await expect(page.getByTestId('character-film-studio')).toBeVisible();
@@ -4378,6 +4562,8 @@ test('mobile More menu is drawn and its links can be tapped', async ({ page }) =
   await page.getByTestId('mobile-tab-more').click({ timeout: 30_000 });
   const menu = page.getByTestId('mobile-more-menu');
   await expect(menu).toBeVisible();
+  // Named as on the desk (Film item 1): the page is Film Director; Move director is the pose tool.
+  await expect(menu.getByTestId('mobile-tab-director')).toHaveText('Film Director');
   // toBeVisible passes for a clipped element (the menu was once cut off by the scrolling tab
   // list) — the top-most element at its centre must be inside the menu.
   const hit = await menu.evaluate(el => {
@@ -4818,6 +5004,7 @@ test('Day: one look and clothing for every slot, and slots that differ go back i
   });
   await gotoStable(page, '/day?character=e2e-day-scope');
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   // What the whole Day wears reads without opening anything: look, kit, shoes, and pictures.
   const summary = page.getByTestId('day-outfit-row-summary');
   await expect(summary).toContainText('Studio', { timeout: 30_000 });
@@ -4896,6 +5083,7 @@ test('Outfit hands a new outfit to Day: stale slot kits go, hand-picked slots st
   await page.getByRole('link', { name: 'Short', exact: true }).first().click();
   await page.waitForURL(/\/day/);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const notice = page.getByTestId('day-outfit-handoff-notice');
   await expect(notice).toContainText('2 moments keep their own outfit', { timeout: 30_000 });
   await expect(page.getByTestId('day-outfit-row-summary')).toContainText('barefoot');
@@ -5358,19 +5546,20 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
   await dismissBlockingOverlays(page);
 
   // Rating (2026-11-12, once the Mood list): Adult is the one adult choice, no Raunchy entry.
-  await expect(page.getByTestId('day-rating-adult')).toHaveAttribute('aria-pressed', 'true', {
+  await expect(page.getByTestId('day-rating-adult')).toHaveAttribute('aria-checked', 'true', {
     timeout: 30_000,
   });
   await expect(page.getByTestId('day-rating-adult')).toHaveCount(1);
   await expect(page.getByTestId('day-mood-raunchy')).toHaveCount(0);
+  await openShortSetup(page);
   const playful = page.getByTestId('day-intimate-playful');
-  await expect(playful).toHaveAttribute('aria-pressed', 'true');
+  await expect(playful).toHaveAttribute('aria-checked', 'true');
   await expect(playful).toHaveAttribute('title', /wardrobe fails & slapstick/);
   await expect(page.getByTestId('day-mood-hint').first()).toContainText('Intimate · Playful duo');
 
   // Off: plain Intimate, saved as Intimate + Playful off (the old 'raunchy' is gone).
   await playful.click();
-  await expect(playful).toHaveAttribute('aria-pressed', 'false');
+  await expect(playful).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByTestId('day-mood-hint').first()).toContainText(
     'Intimate duo — every still is a partner scene.'
   );
@@ -5398,18 +5587,18 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
 
   // On again, then away and back: Playful is only shown on Intimate, and is remembered.
   await page.getByTestId('day-intimate-playful').click();
-  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-checked', 'true');
   await expect.poll(storedDay, { timeout: 15_000 }).toEqual({ dayMood: 'intimate', intimatePlayful: true });
   await page.getByTestId('day-rating-general').click();
   await expect(page.getByTestId('day-intimate-playful')).toHaveCount(0);
   await page.getByTestId('day-rating-adult').click();
-  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-checked', 'true');
 
   // Phone: the same toggle beside People.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTestId('day-intimate-playful').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('day-intimate-playful').first()).toHaveAttribute(
-    'aria-pressed',
+    'aria-checked',
     'true'
   );
 });
@@ -5449,4 +5638,148 @@ test('outfit kits: a Gore-Tex silk slip is hidden, unless you starred it', async
   await expect(browser.getByRole('button', { name: /gore-tex bias-cut silk slip/i })).toBeVisible({
     timeout: 30_000,
   });
+});
+
+/** Each dock item's box and whether its label fits inside it (dock-cols.ts). */
+async function measureDockRow(page: Page, nav: ReturnType<Page['getByRole']>) {
+  return nav.evaluate(el =>
+    [...el.querySelectorAll(':scope ul > li')]
+      .filter(li => (li as HTMLElement).offsetParent !== null)
+      .map(li => {
+        const box = li.getBoundingClientRect();
+        const target = li.querySelector('a, button') as HTMLElement;
+        const label = target.querySelector('span') as HTMLElement;
+        const t = target.getBoundingClientRect();
+        const l = label.getBoundingClientRect();
+        return {
+          label: label.textContent ?? '',
+          top: Math.round(box.top),
+          width: t.width,
+          height: t.height,
+          labelFits:
+            l.left >= t.left - 0.5 && l.right <= t.right + 0.5 && label.scrollWidth <= t.width,
+        };
+      })
+  );
+}
+
+test('Film dock keeps every tab on one row once Story unlocks: 360 px, sm and lg', async ({
+  page,
+}) => {
+  await ensureFilmWorkspace(page);
+  await seedFirstFilmDone(page);
+  const tabs = ['Film', 'Short', 'Outfit', 'Story', 'Script', 'Shot', 'Cut'];
+
+  // A phone: five tabs and More, six across (owner's choice 2026-12-11: Outfit, Story and
+  // Script are under More there).
+  await page.setViewportSize({ width: 360, height: 780 });
+  await gotoStable(page, '/play');
+  await dismissBlockingOverlays(page);
+  const dock = page.getByRole('navigation', { name: 'Film', exact: true });
+  await expect(dock.getByRole('link', { name: 'Gallery', exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  const phone = await measureDockRow(page, dock);
+  console.log('[dock 360]', JSON.stringify(phone));
+  expect(phone.map(item => item.label)).toEqual(['Film', 'Short', 'Shot', 'Cut', 'Gallery', 'More']);
+  for (const step of ['Outfit', 'Story', 'Script']) {
+    await expect(dock.getByRole('link', { name: step, exact: true })).toBeHidden();
+  }
+  // They are in the header's More menu on a phone.
+  await dock.getByRole('button', { name: 'More' }).click();
+  const moreMenu = page.getByTestId('play-kiosk-more-menu');
+  for (const step of ['Outfit', 'Story', 'Script']) {
+    await expect(moreMenu.getByRole('link', { name: step, exact: true })).toBeVisible();
+  }
+  await page.keyboard.press('Escape');
+  await expect(moreMenu).toBeHidden();
+  expect(new Set(phone.map(item => item.top)).size).toBe(1);
+  for (const item of phone) {
+    expect(item.labelFits, `${item.label} fits`).toBe(true);
+    expect(item.height, `${item.label} height`).toBeGreaterThanOrEqual(44);
+    expect(item.width, `${item.label} width`).toBeGreaterThanOrEqual(44);
+  }
+
+  // No gap on a phone: the open tab still stands out from its neighbour, and a keyboard focus
+  // ring sits above the tabs beside it (z-index) and inside the screen at the edge.
+  const film = dock.getByRole('link', { name: 'Film', exact: true });
+  const short = dock.getByRole('link', { name: 'Short', exact: true });
+  await expect(film).toHaveAttribute('data-active', 'true');
+  const fill = (el: Element) => getComputedStyle(el).backgroundColor;
+  expect(await film.evaluate(fill)).not.toBe(await short.evaluate(fill));
+  const ring = (el: Element) => {
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    return {
+      visible: el.matches(':focus-visible'),
+      zIndex: style.zIndex,
+      left: box.left,
+      right: box.right,
+    };
+  };
+  // The ring is the app's own focus ring (globals.css `a:focus-visible`, a 3 px accent shadow,
+  // which wins over the tab's Tailwind ring). It fades in (`transition`): finish the fade, then
+  // read the shadow's spread and colour.
+  const drawnRing = (el: Element) => {
+    for (const animation of el.getAnimations()) animation.finish();
+    const shadow = getComputedStyle(el).boxShadow;
+    const match = /rgba?\(([^)]*)\) 0px 0px 0px ([\d.]+)px/.exec(shadow);
+    const alpha = match ? Number(match[1].split(',')[3] ?? '1') : 0;
+    return { shadow, spread: match ? Number(match[2]) : 0, alpha };
+  };
+  await film.focus();
+  await page.keyboard.press('Tab');
+  const shortRing = await short.evaluate(ring);
+  console.log('[dock 360 focus Short]', JSON.stringify(shortRing));
+  expect(shortRing.visible).toBe(true);
+  expect(shortRing.zIndex).toBe('10');
+  const shortDrawn = await short.evaluate(drawnRing);
+  console.log('[dock 360 ring Short]', JSON.stringify(shortDrawn));
+  expect(shortDrawn.spread).toBeGreaterThanOrEqual(2);
+  expect(shortDrawn.alpha).toBeGreaterThan(0);
+  await page.keyboard.press('Shift+Tab');
+  const filmRing = await film.evaluate(ring);
+  console.log('[dock 360 focus Film]', JSON.stringify(filmRing));
+  expect(filmRing.visible).toBe(true);
+  expect(filmRing.zIndex).toBe('10');
+  const filmDrawn = await film.evaluate(drawnRing);
+  console.log('[dock 360 ring Film]', JSON.stringify(filmDrawn));
+  expect(filmDrawn.spread).toBeGreaterThanOrEqual(2);
+  expect(filmDrawn.alpha).toBeGreaterThan(0);
+  // The first tab's ring stays on screen.
+  expect(filmRing.left).toBeGreaterThanOrEqual(filmDrawn.spread);
+  await film.blur();
+
+  // From sm up More is hidden (it is in the header): the seven tabs, seven across (owner's
+  // choice 2026-12-11: tablets keep all seven), Gallery back in More.
+  for (const width of [640, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(dock.getByRole('button', { name: 'More' })).toBeHidden();
+    await expect(dock.getByRole('link', { name: 'Gallery', exact: true })).toBeHidden();
+    const row = await measureDockRow(page, dock);
+    console.log(`[dock ${width}]`, JSON.stringify(row));
+    expect(row.map(item => item.label)).toEqual(tabs);
+    expect(new Set(row.map(item => item.top)).size).toBe(1);
+    for (const item of row) {
+      expect(item.labelFits, `${item.label} fits at ${width}`).toBe(true);
+    }
+  }
+
+  // lg: the dock gives way to the header's tab row, which must not wrap either.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(dock).toBeHidden();
+  const header = page.getByRole('navigation', { name: 'Film sections' });
+  await expect(header).toBeVisible();
+  const desk = await header.evaluate(el =>
+    [...el.querySelectorAll('li a')].map(a => {
+      const box = a.getBoundingClientRect();
+      return { label: a.textContent ?? '', top: Math.round(box.top), right: box.right };
+    })
+  );
+  console.log('[header 1024]', JSON.stringify(desk));
+  expect(desk.map(item => item.label)).toEqual([...tabs, 'Cast', 'Gallery']);
+  expect(new Set(desk.map(item => item.top)).size).toBe(1);
+  for (const item of desk) {
+    expect(item.right, `${item.label} on screen`).toBeLessThanOrEqual(1024);
+  }
 });

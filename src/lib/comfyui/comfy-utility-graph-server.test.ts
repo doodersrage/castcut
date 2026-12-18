@@ -88,3 +88,81 @@ describe('utility graphs past ComfyUI’s cache', () => {
     }
   });
 });
+
+describe('a utility job stopped in ComfyUI (Interrupt queue)', () => {
+  it('throws ComfyJobInterruptedError, told apart from a failure', async () => {
+    const { isComfyJobInterrupted } = await import('./comfy-utility-graph-server');
+    const original = globalThis.fetch;
+    const answer = (messages: unknown[]) =>
+      (async (url: string | URL) => {
+        const path = String(url);
+        if (path.endsWith('/prompt')) return new Response(JSON.stringify({ prompt_id: 'p1' }));
+        if (path.includes('/history/p1')) {
+          return new Response(
+            JSON.stringify({ p1: { outputs: {}, status: { status_str: 'error', messages } } })
+          );
+        }
+        return new Response('{}');
+      }) as typeof fetch;
+    const run = () =>
+      runComfyUtilityGraph({
+        baseUrl: 'http://comfy',
+        label: 'scene-master-detail',
+        prompt: graph,
+        read: () => undefined,
+        timeoutMs: 20_000,
+      }).then(
+        () => null,
+        (error: unknown) => error
+      );
+    try {
+      globalThis.fetch = answer([
+        ['execution_start', { prompt_id: 'p1' }],
+        ['execution_interrupted', { prompt_id: 'p1', node_id: '3' }],
+      ]);
+      const stopped = await run();
+      assert.equal(isComfyJobInterrupted(stopped), true);
+      assert.match((stopped as Error).message, /scene-master-detail was stopped in ComfyUI/);
+
+      globalThis.fetch = answer([
+        ['execution_error', { exception_message: 'out of nodes', node_type: 'KSampler' }],
+      ]);
+      const failed = await run();
+      assert.equal(isComfyJobInterrupted(failed), false);
+      assert.match((failed as Error).message, /failed in ComfyUI — out of nodes/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe('a utility job’s id, told once queued', () => {
+  it('onQueued hears the prompt id ComfyUI gave it', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL) => {
+      const path = String(url);
+      if (path.endsWith('/prompt')) return new Response(JSON.stringify({ prompt_id: 'p-cut' }));
+      if (path.includes('/history/p-cut')) {
+        return new Response(
+          JSON.stringify({ 'p-cut': { outputs: { '3': { done: ['yes'] } }, status: { completed: true } } })
+        );
+      }
+      return new Response('{}');
+    }) as typeof fetch;
+    const heard: string[] = [];
+    try {
+      const run = await runComfyUtilityGraph({
+        baseUrl: 'http://comfy',
+        label: 'scene-master-cut',
+        prompt: graph,
+        read: entry => entry.outputs?.['3']?.done?.[0] as string | undefined,
+        timeoutMs: 20_000,
+        onQueued: id => heard.push(id),
+      });
+      assert.deepEqual(heard, ['p-cut']);
+      assert.equal(run.result, 'yes');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

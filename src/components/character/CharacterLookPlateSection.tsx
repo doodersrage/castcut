@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import PictureArrivalNote from '@/components/media/PictureArrivalNote';
 import { getCharacter } from '@/lib/character/os';
 
@@ -378,14 +379,14 @@ export default function CharacterLookPlateSection({
                 setLightbox({
                   images: [previewUrl],
                   index: 0,
-                  title: 'Look plate',
+                  title: UI_LABELS.plate,
                 })
               }
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={previewUrl}
-                alt="Look plate"
+                alt={UI_LABELS.plate}
                 className="max-h-64 max-w-[16rem] rounded-[var(--radius-md)] border border-[var(--border-subtle)] object-contain"
               />
             </Button>
@@ -415,7 +416,7 @@ export default function CharacterLookPlateSection({
               <UploadButton
                 label="Replace"
                 disabled={uploading}
-                ariaLabel="Upload a new look plate"
+                ariaLabel="Upload a new plate"
                 testId="cast-look-plate-upload"
                 onFile={onUpload}
               />
@@ -478,7 +479,7 @@ export default function CharacterLookPlateSection({
           <p className="text-sm text-[var(--text-muted)]">
             {severalLooks && activePlate
               ? `“${activePlate.label}” has no plate yet — add one for this look.`
-              : 'No look plate yet — Outfit, Short and Story need one.'}{' '}
+              : 'No plate yet — Outfit, Short and Story need one.'}{' '}
             Generate one from the Cast&apos;s description and face, or use a clear photo of this
             character — one person, face visible.
           </p>
@@ -497,7 +498,7 @@ export default function CharacterLookPlateSection({
               variant="secondary"
               disabled={uploading}
               ariaLabel={
-                activePlate ? `Add a plate to the look ${activePlate.label}` : 'Add a look plate'
+                activePlate ? `Add a plate to the look ${activePlate.label}` : 'Add a plate'
               }
               testId="cast-look-plate-upload"
               onFile={onUpload}

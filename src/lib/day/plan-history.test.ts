@@ -44,4 +44,9 @@ describe('day plan history', () => {
     assert.equal(planChangeLabel(plan('runs', 'gym'), plan('reads')), 'Afternoon');
     assert.equal(planChangeLabel(plan('runs'), plan('runs').slice(0, 1)), 'the number of stills');
   });
+
+  it('counts the changed cards as moments (docs/glossary.md; was slots)', () => {
+    const both = plan('reads').map(slot => ({ ...slot, location: 'roof' }));
+    assert.equal(planChangeLabel(plan('runs'), both), 'the plan (2 moments)');
+  });
 });
