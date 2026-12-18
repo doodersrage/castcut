@@ -1,6 +1,6 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { UI_LABELS } from '@/lib/app/ui-labels';
 import { castPartLabel } from '@/lib/cast/home-status';
 import { castRelationOf } from '@/lib/cast/relationships';
@@ -24,6 +24,38 @@ import CharacterAppearanceSection from '@/components/character/CharacterAppearan
 import CharacterBibleSection from '@/components/character/CharacterBibleSection';
 import CharacterPersonaSection from '@/components/character/CharacterPersonaSection';
 
+type StickyOffsets = { top: number; scrollMargin: number };
+
+/**
+ * Where the jump row sticks and where a jumped-to section stops: just under the Cast tabs, which
+ * are one row on a desk and can be two on a phone. Measured, so neither covers the other at any
+ * width; until measured, the classes' fixed values stand in (one row of tabs).
+ */
+function useStickyOffsets(nav: React.RefObject<HTMLDivElement | null>): StickyOffsets | null {
+  const [offsets, setOffsets] = useState<StickyOffsets | null>(null);
+  useEffect(() => {
+    const row = nav.current;
+    const tabs = document.querySelector<HTMLElement>('.cast-tabs');
+    if (!row || !tabs || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const tabsTop = Number.parseFloat(getComputedStyle(tabs).top) || 0;
+      const top = Math.ceil(tabsTop + tabs.getBoundingClientRect().height + 4);
+      const scrollMargin = Math.ceil(top + row.getBoundingClientRect().height + 8);
+      setOffsets(previous =>
+        previous && previous.top === top && previous.scrollMargin === scrollMargin
+          ? previous
+          : { top, scrollMargin }
+      );
+    };
+    // Called once on observe, then on every size change (tabs wrapping onto two rows, rotation).
+    const observer = new ResizeObserver(measure);
+    observer.observe(tabs);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [nav]);
+  return offsets;
+}
+
 export default function CastBibleTab({
   character,
   voiceLine,
@@ -45,6 +77,8 @@ export default function CastBibleTab({
   );
   const others = allCharacters.filter(item => item.id !== character.id);
   const relationshipCount = others.filter(other => castRelationOf(character, other.id)).length;
+  const navRef = useRef<HTMLDivElement>(null);
+  const offsets = useStickyOffsets(navRef);
   const summaries = buildCastBibleSummaries({
     character,
     voiceLine,
@@ -132,7 +166,12 @@ export default function CastBibleTab({
   return (
     <>
       {/* Sticky section nav under .cast-tabs; jumping expands the target section if collapsed. */}
-      <div className="ui-sticky-surface sticky top-[6.75rem] z-10 max-w-full rounded-[var(--radius-md)] px-2 py-1.5">
+      <div
+        ref={navRef}
+        className="ui-sticky-surface sticky top-[6.75rem] z-10 max-w-full rounded-[var(--radius-md)] px-2 py-1.5"
+        style={offsets ? { top: offsets.top } : undefined}
+        data-testid="cast-bible-jump-bar"
+      >
         <JumpRow
           testId="cast-bible-jump"
           onJump={id => onJumpSection(id as CastBibleSectionId)}
@@ -144,7 +183,12 @@ export default function CastBibleTab({
         />
       </div>
       {sections.map(section => (
-        <div key={section.id} id={section.id} className="scroll-mt-44">
+        <div
+          key={section.id}
+          id={section.id}
+          className="scroll-mt-44"
+          style={offsets ? { scrollMarginTop: offsets.scrollMargin } : undefined}
+        >
           <CollapsibleSection
             title={section.title}
             summary={summaries[section.id]}
