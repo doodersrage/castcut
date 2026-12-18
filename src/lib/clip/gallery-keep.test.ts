@@ -10,7 +10,8 @@ import { before, beforeEach, describe, it, mock } from 'node:test';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 
 let gallery: ComfyGalleryEntry[] = [];
-const persistCalls: Array<{ id: string; options?: { adultHold?: boolean } }> = [];
+type KeepOptions = { adultHold?: boolean; madeFrom?: { url?: string; entryId?: string } };
+const persistCalls: Array<{ id: string; options?: KeepOptions }> = [];
 const added: Array<Record<string, unknown>> = [];
 
 mock.module('../gallery/comfyui-gallery', {
@@ -24,7 +25,7 @@ mock.module('../gallery/comfyui-gallery', {
 });
 mock.module('../gallery/media-client', {
   namedExports: {
-    persistGalleryOriginal: async (id: string, _file: File, options?: { adultHold?: boolean }) => {
+    persistGalleryOriginal: async (id: string, _file: File, options?: KeepOptions) => {
       persistCalls.push({ id, options });
       return {
         originalPath: `gallery-media/_global/${id}/original.mp4`,
@@ -78,6 +79,11 @@ describe('a kept clip’s copy is held before it is written', () => {
     assert.ok(kept.entryId);
     assert.equal(persistCalls[0]?.options?.adultHold, true);
     assert.equal(added[0]?.parentGalleryEntryId, 'still');
+    // What it was made from goes with it: the server links the copy before it writes it.
+    assert.deepEqual(persistCalls[0]?.options?.madeFrom, {
+      url: '/api/comfyui/view?filename=ls.mp4&type=output',
+      entryId: 'still',
+    });
   });
 
   it('an upscale kept from a still that passed is held the same way', async () => {
@@ -91,6 +97,10 @@ describe('a kept clip’s copy is held before it is written', () => {
       fetchImpl,
     });
     assert.equal(persistCalls[0]?.options?.adultHold, true);
+    assert.deepEqual(persistCalls[0]?.options?.madeFrom, {
+      url: '/api/comfyui/view?filename=up.png&type=output',
+      entryId: 'still',
+    });
   });
 
   it('the picture check switched off (a release build): the clip is still held for its own read', async () => {
