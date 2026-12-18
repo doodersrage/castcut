@@ -73,7 +73,7 @@ Model IDs match the registry in `src/lib/comfy-models/registry.ts`.
 
 ## Health, cluster, and operator
 
-Same-origin browser UI does not need `PROMPT_API_TOKEN`. Cross-origin scripts should send `Authorization: Bearer <token>` when that env is set. Admin routes require an admin session cookie when auth is on.
+Same-origin browser UI does not need `PROMPT_API_TOKEN`. Cross-origin scripts should send `Authorization: Bearer <token>` when that env is set. Personal `pt_` API keys are accepted in its place, and scoped `mcp_` tokens skip it on the routes they allow ([mcp.md](mcp.md)). Admin routes require an admin session cookie when auth is on.
 
 ```bash
 # LLM + ComfyUI + pool + storage + SMTP configured?
