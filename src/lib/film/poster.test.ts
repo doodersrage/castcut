@@ -4,6 +4,7 @@ import { localDateStamp } from '../app/local-date';
 import { DEFAULT_DAY_SLOTS, type DaySlotStill } from '../day/planner';
 import {
   coverRect,
+  exportFilmPoster,
   pickPosterShotUrl,
   pickPosterStillUrl,
   posterFilename,
@@ -81,6 +82,57 @@ describe('film poster', () => {
     assert.equal(
       pickPosterStillUrl(DEFAULT_DAY_SLOTS, [{ slotId: 'night', status: 'completed' }]),
       null
+    );
+  });
+
+  it('sends what it was made from with its copy: the picture or clip, and the film', async () => {
+    const g = globalThis as Record<string, unknown>;
+    const names = ['window', 'document', 'fetch', 'createImageBitmap'];
+    const saved = names.map(name => [name, g[name]] as const);
+    const sent: FormData[] = [];
+    g.window = globalThis;
+    g.createImageBitmap = async () => ({ width: 10, height: 10, close: () => {} });
+    g.fetch = async (_url: string, init?: RequestInit) => {
+      if (!(init?.body instanceof FormData)) return new Response('a picture');
+      sent.push(init.body);
+      return Response.json({ skipped: true });
+    };
+    const video = { videoWidth: 10, videoHeight: 10, duration: 4, load() {}, removeAttribute() {} };
+    g.document = {
+      createElement: (tag: string) =>
+        tag === 'canvas'
+          ? {
+              getContext: () => ({ drawImage() {} }),
+              toBlob: (done: (blob: Blob) => void) => done(new Blob(['a poster'])),
+            }
+          : {
+              ...video,
+              removeEventListener() {},
+              addEventListener: (_name: string, done: () => void) => done(),
+              set onloadeddata(done: () => void) {
+                setTimeout(done, 0);
+              },
+            },
+    };
+    try {
+      await exportFilmPoster({
+        imageUrl: '/api/comfyui/view?filename=still.png',
+        characterName: 'Ana',
+        parentGalleryEntryId: 'the-film',
+      });
+      await exportFilmPoster({
+        videoFrame: { url: '/api/gallery/media/clip?variant=original', timeSec: 1 },
+        characterName: 'Ana',
+      });
+    } finally {
+      for (const [name, value] of saved) g[name] = value;
+    }
+    assert.deepEqual(
+      sent.map(form => [form.get('madeFromUrl'), form.get('madeFromEntryId')]),
+      [
+        ['/api/comfyui/view?filename=still.png', 'the-film'],
+        ['/api/gallery/media/clip?variant=original', null],
+      ]
     );
   });
 });

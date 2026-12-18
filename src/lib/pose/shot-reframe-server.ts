@@ -3,6 +3,7 @@
  * shot-reframe.ts) in ComfyUI and return the new image as a ComfyUI view ref.
  */
 
+import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
 import {
   comfyBaseUrl,
   parseComfyViewRef,
@@ -39,6 +40,8 @@ export type ShotReframeResult =
  */
 export async function reframeStillInComfy(input: {
   imageUrl: string;
+  /** Whose it is (null: sign-in off): the new picture is linked to the still it was made from. */
+  userId?: string | null;
   comfyUrl?: string;
   plan?: boolean;
   timeoutMs?: number;
@@ -75,6 +78,8 @@ export async function reframeStillInComfy(input: {
     if (!pairRect) return { available: false, reason: 'the still is already that close.' };
     if (input.plan) return { available: true, plan: true, shot, rect: pairRect };
     return cutToRect({
+      imageUrl: input.imageUrl,
+      userId: input.userId,
       baseUrl,
       ref,
       rect: pairRect,
@@ -103,6 +108,8 @@ export async function reframeStillInComfy(input: {
   if (!rect) return { available: false, reason: 'the still is already that close.' };
   if (input.plan) return { available: true, plan: true, shot, rect };
   return cutToRect({
+    imageUrl: input.imageUrl,
+    userId: input.userId,
     baseUrl,
     ref,
     rect,
@@ -115,6 +122,8 @@ export async function reframeStillInComfy(input: {
 
 /** Cut the still to the rect and enlarge it back to its size (well under a second of ComfyUI). */
 async function cutToRect(input: {
+  imageUrl: string;
+  userId?: string | null;
   baseUrl: string;
   ref: NonNullable<ReturnType<typeof parseComfyViewRef>>;
   rect: ReframeRect;
@@ -140,6 +149,8 @@ async function cutToRect(input: {
     },
   });
   if (!run.result) return { available: false, reason: 'The cut produced no image.' };
+  // Held while the still it was cut from is.
+  recordAdultHeldDerived(input.userId, { url: input.imageUrl }, [run.result]);
   return {
     available: true,
     image: {

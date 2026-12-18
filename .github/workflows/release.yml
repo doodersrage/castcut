@@ -94,6 +94,8 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm run lint
         if: inputs.only != 'desktop'
+      - run: npm run test:models
+        if: inputs.only != 'desktop'
       - run: npm test
         if: inputs.only != 'desktop'
       # Release builds must not carry the e2e flag: checked in the build's own step, so it sees
