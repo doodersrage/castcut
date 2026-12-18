@@ -227,6 +227,7 @@ export function useFittingRoomToolOrchestrationCore() {
           return;
         }
         const originalUploaded = await resolveQueueInputImage({
+          tool: 'fitting',
           file: sourceFile,
           filename: originalName,
           model: shared.model,
@@ -271,6 +272,7 @@ export function useFittingRoomToolOrchestrationCore() {
               return;
             }
             const cutoutUploaded = await resolveQueueInputImage({
+              tool: 'fitting',
               file: cutout,
               filename: cutout.name,
               model: shared.model,

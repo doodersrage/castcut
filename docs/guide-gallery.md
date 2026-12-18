@@ -26,10 +26,10 @@ The places it checks:
 | **Master**        | The kept take of a script scene's wide shot, which its other shots are cut from                                      |
 | **Cut version**   | Added or pinned in Cut, in the edit now or a saved version, or the kept take of a Shot in a script the version plays |
 | **Finished film** | A shot in a film you cut                                                                                             |
-| **Cast plate**    | A Cast member's plate or a look's plate, kept stills and standing pictures                                           |
-| **Outfit plate**  | The try-on you kept on a look in Outfit                                                                              |
+| **plate**    | A Cast member's plate or a look's plate, kept stills and standing pictures                                           |
+| **Dressed plate**  | The try-on you kept on a look in Outfit                                                                              |
 | **Room**          | A script scene's room or a Location's picture                                                                        |
-| **Reference**     | Anything else the film holds: a Short still, a Story beat, a Shot's outfit pictures or the clip it continues from    |
+| **Reference**     | Anything else the film holds: a Short still, a Story scene, a Shot's outfit pictures or the clip it continues from    |
 
 ### Not used anywhere
 
@@ -47,14 +47,27 @@ selection, the duplicate clean-up and the phone. If the check can't be made, the
 and still lets you choose. Removed files wait in **Recently deleted** for 14 days.
 
 Clean-ups that remove many files at once (the Gallery's size limit, **Purge rest** and **Archive &
-purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, Cast plates and
+purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates and
 the film's pictures, but not every place listed here.
+
+**Archive & purge** removes a take only when all its pictures are in the ZIP. A take stays in the
+Gallery when a picture couldn't be read, when the server keeps a picture the Gallery entry doesn't
+list, when it has pictures but didn't finish, or when the app has no record of the job that made
+it. The message at the end says how many were kept and why.
+
+Nothing is removed until the whole ZIP has downloaded and you've said it's saved. Castcut then asks
+**Is the ZIP saved?** Check that the ZIP is in your downloads and opens, then choose **Remove**, or
+**Keep them** to leave everything in the Gallery. Only the newest 200 removed files can be restored
+from **Recently deleted**. A take you favourite, rate or use while the ZIP is being made stays.
+
+If the download stops partway, nothing is removed. **Finish purge** downloads the same ZIP again. It
+stays on the server for about an hour.
 
 ### What it can't see yet
 
-- **Rooms, Location pictures and most outfit plates.** These are copied into ComfyUI under a new
+- **Rooms, Location pictures and most dressed plates.** These are copied into ComfyUI under a new
   name when they're made, and the copy doesn't record which Gallery file it came from. Removing
-  the Gallery file doesn't break them, because they keep their own copy. The outfit plate you kept
+  the Gallery file doesn't break them, because they keep their own copy. The dressed plate you kept
   in Outfit is the exception: it is traced.
 - **Changes from the last few seconds.** The check sends your latest changes first. If that fails
   (or the page hasn't finished loading your saved work), the answer says it may be missing

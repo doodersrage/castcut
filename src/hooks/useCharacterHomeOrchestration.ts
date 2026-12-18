@@ -443,7 +443,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
       }
       setPlateUploading(true);
       setPlateError(null);
-      setPlateStatus(input.file ? 'Uploading look plate…' : 'Applying look plate…');
+      setPlateStatus(input.file ? 'Uploading plate…' : 'Applying plate…');
       try {
         const result = await applyCastLookPlateFromSource({
           characterId: character.id,
@@ -459,7 +459,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
         setPlateFaceDrift(false);
         const saved = input.newPlate
           ? `New look “${input.newPlate.name || 'look'}” made and in use`
-          : 'Look plate saved';
+          : 'Plate saved';
         // Stay here to look it over (and Prepare plate) — the upload used to move on to Outfit
         // by itself. The checklist's Next step points onward.
         setPlateStatus(
@@ -468,7 +468,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
         return true;
       } catch (err) {
         setPlateStatus(null);
-        setPlateError(err instanceof Error ? err.message : 'Could not update the look plate.');
+        setPlateError(err instanceof Error ? err.message : 'Could not update the plate.');
         return false;
       } finally {
         setPlateUploading(false);
@@ -531,7 +531,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
       );
       setPlateUndo(null);
       setPlateFaceDrift(false);
-      setPlateStatus('Look plate restored.');
+      setPlateStatus('Plate restored.');
     } catch (err) {
       setPlateError(err instanceof Error ? err.message : 'Could not restore the previous plate.');
     } finally {
@@ -549,7 +549,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
     }
     if (
       !(await confirmAction({
-        title: `Remove the look plate for ${record.name}?`,
+        title: `Remove the plate for ${record.name}?`,
         body: 'Outfit and Short will need a new plate.',
         confirmLabel: 'Remove plate',
         tone: 'danger',
@@ -568,10 +568,10 @@ export function useCharacterHomeOrchestration(characterId: string) {
       }
       setPlateUndo(null);
       setPlateFaceDrift(false);
-      setPlateStatus('Look plate removed.');
+      setPlateStatus('Plate removed.');
       setPlateError(null);
     } else {
-      setPlateError('Nothing to remove — no look plate on this Cast.');
+      setPlateError('Nothing to remove — no plate on this Cast.');
     }
   }, [characterId]);
 

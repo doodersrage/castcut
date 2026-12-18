@@ -10,6 +10,7 @@ import {
   dayOutfitArcKit,
   pickDayAutoKit,
   scriptSceneOutfitKit,
+  takeOutfitFollowsArc,
   type DayAutoKitOption,
 } from './auto-kit';
 import {
@@ -104,12 +105,14 @@ export function planTakeOutfit(input: {
   // An auto-picked kit (not one the player chose) follows the outfit arc too.
   const autoKit = !target.wardrobeId?.trim() || target.wardrobeAuto === true;
   if (
-    !autoKit ||
-    locked ||
-    !input.lookHasPlate ||
-    input.plateSource === 'keeper' ||
-    input.customGarment ||
-    !dayMoodWantsAutoKit(input.dayMood)
+    !takeOutfitFollowsArc({
+      autoKit,
+      locked,
+      lookHasPlate: input.lookHasPlate,
+      plateSource: input.plateSource,
+      customGarment: input.customGarment,
+      dayMood: input.dayMood,
+    })
   )
     return { wardrobeId, target };
   // Outfit arc: morning and afternoon share one outfit, evening and night another. A kit an

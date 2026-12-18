@@ -10,6 +10,7 @@ import {
 } from '@/components/system-tray/tray-notice-styles';
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
 import { Button } from '@/components/ui/Button';
+import NoteText from '@/components/ui/NoteText';
 
 export function TrayNotice({
   text,
@@ -88,7 +89,10 @@ export function TrayNotice({
       }}
     >
       <div className="flex items-start gap-3">
-        <p className="type-caption min-w-0 flex-1 leading-relaxed">{text}</p>
+        {/* A setting path the notice names ("Settings → … → Get models") is a link (NoteText). */}
+        <p className="type-caption min-w-0 flex-1 leading-relaxed">
+          <NoteText text={text} />
+        </p>
         <div className="flex shrink-0 items-center gap-2">
           {moreCount > 0 && onShowMore ? (
             <Button

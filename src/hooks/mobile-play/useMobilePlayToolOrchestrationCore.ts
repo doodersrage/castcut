@@ -231,12 +231,16 @@ export function useMobilePlayToolOrchestrationCore() {
     void (async () => {
       try {
         const originalName = originalFilename || 'roleplay-ref.png';
+        let sourceUrl = '';
         const blob = await loadImageBlobFromUrls(
           collectIsolateSourceUrls({
             imageUrl: originalUrl || IDENTITY_MEDIA_URL,
             filename: originalName,
             comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
-          })
+          }),
+          url => {
+            sourceUrl = url;
+          }
         );
         const source = new File([blob], originalName, {
           type: blob.type || 'image/png',
@@ -244,6 +248,7 @@ export function useMobilePlayToolOrchestrationCore() {
         });
         const originalUploaded = await resolveQueueInputImage({
           file: source,
+          sourceUrl,
           filename: originalName,
           model: shared.model,
         });
@@ -251,6 +256,7 @@ export function useMobilePlayToolOrchestrationCore() {
         const cutout = await isolateSubjectOnWhite(source, originalName);
         const cutoutUploaded = await resolveQueueInputImage({
           file: cutout,
+          sourceUrl,
           filename: cutout.name,
           model: shared.model,
         });

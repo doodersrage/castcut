@@ -1,6 +1,12 @@
 'use client';
 
 import { type ClipCameraMove } from '@/lib/video/camera-move';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import {
+  letGoSetAsideQuestion,
+  NEWER_SET_ASIDE_NOTICE,
+  setAsideUndoTarget,
+} from '@/lib/day/short-loss-questions';
 import { inSpokenLanguage, normalizeDubLanguage, requestDubLines } from '@/lib/day/dub';
 import { holdJobCompletionEmail } from '@/lib/server/job-completion-email';
 import { pronounceForCast } from '@/lib/cast/speech';
@@ -42,6 +48,7 @@ import { bringBackSetAsideDayPatch, dayEpisodeSnapshot } from '@/lib/day/episode
 import { dayPosterSubtitle, loadPlaySeriesStore, nextDayFilmTitleCard } from '@/lib/play/series';
 import { runDayAnimate } from '@/hooks/day-planner/day-animate-run';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { pushAppToast } from '@/lib/app/toast';
 import {
   assembleAndStampFilm,
   downloadFilmBlob,
@@ -517,9 +524,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
               endImageFilename ? ' (ending on its end pose)' : ''
             } — motion reel prefers clips when ready.${endPoseNote}${
               // Its line not read in the kept voice: said, never silent (issue #281).
-              voiceReadNote
-                ? ` ${voiceReadNote.charAt(0).toUpperCase()}${voiceReadNote.slice(1)}.`
-                : ''
+              voiceReadNote ? ` ${voiceReadNote}.` : ''
             }`
           );
         }
@@ -1085,10 +1090,34 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     stillsRef.current = patch.stills ?? [];
     updateToolSettings(patch);
   }, [stillsRef, toolSettings, updateToolSettings]);
-  const dismissSetAsideDay = useCallback(
-    () => updateToolSettings({ setAsideDay: undefined }),
-    [updateToolSettings]
-  );
+  // The set-aside short as it is now, for an Undo that runs after later renders.
+  const setAsideDayRef = useRef(toolSettings.setAsideDay);
+  useEffect(() => {
+    setAsideDayRef.current = toolSettings.setAsideDay;
+  }, [toolSettings.setAsideDay]);
+  // "Keep this one" lets go of the short set aside: at once, with Undo (the delete rule).
+  const dismissSetAsideDay = useCallback(() => {
+    const aside = toolSettings.setAsideDay;
+    if (!aside) return;
+    const stills = aside.stills?.filter(still => still.status === 'completed').length ?? 0;
+    void loseWithUndo({
+      act: () => {
+        setAsideDayRef.current = undefined;
+        updateToolSettings({ setAsideDay: undefined });
+      },
+      undo: () => {
+        // Another short set aside since takes its place: don't overwrite it.
+        if (setAsideUndoTarget(setAsideDayRef.current, aside) === 'newer') {
+          pushAppToast({ text: NEWER_SET_ASIDE_NOTICE });
+          return;
+        }
+        setAsideDayRef.current = aside;
+        updateToolSettings({ setAsideDay: aside });
+      },
+      text: 'Let go of the short you had',
+      ask: letGoSetAsideQuestion(stills),
+    });
+  }, [toolSettings.setAsideDay, updateToolSettings]);
 
   /** Save a poster frame from a finished still, matching the cut's aspect. */
   const saveFilmPoster = useCallback(async () => {

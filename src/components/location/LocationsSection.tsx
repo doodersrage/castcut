@@ -18,7 +18,7 @@ import {
   type LocationRecord,
 } from '@/lib/location/records';
 import { renderEmptyPlace } from '@/lib/location/picture-client';
-import { useLocations } from './useLocations';
+import { useLocations, useSharedLocations } from './useLocations';
 
 type Draft = Partial<Pick<LocationRecord, 'name' | 'look' | 'setting'>> & { aliases?: string };
 
@@ -39,7 +39,8 @@ export default function LocationsSection({
    */
   emptyPhoto?: (input: { photo: string; file: File }) => Promise<{ photo: string; note?: string }>;
 }) {
-  const locations = useLocations();
+  // A Cast member's own home and workplace are hers, not on this list (Cast item 4).
+  const locations = useSharedLocations(useLocations());
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [newName, setNewName] = useState('');
   const [refused, setRefused] = useState<{ id: string; usedBy: string[] } | null>(null);

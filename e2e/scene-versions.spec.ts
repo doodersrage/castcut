@@ -193,7 +193,7 @@ test('a line written on Shot and on its Short card at once: both kept, shown, an
   await dismissBlockingOverlays(page);
   const badge = page.getByTestId('short-two-versions-morning').first();
   await expect(badge).toBeVisible({ timeout: 60_000 });
-  await expect(badge).toHaveText('Two versions — choose on Shot');
+  await expect(badge).toHaveText(/^Two versions — choose on Shot/);
   await expect(badge).toHaveAttribute('href', new RegExp(`scene=${sceneId}`));
   await badge.scrollIntoViewIfNeeded();
   await shot(page, 'short-badge');

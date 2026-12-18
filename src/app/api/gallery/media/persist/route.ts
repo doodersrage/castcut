@@ -1,6 +1,7 @@
 import { isOwnedEngineId } from '@/lib/engine/engine-file-owner-server';
 import { mayBeUntracedAddress } from '@/lib/adult/untraced-egress-server';
-import { recordAdultKeptCopy } from '@/lib/sqlite/adult-held';
+import { judgeMadeFrom, linkIdentityLock } from '@/lib/adult/kept-copy-server';
+import { recordAdultKeptCopy, recordAdultMadeCopy } from '@/lib/sqlite/adult-held';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
@@ -22,7 +23,11 @@ import {
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { holdGalleryEntryOnServer } from '@/lib/sqlite/gallery';
 import { isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
-import { adultRegisterUnreadableSaveMessage } from '@/lib/gallery/adult-check';
+import {
+  ADULT_LINK_ADDRESS_MAX,
+  adultRegisterUnreadableSaveMessage,
+} from '@/lib/gallery/adult-check';
+import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { keepFinishedFilm } from '@/lib/video/assemble-jobs';
 import { fetchEngineOutputBuffer } from '@/lib/engine/output-fetch';
 import { comfyReaderOf, isComfyFileRefused } from '@/lib/comfyui/file-read-server';
@@ -116,6 +121,12 @@ const MAX_GALLERY_FILM_BYTES = 80 * 1024 * 1024;
 /** Same ceiling as a manual film upload — bounds worst-case disk use for one auto-persisted asset. */
 const MAX_AUTO_PERSIST_BYTES = MAX_GALLERY_FILM_BYTES;
 
+/** An address of this app's own without its host: read here, whatever host it is asked on later. */
+function ownAddress(request: Request, address: string | undefined): string | undefined {
+  const origin = new URL(request.url).origin;
+  return address?.startsWith(`${origin}/`) ? address.slice(origin.length) : address;
+}
+
 async function persistUploadedOriginal(request: Request, form: FormData): Promise<NextResponse> {
   const userId = resolveMediaUserId(request);
   if (isAuthEnabled() && !userId) {
@@ -146,6 +157,30 @@ async function persistUploadedOriginal(request: Request, form: FormData): Promis
     );
   }
   const buffer = Buffer.from(await file.arrayBuffer());
+  // A tool's result or a poster: linked to what it was made from before its copy is written; one
+  // that can't be linked isn't kept (nothing is). Then what it was made from is asked about, so
+  // its check starts and its hold is recorded while it is still there.
+  const madeFrom = (name: string) => {
+    const value = form.get(name);
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+  };
+  const source = {
+    url: ownAddress(request, madeFrom('madeFromUrl')),
+    entryId: madeFrom('madeFromEntryId'),
+  };
+  if ((source.url?.length ?? 0) > ADULT_LINK_ADDRESS_MAX) {
+    return apiError('The address it was made from is too long.', 400);
+  }
+  try {
+    if (source.url || source.entryId) {
+      recordAdultMadeCopy(userId ?? '', entryId, source);
+      await judgeMadeFrom(userId, entryId, source, getComfyUiBaseUrl());
+    }
+  } catch {
+    return apiError(adultRegisterUnreadableSaveMessage('Gallery copy', false), 503, {
+      adultRegisterUnreadable: true,
+    });
+  }
   // Held for the adult check (an upload with adult words or none — adult-check-needed.ts): marked
   // here before its copy is written, so the copy is never served before the check passes it.
   if (form.get('adultHold') === 'pending') {
@@ -274,6 +309,29 @@ async function persistAutoFromViewParams(
   });
 }
 
+/**
+ * The identity lock written, linked first to what it was saved from (kept-copy-server.ts): held
+ * while that is. One that can't be linked isn't saved; the one before it stays.
+ */
+function keepIdentityLock(
+  userId: string | null,
+  source: { url?: string; entryId?: string },
+  file: { buffer: Buffer; contentType?: string; filename?: string }
+): NextResponse {
+  try {
+    linkIdentityLock(userId, source, file.buffer);
+  } catch {
+    return apiError(adultRegisterUnreadableSaveMessage('picture', false), 503, {
+      adultRegisterUnreadable: true,
+    });
+  }
+  persistIdentityFile({ userId, ...file });
+  return apiJson({
+    url: '/api/gallery/media/identity',
+    path: `identity/${userId || '_global'}/lock`,
+  });
+}
+
 async function persistIdentityFromViewParams(
   request: Request,
   body: PersistJsonBody
@@ -297,16 +355,17 @@ async function persistIdentityFromViewParams(
   if (!fetched) {
     return apiJson({ skipped: true, reason: 'not-available' });
   }
-  persistIdentityFile({
+  const readEngine = body.engineId?.trim() ?? '';
+  const engine = isOwnedEngineId(readEngine) ? readEngine : 'comfyui';
+  const entryId = body.galleryEntryId?.trim();
+  return keepIdentityLock(
     userId,
-    buffer: fetched.buffer,
-    contentType: fetched.contentType,
-    filename,
-  });
-  return apiJson({
-    url: '/api/gallery/media/identity',
-    path: `identity/${userId || '_global'}/lock`,
-  });
+    {
+      url: `/api/${engine}/view?${new URLSearchParams({ filename, subfolder, type })}`,
+      ...(entryId ? { entryId } : {}),
+    },
+    { buffer: fetched.buffer, contentType: fetched.contentType, filename }
+  );
 }
 
 export async function POST(request: Request) {
@@ -337,16 +396,11 @@ export async function POST(request: Request) {
         (typeof form.get('filename') === 'string' && form.get('filename')?.toString().trim()) ||
         (file instanceof File ? file.name : 'identity.png');
       const buffer = Buffer.from(await file.arrayBuffer());
-      persistIdentityFile({
+      return keepIdentityLock(
         userId,
-        buffer,
-        contentType: file.type || 'application/octet-stream',
-        filename,
-      });
-      return apiJson({
-        url: '/api/gallery/media/identity',
-        path: `identity/${userId || '_global'}/lock`,
-      });
+        {},
+        { buffer, contentType: file.type || 'application/octet-stream', filename }
+      );
     }
 
     const body = (await request.json()) as PersistJsonBody;

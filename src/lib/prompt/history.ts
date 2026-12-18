@@ -90,6 +90,17 @@ export function savePromptHistoryStore(entries: PromptHistoryEntry[]): void {
   );
 }
 
+/**
+ * "Reset local data": empty this browser's prompt history without scheduling a push (the server
+ * keeps its copy; the next start finds history and Gallery empty and pulls before it pushes).
+ */
+export function clearLocalPromptHistory(): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  writeBrowserValue(historyKey(), []);
+}
+
 export function appendPromptHistoryEntry(
   entry: Omit<PromptHistoryEntry, 'id' | 'timestamp' | 'userId'>
 ): PromptHistoryEntry {
