@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from '
 import { Button } from '@/components/ui/Button';
 import { DangerAction } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { pushAppToast } from '@/lib/app/toast';
 import Dialog from '@/components/ui/Dialog';
 import { ChipButton, FieldError, TextInput } from '@/components/ui/Field';
 import type { PoseRig3d, Rig3dBodyKind } from '@/lib/pose/rig3d';
@@ -61,6 +62,7 @@ import {
   DIRECTOR_PRESETS,
   moveBeat,
   removeBeat,
+  restoreBeat,
   videoBeat,
   replaceBeat,
   resizeBeat,
@@ -80,6 +82,7 @@ import {
   DEFAULT_DIRECTOR_CAMERA,
   DIRECTOR_CAMERA_MOVES,
   DIRECTOR_CAMERA_MOVE_LABELS,
+  DIRECTOR_MAX_BEATS,
   DIRECTOR_MAX_SECONDS,
   directionLength,
   directionParts,
@@ -90,6 +93,7 @@ import {
 import {
   loadDirections,
   loadAllDirections,
+  DIRECTIONS_PER_CAST,
   removeDirection,
   restoreDirection,
   saveDirection,
@@ -424,6 +428,12 @@ function DirectorSheetOpen({
 
   // Leaving mid-render stops it.
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // The direction as it is now, for a beat's Undo (a click-time copy would undo later edits).
+  const directionRef = useRef(direction);
+  useEffect(() => {
+    directionRef.current = direction;
+  }, [direction]);
 
   const update = (next: Direction) => {
     touched.current = true;
@@ -928,12 +938,33 @@ function DirectorSheetOpen({
                             aria-label={`Remove beat ${index + 1}`}
                             testId={`${p}-beat-${index}-remove`}
                             onClick={() => {
-                              const previous = structuredClone(direction);
+                              const removed = structuredClone(direction.beats[index]);
                               const next = removeBeat(direction, index);
-                              if (next === direction) return;
+                              if (next === direction || !removed) return;
                               void loseWithUndo({
-                                act: () => update(next),
-                                undo: () => update(previous),
+                                act: () => {
+                                  directionRef.current = next;
+                                  update(next);
+                                },
+                                undo: () => {
+                                  // Back into the direction as it is now: beats removed or edited
+                                  // since stay as they are.
+                                  const { direction: back, outcome } = restoreBeat(
+                                    directionRef.current,
+                                    removed,
+                                    index
+                                  );
+                                  if (outcome === 'full') {
+                                    pushAppToast({
+                                      text: `Couldn't put beat ${index + 1} back: the direction has ${DIRECTOR_MAX_BEATS} beats, the most it can hold.`,
+                                      tone: 'danger',
+                                    });
+                                    return;
+                                  }
+                                  if (outcome !== 'restored') return;
+                                  directionRef.current = back;
+                                  update(back);
+                                },
                                 text: `Removed beat ${index + 1}`,
                                 ask: {
                                   what: 'Remove',
@@ -1319,8 +1350,20 @@ function DirectorSheetOpen({
                           const index = loadAllDirections().findIndex(item => item.id === entry.id);
                           void loseWithUndo({
                             act: () => setSaved(removeDirection(castId, entry.id)),
-                            undo: () =>
-                              setSaved(restoreDirection(castId, snapshot, Math.max(0, index))),
+                            undo: () => {
+                              const { saved: back, outcome } = restoreDirection(
+                                castId,
+                                snapshot,
+                                Math.max(0, index)
+                              );
+                              setSaved(back);
+                              if (outcome === 'full') {
+                                pushAppToast({
+                                  text: `Couldn't put back “${snapshot.name}”: this Cast member has ${DIRECTIONS_PER_CAST} saved directions, the most it keeps. Delete one first.`,
+                                  tone: 'danger',
+                                });
+                              }
+                            },
                             text: `Deleted direction “${entry.name}”`,
                             ask: {
                               what: 'Delete',
