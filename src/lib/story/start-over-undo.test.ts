@@ -30,7 +30,10 @@ function run(
 describe('Story start-over Undo checks the open session (review 2026-12-18)', () => {
   it('puts the story back while the same session is open', () => {
     assert.deepEqual(run('roleplay-a', 'roleplay-a'), ['restore']);
-    assert.deepEqual(run(undefined, undefined), ['restore']);
+  });
+
+  it('refuses when the cleared story had no id, even if the open one has none either', () => {
+    assert.deepEqual(run(undefined, undefined), [`refuse:${STORY_START_OVER_UNDO_OTHER_STORY}`]);
   });
 
   it('refuses with the message when another story is open, and writes nothing', () => {
@@ -53,7 +56,7 @@ describe('Story start-over Undo checks the open session (review 2026-12-18)', ()
 
   it('compares trimmed ids', () => {
     assert.equal(isSameStorySession(' roleplay-a ', 'roleplay-a'), true);
-    assert.equal(isSameStorySession('', undefined), true);
+    assert.equal(isSameStorySession('', undefined), false);
     assert.equal(isSameStorySession('roleplay-a', 'roleplay-b'), false);
   });
 });

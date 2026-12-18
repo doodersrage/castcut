@@ -15,12 +15,17 @@
 export const STORY_START_OVER_UNDO_OTHER_STORY =
   "Couldn't put the story back: another story is open.";
 
-/** True when the story open now is the one that was cleared (no id on both counts as the same). */
+/**
+ * True when the story open now is the one that was cleared. A story with no id at clear time is
+ * never matched: two stories without ids can't be told apart, so Undo refuses rather than write
+ * one over the other (review 2026-12-18).
+ */
 export function isSameStorySession(
   clearedOn: string | null | undefined,
   openNow: string | null | undefined
 ): boolean {
-  return (clearedOn?.trim() || '') === (openNow?.trim() || '');
+  const cleared = clearedOn?.trim() || '';
+  return Boolean(cleared) && cleared === (openNow?.trim() || '');
 }
 
 /**
