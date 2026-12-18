@@ -5,7 +5,18 @@ import path from 'node:path';
 import { after, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
 
+import { servicesAbsent } from '../server/absent-services-test-helper';
+import { COMFY_CANDIDATES, LLM_CANDIDATES } from '../server/service-discovery';
+
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+// A saved plate starts the adult check in the background; it outlives a test's own fetch fake
+// and looked for a vision model on the LLM ports and Hugging Face (CI 2026-12-18, #541/#542).
+servicesAbsent([
+  ...COMFY_CANDIDATES.map(entry => entry.url),
+  ...LLM_CANDIDATES.map(entry => new URL(entry.baseUrl).origin),
+  'http://localhost:11434',
+  'https://huggingface.co',
+]);
 // The app's kept copies and server store go to a scratch folder, never a real data folder.
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-dress-plate-'));
 process.env.CASTCUT_INPUT_STORE_DIR = path.join(scratch, 'comfy-inputs');
