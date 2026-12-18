@@ -122,9 +122,16 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
         // A start frame left unrestored between parts, and why (#373).
         const restoreSkipped = extendRestoreSkippedNote(job);
         if (restoreSkipped) pushAppToast({ text: restoreSkipped, tone: 'warning' });
+        // The talking parts not in the kept voice, for want of H3's reference model (#418): said,
+        // and in the kept clip's notes.
+        if (job.voiceFallback?.trim()) {
+          pushAppToast({ text: job.voiceFallback.trim(), tone: 'warning' });
+        }
         // A part that never said its line (#240): said, and on its Gallery checks above.
         const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
         if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
+        // A last frame that couldn't be looked at (#417): what the parts were made for, and why.
+        if (job.shotUnread?.trim()) pushAppToast({ text: job.shotUnread.trim(), tone: 'warning' });
         // Parts made with LTX-2.5 because the first clip's graph was missing (#389): said, and in
         // the kept clip's notes.
         if (job.engineFallback?.trim()) {

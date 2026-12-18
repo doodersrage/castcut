@@ -454,7 +454,8 @@ export const PAGE_TAKE_STEPS: DayTakeSteps = {
   getCharacter,
   locations: loadLocations,
   poseLibrary: loadPoseLibrary,
-  upload: (file, model) => resolveQueueInputImage({ file, filename: file.name, model }),
+  upload: (file, model) =>
+    resolveQueueInputImage({ file, filename: file.name, model, tool: TOOL_ID }),
   imageSize: probeImage1Size,
   checkStillReferences,
   nodeTypes: fetchComfyObjectInfoNodeTypesCached,
@@ -1488,6 +1489,7 @@ export async function runDayTake(
     // runs), from the decisions made above.
     const assembled = assembleDayStillPrompt({
       slotPrompt,
+      drawRandom,
       // Edit 2511: clothed stills only (A/B'd with its pose map). Qwen-Image 2.1 drops the
       // planner's own maps (a custom pose's map is attached): the words lead in every mood
       // (day-still-prompt.ts).

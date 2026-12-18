@@ -132,8 +132,8 @@ export function RoleplayCastToneSettingSection({
         <p className="type-caption text-[var(--text-muted)]">Setting</p>
         <p className="text-xs text-[var(--text-muted)]">
           {playAs === 'photo'
-            ? 'Replaces the photo backdrop. Leave blank to invent a place per beat.'
-            : 'Where opening beats happen. Leave blank to let the story pick places.'}
+            ? 'Replaces the photo backdrop. Leave blank to invent a place per scene.'
+            : 'Where opening scenes happen. Leave blank to let the story pick places.'}
         </p>
         <div className="flex flex-wrap gap-1.5" data-testid="story-setting-chips">
           {settingChips.map(entry => (

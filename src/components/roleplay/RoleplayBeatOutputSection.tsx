@@ -186,10 +186,10 @@ export default function RoleplayBeatOutputSection({
             </div>
             <p className="type-caption text-[var(--text-muted)]">
               {mix === 'solo'
-                ? 'Solo — one adult; self-touch / undress beats.'
+                ? 'Solo — one adult; self-touch / undress scenes.'
                 : mix === 'duo'
                   ? 'Duo — partner scenes; partners get different faces from Cast.'
-                  : 'Mixed — solo and duo beats across the four cards.'}
+                  : 'Mixed — solo and duo scenes across the four cards.'}
             </p>
           </div>
         ) : null}

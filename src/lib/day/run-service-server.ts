@@ -6,6 +6,7 @@
  * patches are kept in the server store (sqlite/scene-run-patches.ts); the page applies them.
  */
 import { runCheckLlmOptions, runCheckLlmRefusal } from './run-check-llm-server';
+import { FACE_FINISH_NO_ONE, faceFinishSkipsPlace } from './finish-order';
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
 import { withNamedRunJobs } from '@/lib/server/run-utility-jobs';
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
@@ -14,8 +15,11 @@ import { fetchComfyObjectInfoPayload } from '@/lib/comfyui/object-info';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
 import { requeueLostJob, watchedPromptStatus } from '@/lib/server/run-watcher-server';
 import { getStudioDb } from '@/lib/sqlite/studio-db';
+import { readGalleryPromptByPromptId } from '@/lib/sqlite/gallery';
+import { isServerStorageEnabled } from '@/lib/storage/server-storage';
+import { serverStillWords, stillWordsMissedNote } from './run-still-words-server';
 import { claimRunLease, releaseRunLease } from '@/lib/sqlite/scene-run-leases';
-import { readRunBundle } from '@/lib/sqlite/scene-run-bundles';
+import { readServerRunBundle } from './run-comfy-address-server';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
 import { markJobLanded, markJobSeen } from '@/lib/sqlite/run-watch-jobs';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
@@ -23,14 +27,11 @@ import { getClothingSelectOptions } from '@/lib/wardrobe/clothing-catalog';
 import { getClothingCatalogFieldCategories } from '@/lib/wardrobe/clothing-catalog-fields';
 import { loadWardrobeGarmentThumbManifest } from '@/lib/wardrobe/garment-thumbs';
 import type { DayDressPlateEntry } from './dress-plate-cache';
-import {
-  adoptResentAdultSetting,
-  normalizeRunBundle,
-  withServerAdultSetting,
-  type RunBundle,
-} from './run-bundle';
+import { adoptResentAdultSetting, withServerAdultSetting, type RunBundle } from './run-bundle';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
+import { appendReviewLogLine, reviewLogPath } from '@/lib/checks/review-log-server';
+import type { ReviewCheckNote } from '@/lib/checks/review-set';
 import { installedModelCheckFrom, resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
 import { resolveDayVacationFaceBreakPlate } from './vacation-face-crop';
 import { serverFacePlateOps } from './face-plate-ops-server';
@@ -38,6 +39,7 @@ import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-s
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
 import { reviewServerTake } from './run-review-server';
 import { runLlmOptions, runServerAnimate } from './run-animate-server';
+import { freeVramAfterMaxSteps } from './run-free-vram-server';
 import { readComfyVramOnServer } from '../queue/comfy-vram-server';
 import { prepareRunDeliveries, runDeliveryAsks } from './run-deliveries-server';
 import { carriedStateDropped } from './story-carry';
@@ -140,7 +142,7 @@ export async function startServerRunFromPage(
   read: Parameters<typeof runCheckLlmRefusal>[1] = {}
 ): Promise<StartServerRun> {
   if (!active.has(keyOf(scope, runId))) {
-    const stored = normalizeRunBundle(readRunBundle(scope, runId));
+    const stored = readServerRunBundle(scope, runId);
     const refusal = await runCheckLlmRefusal(stored?.queue?.shared, read);
     if (refusal) return { ok: false, error: refusal, status: 409 };
   }
@@ -161,12 +163,12 @@ export function startServerRun(
     // Adult as the page knows it now — taken for the takes still to come (run-bundle.ts).
     adoptResentAdultSetting(
       running.bundle,
-      normalizeRunBundle(readRunBundle(scope, runId)),
+      readServerRunBundle(scope, runId),
       isNsfwGeneratorEnabledServer()
     );
     return { ok: true, started: false };
   }
-  const stored = normalizeRunBundle(readRunBundle(scope, runId));
+  const stored = readServerRunBundle(scope, runId);
   if (!stored) return { ok: false, error: 'No bundle for that run.', status: 404 };
   // The server's own adult setting decides Intimate, never the page's (run-bundle.ts).
   const bundle = withServerAdultSetting(stored, isNsfwGeneratorEnabledServer());
@@ -311,6 +313,7 @@ async function renderOnServer(
   entry: Active,
   appOrigin: string
 ): Promise<SceneRun | null> {
+  // A configured ComfyUI, or blank: the server's own (run-comfy-address-server.ts).
   const comfyUrl = bundle.queue?.comfyUi.apiUrl?.trim() || getComfyUiBaseUrl().replace(/\/+$/, '');
   // The models of the ComfyUI this run renders on — not the server's default one (2026-12-03: a
   // run whose ComfyUI differed from the server's had no inventory, and a Shot pinned to
@@ -324,6 +327,10 @@ async function renderOnServer(
   // Whose kept pictures the run reads (kvScopeForUser: "user:<id>", or "global" with sign-in off).
   const userId = scope.startsWith('user:') ? scope.slice('user:'.length) : null;
   const io = serverPictureIo({ comfyUrl, appOrigin, userId });
+  // The review-set harness (#111): off unless CASTCUT_REVIEW_LOG names a file. What the checks
+  // saw that a take doesn't keep, by take, until its line is written.
+  const reviewLog = reviewLogPath();
+  const reviewNotes = new Map<string, ReviewCheckNote>();
   // The run's own dressed plates (the page's shared store reaches it through the patches).
   const plates = new Map<string, DayDressPlateEntry>(
     ((state as { dressPlates?: DayDressPlateEntry[] }).dressPlates ?? []).map(plate => [
@@ -331,6 +338,20 @@ async function renderOnServer(
       plate,
     ])
   );
+  // Settings → Free VRAM after Max (audit B9): a finished Max take or clip frees ComfyUI's
+  // memory, as the page's completion hook does.
+  const freeAfterMax = freeVramAfterMaxSteps({
+    enabled: bundle.queue?.shared?.freeVramAfterMax,
+    comfyUrl,
+    scope,
+    counted: (state.sceneTool.run as SceneRun | undefined)?.freeVram ?? null,
+  });
+  /** A job's status as the run waits on it — every wait (takes, their steps, clips) through it. */
+  const jobStatus = async (promptId: string) => {
+    const status = await watchedPromptStatus(promptId, { apiUrl: comfyUrl });
+    await freeAfterMax.seen(status, promptId);
+    return status;
+  };
   // The VRAM guard's card reading (audit B1), for takes and clips: the card of the ComfyUI this
   // run renders on, as the page's guard reads it through /api/health. Without it a Max take was
   // never lowered on a full card on runs. Only the run's own address is read.
@@ -353,7 +374,10 @@ async function renderOnServer(
         find: key => plates.get(key) ?? null,
         save: plate => void plates.set(plate.key, plate),
       },
-      jobStatus: promptId => watchedPromptStatus(promptId, { apiUrl: comfyUrl }),
+      jobStatus,
+      status: jobStatus,
+      queue: freeAfterMax.queue,
+      freeVramCounts: freeAfterMax.counts,
       readVram,
       requeueLost: (promptId, sceneId) => requeueLostJob(promptId, { runId, sceneId }),
       // Kept for the job watcher: what it re-queues needs the job on its list; a landed job's
@@ -437,6 +461,7 @@ async function renderOnServer(
         if (!sent || !leadFaceUrl || !partnerFaceUrl) return null;
         const result = await runPartnerFaceFinishInComfy({
           imageUrl,
+          userId,
           leadFaceUrl,
           partnerFaceUrl,
           noun: sent.noun,
@@ -487,8 +512,16 @@ async function renderOnServer(
         };
       },
       // Make the short's clips: a kept take animated on the server (run-animate-server.ts).
-      animate: ({ sceneId, state: now, options }) =>
-        runServerAnimate(
+      animate: async ({ sceneId, state: now, options }) => {
+        // The still's words: the run's own record of its takes, else the server's Gallery (a
+        // kept take made by hand), as the page reads its Gallery (settings-parity A6b).
+        const words = serverStillWords({
+          owner: ownerOfRunScope(scope),
+          takePrompts: now.takePrompts,
+          storageEnabled: isServerStorageEnabled,
+          read: readGalleryPromptByPromptId,
+        });
+        const result = await runServerAnimate(
           bundle,
           now,
           sceneId,
@@ -497,6 +530,8 @@ async function renderOnServer(
             appOrigin,
             userId,
             inventory,
+            queue: freeAfterMax.queue,
+            status: jobStatus,
             readVram,
             catalog: catalog as never,
             dressPlateStore: {
@@ -505,10 +540,13 @@ async function renderOnServer(
               save: plate => void plates.set(plate.key, plate),
             },
           },
-          id => now.takePrompts?.[id],
+          words.prompt,
           options,
           now.deliveries?.byLine
-        ),
+        );
+        const missed = words.missed();
+        return missed ? { ...result, stillWordsNote: stillWordsMissedNote(missed) } : result;
+      },
       // How each line is said, written before the first take (run-deliveries-server.ts).
       prepareDeliveries: (runBundle, run) =>
         prepareRunDeliveries(runDeliveryAsks(runBundle, run), runLlmOptions(runBundle)),
@@ -580,7 +618,11 @@ async function renderOnServer(
       },
       // Face finish (the run's settings have it on): the lead's face against the Cast's crop.
       finishLead: async ({ imageUrl, report }) => {
-        if (report.toolSettings.faceFinish !== true || report.slot.placeOnly) return null;
+        if (report.toolSettings.faceFinish !== true) return null;
+        // The empty place: nobody's face to finish — said, as the page says it.
+        if (faceFinishSkipsPlace(report.slot)) {
+          return { note: `Face finish skipped — ${FACE_FINISH_NO_ONE}` };
+        }
         const mood = normalizeDayMood(report.toolSettings.dayMood);
         const companionsPossible =
           report.toolSettings.allowCompanions === true ||
@@ -614,6 +656,7 @@ async function renderOnServer(
         }
         const result = await runFaceFinishInComfy({
           imageUrl,
+          userId,
           faceUrl,
           comfyUrl,
           ...(people === 2 ? { people } : {}),
@@ -623,11 +666,17 @@ async function renderOnServer(
         const finished = comfyOutputViewUrl({ images: [result.image], comfyUrl });
         return finished ? { imageUrl: finished, note: 'Face finish applied' } : null;
       },
-      checkTake: async ({ imageUrl, report, sceneId, state: now, marksDone }) => {
+      checkTake: async ({ promptId, imageUrl, report, sceneId, state: now, marksDone }) => {
         const checks = report
           ? await checkServerTake({
               imageUrl,
               report,
+              ...(reviewLog
+                ? {
+                    record: (note: ReviewCheckNote) =>
+                      reviewNotes.set(promptId, { ...reviewNotes.get(promptId), ...note }),
+                  }
+                : {}),
               ...(marksDone ? { skipMarks: true } : {}),
               // The scene's room photo or first kept shot: the same-room check (advisory).
               roomReferenceUrl: roomReferenceFor(now.sceneTool, sceneId),
@@ -641,6 +690,34 @@ async function renderOnServer(
         const dropped = stateDroppedOnRun(now.sceneTool, sceneId);
         return dropped ? { ...(checks ?? { at: Date.now() }), stateDropped: dropped } : checks;
       },
+      // The review-set harness (#111): each take as filed, to the log CASTCUT_REVIEW_LOG names.
+      ...(reviewLog
+        ? {
+            recordReviewTake: ({ take, sceneId, scene, second, report, marks }) => {
+              const note: ReviewCheckNote = {
+                ...reviewNotes.get(take.promptId),
+                ...(marks ? { marks } : {}),
+              };
+              reviewNotes.delete(take.promptId);
+              appendReviewLogLine(reviewLog, {
+                at: Date.now(),
+                runId,
+                sceneId,
+                ...(scene ? { scene } : {}),
+                ...(report?.character?.id ? { castId: report.character.id } : {}),
+                promptId: take.promptId,
+                ...(take.imageUrl ? { imageUrl: take.imageUrl } : {}),
+                ...(take.model ? { engine: take.model } : {}),
+                ...(report ? { mood: normalizeDayMood(report.toolSettings.dayMood) } : {}),
+                ...(report ? { autoReview: report.toolSettings.autoReviewStills === true } : {}),
+                ...(second ? { second: true } : {}),
+                adult: take.adultCheck?.state ?? 'none',
+                ...(take.playChecks ? { playChecks: take.playChecks } : {}),
+                ...(Object.keys(note).length ? { note } : {}),
+              });
+            },
+          }
+        : {}),
       // Auto-review (when the run's settings have it on), as the page reviews its stills.
       reviewTake: ({ imageUrl, sceneId, report, state: now }) =>
         reviewServerTake({

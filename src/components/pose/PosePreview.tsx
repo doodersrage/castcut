@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import PoseBodiesSvg from '@/components/pose/PoseBodiesSvg';
@@ -434,7 +435,7 @@ export default function PosePreview({
               onChange({ poseLook: (event.target.value || undefined) as PoseLookChoice })
             }
           >
-            <option value="">Look: as posed</option>
+            <option value="">{UI_LABELS.poseEyes}: as posed</option>
             {POSE_LOOK_CHOICES.filter(choice => choice !== 'partner' || people > 1).map(choice => (
               <option key={choice} value={choice}>
                 {LOOK_LABELS[choice]}

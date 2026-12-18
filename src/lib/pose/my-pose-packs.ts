@@ -67,7 +67,7 @@ function writeAll(packs: PosePack[], options: { fromSync?: boolean } = {}): Pose
  */
 export function saveMyPosePack(slots: readonly DaySlot[], name: string): PosePack {
   const pack = posePackFromSlots(slots, name, newId());
-  if (!pack) throw new Error('Pick a pose on at least one slot first.');
+  if (!pack) throw new Error('Pick a pose on at least one moment first.');
   const key = pack.name.toLowerCase();
   writeAll([pack, ...loadMyPosePacks().filter(entry => entry.name.toLowerCase() !== key)]);
   return pack;

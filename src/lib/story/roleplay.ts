@@ -1713,12 +1713,12 @@ export function formatRoleplayStoryMarkdown(input: {
     lines.push('## Character', '', formatRoleplayBio(input.bio), '');
   }
   if (input.story.length === 0) {
-    lines.push('_No beats yet._', '');
+    lines.push('_No scenes yet._', '');
     return lines.join('\n').trim() + '\n';
   }
   lines.push('## Story', '');
   input.story.forEach((beat, index) => {
-    lines.push(`### ${index + 1}. ${beat.title.trim() || 'Beat'}`, '');
+    lines.push(`### ${index + 1}. ${beat.title.trim() || 'Scene'}`, '');
     if (beat.blurb.trim()) {
       lines.push(beat.blurb.trim(), '');
     }
@@ -2072,7 +2072,7 @@ function clipRoleplayWords(value: string, maxWords: number): string {
 }
 
 export function clipRoleplayTitle(value: string, maxWords = 6): string {
-  return clipRoleplayWords(value.replace(/[:—–|/]+/g, ' '), maxWords) || 'Next beat';
+  return clipRoleplayWords(value.replace(/[:—–|/]+/g, ' '), maxWords) || 'Next scene';
 }
 
 export function roleplaySceneTitleKey(title: string): string {
@@ -3202,7 +3202,7 @@ export function formatRoleplayStoryProgress(story: RoleplayStoryBeat[] | undefin
       ...counts,
       phase,
       heading: 'What happens next?',
-      hint: `Tap a beat to start the plot. ${MAX_ROLEPLAY_PLOT_BEATS} scenes, then an ending.`,
+      hint: `Tap a scene to start the plot. ${MAX_ROLEPLAY_PLOT_BEATS} scenes, then an ending.`,
       rollLabel: 'Roll four scenes',
       rerollLabel: 'Reroll four scenes',
     };
@@ -3233,7 +3233,7 @@ export function roleplayQueueBlockReason(input: {
     return 'Set a character bible on Cast before rolling scenes.';
   }
   if (input.playAsPhoto && !input.hasPlate) {
-    return 'Add a look plate on Cast (From photo) before queuing stills.';
+    return 'Add a plate on Cast (From photo) before queuing stills.';
   }
   if (input.playAsPhoto && input.isolateSubject && input.isolatePending) {
     return 'Waiting for the plate’s cut-out to finish.';

@@ -266,6 +266,36 @@ describe('the index: who a job and its files belong to', () => {
     ]);
   });
 
+  it('files from before the index: the adult check’s own records name no owner', () => {
+    m.kv.writeKv('user:bob', 'adult-derived-links', {
+      v: 1,
+      links: {
+        'made:poster': {
+          k: ['e:poster'],
+          src: ['f:0123456789abcdef'],
+          t: 1,
+          from: [{ a: viewPath('source.png') }, { e: 'old' }],
+        },
+        'file:f:0123456789abcdef': { k: [], src: [], t: 1, from: [{ a: viewPath('cut.png') }] },
+      },
+    });
+    m.kv.writeKv('global', 'adult-derived-links', {
+      v: 1,
+      links: { 'made:shared': { k: ['e:shared'], src: [], t: 1, from: [{ a: viewPath('loose.png') }] } },
+    });
+    m.kv.writeKv('global', 'adult-seals', {
+      v: 1,
+      entries: {},
+      missing: { 'f:0123456789abcdef': { id: 'g', m: 1, filename: 'sealed.png' } },
+    });
+    m.kv.writeKv('user:bob', 'settings-cache', { plate: viewPath('plate.png') });
+    m.owners.ensureComfyOwnerBackfill();
+    for (const name of ['source.png', 'cut.png', 'loose.png', 'sealed.png']) {
+      assert.deepEqual(m.owners.comfyFileOwners(file(name)), [], name);
+    }
+    assert.deepEqual(m.owners.comfyFileOwners(file('plate.png')).map(r => r.owner), ['bob']);
+  });
+
   it('a back-fill that fails is not marked done: the next start tries again', () => {
     m.gallery.upsertGalleryEntries('alice', [
       { id: 'g1', promptId: 'p-retry-1', queuedAt: 1, images: [file('retry_00001_.png')] },

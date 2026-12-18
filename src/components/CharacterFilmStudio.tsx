@@ -162,7 +162,7 @@ export default function CharacterFilmStudio({
           data-testid="character-film-studio-empty"
         >
           <p className="type-caption text-[var(--text-muted)]">
-            No film cut yet. Queue moments in Short or Story beats, or open Short / Story and Cut
+            No film cut yet. Queue moments in Short or Story scenes, or open Short / Story and Cut
             film.
           </p>
           <ToolActionRow>

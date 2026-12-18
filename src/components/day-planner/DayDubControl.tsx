@@ -1,7 +1,7 @@
 'use client';
 
+import { StepButton } from '@/components/ui/clickables';
 import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
 import { DUB_LANGUAGES } from '@/lib/day/dub';
 
 /**
@@ -42,11 +42,12 @@ export default function DayDubControl({
         </select>
       </label>
       {changed ? (
-        <Button
+        <StepButton
+          busy={disabled}
+          loading={running}
           size="sm"
-          variant="secondary"
-          disabled={disabled || running}
-          data-testid="day-dub-run"
+
+          testId="day-dub-run"
           title="Translate every spoken line and make the talking clips again in that language"
           onClick={() => {
             setRunning(true);
@@ -60,7 +61,7 @@ export default function DayDubControl({
           }}
         >
           {running ? 'Dubbing…' : pick ? `Dub into ${pick}` : 'Back to as written'}
-        </Button>
+        </StepButton>
       ) : null}
       {note ? (
         <span

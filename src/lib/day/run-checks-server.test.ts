@@ -443,3 +443,90 @@ describe('a check that couldn’t run is unchecked, with why — never a pass', 
     assert.equal(none && 'unchecked' in none ? none.unchecked : null, 'novision');
   });
 });
+
+/** The review-set harness's hook (#111): what the checks saw that the take doesn't keep. */
+describe('the review-set record (#111): nothing new on the take', () => {
+  const base = {
+    imageUrl: '/api/comfyui/view?filename=t.png&type=output',
+    shared: {} as never,
+    comfyUrl: 'http://127.0.0.1:8188',
+    io,
+    readMarks: async () => ({ glasses: true, tattoos: [] }),
+  };
+
+  it('a passing outfit: its description recorded (the take keeps only outfitMiss "")', async () => {
+    const { checkServerTake } = await import('./run-checks-server');
+    const notes: unknown[] = [];
+    const checks = await checkServerTake({
+      ...base,
+      report: report(),
+      outfitCheck: async () => ({ match: true, seen: 'black romper, white sneakers' }),
+      faceMatch: async () => ({ available: true, similarity: 0.8 }) as never,
+      record: note => notes.push(note),
+    });
+    assert.equal(checks?.outfitMiss, '');
+    assert.ok(!JSON.stringify(checks).includes('white sneakers'), 'not stored on the take');
+    assert.deepEqual(notes, [
+      {
+        outfit: {
+          planned: 'Black romper',
+          state: 'pass',
+          seen: 'black romper, white sneakers',
+          source: 'after-check',
+        },
+      },
+      { marks: 'pass' },
+    ]);
+  });
+
+  it('Auto-review on: the outfit described for the record only; its verdict never reaches the take', async () => {
+    const { checkServerTake } = await import('./run-checks-server');
+    const notes: Array<Record<string, unknown>> = [];
+    const checks = await checkServerTake({
+      ...base,
+      report: report({ toolSettings: { dayMood: 'everyday', autoReviewStills: true } }),
+      outfitCheck: async () => ({ match: false, seen: 'white coveralls' }),
+      faceMatch: async () => ({ available: true, similarity: 0.8 }) as never,
+      record: note => notes.push(note),
+    });
+    assert.equal(checks?.outfitMiss, undefined, 'Auto-review judges the outfit, not this');
+    assert.equal(checks?.outfitChecked, undefined);
+    assert.deepEqual(notes[0], {
+      outfit: { planned: 'Black romper', state: 'miss', seen: 'white coveralls', source: 'record-only' },
+    });
+  });
+
+  it('Auto-review on, no harness: nothing extra is asked (every install’s run)', async () => {
+    const { checkServerTake } = await import('./run-checks-server');
+    let asked = 0;
+    await checkServerTake({
+      ...base,
+      report: report({ toolSettings: { dayMood: 'everyday', autoReviewStills: true } }),
+      outfitCheck: async () => {
+        asked += 1;
+        return { match: true, seen: 'black romper' };
+      },
+      faceMatch: async () => ({ available: true, similarity: 0.8 }) as never,
+    });
+    assert.equal(asked, 0);
+  });
+
+  it('the outfit check and the face match that couldn’t run: recorded as could not check', async () => {
+    const { checkServerTake } = await import('./run-checks-server');
+    const notes: unknown[] = [];
+    const checks = await checkServerTake({
+      ...base,
+      report: report({ character: { id: 'c', name: 'Mara' } }),
+      outfitCheck: async () => {
+        throw new Error('The outfit check needs a vision-capable LLM.');
+      },
+      faceMatch: async () => ({ available: false, reason: 'offline' }) as never,
+      record: note => notes.push(note),
+    });
+    assert.equal(checks, undefined, 'the take shows nothing, as before');
+    assert.deepEqual(notes, [
+      { outfit: { planned: 'Black romper', state: 'could-not-check', source: 'after-check' } },
+      { face: 'could-not-check' },
+    ]);
+  });
+});

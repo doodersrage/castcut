@@ -15,7 +15,7 @@ export const APP_FEATURES = [
   {
     id: 'roleplay',
     label: 'Story',
-    description: 'Optional story beats after a first film cut',
+    description: 'Optional Story scenes after a first film cut',
   },
   {
     id: 'play',

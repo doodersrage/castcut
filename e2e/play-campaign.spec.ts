@@ -1019,9 +1019,9 @@ test("day end pose: pick another still as the clip's last frame, warn on framing
   await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
   await expect(endPose).toContainText(/different camera framing makes the clip cut/);
   // Re-pose needs words before it can queue.
-  await expect(endPose.getByTestId('day-end-pose-repose')).toBeDisabled();
+  await expect(endPose.getByTestId('day-end-pose-repose')).toHaveAttribute('aria-disabled', 'true');
   await endPose.getByTestId('day-end-pose-words').fill('arms raised');
-  await expect(endPose.getByTestId('day-end-pose-repose')).toBeEnabled();
+  await expect(endPose.getByTestId('day-end-pose-repose')).not.toHaveAttribute('aria-disabled');
   await endPose.getByTestId('day-end-pose-clear').click();
   await expect(endPose.getByTestId('day-end-pose-preview')).toHaveCount(0);
   // Clear can be put back (the delete rule): its notice's Undo, clicked with the slot sheet still
@@ -1761,6 +1761,8 @@ test('phone story: start over — keep the bible, or a new bible for the same le
   await expect(dialog).toHaveCount(0);
   await expect(picker.getByTestId('story-start-over')).toHaveCount(0);
   await expect(page.getByTestId('roleplay-story-empty')).toBeVisible();
+  // Story's choices are scenes on screen (docs/glossary.md; it said "Pick a beat below").
+  await expect(page.getByTestId('roleplay-story-empty')).toContainText('Pick a scene below');
   await expect(page.getByText('Continuing as Story Mid')).toBeVisible();
 });
 
@@ -4344,6 +4346,8 @@ test('cast home: tabs, plate empty state, no server/client title swap', async ({
 
   await page.getByRole('tab', { name: 'Character bible' }).click();
   await expect(page.getByTestId('bible-paste')).not.toHaveAttribute('open', '');
+  // The bible's field for how someone looks (docs/glossary.md: "look" is a Cast's look; it said Look).
+  await expect(page.getByText('How they look', { exact: true })).toBeVisible();
 
   await page.getByRole('tab', { name: /Film & media/i }).click();
   await expect(page.getByTestId('character-film-studio')).toBeVisible();
@@ -5542,20 +5546,20 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
   await dismissBlockingOverlays(page);
 
   // Rating (2026-11-12, once the Mood list): Adult is the one adult choice, no Raunchy entry.
-  await expect(page.getByTestId('day-rating-adult')).toHaveAttribute('aria-pressed', 'true', {
+  await expect(page.getByTestId('day-rating-adult')).toHaveAttribute('aria-checked', 'true', {
     timeout: 30_000,
   });
   await expect(page.getByTestId('day-rating-adult')).toHaveCount(1);
   await expect(page.getByTestId('day-mood-raunchy')).toHaveCount(0);
   await openShortSetup(page);
   const playful = page.getByTestId('day-intimate-playful');
-  await expect(playful).toHaveAttribute('aria-pressed', 'true');
+  await expect(playful).toHaveAttribute('aria-checked', 'true');
   await expect(playful).toHaveAttribute('title', /wardrobe fails & slapstick/);
   await expect(page.getByTestId('day-mood-hint').first()).toContainText('Intimate · Playful duo');
 
   // Off: plain Intimate, saved as Intimate + Playful off (the old 'raunchy' is gone).
   await playful.click();
-  await expect(playful).toHaveAttribute('aria-pressed', 'false');
+  await expect(playful).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByTestId('day-mood-hint').first()).toContainText(
     'Intimate duo — every still is a partner scene.'
   );
@@ -5583,18 +5587,18 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
 
   // On again, then away and back: Playful is only shown on Intimate, and is remembered.
   await page.getByTestId('day-intimate-playful').click();
-  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-checked', 'true');
   await expect.poll(storedDay, { timeout: 15_000 }).toEqual({ dayMood: 'intimate', intimatePlayful: true });
   await page.getByTestId('day-rating-general').click();
   await expect(page.getByTestId('day-intimate-playful')).toHaveCount(0);
   await page.getByTestId('day-rating-adult').click();
-  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-checked', 'true');
 
   // Phone: the same toggle beside People.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTestId('day-intimate-playful').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('day-intimate-playful').first()).toHaveAttribute(
-    'aria-pressed',
+    'aria-checked',
     'true'
   );
 });
