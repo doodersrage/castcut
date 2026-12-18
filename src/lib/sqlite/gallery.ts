@@ -159,6 +159,32 @@ export function readGalleryEntryById(owner: string, id: string): ComfyGalleryEnt
   }
 }
 
+/**
+ * The entry a kept copy is of, for its check before it leaves: the owner's row, else the shared
+ * one. Null: no row of that id. 'unreadable': a row that won't decode, or a held one (a text-free
+ * stub) — what it is can't be told from it.
+ */
+export function readGalleryEntryForCheck(
+  owner: string,
+  id: string
+): ComfyGalleryEntry | 'unreadable' | null {
+  for (const of of owner ? [owner, ''] : ['']) {
+    const row = getStudioDb()
+      .prepare('SELECT 1 FROM gallery_entries WHERE owner = ? AND id = ?')
+      .get(of, id);
+    if (row) return readGalleryEntryById(of, id) ?? 'unreadable';
+  }
+  return null;
+}
+
+/** The ids of every entry an owner's kept copies can be of: their rows, and the shared ones. */
+export function galleryEntryIdsFor(owner: string): Set<string> {
+  const rows = getStudioDb()
+    .prepare(`SELECT id FROM gallery_entries WHERE owner IN (?, '')`)
+    .all(owner) as Array<{ id: string }>;
+  return new Set(rows.map(row => row.id));
+}
+
 /** A still's words from the Gallery, or why there are none (readGalleryPromptByPromptId). */
 export type GalleryPromptRead =
   | { prompt: string }

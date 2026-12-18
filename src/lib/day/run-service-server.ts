@@ -465,6 +465,7 @@ async function renderOnServer(
         if (!sent || !leadFaceUrl || !partnerFaceUrl) return null;
         const result = await runPartnerFaceFinishInComfy({
           imageUrl,
+          userId,
           leadFaceUrl,
           partnerFaceUrl,
           noun: sent.noun,
@@ -659,6 +660,7 @@ async function renderOnServer(
         }
         const result = await runFaceFinishInComfy({
           imageUrl,
+          userId,
           faceUrl,
           comfyUrl,
           ...(people === 2 ? { people } : {}),
