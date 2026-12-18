@@ -324,7 +324,7 @@ export function formatRoleplayContinuityCue(
   // 2026-10-05). Name the last outfit any earlier still described.
   const withoutText = options?.withoutPreviousText === true;
   // The retry also skips an earlier still's text: it carries that still's place (live 2026-12-17:
-  // 2 of 3 retries moved her to the diner alley it named).
+  // 2 of 3 retries moved her to the place that earlier still named).
   const outfitSource =
     withoutText || storyPromptNamesClothes(previous.stillBrief)
       ? null
@@ -350,8 +350,8 @@ export function formatRoleplayContinuityCue(
 
 /**
  * The still writer, shown the previous still for continuity, sometimes hands it back word for word
- * (live 2026-12-17: "Kite String Snaps" and "Fence Paint Crew" were the scene before them; with
- * the real writer 5/8 replies on those beats). True when the reply's scene shares at least
+ * (live 2026-12-17: 2 of 9 scenes in one story copied the scene before them; with the real
+ * writer 5/8 replies on those beats). True when the reply's scene shares at least
  * STORY_STILL_COPY_OVERLAP of its words with the previous still — the copies there shared
  * 0.97–1.00. On made-up test stories (3 stories × 2 writes, 24 neighbour pairs, 2026-12-18):
  * 19 pairs under 0.70, 3 partial restatements at 0.75–0.77, and 2 copies at 0.84–0.85.

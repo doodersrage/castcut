@@ -10,22 +10,22 @@ import {
 } from './roleplay';
 
 const previous =
-  'Replace the scene with Marlow Finch leans sideways against a rusted mailbox in the alley-turned-workshop, duct-tape square clutched between her thumb and forefinger as three kids press their palms toward it—wearing yellow vests like badges of mischief; she grins ear to ear, eyes crinkled with caffeine-fueled mischief, her moss-green cropped hoodie riding up…';
+  'Replace the scene with Ida Quill leans sideways against a dented lamppost on the pier-turned-market, a folded paper boat pinched between her thumb and forefinger as two toddlers stretch their hands toward it—wearing red rain boots like tiny trophies; she laughs openly, eyes bright with salt-breeze delight, her mustard knit cardigan slipping off one shoulder…';
 const story = [
-  { id: 'a', title: 'The Kids Ask Twice', blurb: '', stillBrief: previous },
+  { id: 'a', title: 'Paper Boat Race', blurb: '', stillBrief: previous },
 ] as unknown as RoleplayStoryBeat[];
-const current = { id: 'b', title: 'Kite String Snaps' };
+const current = { id: 'b', title: 'Gust Off the Pier' };
 
-describe('Story still writer copying the previous still (live 2026-12-17)', () => {
+describe('Story still writer copying the previous still (made-up story)', () => {
   it('a reply that hands back the previous still is a copy', () => {
     const copied =
-      'Replace the scene with Marlow Finch leans sideways against a rusted mailbox in the alley-turned-workshop, duct-tape square clutched between her thumb and forefinger as three kids press their palms toward it—wearing yellow vests like badges of mischief; she grins ear to ear, eyes crinkled with caffeine-fueled mischief, her outfit riding up.';
+      'Replace the scene with Ida Quill leans sideways against a dented lamppost on the pier-turned-market, a folded paper boat pinched between her thumb and forefinger as two toddlers stretch their hands toward it—wearing red rain boots like tiny trophies; she laughs openly, eyes bright with salt-breeze delight, her outfit slipping off one shoulder.';
     assert.equal(storyStillCopiesPrevious(copied, story, current), true);
   });
 
   it("the beat's own action in the same place is not", () => {
     const own =
-      'Replace the scene with Marlow Finch kneels beside the toppled mailbox as a sudden breeze rips her duct-tape map from the box—she gasps, arms flailing to catch it as it flutters into a thorny bush.';
+      'Replace the scene with Ida Quill crouches beside the dented lamppost as a sudden gust lifts her paper boat off the rail—she gasps, arms reaching to catch it as it skims toward the water.';
     assert.equal(storyStillCopiesPrevious(own, story, current), false);
   });
 
@@ -37,15 +37,15 @@ describe('Story still writer copying the previous still (live 2026-12-17)', () =
 
   it('the retry keeps what continues and drops only the previous text', () => {
     const outfitStill =
-      'Replace the scene with she stands by the mailbox in her moss-green cropped hoodie and denim skirt.';
+      'Replace the scene with she stands by the lamppost in her mustard knit cardigan and corduroy trousers.';
     const withOutfit = [
       { id: 'o', title: 'Earlier', blurb: '', stillBrief: outfitStill },
       ...story,
     ] as unknown as RoleplayStoryBeat[];
     const cue = formatRoleplayContinuityCue(withOutfit, current, { withoutPreviousText: true });
     assert.doesNotMatch(cue, /Previous still/);
-    assert.doesNotMatch(cue, /three kids press their palms/);
-    assert.doesNotMatch(cue, /Outfit so far|moss-green/);
+    assert.doesNotMatch(cue, /two toddlers stretch their hands/);
+    assert.doesNotMatch(cue, /Outfit so far|mustard/);
     assert.match(cue, /Keep the same outfit, hairstyle, location and lighting/);
     assert.match(formatRoleplayContinuityCue(withOutfit, current), /^Previous still \(continuity\)/);
   });
@@ -53,7 +53,7 @@ describe('Story still writer copying the previous still (live 2026-12-17)', () =
   // The lines a clean or PG-13 queue adds (two-people.ts and place-lead.ts, #542), as those
   // functions write them for a made-up story: the same partner look on every beat of one story.
   const TWO_PEOPLE =
-    'TWO PEOPLE in this photo: she (in her outfit from Image 1, unchanged) and the man from the scene — a Middle Eastern man in his early twenties with asymmetric brows and a soft rounded jaw, close-cropped black hair, in his own different clothes — are both fully in frame, together.';
+    'TWO PEOPLE in this photo: she (in her outfit from Image 1, unchanged) and the man from the scene — a man in his thirties with short brown hair and a trimmed beard, in his own different clothes — are both fully in frame, together.';
   const PLACE = 'outside, by a harbour wall with fishing nets';
   const queued = (scene: string) =>
     [
