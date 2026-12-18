@@ -9,6 +9,7 @@ import { countOf } from '@/lib/app/loss-question';
 import { undoNotice } from '@/lib/app/undo-notice';
 import { pushAppToast } from '@/lib/app/toast';
 import { storyStartOverUndo } from '@/lib/story/start-over-undo';
+import { storedStorySessionId } from '@/lib/story/roleplay-library';
 import StoryStartOverDialog from '@/components/roleplay/StoryStartOverDialog';
 import { storyBeatAwaitsRewrite } from '@/hooks/roleplay/story-beat-edit';
 import { useStoryScenePoses } from '@/hooks/roleplay/useStoryScenePoses';
@@ -160,7 +161,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
           text: `Cleared ${countOf(previousStory.length, 'scene')} from the story`,
           undo: storyStartOverUndo({
             clearedOn,
-            openSession: () => sessionRef.current,
+            openSessions: () => [sessionRef.current, storedStorySessionId()],
             restore: () =>
               updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
             refuse: text => pushAppToast({ text, tone: 'danger' }),

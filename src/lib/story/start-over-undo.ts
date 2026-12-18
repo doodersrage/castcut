@@ -4,7 +4,10 @@
  * The Undo writes the cleared reel back into whichever story is open, and Alt+Shift+Z runs it
  * from anywhere, so a switch to another story (another Cast's session) in the Undo window would
  * have put this reel into that story. The session open at clear time is recorded, and the Undo
- * puts the story back only while that same session is still open; otherwise it says so.
+ * puts the story back only while that same session is still open; otherwise it says so. "Open"
+ * is read when Undo runs, from every place that holds it (the page's session ref, which is ahead
+ * of the store but stops updating once Story unmounts, and the stored Story settings), and all
+ * must still be the cleared session.
  *
  * Pure — no React, no browser.
  */
@@ -21,18 +24,19 @@ export function isSameStorySession(
 }
 
 /**
- * The Undo for a start-over: `restore` runs only when the session open at Undo time (read then,
- * through `openSession`) is the one recorded at clear time; otherwise `refuse` gets the message.
+ * The Undo for a start-over: `restore` runs only when every session reported open at Undo time
+ * (read then, through `openSessions`) is the one recorded at clear time; otherwise `refuse` gets
+ * the message.
  */
 export function storyStartOverUndo(input: {
   clearedOn: string | null | undefined;
-  openSession: () => string | null | undefined;
+  openSessions: () => ReadonlyArray<string | null | undefined>;
   restore: () => void;
   refuse: (text: string) => void;
 }): () => void {
   const clearedOn = input.clearedOn;
   return () => {
-    if (isSameStorySession(clearedOn, input.openSession())) {
+    if (input.openSessions().every(open => isSameStorySession(clearedOn, open))) {
       input.restore();
       return;
     }

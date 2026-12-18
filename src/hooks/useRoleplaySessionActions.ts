@@ -5,6 +5,7 @@ import { countOf } from '@/lib/app/loss-question';
 import { undoNotice } from '@/lib/app/undo-notice';
 import { pushAppToast } from '@/lib/app/toast';
 import { storyStartOverUndo } from '@/lib/story/start-over-undo';
+import { storedStorySessionId } from '@/lib/story/roleplay-library';
 import {
   roleplayUndoSceneQuestion,
   CUSTOM_ROLEPLAY_PERSONA_ID,
@@ -191,7 +192,7 @@ export function useRoleplaySessionActions({
         text: `Cleared ${countOf(previousStory.length, 'scene')} from the story`,
         undo: storyStartOverUndo({
           clearedOn,
-          openSession: () => sessionRef.current,
+          openSessions: () => [sessionRef.current, storedStorySessionId()],
           restore: () =>
             updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
           refuse: text => pushAppToast({ text, tone: 'danger' }),
