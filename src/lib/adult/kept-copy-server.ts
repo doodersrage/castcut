@@ -304,7 +304,8 @@ async function ownSaveLeaving(
  * its answer): its original when it has one, else its small copy. `source`: the file its original
  * is a copy of, which the check is then recorded as; null: checked as itself. Undefined: no kept
  * file. Null: the check doesn't apply (not a picture or a clip). Throws when the link to its source
- * can't be written.
+ * can't be written. `link: false`: the entry isn't linked to the file checked (recordAdultKeptCopy),
+ * so how its other exits judge it is left as it was; the check and its hold are the same.
  */
 export function keptFileCheckState(input: {
   owner: string | null;
@@ -312,6 +313,7 @@ export function keptFileCheckState(input: {
   index: number;
   source: FileRef | null;
   engineId: string | null;
+  link?: boolean;
 }): ReturnType<typeof untracedFileState> | undefined {
   const { entryId, index, source, engineId } = input;
   const owner = scopeOf(input.owner);
@@ -330,7 +332,7 @@ export function keptFileCheckState(input: {
           type: 'kept',
         };
   const sha256 = sha256Hex(kept.buffer);
-  recordAdultKeptCopy(owner, entryId, { file: checked, sha256 });
+  if (input.link !== false) recordAdultKeptCopy(owner, entryId, { file: checked, sha256 });
   return untracedFileState({
     file: checked,
     sha256,

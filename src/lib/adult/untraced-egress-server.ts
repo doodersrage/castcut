@@ -280,9 +280,9 @@ const PICTURE_WAITING_RETRY_SEC = 180;
 /**
  * One kept Gallery picture about to leave on its own (an MCP client's ask): may it go?
  * - Its entry's kept copies are asked about as a ZIP asks (kept-copy-server.ts keptCopyLeaving).
- * - One with no adult check state, its own or inherited (`unmarked`: saved before the check), is
- *   put to its picture check as well, checked as itself, the way a ZIP checks a kept copy whose
- *   source is untraced. The first ask starts that check; it waits ('waiting') until the check lets
+ * - One with no adult check state, its own or inherited (`unmarked`: saved before the check), that
+ *   may go by that, is put to its picture check as well, checked as itself, the way a ZIP checks a
+ *   kept copy whose source is untraced. The first ask starts that check; it waits ('waiting') until the check lets
  *   it go, and stays ('adult') when the check withholds it or its hold can't be written.
  * The held list can't be read, or the picture can't be had: 'adult'. Never throws.
  */
@@ -305,13 +305,16 @@ export async function keptPictureLeaving(input: {
       index,
       comfyUrl: input.comfyUrl ?? getComfyUiBaseUrl(),
     });
-    if (verdict === 'adult' || !input.unmarked) return verdict;
+    if (verdict !== 'go' || !input.unmarked) return verdict;
+    // Not linked to the entry: an ask from outside changes nothing in how a ZIP, a backup or the
+    // Gallery judge it; the check's own hold (its file and its content hash) is all it adds.
     const state = keptFileCheckState({
       owner: input.userId,
       entryId: input.entryId,
       index: input.index ?? 0,
       source: null,
       engineId: null,
+      link: false,
     });
     if (state === 'clear') return verdict;
     return state === 'pending' ? 'waiting' : 'adult';

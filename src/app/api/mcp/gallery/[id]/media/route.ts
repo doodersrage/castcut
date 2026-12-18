@@ -8,7 +8,7 @@ import { adultEntryMayLeave, effectiveAdultCheck } from '@/lib/gallery/adult-che
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { adultFileVerdict, sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
-import { storedParentLookup } from '@/lib/mcp/stored-entries-server';
+import { readStoredEntry, storedParentLookup } from '@/lib/mcp/stored-entries-server';
 import { galleryEntryIdAdultMarks } from '@/lib/sqlite/gallery';
 
 export const runtime = 'nodejs';
@@ -57,7 +57,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const heldIndex = adultHeldIndexFor(userId);
   if (heldIndex.unreadable) return notFound();
   const parentOf = storedParentLookup(owner);
-  const entry = parentOf(entryId);
+  const entry = readStoredEntry(owner, entryId);
   if (!entry || !adultEntryMayLeave(entry, parentOf)) return notFound();
   const ref = { entryId, promptId: entry.promptId };
   // Held only while its picture check runs: answered as waiting below, by that check.

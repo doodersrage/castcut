@@ -17,6 +17,7 @@ mock.module('next/headers', { namedExports: { headers: async () => new Headers()
 
 type Mods = {
   ready: typeof import('../adult/picture-check-ready-server');
+  waiting: typeof import('../adult/untraced-waiting');
   untraced: typeof import('../adult/untraced-file-check-server');
   db: typeof import('../sqlite/studio-db');
   owners: typeof import('../sqlite/comfy-file-owners');
@@ -37,6 +38,7 @@ let m: Mods;
 before(async () => {
   m = {
     ready: await import('../adult/picture-check-ready-server'),
+    waiting: await import('../adult/untraced-waiting'),
     untraced: await import('../adult/untraced-file-check-server'),
     db: await import('../sqlite/studio-db'),
     owners: await import('../sqlite/comfy-file-owners'),
@@ -78,15 +80,22 @@ let tempDir = '';
 let waitingReads: Array<(flag: 'clean' | 'flagged') => void> = [];
 let classified = 0;
 let released = false;
+/** The check can't run: the classifier fails and no vision model is there to decide. */
+let checkCantRun = false;
 
 function checkWaits() {
   released = false;
   waitingReads = [];
   classified = 0;
+  checkCantRun = false;
   m.untraced.setUntracedCheckDepsForTests({
     classify: () =>
-      new Promise(resolve => {
+      new Promise((resolve, reject) => {
         classified += 1;
+        if (checkCantRun) {
+          reject(new Error('the picture check model is not installed'));
+          return;
+        }
         const answer = (flag: 'clean' | 'flagged') =>
           resolve(
             flag === 'clean' ? { flag: 'clean', score: 0.01 } : { flag: 'adult', score: 0.99 }
@@ -94,7 +103,10 @@ function checkWaits() {
         if (released) answer('clean');
         else waitingReads.push(answer);
       }),
-    ask: async () => ({ available: true, reply: 'FAIL' }) as never,
+    ask: async () =>
+      (checkCantRun
+        ? { available: false, why: 'no vision model', reply: null }
+        : { available: true, reply: 'FAIL' }) as never,
     askClip: async () => null,
     passes: () => false,
     log: () => {},
@@ -214,7 +226,13 @@ const file = (filename: string) => ({ filename, subfolder: '', type: 'output' })
  * A Gallery entry with its kept picture. `traced`: the app knows who made its ComfyUI file (so a
  * ZIP sends it without a check of its own); `extra`: its mark, its parent.
  */
-function keep(who: Who, id: string, extra: Record<string, unknown> = {}, traced = true) {
+function keep(
+  who: Who,
+  id: string,
+  extra: Record<string, unknown> = {},
+  traced = true,
+  withOriginal = true
+) {
   m.owners.ensureComfyOwnerBackfill();
   const name = `${id}.png`;
   m.gallery.upsertGalleryEntries(who.userId ?? '', [
@@ -229,7 +247,13 @@ function keep(who: Who, id: string, extra: Record<string, unknown> = {}, traced 
       ...extra,
     } as never,
   ]);
-  m.media.persistGalleryOriginalFile({
+  m.media.persistGalleryThumbFile({
+    userId: who.userId,
+    entryId: id,
+    index: 0,
+    buffer: Buffer.concat([TINY_PNG, Buffer.from(`thumb of ${id}`)]),
+  });
+  if (withOriginal) m.media.persistGalleryOriginalFile({
     userId: who.userId,
     entryId: id,
     index: 0,
@@ -242,9 +266,11 @@ function keep(who: Who, id: string, extra: Record<string, unknown> = {}, traced 
   refresh();
 }
 
-async function ask(who: Who, id: string) {
+/** `variant`: unset asks for the default (the tool's: a thumbnail). */
+async function ask(who: Who, id: string, variant: 'original' | null = 'original') {
+  const query = variant ? `?variant=${variant}` : '';
   const response = await m.route.GET(
-    new Request(`http://127.0.0.1:47832/api/mcp/gallery/${id}/media?variant=original`, {
+    new Request(`http://127.0.0.1:47832/api/mcp/gallery/${id}/media${query}`, {
       headers: { authorization: `Bearer ${who.token}` },
     }),
     { params: Promise.resolve({ id }) }
@@ -307,9 +333,49 @@ describe('MCP pictures: an older picture is checked the first time it is asked f
       keep(who, 'old-4');
       const waiting = await ask(who, 'old-4');
       assert.equal(waiting.status, 409, JSON.stringify(waiting.body));
-      assert.equal(waiting.body.error, `${WAITING} ${m.ready.PICTURE_CHECK_NOT_READY_NOTE}`);
+      assert.equal(waiting.body.error, `${WAITING} ${m.waiting.PICTURE_CHECK_NOT_READY_NOTE}`);
       assert.equal(waiting.response.headers.get('retry-after'), '600');
       assert.equal(/\.png|old-4|filename/i.test(String(waiting.body.error)), false);
+    });
+
+    it(`${mode}: the default thumbnail waits for the same check, and a thumb-only picture too`, async () => {
+      const who = as(mode);
+      keep(who, 'old-5');
+      keep(who, 'thumb-only', {}, true, false);
+      refresh();
+      assert.equal((await ask(who, 'old-5', null)).status, 409);
+      assert.equal((await ask(who, 'thumb-only', null)).status, 409);
+      await answerChecks('clean');
+      const thumb = await ask(who, 'old-5', null);
+      assert.equal(thumb.status, 200, JSON.stringify(thumb.body));
+      const bytes = Buffer.from(await thumb.response.arrayBuffer());
+      assert.ok(bytes.equals(Buffer.concat([TINY_PNG, Buffer.from('thumb of old-5')])));
+      assert.equal((await ask(who, 'thumb-only', null)).status, 200);
+    });
+
+    it(`${mode}: a withheld result refuses the default thumbnail too`, async () => {
+      const who = as(mode);
+      keep(who, 'old-6');
+      assert.equal((await ask(who, 'old-6', null)).status, 409);
+      await answerChecks('flagged');
+      assert.equal((await ask(who, 'old-6', null)).status, 404);
+      assert.equal((await ask(who, 'old-6')).status, 404);
+    });
+
+    it(`${mode}: a check that really can't run leaves it waiting, never served`, async () => {
+      const who = as(mode);
+      checkCantRun = true;
+      m.ready.setPictureCheckReadyForTests(false);
+      keep(who, 'old-7');
+      assert.equal((await ask(who, 'old-7')).status, 409);
+      for (let tries = 0; tries < 100 && classified === 0; tries += 1) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      await m.untraced.untracedChecksIdle();
+      refresh();
+      const again = await ask(who, 'old-7');
+      assert.equal(again.status, 409, JSON.stringify(again.body));
+      assert.equal(again.body.error, `${WAITING} ${m.waiting.PICTURE_CHECK_NOT_READY_NOTE}`);
     });
 
     it(`${mode}: a passed picture is served`, async () => {
@@ -420,4 +486,127 @@ describe('MCP pictures and the Gallery ZIP', () => {
       assert.equal(second.served.get('p-untraced'), 200);
     });
   }
+});
+
+describe("MCP pictures: what an ask changes for the owner's own exports", () => {
+  for (const mode of MODES) {
+    it(`${mode}: ZIP and backup carry it before, while it waits and after a withheld result; the in-app reader hides it once withheld`, async () => {
+      const who = as(mode);
+      keep(who, 'z-1');
+      const appRoute = await import('../../app/api/gallery/media/[id]/route');
+      const backupRoute = await import('../../app/api/storage/media-backup/route');
+      const json = { ...who.headers, 'content-type': 'application/json' };
+      const inZip = async () => {
+        refresh();
+        const started = await m.archive.POST(
+          new Request('http://castcut.test/api/gallery/archive', {
+            method: 'POST',
+            headers: json,
+            body: JSON.stringify({
+              entries: [
+                {
+                  id: 'z-1',
+                  promptId: 'job-z-1',
+                  status: 'completed',
+                  comfyUrl: COMFY,
+                  images: [file('z-1.png')],
+                  durableOriginalPaths: ['kept'],
+                },
+              ],
+            }),
+          })
+        );
+        assert.equal(started.status, 200);
+        const jobId = String(((await started.json()) as { jobId?: string }).jobId);
+        for (let tries = 0; tries < 300; tries += 1) {
+          const job = m.archiveJob.readGalleryArchiveJob(jobId);
+          if (job?.status === 'ready' || job?.status === 'error') break;
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        const job = m.archiveJob.readGalleryArchiveJob(jobId)!;
+        return job.status === 'ready' && job.imageCount === 1 && !job.leftOut;
+      };
+      const inApp = async () => {
+        refresh();
+        const response = await appRoute.GET(
+          new Request('http://castcut.test/api/gallery/media/z-1?variant=original', {
+            headers: who.headers,
+          }),
+          { params: Promise.resolve({ id: 'z-1' }) } as never
+        );
+        return response.status;
+      };
+      const inBackup = async () => {
+        refresh();
+        const response = await backupRoute.POST(
+          new Request('http://castcut.test/api/storage/media-backup', {
+            method: 'POST',
+            headers: json,
+            body: JSON.stringify({ comfyFiles: [] }),
+          })
+        );
+        const body = (await response.json()) as Record<string, number | undefined>;
+        return (
+          response.status === 200 &&
+          !body.adultHeldLeftOut &&
+          !body.untracedWaitingLeftOut
+        );
+      };
+      assert.deepEqual([await inZip(), await inApp(), await inBackup()], [true, 200, true]);
+      assert.equal((await ask(who, 'z-1')).status, 409);
+      assert.deepEqual([await inZip(), await inApp(), await inBackup()], [true, 200, true]);
+      await answerChecks('flagged');
+      assert.equal((await ask(who, 'z-1')).status, 404);
+      // The withheld result holds its bytes by their hash: the owner's in-app reader refuses
+      // them from then on; the ZIP and the backup, which judge a traced take by its marks and
+      // links, still carry it, as before the ask.
+      assert.deepEqual([await inZip(), await inApp(), await inBackup()], [true, 404, true]);
+    });
+  }
+});
+
+describe('MCP pictures and search: made from a shared take that is held', () => {
+  it('sign-in on: refused by the picture route and left out of search', async () => {
+    const who = as('sign-in on');
+    const search = await import('../../app/api/mcp/gallery/route');
+    const both = m.tokens.createMcpToken({
+      userId: 'alice',
+      label: 'Both',
+      scopes: ['read:media', 'read:gallery'],
+    });
+    assert.ok('plaintext' in both);
+    // A take pushed with sign-in off (the shared rows), withheld; alice's clip of it, passed.
+    m.gallery.upsertGalleryEntries('', [
+      {
+        id: 'shared-held',
+        promptId: 'job-shared-held',
+        prompt: 'a street',
+        status: 'completed',
+        queuedAt: 1,
+        comfyUrl: COMFY,
+        images: [file('shared-held.png')],
+        adultCheck: { state: 'withheld', at: 1 },
+      } as never,
+    ]);
+    keep(who, 'clip-of-shared', {
+      parentGalleryEntryId: 'shared-held',
+      adultCheck: { state: 'passed', at: 1 },
+    });
+    keep(who, 'own-ok', { adultCheck: { state: 'passed', at: 1 } });
+    const picture = await m.route.GET(
+      new Request('http://127.0.0.1:47832/api/mcp/gallery/clip-of-shared/media', {
+        headers: { authorization: `Bearer ${both.plaintext}` },
+      }),
+      { params: Promise.resolve({ id: 'clip-of-shared' }) }
+    );
+    assert.equal(picture.status, 404);
+    const found = await search.GET(
+      new Request('http://127.0.0.1:47832/api/mcp/gallery?q=street', {
+        headers: { authorization: `Bearer ${both.plaintext}` },
+      })
+    );
+    assert.equal(found.status, 200);
+    const ids = ((await found.json()) as { items: { id: string }[] }).items.map(item => item.id);
+    assert.deepEqual(ids.sort(), ['own-ok']);
+  });
 });

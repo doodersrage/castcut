@@ -10,6 +10,10 @@ export const UNTRACED_RETRY_AFTER_MS = 10 * 60_000;
 
 const retryMinutes = () => Math.round(UNTRACED_RETRY_AFTER_MS / 60_000);
 
+/** Said after what waits when the check can't run here yet (its model's files aren't in place). */
+export const PICTURE_CHECK_NOT_READY_NOTE =
+  'The picture check can’t run yet: Heal & ready shows what it needs.';
+
 /** "3 shots are waiting for the picture check…" (the refusal's text; neutral, no file names). */
 export function untracedWaitingMessage(count: number, what = 'film', noun = 'shot'): string {
   const one = count === 1;
