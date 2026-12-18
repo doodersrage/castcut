@@ -23,9 +23,7 @@ export const runtime = 'nodejs';
  * what must keep an entry made from it out. A row that won't decode counts as pending (fail closed).
  */
 function storedParentLookup(owner: string): AdultParentLookup {
-  const stmt = getStudioDb().prepare(
-    'SELECT json FROM gallery_entries WHERE owner = ? AND id = ?'
-  );
+  const stmt = getStudioDb().prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?');
   const seen = new Map<string, AdultMarked | undefined>();
   return id => {
     if (seen.has(id)) return seen.get(id);
