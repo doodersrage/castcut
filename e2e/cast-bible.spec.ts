@@ -22,7 +22,7 @@ const CHARACTERS = {
       version: 1,
       updatedAt: now,
       descriptor: 'a tall woman in her forties with short grey hair',
-      marks: [{ id: 'm1', what: 'thin scar', where: 'left cheek' }],
+      marks: [{ id: 'm1', what: 'thin scar', where: 'face' }],
     },
     // A second Cast member, so "People in their life" is shown too.
     { id: 'e2e-bible-friend', name: 'Bible Friend', version: 1, updatedAt: now - 1000 },
@@ -124,6 +124,34 @@ test('a jump link opens its section and brings it into view, below the jump row'
   await expect(section(page, 'cast-bible-persona').getByText('Part', { exact: true })).toHaveCount(1);
 });
 
+/** The stored open/closed map (IndexedDB `kv`, key comfy-collapsible-open-v1), read-only. */
+async function storedFolds(page: Page): Promise<Record<string, boolean>> {
+  return page.evaluate(
+    () =>
+      new Promise<Record<string, boolean>>(resolve => {
+        const request = indexedDB.open('comfy-prompt-studio-v1');
+        request.onerror = () => resolve({});
+        request.onsuccess = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains('kv')) {
+            db.close();
+            resolve({});
+            return;
+          }
+          const read = db.transaction('kv', 'readonly').objectStore('kv').get('comfy-collapsible-open-v1');
+          read.onsuccess = () => {
+            db.close();
+            resolve((read.result?.value as Record<string, boolean>) ?? {});
+          };
+          read.onerror = () => {
+            db.close();
+            resolve({});
+          };
+        };
+      })
+  );
+}
+
 test('open and closed sections stay that way after a reload', async ({ page }) => {
   await gotoStable(page, `/characters/${LEAD}`);
   await openBible(page);
@@ -133,6 +161,13 @@ test('open and closed sections stay that way after a reload', async ({ page }) =
   await expect(section(page, 'cast-bible-marks')).toHaveAttribute('open', '');
   await section(page, 'cast-bible-marks').locator('summary').click();
   await expect(section(page, 'cast-bible-marks')).not.toHaveAttribute('open', /.*/);
+  // Saves are written a moment later (browser-storage's short debounce): reload once they are.
+  await expect
+    .poll(async () => {
+      const folds = await storedFolds(page);
+      return [folds['cast-bible-voice'], folds['cast-bible-marks']];
+    })
+    .toEqual([true, false]);
 
   await page.reload();
   await openBible(page);
@@ -158,11 +193,13 @@ for (const size of [
       await page.getByTestId(`cast-bible-jump-${id}`).click();
       await expect(section(page, `cast-bible-${id}`)).toHaveAttribute('open', '');
     }
-    const maxScroll = await page.evaluate(
-      () => document.documentElement.scrollHeight - window.innerHeight
-    );
-    expect(maxScroll).toBeGreaterThan(600);
-    for (const by of [600, Math.min(1400, maxScroll)]) {
+    // Scroll past where the tabs sit on the page (below the profile header), so both stick.
+    const { tabsAt, maxScroll } = await page.evaluate(() => ({
+      tabsAt: document.querySelector('.cast-tabs')!.getBoundingClientRect().top + window.scrollY,
+      maxScroll: document.documentElement.scrollHeight - window.innerHeight,
+    }));
+    expect(maxScroll).toBeGreaterThan(tabsAt + 300);
+    for (const by of [tabsAt + 300, Math.min(tabsAt + 1200, maxScroll)].map(Math.round)) {
       await page.evaluate(y => window.scrollTo({ top: y, behavior: 'instant' }), by);
       await expect
         .poll(async () => {
