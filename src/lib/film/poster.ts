@@ -252,6 +252,12 @@ export async function exportFilmPoster(input: {
   if (typeof document === 'undefined') {
     throw new Error('Posters can only be exported in the browser.');
   }
+  // The poster is made from a picture and saved to disk: asked about first (page-export-held.ts).
+  const { refuseHeldPageSave } = await import('../gallery/page-export-held');
+  await refuseHeldPageSave([input.videoFrame?.url ?? input.imageUrl], {
+    what: 'poster',
+    noun: 'picture',
+  });
   const { width, height } = posterSizeFor(input.resolution);
   const source = input.videoFrame
     ? await loadVideoFrameSource(input.videoFrame.url, input.videoFrame.timeSec)

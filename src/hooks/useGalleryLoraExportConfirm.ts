@@ -40,19 +40,28 @@ export function useGalleryLoraExportConfirm({
             options
           );
         })
-        .then(({ count, datasetPath }) => {
+        .then(({ count, datasetPath, leftOutMessage }) => {
+          const said = leftOutMessage ? ` ${leftOutMessage}` : '';
           if (count <= 0) {
             setRequeueStatus(
-              loraExportScope === 'selected'
-                ? 'No eligible images found for the LoRA dataset export.'
-                : 'No favorited or 4–5★ entries found for the LoRA dataset export.'
+              leftOutMessage
+                ? `No LoRA dataset was made.${said}`
+                : loraExportScope === 'selected'
+                  ? 'No eligible images found for the LoRA dataset export.'
+                  : 'No favorited or 4–5★ entries found for the LoRA dataset export.'
             );
             return;
           }
           setRequeueStatus(
-            datasetPath
+            (datasetPath
               ? `LoRA dataset exported (${count} pairs, ${options.captionMode}) — on disk for train + ZIP downloaded.`
-              : `LoRA dataset exported (${count} image/caption pairs, ${options.captionMode}).`
+              : `LoRA dataset exported (${count} image/caption pairs, ${options.captionMode}).`) +
+              said
+          );
+        })
+        .catch(error => {
+          setRequeueStatus(
+            error instanceof Error ? error.message : 'Could not build the LoRA dataset.'
           );
         });
     },

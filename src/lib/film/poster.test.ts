@@ -92,7 +92,9 @@ describe('film poster', () => {
     const sent: FormData[] = [];
     g.window = globalThis;
     g.createImageBitmap = async () => ({ width: 10, height: 10, close: () => {} });
-    g.fetch = async (_url: string, init?: RequestInit) => {
+    g.fetch = async (url: string, init?: RequestInit) => {
+      // The server's answer before it is drawn: nothing of these is held.
+      if (String(url) === '/api/adult-check/held') return Response.json({ held: [] });
       if (!(init?.body instanceof FormData)) return new Response('a picture');
       sent.push(init.body);
       return Response.json({ skipped: true });

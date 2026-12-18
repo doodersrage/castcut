@@ -1,4 +1,13 @@
 import { untracedWaitingAddresses } from '@/lib/adult/untraced-egress-server';
+import {
+  heldForPictureCheckOnly,
+  UNTRACED_UNREAD_WHY,
+  UNTRACED_WAITING_WHY,
+} from '@/lib/adult/untraced-waiting';
+import {
+  pictureCheckNotReady,
+  refreshPictureCheckReady,
+} from '@/lib/adult/picture-check-ready-server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
@@ -15,10 +24,13 @@ export const runtime = 'nodejs';
 const MAX_URLS = ADULT_HELD_ASK_MAX;
 
 /**
- * POST `{ urls }` → `{ held: [{ url, why? }] }`: which of these addresses the server's list says
- * may not leave the app, for this user — its own marks and the holds it works out (a film it can't
- * check from its clips, an unreadable record). A page building a file in the browser (a Cut
- * package) asks before it packs anything; the answer names addresses the page sent, nothing else.
+ * POST `{ urls }` → `{ held: [{ url, why? }], pictureCheckNotReady? }`: which of these addresses
+ * the server's list says may not leave the app, for this user — its own marks and the holds it
+ * works out (a film it can't check from its clips, an unreadable record). A page building a file
+ * in the browser (a Cut package, a Gallery or Story ZIP, a LoRA dataset) asks before it packs
+ * anything; the answer names addresses the page sent, nothing else. `why` is UNTRACED_WAITING_WHY
+ * for one that only waits for its picture check, so the page says it as a ZIP does;
+ * `pictureCheckNotReady` when one waits and that check can't run here yet.
  */
 export async function POST(request: Request) {
   let userId: string | null = null;
@@ -45,6 +57,7 @@ export async function POST(request: Request) {
   }
   const held: { url: string; why?: string }[] = urls.flatMap(url => {
     if (!index.held({ url })) return [];
+    if (heldForPictureCheckOnly(index, { url })) return [{ url, why: UNTRACED_WAITING_WHY }];
     const [why] = [...adultComputedHoldCounts(index, [{ url }]).keys()];
     return [{ url, ...(why ? { why } : {}) }];
   });
@@ -56,14 +69,20 @@ export async function POST(request: Request) {
     { userId }
   );
   for (const [url, verdict] of waiting) {
-    held.push({
-      url,
-      ...(verdict === 'waiting'
-        ? { why: 'waiting for the picture check (the app couldn’t tell where it came from)' }
-        : {}),
-    });
+    const why =
+      verdict === 'waiting'
+        ? UNTRACED_WAITING_WHY
+        : verdict === 'unread'
+          ? UNTRACED_UNREAD_WHY
+          : undefined;
+    held.push({ url, ...(why ? { why } : {}) });
   }
-  return apiJson({ held });
+  const waits = held.some(item => item.why === UNTRACED_WAITING_WHY);
+  if (waits) await refreshPictureCheckReady();
+  return apiJson({
+    held,
+    ...(waits && pictureCheckNotReady() ? { pictureCheckNotReady: true } : {}),
+  });
 }
 
 export function GET() {
