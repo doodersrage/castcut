@@ -1,6 +1,6 @@
 /**
  * Loss questions and Undo helpers for Cut's own destructive actions (UI2 item 2, 2026-12-16):
- * - Deleting a saved version cannot be undone once marked removed, so it asks with the shot count.
+ * - Deleting a saved version cannot be undone once marked removed, so it asks first, by name.
  * - Taking out scenes added from another script acts at once with an Undo notice that puts the
  *   entry back at its index (and falls back to the counted question when notices are off).
  *
@@ -9,49 +9,20 @@
 
 import { countOf, type LossQuestionInput } from '../app/loss-question';
 import type { CutAddedScenes } from './cut-added-scenes';
-import type { CutExtra, CutVersion } from './cut-room';
-
-function isIncludedExtra(extra: CutExtra): boolean {
-  if (extra.kind === 'bridge' || extra.kind === 'generated' || extra.kind === 'extended') {
-    return extra.status === 'ready' && Boolean(extra.url);
-  }
-  return true;
-}
+import type { CutVersion } from './cut-room';
 
 /**
- * Count of distinct included shots recorded in a saved cut version (its ordered keys, pinned/edited
- * shots, and ready added extras, minus shots explicitly left out). Returns 0 when an older version
- * stored no shot keys.
+ * The danger question before deleting a saved cut version (U3). It names the version but gives no
+ * shot count: what a version plays is only known when it is opened (its shots come from its
+ * scripts' current scenes and pins; its stored edit keys include queued or failed extras and
+ * shots no longer in the cut), so a number read from the stored version could be wrong
+ * (review 2026-12-18).
  */
-export function cutVersionShotCount(version: CutVersion): number {
-  const edits = version.options?.shotEdits;
-  const shots = edits?.shots ?? {};
-  const keys = new Set<string>();
-  for (const key of edits?.order ?? []) {
-    if (key) keys.add(key);
-  }
-  for (const key of Object.keys(shots)) {
-    if (key) keys.add(key);
-  }
-  for (const extra of version.extras ?? []) {
-    if (extra.key && isIncludedExtra(extra)) keys.add(extra.key);
-  }
-  let count = 0;
-  for (const key of keys) {
-    if (shots[key]?.include === false) continue;
-    count += 1;
-  }
-  return count;
-}
-
-/** The counted danger question before deleting a saved cut version (U3). */
 export function cutVersionDeleteQuestion(version: CutVersion | undefined): LossQuestionInput {
   const name = version?.name?.trim();
-  const shots = version ? cutVersionShotCount(version) : 0;
-  const countNote = shots > 0 ? ` (${countOf(shots, 'shot')})` : '';
   return {
     what: 'Delete',
-    lost: [name ? `the version “${name}”${countNote}` : `this version${countNote}`],
+    lost: [name ? `the version “${name}”` : 'this version'],
     kept: 'The cut you are editing stays as it is.',
     confirmLabel: 'Delete version',
     testId: 'cut-version-delete-question',

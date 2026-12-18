@@ -5,54 +5,46 @@ import type { CutAddedScenes } from './cut-added-scenes';
 import {
   cutAddedSceneTakeOutLoss,
   cutVersionDeleteQuestion,
-  cutVersionShotCount,
   removeCutAddedSceneAt,
   restoreCutAddedSceneAt,
 } from './cut-loss';
 import type { CutVersion } from './cut-room';
 
 describe('Cut version delete question (UI2 U3)', () => {
-  it('counts distinct included shots across order, shot edits, and ready extras', () => {
+  it('names the version and gives no shot count, even with a queued extra in the order', () => {
+    // A bridge still rendering is in `order` (useCutRoom adds its key when queued) but would not
+    // play; an excluded shot and a stale edit key are stored too. None of them may be counted,
+    // and the stored version can't say which shots it plays, so no number is shown.
     const version: CutVersion = {
       id: 'v1',
       name: 'Reel',
       savedAt: 1,
       options: {
         shotEdits: {
-          order: ['scenes:a', 'scenes:b', 'scenes:excluded', 'added:t1'],
+          order: ['scenes:a', 'added:b-pending', 'scenes:b', 'scenes:excluded'],
           shots: {
             'scenes:a': { holdSec: 2 },
-            'scenes:c': { holdSec: 3 },
+            'scenes:gone': { holdSec: 3 },
             'scenes:excluded': { include: false },
           },
         },
       } as unknown as CutVersion['options'],
       extras: [
-        { key: 'added:t1', kind: 'text', text: 'Title' },
-        { key: 'added:b1', kind: 'bridge', from: 'scenes:a', to: 'scenes:b', status: 'ready', url: '/b.mp4' },
-        { key: 'added:b2', kind: 'bridge', from: 'scenes:b', to: 'scenes:c', status: 'failed' },
+        { key: 'added:b-pending', kind: 'bridge', from: 'scenes:a', to: 'scenes:b', status: 'rendering' },
       ],
     };
-    assert.equal(cutVersionShotCount(version), 5);
     const q = lossQuestion(cutVersionDeleteQuestion(version));
-    assert.equal(q.title, 'Delete the version “Reel” (5 shots)?');
+    assert.equal(q.title, 'Delete the version “Reel”?');
+    assert.doesNotMatch(q.title, /\d/);
     assert.equal(q.body, 'The cut you are editing stays as it is.');
     assert.equal(q.confirmLabel, 'Delete version');
     assert.equal(q.tone, 'danger');
   });
 
-  it('uses singular for 1 shot and omits the count when an older version stored no keys', () => {
-    const one: CutVersion = {
-      id: 'v1',
-      name: 'Teaser',
-      savedAt: 1,
-      options: { shotEdits: { order: ['scenes:a'] } } as unknown as CutVersion['options'],
-    };
-    assert.equal(lossQuestion(cutVersionDeleteQuestion(one)).title, 'Delete the version “Teaser” (1 shot)?');
-
+  it('asks about an older version with no stored keys, and an unnamed one', () => {
     const legacy: CutVersion = { id: 'v0', name: 'Old cut', savedAt: 1 };
-    assert.equal(cutVersionShotCount(legacy), 0);
     assert.equal(lossQuestion(cutVersionDeleteQuestion(legacy)).title, 'Delete the version “Old cut”?');
+    assert.equal(lossQuestion(cutVersionDeleteQuestion(undefined)).title, 'Delete this version?');
   });
 });
 
