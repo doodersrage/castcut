@@ -3,6 +3,8 @@
 import { useCallback, useState, type MutableRefObject } from 'react';
 import { countOf } from '@/lib/app/loss-question';
 import { undoNotice } from '@/lib/app/undo-notice';
+import { pushAppToast } from '@/lib/app/toast';
+import { storyStartOverUndo } from '@/lib/story/start-over-undo';
 import {
   roleplayUndoSceneQuestion,
   CUSTOM_ROLEPLAY_PERSONA_ID,
@@ -28,6 +30,8 @@ type AssembledFilmRef = MutableRefObject<{ filename: string; data: Uint8Array } 
 
 type UseRoleplaySessionActionsOptions = {
   storyRef: MutableRefObject<RoleplayStoryBeat[]>;
+  /** The session Story is on now (useStorySessionGuard), read when an Undo runs. */
+  sessionRef: MutableRefObject<string | undefined>;
   toolSettings: RoleplayToolCache;
   updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
   bio: RoleplayBio | undefined;
@@ -42,6 +46,7 @@ type UseRoleplaySessionActionsOptions = {
 
 export function useRoleplaySessionActions({
   storyRef,
+  sessionRef,
   toolSettings,
   updateToolSettings,
   bio,
@@ -177,15 +182,23 @@ export function useRoleplaySessionActions({
   const restartStory = useCallback(() => {
     const previousStory = structuredClone(storyRef.current);
     const previousRejected = structuredClone(toolSettings.rejectedScenes ?? []);
+    // The story cleared: Undo puts it back only while this session is still the open one.
+    const clearedOn = sessionRef.current;
     updateToolSettings({ story: [], rejectedScenes: [] });
     setScenes([]);
     if (previousStory.length > 0) {
       undoNotice({
         text: `Cleared ${countOf(previousStory.length, 'scene')} from the story`,
-        undo: () => updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
+        undo: storyStartOverUndo({
+          clearedOn,
+          openSession: () => sessionRef.current,
+          restore: () =>
+            updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
+          refuse: text => pushAppToast({ text, tone: 'danger' }),
+        }),
       });
     }
-  }, [setScenes, storyRef, toolSettings.rejectedScenes, updateToolSettings]);
+  }, [sessionRef, setScenes, storyRef, toolSettings.rejectedScenes, updateToolSettings]);
 
   /** Take the last scene back out of the reel — the step before it is open again. */
   const undoLastScene = useCallback(async () => {
