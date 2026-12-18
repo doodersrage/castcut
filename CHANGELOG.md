@@ -9,6 +9,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.47.0] - 2026-12-18
+
+- Tests that make clips with ffmpeg skip where it isn't installed
+- Keep a record of where made pictures came from; clearer backup and ZIP reports
+- test: unit tests never reach a real service
+- Make longer: rank and say a part in the other person's voice (#531 review)
+- Make longer: keep a part's best try, and list the ones that went unsaid (#443)
+
 ## [v4.46.0] - 2026-12-17
 
 - Archive & purge: an e2e spec for the download, the question and the removal
