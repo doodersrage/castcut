@@ -215,5 +215,18 @@ for (const size of [
         })
         .toBe('ok');
     }
+    // A jump lands its section just below the stuck jump row, not under either bar.
+    await page.getByTestId('cast-bible-jump-persona').click();
+    await expect(section(page, 'cast-bible-persona')).toHaveAttribute('open', '');
+    await expect
+      .poll(async () => {
+        const { jump } = await stickyBoxes(page);
+        const top = await section(page, 'cast-bible-persona').evaluate(
+          el => el.getBoundingClientRect().top
+        );
+        if (!jump) return 'no jump row';
+        return top >= jump.bottom - 0.5 ? 'ok' : `section at ${top}, jump row ends at ${jump.bottom}`;
+      })
+      .toBe('ok');
   });
 }
