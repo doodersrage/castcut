@@ -19,7 +19,7 @@ import { readGalleryPromptByPromptId } from '@/lib/sqlite/gallery';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { serverStillWords, stillWordsMissedNote } from './run-still-words-server';
 import { claimRunLease, releaseRunLease } from '@/lib/sqlite/scene-run-leases';
-import { readRunBundle } from '@/lib/sqlite/scene-run-bundles';
+import { readServerRunBundle } from './run-comfy-address-server';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
 import { markJobLanded, markJobSeen } from '@/lib/sqlite/run-watch-jobs';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
@@ -27,12 +27,7 @@ import { getClothingSelectOptions } from '@/lib/wardrobe/clothing-catalog';
 import { getClothingCatalogFieldCategories } from '@/lib/wardrobe/clothing-catalog-fields';
 import { loadWardrobeGarmentThumbManifest } from '@/lib/wardrobe/garment-thumbs';
 import type { DayDressPlateEntry } from './dress-plate-cache';
-import {
-  adoptResentAdultSetting,
-  normalizeRunBundle,
-  withServerAdultSetting,
-  type RunBundle,
-} from './run-bundle';
+import { adoptResentAdultSetting, withServerAdultSetting, type RunBundle } from './run-bundle';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
 import { appendReviewLogLine, reviewLogPath } from '@/lib/checks/review-log-server';
@@ -147,7 +142,7 @@ export async function startServerRunFromPage(
   read: Parameters<typeof runCheckLlmRefusal>[1] = {}
 ): Promise<StartServerRun> {
   if (!active.has(keyOf(scope, runId))) {
-    const stored = normalizeRunBundle(readRunBundle(scope, runId));
+    const stored = readServerRunBundle(scope, runId);
     const refusal = await runCheckLlmRefusal(stored?.queue?.shared, read);
     if (refusal) return { ok: false, error: refusal, status: 409 };
   }
@@ -168,12 +163,12 @@ export function startServerRun(
     // Adult as the page knows it now — taken for the takes still to come (run-bundle.ts).
     adoptResentAdultSetting(
       running.bundle,
-      normalizeRunBundle(readRunBundle(scope, runId)),
+      readServerRunBundle(scope, runId),
       isNsfwGeneratorEnabledServer()
     );
     return { ok: true, started: false };
   }
-  const stored = normalizeRunBundle(readRunBundle(scope, runId));
+  const stored = readServerRunBundle(scope, runId);
   if (!stored) return { ok: false, error: 'No bundle for that run.', status: 404 };
   // The server's own adult setting decides Intimate, never the page's (run-bundle.ts).
   const bundle = withServerAdultSetting(stored, isNsfwGeneratorEnabledServer());
@@ -318,6 +313,7 @@ async function renderOnServer(
   entry: Active,
   appOrigin: string
 ): Promise<SceneRun | null> {
+  // A configured ComfyUI, or blank: the server's own (run-comfy-address-server.ts).
   const comfyUrl = bundle.queue?.comfyUi.apiUrl?.trim() || getComfyUiBaseUrl().replace(/\/+$/, '');
   // The models of the ComfyUI this run renders on — not the server's default one (2026-12-03: a
   // run whose ComfyUI differed from the server's had no inventory, and a Shot pinned to
