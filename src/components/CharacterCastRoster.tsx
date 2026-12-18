@@ -177,7 +177,7 @@ export default function CharacterCastRoster() {
     view === 'supporting'
       ? `Search ${viewCount} supporting part${viewCount === 1 ? '' : 's'}`
       : view === 'film'
-        ? `Search ${viewCount} in this film`
+        ? `Search ${viewCount} ${viewCount === 1 ? 'person' : 'people'} in this film`
         : `Search ${viewCount} lead${viewCount === 1 ? '' : 's'}`;
 
   const forgetCharacter = async (id: string) => {
@@ -435,7 +435,8 @@ export default function CharacterCastRoster() {
                     <p className="type-heading truncate">{character.name}</p>
                     {isSupportingCast(character) ? (
                       <p
-                        className="type-caption truncate text-[var(--text-muted)]"
+                        // Wraps, never cut off: a long script name takes a second line.
+                        className="type-caption break-words text-[var(--text-muted)]"
                         data-testid={`cast-roster-supporting-${character.id}`}
                       >
                         {castSourceScriptOf(character)?.name
