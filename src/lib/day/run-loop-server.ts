@@ -25,6 +25,7 @@ import {
 } from '../queue/quality-profile';
 import type { RunFreeVram } from './run-free-vram';
 import { runCheckLlmNote } from './run-check-llm-server';
+import { runComfyNote } from './run-comfy-address-server';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -1696,6 +1697,13 @@ export async function runSceneRunOnServer(
   if (checkLlmNote && !(runOf()!.planNotes ?? []).includes(checkLlmNote)) {
     const latest = runOf()!;
     setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), checkLlmNote] });
+  }
+  // Its ComfyUI address isn't one the server uses: rendered on the server's. First, so the page's
+  // limit on these notes never drops it.
+  const comfyNote = runComfyNote(bundle);
+  if (comfyNote && !(runOf()!.planNotes ?? []).includes(comfyNote)) {
+    const latest = runOf()!;
+    setRun({ ...latest, planNotes: [comfyNote, ...(latest.planNotes ?? [])] });
   }
   // Check poses on with Auto-review off: not on runs yet (B3) — said once, never silent.
   const checkPosesNote = runCheckPosesNote(state.sceneTool);

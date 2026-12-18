@@ -1,6 +1,7 @@
 import { importedEntryAdultMark } from './picture-check';
 import { addComfyGalleryEntry } from './comfyui-gallery';
 import { persistGalleryOriginal } from './media-client';
+import { ownSavePromptId } from './own-saves';
 import { loadComfyUiSettings } from '../comfyui/settings';
 import { buildEngineViewPath } from '../engine/view-paths';
 
@@ -100,7 +101,7 @@ export async function importLocalImagesToGallery(
         created.push(
           addComfyGalleryEntry({
             id,
-            promptId: `upload-${id}`,
+            promptId: ownSavePromptId('upload', id),
             prompt,
             tool: GALLERY_UPLOAD_TOOL,
             comfyUrl: settings.apiUrl?.trim() || 'http://127.0.0.1:8188',
