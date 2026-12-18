@@ -1,9 +1,15 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useEffect, useRef, useState } from 'react';
 import { loadCollapsibleOpen, saveCollapsibleOpen } from '@/lib/app/collapsible-persist';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
+
+/**
+ * The title of the CollapsibleSection a component sits in. A ToolSection inside one with the same
+ * title leaves its own heading out, so the heading shows once (Cast bible, 2026-12-18).
+ */
+export const CollapsibleTitleContext = createContext<string | null>(null);
 
 export function CollapsibleSection({
   title,
@@ -87,7 +93,11 @@ export function CollapsibleSection({
           </span>
         </div>
       </summary>
-      <div className="ui-collapsible-body ui-block-group">{children}</div>
+      <div className="ui-collapsible-body ui-block-group">
+        <CollapsibleTitleContext.Provider value={title}>
+          {children}
+        </CollapsibleTitleContext.Provider>
+      </div>
     </details>
   );
 }
