@@ -11,8 +11,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { servicesAbsent } from '../server/absent-services-test-helper';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+servicesAbsent();
 
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
@@ -483,7 +485,7 @@ describe('matching, fail closed, the admin notice, page-built files, unmarked cl
       serverLeftOut: body.adultHeldLeftOut,
       serverMessage: body.message,
     });
-    assert.match(note, /1 withheld picture left out/);
+    assert.match(note, /1 withheld item left out/);
     assert.match(note, /1 film: its clips are no longer in the Gallery; cut it again to send it out\./);
   });
 

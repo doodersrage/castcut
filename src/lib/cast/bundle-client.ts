@@ -195,7 +195,9 @@ export async function downloadCastBundle(
     error?: string;
     /** Files the server left out: the adult check hasn't passed them. */
     adultHeldLeftOut?: number;
-    /** What the server said about them: how many, and why (a film it can't check, by cause). */
+    /** Pictures it can send. */
+    comfyFiles?: number;
+    /** What the server said it left out: how many, and why. */
     message?: string;
   };
   if (!response.ok || !body.url) throw new Error(body.error ?? `HTTP ${response.status}`);
@@ -206,10 +208,10 @@ export async function downloadCastBundle(
   link.remove();
   return {
     entries: galleryEntries.length,
-    pictures: comfyFiles.length,
+    pictures: body.comfyFiles ?? comfyFiles.length,
     adultHeldLeftOut: heldEntries + (body.adultHeldLeftOut ?? 0),
-    ...(body.adultHeldLeftOut && body.message
-      ? { serverLeftOut: body.adultHeldLeftOut, serverMessage: body.message }
+    ...(body.message
+      ? { serverLeftOut: body.adultHeldLeftOut ?? 0, serverMessage: body.message }
       : {}),
   };
 }
@@ -230,11 +232,10 @@ export type CastBundleDone = {
  */
 export function castBundleDoneNote(done: CastBundleDone): string {
   const went = `Download started: the Cast, ${done.pictures} pictures and ${done.entries} Gallery ${done.entries === 1 ? 'entry' : 'entries'}. Import it on the other install with Import a Cast file.`;
-  if (!done.adultHeldLeftOut) return went;
   const byPage = done.adultHeldLeftOut - (done.serverMessage ? (done.serverLeftOut ?? 0) : 0);
   return [
     went,
-    ...(byPage > 0 ? [adultHeldLeftOutMessage(byPage)] : []),
+    ...(byPage > 0 ? [adultHeldLeftOutMessage(byPage, 'item')] : []),
     ...(done.serverMessage ? [done.serverMessage] : []),
   ].join(' ');
 }
