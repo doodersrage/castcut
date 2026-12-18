@@ -304,6 +304,97 @@ describe('mcp/read-routes and formatters', async () => {
     assert.equal(page2.hasMore, false);
   });
 
+  it('gallery search uses the shared exit rule: held sources, the held list, unreadable list', async () => {
+    const { writeKv } = await import('@/lib/sqlite/kv');
+    const { resetAdultHeldRegisterCache } = await import('@/lib/sqlite/adult-held');
+    resetAdultHeldRegisterCache();
+    const db = getStudioDb();
+    const insert = db.prepare(
+      `INSERT INTO gallery_entries (owner, id, prompt_id, queued_at, completed_at, json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    const put = (id: string, at: number, entry: Record<string, unknown>) => {
+      const promptId = typeof entry.promptId === 'string' ? entry.promptId : null;
+      insert.run('', id, promptId, at, at, encodeJson({ id, status: 'completed', ...entry }), at);
+    };
+    // Sources: one withheld, one pending, one passed, one whose row won't decode.
+    put('src-withheld', 10, { prompt: 'blue door source', adultCheck: { state: 'withheld' } });
+    put('src-pending', 11, { prompt: 'blue door source', adultCheck: { state: 'pending' } });
+    put('src-passed', 12, { prompt: 'blue door source', adultCheck: { state: 'passed' } });
+    insert.run('', 'src-corrupt', null, 13, 13, '{not json', 13);
+    // Made from a held source, with no mark (or a passed mark) of their own.
+    put('clip-of-withheld', 100, { prompt: 'blue door clip', parentGalleryEntryId: 'src-withheld' });
+    put('upscale-of-pending', 101, {
+      prompt: 'blue door upscale',
+      parentGalleryEntryId: 'src-pending',
+      adultCheck: { state: 'passed' },
+    });
+    put('grandchild', 102, { prompt: 'blue door grandchild', parentGalleryEntryId: 'clip-of-withheld' });
+    put('film-with-held-shot', 103, {
+      prompt: 'blue door film',
+      cutRecipe: { shots: [{ entryId: 'src-passed' }, { entryId: 'src-pending' }] },
+    });
+    put('child-of-corrupt', 104, { prompt: 'blue door from unreadable', parentGalleryEntryId: 'src-corrupt' });
+    // On the server's held list by promptId, with no mark on the row.
+    put('held-by-prompt', 105, { prompt: 'blue door listed', promptId: 'p-held' });
+    // These may leave: passed through a passed source (inherited), and no state at all.
+    put('clip-of-passed', 106, { prompt: 'blue door ok clip', parentGalleryEntryId: 'src-passed' });
+    put('plain', 107, { prompt: 'blue door plain' });
+    writeKv('global', 'adult-held-register', {
+      v: 1,
+      entries: { 'held-elsewhere': { k: [], p: 'p-held', s: 'pending', t: 1 } },
+    });
+    resetAdultHeldRegisterCache();
+
+    const token = createMcpToken({ userId: '', label: 'Gal', scopes: ['read:gallery'] });
+    assert.ok('plaintext' in token);
+    const search = () =>
+      galleryRoute.GET(
+        new Request('http://127.0.0.1:47832/api/mcp/gallery?q=blue+door&limit=100', {
+          headers: { authorization: `Bearer ${token.plaintext}` },
+        })
+      );
+    const res = await search();
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { items: Array<{ id: string; adultCheckState: string }> };
+    assert.deepEqual(
+      body.items.map(i => i.id),
+      ['plain', 'clip-of-passed', 'src-passed']
+    );
+    assert.equal(body.items.find(i => i.id === 'clip-of-passed')?.adultCheckState, 'passed');
+    assert.equal(body.items.find(i => i.id === 'plain')?.adultCheckState, 'none');
+
+    // The held list can't be read: nothing is listed, and the reply says why.
+    db.prepare('INSERT OR REPLACE INTO kv (scope, key, json, updated_at) VALUES (?, ?, ?, ?)').run(
+      'global',
+      'adult-held-register',
+      '{"v":1,"entries":{"x":{"s":"pend',
+      1
+    );
+    resetAdultHeldRegisterCache();
+    const broken = await search();
+    assert.equal(broken.status, 503);
+    const brokenBody = (await broken.json()) as { items?: unknown; adultRegisterUnreadable?: boolean };
+    assert.equal(brokenBody.items, undefined);
+    assert.equal(brokenBody.adultRegisterUnreadable, true);
+    resetAdultHeldRegisterCache();
+  });
+
+  it('gallery projection: held list by entryId or promptId, and an in-flight check', () => {
+    const base = { id: 'g-9', promptId: 'p-9', prompt: 'x', status: 'completed' } as ComfyGalleryEntry;
+    const index = (match: (ref: { entryId?: string; promptId?: string }) => boolean) =>
+      ({ size: 1, held: match, heldBy: () => null, state: () => null }) as never;
+    assert.equal(projectMcpGalleryEntry(base, { held: index(r => r.entryId === 'g-9') }), null);
+    assert.equal(projectMcpGalleryEntry(base, { held: index(r => r.promptId === 'p-9') }), null);
+    assert.equal(projectMcpGalleryEntry(base, { held: index(() => false) })?.id, 'g-9');
+    const rendering = {
+      ...base,
+      status: 'running',
+      adultCheck: { state: 'pending', classify: { pending: true }, at: 1 },
+    } as unknown as ComfyGalleryEntry;
+    assert.equal(projectMcpGalleryEntry(rendering), null);
+  });
+
   it('queue route ignores ?comfyUrl= and strips internal URL and raw errors', async () => {
     const token = createMcpToken({ userId: '', label: 'Q', scopes: ['read:status'] });
     assert.ok('plaintext' in token);

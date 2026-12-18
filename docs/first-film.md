@@ -29,19 +29,19 @@ Queue a try-on and **Keep** the one you like. It becomes the dressed plate for e
 
 ## 3. Plan the Short
 
-**Short** shows four slots, morning to night.
+**Short** shows four moments, morning to night.
 
 1. Pick a **Mood** in the plan bar — Everyday, Sport, Vacation, Suggestive…
-2. **Suggest moments** writes a place and a moment for each slot. Edit any of them.
+2. **Suggest moments** writes a place and a beat for each moment. Edit any of them.
 3. **Quick stills** renders the stills (about 20–60 s each).
 
 !!! note
-    Tap a card to open its **slot sheet**: the place, the moment, the pose, the clothes,
+    Tap a card to open its **moment sheet**: the place, the moment, the pose, the clothes,
     a **line** for her to say, and **narration** for the film.
 
 ## 4. Animate
 
-**Animate all** turns each still into a short clip. A slot with a **line** becomes a
+**Animate all** turns each still into a short clip. A moment with a **line** becomes a
 talking clip, lip-synced, in her voice.
 
 ## 5. Cut

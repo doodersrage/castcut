@@ -29,7 +29,7 @@ The places it checks:
 | **plate**    | A Cast member's plate or a look's plate, kept stills and standing pictures                                           |
 | **Dressed plate**  | The try-on you kept on a look in Outfit                                                                              |
 | **Room**          | A script scene's room or a Location's picture                                                                        |
-| **Reference**     | Anything else the film holds: a Short still, a Story beat, a Shot's outfit pictures or the clip it continues from    |
+| **Reference**     | Anything else the film holds: a Short still, a Story scene, a Shot's outfit pictures or the clip it continues from    |
 
 ### Not used anywhere
 
@@ -49,6 +49,19 @@ and still lets you choose. Removed files wait in **Recently deleted** for 14 day
 Clean-ups that remove many files at once (the Gallery's size limit, **Purge rest** and **Archive &
 purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates and
 the film's pictures, but not every place listed here.
+
+**Archive & purge** removes a take only when all its pictures are in the ZIP. A take stays in the
+Gallery when a picture couldn't be read, when the server keeps a picture the Gallery entry doesn't
+list, when it has pictures but didn't finish, or when the app has no record of the job that made
+it. The message at the end says how many were kept and why.
+
+Nothing is removed until the whole ZIP has downloaded and you've said it's saved. Castcut then asks
+**Is the ZIP saved?** Check that the ZIP is in your downloads and opens, then choose **Remove**, or
+**Keep them** to leave everything in the Gallery. Only the newest 200 removed files can be restored
+from **Recently deleted**. A take you favourite, rate or use while the ZIP is being made stays.
+
+If the download stops partway, nothing is removed. **Finish purge** downloads the same ZIP again. It
+stays on the server for about an hour.
 
 ### What it can't see yet
 

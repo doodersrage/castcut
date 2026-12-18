@@ -1,4 +1,9 @@
-import { isGalleryEntryHidden } from '@/lib/gallery/adult-check';
+import {
+  adultEntryMayLeave,
+  effectiveAdultCheck,
+  type AdultHeldIndex,
+  type AdultParentLookup,
+} from '@/lib/gallery/adult-check';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { friendlyErrorText } from '@/lib/server/friendly-error';
 import type { StoredSceneRun } from '@/lib/sqlite/scene-runs';
@@ -114,21 +119,31 @@ export type McpGalleryItem = {
   adultCheckState: 'passed' | 'none';
 };
 
-const BLOCKED_ADULT_STATES = new Set(['pending', 'withheld', 'unchecked']);
+/** What the search asks of the shared exit rule (adult-check.ts) for one entry. */
+export type McpGalleryGate = {
+  /** The entries an entry was made from (its parent, a film's shots), held ones included. */
+  parentOf?: AdultParentLookup;
+  /** The server's held list for the token's user (adultHeldIndexFor). */
+  held?: AdultHeldIndex;
+};
 
 /**
  * Projects a Gallery entry to safe, text-only metadata for MCP search.
- * Returns `null` for any entry hidden by `isGalleryEntryHidden` OR whose `adultCheck.state` is
- * `'pending'`, `'withheld'`, or `'unchecked'` (including in-flight `classify`-pending entries).
+ * Returns `null` unless the entry may leave the app by the shared exit rule: its own mark and the
+ * mark of every picture it was made from (`adultEntryMayLeave` with `parentOf`), and the server's
+ * held list by entryId and promptId. A take whose check is still pending — even one still
+ * rendering — is not listed either.
  * Never returns `workflowJson`, file paths, URLs, `adultCheck.reason`, or image bytes.
  */
-export function projectMcpGalleryEntry(entry: ComfyGalleryEntry): McpGalleryItem | null {
+export function projectMcpGalleryEntry(
+  entry: ComfyGalleryEntry,
+  gate: McpGalleryGate = {}
+): McpGalleryItem | null {
   if (!entry?.id) return null;
-  if (isGalleryEntryHidden(entry)) return null;
-  const adultState = entry.adultCheck?.state;
-  if (typeof adultState === 'string' && BLOCKED_ADULT_STATES.has(adultState)) {
-    return null;
-  }
+  if (!adultEntryMayLeave(entry, gate.parentOf)) return null;
+  if (gate.held?.held({ entryId: entry.id, promptId: entry.promptId })) return null;
+  const effective = effectiveAdultCheck(entry, gate.parentOf)?.state;
+  if (effective && effective !== 'passed') return null;
   const userTags = Array.isArray(entry.userTags)
     ? entry.userTags.filter(
         (tag): tag is string => typeof tag === 'string' && tag.trim().length > 0
@@ -154,7 +169,7 @@ export function projectMcpGalleryEntry(entry: ComfyGalleryEntry): McpGalleryItem
     ...(typeof entry.derivedKind === 'string' && entry.derivedKind
       ? { derivedKind: entry.derivedKind }
       : {}),
-    adultCheckState: adultState === 'passed' ? 'passed' : 'none',
+    adultCheckState: effective === 'passed' ? 'passed' : 'none',
   };
 }
 

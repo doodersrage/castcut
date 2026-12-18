@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { TextInput } from '@/components/ui/Field';
@@ -11,7 +12,12 @@ import {
 } from '@/lib/app/keyboard-shortcuts-store';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { userAgentLabel } from '@/lib/user/agent-label';
-import McpTokensSection from '@/components/settings/panels/McpTokensSection';
+
+// Loaded on its own (one chunk for Profile and Settings): it fetches its tokens after mount.
+const McpTokensSection = dynamic(() => import('@/components/settings/panels/McpTokensSection'), {
+  ssr: false,
+  loading: () => null,
+});
 
 type ApiKeyRow = {
   id: string;

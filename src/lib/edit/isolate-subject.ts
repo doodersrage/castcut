@@ -116,7 +116,11 @@ export function collectIsolateSourceUrls(input: {
   return urls;
 }
 
-export async function loadImageBlobFromUrls(urls: string[]): Promise<Blob> {
+/** The first of these that loads; `onLoaded` gets its address. */
+export async function loadImageBlobFromUrls(
+  urls: string[],
+  onLoaded?: (url: string) => void
+): Promise<Blob> {
   let lastError: Error | null = null;
   for (const url of urls) {
     const trimmed = url.trim();
@@ -133,6 +137,7 @@ export async function loadImageBlobFromUrls(urls: string[]): Promise<Blob> {
       if (blob.size === 0) {
         continue;
       }
+      onLoaded?.(trimmed);
       return blob;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error('Could not load that photo to isolate.');

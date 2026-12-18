@@ -294,7 +294,7 @@ export default function RoleplayStoryReel({
           title="The story starts here"
           description={
             bioPresent
-              ? 'Pick a beat below — stills and clips land here as they render.'
+              ? 'Pick a scene below — stills and clips land here as they render.'
               : 'Set the character bible on Cast, then roll four scenes.'
           }
         />
@@ -356,7 +356,7 @@ export default function RoleplayStoryReel({
       {layout === 'stage' ? null : watchPlaylist.length > 0 ? (
         <div className="space-y-2">
           <p className="type-caption text-[var(--text-muted)]">
-            Watch plays completed clips in beat order. Stills hold when a clip is not ready.
+            Watch plays completed clips in scene order. Stills hold when a clip is not ready.
           </p>
           <FilmWatchPlayer compact shots={watchPlaylist} />
         </div>

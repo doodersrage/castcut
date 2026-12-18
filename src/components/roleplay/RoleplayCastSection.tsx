@@ -85,7 +85,7 @@ export default function RoleplayCastSection(props: RoleplayCastSectionProps) {
       <p className="text-sm text-[var(--text-muted)]">
         Story continues {displayName || 'this Cast lead'}
         {part ? ` · Part: ${part}` : ''}. {UI_LABELS.castBibleTab}, Part and plate live on Cast —
-        edit them there, then continue beats here.
+        edit them there, then continue scenes here.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         <ButtonLink href={castHomeHref} variant="secondary" size="sm" data-testid="story-edit-cast">

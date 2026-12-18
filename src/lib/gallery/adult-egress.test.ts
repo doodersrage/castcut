@@ -11,8 +11,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { servicesAbsent } from '../server/absent-services-test-helper';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+servicesAbsent();
 
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
@@ -525,8 +527,13 @@ describe('the server', () => {
     });
   });
 
-  it('Runway extend: an app route on a Runway host is never sent to Runway by address', async () => {
+  it('Runway extend: an app route on a Runway host is never sent to Runway by address', async t => {
     const { queueRunwayImage } = await import('../cloud/runway-client');
+    const { setHostLookupForTests } = await import('../server/url-safety-server');
+    setHostLookupForTests(async () => {
+      throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
+    });
+    t.after(() => setHostLookupForTests(null));
     await withFetchLog(async fetched => {
       await queueRunwayImage({
         prompt: 'continue the clip',

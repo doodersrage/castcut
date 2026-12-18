@@ -16,8 +16,16 @@
  * (run-review-server.ts). Stills only for now: no Animate (an episode run's clips stay the
  * page's).
  */
+import { queueTakeToComfyUi } from '../comfyui/queue-take-server';
+import { decideOomRetry } from '../queue/oom-retry';
+import {
+  formatQueueQualityProfileLabel,
+  normalizeQueueQualityProfile,
+  type QueueQualityProfile,
+} from '../queue/quality-profile';
 import type { RunFreeVram } from './run-free-vram';
 import { runCheckLlmNote } from './run-check-llm-server';
+import { runComfyNote } from './run-comfy-address-server';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -78,6 +86,20 @@ import {
   withOomSettled,
 } from './run-oom';
 
+/** The run's own models an unload freed (run-hold-server.ts RunOomFree). */
+function freedOf(result: unknown): string[] {
+  const list = (result as { freed?: unknown } | null | undefined)?.freed;
+  return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
+}
+
+/** A take tried again lower after it ran out of memory: "Best → Good (out of memory)". */
+export function oomLoweredNote(
+  from: QueueQualityProfile | undefined,
+  to: QueueQualityProfile
+): string {
+  return `${formatQueueQualityProfileLabel(from)} → ${formatQueueQualityProfileLabel(to)} (out of memory)`;
+}
+
 /** The other models an out-of-memory unload left loaded (freeRunLoadedLlm's `alsoLoaded`). */
 function alsoLoadedOf(result: unknown): string[] {
   const list = (result as { alsoLoaded?: unknown } | null | undefined)?.alsoLoaded;
@@ -104,7 +126,7 @@ import {
   withRunStaleKept,
   type SceneRun,
 } from './scene-run';
-import { keptAsYours, keptStaleOfYours, masterCutMadeFrom } from './take-made-from';
+import { keptAsYours, keptStaleOfYours, keptStaleStays, masterCutMadeFrom } from './take-made-from';
 import {
   SCENE_TAKE_NOTE_MAX,
   keepSceneTake,
@@ -715,6 +737,27 @@ export async function runSceneRunOnServer(
   const runOf = () => state.sceneTool.run as SceneRun | undefined;
   /** Per take being retried out of memory: the other models still loaded on the LLM server. */
   const oomAlsoLoaded = new Map<string, string[]>();
+  // Settings → Auto-retry on out of memory, as the run's settings kept it (audit B8): off, a take
+  // or clip out of memory fails as any failed one does — no LLM unloaded, no retry.
+  const freeLlmForOom =
+    bundle.queue?.shared.autoRetryOnOom === false ? undefined : deps.freeLlmForOom;
+  // The profile each take went out at (the request's own, after the VRAM guard), and the one a
+  // take out of memory is tried again at: Settings → Retry at lower quality, decided as the page
+  // decides it (oom-retry.ts decideOomRetry) — inside the one unload-and-retry above (audit B8).
+  const queuedProfile = new Map<string, QueueQualityProfile>();
+  const oomRetryAt = new Map<string, { profile: 'draft' | 'final' | 'max'; note: string }>();
+  const sendTake = deps.queue ?? queueTakeToComfyUi;
+  deps = {
+    ...deps,
+    queue: async (body, prompt) => {
+      const result = await sendTake(body, prompt);
+      const id = (result as { promptId?: string } | null)?.promptId;
+      const profile = (body as { comfy?: { queueQualityProfile?: string } } | null)?.comfy
+        ?.queueQualityProfile;
+      if (id && profile) queuedProfile.set(id, normalizeQueueQualityProfile(profile));
+      return result;
+    },
+  };
   const setRun = (run: SceneRun) => {
     state.sceneTool = { ...state.sceneTool, run };
   };
@@ -1073,7 +1116,7 @@ export async function runSceneRunOnServer(
         if (typeof landed === 'object') clipTake('error', { comfyUrl: landed.comfyUrl });
         if (
           typeof landed === 'object' &&
-          deps.freeLlmForOom &&
+          freeLlmForOom &&
           isComfyOutOfMemory(landed.statusMessage)
         ) {
           const counted = withOomFailure(runOf()!, oomKey);
@@ -1083,10 +1126,7 @@ export async function runSceneRunOnServer(
               'redo',
               `${name}: ComfyUI ran out of memory on its clip — the LLM was unloaded and the clip tried once more`
             );
-            oomAlsoLoaded.set(
-              oomKey,
-              alsoLoadedOf(await deps.freeLlmForOom().catch(() => undefined))
-            );
+            oomAlsoLoaded.set(oomKey, alsoLoadedOf(await freeLlmForOom().catch(() => undefined)));
             continue;
           }
           // Its retry ran out of memory again: other models loaded (never unloaded by the run) said.
@@ -1658,6 +1698,13 @@ export async function runSceneRunOnServer(
     const latest = runOf()!;
     setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), checkLlmNote] });
   }
+  // Its ComfyUI address isn't one the server uses: rendered on the server's. First, so the page's
+  // limit on these notes never drops it.
+  const comfyNote = runComfyNote(bundle);
+  if (comfyNote && !(runOf()!.planNotes ?? []).includes(comfyNote)) {
+    const latest = runOf()!;
+    setRun({ ...latest, planNotes: [comfyNote, ...(latest.planNotes ?? [])] });
+  }
   // Check poses on with Auto-review off: not on runs yet (B3) — said once, never silent.
   const checkPosesNote = runCheckPosesNote(state.sceneTool);
   if (checkPosesNote && !(runOf()!.planNotes ?? []).includes(checkPosesNote)) {
@@ -1965,11 +2012,21 @@ export async function runSceneRunOnServer(
           ...(gateRedo === 'bare' ? { coverageLine: true } : {}),
           ...(gateRedo === 'age' ? { strongAgeLine: true } : {}),
           ...(gateRedo === 'anatomy' ? { anatomyLine: true } : {}),
+          ...(oomRetryAt.has(sceneId) ? { qualityProfile: oomRetryAt.get(sceneId)!.profile } : {}),
         },
         takeReviewHints(state, sceneId),
         { oneTake: oneTakeFor(sceneId, runOf()!) }
       );
       report = result.report;
+      // Tried again at a lower quality: the page's own line on the take (oom-retry.ts).
+      const lower = oomRetryAt.get(sceneId);
+      oomRetryAt.delete(sceneId);
+      if (lower && report) {
+        report = {
+          ...report,
+          queueNotes: [...new Set([...(report.queueNotes ?? []), lower.note])],
+        };
+      }
       const still = activeStill(state);
       const queued =
         still?.promptId && still.promptId !== before && still.status !== 'error'
@@ -2607,10 +2664,31 @@ export async function runSceneRunOnServer(
       // Out of memory (the LLM stays loaded for the run): the LLM unloaded and the take tried
       // once more — a new take of the same Scene, queued next; its retry failing again stops the
       // run as any failed take does (run-oom.ts).
-      if (deps.freeLlmForOom && isComfyOutOfMemory(why)) {
+      if (freeLlmForOom && isComfyOutOfMemory(why)) {
         const counted = withOomFailure(runOf()!, sceneId);
         setRun(counted.run);
         if (counted.retry && !deps.shouldStop?.()) {
+          // Unload first (the owner's rule: the LLM out, tried once more). Only when none of the
+          // run's own models was freed does Retry at lower quality decide (oom-retry.ts), as on
+          // the page; hand-loaded models are never unloaded (run-hold-server.ts).
+          const unloaded = await freeLlmForOom().catch(() => undefined);
+          oomAlsoLoaded.set(sceneId, alsoLoadedOf(unloaded));
+          const from = queuedProfile.get(promptId);
+          const decided = freedOf(unloaded).length
+            ? null
+            : decideOomRetry({
+                statusMessage: why,
+                queueQualityProfile: from,
+                autoRetryOnOom: bundle.queue?.shared.autoRetryOnOom,
+                downgradeEnabled: bundle.queue?.shared.oomRetryDowngrade,
+              });
+          const lowered =
+            decided?.action === 'downgrade' && decided.nextProfile !== 'followSettings'
+              ? decided.nextProfile
+              : null;
+          if (lowered) {
+            oomRetryAt.set(sceneId, { profile: lowered, note: oomLoweredNote(from, lowered) });
+          }
           setRun(
             withRunLog(
               { ...runOf()!, current: { sceneId, at: now() } },
@@ -2618,7 +2696,11 @@ export async function runSceneRunOnServer(
                 at: now(),
                 sceneId,
                 event: 'redo',
-                detail: `${scene.name}: ComfyUI ran out of memory — the LLM was unloaded and the take tried once more`,
+                detail: `${scene.name}: ComfyUI ran out of memory${
+                  freedOf(unloaded).length
+                    ? ' — the LLM was unloaded and the take tried once more'
+                    : "; no model of the run's was loaded to unload, so the take was tried once more"
+                }${lowered ? ` at ${formatQueueQualityProfileLabel(lowered)}` : ''}`,
               }
             )
           );
@@ -2635,10 +2717,6 @@ export async function runSceneRunOnServer(
               },
             ],
           });
-          oomAlsoLoaded.set(
-            sceneId,
-            alsoLoadedOf(await deps.freeLlmForOom().catch(() => undefined))
-          );
           continue;
         }
         // Stopping instead: no retry pending. Other models loaded (never unloaded by the run): said.
@@ -2797,7 +2875,7 @@ export async function runSceneRunOnServer(
     }
     // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take is
     // beside it, not kept, not animated; What it did says so.
-    if (keptStaleOfYours(filedScene, state.sceneTool.scenes)) {
+    if (keptStaleStays(filedScene, state.sceneTool.scenes)) {
       const said = withRunStaleKept(
         { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } },
         filedScene,
@@ -2810,7 +2888,7 @@ export async function runSceneRunOnServer(
             at: now(),
             sceneId,
             event: 'kept',
-            detail: `${scene.name}: your kept take stays kept`,
+            detail: `${scene.name}: ${keptAsYours(filedScene) ? 'your' : 'its'} kept take stays kept`,
           }),
           sceneId,
           'landed',

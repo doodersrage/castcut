@@ -97,7 +97,7 @@ Short and Story talking clips are told it too. A dubbed line keeps the language'
 
 Every Cast has one **home** and one **workplace**. Any still set in one of their rooms
 (bedroom, kitchen, living room, bathroom, hallway, balcony; desk, meeting room, office
-kitchen) uses that place's look, so the rooms match from slot to slot.
+kitchen) uses that place's look, so the rooms match from moment to moment.
 
 - Pick another **design**, write **your own words**, or turn it **off**.
 - **Photos of their rooms** — upload a real photo of a living room, kitchen, bedroom,
