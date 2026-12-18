@@ -12,6 +12,7 @@
 import { refreshPictureCheckReady } from './picture-check-ready-server';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { recordAdultHeldFile } from '@/lib/sqlite/adult-held';
+import { settlePictureCheckIntents } from '@/lib/sqlite/picture-check-intents';
 import {
   readComfyFileCheck,
   writeComfyFileCheck,
@@ -52,7 +53,6 @@ export function setUntracedCheckDepsForTests(deps: Partial<UntracedCheckDeps> | 
   testDeps = deps;
   queue.length = 0;
   waiting.clear();
-  verdictHooks.clear();
 }
 
 async function resolveDeps(): Promise<UntracedCheckDeps> {
@@ -89,14 +89,6 @@ type Waiting = {
 
 const queue: Waiting[] = [];
 const waiting = new Set<string>();
-/** Told the state a queued check reaches (ensureUntracedFileCheck `onVerdict`), by check id. */
-const verdictHooks = new Map<string, Array<(state: ComfyFileCheckState) => void>>();
-const addVerdictHook = (id: string, hook?: (state: ComfyFileCheckState) => void) => {
-  if (!hook) return;
-  const list = verdictHooks.get(id) ?? [];
-  list.push(hook);
-  verdictHooks.set(id, list);
-};
 let draining: Promise<void> | null = null;
 
 /**
@@ -172,11 +164,10 @@ export function ensureUntracedFileCheck(input: {
   /** Another engine's output: its engine id (its own hold and check record). Unset: ComfyUI's. */
   engine?: string | null;
   /**
-   * Told the state its queued check reaches, when it reaches it (this one's, or one already
-   * queued for the same file and bytes). Not called when the answer is given now, nor when no
-   * check is queued (the queue is full, or one ran too recently).
+   * Queue it again even though a check of it started lately (one a restart cut short — at
+   * start-up, for a picture an MCP client is waiting on: picture-check-intents.ts).
    */
-  onVerdict?: (state: ComfyFileCheckState) => void;
+  requeue?: boolean;
 }): ComfyFileCheckState {
   // Switched off: nothing reads it and nothing holds it (the owner rule still applies).
   if (!nudityClassifierEnabled()) return 'clear';
@@ -193,11 +184,8 @@ export function ensureUntracedFileCheck(input: {
     known = null;
   }
   if (known && known.state !== 'pending') return known.state;
-  if (waiting.has(id)) {
-    addVerdictHook(id, input.onVerdict);
-    return 'pending';
-  }
-  if (known && now - known.at < UNTRACED_RETRY_AFTER_MS) return 'pending';
+  if (waiting.has(id)) return 'pending';
+  if (known && !input.requeue && now - known.at < UNTRACED_RETRY_AFTER_MS) return 'pending';
   const file = {
     filename: input.file.filename?.trim() ?? '',
     subfolder: input.file.subfolder?.trim() ?? '',
@@ -213,7 +201,6 @@ export function ensureUntracedFileCheck(input: {
   }
   if (queue.length >= QUEUE_MAX) return 'pending';
   waiting.add(id);
-  addVerdictHook(id, input.onVerdict);
   queue.push({
     id,
     file,
@@ -240,22 +227,9 @@ export async function untracedChecksIdle(): Promise<void> {
 async function drain(): Promise<void> {
   const deps = await resolveDeps();
   for (let item = queue.shift(); item; item = queue.shift()) {
-    const hooks = () => {
-      const list = verdictHooks.get(item.id) ?? [];
-      verdictHooks.delete(item.id);
-      return list;
-    };
     try {
-      const verdict = await runOne(item, deps);
-      for (const hook of hooks()) {
-        try {
-          hook(verdict.state);
-        } catch (error) {
-          deps.log(`[file-owner] an untraced file check's follow-up failed: ${String(error)}`);
-        }
-      }
+      await runOne(item, deps);
     } catch (error) {
-      hooks();
       deps.log(`[file-owner] untraced file check failed: ${String(error)}`);
     } finally {
       waiting.delete(item.id);
@@ -282,6 +256,8 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
   } catch {
     // the hold stands; read again on a later open
   }
+  // A Gallery picture an MCP client asked for waits on this answer: withheld holds its entry.
+  settlePictureCheckIntents(item.checkKey, item.sha256, verdict.state);
   if (verdict.state !== 'clear') {
     deps.log(`[file-owner] an untraced file is ${verdict.state}: ${verdict.reason}`);
   }

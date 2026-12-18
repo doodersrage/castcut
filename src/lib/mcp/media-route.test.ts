@@ -32,6 +32,7 @@ type Mods = {
   archiveJob: typeof import('../gallery/archive-job');
   archive: typeof import('../../app/api/gallery/archive/route');
   route: typeof import('../../app/api/mcp/gallery/[id]/media/route');
+  egress: typeof import('../adult/untraced-egress-server');
 };
 let m: Mods;
 
@@ -53,6 +54,7 @@ before(async () => {
     archiveJob: await import('../gallery/archive-job'),
     archive: await import('../../app/api/gallery/archive/route'),
     route: await import('../../app/api/mcp/gallery/[id]/media/route'),
+    egress: await import('../adult/untraced-egress-server'),
   };
 });
 
@@ -77,7 +79,9 @@ const realFetch = globalThis.fetch;
 let tempDir = '';
 
 /** The picture check's reads: each held open until `answerChecks` answers them all. */
-let waitingReads: Array<(flag: 'clean' | 'flagged') => void> = [];
+/** 'fail': the read never answers (the process stopped): the check ends with no verdict. */
+type ReadAnswer = 'clean' | 'flagged' | 'fail';
+let waitingReads: Array<(flag: ReadAnswer) => void> = [];
 let classified = 0;
 let released = false;
 /** The check can't run: the classifier fails and no vision model is there to decide. */
@@ -96,10 +100,12 @@ function checkWaits() {
           reject(new Error('the picture check model is not installed'));
           return;
         }
-        const answer = (flag: 'clean' | 'flagged') =>
-          resolve(
-            flag === 'clean' ? { flag: 'clean', score: 0.01 } : { flag: 'adult', score: 0.99 }
-          );
+        const answer = (flag: ReadAnswer) =>
+          flag === 'fail'
+            ? reject(new Error('the server stopped'))
+            : resolve(
+                flag === 'clean' ? { flag: 'clean', score: 0.01 } : { flag: 'adult', score: 0.99 }
+              );
         if (released) answer('clean');
         else waitingReads.push(answer);
       }),
@@ -119,7 +125,7 @@ const refresh = () => {
 };
 
 /** Every read waiting (or about to) answers `flag`; then the check's records are read again. */
-async function answerChecks(flag: 'clean' | 'flagged') {
+async function answerChecks(flag: ReadAnswer) {
   for (let tries = 0; tries < 100 && waitingReads.length === 0; tries += 1) {
     await new Promise(resolve => setTimeout(resolve, 5));
   }
@@ -588,6 +594,48 @@ describe('MCP pictures: a withheld result holds the entry on every way out', () 
       // Asked again: refused, and nothing changes.
       assert.equal((await ask(who, 'z-1')).status, 404);
       assert.equal(await inZip(who, 'z-1'), false);
+    });
+
+    it(`${mode}: a restart before the answer: the check started again at start-up holds it, with no second ask`, async () => {
+      const who = as(mode);
+      keep(who, 'r-1');
+      assert.equal((await ask(who, 'r-1')).status, 409);
+      // The server stops before the check answers: no verdict, nothing in memory survives.
+      checkCantRun = true;
+      await answerChecks('fail');
+      checkWaits();
+      resetStores();
+      assert.equal(await inZip(who, 'r-1'), true, 'nothing was held before the answer');
+      // Start-up: the kept intent starts its check again (even though one started lately).
+      await m.egress.resumePictureCheckIntents(true);
+      await answerChecks('flagged');
+      assert.equal(await inZip(who, 'r-1'), false, 'the ZIP leaves it out');
+      assert.equal(await backupHeld(who), 1, 'the backup leaves it out');
+    });
+
+    it(`${mode}: a restart after the answer: start-up holds it, with no second ask`, async () => {
+      const who = as(mode);
+      keep(who, 'r-2');
+      const db = m.db.getStudioDb();
+      // The answer is stored, but the server stops before the entry is held.
+      db.exec(`CREATE TRIGGER no_picture_check_hold BEFORE INSERT ON kv
+        WHEN NEW.key = 'adult-held-register' AND NEW.json LIKE '%picture-check:%'
+        BEGIN SELECT RAISE(ABORT, 'the server stopped'); END`);
+      const errors = mock.method(console, 'error', () => {});
+      try {
+        assert.equal((await ask(who, 'r-2')).status, 409);
+        await answerChecks('flagged');
+      } finally {
+        errors.mock.restore();
+      }
+      db.exec('DROP TRIGGER no_picture_check_hold');
+      checkWaits();
+      resetStores();
+      assert.equal(await inZip(who, 'r-2'), true, 'not held yet');
+      await m.egress.resumePictureCheckIntents(true);
+      assert.equal(await inZip(who, 'r-2'), false, 'the ZIP leaves it out');
+      assert.equal(await backupHeld(who), 1, 'the backup leaves it out');
+      assert.equal(classified, 0, 'not checked again');
     });
 
     it(`${mode}: a film using it is refused`, async () => {

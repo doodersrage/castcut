@@ -321,11 +321,8 @@ export function keptFileCheck(input: {
   source: FileRef | null;
   engineId: string | null;
   link?: boolean;
-  /** Told the state its queued check reaches, with the file checked and its bytes' sha256. */
-  onVerdict?: (
-    state: 'clear' | 'pending' | 'withheld',
-    checked: { file: FileRef; sha256: string }
-  ) => void;
+  /** Queue its check again though one started lately (a restart cut it short). */
+  requeue?: boolean;
 }): { state: ReturnType<typeof untracedFileState>; file: FileRef; sha256: string } | undefined {
   const { entryId, index, source, engineId } = input;
   const owner = scopeOf(input.owner);
@@ -357,12 +354,7 @@ export function keptFileCheck(input: {
       return again.buffer;
     },
     ...(original && source && engineId ? { engine: engineId } : {}),
-    ...(input.onVerdict
-      ? {
-          onVerdict: (state: 'clear' | 'pending' | 'withheld') =>
-            input.onVerdict!(state, { file: checked, sha256 }),
-        }
-      : {}),
+    ...(input.requeue ? { requeue: true } : {}),
   });
   return { state, file: checked, sha256 };
 }
