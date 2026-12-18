@@ -191,6 +191,21 @@ describe('isolate-subject', () => {
     }
   });
 
+  it('says which address the picture came from', async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string) =>
+      url === '/api/gallery/media/identity'
+        ? new Response('picture')
+        : new Response('no', { status: 404 })) as typeof fetch;
+    const from: string[] = [];
+    try {
+      await loadImageBlobFromUrls(['/gone.png', '/api/gallery/media/identity'], url => from.push(url));
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert.deepEqual(from, ['/api/gallery/media/identity']);
+  });
+
   it('gives every cut-out its own name (ComfyUI uploads overwrite)', () => {
     const now = 1_790_000_000_000;
     const stamp = now.toString(36);

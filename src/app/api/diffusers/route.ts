@@ -1,6 +1,7 @@
 import { getDiffusersBaseUrl, queueDiffusersTxt2Img } from '@/lib/engine/diffusers-client';
 import { resolveDiffusersModelHint } from '@/lib/engine/diffusers-defaults';
 import { resolveDiffusersOutputPost } from '@/lib/engine/diffusers-output-post';
+import { comfyQueueWideAllowed } from '@/lib/comfyui/file-access-server';
 import { freeComfyUiMemoryServer } from '@/lib/comfyui/free-server';
 import { normalizeQueueQualityProfile } from '@/lib/queue/quality-profile';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
@@ -116,8 +117,9 @@ async function handlePost(request: Request) {
 
     // The page went while the engine started: nothing is freed or queued for nobody.
     throwIfAbandoned(request.signal, 'The Diffusers request');
-    // Park Comfy before Diffusers claims the GPU (shared 24GB card).
-    await freeComfyUiMemoryServer();
+    // Park Comfy before Diffusers claims the GPU (shared 24GB card): only for someone who may act
+    // on its whole queue, and only while it is idle. Not freed: the job is queued all the same.
+    if (comfyQueueWideAllowed(request)) await freeComfyUiMemoryServer();
     throwIfAbandoned(request.signal, 'The Diffusers request');
 
     const result = await queueDiffusersTxt2Img(

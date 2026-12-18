@@ -13,6 +13,11 @@ process.env.CASTCUT_INPUT_STORE_DIR = path.join(scratch, 'comfy-inputs');
 process.env.PROMPT_DATA_DIR = scratch;
 
 const COMFY = 'http://127.0.0.1:8188';
+// The picture check's model (87 MB, from Hugging Face) is answered here: a clean picture.
+before(async () => {
+  const { setNudityClassifierForTests } = await import('../adult/nudity-classifier-server');
+  setNudityClassifierForTests({ scorer: async () => async () => 0 });
+});
 
 /** A fake ComfyUI: /view serves `files`, /upload/image takes pictures and names them. */
 function fakeComfy(files: Record<string, Buffer>) {

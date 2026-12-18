@@ -41,6 +41,17 @@ describe('queue-input-image', async () => {
   );
 
   describe('with a file', () => {
+    it('says where a file was read from, so the server can judge that picture; never a preview', async () => {
+      const file = new File(['data'], 'photo.png', { type: 'image/png' });
+      const sent = async (sourceUrl: string) => {
+        await resolveQueueInputImage({ file, sourceUrl });
+        return (uploadComfyInputImage.mock.calls.at(-1)!.arguments[0] as { sourceUrl?: string })
+          .sourceUrl;
+      };
+      assert.equal(await sent('/api/gallery/media/identity'), '/api/gallery/media/identity');
+      assert.equal(await sent('blob:http://castcut.test/1'), undefined);
+    });
+
     it('uploads the file and returns its dimensions/metadata', async () => {
       const file = new File(['data'], 'photo.png', { type: 'image/png' });
       const result = await resolveQueueInputImage({ file, model: 'sdxl', kind: 'image' });
