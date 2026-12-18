@@ -1,4 +1,4 @@
-import { buildZipBlob } from '../gallery/zip-export';
+import { buildZipBlob } from '../gallery/zip-core';
 import {
   galleryEntryLightboxUrls,
   galleryEntryPrimaryViewUrl,
@@ -15,12 +15,10 @@ import {
 } from './roleplay';
 import { adultHeldIndexFromEntries } from '../gallery/adult-check';
 import { durableGalleryOriginalUrl } from '../gallery/media-client';
-import {
-  askServerHeld,
-  heldReasonOf,
-  LeftOutTally,
-  type ServerHeldAnswer,
-} from '../gallery/page-export-held';
+import type { ServerHeldAnswer } from '../gallery/page-export-held';
+
+/** The server ask, loaded on demand so it is bundled once (#565); can't load: nothing is saved. */
+const loadPageExportHeld = () => import('../gallery/page-export-held');
 import { localDateStamp } from '../app/local-date';
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -124,6 +122,7 @@ export async function downloadRoleplayUrl(
   const fetcher = deps.fetcher ?? fetch;
   // A take the adult check hasn't passed is never downloaded (adult-check.ts); nor one the
   // server's list holds or whose picture check hasn't cleared it (page-export-held.ts).
+  const { askServerHeld, heldReasonOf, LeftOutTally } = await loadPageExportHeld();
   const tally = new LeftOutTally();
   if (adultHeldIndexFromEntries(loadComfyGallery()).held({ url })) {
     tally.add('withheld');
@@ -166,6 +165,7 @@ export async function downloadRoleplayStoryBundle(input: {
   // Stills and clips the adult check hasn't passed (or made from such a take) are left out, and
   // the ZIP says so (adult-check.ts) — the page's marks first, then the server's list and picture
   // check for each as the server ZIP asks (page-export-held.ts).
+  const { askServerHeld, heldReasonOf, LeftOutTally } = await loadPageExportHeld();
   const held = adultHeldIndexFromEntries(loadComfyGallery());
   const tally = new LeftOutTally();
   const planned = input.story.map(beat => ({
