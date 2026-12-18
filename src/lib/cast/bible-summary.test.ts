@@ -22,15 +22,31 @@ describe('buildCastBibleSummaries', () => {
       locations: [],
       relationshipCount: 0,
     });
-    assert.equal(out['cast-bible-appearance'], 'Not set');
-    assert.equal(out['cast-bible-marks'], 'None');
+    // Every empty section says the same "None yet"; Places names Home and Work instead.
+    for (const id of [
+      'cast-bible-appearance',
+      'cast-bible-marks',
+      'cast-bible-props',
+      'cast-bible-voice',
+      'cast-bible-speech',
+      'cast-bible-relationships',
+      'cast-bible-persona',
+      'cast-bible-bible',
+    ] as const) {
+      assert.equal(out[id], 'None yet', id);
+    }
     assert.match(out['cast-bible-places'], /^Home: .+ · Work: .+$/);
-    assert.equal(out['cast-bible-props'], 'None');
-    assert.equal(out['cast-bible-voice'], 'None yet');
-    assert.equal(out['cast-bible-speech'], 'None yet');
-    assert.equal(out['cast-bible-relationships'], 'None set');
-    assert.equal(out['cast-bible-persona'], 'None');
-    assert.equal(out['cast-bible-bible'], 'Not written yet');
+  });
+
+  it('says Off for a place that is turned off', () => {
+    const out = buildCastBibleSummaries({
+      character: baseCharacter({ places: { home: { off: true }, work: { off: true } } }),
+      voiceLine: null,
+      partLabel: null,
+      locations: [],
+      relationshipCount: 0,
+    });
+    assert.equal(out['cast-bible-places'], 'Home: Off · Work: Off');
   });
 
   it('summarizes populated sections in one line each', () => {

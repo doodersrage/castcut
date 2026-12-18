@@ -30,6 +30,9 @@ type BioFields = {
   look?: string;
 };
 
+/** What an empty section says, the same in every section (Places says "Off" instead). */
+export const NONE_YET = 'None yet';
+
 function clip(raw: string | null | undefined, max: number): string {
   const clean = (raw ?? '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
@@ -45,12 +48,12 @@ export function buildCastBibleSummaries(
 ): Record<CastBibleSectionId, string> {
   const { character, voiceLine, partLabel, locations, relationshipCount } = input;
 
-  const appearance = clip(character.descriptor, 90) || 'Not set';
+  const appearance = clip(character.descriptor, 90) || NONE_YET;
 
   const marksList = normalizeCastMarks(character.marks) ?? [];
   const marks =
     marksList.length === 0
-      ? 'None'
+      ? NONE_YET
       : clip(
           `${marksList.length} mark${marksList.length === 1 ? '' : 's'} · ${marksList
             .slice(0, 3)
@@ -66,7 +69,7 @@ export function buildCastBibleSummaries(
   const propsList = normalizeCastProps(character.props) ?? [];
   const propsSummary =
     propsList.length === 0
-      ? 'None'
+      ? NONE_YET
       : clip(
           `${propsList.length} prop${propsList.length === 1 ? '' : 's'} · ${propsList
             .slice(0, 3)
@@ -75,7 +78,7 @@ export function buildCastBibleSummaries(
           90
         );
 
-  const voice = voiceLine || 'None yet';
+  const voice = voiceLine || NONE_YET;
 
   const speechData = normalizeCastSpeech(character.speech) ?? {};
   const speechBits: string[] = [];
@@ -85,15 +88,15 @@ export function buildCastBibleSummaries(
   if (pronCount > 0) speechBits.push(`${pronCount} pronunciation${pronCount === 1 ? '' : 's'}`);
   const phraseCount = speechData.catchphrases?.length ?? 0;
   if (phraseCount > 0) speechBits.push(`${phraseCount} line${phraseCount === 1 ? '' : 's'}`);
-  const speech = speechBits.length > 0 ? speechBits.join(' · ') : 'None yet';
+  const speech = speechBits.length > 0 ? speechBits.join(' · ') : NONE_YET;
 
-  const relationships = relationshipCount > 0 ? `${relationshipCount} linked` : 'None set';
+  const relationships = relationshipCount > 0 ? `${relationshipCount} linked` : NONE_YET;
 
-  const persona = partLabel || 'None';
+  const persona = partLabel || NONE_YET;
 
   const bio = (character as { bio?: BioFields }).bio;
   const bioBits = [clip(bio?.name, 40), clip(bio?.personality || bio?.look, 60)].filter(Boolean);
-  const bible = bioBits.length > 0 ? bioBits.join(' · ') : 'Not written yet';
+  const bible = bioBits.length > 0 ? bioBits.join(' · ') : NONE_YET;
 
   return {
     'cast-bible-appearance': appearance,
