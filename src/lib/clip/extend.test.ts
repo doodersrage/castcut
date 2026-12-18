@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  bestPartTry,
   betterKeyframeDraft,
   extendKeyframeChecks,
   extendKeyframeUncheckedNote,
@@ -485,6 +486,56 @@ describe('a part heard with the voice sample in it (#240)', () => {
   it('is heard wrong when the clip talks on after the line, or says it twice', () => {
     assert.equal(lineHeardWrong(`${line} Okay, so just talk and play your work.`, line), true);
     assert.equal(lineHeardWrong(`${line} ${line}`, line), true);
+  });
+});
+
+describe('which try of a part is kept (#443)', () => {
+  const line = ['We could stay until the sun goes down.'];
+  const wrong = (words: string) => ({ cut: false, wrong: true, otherVoice: false, words });
+  const cut = { cut: true, wrong: false, otherVoice: false };
+  const unheard = {
+    cut: false,
+    wrong: false,
+    otherVoice: false,
+    unheard: 'Whisper gave nothing usable back',
+  };
+  const whole = 'We could stay until the sun goes down.';
+
+  it('no cut, then the whole line, then the fewest extra words', () => {
+    assert.equal(bestPartTry([cut, wrong('Brought out yet.'), cut], line), 1);
+    assert.equal(bestPartTry([wrong('Brought out.'), wrong(`${whole} This is what I sound like today.`)], line), 1);
+    assert.equal(
+      bestPartTry([wrong(`${whole} This is what I sound like.`), wrong(`${whole} This is it.`), wrong(`I said so. ${whole} Yes.`)], line),
+      1
+    );
+  });
+  it('a tie keeps the earlier try', () => {
+    assert.equal(bestPartTry([wrong(`${whole} This is it.`), wrong(`That was all. ${whole}`)], line), 0);
+    assert.equal(bestPartTry([cut, cut, cut], line), 0);
+    assert.equal(bestPartTry([wrong(''), wrong(''), wrong('')], line), 0);
+  });
+  it('a try heard right wins, whatever the words count to', () => {
+    // Two of the voice clip's words over the line are wrong (#275); two others are let through.
+    const right = { cut: false, wrong: false, otherVoice: false, words: `${whole} Yes please.` };
+    assert.equal(bestPartTry([wrong(`I honestly. ${whole}`), right], line), 1);
+    assert.equal(bestPartTry([unheard, right], line), 1);
+  });
+  it('a try that couldn’t be heard never beats one that was, only one that cuts', () => {
+    assert.equal(bestPartTry([wrong('Brought out yet, and I will come.'), unheard], line), 0);
+    assert.equal(bestPartTry([unheard, wrong(`${whole} This is what I sound like.`)], line), 1);
+    assert.equal(bestPartTry([cut, unheard], line), 1);
+  });
+  it('the right voice with words over the line beats the line exactly in the other voice', () => {
+    const otherVoice = { cut: false, wrong: true, otherVoice: true, words: whole };
+    assert.equal(bestPartTry([otherVoice, wrong(`${whole} This is what I sound like.`)], line), 1);
+    // The line itself still comes first: said in the other voice beats not said at all.
+    assert.equal(bestPartTry([wrong('Brought out yet.'), otherVoice], line), 1);
+    assert.equal(bestPartTry([otherVoice, { ...otherVoice, words: `${whole} Yes.` }], line), 0);
+  });
+  it('a line and its answer: both said; a wordless part: the fewest words', () => {
+    const both = ['Are you coming with me?', 'Yes.'];
+    assert.equal(bestPartTry([wrong('Are you coming with me?'), wrong('Are you coming with me? Yes. I am on my way.')], both), 1);
+    assert.equal(bestPartTry([wrong('The river runs past the mill.'), wrong('The river runs.')], []), 1);
   });
 });
 

@@ -211,6 +211,16 @@ export function extendDoneNoticeBody(
   return [voice, pictures].filter(Boolean).join(' ');
 }
 
+/** A linesHeardWrong entry for a part said in the other person's voice: "part N: …" (#531 review). */
+export const EXTEND_OTHER_VOICE = 'in the other person’s voice';
+
+const OTHER_VOICE_LINE = new RegExp(`^part (\\d+): ${EXTEND_OTHER_VOICE}$`);
+
+/** The part number of a linesHeardWrong entry said in the other person's voice; '' otherwise. */
+function otherVoicePart(line: string): string {
+  return OTHER_VOICE_LINE.exec(line)?.[1] ?? '';
+}
+
 /**
  * The longer clip's notes for its Gallery entry: its keyframe checks (extendKeyframeChecks) and the
  * Cast's pictures its parts were made without (`referenceMiss`). Undefined when there is nothing.
@@ -229,7 +239,11 @@ export function extendLinesHeardWrongNote(
   const notHeard = (unheard ?? []).map(line => line.trim()).filter(Boolean);
   if (!said.length && !notHeard.length) return '';
   const what = [
-    ...said.map(line => line.replace(/^part (\d+):/, 'Part $1 still says something else:')),
+    ...said.map(line =>
+      otherVoicePart(line)
+        ? `Part ${otherVoicePart(line)} may be in the other person’s voice.`
+        : line.replace(/^part (\d+):/, 'Part $1 still says something else:')
+    ),
     ...notHeard.map(line => `${line.replace(/^part (\d+):/, 'Part $1')}.`),
   ];
   return `${what.join(' ')} Check it before you use the clip.`;
@@ -252,7 +266,12 @@ export function extendClipGalleryChecks(
   const referenceMiss = extendReferenceMiss(job);
   // A part that never said its line: the clip needs a look (Gallery's clipSpeechMiss, as a talking
   // clip heard wrong as it landed), never passed (#240).
-  const heard = (job.linesHeardWrong ?? []).map(line => line.trim()).filter(Boolean);
+  const listed = (job.linesHeardWrong ?? []).map(line => line.trim()).filter(Boolean);
+  const heard = listed.filter(line => !otherVoicePart(line));
+  // Said in the other person's voice (#531 review): that, not its words.
+  const voice = listed.flatMap(line =>
+    otherVoicePart(line) ? [`part ${otherVoicePart(line)} may be in the other person’s voice`] : []
+  );
   // A part that couldn't be heard: the same (#240) — "couldn’t be heard in part 3 — why".
   const notHeard = (job.linesUnheard ?? [])
     .map(line =>
@@ -260,7 +279,7 @@ export function extendClipGalleryChecks(
     )
     .filter(Boolean);
   const clipSpeechMiss =
-    [heard.length ? `may say something else (${heard.join('; ')})` : '', ...notHeard]
+    [heard.length ? `may say something else (${heard.join('; ')})` : '', ...voice, ...notHeard]
       .filter(Boolean)
       .join('; ') || undefined;
   if (!referenceMiss && !clipSpeechMiss) return keyframe;

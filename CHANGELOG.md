@@ -9,6 +9,41 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.48.0] - 2026-12-18
+
+- Server runs use the configured ComfyUI, and free its memory only when it is idle
+
+## [v4.47.0] - 2026-12-18
+
+- Tests that make clips with ffmpeg skip where it isn't installed
+- Keep a record of where made pictures came from; clearer backup and ZIP reports
+- test: unit tests never reach a real service
+- Make longer: rank and say a part in the other person's voice (#531 review)
+- Make longer: keep a part's best try, and list the ones that went unsaid (#443)
+
+## [v4.46.0] - 2026-12-17
+
+- Archive & purge: an e2e spec for the download, the question and the removal
+- Make longer: the kept clip's Gallery notes say the made-up voice too (#426 review)
+- Archive & purge waits for the whole ZIP and asks before removing
+- Browser tests: a run that starts under the click no longer times the test out
+- Archive & purge keeps takes that aren't fully in the ZIP
+- Leftover slot and beat words: a Short card is a moment, Story's choices are scenes
+- Locations: her own home and workplace are hers, not listed or matched (Cast item 4, PR 1b, no data)
+- test: golden Intimate take: refused with Adult off, page and server alike with Adult on
+- An invented friend comes from the take's own draws: page and server alike
+- Runs spell out the pose cue the page's play record asks for (settings-parity C1)
+- Runs: the redo line says when no model of the run's was loaded to unload (#435 review)
+- Runs: unload first; Retry at lower quality only when the unload freed nothing; the take says Best → Good (#435 round 2)
+- Runs: Retry at lower quality decides a still's one retry, as the page decides it (#435 review)
+- Runs: Auto-retry on out of memory off means no retry (audit B8)
+- Make longer: the guide node only where a graph pins frames; name both gaps (#426 review)
+- Make longer: check H3's reference model before a talking part uses it (#418)
+- Story: Scene picker in the play guide; glossary's "Not yet" list goes (#416 review)
+- Story: its choices are scenes, not beats (glossary name)
+- Short: the empty kit note says moment (#408 review)
+- Short: a card is a moment, not a slot (glossary name)
+
 ## [v4.45.0] - 2026-12-17
 
 - Cut "no speech" count: counts only from the server, Cut's precedence, the reviewer's wording (#514 review)
