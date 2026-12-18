@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { lossQuestion } from '../app/loss-question';
-import { castRemoveQuestion, castRemoveUndoText, insertAtClamped } from './cast-loss';
+import {
+  castBibleClearLoss,
+  castRemoveQuestion,
+  castRemoveUndoText,
+  insertAtClamped,
+  restoreListItem,
+} from './cast-loss';
 
 const store = new Map<string, string>();
 const localStorageShim = {
@@ -150,5 +156,60 @@ describe('Cast remove + Undo restores Cast record and Story session (UI2 K3)', (
     assert.ok(os.getCharacter(castId));
     assert.ok(rp.getRoleplayLibrarySession(sessionId));
     assert.equal(rp.getRoleplayLibrarySession(sessionId)?.title, 'Casey story');
+  });
+});
+
+describe('restoreListItem (remove-one Undo puts it back into the list as it is now)', () => {
+  type Item = { id: string };
+  const same = (a: Item, b: Item) => a.id === b.id;
+  const remove = (list: Item[], id: string) => list.filter(item => item.id !== id);
+
+  it('remove two, undo the first: the second stays removed', () => {
+    const start: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const afterA = remove(start, 'a');
+    const afterB = remove(afterA, 'b');
+    const { list, outcome } = restoreListItem(afterB, start[0]!, 0, same);
+    assert.equal(outcome, 'restored');
+    assert.deepEqual(
+      list.map(item => item.id),
+      ['a', 'c']
+    );
+  });
+
+  it('keeps an item added since, and does not add the same one twice', () => {
+    const now: Item[] = [{ id: 'b' }, { id: 'new' }];
+    assert.deepEqual(
+      restoreListItem(now, { id: 'a' }, 0, same).list.map(item => item.id),
+      ['a', 'b', 'new']
+    );
+    assert.equal(restoreListItem(now, { id: 'b' }, 0, same).outcome, 'present');
+  });
+
+  it('refuses at the limit instead of pushing another out', () => {
+    const full: Item[] = [{ id: 'x' }, { id: 'y' }];
+    const { list, outcome } = restoreListItem(full, { id: 'a' }, 0, same, 2);
+    assert.equal(outcome, 'full');
+    assert.deepEqual(list, full);
+  });
+});
+
+describe('castBibleClearLoss', () => {
+  it('names the Story reel it empties (story and rejected scenes), with counts', () => {
+    const loss = castBibleClearLoss({
+      name: 'Wren',
+      bibleLabel: 'Character bible',
+      storyReel: { story: 3, rejected: 1 },
+    });
+    assert.match(loss.text, /Story reel emptied \(its story and rejected scenes\)/);
+    assert.match(lossQuestion(loss.ask).title, /Story reel/);
+    assert.match(loss.ask.lost.join(' '), /3 story scenes, 1 rejected scene/);
+  });
+
+  it('says nothing of Story when Story is not open on them, or its reel is empty', () => {
+    for (const storyReel of [null, { story: 0, rejected: 0 }]) {
+      const loss = castBibleClearLoss({ name: 'Wren', bibleLabel: 'Character bible', storyReel });
+      assert.equal(loss.text, 'Character bible cleared');
+      assert.doesNotMatch(loss.ask.lost.join(' '), /Story/);
+    }
   });
 });

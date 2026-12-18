@@ -10,7 +10,7 @@ import RoleplayBibleEditor from '@/components/RoleplayBibleEditor';
 import { Button } from '@/components/ui/Button';
 import { DangerAction } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
-import { castUndoLoss } from '@/lib/character/cast-loss';
+import { castBibleClearLoss } from '@/lib/character/cast-loss';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import { ToolSection, accentFocusClass } from '@/components/ui/ToolPageShell';
 import { isRolledAppearanceDescriptor } from '@/lib/character/appearance';
@@ -162,22 +162,28 @@ export default function CharacterBibleSection({
     if (!previousBio) return;
     const storySnapshot = snapshotStoryBioForCast(character.id);
     const castId = character.id;
+    const reel = storySnapshot.activeCache;
+    let cleared = false;
     void loseWithUndo({
       act: () => {
         setError(null);
         setStatus(null);
-        const cleared = clearCharacterBio(castId);
-        if (!cleared) {
+        cleared = false;
+        const record = clearCharacterBio(castId);
+        if (!record) {
           setError('Could not clear the bible — try again.');
           return;
         }
-        clearRoleplayLibraryBioFromCharacter(cleared);
-        clearStorySessionBioForCast(cleared.id);
+        cleared = true;
+        clearRoleplayLibraryBioFromCharacter(record);
+        clearStorySessionBioForCast(record.id);
         setSavedBio(undefined);
         setEditorOpen(true);
-        onUpdated?.(cleared);
+        onUpdated?.(record);
         setStatus(`${UI_LABELS.castBibleTab} cleared on Cast.`);
       },
+      // Nothing was cleared (the error shows): no Undo notice.
+      succeeded: () => cleared,
       undo: () => {
         const saved = saveCharacterBio(castId, previousBio);
         restoreStoryBioForCast(storySnapshot);
@@ -187,13 +193,12 @@ export default function CharacterBibleSection({
         }
         setStatus(`${UI_LABELS.castBibleTab} put back.`);
       },
-      ...castUndoLoss({
-        text: `${UI_LABELS.castBibleTab} cleared`,
-        what: 'Clear',
-        lost: `${character.name}’s bible`,
-        kept: 'Their looks and Gallery stills stay.',
-        confirmLabel: 'Clear bible',
-        testId: 'cast-bible-clear-question',
+      ...castBibleClearLoss({
+        name: character.name,
+        bibleLabel: UI_LABELS.castBibleTab,
+        storyReel: reel
+          ? { story: reel.story?.length ?? 0, rejected: reel.rejectedScenes?.length ?? 0 }
+          : null,
       }),
     });
   };

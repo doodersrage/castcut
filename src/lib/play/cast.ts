@@ -142,32 +142,35 @@ export function removeCharacterLookPack(
   return getCharacter(characterId);
 }
 
-/** Put a removed look pack back at `index` (clamped), unless an entry with its id is already there. */
+/**
+ * Undo for removing one look pack: puts it back at `index` (clamped) in the packs as they are
+ * now. "present" when a pack with its id is there already; "full" at MAX_LOOK_PACKS (nothing is
+ * written, so no other pack is pushed out); "gone" when the Cast member no longer exists.
+ */
 export function restoreCharacterLookPack(
   characterId: string,
   entry: CharacterLookPack,
   index: number
-): CharacterRecord | undefined {
+): { character?: CharacterRecord; outcome: 'restored' | 'present' | 'full' | 'gone' } {
   const character = getCharacter(characterId);
   if (!character) {
-    return undefined;
+    return { outcome: 'gone' };
   }
   const existing = lookPacksOf(character);
   if (existing.some(item => item.id === entry.id)) {
-    return character;
+    return { character, outcome: 'present' };
+  }
+  if (existing.length >= MAX_LOOK_PACKS) {
+    return { character, outcome: 'full' };
   }
   const at = Math.max(0, Math.min(index, existing.length));
-  const lookPacks = [...existing.slice(0, at), entry, ...existing.slice(at)].slice(
-    0,
-    MAX_LOOK_PACKS
-  );
   upsertCharacter({
     ...character,
     looks: looksOf(character),
-    lookPacks,
+    lookPacks: [...existing.slice(0, at), entry, ...existing.slice(at)],
     updatedAt: Date.now(),
   });
-  return getCharacter(characterId);
+  return { character: getCharacter(characterId), outcome: 'restored' };
 }
 
 export function characterFromRoleplaySession(

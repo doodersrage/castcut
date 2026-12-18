@@ -16,10 +16,13 @@ import {
   LOCATION_LOOK_MAX,
   LOCATION_NAME_MAX,
   deleteLocation,
+  loadLocations,
   newLocationId,
+  restoreLocationPhoto,
   saveLocation,
   type LocationRecord,
 } from '@/lib/location/records';
+import { pushAppToast } from '@/lib/app/toast';
 import { renderEmptyPlace } from '@/lib/location/picture-client';
 import { useLocations, useSharedLocations } from './useLocations';
 
@@ -73,10 +76,26 @@ export default function LocationsSection({
     if (!file) {
       const previousPhoto = location.photo;
       if (!previousPhoto) return;
-      const snapshot = structuredClone(location);
+      const id = location.id;
+      const name = location.name;
       void loseWithUndo({
-        act: () => saveLocation({ ...snapshot, photo: undefined }),
-        undo: () => saveLocation({ ...snapshot, photo: previousPhoto }),
+        act: () => {
+          // The location as stored now: edits made meanwhile stay.
+          const current = loadLocations().find(entry => entry.id === id) ?? location;
+          saveLocation({ ...current, photo: undefined });
+        },
+        undo: () => {
+          const outcome = restoreLocationPhoto(id, previousPhoto);
+          if (outcome === 'gone' || outcome === 'replaced') {
+            pushAppToast({
+              text:
+                outcome === 'gone'
+                  ? `Couldn't put the picture back: ${name} was deleted since.`
+                  : `Couldn't put the old picture back: ${name} has a new picture since.`,
+              tone: 'danger',
+            });
+          }
+        },
         ...castUndoLoss({
           text: `Removed picture for ${location.name}`,
           what: 'Remove',

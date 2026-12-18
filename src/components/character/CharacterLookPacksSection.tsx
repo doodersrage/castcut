@@ -5,6 +5,8 @@ import { DangerAction } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { castUndoLoss } from '@/lib/character/cast-loss';
 import { restoreCharacterLookPack } from '@/lib/play/cast';
+import { MAX_LOOK_PACKS } from '@/lib/character/os';
+import { pushAppToast } from '@/lib/app/toast';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import type { useCharacterHomeOrchestration } from '@/hooks/useCharacterHomeOrchestration';
 
@@ -129,7 +131,22 @@ export default function CharacterLookPacksSection({
                     const index = savedLookPacks.findIndex(item => item.id === entry.id);
                     void loseWithUndo({
                       act: () => removeCharacterLookPack(castId, entry.id),
-                      undo: () => restoreCharacterLookPack(castId, snapshot, Math.max(0, index)),
+                      undo: () => {
+                        const { outcome } = restoreCharacterLookPack(
+                          castId,
+                          snapshot,
+                          Math.max(0, index)
+                        );
+                        if (outcome === 'full' || outcome === 'gone') {
+                          pushAppToast({
+                            text:
+                              outcome === 'full'
+                                ? `Couldn't put back look pack “${snapshot.name}”: ${character.name} has ${MAX_LOOK_PACKS} look packs, the most kept. Remove one first.`
+                                : `Couldn't put back look pack “${snapshot.name}”: ${character.name} is no longer in the cast.`,
+                            tone: 'danger',
+                          });
+                        }
+                      },
                       ...castUndoLoss({
                         text: `Removed look pack “${entry.name}”`,
                         what: 'Remove',

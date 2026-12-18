@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DangerAction } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
-import { castUndoLoss, insertAtClamped } from '@/lib/character/cast-loss';
+import { castUndoLoss, listFullUndoText, restoreListItem } from '@/lib/character/cast-loss';
+import { pushAppToast } from '@/lib/app/toast';
 import { ChipButton, SelectInput, TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
@@ -60,6 +61,11 @@ export function CastMarksEditor({
   onChange: (marks: CastMark[]) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // The marks as they are now, for Undo (a click-time copy would bring back marks removed since).
+  const savedRef = useRef(saved);
+  useEffect(() => {
+    savedRef.current = saved;
+  }, [saved]);
   const add = (preset?: (typeof CAST_MARK_PRESETS)[number]) =>
     save([
       ...saved,
@@ -112,13 +118,34 @@ export function CastMarksEditor({
             onClick={() => {
               const snapshot = structuredClone(mark);
               const index = saved.findIndex(other => other.id === mark.id);
-              const without = saved.filter(other => other.id !== mark.id);
               void loseWithUndo({
-                act: () => save(without),
-                undo: () =>
-                  save(
-                    insertAtClamped(without, snapshot, Math.max(0, index), (a, b) => a.id === b.id)
-                  ),
+                act: () => {
+                  const next = savedRef.current.filter(other => other.id !== snapshot.id);
+                  savedRef.current = next;
+                  save(next);
+                },
+                undo: () => {
+                  const { list, outcome } = restoreListItem(
+                    savedRef.current,
+                    snapshot,
+                    Math.max(0, index),
+                    (a, b) => a.id === b.id,
+                    CAST_MARKS_MAX
+                  );
+                  if (outcome === 'full') {
+                    pushAppToast({
+                      text: listFullUndoText(
+                        `the mark “${snapshot.what}”`,
+                        CAST_MARKS_MAX,
+                        'marks'
+                      ),
+                      tone: 'danger',
+                    });
+                  }
+                  if (outcome !== 'restored') return;
+                  savedRef.current = list;
+                  save(list);
+                },
                 ...castUndoLoss({
                   text: `Removed mark “${mark.what}”`,
                   what: 'Remove',
