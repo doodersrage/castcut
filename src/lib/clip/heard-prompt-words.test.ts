@@ -63,6 +63,26 @@ describe('a part saying words from its own prompt (#554)', () => {
     assert.equal(lineHeardWrong(clean, lines.join(' '), { promptText: PROMPT, lines }), false);
   });
 
+  it('a two-person conversation part: both lines said is right, a label before them is wrong', () => {
+    const lines = ['Did you bring the map?', 'It never left my pocket.'];
+    const line = lines.join(' ');
+    // The conversation prompt quotes both lines, as H3's two-speaker dialogue writes them.
+    const prompt = [
+      '<Picture 1>: first frame reference. <Picture 2>: face reference. <Picture 3>: look reference.',
+      'The camera never cuts or moves to either speaker: one fixed camera on a tripod, both people',
+      'in frame the whole time, framed exactly as in the first frame.',
+      '(S1), the woman, on-screen, says <d>[English] Did you bring the map?</d>',
+      'Then (S2), the man, on-screen, replies <d>[English] It never left my pocket.</d>',
+      'Each says their line once; after it they silently keep looking, lips closed.',
+    ].join(' ');
+    const both = { promptText: prompt, lines };
+    assert.equal(lineHeardWrong('Did you bring the map? It never left my pocket.', line, both), false);
+    assert.equal(lineHeardWrong('Did you bring the map? It never left my pocket', line, both), false);
+    const label = 'Look reference. Did you bring the map? It never left my pocket.';
+    assert.equal(lineHeardWrong(label, line, { lines }), false, 'without the prompt');
+    assert.equal(lineHeardWrong(label, line, both), true);
+  });
+
   it('a clean line passes', () => {
     for (const heard of ['Sit down.', 'Sit down', 'Oh, sit down.']) {
       assert.equal(lineHeardWrong(heard, 'Sit down.', at('Sit down.')), false, heard);
@@ -82,6 +102,16 @@ describe('a part saying words from its own prompt (#554)', () => {
     assert.equal(promptWordsHeard('In the. Sit down.', ['Sit down.'], PROMPT), false);
     assert.equal(promptWordsHeard('As in, sit down.', ['Sit down.'], PROMPT), false);
     assert.equal(promptWordsHeard('Look reference. Sit down.', ['Sit down.'], PROMPT), true);
+  });
+
+  it('question words and helping verbs from the prompt are not counted', () => {
+    const prompt = `${PROMPT} Nobody says what is in the box; she would have kept it.`;
+    for (const heard of ['What is it? Sit down.', 'Would have, sit down.', 'She would have.']) {
+      assert.equal(promptWordsHeard(heard, ['Sit down.'], prompt), false, heard);
+    }
+    // Two words over the line, both everyday: right, as without the prompt.
+    assert.equal(lineHeardWrong('Would have, sit down.', 'Sit down.', { promptText: prompt }), false);
+    assert.equal(lineHeardWrong('What is, sit down.', 'Sit down.', { promptText: prompt }), false);
   });
 
   it('words either side of the line are not in a row', () => {

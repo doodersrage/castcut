@@ -453,7 +453,8 @@ const PROMPT_RUN_COMMON_WORDS: ReadonlySet<string> = new Set(
     'a an the and or but nor so if as at by for from in into of off on onto out over to up ' +
     'with is are was were be been am it its this that these those there here then than ' +
     'i im me my you your youre he him his she her hers we us our they them their not no ' +
-    'do does did can will just all one'
+    'do does did can will just all one have has had would could should ' +
+    'what who how when where why about like'
   ).split(' ')
 );
 
