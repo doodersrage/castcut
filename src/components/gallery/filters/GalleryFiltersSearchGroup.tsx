@@ -8,7 +8,10 @@ import {
   type ComfyGalleryJobStatus,
 } from '@/lib/gallery/comfyui-gallery';
 import { galleryDeleteGroupQuestion } from '@/lib/gallery/gallery-loss';
-import { GALLERY_UNGROUPED_FILTER } from '@/lib/gallery/custom-groups';
+import {
+  countGalleryCustomGroupEntries,
+  GALLERY_UNGROUPED_FILTER,
+} from '@/lib/gallery/custom-groups';
 import { FilterChip } from '@/components/gallery/GalleryFilterChip';
 import { confirmLoss } from '@/components/ui/confirm-loss';
 
@@ -179,10 +182,7 @@ export function GalleryFiltersSearchGroup({
                   className="ui-btn-ghost ui-btn-sm text-2xs text-[var(--tint-danger-text)]"
                   onClick={async () => {
                     const name = filter.customGroup!;
-                    const trimmed = name.trim();
-                    const itemCount = loadComfyGallery().filter(
-                      entry => entry.customGroup?.trim() === trimmed
-                    ).length;
+                    const itemCount = countGalleryCustomGroupEntries(loadComfyGallery(), name);
                     if (await confirmLoss(galleryDeleteGroupQuestion(name, itemCount))) {
                       onDeleteCustomGroup(name);
                       setFilter(previous => ({ ...previous, customGroup: undefined }));
