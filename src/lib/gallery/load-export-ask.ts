@@ -11,3 +11,11 @@ export async function loadGalleryExportAsk() {
   ]);
   return { ...held, ...takeAsk };
 }
+
+/**
+ * The server ask alone (page-export-held.ts), for the LoRA dataset and Story saves: the same
+ * on-demand chunk. Call it before anything is fetched: if it can't load, the save fails (closed).
+ */
+export function loadPageExportHeld() {
+  return import('./page-export-held');
+}

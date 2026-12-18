@@ -7,6 +7,7 @@ import { isVideoLikeEntry } from '../media/kind';
 import { mapWithConcurrency } from '../queue/concurrency';
 import { getLlmMaxInflight } from '../llm/backpressure';
 import { durableGalleryOriginalUrl } from './media-client';
+import { loadPageExportHeld } from './load-export-ask';
 
 /** Local ComfyUI host tolerates a handful of concurrent /view fetches (see comfyui-gallery-client.ts). */
 const IMAGE_FETCH_CONCURRENCY = 6;
@@ -270,7 +271,7 @@ async function loraEntriesThatMayLeave(
   entries: ComfyGalleryEntry[]
 ): Promise<{ entries: ComfyGalleryEntry[]; leftOut: number; leftOutMessage: string }> {
   // Loaded on demand so it is bundled once (#565); can't load: nothing is built (closed).
-  const { askServerHeld, heldReasonOf, LeftOutTally } = await import('./page-export-held');
+  const { askServerHeld, heldReasonOf, LeftOutTally } = await loadPageExportHeld();
   const tally = new LeftOutTally();
   // Sources looked up in this Gallery too, as galleryEntriesThatMayLeave does (keepers come in
   // without the rest of it).

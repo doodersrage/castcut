@@ -16,9 +16,8 @@ import {
 import { adultHeldIndexFromEntries } from '../gallery/adult-check';
 import { durableGalleryOriginalUrl } from '../gallery/media-client';
 import type { ServerHeldAnswer } from '../gallery/page-export-held';
-
-/** The server ask, loaded on demand so it is bundled once (#565); can't load: nothing is saved. */
-const loadPageExportHeld = () => import('../gallery/page-export-held');
+// The server ask, loaded on demand so it is bundled once (#565); can't load: nothing is saved.
+import { loadPageExportHeld } from '../gallery/load-export-ask';
 import { localDateStamp } from '../app/local-date';
 
 function triggerDownload(blob: Blob, filename: string): void {
