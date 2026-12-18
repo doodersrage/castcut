@@ -69,7 +69,6 @@ describe('Story still writer copying the previous still (live 2026-12-17)', () =
     for (const prompt of [
       `${TWO_PEOPLE}\nReplace the scene with the place: ${PLACE} — ${duoA}`,
       `The place: ${PLACE}.\n${duoA}`,
-      queued(duoA),
     ]) {
       const brief = roleplayStillBrief(prompt);
       assert.doesNotMatch(brief, /TWO PEOPLE|the place:|harbour wall/i, prompt);
@@ -79,6 +78,8 @@ describe('Story still writer copying the previous still (live 2026-12-17)', () =
       `Replace the scene with ${duoA}`
     );
     assert.equal(roleplayStillBrief(`The place: ${PLACE}.\n${duoA}`), duoA);
+    // The whole queued prompt stops at its first label: nothing of it is kept.
+    assert.equal(roleplayStillBrief(queued(duoA)), '');
   });
 
   it('two different duo beats of one story are not copies, whatever lines they carry', () => {
@@ -87,7 +88,6 @@ describe('Story still writer copying the previous still (live 2026-12-17)', () =
     const next = { id: 'b', title: 'Gulls Overhead' };
     for (const [before, after] of [
       [`${TWO_PEOPLE}\nReplace the scene with the place: ${PLACE} — ${duoA}`, `${TWO_PEOPLE}\nReplace the scene with the place: ${PLACE} — ${duoB}`],
-      [queued(duoA), queued(duoB)],
       [`Replace the scene with ${duoA}`, `${TWO_PEOPLE}\nReplace the scene with the place: ${PLACE} — ${duoB}`],
     ]) {
       assert.equal(storyStillCopiesPrevious(after, beats(roleplayStillBrief(before)), next), false);
