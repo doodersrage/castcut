@@ -15,6 +15,7 @@ export default function QualityPresetSegments<T extends string>({
   disabled = false,
   testId,
   customHint = 'Set by hand under Advanced — pick a preset to go back.',
+  look = 'segmented',
 }: {
   label?: string;
   options: Array<QualityPresetOption<T>>;
@@ -24,15 +25,24 @@ export default function QualityPresetSegments<T extends string>({
   disabled?: boolean;
   testId: string;
   customHint?: string;
+  /**
+   * `choice`: the value-picker look of the clickable rule (docs/ui-clickables.md; the picked
+   * preset raised, not a solid fill), with its focus ring and phone hit area. Pages that follow
+   * the rule pass it; the rest keep the segmented look until their turn.
+   */
+  look?: 'segmented' | 'choice';
 }) {
+  const track = look === 'choice' ? 'ui-pick' : 'ui-segmented';
+  const item =
+    look === 'choice' ? 'ui-pick-item ui-clickable ui-focus ui-hit' : 'ui-segmented-item';
   return (
-    <div className="ui-segmented" role="radiogroup" aria-label={label} data-testid={testId}>
+    <div className={track} role="radiogroup" aria-label={label} data-testid={testId}>
       {options.map(option => (
         <button
           key={option.id}
           type="button"
           role="radio"
-          className="ui-segmented-item"
+          className={item}
           aria-checked={value === option.id}
           data-active={value === option.id ? 'true' : 'false'}
           disabled={disabled}
@@ -48,7 +58,7 @@ export default function QualityPresetSegments<T extends string>({
           role="radio"
           aria-checked="true"
           aria-disabled="true"
-          className="ui-segmented-item cursor-default"
+          className={`${item} cursor-default`}
           data-active="true"
           title={customHint}
           data-testid={`${testId}-custom`}

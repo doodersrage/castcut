@@ -81,6 +81,15 @@ let parseEngineUploadRequestImpl: (request: Request) => Promise<ParsedUpload> = 
 });
 const parseEngineUploadRequest = mock.fn((request: Request) => parseEngineUploadRequestImpl(request));
 mock.module('@/lib/engine/upload-parse', { namedExports: { parseEngineUploadRequest } });
+// Whose a file is (engine-file-owner-server.ts) has its own tests: here every output is the
+// local user's, on record.
+mock.module('@/lib/engine/engine-file-owner-server', {
+  namedExports: {
+    engineFileAllowedFor: () => true,
+    engineJobAllowedFor: () => true,
+    engineFileUntraced: () => false,
+  },
+});
 
 function resetMocks() {
   for (const m of [

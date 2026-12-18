@@ -11,12 +11,14 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolveRequestUser } from '@/lib/auth/access';
+import { isOperatorToken } from '@/lib/auth/server-admin-server';
 import { isAuthEnabled } from '@/lib/auth/store';
 import {
   COMFY_OWNER_ADMIN,
   COMFY_OWNER_SHARED,
   recordComfyFileOwner,
   recordComfyJobOutputs,
+  comfyJobOwners,
   recordComfyJobOwner,
   type ComfyFileRef,
 } from '@/lib/sqlite/comfy-file-owners';
@@ -32,6 +34,14 @@ function normalizeOwner(owner: string | null | undefined): string {
 /** Run `fn` as `owner`'s work: what it queues or uploads is recorded as theirs. */
 export function runAsComfyOwner<T>(owner: string | null | undefined, fn: () => T): T {
   return ownerStorage.run({ owner: normalizeOwner(owner) }, fn);
+}
+
+/**
+ * The owner a server job runs as (runAsComfyOwner), or undefined outside one. Never the request's
+ * user: only work that said whose it is.
+ */
+export function serverJobComfyOwner(): string | undefined {
+  return ownerStorage.getStore()?.owner;
 }
 
 function bearerToken(headers: Headers): string | undefined {
@@ -51,8 +61,8 @@ export function comfyOwnerOfRequest(request: Request): string | null {
     if (!isAuthEnabled()) return COMFY_OWNER_SHARED;
     const user = resolveRequestUser(request);
     if (user?.enabled) return user.id;
-    const expected = process.env.PROMPT_API_TOKEN?.trim();
-    if (expected && bearerToken(request.headers) === expected) return COMFY_OWNER_ADMIN;
+    // The operator's token, compared in constant time (server-admin-server.ts).
+    if (isOperatorToken(bearerToken(request.headers))) return COMFY_OWNER_ADMIN;
     return null;
   } catch {
     return null;
@@ -87,6 +97,27 @@ export async function noteQueuedComfyJob(
     recordComfyJobOwner(promptId, normalizeOwner(who), { comfyUrl: comfyUrl ?? null });
   } catch (error) {
     console.warn('[file-owner] job owner not recorded:', error);
+  }
+}
+
+/**
+ * A server job's owner, checked after it was queued: recorded (or written again when the record
+ * is missing — noteQueuedComfyJob only logs a failure). False when it can't be: the caller says
+ * so where the user sees it, never only a log line. Never throws.
+ */
+export function ensureComfyJobOwner(
+  promptId: string,
+  owner: string | null | undefined,
+  comfyUrl?: string | null
+): boolean {
+  try {
+    const who = normalizeOwner(owner);
+    if (comfyJobOwners(promptId).includes(who)) return true;
+    recordComfyJobOwner(promptId, who, { comfyUrl: comfyUrl ?? null });
+    return comfyJobOwners(promptId).includes(who);
+  } catch (error) {
+    console.error('[file-owner] a server job’s owner could not be recorded:', error);
+    return false;
   }
 }
 

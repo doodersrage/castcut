@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { canStitchSeries, type PlaySeries } from '@/lib/play/series';
 
 export type DaySeriesPanelProps = {
@@ -38,28 +38,26 @@ export default function DaySeriesPanel({
       </p>
       <div className={stacked ? 'grid gap-2' : 'flex flex-wrap gap-2'}>
         {canStitchSeries(season) ? (
-          <Button
+          <StepButton
             size={stacked ? undefined : 'sm'}
-            variant="secondary"
             className={buttonClass}
             loading={stitching}
             loadingLabel="Stitching"
-            data-testid="day-season-stitch"
+            testId="day-season-stitch"
             onClick={onStitch}
           >
             Stitch season
-          </Button>
+          </StepButton>
         ) : null}
-        <Button
+        <StepButton
           size={stacked ? undefined : 'sm'}
-          variant="ghost"
           className={buttonClass}
-          disabled={stitching}
-          data-testid="day-season-new"
+          busy={stitching}
+          testId="day-season-new"
           onClick={onNewSeason}
         >
           New season
-        </Button>
+        </StepButton>
       </div>
       {status ? (
         <p

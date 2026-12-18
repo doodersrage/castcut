@@ -93,6 +93,11 @@ import {
 export type DayStillPromptFacts = {
   /** The slot's brief or recipe (buildDaySlotPrompt). */
   slotPrompt: string;
+  /**
+   * The take's own draws (day-take-run.ts takeDrawRandom): a composed companion's look is drawn
+   * from them, so a page and a server run invent the same friend for the same seed.
+   */
+  drawRandom?: () => number;
   beat?: string | null;
   /** The beat is the player's own words (dayBeatIsTyped). */
   beatTyped?: boolean;
@@ -456,6 +461,7 @@ export function assembleDayStillPrompt(facts: DayStillPromptFacts): AssembledDay
         companionLook: facts.partner?.descriptor,
         leadOutfit: facts.leadOutfit,
         partnerOutfit: facts.partnerOutfit,
+        ...(facts.drawRandom ? { random: facts.drawRandom } : {}),
       });
   // A custom pose leads with its own words: in the recipe's Pose: sentence, or as the brief's
   // first line. Edit 2511 and Rapid take the pose from the words, not the map (live A/B,
@@ -857,6 +863,31 @@ export function dayAdultQueueBlocked(
   return isDayAdultMood(dayMood) && !intimateEnabled ? DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE : null;
 }
 
+/** An adult Short whose page has not heard yet whether Adult is on: not queued, not "turn it on". */
+export const DAY_ADULT_STATUS_CHECKING_MESSAGE =
+  'This Short is Adult — still checking whether Adult is on for this install. Try again in a moment.';
+
+/** An adult Short whose page could not read whether Adult is on (health failed). */
+export const DAY_ADULT_STATUS_UNKNOWN_MESSAGE =
+  'This Short is Adult — Castcut couldn’t check whether Adult is on for this install (its status check didn’t answer). Reload the page and try again.';
+
+/**
+ * In the page, before dayAdultQueueBlocked: an adult Short while Adult's status is not known yet
+ * (still being read from /api/health, or it could not be read). Not known is never said as
+ * "turn Adult on" — that is only for an install whose server says off (2026-12-12: a Docker
+ * install with Adult on was told to turn it on). Null when Adult is on, known off, or the mood is
+ * not adult.
+ */
+export function dayAdultStatusBlocked(
+  dayMood: string | null | undefined,
+  status: { enabled: boolean; ready: boolean; checked: boolean }
+): string | null {
+  if (!isDayAdultMood(dayMood) || status.enabled) return null;
+  if (!status.ready) return DAY_ADULT_STATUS_CHECKING_MESSAGE;
+  if (!status.checked) return DAY_ADULT_STATUS_UNKNOWN_MESSAGE;
+  return null;
+}
+
 /** The mood a still plays as. */
 export function dayPlayedMood(dayMood: string | null | undefined, intimateEnabled: boolean) {
   return normalizeDayMood(isDayAdultMood(dayMood) && !intimateEnabled ? 'everyday' : dayMood);
@@ -1010,7 +1041,8 @@ export function buildDaySlotPromptForStill(
     ? setting
     : location
       ? withLocation(setting, location)
-      : withCastPlace(setting, state.character);
+      : // Her own home or workplace among the Locations first (Cast item 4), as on the server.
+        withCastPlace(setting, state.character, 'woman', state.locations);
   const placedSlot = placed && placed !== setting ? { ...beatSlot, location: placed } : beatSlot;
   const built = buildDaySlotPrompt({
     // Weather / season rides on the Setting (SCENE lead, SETTING line, recipe room).

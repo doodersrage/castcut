@@ -3,6 +3,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { probeDeliveryShots, type DeliveryCheckShot } from '@/lib/film/delivery-check-server';
 import { parseLlmRequestOptions, type LlmRequestBody } from '@/lib/llm/request-options';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 240;
@@ -37,7 +38,7 @@ export async function OPTIONS() {
 }
 
 /** Delivery check before a cut: missing files, black frames, talking clips with no sound. */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) {
     return apiError('Authentication required.', 401);
@@ -63,3 +64,6 @@ export async function POST(request: Request) {
 export function GET() {
   return apiMethodNotAllowed(['POST'], '/api/film/check');
 }
+
+/** Stops when the page goes away (issue #142): its ffmpeg runs are killed (their temp files removed) and its LLM reads cancelled. */
+export const POST = stopsWithPage(handlePost);

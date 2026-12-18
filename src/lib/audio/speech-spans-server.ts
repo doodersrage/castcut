@@ -26,28 +26,54 @@ import {
 } from './line-fit';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { readyFilmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
+import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
 
 const RATE = 16000;
 
-function monoFromBytes(ffmpeg: string, bytes: Uint8Array): Promise<Float32Array | null> {
+/**
+ * A clip's sound as mono samples; `'no-sound'` when it has no sound track (or under a tenth of a
+ * second of it) — a real answer: no line can be found; `'failed'` when ffmpeg couldn't read it or
+ * was stopped (the page went away) — no answer at all (#505: that used to be kept as "no speech").
+ */
+export function monoFromBytes(
+  ffmpeg: string,
+  bytes: Uint8Array
+): Promise<Float32Array | 'no-sound' | 'failed'> {
   return new Promise(resolve => {
     const child = spawn(
       ffmpeg,
       ['-v', 'error', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'],
-      { stdio: ['pipe', 'pipe', 'ignore'] }
+      { stdio: ['pipe', 'pipe', 'pipe'] }
     );
+    endsWithPage(child);
     const chunks: Buffer[] = [];
+    let stderr = '';
     child.stdout.on('data', chunk => chunks.push(chunk as Buffer));
-    child.on('error', () => resolve(null));
-    child.on('close', () => {
+    child.stderr.on('data', chunk => {
+      if (stderr.length < 4000) stderr += String(chunk);
+    });
+    child.on('error', () => resolve('failed'));
+    child.on('close', (code, signal) => {
+      if (signal) return resolve('failed');
+      if (code !== 0) {
+        // The file read, but there is no sound in it to map: no line in it.
+        return resolve(
+          /does not contain any stream|matches no streams/i.test(stderr) ? 'no-sound' : 'failed'
+        );
+      }
       const pcm = Buffer.concat(chunks);
-      if (pcm.length < RATE / 10) return resolve(null);
+      if (pcm.length < RATE / 10) return resolve('no-sound');
       const ints = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.length / 2));
       resolve(Float32Array.from(ints, value => value / 32768));
     });
     child.stdin.on('error', () => undefined);
     child.stdin.end(Buffer.from(bytes));
   });
+}
+
+/** A picture (an animated WebP or GIF "clip"): it has no sound, so no line in it. */
+function isPictureFile(contentType: string | undefined, name: string): boolean {
+  return /^image\//i.test(contentType ?? '') || /\.(webp|gif|png|jpe?g|avif)(\?|#|$)/i.test(name);
 }
 
 export type SpeechSpan = LineSpan;
@@ -78,6 +104,7 @@ function clipUpTo(ffmpeg: string, source: string, endSec: number, out: string): 
       ],
       { stdio: 'ignore' }
     );
+    endsWithPage(child);
     child.on('error', () => resolve(false));
     child.on('close', code => resolve(code === 0));
   });
@@ -124,23 +151,37 @@ async function pauseAfterLine(input: {
   }
 }
 
+/**
+ * Where each clip's line is. `null` only when the clip was read and has no speech (no sound
+ * track, or nothing above the quiet); a clip that couldn't be fetched or decoded — or no ffmpeg
+ * here — is left out of the answer, so nothing is kept for it and it is asked again (#505).
+ */
 export async function speechSpans(
   shots: ReadonlyArray<{ key: string; url: string; entryId?: string; spoken?: string }>,
-  context: { userId?: string | null; requestOrigin?: string }
+  context: { userId?: string | null; requestOrigin?: string },
+  /** Tests: a stand-in ffmpeg. */
+  testing?: { ffmpeg?: string }
 ): Promise<Record<string, SpeechSpan | null>> {
-  const ffmpeg = await resolveFfmpegBinary();
+  const ffmpeg = testing?.ffmpeg ?? (await resolveFfmpegBinary());
   const out: Record<string, SpeechSpan | null> = {};
   if (!ffmpeg) return out;
   for (const shot of shots) {
+    stopIfPageGone();
     const fetched = await fetchFilmShotBytes({
       url: shot.url,
       entryId: shot.entryId,
       userId: context.userId,
       requestOrigin: context.requestOrigin,
     }).catch(() => null);
-    const samples = fetched?.buffer.byteLength
-      ? await monoFromBytes(ffmpeg, new Uint8Array(fetched.buffer))
-      : null;
+    // Not fetched (gone, refused, unreachable): no answer for it.
+    if (!fetched?.buffer.byteLength) continue;
+    if (isPictureFile(fetched.contentType, fetched.filenameHint || shot.url)) {
+      out[shot.key] = null;
+      continue;
+    }
+    const decoded = await monoFromBytes(ffmpeg, new Uint8Array(fetched.buffer));
+    if (decoded === 'failed') continue;
+    const samples = decoded === 'no-sound' ? null : decoded;
     const bursts = samples ? speechBursts(samples, RATE) : [];
     if (!samples || !bursts.length) {
       out[shot.key] = null;

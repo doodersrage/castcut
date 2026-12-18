@@ -4,12 +4,14 @@
  * misreads its frames; MP4 / WebM with ffmpeg.
  */
 
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { filmTempOsDir, resolveFfmpegBinary } from './server-encode';
+import { endsWithPage } from '../server/page-child-server';
 
 /** A clip's first or last frame, or the frame at a second (a freeze frame). */
 export type CutBridgeEdge = 'first' | 'last' | { atSec: number };
@@ -17,6 +19,7 @@ export type CutBridgeEdge = 'first' | 'last' | { atSec: number };
 function run(bin: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    endsWithPage(child);
     let stderr = '';
     child.stderr.on('data', chunk => {
       stderr += String(chunk);
@@ -161,5 +164,9 @@ export async function uploadCutBridgeFrame(input: {
     filename: `castcut-${typeof input.edge === 'string' ? `bridge-${input.edge}` : 'freeze'}.png`,
     mimeType: 'image/png',
   });
+  // Held while its source is (adult/tool-output-server.ts).
+  linkToolOutput(input.userId, { url: input.url, bytes: fetched.buffer }, [
+    { ...uploaded, filename: uploaded.name },
+  ]);
   return { filename: uploaded.name, ...(frame !== undefined && fps ? { frame, fps } : {}) };
 }

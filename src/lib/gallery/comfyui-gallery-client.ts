@@ -1,3 +1,4 @@
+import { takeQueueNotes } from '../queue/queue-notes';
 import { normalizeRenderStages } from '../comfyui/stage-timing';
 import { noteComfyLiveJobState } from '@/lib/comfyui/websocket';
 import type { ComfyHistoryImportItem } from '../comfyui/status';
@@ -43,7 +44,7 @@ import {
 import type { WorkflowParamValues } from '../comfyui/config';
 import { buildGalleryImageUrlsFromQueueParams } from '../queue/requeue-images';
 import { freeComfyUiMemory } from '../comfyui/queue-control';
-import { normalizeQueueQualityProfile } from '../queue/quality-profile';
+import { freesVramAfterMax } from '../queue/free-after-max';
 import { loadSettingsCache } from '../settings/cache';
 import { getCharacter } from '../character/os';
 import { attemptGalleryHostFailover } from '../queue/oom-retry';
@@ -89,6 +90,11 @@ export function clampGalleryWorkflowJsonDetailed(
 export type RegisterComfyGalleryJobInput = {
   promptId: string;
   prompt: string;
+  /**
+   * What the queue changed in the job's graph (ComfyQueueResult.queueNotes), when the caller has
+   * them (a server run's take). Unset: the ones this page's queue answer left (takeQueueNotes).
+   */
+  queueNotes?: string[];
   negativePrompt?: string;
   tool?: string;
   model?: string;
@@ -333,6 +339,8 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
     ? loadComfyGallery().find(galleryEntry => galleryEntry.id === parentId)
     : undefined;
   const adultCheck = input.adultCheck ?? registeredJobAdultCheck(input, parent);
+  const remembered = takeQueueNotes(input.promptId);
+  const queueNotes = input.queueNotes?.length ? [...input.queueNotes] : remembered;
   const entry = addComfyGalleryEntry({
     promptId: input.promptId,
     prompt: input.prompt,
@@ -364,11 +372,13 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
     sessionEmbeddingTokens: input.sessionEmbeddingTokens,
     projectId: input.projectId,
     comfyUrl: input.comfyUrl,
-    engineId: input.engineId ?? getEngineAdapter().id,
+    // The engine this tool renders on (engine/play-tools.ts): a Short take polls ComfyUI.
+    engineId: input.engineId ?? getEngineAdapter(input.tool).id,
     clientId: input.clientId,
     status: 'pending',
     statusMessage: 'Queued',
     ...(adultCheck ? { adultCheck } : {}),
+    ...(queueNotes ? { queueNotes } : {}),
   });
   if (isGalleryEntryHidden(entry) && !isGalleryEntryAwaitingPictureCheck(entry)) {
     // Held by the adult-appearance gate: no live frames while it renders either. (Held only for
@@ -900,8 +910,7 @@ function applyComfyJobStatus(
     const shouldParkComfy =
       !isCloudEngine(entry.engineId) &&
       (entry.engineId === 'diffusers' ||
-        (loadSettingsCache().shared.freeVramAfterMax === true &&
-          normalizeQueueQualityProfile(entry.queueQualityProfile) === 'max'));
+        freesVramAfterMax(loadSettingsCache().shared.freeVramAfterMax, entry.queueQualityProfile));
     if (shouldParkComfy) {
       // Best-effort — never blocks the completion path. Diffusers jobs park
       // Comfy on the default Comfy host (entry.comfyUrl is the Diffusers URL).
@@ -986,7 +995,9 @@ export async function pollComfyGalleryJob(
   options?: PollComfyGalleryJobOptions
 ): Promise<ComfyGalleryEntry | null> {
   const galleryEntry = loadComfyGallery().find(entry => entry.promptId === promptId);
-  const engine = getEngineAdapterById(galleryEntry?.engineId ?? getEngineAdapter().id);
+  const engine = getEngineAdapterById(
+    galleryEntry?.engineId ?? getEngineAdapter(galleryEntry?.tool).id
+  );
   const comfyUrl = resolveComfyUrlForJob(promptId, options?.comfyUrl);
   const maxAttempts = options?.maxAttempts ?? DEFAULT_MAX_POLL_ATTEMPTS;
   const intervalMs = options?.intervalMs ?? DEFAULT_POLL_INTERVAL_MS;

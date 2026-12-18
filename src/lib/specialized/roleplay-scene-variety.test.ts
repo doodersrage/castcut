@@ -14,17 +14,20 @@ const chatCompletion = mock.fn(async (input: { messages: Array<{ content: string
 mock.module('../llm/client', { namedExports: { chatCompletion, isLlmEnabled: () => false } });
 
 const PLACES = [
-  ['Rooftop at dusk', 'They slip onto the rooftop as the city lights come on'],
+  ['Rooftop garden', 'They slip onto the rooftop as the city lights come on'],
   ['Library after hours', 'A locked reading room and a borrowed key'],
   ['Garden greenhouse', 'Warm glass, rain on the roof, nobody around'],
-  ['Night train cabin', 'The sleeper car rocks through the countryside'],
+  ['Sleeper train cabin', 'The sleeper car rocks through the countryside'],
 ];
+const DIRECTIONS = ['escalate', 'complicate', 'quiet', 'turn'];
 const scenes = (acts: string[]) =>
   JSON.stringify({
     scenes: acts.map((act, i) => ({
       title: PLACES[i]![0],
       blurb: PLACES[i]![1],
       pose: { body: 'stand', people: 2, act },
+      // Mid-story cards each carry their own job (Story brief item 5).
+      direction: DIRECTIONS[i],
     })),
   });
 
@@ -134,7 +137,11 @@ describe('Story writer reads the Cast lead Sex trait', () => {
     personality: 'patient',
   };
   const cards = JSON.stringify({
-    scenes: PLACES.map(([title]) => ({ title, blurb: 'Sam waits by the window.' })),
+    // Four different cards: four copies of one would be a short hand, which is asked again.
+    scenes: PLACES.map(([title], i) => ({
+      title,
+      blurb: ['Sam waits by the window.', 'Sam shelves a borrowed book.', 'Sam repots a fern.', 'Sam reads a timetable.'][i],
+    })),
   });
 
   it('writes "he" for a man lead whose look says nothing about gender', async () => {
@@ -352,5 +359,157 @@ describe('Story rolls say when the cards are the built-in ones (no silent fallba
     } as never);
     assert.equal(result.provider, 'llm');
     assert.equal(result.fallback, undefined);
+  });
+});
+
+describe('Story cards: word checks and short hands (Story item 5)', () => {
+  const midStory = [
+    { id: 'b1', title: 'The night train', blurb: 'She boards the night train with a ticket.', at: 1 },
+    { id: 'b2', title: 'Dining car', blurb: 'She follows a man to the dining car.', at: 2 },
+  ];
+  const hand = (blurbs: string[]) =>
+    JSON.stringify({
+      scenes: blurbs.map((blurb, i) => ({
+        title: ['Raise the stakes', 'A rival boards', 'Tea with the porter', 'The wrong stop'][i],
+        blurb,
+        direction: DIRECTIONS[i],
+      })),
+    });
+
+  it('asks once more about a time-of-day word, and keeps the card if it is still there', async () => {
+    const { generateRoleplayScenes } = await import('./roleplay-generator');
+    chatCompletion.mock.resetCalls();
+    replies.length = 0;
+    prompts.length = 0;
+    const withDawn = hand([
+      'She waits at dawn for the conductor.',
+      'A rival detective takes the seat opposite.',
+      'She shares a pot of tea with the porter.',
+      'The train halts at a station not on the timetable.',
+    ]);
+    replies.push(withDawn, withDawn);
+    const result = await generateRoleplayScenes({
+      content: 'pg13',
+      bio: { name: 'Mara', look: 'a grey raincoat', personality: 'stubborn' },
+      leadSex: 'woman',
+      llm: { llmEnabled: true, allowTemplateFallback: false },
+      story: midStory,
+    } as never);
+    assert.equal(chatCompletion.mock.callCount(), 2);
+    assert.match(prompts.at(-1)!, /mentions the time of day \("dawn"\)/);
+    // "night" is the story's own word ("the night train"): not named.
+    assert.doesNotMatch(prompts.at(-1)!, /\("night"\)/);
+    assert.equal(result.scenes.length, 4);
+    assert.ok(result.scenes.some(scene => /dawn/.test(scene.blurb)));
+    assert.equal(result.fallback, undefined);
+  });
+
+  it('gives a short hand the extra try before any built-in card', async () => {
+    const { generateRoleplayScenes } = await import('./roleplay-generator');
+    chatCompletion.mock.resetCalls();
+    replies.length = 0;
+    prompts.length = 0;
+    const one = JSON.stringify({
+      scenes: [{ title: 'Raise the stakes', blurb: 'She corners the man.', direction: 'escalate' }],
+    });
+    const four = hand([
+      'She corners the man by the window.',
+      'A rival detective takes the seat opposite.',
+      'She shares a pot of tea with the porter.',
+      'The train halts at a station not on the timetable.',
+    ]);
+    replies.push(one, four);
+    const result = await generateRoleplayScenes({
+      content: 'pg13',
+      bio: { name: 'Mara', look: 'a grey raincoat', personality: 'stubborn' },
+      leadSex: 'woman',
+      llm: { llmEnabled: true, allowTemplateFallback: false },
+      story: midStory,
+    } as never);
+    assert.equal(chatCompletion.mock.callCount(), 2);
+    assert.match(prompts.at(-1)!, /Only 1 of your options were usable/);
+    assert.equal(result.fallback, undefined);
+    assert.equal(result.scenes.length, 4);
+  });
+});
+
+describe('Story card word checks', () => {
+  it('names time, clothes and stock surprises the story did not set up', async () => {
+    const { roleplaySceneWordIssues } = await import('../story/roleplay');
+    const story = [{ id: 'b1', title: 'Night train', blurb: 'She boards the night train.', at: 1 }];
+    const issues = (blurb: string) => roleplaySceneWordIssues({ title: 'Card', blurb }, story as never);
+    assert.match(issues('She waits until dawn.')[0]!, /time of day/);
+    assert.match(issues('She grabs her coat.')[0]!, /clothes/);
+    assert.match(issues('She finds a hidden door.')[0]!, /stock surprise/);
+    assert.match(issues('A safe sits behind the portrait.')[0]!, /stock surprise/);
+    assert.deepEqual(issues('She keeps a safe distance.'), []);
+    assert.deepEqual(issues('The night train slows.'), []);
+  });
+
+  it('no longer offers "Hours later" or "Wardrobe change" mid-story', async () => {
+    const { templateRoleplayScenes } = await import('../story/roleplay');
+    const titles = Array.from({ length: 6 }, (_, n) =>
+      templateRoleplayScenes(
+        'noir',
+        undefined,
+        Array.from({ length: n + 1 }, (_, i) => ({
+          id: `b${i}`,
+          title: `Scene ${i}`,
+          blurb: `Something ${i}.`,
+          at: i,
+        })) as never,
+        'Mara'
+      ).map(scene => scene.title)
+    ).flat();
+    assert.ok(titles.length > 0);
+    assert.ok(titles.every(title => !/^(Hours later|Wardrobe change)/.test(title)));
+  });
+});
+
+describe('Story facts reach the writers (Story item 5)', () => {
+  const story = [
+    { id: 'b1', title: 'A client', blurb: 'The accountant asks Mara to find his brother.', at: 1 },
+    { id: 'b2', title: 'The flat', blurb: 'Mara searches the brother’s flat.', at: 2 },
+  ];
+  const bio = { name: 'Mara', look: 'a grey raincoat', personality: 'stubborn' };
+
+  it('writes the facts section from the whole story', async () => {
+    const { generateRoleplayStoryFacts } = await import('./roleplay-generator');
+    replies.length = 0;
+    prompts.length = 0;
+    replies.push(
+      JSON.stringify({
+        who: 'Mara: the lead. The accountant: her client. His brother: missing.',
+        where: 'The brother’s flat is above a laundrette.',
+        question: 'Where is the accountant’s brother?',
+      })
+    );
+    const facts = await generateRoleplayStoryFacts({
+      content: 'pg13',
+      bio,
+      llm: { llmEnabled: true, allowTemplateFallback: false },
+      story,
+      previousFacts: 'Who: Mara: the lead.',
+    } as never);
+    assert.match(facts, /^Who: Mara: the lead\. The accountant: her client\./);
+    assert.match(facts, /Open question: Where is the accountant’s brother\?$/);
+    assert.match(prompts.at(-1)!, /Facts sheet so far:\nWho: Mara: the lead\./);
+    assert.match(prompts.at(-1)!, /1\. A client — The accountant asks Mara/);
+  });
+
+  it('gives the scene writer the facts section', async () => {
+    const { generateRoleplayScenes } = await import('./roleplay-generator');
+    replies.length = 0;
+    prompts.length = 0;
+    replies.push(scenes(['bent', 'prone', 'oral', 'lap']));
+    await generateRoleplayScenes({
+      content: 'pg13',
+      bio,
+      leadSex: 'woman',
+      llm: { llmEnabled: true, allowTemplateFallback: false },
+      story,
+      storyFacts: 'Open question: Where is the accountant’s brother?',
+    } as never);
+    assert.match(prompts[0]!, /Story facts \(keep to these\):\nOpen question: Where is the accountant’s brother\?/);
   });
 });

@@ -21,6 +21,13 @@ import {
   sanitizeComfyViewSubfolder,
 } from '@/lib/server/url-safety';
 import type { PictureIo } from './picture-io';
+import {
+  comfyFileReadableBy,
+  comfyReaderFor,
+  isComfyUiOrigin,
+  readComfyFileFor,
+} from '@/lib/comfyui/file-read-server';
+import { lastModifiedMs } from '@/lib/gallery/adult-seal-server';
 
 type Fetch = typeof fetch;
 
@@ -93,6 +100,16 @@ export async function loadPictureAsStored(
         }
       })
     );
+    // ComfyUI's own /view, named directly: read as the app's address is, through the access
+    // rule (file-read-server.ts). Any other ComfyUI path is not read.
+    const absolute = new URL(trimmed);
+    if (isComfyUiOrigin(absolute.origin)) {
+      const view = /^(.*?)\/(?:api\/)?view\/?$/.exec(absolute.pathname);
+      if (!view) return null;
+      const params = new URLSearchParams(absolute.searchParams);
+      params.set('comfyUrl', `${absolute.origin}${view[1] ?? ''}`);
+      return readComfyPicture(params, options);
+    }
     // A public one is fetched from the address that was checked (pinnedFetch): looked up once,
     // so a name cannot answer a public address to the check and a private one to the fetch.
     const response = await (
@@ -120,30 +137,58 @@ export async function loadPictureAsStored(
     const response = await fetchImpl(own.toString(), { redirect: 'manual' }).catch(() => null);
     return response?.ok ? response.blob() : null;
   }
+  return readComfyPicture(parsed.searchParams, options);
+}
+
+/**
+ * A ComfyUI file by its view parameters, for the caller's user (options.userId; inside a server
+ * job, its recorded owner): the access rule and the adult verdict as /api/comfyui/view gives them
+ * (file-read-server.ts). A refusal throws ComfyFileRefused; not there: null.
+ */
+async function readComfyPicture(
+  params: URLSearchParams,
+  options: PictureOptions
+): Promise<Blob | null> {
+  const fetchImpl = options.fetchImpl ?? fetch;
   const ref = {
-    filename: sanitizeComfyViewFilename(parsed.searchParams.get('filename') ?? ''),
-    subfolder: sanitizeComfyViewSubfolder(parsed.searchParams.get('subfolder') ?? ''),
-    type: normalizeComfyViewType(parsed.searchParams.get('type')?.trim() || 'output'),
+    filename: sanitizeComfyViewFilename(params.get('filename') ?? ''),
+    subfolder: sanitizeComfyViewSubfolder(params.get('subfolder') ?? ''),
+    type: normalizeComfyViewType(params.get('type')?.trim() || 'output'),
   };
   const base = getComfyUiBaseUrl(
     stripEmptyComfyUiRuntime({
-      apiUrl: parsed.searchParams.get('comfyUrl') ?? options.comfyUrl ?? undefined,
+      apiUrl: params.get('comfyUrl') ?? options.comfyUrl ?? undefined,
     })
   );
   const view = new URL(`${base}/view`);
   view.searchParams.set('filename', ref.filename);
   view.searchParams.set('subfolder', ref.subfolder);
   view.searchParams.set('type', ref.type);
-  const response = await fetchImpl(view.toString(), { signal: AbortSignal.timeout(30_000) }).catch(
-    () => null
+  const read = await readComfyFileFor(
+    comfyReaderFor({ userId: options.userId ?? null }),
+    ref,
+    { comfyUrl: base },
+    async () => {
+      const response = await fetchImpl(view.toString(), {
+        signal: AbortSignal.timeout(30_000),
+      }).catch(() => null);
+      if (response?.ok) {
+        return {
+          bytes: new Uint8Array(await response.arrayBuffer()),
+          contentType: response.headers.get('content-type'),
+          modifiedMs: lastModifiedMs(response.headers.get('last-modified')),
+        };
+      }
+      // ComfyUI lost it (a restart, a cleaned input folder): the copy the app kept.
+      if (ref.type !== 'temp') {
+        const copy = readComfyInputCopy(ref);
+        if (copy) return { bytes: new Uint8Array(copy), contentType: 'image/png' };
+      }
+      return null;
+    }
   );
-  if (response?.ok) return response.blob();
-  // ComfyUI lost it (a restart, a cleaned input folder): the copy the app kept.
-  if (ref.type !== 'temp') {
-    const copy = readComfyInputCopy(ref);
-    if (copy) return new Blob([new Uint8Array(copy)], { type: 'image/png' });
-  }
-  return null;
+  if (!read) return null;
+  return new Blob([new Uint8Array(read.bytes)], { type: read.contentType || 'image/png' });
 }
 
 /**
@@ -221,9 +266,22 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
     },
     inputExists: async filename => {
       const slash = filename.lastIndexOf('/');
+      const ref = {
+        filename: slash >= 0 ? filename.slice(slash + 1) : filename,
+        subfolder: slash >= 0 ? filename.slice(0, slash) : '',
+        type: 'input',
+      };
+      // A name this user may not have is "not there" (the owner rule, file-read-server.ts):
+      // the caller makes its own instead, and the probe says nothing of anyone else's file.
+      const readable = await comfyFileReadableBy(
+        comfyReaderFor({ userId: options.userId ?? null }),
+        ref,
+        { comfyUrl: base(), ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) }
+      );
+      if (!readable) return false;
       const view = new URL(`${base()}/view`);
-      view.searchParams.set('filename', slash >= 0 ? filename.slice(slash + 1) : filename);
-      view.searchParams.set('subfolder', slash >= 0 ? filename.slice(0, slash) : '');
+      view.searchParams.set('filename', ref.filename);
+      view.searchParams.set('subfolder', ref.subfolder);
       view.searchParams.set('type', 'input');
       try {
         const response = await fetchImpl(view.toString(), {

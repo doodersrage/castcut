@@ -22,6 +22,7 @@ export default function RefineToolSections({
   updateToolSettings,
   file,
   previewUrl,
+  handoffSource,
   currentPrompt,
   intentHints,
   setCurrentPrompt,
@@ -73,6 +74,7 @@ export default function RefineToolSections({
         updateToolSettings={updateToolSettings}
         file={file}
         previewUrl={previewUrl}
+        handoffSource={handoffSource}
         needsInpaintMask={needsInpaintMask}
         regionalSlots={regionalSlots}
         currentPrompt={currentPrompt}

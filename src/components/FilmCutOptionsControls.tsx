@@ -1,8 +1,10 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import CutLutControl from '@/components/cut/CutLutControl';
 import type { StoredLut } from '@/lib/video/cut-lut';
 import type { CutMarker } from '@/lib/film/cut-markers';
+import type { ReactNode } from 'react';
 import {
   normalizeSubtitleStyle,
   SUBTITLE_STYLES,
@@ -154,6 +156,8 @@ export const DEFAULT_FILM_CUT_OPTIONS: FilmCutOptionsValue = {
 };
 
 type FilmCutOptionsControlsProps = {
+  /** Shown under Tighten talking shots (Cut's read-only "no speech" count). */
+  tightLinesExtra?: ReactNode;
   value: FilmCutOptionsValue;
   onChange: (next: FilmCutOptionsValue) => void;
   disabled?: boolean;
@@ -196,6 +200,7 @@ export default function FilmCutOptionsControls({
   storyExtras = false,
   narrationToRecord,
   withShotPanels = true,
+  tightLinesExtra,
 }: FilmCutOptionsControlsProps) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -371,7 +376,7 @@ export default function FilmCutOptionsControls({
         persistKey={groupKey('picture')}
         testId={`${testIdPrefix}-options-picture`}
       >
-        <OptionRow label="Look" htmlFor={`${testIdPrefix}-look`}>
+        <OptionRow label={UI_LABELS.cutColour} htmlFor={`${testIdPrefix}-look`}>
           <select
             id={`${testIdPrefix}-look`}
             disabled={disabled}
@@ -537,6 +542,7 @@ export default function FilmCutOptionsControls({
           onChange={next => onChange({ ...value, tightLines: next })}
           testId={`${testIdPrefix}-tight-lines`}
         />
+        {tightLinesExtra}
         <OptionRow label="Music">
           <span
             className="min-w-0 flex-1 truncate type-caption text-[var(--text-primary)]"
@@ -642,7 +648,7 @@ export default function FilmCutOptionsControls({
         />
         {uploadError ? (
           <p
-            className="type-caption text-[var(--danger)]"
+            className="type-caption text-[var(--tint-danger-text)]"
             data-testid={`${testIdPrefix}-audio-bed-error`}
           >
             {uploadError}
@@ -982,9 +988,20 @@ function SoundMixControls({
     setPreviewState('loading');
     setPreviewNote(null);
     try {
-      const { playMixPreview } = await import('@/lib/film/mix-preview');
+      const [{ playMixPreview }, { clipSoundTracks }] = await Promise.all([
+        import('@/lib/film/mix-preview'),
+        import('@/lib/film/clip-sound-client'),
+      ]);
+      const mixShots = applyCutShotEdits(shots ?? [], value.shotEdits);
+      // Which clips have a sound track, as the Cut monitor has it (#491): the same join plan.
+      const sound = await clipSoundTracks(
+        mixShots.flatMap(shot =>
+          shot.kind === 'clip' ? [{ url: shot.url, entryId: shot.entryId }] : []
+        )
+      ).catch(() => new Map<string, boolean | null>());
       const preview = await playMixPreview({
-        shots: applyCutShotEdits(shots ?? [], value.shotEdits),
+        shots: mixShots,
+        voiced: mixShots.map(shot => (shot.kind === 'clip' ? (sound.get(shot.url) ?? null) : null)),
         audioBedUrl: value.audioBedUrl,
         crossfadeSec: value.crossfadeSec,
         titleCard: value.titles === true || value.openingTitle === true,
@@ -1000,7 +1017,10 @@ function SoundMixControls({
       previewRef.current = preview;
       setPreviewState('playing');
       setPreviewNote(
-        `${Math.round(preview.totalSec)} s · ${preview.lines} line${preview.lines === 1 ? '' : 's'}`
+        [
+          `${Math.round(preview.totalSec)} s · ${preview.lines} line${preview.lines === 1 ? '' : 's'}`,
+          ...preview.notes,
+        ].join(' · ')
       );
     } catch (error) {
       setPreviewState('idle');

@@ -47,15 +47,15 @@ Recent releases tightened first-run and day-to-day polish:
 - **First-run funnel** — post-Heal checklist links to `/?source=random&autogen=1&autoqueue=1` for a one-click random generate + ComfyUI queue; Welcome and palette **Heal & ready** mirror Settings.
 - **Dashboard outputs** — recent stills expose Re-queue, Refine, Story, Edit, and Hints on hover.
 - **Command palette** (`Ctrl+K`) — Continue section lists active project, recent gallery outputs, and **Heal & ready**.
-- **Mobile gallery** — layout, density, and min-rating filters collapse to selects on narrow viewports; Mobile Studio header/tab bar uses solid surfaces instead of glass blur.
-- **Phone film loop** — `/m` is a first-class Cast → Look → Outfit → Short → Story path (stills + clips, Cut on phone). Header **Desk** bridge is optional large-screen handoff to Film. Add to Home Screen via the mobile manifest when you want a phone-sized dock.
+- **Mobile gallery** — layout, density, and min-rating filters collapse to selects on narrow viewports; the Phone view header/tab bar uses solid surfaces instead of glass blur.
+- **Phone film loop** — `/m` (Phone view) is a first-class Cast → Outfit → Short → Cut path, with Story after the first cut (stills + clips, Cut on phone). Header **Desk** bridge is optional large-screen handoff to Film. Add to Home Screen via the mobile manifest when you want a phone-sized dock.
 - **Vision uploads** — Scan with vision and Image → Prompt send JSON data URLs (avoids intermittent multipart FormData parse failures).
 - **Simple Essentials** — Studio history moved under More; Outfit / Short / Look preferred near the top of More.
 - **Film happy path** — Film workspace sidebar lists Film + Look before Outfit/Short; lean chrome collapses draft-preview and animate extras until you open them.
 
 ### Play / Film walkthrough
 
-See the dedicated **[Film guide](play-guide.md)** for step-by-step Look → Cut → Cast, metrics, and share/resume.
+See the dedicated **[Film guide](play-guide.md)** for step-by-step Cast → Outfit → Short → Cut, metrics, and share/resume.
 
 Use **Film** (`/play`) for a guided film loop on one Cast character:
 
@@ -67,9 +67,9 @@ Use **Film** (`/play`) for a guided film loop on one Cast character:
 
 If resume shows a character mismatch, use **Switch to resume character** or restart at Look.
 
-If ComfyUI or the LLM doesn't answer, Settings → ComfyUI connection looks for them at the usual local addresses (ComfyUI 8188 / Desktop 8000 / Docker host; Ollama 11434, LM Studio 1234) and offers the one it finds. Heal & ready also installs the Play-check node packs (DWPose, FaceAnalysis).
+If ComfyUI or the LLM doesn't answer, Settings → ComfyUI connection looks for them at the usual local addresses (ComfyUI 8188 / Desktop 8000 / Docker host; Ollama 11434, LM Studio 1234) and offers the one it finds. Heal & ready also installs the checks' node packs (DWPose, FaceAnalysis).
 
-If vision tools fail, no vision model was found: with `LLM_VISION_MODEL` unset, Castcut picks a vision-capable model from the LLM server's model list (Settings → Overview → Play checks shows which), so pull one (e.g. `qwen2.5vl`, `gemma3`) or set `LLM_VISION_MODEL`. Settings → LLM can override both per browser.
+If vision tools fail, no vision model was found: with `LLM_VISION_MODEL` unset, Castcut picks a vision-capable model from the LLM server's model list (Settings → Overview → Checks shows which), so pull one (e.g. `qwen2.5vl`, `gemma3`) or set `LLM_VISION_MODEL`. Settings → LLM can override both per browser.
 
 ---
 
@@ -82,9 +82,62 @@ If vision tools fail, no vision model was found: with `LLM_VISION_MODEL` unset, 
 | **ComfyUI**    | Connection, workflow map, model assets, cluster (extra hosts, load-balance, OOM retry) |
 | **Automation** | Webhooks, avoided tokens, browser scheduled batch, **server** scheduled batch overlay  |
 | **Data**       | Gallery snapshot, reliability, settings bundle, full studio backup, local reset        |
+| **Storage**    | Where the disk went (by film, Cast member, kind of file), free space, clear caches     |
 | **Users**      | SMTP overlay, accounts, groups, audit, **Invite by email**                             |
 
 Profile (`/profile`) holds appearance, 2FA, sessions, personal email, and the same full backup/restore JSON.
+
+### Storage {#storage}
+
+Settings → **Storage** shows where the disk went, and clears caches the app can make again. The
+scan only measures; the one thing that deletes is **Clear caches**, below.
+
+- **Scan** measures the folders on the server. It never runs on its own and never when the page
+  opens: the sizes are the last scan's, with its time. The scan is a server job, so you can close
+  the page while it runs (a large ComfyUI output folder can take minutes).
+- **Your films and Cast**: your renders in ComfyUI and your Gallery copies, by film (a script; shots
+  made on their own are one line) and by Cast member. A file used by two films counts in each.
+  Totals per film and per Cast member are still incomplete: your files none of them names yet
+  (Story, Day stills, plates no record names…) show as **Not yet matched**, with their size.
+- **The whole install** (with sign-in off, or for the admin only): free space on the data folder's
+  disk and on ComfyUI's, the size of each kind of file (ComfyUI output, input and temp, Gallery
+  copies, the database, finished films, Cut room renders, the long-film piece cache, encode work
+  and temp folders, LoRA training, installed engines, and anything else in the data folder),
+  ComfyUI files no account is on record for, and copies of no current account. With sign-in on,
+  any other account sees only its own films and Cast. The server decides who sees what from the
+  session; the page sends no account, folder or path.
+- **ComfyUI's folders** are read from this server's disk when ComfyUI's folder is set here
+  (`COMFYUI_ROOT`, the Switching ComfyUI assistant, or the install found on this machine). The
+  Castcut node pack has no size listing yet, so a ComfyUI on another machine or in a Docker volume
+  reads **couldn't read**, never 0 B. A folder the server may not read says so too.
+- **Clear caches** (sign-in off, or the admin; any other account is refused): only what Castcut
+  makes again when it needs it.
+
+  | Cache                 | Where                                                                      | What goes                                                                                                    |
+  | --------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+  | Long-film piece cache | `film-cache/` in the data folder                                           | the pieces (`<sha256>.mp4/.mov`), and half-written copies over an hour old; any other file there stays       |
+  | Thumbnail cache       | `comfy-view-cache/` in the data folder (OS temp without `PROMPT_DATA_DIR`) | all of it                                                                                                    |
+  | Cut room renders      | `cut-renders/`                                                             | finished renders past their week (what Cut's queue would sweep anyway); waiting, running and newer ones stay |
+  | Film work folders     | `film-work/`                                                               | folders left by an encode that was stopped (crash, restart)                                                  |
+  | Film and clip temp    | `<OS temp>/prompt-studio-film/`                                            | scratch files left behind                                                                                    |
+
+  Work folders and temp files go only when untouched for a day, held by no encode, and while no
+  film encode, clip job or other long job runs on this server ("couldn't check" counts as
+  running). The temp folder is the machine's: another Castcut process on the same machine (a test
+  server) isn't seen, so the day's wait is what protects its files.
+
+  **Clear caches…** shows each cache's size, and what stays and why, first. Nothing goes until you
+  confirm; the clear then runs as a server job (it carries on if you close the page) and picks
+  again when it runs, so an encode started meanwhile keeps its folder. The result lists what was
+  removed and freed. It never touches takes, finished films, Gallery copies, ComfyUI's output or
+  input, backups, exports or any other data. The Gallery-copy clean-up (Data → Gallery disk space)
+  and the ComfyUI input-folder clean-up (ComfyUI → Input folder) stay where they are; the page
+  links to them. API: `GET/POST /api/storage/clear` (`preview`, then `clear` with the caches).
+
+- **Low space**: before a run (Start / Resume) and in Cut's export checks, Castcut warns when free
+  space is under 10 GB, or under twice what the run or export is estimated to need. It shows the
+  numbers and never stops you (an export with less room than the encode itself still stops, as
+  before). With sign-in on, an account that isn't the admin is told it is low, not the free space.
 
 ---
 

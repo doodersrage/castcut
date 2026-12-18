@@ -12,6 +12,7 @@ import { isCloudEngine } from '@/lib/engine/capabilities';
 import { GalleryMenuButton, GalleryMenuGroup } from '@/components/gallery/GalleryMenuPrimitives';
 import type { GalleryCardMenuSectionProps } from '@/components/gallery/gallery-card-menu-types';
 import { hasLocalStoredWorkflow } from '@/lib/gallery/comfyui-gallery';
+import { useGalleryExperimentToolsHidden } from '@/components/gallery/GalleryExperimentToolsContext';
 
 export function GalleryQueueSection({
   entry,
@@ -22,6 +23,8 @@ export function GalleryQueueSection({
   router,
   setMenuOpen,
 }: GalleryCardMenuSectionProps) {
+  // Film level, "Show experiment tools" off: the stack tools and exact replay are hidden.
+  const experimentsHidden = useGalleryExperimentToolsHidden();
   return (
     <GalleryMenuGroup label="Queue & graph" collapsible>
       {entry.status === 'pending' || entry.status === 'running' ? (
@@ -34,7 +37,7 @@ export function GalleryQueueSection({
           }}
         />
       ) : null}
-      {galleryEntryHasRestorableStack(entry) ? (
+      {!experimentsHidden && galleryEntryHasRestorableStack(entry) ? (
         <GalleryMenuButton
           label={`Use this stack on ${galleryToolLabel(entry.tool)}`}
           data-testid="gallery-use-stack-menu"
@@ -45,7 +48,7 @@ export function GalleryQueueSection({
           }}
         />
       ) : null}
-      {galleryEntryHasRestorableStack(entry) && entry.prompt?.trim() ? (
+      {!experimentsHidden && galleryEntryHasRestorableStack(entry) && entry.prompt?.trim() ? (
         <GalleryMenuButton
           label={`Prompt + stack on ${galleryToolLabel(entry.tool)}`}
           data-testid="gallery-use-prompt-stack-menu"
@@ -83,15 +86,17 @@ export function GalleryQueueSection({
         />
       ) : null}
       {hasLocalStoredWorkflow(entry) ? (
-        <GalleryMenuButton
-          label="Replay exact graph"
-          data-testid="gallery-replay-exact"
-          onClick={() => {
-            onRequeue(false, undefined, { exactGraph: true });
-            setMenuOpen(false);
-          }}
-        />
-      ) : entry.promptId?.trim() && onRestoreExactGraph ? (
+        experimentsHidden ? null : (
+          <GalleryMenuButton
+            label="Replay exact graph"
+            data-testid="gallery-replay-exact"
+            onClick={() => {
+              onRequeue(false, undefined, { exactGraph: true });
+              setMenuOpen(false);
+            }}
+          />
+        )
+      ) : !experimentsHidden && entry.promptId?.trim() && onRestoreExactGraph ? (
         <GalleryMenuButton
           label="Restore the exact graph"
           data-testid="gallery-restore-exact"

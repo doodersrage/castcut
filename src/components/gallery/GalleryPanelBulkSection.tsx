@@ -16,6 +16,8 @@ import type { PromptProject } from '@/lib/prompt/projects';
 
 type GalleryPanelBulkSectionProps = {
   leanGallery: boolean;
+  /** Film level with "Show experiment tools" off (Gallery item 7). */
+  experimentToolsHidden?: boolean;
   leanBulkEnabled: boolean;
   bulkEnabled: boolean;
   visibleEntries: ComfyGalleryEntry[];
@@ -57,6 +59,7 @@ function openContactSheet(entries: readonly ComfyGalleryEntry[]) {
 
 export default function GalleryPanelBulkSection({
   leanGallery,
+  experimentToolsHidden = leanGallery,
   leanBulkEnabled,
   bulkEnabled,
   visibleEntries,
@@ -133,6 +136,7 @@ export default function GalleryPanelBulkSection({
       {bulkEnabled ? (
         <GalleryExperimentPanel
           lean={leanGallery}
+          experimentsHidden={experimentToolsHidden}
           selectedCount={selectedIds.length}
           selectedEntries={selectedEntries}
           projects={projects}

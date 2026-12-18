@@ -32,6 +32,8 @@ export type EngineQueueResult = {
   family?: string;
   /** Why Diffusers declined before Comfy accepted (when engineId is comfyui). */
   diffusersFallbackReason?: string;
+  /** What the queue changed that the take should say (ComfyQueueResult.queueNotes). */
+  queueNotes?: string[];
   raw?: Record<string, unknown>;
   /** Call after gallery register + poll schedule. */
   releaseLiveSocket: () => void;

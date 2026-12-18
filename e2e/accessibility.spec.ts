@@ -35,7 +35,7 @@ const ROUTES: Array<{ path: string; label: string }> = [
   { path: '/day', label: 'Day' },
   { path: '/story', label: 'Story' },
   { path: '/characters', label: 'Cast' },
-  { path: '/m', label: 'Mobile Studio' },
+  { path: '/m', label: 'Phone view' },
   { path: '/m/day', label: 'Mobile Day' },
   { path: '/m/fitting', label: 'Mobile Outfit' },
   { path: '/m/story', label: 'Mobile Story' },

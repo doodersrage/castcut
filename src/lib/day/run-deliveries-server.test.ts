@@ -9,8 +9,10 @@ import {
 } from './run-deliveries-server';
 
 const cast = [
-  { id: 'lena', name: 'Lena', gender: 'woman' },
-  { id: 'rob', name: 'Rob', gender: 'man' },
+  { id: 'lena', name: 'Lena', gender: 'woman', voice: { sample: 'lena.wav' } },
+  { id: 'rob', name: 'Rob', gender: 'man', voice: { sample: 'rob.wav' } },
+  // No kept voice: a line of hers is never read, so never asked (issue #281).
+  { id: 'ida', name: 'Ida', gender: 'woman' },
 ] as never;
 const scene = (id: string, slot: Record<string, unknown>, partnerCharacterId?: string) => ({
   id,
@@ -44,6 +46,24 @@ describe('line delivery written before a run', () => {
     assert.deepEqual(runDeliveryAsks(bundle([scene('a', { line: 'Hi.' })]), undefined), []);
   });
 
+  it('not for a speaker with no kept voice: the delivery is only for the read in it (#281)', () => {
+    const asks = runDeliveryAsks(
+      {
+        ...bundle([
+          scene('a', { line: 'Morning.' }),
+          scene('b', { partnerLine: 'Coming!' }, 'rob'),
+          scene('c', { partnerLine: 'Wait for me.' }, 'ida'),
+        ]),
+        castId: 'ida',
+      },
+      animating
+    );
+    assert.deepEqual(
+      asks.map(ask => [ask.speaker, ask.text]),
+      [['Rob', 'Coming!']]
+    );
+  });
+
   it('asks in batches of 30; a failed batch is counted with its reason, the rest kept', async () => {
     const asks = Array.from({ length: 35 }, (_, i) => ({ id: String(i + 1), speaker: 'Lena', text: `Line ${i + 1}.` }));
     const sizes: number[] = [];
@@ -68,5 +88,24 @@ describe('line delivery written before a run', () => {
     assert.deepEqual(preparedDeliveries(byLine, [{ id: 'line', text: 'Dinner  is ready.' }]), { line: 'warm, tired' });
     assert.equal(preparedDeliveries(byLine, [{ id: 'line', text: 'Supper is ready.' }]), null);
     assert.equal(preparedDeliveries(undefined, [{ id: 'line', text: 'Dinner is ready.' }]), null);
+  });
+});
+
+describe('a delivery written for a clip that can’t take one is said (#281)', () => {
+  it('names the delivery and the kind of clip; nothing when none was written or the clip takes it', async () => {
+    const { unusedDeliveryNote } = await import('./run-deliveries-server');
+    const byLine = { 'i can’t stay.': 'whispering', 'then go.': 'flat, tired' };
+    assert.equal(
+      unusedDeliveryNote('ltx', byLine, { line: 'I can’t  stay.' }),
+      'the written delivery (“whispering”) went unused — an LTX-2.5 talking clip can’t take one'
+    );
+    // The partner's line when she has none, as the clip picks it.
+    assert.equal(
+      unusedDeliveryNote('conversation', byLine, { partnerLine: 'Then go.' }),
+      'the written delivery (“flat, tired”) went unused — a clip of two people talking can’t take one'
+    );
+    assert.equal(unusedDeliveryNote(undefined, byLine, { line: 'I can’t stay.' }), null);
+    assert.equal(unusedDeliveryNote('ltx', undefined, { line: 'I can’t stay.' }), null);
+    assert.equal(unusedDeliveryNote('ltx', byLine, { line: 'Something else.' }), null);
   });
 });

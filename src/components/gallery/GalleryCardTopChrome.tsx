@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/Button';
 import GalleryPlayChecksBadge from '@/components/gallery/GalleryPlayChecksBadge';
+import { GalleryTakeBadges } from '@/components/gallery/GalleryTakeBadges';
 import type { AestheticScoreResult } from '@/lib/vision/aesthetic-score';
 import type { ComfyGalleryEntry, GalleryLayoutMode } from '@/lib/gallery/comfyui-gallery';
 import { CustomGroupBadge, statusLabel, statusTone } from '@/components/gallery/galleryCardStatus';
@@ -78,6 +79,7 @@ export function GalleryCardTopChrome({
           </span>
         ) : null}
         <GalleryPlayChecksBadge entry={entry} />
+        <GalleryTakeBadges entry={entry} onMedia />
         {entry.customGroup?.trim() ? (
           <CustomGroupBadge
             name={entry.customGroup.trim()}

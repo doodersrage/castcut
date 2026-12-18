@@ -5,6 +5,7 @@ import { isAuthEnabled } from '@/lib/auth/store';
 import { pictureKey } from '@/lib/media/arrival-server';
 import { arrivalNote, readArrival } from '@/lib/media/arrival-record-server';
 import { loadPictureAsStored } from '@/lib/media/picture-io-server';
+import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 
 export const runtime = 'nodejs';
 
@@ -19,6 +20,9 @@ export async function GET(request: Request) {
   const url = appRelativePath(new URL(request.url).searchParams.get('url'));
   if (!url) return apiError('url must be one of the app’s own picture paths.', 400);
   const userId = isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null;
+  // A ComfyUI file this account may not have is not there (file-read-server.ts).
+  const unreadable = await refuseUnreadableComfyUrls(comfyReaderOf(request), [url]);
+  if (unreadable) return unreadable;
   const blob = await loadPictureAsStored(url, { userId }).catch(() => null);
   if (!blob) return apiJson({ note: '', record: null });
   const record = await readArrival(pictureKey(new Uint8Array(await blob.arrayBuffer())));

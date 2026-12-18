@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { markOnboardingSetWorkspace } from '@/lib/app/onboarding-hooks';
 import { saveFirstRunGoal, type FirstRunGoalId } from '@/lib/app/first-run-goal';
 import { FIRST_RUN_GENERATE_HREF } from '@/lib/app/empty-cta';
-import { startStarterPlayFilm } from '@/lib/play/starter';
+import { startStarterFilmAsking } from '@/components/play/startStarterFilmAsking';
 import { welcomeSampleFilmShots } from '@/lib/film/welcome-sample-film';
 import { noteWelcomeShownMetric } from '@/lib/server/local-observability';
 import FilmWatchPlayer from '@/components/FilmWatchPlayer';
@@ -89,7 +89,10 @@ export default function WorkspaceWelcome() {
     }
     saveWorkspaceMode('play');
     if (goal === 'film') {
-      window.location.assign(startStarterPlayFilm().href);
+      // Asks first only when the starter would replace work; Cancel goes to Film as it is.
+      void startStarterFilmAsking().then(result => {
+        window.location.assign(result ? result.href : '/play');
+      });
       return;
     }
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination

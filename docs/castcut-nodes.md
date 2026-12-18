@@ -32,7 +32,7 @@ which version (_Missing_, _Installed v1.4.0_, _Outdated_), and offers one way to
   wget, Windows PowerShell (incl. the portable build), git, comfy-cli and Docker. Then restart
   ComfyUI and click **Check again**.
 
-The Best of two switch on Short and the Play checks list in Settings link to the card when the
+The Best of two switch on Short and the Checks list in Settings link to the card when the
 pack is missing.
 
 ### When ComfyUI-Manager says no
@@ -143,6 +143,14 @@ through the render queue:
   whenever the negative goes unread, and the node reuses each reference's VAE latent across a
   scene's shots. Same pictures, prompt and result; a preview take is about a third faster.
   Graphs that sample above cfg 1 keep ComfyUI's node.
+
+- **1.11.0: hearing runs on the CPU.** CastcutTranscribe (the Whisper behind every "did the clip
+  say its line" check) now runs on the CPU in float32, so the GPU's memory and whatever state a
+  render leaves on it no longer garble it: a ComfyUI could answer "people people people …" for
+  every clip (#376). A garbled answer (one word or short phrase over and over, or a transcript
+  that never ended) is flagged in the job's history, and Castcut reads it as "couldn't hear",
+  never as the clip's words or as silence. A clip longer than 30 s is heard in 30 s windows;
+  before, Whisper refused it. Needs a ComfyUI restart after updating.
 
 Without 1.2.0 (or when a route fails) everything works as before, through queued graphs. The
 queue position of a waiting still now comes from ComfyUI's jobs list rather than the whole

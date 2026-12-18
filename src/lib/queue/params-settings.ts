@@ -18,6 +18,7 @@ import {
 import { resolveModelSamplingParams } from '../workflow/model-sampling-patch';
 import { resolveKleinEditCfg, resolveQueueDenoise } from '../model/denoise-defaults';
 import { normalizeTurboEditStrength } from '../engine/turbo-edit-strength';
+import { deliveryLabel } from '../engine/h3-renderer';
 import {
   DEFAULT_RESOLUTION_ORIENTATION,
   DEFAULT_RESOLUTION_SIZE_TIER,
@@ -102,6 +103,11 @@ export type ResolveQueueParamsOptions = {
     queueParams?: QueueParamsSettings;
     /** The 4–5★ sampler memory (history/sampler-memory.ts); none when absent. */
     samplerMemory?: Parameters<typeof rememberedSamplerOverrides>[1];
+    /**
+     * The upscale models ComfyUI has (object_info), as the page reads its cached list: a server
+     * run passes its own ComfyUI's (settings-parity C7). Unset: not known — the mapped name.
+     */
+    upscaleModels?: string[] | null;
   };
 };
 
@@ -372,6 +378,12 @@ export function resolveQueueParams(
   if (base?.videoVoiceRead?.trim()) {
     merged.videoVoiceRead = base.videoVoiceRead.trim();
   }
+  {
+    // How the line is said (issue #281): only a value that is a label as it stands.
+    const label = deliveryLabel(base?.videoLineDelivery);
+    if (label) merged.videoLineDelivery = label;
+    else delete merged.videoLineDelivery;
+  }
   if (base?.videoReaction?.trim()) {
     merged.videoReaction = base.videoReaction.trim();
   }
@@ -462,7 +474,7 @@ export function resolveQueueParams(
         availableUpscaleModels:
           typeof window !== 'undefined'
             ? (readCachedComfyObjectInfoModels()?.upscaleModels ?? null)
-            : null,
+            : (given?.upscaleModels ?? null),
       }) || SUGGESTED_MODEL_UPSCALE_MAP.default;
     if (upscaleModel) {
       merged.upscaleModelFilename = upscaleModel;

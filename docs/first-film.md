@@ -13,7 +13,7 @@ On **Film**, give her a name and either:
 - **From photo** — upload a picture of the face you want, or
 - **Traits** — sex, age, ethnicity, height, body, hair.
 
-**Create & continue** makes her **plate**: the full-body picture every still starts from.
+**Create** makes her **plate**: the full-body picture every still starts from.
 
 ## 2. Dress her *(optional)*
 
@@ -27,26 +27,26 @@ On **Film**, give her a name and either:
 
 Queue a try-on and **Keep** the one you like. It becomes the dressed plate for every still.
 
-## 3. Plan the day
+## 3. Plan the Short
 
-**Short** shows four slots, morning to night.
+**Short** shows four moments, morning to night.
 
 1. Pick a **Mood** in the plan bar — Everyday, Sport, Vacation, Suggestive…
-2. **Suggest moments** writes a place and a moment for each slot. Edit any of them.
+2. **Suggest moments** writes a place and a beat for each moment. Edit any of them.
 3. **Quick stills** renders the stills (about 20–60 s each).
 
 !!! note
-    Tap a card to open its **slot sheet**: the place, the moment, the pose, the clothes,
+    Tap a card to open its **moment sheet**: the place, the moment, the pose, the clothes,
     a **line** for her to say, and **narration** for the film.
 
 ## 4. Animate
 
-**Animate all** turns each still into a short clip. A slot with a **line** becomes a
+**Animate all** turns each still into a short clip. A moment with a **line** becomes a
 talking clip, lip-synced, in her voice.
 
 ## 5. Cut
 
-Open **Cut** (the tab after Story, or **Open Cut →** on Short). Watch the cut with ▶, then:
+Open **Cut** (the last tab in the Film dock, or **Open Cut →** on Short). Watch the cut with ▶, then:
 
 - **Shots** — drag to reorder, trim, frame, leave a shot out
 - **Shape** — widescreen, vertical (Reels / Shorts) or square

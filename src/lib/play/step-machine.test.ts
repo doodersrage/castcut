@@ -47,7 +47,7 @@ describe('play-step-machine day length', () => {
     );
     assert.equal(
       resumePlayAction({ ...artifacts, completedStills: 2, completedClips: 2, slotCount: 2 }).label,
-      'Cut film · 2 of 2'
+      'Open Cut · 2 of 2'
     );
   });
 });

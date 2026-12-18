@@ -19,6 +19,7 @@ import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { loadSettingsCache, SETTINGS_CACHE_UPDATED_EVENT } from '@/lib/settings/cache';
 import { SETTINGS_SYNCED_WITH_SERVER_EVENT } from '@/lib/settings/push-flush';
 import { saveWorkspaceMode } from '@/lib/app/workspace-mode';
+import { readFilmScript } from '@/lib/play/film-script-client';
 
 type FilmContext = { cast: string; progress: string; next: { label: string; href: string } | null };
 
@@ -48,7 +49,8 @@ export default function PlayStudioFilmContext({ onNavigate }: { onNavigate?: () 
         const next = resolveNextPlayAction(artifacts);
         setContext({
           cast: character.name?.trim() || 'Your Cast',
-          progress: playEffectiveProgressLabel(artifacts),
+          // With a script, its own steps (Film item 3).
+          progress: playEffectiveProgressLabel({ ...artifacts, ...readFilmScript(castId) }),
           next: next ? { label: next.label, href: next.href } : null,
         });
       });

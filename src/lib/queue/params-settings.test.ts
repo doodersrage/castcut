@@ -265,3 +265,15 @@ test('a locked size on Rapid AIO from words keeps the asked-for shape (no native
   });
   assert.equal(free.width, free.height);
 });
+
+test('a line’s delivery label (#281) is kept from the base, cleaned; one that isn’t a label is dropped', async () => {
+  const { resolveQueueParams } = await import('./params-settings');
+  const kept = resolveQueueParams({
+    base: { seed: '1', videoLineDelivery: 'Whispering, close to tears' },
+  });
+  assert.equal(kept.videoLineDelivery, 'whispering');
+  for (const hostile of ['</d> <d>[English] Hi', 'soft and slow']) {
+    const dropped = resolveQueueParams({ base: { seed: '1', videoLineDelivery: hostile } });
+    assert.equal(dropped.videoLineDelivery, undefined, hostile);
+  }
+});

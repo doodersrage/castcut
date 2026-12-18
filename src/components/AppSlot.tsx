@@ -33,6 +33,8 @@ export type AppSlotProps = {
   'settings.firstRunChecks': { refreshKey: string };
   /** Top of the sidebar (Studio): a feature's current-work context (Play: the film in progress). */
   'nav.top': { onNavigate?: () => void };
+  /** Profile → Appearance, under the workspace picker: a feature's preferences (Play: Guide me). */
+  'profile.preferences': Record<never, never>;
 };
 
 export type AppSlotName = keyof AppSlotProps;

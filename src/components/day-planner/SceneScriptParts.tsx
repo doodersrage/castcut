@@ -1,10 +1,15 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadFindingDecisions, type FindingDecision } from '@/lib/checks/finding-decisions';
 import { Button } from '@/components/ui/Button';
 import { scriptSummary } from '@/lib/day/scene-scripts';
-import { type ParsedScript, type ScriptElement, type ScriptScene } from '@/lib/script/parse';
+import {
+  scriptSceneLabel,
+  type ParsedScript,
+  type ScriptElement,
+  type ScriptScene,
+} from '@/lib/script/parse';
 import {
   locationChoice,
   resolvePlaces,
@@ -12,7 +17,8 @@ import {
   type ScriptCastMember,
   type ScriptPlaceChoice,
 } from '@/lib/day/script-cast';
-import type { LocationRecord } from '@/lib/location/records';
+import { sharedLocations, type LocationRecord } from '@/lib/location/records';
+import { useCastIds } from '@/components/location/useLocations';
 import type { SavedScript } from '@/lib/day/scene-scripts';
 import { partDisplayName, recurringScriptParts } from '@/lib/day/script-new-cast';
 import { castPickerOrder, isSupportingCast } from '@/lib/character/role';
@@ -77,14 +83,26 @@ export function NamesAndPlaces({
       scripts: [script],
       keepIds: [picked],
     });
+  // The Locations offered: a Cast member's own home and workplace are not (Cast item 4); the one a
+  // place is already set to stays.
+  const castIds = useCastIds();
+  const listedFor = (keepId?: string) => sharedLocations(locations, castIds, keepId);
   const nameOf = (id: string | null | undefined) =>
     id === null ? 'Not in the Cast' : (cast.find(member => member.id === id)?.name ?? '');
   const recurring = onMakeCast ? recurringScriptParts(parsed, speakers) : [];
+  // Film's Cast card on a script's row opens it here (/script?script=<id>#whos-who, Film item 3):
+  // the section draws after the page has loaded, so the browser's own jump to it has passed.
+  const whosWho = useRef<HTMLDivElement | null>(null);
+  const hasSpeakers = speakers.length > 0;
+  useEffect(() => {
+    if (!hasSpeakers || window.location.hash !== '#whos-who') return;
+    whosWho.current?.scrollIntoView({ block: 'start' });
+  }, [hasSpeakers]);
   if (!speakers.length && !places.length) return null;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {speakers.length ? (
-        <div data-testid="script-speakers">
+        <div id="whos-who" ref={whosWho} className="scroll-mt-20" data-testid="script-speakers">
           <h4 className="type-caption mb-1 font-medium">Who&apos;s who</h4>
           {recurring.length || casting ? (
             <div
@@ -190,9 +208,9 @@ export function NamesAndPlaces({
                       {PLACE_LABELS[choice]}
                     </option>
                   ))}
-                  {locations.length ? (
+                  {listedFor(place.locationId).length ? (
                     <optgroup label="Locations">
-                      {locations.map(location => (
+                      {listedFor(place.locationId).map(location => (
                         <option key={location.id} value={locationChoice(location.id)}>
                           {location.name}
                         </option>
@@ -271,7 +289,7 @@ export function SceneReading({
   meta?: string;
   children?: ReactNode;
 }) {
-  const label = scene.heading || `Beat ${index + 1}`;
+  const label = scriptSceneLabel(scene, index);
   // Its text and shots only while it is open (M6 V7): a feature script's 60 scenes, all drawn
   // though folded, put about 10,000 elements on the page and slowed every frame.
   const [open, setOpen] = useState(false);

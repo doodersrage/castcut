@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import { useEffect, useState } from 'react';
 import { fetchComfyLoraInventory } from '@/lib/comfyui/object-info-cache';
 import { LTX25_ID_LORA } from '@/lib/video/ltx25-renderer';
@@ -60,7 +61,7 @@ export default function CastVoiceSection({
 
   return (
     <ToolSection
-      title="Voice"
+      title={UI_LABELS.castVoiceSection}
       description="What they sound like in talking clips (a line on a moment in Short or a Story scene). Hear four voices and keep one — every later talking clip speaks in it."
       data-testid="cast-voice-section"
     >

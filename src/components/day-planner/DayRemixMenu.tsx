@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { SelectInput } from '@/components/ui/Field';
 import { DAY_THEMES } from '@/lib/play/remix';
 
@@ -33,29 +33,33 @@ export default function DayRemixMenu({
   return (
     <>
       {onTomorrow ? (
-        <Button
+        <StepButton
+          busy={disabled}
+          loading={tomorrowBusy}
           size={stacked ? undefined : 'sm'}
-          variant="primary"
+          // Never the page's one solid button (owner's item 4): Short's pick is elsewhere.
+
           className={stacked ? 'w-full justify-center' : undefined}
-          disabled={disabled || tomorrowBusy}
-          data-testid={`${testIdPrefix}-tomorrow`}
+
+          testId={`${testIdPrefix}-tomorrow`}
           title="The next short: same Cast and mood, its moments following on from this one's — a new short of its own"
           onClick={onTomorrow}
         >
           {tomorrowBusy ? 'Writing the next short…' : 'Next short →'}
-        </Button>
+        </StepButton>
       ) : null}
-      <Button
+      <StepButton
+        busy={disabled}
         size={stacked ? undefined : 'sm'}
-        variant="secondary"
+
         className={stacked ? 'w-full justify-center' : undefined}
-        disabled={disabled}
-        data-testid={`${testIdPrefix}-new-outfit`}
+
+        testId={`${testIdPrefix}-new-outfit`}
         title="Keep this short's settings and beats, then pick a new outfit on Outfit"
         onClick={onNewOutfit}
       >
         Same short, new outfit
-      </Button>
+      </StepButton>
       <SelectInput
         aria-label="Themed day"
         className={stacked ? 'w-full' : 'w-auto'}

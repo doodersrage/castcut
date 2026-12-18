@@ -7,7 +7,7 @@
  * when it started and a label from {@link JOB_KIND_LABEL} (or a clip tool's own name).
  */
 
-import type { ServerJobsCounts } from '../app/server-jobs-poll';
+import type { ServerJobRow, ServerJobsCounts } from '../app/server-jobs-poll';
 
 /** The server's long jobs, by kind. */
 export type JobStatusKind =
@@ -108,4 +108,47 @@ export function countJobSummaries(body: unknown): ServerJobsCounts | null {
     counts.byKind[kind] = (counts.byKind[kind] ?? 0) + 1;
   }
   return counts;
+}
+
+/** A label longer than this is cut (labels come from a fixed list; this only bounds a bad one). */
+const LABEL_MAX = 80;
+
+/**
+ * GET /api/jobs's answer as rows for the tray's and the Queue page's "On the server" sections
+ * (registered in play/features.ts). Only the fixed fields are read: kind, state, progress,
+ * started, label, `restarted`, whose. A row of a kind or state it doesn't know is left out.
+ * Null when the answer isn't one (then nothing is known).
+ */
+export function listJobSummaries(body: unknown): ServerJobRow[] | null {
+  const jobs = (body as { jobs?: unknown } | null)?.jobs;
+  if (!Array.isArray(jobs)) return null;
+  const rows: ServerJobRow[] = [];
+  for (const raw of jobs) {
+    const job = raw as Partial<Record<keyof JobSummary, unknown>> | null;
+    const kind = typeof job?.kind === 'string' ? job.kind : '';
+    const state = typeof job?.state === 'string' ? job.state : '';
+    const key = typeof job?.key === 'string' ? job.key : '';
+    if (!KINDS.has(kind) || !STATES.has(state) || !key) continue;
+    const progress =
+      typeof job?.progress === 'number' && job.progress >= 0 && job.progress <= 1
+        ? job.progress
+        : null;
+    const startedAt =
+      typeof job?.startedAt === 'number' && Number.isFinite(job.startedAt) ? job.startedAt : null;
+    const label =
+      typeof job?.label === 'string' && job.label.trim()
+        ? job.label.trim().slice(0, LABEL_MAX)
+        : JOB_KIND_LABEL[kind as JobStatusKind];
+    rows.push({
+      key,
+      kind,
+      label,
+      state: state as JobStatusState,
+      progress,
+      startedAt,
+      ...(job?.reason === 'restarted' ? { restarted: true } : {}),
+      ...(typeof job?.user === 'string' && job.user ? { user: job.user } : {}),
+    });
+  }
+  return rows;
 }

@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { editStoredTools, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
+import { clickShortOptionUntilAt } from './helpers/day';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import {
@@ -198,12 +199,7 @@ test('a Short card says its moment’s kept take was made before the beat change
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
   // Day as a Short: its script and a Scene per moment (as scene-versions.spec.ts).
-  const toShort = page.getByTestId('day-as-short').first();
-  await expect(async () => {
-    if (/\/script\?.*script=/.test(page.url())) return;
-    await toShort.click({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/script\?.*script=/, { timeout: 10_000 });
-  }).toPass({ timeout: 90_000 });
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 60_000 });
   // The morning's Scene: a kept take recorded from another beat (a hash its beat no longer has).
   await expect

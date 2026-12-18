@@ -64,6 +64,8 @@ export async function cutShotFromMaster(input: {
    * it to its master's adult hold whatever happens next.
    */
   onOutput?: (image: ComfyImageRef) => void;
+  /** Told each ComfyUI job it queues (the crop, the detail pass), as soon as it is queued. */
+  onQueued?: (promptId: string) => void;
 }): Promise<MasterCutResult> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const fetched = await fetchFilmShotBytes({
@@ -112,6 +114,7 @@ export async function cutShotFromMaster(input: {
       baseUrl,
       label: 'scene-master-cut',
       signal: input.signal,
+      onQueued: input.onQueued,
       // Written before the page went away: returned (and linked), not dropped.
       keepResultOnAbort: true,
       timeoutMs: 120_000,
@@ -180,6 +183,7 @@ export async function cutShotFromMaster(input: {
     baseUrl,
     label: 'scene-master-detail',
     signal: input.signal,
+    onQueued: input.onQueued,
     keepResultOnAbort: true,
     timeoutMs: 10 * 60_000,
     priority: 'queue',

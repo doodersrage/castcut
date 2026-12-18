@@ -1,9 +1,18 @@
+/**
+ * The base of the clickable looks. Pages use the components in `@/components/ui/clickables`
+ * (one per line of the clickable rule, docs/ui-clickables.md), not <Button variant=…> directly;
+ * scripts/check-clickables.mts counts what still does.
+ */
 import Link from 'next/link';
-import type { LinkProps } from 'next/link';
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
+import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, ReactNode, Ref } from 'react';
 
 type ButtonVariant =
   | 'primary'
+  /**
+   * Neutral filled (the text colour as fill): a control that must read as pressed-in-place, such
+   * as a player's Play, without taking the page's one accent `primary`.
+   */
+  | 'filled'
   | 'secondary'
   | 'ghost'
   | 'danger'
@@ -72,6 +81,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary: 'ui-btn-primary',
+  filled: 'ui-btn-filled',
   secondary: 'ui-btn-secondary',
   ghost: 'ui-btn-ghost',
   danger: 'ui-btn-danger',
@@ -106,6 +116,7 @@ const UNWRAPPED_VARIANTS = new Set<ButtonVariant>([
 /** The small variants carry their own size (and sit in the components layer, so utilities win). */
 const SIZED_VARIANTS = new Set<ButtonVariant>([
   'primary',
+  'filled',
   'secondary',
   'ghost',
   'danger',
@@ -201,7 +212,7 @@ export function Button({
   );
 }
 
-type ButtonLinkProps = Omit<LinkProps, 'className'> & {
+type ButtonLinkProps = Omit<ComponentProps<typeof Link>, 'className' | 'children'> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
   className?: string;

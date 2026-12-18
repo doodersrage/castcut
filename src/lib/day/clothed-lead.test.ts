@@ -96,3 +96,65 @@ describe('Day clothed lead lines', () => {
     assert.equal(dayOutfitPromptName('high-waisted sepia wizard robe outfit'), 'high-waisted sepia wizard robe outfit');
   });
 });
+
+describe('an invented companion’s look from the take’s own draws', () => {
+  it('the same seed draws the same companion; the default stays random', async () => {
+    const { pickCompanionLook } = await import('./clothed-lead');
+    const { createDeterministicRandom } = await import('../prompt/wildcard-expand');
+    const seeded = (seed: number) => pickCompanionLook('any', true, createDeterministicRandom(seed));
+    assert.equal(seeded(0x2f6b1e35), seeded(0x2f6b1e35));
+    const looks = new Set(Array.from({ length: 40 }, (_, seed) => seeded(seed + 1)));
+    assert.ok(looks.size > 1, 'two different seeds can give different looks');
+    // The default (no draws given): still random, never fixed.
+    const unseeded = new Set(Array.from({ length: 40 }, () => pickCompanionLook('any', true)));
+    assert.ok(unseeded.size > 1);
+  });
+
+  it('every look can still be drawn from the take’s draws (the same choice of looks)', async () => {
+    const seed = await import('../variation/seed');
+    const { createDeterministicRandom } = await import('../prompt/wildcard-expand');
+    const minimal = /\b(bald|balding|shaved|buzzed|monk|tonsure|hairless)\b/i;
+    for (const [gender, ages, hairs, noun] of [
+      ['women', seed.COMPOSE_AGE_WOMEN, seed.COMPOSE_HAIR_WOMEN, 'woman'],
+      ['men', seed.COMPOSE_AGE_MEN, seed.COMPOSE_HAIR_MEN, 'man'],
+    ] as const) {
+      const drawn = Array.from(
+        { length: 6000 },
+        (_, index) =>
+          seed.pickDistinctSubjects(1, gender, createDeterministicRandom(index + 1))[0] ?? ''
+      ).join('\n');
+      for (const ancestry of seed.COMPOSE_ANCESTRY) {
+        const word =
+          ancestry === 'Latina' && noun === 'man'
+            ? 'Latino'
+            : ancestry === 'Latino' && noun === 'woman'
+              ? 'Latina'
+              : ancestry;
+        assert.ok(drawn.includes(` ${word} ${noun} `), `${gender}: ${word}`);
+      }
+      for (const age of ages) assert.ok(drawn.includes(age), `${gender}: ${age}`);
+      for (const face of seed.COMPOSE_FACE) assert.ok(drawn.includes(face), `${gender}: ${face}`);
+      for (const hair of hairs.filter(entry => !minimal.test(entry))) {
+        assert.ok(drawn.includes(hair), `${gender}: ${hair}`);
+      }
+      for (const body of seed.COMPOSE_BODY_ARCHETYPES) {
+        assert.ok(drawn.includes(body.proportions), `${gender}: ${body.proportions}`);
+      }
+    }
+  });
+
+  it('a two-person beat’s invented friend comes from the take’s draws', () => {
+    const lines = async (seed: number) => {
+      const { createDeterministicRandom } = await import('../prompt/wildcard-expand');
+      return dayClothedLeadLines({
+        beat: 'laughing with a friend over coffee at the counter',
+        setting: 'small kitchen',
+        headcount: 2,
+        dayMood: 'everyday',
+        adult: false,
+        random: createDeterministicRandom(seed),
+      });
+    };
+    return Promise.all([lines(7), lines(7)]).then(([a, b]) => assert.deepEqual(a, b));
+  });
+});

@@ -12,15 +12,18 @@ import path from 'node:path';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl } from '../comfyui/comfy-utility-graph-server';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
+import { comfyReaderFor, readComfyFileFor } from '../comfyui/file-read-server';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { lineFitPlan, speechSpan } from './line-fit';
 import { SCENE_LINE_FILTER } from './scene-line-sound';
+import { endsWithPage } from '../server/page-child-server';
 
 const RATE = 24000;
 
 function run(bin: string, args: string[], out?: 'pcm'): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', out ? 'pipe' : 'ignore', 'pipe'] });
+    endsWithPage(child);
     const chunks: Buffer[] = [];
     let stderr = '';
     child.stdout?.on('data', chunk => chunks.push(chunk as Buffer));
@@ -67,8 +70,26 @@ export async function fitLineToClip(input: {
       userId: input.userId,
       requestOrigin: input.requestOrigin,
     }).catch(() => null),
-    fetch(`${baseUrl}/view?${view.toString()}`)
-      .then(async response => (response.ok ? Buffer.from(await response.arrayBuffer()) : null))
+    // The reading, as /api/comfyui/view gives it to this user (file-read-server.ts): someone
+    // else's, or a held one, is not read.
+    readComfyFileFor(
+      comfyReaderFor({ userId: input.userId }),
+      {
+        filename: view.get('filename') ?? '',
+        subfolder: view.get('subfolder') ?? '',
+        type: 'input',
+      },
+      { comfyUrl: baseUrl },
+      async () => {
+        const response = await fetch(`${baseUrl}/view?${view.toString()}`);
+        if (!response.ok) return null;
+        return {
+          bytes: Buffer.from(await response.arrayBuffer()),
+          contentType: response.headers.get('content-type'),
+        };
+      }
+    )
+      .then(read => read?.bytes ?? null)
       .catch(() => null),
   ]);
   if (!clip?.buffer.byteLength || !read?.byteLength) return null;

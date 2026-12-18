@@ -96,7 +96,8 @@ export function serverHeldPackageMessage(held: readonly ServerHeldMedia[]): stri
   }
   const notes = [...byWhy].map(
     ([why, count]) =>
-      `${count} film${count === 1 ? '' : 's'}: ${why.replace('send it out', `send ${count === 1 ? 'it' : 'them'} out`)}.`
+      // A shot no one could be traced to is a shot, not a film (untraced-egress-server.ts).
+      `${count} ${why.startsWith('waiting for the picture check') ? 'shot' : 'film'}${count === 1 ? '' : 's'}: ${why.replace('send it out', `send ${count === 1 ? 'it' : 'them'} out`)}.`
   );
   return [
     adultHeldBlockedMessage(

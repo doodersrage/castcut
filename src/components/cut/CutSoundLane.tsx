@@ -19,9 +19,12 @@ import {
   type CutTrack,
 } from '@/lib/video/cut-sound';
 
-/** Where the lanes start under the shots, and each lane's height (px). */
-export const CUT_LANES_TOP = 118;
-export const CUT_LANE_HEIGHT = 28;
+/**
+ * Where the lanes start under the shots, and each lane's height (px): kept short enough that the
+ * picture row and all five lanes show without scrolling at 1440x900 (2026-12-11; were 118 and 28).
+ */
+export const CUT_LANES_TOP = 94;
+export const CUT_LANE_HEIGHT = 24;
 export const CUT_LANES_HEIGHT = CUT_LANE_HEIGHT * CUT_TRACKS.length;
 
 const laneTop = (track: CutTrack) => CUT_TRACKS.indexOf(track) * CUT_LANE_HEIGHT;
@@ -102,6 +105,7 @@ export default function CutSoundLane({
   onMusicKeys,
   clipKeys,
   onClipKeys,
+  combined = false,
 }: {
   loaded: CutPreviewLoaded | null;
   /** Pixels per second (the timeline's scale). */
@@ -119,6 +123,11 @@ export default function CutSoundLane({
   /** A clip's own level points (shot seconds), by its key; and their change. */
   clipKeys?: (key: string) => CutLevelKey[] | undefined;
   onClipKeys?: (key: string, keys: CutLevelKey[]) => void;
+  /**
+   * One Sound lane (the timeline's default, owner 2026-12-11): every track drawn in the same row
+   * as a picture of where there is sound, without its labels; it is edited in the five lanes.
+   */
+  combined?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // The waveform of the track it was read from (a changed track shows nothing until read).
@@ -178,8 +187,8 @@ export default function CutSoundLane({
   const lane = (track: CutTrack, children: ReactNode) => (
     <div
       key={track}
-      className={`absolute inset-x-0 border-t border-[var(--border-subtle)] ${audible?.[track] === false ? 'opacity-35' : ''}`}
-      style={{ top: laneTop(track), height: CUT_LANE_HEIGHT }}
+      className={`absolute inset-x-0 ${combined && track !== 'clips' ? '' : 'border-t border-[var(--border-subtle)]'} ${audible?.[track] === false ? 'opacity-35' : ''}`}
+      style={{ top: combined ? 0 : laneTop(track), height: CUT_LANE_HEIGHT }}
       data-testid={`cut-lane-${track}`}
     >
       {children}
@@ -189,9 +198,11 @@ export default function CutSoundLane({
   const effects = sound?.effects ?? [];
   return (
     <div
-      className="absolute inset-x-0"
-      style={{ top: CUT_LANES_TOP, height: CUT_LANES_HEIGHT }}
+      className={`absolute inset-x-0 ${combined ? 'cut-sound-combined' : ''}`}
+      style={{ top: CUT_LANES_TOP, height: combined ? CUT_LANE_HEIGHT : CUT_LANES_HEIGHT }}
       data-testid="cut-sound-lane"
+      data-combined={combined ? 'true' : undefined}
+      inert={combined || undefined}
     >
       {lane(
         'clips',
@@ -284,6 +295,7 @@ export default function CutSoundLane({
           />
           <span
             className="absolute left-1 top-0.5 max-w-full truncate rounded-sm bg-[var(--bg-surface)]/80 px-1 text-3xs leading-4 text-[var(--text-muted)]"
+            data-lane-label
             data-testid="cut-sound-note"
           >
             ♪ {note}

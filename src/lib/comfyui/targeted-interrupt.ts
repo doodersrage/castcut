@@ -9,6 +9,8 @@
  * or unknown version gets no interrupt: its prompt is only taken off the queue, or left to finish.
  */
 
+import { COMFY_RUN_READ_MS } from './read-limits';
+
 export const TARGETED_INTERRUPT_SINCE = '0.3.57';
 
 /** `0.3.57`, `v0.3.57`, `0.3.57-rc1` → [0, 3, 57]; anything else → null. */
@@ -36,7 +38,7 @@ export async function readComfyVersion(
 ): Promise<string | null> {
   try {
     const response = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/system_stats`, {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
     });
     if (!response.ok) return null;
     const stats = (await response.json()) as { system?: { comfyui_version?: unknown } } | null;
