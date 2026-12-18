@@ -56,7 +56,8 @@ function RelationNoteInput({
       placeholder="A line about them (optional)"
       value={draft}
       data-testid={testId}
-      onChange={event => setDraft(event.target.value)}
+      // One line: a pasted line break reads as a space (as it is stored).
+      onChange={event => setDraft(event.target.value.replace(/[\r\n]+/g, ' '))}
       onBlur={save}
       onKeyDown={event => {
         if (event.key === 'Enter') {
