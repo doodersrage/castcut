@@ -9,6 +9,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.49.0] - 2026-12-18
+
+- Size limit 3,510 KB until the shared export code is bundled once (#565)
+- Exports built in the page ask the server first
+
 ## [v4.48.0] - 2026-12-18
 
 - Server runs use the configured ComfyUI, and free its memory only when it is idle
