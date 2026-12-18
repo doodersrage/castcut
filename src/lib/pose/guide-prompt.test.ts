@@ -78,6 +78,35 @@ describe('pose-guide-prompt', () => {
     assert.match(back, /Magenta schematic = Image 1 Cast/i);
   });
 
+  it('a scene naming a group asks for different faces, never copies (live 2026-12-17)', () => {
+    const scene = 'She leans on a rusted mailbox as three kids in yellow vests press their palms toward it.';
+    for (const headcount of [1, 2]) {
+      const options = {
+        style: 'openpose' as const,
+        headcount,
+        leadPosition: 'leftmost',
+        groupFaces: true,
+      };
+      const once = withPoseGuideEditPrompt(scene, true, 'realistic', options);
+      assert.match(once, /different face, hair and build; never copies of one person/i);
+      assert.match(once, headcount === 1 ? /Exactly one person in the still\./ : /no extra person\./);
+      assert.equal(withPoseGuideEditPrompt(once, true, 'realistic', options), once);
+    }
+    // No group: the locks as before.
+    const solo = withPoseGuideEditPrompt('She leans on a rusted mailbox.', true, 'realistic', {
+      style: 'openpose',
+      headcount: 1,
+    });
+    assert.match(solo, /Exactly one person in the still\./);
+    assert.doesNotMatch(solo, /never copies of one person/i);
+    // Only clothed Story stills ask for it: Day and adult stories keep their locks as before.
+    const day = withPoseGuideEditPrompt(scene, true, 'realistic', {
+      style: 'openpose',
+      headcount: 2,
+    });
+    assert.doesNotMatch(day, /never copies of one person/i);
+  });
+
   it('ensurePoseGuideStyleLock never appends color locks to an OpenPose prompt', () => {
     const prompt = `Edit the plate.\n${poseGuidePromptBlock('off', { headcount: 1 })}`;
     const next = ensurePoseGuideStyleLock(prompt, 'realistic');

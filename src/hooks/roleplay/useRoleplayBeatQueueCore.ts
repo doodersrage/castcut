@@ -1,6 +1,8 @@
 'use client';
 
 import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit';
+import { withStoryPlaceLead } from '@/lib/story/place-lead';
+import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
 import { storyPoseForcePeople } from '@/lib/story/scene-people';
 
 import { composedPoseForScene } from '@/lib/pose/compose';
@@ -292,16 +294,19 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     }
   }, [openedAt, storyRef, toolSettings.story, updateToolSettings]);
 
+  const storyFactsText = toolSettings.storyFacts?.text;
   const dressForRating = useCallback(
-    (prompt: string, headcount?: number) =>
-      adult
-        ? prompt
-        : hasOutfitImage
-          ? withStoryOutfitImageClothes(prompt)
-          : // Suggestive may be implied nudity (a sheet, a towel, an arm across her chest).
-            (content === 'suggestive' && withStoryImpliedNudityCoverage(prompt, headcount)) ||
-            withStoryEverydayWardrobe(prompt, headcount),
-    [adult, content, hasOutfitImage]
+    (prompt: string, headcount?: number) => {
+      if (adult) return prompt;
+      // A beat that names no place: lead it with the story's place, not the plate's white wall.
+      const placed = withStoryPlaceLead(prompt, storyFactsText);
+      return hasOutfitImage
+        ? withStoryOutfitImageClothes(placed)
+        : // Suggestive may be implied nudity (a sheet, a towel, an arm across her chest).
+          (content === 'suggestive' && withStoryImpliedNudityCoverage(placed, headcount)) ||
+            withStoryEverydayWardrobe(placed, headcount);
+    },
+    [adult, content, hasOutfitImage, storyFactsText]
   );
 
   const stampRoleplayCharacter = useCallback(
@@ -889,6 +894,13 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       // Dress plate: she is dressed once, and this still starts from that plate.
       const dressPlate = queueStill ? await resolveDressPlateForBeat(beat) : null;
       const promptWithPose = [
+        // Two figures on a clothed story: who the second person is (2.1 drops a two-person map).
+        adult
+          ? ''
+          : storyTwoPeopleLine(promptSource, poseGuide?.prompt.headcount, {
+              seedKey: storyRef.current[0]?.id ?? 'story',
+              outfitFromImage1: Boolean(dressPlate && dressAsPlate),
+            }),
         poseGuide?.poseFirstLine ?? '',
         dressPlate && dressAsPlate ? DRESS_PLATE_OUTFIT_LINE : footwearPromptLine(footwear),
         withRoleplayPoseGuidePrompt(
@@ -1176,21 +1188,35 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         const wordsOnlyLine = wordsOnly
           ? customPoseFirstLine(wordsOnly, leadIsMan() ? 'he' : 'she')
           : '';
-        // The stored prompt carries the outfit / footwear lines of its first queue — drop them
-        // and say what is true now.
-        const promptSource = stripOutfitLeadLines(
-          storyStillPromptSource({
-            llmPrompt: prompt,
-            blurb: latest.blurb,
-            title: latest.title,
-            adult,
-            guideLayout: poseLayoutFromKey(poseGuide?.expect.poseKey),
-          })
+        // The stored prompt carries the outfit / footwear / two-people lines of its first queue —
+        // drop them and say what is true now.
+        const promptSource = stripStoryTwoPeopleLine(
+          stripOutfitLeadLines(
+            storyStillPromptSource({
+              llmPrompt: prompt,
+              blurb: latest.blurb,
+              title: latest.title,
+              adult,
+              guideLayout: poseLayoutFromKey(poseGuide?.expect.poseKey),
+            })
+          )
         );
         const dressPlate = await resolveDressPlateForBeat(latest);
         const retryFootwear =
           adult || beatOwnsFootwear(latest.blurb) ? '' : normalizeFootwear(toolSettings.footwear);
         const queuePrompt = [
+          adult
+            ? ''
+            : storyTwoPeopleLine(
+                promptSource,
+                // A words-only retry draws no guide: the last guide's figures still stand.
+                poseGuide?.prompt.headcount ??
+                  (wordsOnly ? lastExpect?.keypoints.length : undefined),
+                {
+                  seedKey: storyRef.current[0]?.id ?? 'story',
+                  outfitFromImage1: Boolean(dressPlate && dressAsPlate),
+                }
+              ),
           wordsOnlyLine || (poseGuide?.poseFirstLine ?? ''),
           dressPlate && dressAsPlate ? DRESS_PLATE_OUTFIT_LINE : footwearPromptLine(retryFootwear),
           withRoleplayPoseGuidePrompt(

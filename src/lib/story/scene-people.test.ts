@@ -1,7 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { countPoseGuidePeople } from '../day/pose-guide';
-import { storyPoseForcePeople, storySceneNamesSecondPerson } from './scene-people';
+import {
+  storyPoseForcePeople,
+  storySceneNamesCompanion,
+  storySceneNamesSecondPerson,
+} from './scene-people';
 
 describe('Story scene people', () => {
   it('counts a second person named by a plain noun', () => {
@@ -17,6 +21,48 @@ describe('Story scene people', () => {
       'she nudges a glittering shard toward a startled security guard still clutching his walkie-talkie',
     ]) {
       assert.equal(storySceneNamesSecondPerson(text), true, text);
+    }
+  });
+
+  it('counts "him" beside her and a named group (live 2026-12-17)', () => {
+    for (const text of [
+      'breezy Bandit turns to face him with lips parted, one boot heel tapping stone',
+      'she turns her back to him and lights a candle',
+      'She hands him the map.',
+      'She gestures wildly to three kids in yellow vests propping the mailbox upright.',
+      'she scribbles a map on the mailbox, ignoring the kids’ protests',
+      'several tourists snap photos as she juggles',
+    ]) {
+      assert.equal(storySceneNamesCompanion(text), true, text);
+      const force = { text, solo: false, playerPosed: false };
+      assert.equal(storyPoseForcePeople({ ...force, adult: false }), 2, text);
+      // Adult stories and Day's planner keep the old count: no forced figure from these words.
+      assert.equal(storyPoseForcePeople({ ...force, adult: true }), undefined, text);
+      assert.equal(storySceneNamesSecondPerson(text), false, text);
+    }
+  });
+
+  it("Day's planner keeps its count for friends and onlookers (review 2026-12-17)", () => {
+    for (const text of [
+      'She laughs as her friends cheer from the pier',
+      'She dances while the other guests clap',
+      'She smiles at the street musicians playing for tourists',
+      'She waits by the fountain for the people to pass',
+    ]) {
+      assert.equal(storySceneNamesSecondPerson(text), false, text);
+    }
+    // Known limit on clothed Story stills: "the people to pass" still reads as a group there.
+    assert.equal(storySceneNamesCompanion('She waits by the fountain for the people to pass'), true);
+  });
+
+  it('not "him" who is away, nor "him" as a male lead', () => {
+    for (const text of [
+      'She waits for him by the door, checking her phone.',
+      'She texts him from the bus stop.',
+      'she thinks of him while the rain falls',
+      'He stretches by the window and the sun warms him.',
+    ]) {
+      assert.equal(storySceneNamesCompanion(text), false, text);
     }
   });
 

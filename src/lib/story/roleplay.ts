@@ -945,6 +945,7 @@ export function withRoleplayPoseGuidePrompt(
     headcount: guide?.headcount,
     leadPosition: guide?.leadPosition,
     camera: guide?.camera,
+    groupFaces: !adult,
   });
   if (!enabled || !withPose || !adult) {
     return withPose;
