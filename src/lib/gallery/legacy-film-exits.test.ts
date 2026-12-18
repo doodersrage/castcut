@@ -485,7 +485,7 @@ describe('matching, fail closed, the admin notice, page-built files, unmarked cl
       serverLeftOut: body.adultHeldLeftOut,
       serverMessage: body.message,
     });
-    assert.match(note, /1 withheld picture left out/);
+    assert.match(note, /1 withheld item left out/);
     assert.match(note, /1 film: its clips are no longer in the Gallery; cut it again to send it out\./);
   });
 

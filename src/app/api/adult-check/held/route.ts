@@ -55,8 +55,13 @@ export async function POST(request: Request) {
     urls.filter(url => !asked.has(url)),
     { userId }
   );
-  for (const url of waiting) {
-    held.push({ url, why: 'waiting for the picture check (the app couldn’t tell who made it)' });
+  for (const [url, verdict] of waiting) {
+    held.push({
+      url,
+      ...(verdict === 'waiting'
+        ? { why: 'waiting for the picture check (the app couldn’t tell where it came from)' }
+        : {}),
+    });
   }
   return apiJson({ held });
 }
