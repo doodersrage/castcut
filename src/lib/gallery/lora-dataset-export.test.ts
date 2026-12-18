@@ -358,6 +358,9 @@ describe("downloadLoraDatasetZip", () => {
     ];
 
     globalThis.fetch = (async (url: string) => {
+      if (url === "/api/adult-check/held") {
+        return Response.json({ held: [] });
+      }
       if (String(url).includes("c.png")) {
         return { ok: false } as Response;
       }
@@ -415,9 +418,127 @@ describe("downloadLoraDatasetZip", () => {
     const entries = [
       makeEntry({ id: "a", images: [{ filename: "a.png", subfolder: "", type: "output" }] }),
     ];
-    globalThis.fetch = (async () => ({ ok: false }) as Response) as typeof fetch;
+    globalThis.fetch = (async (url: string) =>
+      url === "/api/adult-check/held"
+        ? Response.json({ held: [] })
+        : ({ ok: false } as Response)) as typeof fetch;
 
     const result = await downloadLoraDatasetZip(entries);
     assert.equal(result.count, 0);
+  });
+});
+
+describe("LoRA dataset asks the server before it fetches, captions or packs a still", () => {
+  const originalFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
+  const originalCreateObjectURL = globalThis.URL.createObjectURL;
+  const originalRevokeObjectURL = globalThis.URL.revokeObjectURL;
+  let zipped: Blob | null = null;
+  let fetched: string[] = [];
+  let asked: string[][] = [];
+
+  function install(heldReply: (urls: string[]) => Response) {
+    zipped = null;
+    fetched = [];
+    asked = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "/api/adult-check/held") {
+        const urls = (JSON.parse(String(init?.body)) as { urls: string[] }).urls;
+        asked.push(urls);
+        return heldReply(urls);
+      }
+      fetched.push(url);
+      return {
+        ok: true,
+        arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+      } as unknown as Response;
+    }) as typeof fetch;
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: { createElement: () => ({ click: () => {}, href: "", download: "" }) },
+    });
+    Object.defineProperty(globalThis.URL, "createObjectURL", {
+      configurable: true,
+      value: (blob: Blob) => {
+        zipped = blob;
+        return "blob:mock";
+      },
+    });
+    Object.defineProperty(globalThis.URL, "revokeObjectURL", { configurable: true, value: () => {} });
+  }
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    if (originalDocument === undefined) {
+      // @ts-expect-error test cleanup
+      delete globalThis.document;
+    } else {
+      Object.defineProperty(globalThis, "document", { configurable: true, value: originalDocument });
+    }
+    Object.defineProperty(globalThis.URL, "createObjectURL", {
+      configurable: true,
+      value: originalCreateObjectURL,
+    });
+    Object.defineProperty(globalThis.URL, "revokeObjectURL", {
+      configurable: true,
+      value: originalRevokeObjectURL,
+    });
+  });
+
+  const entries = () => [
+    makeEntry({ id: "a", images: [{ filename: "a.png", subfolder: "", type: "output" }] }),
+    makeEntry({ id: "b", images: [{ filename: "b.png", subfolder: "", type: "output" }] }),
+  ];
+
+  it("a still the server holds is never fetched; the rest go, and the ZIP says what was left out and why", async () => {
+    install(urls => Response.json({ held: urls.filter(url => url.includes("a.png")).map(url => ({ url })) }));
+    const result = await downloadLoraDatasetZip(entries());
+    assert.ok(asked.flat().includes("/api/gallery/media/a?variant=original"), "its take is asked about");
+    assert.equal(fetched.some(url => url.includes("a.png")), false);
+    assert.equal(result.count, 1);
+    assert.equal(result.leftOut, 1);
+    assert.equal(result.leftOutMessage, "1 withheld picture left out — the adult check hasn't passed it.");
+    const files = await readZipTextEntries(await (zipped as unknown as Blob).arrayBuffer());
+    assert.equal(
+      files.find(file => file.filename === "left-out.txt")?.text.trim(),
+      result.leftOutMessage,
+    );
+    assert.equal(files.some(file => file.filename.includes("_a")), false);
+  });
+
+  it("one still waiting for its picture check is left out as waiting", async () => {
+    const { UNTRACED_WAITING_WHY } = await import("../adult/untraced-waiting");
+    install(urls =>
+      Response.json({
+        held: urls.filter(url => url.includes("/b")).map(url => ({ url, why: UNTRACED_WAITING_WHY })),
+      }),
+    );
+    const result = await downloadLoraDatasetZip(entries());
+    assert.equal(result.count, 1);
+    assert.match(result.leftOutMessage ?? "", /^1 picture left out — still waiting for the picture check/);
+  });
+
+  it("vision captions are asked only for stills that may leave", async () => {
+    install(urls => Response.json({ held: urls.filter(url => url.includes("a.png")).map(url => ({ url })) }));
+    await downloadLoraDatasetZip(entries(), { captionMode: "vision" });
+    assert.equal(fetched.some(url => url.includes("a.png")), false);
+  });
+
+  it("no answer from the server: nothing is fetched or made", async () => {
+    install(() => Response.json({ error: "Sign in required." }, { status: 401 }));
+    await assert.rejects(() => downloadLoraDatasetZip(entries()), /This dataset can't leave the app/);
+    assert.deepEqual(fetched, []);
+    assert.equal(zipped, null);
+  });
+
+  it("a take the page holds is left out without asking, and counted", async () => {
+    install(() => Response.json({ held: [] }));
+    const result = await downloadLoraDatasetZip([
+      makeEntry({ id: "w", adultCheck: { state: "withheld", at: 1 } } as Partial<ComfyGalleryEntry>),
+      ...entries(),
+    ]);
+    assert.equal(result.count, 2);
+    assert.equal(result.leftOut, 1);
+    assert.equal(asked.flat().some(url => url.includes("/w")), false);
   });
 });

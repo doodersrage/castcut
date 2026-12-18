@@ -35,15 +35,40 @@ function download(blob: Blob, filename: string): void {
  * from ComfyUI are left out and counted.
  */
 export async function exportWardrobePack(
-  kind: WardrobePackKind
-): Promise<{ exported: number; missing: number }> {
+  kind: WardrobePackKind,
+  deps: {
+    fetcher?: typeof fetch;
+    /** Tests: the saved items (else read from this browser). */
+    saved?: Array<{ label: string; text: string; imageFilename: string; imageUrl?: string }>;
+  } = {}
+): Promise<{ exported: number; missing: number; leftOut: number; message: string }> {
   const saved =
-    kind === 'clothing'
+    deps.saved ??
+    (kind === 'clothing'
       ? loadSavedFittingGarments().map(entry => ({ ...entry, text: entry.description }))
-      : loadSavedFootwear().map(entry => ({ ...entry, text: entry.words }));
+      : loadSavedFootwear().map(entry => ({ ...entry, text: entry.words })));
+  // Each picture is asked about before it is read (page-export-held.ts): one the server holds, or
+  // that waits for its picture check, stays out and is counted; no answer, nothing is built.
+  const { askServerHeld, heldReasonOf, LeftOutTally } =
+    await import('@/lib/gallery/page-export-held');
+  const addresses = (entry: { imageFilename: string; imageUrl?: string }) =>
+    [comfyInputViewUrl(entry.imageFilename), entry.imageUrl].filter((url): url is string =>
+      Boolean(url?.trim())
+    );
+  const answer = await askServerHeld(saved.flatMap(addresses), {
+    ...(deps.fetcher ? { fetcher: deps.fetcher } : {}),
+    what: 'pack',
+  });
+  const tally = new LeftOutTally();
+  tally.noteAnswer(answer);
   const items: WardrobePackItemInput[] = [];
   let missing = 0;
   for (const entry of saved) {
+    const reason = heldReasonOf(answer, addresses(entry));
+    if (reason) {
+      tally.add(reason);
+      continue;
+    }
     try {
       items.push({
         label: entry.label,
@@ -54,11 +79,14 @@ export async function exportWardrobePack(
       missing += 1;
     }
   }
+  const message = tally.message({ waitingNoun: 'picture' });
   if (items.length === 0) {
     throw new Error(
       saved.length === 0
         ? `No saved ${kind} to export.`
-        : 'The saved pictures could not be read from ComfyUI.'
+        : tally.count > 0
+          ? message
+          : 'The saved pictures could not be read from ComfyUI.'
     );
   }
   const blob = buildWardrobePackZip({
@@ -66,7 +94,7 @@ export async function exportWardrobePack(
     shoes: kind === 'shoes' ? items : [],
   });
   download(blob, `castcut-${kind}-pack-${localDateStamp()}.zip`);
-  return { exported: items.length, missing };
+  return { exported: items.length, missing, leftOut: tally.count, message };
 }
 
 export type WardrobePackImportResult = {
