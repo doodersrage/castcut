@@ -84,14 +84,21 @@ starts (settings parity, 2026-12-13). A few things stay on the page:
   ComfyUI is idle; a run queues it straight away. The page's workflow check can install a missing
   custom node; a run doesn't install anything. A take that needs a node ComfyUI doesn't have isn't
   queued: the run pauses and says which node is missing ("…’s take wasn’t queued: Workflow node
-  type “…” is not installed in ComfyUI…"), in the run's status and in What it did.
+  type “…” is not installed in ComfyUI…"), in the run's status and in What it did. It tries that
+  take again by itself after a while; the third miss in a row fails the Shot.
 - **No moving the identity picture to another host.** When the ComfyUI holding the identity
   picture is down, the page uploads it again to a live host in the pool and tries once more. A run
   uses one ComfyUI (below): a picture that ComfyUI has lost is put back from the app's own copy,
   and if it can't be, the take isn't queued and the run pauses, naming the picture, in the same
-  two places.
+  two places, and tries again the same way.
 - **One ComfyUI per run.** On the page, a take can go to any host in the ComfyUI pool (and the
-  preferred pool host). A run sends all its takes to the one ComfyUI it renders on.
+  preferred pool host). A run doesn't use the pool's load balancing or the preferred host: it
+  renders on the ComfyUI its settings name, if this server is set up with that address, and on the
+  server's own ComfyUI if not; then What it did says so once: "Rendered on a ComfyUI this server is
+  set up with: an address in this run's settings isn't one of them." Two exceptions, both as on
+  the page: a take that uses an identity picture pinned to another ComfyUI this server is set up
+  with goes there, and a take sent while the run's ComfyUI can't be reached goes to another host
+  in the pool, if there is one.
 
 ## Generation engines
 
