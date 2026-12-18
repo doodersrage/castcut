@@ -9,6 +9,7 @@
  * route that sends media out refuses it for every user while it is pending or withheld.
  */
 
+import { refreshPictureCheckReady } from './picture-check-ready-server';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { recordAdultHeldFile } from '@/lib/sqlite/adult-held';
 import {
@@ -20,14 +21,15 @@ import {
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
 import type { NudityRead } from './nudity-classifier';
 import { nudityClassifierEnabled } from './nudity-classifier';
+import { UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
 import { checkUntracedFile, type UntracedFileVerdict } from './untraced-file-check';
 
-/** A read that couldn't run ('unknown': no model, offline) is tried again on an open after this. */
-export const UNTRACED_RETRY_AFTER_MS = 10 * 60_000;
 /** Files waiting for their read; more are held and read on a later open. */
 const QUEUE_MAX = 200;
 /** Bytes kept with a waiting file up to this size; a bigger file is fetched again when read. */
 const KEEP_BYTES_MAX = 8 * 1024 * 1024;
+
+export { UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
 
 export type UntracedCheckDeps = {
   classify: (bytes: Uint8Array) => Promise<NudityRead>;
@@ -203,6 +205,8 @@ export function ensureUntracedFileCheck(input: {
     mime: input.mime ?? 'image/png',
     load: input.load,
   });
+  // Said with what waits (picture-check-ready-server.ts).
+  if (!testDeps) void refreshPictureCheckReady();
   draining ??= drain().finally(() => {
     draining = null;
   });

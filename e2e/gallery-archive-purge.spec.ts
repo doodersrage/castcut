@@ -8,7 +8,7 @@ import { e2eApiHeaders, ensureAuthenticated } from './helpers/auth';
 import { FAKE_COMFY_URL, startFakeComfyUi } from './helpers/fake-comfyui';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
-import { apiPost, apiPut } from './helpers/read-retry';
+import { apiGet, apiPost, apiPut } from './helpers/read-retry';
 
 /**
  * Archive & purge in a real page: the ZIP is downloaded by the browser, the question comes after
@@ -150,6 +150,38 @@ let comfy: Awaited<ReturnType<typeof startFakeComfyUi>> | null = null;
 /** The ids of the takes this run put on the server. */
 let made: string[] = [];
 
+/** A render queued through the app and finished, so the app knows who made its picture: its file. */
+async function render(page: Page): Promise<string> {
+  const response = await apiPost(page.request, '/api/comfyui', {
+    headers: e2eApiHeaders(),
+    data: {
+      prompt: 'a picture',
+      model: 'qwen-image-2512',
+      comfy: {
+        workflowJson: JSON.stringify({
+          '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: 'm.safetensors' } },
+          '3': { class_type: 'SaveImage', inputs: { images: ['1', 0], filename_prefix: 'castcut' } },
+        }),
+      },
+    },
+  });
+  expect(response.ok(), 'queue a render').toBe(true);
+  const { promptId } = (await response.json()) as { promptId: string };
+  type Status = { status?: string; images?: { filename: string }[] };
+  let status: Status = {};
+  await expect
+    .poll(
+      async () => {
+        const url = `/api/comfyui/status?promptId=${promptId}`;
+        status = (await (await apiGet(page.request, url, { headers: e2eApiHeaders() })).json()) as Status;
+        return status.status;
+      },
+      { timeout: 30_000 }
+    )
+    .toBe('completed');
+  return status.images![0]!.filename;
+}
+
 /** The two takes on the server and in the page: one whole, one with a picture nobody can read. */
 async function openGallery(page: Page, over: { padding?: number } = {}) {
   const run = randomUUID().slice(0, 8);
@@ -157,18 +189,21 @@ async function openGallery(page: Page, over: { padding?: number } = {}) {
   const harbour = [picture([38, 70, 120]), picture([226, 132, 74])];
   if (over.padding) harbour[1] = Buffer.concat([harbour[1]!, randomBytes(over.padding)]);
   const lantern = picture([170, 40, 52]);
-  const name = (take: string, n: number) => `${take}-${run}-${n}.png`;
+  const files: Record<string, Buffer | null> = {};
   comfy = await startFakeComfyUi({
     port: Number(new URL(FAKE_COMFY_URL).port),
-    files: {
-      [name('harbour', 1)]: harbour[0]!,
-      [name('harbour', 2)]: harbour[1]!,
-      [name('lantern', 1)]: lantern,
-      [name('lantern', 2)]: null,
-    },
+    renderMs: 0,
+    files,
   });
+  await ensureAuthenticated(page);
+  const pictures: string[] = [];
+  for (const bytes of [...harbour, lantern, null]) {
+    const file = await render(page);
+    files[file] = bytes;
+    pictures.push(file);
+  }
   const now = Date.now();
-  const take = (id: string, prompt: string, file: string, age: number) => ({
+  const take = (id: string, prompt: string, files: string[], age: number) => ({
     id,
     promptId: `job-${id}`,
     prompt,
@@ -178,14 +213,13 @@ async function openGallery(page: Page, over: { padding?: number } = {}) {
     status: 'completed',
     queuedAt: now - age,
     completedAt: now - age,
-    images: [1, 2].map(n => ({ filename: name(file, n), subfolder: '', type: 'output' })),
+    images: files.map(filename => ({ filename, subfolder: '', type: 'output' })),
   });
 
-  await ensureAuthenticated(page);
   made = [ids.partly, ids.whole].sort();
   await writeServer(page, 'comfy-gallery', [
-    take(ids.whole, WHOLE, 'harbour', 0),
-    take(ids.partly, PARTLY, 'lantern', 1_000),
+    take(ids.whole, WHOLE, pictures.slice(0, 2), 0),
+    take(ids.partly, PARTLY, pictures.slice(2), 1_000),
   ]);
   // The page pulls only this run's takes: another spec may have left its own on the server.
   await page.route(/\/api\/storage\?.*namespace=comfy-gallery/, async route => {
