@@ -6,6 +6,7 @@ import { Button, ButtonLink } from '@/components/ui/Button';
 import { DangerAction } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { countOf } from '@/lib/app/loss-question';
+import { pushAppToast } from '@/lib/app/toast';
 import { ChipButton } from '@/components/ui/Field';
 import { StatCard, ToolActionRow } from '@/components/ui/ToolPageShell';
 import {
@@ -20,7 +21,8 @@ import {
   clearHeldMaxJobs,
   isComfyQueueIdle,
   removeHeldMaxJob,
-  replaceHeldMaxJobs,
+  HELD_MAX_JOBS_LIMIT,
+  restoreClearedHeldMaxJobs,
   type HeldMaxJob,
 } from '@/lib/queue/held-max-queue';
 import { useHeldMaxJobs } from '@/hooks/useHeldMaxJobs';
@@ -341,7 +343,12 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
                   setStatus('Cleared held Best jobs.');
                 },
                 undo: () => {
-                  replaceHeldMaxJobs(snapshot);
+                  if (restoreClearedHeldMaxJobs(snapshot) === 'full') {
+                    const text = `Couldn’t put the ${label} back: the held list would go over ${HELD_MAX_JOBS_LIMIT} jobs.`;
+                    setStatus(text);
+                    pushAppToast({ text, tone: 'danger' });
+                    return;
+                  }
                   setStatus(`Restored ${label}.`);
                 },
                 text: `Cleared ${label}`,
