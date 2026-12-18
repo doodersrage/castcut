@@ -16,10 +16,12 @@ A part made a Cast member from a script's **Who's who** (**Make … Cast**, see 
 else is a **lead**, including every Cast member made before supporting parts existed, so nobody
 leaves your grid.
 
-- **Cast** shows the leads. **Supporting** shows the supporting parts, each card saying the script
-  it came from (*Supporting · from Cafe*). **In this film** shows the people in the film of the
-  Cast on Film: the lead, the Cast members its scripts' Who's who gives parts to, and the
-  supporting parts made from its scripts. Each filter shows how many people it holds.
+- Tabs above the grid pick who it shows. **Leads** shows the leads. **Supporting** shows the
+  supporting parts, each card saying the script it came from (*Supporting · from Cafe*). **In this
+  film** shows the people in the film of the Cast on Film: the lead, the Cast members its scripts'
+  Who's who gives parts to, and the supporting parts made from its scripts. With no Cast open on
+  Film it is greyed (*Open a film on the Film page first.*). Each tab shows how many people it
+  holds (*Supporting · 2*), and so does the search (*Search 3 leads*).
 - **⋯ → Make a lead** on a supporting card makes them a lead. They keep the script they came from.
 - The Cast pickers (Outfit, Short, Story, Film and the rest) list the leads first, then the
   supporting parts of the film you are on. A Who's who picker lists the leads, then that script's

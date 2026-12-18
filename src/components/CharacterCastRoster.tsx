@@ -9,6 +9,7 @@ import { useCastDressedThumbs } from '@/hooks/useCastDressedThumb';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
+import { Tabs } from '@/components/ui/clickables';
 import { EmptyState } from '@/components/ui/ViewState';
 import { CastImportButton } from '@/components/cast/CastTransferControls';
 import { ToolLayout } from '@/components/ui/ToolPageShell';
@@ -115,13 +116,15 @@ export default function CharacterCastRoster() {
   // Leads and supporting parts (Cast brief item 5): the grid shows the leads; supporting parts
   // (made from a script's Who's who) and the film's people are a filter away. A record with no
   // role is a lead, so nobody made before roles leaves the grid.
-  const [view, setView] = useState<CastGridView>('leads');
-  // The film: the Cast on Film's (a supporting part's: the lead its script is for), with its
-  // scripts' Who's who.
-  const filmLeadId = isSupportingCast(filmLead)
-    ? castSourceScriptOf(filmLead)?.castId
-    : filmLead?.id;
-  const filmLeadName = characters.find(entry => entry.id === filmLeadId)?.name?.trim();
+  const [pickedView, setView] = useState<CastGridView>('leads');
+  // The film open on Film: the active Cast's (a supporting part's: the lead its script is for),
+  // with its scripts' Who's who. None picked on Film: no film is open, so "In this film" is greyed.
+  const onFilm = activeCharacterId
+    ? characters.find(entry => entry.id === activeCharacterId)
+    : undefined;
+  const filmLeadId = isSupportingCast(onFilm) ? castSourceScriptOf(onFilm)?.castId : onFilm?.id;
+  // With no film open, "In this film" is greyed: a view picked before the film went shows the leads.
+  const view: CastGridView = pickedView === 'film' && !filmLeadId ? 'leads' : pickedView;
   const filmScope = useMemo<CastFilmScope>(
     () => ({ leadId: filmLeadId, scripts: loadSceneScriptStore().scripts }),
     // The scripts are read again when the Cast changes (a part made Cast changes both).
@@ -168,6 +171,14 @@ export default function CharacterCastRoster() {
     );
   }, [characters, query, sort, view, filmScope]);
   const dressedThumbs = useCastDressedThumbs(shown);
+  // The search says how many the current tab holds ("Search 3 leads").
+  const viewCount = viewCounts[view];
+  const searchPlaceholder =
+    view === 'supporting'
+      ? `Search ${viewCount} supporting part${viewCount === 1 ? '' : 's'}`
+      : view === 'film'
+        ? `Search ${viewCount} in this film`
+        : `Search ${viewCount} lead${viewCount === 1 ? '' : 's'}`;
 
   const forgetCharacter = async (id: string) => {
     const character = characters.find(entry => entry.id === id);
@@ -292,45 +303,41 @@ export default function CharacterCastRoster() {
         />
       ) : (
         <section className="space-y-3" data-testid="cast-roster" aria-label="Roster">
-          <div
-            className="flex flex-wrap items-center gap-1.5"
-            role="group"
+          <Tabs
+            size="sm"
             aria-label="Show"
-            data-testid="cast-roster-views"
-          >
-            {(
-              [
-                ['leads', 'Leads', viewCounts.leads],
-                ['supporting', 'Supporting', viewCounts.supporting],
-                ...(filmLeadId ? [['film', 'In this film', viewCounts.film] as const] : []),
-              ] as const
-            ).map(([id, label, count]) => (
-              <Button
-                key={id}
-                size="sm"
-                variant={view === id ? 'secondary' : 'ghost'}
-                aria-pressed={view === id}
-                data-testid={`cast-roster-view-${id}`}
-                title={
-                  id === 'film'
-                    ? `${filmLeadName || 'The Cast on Film'}, the parts their scripts give to Cast members, and the supporting parts made from them`
-                    : id === 'supporting'
-                      ? 'Parts made Cast from a script’s Who’s who'
-                      : undefined
-                }
-                onClick={() => setView(id)}
-              >
-                {label} ({count})
-              </Button>
-            ))}
-          </div>
+            testId="cast-roster-views"
+            value={view}
+            onChange={setView}
+            options={[
+              {
+                value: 'leads',
+                label: 'Leads',
+                count: viewCounts.leads,
+                testId: 'cast-roster-view-leads',
+              },
+              {
+                value: 'supporting',
+                label: 'Supporting',
+                count: viewCounts.supporting,
+                testId: 'cast-roster-view-supporting',
+              },
+              {
+                value: 'film',
+                label: 'In this film',
+                count: viewCounts.film,
+                testId: 'cast-roster-view-film',
+                disabledReason: filmLeadId ? null : 'Open a film on the Film page first.',
+              },
+            ]}
+          />
           {searchable ? (
             <div className="flex flex-wrap items-center gap-2">
               <TextInput
                 type="search"
                 value={query}
                 onChange={event => setQuery(event.target.value)}
-                placeholder={`Search ${characters.length} characters`}
+                placeholder={searchPlaceholder}
                 aria-label="Search characters"
                 className="max-w-xs"
                 data-testid="cast-roster-search"

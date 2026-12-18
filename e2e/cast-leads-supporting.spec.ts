@@ -81,10 +81,15 @@ for (const device of ['desk', 'phone'] as const) {
     await expect(page.getByTestId('cast-roster-card-e2e-role-sam')).toBeVisible();
     await expect(cards(page)).toHaveCount(2);
     await expect(page.getByTestId('cast-roster-view-leads')).toHaveAttribute(
-      'aria-pressed',
+      'aria-selected',
       'true'
     );
-    await expect(page.getByTestId('cast-roster-view-supporting')).toHaveText('Supporting (2)');
+    await expect(page.getByTestId('cast-roster-view-leads')).toHaveText('Leads · 2');
+    await expect(page.getByTestId('cast-roster-view-supporting')).toHaveText('Supporting · 2');
+    await expect(page.getByTestId('cast-roster-view-supporting')).toHaveAttribute(
+      'aria-selected',
+      'false'
+    );
 
     // Supporting: the parts made from scripts, each saying which.
     await expect(async () => {
@@ -94,12 +99,24 @@ for (const device of ['desk', 'phone'] as const) {
       });
     }).toPass({ timeout: 30_000 });
     await expect(cards(page)).toHaveCount(2);
+    await expect(page.getByTestId('cast-roster-view-supporting')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
     await expect(page.getByTestId('cast-roster-supporting-e2e-role-tommy')).toHaveText(
       'Supporting · from Cafe'
     );
 
     // In this film (Nora's, on Film): Nora and the part made from her script, not Sam's.
+    await expect(page.getByTestId('cast-roster-view-film')).not.toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
     await page.getByTestId('cast-roster-view-film').click();
+    await expect(page.getByTestId('cast-roster-view-film')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
     await expect(page.getByTestId('cast-roster-card-e2e-role-nora')).toBeVisible();
     await expect(page.getByTestId('cast-roster-card-e2e-role-tommy')).toBeVisible();
     await expect(cards(page)).toHaveCount(2);
@@ -187,4 +204,45 @@ test("Who's who lists the leads, then the open script's supporting parts", async
     .evaluateAll(list => list.map(option => (option as HTMLOptionElement).value));
   expect(options).toEqual(['', 'e2e-role-nora', 'e2e-role-sam', 'e2e-role-tommy', 'none']);
   await expect(pick.locator('option[value="e2e-role-tommy"]')).toHaveText('Tommy Part (supporting)');
+});
+
+test('with no film open on Film, In this film is greyed and says why', async ({ page }) => {
+  // Five people, so the search shows; none picked on Film.
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: '' },
+      characters: {
+        version: 1,
+        characters: [
+          ...cast,
+          { id: 'e2e-role-ivy', name: 'Ivy Lead', version: 1, updatedAt: now - 4000 },
+        ],
+        removedIds: [],
+      },
+    },
+    { once: true }
+  );
+  await gotoStable(page, '/characters');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cast-roster-card-e2e-role-nora')).toBeVisible({
+    timeout: 30_000,
+  });
+  const film = page.getByTestId('cast-roster-view-film');
+  await expect(film).toHaveAttribute('aria-disabled', 'true');
+  await expect(film).toHaveAccessibleDescription('Open a film on the Film page first.');
+  // The search says how many the tab holds.
+  await expect(page.getByTestId('cast-roster-search')).toHaveAttribute(
+    'placeholder',
+    'Search 3 leads'
+  );
+  // A greyed tab is never picked.
+  await film.click();
+  await expect(film).toHaveAttribute('aria-selected', 'false');
+  await expect(page.getByTestId('cast-roster-view-leads')).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('cast-roster-view-supporting').click();
+  await expect(page.getByTestId('cast-roster-search')).toHaveAttribute(
+    'placeholder',
+    'Search 2 supporting parts'
+  );
 });
