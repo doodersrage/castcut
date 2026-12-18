@@ -169,12 +169,12 @@ describe('restoreStoryBioForCast', () => {
       clearStorySessionBioForCast('cast-story');
       const cleared = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
       assert.equal(cleared.bio, undefined);
-      assert.equal(cleared.story.length, 0);
+      assert.equal(cleared.story?.length ?? 0, 0);
       restoreStoryBioForCast(snapshot);
       const back = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
       assert.equal(back.bio?.name, 'Wren');
       assert.deepEqual(
-        back.story.map(item => item.id),
+        (back.story ?? []).map(item => item.id),
         ['one', 'two']
       );
       assert.deepEqual(
@@ -199,7 +199,7 @@ describe('restoreStoryBioForCast', () => {
       const now = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
       assert.equal(now.bio?.name, 'Other');
       assert.deepEqual(
-        now.story.map(item => item.id),
+        (now.story ?? []).map(item => item.id),
         ['theirs']
       );
     });
