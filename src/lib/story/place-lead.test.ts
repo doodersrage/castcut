@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { sceneNamesPlace, storyFactsPlace, withStoryPlaceLead } from './place-lead';
 
 const FACTS =
-  'Who: Marlow Finch: the thief.\nWhere: Outside, near a toppled mailbox being rebuilt by kids in yellow vests, with a bush where the map landed.\nOpen question: What next?';
+  'Who: Marlow Finch: the courier.\nWhere: Outside, near a toppled mailbox being rebuilt by kids in yellow vests, with a bush where the map landed.\nOpen question: What next?';
 
 describe('Story place lead', () => {
   it('reads the place from the facts, without the people', () => {
