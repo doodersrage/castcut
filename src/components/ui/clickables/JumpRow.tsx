@@ -13,11 +13,14 @@ type JumpLinkProps = {
   | {
       /** The id of the place on this page, without "#". */
       to: string;
+      /** Optional hook fired when following the anchor (e.g. to expand a collapsed section). */
+      onJump?: () => void;
       onClick?: never;
     }
   | {
       /** Use only when the target mounts after a state change (e.g. switching tabs first). */
       to?: never;
+      onJump?: never;
       onClick: () => void;
     }
 );
@@ -40,7 +43,13 @@ export function JumpLink(props: JumpLinkProps) {
     );
   }
   return (
-    <a href={`#${props.to}`} data-testid={testId} data-clickable="jump" className={classes}>
+    <a
+      href={`#${props.to}`}
+      onClick={props.onJump}
+      data-testid={testId}
+      data-clickable="jump"
+      className={classes}
+    >
       <span aria-hidden>↓ </span>
       {children}
     </a>
@@ -50,11 +59,14 @@ export function JumpLink(props: JumpLinkProps) {
 export function JumpRow({
   items,
   label = 'Jump to',
+  onJump,
   className = '',
   testId,
 }: {
   items: ReadonlyArray<{ id: string; label: ReactNode; testId?: string }>;
   label?: string;
+  /** Optional hook fired when an item is clicked (e.g. to expand a collapsed target section). */
+  onJump?: (id: string) => void;
   /** Layout only. */
   className?: string;
   testId?: string;
@@ -65,7 +77,12 @@ export function JumpRow({
         {label}
       </span>
       {items.map(item => (
-        <JumpLink key={item.id} to={item.id} testId={item.testId}>
+        <JumpLink
+          key={item.id}
+          to={item.id}
+          testId={item.testId}
+          onJump={onJump ? () => onJump(item.id) : undefined}
+        >
           {item.label}
         </JumpLink>
       ))}
