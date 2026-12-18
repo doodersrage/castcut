@@ -88,7 +88,6 @@
       "retired": 1
     },
     "src/components/ClipExtendSheet.tsx": {
-      "segmented": 1,
       "raw": 2,
       "design-class": 2
     },
@@ -551,7 +550,6 @@
       "no-reason": 3
     },
     "src/components/day-planner/SceneRunPanel.tsx": {
-      "segmented": 2,
       "no-reason": 5
     },
     "src/components/day-planner/SceneScriptAndRun.tsx": {
@@ -1249,11 +1247,9 @@
       "no-reason": 1
     },
     "src/components/wardrobe/ClothingEditorSheet.tsx": {
-      "no-reason": 1,
-      "segmented": 1
+      "no-reason": 1
     },
     "src/components/wardrobe/ClothingPicker.tsx": {
-      "segmented": 1,
       "no-reason": 6
     },
     "src/components/wardrobe/ClothingSheet.tsx": {
@@ -1273,7 +1269,6 @@
       "no-reason": 5
     },
     "src/components/wardrobe/FootwearField.tsx": {
-      "segmented": 1,
       "no-reason": 2
     },
     "src/components/wardrobe/WardrobeKitBrowser.tsx": {

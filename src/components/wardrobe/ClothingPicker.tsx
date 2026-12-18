@@ -4,7 +4,8 @@ import WardrobePackButtons from '@/components/wardrobe/WardrobePackButtons';
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { FieldLabel, SelectInput, TextArea } from '@/components/ui/Field';
-import { SegmentedControl, accentFocusClass } from '@/components/ui/ToolPageShell';
+import { accentFocusClass } from '@/components/ui/ToolPageShell';
+import { Tabs } from '@/components/ui/clickables';
 import UiIcon from '@/components/ui/UiIcon';
 import ClothingTile, { CLOTHING_STRIP_CLASS } from '@/components/wardrobe/ClothingTile';
 import FootwearField, { type FootwearFieldValue } from '@/components/wardrobe/FootwearField';
@@ -148,7 +149,8 @@ export default function ClothingPicker({
 
   return (
     <div className="space-y-3" data-testid={`${testIdPrefix}-clothing-picker`}>
-      <SegmentedControl<ClothingMode>
+      <Tabs<ClothingMode>
+        size="sm"
         aria-label="Clothing source"
         value={mode}
         onChange={setPickedMode}
