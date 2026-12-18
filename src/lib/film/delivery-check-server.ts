@@ -207,16 +207,24 @@ type TextReader = (imageDataUrl: string) => Promise<ShotProbe['text'] | null>;
 
 /**
  * One vision read per shot for garbled writing (a sign, a label). The vision model often can't
- * load while ComfyUI keeps its models on the GPU; then ComfyUI is asked once to free memory
- * (between jobs, never interrupting one) and the read is tried again. Null: no reader.
+ * load while ComfyUI keeps its models on the GPU; then an idle ComfyUI is freed once and the read
+ * is tried again. Not freed (it has jobs): that shot's writing goes unread, and a later shot may
+ * ask again. Null: no reader.
  */
-async function shotTextReader(llm: LlmRequestOptions | undefined): Promise<TextReader | null> {
+export async function shotTextReader(
+  llm: LlmRequestOptions | undefined,
+  deps: {
+    vision?: typeof visionCompletion;
+    free?: typeof freeComfyUiMemoryServer;
+    wait?: (ms: number) => Promise<void>;
+  } = {}
+): Promise<TextReader | null> {
   const model = await resolveVisionModel(llm).catch(() => null);
   if (!model) return null;
   let freed = false;
   return async imageDataUrl => {
     const ask = () =>
-      visionCompletion({
+      (deps.vision ?? visionCompletion)({
         systemPrompt: '',
         textPrompt: SHOT_TEXT_PROMPT,
         imageDataUrl,
@@ -231,8 +239,9 @@ async function shotTextReader(llm: LlmRequestOptions | undefined): Promise<TextR
     } catch (error) {
       if (freed || !/failed to load model/i.test(String(error))) return null;
       freed = true;
-      await freeComfyUiMemoryServer();
-      await new Promise(resolve => setTimeout(resolve, 4000));
+      freed = await (deps.free ?? freeComfyUiMemoryServer)();
+      if (!freed) return null;
+      await (deps.wait ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms))))(4000);
       return parseShotText(await ask().catch(() => null));
     }
   };

@@ -14,12 +14,11 @@
  * line-read job resumes itself and this waits for it again; one stopped while planning plans
  * again. The mark stays until Cut keeps the film (clearCutReady) or its row is a week old.
  */
-import { normalizeRunBundle } from '../day/run-bundle';
 import { normalizeSavedScenes } from '../day/scenes';
 import { normalizeSceneRun, type SceneRun } from '../day/scene-run';
 import { runLlmOptions } from '../day/run-llm-options';
 import { isNsfwGeneratorEnabledServer } from '../adult/nsfw-generator-env';
-import { readRunBundle } from '../sqlite/scene-run-bundles';
+import { readServerRunBundle } from '../day/run-comfy-address-server';
 import { readRunState } from '../sqlite/scene-run-patches';
 import { readSceneScripts } from '../sqlite/scene-scripts';
 import { keepServerLines, readServerLines } from '../sqlite/read-lines';
@@ -156,7 +155,7 @@ async function settleDeliveries(input: {
 
 /** Plan the lines and start reading them (or finish at once when every one is read). */
 async function plan(job: StoredCutReady): Promise<void> {
-  const bundle = normalizeRunBundle(readRunBundle(job.scope, job.id));
+  const bundle = readServerRunBundle(job.scope, job.id);
   const state = readRunState(job.scope, job.id) as {
     sceneTool?: { run?: unknown; scenes?: unknown };
   } | null;

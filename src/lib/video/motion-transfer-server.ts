@@ -163,7 +163,7 @@ export async function transferMotion(input: {
         seed: input.seed,
         onRetry: () =>
           input.job?.progress({
-            note: `Out of GPU memory — freeing it, putting ${input.seat} in again`,
+            note: `Out of GPU memory — putting ${input.seat} in again`,
           }),
       }).catch(error => {
         if (input.job?.signal?.aborted) throw error;
@@ -212,8 +212,7 @@ export async function transferMotion(input: {
       comfyUrl: input.comfyUrl,
       label: 'copy-moves',
       priority: 'queue',
-      onRetry: () =>
-        input.job?.progress({ note: 'Out of GPU memory — freeing it and copying the moves again' }),
+      onRetry: () => input.job?.progress({ note: 'Out of GPU memory — copying the moves again' }),
       timeoutMs: 30 * 60_000,
       prompt: buildMotionTransferGraph({
         reference: referenceInput.name,
