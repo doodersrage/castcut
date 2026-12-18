@@ -80,7 +80,8 @@ describe('Script re-import question (UI2 C3)', () => {
     assert.equal(q.title, 'Replace “Ep 1” with this version?');
     assert.match(q.body ?? '', /1 changed, 2 new, 1 removed\./);
     assert.match(q.body ?? '', /Shots made from removed scenes stay/);
-    assert.match(q.body ?? '', /Undo/);
+    assert.match(q.body ?? '', /Undo on this page until you change the script again \(or reload the page\)\./);
+    assert.doesNotMatch(q.body ?? '', /until you leave this script/);
     assert.equal(q.tone, 'danger');
   });
 });

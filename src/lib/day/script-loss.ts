@@ -57,7 +57,7 @@ export function scriptReimportQuestion(input: {
     removedWithShots > 0
       ? 'Shots made from removed scenes stay, listed as no longer in the script.'
       : '',
-    'You can go back to the version before with Undo on this page until you leave this script.',
+    'You can go back to the version before with Undo on this page until you change the script again (or reload the page).',
   ]
     .filter(Boolean)
     .join(' ');
