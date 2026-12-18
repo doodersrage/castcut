@@ -373,6 +373,109 @@ describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? fal
     assert.equal(extendClipGalleryChecks(job)?.clipSpeechMiss, 'part 1 may be in the other person’s voice');
   });
 
+  // The Cast's face and look pictures (#443): a redo after other words than the line goes without
+  // the face picture; a cut, or a part with no face picture, keeps what it had.
+  const PICTURE = `data:image/png;base64,${PIXEL.toString('base64')}`;
+  const pictures: Partial<ClipExtendInput> = {
+    references: [
+      { url: PICTURE, shows: 'her face' },
+      { url: PICTURE, shows: 'her hair and build, not her clothes' },
+    ],
+  };
+  /** For each render of a part, in order: whether it was sent the face picture. */
+  const withFace = () =>
+    queued.filter(isPart).map(graph => JSON.stringify(graph).includes('face reference'));
+
+  it('a redo after other words goes without the face picture, and is said', async () => {
+    const { job, look } = await longer(
+      [
+        { look: 'left', heard: 'This is what I sound like. Sit down.' },
+        { look: 'middle', heard: 'Sit down.' },
+      ],
+      pictures
+    );
+    assert.equal(look, 'middle');
+    assert.deepEqual(withFace(), [true, false, true], 'only the redo, not part 2');
+    assert.equal(job.linesHeardWrong, undefined);
+    assert.equal(
+      job.faceDropped,
+      'Part 1 was made again without the face picture, so it says only its line. Check that the face still looks right.'
+    );
+    const { extendJobNotice, storedExtendJob } = await import('./extend-server');
+    const notice = extendJobNotice({ id: 'j', status: 'completed', done: 2, total: 2, ...job });
+    assert.match(notice.body ?? '', /Part 1 was made again without the face picture/);
+    assert.equal('faceDropped' in storedExtendJob({ id: 'j', status: 'completed', done: 2, total: 2, ...job }), false);
+    const { extendGalleryQueueNotes } = await import('./extend-references');
+    assert.deepEqual(extendGalleryQueueNotes(job), [job.faceDropped]);
+  });
+
+  it('a redo after a cut keeps the face picture; the one after other words does not', async () => {
+    const { job, look } = await longer(
+      [{ look: 'cut' }, { look: 'left', heard: 'Hello there, sit down.' }, { look: 'right', heard: 'Sit down.' }],
+      pictures
+    );
+    assert.equal(look, 'right');
+    assert.deepEqual(withFace(), [true, true, false, true]);
+    assert.match(job.faceDropped ?? '', /^Part 1 was made again without the face picture, so it says only its line/);
+  });
+
+  it('the first try kept: nothing said of the face picture', async () => {
+    const { job, look } = await longer(
+      [
+        { look: 'middle', heard: 'Sit down. My name is Robin.' },
+        { look: 'left', heard: 'The river runs past the old mill.' },
+        { look: 'right', heard: 'Nothing like that was ever said here.' },
+      ],
+      pictures
+    );
+    assert.equal(look, 'middle');
+    assert.deepEqual(withFace(), [true, false, false, true]);
+    assert.equal(job.faceDropped, undefined);
+    assert.deepEqual(job.linesHeardWrong, ['part 1: “Sit down. My name is Robin.”']);
+  });
+
+  it('kept without the face picture and still wrong: said, without “only its line”', async () => {
+    const { job, look } = await longer(
+      [
+        { look: 'left', heard: 'The river runs past the old mill.' },
+        { look: 'middle', heard: 'Sit down. My name is Robin.' },
+        { look: 'right', heard: 'Nothing like that was ever said here.' },
+      ],
+      pictures
+    );
+    assert.equal(look, 'middle');
+    assert.equal(
+      job.faceDropped,
+      'Part 1 was made again without the face picture. Check that the face still looks right.'
+    );
+    assert.deepEqual(job.linesHeardWrong, ['part 1: “Sit down. My name is Robin.”']);
+  });
+
+  it('only a face picture given: the redo keeps it, and nothing is said', async () => {
+    const { job } = await longer(
+      [
+        { look: 'left', heard: 'This is what I sound like. Sit down.' },
+        { look: 'middle', heard: 'Sit down.' },
+      ],
+      { references: [{ url: PICTURE, shows: 'her face' }] }
+    );
+    assert.deepEqual(withFace(), [true, true, true]);
+    assert.equal(job.faceDropped, undefined);
+  });
+
+  it('no face picture given: the redo is as before', async () => {
+    const { job } = await longer(
+      [
+        { look: 'left', heard: 'This is what I sound like. Sit down.' },
+        { look: 'middle', heard: 'Sit down.' },
+      ],
+      { references: [{ url: PICTURE, shows: 'her hair and build, not her clothes' }] }
+    );
+    const looks = queued.filter(isPart).map(graph => JSON.stringify(graph).includes('look reference'));
+    assert.deepEqual(looks, [true, true, true]);
+    assert.equal(job.faceDropped, undefined);
+  });
+
   it('a try heard right is kept, and nothing is listed', async () => {
     const { job, look, tails } = await longer([
       { look: 'left', heard: 'Sit down. My name is Robin.' },

@@ -7,6 +7,7 @@ import {
   resolveQueueParams,
 } from '../comfyui/config';
 import { buildWorkflowScaffoldForModel } from '../workflow/scaffold';
+import { fallbackExtendBeats } from '../clip/extend';
 import { adultGraphText } from '../adult/adult-check-needed';
 import {
   conversationClipPrompt,
@@ -32,6 +33,9 @@ import {
   withH3Conversation,
   withH3Dialogue,
   withH3PartSpeaker,
+  withH3PartVoiceLine,
+  withH3VoiceAnchor,
+  patchH3ReplayGraph,
 } from './h3-renderer';
 
 type Node = { class_type: string; inputs: Record<string, unknown> };
@@ -307,6 +311,121 @@ describe('one speaker in a kept voice: the line on the timeline, the voice as so
     const replay = h3ReplaySource(graph)!;
     const h3 = Object.values(replay).find(node => node?.class_type === H3_REQUIRED_NODE)!;
     assert.doesNotMatch(String(h3.inputs!.prompt), /We are early|<\/?d>/);
+  });
+});
+
+describe('a Make longer part in a voice that is only a sample (#443)', () => {
+  const rest = {
+    pictures: [
+      { image: 'face.png', shows: 'her face' },
+      { image: 'plate.png', shows: 'her face, hair and build, not her clothes' },
+    ],
+    look: 'Her clothes are exactly as in the first frame',
+  };
+  /** The part's first/last-frame graph, as extend-server makes it before the voice goes in. */
+  const plainPart = (part: Parameters<typeof h3PartPrompt>[1], seed = 11) =>
+    patchH3ReplayGraph(h3ReplaySource(talkingGraph({ videoVoiceSample: 'sample.wav' }))!, {
+      lastFrame: 'start.png',
+      endFrame: 'key.png',
+      prompt: h3PartPrompt('The place is the one in the first frame (city park).', part),
+      seed,
+      prefix: 'x',
+    })!.graph;
+  const promptOf = (graph: ReturnType<typeof withH3PartVoiceLine>) =>
+    String(Object.values(graph!).find(node => node?.class_type === H3_REF_NODE)!.inputs!.prompt);
+
+  it('changes the prompt and nothing else in the graph', () => {
+    const source = plainPart({ beat: 'She nods.', line: 'Sit down.' });
+    const input = { voiceAudio: 'sample.wav', ...rest };
+    const old = withH3VoiceAnchor(source, input)!;
+    const now = withH3PartVoiceLine(source, input)!;
+    assert.notEqual(promptOf(now), promptOf(old));
+    const blank = (graph: typeof old) => {
+      const copy = JSON.parse(JSON.stringify(graph)) as typeof old;
+      Object.values(copy).find(node => node?.class_type === H3_REF_NODE)!.inputs!.prompt = '';
+      return copy;
+    };
+    assert.deepEqual(blank(now), blank(old));
+    // The sample, both pictures, both pinned frames, the length and the seed are all there.
+    const nodes = Object.values(now);
+    const ref = nodes.find(node => node?.class_type === H3_REF_NODE)!.inputs!;
+    assert.equal(now.h3voice!.inputs!.audio, 'sample.wav');
+    assert.deepEqual(ref['ref_audios.ref_audio_1'], ['h3voice', 0]);
+    assert.deepEqual([now.h3ref1!.inputs!.image, now.h3ref2!.inputs!.image], ['face.png', 'plate.png']);
+    assert.equal(ref.length, 124);
+    const pins = nodes.filter(node => node?.class_type === H3_GUIDE_NODE);
+    assert.deepEqual(pins.map(pin => pin!.inputs!.frame_idx), [0, -1]);
+    assert.equal(nodes.find(node => node?.class_type === 'RandomNoise')!.inputs!.noise_seed, 11);
+    assert.match(promptOf(now), /\[Shot 1\] Her clothes are exactly as in the first frame\. 5s clip/);
+  });
+
+  it('a voice clip, its sound, a reading of the line or no voice: the anchor’s graph as it was', () => {
+    const source = plainPart({ beat: 'She nods.', line: 'Sit down.' });
+    for (const voice of [
+      { voiceClip: 'voice.mp4', clipWords: 'Hi.' },
+      { voiceClip: 'voice.mp4', voiceAudio: 'sample.wav' },
+      { voiceSound: 'voice.mp4' },
+      { voiceAudio: 'read.wav', readLine: true },
+      { noVoice: true },
+      {},
+    ]) {
+      const input = { ...voice, ...rest };
+      assert.deepEqual(withH3PartVoiceLine(source, input), withH3VoiceAnchor(source, input));
+    }
+  });
+
+  it('always finds a spoken part’s line, whoever says it and whatever it does', () => {
+    const lines: Array<[string, string]> = [
+      ['Sit down.', 'Sit down.'],
+      ['I kept your letter in the top drawer of my desk all this time.', 'I kept your letter in the top drawer of my desk all this time.'],
+      ['“Wait” is all you said', 'Wait is all you said.'],
+      ['Sit down. I made us some tea.', 'Sit down. I made us some tea.'],
+    ];
+    for (const speaker of ['She', 'He'] as const) {
+      const beats = [
+        ...fallbackExtendBeats(4, 'clean', { speaker }),
+        ...fallbackExtendBeats(4, 'clean'),
+        ...fallbackExtendBeats(4, 'sensual'),
+      ];
+      for (const beat of beats) {
+        for (const [line, said] of lines) {
+          const prompt = promptOf(
+            withH3PartVoiceLine(plainPart({ beat, line, speaker, place: 'city park' }), {
+              voiceAudio: 'sample.wav',
+              who: speaker,
+              ...rest,
+            })
+          );
+          const noun = speaker === 'He' ? 'man' : 'woman';
+          assert.ok(
+            prompt.includes(`At 00:00.500, the ${noun} (S1) says in the voice referenced from <Audio 1>, <d>[English] ${said}</d>`),
+            `${beat} ${line}`
+          );
+          assert.match(prompt, /The line ends by 00:0[1-4]\.\d{3}\./);
+        }
+      }
+    }
+  });
+
+  it('with no line in the prompt: the anchor’s graph as it was, and the log says so', context => {
+    const warn = context.mock.method(console, 'warn', () => undefined);
+    const source = plainPart({ beat: 'She nods.' });
+    const input = { voiceAudio: 'sample.wav', ...rest };
+    assert.deepEqual(withH3PartVoiceLine(source, input), withH3VoiceAnchor(source, input));
+    assert.equal(warn.mock.callCount(), 1);
+    assert.match(String(warn.mock.calls[0]!.arguments[0]), /No spoken line found/);
+  });
+
+  it('made longer itself, leaves its labels, times and line out', () => {
+    const graph = withH3PartVoiceLine(plainPart({ beat: 'She nods.', line: 'Sit down. Stay.', place: 'city park' }), {
+      voiceAudio: 'sample.wav',
+      ...rest,
+    })!;
+    const replay = h3ReplaySource(graph)!;
+    const prompt = String(Object.values(replay).find(node => node?.class_type === H3_REQUIRED_NODE)!.inputs!.prompt);
+    assert.match(prompt, /She nods\./);
+    assert.doesNotMatch(prompt, /<Picture|<Audio|reference|\(S1\)|\d\d:\d\d\.\d{3}|Sit down|Stay|lips stay closed|_definitions|soundscape/);
+    assert.ok(!('h3voice' in replay) && !('h3ref1' in replay));
   });
 });
 
