@@ -11,6 +11,21 @@
 const STILL_INPUT_SENTENCE_RE =
   /\bImage\s*[1-4]\b|<image\s*\d>|\bopen\s*pose\b|\bskeletons?\b|\bkey\s*points?\b|\bpose[-\s](?:guide|map|diagram|control)\b|\bschematic\b|\bmannequin\b/i;
 
+/**
+ * Sentences that only steer how the still is made: the pose map's own wording ("POSE FIRST: she
+ * is standing, her left arm raised overhead") and the edit model's must-change line. A clip starts
+ * from the finished still, which already shows that pose. Live 2026-12-17: Story's "Thermos Pour
+ * Over" clip got "standing, left arm raised overhead" beside "leans forward mid-pour", the writer
+ * joined them as "A woman stands poised, left arm raised overhead — then cuts to…", and H3 cut to
+ * a different picture mid-clip.
+ */
+const STILL_ONLY_SENTENCE_RE =
+  /^POSE (?:FIRST|DETAIL)\b|\bdo not return an unchanged photo\b|\bthe requested change is required\b/i;
+
+/** "Replace the scene with …": an edit instruction; to a video model it says "change the scene". */
+const SCENE_EDIT_LEAD_RE =
+  /^(?:Edit Image \d:\s*)?(?:Replace|Change|Swap) the (?:scene|setting|background) (?:with|to|for)\s+/i;
+
 /** Comma clauses that only tell an edit model what to do with its reference photo. */
 const REFERENCE_EDIT_CLAUSE_RE =
   /\b(?:reference (?:photo|image|picture|plate|clothing|outfit)|not from the reference)\b/i;
@@ -25,8 +40,13 @@ export function stripStillPromptForClip(text: string | null | undefined): string
     .filter(Boolean);
   const kept: string[] = [];
   for (const sentence of sentences) {
-    if (STILL_INPUT_SENTENCE_RE.test(sentence)) continue;
-    const clauses = sentence.split(/,\s+/);
+    if (STILL_INPUT_SENTENCE_RE.test(sentence) || STILL_ONLY_SENTENCE_RE.test(sentence)) continue;
+    const scene = sentence.replace(SCENE_EDIT_LEAD_RE, '').replace(/^the place:\s*/i, '');
+    if (!scene) continue;
+    const clauses = scene
+      // "Exactly one person in the still." — the clip is a shot, not a still.
+      .replace(/\bin the still\b/gi, 'in the shot')
+      .split(/,\s+/);
     const cleaned = clauses.filter(clause => !REFERENCE_EDIT_CLAUSE_RE.test(clause));
     if (cleaned.length === 0) continue;
     let joined = cleaned.join(', ').trim();

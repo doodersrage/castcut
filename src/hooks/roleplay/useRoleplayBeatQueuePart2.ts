@@ -245,6 +245,7 @@ export function useRoleplayBeatQueuePart2(
             motion: prompt,
             model: videoModel,
             durationSec: 4,
+            fromStill: hasInit,
           }),
         });
         const data = (await response.json()) as { prompt?: string };
