@@ -4118,6 +4118,8 @@ html[data-theme='light'] {
   .ui-tab-count {
     font-weight: 400;
     color: var(--text-muted);
+    /* The tab is a flex box: keep the space before " · 4". */
+    white-space: pre;
   }
   /* Inside a scrolling row the outline would be clipped; draw the ring inside the tab. */
   .ui-tab.ui-focus.ui-focus:focus-visible {
