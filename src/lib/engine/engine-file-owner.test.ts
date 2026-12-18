@@ -10,8 +10,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { servicesAbsent } from '../server/absent-services-test-helper';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+servicesAbsent();
 /** The request a route is answering, as next/headers gives it (currentComfyOwner reads it). */
 let requestHeaders = new Headers();
 mock.module('next/headers', {

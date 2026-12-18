@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { servicesAbsent } from '../server/absent-services-test-helper';
 import { closeStudioDb } from '@/lib/sqlite/studio-db';
 import { readRunShadow, writeRunBundle } from '@/lib/sqlite/scene-run-bundles';
 import { categoryLabel } from '@/lib/wardrobe/clothing-catalog-fields';
@@ -22,6 +23,8 @@ import {
 } from './run-bundle';
 import { planTakeModel, planTakeOutfit } from './take-plan';
 import { DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE, dayAdultQueueBlocked } from './still-prompt';
+
+servicesAbsent();
 
 const outfits = categoryLabel('outfit');
 const catalog = [
@@ -74,6 +77,18 @@ describe('a run’s bundle (Phase 3, step 2)', () => {
     assert.equal(normalizeRunBundle({ ...bundle, version: 2 }), null);
     assert.equal(normalizeRunBundle({ ...bundle, settings: {} }), null);
     assert.equal(normalizeRunBundle(null), null);
+  });
+
+  it('the pose cue’s layouts (settings-parity C1): strings kept, the rest dropped; none before', () => {
+    const read = (metrics: unknown) =>
+      normalizeRunBundle(JSON.parse(JSON.stringify({ ...bundle, metrics })))?.metrics;
+    assert.deepEqual(read({ weakLayouts: [], cueLayouts: ['lie_side', 7, null, 'kneel'] })?.cueLayouts, [
+      'lie_side',
+      'kneel',
+    ]);
+    // A bundle saved before C1: no cue, as before.
+    assert.deepEqual(read({ weakLayouts: [] })?.cueLayouts, []);
+    assert.deepEqual(read({ weakLayouts: [], cueLayouts: 'lie_side' })?.cueLayouts, []);
   });
 
   it('a take’s settings and look: its Scene’s own over the page’s', () => {

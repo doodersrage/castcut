@@ -1130,6 +1130,7 @@ export async function queuePromptToComfyUi(
       let diffusersFallbackReason: string | undefined;
       if (classified?.supported) {
         const { freeComfyUiMemoryServer } = await import('./free-server');
+        // Only an idle ComfyUI; not freed, the job is queued on Diffusers all the same.
         await freeComfyUiMemoryServer();
         const queued = await queueDiffusersWorkflow(
           {
