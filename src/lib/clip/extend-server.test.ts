@@ -52,7 +52,11 @@ describe('Make it 30 s jobs (extend-server.ts, #240)', () => {
         heard: 'Is that a challenge? This is what I sound like.',
         wrong: true,
       }),
-      '[extend] part 2/5, render 3/3: heard wrong, made again — line "Is that a challenge?", heard "Is that a challenge? This is what I sound like."'
+      '[extend] part 2/5, render 3/3: heard wrong, no more tries — line "Is that a challenge?", heard "Is that a challenge? This is what I sound like."'
+    );
+    assert.match(
+      partHearingLogLine({ part: 2, parts: 5, render: 2, renders: 3, line: 'Hi.', heard: 'No.', wrong: true }),
+      /render 2\/3: heard wrong, made again — /
     );
     const long = 'word '.repeat(60).trim();
     const line = partHearingLogLine({ part: 1, parts: 1, render: 1, renders: 3, line: 'Hi.', heard: long, wrong: false });

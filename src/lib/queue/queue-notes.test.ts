@@ -99,10 +99,12 @@ describe('queue notes (#317)', () => {
     assert.ok(statuses.some(status => status.includes(NOTE)));
   });
 
-  it('page and server: the same capped take gives the same note on its Gallery entry', async () => {
+  it('page and server: the same capped take gives the same note on its Gallery entry', async t => {
     globalThis.fetch = (async () => new Response(null, { status: 404 })) as typeof fetch;
     const { rememberQueueNotes } = await import('./queue-notes');
-    const { registerComfyGalleryJob } = await import('../gallery/comfyui-gallery-client');
+    const { cancelComfyGalleryJobPoll, registerComfyGalleryJob } = await import(
+      '../gallery/comfyui-gallery-client'
+    );
     const { applyServerRunTakes } = await import('../day/run-patches-client');
     const { loadComfyGallery } = await import('../gallery/comfyui-gallery');
     // The page: its queue answer left the notes (postComfyUiPrompt → rememberQueueNotes), and
@@ -115,6 +117,9 @@ describe('queue notes (#317)', () => {
       comfyUrl: 'http://127.0.0.1:8188',
     } as never);
     // A server run: the take patch the run emits, filed by the page (run-patches-client.ts).
+    // Filing it starts its status poll, which nothing answers here: left going, it kept this file
+    // open for 15 minutes.
+    t.after(() => cancelComfyGalleryJobPoll('server-take'));
     await applyServerRunTakes(
       [
         {

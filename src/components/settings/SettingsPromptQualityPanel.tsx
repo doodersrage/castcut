@@ -589,8 +589,8 @@ export default function SettingsPromptQualityPanel({
               Free VRAM after Best jobs
             </span>
             <span className="block text-xs text-[var(--text-muted)]">
-              Calls ComfyUI&apos;s unload/free-memory endpoint once a Best-quality gallery job
-              finishes, so the next job on that host starts with a clean slate.
+              Asks ComfyUI to unload its models once a Best-quality gallery job finishes and nothing
+              else is running or waiting there. With sign-in on, this works for administrators only.
             </span>
           </span>
         </label>
