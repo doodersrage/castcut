@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, describe, it, mock } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
 
 import { servicesAbsent } from '../server/absent-services-test-helper';
@@ -23,6 +23,13 @@ process.env.CASTCUT_INPUT_STORE_DIR = path.join(scratch, 'comfy-inputs');
 process.env.PROMPT_DATA_DIR = scratch;
 
 const COMFY = 'http://127.0.0.1:8188';
+// The picture check's model (87 MB, from Hugging Face) is answered here: a clean picture. The
+// server reads ComfyUI's pictures as files no one could be traced to, and their check runs on
+// after a test's fetch fake has gone.
+before(async () => {
+  const { setNudityClassifierForTests } = await import('../adult/nudity-classifier-server');
+  setNudityClassifierForTests({ scorer: async () => async () => 0 });
+});
 const WORKFLOW = JSON.stringify({
   '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: 'model.safetensors' } },
   '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{PROMPT}}', clip: ['1', 1] } },

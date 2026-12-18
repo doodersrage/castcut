@@ -24,6 +24,7 @@ import {
   readRunWatchState,
   requeuedJobOf,
 } from '@/lib/sqlite/run-watch-jobs';
+import { isConfiguredComfyUiAddress } from '@/lib/server/engine-addresses';
 import { readSceneRuns } from '@/lib/sqlite/scene-runs';
 import { getStudioDb } from '@/lib/sqlite/studio-db';
 import { comfyJobOwners } from '@/lib/sqlite/comfy-file-owners';
@@ -52,6 +53,7 @@ async function submitGraph(
     body: JSON.stringify(
       buildComfyPromptPostBody({ prompt: graph, clientId: 'castcut-run-watch' })
     ),
+    redirect: 'manual',
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) return null;
@@ -73,7 +75,8 @@ function jobOf(status: ComfyPromptStatus): WatchedJob | null {
 /**
  * A job ComfyUI lost (a restart, a cleared queue) queued again from the graph it was sent — once
  * per job (claimJobRequeue). Its new id is recorded, so watchedPromptStatus follows it: a take
- * waited for by its first id lands where it was waited for. The new id, or null.
+ * waited for by its first id lands where it was waited for. The new id, or null. A job sent to a
+ * ComfyUI this server isn't configured with now stays lost: it isn't sent there or anywhere else.
  */
 export async function requeueLostJob(
   promptId: string,
@@ -82,7 +85,9 @@ export async function requeueLostJob(
 ): Promise<string | null> {
   const now = deps.now?.() ?? Date.now();
   const graph = readSubmittedGraph(promptId);
-  if (!graph || !claimJobRequeue(promptId, now)) return null;
+  if (!graph) return null;
+  if (graph.comfyUrl && !isConfiguredComfyUiAddress(graph.comfyUrl)) return null;
+  if (!claimJobRequeue(promptId, now)) return null;
   const comfyUrl = graph.comfyUrl || getComfyUiBaseUrl();
   const next = await (deps.submit ?? submitGraph)(graph.graph, comfyUrl).catch(() => null);
   if (!next) {
