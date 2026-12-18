@@ -569,16 +569,15 @@ describe('MCP pictures: a withheld result holds the entry on every way out', () 
     assert.equal(found.status, 200);
     return ((await found.json()) as { items: { id: string }[] }).items.map(item => item.id).sort();
   };
-  /** An MCP client asks for it, its check withholds it, and the client asks again. */
+  /** An MCP client asks for it once, and its check withholds it; the client never asks again. */
   const withheldByAsk = async (who: Who, id: string) => {
     assert.equal((await ask(who, id)).status, 409);
     await answerChecks('flagged');
-    assert.equal((await ask(who, id)).status, 404);
     refresh();
   };
 
   for (const mode of MODES) {
-    it(`${mode}: the ZIP and the backup leave it out`, async () => {
+    it(`${mode}: the ZIP and the backup leave it out, with no second ask`, async () => {
       const who = as(mode);
       keep(who, 'z-1');
       assert.equal(await inZip(who, 'z-1'), true, 'carried before the ask');
@@ -586,6 +585,9 @@ describe('MCP pictures: a withheld result holds the entry on every way out', () 
       await withheldByAsk(who, 'z-1');
       assert.equal(await inZip(who, 'z-1'), false, 'the ZIP leaves it out');
       assert.equal(await backupHeld(who), 1, 'the backup leaves it out');
+      // Asked again: refused, and nothing changes.
+      assert.equal((await ask(who, 'z-1')).status, 404);
+      assert.equal(await inZip(who, 'z-1'), false);
     });
 
     it(`${mode}: a film using it is refused`, async () => {
@@ -654,16 +656,17 @@ describe('MCP pictures: a withheld result holds the entry on every way out', () 
       assert.deepEqual(await searched(who), ['u-ok']);
     });
 
-    it(`${mode}: the Gallery saving it again with no mark doesn't take the hold off; its own pass does`, async () => {
+    it(`${mode}: no Gallery save takes the hold off, whatever mark it carries`, async () => {
       const who = as(mode);
       keep(who, 'g-1');
       await withheldByAsk(who, 'g-1');
       keep(who, 'g-1');
       assert.equal(await inZip(who, 'g-1'), false, 'still held after a save with no mark');
       keep(who, 'g-1', { adultCheck: { state: 'passed', at: 2, inherited: true } });
-      assert.equal(await inZip(who, 'g-1'), false, 'an inherited pass is not its own');
+      assert.equal(await inZip(who, 'g-1'), false, 'still held after an inherited pass');
       keep(who, 'g-1', { adultCheck: { state: 'passed', at: 2 } });
-      assert.equal(await inZip(who, 'g-1'), true, 'its own pass takes the hold off');
+      assert.equal(await inZip(who, 'g-1'), false, 'still held after its own pass');
+      assert.equal(await backupHeld(who), 1);
     });
 
     it(`${mode}: a hold that can't be written leaves the picture refused, and is written on the next ask`, async () => {
@@ -673,25 +676,24 @@ describe('MCP pictures: a withheld result holds the entry on every way out', () 
       db.exec(`CREATE TRIGGER no_picture_check_hold BEFORE INSERT ON kv
         WHEN NEW.key = 'adult-held-register' AND NEW.json LIKE '%picture-check:%'
         BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`);
-      assert.equal((await ask(who, 'w-1')).status, 409);
-      await answerChecks('flagged');
+      const recorded = () => {
+        refresh();
+        return Object.keys(m.held.readAdultHeldRegister(who.userId).entries).some(id =>
+          id.startsWith('picture-check:')
+        );
+      };
       const errors = mock.method(console, 'error', () => {});
       try {
+        assert.equal((await ask(who, 'w-1')).status, 409);
+        await answerChecks('flagged');
+        assert.equal(recorded(), false, 'the hold was not written at the verdict');
         assert.equal((await ask(who, 'w-1')).status, 404);
-        assert.equal((await ask(who, 'w-1')).status, 404);
+        assert.equal(recorded(), false, 'nor on the next ask');
       } finally {
         errors.mock.restore();
       }
-      const recorded = () =>
-        Object.keys(m.held.readAdultHeldRegister(who.userId).entries).some(id =>
-          id.startsWith('picture-check:')
-        );
-      refresh();
-      assert.equal(recorded(), false, 'the hold was not written');
       db.exec('DROP TRIGGER no_picture_check_hold');
-      refresh();
       assert.equal((await ask(who, 'w-1')).status, 404);
-      refresh();
       assert.equal(recorded(), true, 'written on the next ask');
       assert.equal(await inZip(who, 'w-1'), false);
     });

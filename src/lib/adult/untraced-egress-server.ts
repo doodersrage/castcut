@@ -316,6 +316,16 @@ export async function keptPictureLeaving(input: {
       source: null,
       engineId: null,
       link: false,
+      // Its verdict, when it comes: a withheld one holds the entry then, asked again or not.
+      onVerdict: (verdict, file) => {
+        if (verdict !== 'withheld') return;
+        try {
+          holdPictureCheckedEntry(input.userId, input.entryId, file);
+        } catch (error) {
+          // Held again on the next ask; the file's own hold stands meanwhile.
+          console.error('[file-owner] a withheld picture could not be held:', error);
+        }
+      },
     });
     const state = checked?.state;
     if (state === 'clear') return verdict;
@@ -323,21 +333,32 @@ export async function keptPictureLeaving(input: {
     // Withheld: the entry is held as one the Gallery's check withheld — the ZIP, the backup,
     // films, review links, exports and what was made from it refuse it too. A hold that can't be
     // written throws: the picture stays refused here, and is held again on the next ask.
-    if (state === 'withheld' && checked) {
-      const owner = input.userId?.trim() && input.userId !== '_global' ? input.userId.trim() : '';
-      const row = readGalleryEntryById(owner, input.entryId);
-      recordAdultPictureCheckHold(
-        owner,
-        row ?? { id: input.entryId },
-        checked,
-        takesMadeFrom(readGalleryEntries(owner), input.entryId)
-      );
-    }
+    if (state === 'withheld' && checked)
+      holdPictureCheckedEntry(input.userId, input.entryId, checked);
     return 'adult';
   } catch (error) {
     console.error('[file-owner] a kept picture could not be checked before it left:', error);
     return 'adult';
   }
+}
+
+/**
+ * Hold a Gallery entry the server's picture check withheld (recordAdultPictureCheckHold), with the
+ * takes already made from it. Throws when it can't be written.
+ */
+function holdPictureCheckedEntry(
+  userId: string | null,
+  entryId: string,
+  checked: { file: { filename?: string; subfolder?: string; type?: string }; sha256: string }
+): void {
+  const owner = userId?.trim() && userId !== '_global' ? userId.trim() : '';
+  const row = readGalleryEntryById(owner, entryId);
+  recordAdultPictureCheckHold(
+    owner,
+    row ?? { id: entryId },
+    checked,
+    takesMadeFrom(readGalleryEntries(owner), entryId)
+  );
 }
 
 /** The takes made from an entry, theirs and so on (by their Gallery parent), loops ignored. */
