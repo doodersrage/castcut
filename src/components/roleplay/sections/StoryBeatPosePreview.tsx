@@ -1,6 +1,6 @@
 'use client';
 
-import { storyPoseForcePeople } from '@/lib/story/scene-people';
+import { storyCompanionRating, storyPoseForcePeople } from '@/lib/story/scene-people';
 import { composedPoseForScene } from '@/lib/pose/compose';
 import { useMemo } from 'react';
 import PosePreview, { type PosePicks } from '@/components/pose/PosePreview';
@@ -58,9 +58,13 @@ export default function StoryBeatPosePreview({
   // story's "leans against a brick wall" previewed as the two-person wall layout while the
   // still (and the scene card's figure) drew a lean.
   const roleplayCache = loadSettingsCache().tools.roleplay;
-  const adult = isRoleplayAdultContent(
-    resolveRoleplayToneAndContent(roleplayCache?.tone, roleplayCache?.content).content
-  );
+  const content = resolveRoleplayToneAndContent(
+    roleplayCache?.tone,
+    roleplayCache?.content
+  ).content;
+  const adult = isRoleplayAdultContent(content);
+  // Clean and PG-13: "him" or a group draws a second figure, as the queue does.
+  const companions = storyCompanionRating(content);
   // People → Solo on an adult story draws one figure, as the queue does.
   const soloStory = adult && roleplayCache?.intimateMix === 'solo';
   // Her picture behind the figure in the editor: the story's reference image.
@@ -105,6 +109,7 @@ export default function StoryBeatPosePreview({
           adult,
           solo: soloStory,
           playerPosed: Boolean(beat.poseLayout || beat.posePhoto),
+          companions,
         });
         return people ? { forcePeople: people } : {};
       })(),
@@ -112,6 +117,7 @@ export default function StoryBeatPosePreview({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the beat's pose fields only; the beat object changes on every reel save
   }, [
     adult,
+    companions,
     soloStory,
     model,
     beat.blurb,
@@ -130,6 +136,7 @@ export default function StoryBeatPosePreview({
     adult,
     solo: soloStory,
     playerPosed: false,
+    companions,
   });
   const picked = storyBeatHasPosePicks(beat);
   return (

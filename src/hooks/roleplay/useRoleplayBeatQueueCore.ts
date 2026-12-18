@@ -3,7 +3,7 @@
 import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit';
 import { withStoryPlaceLead } from '@/lib/story/place-lead';
 import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
-import { storyPoseForcePeople } from '@/lib/story/scene-people';
+import { storyCompanionRating, storyPoseForcePeople } from '@/lib/story/scene-people';
 
 import { composedPoseForScene } from '@/lib/pose/compose';
 import { queuedDayStillPrompt } from '@/lib/day/still-prompt';
@@ -270,6 +270,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
   const sharedRef = useLatestRef(shared);
   // Clean / PG-13 / Suggestive: "leans against a brick wall" must not become a wall-sex duo.
   const adult = isRoleplayAdultContent(content);
+  // Clean and PG-13 only: a forced companion, the group line and the two-people line.
+  const companions = storyCompanionRating(content);
   // Suggestive and the adult ratings: photo stills wait for the adult-appearance gate.
   const hasOutfitImage = Boolean(
     toolSettings.wardrobeId ||
@@ -757,6 +759,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
               adult,
               solo: toolSettings.intimateMix === 'solo',
               playerPosed: Boolean(beat.poseLayout || beat.posePhoto),
+              companions,
             })
           ),
         });
@@ -846,6 +849,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     },
     [
       adult,
+      companions,
       playAs,
       referenceImageFilename,
       referenceImageUrl,
@@ -894,13 +898,12 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       // Dress plate: she is dressed once, and this still starts from that plate.
       const dressPlate = queueStill ? await resolveDressPlateForBeat(beat) : null;
       const promptWithPose = [
-        // Two figures on a clothed story: who the second person is (2.1 drops a two-person map).
-        adult
-          ? ''
-          : storyTwoPeopleLine(promptSource, poseGuide?.prompt.headcount, {
-              seedKey: storyRef.current[0]?.id ?? 'story',
-              outfitFromImage1: Boolean(dressPlate && dressAsPlate),
-            }),
+        // Two figures, clean or PG-13: who the second person is (2.1 drops a two-person map).
+        storyTwoPeopleLine(promptSource, poseGuide?.prompt.headcount, {
+          rating: content,
+          seedKey: storyRef.current[0]?.id ?? 'story',
+          outfitFromImage1: Boolean(dressPlate && dressAsPlate),
+        }),
         poseGuide?.poseFirstLine ?? '',
         dressPlate && dressAsPlate ? DRESS_PLATE_OUTFIT_LINE : footwearPromptLine(footwear),
         withRoleplayPoseGuidePrompt(
@@ -908,7 +911,10 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           Boolean(poseGuide) || (!queueStill && playAs === 'photo'),
           shared.renderRealismMode,
           shared.model,
-          poseGuide?.prompt ?? { style: loadPoseGuideStylePreference(shared.model) },
+          {
+            ...(poseGuide?.prompt ?? { style: loadPoseGuideStylePreference(shared.model) }),
+            groupFaces: companions,
+          },
           adult
         ),
         poseGuide?.cueLine ?? '',
@@ -1084,6 +1090,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     [
       actions,
       adult,
+      companions,
       content,
       dressForRating,
       resolveNudeFaceForBeat,
@@ -1205,18 +1212,16 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         const retryFootwear =
           adult || beatOwnsFootwear(latest.blurb) ? '' : normalizeFootwear(toolSettings.footwear);
         const queuePrompt = [
-          adult
-            ? ''
-            : storyTwoPeopleLine(
-                promptSource,
-                // A words-only retry draws no guide: the last guide's figures still stand.
-                poseGuide?.prompt.headcount ??
-                  (wordsOnly ? lastExpect?.keypoints.length : undefined),
-                {
-                  seedKey: storyRef.current[0]?.id ?? 'story',
-                  outfitFromImage1: Boolean(dressPlate && dressAsPlate),
-                }
-              ),
+          storyTwoPeopleLine(
+            promptSource,
+            // A words-only retry draws no guide: the last guide's figures still stand.
+            poseGuide?.prompt.headcount ?? (wordsOnly ? lastExpect?.keypoints.length : undefined),
+            {
+              rating: content,
+              seedKey: storyRef.current[0]?.id ?? 'story',
+              outfitFromImage1: Boolean(dressPlate && dressAsPlate),
+            }
+          ),
           wordsOnlyLine || (poseGuide?.poseFirstLine ?? ''),
           dressPlate && dressAsPlate ? DRESS_PLATE_OUTFIT_LINE : footwearPromptLine(retryFootwear),
           withRoleplayPoseGuidePrompt(
@@ -1224,7 +1229,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
             Boolean(poseGuide),
             shared.renderRealismMode,
             shared.model,
-            poseGuide?.prompt,
+            { ...poseGuide?.prompt, groupFaces: companions },
             adult
           ),
           poseGuide?.cueLine ?? '',
@@ -1365,6 +1370,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     [
       actions,
       adult,
+      companions,
       content,
       playAs,
       dressForRating,

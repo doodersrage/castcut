@@ -35,7 +35,9 @@ describe('Story scene people', () => {
     ]) {
       assert.equal(storySceneNamesCompanion(text), true, text);
       const force = { text, solo: false, playerPosed: false };
-      assert.equal(storyPoseForcePeople({ ...force, adult: false }), 2, text);
+      assert.equal(storyPoseForcePeople({ ...force, adult: false, companions: true }), 2, text);
+      // Only clean and PG-13 force a figure from these words (two-people.test.ts).
+      assert.equal(storyPoseForcePeople({ ...force, adult: false }), undefined, text);
       // Adult stories and Day's planner keep the old count: no forced figure from these words.
       assert.equal(storyPoseForcePeople({ ...force, adult: true }), undefined, text);
       assert.equal(storySceneNamesSecondPerson(text), false, text);

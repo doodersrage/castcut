@@ -84,7 +84,8 @@ const ABSENT_PERSON_RE = new RegExp(
 );
 
 /**
- * "Him" while she leads (or the scene only names her: "Marlow turns to face him"): someone is there with her ("turns to face him", "hands him the map").
+ * "Him" while she leads (or the scene only names her: "Marlow turns to face him"): someone is
+ * there with her ("turns to face him", "hands him the map").
  * Live 2026-12-17: "turns her back to him" was planned and drawn as her alone.
  */
 const HIM_RE = /\bhim\b/i;
@@ -118,7 +119,16 @@ export function storySceneNamesSecondPerson(text: string | null | undefined): bo
 }
 
 /**
- * Story stills only (clothed ratings): "him" beside her, or a group ("three kids", "a crowd").
+ * The Story ratings that get the companion lines: a forced second figure for "him" or a group,
+ * the group's different-faces line and the "TWO PEOPLE in this photo" line. Clean and PG-13
+ * only; every other rating (unknown ones too) keeps the scene's own count and no such line.
+ */
+export function storyCompanionRating(content: string | null | undefined): boolean {
+  return content === 'clean' || content === 'pg13';
+}
+
+/**
+ * Story stills only (clean and PG-13, storyCompanionRating): "him" beside her, or a group ("three kids", "a crowd").
  * Not part of storySceneNamesSecondPerson, which Day's planner shares: there "her friends cheer
  * from the pier" stays her alone, as before.
  */
@@ -138,9 +148,11 @@ export function storyPoseForcePeople(input: {
   adult: boolean;
   solo: boolean;
   playerPosed: boolean;
+  /** The rating gets the companion lines (storyCompanionRating). Left out: it doesn't. */
+  companions?: boolean;
 }): 1 | 2 | undefined {
   if (input.playerPosed) return undefined;
   if (input.adult && input.solo) return 1;
   if (storySceneNamesSecondPerson(input.text)) return 2;
-  return !input.adult && storySceneNamesCompanion(input.text) ? 2 : undefined;
+  return input.companions === true && storySceneNamesCompanion(input.text) ? 2 : undefined;
 }

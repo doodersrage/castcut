@@ -9,6 +9,7 @@
  */
 import { pickCompanionLook } from '../day/clothed-lead';
 import { sceneNamesGroup } from '../pose/scene-group';
+import { storyCompanionRating } from './scene-people';
 
 /** A small seeded random, so one story keeps the same partner look from beat to beat. */
 function seededRandom(key: string): () => number {
@@ -48,7 +49,7 @@ function secondPersonIn(scene: string): SecondPerson {
 
 /**
  * The "TWO PEOPLE in this photo" line for a still with two posed figures and a lead who is "she"
- * — empty for one figure, three or more, a prompt that already says it, or a man lead (the line
+ * — empty on any rating but clean and PG-13 (storyCompanionRating), for one figure, three or more, a prompt that already says it, or a man lead (the line
  * is written for her). It leads the prompt: with it after the OUTFIT line the beat's own clothing
  * words won more often (the dress kept 4/8 vs 6/8 leading, 2026-12-17).
  */
@@ -56,12 +57,15 @@ export function storyTwoPeopleLine(
   prompt: string,
   headcount: number | undefined,
   options: {
+    /** The story's rating: only clean and PG-13 get the line. */
+    rating: string | null | undefined;
     /** Keeps the partner's look the same across one story's beats. */
     seedKey: string;
     /** Image 1 is the dressed plate: name it as her outfit. Else it may be the undressed Cast plate. */
     outfitFromImage1: boolean;
   }
 ): string {
+  if (!storyCompanionRating(options.rating)) return '';
   const trimmed = prompt.trim();
   if (headcount !== 2 || !trimmed || /\bTWO PEOPLE\b/.test(trimmed)) return '';
   // "Three kids crowd around her": the group's own different-faces line speaks for them.

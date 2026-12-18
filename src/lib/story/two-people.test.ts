@@ -3,9 +3,11 @@ import { describe, it } from 'node:test';
 
 import { finalizePromptRules } from '../prompt/finalize';
 import { fixPromptRules } from '../prompt/fix';
+import { withRoleplayPoseGuidePrompt } from './roleplay';
+import { storyCompanionRating, storyPoseForcePeople } from './scene-people';
 import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from './two-people';
 
-const options = { seedKey: 'beat-1', outfitFromImage1: true };
+const options = { rating: 'pg13', seedKey: 'beat-1', outfitFromImage1: true };
 
 describe('Story two-people line', () => {
   it('names the man she faces and keeps her outfit (live 2026-12-17)', () => {
@@ -20,7 +22,7 @@ describe('Story two-people line', () => {
     const text = 'She hands him the map.';
     assert.equal(storyTwoPeopleLine(text, 2, options), storyTwoPeopleLine(text, 2, options));
     assert.match(
-      storyTwoPeopleLine(text, 2, { seedKey: 'beat-1', outfitFromImage1: false }),
+      storyTwoPeopleLine(text, 2, { ...options, outfitFromImage1: false }),
       /^TWO PEOPLE in this photo: she and the man/
     );
   });
@@ -47,7 +49,7 @@ describe('Story two-people line', () => {
     const scene = 'Replace the scene with Marlow Finch turns to face him.';
     const queue = (source: string, outfitFromImage1: boolean) =>
       [
-        storyTwoPeopleLine(source, 2, { seedKey: 'story', outfitFromImage1 }),
+        storyTwoPeopleLine(source, 2, { rating: 'clean', seedKey: 'story', outfitFromImage1 }),
         'OUTFIT (mandatory): she wears the outfit in Image 1, unchanged, fully dressed.',
         source,
       ]
@@ -83,5 +85,82 @@ describe('Story two-people line', () => {
       assert.match(stored, /TWO PEOPLE/);
       assert.doesNotMatch(stripStoryTwoPeopleLine(stored), /TWO PEOPLE/);
     }
+  });
+});
+
+describe('Story companion lines: clean and PG-13 only', () => {
+  const RATINGS = ['clean', 'pg13', 'suggestive', 'sultry', 'explicit', 'raunchy'] as const;
+  const scenes = [
+    'She holds out her thermos to a kid in yellow.',
+    'She gestures to three kids in yellow vests by the mailbox.',
+    'She turns to face him.',
+    'She hands him the map.',
+  ];
+
+  it('only clean and PG-13 are companion ratings; unknown ratings are not', () => {
+    assert.deepEqual(
+      RATINGS.filter(rating => storyCompanionRating(rating)),
+      ['clean', 'pg13']
+    );
+    for (const rating of [undefined, null, '', 'PG13', 'teen']) {
+      assert.equal(storyCompanionRating(rating), false, String(rating));
+    }
+  });
+
+  it('a two-figure still gets the two-people line only on clean and PG-13', () => {
+    for (const rating of RATINGS) {
+      const line = storyTwoPeopleLine('She holds out her thermos to a kid in yellow.', 2, {
+        ...options,
+        rating,
+      });
+      if (storyCompanionRating(rating)) assert.match(line, /the child from the scene/, rating);
+      // Two figures can come from the scene's own count too: still no line, no child named.
+      else assert.equal(line, '', rating);
+      const him = storyTwoPeopleLine('She turns to face him.', 2, { ...options, rating });
+      assert.equal(him === '', !storyCompanionRating(rating), rating);
+    }
+    assert.equal(storyTwoPeopleLine('She turns to face him.', 2, { ...options, rating: undefined }), '');
+  });
+
+  it('"him" or a group forces a second figure only on clean and PG-13', () => {
+    for (const rating of RATINGS) {
+      for (const text of scenes.slice(1)) {
+        const forced = storyPoseForcePeople({
+          text,
+          adult: rating === 'sultry' || rating === 'explicit' || rating === 'raunchy',
+          solo: false,
+          playerPosed: false,
+          companions: storyCompanionRating(rating),
+        });
+        assert.equal(forced, storyCompanionRating(rating) ? 2 : undefined, `${rating}: ${text}`);
+      }
+    }
+    // A caller that doesn't say: no forced figure.
+    assert.equal(
+      storyPoseForcePeople({ text: 'She turns to face him.', adult: false, solo: false, playerPosed: false }),
+      undefined
+    );
+  });
+
+  it('the group different-faces line only when asked for (clean and PG-13)', () => {
+    const scene = 'She leans on a rusted mailbox as three kids in yellow vests press their palms toward it.';
+    const guide = { style: 'openpose' as const, headcount: 2, leadPosition: 'leftmost' };
+    for (const rating of RATINGS) {
+      const adult = rating === 'sultry' || rating === 'explicit' || rating === 'raunchy';
+      const prompt = withRoleplayPoseGuidePrompt(
+        scene,
+        true,
+        'realistic',
+        null,
+        { ...guide, groupFaces: storyCompanionRating(rating) },
+        adult
+      );
+      if (storyCompanionRating(rating)) assert.match(prompt, /never copies of one person/, rating);
+      else assert.doesNotMatch(prompt, /never copies of one person/, rating);
+    }
+    assert.doesNotMatch(
+      withRoleplayPoseGuidePrompt(scene, true, 'realistic', null, guide, false),
+      /never copies of one person/
+    );
   });
 });

@@ -934,6 +934,11 @@ export function withRoleplayPoseGuidePrompt(
     leadPosition?: string | null;
     /** OpenPose: camera angle the flat guide implies. */
     camera?: 'overhead' | 'side' | 'low' | null;
+    /**
+     * Clean and PG-13 only (storyCompanionRating): a scene naming a group gets the
+     * different-faces line. Left out: no such line.
+     */
+    groupFaces?: boolean;
   },
   /** Story rating is adult (Sultry / Explicit / Raunchy). Off: no sex rewrites or locks. */
   adult = true
@@ -945,7 +950,7 @@ export function withRoleplayPoseGuidePrompt(
     headcount: guide?.headcount,
     leadPosition: guide?.leadPosition,
     camera: guide?.camera,
-    groupFaces: !adult,
+    groupFaces: guide?.groupFaces === true,
   });
   if (!enabled || !withPose || !adult) {
     return withPose;
