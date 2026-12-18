@@ -9,6 +9,7 @@ import { isMobileStudioPath } from '@/lib/app/mobile-studio';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 import type { WorkspaceMode } from '@/lib/app/workspace-mode';
 import InventorySyncNotice from '@/components/InventorySyncNotice';
+import { StickyBottomBars } from '@/hooks/useStickyBottomBars';
 import ComfyPictureKeeper from '@/components/ComfyPictureKeeper';
 import ComfyNewInstallNotice from '@/components/ComfyNewInstallNotice';
 // Nearly every route renders ToolLayout. Loaded here it ships once in the shared chunk; when the
@@ -121,6 +122,7 @@ export default function AppShell({ children, kiosk }: { children: ReactNode; kio
           only pushed the page down 43 px. */}
       {!mobileStudio && !kioskOn ? <MobileStudioOfferBanner /> : null}
       <InventorySyncNotice />
+      <StickyBottomBars />
       <ComfyPictureKeeper />
       <ComfyNewInstallNotice />
       {kioskOn ? (

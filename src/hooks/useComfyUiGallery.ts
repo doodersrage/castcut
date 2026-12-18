@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, startTransition } from 'reac
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { pushAppToast } from '@/lib/app/toast';
 import { restoreGalleryTrashItem } from '@/lib/gallery/trash-restore';
+import { undoGalleryDeletes } from '@/lib/gallery/trash-undo';
 
 /** A delete from the Gallery went to the trash (M10 T2): say so, with Undo. */
 function undoToast(trashIds: string[]): void {
@@ -12,12 +13,18 @@ function undoToast(trashIds: string[]): void {
     text: `Deleted ${trashIds.length === 1 ? 'a render' : `${trashIds.length} renders`} — kept in Recently deleted for 14 days.`,
     action: {
       label: 'Undo',
+      // Some may already have left Recently deleted (it keeps 200): Undo says how many came back.
       onClick: () => {
-        for (const id of trashIds) void restoreGalleryTrashItem(id);
+        void undoGalleryDeletes(trashIds, {
+          restore: restoreGalleryTrashItem,
+          toast: pushAppToast,
+        });
       },
     },
   });
 }
+import { useGalleryUsageState } from '@/hooks/gallery/useGalleryUsage';
+import { galleryNotUsedEntries } from '@/lib/gallery/usage-client';
 import {
   clearComfyGallery,
   COMFYUI_GALLERY_UPDATED_EVENT,
@@ -247,7 +254,7 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
       .finally(() => setSimilarSearchLoading(false));
   }, [entries, filter.similarToEntryId, filter.similarMode]);
 
-  const filteredEntries = useMemo(() => {
+  const filteredBeforeUsage = useMemo(() => {
     const query = filter.query?.trim();
 
     if (query && filter.semanticSearch) {
@@ -289,6 +296,17 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
     }
     return base;
   }, [entries, filter, ownerFilter, embeddingRankIds, similarRankIds]);
+
+  // "Not used anywhere" (Gallery item 3): needs the server's answer. Until it's in — or when it
+  // can't be had — nothing is shown as unused (the filter's note says why).
+  const usageState = useGalleryUsageState(Boolean(filter.unusedOnly));
+  const filteredEntries = useMemo(
+    () =>
+      filter.unusedOnly
+        ? galleryNotUsedEntries(filteredBeforeUsage, usageState)
+        : filteredBeforeUsage,
+    [filter.unusedOnly, filteredBeforeUsage, usageState]
+  );
 
   const tools = useMemo(() => uniqueGalleryTools(entries), [entries]);
   const models = useMemo(() => uniqueGalleryModels(entries), [entries]);
@@ -419,6 +437,8 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
     storeReady,
     entries,
     filteredEntries,
+    /** "Where files are used" as last asked (the Not used anywhere filter's note). */
+    usageState,
     filter,
     setFilter,
     tools,

@@ -21,7 +21,13 @@ import { applyCastLookPlateFromSource } from '@/lib/look/outfit-plate';
 import { plateStanceKey } from '@/lib/plate/stance';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
 import { isSystemWorkflowSupportedModel } from '@/lib/workflow/system-workflow-runtime';
-import { readCachedComfyObjectInfoModels } from '@/lib/comfyui/object-info-cache';
+import {
+  fetchComfyObjectInfoModelsCached,
+  readAnyCachedComfyObjectInfoModels,
+  readCachedComfyObjectInfoModels,
+} from '@/lib/comfyui/object-info-cache';
+import type { ComfyUiModelLists } from '@/lib/comfyui/object-info';
+import type { ModelCheckpointMap } from '@/lib/model/checkpoint-map';
 import { installedComfyModels } from '@/lib/model/picker';
 import { COMFY_IMAGE_MODELS } from '@/lib/comfy-models/client';
 import type { SendComfyUiOptions } from '@/hooks/prompt-result/comfy-ui-types';
@@ -187,7 +193,7 @@ export function buildCastPlatePrepareNegative(
     .join(', ');
 }
 
-/** Edit 2511 first (tested live); else whatever the Outfit packshot edits use. */
+/** Qwen-Image 2.1 Turbo when installed, then Edit 2511; else whatever the Outfit packshot edits use. */
 const PREPARE_MODEL_CANDIDATES: ComfyImageModel[] = [
   'qwen-image-2.1-edit-turbo-8',
   'qwen-image-edit-2511-lightning-8',
@@ -220,11 +226,43 @@ export function resolveCastPlatePrepareModel(
   return resolveFittingGarmentPackshotModel(preferredModel);
 }
 
-function cachedInstalled(): ((modelId: string) => boolean) | null {
-  const inventory = readCachedComfyObjectInfoModels();
+/**
+ * Which engines ComfyUI has, from an inventory (a server run's, or the page's cached one), or null
+ * while it is unknown.
+ */
+export function installedModelCheckFrom(
+  inventory: ComfyUiModelLists | null | undefined,
+  checkpointMap?: ModelCheckpointMap
+): ((modelId: string) => boolean) | null {
   if (!inventory) return null;
-  const installed = installedComfyModels(COMFY_IMAGE_MODELS, inventory, undefined);
+  const installed = installedComfyModels(COMFY_IMAGE_MODELS, inventory, checkpointMap);
   return installed ? (modelId: string) => installed.has(modelId) : null;
+}
+
+/**
+ * The page's cached inventory. With no ComfyUI address saved in the browser (the server's own
+ * ComfyUI) the cache is kept under "default", which the address-keyed read never finds: every
+ * answer was "unknown" and Turbo was skipped (2026-12-14: reference sheets rendered on Edit 2511
+ * with Turbo picked and installed). The any-address read covers it.
+ */
+function cachedInstalled(): ((modelId: string) => boolean) | null {
+  return installedModelCheckFrom(
+    readCachedComfyObjectInfoModels() ?? readAnyCachedComfyObjectInfoModels()
+  );
+}
+
+/**
+ * {@link resolveCastPlatePrepareModel}, asking ComfyUI for its inventory first when none is cached
+ * (the cache lasts five minutes and a reload empties it). Unknown after that: as before, Edit 2511.
+ */
+export async function resolveCastPlatePrepareModelFetched(
+  preferredModel?: string
+): Promise<ComfyImageModel | undefined> {
+  let installed = cachedInstalled();
+  if (!installed) {
+    installed = installedModelCheckFrom(await fetchComfyObjectInfoModelsCached().catch(() => null));
+  }
+  return resolveCastPlatePrepareModel(preferredModel, installed);
 }
 
 /**
@@ -269,7 +307,7 @@ export async function snapshotPlate(
   });
   const filename = uploaded?.filename?.trim();
   if (!filename) {
-    throw new Error('Could not upload the look plate to ComfyUI.');
+    throw new Error('Could not upload the plate to ComfyUI.');
   }
   const imageUrl =
     collectIsolateSourceUrls({ filename, comfyUrl }).find(url =>
@@ -315,17 +353,17 @@ export async function prepareCastPlate(input: {
   if (!hasCastPlatePrepareStep(input.options)) {
     throw new Error('Pick at least one change.');
   }
-  input.onStatus?.('Preparing the look plate…');
+  input.onStatus?.('Preparing the plate…');
   let before: CastPlateSnapshot;
   try {
     before = await snapshotPlate(input.plate, input.model);
   } catch (err) {
     const detail =
       err instanceof Error && err.message !== 'fetch failed' ? ` (${err.message})` : '';
-    throw new Error(`Could not send the look plate to ComfyUI — is it running?${detail}`);
+    throw new Error(`Could not send the plate to ComfyUI — is it running?${detail}`);
   }
 
-  input.onStatus?.('Editing the look plate…');
+  input.onStatus?.('Editing the plate…');
   const { stand, whiteBackground } = input.options;
   const prompt = buildCastPlatePreparePrompt({
     options: input.options,
@@ -338,7 +376,7 @@ export async function prepareCastPlate(input: {
     inputImageFilename: before.filename,
     inputImageUrl: before.imageUrl,
     identityLock: false,
-    queueModel: resolveCastPlatePrepareModel(input.model),
+    queueModel: await resolveCastPlatePrepareModelFetched(input.model),
     queueTool: 'fitting',
     // "Edit Image 1: … Keep facial identity and camera framing." — strong's opener lets the
     // wardrobe change, which the keep-outfit edit must not.
@@ -367,7 +405,7 @@ export async function prepareCastPlate(input: {
   const similarity = await measurePrepareFaceMatch(before.imageUrl, resultUrl);
   const faceDrift = similarity !== null && similarity < STILL_MIN_FACE_MATCH;
 
-  input.onStatus?.('Saving the new look plate…');
+  input.onStatus?.('Saving the new plate…');
   const blob = await loadImageBlobFromUrls([resultUrl]);
   const file = new File([blob], `cast-plate-prepared-${Date.now()}.png`, {
     type: blob.type || 'image/png',

@@ -88,7 +88,7 @@ export default function PromptRecipesPanel() {
                     return;
                   }
                   setStatus(`Running ${recipe.name}…`);
-                  // In the page, where its steps work (#134): the server route refuses.
+                  // In the page (#134): its queue step uses the page's ComfyUI client; the server has no queue step.
                   void runPromptRecipeSteps(samplePrompt, recipe.steps, 'sdxl')
                     .then(result => {
                       setStatus(result.log.join(' · ') || 'Recipe finished.');

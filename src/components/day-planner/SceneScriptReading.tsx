@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from 'react';
 import ScriptBiblePanel from '@/components/day-planner/ScriptBiblePanel';
+import ScriptWardrobePanel from '@/components/day-planner/ScriptWardrobePanel';
 import { setScriptBiblePatch, setScriptReadNotesPatch } from '@/lib/day/scene-scripts';
 import ScriptReadPanel from '@/components/day-planner/ScriptReadPanel';
 import TableReadPanel from '@/components/day-planner/TableReadPanel';
@@ -321,6 +322,14 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
             }}
             casting={casting}
             {...(llmBody ? { onMakeCast: speakers => void makeCast(speakers) } : {})}
+          />
+          {/* What each person wears, story day by story day (Outfit brief item 2): read only. */}
+          <ScriptWardrobePanel
+            key={`wardrobe-${open.id}`}
+            script={open}
+            parsed={openParsed}
+            shots={scenes}
+            onOpenScene={openScene}
           />
           {prepareNote ? (
             <p className="type-caption" data-testid="script-prepare-note">

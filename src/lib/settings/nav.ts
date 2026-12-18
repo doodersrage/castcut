@@ -1,3 +1,4 @@
+import { UI_LABELS } from '../app/ui-labels';
 import {
   comfyUiSectionRequiresFullSettings,
   normalizeComfyUiSettingsSection,
@@ -6,10 +7,16 @@ import {
 import type { WorkspaceMode } from '../app/workspace-mode';
 
 export type SettingsTab =
-  'overview' | 'llm' | 'comfyui' | 'automation' | 'advanced' | 'data' | 'users';
+  'overview' | 'llm' | 'comfyui' | 'automation' | 'advanced' | 'data' | 'storage' | 'users';
 
 /** Settings tabs shown by default in Simple workspace. */
-export const SIMPLE_SETTINGS_TAB_IDS: SettingsTab[] = ['overview', 'comfyui', 'llm', 'data'];
+export const SIMPLE_SETTINGS_TAB_IDS: SettingsTab[] = [
+  'overview',
+  'comfyui',
+  'llm',
+  'data',
+  'storage',
+];
 
 export type SettingsTabDefinition = {
   id: SettingsTab;
@@ -20,7 +27,7 @@ export type SettingsTabDefinition = {
 export const SETTINGS_TABS: SettingsTabDefinition[] = [
   {
     id: 'overview',
-    label: 'Overview',
+    label: UI_LABELS.settingsOverviewTab,
     description: 'Is everything running, and the server’s settings.',
   },
   {
@@ -30,7 +37,7 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
   },
   {
     id: 'comfyui',
-    label: 'ComfyUI',
+    label: UI_LABELS.settingsComfyUiTab,
     description: 'Engine, connection, models and queue.',
   },
   {
@@ -47,6 +54,11 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
     id: 'data',
     label: 'Data',
     description: 'Backups, export and the gallery’s storage.',
+  },
+  {
+    id: 'storage',
+    label: 'Storage',
+    description: 'Where the disk went, by film, Cast member and kind of file; clear caches.',
   },
   {
     id: 'users',

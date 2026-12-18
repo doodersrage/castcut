@@ -15,7 +15,12 @@ import { resolveDayVacationFaceBreakPlate } from '@/lib/day/vacation-face-crop';
 import { NO_FACE_ON_PLATE_MESSAGE } from '@/lib/face/locate';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { planStillFaceFinish, runStillFaceFinish } from '@/lib/face/finish-client';
-import { faceFinishAwaitsChecks, type DayChecksGate } from '@/lib/day/finish-order';
+import {
+  FACE_FINISH_NO_ONE,
+  faceFinishAwaitsChecks,
+  faceFinishSkipsPlace,
+  type DayChecksGate,
+} from '@/lib/day/finish-order';
 import { waitForModelTurn } from '@/lib/comfyui/comfy-model-turn';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
@@ -119,6 +124,12 @@ export function useDayFaceFinish(
     if (!target || !targetStill?.imageUrl) return;
     const sourceKey = stillKey(targetStill);
     handledRef.current.add(sourceKey);
+    // The empty place: nobody's face to finish (as a server run skips it, and says so).
+    if (faceFinishSkipsPlace(target)) {
+      setStatus(`Face finish skipped on ${target.label} — ${FACE_FINISH_NO_ONE}.`);
+      setTick(value => value + 1);
+      return;
+    }
 
     // Headcount: the drawn guide's when there was one, else the Day's companion settings.
     const drawn = poseGuideExpectRef.current[target.id]?.keypoints.length;

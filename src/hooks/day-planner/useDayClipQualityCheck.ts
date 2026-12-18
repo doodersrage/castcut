@@ -63,6 +63,7 @@ export function useDayClipQualityCheck(ctx: DayPlannerToolOrchestrationCore) {
         let faceMatch: number | null = null;
         if (referenceUrl && lastFrame && !faceOffRef.current) {
           const uploaded = await uploadComfyInputImage({
+            tool: 'day',
             file: lastFrame,
             comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
           });

@@ -6,7 +6,7 @@
  * it longer, a clip's edges to trim it; click or drag on the ruler to scrub.
  */
 
-import { CREDITS_SHOT } from '@/lib/film/cut-preview';
+import { CREDITS_SHOT, plannedClipPiece } from '@/lib/film/cut-preview';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { CutPreviewLoaded } from '@/hooks/useCutPreview';
 import CutSoundLane, {
@@ -130,9 +130,14 @@ function ClipFilmstrip({
 }
 
 /** The ruler and shots, then a lane per sound track (CutSoundLane). */
-const TIMELINE_HEIGHT = CUT_LANES_TOP + CUT_LANES_HEIGHT + 2;
+/** The ruler and shots, then the lanes: one Sound lane (combined) or one per track. */
+const timelineHeight = (combined: boolean) =>
+  CUT_LANES_TOP + (combined ? CUT_LANE_HEIGHT : CUT_LANES_HEIGHT) + 2;
 
 export default function CutTimeline({
+  leading,
+  soundLanes = 'separate',
+  onSoundLanes,
   loaded,
   order,
   edits,
@@ -180,6 +185,14 @@ export default function CutTimeline({
   audible?: Partial<Record<CutTrack, boolean>>;
   /** Each sound lane's header (its name, mute and solo), at the start of the lane. */
   trackHeader?: (track: CutTrack) => ReactNode;
+  /**
+   * The section's own heading and view toggle, on the toolbar's row in place of the drag hint
+   * (which then sits under the lanes): one row above the filmstrip instead of two.
+   */
+  leading?: ReactNode;
+  /** One combined Sound lane, or the five lanes (Cut's view preference, kept on the device). */
+  soundLanes?: 'combined' | 'separate';
+  onSoundLanes?: (lanes: 'combined' | 'separate') => void;
   /** Review comments pinned to a moment (review-notes.ts): a mark on the ruler, click to jump. */
   markers?: Array<{
     id: string;
@@ -286,11 +299,14 @@ export default function CutTimeline({
     const item = index >= 0 ? items.find(entry => entry.shot === index) : undefined;
     const shot = index >= 0 ? loaded?.shots[index] : undefined;
     if (!item || !shot || (item.kind !== 'clip' && item.kind !== 'still')) return null;
+    // A clip's planned piece: the export's join plan cuts 2 frames off a sound-to-sound cut,
+    // and a trim must not save those into the clip's in / out (cut-preview.ts plannedClipPiece).
+    const planned = plannedClipPiece(item);
     return {
       key,
       kind: item.kind,
-      fromSec: item.fromSec,
-      durSec: item.durSec,
+      fromSec: planned.fromSec,
+      durSec: planned.durSec,
       ...(item.speed ? { speed: item.speed } : {}),
       clipSec: loaded?.clipSecs[index] ?? null,
       ...(shot.chainIn ? { chainIn: true } : {}),
@@ -486,18 +502,24 @@ export default function CutTimeline({
   const rulerStep = pps >= 60 ? 1 : pps >= 25 ? 2 : 5;
   const ticks: number[] = [];
   for (let t = 0; t <= total + 0.001; t += rulerStep) ticks.push(t);
+  const combinedSound = soundLanes === 'combined';
+  const TIMELINE_HEIGHT = timelineHeight(combinedSound);
+  const modeHint =
+    mode === 'slip'
+      ? 'Slip: drag a clip to play an earlier or later part of it — its length and place stay (Alt: no snapping)'
+      : mode === 'roll'
+        ? 'Roll: drag a cut — the shot before ends later as the next starts later; the film’s length stays (Alt: no snapping)'
+        : 'Click to jump · drag a shot to move it · drag its edge to hold or trim';
   const trackWidth = Math.max(width - 8, total * pps + 24);
 
   return (
     <div className="space-y-1" data-testid="cut-timeline">
-      <div className="flex items-center justify-between gap-2">
-        <span className="type-caption text-[var(--text-muted)]">
-          {mode === 'slip'
-            ? 'Slip: drag a clip to play an earlier or later part of it — its length and place stay (Alt: no snapping)'
-            : mode === 'roll'
-              ? 'Roll: drag a cut — the shot before ends later as the next starts later; the film’s length stays (Alt: no snapping)'
-              : 'Click to jump · drag a shot to move it · drag its edge to hold or trim'}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {leading ? (
+          <span className="flex min-w-0 items-center gap-3">{leading}</span>
+        ) : (
+          <span className="type-caption text-[var(--text-muted)]">{modeHint}</span>
+        )}
         <span className="flex items-center gap-1">
           <SegmentedControl
             aria-label="What dragging does"
@@ -541,15 +563,48 @@ export default function CutTimeline({
           >
             Picture
           </span>
-          {CUT_TRACKS.map((track, index) => (
+          {combinedSound ? (
             <div
-              key={track}
-              className="absolute inset-x-0 border-t border-[var(--border-subtle)] px-2"
-              style={{ top: CUT_LANES_TOP + index * CUT_LANE_HEIGHT, height: CUT_LANE_HEIGHT }}
+              className="absolute inset-x-0 flex items-center border-t border-[var(--border-subtle)] px-2"
+              style={{ top: CUT_LANES_TOP, height: CUT_LANE_HEIGHT }}
             >
-              {trackHeader?.(track)}
+              <Button
+                variant="quiet"
+                className="!min-h-0 !px-1 !py-0 type-caption"
+                aria-expanded={false}
+                aria-label="Sound: show the five lanes (clip sound, narration, music, ambience, effects)"
+                data-testid="cut-sound-lanes-toggle"
+                onClick={() => onSoundLanes?.('separate')}
+              >
+                ▸ Sound
+              </Button>
             </div>
-          ))}
+          ) : (
+            <>
+              {onSoundLanes ? (
+                <Button
+                  variant="quiet"
+                  className="!absolute left-1 !min-h-0 !px-1 !py-0 type-caption"
+                  style={{ top: CUT_LANES_TOP - 20, lineHeight: '18px' }}
+                  aria-expanded
+                  aria-label="Sound: show one combined lane"
+                  data-testid="cut-sound-lanes-toggle"
+                  onClick={() => onSoundLanes('combined')}
+                >
+                  ▾ Sound
+                </Button>
+              ) : null}
+              {CUT_TRACKS.map((track, index) => (
+                <div
+                  key={track}
+                  className="absolute inset-x-0 border-t border-[var(--border-subtle)] px-2"
+                  style={{ top: CUT_LANES_TOP + index * CUT_LANE_HEIGHT, height: CUT_LANE_HEIGHT }}
+                >
+                  {trackHeader?.(track)}
+                </div>
+              ))}
+            </>
+          )}
         </div>
         <div ref={scroller} className="relative min-w-0 flex-1 overflow-x-auto">
           <div
@@ -630,7 +685,7 @@ export default function CutTimeline({
                 return (
                   <div
                     key={`title-${index}`}
-                    className="absolute top-6 flex h-[5.5rem] items-center justify-center overflow-hidden rounded-[var(--radius-sm)] bg-black px-1 text-center text-3xs text-white/80"
+                    className="absolute top-6 flex h-16 items-center justify-center overflow-hidden rounded-[var(--radius-sm)] bg-black px-1 text-center text-3xs text-white/80"
                     style={{ left, width: blockWidth }}
                     title={item.shot === CREDITS_SHOT ? 'End credits' : 'Title card'}
                   >
@@ -741,7 +796,7 @@ export default function CutTimeline({
                     if (!add) onPick(key);
                   }}
                   aria-selected={selected?.includes(key) || undefined}
-                  className={`group absolute top-6 h-[5.5rem] cursor-pointer overflow-hidden rounded-[var(--radius-sm)] bg-black ${
+                  className={`group absolute top-6 h-16 cursor-pointer overflow-hidden rounded-[var(--radius-sm)] bg-black ${
                     selected?.includes(key) && (selected?.length ?? 0) > 1
                       ? 'ring-2 ring-[var(--tint-warning-text)]'
                       : active
@@ -846,13 +901,17 @@ export default function CutTimeline({
                             return;
                           }
                           if (refuseTrim(event, key, 'start')) return;
+                          const planned = plannedClipPiece(item);
                           startEdge(event, {
                             kind: 'trimStart',
                             key,
                             startX: event.clientX,
-                            base: item.fromSec,
-                            value: item.fromSec,
-                            max: item.fromSec + item.durSec * (item.speed ?? 1) - MIN_CLIP_TRIM_SEC,
+                            base: planned.fromSec,
+                            value: planned.fromSec,
+                            max:
+                              planned.fromSec +
+                              planned.durSec * (item.speed ?? 1) -
+                              MIN_CLIP_TRIM_SEC,
                             scale: item.speed ?? 1,
                           });
                         }}
@@ -875,13 +934,14 @@ export default function CutTimeline({
                             return;
                           }
                           if (refuseTrim(event, key, 'end')) return;
+                          const planned = plannedClipPiece(item);
                           startEdge(event, {
                             kind: 'trimEnd',
                             key,
                             startX: event.clientX,
-                            base: item.fromSec + item.durSec * (item.speed ?? 1),
-                            value: item.fromSec + item.durSec * (item.speed ?? 1),
-                            min: item.fromSec + MIN_CLIP_TRIM_SEC,
+                            base: planned.fromSec + planned.durSec * (item.speed ?? 1),
+                            value: planned.fromSec + planned.durSec * (item.speed ?? 1),
+                            min: planned.fromSec + MIN_CLIP_TRIM_SEC,
                             max: clipFull,
                             scale: item.speed ?? 1,
                           });
@@ -893,6 +953,7 @@ export default function CutTimeline({
               ];
             })}
             <CutSoundLane
+              combined={combinedSound}
               loaded={loaded}
               pps={pps}
               width={trackWidth}
@@ -925,6 +986,7 @@ export default function CutTimeline({
           </div>
         </div>
       </div>
+      {leading ? <p className="type-caption text-[var(--text-muted)]">{modeHint}</p> : null}
     </div>
   );
 }

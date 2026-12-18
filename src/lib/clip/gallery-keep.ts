@@ -13,6 +13,7 @@ import { loadComfyUiSettings } from '../comfyui/settings';
 import { persistGalleryOriginal } from '../gallery/media-client';
 import { adultSourceEntryForUrl, isGalleryEntryHidden } from '../gallery/adult-check';
 import { newEntryAdultMark } from '../gallery/picture-check';
+import { ownSavePromptId, type ClipToolKind, type StillToolKind } from '../gallery/own-saves';
 
 /**
  * Will the kept result be held when it is added (its still's pending or withheld mark, or the
@@ -65,7 +66,7 @@ const CLIP_KEEP_NAME = {
   moves: 'moves',
   dance: 'dance',
   'lip-sync': 'lipsync',
-} as const;
+} as const satisfies Record<ClipToolKind, string>;
 
 const CLIP_KEEP_TAG = {
   extend: '30s',
@@ -83,7 +84,7 @@ const CLIP_KEEP_TAG = {
 
 export async function keepClipInGallery(input: {
   url: string;
-  kind: keyof typeof CLIP_KEEP_NAME;
+  kind: ClipToolKind;
   prompt: string;
   /** The tool the new entry is filed under (Day, Story, or the source entry's own tool). */
   tool: string;
@@ -93,6 +94,8 @@ export async function keepClipInGallery(input: {
   sourceEntryId?: string;
   /** Checks the clip already carries (a longer clip's failed keyframe, M12 T3). */
   checks?: Omit<GalleryPlayChecks, 'at'>;
+  /** What it did that its maker should know (the entry's queueNotes: a fallback engine, #389). */
+  queueNotes?: string[];
   /** The address it was made from, when the source has no id here (its mark is inherited). */
   sourceUrl?: string;
   fetchImpl?: typeof fetch;
@@ -107,14 +110,17 @@ export async function keepClipInGallery(input: {
     const persisted = await persistGalleryOriginal(
       id,
       new File([blob], filename, { type: 'video/mp4' }),
-      { adultHold: keptCopyHeld(source, input.kind) }
+      {
+        adultHold: keptCopyHeld(source, input.kind),
+        madeFrom: { url: input.url, entryId: source?.id },
+      }
     );
     if (!persisted || persisted.skipped || !persisted.originalPath || !persisted.originalUrl) {
       return { url: input.url };
     }
     addComfyGalleryEntry({
       id,
-      promptId: `${input.kind}-${id}`,
+      promptId: ownSavePromptId(input.kind, id),
       prompt: input.prompt,
       tool: input.tool,
       derivedKind: input.kind,
@@ -131,14 +137,19 @@ export async function keepClipInGallery(input: {
       sourceImageUrl: persisted.originalUrl,
       userTags: [CLIP_KEEP_TAG[input.kind]],
       ...(input.checks ? { playChecks: { ...input.checks, at: Date.now() } } : {}),
+      ...(input.queueNotes?.length ? { queueNotes: [...input.queueNotes] } : {}),
     });
-    return { url: persisted.originalUrl, entryId: id, promptId: `${input.kind}-${id}` };
+    return { url: persisted.originalUrl, entryId: id, promptId: ownSavePromptId(input.kind, id) };
   } catch {
     return { url: input.url };
   }
 }
 
-const STILL_KEEP_NAME = { relight: 'relit', sketch: 'sketch', upscale: 'upscaled' } as const;
+const STILL_KEEP_NAME: Record<StillToolKind, string> = {
+  relight: 'relit',
+  sketch: 'sketch',
+  upscale: 'upscaled',
+};
 
 /**
  * A derived still (Relight) kept in the Gallery as a child of the still it came from — the same
@@ -146,7 +157,7 @@ const STILL_KEEP_NAME = { relight: 'relit', sketch: 'sketch', upscale: 'upscaled
  */
 export async function keepStillInGallery(input: {
   url: string;
-  kind: 'relight' | 'sketch' | 'upscale';
+  kind: StillToolKind;
   prompt: string;
   tool: 'day' | 'roleplay';
   sourcePromptId?: string;
@@ -163,14 +174,17 @@ export async function keepStillInGallery(input: {
     const persisted = await persistGalleryOriginal(
       id,
       new File([blob], filename, { type: blob.type || 'image/png' }),
-      { adultHold: keptCopyHeld(source, input.kind) }
+      {
+        adultHold: keptCopyHeld(source, input.kind),
+        madeFrom: { url: input.url, entryId: source?.id },
+      }
     );
     if (!persisted || persisted.skipped || !persisted.originalPath || !persisted.originalUrl) {
       return { url: input.url };
     }
     addComfyGalleryEntry({
       id,
-      promptId: `${input.kind}-${id}`,
+      promptId: ownSavePromptId(input.kind, id),
       prompt: input.prompt,
       tool: input.tool,
       derivedKind: input.kind,
@@ -187,7 +201,7 @@ export async function keepStillInGallery(input: {
       sourceImageUrl: persisted.originalUrl,
       userTags: [STILL_KEEP_NAME[input.kind]],
     });
-    return { url: persisted.originalUrl, entryId: id, promptId: `${input.kind}-${id}` };
+    return { url: persisted.originalUrl, entryId: id, promptId: ownSavePromptId(input.kind, id) };
   } catch {
     return { url: input.url };
   }

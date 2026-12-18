@@ -15,6 +15,7 @@ import { fetchFilmShotBytes } from './shot-fetch';
 import { extForShot, filmTempOsDir, resolveFfmpegBinary } from './server-encode';
 import { REC709_OUTPUT_ARGS, clipToRec709Filter, tagUntaggedH264Args } from './film-colour';
 import { readInputProbe } from './server-encode';
+import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
 
 export type ProjectExportShot = {
   url: string;
@@ -34,6 +35,9 @@ const run = (bin: string, args: string[], input?: Buffer) =>
         ? reject(new Error(String(stderr).slice(-400) || error.message))
         : resolve(String(stderr))
     );
+    endsWithPage(child);
+    // A child stopped mid-write (the page went away) closes its stdin: not an error to crash on.
+    child.stdin?.on('error', () => undefined);
     if (input) child.stdin?.end(input);
   });
 
@@ -118,6 +122,8 @@ export async function packCutProject(input: {
     // One file per source (a shot used twice points at the same file).
     const byUrl = new Map<string, { file: string; fileSec: number | null; audio: boolean }>();
     for (const [index, shot] of input.shots.entries()) {
+      // The page went away: no next shot for nobody (the folder goes in the catch below).
+      stopIfPageGone();
       let media = byUrl.get(shot.url);
       if (!media) {
         const fetched = await fetchFilmShotBytes({
@@ -125,6 +131,8 @@ export async function packCutProject(input: {
           entryId: shot.entryId,
           userId: input.userId,
           requestOrigin: input.requestOrigin,
+          // Leaving the app: one no one could be traced to waits for its picture check.
+          leaving: true,
         });
         let ext = extForShot(shot.kind, fetched.contentType, fetched.filenameHint || shot.url);
         const animated = shot.kind === 'clip' && (ext === 'webp' || ext === 'gif');
@@ -191,6 +199,8 @@ export async function packCutProject(input: {
         url: input.music.url,
         userId: input.userId,
         requestOrigin: input.requestOrigin,
+        // Leaving the app: one no one could be traced to waits for its picture check.
+        leaving: true,
       });
       const ext =
         (fetched.filenameHint || input.music.url).match(
@@ -239,6 +249,7 @@ export async function packCutProject(input: {
         '',
       ].join('\n')
     );
+    stopIfPageGone();
     const zipPath = path.join(/* turbopackIgnore: true */ dir, 'project.zip');
     await createZipFileFromDiskPaths(zipPath, entries);
     return { zipPath, cleanup };

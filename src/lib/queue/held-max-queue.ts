@@ -152,35 +152,44 @@ export function clearHeldMaxJobs(): void {
   writeJobs([]);
 }
 
+/** Idle only when both counts were read as zero: missing counts are a queue not checked (#294). */
 export function isComfyQueueIdle(health: {
   queuePending?: number;
   queueRunning?: number;
 }): boolean {
-  return (health.queuePending ?? 0) === 0 && (health.queueRunning ?? 0) === 0;
+  return health.queuePending === 0 && health.queueRunning === 0;
 }
 
-export async function fetchComfyQueueIdle(): Promise<boolean> {
+/**
+ * Whether ComfyUI's queue is empty, from the health check; null when it couldn't be checked (no
+ * answer in time, or no queue counts in it). Never an empty queue for a slow ComfyUI (#294).
+ */
+export async function fetchComfyQueueIdle(): Promise<boolean | null> {
   try {
     const response = await fetch('/api/health', {
       signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) {
-      return true;
+      return null;
     }
     const data = (await response.json()) as {
       comfyui?: { queuePending?: number; queueRunning?: number };
     };
-    return isComfyQueueIdle(data.comfyui ?? {});
+    const comfy = data.comfyui ?? {};
+    if (typeof comfy.queuePending !== 'number' || typeof comfy.queueRunning !== 'number') {
+      return null;
+    }
+    return isComfyQueueIdle(comfy);
   } catch {
-    return true;
+    return null;
   }
 }
 
-/** True when Max should be parked instead of queued. */
+/** True when Max should be parked instead of queued (also when the queue couldn't be checked). */
 export async function shouldHoldMaxUntilIdle(): Promise<boolean> {
   const { loadSettingsCache } = await import('../settings/cache');
   if (loadSettingsCache().shared.holdMaxUntilIdle !== true) {
     return false;
   }
-  return !(await fetchComfyQueueIdle());
+  return (await fetchComfyQueueIdle()) !== true;
 }

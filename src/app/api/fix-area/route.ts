@@ -1,5 +1,9 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { cancelFixAreaJobs, queueFixAreaInComfy, readFixAreaJob } from '@/lib/edit/fix-area-server';
+import { comfyJobFilterFor } from '@/lib/comfyui/file-access-server';
+import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
+import { isComfyGraphFileRefused } from '@/lib/comfyui/graph-file-access-server';
+import { claimLiveClientId } from '@/lib/comfyui/live-client-owner-server';
 
 export const runtime = 'nodejs';
 
@@ -8,6 +12,8 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const promptId = url.searchParams.get('promptId')?.trim();
   if (!promptId) return apiError('promptId is required.', 400);
+  // Its owner's (an administrator: any), as /api/comfyui/status answers it.
+  if (!comfyJobFilterFor(request)(promptId)) return apiError('Not found.', 404);
   try {
     return apiJson(
       await readFixAreaJob({
@@ -49,8 +55,10 @@ export async function POST(request: Request) {
   }
   const comfyUrl = body.comfyUrl?.trim() || undefined;
   if (Array.isArray(body.cancel)) {
+    // Only the caller's own jobs are cancelled (as /api/comfyui/cancel); others are left alone.
+    const mine = comfyJobFilterFor(request);
     await cancelFixAreaJobs({
-      promptIds: body.cancel.filter((id): id is string => typeof id === 'string'),
+      promptIds: body.cancel.filter((id): id is string => typeof id === 'string' && mine(id)),
       comfyUrl,
     });
     return apiJson({ cancelled: true });
@@ -60,6 +68,22 @@ export async function POST(request: Request) {
     return apiError('imageUrl and mask are required.', 400);
   }
   if (body.mask.length > 12_000_000) return apiError('The mask is too large.', 413);
+  const reader = comfyReaderOf(request);
+  // A live id is its first account's, as on /api/comfyui (live-client-owner-server.ts): another
+  // account's would send these jobs' previews to that account's stream; the server's own ids are
+  // no account's. With no id the fix uses the server's own (FIX_AREA_CLIENT_ID).
+  const clientId = typeof body.clientId === 'string' ? body.clientId.trim() : '';
+  if (clientId && !claimLiveClientId(clientId, reader)) {
+    return apiError('That live preview id belongs to another session.', 403);
+  }
+  // A still, graph or face picture this account may not have is not there (file-read-server.ts):
+  // nothing is read or queued from it.
+  const unreadable = await refuseUnreadableComfyUrls(
+    reader,
+    [imageUrl, body.graphUrl, typeof body.faceUrl === 'string' ? body.faceUrl : undefined],
+    { anyFilename: true }
+  );
+  if (unreadable) return unreadable;
   try {
     return apiJson(
       await queueFixAreaInComfy({
@@ -80,9 +104,12 @@ export async function POST(request: Request) {
         faceUrl:
           typeof body.faceUrl === 'string' && body.faceUrl.trim() ? body.faceUrl.trim() : undefined,
         feather: body.feather,
+        fileReader: reader,
       })
     );
   } catch (error) {
+    // A file its graph loads that this account may not open is not there (as on /api/comfyui).
+    if (isComfyGraphFileRefused(error)) return apiError('Not found.', 404);
     const message = error instanceof Error ? error.message : 'Fix an area failed.';
     const status = /not allowed|Invalid URL|allowlist/i.test(message) ? 400 : 502;
     return apiError(message, status);

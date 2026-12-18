@@ -7,6 +7,7 @@
 
 import type { ComfyNodeDef, ComfyNodeDefs } from '@/lib/comfyui/comfy-editor-graph';
 import { PRODUCT_OUTPUT_PREFIX } from '../app/brand';
+import { localDateStamp } from '../app/local-date';
 
 /** This app's folder in ComfyUI's Workflows (Castcut, or PromptStudio for the classic app). */
 export const APP_EDITOR_DIR = `workflows/${PRODUCT_OUTPUT_PREFIX}`;
@@ -31,7 +32,7 @@ function slugPart(value: string | undefined, fallback: string): string {
 
 /** `<tool>-<yyyy-mm-dd>-<id>.json` for a still's graph. */
 export function editorWorkflowFileName(input: { tool?: string; id?: string; date?: Date }): string {
-  const date = (input.date ?? new Date()).toISOString().slice(0, 10);
+  const date = localDateStamp(input.date);
   const id = slugPart(input.id, 'still').replace(/-/g, '').slice(0, 8) || 'still';
   return `${slugPart(input.tool, 'castcut')}-${date}-${id}.json`;
 }
@@ -63,9 +64,9 @@ export async function fetchComfyNodeDefs(
           signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
           redirect: 'manual',
         });
-        const payload = response.ok
-          ? ((await response.json()) as Record<string, ComfyNodeDef | undefined>)
-          : {};
+        // A failed answer is not "no such node" (#294): left out this time, never cached.
+        if (!response.ok) return;
+        const payload = (await response.json()) as Record<string, ComfyNodeDef | undefined>;
         const def = payload[classType] ?? null;
         defCache.set(key, { def, at: Date.now() });
         if (def) defs[classType] = def;

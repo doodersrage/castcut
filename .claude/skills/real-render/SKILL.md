@@ -35,5 +35,15 @@ SCENE_BASE=http://127.0.0.1:<port> SCENE_OUT=<dir> SCENE_CASTS=<dir with .castcu
   `EPISODE_SCRIPT_FILE=<a .fountain>`, `EPISODE_LEAD_NAME=<the Cast's name>` and `EPISODE_NEW_CAST=0`.
 - Preview, then its clips: `srvrun` with `SRV_TIER=preview SRV_REBOOT=0`, then `animprev`
   (Animate the previews at Draft; `ANIMPREV_ENGINE=h3` by default), then `animcut` (the script's
-  animatic in Cut: clips counted, played, the picture checked to move). The script exits 0 even when a
-  phase fails: check each phase's log for "✗ phase" before running the next.
+  animatic in Cut: clips counted, played, the picture checked to move). The script exits 1 when a phase
+  fails ("✗ phase" in its log) and stops there; a check a phase only notes (✗ without "phase") is
+  listed under PROBLEMS and still exits 0, so read the log before running the next.
+- **Release test film** (App-wide item 5): `testfilm`, on a fresh server and data folder per pass,
+  `TESTFILM_SIGNIN=off` then `on` (matching the server's `PROMPT_AUTH_ENABLED`; the on pass signs
+  in with `SCENE_PASSWORD`, else `PROMPT_ADMIN_PASSWORD`), `CASTCUT_TEST_SEED` set on the server
+  and here. Fixtures in `scripts/testfilm` (made-up Cast, fixed script, the shot list the rules
+  draft — `src/lib/film/test-film.test.ts` fails when the rules change it). Writes
+  `SCENE_OUT/testfilm.json` and the Cast with their plates to `SCENE_OUT/cast` (the next pass's
+  `TESTFILM_CASTS`). Each pass needs a new `SCENE_OUT`. `TESTFILM_STOP_AFTER=<step>` and
+  `TESTFILM_SKIP=voice` are for dry runs on stand-ins. Its first real run needs the owner's OK
+  (about an hour of GPU), and only on a ComfyUI idle for 10 minutes (the pass refuses a busy one).

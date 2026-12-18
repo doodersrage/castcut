@@ -1,6 +1,7 @@
 'use client';
 
-import { Button } from '@/components/ui/Button';
+import { MainButton, StepButton } from '@/components/ui/clickables';
+import { RENDER_OFFLINE_QUEUE } from '@/lib/day/short-action-reasons';
 import {
   dayFixUndoDepth,
   dayStillShownImage,
@@ -64,16 +65,16 @@ export function DayTwoTakesPick({
             </div>
             {ready ? (
               <>
-                <Button
+                <StepButton
                   size="sm"
-                  variant="secondary"
+
                   className="mt-1 w-full"
                   aria-label={`Keep ${slot.label} ${take.label.toLowerCase()}`}
-                  data-testid={`${testId}-keep-${take.keep}`}
+                  testId={`${testId}-keep-${take.keep}`}
                   onClick={() => onPick(take.keep)}
                 >
                   Keep this one
-                </Button>
+                </StepButton>
                 {take.likelier && take.note ? (
                   <figcaption
                     className="type-caption mt-1 text-[var(--text-muted)]"
@@ -107,6 +108,7 @@ export function DaySameSeedRedo({
   still,
   busy,
   blocked,
+  blockedReason,
   onRedo,
   onKeepOld,
   onKeepNew,
@@ -116,6 +118,8 @@ export function DaySameSeedRedo({
   still: DaySlotStill | undefined;
   busy: boolean;
   blocked: boolean;
+  /** Why it waits, when `blocked`. */
+  blockedReason?: string | null;
   onRedo: () => void;
   onKeepOld: () => void;
   onKeepNew: () => void;
@@ -168,14 +172,14 @@ export function DaySameSeedRedo({
           ))}
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
-          <Button
+          <StepButton
             size="sm"
-            variant="secondary"
-            data-testid="day-two-takes-swap"
+
+            testId="day-two-takes-swap"
             onClick={onKeepOld}
           >
             Use the other take
-          </Button>
+          </StepButton>
         </div>
       </div>
     );
@@ -212,13 +216,13 @@ export function DaySameSeedRedo({
           ))}
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
-          <Button size="sm" variant="primary" data-testid="day-fix-area-keep" onClick={onKeepNew}>
+          <MainButton size="sm" testId="day-fix-area-keep" onClick={onKeepNew}>
             Keep the fix
-          </Button>
-          <Button
+          </MainButton>
+          <StepButton
             size="sm"
-            variant="secondary"
-            data-testid="day-fix-area-undo"
+
+            testId="day-fix-area-undo"
             data-depth={dayFixUndoDepth(still)}
             title={
               dayFixUndoDepth(still) > 1
@@ -229,7 +233,7 @@ export function DaySameSeedRedo({
           >
             Undo the fix
             {dayFixUndoDepth(still) > 1 ? ` (${dayFixUndoDepth(still) - 1} more)` : ''}
-          </Button>
+          </StepButton>
         </div>
       </div>
     );
@@ -294,22 +298,22 @@ export function DaySameSeedRedo({
         </div>
         {waiting ? null : (
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button
+            <MainButton
               size="sm"
-              variant="primary"
-              data-testid="day-same-seed-keep-new"
+
+              testId="day-same-seed-keep-new"
               onClick={onKeepNew}
             >
               {pair ? 'Keep this take' : 'Keep the new take'}
-            </Button>
-            <Button
+            </MainButton>
+            <StepButton
               size="sm"
-              variant="secondary"
-              data-testid="day-same-seed-keep-old"
+
+              testId="day-same-seed-keep-old"
               onClick={onKeepOld}
             >
               {pair ? 'Use the other take' : 'Keep the old take'}
-            </Button>
+            </StepButton>
           </div>
         )}
       </div>
@@ -318,15 +322,16 @@ export function DaySameSeedRedo({
   if (state !== 'done' || !current) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button
+      <StepButton
+        busy={busy}
+        disabledReason={blocked ? (blockedReason ?? RENDER_OFFLINE_QUEUE) : null}
         size="sm"
-        variant="secondary"
-        disabled={busy || blocked}
-        data-testid="day-same-seed-redo"
+
+        testId="day-same-seed-redo"
         onClick={onRedo}
       >
         Redo · same seed
-      </Button>
+      </StepButton>
       <span className="type-caption text-[var(--text-muted)]">
         Change the beat or outfit first — the same seed means only your change moves.
       </span>

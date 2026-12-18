@@ -363,6 +363,7 @@ describe('every route that sends media out refuses, saying why', () => {
     const chunks: Uint8Array[] = [];
     for await (const chunk of mediaBackupTar({
       owner: '_global',
+      reader: { kind: 'local' },
       comfyUrl: 'http://127.0.0.1:1',
       comfyFiles: [okFile],
       fetchImpl: async () => new Response('never', { status: 200 }),

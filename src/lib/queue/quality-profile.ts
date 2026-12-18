@@ -22,6 +22,12 @@ export function isDistilledFewStepImageModel(model?: string | null): boolean {
 
 export type QueueQualityProfile = 'followSettings' | 'draft' | 'final' | 'max';
 
+/**
+ * The take note when the VRAM guard lowered Max to Final (vram-queue-guard.ts): on the page's
+ * takes (queue-single-post-prompt.ts) and on server runs (dress-plate-server.ts) alike.
+ */
+export const VRAM_DOWNGRADE_NOTE = 'Best → Good (VRAM)';
+
 export const DEFAULT_QUEUE_QUALITY_PROFILE: QueueQualityProfile = 'followSettings';
 
 export const QUEUE_QUALITY_PROFILE_OPTIONS: {
@@ -305,7 +311,7 @@ export function formatQueuePipelineStatusNotes(input: {
   const notes: string[] = [];
 
   if (input.vramDowngraded) {
-    notes.push('Best → Good (VRAM)');
+    notes.push(VRAM_DOWNGRADE_NOTE);
   } else if (profile === 'final' || profile === 'max' || profile === 'draft') {
     notes.push(formatQueueQualityProfileLabel(profile));
   }
@@ -777,16 +783,29 @@ export function latentDetailDenoiseForProfile(
   return isMax ? 0.28 : 0.2;
 }
 
-/** Tiled neural upscale on Max reduces VRAM spikes on large outputs (0 = no tiling). */
-export function neuralUpscaleTileSizeForProfile(profile: QueueQualityProfile | undefined): number {
+/** Max's neural upscale tile size when none is set (Settings: Upscale tile size). */
+export const DEFAULT_NEURAL_UPSCALE_TILE_SIZE = 512;
+
+/**
+ * Tiled neural upscale on Max reduces VRAM spikes on large outputs (0 = no tiling). `given` is the
+ * queue's own setting (its runtime, sent with the job): the graph is enriched on the server, where
+ * this browser’s settings aren’t readable (#496).
+ */
+export function neuralUpscaleTileSizeForProfile(
+  profile: QueueQualityProfile | undefined,
+  given?: number
+): number {
   if (normalizeQueueQualityProfile(profile) !== 'max') {
     return 0;
   }
-  const override = loadSettingsCache().shared.neuralUpscaleTileSize;
+  const override =
+    typeof given === 'number' && Number.isFinite(given)
+      ? given
+      : loadSettingsCache().shared.neuralUpscaleTileSize;
   if (typeof override === 'number' && override >= 0) {
     return override;
   }
-  return 512;
+  return DEFAULT_NEURAL_UPSCALE_TILE_SIZE;
 }
 
 export function profileUsesSharpenAfterUpscale(profile: QueueQualityProfile | undefined): boolean {

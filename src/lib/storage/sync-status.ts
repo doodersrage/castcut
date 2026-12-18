@@ -17,6 +17,17 @@ export type SyncStatus = {
   };
   /** A push is scheduled (changes not on the server yet). */
   pending?: boolean;
+  /**
+   * When this page's startup pull from the server failed: it pushes nothing until a pull succeeds
+   * (#402), so changes stay in this browser. Per page, like `pending`.
+   */
+  pullFailedAt?: number;
+  /**
+   * This page's start took the server's copy first and replaced changes this browser hadn't sent
+   * (#411): their names (held-edits.ts), or `unknown` when it couldn't tell which (no list of held
+   * edits) but something differed. Per page, like `pullFailedAt`.
+   */
+  replacedOnLoad?: { names: string[] } | { unknown: true };
 };
 
 const STORAGE_KEY = 'comfy-prompt-sync-status-v1';
@@ -30,8 +41,9 @@ function load(): SyncStatus {
     const raw = typeof window === 'undefined' ? null : window.localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? (JSON.parse(raw) as SyncStatus) : null;
     if (parsed && typeof parsed === 'object') {
-      // A push scheduled by a page that has since closed is not waiting any more.
-      status = { ...parsed, pending: false };
+      // A push scheduled by a page that has since closed is not waiting any more, and that
+      // page's failed pull is not this page's.
+      status = { ...parsed, pending: false, pullFailedAt: undefined, replacedOnLoad: undefined };
     }
   } catch {
     // Unreadable storage: start empty.
@@ -91,6 +103,18 @@ export function noteSyncPull(ok: boolean, now = Date.now()): void {
   update(current => ({ ...current, lastPullAt: now }));
 }
 
+/** This page's startup pull from the server: done, or failed (nothing is pushed then). */
+export function noteStartupPull(ok: boolean, now = Date.now()): void {
+  if (ok ? load().pullFailedAt === undefined : load().pullFailedAt !== undefined) return;
+  update(current => ({ ...current, pullFailedAt: ok ? undefined : now }));
+}
+
+/** What this page's start replaced (#411); null: nothing. */
+export function noteReplacedOnLoad(replaced: SyncStatus['replacedOnLoad'] | null): void {
+  if (!replaced && load().replacedOnLoad === undefined) return;
+  update(current => ({ ...current, replacedOnLoad: replaced ?? undefined }));
+}
+
 export function noteSyncPending(pending: boolean): void {
   if (Boolean(load().pending) === pending) return;
   update(current => ({ ...current, pending }));
@@ -138,6 +162,12 @@ export function describeSyncStatus(
   current: SyncStatus,
   now = Date.now()
 ): { text: string; tone: 'ok' | 'waiting' | 'error' | 'none' } {
+  if (current.pullFailedAt !== undefined) {
+    return {
+      tone: 'error',
+      text: `Couldn't load the server's copy ${ago(current.pullFailedAt, now)}, so nothing from this browser is sent to it yet. Changes stay in this browser. It tries again by itself, a little less often each time; reload the page to try now.`,
+    };
+  }
   if (current.failed?.unreadable?.length) {
     const what = [
       ...new Set(current.failed.unreadable.map(name => NAMESPACE_LABELS[name] ?? name)),
@@ -156,6 +186,27 @@ export function describeSyncStatus(
       text: `Couldn't reach the server ${ago(current.failed.at, now)} (${what.join(', ')}) — retrying every minute. Changes stay in this browser until then.`,
     };
   }
+  const plain = describeQuietSyncStatus(current, now);
+  const replaced = replacedOnLoadLine(current.replacedOnLoad);
+  return replaced
+    ? { tone: 'waiting', text: plain.tone === 'none' ? replaced : `${replaced} ${plain.text}` }
+    : plain;
+}
+
+function replacedOnLoadLine(replaced: SyncStatus['replacedOnLoad']): string | null {
+  if (!replaced) return null;
+  if ('unknown' in replaced) {
+    return "On loading, this browser took the server's copy of its settings and libraries. Changes an earlier page here hadn't sent may have been replaced.";
+  }
+  const count = replaced.names.length;
+  if (count === 0) return null;
+  return `On loading, the server's copy replaced ${count} ${count === 1 ? 'change' : 'changes'} this browser hadn't sent: ${replaced.names.join(', ')}.`;
+}
+
+function describeQuietSyncStatus(
+  current: SyncStatus,
+  now: number
+): { text: string; tone: 'ok' | 'waiting' | 'error' | 'none' } {
   const last = Math.max(current.lastPushAt ?? 0, current.lastPullAt ?? 0);
   if (current.pending) {
     return {

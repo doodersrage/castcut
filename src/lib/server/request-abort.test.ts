@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { after, afterEach, before, describe, it, mock } from 'node:test';
 import { POST as generatePost } from '@/app/api/generate/route';
 import { POST as hookGeneratePost } from '@/app/api/hooks/generate/route';
+import { POST as embeddingsPost } from '@/app/api/search/embeddings/route';
 import { decideAdultGate } from '@/lib/adult/adult-appearance-gate';
 import { chatCompletion, visionCompletion } from '@/lib/llm/client';
 import {
@@ -32,7 +33,7 @@ const RELEASE_WAIT_MS = 15_000;
 const PNG_1PX =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-type Call = { opened: number; closedByCaller?: number; answered?: number };
+type Call = { path: string; opened: number; closedByCaller?: number; answered?: number };
 
 function startStandIn() {
   const calls: Call[] = [];
@@ -43,21 +44,29 @@ function startStandIn() {
       res.end(JSON.stringify({ data: [{ id: 'standin' }] }));
       return;
     }
-    if (!req.url?.includes('/chat/completions')) {
+    // Ollama's embeddings route (the base URL without /v1), for /api/search/embeddings.
+    const embeddings = req.url === '/api/embeddings';
+    if (!req.url?.includes('/chat/completions') && !embeddings) {
       res.statusCode = 404;
       res.end('{}');
       return;
     }
     req.resume();
-    const call: Call = { opened: Date.now() };
+    const call: Call = { path: req.url ?? '', opened: Date.now() };
     calls.push(call);
     const answer = () => {
       call.answered = Date.now();
       res.setHeader('content-type', 'application/json');
       res.end(
-        JSON.stringify({
-          choices: [{ message: { role: 'assistant', content: 'a woman in a sunlit kitchen' } }],
-        })
+        JSON.stringify(
+          embeddings
+            ? { embedding: [0.1, 0.2, 0.3] }
+            : {
+                choices: [
+                  { message: { role: 'assistant', content: 'a woman in a sunlit kitchen' } },
+                ],
+              }
+        )
       );
     };
     if (!hold) return answer();
@@ -244,6 +253,48 @@ describe('abandoned requests release the LLM (issue #142)', () => {
     assert.notEqual(decision.verdict, 'pass');
   });
 
+  // The routes #142's audit found still holding the LLM after their page went (2026-12-13).
+  const LATER_ROUTES: { route: string; body: Record<string, unknown> }[] = [
+    { route: 'format', body: { input: 'a woman in a kitchen', smartFormat: true } },
+    {
+      route: 'script-episode',
+      body: { step: 'outline', premise: 'Two friends open a bakery.', lead: 'Lead', minutes: 5 },
+    },
+    { route: 'pet', body: { input: 'a dog in a garden', llmEnabled: true } },
+    { route: 'background', body: { input: 'a quiet harbour', llmEnabled: true } },
+  ];
+  for (const { route, body } of LATER_ROUTES) {
+    it(`an abandoned /api/${route} call frees its LLM slot, answers 499 and logs nothing`, async () => {
+      const warnings = mock.method(console, 'warn', () => undefined);
+      const errors = mock.method(console, 'error', () => undefined);
+      const { POST } = (await import(`@/app/api/${route}/route`)) as {
+        POST: (request: Request) => Promise<Response>;
+      };
+      const page = new AbortController();
+      const reply = POST(
+        new Request(`http://castcut.test/api/${route}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: page.signal,
+        })
+      );
+      await until(() => standIn.calls.length === 1);
+      assert.equal(getLlmInflightCount(), 1, 'the slot is held while the LLM works');
+      page.abort();
+      // Before the fix the route held its slot for the stand-in's whole hold (60 s).
+      await until(() => getLlmInflightCount() === 0, RELEASE_WAIT_MS);
+      const response = await reply;
+      assert.equal(response.status, 499);
+      assert.equal(await response.text(), '');
+      await until(() => standIn.calls[0]!.closedByCaller !== undefined, RELEASE_WAIT_MS);
+      assert.equal(standIn.calls.length, 1, 'no second LLM call (no retry, no next attempt)');
+      assert.equal(standIn.calls[0]!.answered, undefined);
+      assert.equal(warnings.mock.callCount(), 0, 'nothing logged as a warning');
+      assert.equal(errors.mock.callCount(), 0, 'nothing logged as an error');
+    });
+  }
+
   it('a vision call inside a wrapped route stops with the page too', async () => {
     const page = new AbortController();
     const handler = stopsWithPage(async (_request: Request) => {
@@ -261,6 +312,39 @@ describe('abandoned requests release the LLM (issue #142)', () => {
     assert.equal((await reply).status, 499);
     await until(() => standIn.calls[0]!.closedByCaller !== undefined, RELEASE_WAIT_MS);
     assert.equal(getLlmInflightCount(), 0);
+  });
+
+  it('an abandoned /api/search/embeddings call stops its Ollama call before its own 15 s limit', async () => {
+    const errors = mock.method(console, 'error', () => undefined);
+    const warnings = mock.method(console, 'warn', () => undefined);
+    const page = new AbortController();
+    const reply = embeddingsPost(
+      new Request('http://castcut.test/api/search/embeddings', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        // Text no earlier test embedded: embedText caches what it has embedded.
+        body: JSON.stringify({
+          query: 'abandoned embeddings query',
+          items: [
+            { id: 'a', text: 'abandoned embeddings item one' },
+            { id: 'b', text: 'abandoned embeddings item two' },
+          ],
+        }),
+        signal: page.signal,
+      })
+    );
+    await until(() => standIn.calls.length === 1);
+    assert.equal(standIn.calls[0]!.path, '/api/embeddings');
+    page.abort();
+    assert.equal((await reply).status, 499);
+    // Before the fix the call ran to its own 15 s limit, then the route carried on to embed each
+    // item; this wait is well under that limit, so only the page's abort can close the call.
+    await until(() => standIn.calls[0]!.closedByCaller !== undefined, 5_000);
+    assert.equal(standIn.calls[0]!.answered, undefined);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(standIn.calls.length, 1, 'no call for the items after the abort');
+    assert.equal(errors.mock.callCount(), 0, 'nothing logged as an error');
+    assert.equal(warnings.mock.callCount(), 0, 'nothing logged as a warning');
   });
 
   it('work started outside the page (a background job) is not stopped when the page goes', async () => {
@@ -342,6 +426,15 @@ const INLINE_LLM_ROUTES = [
   'nsfw-generate',
   'hooks/generate',
   'compose/transfer-scan',
+  // Found by the 2026-12-13 audit of routes still without the page's signal.
+  'format',
+  'pet',
+  'background',
+  'batch',
+  'aesthetic/score',
+  'script-episode',
+  // An Ollama embeddings call (no LLM slot) with its own 15 s limit, joined to the page's signal.
+  'search/embeddings',
 ];
 
 describe('the inline LLM routes are wrapped (issue #142)', () => {

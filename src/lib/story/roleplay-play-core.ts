@@ -13,6 +13,8 @@ import {
   type RoleplayScene,
   type RoleplayStoryBeat,
   type RoleplayTone,
+  roleplayStoryFactsFor,
+  type RoleplayStoryFacts,
 } from './roleplay';
 import type { SharedToolSettings } from '../settings/cache';
 import type { EnrichedToolGenerateResult } from '../specialized/types';
@@ -139,6 +141,8 @@ export function buildRoleplayRequestBody(input: {
   intimateMix?: import('../day/planner').DayIntimateMix | string | null;
   /** The active Cast lead (its Sex trait and descriptor decide he / she over the bible's look). */
   lead?: RoleplayLeadCast | null;
+  /** The story's facts section; sent only while it was written through the story's last scene. */
+  storyFacts?: RoleplayStoryFacts;
 }): Record<string, unknown> {
   const nameLock = resolveRoleplayLockedCharacterName(input.characterName);
   const writingBio = input.action === 'bio';
@@ -167,6 +171,10 @@ export function buildRoleplayRequestBody(input: {
     bio: writingBio ? undefined : input.bio,
     story: writingBio ? [] : input.story,
     rejectedScenes: input.action === 'scenes' ? input.rejectedScenes : undefined,
+    storyFacts:
+      input.action === 'scenes'
+        ? roleplayStoryFactsFor(input.storyFacts, input.story) || undefined
+        : undefined,
     situation: input.situation,
     ...avoidedTokensRequestBody(),
     ...sharedLlmRequestBody(input.shared),

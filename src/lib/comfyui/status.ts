@@ -7,6 +7,7 @@ import { extractComfyExecutionTiming } from './render-duration';
 import { renderStagesOf, type ComfyJobTimings, type RenderStages } from './stage-timing';
 import { interpretComfyJobDetail, parseComfyJobList } from './jobs';
 import { noteComfyJobOutputs } from './file-owner-server';
+import { COMFY_RUN_READ_MS } from './read-limits';
 
 export type ComfyPromptStatus = {
   promptId: string;
@@ -101,7 +102,7 @@ async function resolveQueueContext(
   }
   try {
     const response = await fetch(`${comfyUrl}/queue`, {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
     });
     if (!response.ok) {
       return null;
@@ -162,7 +163,9 @@ export const COMFY_PROMPT_LOST_MESSAGE =
 /** Ids ComfyUI is running or holding, or null when the queue can't be read. */
 async function fetchQueuedPromptIds(comfyUrl: string): Promise<Set<string> | null> {
   try {
-    const response = await fetch(`${comfyUrl}/queue`, { signal: AbortSignal.timeout(5000) });
+    const response = await fetch(`${comfyUrl}/queue`, {
+      signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
+    });
     if (!response.ok) return null;
     const payload = (await response.json()) as ComfyQueueResponse;
     return new Set(

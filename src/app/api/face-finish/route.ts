@@ -1,6 +1,9 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { resolveRequestUser } from '@/lib/auth/access';
+import { isAuthEnabled } from '@/lib/auth/store';
 import { parseLeadFaceProbe } from '@/lib/face/finish';
 import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
+import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
@@ -35,6 +38,11 @@ async function handlePost(request: Request) {
   }
   const imageUrl = body.imageUrl?.trim();
   const faceUrl = body.faceUrl?.trim();
+  // A picture this account may not have is not there (file-read-server.ts): nothing is run.
+  const unreadable = await refuseUnreadableComfyUrls(comfyReaderOf(request), [imageUrl, faceUrl], {
+    anyFilename: true,
+  });
+  if (unreadable) return unreadable;
   if (body.plan === true && imageUrl) {
     try {
       return apiJson(
@@ -56,6 +64,7 @@ async function handlePost(request: Request) {
   try {
     return apiJson(
       await runFaceFinishInComfy({
+        userId: isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null,
         imageUrl,
         faceUrl,
         comfyUrl: body.comfyUrl,

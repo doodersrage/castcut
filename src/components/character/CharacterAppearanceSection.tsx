@@ -40,6 +40,7 @@ import {
   castHasPicture,
   castIdentityTraitsLocked,
   getCharacter,
+  clearCharacterDescription,
   saveCharacterTraits,
   setCastPlateTraits,
   type CharacterRecord,
@@ -113,6 +114,32 @@ export default function CharacterAppearanceSection({
     !character.traits &&
     Boolean(character.descriptor?.trim()) &&
     character.descriptor?.trim() === character.bio?.look?.trim();
+
+  // A description no trait made (none are set): Short, Look and Outfit read it — e.g. a copy of
+  // an old Story bible's look. With a picture it can be cleared (the picture shows the person);
+  // without one, Save appearance replaces it with the traits (unset ones picked once at random).
+  const loneDescription = !character.traits && Boolean(character.descriptor?.trim());
+  const clearable = loneDescription && hasPicture;
+  const clearDescription = async () => {
+    if (
+      !(await confirmAction({
+        title: 'Clear this description?',
+        body: 'Short, Look and Outfit stop using it. Set traits above, or leave them unset to let the picture decide. The Character bible stays.',
+        confirmLabel: 'Clear description',
+        tone: 'danger',
+      }))
+    ) {
+      return;
+    }
+    setError(null);
+    const next = clearCharacterDescription(character.id);
+    if (!next || next.descriptor?.trim()) {
+      setError('Could not clear the description — try again.');
+      return;
+    }
+    onUpdated?.(next);
+    setStatus('Description cleared.');
+  };
 
   const save = () => {
     setError(null);
@@ -336,12 +363,29 @@ export default function CharacterAppearanceSection({
           ? `Description: ${character.descriptor.trim()}`
           : 'No description — the picture alone shows this person.'}
       </p>
+      {clearable ? (
+        <div className="mt-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            data-testid="cast-appearance-clear-description"
+            onClick={() => void clearDescription()}
+          >
+            Clear description
+          </Button>
+        </div>
+      ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button
           type="button"
           size="sm"
-          variant={changed || madeUp || fromBible ? 'primary' : 'secondary'}
-          disabled={!changed && !madeUp && !fromBible}
+          variant={
+            changed || madeUp || fromBible || (loneDescription && !hasPicture)
+              ? 'primary'
+              : 'secondary'
+          }
+          disabled={!changed && !madeUp && !fromBible && !(loneDescription && !hasPicture)}
           data-testid="cast-appearance-save"
           onClick={save}
         >

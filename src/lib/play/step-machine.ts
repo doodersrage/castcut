@@ -112,7 +112,7 @@ export const PLAY_CAMPAIGN_STEPS: PlayCampaignStep[] = [
   {
     id: 'roleplay',
     label: 'Story',
-    description: 'Optional — story beats after your first Short is cut.',
+    description: 'Optional — Story scenes after your first Short is cut.',
     optional: true,
     href: ({ characterId, pack }) =>
       pack ? lookPackRoleplayHref(pack) : `/story?character=${encodeURIComponent(characterId)}`,
@@ -140,7 +140,7 @@ export const PLAY_DAY_PHASES: Array<{
   },
   {
     id: 'cut',
-    label: 'Cut film',
+    label: 'Cut',
     description: 'Assemble the Short.',
   },
   {
@@ -167,7 +167,7 @@ export const PLAY_STORY_PHASES: Array<{
   },
   {
     id: 'cut',
-    label: 'Cut film',
+    label: 'Cut',
     description: 'Assemble the Story reel.',
   },
 ];
@@ -182,11 +182,13 @@ const STEP_INDEX: Record<PlayCampaignStepId, number> = {
 
 const FUNNEL_STEP_LABELS: Record<PlayFunnelStepId, string> = {
   character: 'Cast',
-  moodboard: 'Look',
+  // The retired Look step resumes at Short (retired-look.ts), so a stall there reads as Short.
+  moodboard: 'Short',
   fitting: 'Outfit',
   day: 'Short',
   roleplay: 'Story',
-  cut: 'Cut film',
+  // The step is named as its page and dock tab; "Cut film" is only Cut's encode button.
+  cut: 'Cut',
 };
 
 export type PlayFunnelLike = {
@@ -221,6 +223,57 @@ export type PlayArtifacts = {
   slotCount?: number;
   /** The Cast picked now — with no saved film for them, their film starts at Day (journey). */
   activeCharacterId?: string | null;
+  /**
+   * The film's script and its run (film-script.ts `filmScriptOf`): set, the steps are the
+   * script's (Cast, Outfit, Script, Run, Cut); unset or null, the Short's (Film item 3).
+   */
+  filmScript?: PlayFilmScript | null;
+  /** The scripts or the run could not be read: the row is the Short's, and says so. */
+  filmScriptUnread?: boolean;
+};
+
+/** A run's state as scene-run.ts names it (kept here so this file needs no Scene imports). */
+export type PlayFilmRunState = 'prepared' | 'running' | 'paused' | 'handed' | 'done' | 'cancelled';
+
+/** The film's script's run, as scene-run.ts `scriptRunProgress` reads it. */
+export type PlayFilmScriptRun = {
+  state: PlayFilmRunState;
+  /** Shots it has done of those in it. */
+  done: number;
+  of: number;
+  /** Takes flagged to check. */
+  flagged: number;
+  failed: number;
+  /** The server renders it (the page can be closed). */
+  onServer: boolean;
+};
+
+/**
+ * What the film's script has made so far (film-script.ts builds it from the stored script, its
+ * Scenes and the run): the steps row's states and each card's "made" line read it.
+ */
+export type PlayFilmScript = {
+  scriptId: string;
+  /** The Cast the script is for. */
+  castId: string;
+  name: string;
+  /** Scenes written (script/parse.ts). */
+  scenes: number;
+  /** Shots planned on Script. */
+  shotsPlanned: number;
+  /** Planned shots made into Shots (their Scene exists). */
+  shotsMade: number;
+  /** Planned shots whose Shot has a kept take. */
+  shotsKept: number;
+  /** This script's run, or null when the install's run is not this script's (or there is none). */
+  run: PlayFilmScriptRun | null;
+  /** The install's one run, going on another script or Cast: its label (null: none going). */
+  otherRun: { label: string; state: PlayFilmRunState } | null;
+  /**
+   * Who's who: the lead and each speaking part's Cast member (ids, lead first), how many of them
+   * keep an outfit on their active look, and the parts with no Cast member.
+   */
+  people: { ids: string[]; total: number; dressed: number; notInCast: number };
 };
 
 export type DerivedPlayProgress = {
@@ -729,8 +782,8 @@ function dayPhaseAction(input: {
     return {
       label:
         input.completedStills >= slotCount
-          ? `Cut film · ${slotCount} of ${slotCount}`
-          : `Cut film · ${input.completedStills} stills`,
+          ? `Open Cut · ${slotCount} of ${slotCount}`
+          : `Open Cut · ${input.completedStills} stills`,
       href,
       reason:
         input.completedClips > 0
@@ -803,7 +856,7 @@ export function resolvePlayStall(artifacts: PlayArtifacts = {}): PlayFunnelStall
     moodboard: 'Plan the moments in Short and queue stills before Cut film.',
     fitting: 'Queue try-ons in Outfit and Keep a plate before Short.',
     day: 'Plan the moments in Short and queue stills before Cut film.',
-    roleplay: 'Optional — cut in Short instead, or run a Story beat then Cut film.',
+    roleplay: 'Optional — cut in Short instead, or run a Story scene then Cut film.',
   };
 
   return {
@@ -814,19 +867,35 @@ export function resolvePlayStall(artifacts: PlayArtifacts = {}): PlayFunnelStall
   };
 }
 
-/** The film's steps as every reader shows them: Cast → Day → Cut film, with optional extras. */
-export type PlayJourneyStepId = PlayCampaignStepId | 'cut';
+/**
+ * The film's steps as every reader shows them: Cast → Short → Cut with no script, Cast → Script →
+ * Run → Cut with one (Film item 3), with optional extras.
+ */
+export type PlayJourneyStepId = PlayCampaignStepId | 'cut' | 'script' | 'run';
 
 export type PlayJourneyStep = {
   id: PlayJourneyStepId;
   label: string;
   optional: boolean;
-  /** 1–3 for the core steps; null for the optional ones (named, never numbered). */
+  /** 1–3 (1–4 with a script) for the core steps; null for the optional ones (never numbered). */
   number: number | null;
   state: 'done' | 'current' | 'todo' | 'locked';
 };
 
 export type PlayJourney = {
+  /** Which row: the Short's (no script) or the film's script's. */
+  row: 'short' | 'script';
+  /** The film's script the row follows (null: the Short's row). */
+  film: PlayFilmScript | null;
+  /** The scripts could not be read, so whether the film has one is not known. */
+  filmUnread?: boolean;
+  /** What the Short's row read: its cards say it (film-step-cards.ts). */
+  short: {
+    completedStills: number;
+    completedClips: number;
+    slotCount: number;
+    storyLocked: boolean;
+  };
   steps: PlayJourneyStep[];
   /** The step the film is at (null before a Cast exists, or once the film is complete). */
   current: PlayJourneyStepId | null;
@@ -838,23 +907,101 @@ const PLAY_JOURNEY_ORDER: Array<{ id: PlayJourneyStepId; label: string; optional
   { id: 'character', label: 'Cast', optional: false },
   { id: 'fitting', label: 'Outfit', optional: true },
   { id: 'day', label: 'Short', optional: false },
-  { id: 'cut', label: 'Cut film', optional: false },
+  // Named as the dock tab that opens it (film-step-names.test.ts checks the three agree).
+  { id: 'cut', label: 'Cut', optional: false },
   { id: 'roleplay', label: 'Story', optional: true },
 ];
 
 export const PLAY_JOURNEY_CORE_COUNT = PLAY_JOURNEY_ORDER.filter(step => !step.optional).length;
 
 /**
+ * The steps of a film with a script (Film item 3, owner 2026-12-10): Who's who, the wardrobe,
+ * the script written and its shots planned, the run that makes them, the cut. Story is the
+ * Short's follow-on and has no place here. "Run" is not a dock tab: it opens Script's run panel.
+ */
+const PLAY_SCRIPT_JOURNEY_ORDER: Array<{
+  id: PlayJourneyStepId;
+  label: string;
+  optional: boolean;
+}> = [
+  { id: 'character', label: 'Cast', optional: false },
+  { id: 'fitting', label: 'Outfit', optional: true },
+  { id: 'script', label: 'Script', optional: false },
+  { id: 'run', label: 'Run', optional: false },
+  { id: 'cut', label: 'Cut', optional: false },
+];
+
+export const PLAY_SCRIPT_JOURNEY_CORE_COUNT = PLAY_SCRIPT_JOURNEY_ORDER.filter(
+  step => !step.optional
+).length;
+
+/** The script's run has finished making its shots: it ended, or every planned shot is kept. */
+export function filmScriptRunDone(film: PlayFilmScript): boolean {
+  if (film.run?.state === 'done') return true;
+  return film.shotsPlanned > 0 && film.shotsKept >= film.shotsPlanned;
+}
+
+/**
+ * The script row's steps. Cast is done (the script is this Cast's); Script is done once shots are
+ * planned; Run once it has made them; Cut is never marked done — nothing records that a script
+ * was cut, so it stays the current step after the run rather than claim a cut that may not exist.
+ * Outfit is optional: done once everyone in Who's who keeps an outfit (the wardrobe plan is
+ * Outfit item 2's).
+ */
+function derivePlayScriptJourney(film: PlayFilmScript, short: PlayJourney['short']): PlayJourney {
+  const scriptDone = film.shotsPlanned > 0;
+  const runDone = scriptDone && filmScriptRunDone(film);
+  const current: PlayJourneyStepId = !scriptDone ? 'script' : !runDone ? 'run' : 'cut';
+  const done: Partial<Record<PlayJourneyStepId, boolean>> = {
+    character: true,
+    fitting: film.people.total > 0 && film.people.dressed >= film.people.total,
+    script: scriptDone,
+    run: runDone,
+    cut: false,
+  };
+  let number = 0;
+  const steps = PLAY_SCRIPT_JOURNEY_ORDER.map((step): PlayJourneyStep => {
+    if (!step.optional) number += 1;
+    return {
+      id: step.id,
+      label: step.label,
+      optional: step.optional,
+      number: step.optional ? null : number,
+      state: step.id === current ? 'current' : done[step.id] ? 'done' : 'todo',
+    };
+  });
+  const at = steps.find(step => step.id === current)!;
+  return {
+    row: 'script',
+    film,
+    short,
+    steps,
+    current,
+    label: `Film · ${at.number} of ${PLAY_SCRIPT_JOURNEY_CORE_COUNT} · ${at.label}`,
+  };
+}
+
+/**
  * One progress model for the header label, the step strip, the Play Steps list and the next
  * action. UI audit (2026-10-11): the header said "Film · 2 of 2 · Day", the strip numbered five
  * steps with Story but no Cut, and the Steps list counted a third way — the film's end (Cut)
- * was not a step anywhere. Core steps are Cast, Day and Cut film; Outfit and Story are named
+ * was not a step anywhere. Core steps are Cast, Short and Cut; Outfit and Story are named
  * as optional and never counted (Look is retired, retired-look.ts).
  */
 export function derivePlayJourney(artifacts: PlayArtifacts = {}): PlayJourney {
   const funnel = artifacts.funnel ?? {};
   const campaign = artifacts.campaign ?? null;
   const progress = derivePlayProgress(artifacts);
+  const slotCount = readSlotCount(artifacts) ?? DEFAULT_DAY_SLOT_COUNT;
+  const short = {
+    completedStills: progress.completedStills,
+    completedClips: progress.completedClips,
+    slotCount,
+    storyLocked: progress.storyLocked,
+  };
+  if (artifacts.filmScript) {
+    return derivePlayScriptJourney(artifacts.filmScript, short);
+  }
   const complete = Boolean(campaign?.completedAt);
   const hasFilm = Boolean(campaign?.characterId?.trim());
   // A Cast is picked but has no saved film yet: their film is at Day (Cast is done).
@@ -871,8 +1018,7 @@ export function derivePlayJourney(artifacts: PlayArtifacts = {}): PlayJourney {
     current = progress.resumeStepId;
   }
 
-  const slotCount = readSlotCount(artifacts) ?? DEFAULT_DAY_SLOT_COUNT;
-  const done: Record<PlayJourneyStepId, boolean> = {
+  const done: Partial<Record<PlayJourneyStepId, boolean>> = {
     character: (Boolean(progress.characterId) || castOnly) && current !== 'character',
     moodboard: Boolean(progress.pack),
     fitting: (funnel.keepTryOn ?? 0) > 0,
@@ -912,5 +1058,49 @@ export function derivePlayJourney(artifacts: PlayArtifacts = {}): PlayJourney {
         : at.number == null
           ? `Film · ${at.label} (optional)`
           : `Film · ${at.number} of ${PLAY_JOURNEY_CORE_COUNT} · ${at.label}`;
-  return { steps, current, label };
+  return {
+    row: 'short',
+    film: null,
+    ...(artifacts.filmScriptUnread ? { filmUnread: true } : {}),
+    short,
+    steps,
+    current,
+    label,
+  };
+}
+
+/**
+ * Where a step of the film's row opens (Film item 3): the Short's row opens each step's page (Cut
+ * opens Cut, not Short); the script's row opens that script — Cast on its Who's who, Script on
+ * the script, Run on its run panel, Cut on its shots in Cut. Desk paths: the phone maps them
+ * (mobile-studio.ts toMobileStudioHref: Script and Run land on /m/scene, Cut on /m/cut).
+ */
+export function filmStepHref(
+  stepId: PlayJourneyStepId,
+  input: { characterId?: string | null; pack?: LookPack | null; film?: PlayFilmScript | null }
+): string {
+  const castId = input.characterId?.trim() || input.film?.castId || '';
+  const film = input.film;
+  if (film) {
+    const query = (extra: Record<string, string> = {}) =>
+      new URLSearchParams({ ...(castId ? { character: castId } : {}), ...extra }).toString();
+    const script = `/script?${query({ script: film.scriptId })}`;
+    switch (stepId) {
+      case 'character':
+        return `${script}#whos-who`;
+      case 'script':
+        return script;
+      case 'run':
+        // Script's run panel (run-links.ts runScriptHref builds the same).
+        return `${script}#run`;
+      case 'cut':
+        return `/cut?${query({ from: 'scenes', script: film.scriptId })}`;
+      default:
+        break;
+    }
+  }
+  if (stepId === 'script' || stepId === 'run') {
+    return castId ? `/script?character=${encodeURIComponent(castId)}` : '/script';
+  }
+  return resolvePlayStepHref(stepId, castId || undefined, input.pack);
 }

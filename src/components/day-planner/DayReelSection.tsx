@@ -2,7 +2,8 @@
 
 import { continueDayAsStoryHref } from '@/lib/day/story-seed';
 import ActionMenu, { ACTION_MENU_ITEM_CLASS } from '@/components/ui/ActionMenu';
-import { Button, ButtonLink } from '@/components/ui/Button';
+import Link from 'next/link';
+import { MainButton, NavLink, StepButton } from '@/components/ui/clickables';
 import { ToolActionRow, ToolSection } from '@/components/ui/ToolPageShell';
 import { isDayAdultMood } from '@/lib/day/planner';
 import FilmWatchPlayer from '@/components/FilmWatchPlayer';
@@ -28,6 +29,7 @@ export function DayReelSection({ s }: { s: DayPlannerSectionsState }) {
     firstCutCelebrate,
     galleryFilmHref,
     intimateEnabled,
+    mainAction,
     openProgressLightbox,
     posterBusy,
     remixNewOutfitDay,
@@ -66,6 +68,7 @@ export function DayReelSection({ s }: { s: DayPlannerSectionsState }) {
         />
         <FilmWatchPlayer
           compact
+          watchVariant="secondary"
           shots={sampleWatch ? sampleShots : watchPlaylist}
           onOpenShot={sampleWatch ? undefined : shot => shot.key && openProgressLightbox(shot.key)}
           emptyLabel="Render the short — its shots fill in here, in order."
@@ -87,64 +90,56 @@ export function DayReelSection({ s }: { s: DayPlannerSectionsState }) {
           <ToolActionRow>
             {/* The sticky banner owns Cut while it shows; this is the way to it otherwise. */}
             {showReelCut ? (
-              <ButtonLink href={cutHref} size="sm" variant="primary" data-testid="day-reel-cut">
-                Cut film →
-              </ButtonLink>
+              mainAction === 'open-cut' ? (
+                <MainButton href={cutHref} size="sm" testId="day-reel-cut">
+                  Open Cut →
+                </MainButton>
+              ) : (
+                <NavLink href={cutHref} className="self-center" testId="day-reel-cut">
+                  Open Cut
+                </NavLink>
+              )
             ) : null}
             {character && completedShotCount > 0 ? (
-              <ButtonLink
-                href={continueDayAsStoryHref(character.id)}
-                size="sm"
-                variant="secondary"
-                data-testid="day-continue-story"
-              >
+              <NavLink href={continueDayAsStoryHref(character.id)} testId="day-continue-story">
                 Continue as a story
-              </ButtonLink>
+              </NavLink>
             ) : null}
             {showSampleEscape ? (
-              <Button
+              <StepButton
                 size="sm"
-                variant="ghost"
-                data-testid="day-watch-sample-cut"
+                testId="day-watch-sample-cut"
                 onClick={() => setSampleWatch(prev => !prev)}
               >
                 {sampleWatch ? 'Show my reel' : 'Watch sample cut'}
-              </Button>
+              </StepButton>
             ) : null}
           </ToolActionRow>
         ) : null}
         {filmStatus && !firstCutCelebrate ? (
           <div className="flex flex-wrap gap-2" data-testid="day-after-cut">
             {filmNeedsCast ? (
-              <Button
+              <StepButton
                 size="sm"
-                variant="primary"
-                disabled={busy || assemblingFilm}
+                busy={busy || assemblingFilm}
                 onClick={saveFilmToCast}
-                data-testid="day-save-film-cast"
+                testId="day-save-film-cast"
               >
                 Save film to Cast
-              </Button>
+              </StepButton>
             ) : null}
             {filmNeedsCast && !character ? (
-              <ButtonLink
-                href="/characters"
-                size="sm"
-                variant="secondary"
-                data-testid="day-pick-cast"
-              >
+              <NavLink href="/characters" testId="day-pick-cast">
                 Pick Cast character
-              </ButtonLink>
+              </NavLink>
             ) : null}
             {character && !assemblingFilm ? (
-              <ButtonLink
+              <NavLink
                 href={`/characters/${encodeURIComponent(character.id)}?media=films`}
-                size="sm"
-                variant={filmNeedsCast ? 'secondary' : 'primary'}
-                data-testid="day-open-cast-film"
+                testId="day-open-cast-film"
               >
                 Watch on Cast
-              </ButtonLink>
+              </NavLink>
             ) : null}
             {character && !assemblingFilm ? (
               <DayRemixMenu
@@ -184,25 +179,21 @@ export function DayReelSection({ s }: { s: DayPlannerSectionsState }) {
                   Same look, new short
                 </button>
                 {completedShotCount > 0 ? (
-                  <ButtonLink
+                  <Link
                     href={galleryFilmHref}
-                    size="sm"
-                    variant="ghost"
-                    className="w-full !justify-start text-left"
+                    className={ACTION_MENU_ITEM_CLASS}
                     data-testid="day-open-gallery"
                   >
                     Open in Gallery
-                  </ButtonLink>
+                  </Link>
                 ) : null}
-                <ButtonLink
+                <Link
                   href={`/play?character=${encodeURIComponent(character.id)}`}
-                  size="sm"
-                  variant="ghost"
-                  className="w-full !justify-start text-left"
+                  className={ACTION_MENU_ITEM_CLASS}
                   data-testid="day-campaign-complete"
                 >
                   Back to Play
-                </ButtonLink>
+                </Link>
               </ActionMenu>
             ) : null}
           </div>

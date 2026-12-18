@@ -7,11 +7,17 @@ import {
   clipExtendProgressNote,
   startClipExtend,
   extendKeyframeUncheckedNote,
+  extendRestoreSkippedNote,
   waitForClipExtend,
   type ClipExtendRequest,
 } from '@/lib/clip/extend';
 import { keepClipInGallery } from '@/lib/clip/gallery-keep';
-import { extendClipGalleryChecks, extendReferenceDropNote } from '@/lib/clip/extend-references';
+import {
+  extendClipGalleryChecks,
+  extendLinesHeardWrongNote,
+  extendGalleryQueueNotes,
+  extendReferenceDropNote,
+} from '@/lib/clip/extend-references';
 import { pushAppToast } from '@/lib/app/toast';
 import { castVideoReferences } from '@/lib/character/plate';
 import { getCharacter } from '@/lib/character/os';
@@ -378,6 +384,25 @@ export function useStoryBeatEdit({
         // A keyframe a check couldn't look at is not clean: said, whatever page started it.
         const keyframeUnchecked = extendKeyframeUncheckedNote(job.keyframeUnchecked);
         if (keyframeUnchecked) pushAppToast({ text: keyframeUnchecked, tone: 'warning' });
+        // A start frame left unrestored between parts, and why (#373).
+        const restoreSkipped = extendRestoreSkippedNote(job);
+        if (restoreSkipped) pushAppToast({ text: restoreSkipped, tone: 'warning' });
+        // The talking parts not in the kept voice, for want of H3's reference model (#418): said,
+        // and in the kept clip's notes.
+        if (job.voiceFallback?.trim()) {
+          pushAppToast({ text: job.voiceFallback.trim(), tone: 'warning' });
+        }
+        // A part that never said its line (#240): said, and on its Gallery checks above.
+        const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
+        if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
+        // A last frame that couldn't be looked at (#417): what the parts were made for, and why.
+        if (job.shotUnread?.trim()) pushAppToast({ text: job.shotUnread.trim(), tone: 'warning' });
+        // Parts made with LTX-2.5 because the first clip's graph was missing (#389): said, and in
+        // the kept clip's notes.
+        if (job.engineFallback?.trim()) {
+          pushAppToast({ text: job.engineFallback.trim(), tone: 'warning' });
+        }
+        const queueNotes = extendGalleryQueueNotes(job);
         const kept = await keepClipInGallery({
           url: job.url!,
           kind: 'extend',
@@ -387,6 +412,7 @@ export function useStoryBeatEdit({
           // A part's keyframe that failed every draft (M12 T3): a finding on the clip; one a
           // check couldn't look at: unchecked, with why — never clean.
           ...(keyframeChecks ? { checks: keyframeChecks } : {}),
+          ...(queueNotes ? { queueNotes } : {}),
         });
         patchBeat(beat, {
           clipUrl: kept.url,

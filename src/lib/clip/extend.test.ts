@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  bestPartTry,
   betterKeyframeDraft,
   extendKeyframeChecks,
   extendKeyframeUncheckedNote,
@@ -182,8 +183,8 @@ describe('Make it 30 s', () => {
   it('says which parts may not look like her', () => {
     assert.equal(extendFacesNote([0.62, null, 0.55]), '');
     assert.equal(extendFacesNote(undefined), '');
-    assert.match(extendFacesNote([0.62, 0.31]), /^Part 3 of the longer clip/);
-    assert.match(extendFacesNote([0.2, 0.62, 0.31]), /^Parts 2 and 4 /);
+    assert.match(extendFacesNote([0.62, 0.31]), /^Part 2 of the longer clip/);
+    assert.match(extendFacesNote([0.2, 0.62, 0.31]), /^Parts 1 and 3 /);
   });
 
   it('reads numbered beats and falls back to gentle ones', () => {
@@ -463,6 +464,81 @@ describe('a part that says more than its line (M11 T19)', () => {
   });
 });
 
+// #240: a one-person talking Make it 30 s rendered every part three times, each render heard as
+// the wrong line. One suspect is the voice sample's own words coming back (#17). These pin what
+// the check decides for the transcripts that would give.
+describe('a part heard with the voice sample in it (#240)', () => {
+  const line = 'I need you to stay right here.';
+  const sample = 'This is what I sound like.';
+  it('is heard wrong when the sample sentence comes before or after the line, as it should be', () => {
+    assert.equal(lineHeardWrong(`${line} ${sample}`, line), true);
+    assert.equal(lineHeardWrong(`${sample} ${line}`, line), true);
+    assert.equal(lineHeardWrong(`Hi, I'm Sam. ${sample} ${line}`, line), true);
+    // A partner's line is no more lenient here: the sample is not a lead-in.
+    assert.equal(lineHeardWrong(`${line} ${sample}`, line, { partner: true }), true);
+    assert.equal(lineHeardWrong(`Is that a challenge? ${sample}`, 'Is that a challenge?'), true);
+  });
+  it('is heard right when only the line is said, or the line and a hesitation sound', () => {
+    assert.equal(lineHeardWrong(line, line), false);
+    assert.equal(lineHeardWrong(`${line} Mm.`, line), false);
+    assert.equal(lineHeardWrong('Is that a challenge?', 'Is that a challenge?'), false);
+  });
+  it('is heard wrong when the clip talks on after the line, or says it twice', () => {
+    assert.equal(lineHeardWrong(`${line} Okay, so just talk and play your work.`, line), true);
+    assert.equal(lineHeardWrong(`${line} ${line}`, line), true);
+  });
+});
+
+describe('which try of a part is kept (#443)', () => {
+  const line = ['We could stay until the sun goes down.'];
+  const wrong = (words: string) => ({ cut: false, wrong: true, otherVoice: false, words });
+  const cut = { cut: true, wrong: false, otherVoice: false };
+  const unheard = {
+    cut: false,
+    wrong: false,
+    otherVoice: false,
+    unheard: 'Whisper gave nothing usable back',
+  };
+  const whole = 'We could stay until the sun goes down.';
+
+  it('no cut, then the whole line, then the fewest extra words', () => {
+    assert.equal(bestPartTry([cut, wrong('Brought out yet.'), cut], line), 1);
+    assert.equal(bestPartTry([wrong('Brought out.'), wrong(`${whole} This is what I sound like today.`)], line), 1);
+    assert.equal(
+      bestPartTry([wrong(`${whole} This is what I sound like.`), wrong(`${whole} This is it.`), wrong(`I said so. ${whole} Yes.`)], line),
+      1
+    );
+  });
+  it('a tie keeps the earlier try', () => {
+    assert.equal(bestPartTry([wrong(`${whole} This is it.`), wrong(`That was all. ${whole}`)], line), 0);
+    assert.equal(bestPartTry([cut, cut, cut], line), 0);
+    assert.equal(bestPartTry([wrong(''), wrong(''), wrong('')], line), 0);
+  });
+  it('a try heard right wins, whatever the words count to', () => {
+    // Two of the voice clip's words over the line are wrong (#275); two others are let through.
+    const right = { cut: false, wrong: false, otherVoice: false, words: `${whole} Yes please.` };
+    assert.equal(bestPartTry([wrong(`I honestly. ${whole}`), right], line), 1);
+    assert.equal(bestPartTry([unheard, right], line), 1);
+  });
+  it('a try that couldn’t be heard never beats one that was, only one that cuts', () => {
+    assert.equal(bestPartTry([wrong('Brought out yet, and I will come.'), unheard], line), 0);
+    assert.equal(bestPartTry([unheard, wrong(`${whole} This is what I sound like.`)], line), 1);
+    assert.equal(bestPartTry([cut, unheard], line), 1);
+  });
+  it('the right voice with words over the line beats the line exactly in the other voice', () => {
+    const otherVoice = { cut: false, wrong: true, otherVoice: true, words: whole };
+    assert.equal(bestPartTry([otherVoice, wrong(`${whole} This is what I sound like.`)], line), 1);
+    // The line itself still comes first: said in the other voice beats not said at all.
+    assert.equal(bestPartTry([wrong('Brought out yet.'), otherVoice], line), 1);
+    assert.equal(bestPartTry([otherVoice, { ...otherVoice, words: `${whole} Yes.` }], line), 0);
+  });
+  it('a line and its answer: both said; a wordless part: the fewest words', () => {
+    const both = ['Are you coming with me?', 'Yes.'];
+    assert.equal(bestPartTry([wrong('Are you coming with me?'), wrong('Are you coming with me? Yes. I am on my way.')], both), 1);
+    assert.equal(bestPartTry([wrong('The river runs past the mill.'), wrong('The river runs.')], []), 1);
+  });
+});
+
 describe('a part that did not say its line (no voice to keep)', () => {
   const line = 'I really need to get back to reading my book.';
   it('is heard wrong when garbled or silent, right when said', () => {
@@ -689,5 +765,28 @@ describe('keyframe drafts: unchecked is not clean (2026-12-06)', () => {
       1
     );
     assert.equal(checks?.unchecked?.[0]?.reason, 'other');
+  });
+});
+
+describe('a longer clip’s notes number each part one way (#392)', () => {
+  it('the first new part is part 1 in the keyframe, face and hearing notes alike', async () => {
+    const { extendPartNumber, keyframeNoteLines, extendKeyframeUncheckedNote } = await import(
+      './extend'
+    );
+    const { extendLinesHeardWrongNote } = await import('./extend-references');
+    // The second new part (index 1): part 2 everywhere, as the sheet and "Rendering part 2 of 5".
+    assert.equal(extendPartNumber(1), 2);
+    const keyframe = keyframeNoteLines(1, { misses: ['a new lamp'], unchecked: ['new things'] });
+    assert.deepEqual(keyframe, { miss: 'part 2: a new lamp', unchecked: 'part 2: new things' });
+    assert.equal(
+      extendKeyframeUncheckedNote([keyframe.unchecked]),
+      'Part 2’s keyframe couldn’t be checked — look at it.'
+    );
+    assert.equal(extendFacesNote([0.62, 0.31]).split(' of ')[0], 'Part 2');
+    assert.equal(
+      extendLinesHeardWrongNote([`part ${extendPartNumber(1)}: “hello”`]).split(' still')[0],
+      'Part 2'
+    );
+    assert.deepEqual(keyframeNoteLines(0, { misses: [], unchecked: [] }), {});
   });
 });

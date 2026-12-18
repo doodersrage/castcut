@@ -6,23 +6,31 @@ description: Run Castcut's unit tests, type check and lint the way CI does — o
 # Unit tests and checks
 
 `npm test` runs `scripts/run-unit-tests.mjs`, then `npm run compose:validate`. The runner:
-- collects every `*.test.ts` under **`src/lib`** (plus `desktop/scripts/targets.test.mjs`);
+- collects every `*.test.*` and `*.unit.*` file (ts, tsx, mts, mjs …) in the repository, wherever it
+  sits, except Playwright's specs under `e2e/` (`scripts/unit-test-files.mjs`); unit tests in `e2e/`
+  are named `*.unit.*`;
+- fails before running anything if a file named like a test would be left out (a `*.spec.ts`
+  outside `e2e/`, say) — issue #338;
 - runs them with `node --import tsx --experimental-test-module-mocks --test`;
 - points `CASTCUT_SECRETS_DIR` and `CASTCUT_INPUT_STORE_DIR` at throwaway folders, so tests never
-  write into the checkout's data.
+  write into the checkout's data;
+- loads `scripts/unit-test-network-guard.mjs` into every test process: a test may only connect to
+  servers it started itself. ComfyUI, the LLM, the app on this machine and the internet are refused,
+  and the run fails naming the test file and the address, even when the code swallowed the error.
+  Fix the test: fake the request, stop the poller it left going, or call `servicesAbsent()`
+  (`src/lib/server/absent-services-test-helper.ts`) when the code should find no ComfyUI or LLM.
+
+The local matte's tests run a real model and skip without it; `npm run test:models` fetches it.
 
 ## One file or a few
 
-Use the runner's flags, or a spec that uses `mock.module` fails with
-`mock.module is not a function` (not a real failure):
+Name them to the runner. Never use a bare `node --test`: it has no network guard, so a test can
+reach the ComfyUI running on this machine (and `mock.module` is missing):
 
 ```bash
-node --import tsx --experimental-test-module-mocks --test src/lib/day/scenes.test.ts
+node scripts/run-unit-tests.mjs src/lib/day/scenes.test.ts
 node scripts/run-unit-tests.mjs --test-name-pattern="a shot of the lead alone"   # everything, filtered
 ```
-
-Tests outside `src/lib` (a few in `src/hooks/`) are **not** run by `npm test` or CI; run them by
-path if you touch that code.
 
 ## What CI runs, and what to run before pushing
 

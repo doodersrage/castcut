@@ -11,7 +11,6 @@ import {
   statedArms,
   parseSocialLayout,
   resolvePoseGuideKeyFromScene,
-  resolvePoseGuideVisualStyle,
   resolveStoryPoseGuideKey,
   resolveStoryPoseGuideKeyFromBeat,
   sceneTextStatesPose,
@@ -28,22 +27,6 @@ describe('day-pose-guide', () => {
     const size = dayPoseGuideSize();
     assert.equal(size.width, 512);
     assert.equal(size.height, 768);
-  });
-
-  it('resolvePoseGuideVisualStyle defaults to OpenPose on every model', () => {
-    assert.equal(resolvePoseGuideVisualStyle('qwen-rapid-aio-edit'), 'openpose');
-    assert.equal(resolvePoseGuideVisualStyle('qwen-image-edit-2511-lightning-8', 'openpose'), 'openpose');
-    assert.equal(resolvePoseGuideVisualStyle(null), 'openpose');
-  });
-
-  it('legacy resolvePoseGuideVisualStyle uses gray outlines for Rapid and Edit-2511', () => {
-    const legacy = (model: string) => resolvePoseGuideVisualStyle(model, 'legacy');
-    assert.equal(legacy('qwen-rapid-aio-edit'), 'outline-gray');
-    assert.equal(legacy('qwen-rapid-aio-nsfw'), 'outline-gray');
-    assert.equal(legacy('qwen-image-edit-2511-lightning-8'), 'outline-gray');
-    assert.equal(legacy('qwen-image-edit-2511'), 'outline-gray');
-    assert.equal(legacy('qwen-image-2512-lightning-8'), 'filled');
-    assert.equal(legacy('boogu-image-edit-turbo'), 'filled');
   });
 
   it('resolveStoryPoseGuideKey cycles four stances', () => {
@@ -1076,31 +1059,19 @@ describe('day-pose-guide', () => {
     assert.ok(dog.figures[0]!.pelvis.y < dog.figures[0]!.head.y, 'dog hips above head');
   });
 
-  it('drawDayPoseGuide paints each Day slot without throwing', () => {
+  it('drawDayPoseGuide paints each Day slot as an OpenPose map', () => {
     const ops: string[] = [];
     const ctx = {
       fillStyle: '',
-      strokeStyle: '',
-      lineWidth: 0,
-      lineCap: '',
-      lineJoin: '',
       fillRect: (...args: unknown[]) => {
         ops.push(`fillRect:${args.join(',')}`);
       },
-      beginPath: () => {
-        ops.push('beginPath');
+      beginPath: () => {},
+      ellipse: () => {
+        ops.push('ellipse');
       },
       arc: () => {
         ops.push('arc');
-      },
-      moveTo: () => {
-        ops.push('moveTo');
-      },
-      lineTo: () => {
-        ops.push('lineTo');
-      },
-      stroke: () => {
-        ops.push('stroke');
       },
       fill: () => {
         ops.push('fill');
@@ -1111,32 +1082,9 @@ describe('day-pose-guide', () => {
       ops.length = 0;
       drawDayPoseGuide(ctx, slotId);
       assert.ok(ops.some(op => op.startsWith('fillRect')));
-      assert.ok(ops.includes('arc'));
-      assert.ok(ops.includes('fill'), 'mannequin head/hand blobs use fill');
-      assert.ok(ops.filter(op => op === 'stroke').length > 5);
+      assert.ok(ops.filter(op => op === 'ellipse').length > 5, 'limbs');
+      assert.ok(ops.includes('arc'), 'joints');
     }
-  });
-
-  it('outline-gray pose guides paint white paper not charcoal', () => {
-    let paper = '';
-    const ctx = {
-      fillStyle: '',
-      strokeStyle: '',
-      lineWidth: 0,
-      lineCap: '',
-      lineJoin: '',
-      fillRect() {
-        paper = String((this as { fillStyle: string }).fillStyle);
-      },
-      beginPath() {},
-      arc() {},
-      moveTo() {},
-      lineTo() {},
-      stroke() {},
-      fill() {},
-    } as unknown as CanvasRenderingContext2D;
-    drawDayPoseGuide(ctx, 'morning', 'outline-gray');
-    assert.equal(paper.toLowerCase(), '#ffffff');
   });
 });
 

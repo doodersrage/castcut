@@ -109,7 +109,7 @@ docker run --rm -v docker_castcut_data:/data -v /path/to/old-data:/src alpine \
 docker compose up -d
 ```
 
-(The volume is named `<compose project>_castcut_data`, which is `docker_castcut_data` when run from `docker/`; `docker volume ls` shows it.) Cast plates are pictures in ComfyUI's `input/` and `output/` folders. If the new server uses a different ComfyUI, the Pictures backup carries them; with a folder copy, copy those ComfyUI folders too.
+(The volume is named `<compose project>_castcut_data`, which is `docker_castcut_data` when run from `docker/`; `docker volume ls` shows it.) plates are pictures in ComfyUI's `input/` and `output/` folders. If the new server uses a different ComfyUI, the Pictures backup carries them; with a folder copy, copy those ComfyUI folders too.
 
 **Without compose** (published image, from [GitHub Releases](https://github.com/doodersrage/castcut/releases); see [Releases](releasing.md)). This publishes on your network, so other machines can open `http://<docker host>:47832`, and sign-in is required:
 
@@ -208,7 +208,7 @@ LLM uses; it just stays running.
 | None (CPU)           | `ghcr.io/ggml-org/llama.cpp:server`        | drop `-ngl 99` — slow, but it works   |
 
 **Check it:** `curl http://<llm host>:8080/v1/models` lists `castcut-local`; in Castcut,
-**Settings → Overview → Play checks** shows the LLM and the vision model as ready.
+**Settings → Overview → Checks** shows the LLM and the vision model as ready.
 
 !!! tip "Sharing the GPU with ComfyUI"
 The model holds about 6–7 GB of VRAM while the container runs. On a 24 GB card that is
@@ -260,9 +260,10 @@ The generator calls any **OpenAI-compatible** chat completions API. Configure vi
 | `PROMPT_EXPOSED`                                | `false`                                    | Marks the process as network-exposed (for a server published some way the bind check cannot see). With auth off, startup fails unless `PROMPT_ALLOW_INSECURE_AUTH=1`.                                                                                                               |
 | `PROMPT_ALLOW_INSECURE_AUTH`                    | `false`                                    | Emergency escape hatch only — never use on a reachable network.                                                                                                                                                                                                                     |
 | `PROMPT_AUTH_DIR`                               | _(uses `PROMPT_DATA_DIR/auth`)_            | Legacy JSON import directory (`users.json`, `groups.json`, analytics). Live auth now lives in `studio.sqlite`.                                                                                                                                                                      |
-| `PROMPT_DATA_DIR`                               | _(empty)_                                  | Server SQLite root (`studio.sqlite`) for `/api/storage`, auth, collab rooms, SMTP overlay, queue-export overlay, and `{PROMPT_DATA_DIR}/plugins` server plugin registry                                                                                                             |
+| `PROMPT_DATA_DIR`                               | _(empty)_                                  | Server SQLite root (`studio.sqlite`) for `/api/storage`, auth, SMTP overlay, queue-export overlay, and `{PROMPT_DATA_DIR}/plugins` server plugin registry                                                                                                             |
 | `PROMPT_PLUGIN_HMAC_SECRET`                     | _(empty)_                                  | When set, `POST /api/plugins/server` installs must send `X-Prompt-Plugin-Signature` (hex HMAC-SHA256 of the raw body / ZIP bytes)                                                                                                                                                   |
-| `COLLAB_REDIS_URL`                              | _(empty)_                                  | Optional Redis URL for multi-node collab SSE (requires `ioredis`; falls back to SQLite/memory when unset)                                                                                                                                                                           |
+| `COLLAB_ENABLED`                                | `false`                                    | Collab (the **Live** presence bar and draft sync on Character, Compose and Refine). Off by default: no room is joined, nothing is broadcast, the bar is hidden and `/api/collab` refuses every request (403). `1` / `true` / `yes` / `on` turns it on. See [Collab](#collab).       |
+| `COLLAB_REDIS_URL`                              | _(empty)_                                  | Optional Redis URL for multi-node collab SSE when `COLLAB_ENABLED` is on (requires `ioredis`; in memory when unset). Rooms are not written to `studio.sqlite`.                                                                                                                      |
 | `SERVER_USER_MAINTENANCE`                       | `false`                                    | Enable `/api/maintenance/run` for per-user scheduled campaigns and export snapshots                                                                                                                                                                                                 |
 | `SERVER_USER_MAINTENANCE_INTERVAL_MIN`          | `15`                                       | When `SERVER_USER_MAINTENANCE=true`, run maintenance on this interval (minutes)                                                                                                                                                                                                     |
 | `SERVER_USER_MAINTENANCE_EXPORT_KEEP`           | `20`                                       | Snapshot files kept per user under `{PROMPT_DATA_DIR}/users/<id>/exports/`; oldest are deleted past this count after each export. `0` disables pruning                                                                                                                              |
@@ -317,7 +318,7 @@ The generator calls any **OpenAI-compatible** chat completions API. Configure vi
 
 **Invite and password reset:** With auth and SMTP enabled, admins send `POST /api/auth/invite` from Settings → Users. Users request `POST /api/email/forgot-password` and complete `POST /api/auth/reset-password`. Links are `{PROMPT_API_URL}/login?reset=…` and expire in **1 hour**. Tokens live in SQLite (`password_reset_tokens`).
 
-**Queue interrupt:** `POST /api/comfyui/interrupt` forwards an interrupt to ComfyUI (also available on the Queue page).
+**Queue interrupt:** `POST /api/comfyui/interrupt` forwards an interrupt to ComfyUI (also available on the Queue page, which asks first: it names the running job, says its progress is lost and what a going run does next, and counts the waiting jobs that carry on, Castcut's and those it didn't start; with nothing rendering it says so, with only Close). With several ComfyUIs (a pool), the button stops the job on whichever one is rendering it: the question names the machine (host:port); with two or more rendering it lists each running job with its machine and you pick; a machine that doesn't answer is said, and nothing there is stopped. The button shows only when a ComfyUI that answered is rendering a job. The Queue strip's count is a total; with more than one ComfyUI, each machine's share shows on hover or tap.
 
 **ComfyUI restart:** `POST /api/comfyui/restart` asks ComfyUI-Manager to reboot (`/api/manager/reboot` or `/manager/reboot`). Vanilla ComfyUI has no restart API — without Manager the route returns HTTP 501. Also on Queue and Settings → Connection / LoRA library.
 
@@ -332,6 +333,38 @@ The generator calls any **OpenAI-compatible** chat completions API. Configure vi
 **Second GPU probe:** `POST /api/comfyui/probe` with `{ "url": "http://…" }`. Fetches the host only after allowlist checks and only when it is a configured address (add it to the cluster list first). An allowlist miss returns HTTP 400 with `code: "allowlist"`, an unconfigured address `code: "address_not_configured"`; neither contacts the host.
 
 **Webhooks → email:** Outbound webhooks fire on job completion/error. When signed in with batch email notifications enabled, the gallery client also batches completion emails via `POST /api/email/jobs-completed` (debounced ~8s). Server scheduled batches use `POST /api/email/batch-completed`.
+
+### Collab {#collab}
+
+Collab is a server setting, **off unless `COLLAB_ENABLED` is set** (since 2026-12-10). Off, no
+page joins a room or sends a draft, the presence bar is hidden, and `/api/collab` refuses every
+connection and request.
+
+On, the server decides the room; a page only names the project it asks for:
+
+- **No project:** the account's own room. The same account's tabs and devices sync; no other
+  account can read or write it. There is no shared "default" room.
+- **A shared project** (Settings → Users → Shared projects): its room is open only to accounts in
+  one of the project's groups. Anyone else, and any id that isn't a shared project, is refused
+  (403), so room ids can't be guessed into.
+- **Presence:** the name shown is the signed-in account's username, and the presence id is issued
+  by the server for that account and room; a page can't set either.
+- **Drafts:** a draft that names a held, pending or withheld picture (a Gallery picture handed to
+  Refine or Compose, or a picture address in its text) is dropped on the server, whole, using the
+  Gallery's adult-check records. The server keeps no text of a held take, so text from one that
+  names no picture can't be recognised.
+- **Sign-in off:** there is one local user, so there is one room for the whole install: every tab
+  and device that can reach the server shares it, and project rooms are refused. The presence
+  name is "This install".
+
+Rooms live in memory (or Redis with `COLLAB_REDIS_URL`) and are gone after a restart. Rooms kept
+in `studio.sqlite` by earlier versions (`collab_rooms`) are left as they are and never read.
+
+Known limits:
+
+- Text copied from a held picture that names no picture, and whose source picture the page
+  didn't send, isn't recognised.
+- After Refine or Compose is reloaded, its saved prompt is sent without its source picture.
 
 ### Ollama (local, uncensored)
 

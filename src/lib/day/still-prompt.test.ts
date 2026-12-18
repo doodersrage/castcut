@@ -661,3 +661,24 @@ describe('an adult Short where Adult is off', () => {
     assert.equal(dayAdultQueueBlocked('suggestive', false), null);
   });
 });
+
+describe('an adult Short while the page does not know yet whether Adult is on', () => {
+  it('says it is checking, or could not check — never "turn Adult on"', async () => {
+    const {
+      dayAdultStatusBlocked,
+      DAY_ADULT_STATUS_CHECKING_MESSAGE,
+      DAY_ADULT_STATUS_UNKNOWN_MESSAGE,
+      DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE,
+    } = await import('./still-prompt');
+    const status = (enabled: boolean, ready: boolean, checked: boolean) => ({ enabled, ready, checked });
+    assert.equal(dayAdultStatusBlocked('intimate', status(false, false, false)), DAY_ADULT_STATUS_CHECKING_MESSAGE);
+    assert.equal(dayAdultStatusBlocked('raunchy', status(false, true, false)), DAY_ADULT_STATUS_UNKNOWN_MESSAGE);
+    // Known: on renders; off is left to dayAdultQueueBlocked's own message.
+    assert.equal(dayAdultStatusBlocked('intimate', status(true, true, true)), null);
+    assert.equal(dayAdultStatusBlocked('intimate', status(false, true, true)), null);
+    assert.equal(dayAdultStatusBlocked('everyday', status(false, false, false)), null);
+    assert.doesNotMatch(DAY_ADULT_STATUS_CHECKING_MESSAGE, /turn Adult on/);
+    assert.doesNotMatch(DAY_ADULT_STATUS_UNKNOWN_MESSAGE, /turn Adult on/);
+    assert.match(DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE, /turn Adult on/);
+  });
+});

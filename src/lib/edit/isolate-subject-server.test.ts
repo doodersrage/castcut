@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { afterEach, describe, it, mock } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, it, mock, type TestContext } from 'node:test';
 import sharp from 'sharp';
 import {
   compositeRgbaOnFill as realCompositeRgbaOnFill,
   cutoutLooksIsolated as realCutoutLooksIsolated,
 } from './isolate-subject';
-import { skipIfModelDownloadUnavailable } from '../model/download-unavailable';
+import { ISOLATE_MODEL_ID, ISOLATE_MODEL_REVISION } from './isolate-model';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
@@ -47,11 +49,28 @@ afterEach(() => {
 // dynamic imports reached at call time cannot be intercepted, so the real
 // @huggingface/transformers pipeline always runs for the tests that reach the
 // matte. Its `Xenova/modnet` files (pinned commit, isolate-model.ts) come from
-// the transformers cache — CASTCUT_ISOLATE_MODEL_DIR, which CI caches by the pin —
-// or, when absent, from huggingface.co. When that download can't be had for a
-// network reason (the Hub's 429, a 5xx, a reset, no DNS), those tests skip
-// with the reason instead of failing (2026-12-07, the user); any other error
-// still fails them.
+// the transformers cache — CASTCUT_ISOLATE_MODEL_DIR, which CI caches by the pin.
+// `npm run test:models` puts them there: tests never go online themselves
+// (scripts/unit-test-network-guard.mjs), so without them those tests skip.
+async function pinnedModelDir(): Promise<string> {
+  const { env } = await import('@huggingface/transformers');
+  const root = process.env.CASTCUT_ISOLATE_MODEL_DIR?.trim() || String(env.cacheDir);
+  return path.join(root, ISOLATE_MODEL_ID, ISOLATE_MODEL_REVISION);
+}
+
+/** transformers.js asks the Hub for two small files without the pin on every load, cached or not. */
+async function answerHubFromPin(t: TestContext): Promise<void> {
+  const dir = await pinnedModelDir();
+  const hub = `https://huggingface.co/${ISOLATE_MODEL_ID}/resolve/main/`;
+  const { env } = await import('@huggingface/transformers');
+  const real = env.fetch;
+  t.mock.method(env, 'fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (!url.startsWith(hub)) return real(input, init);
+    return new Response(fs.readFileSync(path.join(dir, url.slice(hub.length))));
+  });
+}
+
 async function makeSolidPng(width: number, height: number): Promise<Buffer> {
   return sharp({
     create: { width, height, channels: 3, background: { r: 30, g: 140, b: 220 } },
@@ -67,6 +86,10 @@ describe('isolate-subject-server', async () => {
   const { isolateSubjectOnWhiteBuffer, isolateSubjectOnFillDetailed } = await import(
     './isolate-subject-server'
   );
+
+  const skip = fs.existsSync(path.join(await pinnedModelDir(), 'onnx/model_quantized.onnx'))
+    ? false
+    : 'the matte model is not here: npm run test:models fetches it';
 
   it('keeps a photo that already sits on white as it is (no second matte)', async () => {
     const width = 24;
@@ -88,17 +111,12 @@ describe('isolate-subject-server', async () => {
     assert.deepEqual([...out], [...pixels]);
   });
 
-  it('returns a decodable PNG buffer when the (forced-isolated) cutout succeeds', async t => {
+  it('returns a decodable PNG buffer when the (forced-isolated) cutout succeeds', { skip }, async t => {
+    await answerHubFromPin(t);
     cutoutOverride = true;
     const bytes = await makeSolidPng(8, 8);
     const blob = new Blob([bytes as unknown as BlobPart], { type: 'image/png' });
-    let result: Buffer;
-    try {
-      result = await isolateSubjectOnWhiteBuffer(blob, LOCAL);
-    } catch (error) {
-      if (skipIfModelDownloadUnavailable(t, error)) return;
-      throw error;
-    }
+    const result = await isolateSubjectOnWhiteBuffer(blob, LOCAL);
     assert.ok(Buffer.isBuffer(result));
     const meta = await sharp(result).metadata();
     assert.equal(meta.format, 'png');
@@ -111,7 +129,8 @@ describe('isolate-subject-server', async () => {
     await assert.rejects(() => isolateSubjectOnWhiteBuffer(blob, LOCAL));
   });
 
-  it('throws a clear error when cutoutLooksIsolated reports the background was not removed', async t => {
+  it('throws a clear error when cutoutLooksIsolated reports the background was not removed', { skip }, async t => {
+    await answerHubFromPin(t);
     cutoutOverride = false;
     const bytes = await makeSolidPng(8, 8);
     const blob = new Blob([bytes as unknown as BlobPart], { type: 'image/png' });
@@ -119,7 +138,6 @@ describe('isolate-subject-server', async () => {
       () => null,
       (err: unknown) => err
     );
-    if (skipIfModelDownloadUnavailable(t, error)) return;
     assert.ok(error instanceof Error, 'expected a rejection');
     assert.match(error.message, /Could not cut the subject out of that photo\./);
   });

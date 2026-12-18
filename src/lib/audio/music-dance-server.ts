@@ -4,6 +4,7 @@
  * the still's person dancing to it. Returns the clip's view URL.
  */
 
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
 import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -140,6 +141,8 @@ export async function danceToMusic(input: {
     });
     const clip = result.result;
     if (!clip) throw new Error('Dance to music ended without a clip — check the ComfyUI log.');
+    // Held while its source is (adult/tool-output-server.ts).
+    linkToolOutput(input.userId, { url: input.stillUrl, bytes: still.buffer }, [clip]);
     return `/api/comfyui/view?${new URLSearchParams({
       filename: clip.filename,
       subfolder: clip.subfolder ?? '',

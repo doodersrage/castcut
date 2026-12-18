@@ -3,6 +3,11 @@ import { arriveEngineUpload } from '@/lib/media/arrival-upload-server';
 
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import {
+  engineFileAllowedFor,
+  engineFileUntraced,
+  engineJobAllowedFor,
+} from '@/lib/engine/engine-file-owner-server';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
@@ -208,6 +213,10 @@ export function llmImageStatusHandlers(engineId: LlmImageEngineId) {
       if (!promptId) {
         return apiError('promptId query parameter is required.', 400);
       }
+      // The owner rule (engine-file-owner-server.ts): another account's job is not found.
+      if (!engineJobAllowedFor(request, engineId, promptId)) {
+        return apiError('Not found.', 404);
+      }
       const videoStatus = await fetchCloudVideoJobStatus(engineId, promptId);
       const status = videoStatus ?? (await fetchLlmImageJobStatus(engineId, promptId));
       return apiJson({
@@ -248,13 +257,34 @@ export function llmImageViewHandlers(engineId: LlmImageEngineId) {
         return apiError(error instanceof Error ? error.message : 'Invalid view parameters.', 400);
       }
       try {
+        // The owner rule (engine-file-owner-server.ts), before anything is read: another account's
+        // file is not found.
+        if (!engineFileAllowedFor(request, engineId, { filename, subfolder })) {
+          return apiError('Not found.', 404);
+        }
         const file = await ensureLlmImageOutput({ engineId, filename, subfolder });
         if (!file) {
           return apiError(`${option.shortLabel} image is not available yet.`, 404);
         }
         // The adult check, as /api/comfyui/view gives it (adult-view-server.ts).
         const { engineViewAdultCheck } = await import('@/lib/gallery/adult-view-server');
-        const adult = engineViewAdultCheck(request, { filename, subfolder }, file.bytes);
+        // No owner record: held for its picture check from this open (adult-view-server.ts).
+        const adult = engineViewAdultCheck(
+          request,
+          { filename, subfolder },
+          file.bytes,
+          engineFileUntraced(engineId, { filename, subfolder })
+            ? {
+                engine: engineId,
+                contentType: file.mimeType,
+                load: async () => {
+                  const again = await ensureLlmImageOutput({ engineId, filename, subfolder });
+                  if (!again) throw new Error('the file is gone');
+                  return again.bytes;
+                },
+              }
+            : null
+        );
         if (adult.refused) return adult.refused;
         const contentType = contentTypeForViewBytes(filename, file.mimeType, file.bytes);
         const isVideo = isHtmlVideoContentType(contentType);

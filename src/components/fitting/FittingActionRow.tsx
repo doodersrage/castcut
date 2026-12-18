@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { ToolActionRow } from '@/components/ui/ToolPageShell';
+import type { OutfitMainAction } from '@/lib/fitting/outfit-main-action';
 import type { CharacterRecord } from '@/lib/character/os';
 import { bumpPlayCampaignStep } from '@/lib/play/campaign';
 import { isPlayStoryLocked } from '@/lib/play/step-machine';
@@ -32,6 +33,11 @@ export type FittingActionRowProps = {
    * header's Continue to Short is the way on).
    */
   variant?: 'row' | 'panel';
+  /**
+   * Outfit's one solid button (outfit-main-action.ts): Try it on or Continue to Short is solid
+   * only when picked. Absent: the row's own pick, as before.
+   */
+  mainAction?: OutfitMainAction | null;
 };
 
 function subscribePlayMetrics(onStoreChange: () => void) {
@@ -63,6 +69,7 @@ export default function FittingActionRow({
   onSaveKitToCast,
   onGoRoleplay,
   variant = 'row',
+  mainAction,
 }: FittingActionRowProps) {
   const panel = variant === 'panel';
   const storyLocked = useSyncExternalStore(
@@ -71,9 +78,13 @@ export default function FittingActionRow({
     () => true
   );
   // In the panel Try it on stays the main button: Keep is on the stage, Day in the header.
-  const demoteQueue = panel
-    ? Boolean(continueDayHref)
-    : compareActive || softAdvanceActive || Boolean(continueDayHref);
+  const demoteQueue =
+    mainAction !== undefined
+      ? mainAction !== 'try-on'
+      : panel
+        ? Boolean(continueDayHref)
+        : compareActive || softAdvanceActive || Boolean(continueDayHref);
+  const continueSolid = mainAction === undefined || mainAction === 'continue-day';
   return (
     <div className="space-y-2">
       <ToolActionRow>
@@ -81,7 +92,7 @@ export default function FittingActionRow({
           <ButtonLink
             href={continueDayHref}
             size="sm"
-            variant="primary"
+            variant={continueSolid ? 'primary' : 'secondary'}
             data-testid="fitting-continue-day"
           >
             Continue to Short

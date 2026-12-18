@@ -1,5 +1,8 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
+import { CardAction } from '@/components/ui/clickables';
+import NoteText from '@/components/ui/NoteText';
 import { openClipRestyle, type ClipRestyleChoice } from '@/lib/clip/restyle-open';
 import { useClipJobProgress } from '@/hooks/useClipJobProgress';
 import IdentityMarkChip from '@/components/IdentityMarkChip';
@@ -151,7 +154,7 @@ export type DaySlotBoardProps = {
 const MEDIA_DONE: Record<DaySlotMediaTool, string> = {
   finish: 'Done — the clip is sharper and smoother.',
   realism: 'Done — the clip looks more real (the original is in the Gallery).',
-  restyle: 'Done — the clip is in its new look (the original is in the Gallery).',
+  restyle: 'Done — the clip is in its new style (the original is in the Gallery).',
   remove: 'Done — it is gone from the clip (the original is in the Gallery).',
   background: 'Done — the clip has its new background (the original is in the Gallery).',
   motion: 'Done — the still moves along your strokes (the original is in the Gallery).',
@@ -418,7 +421,7 @@ export default function DaySlotBoard({
                   data-testid={`day-progress-menu-edit-${slot.id}`}
                   onClick={edit}
                 >
-                  Edit slot
+                  Edit {UI_LABELS.shortCard}
                 </button>
                 {openable ? (
                   <button
@@ -486,7 +489,7 @@ export default function DaySlotBoard({
                       onQueueSlot?.(slot);
                     }}
                   >
-                    Queue this slot only
+                    Queue this {UI_LABELS.shortCard} only
                   </button>
                 ) : null}
                 {onRerollSlot && state === 'idle' ? (
@@ -825,44 +828,41 @@ export default function DaySlotBoard({
                         data-testid={`day-quick-${slot.id}`}
                       >
                         {canRequeue ? (
-                          <Button
-                            size="sm"
-                            variant="overlay"
-                            disabled={busy}
+                          <CardAction
+                            label="Retry"
+                            on="picture"
+                            busy={busy}
+
                             title="Render this still again with a new seed (Q)"
-                            data-testid={`day-quick-retry-${slot.id}`}
+                            testId={`day-quick-retry-${slot.id}`}
                             onClick={() => {
                               onSelectSlot(slot.id);
                               onRetrySlot?.(slot);
                             }}
-                          >
-                            Retry
-                          </Button>
+                          />
                         ) : null}
                         {canAnimate ? (
-                          <Button
-                            size="sm"
-                            variant="overlay"
-                            disabled={busy}
+                          <CardAction
+                            label="Animate"
+                            on="picture"
+                            busy={busy}
+
                             title="Animate this still (A)"
-                            data-testid={`day-quick-animate-${slot.id}`}
+                            testId={`day-quick-animate-${slot.id}`}
                             onClick={() => {
                               onSelectSlot(slot.id);
                               onAnimateSlot?.(slot);
                             }}
-                          >
-                            Animate
-                          </Button>
+                          />
                         ) : null}
-                        <Button
-                          size="sm"
-                          variant="overlay"
+                        <CardAction
+                          label="Edit"
+                          on="picture"
+
                           title="Edit this moment (Enter)"
-                          data-testid={`day-quick-edit-${slot.id}`}
+                          testId={`day-quick-edit-${slot.id}`}
                           onClick={edit}
-                        >
-                          Edit
-                        </Button>
+                        />
                       </div>
                     ) : null}
                     <Button
@@ -887,8 +887,9 @@ export default function DaySlotBoard({
                     />
                   </div>
                 ) : (
-                  <button
-                    type="button"
+                  <Button
+                    variant="plain"
+
                     className={[
                       'flex w-full items-center justify-center rounded-t-[var(--radius-md)] bg-[var(--bg-muted)]/40 text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-ring)]',
                       // The same size as a rendered card, so the row doesn't jump (it was a short strip).
@@ -913,12 +914,12 @@ export default function DaySlotBoard({
                     ) : (
                       <span className="type-caption">{label}</span>
                     )}
-                  </button>
+                  </Button>
                 )}
                 {/* The one menu, over the picture's top-right corner. */}
                 <div className="absolute right-1.5 top-1.5 z-20">{menu}</div>
-                <button
-                  type="button"
+                <Button
+                  variant="plain"
                   className={[
                     'block w-full rounded-b-[var(--radius-md)] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-ring)]',
                     compact ? 'px-2.5 py-2' : 'px-3 py-2.5',
@@ -1092,7 +1093,7 @@ export default function DaySlotBoard({
                       {voice.noteFor(slot.id)}
                     </p>
                   ) : null}
-                </button>
+                </Button>
                 {slotFooter?.(slot.id) ?? null}
                 {still?.adultHold === 'withheld' ? (
                   <p
@@ -1117,7 +1118,7 @@ export default function DaySlotBoard({
                     role="status"
                     data-testid={`day-slot-reference-note-${slot.id}`}
                   >
-                    {still.referenceNote}
+                    <NoteText text={still.referenceNote} />
                   </p>
                 ) : null}
                 {/* Outside the edit button: the note opens on its own tap. */}

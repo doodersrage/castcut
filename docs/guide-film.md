@@ -1,7 +1,7 @@
 # Cut a film
 
-**Cut** is the film's own step — the **Cut** tab, after Short and Story (`/cut`, on a phone
-`/m/cut`). Short's _Ready to cut_ section and Story's **Cut film →** open it with their shots
+**Cut** is the film's own step — the **Cut** tab, last in the Film dock (`/cut`, on a phone
+`/m/cut`). **Open Cut →** on Short's _Ready to cut_ section and on Story opens it with their shots
 picked.
 
 The monitor and the timeline sit together, with one panel beside them — **Shots**, **Options**,
@@ -65,8 +65,8 @@ finished file back — its size, length, frame rate, sound and loudness — agai
 | **Smooth motion**      | Clips made slower than the film (16 fps) get the frames in between drawn (RIFE), so motion is smooth; clips at the film's 24 fps are left as they are                                                                                                  |
 | **Sharpen**            | A light sharpen over the finished film                                                                                                                                                                                                                 |
 | **Follow faces**       | Vertical / square cuts: each wide shot's crop follows the face instead of the centre (on by default)                                                                                                                                                   |
-| **LUT**                | A colour grade from a `.cube` file (Resolve, Premiere, a LUT pack), after the look. Kept with the cut; the film applies it exactly, the monitor closely (its nearest colour matrix)                                                                    |
-| **Look**               | As shot · Natural · Warm · Cool · Filmic · Vivid · Faded · Black & white — with a strength slider                                                                                                                                                      |
+| **LUT**                | A colour grade from a `.cube` file (Resolve, Premiere, a LUT pack), after the Colour setting. Kept with the cut; the film applies it exactly, the monitor closely (its nearest colour matrix)                                                                    |
+| **Colour**             | As shot · Natural · Warm · Cool · Filmic · Vivid · Faded · Black & white — with a strength slider                                                                                                                                                      |
 | **Match shots** _(on)_ | Each shot's colour and exposure moved toward its own scene's (a script scene's shots grade as one; a night scene stays night), else the film's                                                                                                         |
 | **Polish**             | Crossfade · Slow zoom on stills · Title & captions                                                                                                                                                                                                     |
 | **Subtitles** _(on)_   | Each shot's subtitle — what is said in its talking clip, else its narration, or what you set in **Subtitles** — burned in at the bottom                                                                                                                |
@@ -92,7 +92,7 @@ what is said. **Drag** a card by its ⠿ grip to move it (or ↑ ↓), untick to
 its caption, hold a still longer, **frame** a still (waist up, chest up), **trim** a clip, pick
 the **poster**, set a still's **move** (push in, pull out, hold still) and a clip's
 **sound** (as recorded, louder, quieter, muted). **colour** opens the shot's own correction —
-exposure, contrast, saturation and warmth — under the film's look; the monitor shows it as you
+exposure, contrast, saturation and warmth — under the film's Colour setting; the monitor shows it as you
 drag, the film is rendered with the same numbers, and **As shot** clears it (double-click a
 slider to reset just that one). **Copy** a shot's colour and **Paste** it on another, or
 **Paste to all shots**; **Match the others to this shot** makes _Match shots_ move every other
@@ -155,7 +155,7 @@ in the film's shape, graded as you see it, without text over it.
 
 **Scopes** under the monitor shows a waveform (each column's brightness, black at the bottom,
 white at the top) and a vectorscope (hue and saturation, with the skin-tone line) of the frame on
-the monitor — look, LUT and shot colour included — and how much of it is crushed or blown.
+the monitor — Colour, LUT and shot colour included — and how much of it is crushed or blown.
 
 **Speed from here…** (beside Split): a speed ramp — from the playhead the clip eases over a second
 into ½×, ¼× (smooth slow motion) or 2× and plays on at it: two half-second pieces at the speeds in
@@ -194,16 +194,16 @@ Every film Castcut renders is **Rec. 709, limited range**, and says so in the fi
 shots are: stills, WebP clips (WAN, LTX silent), H3 and LTX talking clips, or a mix. Each shot is
 read as it was made — a still as sRGB, an H3 or LTX clip as its tags say (Rec. 709), an animated
 WebP as WebP's own Rec. 601, a clip with no tags as Rec. 601 (how Castcut's own clip tools write
-them) — and worked on in 16-bit RGB: the framing, the look, the shot match, a hand grade and the
+them) — and worked on in 16-bit RGB: the framing, the Colour setting, the shot match, a hand grade and the
 LUT (one step, as one 3D LUT), titles and joins. It is converted to Rec. 709 once, at the end; a
-ProRes master stays 10-bit 4:2:2 from there. The look matches the monitor: what is black or white
+ProRes master stays 10-bit 4:2:2 from there. The Colour setting matches the monitor: what is black or white
 on the monitor is black or white in the film. Browsers and editors show the film as it was made
 (within a level or two; browsers decode Rec. 709 with a small error of their own, worst on
 saturated yellow).
 
 Films rendered before this release are left as they are. **Cut again** an older film and it is
 rendered the new way: stills and WebP clips look as they do on the monitor (before, a browser
-showed them slightly off — reds, greens and skin by up to 13 levels of 255); a cut with a look
+showed them slightly off — reds, greens and skin by up to 13 levels of 255); a cut with a Colour setting
 changes a little, because the looks now pivot on Rec. 709 brightness, as the scopes always have; a
 cut with H3 or LTX clips only hardly changes. The first recut renders every piece again (the
 cache has nothing in the new standard yet).
@@ -232,7 +232,7 @@ server's data folder, under `cut-renders/`, for **7 days** after they finish, th
 **Remove** or **Clear finished** removes them sooner. They aren't kept on the Cast.
 
 **Since the last cut** (under **Cut film**, after a film is made): what changed in the edit since —
-shots left out, put back, moved or trimmed, new takes, colour, the look, the music, text — for
+shots left out, put back, moved or trimmed, new takes, colour, the Colour setting, the music, text — for
 whoever reviews the next one.
 
 **+ Audio-described** in the render queue makes an accessible version: every shot with nothing said
@@ -258,7 +258,7 @@ Each clip has a **speed** (0.25×–4×, slow motion is smooth), **reverse**, an
 | Sound          | Where it comes from                                                     |
 | -------------- | ----------------------------------------------------------------------- |
 | **Lines**      | Talking clips — the Cast's voice                                        |
-| **Narration**  | Each slot's (or Story scene's) Narration, recorded when the film is cut |
+| **Narration**  | Each moment's (or Story scene's) Narration, recorded when the film is cut |
 | **Room sound** | Under talking clips, and **Add sound** on silent ones                   |
 | **Music**      | Your track or **Score this film**                                       |
 
@@ -303,6 +303,18 @@ narration — so a quiet line and a loud one sit closer; in the film, not the mo
 
 **Clean up voices** (Options → Sound): on the clips' sound and the narration, a low cut under the
 voice, noise reduction and a gentle de-esser — applied in the film, not the monitor.
+
+**Sound-only lines** — a clip whose line is only a sound, such as a sigh or a "Mmm…" — are
+raised to sit just under the film's spoken lines: 1 LU under their middle level, by at most
++10 dB, with a limiter when the peaks would go over −1.5 dBTP. A sound already that loud keeps
+its level, and a clip that is silent or only room tone is never raised. The film's notes say how
+many were raised. The take itself keeps its own sound, and the Gallery plays it as recorded.
+
+The monitor is a close preview of the sound. Sound-only lines are raised there as in the film,
+but the film's voice cleanup, Even out voices and the final loudness pass (Hit the loudness
+target) aren't applied. A limited sound can play slightly louder in the monitor than in the
+film. If the monitor can't raise a line, a line under it says how many play at their recorded
+level, and why.
 
 **Foley** (under the effects): the sounds the shots say happen — rain on the street shot, a door,
 footsteps, a phone, a café's murmur, the sea — each with its moment. **Make it** makes one with
@@ -445,7 +457,7 @@ Stills are shot 16:9 to begin with: **Frame · 16:9** (Short's and shot's advanc
 default) renders each still on a wide canvas, its pose drawn wide too, so two people stand across
 the frame instead of in its middle third. Cut sees a still is already wide and leaves it as it is;
 so does Animate. **Frame · Portrait** shoots tall stills — more of the picture on one person, for a
-vertical film — and a widescreen cut widens them as above. Cast plates stay portrait either way.
+vertical film — and a widescreen cut widens them as above. plates stay portrait either way.
 
 ## Content Credentials
 
@@ -493,7 +505,7 @@ Short's **Dub** (beside **Animate all**) translates every line and reply with yo
 makes the talking clips again with the lines said in that language — lip-synced, like English.
 Spanish, French, German, Italian, Portuguese, Japanese, Korean and Chinese.
 
-- The translated lines show in each slot's **Line** — fix any wording there and Animate again.
+- The translated lines show in each moment's **Line** — fix any wording there and Animate again.
 - **As written** puts the original lines back.
 
 !!! tip "Use a capable LLM"
@@ -515,7 +527,7 @@ the short again.
 
 ## When a shot gets a new take
 
-A shot in Cut comes from its source: a shot's kept take, a moment's still in Short or a Story beat. As long as you haven't touched it, it **follows its source**: keep another take in Shot, or redo the moment in Short, and Cut shows the new one.
+A shot in Cut comes from its source: a shot's kept take, a moment's still in Short or a Story scene. As long as you haven't touched it, it **follows its source**: keep another take in Shot, or redo the moment in Short, and Cut shows the new one.
 
 Once you **edit a shot** (trim, hold, framing, speed, caption, overlay…), **save a version** or **cut the film**, the shot is **pinned** to the take it was cut with. A new take in its source no longer replaces it. The shot's card says **New take available** instead:
 

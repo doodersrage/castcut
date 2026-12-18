@@ -169,7 +169,7 @@ export default function CutFoley({
           No sounds to suggest — the shots don&apos;t name any, or they are placed already.
         </p>
       )}
-      {error ? <p className="type-caption text-[var(--danger)]">{error}</p> : null}
+      {error ? <p className="type-caption text-[var(--tint-danger-text)]">{error}</p> : null}
     </section>
   );
 }

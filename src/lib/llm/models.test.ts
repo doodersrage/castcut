@@ -109,3 +109,33 @@ describe('LLM base URL heuristics', () => {
     assert.equal(isAnthropicLlmBaseUrl('http://127.0.0.1:1234/v1'), false);
   });
 });
+
+describe('Listing a hosted provider’s models', () => {
+  it('lists a hosted provider’s models with the key given for it', async () => {
+    const { listRemoteLlmModels } = await import('./models');
+    const originalKey = process.env.LLM_API_KEY;
+    const originalFetch = globalThis.fetch;
+    process.env.LLM_API_KEY = 'env-key';
+    const sent: Array<{ url: string; auth: string | null }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      sent.push({ url: String(input), auth: headers.get('authorization') });
+      return new Response(JSON.stringify({ data: [{ id: 'some/model:free' }] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const openrouter = await listRemoteLlmModels({ provider: 'openrouter' });
+      assert.equal(openrouter.ok, true);
+      const groq = await listRemoteLlmModels({ provider: 'groq' });
+      assert.equal(groq.needsApiKey, true);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalKey === undefined) delete process.env.LLM_API_KEY;
+      else process.env.LLM_API_KEY = originalKey;
+    }
+    assert.ok(sent.length > 0);
+    for (const call of sent) {
+      assert.match(call.url, /openrouter\.ai/);
+      assert.equal(call.auth, null);
+    }
+  });
+});

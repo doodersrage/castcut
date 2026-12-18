@@ -11,15 +11,15 @@ Past four people, search by name and sort by name or recently changed.
 
 A Cast's page starts with their profile: the plate large (with none, the frame is **Add a plate**),
 a line of facts (*no plate · 1 look · 0 films*), their looks to switch between, their voice
-(**Add a voice** / **Change** opens Bible → Voice), what's next (*2 of 7 done · Next: Plate ready*,
+(**Add a voice** / **Change** opens Character bible → Voice), what's next (*2 of 7 done · Next: Plate ready*,
 with that step's button; click the line for all seven), and **Start a film** · **or open in Outfit ·
-Short · Shot · Story** · **More**. The tabs stay in reach as you scroll; **Bible** has a row to jump to
+Short · Shot · Story** · **More**. The tabs stay in reach as you scroll; **Character bible** has a row to jump to
 each of its sections; **Film & media** opens on the newest film, playing, with the others as
 posters to pick.
 
 ## Film style and mood board
 
-In the **Bible** tab, beside the Story rating:
+In the **Character bible** tab, beside the Story rating:
 
 - **Film style** — the look of every still this Cast's films render, on Short, Shot and Story: a
   ready style (35 mm film, muted teal and amber, soft pastel, moody, vivid summer, black and white)
@@ -37,7 +37,8 @@ as PDF.
 
 **Expression sheet** renders the plate as six feelings — neutral, smiling, laughing, sad, angry,
 surprised — on Qwen-Image 2.1 Turbo (about three minutes for all six, kept in the Gallery), then
-opens them on one page: a consistency reference, and a check that the face holds as it moves.
+opens them on one page, to print or keep: a look at whether the face holds as it moves. No render
+uses these pictures yet: stills start from the plate, and clips from the still.
 
 ## What a Cast keeps
 
@@ -45,12 +46,12 @@ opens them on one page: a consistency reference, and a check that the face holds
 | --- | --- | --- |
 | **Plate** | The full-body picture every still starts from — the face comes from here | Cast page → Looks |
 | **Looks** | Several plates for one person (hair, era, style); each has its own outfit | Cast page → Looks |
-| **Traits** | Sex, age, ethnicity, height, body, hair — used in every prompt | Bible → Appearance |
-| **Marks** | Tattoos, freckles, glasses… kept wherever they would show | Bible → Marks |
-| **Props** | Her phone, bag, car, dog — described once, the same every time | Bible → Props |
-| **Voice** | How she sounds in talking clips | Bible → Voice |
-| **Places** | Her home and workplace, the same rooms in every still | Bible → Places |
-| **People in their life** | Who the rest of the Cast are to her (sister, partner, rival…), with an optional one-line note; set on either page, both show it | Bible → People in their life |
+| **Traits** | Sex, age, ethnicity, height, body, hair — used in every prompt | Character bible → Appearance |
+| **Marks** | Tattoos, freckles, glasses… kept wherever they would show | Character bible → Marks |
+| **Props** | Her phone, bag, car, dog — described once, the same every time | Character bible → Props |
+| **Voice** | How she sounds in talking clips | Character bible → Voice |
+| **Places** | Her home and workplace, the same rooms in every still | Character bible → Places |
+| **People in their life** | Who the rest of the Cast are to her (sister, partner, rival…), with an optional one-line note; set on either page, both show it | Character bible → People in their life |
 
 !!! tip "Marks need the plate"
     A tattoo or pair of glasses in words alone rarely shows. Put it on the plate
@@ -101,7 +102,7 @@ Short and Story talking clips are told it too. A dubbed line keeps the language'
 
 Every Cast has one **home** and one **workplace**. Any still set in one of their rooms
 (bedroom, kitchen, living room, bathroom, hallway, balcony; desk, meeting room, office
-kitchen) uses that place's look, so the rooms match from slot to slot.
+kitchen) uses that place's look, so the rooms match from moment to moment.
 
 - Pick another **design**, write **your own words**, or turn it **off**.
 - **Photos of their rooms** — upload a real photo of a living room, kitchen, bedroom,

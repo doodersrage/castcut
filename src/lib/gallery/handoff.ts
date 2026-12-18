@@ -1,3 +1,4 @@
+import { UI_LABELS } from '../app/ui-labels';
 import type { ComfyGalleryEntry } from './comfyui-gallery';
 import { buildComfyViewPath } from '../comfyui/outputs';
 import { resolveDurableGalleryStillUrl } from './media-client';
@@ -371,13 +372,13 @@ export function galleryPickPurposeLabel(target: GalleryHandoffPayload['target'])
     case 'roleplay':
       return 'Story character';
     case 'fitting':
-      return 'Outfit plate';
+      return `${UI_LABELS.plate} for Outfit`;
     case 'day':
       return 'Short reference';
     case 'moodboard':
       return 'Look tile';
     case 'cast':
-      return 'Cast look plate';
+      return UI_LABELS.plate;
     default:
       return 'tool reference';
   }
@@ -414,7 +415,7 @@ export function galleryPickActionLabel(target: GalleryHandoffPayload['target']):
     case 'moodboard':
       return 'Use for Look';
     case 'cast':
-      return 'Use as look plate';
+      return 'Use as plate';
     default:
       return 'Use this image';
   }

@@ -20,6 +20,7 @@ import { adultRegisterUnreadableSaveMessage } from '@/lib/gallery/adult-check';
 import { isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { resolveStorageUser } from '@/lib/storage/storage-user';
+import { refuseUnlessServerAdmin } from '@/lib/auth/server-admin-server';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
 import { moveSettingsScriptsToTable } from '@/lib/sqlite/scene-scripts';
 import { recordSettingsRun } from '@/lib/sqlite/scene-runs';
@@ -30,21 +31,23 @@ function isUserNamespace(namespace: StorageNamespace): namespace is UserStorageN
   return USER_STORAGE_NAMESPACES.includes(namespace as UserStorageNamespace);
 }
 
-function writeScopedStorage(namespace: StorageNamespace, data: unknown, userId: string | null) {
+/** Where the write went (userScoped), and what the store refused (a Gallery push's deleted ids). */
+function writeScopedStorage(
+  namespace: StorageNamespace,
+  data: unknown,
+  userId: string | null
+): { userScoped: boolean; refusedDeleted?: number } {
   if (isUserNamespace(namespace)) {
     if (isAuthEnabled()) {
       if (!userId) {
         throw Object.assign(new Error('Sign in required for user storage sync.'), { status: 401 });
       }
-      writeUserServerStorage(userId, namespace, data);
-      return true;
+      return { userScoped: true, ...writeUserServerStorage(userId, namespace, data) };
     }
     // Auth off — persist globally so PROMPT_DATA_DIR still backs full sync.
-    writeServerStorage(namespace, data);
-    return false;
+    return { userScoped: false, ...writeServerStorage(namespace, data) };
   }
-  writeServerStorage(namespace, data);
-  return false;
+  return { userScoped: false, ...writeServerStorage(namespace, data) };
 }
 
 /**
@@ -106,6 +109,12 @@ export async function POST(request: Request) {
     if (!isStorageNamespace(body.namespace) || body.data === undefined) {
       return apiError('namespace and data are required.', 400);
     }
+    // A namespace kept once for the whole server (the scheduled batch's profile and schedule,
+    // and the older shared copies): with sign-in on, only an administrator writes it.
+    if (!isUserNamespace(body.namespace)) {
+      const refused = refuseUnlessServerAdmin(request);
+      if (refused) return refused;
+    }
 
     const userId = resolveStorageUser(request);
     try {
@@ -129,11 +138,13 @@ export async function POST(request: Request) {
       // Its Scene run kept as a record of its own (Phase 3: the server's job watcher reads it).
       if (body.namespace === 'settings-cache')
         recordSettingsRun(kvScopeForUser(isAuthEnabled() ? userId : null), body.data);
-      const userScoped = writeScopedStorage(body.namespace, data, userId);
+      const { userScoped, refusedDeleted } = writeScopedStorage(body.namespace, data, userId);
       return apiJson({
         ok: true,
         namespace: body.namespace,
         userScoped,
+        // A Gallery push: rows whose id the server has deleted are not brought back.
+        ...(refusedDeleted !== undefined ? { refusedDeleted } : {}),
       });
     } catch (error) {
       const status = (error as { status?: number })?.status;

@@ -3,11 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { servicesAbsent } from '../server/absent-services-test-helper';
 import { closeStudioDb } from '@/lib/sqlite/studio-db';
 import { readRunShadow, writeRunBundle } from '@/lib/sqlite/scene-run-bundles';
 import { categoryLabel } from '@/lib/wardrobe/clothing-catalog-fields';
 import type { DaySlot } from './planner';
 import {
+  adoptResentAdultSetting,
   normalizeRunBundle,
   plateGalleryEntries,
   RUN_BUNDLE_VERSION,
@@ -20,6 +22,9 @@ import {
   withServerAdultSetting,
 } from './run-bundle';
 import { planTakeModel, planTakeOutfit } from './take-plan';
+import { DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE, dayAdultQueueBlocked } from './still-prompt';
+
+servicesAbsent();
 
 const outfits = categoryLabel('outfit');
 const catalog = [
@@ -72,6 +77,18 @@ describe('a run’s bundle (Phase 3, step 2)', () => {
     assert.equal(normalizeRunBundle({ ...bundle, version: 2 }), null);
     assert.equal(normalizeRunBundle({ ...bundle, settings: {} }), null);
     assert.equal(normalizeRunBundle(null), null);
+  });
+
+  it('the pose cue’s layouts (settings-parity C1): strings kept, the rest dropped; none before', () => {
+    const read = (metrics: unknown) =>
+      normalizeRunBundle(JSON.parse(JSON.stringify({ ...bundle, metrics })))?.metrics;
+    assert.deepEqual(read({ weakLayouts: [], cueLayouts: ['lie_side', 7, null, 'kneel'] })?.cueLayouts, [
+      'lie_side',
+      'kneel',
+    ]);
+    // A bundle saved before C1: no cue, as before.
+    assert.deepEqual(read({ weakLayouts: [] })?.cueLayouts, []);
+    assert.deepEqual(read({ weakLayouts: [], cueLayouts: 'lie_side' })?.cueLayouts, []);
   });
 
   it('a take’s settings and look: its Scene’s own over the page’s', () => {
@@ -192,15 +209,27 @@ describe('a bundle’s queue settings (Phase 3)', () => {
           { id: 'wf-1', name: 'One', json: '{}' },
           { id: 'wf-2', name: 'No graph' },
           'junk',
+          // As the page's library keeps a file (workflow-files.ts): its graph is `workflowJson`.
+          { id: 'wf-3', name: 'Mine', workflowJson: '{"1":{}}', createdAt: 1 },
         ],
+        deletedWorkflowNames: { 'gone-id': 'Old portrait', bad: 3, '': 'x' },
         queueParams: { enabled: true, steps: '8' },
         samplerMemory: { 'sdxl-base': { cfg: '5', updatedAt: 1 } },
       },
     });
     assert.deepEqual(
       loaded?.queue?.workflowFiles.map(file => file.id),
-      ['wf-1']
+      ['wf-1', 'wf-3']
     );
+    // The library's own shape is kept (B5: a run used to drop every file the page sent).
+    assert.equal(loaded?.queue?.workflowFiles[1]?.workflowJson, '{"1":{}}');
+    assert.equal(loaded?.queue?.workflowFiles[0]?.workflowJson, '{}');
+    // Recently deleted names frozen at Start: strings only.
+    assert.deepEqual(loaded?.queue?.deletedWorkflowNames, { 'gone-id': 'Old portrait' });
+    // Round trip.
+    const again = normalizeRunBundle(JSON.parse(JSON.stringify(loaded)));
+    assert.deepEqual(again?.queue?.deletedWorkflowNames, { 'gone-id': 'Old portrait' });
+    assert.deepEqual(again?.queue?.workflowFiles.map(file => file.id), ['wf-1', 'wf-3']);
     assert.equal(loaded?.queue?.shared.model, 'qwen-image-edit-2511');
     assert.equal(loaded?.queue?.queueParams?.steps, '8');
     assert.equal(loaded?.queue?.samplerMemory?.['sdxl-base']?.cfg, '5');
@@ -273,5 +302,90 @@ describe('the server decides Intimate, not the page (2026-12-08)', () => {
     const off = bundle(false);
     assert.equal(withServerAdultSetting(off, true), off);
     assert.equal(withServerAdultSetting(off, false), off);
+  });
+});
+
+// Render the short started its run before the page's Adult status (read from /api/health when
+// the public flag was not built in) answered: the bundle said Intimate off, and the server
+// refused every take of an Adult Short on an install with Adult on (2026-12-12).
+describe('a page that did not know yet whether Adult is on (intimateUnknown)', () => {
+  const adultBundle = (settings: Partial<RunBundle['settings']>): RunBundle => ({
+    ...bundle,
+    settings: { ...bundle.settings, dayMood: 'intimate', ...settings },
+  });
+  const blocked = (sent: RunBundle, serverAdultOn: boolean) => {
+    const served = withServerAdultSetting(normalizeRunBundle(sent)!, serverAdultOn);
+    return dayAdultQueueBlocked(served.settings.dayMood, served.settings.intimateEnabled);
+  };
+
+  it('not known: the server’s own setting decides', () => {
+    const unknown = adultBundle({ intimateEnabled: false, intimateUnknown: true });
+    assert.equal(blocked(unknown, true), null);
+    assert.equal(blocked(unknown, false), DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE);
+  });
+
+  it('an explicit false from the page still narrows the server’s on', () => {
+    assert.equal(blocked(adultBundle({ intimateEnabled: false }), true), DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE);
+    // And the page's on never widens the server's off.
+    assert.equal(blocked(adultBundle({ intimateEnabled: true }), false), DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE);
+    assert.equal(blocked(adultBundle({ intimateEnabled: true }), true), null);
+  });
+
+  it('a stored bundle from before has no marker and reads as it did', () => {
+    const stored = JSON.parse(JSON.stringify(adultBundle({ intimateEnabled: false })));
+    const loaded = normalizeRunBundle(stored)!;
+    assert.equal('intimateUnknown' in loaded.settings, false);
+    assert.equal(loaded.settings.intimateEnabled, false);
+    assert.equal(withServerAdultSetting(loaded, true).settings.intimateEnabled, false);
+    // Only `true` is the marker: anything else is dropped, and the page's word stands.
+    const odd = normalizeRunBundle({ ...stored, settings: { ...stored.settings, intimateUnknown: 'yes' } })!;
+    assert.equal('intimateUnknown' in odd.settings, false);
+    assert.equal(
+      normalizeRunBundle({ ...stored, settings: { ...stored.settings, intimateUnknown: true } })!.settings
+        .intimateUnknown,
+      true
+    );
+  });
+});
+
+// A run waiting to try a take again kept the Adult off of the bundle it started with: its three
+// tries were refused while the page had stored a bundle with Adult on (2026-12-12, run log:
+// started 12:56:26, a bundle with Adult on stored 12:57:08, refused 12:56:41, 12:57:11, 12:57:41).
+describe('a bundle sent again while its run renders: Adult goes into the live run', () => {
+  const live = (settings: Partial<RunBundle['settings']> = {}, startedAt = 100): RunBundle =>
+    normalizeRunBundle({
+      ...bundle,
+      startedAt,
+      settings: { ...bundle.settings, dayMood: 'intimate', intimateEnabled: false, ...settings },
+    })!;
+
+  it('the page now says on (or not known) and the server is on: the next take renders', () => {
+    const running = live();
+    assert.equal(adoptResentAdultSetting(running, live({ intimateEnabled: true }), true), true);
+    assert.equal(dayAdultQueueBlocked('intimate', running.settings.intimateEnabled), null);
+    const again = live();
+    assert.equal(adoptResentAdultSetting(again, live({ intimateUnknown: true }), true), true);
+    assert.equal(again.settings.intimateEnabled, true);
+  });
+
+  it('never on when the server is off', () => {
+    const running = live();
+    assert.equal(adoptResentAdultSetting(running, live({ intimateEnabled: true }), false), false);
+    assert.equal(adoptResentAdultSetting(running, live({ intimateUnknown: true }), false), false);
+    assert.equal(running.settings.intimateEnabled, false);
+  });
+
+  it('a live run with Intimate on, sent again with an explicit false, stays on (never lowered mid-run)', () => {
+    const on = live({ intimateEnabled: true });
+    assert.equal(adoptResentAdultSetting(on, live({ intimateEnabled: false }), true), false);
+    assert.equal(on.settings.intimateEnabled, true);
+  });
+
+  it('another start under the run’s id, another run, or nothing stored: left alone', () => {
+    const running = live();
+    assert.equal(adoptResentAdultSetting(running, live({ intimateEnabled: true }, 200), true), false);
+    assert.equal(adoptResentAdultSetting(running, { ...live({ intimateEnabled: true }), runId: 'other' }, true), false);
+    assert.equal(adoptResentAdultSetting(running, null, true), false);
+    assert.equal(running.settings.intimateEnabled, false);
   });
 });

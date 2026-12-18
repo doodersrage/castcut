@@ -29,6 +29,7 @@ import {
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { LUMA_OLD_KEY_NOTE, LUMA_UNTESTED_NOTE, lumaSecondsText } from '@/lib/cloud/luma-protocol';
 import { APP_HAS_PLAY } from '@/lib/app/profile';
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import VoiceEngineInstall from '@/components/settings/panels/VoiceEngineInstall';
 import DiffusersEngineInstall, {
   useDiffusersEngine,
@@ -62,7 +63,7 @@ export default function SettingsInferenceEnginePanel({
   return (
     <ToolSection
       id="settings-comfyui-inference-engine"
-      title={APP_HAS_PLAY ? 'Engine for Generate & Video' : 'Inference engine'}
+      title={APP_HAS_PLAY ? UI_LABELS.engineSection : 'Inference engine'}
       description={
         APP_HAS_PLAY
           ? 'Film, Short, Outfit and Story always render on ComfyUI. This picks the engine for the tools under More — Generate, Video and Compose.'
