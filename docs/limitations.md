@@ -71,11 +71,10 @@ A run renders its takes on the server with the page's own settings, sent when th
 starts (settings parity, 2026-12-13). A few things stay on the page:
 
 - **Kept seeds for a pose aren't reused.** The page sometimes reuses a seed you kept for a pose
-  layout. Choosing one moves a saved rotation in this browser's learned stats, and runs don't
-  change learned stats, so a run's take draws a new seed. The design kept for later, not built: the page
-  would choose the kept seed when the run starts and send it in the run's bundle. Nothing shows
-  it's needed yet, and it would change which seeds a run uses, so it waits for before/after
-  examples.
+  layout. Choosing one moves a saved rotation in this browser, which runs don't do, so a run's
+  take draws a new seed. The design kept for later, not built: the page would choose the kept
+  seed when the run starts and send it in the run's bundle. Nothing shows it's needed yet, and it
+  would change which seeds a run uses, so it waits for before/after examples.
 - **Browser plugins' queue hooks don't run.** Runtime plugins (More tools → Plugins) can change a
   take's prompt, negative, denoise or cfg, or stop it, when it is queued from the page. They don't
   apply to runs. Server plugins (installed under the server's data folder) run their queue
@@ -83,22 +82,19 @@ starts (settings parity, 2026-12-13). A few things stay on the page:
 - **No waiting, and no installing, before a take.** The page can hold a Max-quality take until
   ComfyUI is idle; a run queues it straight away. The page's workflow check can install a missing
   custom node; a run doesn't install anything. A take that needs a node ComfyUI doesn't have isn't
-  queued: the run pauses and says which node is missing ("…’s take wasn’t queued: Workflow node
-  type “…” is not installed in ComfyUI…"), in the run's status and in What it did. It tries that
-  take again by itself after a while; the third miss in a row fails the Shot.
+  queued: the run pauses, and its status says which node is missing ("…’s take wasn’t queued:
+  Workflow node type “…” is not installed in ComfyUI…"); What it did keeps the same reason. It
+  tries that take again by itself after a while; the third miss in a row fails the Shot.
 - **No moving the identity picture to another host.** When the ComfyUI holding the identity
   picture is down, the page uploads it again to a live host in the pool and tries once more. A run
   uses one ComfyUI (below): a picture that ComfyUI has lost is put back from the app's own copy,
-  and if it can't be, the take isn't queued and the run pauses, naming the picture, in the same
-  two places, and tries again the same way.
+  and if it can't be, the take isn't queued and the run pauses, naming the picture in its status
+  and in What it did, and tries again the same way.
 - **One ComfyUI per run.** On the page, a take can go to any host in the ComfyUI pool (and the
   preferred pool host). A run doesn't use the pool's load balancing or the preferred host: it
   renders on the ComfyUI its settings name, if this server is set up with that address, and on the
   server's own ComfyUI if not; then What it did says so once: "Rendered on a ComfyUI this server is
-  set up with: an address in this run's settings isn't one of them." Two exceptions, both as on
-  the page: a take that uses an identity picture pinned to another ComfyUI this server is set up
-  with goes there, and a take sent while the run's ComfyUI can't be reached goes to another host
-  in the pool, if there is one.
+  set up with: an address in this run's settings isn't one of them."
 
 ## Generation engines
 
