@@ -27,17 +27,17 @@ describe('clip prompt from a still prompt', () => {
     );
   });
 
-  it('drops the pose-map wording and the scene-edit lead (Story H3, live 2026-12-17)', () => {
+  it('drops the pose-map wording and the scene-edit lead (Story H3, 2026-12-17)', () => {
     const beat = [
       'POSE FIRST: she is standing, her left arm (on the right of the picture) raised overhead.',
       'OUTFIT (mandatory): she wears exactly the outfit and the shoes she has on in Image 1 — unchanged, fully dressed.',
-      'Replace the scene with Marlow Finch leans forward mid-pour, thermos tilted low as she dumps her brew into a puddle.',
+      'Replace the scene with Ida Quill leans over the railing, watering can tipped low as she soaks a row of tomato seedlings.',
       'POSE DETAIL (as Image 2 shows): kneeling upright on both knees.',
       'The requested change is required — do not return an unchanged photo.',
     ].join('\n');
     assert.equal(
       stripStillPromptForClip(beat),
-      'Marlow Finch leans forward mid-pour, thermos tilted low as she dumps her brew into a puddle.'
+      'Ida Quill leans over the railing, watering can tipped low as she soaks a row of tomato seedlings.'
     );
   });
 
@@ -85,9 +85,9 @@ describe('clip prompt from a still prompt', () => {
   it("Story's lead lines never reach the clip writer (2026-12-17)", () => {
     assert.equal(
       stripStillPromptForClip(
-        'TWO PEOPLE in this photo: she (in her outfit from Image 1, unchanged) and the man from the scene — a man in his thirties, in his own different clothes — are both fully in frame, together.\nOUTFIT (mandatory): she wears the outfit in Image 1, unchanged, fully dressed.\nReplace the scene with the place: outside, with a bush where the map landed — she kneels beside a dented mailbox.'
+        'TWO PEOPLE in this photo: she (in her outfit from Image 1, unchanged) and the man from the scene — a man in his thirties, in his own different clothes — are both fully in frame, together.\nOUTFIT (mandatory): she wears the outfit in Image 1, unchanged, fully dressed.\nReplace the scene with the place: outside, by a fence where the frisbee came down — she kneels beside a wooden crate.'
       ),
-      'outside, with a bush where the map landed — she kneels beside a dented mailbox.'
+      'outside, by a fence where the frisbee came down — she kneels beside a wooden crate.'
     );
   });
 });
