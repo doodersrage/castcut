@@ -17,7 +17,8 @@ import CharacterLoraFlywheel from '@/components/CharacterLoraFlywheel';
 import PlaySoftAdvanceBanner from '@/components/PlaySoftAdvanceBanner';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { FieldError } from '@/components/ui/Field';
-import { SegmentedControl, ToolLayout } from '@/components/ui/ToolPageShell';
+import { ToolLayout } from '@/components/ui/ToolPageShell';
+import { Tabs } from '@/components/ui/clickables';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
 import CastChecklist from '@/components/character/CastChecklist';
 import CastProfileHeader from '@/components/character/CastProfileHeader';
@@ -187,7 +188,7 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
       {props.continueError ? <FieldError>{props.continueError}</FieldError> : null}
       {/* Kept in reach under the app header on a long tab. */}
       <div className="cast-tabs ui-sticky-surface sticky top-16 z-10 w-fit max-w-full rounded-[var(--radius-md)]">
-        <SegmentedControl
+        <Tabs
           aria-label="Character sections"
           value={props.homeTab}
           onChange={props.setHomeTab}

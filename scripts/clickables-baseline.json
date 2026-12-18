@@ -361,17 +361,11 @@
     "src/components/character/CharacterBibleSection.tsx": {
       "no-reason": 5
     },
-    "src/components/character/CharacterHomeSections.tsx": {
-      "segmented": 1
-    },
     "src/components/character/CharacterLookPlateSection.tsx": {
       "no-reason": 2,
       "retired": 1,
       "raw": 1,
       "design-class": 1
-    },
-    "src/components/character/CharacterMediaSection.tsx": {
-      "segmented": 1
     },
     "src/components/character/CharacterMediaTile.tsx": {
       "raw": 1,
