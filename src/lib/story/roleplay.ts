@@ -288,7 +288,12 @@ export function roleplayStillBrief(prompt: string | null | undefined): string {
  */
 export function formatRoleplayContinuityCue(
   story: RoleplayStoryBeat[] | undefined,
-  current?: { id?: string; title?: string } | null
+  current?: { id?: string; title?: string } | null,
+  /**
+   * The writer handed the previous still back word for word: say what continues (outfit, place,
+   * light) without quoting any still.
+   */
+  options?: { withoutPreviousText?: boolean }
 ): string {
   const previous = [...(story ?? [])]
     .reverse()
@@ -304,19 +309,23 @@ export function formatRoleplayContinuityCue(
   // The previous still may say nothing about clothes (a fallback prompt, a close-up): then the
   // writer invented a new outfit (a floral dress → sequins → a blazer in three beats, live
   // 2026-10-05). Name the last outfit any earlier still described.
-  const outfitSource = storyPromptNamesClothes(previous.stillBrief)
-    ? null
-    : [...(story ?? [])]
-        .reverse()
-        .find(
-          beat =>
-            beat !== previous &&
-            beat.stillBrief?.trim() &&
-            !(current?.id && beat.id === current.id) &&
-            storyPromptNamesClothes(beat.stillBrief)
-        );
+  const withoutText = options?.withoutPreviousText === true;
+  // The retry also skips an earlier still's text: it carries that still's place (live 2026-12-17:
+  // 2 of 3 retries moved her to the diner alley it named).
+  const outfitSource =
+    withoutText || storyPromptNamesClothes(previous.stillBrief)
+      ? null
+      : [...(story ?? [])]
+          .reverse()
+          .find(
+            beat =>
+              beat !== previous &&
+              beat.stillBrief?.trim() &&
+              !(current?.id && beat.id === current.id) &&
+              storyPromptNamesClothes(beat.stillBrief)
+          );
   return [
-    `Previous still (continuity): ${previous.stillBrief.trim()}`,
+    withoutText ? '' : `Previous still (continuity): ${previous.stillBrief.trim()}`,
     outfitSource?.stillBrief
       ? `Outfit so far (from an earlier still — keep it): ${outfitSource.stillBrief.trim()}`
       : '',
@@ -324,6 +333,35 @@ export function formatRoleplayContinuityCue(
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+/**
+ * The still writer, shown the previous still for continuity, sometimes hands it back word for word
+ * (live 2026-12-17: "Duct Tape Slips" and "Mailbox Rebuild Crew" were the scene before them; with
+ * the real writer 5/8 replies on those beats). True when the reply's scene shares at least
+ * STORY_STILL_COPY_OVERLAP of its words with the previous still — consecutive beats of saved
+ * stories shared at most 0.7, the copies 0.97–1.00.
+ */
+export const STORY_STILL_COPY_OVERLAP = 0.8;
+
+export function storyStillCopiesPrevious(
+  prompt: string,
+  story: RoleplayStoryBeat[] | undefined,
+  current?: { id?: string; title?: string } | null
+): boolean {
+  const previous = [...(story ?? [])]
+    .reverse()
+    .find(
+      beat =>
+        beat.stillBrief?.trim() &&
+        !(current?.id && beat.id === current.id) &&
+        !(current?.title && beat.title === current.title)
+    );
+  if (!previous?.stillBrief) return false;
+  const words = roleplaySceneContentTokens(prompt);
+  const before = roleplaySceneContentTokens(previous.stillBrief);
+  if (words.size < 8 || before.size < 8) return false;
+  return roleplaySceneTokenOverlap(words, before) >= STORY_STILL_COPY_OVERLAP;
 }
 
 export const MAX_ROLEPLAY_STILL_TAKES = 8;
