@@ -1,26 +1,34 @@
 import { NextResponse } from 'next/server';
+import { keptPictureLeaving, pictureWaitingAnswer } from '@/lib/adult/untraced-egress-server';
+import { heldForPictureCheckOnly } from '@/lib/adult/untraced-waiting';
 import { mcpGetOnlyOptions, requireMcpScope } from '@/lib/auth/mcp-request-server';
 import { MCP_NO_STORE_HEADERS, mcpJsonResponse } from '@/lib/auth/mcp-tokens-server';
 import { contentTypeForViewBytes } from '@/lib/comfyui/outputs';
-import { isGalleryEntryHidden } from '@/lib/gallery/adult-check';
+import { adultEntryMayLeave, effectiveAdultCheck } from '@/lib/gallery/adult-check';
+import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { adultFileVerdict, sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
-import { galleryEntryIdAdultMarks, readGalleryEntryById } from '@/lib/sqlite/gallery';
+import { storedParentLookup } from '@/lib/mcp/stored-entries-server';
+import { galleryEntryIdAdultMarks } from '@/lib/sqlite/gallery';
 
 export const runtime = 'nodejs';
 
 /** Hard byte cap for images returned to an MCP client (4 MiB). */
 export const MCP_MEDIA_MAX_BYTES = 4 * 1024 * 1024;
 
-const BLOCKED_ADULT_STATES = new Set(['pending', 'withheld', 'unchecked']);
+const notFound = () => mcpJsonResponse({ error: 'Not found.' }, { status: 404 });
 
 /**
- * Serves a single kept Gallery image (`thumb` by default, or `original`) to an MCP client.
+ * Serves a single kept Gallery image (`thumb` by default, or `original`) to an MCP client: only a
+ * picture whose adult check has passed, its own mark or one inherited from what it was made from.
  *
- * Stricter than `/api/gallery/media/[id]`: the page reader lets an owner inspect their own
- * `pending` / `unchecked` (held) items inside the app, whereas MCP pictures return **only** items
- * with no held/withheld mark (`verdict === 'serve' && !marked`, and adult-check state is either
- * `'passed'` or unset). An unreadable adult register yields `marked: true` and is refused (404).
+ * - Refused (404), even for its owner: a `pending`, `withheld` or `unchecked` mark on it or on
+ *   anything it was made from (adultEntryMayLeave), one the server's held list names, a hash or
+ *   entry mark in the adult record, and anything when the held list can't be read.
+ * - No check state (saved before the check): its picture check starts on this first ask, the one a
+ *   ZIP runs (untraced-egress-server.ts keptPictureLeaving), and the answer is 409 with
+ *   Retry-After until the check lets it go. A check that withholds it: refused.
+ * - A passed one still goes only when its kept copies may leave as a ZIP would send them.
  */
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const ctx = requireMcpScope(request, 'read:media');
@@ -44,49 +52,29 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const userId = ctx.authEnabled ? ctx.token.userId : null;
   const owner = ctx.galleryOwner;
 
-  // 1. Entry must exist in this owner's Gallery and not be hidden or in a blocked adult state.
-  const entry = readGalleryEntryById(owner, entryId);
-  if (!entry || isGalleryEntryHidden(entry)) {
-    return mcpJsonResponse({ error: 'Not found.' }, { status: 404 });
-  }
-  const adultState = entry.adultCheck?.state;
-  if (typeof adultState === 'string' && BLOCKED_ADULT_STATES.has(adultState)) {
-    return mcpJsonResponse({ error: 'Not found.' }, { status: 404 });
-  }
+  // 1. The shared exit rule: the held list (unreadable: nothing leaves), the entry's own mark and
+  //    every mark up what it was made from, read from the stored rows (held ones included).
+  const heldIndex = adultHeldIndexFor(userId);
+  if (heldIndex.unreadable) return notFound();
+  const parentOf = storedParentLookup(owner);
+  const entry = parentOf(entryId);
+  if (!entry || !adultEntryMayLeave(entry, parentOf)) return notFound();
+  const ref = { entryId, promptId: entry.promptId };
+  // Held only while its picture check runs: answered as waiting below, by that check.
+  if (heldIndex.held(ref) && !heldForPictureCheckOnly(heldIndex, ref)) return notFound();
+  const effective = effectiveAdultCheck(entry, parentOf)?.state;
+  if (effective && effective !== 'passed') return notFound();
 
-  // 2. Entry-level adult-register check (fails closed on unreadable register or any held mark).
-  const rowMarks = galleryEntryIdAdultMarks(owner, entryId);
-  const entryVerdict = adultFileVerdict(
-    userId,
-    { entryId, sha256: null, ownedBy: userId },
-    rowMarks
-  );
-  if (entryVerdict.verdict === 'refuse' || entryVerdict.marked) {
-    return mcpJsonResponse({ error: 'Not found.' }, { status: 404 });
-  }
-
-  // 3. Read the owner's kept file variant.
+  // 2. Read the owner's kept file variant.
   let file;
   try {
     file = readGalleryMediaVariant({ userId, entryId, index, variant });
   } catch {
     return mcpJsonResponse({ error: 'Invalid gallery id.' }, { status: 400 });
   }
-  if (!file) {
-    return mcpJsonResponse({ error: 'Not found.' }, { status: 404 });
-  }
+  if (!file) return notFound();
 
-  // 4. Content-hash adult-register check (always hash bytes, regardless of adultFileChecksActive).
-  const contentVerdict = adultFileVerdict(
-    userId,
-    { entryId, sha256: sha256Hex(file.buffer), ownedBy: userId },
-    rowMarks
-  );
-  if (contentVerdict.verdict === 'refuse' || contentVerdict.marked) {
-    return mcpJsonResponse({ error: 'Not found.' }, { status: 404 });
-  }
-
-  // 5. Enforce image-only content type and size cap.
+  // 3. Enforce image-only content type and size cap (before any check is started for it).
   const filename = file.filename?.replace(/[\r\n"]+/g, '') || `${variant}.webp`;
   const contentType = contentTypeForViewBytes(filename, file.contentType, file.buffer);
   if (!contentType.startsWith('image/')) {
@@ -97,6 +85,29 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       { error: 'Image exceeds the 4 MiB MCP limit. Request variant=thumb instead.' },
       { status: 413 }
     );
+  }
+
+  // 4. As a ZIP would send it; one with no check state is checked first (started now).
+  const leaving = await keptPictureLeaving({
+    userId,
+    entryId,
+    index: index ?? 0,
+    unmarked: !effective,
+  });
+  if (leaving === 'adult') return notFound();
+  if (leaving === 'waiting') {
+    const { message, retryAfterSec } = await pictureWaitingAnswer();
+    return mcpJsonResponse(
+      { error: message, pictureCheckWaiting: true },
+      { status: 409, headers: { 'Retry-After': String(retryAfterSec) } }
+    );
+  }
+
+  // 5. The adult record by entry id and by the bytes' hash (fails closed on an unreadable record).
+  const rowMarks = galleryEntryIdAdultMarks(owner, entryId);
+  for (const sha256 of [null, sha256Hex(file.buffer)]) {
+    const verdict = adultFileVerdict(userId, { entryId, sha256, ownedBy: userId }, rowMarks);
+    if (verdict.verdict === 'refuse' || verdict.marked) return notFound();
   }
 
   return new NextResponse(new Uint8Array(file.buffer), {

@@ -207,7 +207,7 @@ export const MCP_TOOLS = [
   {
     name: 'castcut_gallery_image',
     description:
-      'Fetch a thumbnail or original image (max 4 MiB) for one of your own Gallery entries with no held or withheld adult-check mark (requires read:media).',
+      'Fetch a thumbnail or original image (max 4 MiB) of one of your own Gallery entries whose adult check has passed (requires read:media). An older picture is checked the first time it is asked for: until then the answer says it is waiting, and to try again in a few minutes.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -100,4 +100,28 @@ describe('scripts/mcp-server-core', () => {
     assert.equal(errReply.result.content[0].text.includes(secretToken), false);
     assert.equal(errReply.result.content[0].text.includes('[redacted-token]'), true);
   });
+  it('castcut_gallery_image says a picture is waiting for its check, in the route\'s words', async () => {
+    const waiting =
+      'This picture is waiting for the picture check. Try again in a few minutes. The picture check can’t run yet: Heal & ready shows what it needs.';
+    const server = createMcpServer({
+      baseUrl: 'http://127.0.0.1:47832',
+      token: 'mcp_test_token_waiting',
+      fetchImpl: async url => {
+        assert.ok(url.includes('/api/mcp/gallery/g-old/media'));
+        return new Response(JSON.stringify({ error: waiting, pictureCheckWaiting: true }), {
+          status: 409,
+          headers: { 'content-type': 'application/json', 'retry-after': '600' },
+        });
+      },
+    });
+    const reply = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'castcut_gallery_image', arguments: { id: 'g-old' } },
+    });
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.content[0].text, waiting);
+    assert.equal(/\.(png|jpe?g|webp)|filename|subfolder/i.test(reply.result.content[0].text), false);
+  });
 });

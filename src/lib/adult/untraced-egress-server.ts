@@ -27,8 +27,12 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { fetchFilmShotBytes } from '@/lib/video/shot-fetch';
 import { keptMediaOf } from './kept-media-address';
-import { refreshPictureCheckReady, withPictureCheckState } from './picture-check-ready-server';
-import { untracedWaitingMessage } from './untraced-waiting';
+import {
+  pictureCheckNotReady,
+  refreshPictureCheckReady,
+  withPictureCheckState,
+} from './picture-check-ready-server';
+import { UNTRACED_RETRY_AFTER_MS, untracedWaitingMessage } from './untraced-waiting';
 
 const ENGINE_VIEW = /^\/api\/(fal|replicate|runway|luma|diffusers|grok|gemini|openai)\/view\/?$/;
 
@@ -264,4 +268,69 @@ export async function untracedWaitingAddresses(
     if (verdict !== 'go') staying.set(url, verdict);
   }
   return staying;
+}
+
+/** What is said of one picture waiting for its picture check (no file names). */
+export const PICTURE_WAITING_MESSAGE =
+  'This picture is waiting for the picture check. Try again in a few minutes.';
+
+/** When to ask again while a picture waits, in seconds: longer when the check can't run yet. */
+const PICTURE_WAITING_RETRY_SEC = 180;
+
+/**
+ * One kept Gallery picture about to leave on its own (an MCP client's ask): may it go?
+ * - Its entry's kept copies are asked about as a ZIP asks (kept-copy-server.ts keptCopyLeaving).
+ * - One with no adult check state, its own or inherited (`unmarked`: saved before the check), is
+ *   put to its picture check as well, checked as itself, the way a ZIP checks a kept copy whose
+ *   source is untraced. The first ask starts that check; it waits ('waiting') until the check lets
+ *   it go, and stays ('adult') when the check withholds it or its hold can't be written.
+ * The held list can't be read, or the picture can't be had: 'adult'. Never throws.
+ */
+export async function keptPictureLeaving(input: {
+  userId: string | null;
+  entryId: string;
+  /** Which of its pictures (0: the first). */
+  index?: number;
+  unmarked: boolean;
+  /** Tests: the ComfyUI address the kept copies' sources are read from. */
+  comfyUrl?: string;
+}): Promise<'go' | 'waiting' | 'adult'> {
+  try {
+    const { keptCopyLeaving, keptFileCheckState } = await import('./kept-copy-server');
+    const index = adultHeldIndexFor(input.userId);
+    if (index.unreadable) return 'adult';
+    const verdict = await keptCopyLeaving({
+      owner: input.userId,
+      entryId: input.entryId,
+      index,
+      comfyUrl: input.comfyUrl ?? getComfyUiBaseUrl(),
+    });
+    if (verdict === 'adult' || !input.unmarked) return verdict;
+    const state = keptFileCheckState({
+      owner: input.userId,
+      entryId: input.entryId,
+      index: input.index ?? 0,
+      source: null,
+      engineId: null,
+    });
+    if (state === 'clear') return verdict;
+    return state === 'pending' ? 'waiting' : 'adult';
+  } catch (error) {
+    console.error('[file-owner] a kept picture could not be checked before it left:', error);
+    return 'adult';
+  }
+}
+
+/**
+ * What a route answers while a picture waits for its picture check: the words (with why nothing
+ * is checked when the check can't run) and when to ask again.
+ */
+export async function pictureWaitingAnswer(): Promise<{ message: string; retryAfterSec: number }> {
+  await refreshPictureCheckReady();
+  return {
+    message: withPictureCheckState(PICTURE_WAITING_MESSAGE),
+    retryAfterSec: pictureCheckNotReady()
+      ? Math.round(UNTRACED_RETRY_AFTER_MS / 1000)
+      : PICTURE_WAITING_RETRY_SEC,
+  };
 }
