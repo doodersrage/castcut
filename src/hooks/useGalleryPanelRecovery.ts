@@ -7,7 +7,8 @@ import {
   downloadGallerySidecarBundle,
 } from '@/lib/gallery/comfyui-gallery-export';
 import { toastBulkQueueSummary } from '@/lib/app/toast';
-import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import { loadOwnerGalleryView, type ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import type { ZipSavedQuestion } from '@/lib/gallery/archive-purge';
 import { loadCharacters } from '@/lib/character/os';
 import { partitionGalleryForArchivePurge } from '@/lib/gallery/protected-ids';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
@@ -30,6 +31,12 @@ export type UseGalleryPanelRecoveryResult = {
   purgeRestOnly: () => void;
   /** Finish a server archive that already completed (optional re-download). */
   finishPendingArchivePurge: () => void;
+};
+
+/** What Archive & purge asks and reads again once the ZIP has downloaded. */
+const purgeChecks = {
+  readCurrent: () => ({ entries: loadOwnerGalleryView(), characters: loadCharacters() }),
+  confirmSaved: (question: ZipSavedQuestion) => confirmAction({ ...question, tone: 'danger' }),
 };
 
 export function useGalleryPanelRecovery({
@@ -90,6 +97,7 @@ export function useGalleryPanelRecovery({
         runArchiveFlow(() =>
           resumePendingArchivePurge({
             removeEntries,
+            ...purgeChecks,
             remainingEntryIds: entries.map(entry => entry.id),
             onProgress: progress => {
               setRequeueStatus(progress.message);
@@ -179,7 +187,7 @@ export function useGalleryPanelRecovery({
       !(await confirmAction({
         title: `Archive ${purgeable.length} entr${purgeable.length === 1 ? 'y' : 'ies'}, then remove them?`,
         body: withGalleryTrashCapNote(
-          `They go into one ZIP on the server, which then downloads. Favorites, 4–5★, plates, look keepers and renders still in use stay (${kept.length} kept).\n\nIf you already saved the ZIP, use “Purge rest” or “Finish purge” instead.`,
+          `They go into one ZIP on the server, which then downloads. You’ll be asked again once it has downloaded, before anything is removed. Favorites, 4–5★, plates, look keepers and renders still in use stay (${kept.length} kept).\n\nIf you already saved the ZIP, use “Purge rest” or “Finish purge” instead.`,
           loadTrash().length,
           purgeable.length
         ),
@@ -194,6 +202,7 @@ export function useGalleryPanelRecovery({
       import('@/lib/gallery/archive-purge').then(({ archiveThenPurgeGalleryEntries }) =>
         archiveThenPurgeGalleryEntries(entries, {
           removeEntries,
+          ...purgeChecks,
           characters,
           onProgress: progress => {
             setRequeueStatus(progress.message);
@@ -265,6 +274,7 @@ export function useGalleryPanelRecovery({
       import('@/lib/gallery/archive-purge').then(({ resumePendingArchivePurge }) =>
         resumePendingArchivePurge({
           removeEntries,
+          ...purgeChecks,
           remainingEntryIds: entries.map(entry => entry.id),
           skipDownload,
           onProgress: progress => {

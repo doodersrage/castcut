@@ -1,28 +1,12 @@
-import { countComfyQueue } from '../castcut/nodes-setup-server';
 import { comfyQueueWideAllowedForScope } from '../comfyui/file-access-server';
 import { getComfyUiBaseUrl } from '../comfyui/client';
-import { freeComfyUiMemoryAt } from '../comfyui/free-server';
+import { freeIdleComfyUiAt, type ComfyQueueCounts } from '../comfyui/free-server';
 import { queueTakeToComfyUi } from '../comfyui/queue-take-server';
 import type { ComfyPromptStatus } from '../comfyui/status';
 import { freesVramAfterMax } from '../queue/free-after-max';
 import { withFreeVramOutcome, type FreeVramOutcome, type RunFreeVram } from './run-free-vram';
 
 type Queue = typeof queueTakeToComfyUi;
-type QueueCounts = { running: number; pending: number };
-
-/** ComfyUI's queue now (GET /queue at a resolved address), or null when it can't be read. */
-async function readComfyQueue(baseUrl: string): Promise<QueueCounts | null> {
-  try {
-    const response = await fetch(`${baseUrl.replace(/\/+$/, '')}/queue`, {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!response.ok) return null;
-    return countComfyQueue(await response.json().catch(() => null));
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Settings → Free VRAM after Max on server runs (audit B9). The page frees ComfyUI's memory when
@@ -47,7 +31,7 @@ export function freeVramAfterMaxSteps(input: {
   queue?: Queue;
   /** Both given the one resolved address (tests stand in for ComfyUI's /free and /queue). */
   free?: (baseUrl: string) => Promise<boolean>;
-  readQueue?: (baseUrl: string) => Promise<QueueCounts | null>;
+  readQueue?: (baseUrl: string) => Promise<ComfyQueueCounts | null>;
 }): {
   queue: Queue;
   /**
@@ -60,8 +44,6 @@ export function freeVramAfterMaxSteps(input: {
   counts: () => RunFreeVram | null;
 } {
   const queue = input.queue ?? queueTakeToComfyUi;
-  const free = input.free ?? freeComfyUiMemoryAt;
-  const readQueue = input.readQueue ?? readComfyQueue;
   const maxJobs = new Set<string>();
   let counts: RunFreeVram | null = input.counted ?? null;
 
@@ -75,10 +57,7 @@ export function freeVramAfterMaxSteps(input: {
     } catch {
       return 'not-configured';
     }
-    const now = await readQueue(baseUrl).catch(() => null);
-    if (!now) return 'unreadable';
-    if (now.running > 0 || now.pending > 0) return 'busy';
-    return (await free(baseUrl).catch(() => false)) ? 'freed' : 'failed';
+    return freeIdleComfyUiAt(baseUrl, { readQueue: input.readQueue, free: input.free });
   };
 
   return {

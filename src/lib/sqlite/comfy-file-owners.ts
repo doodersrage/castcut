@@ -51,8 +51,21 @@ export type ComfyFileCheck = {
 };
 
 const BACKFILL_META_KEY = 'comfy-owner-backfill';
-/** sqlite/adult-held.ts's kv key (not imported: that module reads this one's neighbours). */
-const ADULT_HELD_REGISTER_KEY = 'adult-held-register';
+/**
+ * sqlite/adult-held.ts's kv key. The adult check's keys here are not imported (that module reads
+ * this one's neighbours): a test checks they match the writers' own.
+ */
+export const ADULT_HELD_REGISTER_KEY = 'adult-held-register';
+/**
+ * Records the adult check writes about files, never what a user saved (sqlite/adult-held.ts's
+ * links, gallery/adult-seal-server.ts's seals and rollout): not read by the one pass. A link
+ * names what a result was made from — the address it was read from — never who owns that file.
+ */
+export const ADULT_CHECK_RECORD_KEYS: ReadonlySet<string> = new Set([
+  'adult-derived-links',
+  'adult-seals',
+  'adult-hash-rollout',
+]);
 const FILE_KEY = /^f:[0-9a-f]{16}$/;
 
 const ownerOf = (owner: string | null | undefined) => owner?.trim() ?? '';
@@ -241,6 +254,7 @@ export function ensureComfyOwnerBackfill(now = Date.now()): void {
         json?: unknown;
       }>) {
         if (typeof row.scope !== 'string') continue;
+        if (typeof row.key === 'string' && ADULT_CHECK_RECORD_KEYS.has(row.key)) continue;
         const owner = ownerOfKvScope(row.scope);
         if (owner === null) continue;
         if (typeof row.json !== 'string') {
