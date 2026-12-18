@@ -82,6 +82,10 @@ describe('retired words in the docs', () => {
       findRetiredWords('- **Beat picker first** (desk + phone).').map(hit => hit.found),
       ['Beat picker']
     );
+    assert.deepEqual(
+      findRetiredWords(['Roll story beats.', 'Tap a beat to start.'].join('\n')).map(hit => hit.found),
+      ['story beats', 'Tap a beat']
+    );
     // Still allowed: Short's action line, the Move director, the writer's beat board, new beats
     // a writer adds, the Story bible, and a script's Scene.
     assert.deepEqual(
@@ -99,6 +103,19 @@ describe('retired words in the docs', () => {
     assert.deepEqual(
       hits.map(hit => hit.found),
       ['slot sheet', 'Edit slot', 'this slot only']
+    );
+    assert.deepEqual(
+      findRetiredWords(
+        [
+          'Each slot’s Narration.',
+          'From slot to slot.',
+          'For every slot.',
+          'A second slot.',
+          'Check the slot has a Setting.',
+          'The Day slots.',
+        ].join('\n')
+      ).map(hit => hit.found),
+      ['Each slot', 'slot to slot', 'every slot', 'second slot', 'the slot has', 'Day slots']
     );
     // An image slot, and the plan's slots in general, keep the word.
     assert.deepEqual(findRetiredWords('Image 2 takes the slot; four time slots.'), []);

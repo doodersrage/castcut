@@ -60,7 +60,7 @@ async function handlePost(request: Request) {
     });
     return apiJson(report);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Slot review failed.';
+    const message = error instanceof Error ? error.message : 'Still review failed.';
     const status =
       /required|must be|too large|not set|needs a (hosted )?vision|no vision model|vision model under|unknown/i.test(
         message

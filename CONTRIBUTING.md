@@ -30,6 +30,9 @@ npm run build    # next build
 npm run size      # size-limit budget check
 ```
 
+One test file: `node scripts/run-unit-tests.mjs src/lib/day/scenes.test.ts`. Unit tests never reach a
+real service: the runner refuses every connection except to servers the test started itself.
+
 If you touched anything in `e2e/`, or a flow those specs cover (gallery, Play/Roleplay,
 auth/heal/workflow-editor), also run the relevant Playwright suite:
 

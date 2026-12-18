@@ -1,13 +1,11 @@
 /**
- * Tests that run a real model fetched from Hugging Face (isolate-subject-server.test.ts): when the
+ * Fetching the unit tests' real model from Hugging Face (scripts/fetch-test-models.mts): when the
  * download can't be had for a network reason — the Hub's 429, a 5xx, a reset, no DNS, a timeout —
- * the test is skipped with the reason shown, not failed (2026-12-07, the user: CI went red on a
- * 429). Any other error (a 404 for a wrong pin, a bad file, a code bug) is still a failure.
+ * its tests are skipped, not failed (2026-12-07, the user: CI went red on a 429). Any other error
+ * (a 404 for a wrong pin, a bad file, a code bug) is still a failure.
  *
- * Pure — no imports beyond node:test's types.
+ * Pure — no imports.
  */
-
-import type { TestContext } from 'node:test';
 
 /** Socket and DNS codes that mean the network, not the model or the code. */
 const NETWORK_CODES = new Set([
@@ -82,19 +80,4 @@ export function modelDownloadUnavailableReason(error: unknown, depth = 0): strin
   // undici's own text when the cause carries no code we know.
   if (name === 'TypeError' && message === 'fetch failed') return 'fetch failed';
   return null;
-}
-
-/**
- * In a test: when `error` is a network failure of the model download, skip the test with the
- * reason (`model download unavailable: …`) and return true — the caller then returns. Otherwise
- * false, and the caller asserts as usual (the error still fails the test).
- */
-export function skipIfModelDownloadUnavailable(
-  t: Pick<TestContext, 'skip'>,
-  error: unknown
-): boolean {
-  const reason = modelDownloadUnavailableReason(error);
-  if (!reason) return false;
-  t.skip(`model download unavailable: ${reason}`);
-  return true;
 }

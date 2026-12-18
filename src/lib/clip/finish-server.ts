@@ -5,6 +5,7 @@
  * joined with the clip's own sound and kept in ComfyUI's input. Returns its view URL.
  */
 
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
 import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
@@ -288,6 +289,12 @@ export async function finishClip(input: {
       filename: 'castcut-finished.mp4',
       mimeType: 'video/mp4',
     });
+    // Held while its source is (adult/tool-output-server.ts).
+    linkToolOutput(
+      input.userId,
+      { url: input.clipUrl, entryId: input.entryId, bytes: fetched.buffer },
+      [{ ...kept, filename: kept.name }]
+    );
     const view = new URLSearchParams({ filename: kept.name, type: 'input' });
     return `/api/comfyui/view?${view.toString()}`;
   } finally {

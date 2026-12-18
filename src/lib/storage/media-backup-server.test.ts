@@ -73,6 +73,9 @@ describe('media-backup-server', () => {
     write('gallery-media/user-admin-default/e1/thumb.webp', 'THUMB');
     write('gallery-media/someone-else/e9/original', 'NOT MINE');
     write('identity/user-admin-default/lock', 'LOCK');
+    // Saved with its source recorded, as the app saves it (kept-copy.test.ts: one without waits).
+    const { linkIdentityLock } = await import('../adult/kept-copy-server');
+    linkIdentityLock('user-admin-default', {}, Buffer.from('LOCK'));
     const oldComfy = new Map<string, Uint8Array>([
       ['input//lock.png', new TextEncoder().encode('LOCKPNG')],
       ['output/cast/ref.png', new TextEncoder().encode('REFPNG')],

@@ -5,15 +5,15 @@
  * rendered from it yet.
  */
 import { fetchComfyObjectInfoPayload } from '@/lib/comfyui/object-info';
-import { readRunBundle, recordRunShadow } from '@/lib/sqlite/scene-run-bundles';
+import { recordRunShadow } from '@/lib/sqlite/scene-run-bundles';
 import { getClothingSelectOptions } from '@/lib/wardrobe/clothing-catalog';
 import { getClothingCatalogFieldCategories } from '@/lib/wardrobe/clothing-catalog-fields';
 import {
   loadWardrobeGarmentThumbManifest,
   resolveWardrobeGarmentThumbQueueUrl,
 } from '@/lib/wardrobe/garment-thumbs';
+import { readServerRunBundle } from './run-comfy-address-server';
 import {
-  normalizeRunBundle,
   takeDecisionDiffs,
   takeInputDiffs,
   takeInputsFromBundle,
@@ -31,7 +31,7 @@ export async function shadowTakeDecisions(
   report: TakeShadowReport,
   now = Date.now()
 ): Promise<TakeShadowResult> {
-  const bundle = normalizeRunBundle(readRunBundle(scope, report.runId));
+  const bundle = readServerRunBundle(scope, report.runId);
   if (!bundle) return { ok: false, error: 'No bundle for that run.' };
   await loadWardrobeGarmentThumbManifest().catch(() => null);
   const catalog = getClothingSelectOptions(getClothingCatalogFieldCategories('wardrobeCatalog'), {

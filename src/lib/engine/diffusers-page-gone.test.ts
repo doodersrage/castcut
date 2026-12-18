@@ -41,7 +41,7 @@ let healthy = false;
 let txt2img = 0;
 let frees = 0;
 let healthChecks = 0;
-/** Anything asked that isn't the stand-in add-on or ComfyUI's /free. */
+/** Anything asked that isn't the stand-in add-on or ComfyUI's /queue and /free. */
 let strays: string[] = [];
 let logged: unknown[][] = [];
 
@@ -88,6 +88,9 @@ beforeEach(() => {
     if (url === `${DIFFUSERS}/v1/txt2img`) {
       txt2img += 1;
       return Response.json({ prompt_id: `job-${txt2img}`, engine_url: DIFFUSERS });
+    }
+    if (url === `${COMFY}/queue`) {
+      return Response.json({ queue_running: [], queue_pending: [] });
     }
     if (url === `${COMFY}/free`) {
       frees += 1;

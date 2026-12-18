@@ -43,7 +43,7 @@ export function buildPlayJobIndex(input: {
     }
   }
   (input.story ?? []).forEach((beat, beatIndex) => {
-    const title = beat.title?.trim() || 'Beat';
+    const title = beat.title?.trim() || 'Scene';
     const takes = beat.stillTakes ?? [];
     takes.forEach((take, takeIndex) => {
       const id = take.promptId?.trim();
