@@ -31,6 +31,7 @@ import {
   formatRoleplaySettingCue,
   formatRoleplayContinuityCue,
   storyStillCopiesPrevious,
+  storyStillCopyRetries,
   storyLastOutfitPhrase,
   formatRoleplayStoryDigest,
   formatRoleplayStoryPosition,
@@ -1003,6 +1004,14 @@ ${
     });
   const first = await write(true);
   if (!storyStillCopiesPrevious(first.prompt, options.story, situation)) return first;
+  // The rewrite quotes no earlier still, so its outfit rests on the queue's own clothing: clean and
+  // PG-13 only (storyStillCopyRetries). Other ratings keep the reply; the page asks for a rewrite.
+  if (!storyStillCopyRetries(content)) {
+    console.info(
+      `Story still writer: "${situation.title}" repeated the previous still; kept, not written again.`
+    );
+    return { ...first, metadata: { ...first.metadata, previousStillCopied: 'kept' } };
+  }
   // A reply that hands back the previous still: write again without its text (0/8 copies, live
   // 2026-12-17). The page says so (previousStillCopied), and again if the second one copies too.
   const again = await write(false);

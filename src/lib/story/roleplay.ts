@@ -248,6 +248,16 @@ export type RoleplayStoryBeat = RoleplayScene & {
 const STILL_BRIEF_MAX = 360;
 
 /**
+ * Lines the queue adds to a clean or PG-13 still that say how to draw it, not what happens: the
+ * two-figure line ("TWO PEOPLE in this photo: she and the man from the scene — …") and the
+ * story's place leading a scene that names none ("The place: …." on its own line, or "Replace
+ * the scene with the place: … — " before the scene). Neither is an all-caps label, so the brief
+ * skips them by name: two different duo beats of one story share the whole two-figure line.
+ */
+const STORY_QUEUE_ONLY_LINE_RE = /^(?:TWO PEOPLE in this photo:|The place:)/;
+const STORY_PLACE_LEAD_RE = /\b(Replace the scene with\s+)the place:.*?\s[—–]\s+/i;
+
+/**
  * Continuity brief from a still prompt: the scene writer's description before any lock / cue
  * lines the queue appended (those start with an ALL-CAPS label or "Image N"), capped short.
  */
@@ -258,12 +268,15 @@ export function roleplayStillBrief(prompt: string | null | undefined): string {
     .filter(Boolean);
   const description: string[] = [];
   for (const line of lines) {
+    if (STORY_QUEUE_ONLY_LINE_RE.test(line)) {
+      continue;
+    }
     if (
       /^(?:[A-Z][A-Z0-9 /&-]{2,}:|Image \d|Match (?:Image|the beat)|Final still must)/.test(line)
     ) {
       break;
     }
-    description.push(line);
+    description.push(line.replace(STORY_PLACE_LEAD_RE, '$1'));
   }
   // Reinforcers also append locks inline (`… HEADCOUNT LOCK: …`) — stop at the first label.
   const text = (
@@ -339,10 +352,21 @@ export function formatRoleplayContinuityCue(
  * The still writer, shown the previous still for continuity, sometimes hands it back word for word
  * (live 2026-12-17: "Kite String Snaps" and "Fence Paint Crew" were the scene before them; with
  * the real writer 5/8 replies on those beats). True when the reply's scene shares at least
- * STORY_STILL_COPY_OVERLAP of its words with the previous still — consecutive beats of saved
- * stories shared at most 0.7, the copies 0.97–1.00.
+ * STORY_STILL_COPY_OVERLAP of its words with the previous still — the copies there shared
+ * 0.97–1.00. On made-up test stories (3 stories × 2 writes, 24 neighbour pairs, 2026-12-18):
+ * 19 pairs under 0.70, 3 partial restatements at 0.75–0.77, and 2 copies at 0.84–0.85.
  */
 export const STORY_STILL_COPY_OVERLAP = 0.8;
+
+/**
+ * Ratings whose copied still is written again. The rewrite drops the previous still's text, and
+ * with it the outfit that text named. On clean and PG-13 the queue dresses her whatever the text
+ * says (the outfit picture as Image 1, else withStoryEverydayWardrobe), so the rewrite is limited
+ * to those. Other ratings keep the reply, and the page asks the player to rewrite the scene.
+ */
+export function storyStillCopyRetries(content: RoleplayContentId | null | undefined): boolean {
+  return content === 'clean' || content === 'pg13';
+}
 
 export function storyStillCopiesPrevious(
   prompt: string,
@@ -358,7 +382,8 @@ export function storyStillCopiesPrevious(
         !(current?.title && beat.title === current.title)
     );
   if (!previous?.stillBrief) return false;
-  const words = roleplaySceneContentTokens(prompt);
+  // Brief against brief: the stored one has no lock, two-figure or place line, so neither may this.
+  const words = roleplaySceneContentTokens(roleplayStillBrief(prompt));
   const before = roleplaySceneContentTokens(previous.stillBrief);
   if (words.size < 8 || before.size < 8) return false;
   return roleplaySceneTokenOverlap(words, before) >= STORY_STILL_COPY_OVERLAP;
