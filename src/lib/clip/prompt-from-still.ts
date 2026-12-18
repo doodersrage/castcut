@@ -22,6 +22,13 @@ const STILL_INPUT_SENTENCE_RE =
 const STILL_ONLY_SENTENCE_RE =
   /^POSE (?:FIRST|DETAIL)\b|\bdo not return an unchanged photo\b|\bthe requested change is required\b/i;
 
+/**
+ * Day's planner writes its pose line and the beat as one: "POSE FIRST: SEATED = hips ON a chair …
+ * Beat (SETTING is backdrop/lighting only — …): sitting on a stool scrolling a phone"
+ * (day/planner.ts). The pose instruction goes; the beat after the SETTING note stays.
+ */
+const DAY_POSE_LEAD_RE = /^(?:POSE FIRST:.*?|.*?\bBeat\s*)\(SETTING is [^()]*\):\s*/i;
+
 /** "Replace the scene with …": an edit instruction; to a video model it says "change the scene". */
 const SCENE_EDIT_LEAD_RE =
   /^(?:Edit Image \d:\s*)?(?:Replace|Change|Swap) the (?:scene|setting|background) (?:with|to|for)\s+/i;
@@ -39,7 +46,9 @@ export function stripStillPromptForClip(text: string | null | undefined): string
     .map(sentence => sentence.trim())
     .filter(Boolean);
   const kept: string[] = [];
-  for (const sentence of sentences) {
+  for (const line of sentences) {
+    const sentence = line.replace(DAY_POSE_LEAD_RE, '');
+    if (!sentence) continue;
     if (STILL_INPUT_SENTENCE_RE.test(sentence) || STILL_ONLY_SENTENCE_RE.test(sentence)) continue;
     const scene = sentence.replace(SCENE_EDIT_LEAD_RE, '').replace(/^the place:\s*/i, '');
     if (!scene) continue;
