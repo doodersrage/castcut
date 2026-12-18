@@ -757,12 +757,20 @@ function h3LineSeconds(line: string): number {
  * ({@link deliveryLabel}). Live, voice engine off, one-word labels: the owner heard the read change
  * on 6 of 6 before/after pairs, and none said the label. Never with `noVoice`: the sound is its own
  * delivery.
+ *
+ * `pictures`, `look` (a Make longer part, {@link withH3PartVoiceLine}): the Cast's pictures, labelled
+ * ({@link h3PictureTag}) ahead of the recording, and her appearance as the shot's first sentence.
  */
 export function h3VoiceLinePrompt(
   source: string,
   who: 'She' | 'He' = 'She',
   frames: number = H3_MIN_FRAMES,
-  options: { noVoice?: boolean; delivery?: string } = {}
+  options: {
+    noVoice?: boolean;
+    delivery?: string;
+    pictures?: ReadonlyArray<{ shows: string }>;
+    look?: string;
+  } = {}
 ): string | null {
   const noVoice = options.noVoice === true;
   const label = noVoice ? null : deliveryLabel(options.delivery);
@@ -796,10 +804,14 @@ export function h3VoiceLinePrompt(
   const end = h3Time(
     Math.min(clipSeconds - (H3_MIN_FRAMES / H3_FPS - 4), 0.5 + 0.6 + h3LineSeconds(line))
   );
+  const subjects = [
+    ...(options.pictures ?? []).map((picture, k) => h3PictureTag(picture, k + 1)),
+    ...(noVoice ? [] : [`<Audio 1> is the voice-timbre reference for the ${noun} (S1).`]),
+  ];
+  // Put in only now, so nothing in it is ever read as the line.
+  const look = options.look?.trim().replace(/([^.!?…])$/, '$1.');
   return [
-    noVoice
-      ? ''
-      : `subject_definitions:\n<Audio 1> is the voice-timbre reference for the ${noun} (S1).`,
+    subjects.length ? `subject_definitions:\n${subjects.join('\n')}` : '',
     noVoice
       ? `summary:\nThe target video is one continuous shot in which the ${noun} (S1) says one line.`
       : `summary:\n[audio reference] The target video is one continuous shot in which the ${noun} (S1) says one line. <Audio 1> guides only the sound of the voice.`,
@@ -807,7 +819,7 @@ export function h3VoiceLinePrompt(
       ? ''
       : `retention_analysis:\n<Audio 1>: reference - the target speaker follows <Audio 1>'s voice timbre and delivery without copying the original signal.`,
     `detailed_description:\n${[
-      `[Shot 1] ${head}${at} ${h3Time(0.5)}, the ${noun} (S1) ${how}${noVoice ? '' : ' in the voice referenced from <Audio 1>'}, <d>[${language}] ${line}</d>`,
+      `[Shot 1] ${look ? `${look} ` : ''}${head}${at} ${h3Time(0.5)}, the ${noun} (S1) ${how}${noVoice ? '' : ' in the voice referenced from <Audio 1>'}, <d>[${language}] ${line}</d>`,
       label ? `Delivery: ${label}.` : '',
       rest,
       `The line ends by ${end}. From ${end} to the end of the video, the ${noun}'s lips stay closed in a quiet pause, breathing softly, and only the room tone is heard. ${who} silently keeps looking, lips closed, until the shot ends.`,
@@ -954,7 +966,8 @@ export const H3_VOICE_CLIP_FRAMES = 39;
  * the Cast's pictures and look. A line made only of sounds ("Haaah...", "Mmm...": lineSounds)
  * goes with no recording at all (#302), as a first clip's does ({@link withH3VoiceLine}, #280):
  * with nothing to say, H3 filled the sound with the recording's own words. Not measured on
- * Make longer parts. Two-person parts (withH3Conversation, withH3PartSpeaker) are not changed.
+ * Make longer parts. A spoken line with a sample alone gets its prompt from
+ * {@link withH3PartVoiceLine}. Two-person parts (withH3Conversation, withH3PartSpeaker) are not changed.
  */
 export function h3PartVoiceAnchor(
   line: string | undefined,
@@ -988,7 +1001,9 @@ export function withH3VoiceAnchor(
     /**
      * Or, with no clip, a ComfyUI input audio of her voice alone (a voice from the player's own
      * recording): <Audio 1>. Live (2026-10-30, the same two clips): pitch 232 / 186 Hz against
-     * 235 / 188 with the clip; the user: "Sounds just like her".
+     * 235 / 188 with the clip; the user: "Sounds just like her". A
+     * Make longer part can say the recording's own words (#443), in this prompt and in
+     * {@link withH3PartVoiceLine}'s.
      */
     voiceAudio?: string;
     /** Or the voice clip's sound alone, as <Audio 1>: never its picture (withH3VoiceLine). */
@@ -1088,6 +1103,46 @@ export function withH3VoiceAnchor(
     },
   };
   pinH3Frames(graph, id, old);
+  return graph;
+}
+
+/**
+ * A one-speaker Make longer part in a voice that is only a sample (a voice from the player's own
+ * recording): {@link withH3VoiceAnchor}'s graph, with the first clip's form of prompt
+ * ({@link h3VoiceLinePrompt}) — the line on the timeline, the recording a timbre reference only.
+ * This does not stop a part saying the recording's words. Live (#443, 2026-12-17, two made-up
+ * recordings): 5 of 8 parts said them in this form, 4 of 4 in the anchor's own prompt, too few to
+ * show a difference; 0 of 12 first clips did. The cause in a part is not known yet. Anything else
+ * (a voice clip, a reading of the line, a line made only of sounds) keeps the anchor's prompt, as
+ * does a part whose line isn't found (said in the log).
+ */
+export function withH3PartVoiceLine(
+  source: Workflow,
+  input: Parameters<typeof withH3VoiceAnchor>[1]
+): Workflow | null {
+  const graph = withH3VoiceAnchor(source, input);
+  const sampleOnly =
+    input.voiceAudio?.trim() &&
+    !input.voiceClip?.trim() &&
+    !input.voiceSound?.trim() &&
+    !input.readLine &&
+    !input.noVoice;
+  if (!graph || !sampleOnly) return graph;
+  const h3 = Object.values(source).find(node => node?.class_type === H3_REQUIRED_NODE);
+  const node = Object.values(graph).find(other => other?.class_type === H3_REF_NODE);
+  if (!h3?.inputs || !node?.inputs) return graph;
+  const said = h3VoiceLinePrompt(
+    String(h3.inputs.prompt ?? ''),
+    input.who,
+    Number(h3.inputs.length),
+    { pictures: input.pictures, look: input.look }
+  );
+  if (said) node.inputs.prompt = said;
+  else {
+    console.warn(
+      '[extend] No spoken line found in a talking part’s prompt: its recorded voice goes with the old prompt (#443).'
+    );
+  }
   return graph;
 }
 
