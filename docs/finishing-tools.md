@@ -124,8 +124,8 @@ every frame of a 5 s clip, in about 6 minutes.
 
 - **Follow it as it moves** uses SAM 3.1 (1.75 GB). Off, or without it, the painted area is the
   same on every frame — fine for something that stays put.
-- Same models as [Restyle](#restyle). ComfyUI's models are unloaded when it's done, so the memory
-  comes back.
+- Same models as [Restyle](#restyle). ComfyUI's models are unloaded when it's done, if
+  nothing else is running or waiting there, so the memory comes back.
 
 ## Change the background { #background }
 
@@ -214,10 +214,10 @@ in from the last frame and has quiet room tone under it where the clip had sound
   she sits on it. When the still already shows a chair, sofa, bench, stool or bed behind or
   under her, the vision model says so (one quick question per still, asked once a beat sits)
   and the box starts **off**, so a second seat isn't added; with no vision model it stays on —
-  untick it yourself then. On a busy GPU the edit frees ComfyUI's memory before and after it;
-  if it still runs out of memory the clip goes ahead on the still as it is and the job says
-  _Done, without the seat_. Copy moves itself, out of memory, frees the GPU and tries once more
-  straight away (next in the queue, without stopping anyone's running job).
+  untick it yourself then. The edit frees ComfyUI's memory before and after it when nothing
+  else is running or waiting there; if it still runs out of memory the clip goes ahead on the
+  still as it is and the job says _Done, without the seat_. Copy moves itself, out of memory,
+  frees what it can and tries once more straight away (next in the queue, without stopping anyone's running job).
 - **Place** starts as the moment's place. She leans on whatever the still shows: a beat that
   leans well over (or sits, with the seat edit off) warns you, and one tap — **Add a wall to
   Place** (or a chair) — writes it into Place.
@@ -298,4 +298,5 @@ and fabric get real detail instead of blur.
 ## Out of GPU memory?
 
 A video model and a loaded vision LLM don't both fit on 24 GB. These tools free a
-same-machine LLM (it reloads on its next call) and ComfyUI's cache, then try once more.
+same-machine LLM (it reloads on its next call) and, when nothing else is running or waiting in
+ComfyUI, its cache, then try once more.

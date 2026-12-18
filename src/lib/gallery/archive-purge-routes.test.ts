@@ -21,6 +21,7 @@ type Modules = {
   auth: typeof import('../auth/store');
   session: typeof import('../auth/session');
   media: typeof import('./media-store');
+  owners: typeof import('../sqlite/comfy-file-owners');
   job: typeof import('./archive-job');
   client: typeof import('./archive-purge');
   describeEntry: typeof import('./archive-job-client');
@@ -48,6 +49,7 @@ before(async () => {
     auth: await import('../auth/store'),
     session: await import('../auth/session'),
     media: await import('./media-store'),
+    owners: await import('../sqlite/comfy-file-owners'),
     job: await import('./archive-job'),
     client: await import('./archive-purge'),
     describeEntry: await import('./archive-job-client'),
@@ -173,6 +175,16 @@ function take(id: string, over: Partial<ComfyGalleryEntry> = {}): ComfyGalleryEn
     engineFiles[`${image.subfolder}/${image.filename}`] = `bytes of ${image.subfolder}/${image.filename}`;
   }
   return entry;
+}
+
+/** The server's own copy of its first picture, of a render the app knows the maker of. */
+function keepPicture(owner: string | null, entry: ComfyGalleryEntry, bytes: string) {
+  m.media.persistGalleryOriginalFile({
+    userId: owner,
+    entryId: entry.id,
+    buffer: Buffer.from(bytes),
+  });
+  m.owners.recordComfyFileOwner(entry.images![0]!, owner ?? '', 'output');
 }
 
 const unreadable = (filename: string) => void delete engineFiles[`/${filename}`];
@@ -328,11 +340,7 @@ for (const signedIn of [false, true]) {
         images: [picture('a..b.png')],
         durableOriginalPath: 'gallery-media/x/dots/original',
       });
-      m.media.persistGalleryOriginalFile({
-        userId: owner,
-        entryId: 'dots',
-        buffer: Buffer.from('the dotted picture'),
-      });
+      keepPicture(owner, entry, 'the dotted picture');
       const { removed } = await press([entry]);
       assert.ok(ZIPS()[0]?.includes('the dotted picture'));
       assert.deepEqual(removed, ['dots']);
@@ -662,7 +670,7 @@ describe(`what happens after the ZIP is made: the page’s own download, questio
   it('the server’s kept picture is the one in the ZIP, though the page didn’t list it', async () => {
     gallery = [take('one')];
     engineFiles['/one.png'] = 'another picture of that name';
-    m.media.persistGalleryOriginalFile({ userId: owner, entryId: 'one', buffer: Buffer.from('the kept picture') });
+    keepPicture(owner, gallery[0]!, 'the kept picture');
     await run();
     const [zip] = ZIPS();
     assert.ok(zip?.includes('the kept picture'));
@@ -672,10 +680,62 @@ describe(`what happens after the ZIP is made: the page’s own download, questio
 
   it('a kept picture that can’t be read: ComfyUI’s isn’t used for it, and the take stays', async () => {
     gallery = [take('whole'), take('one')];
-    m.media.persistGalleryOriginalFile({ userId: owner, entryId: 'one', buffer: Buffer.from('') });
+    keepPicture(owner, gallery[1]!, '');
     const result = await run();
     assert.deepEqual(removed, ['whole']);
     assert.match(result.message, /1 take kept in the Gallery: not all of its pictures/);
+  });
+
+  /** Withheld since the ZIP was made. */
+  function withhold(id: string) {
+    m.held.recordAdultHeldFile(owner, id, { file: picture(`${id}.png`), promptId: `job-${id}` }, 'withheld');
+    m.held.resetAdultHeldRegisterCache();
+    m.seal.resetAdultSealCaches();
+  }
+
+  for (const ends of ['finishes', 'breaks off'] as const) {
+    it(`a ZIP refused while an earlier download of it runs stays refused when that ${ends}`, async () => {
+      gallery = [bigTake('big')];
+      const jobId = await startJob(gallery);
+      await settled(jobId);
+      const path_ = `/api/gallery/archive/${jobId}/download`;
+      const reader = (await route(`${path_}?download=first-download`)).body!.getReader();
+      await reader.read();
+      withhold('big');
+      assert.equal((await route(`${path_}?download=second-download`)).status, 409);
+      if (ends === 'finishes') while (!(await reader.read()).done);
+      else await reader.cancel();
+      assert.equal(onlyJob().downloads?.['first-download']?.state, ends === 'finishes' ? 'done' : 'stopped');
+      assert.equal(onlyJob().status, 'error');
+      assert.equal((await statusOf(jobId)).purgeIds, undefined);
+      assert.equal((await route(path_)).status, 409);
+
+      // Nor does saying it is saved already, or finishing the purge, bring it back.
+      m.client.writePendingArchivePurge({
+        jobId,
+        purgeIds: ['big'],
+        keptCount: 0,
+        downloadName: 'zip',
+        startedAt: Date.now(),
+      });
+      await assert.rejects(resume({ ...callbacks(), skipDownload: true }));
+      assert.deepEqual(removed, []);
+      assert.equal((await route(`/api/gallery/archive/${jobId}/complete`, { method: 'POST' })).status, 200);
+      assert.equal(onlyJob().status, 'error');
+      assert.equal((await route(path_)).status, 409);
+    });
+  }
+
+  it('a ZIP downloaded once and refused the next time can’t be finished by skipping the download', async () => {
+    gallery = [take('one')];
+    await run(callbacks(false));
+    assert.equal(onlyJob().status, 'downloaded');
+    const { id } = onlyJob();
+    withhold('one');
+    assert.equal((await route(`/api/gallery/archive/${id}/download`)).status, 409);
+    assert.equal(onlyJob().status, 'error');
+    assert.equal(await resume({ ...callbacks(), skipDownload: true }), null);
+    assert.deepEqual(removed, []);
   });
 
   /** Runs `work` on a clock that jumps, so minutes pass at once. */

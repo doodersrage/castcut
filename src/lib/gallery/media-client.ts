@@ -176,7 +176,11 @@ export async function persistGalleryOriginal(
   entryId: string,
   file: File,
   /** Held for the adult check: the server marks it before writing the copy (never served first). */
-  options: { adultHold?: boolean } = {}
+  options: {
+    adultHold?: boolean;
+    /** What it was made from (a tool's result, a poster): the server links it to both. */
+    madeFrom?: { url?: string; entryId?: string };
+  } = {}
 ): Promise<{
   skipped?: boolean;
   thumbUrl?: string;
@@ -196,6 +200,10 @@ export async function persistGalleryOriginal(
     form.append('kind', 'original');
     form.append('galleryEntryId', id);
     if (options.adultHold) form.append('adultHold', 'pending');
+    const from = options.madeFrom;
+    // A picture held in the page has no address to link.
+    if (from?.url && !from.url.startsWith('data:')) form.append('madeFromUrl', from.url);
+    if (from?.entryId) form.append('madeFromEntryId', from.entryId);
     form.append('file', file, file.name || 'upload.png');
     const response = await fetch('/api/gallery/media/persist', {
       method: 'POST',

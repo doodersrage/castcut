@@ -126,11 +126,20 @@ describe('uploads held for the adult check', () => {
       const file = new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' });
       await persistGalleryOriginal('x', file, { adultHold: true });
       await persistGalleryOriginal('y', file);
+      await persistGalleryOriginal('z', file, { madeFrom: { url: '/from?a=1', entryId: 'still' } });
+      await persistGalleryOriginal('w', file, { madeFrom: { url: 'data:image/png;base64,AA' } });
     } finally {
       g.window = originalWindow;
       g.fetch = originalFetch;
     }
     assert.equal(sent[0]!.get('adultHold'), 'pending');
     assert.equal(sent[1]!.get('adultHold'), null);
+    // What it was made from, when it has an address or an entry.
+    const from = sent.map(form => [form.get('madeFromUrl'), form.get('madeFromEntryId')]);
+    assert.deepEqual(from.slice(1), [
+      [null, null],
+      ['/from?a=1', 'still'],
+      [null, null],
+    ]);
   });
 });
