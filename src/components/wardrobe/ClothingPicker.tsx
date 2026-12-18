@@ -4,6 +4,7 @@ import WardrobePackButtons from '@/components/wardrobe/WardrobePackButtons';
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { pushAppToast } from '@/lib/app/toast';
 import { FieldLabel, SelectInput, TextArea } from '@/components/ui/Field';
 import { SegmentedControl, accentFocusClass } from '@/components/ui/ToolPageShell';
 import UiIcon from '@/components/ui/UiIcon';
@@ -435,7 +436,16 @@ export default function ClothingPicker({
                         );
                         void loseWithUndo({
                           act: () => garment.onRemoveSaved(entry.id),
-                          undo: () => restoreSavedFittingGarment(snapshot, Math.max(0, index)),
+                          undo: () => {
+                            if (
+                              restoreSavedFittingGarment(snapshot, Math.max(0, index)) === 'full'
+                            ) {
+                              pushAppToast({
+                                text: `Couldn’t put “${entry.label}” back: the saved garments list is full.`,
+                                tone: 'danger',
+                              });
+                            }
+                          },
                           text: `Removed “${entry.label}”`,
                           ask: {
                             what: 'Remove',

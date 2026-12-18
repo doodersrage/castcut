@@ -187,12 +187,22 @@ export function removeSavedFootwear(id: string | null | undefined): SavedFootwea
   return target ? writeAll(readAll().filter(entry => entry.id !== target)) : loadSavedFootwear();
 }
 
-/** Put a removed saved shoe back at `index` (clamped), unless already present. */
-export function restoreSavedFootwear(entry: SavedFootwear, index = 0): SavedFootwear[] {
+/**
+ * Put a removed saved shoe back at `index` (clamped) in the list as it is now. 'present' when it
+ * (or its image) is already there. 'full' when the list is at SAVED_FOOTWEAR_LIMIT: nothing is
+ * written, since the write would push out (and mark deleted) another pair; the caller says so
+ * (review 2026-12-18).
+ */
+export function restoreSavedFootwear(
+  entry: SavedFootwear,
+  index = 0
+): 'restored' | 'present' | 'full' {
   const existing = readAll();
   if (existing.some(item => item.id === entry.id || item.imageFilename === entry.imageFilename)) {
-    return existing;
+    return 'present';
   }
+  if (existing.length >= SAVED_FOOTWEAR_LIMIT) return 'full';
   const at = Math.max(0, Math.min(index, existing.length));
-  return writeAll([...existing.slice(0, at), entry, ...existing.slice(at)]);
+  writeAll([...existing.slice(0, at), entry, ...existing.slice(at)]);
+  return 'restored';
 }

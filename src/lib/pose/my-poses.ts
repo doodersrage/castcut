@@ -119,14 +119,18 @@ export function removeMyPose(id: string): void {
   writeAll(loadMyPoses().filter(entry => entry.id !== id));
 }
 
-/** Put a removed saved pose back at `index` (clamped), unless already present. */
-export function restoreMyPose(entry: MyPose, index = 0): MyPose[] {
+/**
+ * Put a removed saved pose back at `index` (clamped) in the list as it is now. 'present' when it
+ * is already there. 'full' when the list is at MY_POSES_LIMIT: nothing is written, since the write
+ * would push out (and mark deleted) another pose; the caller says so (review 2026-12-18).
+ */
+export function restoreMyPose(entry: MyPose, index = 0): 'restored' | 'present' | 'full' {
   const existing = loadMyPoses();
-  if (existing.some(item => item.id === entry.id)) {
-    return existing;
-  }
+  if (existing.some(item => item.id === entry.id)) return 'present';
+  if (existing.length >= MY_POSES_LIMIT) return 'full';
   const at = Math.max(0, Math.min(index, existing.length));
-  return writeAll([...existing.slice(0, at), entry, ...existing.slice(at)]);
+  writeAll([...existing.slice(0, at), entry, ...existing.slice(at)]);
+  return 'restored';
 }
 
 /** Server pull (studio-extras). */
