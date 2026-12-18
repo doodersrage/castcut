@@ -9,7 +9,7 @@ const options = { seedKey: 'beat-1', outfitFromImage1: true };
 
 describe('Story two-people line', () => {
   it('names the man she faces and keeps her outfit (live 2026-12-17)', () => {
-    const line = storyTwoPeopleLine('breezy Bandit turns to face him with lips parted', 2, options);
+    const line = storyTwoPeopleLine('Marlow Finch turns to face him with lips parted', 2, options);
     assert.match(
       line,
       /^TWO PEOPLE in this photo: she \(in her outfit from Image 1, unchanged\) and the man from the scene — .+, in his own different clothes — are both fully in frame, together\.$/
@@ -44,7 +44,7 @@ describe('Story two-people line', () => {
   });
 
   it('a re-queue drops the stored line and writes it fresh, first, once', () => {
-    const scene = 'Replace the scene with breezy Bandit turns to face him.';
+    const scene = 'Replace the scene with Marlow Finch turns to face him.';
     const queue = (source: string, outfitFromImage1: boolean) =>
       [
         storyTwoPeopleLine(source, 2, { seedKey: 'story', outfitFromImage1 }),
@@ -70,15 +70,15 @@ describe('Story two-people line', () => {
   });
 
   it('the stored line still strips after the queue finalizes the prompt (review 2026-12-17)', () => {
-    const scene = 'Replace the scene with breezy Bandit turns to face him, holding the map.';
+    const scene = 'Replace the scene with Marlow Finch turns to face him, holding the map.';
     const queued = [
       storyTwoPeopleLine(scene, 2, options),
       'OUTFIT (mandatory): she wears exactly the outfit and the shoes she has on in Image 1 — unchanged, fully dressed.',
       scene,
     ].join('\n');
     for (const stored of [
-      fixPromptRules({ hints: 'Duct Tape Slips', prompt: queued }).prompt,
-      finalizePromptRules(queued, { hints: 'Duct Tape Slips', autoFixRules: true }),
+      fixPromptRules({ hints: 'Kite String Snaps', prompt: queued }).prompt,
+      finalizePromptRules(queued, { hints: 'Kite String Snaps', autoFixRules: true }),
     ]) {
       assert.match(stored, /TWO PEOPLE/);
       assert.doesNotMatch(stripStoryTwoPeopleLine(stored), /TWO PEOPLE/);

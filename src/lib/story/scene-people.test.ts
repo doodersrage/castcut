@@ -26,7 +26,7 @@ describe('Story scene people', () => {
 
   it('counts "him" beside her and a named group (live 2026-12-17)', () => {
     for (const text of [
-      'breezy Bandit turns to face him with lips parted, one boot heel tapping stone',
+      'Marlow Finch turns to face him with lips parted, one boot heel tapping stone',
       'she turns her back to him and lights a candle',
       'She hands him the map.',
       'She gestures wildly to three kids in yellow vests propping the mailbox upright.',

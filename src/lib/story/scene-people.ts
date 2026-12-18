@@ -84,7 +84,7 @@ const ABSENT_PERSON_RE = new RegExp(
 );
 
 /**
- * "Him" while she leads (or the scene only names her: "Bandit turns to face him"): someone is there with her ("turns to face him", "hands him the map").
+ * "Him" while she leads (or the scene only names her: "Marlow turns to face him"): someone is there with her ("turns to face him", "hands him the map").
  * Live 2026-12-17: "turns her back to him" was planned and drawn as her alone.
  */
 const HIM_RE = /\bhim\b/i;
