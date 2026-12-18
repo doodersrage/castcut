@@ -95,6 +95,23 @@ describe('runHeavyComfyGraph', () => {
     assert.deepEqual(priorities, ['queue', 'front']);
   });
 
+  it('ComfyUI not freed (it has other jobs): nothing to wait for, and still run once more', async () => {
+    const calls: string[] = [];
+    let runs = 0;
+    const result = await runHeavyComfyGraph(graph, {
+      run: (async () => {
+        runs += 1;
+        if (runs === 1) throw oom;
+        return { result: 'clip' };
+      }) as never,
+      freeLlm: async () => calls.push('llm'),
+      freeComfy: async () => (calls.push('comfy'), false),
+      wait: async ms => void calls.push(`wait ${ms}`),
+    });
+    assert.deepEqual(result, { result: 'clip' });
+    assert.deepEqual(calls, ['llm', 'comfy']);
+  });
+
   it('retries once only, and not after a cancel or another error', async () => {
     let runs = 0;
     let error: Error = oom;

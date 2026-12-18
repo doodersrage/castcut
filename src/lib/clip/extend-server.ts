@@ -4,6 +4,7 @@
  * a ComfyUI input. In-memory jobs, polled by the client.
  */
 
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
 import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
@@ -2825,6 +2826,10 @@ export async function extendClip(
       filename: 'castcut-extended.mp4',
       mimeType: 'video/mp4',
     });
+    // Held while its source is (adult/tool-output-server.ts).
+    linkToolOutput(input.userId, { url: input.clipUrl, bytes: fetched.buffer }, [
+      { ...kept, filename: kept.name },
+    ]);
     return {
       url: `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`,
       seconds: Math.round((done.frames / 24) * 10) / 10,
