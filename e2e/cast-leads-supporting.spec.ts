@@ -236,8 +236,8 @@ test('with no film open on Film, In this film is greyed and says why', async ({ 
     'placeholder',
     'Search 3 leads'
   );
-  // A greyed tab is never picked.
-  await film.click();
+  // A greyed tab is never picked (forced: Playwright won't click an aria-disabled control).
+  await film.click({ force: true });
   await expect(film).toHaveAttribute('aria-selected', 'false');
   await expect(page.getByTestId('cast-roster-view-leads')).toHaveAttribute('aria-selected', 'true');
   await page.getByTestId('cast-roster-view-supporting').click();
