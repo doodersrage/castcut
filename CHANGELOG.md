@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.48.0] - 2026-12-18
+
+- Server runs use the configured ComfyUI, and free its memory only when it is idle
+
 ## [v4.47.0] - 2026-12-18
 
 - Tests that make clips with ffmpeg skip where it isn't installed
