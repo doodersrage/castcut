@@ -1,8 +1,8 @@
 /**
- * A Story beat that names no place ("kneels beside a dented mailbox she just knocked over") was
+ * A Story beat that names no place ("kneels beside a bicycle she just knocked over") was
  * drawn on the dress plate's blank white studio wall. Story keeps where the story is in its facts
- * ("Where: Outside, near a toppled mailbox being rebuilt by kids in yellow vests, with a bush
- * where the map landed."); this leads such a beat's scene with that place, people taken out.
+ * ("Where: Outside, near a fallen fence being mended by boys in red caps, with a bush
+ * where the frisbee landed."); this leads such a beat's scene with that place, people taken out.
  *
  * Live A/B 2026-12-17 (Qwen-Image 2.1 Turbo, two such beats × 3 seeds): as sent 6/6 white;
  * "Background: the scene's real surroundings, never a plain studio wall" 3/6 (a grey wall); the

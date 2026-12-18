@@ -84,8 +84,8 @@ const ABSENT_PERSON_RE = new RegExp(
 );
 
 /**
- * "Him" while she leads (or the scene only names her: "Marlow turns to face him"): someone is
- * there with her ("turns to face him", "hands him the map").
+ * "Him" while she leads (or the scene only names her: "Ida turns to face him"): someone is
+ * there with her ("turns to face him", "hands him the ticket").
  * Live 2026-12-17: "turns her back to him" was planned and drawn as her alone.
  */
 const HIM_RE = /\bhim\b/i;
@@ -128,7 +128,7 @@ export function storyCompanionRating(content: string | null | undefined): boolea
 }
 
 /**
- * Story stills only (clean and PG-13, storyCompanionRating): "him" beside her, or a group ("three kids", "a crowd").
+ * Story stills only (clean and PG-13, storyCompanionRating): "him" beside her, or a group ("two boys", "a crowd").
  * Not part of storySceneNamesSecondPerson, which Day's planner shares: there "her friends cheer
  * from the pier" stays her alone, as before.
  */

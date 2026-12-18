@@ -68,7 +68,7 @@ export function storyTwoPeopleLine(
   if (!storyCompanionRating(options.rating)) return '';
   const trimmed = prompt.trim();
   if (headcount !== 2 || !trimmed || /\bTWO PEOPLE\b/.test(trimmed)) return '';
-  // "Three kids crowd around her": the group's own different-faces line speaks for them.
+  // "Two boys crowd around her": the group's own different-faces line speaks for them.
   if (sceneNamesGroup(trimmed)) return '';
   if (!/\b(?:she|her)\b/i.test(trimmed) && /\b(?:he|his|himself)\b/i.test(trimmed)) return '';
   const { who, gender } = secondPersonIn(trimmed);

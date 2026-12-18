@@ -79,7 +79,7 @@ describe('pose-guide-prompt', () => {
   });
 
   it('a scene naming a group asks for different faces, never copies (live 2026-12-17)', () => {
-    const scene = 'She leans on a rusted mailbox as three kids in yellow vests press their palms toward it.';
+    const scene = 'She leans on a dented lamppost as two boys in red caps stretch their hands toward it.';
     for (const headcount of [1, 2]) {
       const options = {
         style: 'openpose' as const,
@@ -93,7 +93,7 @@ describe('pose-guide-prompt', () => {
       assert.equal(withPoseGuideEditPrompt(once, true, 'realistic', options), once);
     }
     // No group: the locks as before.
-    const solo = withPoseGuideEditPrompt('She leans on a rusted mailbox.', true, 'realistic', {
+    const solo = withPoseGuideEditPrompt('She leans on a dented lamppost.', true, 'realistic', {
       style: 'openpose',
       headcount: 1,
     });

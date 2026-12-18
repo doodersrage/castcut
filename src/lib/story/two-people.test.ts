@@ -11,7 +11,7 @@ const options = { rating: 'pg13', seedKey: 'beat-1', outfitFromImage1: true };
 
 describe('Story two-people line', () => {
   it('names the man she faces and keeps her outfit (live 2026-12-17)', () => {
-    const line = storyTwoPeopleLine('Marlow Finch turns to face him with lips parted', 2, options);
+    const line = storyTwoPeopleLine('Ida Quill turns to face him with lips parted', 2, options);
     assert.match(
       line,
       /^TWO PEOPLE in this photo: she \(in her outfit from Image 1, unchanged\) and the man from the scene — .+, in his own different clothes — are both fully in frame, together\.$/
@@ -19,7 +19,7 @@ describe('Story two-people line', () => {
   });
 
   it('the same look for the same story, and no outfit image named without the plate', () => {
-    const text = 'She hands him the map.';
+    const text = 'She hands him the ticket.';
     assert.equal(storyTwoPeopleLine(text, 2, options), storyTwoPeopleLine(text, 2, options));
     assert.match(
       storyTwoPeopleLine(text, 2, { ...options, outfitFromImage1: false }),
@@ -29,7 +29,7 @@ describe('Story two-people line', () => {
 
   it('a child gets no grown-up look; anyone else gets their own clothes', () => {
     assert.equal(
-      storyTwoPeopleLine('She holds out her thermos to a kid in yellow.', 2, options),
+      storyTwoPeopleLine('She holds out her lemonade to a boy in a red cap.', 2, options),
       'TWO PEOPLE in this photo: she (in her outfit from Image 1, unchanged) and the child from the scene — in their own different clothes — are both fully in frame, together.'
     );
     assert.match(
@@ -42,11 +42,11 @@ describe('Story two-people line', () => {
     assert.equal(storyTwoPeopleLine('She turns to face him.', 1, options), '');
     assert.equal(storyTwoPeopleLine('She turns to face him.', 3, options), '');
     assert.equal(storyTwoPeopleLine('TWO PEOPLE in this photo: …', 2, options), '');
-    assert.equal(storyTwoPeopleLine('He hands his friend the map.', 2, options), '');
+    assert.equal(storyTwoPeopleLine('He hands his friend the ticket.', 2, options), '');
   });
 
   it('a re-queue drops the stored line and writes it fresh, first, once', () => {
-    const scene = 'Replace the scene with Marlow Finch turns to face him.';
+    const scene = 'Replace the scene with Ida Quill turns to face him.';
     const queue = (source: string, outfitFromImage1: boolean) =>
       [
         storyTwoPeopleLine(source, 2, { rating: 'clean', seedKey: 'story', outfitFromImage1 }),
@@ -66,21 +66,21 @@ describe('Story two-people line', () => {
 
   it('a group scene gets no TWO PEOPLE line (its different-faces line speaks for it)', () => {
     assert.equal(
-      storyTwoPeopleLine('She gestures to three kids in yellow vests by the mailbox.', 2, options),
+      storyTwoPeopleLine('She gestures to two boys in red caps by the bicycle.', 2, options),
       ''
     );
   });
 
   it('the stored line still strips after the queue finalizes the prompt (review 2026-12-17)', () => {
-    const scene = 'Replace the scene with Marlow Finch turns to face him, holding the map.';
+    const scene = 'Replace the scene with Ida Quill turns to face him, holding the ticket.';
     const queued = [
       storyTwoPeopleLine(scene, 2, options),
       'OUTFIT (mandatory): she wears exactly the outfit and the shoes she has on in Image 1 — unchanged, fully dressed.',
       scene,
     ].join('\n');
     for (const stored of [
-      fixPromptRules({ hints: 'Kite String Snaps', prompt: queued }).prompt,
-      finalizePromptRules(queued, { hints: 'Kite String Snaps', autoFixRules: true }),
+      fixPromptRules({ hints: 'Ticket Booth Rush', prompt: queued }).prompt,
+      finalizePromptRules(queued, { hints: 'Ticket Booth Rush', autoFixRules: true }),
     ]) {
       assert.match(stored, /TWO PEOPLE/);
       assert.doesNotMatch(stripStoryTwoPeopleLine(stored), /TWO PEOPLE/);
@@ -91,10 +91,10 @@ describe('Story two-people line', () => {
 describe('Story companion lines: clean and PG-13 only', () => {
   const RATINGS = ['clean', 'pg13', 'suggestive', 'sultry', 'explicit', 'raunchy'] as const;
   const scenes = [
-    'She holds out her thermos to a kid in yellow.',
-    'She gestures to three kids in yellow vests by the mailbox.',
+    'She holds out her lemonade to a boy in a red cap.',
+    'She gestures to two boys in red caps by the bicycle.',
     'She turns to face him.',
-    'She hands him the map.',
+    'She hands him the ticket.',
   ];
 
   it('only clean and PG-13 are companion ratings; unknown ratings are not', () => {
@@ -109,7 +109,7 @@ describe('Story companion lines: clean and PG-13 only', () => {
 
   it('a two-figure still gets the two-people line only on clean and PG-13', () => {
     for (const rating of RATINGS) {
-      const line = storyTwoPeopleLine('She holds out her thermos to a kid in yellow.', 2, {
+      const line = storyTwoPeopleLine('She holds out her lemonade to a boy in a red cap.', 2, {
         ...options,
         rating,
       });
@@ -143,7 +143,7 @@ describe('Story companion lines: clean and PG-13 only', () => {
   });
 
   it('the group different-faces line only when asked for (clean and PG-13)', () => {
-    const scene = 'She leans on a rusted mailbox as three kids in yellow vests press their palms toward it.';
+    const scene = 'She leans on a dented lamppost as two boys in red caps stretch their hands toward it.';
     const guide = { style: 'openpose' as const, headcount: 2, leadPosition: 'leftmost' };
     for (const rating of RATINGS) {
       const adult = rating === 'sultry' || rating === 'explicit' || rating === 'raunchy';

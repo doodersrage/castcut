@@ -6,8 +6,8 @@ import { sceneNamesGroup } from './scene-group';
 describe('scene names a group', () => {
   it('reads numbered, quantified and crowd groups', () => {
     for (const text of [
-      'three kids in yellow vests press their palms toward it',
-      'ignoring the kids’ giggles',
+      'two boys in red caps stretch their hands toward it',
+      'ignoring the boys’ laughter',
       'a group of children chase pigeons past her',
       'several tourists snap photos',
       'the crowd cheers as she bows',
@@ -19,8 +19,8 @@ describe('scene names a group', () => {
 
   it('not one person, places or things', () => {
     for (const text of [
-      'a kid in yellow sniffs her thermos',
-      'she leans on the mailbox, three pocket knives on her belt',
+      'a boy in a red cap sniffs her lemonade',
+      'she leans on the lamppost, three brass keys on her belt',
       'she walks through the crowded market',
       'two cups of coffee on the table',
       // "men" inside "menu" (Day prompt sweep, 2026-12-17).

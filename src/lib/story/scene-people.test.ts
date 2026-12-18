@@ -26,11 +26,11 @@ describe('Story scene people', () => {
 
   it('counts "him" beside her and a named group (live 2026-12-17)', () => {
     for (const text of [
-      'Marlow Finch turns to face him with lips parted, one boot heel tapping stone',
+      'Ida Quill turns to face him with lips parted, one hand on the railing',
       'she turns her back to him and lights a candle',
-      'She hands him the map.',
-      'She gestures wildly to three kids in yellow vests propping the mailbox upright.',
-      'she scribbles a map on the mailbox, ignoring the kids’ protests',
+      'She hands him the ticket.',
+      'She gestures wildly to two boys in red caps propping the bicycle upright.',
+      'she chalks a hopscotch grid on the pavement, ignoring the boys’ protests',
       'several tourists snap photos as she juggles',
     ]) {
       assert.equal(storySceneNamesCompanion(text), true, text);
