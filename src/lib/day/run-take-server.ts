@@ -554,7 +554,9 @@ export async function runServerTake(
       nodeTypes: async () => null,
       metrics: {
         weakLayouts,
-        cueLayouts: (() => new Set<string>()) as DayTakeSteps['metrics']['cueLayouts'],
+        // The pose cue the page's play record asks for (settings-parity C1), as sent at Start.
+        cueLayouts: (() =>
+          new Set(bundle.metrics.cueLayouts ?? [])) as DayTakeSteps['metrics']['cueLayouts'],
       },
       notify: {
         toast: (() => null) as unknown as DayTakeSteps['notify']['toast'],

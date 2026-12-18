@@ -52,7 +52,11 @@ describe('Make it 30 s jobs (extend-server.ts, #240)', () => {
         heard: 'Is that a challenge? This is what I sound like.',
         wrong: true,
       }),
-      '[extend] part 2/5, render 3/3: heard wrong, made again — line "Is that a challenge?", heard "Is that a challenge? This is what I sound like."'
+      '[extend] part 2/5, render 3/3: heard wrong, no more tries — line "Is that a challenge?", heard "Is that a challenge? This is what I sound like."'
+    );
+    assert.match(
+      partHearingLogLine({ part: 2, parts: 5, render: 2, renders: 3, line: 'Hi.', heard: 'No.', wrong: true }),
+      /render 2\/3: heard wrong, made again — /
     );
     const long = 'word '.repeat(60).trim();
     const line = partHearingLogLine({ part: 1, parts: 1, render: 1, renders: 3, line: 'Hi.', heard: long, wrong: false });
@@ -614,5 +618,124 @@ describe('a start frame left unrestored is said once per job, with why (#373)', 
     assert.equal(await note(undefined), '');
     assert.equal(await note('other'), '');
     assert.equal(await note('toString', 1, 1), '', 'only its own reasons, not inherited keys');
+  });
+});
+
+describe('Make longer checks H3’s reference model before a talking part uses it (#418)', () => {
+  /** A stand-in ComfyUI with these nodes and model files; every answer 200 (or `down`). */
+  async function standIn(input: { nodes: string[]; unets?: string[]; loras?: string[]; down?: boolean }) {
+    const { createServer } = await import('node:http');
+    const server = createServer((request, response) => {
+      const name = decodeURIComponent((request.url ?? '').replace(/^\/object_info\//, ''));
+      if (input.down) {
+        response.statusCode = 500;
+        return response.end('down');
+      }
+      response.setHeader('content-type', 'application/json');
+      if (name === 'UNETLoader') {
+        return response.end(
+          JSON.stringify({ UNETLoader: { input: { required: { unet_name: [input.unets ?? []] } } } })
+        );
+      }
+      if (name === 'LoraLoaderModelOnly') {
+        return response.end(
+          JSON.stringify({
+            LoraLoaderModelOnly: { input: { required: { lora_name: [input.loras ?? []] } } },
+          })
+        );
+      }
+      // ComfyUI answers {} for a node it doesn't have.
+      response.end(
+        JSON.stringify(input.nodes.includes(name) ? { [name]: { input: { required: {} } } } : {})
+      );
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
+    return {
+      base,
+      close: async () => {
+        server.closeAllConnections();
+        await new Promise<void>(resolve => server.close(() => resolve()));
+      },
+    };
+  }
+
+  it('names the missing nodes (both checked, as the first clip does) and the missing files', async () => {
+    const { h3ReferenceModelGaps } = await import('./extend-server');
+    const { H3_REF_FILES } = await import('../engine/h3-renderer');
+    const files = { unets: [H3_REF_FILES.transformer], loras: [H3_REF_FILES.turboLora] };
+    const cases: Array<[Parameters<typeof standIn>[0], { nodes: string[]; files: string[] }]> = [
+      [{ nodes: ['MiniMaxH3ReferenceToVideo', 'MiniMaxH3AddGuide'], ...files }, { nodes: [], files: [] }],
+      [{ nodes: ['MiniMaxH3ReferenceToVideo'], ...files }, { nodes: ['MiniMaxH3AddGuide'], files: [] }],
+      [{ nodes: [], ...files }, { nodes: ['MiniMaxH3ReferenceToVideo', 'MiniMaxH3AddGuide'], files: [] }],
+      [
+        { nodes: ['MiniMaxH3ReferenceToVideo', 'MiniMaxH3AddGuide'] },
+        { nodes: [], files: [H3_REF_FILES.transformer, H3_REF_FILES.turboLora] },
+      ],
+    ];
+    for (const [setup, gaps] of cases) {
+      const comfy = await standIn(setup);
+      try {
+        assert.deepEqual(
+          await h3ReferenceModelGaps(comfy.base, { guide: true }),
+          gaps,
+          JSON.stringify(setup.nodes)
+        );
+      } finally {
+        await comfy.close();
+      }
+    }
+  });
+
+  it('the Cast pictures need no guide node: reference node and files there, guide missing → ready (#426)', async () => {
+    const { h3ReferenceModelGaps, h3ReferenceModelState } = await import('./extend-server');
+    const { H3_REF_FILES } = await import('../engine/h3-renderer');
+    const comfy = await standIn({
+      nodes: ['MiniMaxH3ReferenceToVideo'],
+      unets: [H3_REF_FILES.transformer],
+      loras: [H3_REF_FILES.turboLora],
+    });
+    try {
+      // The pictures' graph (withH3References) pins no frames: ready without the guide node.
+      assert.equal(await h3ReferenceModelState(comfy.base), 'ready');
+      assert.deepEqual(await h3ReferenceModelGaps(comfy.base, { guide: false }), {
+        nodes: [],
+        files: [],
+      });
+      // A voice anchor or a two-person part pins its frames with it: missing.
+      assert.equal(await h3ReferenceModelState(comfy.base, { guide: true }), 'missing');
+    } finally {
+      await comfy.close();
+    }
+  });
+
+  it('a ComfyUI that can’t be asked is never “not installed”: it throws', async () => {
+    const { h3ReferenceModelGaps } = await import('./extend-server');
+    const comfy = await standIn({ nodes: [], down: true });
+    try {
+      await assert.rejects(() => h3ReferenceModelGaps(comfy.base, { guide: true }));
+    } finally {
+      await comfy.close();
+    }
+  });
+
+  it('the job’s notice says it; the journal leaves it out (live answer only)', async () => {
+    const { extendJobNotice, storedExtendJob } = await import('./extend-server');
+    const voiceFallback =
+      'The added parts speak in a voice MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.';
+    const job: ClipExtendJob = {
+      id: 'j',
+      status: 'completed',
+      done: 3,
+      total: 3,
+      url: '/x.mp4',
+      voiceFallback,
+      referenceModelMissing: true,
+    };
+    assert.equal(
+      extendJobNotice(job).body,
+      `${voiceFallback} Made without the Cast’s pictures: this ComfyUI has no MiniMax-H3 reference model.`
+    );
+    assert.equal('voiceFallback' in storedExtendJob(job), false);
   });
 });

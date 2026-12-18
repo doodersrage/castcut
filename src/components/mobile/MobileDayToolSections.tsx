@@ -1,5 +1,6 @@
 'use client';
 
+import { shortEmptyKitLabel } from '@/lib/app/ui-labels';
 import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
 import { useLocations } from '@/components/location/useLocations';
 import DayDubControl from '@/components/day-planner/DayDubControl';
@@ -39,6 +40,7 @@ import DayAdvancedDrawer, {
   DayQualityStatusLines,
 } from '@/components/day-planner/DayAdvancedDrawer';
 import DayPartnerRow from '@/components/day-planner/DayPartnerRow';
+import ShortFollowNote from '@/components/day-planner/ShortFollowNote';
 import DayPlanBar, { DayMoodHints } from '@/components/day-planner/DayPlanBar';
 import DayRemixMenu from '@/components/day-planner/DayRemixMenu';
 import DaySeriesPanel from '@/components/day-planner/DaySeriesPanel';
@@ -241,6 +243,9 @@ export default function MobileDayToolSections(vm: ViewModel) {
     setPeople,
     intimateEnabled,
     intimateMix,
+    shortFollow,
+    answerShortFollow,
+    dismissShortFollow,
     suggestDayScenes,
     writeDayFromIdea,
     leaveDayEvent,
@@ -598,6 +603,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           accent="teal"
           busy={busy}
           testIdPrefix="day"
+          emptyKitLabel={shortEmptyKitLabel(scope)}
           garment={{
             uploading: garmentUploading,
             scanStatus: garmentScanStatus,
@@ -1009,6 +1015,11 @@ export default function MobileDayToolSections(vm: ViewModel) {
           intimateMix={intimateMix}
           intimateEnabled={intimateEnabled}
           short
+        />
+        <ShortFollowNote
+          follow={shortFollow}
+          onAnswer={answerShortFollow}
+          onDismiss={dismissShortFollow}
         />
         <DayPartnerRow
           busy={busy}

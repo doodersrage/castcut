@@ -164,6 +164,25 @@ export function ownedLocation(
   return locations.find(location => location.castId === id && location.kind === kind);
 }
 
+/**
+ * The Locations to list, pick from and search (Cast item 4): every one except a Cast member's own
+ * home or workplace while she is still on the Cast. Hers are hers, reached through her home and
+ * work (cast/places.ts), never offered for another Cast's shot. One whose Cast was removed (an
+ * unknown castId) is an ordinary Location again and stays. `keepId`: the one a shot is already
+ * set in, kept so a picker still shows it. Lookups by id keep the full list.
+ */
+export function sharedLocations(
+  locations: readonly LocationRecord[],
+  castIds: Iterable<string>,
+  keepId?: string | null
+): LocationRecord[] {
+  const owners = new Set([...castIds].map(id => id.trim()).filter(Boolean));
+  const keep = keepId?.trim();
+  return locations.filter(
+    location => !location.castId || !owners.has(location.castId) || location.id === keep
+  );
+}
+
 /** Records from storage or sync: valid ones, each id once (the first kept), within the limit. */
 export function normalizeLocations(raw: unknown): LocationRecord[] {
   if (!Array.isArray(raw)) return [];
@@ -253,8 +272,12 @@ export function locationForPlace(
 ): LocationRecord | undefined {
   const key = placeKey(place);
   if (!key) return undefined;
+  // A Cast member's own home or workplace is never matched by name: a script place called
+  // "Brick loft" matched nothing before her places became Locations, and still doesn't (her home
+  // is reached as 'home' / 'work').
   return locations.find(
-    location => placeKey(location.name) === key || location.aliases.includes(key)
+    location =>
+      !location.castId && (placeKey(location.name) === key || location.aliases.includes(key))
   );
 }
 

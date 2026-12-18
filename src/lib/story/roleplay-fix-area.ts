@@ -47,7 +47,7 @@ export function buildStoryFixAreaTarget(input: {
       const current =
         storyRef.current.find(entry => entry.id === latest.id && entry.at === latest.at) ?? null;
       if (!current || current.promptId !== latest.promptId) {
-        throw new Error('The beat changed while the fix rendered — nothing was replaced.');
+        throw new Error('The scene changed while the fix rendered — nothing was replaced.');
       }
       void recordFixAreaInGallery(parent, result);
       updateToolSettings({
