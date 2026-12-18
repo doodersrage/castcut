@@ -4,7 +4,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadFindingDecisions, type FindingDecision } from '@/lib/checks/finding-decisions';
 import { Button } from '@/components/ui/Button';
 import { scriptSummary } from '@/lib/day/scene-scripts';
-import { type ParsedScript, type ScriptElement, type ScriptScene } from '@/lib/script/parse';
+import {
+  scriptSceneLabel,
+  type ParsedScript,
+  type ScriptElement,
+  type ScriptScene,
+} from '@/lib/script/parse';
 import {
   locationChoice,
   resolvePlaces,
@@ -12,7 +17,8 @@ import {
   type ScriptCastMember,
   type ScriptPlaceChoice,
 } from '@/lib/day/script-cast';
-import type { LocationRecord } from '@/lib/location/records';
+import { sharedLocations, type LocationRecord } from '@/lib/location/records';
+import { useCastIds } from '@/components/location/useLocations';
 import type { SavedScript } from '@/lib/day/scene-scripts';
 import { partDisplayName, recurringScriptParts } from '@/lib/day/script-new-cast';
 
@@ -67,6 +73,10 @@ export function NamesAndPlaces({
     script.placeMap,
     locations
   );
+  // The Locations offered: a Cast member's own home and workplace are not (Cast item 4); the one a
+  // place is already set to stays.
+  const castIds = useCastIds();
+  const listedFor = (keepId?: string) => sharedLocations(locations, castIds, keepId);
   const nameOf = (id: string | null | undefined) =>
     id === null ? 'Not in the Cast' : (cast.find(member => member.id === id)?.name ?? '');
   const recurring = onMakeCast ? recurringScriptParts(parsed, speakers) : [];
@@ -188,9 +198,9 @@ export function NamesAndPlaces({
                       {PLACE_LABELS[choice]}
                     </option>
                   ))}
-                  {locations.length ? (
+                  {listedFor(place.locationId).length ? (
                     <optgroup label="Locations">
-                      {locations.map(location => (
+                      {listedFor(place.locationId).map(location => (
                         <option key={location.id} value={locationChoice(location.id)}>
                           {location.name}
                         </option>
@@ -269,7 +279,7 @@ export function SceneReading({
   meta?: string;
   children?: ReactNode;
 }) {
-  const label = scene.heading || `Beat ${index + 1}`;
+  const label = scriptSceneLabel(scene, index);
   // Its text and shots only while it is open (M6 V7): a feature script's 60 scenes, all drawn
   // though folded, put about 10,000 elements on the page and slowed every frame.
   const [open, setOpen] = useState(false);

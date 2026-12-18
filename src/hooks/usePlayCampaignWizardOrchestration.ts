@@ -455,8 +455,8 @@ export function usePlayCampaignWizardOrchestration({
         } catch (err) {
           setStatus(
             err instanceof Error
-              ? `Created "${saved.name}" but look plate failed: ${err.message}`
-              : `Created "${saved.name}" but look plate failed.`
+              ? `Created "${saved.name}" but the plate failed: ${err.message}`
+              : `Created "${saved.name}" but the plate failed.`
           );
         }
       }

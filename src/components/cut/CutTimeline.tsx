@@ -6,7 +6,7 @@
  * it longer, a clip's edges to trim it; click or drag on the ruler to scrub.
  */
 
-import { CREDITS_SHOT } from '@/lib/film/cut-preview';
+import { CREDITS_SHOT, plannedClipPiece } from '@/lib/film/cut-preview';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { CutPreviewLoaded } from '@/hooks/useCutPreview';
 import CutSoundLane, {
@@ -299,11 +299,14 @@ export default function CutTimeline({
     const item = index >= 0 ? items.find(entry => entry.shot === index) : undefined;
     const shot = index >= 0 ? loaded?.shots[index] : undefined;
     if (!item || !shot || (item.kind !== 'clip' && item.kind !== 'still')) return null;
+    // A clip's planned piece: the export's join plan cuts 2 frames off a sound-to-sound cut,
+    // and a trim must not save those into the clip's in / out (cut-preview.ts plannedClipPiece).
+    const planned = plannedClipPiece(item);
     return {
       key,
       kind: item.kind,
-      fromSec: item.fromSec,
-      durSec: item.durSec,
+      fromSec: planned.fromSec,
+      durSec: planned.durSec,
       ...(item.speed ? { speed: item.speed } : {}),
       clipSec: loaded?.clipSecs[index] ?? null,
       ...(shot.chainIn ? { chainIn: true } : {}),
@@ -898,13 +901,17 @@ export default function CutTimeline({
                             return;
                           }
                           if (refuseTrim(event, key, 'start')) return;
+                          const planned = plannedClipPiece(item);
                           startEdge(event, {
                             kind: 'trimStart',
                             key,
                             startX: event.clientX,
-                            base: item.fromSec,
-                            value: item.fromSec,
-                            max: item.fromSec + item.durSec * (item.speed ?? 1) - MIN_CLIP_TRIM_SEC,
+                            base: planned.fromSec,
+                            value: planned.fromSec,
+                            max:
+                              planned.fromSec +
+                              planned.durSec * (item.speed ?? 1) -
+                              MIN_CLIP_TRIM_SEC,
                             scale: item.speed ?? 1,
                           });
                         }}
@@ -927,13 +934,14 @@ export default function CutTimeline({
                             return;
                           }
                           if (refuseTrim(event, key, 'end')) return;
+                          const planned = plannedClipPiece(item);
                           startEdge(event, {
                             kind: 'trimEnd',
                             key,
                             startX: event.clientX,
-                            base: item.fromSec + item.durSec * (item.speed ?? 1),
-                            value: item.fromSec + item.durSec * (item.speed ?? 1),
-                            min: item.fromSec + MIN_CLIP_TRIM_SEC,
+                            base: planned.fromSec + planned.durSec * (item.speed ?? 1),
+                            value: planned.fromSec + planned.durSec * (item.speed ?? 1),
+                            min: planned.fromSec + MIN_CLIP_TRIM_SEC,
                             max: clipFull,
                             scale: item.speed ?? 1,
                           });

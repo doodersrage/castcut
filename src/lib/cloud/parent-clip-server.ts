@@ -1,5 +1,10 @@
 import 'server-only';
 
+import {
+  refreshPictureCheckReady,
+  withPictureCheckState,
+} from '@/lib/adult/picture-check-ready-server';
+
 /** Why a parent clip sent inline (a data: URL) is refused for a cloud engine. */
 export const PARENT_CLIP_DATA_REFUSAL =
   "A parent clip sent as data can't go to a cloud engine: pick the clip from the Gallery or use its address.";
@@ -32,20 +37,21 @@ export async function readParentClip(
     });
     return { bytes: fetched.buffer, contentType: fetched.contentType };
   } catch (error) {
+    await refreshPictureCheckReady();
     throw parentClipWaitingError(error) ?? error;
   }
 }
 
-/** Why a parent clip waits: the app couldn't tell who made it, and its picture check hasn't passed. */
+/** Why a parent clip waits: the app couldn't tell where it came from, and its picture check hasn't passed. */
 export const PARENT_CLIP_WAITING =
-  "This clip can't go to a cloud engine yet: it is waiting for the picture check (the app couldn’t tell who made it). It can go once the check passes.";
+  "This clip can't go to a cloud engine yet: it is waiting for the picture check (the app couldn’t tell where it came from). It can go once the check passes.";
 
 /** A read refused because the clip waits for its picture check, as an Error saying so; else null. */
 export function parentClipWaitingError(error: unknown): Error | null {
   return error instanceof Error &&
     error.name === 'ComfyFileRefused' &&
     (error as { reason?: string }).reason === 'waiting'
-    ? new Error(PARENT_CLIP_WAITING)
+    ? new Error(withPictureCheckState(PARENT_CLIP_WAITING))
     : null;
 }
 

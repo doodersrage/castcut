@@ -125,6 +125,7 @@ export function useRoleplayReferenceImage({
       try {
         const originalName = input.filename || file?.name || `roleplay-ref-${Date.now()}.png`;
         const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
+        let sourceUrl = imageUrl;
         const sourceFile =
           file ??
           (await (async () => {
@@ -133,7 +134,10 @@ export function useRoleplayReferenceImage({
                 imageUrl,
                 filename: originalName,
                 comfyUrl,
-              })
+              }),
+              url => {
+                sourceUrl = url;
+              }
             );
             return new File([blob], originalName, {
               type: blob.type || 'image/png',
@@ -145,6 +149,7 @@ export function useRoleplayReferenceImage({
         }
         const originalUploaded = await resolveQueueInputImage({
           file: sourceFile,
+          sourceUrl,
           filename: originalName,
           model: shared.model,
         });
@@ -189,6 +194,7 @@ export function useRoleplayReferenceImage({
             }
             const cutoutUploaded = await resolveQueueInputImage({
               file: cutout,
+              sourceUrl,
               filename: cutout.name,
               model: shared.model,
             });

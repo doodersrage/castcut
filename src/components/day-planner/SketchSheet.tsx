@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { DangerAction, MainButton, StepButton } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { pushAppToast } from '@/lib/app/toast';
+import { CLEAR_SKETCH_QUESTION } from '@/lib/day/short-loss-questions';
 import { FieldError, TextInput } from '@/components/ui/Field';
 import SideSheet from '@/components/ui/SideSheet';
 import { requestSketch } from '@/lib/media/actions-client';
@@ -171,29 +175,26 @@ function SketchSheetOpen({
       testId={testId}
       footer={
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="primary"
-            disabled={!result || busy}
-            data-testid={`${testId}-use`}
+          <MainButton
+            busy={busy}
+            disabledReason={result ? null : 'Render the sketch first.'}
+            testId={`${testId}-use`}
             onClick={() => {
               if (result) onUse(result);
               onClose();
             }}
           >
             Use this
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={!ready || busy}
+          </MainButton>
+          <StepButton
             loading={busy}
             loadingLabel="Rendering"
-            data-testid={`${testId}-render`}
+            disabledReason={ready ? null : 'The still is loading.'}
+            testId={`${testId}-render`}
             onClick={() => void render()}
           >
             Render now
-          </Button>
+          </StepButton>
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
@@ -237,17 +238,39 @@ function SketchSheetOpen({
               onChange={event => setSize(Number(event.target.value))}
             />
           </label>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
+          <DangerAction
+            // Acts with Undo itself (loseWithUndo).
+            confirm={null}
+
+            testId={`${testId}-clear`}
             onClick={() => {
-              paintBackground();
-              setResult(null);
+              // The strokes can be put back: clear at once, with Undo (the delete rule).
+              const canvas = canvasRef.current;
+              const context = canvas?.getContext('2d');
+              const drawn =
+                canvas && context ? context.getImageData(0, 0, canvas.width, canvas.height) : null;
+              const before = result;
+              void loseWithUndo({
+                act: () => {
+                  paintBackground();
+                  setResult(null);
+                },
+                undo: () => {
+                  const now = canvasRef.current;
+                  if (!now) {
+                    pushAppToast({ text: 'The sketch was closed — nothing to put back' });
+                    return;
+                  }
+                  if (drawn) now.getContext('2d')?.putImageData(drawn, 0, 0);
+                  setResult(before);
+                },
+                text: 'Cleared your drawing',
+                ask: CLEAR_SKETCH_QUESTION,
+              });
             }}
           >
             Clear
-          </Button>
+          </DangerAction>
         </div>
         <canvas
           ref={canvasRef}

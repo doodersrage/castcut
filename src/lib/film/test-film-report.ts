@@ -8,6 +8,7 @@
 import type { ContinuityRule } from '../checks/findings';
 import type { ReviewedSetMeasure } from '../checks/reviewed-sets';
 import type { TestFilmPass, TestFilmRender } from './test-film';
+import { localDateStamp } from '../app/local-date';
 
 /** A check's answer on a still: passed, missed (with what it saw), or never looked at. */
 export type TestFilmAnswer =
@@ -484,7 +485,7 @@ ${rows}
  * testfilm-accepted-<pass>, so test film output never mixes with other real-render runs.
  */
 export function testFilmRunFolderName(date: Date, pass: TestFilmPass): string {
-  return `testfilm-${date.toISOString().slice(0, 10)}-${pass}`;
+  return `testfilm-${localDateStamp(date)}-${pass}`;
 }
 
 /** A pass's run folder name (a suffix after the pass is allowed: a second run that day). */

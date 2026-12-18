@@ -1,8 +1,8 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Button } from '@/components/ui/Button';
-import { useLocations } from '@/components/location/useLocations';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
+import { useLocations, useSharedLocations } from '@/components/location/useLocations';
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
 import type { DaySlot, DaySlotId } from '@/lib/day/planner';
 import { emptyPlacePhoto } from '@/lib/location/empty-photo-client';
@@ -23,6 +23,8 @@ export default function SettingPhotoField({
   disabled?: boolean;
 }) {
   const locations = useLocations();
+  // The names a new place may not take: her own home's and workplace's don't count (Cast item 4).
+  const taken = useSharedLocations(locations);
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -49,7 +51,7 @@ export default function SettingPhotoField({
         // Every shot set there gets the new photo (the place's picture, as in Locations).
         saveLocation({ ...location, photo: kept.photo });
       } else {
-        const created = saveLocation(locationFromSetting(slot.location, kept.photo, locations));
+        const created = saveLocation(locationFromSetting(slot.location, kept.photo, taken));
         if (!created) throw new Error('The place could not be kept.');
         updateSlot(slot.id, {
           locationId: created.id,
@@ -87,30 +89,27 @@ export default function SettingPhotoField({
           onChange={event => void add(event.target.files?.[0])}
           data-testid="day-slot-setting-photo-input"
         />
-        <Button
-          type="button"
+        <StepButton
           size="sm"
-          variant="secondary"
-          disabled={disabled || busy}
+          busy={disabled}
           loading={busy}
           loadingLabel="Adding"
           onClick={() => input.current?.click()}
-          data-testid="day-slot-setting-photo-add"
+          testId="day-slot-setting-photo-add"
         >
           {location?.photo ? 'Replace photo' : 'Add a photo of the place'}
-        </Button>
+        </StepButton>
         {location?.photo ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={disabled || busy}
+          // The plan's ↶ Undo puts it back.
+          <DangerAction
+            confirm={null}
+            busy={disabled || busy}
             title={`This shot stops being set at ${location.name}; the place and its photo stay in Locations`}
             onClick={() => updateSlot(slot.id, { locationId: undefined })}
-            data-testid="day-slot-setting-photo-remove"
+            testId="day-slot-setting-photo-remove"
           >
             Remove
-          </Button>
+          </DangerAction>
         ) : null}
       </div>
       <p className="type-caption text-[var(--text-muted)]">

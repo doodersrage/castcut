@@ -904,6 +904,14 @@
       "why": "Last run patch this browser saw, per run"
     },
     {
+      "prefix": "castcut-review-sheet:",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/checks/review-sheet.ts",
+      "why": "A reviewer's answers on a local review-set sheet (#111), not the app; Done sends them as one line"
+    },
+    {
       "prefix": "castcut-run-end-said:",
       "store": "local",
       "class": "device",
@@ -990,6 +998,14 @@
       "syncs": "no: this device only",
       "owner": "src/lib/storage/reset-pull-first.ts",
       "why": "After Reset, the next start pulls before it pushes"
+    },
+    {
+      "key": "castcut-held-edit-keys-v1",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/storage/held-edits.ts",
+      "why": "Names of keys written while pushes were held, so the next start can say what the server's copy replaced"
     },
     {
       "key": "castcut-e2e-startup-sync",

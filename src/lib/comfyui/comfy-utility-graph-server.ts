@@ -662,13 +662,13 @@ export function transcriptLooksStuck(text: string): boolean {
 
 /**
  * What a clip says — `file`, a video already in ComfyUI's input folder — transcribed on ComfyUI
- * by CastcutTranscribe (Whisper). Null when the node is missing, the run fails, or Whisper is
- * stuck on one word (transcriptLooksStuck, #376): couldn't be heard, never its words; '' when it
- * is silent.
+ * by CastcutTranscribe (Whisper). Null when the node is missing, the run fails, the node flags its
+ * answer as garbled (castcut_unheard), or Whisper is stuck on one word (transcriptLooksStuck,
+ * #376): couldn't be heard, never its words; '' when it is silent.
  */
 export async function transcribeInComfy(baseUrl: string, file: string): Promise<string | null> {
   if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) return null;
-  const run = await runComfyUtilityGraph<string>({
+  const run = await runComfyUtilityGraph<{ text: string; unheard?: string }>({
     baseUrl,
     label: 'transcribe',
     priority: 'front',
@@ -682,17 +682,29 @@ export async function transcribeInComfy(baseUrl: string, file: string): Promise<
       },
     },
     read: entry => {
-      const text = (entry.outputs?.hear3 as { castcut_text?: unknown[] } | undefined)
-        ?.castcut_text?.[0];
-      return typeof text === 'string' ? text : undefined;
+      const out = entry.outputs?.hear3 as
+        { castcut_text?: unknown[]; castcut_unheard?: unknown[] } | undefined;
+      const text = out?.castcut_text?.[0];
+      if (typeof text !== 'string') return undefined;
+      const unheard = out?.castcut_unheard?.[0];
+      return typeof unheard === 'string' && unheard ? { text, unheard } : { text };
     },
   }).catch(() => null);
-  if (typeof run?.result !== 'string') return null;
-  if (transcriptLooksStuck(run.result)) {
+  const heard = run?.result;
+  if (!heard || typeof heard.text !== 'string') return null;
+  // The node says its answer is garbled (castcut-nodes 1.11.0, #376): couldn't hear, never its words
+  // and never silence. Read first; the app's own check stays for an older node.
+  if (heard.unheard) {
     console.warn(
-      `[hear] Whisper answered one word over and over ("${run.result.slice(0, 40)}…"); read as couldn't hear. Restart ComfyUI if it keeps happening.`
+      `[hear] The transcribe node flagged its answer as garbled (${heard.unheard}); read as couldn't hear.`
     );
     return null;
   }
-  return run.result;
+  if (transcriptLooksStuck(heard.text)) {
+    console.warn(
+      `[hear] Whisper answered one word over and over ("${heard.text.slice(0, 40)}…"); read as couldn't hear. Restart ComfyUI if it keeps happening.`
+    );
+    return null;
+  }
+  return heard.text;
 }

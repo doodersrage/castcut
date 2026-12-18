@@ -7,6 +7,7 @@
  */
 
 import { placeRoomOfSetting, resolveCastPlace, type CastPlaces } from '../cast/places';
+import type { LocationRecord } from '../location/records';
 
 export type ContinuityLock = {
   id: 'face' | 'clothes' | 'place' | 'style';
@@ -18,6 +19,8 @@ export type ContinuityLock = {
 
 export function dayContinuityLocks(input: {
   cast?: { id?: string; name?: string; places?: CastPlaces } | null;
+  /** The saved Locations: her own home or workplace among them is read first (Cast item 4). */
+  locations?: readonly LocationRecord[];
   hasPlate: boolean;
   faceFinish: boolean;
   /** The Day's clothing line (dayClothingView().day.summary) and whether a kit / photo is set. */
@@ -100,7 +103,11 @@ export function dayContinuityLocks(input: {
     if (room) counts[room.kind] += 1;
   }
   const placed = (['home', 'work'] as const)
-    .map(kind => ({ kind, place: resolveCastPlace(input.cast, kind), count: counts[kind] }))
+    .map(kind => ({
+      kind,
+      place: resolveCastPlace(input.cast, kind, input.locations),
+      count: counts[kind],
+    }))
     .filter(entry => entry.count > 0);
   const kept = placed.filter(entry => entry.place);
   if (eventPlace) {

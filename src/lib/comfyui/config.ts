@@ -25,6 +25,7 @@ import {
   withH3VoiceLine,
   deliveryLabel,
   h3RefModelReady,
+  h3ConversationSpeakers,
 } from '../engine/h3-renderer';
 import {
   convertImage21WorkflowToFibo2,
@@ -372,6 +373,13 @@ export type ComfyUiRuntimeConfig = {
   workflowFinal?: boolean;
   /** Server-side workflow file path from COMFYUI_WORKFLOW_DIR / COMFYUI_WORKFLOW_PATHS. */
   workflowFileId?: string;
+  /**
+   * The user's mapped or picked workflow that wasn't found (its name or id): the take went out
+   * on the system workflow, and says so (workflowNotFoundNote; settings-parity audit B5).
+   */
+  workflowNotFound?: string;
+  /** That workflow's name, from Recently deleted (never its id, which is shown nowhere). */
+  workflowNotFoundName?: string;
   positiveToken?: string;
   negativeToken?: string;
   queueParams?: WorkflowParamValues;
@@ -388,6 +396,11 @@ export type ComfyUiRuntimeConfig = {
   kleinEnhancerTextEnabled?: boolean;
   kleinEnhancerColorAnchorEnabled?: boolean;
   kleinEnhancerColorAnchorStrength?: number;
+  /**
+   * Upscale tile size (Settings: Upscale tile size) for Max's neural upscale; sent only when it
+   * isn't the default 512. The server enriches the graph and can't read the page's settings.
+   */
+  neuralUpscaleTileSize?: number;
   /** When false, skip direct EmptyLatentImage / loader patching (placeholder injection still runs). */
   directWorkflowPatching?: boolean;
   /** When true, overwrite hardcoded loader filenames with the target model at queue time. */
@@ -2206,7 +2219,7 @@ export function injectPromptsWithFallbacks(
         const voiceSound = readsClipSound || !voiceSample ? conversationClip : undefined;
         const refModel = h3RefModelReady(nodeTypes);
         // Two people talking (M11 T21): the line in the lead's voice, the reply in the partner's.
-        const speakers = input.params?.videoConversation?.split('|').map(noun => noun.trim());
+        const speakers = h3ConversationSpeakers(input.params?.videoConversation);
         const conversation =
           speakers?.length === 2 && input.params?.videoSpeech === 'on' && refModel
             ? withH3Conversation(converted.workflow, {
@@ -2378,6 +2391,15 @@ export function stripEmptyComfyUiRuntime(
     if (runtime.workflowFinal === true) result.workflowFinal = true;
   }
 
+  const workflowNotFound = runtime.workflowNotFound?.trim().slice(0, 200);
+  if (workflowNotFound) {
+    result.workflowNotFound = workflowNotFound;
+    const workflowNotFoundName = runtime.workflowNotFoundName?.trim().slice(0, 200);
+    if (workflowNotFoundName) {
+      result.workflowNotFoundName = workflowNotFoundName;
+    }
+  }
+
   const workflowFileId = runtime.workflowFileId?.trim();
   if (workflowFileId) {
     result.workflowFileId = workflowFileId;
@@ -2445,6 +2467,14 @@ export function stripEmptyComfyUiRuntime(
     Number.isFinite(runtime.kleinEnhancerColorAnchorStrength)
   ) {
     result.kleinEnhancerColorAnchorStrength = runtime.kleinEnhancerColorAnchorStrength;
+  }
+  if (
+    typeof runtime.neuralUpscaleTileSize === 'number' &&
+    Number.isInteger(runtime.neuralUpscaleTileSize) &&
+    runtime.neuralUpscaleTileSize >= 0 &&
+    runtime.neuralUpscaleTileSize <= 8192
+  ) {
+    result.neuralUpscaleTileSize = runtime.neuralUpscaleTileSize;
   }
 
   if (runtime.qwenRenderer === 'qwen-image-2.1') {
@@ -2577,6 +2607,7 @@ export function resolveWorkflowGraphEnrichOptions(runtime?: ComfyUiRuntimeConfig
   enrichSdxlRefiner: boolean;
   enrichNeuralPolish: boolean;
   enrichSharpen: boolean;
+  neuralUpscaleTileSize?: number;
 } {
   const enrichGraph = runtime?.workflowGraphEnrich !== false;
   const isMax = normalizeQueueQualityProfile(runtime?.queueQualityProfile) === 'max';
@@ -2590,6 +2621,9 @@ export function resolveWorkflowGraphEnrichOptions(runtime?: ComfyUiRuntimeConfig
       (isMax
         ? runtime?.workflowSharpenAfterUpscale !== false
         : runtime?.workflowSharpenAfterUpscale === true),
+    ...(typeof runtime?.neuralUpscaleTileSize === 'number'
+      ? { neuralUpscaleTileSize: runtime.neuralUpscaleTileSize }
+      : {}),
   };
 }
 

@@ -97,6 +97,8 @@ describe('galleryUsageCounts', () => {
 
 describe('galleryUseLine', () => {
   it('names the kind and the place', () => {
-    assert.equal(galleryUseLine({ kind: 'outfit-plate', label: 'Red dress' }), 'Outfit plate · Red dress');
+    assert.equal(galleryUseLine({ kind: 'outfit-plate', label: 'Red dress' }), 'Dressed plate · Red dress');
+    // docs/glossary.md: the Cast's base picture is the plate (was Cast plate).
+    assert.equal(galleryUseLine({ kind: 'cast-plate', label: 'Default' }), 'Plate · Default');
   });
 });
