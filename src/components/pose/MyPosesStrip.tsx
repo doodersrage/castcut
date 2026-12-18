@@ -103,7 +103,7 @@ export default function MyPosesStrip({
                     undo: () => {
                       if (restoreMyPose(snapshot, Math.max(0, index)) === 'full') {
                         pushAppToast({
-                          text: `Couldn’t put “${entry.name}” back: My poses is full (${MY_POSES_LIMIT}). Remove one, then save it again.`,
+                          text: `Couldn’t put “${entry.name}” back: My poses is full (${MY_POSES_LIMIT}).`,
                           tone: 'danger',
                         });
                       }
