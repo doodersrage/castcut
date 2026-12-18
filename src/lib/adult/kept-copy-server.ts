@@ -307,14 +307,21 @@ async function ownSaveLeaving(
  * can't be written. `link: false`: the entry isn't linked to the file checked (recordAdultKeptCopy),
  * so how its other exits judge it is left as it was; the check and its hold are the same.
  */
-export function keptFileCheckState(input: {
+export function keptFileCheckState(
+  input: Parameters<typeof keptFileCheck>[0]
+): ReturnType<typeof untracedFileState> | undefined {
+  return keptFileCheck(input)?.state;
+}
+
+/** keptFileCheckState, with the file it was checked as and the checked bytes' sha256. */
+export function keptFileCheck(input: {
   owner: string | null;
   entryId: string;
   index: number;
   source: FileRef | null;
   engineId: string | null;
   link?: boolean;
-}): ReturnType<typeof untracedFileState> | undefined {
+}): { state: ReturnType<typeof untracedFileState>; file: FileRef; sha256: string } | undefined {
   const { entryId, index, source, engineId } = input;
   const owner = scopeOf(input.owner);
   const where = { userId: owner || null, entryId, index };
@@ -333,7 +340,7 @@ export function keptFileCheckState(input: {
         };
   const sha256 = sha256Hex(kept.buffer);
   if (input.link !== false) recordAdultKeptCopy(owner, entryId, { file: checked, sha256 });
-  return untracedFileState({
+  const state = untracedFileState({
     file: checked,
     sha256,
     // Nothing says what kind of file it is: read as a picture, which lets nothing by unread.
@@ -346,6 +353,7 @@ export function keptFileCheckState(input: {
     },
     ...(original && source && engineId ? { engine: engineId } : {}),
   });
+  return { state, file: checked, sha256 };
 }
 
 /** May this entry's kept copies go? Reads a copy only when its source is untraced. */

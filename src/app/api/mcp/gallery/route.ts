@@ -39,7 +39,7 @@ export async function GET(request: Request) {
       { status: 503 }
     );
   }
-  const parentOf = storedParentLookup(ctx.galleryOwner);
+  const parentOf = storedParentLookup(ctx.galleryOwner, held);
 
   const filter = {
     q,

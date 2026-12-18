@@ -856,8 +856,24 @@ export function nextAdultHeldRegister(
 ): AdultHeldRegister {
   const entries: Record<string, AdultHeldRecord> = { ...previous.entries };
   const pushedById = adultParentLookup(pushed);
+  // What the server's own picture check withheld, and what it named as made from it, by entry.
+  const pictureChecked = new Map<string, AdultHeldRecord>();
+  for (const [id, record] of Object.entries(entries)) {
+    if (!id.startsWith(adultPictureCheckRecordId(''))) continue;
+    for (const key of record.k) if (key.startsWith('e:')) pictureChecked.set(key.slice(2), record);
+  }
   const parentOf: AdultParentLookup = id => {
     const fresh = pushedById(id);
+    // Held by the server's check whatever this push says of it (its own pass, applied below,
+    // takes that off first when it is in this push).
+    const checked = pictureChecked.get(id);
+    if (checked) {
+      return {
+        ...fresh,
+        id,
+        adultCheck: strictestAdultCheck(fresh?.adultCheck, { state: checked.s, at: checked.t }),
+      };
+    }
     if (fresh) return fresh;
     const held = entries[id];
     return held ? { id, adultCheck: { state: held.s, at: held.t } } : undefined;
@@ -912,6 +928,21 @@ export function nextAdultHeldRegister(
         t: now,
       };
       continue;
+    }
+    // The server's picture check withheld it (adultPictureCheckRecordId): only its own pass —
+    // not a push with no mark, nor one it inherited — takes that off.
+    const pictureCheck = entries[adultPictureCheckRecordId(entry.id)];
+    if (pictureCheck) {
+      const own = entry.adultCheck;
+      if (own?.state === 'passed' && !own.inherited) {
+        delete entries[adultPictureCheckRecordId(entry.id)];
+        for (const [id, record] of pictureChecked) {
+          if (record === pictureCheck) pictureChecked.delete(id);
+        }
+      } else {
+        // Held as the server's check left it (that record names it), whatever this push says.
+        continue;
+      }
     }
     if (adultEntryMayLeave(entry, parentOf)) {
       delete entries[entry.id];
@@ -1160,6 +1191,18 @@ export function withAdultHeldDerived(
  */
 export function adultServerClipRecordId(fileKey: string): string {
   return `clip:${fileKey}`;
+}
+
+/**
+ * The register record of a Gallery picture the server's own picture check withheld (an older
+ * picture with no mark of its own, checked the first time an MCP client asked for it). Kept apart
+ * from the entry's id, so a Gallery push of the entry — which carries no mark — never takes it
+ * off; a push that carries the entry's own passed mark does (nextAdultHeldRegister). Its keys
+ * name the entry (`e:`), its job and its files, so every route out refuses it, and what was made
+ * from it.
+ */
+export function adultPictureCheckRecordId(entryId: string): string {
+  return `picture-check:${entryId}`;
 }
 
 /**

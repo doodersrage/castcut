@@ -1,6 +1,11 @@
 import 'server-only';
 
-import type { AdultMarked, AdultParentLookup } from '@/lib/gallery/adult-check';
+import {
+  strictestAdultCheck,
+  type AdultHeldIndex,
+  type AdultMarked,
+  type AdultParentLookup,
+} from '@/lib/gallery/adult-check';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { decodeJson, getStudioDb } from '@/lib/sqlite/studio-db';
 
@@ -32,14 +37,22 @@ export function readStoredEntry(owner: string, id: string): AdultMarked | undefi
  * The owner's entries by id, read as stored — held ones included, since a held source is exactly
  * what must keep an entry made from it out — and, with sign-in on, the shared rows (a gallery
  * pushed with sign-in off), which a signed-in user's takes may be made from too. A row that won't
- * decode counts as pending (fail closed).
+ * decode counts as pending (fail closed). With `held`: one the held list names by its entry (the
+ * server's own picture check withheld it, which its row doesn't say) reads with that mark.
  */
-export function storedParentLookup(owner: string): AdultParentLookup {
+export function storedParentLookup(owner: string, held?: AdultHeldIndex): AdultParentLookup {
   const stmt = getStudioDb().prepare(SELECT_BY_ID);
   const seen = new Map<string, AdultMarked | undefined>();
   return id => {
     if (seen.has(id)) return seen.get(id);
-    const found = readStored(stmt, owner, id) ?? (owner ? readStored(stmt, '', id) : undefined);
+    let found = readStored(stmt, owner, id) ?? (owner ? readStored(stmt, '', id) : undefined);
+    const mark = found && held && held.size > 0 ? held.heldBy({ entryId: id }) : null;
+    if (found && mark) {
+      found = {
+        ...found,
+        adultCheck: strictestAdultCheck(found.adultCheck, { state: mark.state, at: 0 }),
+      };
+    }
     seen.set(id, found);
     return found;
   };

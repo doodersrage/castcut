@@ -488,79 +488,212 @@ describe('MCP pictures and the Gallery ZIP', () => {
   }
 });
 
-describe("MCP pictures: what an ask changes for the owner's own exports", () => {
+describe('MCP pictures: a withheld result holds the entry on every way out', () => {
+  const json = (who: Who) => ({ ...who.headers, 'content-type': 'application/json' });
+  const post = (url: string, who: Who, body: unknown) =>
+    new Request(`http://castcut.test${url}`, {
+      method: 'POST',
+      headers: json(who),
+      body: JSON.stringify(body),
+    });
+  const sent = (id: string) => ({
+    id,
+    promptId: `job-${id}`,
+    status: 'completed',
+    comfyUrl: COMFY,
+    images: [file(`${id}.png`)],
+    durableOriginalPaths: ['kept'],
+  });
+  /** Does a ZIP of this one entry carry it? */
+  const inZip = async (who: Who, id: string) => {
+    refresh();
+    const started = await m.archive.POST(post('/api/gallery/archive', who, { entries: [sent(id)] }));
+    // Nothing it could carry: refused as held (not as waiting for the check).
+    if (started.status === 409) {
+      const body = (await started.json()) as Record<string, unknown>;
+      assert.equal(body.untracedWaiting, undefined, JSON.stringify(body));
+      return false;
+    }
+    assert.equal(started.status, 200);
+    const jobId = String(((await started.json()) as { jobId?: string }).jobId);
+    for (let tries = 0; tries < 300; tries += 1) {
+      const job = m.archiveJob.readGalleryArchiveJob(jobId);
+      if (job?.status === 'ready' || job?.status === 'error') break;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const job = m.archiveJob.readGalleryArchiveJob(jobId)!;
+    return job.status === 'ready' && job.imageCount === 1 && !job.leftOut;
+  };
+  /** How many takes a server backup leaves out as held. */
+  const backupHeld = async (who: Who) => {
+    refresh();
+    const backup = await import('../../app/api/storage/media-backup/route');
+    const response = await backup.POST(post('/api/storage/media-backup', who, { comfyFiles: [] }));
+    assert.equal(response.status, 200);
+    return ((await response.json()) as { adultHeldLeftOut?: number }).adultHeldLeftOut ?? 0;
+  };
+  /** A film render of these kept pictures: refused (its status and words) or not. */
+  const film = async (who: Who, ids: string[]) => {
+    refresh();
+    const assemble = await import('../../app/api/film/assemble/route');
+    const shots = ids.map(id => ({
+      url: `/api/gallery/media/${id}?variant=original`,
+      kind: 'still',
+      title: 'a street',
+      durSec: 2,
+      durationSec: 2,
+    }));
+    const response = await assemble.POST(post('/api/film/assemble', who, { shots }));
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  };
+  const refusedAsHeld = (answer: { status: number; body: Record<string, unknown> }) => {
+    assert.equal(answer.status, 409, JSON.stringify(answer.body));
+    assert.equal(answer.body.untracedWaiting, undefined, JSON.stringify(answer.body));
+    assert.doesNotMatch(String(answer.body.error), /waiting for the picture check/);
+  };
+  /** The ids MCP search finds (all the test's takes are 'a street'). */
+  const searched = async (who: Who) => {
+    const search = await import('../../app/api/mcp/gallery/route');
+    const token = m.tokens.createMcpToken({
+      userId: who.userId ?? '',
+      label: 'Search',
+      scopes: ['read:gallery'],
+    });
+    assert.ok('plaintext' in token);
+    refresh();
+    const found = await search.GET(
+      new Request('http://127.0.0.1:47832/api/mcp/gallery?q=street', {
+        headers: { authorization: `Bearer ${token.plaintext}` },
+      })
+    );
+    assert.equal(found.status, 200);
+    return ((await found.json()) as { items: { id: string }[] }).items.map(item => item.id).sort();
+  };
+  /** An MCP client asks for it, its check withholds it, and the client asks again. */
+  const withheldByAsk = async (who: Who, id: string) => {
+    assert.equal((await ask(who, id)).status, 409);
+    await answerChecks('flagged');
+    assert.equal((await ask(who, id)).status, 404);
+    refresh();
+  };
+
   for (const mode of MODES) {
-    it(`${mode}: ZIP and backup carry it before, while it waits and after a withheld result; the in-app reader hides it once withheld`, async () => {
+    it(`${mode}: the ZIP and the backup leave it out`, async () => {
       const who = as(mode);
       keep(who, 'z-1');
-      const appRoute = await import('../../app/api/gallery/media/[id]/route');
-      const backupRoute = await import('../../app/api/storage/media-backup/route');
-      const json = { ...who.headers, 'content-type': 'application/json' };
-      const inZip = async () => {
-        refresh();
-        const started = await m.archive.POST(
-          new Request('http://castcut.test/api/gallery/archive', {
-            method: 'POST',
-            headers: json,
-            body: JSON.stringify({
-              entries: [
-                {
-                  id: 'z-1',
-                  promptId: 'job-z-1',
-                  status: 'completed',
-                  comfyUrl: COMFY,
-                  images: [file('z-1.png')],
-                  durableOriginalPaths: ['kept'],
-                },
-              ],
-            }),
-          })
-        );
-        assert.equal(started.status, 200);
-        const jobId = String(((await started.json()) as { jobId?: string }).jobId);
-        for (let tries = 0; tries < 300; tries += 1) {
-          const job = m.archiveJob.readGalleryArchiveJob(jobId);
-          if (job?.status === 'ready' || job?.status === 'error') break;
-          await new Promise(resolve => setTimeout(resolve, 10));
-        }
-        const job = m.archiveJob.readGalleryArchiveJob(jobId)!;
-        return job.status === 'ready' && job.imageCount === 1 && !job.leftOut;
-      };
-      const inApp = async () => {
-        refresh();
-        const response = await appRoute.GET(
-          new Request('http://castcut.test/api/gallery/media/z-1?variant=original', {
-            headers: who.headers,
+      assert.equal(await inZip(who, 'z-1'), true, 'carried before the ask');
+      assert.equal(await backupHeld(who), 0);
+      await withheldByAsk(who, 'z-1');
+      assert.equal(await inZip(who, 'z-1'), false, 'the ZIP leaves it out');
+      assert.equal(await backupHeld(who), 1, 'the backup leaves it out');
+    });
+
+    it(`${mode}: a film using it is refused`, async () => {
+      const who = as(mode);
+      keep(who, 'f-1');
+      await withheldByAsk(who, 'f-1');
+      refusedAsHeld(await film(who, ['f-1']));
+    });
+
+    it(`${mode}: a take made from it is refused, before and after the hold`, async () => {
+      const who = as(mode);
+      keep(who, 's-1');
+      // Made from it before the check (no mark of its own), and one with its own kept-copy link.
+      keep(who, 's-kid', { parentGalleryEntryId: 's-1' });
+      keep(who, 's-kid-linked', { parentGalleryEntryId: 's-1' });
+      m.held.recordAdultKeptCopy(who.userId, 's-kid-linked', {
+        file: file('s-kid-linked.png'),
+        sha256: 'a'.repeat(64),
+      });
+      refresh();
+      assert.equal(await inZip(who, 's-kid'), true, 'carried before the ask');
+      await withheldByAsk(who, 's-1');
+      for (const id of ['s-kid', 's-kid-linked']) {
+        assert.equal(await inZip(who, id), false, `${id}: the ZIP leaves it out`);
+        assert.equal((await ask(who, id)).status, 404, `${id}: the MCP route refuses it`);
+        refusedAsHeld(await film(who, [id]));
+      }
+      // Made from it after the hold, even marked passed.
+      keep(who, 's-kid-later', {
+        parentGalleryEntryId: 's-1',
+        adultCheck: { state: 'passed', at: 1 },
+      });
+      assert.equal(await inZip(who, 's-kid-later'), false);
+      assert.equal((await ask(who, 's-kid-later')).status, 404);
+      refusedAsHeld(await film(who, ['s-kid-later']));
+      assert.equal(await backupHeld(who), 4);
+      assert.deepEqual(await searched(who), [], 'search finds none of them');
+    });
+
+    it(`${mode}: a take whose row the hold doesn't name is refused by the MCP routes by its source`, async () => {
+      const who = as(mode);
+      keep(who, 'u-1');
+      keep(who, 'u-ok', { adultCheck: { state: 'passed', at: 1 } });
+      await withheldByAsk(who, 'u-1');
+      // Its row written without a Gallery push (so the held list never heard of it).
+      keep(who, 'u-kid', { adultCheck: { state: 'passed', at: 1 } });
+      m.db
+        .getStudioDb()
+        .prepare('UPDATE gallery_entries SET json = ? WHERE id = ?')
+        .run(
+          JSON.stringify({
+            id: 'u-kid',
+            promptId: 'job-u-kid',
+            prompt: 'a street',
+            status: 'completed',
+            queuedAt: 1,
+            comfyUrl: COMFY,
+            images: [file('u-kid.png')],
+            parentGalleryEntryId: 'u-1',
+            adultCheck: { state: 'passed', at: 1 },
           }),
-          { params: Promise.resolve({ id: 'z-1' }) } as never
+          'u-kid'
         );
-        return response.status;
-      };
-      const inBackup = async () => {
-        refresh();
-        const response = await backupRoute.POST(
-          new Request('http://castcut.test/api/storage/media-backup', {
-            method: 'POST',
-            headers: json,
-            body: JSON.stringify({ comfyFiles: [] }),
-          })
-        );
-        const body = (await response.json()) as Record<string, number | undefined>;
-        return (
-          response.status === 200 &&
-          !body.adultHeldLeftOut &&
-          !body.untracedWaitingLeftOut
-        );
-      };
-      assert.deepEqual([await inZip(), await inApp(), await inBackup()], [true, 200, true]);
-      assert.equal((await ask(who, 'z-1')).status, 409);
-      assert.deepEqual([await inZip(), await inApp(), await inBackup()], [true, 200, true]);
+      refresh();
+      assert.equal((await ask(who, 'u-kid')).status, 404);
+      assert.deepEqual(await searched(who), ['u-ok']);
+    });
+
+    it(`${mode}: the Gallery saving it again with no mark doesn't take the hold off; its own pass does`, async () => {
+      const who = as(mode);
+      keep(who, 'g-1');
+      await withheldByAsk(who, 'g-1');
+      keep(who, 'g-1');
+      assert.equal(await inZip(who, 'g-1'), false, 'still held after a save with no mark');
+      keep(who, 'g-1', { adultCheck: { state: 'passed', at: 2, inherited: true } });
+      assert.equal(await inZip(who, 'g-1'), false, 'an inherited pass is not its own');
+      keep(who, 'g-1', { adultCheck: { state: 'passed', at: 2 } });
+      assert.equal(await inZip(who, 'g-1'), true, 'its own pass takes the hold off');
+    });
+
+    it(`${mode}: a hold that can't be written leaves the picture refused, and is written on the next ask`, async () => {
+      const who = as(mode);
+      keep(who, 'w-1');
+      const db = m.db.getStudioDb();
+      db.exec(`CREATE TRIGGER no_picture_check_hold BEFORE INSERT ON kv
+        WHEN NEW.key = 'adult-held-register' AND NEW.json LIKE '%picture-check:%'
+        BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`);
+      assert.equal((await ask(who, 'w-1')).status, 409);
       await answerChecks('flagged');
-      assert.equal((await ask(who, 'z-1')).status, 404);
-      // The withheld result holds its bytes by their hash: the owner's in-app reader refuses
-      // them from then on; the ZIP and the backup, which judge a traced take by its marks and
-      // links, still carry it, as before the ask.
-      assert.deepEqual([await inZip(), await inApp(), await inBackup()], [true, 404, true]);
+      const errors = mock.method(console, 'error', () => {});
+      try {
+        assert.equal((await ask(who, 'w-1')).status, 404);
+        assert.equal((await ask(who, 'w-1')).status, 404);
+      } finally {
+        errors.mock.restore();
+      }
+      const recorded = () =>
+        Object.keys(m.held.readAdultHeldRegister(who.userId).entries).some(id =>
+          id.startsWith('picture-check:')
+        );
+      refresh();
+      assert.equal(recorded(), false, 'the hold was not written');
+      db.exec('DROP TRIGGER no_picture_check_hold');
+      refresh();
+      assert.equal((await ask(who, 'w-1')).status, 404);
+      refresh();
+      assert.equal(recorded(), true, 'written on the next ask');
+      assert.equal(await inZip(who, 'w-1'), false);
     });
   }
 });

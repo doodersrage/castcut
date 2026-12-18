@@ -56,7 +56,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   //    every mark up what it was made from, read from the stored rows (held ones included).
   const heldIndex = adultHeldIndexFor(userId);
   if (heldIndex.unreadable) return notFound();
-  const parentOf = storedParentLookup(owner);
+  const parentOf = storedParentLookup(owner, heldIndex);
   const entry = readStoredEntry(owner, entryId);
   if (!entry || !adultEntryMayLeave(entry, parentOf)) return notFound();
   const ref = { entryId, promptId: entry.promptId };

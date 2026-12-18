@@ -20,7 +20,8 @@ import {
   type AdultShotLike,
 } from '@/lib/gallery/adult-check';
 import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
-import { readGalleryEntryById } from '@/lib/sqlite/gallery';
+import { readGalleryEntries, readGalleryEntryById } from '@/lib/sqlite/gallery';
+import { recordAdultPictureCheckHold } from '@/lib/sqlite/adult-held';
 import { engineFileUntraced, isOwnedEngineId } from '@/lib/engine/engine-file-owner-server';
 import { isComfyFileRefused, type ComfyReader } from '@/lib/comfyui/file-read-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
@@ -296,7 +297,7 @@ export async function keptPictureLeaving(input: {
   comfyUrl?: string;
 }): Promise<'go' | 'waiting' | 'adult'> {
   try {
-    const { keptCopyLeaving, keptFileCheckState } = await import('./kept-copy-server');
+    const { keptCopyLeaving, keptFileCheck } = await import('./kept-copy-server');
     const index = adultHeldIndexFor(input.userId);
     if (index.unreadable) return 'adult';
     const verdict = await keptCopyLeaving({
@@ -306,9 +307,9 @@ export async function keptPictureLeaving(input: {
       comfyUrl: input.comfyUrl ?? getComfyUiBaseUrl(),
     });
     if (verdict !== 'go' || !input.unmarked) return verdict;
-    // Not linked to the entry: an ask from outside changes nothing in how a ZIP, a backup or the
-    // Gallery judge it; the check's own hold (its file and its content hash) is all it adds.
-    const state = keptFileCheckState({
+    // Not linked to the entry (recordAdultKeptCopy): while it waits, or once it passes, an ask
+    // from outside changes nothing in how a ZIP, a backup or the Gallery judge it.
+    const checked = keptFileCheck({
       owner: input.userId,
       entryId: input.entryId,
       index: input.index ?? 0,
@@ -316,12 +317,54 @@ export async function keptPictureLeaving(input: {
       engineId: null,
       link: false,
     });
+    const state = checked?.state;
     if (state === 'clear') return verdict;
-    return state === 'pending' ? 'waiting' : 'adult';
+    if (state === 'pending') return 'waiting';
+    // Withheld: the entry is held as one the Gallery's check withheld — the ZIP, the backup,
+    // films, review links, exports and what was made from it refuse it too. A hold that can't be
+    // written throws: the picture stays refused here, and is held again on the next ask.
+    if (state === 'withheld' && checked) {
+      const owner = input.userId?.trim() && input.userId !== '_global' ? input.userId.trim() : '';
+      const row = readGalleryEntryById(owner, input.entryId);
+      recordAdultPictureCheckHold(
+        owner,
+        row ?? { id: input.entryId },
+        checked,
+        takesMadeFrom(readGalleryEntries(owner), input.entryId)
+      );
+    }
+    return 'adult';
   } catch (error) {
     console.error('[file-owner] a kept picture could not be checked before it left:', error);
     return 'adult';
   }
+}
+
+/** The takes made from an entry, theirs and so on (by their Gallery parent), loops ignored. */
+export function takesMadeFrom<T extends { id: string; parentGalleryEntryId?: string }>(
+  rows: readonly T[],
+  entryId: string
+): T[] {
+  const children = new Map<string, T[]>();
+  for (const row of rows) {
+    const parent = row.parentGalleryEntryId?.trim();
+    if (!parent || !row.id) continue;
+    const list = children.get(parent) ?? [];
+    list.push(row);
+    children.set(parent, list);
+  }
+  const seen = new Set([entryId]);
+  const found: T[] = [];
+  const queue = [entryId];
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const child of children.get(next) ?? []) {
+      if (seen.has(child.id)) continue;
+      seen.add(child.id);
+      found.push(child);
+      queue.push(child.id);
+    }
+  }
+  return found;
 }
 
 /**
