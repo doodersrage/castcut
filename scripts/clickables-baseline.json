@@ -833,9 +833,6 @@
       "no-reason": 2,
       "raw": 1
     },
-    "src/components/mobile/MobileGalleryViewTabs.tsx": {
-      "raw": 1
-    },
     "src/components/mobile/MobilePlayToolSections.tsx": {
       "raw": 3,
       "design-class": 2,
