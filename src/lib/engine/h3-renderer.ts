@@ -79,16 +79,17 @@ function h3PictureRole(shows: string): string {
 
 /**
  * The Cast's pictures without the face picture, for a Make longer redo after a part said other
- * words than its line (#443); null when there is no face picture to leave out. Live (2026-12-17,
- * our test Cast, 4 one-person jobs): with the face picture, 6 of 8 parts said words from the voice
- * recording before their line; with the look picture alone, 8 of 8 said only their line, at a
- * small cost in likeness (face 0.032 lower). The owner judged that cost fine for a redo only.
+ * words than its line (#443); null when there is no face picture to leave out, or nothing would be
+ * left (a face-only Cast keeps its redo as before: no pictures at all measured worse). Live
+ * (2026-12-17, our test Cast, 4 one-person jobs): with the face picture, 6 of 8 parts said words
+ * from the voice recording with their line; with the look picture alone, 0 of 8 did, at a small
+ * cost in likeness (face 0.032 lower). The owner chose this for a redo only (2026-12-18).
  */
 export function h3PicturesWithoutFace<T extends { shows: string }>(
   pictures: ReadonlyArray<T>
 ): T[] | null {
   const kept = pictures.filter(picture => h3PictureRole(picture.shows) !== 'face');
-  return kept.length < pictures.length ? kept : null;
+  return kept.length && kept.length < pictures.length ? kept : null;
 }
 
 export const H3_LICENCE_NOTE =

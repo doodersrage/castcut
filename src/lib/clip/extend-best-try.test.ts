@@ -451,6 +451,18 @@ describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? fal
     assert.deepEqual(job.linesHeardWrong, ['part 1: “Sit down. My name is Robin.”']);
   });
 
+  it('only a face picture given: the redo keeps it, and nothing is said', async () => {
+    const { job } = await longer(
+      [
+        { look: 'left', heard: 'This is what I sound like. Sit down.' },
+        { look: 'middle', heard: 'Sit down.' },
+      ],
+      { references: [{ url: PICTURE, shows: 'her face' }] }
+    );
+    assert.deepEqual(withFace(), [true, true, true]);
+    assert.equal(job.faceDropped, undefined);
+  });
+
   it('no face picture given: the redo is as before', async () => {
     const { job } = await longer(
       [

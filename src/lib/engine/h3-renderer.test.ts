@@ -607,12 +607,12 @@ describe("Cast pictures in H3's prompt (#240, owner's choice B)", () => {
 });
 
 describe('h3PicturesWithoutFace (#443)', () => {
-  it('leaves out the face picture only, and is null when there is none', () => {
+  it('leaves out the face picture only; null when there is none or nothing would be left', () => {
     const face = { image: 'f.png', shows: 'her face' };
     const look = { image: 'l.png', shows: 'her hair and build, not her clothes' };
     const outfit = { image: 'o.png', shows: 'her outfit, hair and build' };
     assert.deepEqual(h3PicturesWithoutFace([face, look, outfit]), [look, outfit]);
-    assert.deepEqual(h3PicturesWithoutFace([face]), []);
+    assert.equal(h3PicturesWithoutFace([face]), null, 'a face-only Cast keeps its redo');
     assert.equal(h3PicturesWithoutFace([look, outfit]), null);
     assert.equal(h3PicturesWithoutFace([]), null);
   });
