@@ -12,7 +12,12 @@ import {
 } from '../server/url-safety';
 import { getComfyUiBaseUrl } from '../comfyui/client';
 import { stripEmptyComfyUiRuntime } from '../comfyui/config';
-import { readGalleryMediaVariant, readGalleryOriginalFile } from '../gallery/media-store';
+import {
+  readGalleryMediaVariant,
+  readGalleryOriginalFile,
+  readIdentityFile,
+} from '../gallery/media-store';
+import { keptMediaOf } from '../adult/kept-media-address';
 import { pinnedFetch } from '../server/url-safety-server';
 import { ownPathUrl, serverOwnOrigin } from '../server/own-origin';
 import { isServerStorageEnabled } from '../storage/server-storage';
@@ -84,6 +89,23 @@ function refuseUnservableKeptCopy(
     console.error('[file-owner] a kept copy could not be judged:', error);
   }
   if (!serve) throw new ComfyFileRefused('adult');
+}
+
+/**
+ * A kept copy (an entry's, or the identity lock: null) read to leave the app: refused while it
+ * waits for its picture check, or when it may not go (kept-copy-server.ts).
+ */
+async function refuseKeptCopyStaying(userId: string | null, entryId: string | null): Promise<void> {
+  // At run time only: both read ComfyUI files through this module.
+  const [{ identityLockLeaving, keptCopyLeaving }, { adultHeldIndexFor }] = await Promise.all([
+    import('../adult/kept-copy-server'),
+    import('../gallery/adult-held-server'),
+  ]);
+  const index = adultHeldIndexFor(userId);
+  const verdict = entryId
+    ? await keptCopyLeaving({ owner: userId, entryId, index, comfyUrl: getComfyUiBaseUrl() })
+    : identityLockLeaving(userId, index);
+  if (verdict === 'waiting' || verdict === 'adult') throw new ComfyFileRefused(verdict);
 }
 
 async function fetchComfyViewBytes(
@@ -391,6 +413,7 @@ async function fetchShotBytesAsStored(input: {
         const original = readGalleryOriginalFile({ userId: owner, entryId });
         if (original?.buffer?.byteLength) {
           refuseUnservableKeptCopy(input.userId ?? null, owner, entryId, original.buffer);
+          if (input.leaving) await refuseKeptCopyStaying(owner, entryId);
           return {
             buffer: original.buffer,
             contentType: original.contentType,
@@ -419,6 +442,15 @@ async function fetchShotBytesAsStored(input: {
     throw new Error('Invalid shot URL.');
   }
 
+  // The identity lock on its way out: judged, then the server's own copy.
+  if (input.leaving && keptMediaOf(parsed.toString())?.identity && isServerStorageEnabled()) {
+    const owner = input.userId ?? null;
+    await refuseKeptCopyStaying(owner, null);
+    const lock = readIdentityFile({ userId: owner });
+    if (!lock) throw new Error('There is no saved face picture.');
+    return { buffer: lock.buffer, contentType: lock.contentType };
+  }
+
   const gallery = parseGalleryMediaPath(parsed.pathname, parsed.searchParams);
   // A kept picture, the original or its thumbnail, read from the store as the page's route serves
   // it: fetched over HTTP it needs a session the server doesn't have, and with sign-in on a film
@@ -434,6 +466,7 @@ async function fetchShotBytesAsStored(input: {
         });
         if (original?.buffer?.byteLength) {
           refuseUnservableKeptCopy(input.userId ?? null, owner, gallery.entryId, original.buffer);
+          if (input.leaving) await refuseKeptCopyStaying(owner, gallery.entryId);
           return {
             buffer: original.buffer,
             contentType: original.contentType,

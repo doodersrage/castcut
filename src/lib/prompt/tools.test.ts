@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { servicesAbsent } from "../server/absent-services-test-helper";
 import { lintPrompt } from "./diagnostics";
 import { fixPromptRules } from "./fix";
 import { mergeLocationExclusions } from "../scene/location-exclusions";
@@ -73,6 +74,8 @@ import {
   buildTemplateTopicList,
   normalizeTopicPhrase,
 } from "../specialized/scene-pools";
+
+servicesAbsent(["http://comfyui:8188", "http://127.0.0.1:8188", "http://localhost:11434"]);
 
 describe("lintPrompt", () => {
   it("flags gravel + velodrome conflicts", () => {
@@ -3005,8 +3008,15 @@ describe("api smoke routes", () => {
 
   it("health GET returns service payload", async () => {
     const { GET } = await import("../../app/api/health/route");
-    const saved = { auth: process.env.PROMPT_AUTH_ENABLED, token: process.env.PROMPT_API_TOKEN };
+    const saved = {
+      auth: process.env.PROMPT_AUTH_ENABLED,
+      token: process.env.PROMPT_API_TOKEN,
+      comfy: process.env.COMFYUI_API_URL,
+    };
     process.env.PROMPT_API_TOKEN = "test-health-token";
+    // A Compose service name: whether the network can reach it isn't probed (exposure.ts), as it
+    // is on every address of this machine for a local ComfyUI.
+    process.env.COMFYUI_API_URL = "http://comfyui:8188";
     try {
       // With the service token: the full answer.
       const response = await GET(
@@ -3029,6 +3039,8 @@ describe("api smoke routes", () => {
       else process.env.PROMPT_AUTH_ENABLED = saved.auth;
       if (saved.token === undefined) delete process.env.PROMPT_API_TOKEN;
       else process.env.PROMPT_API_TOKEN = saved.token;
+      if (saved.comfy === undefined) delete process.env.COMFYUI_API_URL;
+      else process.env.COMFYUI_API_URL = saved.comfy;
     }
   });
 });

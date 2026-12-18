@@ -454,6 +454,59 @@ export function voiceClipWordsHeard(
   );
 }
 
+/** One render of a Make longer part, as it is ranked against the part's other renders. */
+export type PartTry = {
+  /** It cuts to a new shot part-way (never heard then). */
+  cut: boolean;
+  /** Judged wrong: its words, or the other person's voice. */
+  wrong: boolean;
+  /** Spoken in the other person's voice (spokeInOtherVoice), whatever its words. */
+  otherVoice: boolean;
+  /** What Whisper heard in it ('' for nothing); undefined when it wasn't or couldn't be heard. */
+  words?: string;
+  /** Why it couldn't be heard. */
+  unheard?: string;
+};
+
+/** A heard try's words against its lines, by the line check's own rules (lineHeardWrong). */
+function partTryWords(words: string, lines: readonly string[]): { said: boolean; extra: number } {
+  const left = spokenWords(words).map(squashStretched);
+  const said = lines.map(line => spokenWords(line).map(squashStretched));
+  const all = said.every(line => saysLine(left.join(' '), line.join(' ')));
+  for (const word of said.flat()) {
+    const at = left.indexOf(word);
+    if (at >= 0) left.splice(at, 1);
+  }
+  return { said: all, extra: left.filter(word => !HEARD_FILLER_WORDS.has(word)).length };
+}
+
+/**
+ * Which render of a part to keep (#443 review; the last one was kept whatever it said): no cut to
+ * a new shot, then heard right in the right voice, then every line said (saysLine, so a word
+ * misheard is fine), then the right voice, then the fewest words over the lines (#531 review: a
+ * line with words over it in the right voice beats it said exactly in the other person's voice).
+ * A tie keeps the earlier one. One that couldn't be heard counts
+ * as not saying its line, with no telling how much more it says: it never beats one that was heard.
+ * `lines` is empty for a wordless part, where every word heard is one too many.
+ */
+export function bestPartTry(tries: readonly PartTry[], lines: readonly string[]): number {
+  const score = (entry: PartTry): number[] => {
+    const voice = entry.otherVoice ? 1 : 0;
+    if (entry.cut) return [1, 0, 0, 0, 0];
+    if (entry.unheard) return [0, 1, 1, voice, Infinity];
+    if (!entry.wrong) return [0, 0, 0, 0, 0];
+    const { said, extra } = partTryWords(entry.words ?? '', lines);
+    return [0, 1, said ? 0 : 1, voice, extra];
+  };
+  const scores = tries.map(score);
+  let best = 0;
+  scores.forEach((entry, at) => {
+    const differs = entry.findIndex((value, i) => value !== scores[best]![i]);
+    if (differs >= 0 && entry[differs]! < scores[best]![differs]!) best = at;
+  });
+  return best;
+}
+
 const GREETING_RE = /^\W*(?:hi|hello|hey)\b/i;
 
 /**
@@ -1272,6 +1325,12 @@ export type ClipExtendJob = {
   referenceDropsAll?: boolean;
   /** This ComfyUI has no H3 reference model, so no picture was tried (an expected setup case). */
   referenceModelMissing?: boolean;
+  /**
+   * The talking parts spoke on H3's plain model, not in the kept voice, because this ComfyUI lacks
+   * its reference model (#418): the note in words (extendVoiceFallbackNote). Said in the notice, a
+   * toast and the kept clip's Gallery notes. Live answer only: never journaled (storedExtendJob).
+   */
+  voiceFallback?: string;
   /**
    * Talking parts still heard saying something other than their line after every try (#240):
    * "part 2: “…what was heard…”". The page puts it on the clip's Gallery checks (clipSpeechMiss),

@@ -22,8 +22,7 @@
  *   next start) and the run says so.
  */
 import { runCheckLlmOptions } from './run-check-llm-server';
-import { normalizeRunBundle } from './run-bundle';
-import { readRunBundle } from '@/lib/sqlite/scene-run-bundles';
+import { readServerRunBundle } from './run-comfy-address-server';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
@@ -574,7 +573,7 @@ export function serverRecheckDeps(input: {
   isRendering: () => boolean;
 }): RunRecheckDeps {
   const { scope, runId, appOrigin } = input;
-  const bundle = normalizeRunBundle(readRunBundle(scope, runId));
+  const bundle = readServerRunBundle(scope, runId);
   const shared = bundle?.queue?.shared;
   const comfyUrl = bundle?.queue?.comfyUi.apiUrl?.trim() || getComfyUiBaseUrl().replace(/\/+$/, '');
   const userId = scope.startsWith('user:') ? scope.slice('user:'.length) : null;

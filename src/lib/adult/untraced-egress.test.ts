@@ -19,6 +19,7 @@ mock.module('next/headers', {
 });
 
 type Mods = {
+  ready: typeof import('./picture-check-ready-server');
   db: typeof import('../sqlite/studio-db');
   owners: typeof import('../sqlite/comfy-file-owners');
   auth: typeof import('../auth/store');
@@ -48,6 +49,7 @@ let m: Mods;
 
 before(async () => {
   m = {
+    ready: await import('./picture-check-ready-server'),
     db: await import('../sqlite/studio-db'),
     owners: await import('../sqlite/comfy-file-owners'),
     auth: await import('../auth/store'),
@@ -158,6 +160,7 @@ beforeEach(() => {
   requestHeaders = new Headers();
   resetStores();
   checkWaits();
+  m.ready.setPictureCheckReadyForTests(true);
   asked = [];
   engineFiles = {};
   comfyFiles = {};
@@ -188,6 +191,7 @@ afterEach(async () => {
   letGo('clean');
   await m.untraced.untracedChecksIdle();
   m.untraced.setUntracedCheckDepsForTests(null);
+  m.ready.setPictureCheckReadyForTests(null);
   globalThis.fetch = realFetch;
   resetStores();
   for (const key of ENV_KEYS) {

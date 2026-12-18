@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
+import { servicesAbsent } from "../server/absent-services-test-helper";
 
 mock.module("server-only", { defaultExport: {}, namedExports: {} });
+servicesAbsent();
 
 const getComfyUiBaseUrl = mock.fn((_runtime?: unknown) => "http://mock-comfy:8188");
 mock.module("../comfyui/client", { namedExports: { getComfyUiBaseUrl } });
