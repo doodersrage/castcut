@@ -437,11 +437,16 @@ export function saveComfyGallery(
           isSettingsSyncedWithServer() ? syncNamespaceToServer('comfy-gallery', entries) : false
       );
       // Also download a local archive of evicted entries so nothing is only on the server.
-      void import('./zip-export').then(({ downloadGalleryZipBundle }) =>
-        downloadGalleryZipBundle(evicted, {
-          filename: `gallery-archive-evicted-${Date.now()}.zip`,
-        })
-      );
+      // The server is asked first (zip-export.ts); with no answer this archive isn't made.
+      void import('./zip-export')
+        .then(({ downloadGalleryZipBundle }) =>
+          downloadGalleryZipBundle(evicted, {
+            filename: `gallery-archive-evicted-${Date.now()}.zip`,
+          })
+        )
+        .catch(error => {
+          console.warn('[gallery] the archive of trimmed entries was not made:', error);
+        });
     }
     void import('../storage/auto-storage-sync').then(({ scheduleAutoPushStorage }) =>
       scheduleAutoPushStorage()

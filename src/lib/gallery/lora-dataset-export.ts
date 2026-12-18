@@ -6,6 +6,8 @@ import { isAssembledFilmEntry } from '../media/kind';
 import { isVideoLikeEntry } from '../media/kind';
 import { mapWithConcurrency } from '../queue/concurrency';
 import { getLlmMaxInflight } from '../llm/backpressure';
+import { durableGalleryOriginalUrl } from './media-client';
+import { askServerHeld, heldReasonOf, LeftOutTally } from './page-export-held';
 
 /** Local ComfyUI host tolerates a handful of concurrent /view fetches (see comfyui-gallery-client.ts). */
 const IMAGE_FETCH_CONCURRENCY = 6;
@@ -245,7 +247,48 @@ export function buildLoraDatasetManifest(
 export type LoraDatasetExportResult = {
   count: number;
   manifest: LoraDatasetManifestEntry[];
+  /** Stills left out (held, or waiting for the picture check). */
+  leftOut?: number;
+  /** How many were left out and why ('' for none), as the server ZIP says it. */
+  leftOutMessage?: string;
 };
+
+/** What the server is asked about for one entry: its take (as a ZIP asks) and the still fetched. */
+function loraAskAddresses(entry: ComfyGalleryEntry): string[] {
+  const image = entry.images[0];
+  return [
+    durableGalleryOriginalUrl(entry.id),
+    ...(image ? [buildComfyViewPath(entry.comfyUrl, image)] : []),
+  ];
+}
+
+/**
+ * The entries whose still may leave: the page's marks (selectLoraDatasetEntries) and then the
+ * server's list and picture check (page-export-held.ts), before anything is fetched, captioned or
+ * sent. Throws when the server gives no answer.
+ */
+async function loraEntriesThatMayLeave(
+  entries: ComfyGalleryEntry[]
+): Promise<{ entries: ComfyGalleryEntry[]; leftOut: number; leftOutMessage: string }> {
+  const tally = new LeftOutTally();
+  // Sources looked up in this Gallery too, as galleryEntriesThatMayLeave does (keepers come in
+  // without the rest of it).
+  const { loadComfyGallery } = await import('./comfyui-gallery');
+  const mayLeave = adultEntriesThatMayLeave(entries, [...entries, ...loadComfyGallery()]);
+  tally.add('withheld', entries.length - mayLeave.length);
+  const answer = await askServerHeld(mayLeave.flatMap(loraAskAddresses), { what: 'dataset' });
+  tally.noteAnswer(answer);
+  const kept = mayLeave.filter(entry => {
+    const reason = heldReasonOf(answer, loraAskAddresses(entry));
+    if (reason) tally.add(reason);
+    return !reason;
+  });
+  return {
+    entries: kept,
+    leftOut: tally.count,
+    leftOutMessage: tally.message({ waitingNoun: 'picture' }),
+  };
+}
 
 /**
  * Fetches each manifest entry's output image and packages it with its caption
@@ -309,13 +352,17 @@ async function fetchVisionCaptionsForEntries(
 }
 
 async function collectLoraDatasetImageFiles(
-  entries: ComfyGalleryEntry[],
+  asked: ComfyGalleryEntry[],
   options?: LoraCaptionOptions
 ): Promise<{
   manifest: LoraDatasetManifestEntry[];
   exportedManifest: LoraDatasetManifestEntry[];
   pairs: Array<{ item: LoraDatasetManifestEntry; imageBytes: Uint8Array }>;
+  leftOut: number;
+  leftOutMessage: string;
 }> {
+  // Asked first: a still held here or by the server is never fetched, captioned or packed.
+  const { entries, leftOut, leftOutMessage } = await loraEntriesThatMayLeave(asked);
   const captionMode = options?.captionMode ?? 'prompt';
   const visionCaptionsById =
     captionMode === 'vision' ? await fetchVisionCaptionsForEntries(entries) : undefined;
@@ -354,7 +401,7 @@ async function collectLoraDatasetImageFiles(
     exportedManifest.push(result.item);
   }
 
-  return { manifest, exportedManifest, pairs };
+  return { manifest, exportedManifest, pairs, leftOut, leftOutMessage };
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -370,10 +417,9 @@ export async function downloadLoraDatasetZip(
   entries: ComfyGalleryEntry[],
   options?: LoraCaptionOptions
 ): Promise<LoraDatasetExportResult> {
-  const { manifest, exportedManifest, pairs } = await collectLoraDatasetImageFiles(
-    entries,
-    options
-  );
+  const { manifest, exportedManifest, pairs, leftOut, leftOutMessage } =
+    await collectLoraDatasetImageFiles(entries, options);
+  const said = { leftOut, leftOutMessage };
   const files: ZipFileEntry[] = [];
 
   for (const result of pairs) {
@@ -385,7 +431,10 @@ export async function downloadLoraDatasetZip(
   }
 
   if (files.length === 0) {
-    return { count: 0, manifest };
+    return { count: 0, manifest, ...said };
+  }
+  if (leftOutMessage) {
+    files.push({ filename: 'left-out.txt', data: new TextEncoder().encode(`${leftOutMessage}\n`) });
   }
 
   files.push({
@@ -411,7 +460,7 @@ export async function downloadLoraDatasetZip(
   anchor.click();
   URL.revokeObjectURL(url);
 
-  return { count: exportedManifest.length, manifest };
+  return { count: exportedManifest.length, manifest, ...said };
 }
 
 export type PersistLoraDatasetOnServerOptions = LoraCaptionOptions & {
@@ -432,12 +481,11 @@ export async function persistLoraDatasetOnServer(
   entries: ComfyGalleryEntry[],
   options?: PersistLoraDatasetOnServerOptions
 ): Promise<PersistLoraDatasetOnServerResult> {
-  const { manifest, exportedManifest, pairs } = await collectLoraDatasetImageFiles(
-    entries,
-    options
-  );
+  const { manifest, exportedManifest, pairs, leftOut, leftOutMessage } =
+    await collectLoraDatasetImageFiles(entries, options);
+  const said = { leftOut, leftOutMessage };
   if (pairs.length === 0) {
-    return { count: 0, manifest, datasetPath: '', datasetId: '' };
+    return { count: 0, manifest, datasetPath: '', datasetId: '', ...said };
   }
 
   const response = await fetch('/api/lora-train', {
@@ -473,6 +521,7 @@ export async function persistLoraDatasetOnServer(
     manifest: exportedManifest,
     datasetPath: data.datasetPath.trim(),
     datasetId: data.datasetId?.trim() || '',
+    ...said,
   };
 }
 
@@ -483,12 +532,11 @@ export async function downloadAndPersistLoraDataset(
   entries: ComfyGalleryEntry[],
   options?: PersistLoraDatasetOnServerOptions
 ): Promise<PersistLoraDatasetOnServerResult & { zipDownloaded: boolean }> {
-  const { manifest, exportedManifest, pairs } = await collectLoraDatasetImageFiles(
-    entries,
-    options
-  );
+  const { manifest, exportedManifest, pairs, leftOut, leftOutMessage } =
+    await collectLoraDatasetImageFiles(entries, options);
+  const said = { leftOut, leftOutMessage };
   if (pairs.length === 0) {
-    return { count: 0, manifest, datasetPath: '', datasetId: '', zipDownloaded: false };
+    return { count: 0, manifest, datasetPath: '', datasetId: '', zipDownloaded: false, ...said };
   }
 
   const files: ZipFileEntry[] = [];
@@ -498,6 +546,9 @@ export async function downloadAndPersistLoraDataset(
       filename: result.item.captionFilename,
       data: new TextEncoder().encode(result.item.caption),
     });
+  }
+  if (leftOutMessage) {
+    files.push({ filename: 'left-out.txt', data: new TextEncoder().encode(`${leftOutMessage}\n`) });
   }
   files.push({
     filename: 'manifest.json',
@@ -558,5 +609,6 @@ export async function downloadAndPersistLoraDataset(
     datasetPath,
     datasetId,
     zipDownloaded: true,
+    ...said,
   };
 }
