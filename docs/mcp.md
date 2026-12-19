@@ -18,13 +18,18 @@ Give the token a label, pick only the scopes the client needs, and click **Creat
 
 You can revoke a token at any time from the same section. Revocation takes effect immediately.
 
-### Phase 1 scopes (read-only)
+### Scopes
 
-| Scope | What it allows |
-| --- | --- |
-| `read:status` | Server health (LLM, ComfyUI, storage, sign-in), your active job summaries, and your ComfyUI queue jobs on the server-configured instance. |
-| `read:runs` | List your runs and read each run's summary and sanitized "What it did" log. |
-| `read:gallery` | Search your Gallery metadata (ids, prompts, tags, ratings). No pictures, URLs, or workflows. |
+| Scope          | Kind            | What it allows                                                                                                                            |
+| -------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `read:status`  | Read            | Server health (LLM, ComfyUI, storage, sign-in), your active job summaries, and your ComfyUI queue jobs on the server-configured instance. |
+| `read:runs`    | Read            | List your runs and read each run's summary and sanitized "What it did" log.                                                               |
+| `read:gallery` | Read            | Search your Gallery metadata (ids, prompts, tags, ratings). No pictures, URLs, or workflows.                                              |
+| `write:runs`   | Write (confirm) | Start, pause, or cancel your own shot runs (`confirm: true` required).                                                                    |
+
+Delete, export, archive, backup/restore, settings, and user/token management are never exposed to MCP tokens.
+
+**About `confirm: true`:** the write tool needs `confirm: true` in its arguments, but the MCP client fills that in itself, so it is a guard against a mistaken call, not a person's approval. The human step is your MCP client's own tool approval: leave approval on for `castcut_run_action`.
 
 ## 2. Configure your MCP client
 
@@ -58,22 +63,23 @@ claude mcp add castcut \
 
 ### Environment variables
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `CASTCUT_MCP_TOKEN` | *(required)* | Scoped `mcp_` token created in Castcut. |
-| `CASTCUT_URL` | `http://127.0.0.1:47832` | Base URL of your running Castcut server. |
-| `CASTCUT_MCP_ALLOW_REMOTE_HTTP` | unset | Set to `1` only if you intentionally connect over plain `http://` to a non-loopback host (not recommended; use `https://`). |
+| Variable                        | Default                  | Purpose                                                                                                                     |
+| ------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `CASTCUT_MCP_TOKEN`             | _(required)_             | Scoped `mcp_` token created in Castcut.                                                                                     |
+| `CASTCUT_URL`                   | `http://127.0.0.1:47832` | Base URL of your running Castcut server.                                                                                    |
+| `CASTCUT_MCP_ALLOW_REMOTE_HTTP` | unset                    | Set to `1` only if you intentionally connect over plain `http://` to a non-loopback host (not recommended; use `https://`). |
 
 ## Available tools
 
-| Tool | Scope | Notes |
-| --- | --- | --- |
-| `castcut_status` | `read:status` | Health flags and your own job summaries. |
-| `castcut_queue` | `read:status` | Your jobs on the server-configured ComfyUI (requires `comfyui-api` feature when sign-in is on). |
-| `castcut_runs` | `read:runs` | Recent runs (`castId`, `limit`). |
-| `castcut_run_detail` | `read:runs` | One run's summary and recent "What it did" log (`id`, `logLimit`). |
-| `castcut_what_it_did` | `read:runs` | Sanitized "What it did" log entries (`id`, `limit`, `after`). |
+| Tool                     | Scope          | Notes                                                                                                                                    |
+| ------------------------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `castcut_status`         | `read:status`  | Health flags and your own job summaries.                                                                                                 |
+| `castcut_queue`          | `read:status`  | Your jobs on the server-configured ComfyUI (requires `comfyui-api` feature when sign-in is on).                                          |
+| `castcut_runs`           | `read:runs`    | Recent runs (`castId`, `limit`).                                                                                                         |
+| `castcut_run_detail`     | `read:runs`    | One run's summary and recent "What it did" log (`id`, `logLimit`).                                                                       |
+| `castcut_what_it_did`    | `read:runs`    | Sanitized "What it did" log entries (`id`, `limit`, `after`).                                                                            |
 | `castcut_gallery_search` | `read:gallery` | Paged metadata search (`q`, `tag`, `status`, `favorite`, `minRating`, `limit`, `offset`). Requires `gallery` feature when sign-in is on. |
+| `castcut_run_action`     | `write:runs`   | Start, pause, or cancel your own run (`confirm: true`, `id`, `action`).                                                                  |
 
 ## Security and data model
 
@@ -85,5 +91,5 @@ claude mcp add castcut \
 - **Adult gate:** `castcut_gallery_search` uses the same exit rule as every other route that sends a take out of the app: a row is skipped when its own adult check, or that of any picture it was made from (its parent, that one's parent, a film's shots), is `pending`, `withheld` or `unchecked`, or when the server's held list names it by entry id, prompt id or one of its own files. A take whose check is still running is skipped too. If the held list can't be read, the search returns `503` and lists nothing. No pictures, `workflowJson`, file paths, or check reasons are returned.
 - **No wildcard CORS or caching:** `/api/mcp/*` responses omit `Access-Control-Allow-Origin` and return `Cache-Control: private, no-store`.
 - **Single-user (sign-in off) note:** `/api/mcp/tokens` requires a same-origin request (`Origin`/`Referer`/`Sec-Fetch-Site: same-origin`) and `Content-Type: application/json` on `POST`/`DELETE`. That blocks cross-origin browser pages, not another local process running on the same host.
-- **Audit logging:** token creation, revocation, and throttled denied calls for recognized `mcp_` tokens are recorded in `audit_log`.
+- **Audit logging:** token creation, revocation, every confirmed write action (without prompt text or raw tokens), and throttled denied calls for recognized `mcp_` tokens are recorded in `audit_log`.
 - **Rollback safety:** `mcp_` tokens live in their own `mcp_tokens` table and use a distinct prefix. Older Castcut releases only accept `pt_` personal API keys and reject `mcp_` tokens.
