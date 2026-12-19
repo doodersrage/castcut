@@ -702,9 +702,6 @@
     "src/components/gallery/GalleryLookFilter.tsx": {
       "raw": 2
     },
-    "src/components/gallery/GalleryModeSwitch.tsx": {
-      "segmented": 1
-    },
     "src/components/gallery/GalleryPaginator.tsx": {
       "no-reason": 2
     },
@@ -779,18 +776,9 @@
       "raw": 1,
       "design-class": 1
     },
-    "src/components/gallery/filters/GalleryFiltersLayoutGroup.tsx": {
-      "segmented": 1
-    },
     "src/components/gallery/filters/GalleryFiltersSearchGroup.tsx": {
       "raw": 2,
       "design-class": 2
-    },
-    "src/components/gallery/filters/GalleryStacksToggle.tsx": {
-      "segmented": 1
-    },
-    "src/components/gallery/filters/GalleryTypeChips.tsx": {
-      "segmented": 1
     },
     "src/components/gallery/galleryCardStatus.tsx": {
       "raw": 1
@@ -817,7 +805,6 @@
     },
     "src/components/mobile/MobileGalleryTool.tsx": {
       "design-class": 1,
-      "segmented": 1,
       "no-reason": 2,
       "raw": 1
     },
