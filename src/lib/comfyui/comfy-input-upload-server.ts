@@ -90,8 +90,10 @@ export function sha256Hex(bytes: Uint8Array, extra?: string): string {
 }
 
 /**
- * True when ComfyUI's input folder has `name` (and, when `expectedBytes` is given, a file of that
- * size). Any failure answers false — the caller then uploads, which is always safe.
+ * True when ComfyUI's input folder has `name` (and, when `expectedBytes` is given and the server
+ * sends a `Content-Length` header, a file of that size). A missing `Content-Length` on HEAD is
+ * treated as present (e.g. proxies that strip it) so content-addressed files aren't re-uploaded.
+ * Any failure answers false — the caller then uploads, which is always safe.
  */
 export async function comfyInputExists(
   baseUrl: string,
@@ -107,7 +109,9 @@ export async function comfyInputExists(
     });
     if (!response.ok) return false;
     if (expectedBytes === undefined) return true;
-    const length = Number(response.headers.get('content-length'));
+    const rawLength = response.headers.get('content-length');
+    if (rawLength === null || rawLength.trim() === '') return true;
+    const length = Number(rawLength);
     return Number.isFinite(length) && length === expectedBytes;
   } catch {
     return false;
