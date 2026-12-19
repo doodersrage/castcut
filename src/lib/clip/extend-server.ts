@@ -1699,6 +1699,31 @@ async function download(baseUrl: string, ref: ComfyImageRef, file: string): Prom
   await fs.writeFile(/* turbopackIgnore: true */ file, Buffer.from(await response.arrayBuffer()));
 }
 
+/**
+ * Whether Make longer would keep a voice (the lead's, the first clip's, the partner's when they
+ * speak, or the first talking part's for the parts after it) — so a missing H3 reference model is
+ * never silent when only the partner has a kept voice (#529).
+ */
+export function extendVoiceWouldBeKept(input: {
+  spokenCount: number;
+  voiceClip?: string;
+  voiceSample?: string;
+  firstSpeaks: boolean;
+  partnerVoiceClip?: string;
+  partnerSpeaks: boolean;
+}): boolean {
+  return (
+    input.spokenCount > 0 &&
+    Boolean(
+      input.voiceClip?.trim() ||
+      input.voiceSample?.trim() ||
+      input.firstSpeaks ||
+      input.spokenCount > 1 ||
+      (input.partnerSpeaks && input.partnerVoiceClip?.trim())
+    )
+  );
+}
+
 export type ClipExtendInput = {
   clipUrl: string;
   clipPromptId?: string;
@@ -2096,11 +2121,14 @@ export async function extendClip(
     // Said only when a voice would have been kept: the Cast's, the first clip's own, or the first
     // talking part's for the parts after it. A line made only of sounds goes with none (#302).
     const spoken = (input.lines ?? []).filter(line => line?.trim() && lineSounds(line) === null);
-    const voiceKept =
-      spoken.length > 0 &&
-      Boolean(
-        input.voiceClip?.trim() || input.voiceSample?.trim() || firstSpeaks || spoken.length > 1
-      );
+    const voiceKept = extendVoiceWouldBeKept({
+      spokenCount: spoken.length,
+      voiceClip: input.voiceClip,
+      voiceSample: input.voiceSample,
+      firstSpeaks,
+      partnerVoiceClip: input.partnerVoiceClip,
+      partnerSpeaks: Boolean(input.speakers?.includes('partner')),
+    });
     const voiceFallback =
       voiceGaps && !voiceModel && voiceKept
         ? extendVoiceFallbackNote(voiceGaps, {
