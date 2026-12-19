@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { CardAction } from '@/components/ui/clickables';
 import { TextInput } from '@/components/ui/Field';
 import {
   normalizeSpokenLine,
@@ -152,54 +153,46 @@ export default function SpokenLineField({
           {catchphrases
             .filter(phrase => phrase.trim() && phrase.trim() !== value.trim())
             .map(phrase => (
-              <button
+              <CardAction
                 key={phrase}
-                type="button"
-                className="ui-chip max-w-full truncate text-left"
-                disabled={disabled || asking}
+                label={`“${phrase}”`}
+                busy={disabled || asking}
                 title="One of their lines"
+                className="max-w-full"
                 onClick={() => commit(phrase)}
-              >
-                “{phrase}”
-              </button>
+              />
             ))}
         </div>
       ) : null}
       {offered || onSuggest ? (
         <div className="flex flex-wrap items-center gap-2">
           {offered ? (
-            <button
-              type="button"
-              className="ui-chip max-w-full truncate text-left"
-              disabled={disabled || asking}
+            <CardAction
+              label={`Use “${offered}”`}
+              busy={disabled || asking}
               title="Use this line"
-              data-testid={`${testId}-use-suggestion`}
+              className="max-w-full"
+              testId={`${testId}-use-suggestion`}
               onClick={() => commit(offered)}
-            >
-              Use “{offered}”
-            </button>
+            />
           ) : null}
           {onSuggest ? (
-            <button
-              type="button"
-              className="ui-chip"
-              disabled={disabled || asking}
-              data-testid={`${testId}-suggest`}
+            <CardAction
+              label={value.trim() ? 'Another line' : 'Suggest a line'}
+              busy={disabled || asking}
+              loading={asking}
+              loadingLabel="Writing a line…"
+              testId={`${testId}-suggest`}
               onClick={() => void ask()}
-            >
-              {asking ? 'Writing a line…' : value.trim() ? 'Another line' : 'Suggest a line'}
-            </button>
+            />
           ) : null}
           {value.trim() ? (
-            <button
-              type="button"
-              className="ui-chip"
-              disabled={disabled || asking}
-              data-testid={`${testId}-clear`}
+            <CardAction
+              label="No line"
+              busy={disabled || asking}
+              testId={`${testId}-clear`}
               onClick={() => commit('')}
-            >
-              No line
-            </button>
+            />
           ) : null}
         </div>
       ) : null}
@@ -256,15 +249,14 @@ export default function SpokenLineField({
             }}
           />
           {onSuggestReply ? (
-            <button
-              type="button"
-              className="ui-chip"
-              disabled={disabled || asking}
-              data-testid={`${testId}-suggest-reply`}
+            <CardAction
+              label={replyValue.trim() ? 'Another reply' : 'Suggest a reply'}
+              busy={disabled || asking}
+              loading={asking}
+              loadingLabel="Writing…"
+              testId={`${testId}-suggest-reply`}
               onClick={() => void askReply()}
-            >
-              {asking ? 'Writing…' : replyValue.trim() ? 'Another reply' : 'Suggest a reply'}
-            </button>
+            />
           ) : null}
         </div>
       ) : null}
