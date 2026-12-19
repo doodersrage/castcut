@@ -3,8 +3,10 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useMemo, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { JumpLink } from '@/components/ui/clickables';
 import { EmptyState } from '@/components/ui/ViewState';
-import { SegmentedControl, ToolActionRow, ToolSection } from '@/components/ui/ToolPageShell';
+import { ToolActionRow, ToolSection } from '@/components/ui/ToolPageShell';
+import { Tabs } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import {
@@ -125,7 +127,8 @@ export default function CharacterMediaSection({
       }
       data-testid="cast-media"
     >
-      <SegmentedControl
+      <Tabs
+        size="sm"
         aria-label="Character media"
         value={mediaTab}
         onChange={setMediaTab}
@@ -195,14 +198,9 @@ export default function CharacterMediaSection({
       {mediaTab === 'clips' || mediaTab === 'films' || mediaTab === 'all' ? (
         <ToolActionRow>
           {mediaTab === 'films' ? (
-            <ButtonLink
-              href="#character-film-studio"
-              size="sm"
-              variant="secondary"
-              data-testid="cast-open-film-studio"
-            >
+            <JumpLink to="character-film-studio" testId="cast-open-film-studio">
               Open Film studio
-            </ButtonLink>
+            </JumpLink>
           ) : null}
           {mediaTab !== 'films' && lastClip ? (
             <Button size="sm" variant="primary" onClick={extendReel}>
@@ -257,9 +255,7 @@ export default function CharacterMediaSection({
               >
                 Open Short
               </ButtonLink>
-              <ButtonLink href="#character-film-studio" size="sm" variant="ghost">
-                Open Film studio
-              </ButtonLink>
+              <JumpLink to="character-film-studio">Open Film studio</JumpLink>
             </ToolActionRow>
           </div>
         ) : mediaTab === 'keepers' ? (

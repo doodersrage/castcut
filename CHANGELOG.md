@@ -9,6 +9,43 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.50.0] - 2026-12-19
+
+- chore: raise size-limit ceiling from 3500 KB to 3550 KB
+- Story still writer: write again when it copies the previous still (#543)
+- Test that export saves fail closed when the ask can't load
+- Export check code is bundled once; size limit back to 3,500 KB
+- Prompt-word check: more common words, a two-person test (#554)
+- Make longer: a part saying words from its own prompt is heard wrong (#554)
+- docs: kept-seed reason that holds once runs record pose stats; status vs What it did
+- docs: what a run does differently from the page, checked against v4.48.0
+- Gallery: both Delete group questions count with the delete's own match (review)
+- Story start-over Undo refuses when the cleared story had no id (review)
+- Cast undo restore tests: read story as optional
+- Outfit: My poses full message drops the retry hint
+- Story: start-over Undo also checks the stored session
+- Gallery: Delete group counts with the delete's own matcher
+- Cast: remove-one Undo re-inserts into the current list; Clear bible Undo only on success and names the Story reel
+- Cut: a thin scrollbar on the panel Tabs row too
+- Cut: version delete question names the version without a shot count
+- Outfit: Undo refuses with a message when the saved list is full
+- Story: start-over Undo restores only into the story that was cleared
+- Script: re-import Undo note says it lasts until the script changes again or the page reloads
+- Clickables: Gallery Grid/By film to Tabs and phone views to TabLinks (UI2 item 3)
+- Clickables: convert jump rows to JumpRow and JumpLink (UI2 item 3)
+- fix(css): wrap .cast-tabs .ui-tabs on phones
+- Clickables: Cast section and media Tabs (UI2 item 3)
+- Clickables: Cut room Tabs and timeline drag-mode Choice (UI2 item 3)
+- Clickables: Gallery mode Tabs and size/stacks/type Choice pickers (UI2 item 3)
+- Clickables: Settings Models tabs, Theme Choice, and PoolQueueCount CardAction (UI2 item 3)
+- Story: danger start-over choices with Undo, danger undo-scene, drop confirmRoleplayRestart (UI2 item 2)
+- Gallery: Trash-cap warning, counted purge/group deletes, and saved-view Undo (UI2 item 2)
+- test(e2e): match cast-remove-question testId on Cast picker confirm dialog
+- Outfit: Undo notices for removing saved garments, shoes, and My poses (UI2 item 2)
+- Cast: counted remove with Story Undo, Undo notices, and danger placement (UI2 item 2)
+- Script: counted delete, danger re-import, and Undo for planned shots (UI2 item 2)
+- Cut: counted version delete and Undo notice for Take out (UI2 item 2)
+
 ## [v4.49.0] - 2026-12-18
 
 - Size limit 3,510 KB until the shared export code is bundled once (#565)

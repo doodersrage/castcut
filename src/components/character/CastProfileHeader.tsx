@@ -2,6 +2,7 @@
 
 import { useRef, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
+import { JumpLink } from '@/components/ui/clickables';
 import type { CastPlateTile } from '@/lib/character/plate-thumb';
 
 /**
@@ -145,9 +146,7 @@ export default function CastProfileHeader({
         >
           <span className="text-[var(--text-muted)]">Voice</span>
           <span>{voice ?? 'None yet'}</span>
-          <Button size="sm" variant="underline" onClick={onVoice}>
-            {voice ? 'Change' : 'Add a voice'}
-          </Button>
+          <JumpLink onClick={onVoice}>{voice ? 'Change' : 'Add a voice'}</JumpLink>
         </p>
         {checklist}
         {actions}

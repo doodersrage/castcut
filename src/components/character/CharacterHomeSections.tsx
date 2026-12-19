@@ -18,8 +18,10 @@ import CharacterFilmStudio from '@/components/CharacterFilmStudio';
 import CharacterLoraFlywheel from '@/components/CharacterLoraFlywheel';
 import PlaySoftAdvanceBanner from '@/components/PlaySoftAdvanceBanner';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { JumpRow } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
-import { SegmentedControl, ToolLayout } from '@/components/ui/ToolPageShell';
+import { ToolLayout } from '@/components/ui/ToolPageShell';
+import { Tabs } from '@/components/ui/clickables';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
 import CastChecklist from '@/components/character/CastChecklist';
 import CastProfileHeader from '@/components/character/CastProfileHeader';
@@ -43,9 +45,6 @@ type CharacterHomeViewModel = ReturnType<typeof useCharacterHomeOrchestration>;
 
 export default function CharacterHomeSections(props: CharacterHomeViewModel) {
   const { character } = props;
-
-  const jumpTo = (id: string) =>
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   // Their voice, in the header: open the Character bible tab at the Voice section.
   const openVoice = () => {
@@ -177,7 +176,7 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
       {props.continueError ? <FieldError>{props.continueError}</FieldError> : null}
       {/* Kept in reach under the app header on a long tab. */}
       <div className="cast-tabs ui-sticky-surface sticky top-16 z-10 w-fit max-w-full rounded-[var(--radius-md)]">
-        <SegmentedControl
+        <Tabs
           aria-label="Character sections"
           value={props.homeTab}
           onChange={props.setHomeTab}
@@ -266,84 +265,36 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
       {props.homeTab === 'bible' ? (
         <>
           {/* Nine sections on one tab: a row to jump to each (2026-11-05). */}
-          <nav
-            aria-label={`${UI_LABELS.castBibleTab} sections`}
-            className="flex flex-wrap gap-1.5"
-            data-testid="cast-bible-jump"
-          >
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-appearance')}
-              data-testid="cast-bible-jump-appearance"
-            >
-              Appearance
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-marks')}
-              data-testid="cast-bible-jump-marks"
-            >
-              Marks
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-places')}
-              data-testid="cast-bible-jump-places"
-            >
-              Places
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-props')}
-              data-testid="cast-bible-jump-props"
-            >
-              Props
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-voice')}
-              data-testid="cast-bible-jump-voice"
-            >
-              Voice
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-speech')}
-              data-testid="cast-bible-jump-speech"
-            >
-              How they talk
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-relationships')}
-              data-testid="cast-bible-jump-relationships"
-            >
-              People
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-persona')}
-              data-testid="cast-bible-jump-persona"
-            >
-              Part
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-bible')}
-              data-testid="cast-bible-jump-bible"
-            >
-              Character bible
-            </Button>
-          </nav>
+          <JumpRow
+            testId="cast-bible-jump"
+            items={[
+              {
+                id: 'cast-bible-appearance',
+                label: 'Appearance',
+                testId: 'cast-bible-jump-appearance',
+              },
+              { id: 'cast-bible-marks', label: 'Marks', testId: 'cast-bible-jump-marks' },
+              { id: 'cast-bible-places', label: 'Places', testId: 'cast-bible-jump-places' },
+              { id: 'cast-bible-props', label: 'Props', testId: 'cast-bible-jump-props' },
+              { id: 'cast-bible-voice', label: 'Voice', testId: 'cast-bible-jump-voice' },
+              {
+                id: 'cast-bible-speech',
+                label: 'How they talk',
+                testId: 'cast-bible-jump-speech',
+              },
+              {
+                id: 'cast-bible-relationships',
+                label: 'People',
+                testId: 'cast-bible-jump-relationships',
+              },
+              { id: 'cast-bible-persona', label: 'Part', testId: 'cast-bible-jump-persona' },
+              {
+                id: 'cast-bible-bible',
+                label: 'Character bible',
+                testId: 'cast-bible-jump-bible',
+              },
+            ]}
+          />
           <div id="cast-bible-appearance" className="scroll-mt-32">
             <CharacterAppearanceSection character={character} onUpdated={props.persistApply} />
           </div>

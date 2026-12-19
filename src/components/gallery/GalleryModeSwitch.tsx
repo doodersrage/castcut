@@ -1,12 +1,12 @@
 'use client';
 
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Tabs } from '@/components/ui/clickables';
 import { setGalleryManageMode, useGalleryManageMode } from '@/lib/gallery/manage-mode';
 
 export default function GalleryModeSwitch() {
   const manage = useGalleryManageMode();
   return (
-    <SegmentedControl
+    <Tabs
       aria-label="Gallery mode"
       value={manage ? 'manage' : 'browse'}
       onChange={value => setGalleryManageMode(value === 'manage')}
