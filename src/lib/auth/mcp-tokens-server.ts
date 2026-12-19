@@ -53,10 +53,13 @@ export const MCP_NO_STORE_HEADERS = {
 } as const;
 
 /** JSON response for `/api/mcp/*` without wildcard CORS and never cached. */
-export function mcpJsonResponse(body: unknown, init?: { status?: number }): NextResponse {
+export function mcpJsonResponse(
+  body: unknown,
+  init?: { status?: number; headers?: Record<string, string> }
+): NextResponse {
   return NextResponse.json(body, {
     status: init?.status ?? 200,
-    headers: MCP_NO_STORE_HEADERS,
+    headers: { ...init?.headers, ...MCP_NO_STORE_HEADERS },
   });
 }
 

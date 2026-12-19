@@ -15,6 +15,8 @@ import {
   adultHoldAllIndex,
   adultLegacyFilmKind,
   adultLegacyFilmRegister,
+  adultMediaKeys,
+  adultPictureCheckRecordId,
   adultRefKeys,
   adultServerClipRecordId,
   emptyAdultHeldRegister,
@@ -610,6 +612,60 @@ export function recordAdultHeldFile(
     delete entries[id];
   }
   writeAdultHeldRegister(owner, previous, { v: 1, entries });
+}
+
+/**
+ * A Gallery picture the server's own picture check withheld (adultPictureCheckRecordId): held
+ * under its entry, its job, its files and the checked bytes, in its owner's register — so the
+ * ZIP, backup, films, review links, exports and what was made from it refuse it, as they refuse
+ * one the Gallery's check withheld; the takes already made from it are named in it too (one made
+ * later is held by its push: nextAdultHeldRegister). Only the server writes it. Throws when it can't be written
+ * (AdultRegisterUnreadable, or the write itself): the picture then stays refused by its caller.
+ */
+export function recordAdultPictureCheckHold(
+  owner: string | null | undefined,
+  entry: {
+    id: string;
+    promptId?: string;
+    images?: readonly { filename?: string; subfolder?: string; type?: string }[];
+  },
+  checked: { file: { filename?: string; subfolder?: string; type?: string }; sha256: string },
+  /** The takes already made from it (its Gallery children, theirs, …): held with it. */
+  madeFrom: readonly {
+    id: string;
+    promptId?: string;
+    images?: readonly { filename?: string; subfolder?: string; type?: string }[];
+  }[] = []
+): void {
+  const id = entry.id.trim();
+  if (!id) throw new Error('the picture has no entry id');
+  const keys = new Set<string>([`e:${id}`, ...adultMediaKeys(entry)]);
+  for (const take of madeFrom) {
+    const takeId = take.id?.trim();
+    if (!takeId) continue;
+    keys.add(`e:${takeId}`);
+    if (take.promptId?.trim()) keys.add(`p:${take.promptId.trim()}`);
+    for (const key of adultMediaKeys(take)) keys.add(key);
+  }
+  const fileKey = adultFileKey(checked.file);
+  if (fileKey) keys.add(fileKey);
+  const h = normalizeAdultSha256(checked.sha256);
+  const promptId = entry.promptId?.trim();
+  const previous = readAdultHeldRegister(owner);
+  const next: AdultHeldRegister = {
+    v: 1,
+    entries: {
+      ...previous.entries,
+      [adultPictureCheckRecordId(id)]: {
+        ...(promptId ? { p: promptId } : {}),
+        ...(h ? { h } : {}),
+        k: [...keys],
+        s: 'withheld',
+        t: Date.now(),
+      },
+    },
+  };
+  writeAdultHeldRegister(owner, previous, next);
 }
 
 /**
