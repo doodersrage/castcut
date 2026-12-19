@@ -67,7 +67,12 @@ describe('a dress plate made on the server (Phase 3)', () => {
         return Response.json({ prompt_id: `job-${prompts.length}`, number: 1, node_errors: {} });
       }
       if (url.pathname === '/view') {
-        if (init?.method === 'HEAD') return new Response(null, { status: 200 });
+        if (init?.method === 'HEAD') {
+          const name = url.searchParams.get('filename') ?? '';
+          return name === 'cast-plate.png' || uploads.includes(name)
+            ? new Response(null, { status: 200 })
+            : new Response(null, { status: 404 });
+        }
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {
@@ -159,6 +164,12 @@ describe('a partner stand-in made on the server (Phase 3)', () => {
         return Response.json({ prompt_id: 'stand-in-1', number: 1, node_errors: {} });
       }
       if (url.pathname === '/view') {
+        if (init?.method === 'HEAD') {
+          const name = url.searchParams.get('filename') ?? '';
+          return name === 'lead-face.png' || uploads.some(u => u.name === name)
+            ? new Response(null, { status: 200 })
+            : new Response(null, { status: 404 });
+        }
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {
