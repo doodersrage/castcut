@@ -2,6 +2,7 @@
 
 import type { AuthGroup, AuthUserPublic } from '@/lib/auth/types';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 import { TextInput } from '@/components/ui/Field';
 import FeaturePicker from '@/components/settings/panels/FeaturePicker';
 import type { UserFormState } from '@/hooks/useUsersAdminState';
@@ -217,13 +218,14 @@ export default function UsersAdminUserFormPanel({
             >
               Impersonate
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
+            <DangerAction
+              // Asks via confirmLoss in useUsersAdminState.deleteUser.
+              confirm={null}
+              className="ml-auto"
               onClick={() => void onDeleteUser(selectedUser.id)}
             >
               Delete
-            </Button>
+            </DangerAction>
           </>
         ) : null}
       </div>
