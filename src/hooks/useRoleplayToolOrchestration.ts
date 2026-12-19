@@ -241,6 +241,7 @@ export function useRoleplayToolOrchestration() {
 
   const session = useRoleplaySessionActions({
     storyRef,
+    sessionRef,
     toolSettings,
     updateToolSettings,
     bio,

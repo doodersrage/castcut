@@ -12,6 +12,7 @@
 import { refreshPictureCheckReady } from './picture-check-ready-server';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { recordAdultHeldFile } from '@/lib/sqlite/adult-held';
+import { settlePictureCheckIntents } from '@/lib/sqlite/picture-check-intents';
 import {
   readComfyFileCheck,
   writeComfyFileCheck,
@@ -162,6 +163,11 @@ export function ensureUntracedFileCheck(input: {
   now?: number;
   /** Another engine's output: its engine id (its own hold and check record). Unset: ComfyUI's. */
   engine?: string | null;
+  /**
+   * Queue it again even though a check of it started lately (one a restart cut short — at
+   * start-up, for a picture an MCP client is waiting on: picture-check-intents.ts).
+   */
+  requeue?: boolean;
 }): ComfyFileCheckState {
   // Switched off: nothing reads it and nothing holds it (the owner rule still applies).
   if (!nudityClassifierEnabled()) return 'clear';
@@ -179,7 +185,7 @@ export function ensureUntracedFileCheck(input: {
   }
   if (known && known.state !== 'pending') return known.state;
   if (waiting.has(id)) return 'pending';
-  if (known && now - known.at < UNTRACED_RETRY_AFTER_MS) return 'pending';
+  if (known && !input.requeue && now - known.at < UNTRACED_RETRY_AFTER_MS) return 'pending';
   const file = {
     filename: input.file.filename?.trim() ?? '',
     subfolder: input.file.subfolder?.trim() ?? '',
@@ -250,6 +256,8 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
   } catch {
     // the hold stands; read again on a later open
   }
+  // A Gallery picture an MCP client asked for waits on this answer: withheld holds its entry.
+  settlePictureCheckIntents(item.checkKey, item.sha256, verdict.state);
   if (verdict.state !== 'clear') {
     deps.log(`[file-owner] an untraced file is ${verdict.state}: ${verdict.reason}`);
   }

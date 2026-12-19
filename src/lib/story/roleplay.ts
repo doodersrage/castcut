@@ -1599,7 +1599,12 @@ export function normalizeRoleplayPlayAs(value: string | null | undefined): Rolep
 }
 
 export function lastRoleplayStillImage(
-  story: RoleplayStoryBeat[] | null | undefined
+  story: RoleplayStoryBeat[] | null | undefined,
+  /**
+   * Is this still held (waiting for its picture check, withheld, or made from one that is)? Such a
+   * still is never offered as the Cast's photo ("Use last still"): its upload would carry no hold.
+   */
+  isHeld?: (url: string) => boolean
 ): { url: string; title: string } | null {
   for (let index = (story ?? []).length - 1; index >= 0; index -= 1) {
     const beat = story?.[index];
@@ -1610,6 +1615,8 @@ export function lastRoleplayStillImage(
     if (!url) {
       continue;
     }
+    // The last still is held: none is offered (an older one is not the "last still").
+    if (isHeld?.(url)) return null;
     return { url, title: beat.title.trim() || 'Still' };
   }
   return null;
@@ -3563,24 +3570,19 @@ export function roleplayUndoSceneQuestion(title: string | undefined): {
   title: string;
   body: string;
   confirmLabel: string;
+  tone: 'danger';
 } {
   return {
     title: `Undo the last scene${title?.trim() ? ` (“${title.trim()}”)` : ''}?`,
     body: 'It leaves the reel so you can pick a different one. Its still and clip stay in the Gallery.',
     confirmLabel: 'Undo scene',
+    tone: 'danger',
   };
 }
 
-/** What starting over loses and keeps — shared by the in-page dialog and the browser confirm. */
+/** What starting over loses and keeps — shown by the in-page start-over dialog. */
 export function roleplayRestartNotice(beatCount: number): string {
   return `This clears ${beatCount} scene${beatCount === 1 ? '' : 's'} from the reel. Stills and clips stay in the Gallery.`;
-}
-
-export function confirmRoleplayRestart(beatCount: number): boolean {
-  if (beatCount <= 0 || typeof window === 'undefined') {
-    return true;
-  }
-  return window.confirm(`Restart the story? ${roleplayRestartNotice(beatCount)}`);
 }
 
 /** "Silly · PG-13 · rooftop bar" — the Story settings line when the controls are folded. */

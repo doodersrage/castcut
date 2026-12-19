@@ -1,9 +1,11 @@
 'use client';
 
-import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import { loadComfyGallery, type ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import { galleryDeleteGroupQuestion } from '@/lib/gallery/gallery-loss';
+import { countGalleryCustomGroupEntries } from '@/lib/gallery/custom-groups';
 import type { ParamExperimentAxis } from '@/lib/experiment/param-experiment-queue';
 import { ActionMenu, MenuItem } from '@/components/gallery/GallerySelectionBarMenus';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { confirmLoss } from '@/components/ui/confirm-loss';
 
 type QueueCapabilities = {
   canUpscale: boolean;
@@ -310,14 +312,9 @@ export default function GallerySelectionBarBulkMenus(props: GallerySelectionBarB
                 if (!name) {
                   return;
                 }
-                if (
-                  await confirmAction({
-                    title: `Delete the group “${name}”?`,
-                    body: 'The label comes off every gallery item. The stills and clips stay.',
-                    confirmLabel: 'Delete group',
-                    tone: 'danger',
-                  })
-                ) {
+                // The same match the delete uses (case and spaces), so the count is what goes.
+                const itemCount = countGalleryCustomGroupEntries(loadComfyGallery(), name);
+                if (await confirmLoss(galleryDeleteGroupQuestion(name, itemCount))) {
                   props.onDeleteCustomGroup?.(name);
                 }
               }}

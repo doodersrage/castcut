@@ -587,6 +587,31 @@ describe('roleplay parsers', () => {
     assert.equal(lastRoleplayStillImage([{ ...intro, at: 1 }]), null);
   });
 
+  it('"Use last still" never offers a still waiting for its check or withheld', () => {
+    // "Use last still" never offers a still waiting for its picture check or withheld (nor an
+    // older one in its place): its upload as the Cast's photo would carry no hold.
+    const beats = [
+      {
+        id: 'older',
+        title: 'Older',
+        blurb: 'Before.',
+        at: 1,
+        imageUrl: '/view/older.png',
+        stillStatus: 'completed' as const,
+      },
+      {
+        id: 'dock',
+        title: 'Foggy dock',
+        blurb: 'Tide in.',
+        at: 2,
+        imageUrl: '/view/dock.png',
+        stillStatus: 'completed' as const,
+      },
+    ];
+    assert.equal(lastRoleplayStillImage(beats, url => url === '/view/dock.png'), null);
+    assert.equal(lastRoleplayStillImage(beats, () => false)?.url, '/view/dock.png');
+  });
+
   it('rolls later options from the last chosen beat instead of the starter vignettes', () => {
     const opening = templateRoleplayScenes('raccoon-pirate');
     assert.equal(opening[0]?.title, 'Mutiny at brunch');

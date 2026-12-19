@@ -109,6 +109,7 @@ test('a change on her Places gives the Cast record the say, and stays after a re
   await gotoStable(page, `/characters/${CAST}`);
   await dismissBlockingOverlays(page);
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-places').click();
   const note = page.getByTestId('cast-place-home-note');
   // Her own Location is read first.
   await expect(note).toContainText('White-painted brick walls', { timeout: 30_000 });
@@ -118,6 +119,7 @@ test('a change on her Places gives the Cast record the say, and stays after a re
   await page.reload();
   await dismissBlockingOverlays(page);
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-places').click();
   await expect(note).toContainText('Warm cream walls', { timeout: 30_000 });
   await expect(page.getByTestId('cast-place-home-old-flat')).toHaveAttribute('aria-pressed', 'true');
 });
@@ -132,6 +134,7 @@ test('turning her home off is refused while a Scene is set in it', async ({ page
   await gotoStable(page, `/characters/${CAST}`);
   await dismissBlockingOverlays(page);
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-places').click();
   const note = page.getByTestId('cast-place-home-note');
   await expect(note).toContainText('White-painted brick walls', { timeout: 30_000 });
   await page.getByTestId('cast-place-home-off').click();

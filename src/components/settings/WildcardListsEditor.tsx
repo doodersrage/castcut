@@ -1,10 +1,15 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
-import { useMemo, useState } from 'react';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { countOf } from '@/lib/app/loss-question';
+import { pushAppToast } from '@/lib/app/toast';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_WILDCARDS,
   parseWildcardListFile,
+  restoreWildcardList,
   type WildcardMap,
 } from '@/lib/prompt/wildcard-expand';
 import { FieldLabel } from '@/components/ui/Field';
@@ -31,6 +36,11 @@ export default function WildcardListsEditor({
   focusClassName = '',
 }: WildcardListsEditorProps) {
   const custom = useMemo(() => lists ?? {}, [lists]);
+  // The lists as they are now, for Undo (a click-time copy would bring back lists removed since).
+  const customRef = useRef(custom);
+  useEffect(() => {
+    customRef.current = custom;
+  }, [custom]);
   const names = useMemo(() => Object.keys(custom).sort((a, b) => a.localeCompare(b)), [custom]);
   const [selected, setSelected] = useState(names[0] ?? '');
   const [draftName, setDraftName] = useState('');
@@ -65,10 +75,45 @@ export default function WildcardListsEditor({
     if (!active) {
       return;
     }
-    const next = { ...custom };
-    delete next[active];
-    onChange(next);
-    setSelected(Object.keys(next).sort()[0] ?? '');
+    const name = active;
+    const previousLines = structuredClone(custom[name] ?? []);
+    const lineCount = previousLines.filter(
+      line => line.trim() && !line.trim().startsWith('#')
+    ).length;
+    const desc = lineCount > 0 ? `__${name}__ (${countOf(lineCount, 'option')})` : `__${name}__`;
+    void loseWithUndo({
+      act: () => {
+        const next = { ...customRef.current };
+        delete next[name];
+        customRef.current = next;
+        onChange(next);
+        setSelected(Object.keys(next).sort()[0] ?? '');
+      },
+      undo: () => {
+        const { lists: next, restored } = restoreWildcardList(
+          customRef.current,
+          name,
+          previousLines
+        );
+        if (!restored) {
+          pushAppToast({
+            text: `Couldn't put back wildcard list __${name}__: a list with that name was added since.`,
+            tone: 'danger',
+          });
+          return;
+        }
+        customRef.current = next;
+        onChange(next);
+        setSelected(name);
+      },
+      text: `Removed wildcard list ${desc}`,
+      ask: {
+        what: 'Remove',
+        lost: [`wildcard list ${desc}`],
+        confirmLabel: 'Remove',
+        testId: 'wildcard-list-remove-question',
+      },
+    });
   };
 
   return (
@@ -103,15 +148,15 @@ export default function WildcardListsEditor({
             )}
           </select>
         </div>
-        <Button
-          variant="outline"
-          type="button"
-          disabled={disabled || !active}
+        <DangerAction
+          // Acts with Undo via loseWithUndo in removeList.
+          confirm={null}
+          disabledReason={!active ? 'No custom list selected' : null}
+          busy={disabled && Boolean(active)}
           onClick={removeList}
-          className="rounded-lg px-3 py-2 text-sm text-[var(--text-secondary)] transition hover:border-[var(--tint-danger-border)] hover:text-[var(--tint-danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] disabled:opacity-40"
         >
           Remove
-        </Button>
+        </DangerAction>
       </div>
 
       {active ? (
