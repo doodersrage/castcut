@@ -1,11 +1,7 @@
 import { NextResponse } from 'next/server';
 import { mcpGetOnlyOptions, requireMcpScope } from '@/lib/auth/mcp-request-server';
 import { mcpJsonResponse } from '@/lib/auth/mcp-tokens-server';
-import {
-  adultRegisterUnreadableMessage,
-  type AdultMarked,
-  type AdultParentLookup,
-} from '@/lib/gallery/adult-check';
+import { adultRegisterUnreadableMessage } from '@/lib/gallery/adult-check';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import {
@@ -14,33 +10,10 @@ import {
   projectMcpGalleryEntry,
   type McpGalleryItem,
 } from '@/lib/mcp/read-format';
+import { storedParentLookup } from '@/lib/mcp/stored-entries-server';
 import { decodeJson, getStudioDb } from '@/lib/sqlite/studio-db';
 
 export const runtime = 'nodejs';
-
-/**
- * The owner's entries by id, read as stored — held ones included, since a held source is exactly
- * what must keep an entry made from it out. A row that won't decode counts as pending (fail closed).
- */
-function storedParentLookup(owner: string): AdultParentLookup {
-  const stmt = getStudioDb().prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?');
-  const seen = new Map<string, AdultMarked | undefined>();
-  return id => {
-    if (seen.has(id)) return seen.get(id);
-    const row = stmt.get(owner, id) as { json?: unknown } | undefined;
-    let found: AdultMarked | undefined;
-    if (row) {
-      try {
-        found = typeof row.json === 'string' ? decodeJson<ComfyGalleryEntry>(row.json) : undefined;
-      } catch {
-        found = undefined;
-      }
-      if (!found?.id) found = { id, adultCheck: { state: 'pending', at: 0 } };
-    }
-    seen.set(id, found);
-    return found;
-  };
-}
 
 export async function GET(request: Request) {
   const ctx = requireMcpScope(request, 'read:gallery');
@@ -66,7 +39,7 @@ export async function GET(request: Request) {
       { status: 503 }
     );
   }
-  const parentOf = storedParentLookup(ctx.galleryOwner);
+  const parentOf = storedParentLookup(ctx.galleryOwner, held);
 
   const filter = {
     q,

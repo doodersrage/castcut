@@ -153,6 +153,26 @@ export const MCP_TOOLS = [
     },
     annotations: WRITE_ACTION_ANNOTATIONS,
   },
+  {
+    name: 'castcut_gallery_image',
+    description:
+      'Fetch a thumbnail or original image (max 4 MiB) of one of your own Gallery entries whose adult check has passed (requires read:media). Every picture is checked by the server before MCP serves it; the first request for one not yet checked answers that it is waiting: try again in a few minutes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', minLength: 1, description: 'Gallery entry id.' },
+        variant: {
+          type: 'string',
+          enum: ['thumb', 'original'],
+          description: 'Image variant (default thumb).',
+        },
+        index: { type: 'integer', minimum: 0, description: 'Optional output image index.' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY_ANNOTATIONS,
+  },
 ];
 
 /**
@@ -324,6 +344,48 @@ export function createMcpServer({ baseUrl, token, allowRemoteHttp = false, fetch
             action: input.action,
           });
           return res.ok ? toolTextResult(res.data) : toolTextResult(res.error, true);
+        }
+        case 'castcut_gallery_image': {
+          const id = typeof input.id === 'string' ? input.id.trim() : '';
+          if (!id) return toolTextResult('id is required.', true);
+          const variant = input.variant === 'original' ? 'original' : 'thumb';
+          const q = buildQuery({ variant, index: input.index });
+          const response = await fetchImpl(
+            `${normalizedUrl}/api/mcp/gallery/${encodeURIComponent(id)}/media${q}`,
+            {
+              method: 'GET',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'image/*',
+              },
+              redirect: 'manual',
+            }
+          );
+          if (!response.ok) {
+            const errBody = await response.json().catch(() => ({}));
+            const msg =
+              typeof errBody?.error === 'string' && errBody.error.trim()
+                ? errBody.error.trim()
+                : `Castcut API returned HTTP ${response.status}.`;
+            return toolTextResult(redactToken(msg, token), true);
+          }
+          const mimeType = (response.headers.get('content-type') || '').split(';')[0].trim();
+          if (!mimeType.startsWith('image/')) {
+            return toolTextResult('Castcut did not return an image.', true);
+          }
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          if (bytes.byteLength > 4 * 1024 * 1024) {
+            return toolTextResult('Image exceeds the 4 MiB MCP limit.', true);
+          }
+          return {
+            content: [
+              {
+                type: 'image',
+                data: Buffer.from(bytes).toString('base64'),
+                mimeType,
+              },
+            ],
+          };
         }
         default:
           return toolTextResult(`Unknown tool: ${name}`, true);

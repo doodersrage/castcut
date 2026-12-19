@@ -15,6 +15,7 @@ import 'server-only';
 
 import { apiError } from '@/lib/api/response';
 import {
+  adultFileKey,
   adultHeldBlockedMessage,
   type AdultMediaRef,
   type AdultShotLike,
@@ -22,14 +23,24 @@ import {
 import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
 import { toolOutputNeedsPictureCheck } from './tool-output-check';
 import { readGalleryEntryById } from '@/lib/sqlite/gallery';
+import {
+  holdPictureCheckedEntry,
+  reapplyPictureCheckIntents,
+  recordPictureCheckIntent,
+} from '@/lib/sqlite/picture-check-intents';
 import { engineFileUntraced, isOwnedEngineId } from '@/lib/engine/engine-file-owner-server';
 import { isComfyFileRefused, type ComfyReader } from '@/lib/comfyui/file-read-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { fetchFilmShotBytes } from '@/lib/video/shot-fetch';
 import { keptMediaOf } from './kept-media-address';
-import { refreshPictureCheckReady, withPictureCheckState } from './picture-check-ready-server';
-import { untracedWaitingMessage } from './untraced-waiting';
+import {
+  pictureCheckNotReady,
+  refreshPictureCheckReady,
+  withPictureCheckState,
+} from './picture-check-ready-server';
+import { UNTRACED_RETRY_AFTER_MS, untracedWaitingMessage } from './untraced-waiting';
+import { untracedCheckKey } from './untraced-file-check-server';
 
 const ENGINE_VIEW = /^\/api\/(fal|replicate|runway|luma|diffusers|grok|gemini|openai)\/view\/?$/;
 
@@ -279,4 +290,122 @@ export async function untracedWaitingAddresses(
     if (verdict !== 'go') staying.set(url, verdict);
   }
   return staying;
+}
+
+/** What is said of one picture waiting for its picture check (no file names). */
+export const PICTURE_WAITING_MESSAGE =
+  'This picture is waiting for the picture check. Try again in a few minutes.';
+
+/** When to ask again while a picture waits, in seconds: longer when the check can't run yet. */
+const PICTURE_WAITING_RETRY_SEC = 180;
+
+/**
+ * One kept Gallery picture about to leave on its own (an MCP client's ask): may it go?
+ * - Its entry's kept copies are asked about as a ZIP asks (kept-copy-server.ts keptCopyLeaving).
+ * - One with no adult check state, its own or inherited (`unmarked`: saved before the check), that
+ *   may go by that, is put to its picture check as well, checked as itself, the way a ZIP checks a
+ *   kept copy whose source is untraced. The first ask starts that check; it waits ('waiting') until the check lets
+ *   it go, and stays ('adult') when the check withholds it or its hold can't be written.
+ * The held list can't be read, or the picture can't be had: 'adult'. Never throws.
+ */
+export async function keptPictureLeaving(input: {
+  userId: string | null;
+  entryId: string;
+  /** Which of its pictures (0: the first). */
+  index?: number;
+  unmarked: boolean;
+  /** Tests: the ComfyUI address the kept copies' sources are read from. */
+  comfyUrl?: string;
+}): Promise<'go' | 'waiting' | 'adult'> {
+  try {
+    const { keptCopyLeaving, keptFileCheck } = await import('./kept-copy-server');
+    // Pictures asked for before whose answer has come since (or a restart cut short): held now.
+    await resumePictureCheckIntents(false);
+    const index = adultHeldIndexFor(input.userId);
+    if (index.unreadable) return 'adult';
+    const verdict = await keptCopyLeaving({
+      owner: input.userId,
+      entryId: input.entryId,
+      index,
+      comfyUrl: input.comfyUrl ?? getComfyUiBaseUrl(),
+    });
+    if (verdict !== 'go' || !input.unmarked) return verdict;
+    // Not linked to the entry (recordAdultKeptCopy): while it waits, or once it passes, an ask
+    // from outside changes nothing in how a ZIP, a backup or the Gallery judge it.
+    const checked = keptFileCheck({
+      owner: input.userId,
+      entryId: input.entryId,
+      index: input.index ?? 0,
+      source: null,
+      engineId: null,
+      link: false,
+    });
+    const state = checked?.state;
+    if (state === 'clear') return verdict;
+    if (state === 'pending' && checked) {
+      // Kept in the server's store: its answer, whenever it comes (after a restart too, asked
+      // again or not), holds the entry if it is withheld. Not kept: the picture isn't sent.
+      recordPictureCheckIntent({
+        owner: scopeOfUser(input.userId),
+        entryId: input.entryId,
+        index: input.index ?? 0,
+        checkKey: untracedCheckKey(adultFileKey(checked.file) ?? ''),
+        sha256: checked.sha256,
+        file: checked.file,
+      });
+      return 'waiting';
+    }
+    // Withheld: the entry is held as one the Gallery's check withheld — the ZIP, the backup,
+    // films, review links, exports and what was made from it refuse it too. A hold that can't be
+    // written throws: the picture stays refused here, and is held again on the next ask.
+    if (state === 'withheld' && checked) {
+      holdPictureCheckedEntry(input.userId, input.entryId, checked);
+    }
+    return 'adult';
+  } catch (error) {
+    console.error('[file-owner] a kept picture could not be checked before it left:', error);
+    return 'adult';
+  }
+}
+
+const scopeOfUser = (userId: string | null | undefined): string =>
+  userId?.trim() && userId !== '_global' ? userId.trim() : '';
+
+/**
+ * The pictures MCP clients asked for whose check had no answer (picture-check-intents.ts): those
+ * answered since are settled (withheld: their entry held), and the rest started again — at
+ * start-up even if one started lately (`requeue`: a restart cut it short). Never throws.
+ */
+export async function resumePictureCheckIntents(requeue: boolean): Promise<void> {
+  try {
+    const { keptFileCheck } = await import('./kept-copy-server');
+    reapplyPictureCheckIntents(
+      intent =>
+        keptFileCheck({
+          owner: intent.owner || null,
+          entryId: intent.entryId,
+          index: intent.index,
+          source: null,
+          engineId: null,
+          link: false,
+          requeue,
+        }) !== undefined
+    );
+  } catch (error) {
+    console.error('[file-owner] picture check intents could not be resumed:', error);
+  }
+}
+
+/**
+ * What a route answers while a picture waits for its picture check: the words (with why nothing
+ * is checked when the check can't run) and when to ask again.
+ */
+export async function pictureWaitingAnswer(): Promise<{ message: string; retryAfterSec: number }> {
+  await refreshPictureCheckReady();
+  return {
+    message: withPictureCheckState(PICTURE_WAITING_MESSAGE),
+    retryAfterSec: pictureCheckNotReady()
+      ? Math.round(UNTRACED_RETRY_AFTER_MS / 1000)
+      : PICTURE_WAITING_RETRY_SEC,
+  };
 }

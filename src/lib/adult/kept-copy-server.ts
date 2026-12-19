@@ -299,6 +299,66 @@ async function ownSaveLeaving(
   return verdict === 'unknown' ? null : verdict;
 }
 
+/**
+ * One of an entry's kept files put to its picture check (started here the first time; after that,
+ * its answer): its original when it has one, else its small copy. `source`: the file its original
+ * is a copy of, which the check is then recorded as; null: checked as itself. Undefined: no kept
+ * file. Null: the check doesn't apply (not a picture or a clip). Throws when the link to its source
+ * can't be written. `link: false`: the entry isn't linked to the file checked (recordAdultKeptCopy),
+ * so how its other exits judge it is left as it was; the check and its hold are the same.
+ */
+export function keptFileCheckState(
+  input: Parameters<typeof keptFileCheck>[0]
+): ReturnType<typeof untracedFileState> | undefined {
+  return keptFileCheck(input)?.state;
+}
+
+/** keptFileCheckState, with the file it was checked as and the checked bytes' sha256. */
+export function keptFileCheck(input: {
+  owner: string | null;
+  entryId: string;
+  index: number;
+  source: FileRef | null;
+  engineId: string | null;
+  link?: boolean;
+  /** Queue its check again though one started lately (a restart cut it short). */
+  requeue?: boolean;
+}): { state: ReturnType<typeof untracedFileState>; file: FileRef; sha256: string } | undefined {
+  const { entryId, index, source, engineId } = input;
+  const owner = scopeOf(input.owner);
+  const where = { userId: owner || null, entryId, index };
+  const original = readGalleryOriginalFile(where);
+  const kept = original ?? readGalleryThumbFile(where);
+  if (!kept) return undefined;
+  const unknownType = kept.contentType === 'application/octet-stream';
+  const extension = /\.[a-z0-9]{1,8}$/i.exec(original?.filename ?? '')?.[0] ?? '';
+  const checked =
+    original && source
+      ? source
+      : {
+          filename: original ? `original-${index}${extension}` : `thumb-${index}.webp`,
+          subfolder: `gallery-media/${owner || '_global'}/${entryId}`,
+          type: 'kept',
+        };
+  const sha256 = sha256Hex(kept.buffer);
+  if (input.link !== false) recordAdultKeptCopy(owner, entryId, { file: checked, sha256 });
+  const state = untracedFileState({
+    file: checked,
+    sha256,
+    // Nothing says what kind of file it is: read as a picture, which lets nothing by unread.
+    contentType: !unknownType ? kept.contentType : source || extension ? null : 'image/png',
+    bytes: kept.buffer,
+    load: async () => {
+      const again = original ? readGalleryOriginalFile(where) : readGalleryThumbFile(where);
+      if (!again) throw new Error('the file is gone');
+      return again.buffer;
+    },
+    ...(original && source && engineId ? { engine: engineId } : {}),
+    ...(input.requeue ? { requeue: true } : {}),
+  });
+  return { state, file: checked, sha256 };
+}
+
 /** The ids plates are kept under (media-client.ts persistOwnedPlateImage): no Gallery row. */
 export function isOwnedPlateEntryId(entryId: string): boolean {
   return /^(?:cast-plate|session-plate|capture)-/.test(entryId.trim());
@@ -342,35 +402,8 @@ async function entryLeaving(
    * Only its small copy left: checked as itself, not as the file it was made from.
    */
   const check = (index: number, source: FileRef | null, engineId: string | null): boolean => {
-    const where = { userId: owner || null, entryId, index };
-    const original = readGalleryOriginalFile(where);
-    const kept = original ?? readGalleryThumbFile(where);
-    if (!kept) return false;
-    const unknownType = kept.contentType === 'application/octet-stream';
-    const extension = /\.[a-z0-9]{1,8}$/i.exec(original?.filename ?? '')?.[0] ?? '';
-    const checked =
-      original && source
-        ? source
-        : {
-            filename: original ? `original-${index}${extension}` : `thumb-${index}.webp`,
-            subfolder: `gallery-media/${owner || '_global'}/${entryId}`,
-            type: 'kept',
-          };
-    const sha256 = sha256Hex(kept.buffer);
-    recordAdultKeptCopy(owner, entryId, { file: checked, sha256 });
-    const state = untracedFileState({
-      file: checked,
-      sha256,
-      // Nothing says what kind of file it is: read as a picture, which lets nothing by unread.
-      contentType: !unknownType ? kept.contentType : source || extension ? null : 'image/png',
-      bytes: kept.buffer,
-      load: async () => {
-        const again = original ? readGalleryOriginalFile(where) : readGalleryThumbFile(where);
-        if (!again) throw new Error('the file is gone');
-        return again.buffer;
-      },
-      ...(original && source && engineId ? { engine: engineId } : {}),
-    });
+    const state = keptFileCheckState({ owner, entryId, index, source, engineId });
+    if (state === undefined) return false;
     if (state === 'withheld') verdict = 'adult';
     else if (state === 'pending' || state === 'unheld') verdict = stricter(verdict, 'waiting');
     return true;

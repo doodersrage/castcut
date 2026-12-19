@@ -7,7 +7,13 @@ export const MCP_READ_SCOPES = ['read:status', 'read:runs', 'read:gallery'] as c
 
 export const MCP_WRITE_SCOPES = ['write:runs'] as const;
 
-export const MCP_ALL_SCOPES = [...MCP_READ_SCOPES, ...MCP_WRITE_SCOPES] as const;
+export const MCP_MEDIA_SCOPES = ['read:media'] as const;
+
+export const MCP_ALL_SCOPES = [
+  ...MCP_READ_SCOPES,
+  ...MCP_WRITE_SCOPES,
+  ...MCP_MEDIA_SCOPES,
+] as const;
 
 export type McpScope = (typeof MCP_ALL_SCOPES)[number];
 
@@ -38,6 +44,12 @@ export const MCP_SCOPE_DEFINITIONS: readonly McpScopeDefinition[] = [
     label: 'Control runs (write)',
     description:
       'Start, pause, or cancel your own shot runs. Keep your MCP client’s tool approval on, so it asks you first.',
+  },
+  {
+    id: 'read:media',
+    label: 'Gallery pictures',
+    description:
+      'Fetch thumbnails or images of your own Gallery entries whose picture check has passed.',
   },
 ];
 
@@ -87,6 +99,12 @@ export const MCP_ROUTE_ALLOWLIST: readonly McpRouteRule[] = [
   { method: 'GET', pattern: /^\/api\/mcp\/runs\/[^/]+$/, scope: 'read:runs' },
   { method: 'GET', pattern: /^\/api\/mcp\/gallery$/, scope: 'read:gallery', feature: 'gallery' },
   { method: 'POST', pattern: /^\/api\/mcp\/runs\/[^/]+\/action$/, scope: 'write:runs' },
+  {
+    method: 'GET',
+    pattern: /^\/api\/mcp\/gallery\/[^/]+\/media$/,
+    scope: 'read:media',
+    feature: 'gallery',
+  },
 ];
 
 export function matchMcpRoute(method: string, pathname: string): McpRouteRule | null {
