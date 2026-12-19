@@ -12,15 +12,13 @@ import {
   PLACE_PHOTO_ROOMS,
   placePhotoKey,
   castPlaceNote,
-  castPlaceInUseBy,
-  castPlaceRefusal,
-  changeCastPlace,
-  saveCastPlace,
-  saveCastPlacePhoto,
+  castWithPlace,
+  castWithPlacePhoto,
   WORK_DESIGNS,
   type CastPlaceKind,
 } from '@/lib/cast/places';
-import type { CharacterRecord } from '@/lib/character/os';
+import type { CastPlaceChoice, CharacterRecord } from '@/lib/character/os';
+import { castPlaceRefusal, changeCastPlace } from '@/lib/cast/place-writes';
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
 import { useLocations } from '@/components/location/useLocations';
 import { normalizeSavedScenes } from '@/lib/day/scenes';
@@ -53,51 +51,49 @@ export default function CastPlacesSection({
   onUpdated?: (character: CharacterRecord) => void;
 }) {
   const places = normalizeCastPlaces(character.places) ?? {};
-  // What each place is shows her own Location first (Cast item 4); the choices below still edit
-  // the Cast record (the editor moves to her Location with the import).
+  // What each place is shows her own Location first (Cast item 4); a change below is saved on the
+  // Cast record and on her own Location (place-writes.ts).
   const locations = useLocations();
   const [drafts, setDrafts] = useState<Partial<Record<CastPlaceKind, string>>>({});
   // A change her own Location of that kind would hide (Cast item 4): refused while a Scene uses it.
   const [refused, setRefused] = useState<{ kind: CastPlaceKind; message: string } | null>(null);
-  /** Save on the Cast record; her own Location of that kind, if any, gives way to it. */
+  const [photoBusy, setPhotoBusy] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  /** Save on the Cast record, then on her own Location of that kind. */
   const change = (
     kind: CastPlaceKind,
     off: boolean,
-    write: () => CharacterRecord | undefined
+    write: (record: CharacterRecord) => CharacterRecord
   ): boolean => {
-    const result = changeCastPlace(character.id, kind, write, savedScenes());
-    if (result.refusedBy) {
-      setRefused({ kind, message: castPlaceRefusal(result.refusedBy, off) });
+    setPhotoError(null);
+    try {
+      const result = changeCastPlace(character.id, kind, write, savedScenes());
+      if (result.refusedBy) {
+        setRefused({ kind, message: castPlaceRefusal(result.refusedBy, off) });
+        return false;
+      }
+      setRefused(null);
+      if (result.character) onUpdated?.(result.character);
+      return true;
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message : 'The change could not be saved.');
       return false;
     }
-    setRefused(null);
-    if (result.character) onUpdated?.(result.character);
-    return true;
   };
-  const save = (kind: CastPlaceKind, choice: Parameters<typeof saveCastPlace>[2]) => {
-    change(kind, Boolean(choice && 'off' in choice), () =>
-      saveCastPlace(character.id, kind, choice)
-    );
+  const save = (kind: CastPlaceKind, choice: CastPlaceChoice | null) => {
+    change(kind, Boolean(choice && 'off' in choice), record => castWithPlace(record, kind, choice));
   };
-  const [photoBusy, setPhotoBusy] = useState<string | null>(null);
-  const [photoError, setPhotoError] = useState<string | null>(null);
   const setPhoto = async (kind: CastPlaceKind, room: string, file: File | null) => {
     const key = placePhotoKey(kind, room);
     setPhotoError(null);
     if (!file) {
-      change(kind, false, () => saveCastPlacePhoto(character.id, kind, room, null));
-      return;
-    }
-    // Refused before the upload, not after it (the photo would be left unused).
-    const usedBy = castPlaceInUseBy(character.id, kind, savedScenes());
-    if (usedBy.length) {
-      setRefused({ kind, message: castPlaceRefusal(usedBy, false) });
+      change(kind, false, record => castWithPlacePhoto(record, kind, room, null));
       return;
     }
     setPhotoBusy(key);
     try {
       const uploaded = await uploadComfyInputImage({ file });
-      change(kind, false, () => saveCastPlacePhoto(character.id, kind, room, uploaded.name));
+      change(kind, false, record => castWithPlacePhoto(record, kind, room, uploaded.name));
     } catch (error) {
       setPhotoError(error instanceof Error ? error.message : 'The photo could not be added.');
     } finally {

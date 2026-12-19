@@ -136,13 +136,7 @@ import {
   type CastPlaces,
   type CharacterRecord,
 } from '../character/os';
-import {
-  deleteLocation,
-  loadLocations,
-  locationUsers,
-  ownedLocation,
-  type LocationRecord,
-} from '../location/records';
+import { ownedLocation, type LocationRecord } from '../location/records';
 
 export type { CastPlaceChoice, CastPlaces };
 
@@ -212,7 +206,14 @@ export function resolveCastPlace(
   // once she has the Location, it is her place (a Location is turned off by removing it).
   const owned = ownedLocation(id, kind, locations);
   if (owned) {
-    return { kind, label: owned.name, style: owned.look, rooms: { ...(owned.rooms ?? {}) } };
+    // Rooms in the order a design has them (a stored room map is kept in LOCATION_ROOMS order).
+    const ownRooms = owned.rooms ?? {};
+    const order = kind === 'home' ? HOME_ROOM_NAMES : WORK_ROOM_NAMES;
+    const rooms: Record<string, string> = {};
+    for (const room of [...order, ...Object.keys(ownRooms)]) {
+      if (ownRooms[room] !== undefined && rooms[room] === undefined) rooms[room] = ownRooms[room];
+    }
+    return { kind, label: owned.name, style: owned.look, rooms };
   }
   const choice = normalizeCastPlaces(cast?.places)?.[kind];
   if (choice && 'off' in choice) return null;
@@ -309,6 +310,20 @@ export function withCastPlace(
   return `${text.replace(/[.\s]+$/, '')}, ${head}: ${place.style}${room ? `; ${room}` : ''}`;
 }
 
+/** The Cast record with one place choice (null = back to the design picked for them). */
+export function castWithPlace(
+  character: CharacterRecord,
+  kind: CastPlaceKind,
+  choice: CastPlaceChoice | null
+): CharacterRecord {
+  const places: CastPlaces = { ...(normalizeCastPlaces(character.places) ?? {}) };
+  if (choice) places[kind] = choice;
+  else delete places[kind];
+  // Cleared, not left out: an update without the field keeps the old value (character-os
+  // mergeCharacterUpdate spreads the stored record first), so removing the last one did nothing.
+  return { ...character, places: normalizeCastPlaces(places) };
+}
+
 /** Save one place choice on the Cast (null = back to the design picked for them). */
 export function saveCastPlace(
   castId: string,
@@ -317,56 +332,8 @@ export function saveCastPlace(
 ): CharacterRecord | undefined {
   const character = getCharacter(castId.trim());
   if (!character) return undefined;
-  const places: CastPlaces = { ...(normalizeCastPlaces(character.places) ?? {}) };
-  if (choice) places[kind] = choice;
-  else delete places[kind];
-  const next = normalizeCastPlaces(places);
-  if (next) {
-    upsertCharacter({ ...character, places: next });
-  } else {
-    // Cleared, not left out: an update without the field keeps the old value (character-os
-    // mergeCharacterUpdate spreads the stored record first), so removing the last one did nothing.
-    upsertCharacter({ ...character, places: undefined });
-  }
+  upsertCharacter(castWithPlace(character, kind, choice));
   return getCharacter(character.id);
-}
-
-/** The Scenes set in her own Location of that kind (none when she has none). */
-export function castPlaceInUseBy(
-  castId: string,
-  kind: CastPlaceKind,
-  scenes: Parameters<typeof locationUsers>[1]
-): string[] {
-  const owned = ownedLocation(castId, kind, loadLocations());
-  return owned ? locationUsers(owned.id, scenes) : [];
-}
-
-/**
- * A change on the Cast page's Places (a design, own words, off, a room photo) when she may own a
- * Location of that kind (Cast item 4). Her own Location wins over the Cast record in every
- * reader, so an edit saved only on the record would change nothing: the record is saved first
- * (`save`), then her Location of that kind is removed, and the record's place is hers again.
- * Refused, with nothing saved, while a Scene's shot is set in that Location (`refusedBy`: those
- * Scenes' names), as deleting a Location is. Without one, it is `save` alone, as before.
- */
-export function changeCastPlace(
-  castId: string,
-  kind: CastPlaceKind,
-  save: () => CharacterRecord | undefined,
-  scenes: Parameters<typeof locationUsers>[1]
-): { character?: CharacterRecord; refusedBy?: string[] } {
-  const usedBy = castPlaceInUseBy(castId, kind, scenes);
-  if (usedBy.length) return { refusedBy: usedBy };
-  const owned = ownedLocation(castId, kind, loadLocations());
-  const character = save();
-  if (owned && character) deleteLocation(owned.id, scenes);
-  return { character };
-}
-
-/** The refusal's words when a change to her place would take away a Location a Scene uses. */
-export function castPlaceRefusal(usedBy: readonly string[], off: boolean): string {
-  const one = usedBy.length === 1;
-  return `${off ? 'Not turned off' : 'Not changed'}: ${usedBy.join(', ')} ${one ? 'is' : 'are'} set here. Set ${one ? 'it' : 'them'} somewhere else first.`;
 }
 
 /** "home:living room" — the key a room's photo is kept under on the Cast. */
@@ -584,13 +551,23 @@ export function saveCastPlacePhoto(
 ): CharacterRecord | undefined {
   const character = getCharacter(castId.trim());
   if (!character) return undefined;
+  upsertCharacter(castWithPlacePhoto(character, kind, room, filename));
+  return getCharacter(character.id);
+}
+
+/** The Cast record with (or, with null, without) the photo of one room. */
+export function castWithPlacePhoto(
+  character: CharacterRecord,
+  kind: CastPlaceKind,
+  room: string,
+  filename: string | null
+): CharacterRecord {
   const photos = { ...(character.placePhotos ?? {}) };
   const key = placePhotoKey(kind, room);
   if (filename?.trim()) photos[key] = filename.trim();
   else delete photos[key];
   // An empty map, not a missing key: a save merges into the stored record.
-  upsertCharacter({ ...character, placePhotos: photos });
-  return getCharacter(character.id);
+  return { ...character, placePhotos: photos };
 }
 
 /**

@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { resetBrowserStorageCache, writeBrowserValue } from '../storage/browser-storage';
 import { getCharacter, upsertCharacter } from '../character/os';
-import { changeCastPlace, castPlaceRefusal, resolveCastPlace, saveCastPlace } from '../cast/places';
+import { castWithPlace, resolveCastPlace } from '../cast/places';
+import { castPlaceRefusal, changeCastPlace } from '../cast/place-writes';
 import { resolvePlaces } from '../day/script-cast';
 import { searchProduction } from '../play/production-search';
 import { matchScore } from '../search/global-search';
@@ -170,21 +171,25 @@ describe('with a browser store', () => {
     assert.deepEqual(groups('corner'), ['Corner café']);
   });
 
-  it('a change on her Places saves the Cast record, then removes her Location', () => {
+  it('a change on her Places saves the Cast record, then her Location (PR 2: both kept)', () => {
     seed();
     assert.equal(resolveCastPlace(getCharacter('cast-wren'), 'home', loadLocations())?.label, 'Brick loft');
     const result = changeCastPlace(
       'cast-wren',
       'home',
-      () => saveCastPlace('cast-wren', 'home', { design: 'old-flat' }),
+      record => castWithPlace(record, 'home', { design: 'old-flat' }),
       []
     );
     assert.deepEqual(result.character?.places, { home: { design: 'old-flat' } });
     assert.deepEqual(
-      loadLocations().map(entry => entry.id),
-      ['loc-cafe', 'loc-home-cast-gone']
+      loadLocations().map(entry => [entry.id, entry.name]),
+      [
+        ['loc-cafe', 'Corner café'],
+        ['loc-home-cast-wren', 'Cozy old flat'],
+        ['loc-home-cast-gone', 'Bright Scandi flat'],
+      ]
     );
-    // Her place is the Cast record's again: the edit shows.
+    // Her Location and the Cast record say the same: the edit shows.
     assert.equal(
       resolveCastPlace(getCharacter('cast-wren'), 'home', loadLocations())?.label,
       'Cozy old flat'
@@ -197,14 +202,15 @@ describe('with a browser store', () => {
     const result = changeCastPlace(
       'cast-wren',
       'home',
-      () => {
+      record => {
         saved = true;
-        return saveCastPlace('cast-wren', 'home', { off: true });
+        return castWithPlace(record, 'home', { off: true });
       },
       [{ name: '2A KITCHEN', slot: { locationId: HERS.id } }]
     );
     assert.deepEqual(result, { refusedBy: ['2A KITCHEN'] });
-    assert.equal(saved, false);
+    // The change was worked out, but nothing was saved.
+    assert.equal(saved, true);
     assert.deepEqual(getCharacter('cast-wren')?.places, { home: { design: 'scandi' } });
     assert.equal(loadLocations().length, 3);
     assert.equal(
@@ -217,12 +223,12 @@ describe('with a browser store', () => {
     );
   });
 
-  it('without a Location of her own it is the Cast record alone, as before', () => {
+  it('Off without a Location of her own: the Cast record alone', () => {
     seed();
     const result = changeCastPlace(
       'cast-wren',
       'work',
-      () => saveCastPlace('cast-wren', 'work', { off: true }),
+      record => castWithPlace(record, 'work', { off: true }),
       []
     );
     assert.deepEqual(result.character?.places, { home: { design: 'scandi' }, work: { off: true } });

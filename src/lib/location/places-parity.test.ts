@@ -20,10 +20,14 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, it, mock } from 'node:test';
+import { HOME_DESIGNS, WORK_DESIGNS } from '../cast/places';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
 const FIXTURE = new URL('./places-parity.fixture.json', import.meta.url);
+
+/** The converted Locations each reader was given (the converter test checks it is not empty). */
+const made = new Map<string, Record<string, unknown>>();
 
 type Cast = {
   id: string;
@@ -111,7 +115,12 @@ const cast = (id: string, extra: Partial<Cast> = {}): Cast => ({
   ...extra,
 });
 
-async function collect(): Promise<Record<string, unknown>> {
+/**
+ * `converted`: every Cast's home and workplace also as the Location she owns, made by the import's
+ * converter (cast/place-import.ts) and passed to every reader beside the Locations. The output
+ * must be the same, byte for byte (PR 2's converter test).
+ */
+async function collect(converted = false): Promise<Record<string, unknown>> {
   const places = await import('../cast/places');
   const records = await import('./records');
   const { buildDaySlotPromptForStill, finishDayStillPrompt } = await import('../day/still-prompt');
@@ -122,6 +131,20 @@ async function collect(): Promise<Record<string, unknown>> {
   const { resolvePlaces } = await import('../day/script-cast');
   const { placeShotJob, takeSceneRoom } = await import('../day/take-helpers');
   const { serverReviewInput } = await import('../day/run-review-server');
+  const { castPlaceAsLocation } = await import('../cast/place-import');
+  type Location = (typeof LOCATIONS)[number] & Record<string, unknown>;
+  /** Her own Locations, as the import makes them (none unless `converted`). */
+  const owned = (entry: Cast | null | undefined): Location[] =>
+    converted && entry
+      ? (['home', 'work'] as const).flatMap(kind => {
+          const result = castPlaceAsLocation(entry, kind, 1);
+          if (!result || !('location' in result)) return [];
+          made.set(result.location.id + JSON.stringify(result.location), result.location);
+          return [result.location as unknown as Location];
+        })
+      : [];
+  /** What a reader is given: her own (when converted) and the Locations. */
+  const locs = (entry: Cast | null | undefined) => (converted ? [...owned(entry), ...LOCATIONS] : undefined);
 
   const out: Record<string, unknown> = {};
 
@@ -179,9 +202,12 @@ async function collect(): Promise<Record<string, unknown>> {
   const words: Record<string, unknown> = {};
   for (const [label, entry] of casts) {
     words[label] = {
-      resolved: { home: places.resolveCastPlace(entry, 'home'), work: places.resolveCastPlace(entry, 'work') },
-      woman: Object.fromEntries(SETTINGS.map(s => [s, places.withCastPlace(s, entry) ?? null])),
-      man: Object.fromEntries(SETTINGS.map(s => [s, places.withCastPlace(s, entry, 'man') ?? null])),
+      resolved: {
+        home: places.resolveCastPlace(entry, 'home', locs(entry)),
+        work: places.resolveCastPlace(entry, 'work', locs(entry)),
+      },
+      woman: Object.fromEntries(SETTINGS.map(s => [s, places.withCastPlace(s, entry, 'woman', locs(entry)) ?? null])),
+      man: Object.fromEntries(SETTINGS.map(s => [s, places.withCastPlace(s, entry, 'man', locs(entry)) ?? null])),
     };
   }
   out.withCastPlace = words;
@@ -198,7 +224,7 @@ async function collect(): Promise<Record<string, unknown>> {
   out.castPlacePhotoFor = Object.fromEntries(
     Object.entries(withPhotos).map(([label, entry]) => [
       label,
-      Object.fromEntries(SETTINGS.map(s => [s, places.castPlacePhotoFor(entry, s)])),
+      Object.fromEntries(SETTINGS.map(s => [s, places.castPlacePhotoFor(entry, s, locs(entry))])),
     ])
   );
   const shotPhoto: Record<string, unknown> = {};
@@ -209,8 +235,8 @@ async function collect(): Promise<Record<string, unknown>> {
           s,
           records.shotPlacePhoto(
             locationId,
-            LOCATIONS,
-            () => places.castPlacePhotoFor(withPhotos.design, s),
+            locs(withPhotos.design) ?? LOCATIONS,
+            () => places.castPlacePhotoFor(withPhotos.design, s, locs(withPhotos.design)),
             { indoorsOnly }
           ),
         ])
@@ -227,7 +253,7 @@ async function collect(): Promise<Record<string, unknown>> {
   out.locationForPlace = Object.fromEntries(
     ['Corner Café', 'the cafe', 'rowan flat', 'kitchen', ''].map(place => [
       place,
-      records.locationForPlace(place, LOCATIONS)?.id ?? null,
+      records.locationForPlace(place, locs(withPhotos.design) ?? LOCATIONS)?.id ?? null,
     ])
   );
 
@@ -250,7 +276,7 @@ async function collect(): Promise<Record<string, unknown>> {
         dayMood: 'everyday',
         intimateEnabled: false,
         allowCompanions: false,
-        locations: LOCATIONS,
+        locations: locs((over.character as Cast | undefined) ?? lead) ?? LOCATIONS,
         model: 'qwen-image-edit-2511-lightning-8',
         defaultPoseGuideStyle: 'openpose',
         ...over,
@@ -336,11 +362,11 @@ async function collect(): Promise<Record<string, unknown>> {
       setting: Object.fromEntries(
         ['warm kitchen with a pot on the stove', 'open-plan office', 'a castle bedroom'].map(s => [
           s,
-          places.withCastPlace(s, entry, 'woman') ?? s,
+          places.withCastPlace(s, entry, 'woman', locs(entry)) ?? s,
         ])
       ),
-      line: Object.fromEntries(SCENES.map(scene => [scene, storyPlaceLine(entry, scene)])),
-      lineMan: Object.fromEntries(SCENES.map(scene => [scene, storyPlaceLine(entry, scene, true)])),
+      line: Object.fromEntries(SCENES.map(scene => [scene, storyPlaceLine(entry, scene, false, locs(entry))])),
+      lineMan: Object.fromEntries(SCENES.map(scene => [scene, storyPlaceLine(entry, scene, true, locs(entry))])),
     };
   }
   out.story = story;
@@ -356,6 +382,7 @@ async function collect(): Promise<Record<string, unknown>> {
       slots: slots.map(location => ({ location })),
       weather: '',
       ...(eventPlace ? { eventPlace } : {}),
+      ...(converted ? { locations: locs(entry) } : {}),
     }).find(lock => lock.id === 'place');
   const homeSlots = ['warm kitchen with a pot on the stove', 'living room sofa', 'bedroom'];
   const mixed = [...homeSlots, 'open-plan office', 'corner café'];
@@ -380,8 +407,8 @@ async function collect(): Promise<Record<string, unknown>> {
     'meeting room',
   ];
   out.resolvePlaces = {
-    'nothing saved': resolvePlaces(scriptPlaces, undefined, LOCATIONS),
-    'no locations': resolvePlaces(scriptPlaces, undefined, []),
+    'nothing saved': resolvePlaces(scriptPlaces, undefined, locs(withPhotos.design) ?? LOCATIONS),
+    'no locations': resolvePlaces(scriptPlaces, undefined, converted ? owned(withPhotos.design) : []),
     saved: resolvePlaces(
       scriptPlaces,
       {
@@ -392,7 +419,7 @@ async function collect(): Promise<Record<string, unknown>> {
         'QUIET CITY STREET': 'location:loc-parity-flat',
         'MEETING ROOM': 'location:loc-gone',
       },
-      LOCATIONS
+      locs(withPhotos.design) ?? LOCATIONS
     ),
   };
 
@@ -410,6 +437,7 @@ async function collect(): Promise<Record<string, unknown>> {
         const job = placeShotJob({ location, sceneHints: 'the empty room' }, {
           character: entry as never,
           leadNoun,
+          ...(converted ? { locations: locs(entry) as never } : {}),
         });
         const rendered: unknown[] = [];
         await takeSceneRoom(
@@ -420,6 +448,7 @@ async function collect(): Promise<Record<string, unknown>> {
             link: { scriptId: 'script-parity', sceneId: 'scene-1' },
             character: entry as never,
             leadNoun,
+            ...(converted ? { locations: locs(entry) as never } : {}),
             render: async (place, filename) => {
               rendered.push({ place, filename });
               return 'room.png';
@@ -452,7 +481,7 @@ async function collect(): Promise<Record<string, unknown>> {
         wardrobeLabel: () => '',
       } as never,
       shared: {},
-      locations: LOCATIONS,
+      locations: locs(withPhotos.design) ?? LOCATIONS,
       rerollsUsed: 0,
       realismRedone: false,
     }).place;
@@ -494,6 +523,32 @@ describe('Places → Locations parity (Cast item 4)', () => {
     };
     walk(now, pinned, '');
     assert.deepEqual(changed, [], `place output changed:\n${changed.join('\n')}`);
+  });
+
+  it('PR 2 converter: with every Cast’s places as her own Locations, the same output', async () => {
+    made.clear();
+    const converted = stable(await collect(true));
+    // It really converted: every design, own words, and the room photos (off has none).
+    const all = [...made.values()];
+    const names = new Set(all.map(location => location.name));
+    for (const design of [...HOME_DESIGNS, ...WORK_DESIGNS]) assert.ok(names.has(design.label), design.label);
+    assert.ok(names.has('Own description'));
+    assert.ok(all.some(location => Object.keys((location.roomPhotos as object) ?? {}).length === 4));
+    assert.ok(all.some(location => location.kind === 'work' && location.roomPhotos));
+    const pinned = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, unknown>;
+    const changed: string[] = [];
+    const walk = (a: unknown, b: unknown, path: string) => {
+      if (changed.length >= 20) return;
+      if (a && b && typeof a === 'object' && typeof b === 'object') {
+        for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+          walk((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], `${path}/${key}`);
+        }
+      } else if (JSON.stringify(a) !== JSON.stringify(b)) {
+        changed.push(`${path}\n    pinned: ${JSON.stringify(b)}\n    converted: ${JSON.stringify(a)}`);
+      }
+    };
+    walk(converted, pinned, '');
+    assert.deepEqual(changed, [], `a converted place reads differently:\n${changed.join('\n')}`);
   });
 
   it('is the same on a second run (nothing random or time-based in it)', async () => {

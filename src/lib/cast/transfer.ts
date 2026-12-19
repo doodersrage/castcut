@@ -14,6 +14,8 @@ import type { RoleplayLibrarySession } from '../story/roleplay-library';
 import { restampStoryCast } from '../story/session-guard';
 import type { DayToolCache } from '../play/settings';
 import { parseCastFileScenes, type CastFileScene } from '../day/scenes';
+import { normalizeLocations, type LocationRecord } from '../location/records';
+import { LOCATION_ID_MAX, ownedLocationId } from './place-import';
 
 export const CAST_FILE_KIND = 'castcut-cast';
 export const CAST_FILE_VERSION = 1;
@@ -54,6 +56,11 @@ export type CastFile = {
   day?: CastFileDay;
   /** The Cast's scenes (day/scenes.ts): each shot and its mood, not its takes. */
   scenes?: CastFileScene[];
+  /**
+   * Her own home and workplace as Locations she owns (Cast item 4). The record's `places` and
+   * `placePhotos` say the same, so a build that drops this field lands the same look.
+   */
+  locations?: LocationRecord[];
 };
 
 const DAY_FIELDS = [
@@ -105,8 +112,11 @@ export function buildCastFile(input: {
   stories: RoleplayLibrarySession[];
   day?: CastFileDay;
   scenes?: CastFileScene[];
+  /** Her own Locations (castId = hers, a kind). */
+  locations?: readonly LocationRecord[];
   now?: number;
 }): CastFile {
+  const owned = ownedOf(input.locations, input.character.id);
   return {
     kind: CAST_FILE_KIND,
     version: CAST_FILE_VERSION,
@@ -120,7 +130,21 @@ export function buildCastFile(input: {
     stories: input.stories,
     ...(input.day ? { day: input.day } : {}),
     ...(input.scenes?.length ? { scenes: input.scenes } : {}),
+    ...(owned.length ? { locations: owned } : {}),
   };
+}
+
+/** Her own home and workplace among Locations: the first of each kind with her id. */
+function ownedOf(locations: unknown, castId: string | undefined): LocationRecord[] {
+  const id = castId?.trim();
+  if (!id) return [];
+  const out: LocationRecord[] = [];
+  for (const location of normalizeLocations(locations)) {
+    if (location.castId !== id || !location.kind) continue;
+    if (out.some(entry => entry.kind === location.kind)) continue;
+    out.push(location);
+  }
+  return out;
 }
 
 const OUTFIT_PHOTOS = [
@@ -279,6 +303,7 @@ export function parseCastFile(value: unknown): CastFile | null {
   const wardrobePictures = keyedPictures(file.wardrobePictures, 'wardrobe.png');
   const sheetPictures = keyedPictures(file.sheetPictures, 'sheet.png');
   const scenes = parseCastFileScenes(file.scenes);
+  const locations = ownedOf(file.locations, character.id);
   return {
     kind: CAST_FILE_KIND,
     version: file.version,
@@ -297,6 +322,7 @@ export function parseCastFile(value: unknown): CastFile | null {
       : [],
     ...(file.day?.slots?.length ? { day: castFileDay(file.day) } : {}),
     ...(scenes.length ? { scenes } : {}),
+    ...(locations.length ? { locations } : {}),
   };
 }
 
@@ -314,7 +340,15 @@ export function placeImportedCast(
     sessionIdFor: (castId: string) => string;
     now?: number;
   }
-): { character: CharacterRecord; stories: RoleplayLibrarySession[]; renamed: boolean } {
+): {
+  character: CharacterRecord;
+  stories: RoleplayLibrarySession[];
+  renamed: boolean;
+  /** Her own Locations, under the id she lands with (each kind's fixed id). */
+  locations: LocationRecord[];
+  /** Her own Locations left out: the id she lands with would make an id too long. */
+  locationsDropped: number;
+} {
   // renamed: the Cast got a new id because its own was in use here.
   const wanted = file.character.id?.trim();
   const renamed = !wanted || options.idTaken(wanted);
@@ -348,7 +382,17 @@ export function placeImportedCast(
       },
     };
   });
-  return { character, stories, renamed };
+  let locationsDropped = 0;
+  const locations = (file.locations ?? []).flatMap(location => {
+    if (!location.kind) return [];
+    const locationId = ownedLocationId(id, location.kind);
+    if (locationId.length > LOCATION_ID_MAX) {
+      locationsDropped += 1;
+      return [];
+    }
+    return [{ ...location, id: locationId, castId: id, createdAt: now, updatedAt: now }];
+  });
+  return { character, stories, renamed, locations, locationsDropped };
 }
 
 export function castFileName(name: string): string {
@@ -359,4 +403,9 @@ export function castFileName(name: string): string {
       .replace(/^-+|-+$/g, '')
       .slice(0, 40) || 'cast';
   return `${slug}.castcut-cast.json`;
+}
+
+/** The import note's words for homes and workplaces kept on the Cast record only (Cast item 4). */
+export function castOnlyNote(count: number | undefined): string {
+  return count ? ` ${count} home/workplace kept on the Cast record only.` : '';
 }

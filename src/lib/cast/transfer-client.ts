@@ -38,6 +38,7 @@ import { loadSettingsCache, loadToolSettings, saveToolSettings } from '../settin
 import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
 import { castFileScenes, normalizeSavedScenes, placeImportedScenes } from '../day/scenes';
 import { loadDayBoard } from '../day/day-board-client';
+import { loadLocations, ownedLocation, saveLocation } from '../location/records';
 
 /** The Cast's own picture: its face lock, else its reference photo. */
 export function castPictureUrl(character: CharacterRecord): string {
@@ -329,6 +330,7 @@ export async function exportCast(characterId: string): Promise<{
       stories: story ? [story] : [],
       day: plan,
       scenes,
+      locations: loadLocations(),
     }),
     filename: castFileName(character.name),
     pictureMissing:
@@ -377,6 +379,11 @@ export type CastImportResult = {
   scenes: number;
   /** The picture could not be set up as the plate (ComfyUI unreachable, …). */
   pictureError?: string;
+  /**
+   * Her home or workplace Locations from the file that weren't kept as Locations here (not
+   * saved, or an id too long): each stays on the Cast record, which her stills read the same.
+   */
+  placesOnCastOnly?: number;
 };
 
 /** Read a Cast file and add the Cast here. Never replaces a Cast that is already here. */
@@ -421,6 +428,13 @@ export async function importCastData(parsed: CastFile): Promise<CastImportResult
   );
   const character = getCharacter(placed.character.id) ?? placed.character;
   for (const story of placed.stories) upsertRoleplayLibrarySession(story);
+  // Her own home and workplace (Cast item 4), unless she has one of that kind here already.
+  const here = loadLocations();
+  let placesOnCastOnly = placed.locationsDropped;
+  for (const location of placed.locations) {
+    if (!location.kind || ownedLocation(character.id, location.kind, here)) continue;
+    if (!saveLocation(location)) placesOnCastOnly += 1;
+  }
   if (parsed.day) {
     // Parked under the Cast: it comes back when the Cast is picked on Day.
     const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
@@ -472,5 +486,6 @@ export async function importCastData(parsed: CastFile): Promise<CastImportResult
     dayPlan: Boolean(parsed.day),
     scenes: importedScenes.length,
     ...(pictureError ? { pictureError } : {}),
+    ...(placesOnCastOnly ? { placesOnCastOnly } : {}),
   };
 }
