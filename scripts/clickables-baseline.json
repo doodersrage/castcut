@@ -275,9 +275,6 @@
       "raw": 1,
       "no-reason": 1
     },
-    "src/components/ThemePreferenceControl.tsx": {
-      "segmented": 1
-    },
     "src/components/ToolEngineToggle.tsx": {
       "raw": 1
     },
@@ -936,9 +933,6 @@
       "retired": 1,
       "raw": 2
     },
-    "src/components/queue/PoolQueueCount.tsx": {
-      "retired": 1
-    },
     "src/components/queue/QueueJobTitle.tsx": {
       "raw": 1,
       "design-class": 1
@@ -1080,12 +1074,8 @@
     "src/components/settings/models-manager/ModelFilesView.tsx": {
       "retired": 1,
       "no-reason": 3,
-      "segmented": 1,
       "raw": 1,
       "design-class": 1
-    },
-    "src/components/settings/models-manager/ModelsManager.tsx": {
-      "segmented": 1
     },
     "src/components/settings/panels/AvoidedTokensPanel.tsx": {
       "no-reason": 4,
