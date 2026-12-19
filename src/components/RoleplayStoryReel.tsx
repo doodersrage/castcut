@@ -341,14 +341,11 @@ export default function RoleplayStoryReel({
           const storyIndex = story.findIndex(
             entry => entry.title === slide.title && entry.prompt === slide.prompt
           );
-          try {
-            await downloadRoleplayUrl(
-              slide.url,
-              `${roleplayStillBasename(slide.title, storyIndex >= 0 ? storyIndex : index)}.png`
-            );
-          } catch {
-            // Lightbox download is best-effort; the zip export is the full bundle.
-          }
+          // A refusal (the picture check holds it, or no answer) throws: the lightbox says why.
+          await downloadRoleplayUrl(
+            slide.url,
+            `${roleplayStillBasename(slide.title, storyIndex >= 0 ? storyIndex : index)}.png`
+          );
         }}
         slideChrome={slideChrome}
       />
