@@ -9,6 +9,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.51.0] - 2026-12-19
+
+- Tool results follow the picture they were made from
+- Shot: LoRA stack and beat Undo re-insert into the current list; restoreDirection refuses when full
+- Queue: Clear held Undo merges the cleared jobs into the current list
+- Queue: Undo notices and DangerAction for Clear held and snapshot delete (UI2 item 2)
+- Shot: counted delete/discard, unkept take Undo, Director and LoRA stack Undo (UI2 item 2)
+
 ## [v4.50.0] - 2026-12-19
 
 - chore: raise size-limit ceiling from 3500 KB to 3550 KB
