@@ -8,7 +8,7 @@ const buildZipBlob = mock.fn((files: Array<{ filename: string; data: Uint8Array 
   const total = files.reduce((sum, f) => sum + f.data.length, 0);
   return new Blob([`zip:${files.length}:${total}`], { type: 'application/zip' });
 });
-mock.module('../gallery/zip-export', { namedExports: { buildZipBlob } });
+mock.module('../gallery/zip-core', { namedExports: { buildZipBlob } });
 
 let galleryEntries: ComfyGalleryEntry[] = [];
 const loadComfyGallery = mock.fn(() => galleryEntries);
