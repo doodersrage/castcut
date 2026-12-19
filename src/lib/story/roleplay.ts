@@ -248,6 +248,16 @@ export type RoleplayStoryBeat = RoleplayScene & {
 const STILL_BRIEF_MAX = 360;
 
 /**
+ * Lines the queue adds to a clean or PG-13 still that say how to draw it, not what happens: the
+ * two-figure line ("TWO PEOPLE in this photo: she and the man from the scene — …") and the
+ * story's place leading a scene that names none ("The place: …." on its own line, or "Replace
+ * the scene with the place: … — " before the scene). Neither is an all-caps label, so the brief
+ * skips them by name: two different duo beats of one story share the whole two-figure line.
+ */
+const STORY_QUEUE_ONLY_LINE_RE = /^(?:TWO PEOPLE in this photo:|The place:)/;
+const STORY_PLACE_LEAD_RE = /\b(Replace the scene with\s+)the place:.*?\s[—–]\s+/i;
+
+/**
  * Continuity brief from a still prompt: the scene writer's description before any lock / cue
  * lines the queue appended (those start with an ALL-CAPS label or "Image N"), capped short.
  */
@@ -258,12 +268,15 @@ export function roleplayStillBrief(prompt: string | null | undefined): string {
     .filter(Boolean);
   const description: string[] = [];
   for (const line of lines) {
+    if (STORY_QUEUE_ONLY_LINE_RE.test(line)) {
+      continue;
+    }
     if (
       /^(?:[A-Z][A-Z0-9 /&-]{2,}:|Image \d|Match (?:Image|the beat)|Final still must)/.test(line)
     ) {
       break;
     }
-    description.push(line);
+    description.push(line.replace(STORY_PLACE_LEAD_RE, '$1'));
   }
   // Reinforcers also append locks inline (`… HEADCOUNT LOCK: …`) — stop at the first label.
   const text = (
@@ -288,7 +301,12 @@ export function roleplayStillBrief(prompt: string | null | undefined): string {
  */
 export function formatRoleplayContinuityCue(
   story: RoleplayStoryBeat[] | undefined,
-  current?: { id?: string; title?: string } | null
+  current?: { id?: string; title?: string } | null,
+  /**
+   * The writer handed the previous still back word for word: say what continues (outfit, place,
+   * light) without quoting any still.
+   */
+  options?: { withoutPreviousText?: boolean }
 ): string {
   const previous = [...(story ?? [])]
     .reverse()
@@ -304,19 +322,23 @@ export function formatRoleplayContinuityCue(
   // The previous still may say nothing about clothes (a fallback prompt, a close-up): then the
   // writer invented a new outfit (a floral dress → sequins → a blazer in three beats, live
   // 2026-10-05). Name the last outfit any earlier still described.
-  const outfitSource = storyPromptNamesClothes(previous.stillBrief)
-    ? null
-    : [...(story ?? [])]
-        .reverse()
-        .find(
-          beat =>
-            beat !== previous &&
-            beat.stillBrief?.trim() &&
-            !(current?.id && beat.id === current.id) &&
-            storyPromptNamesClothes(beat.stillBrief)
-        );
+  const withoutText = options?.withoutPreviousText === true;
+  // The retry also skips an earlier still's text: it carries that still's place (live 2026-12-17:
+  // 2 of 3 retries moved her to the place that earlier still named).
+  const outfitSource =
+    withoutText || storyPromptNamesClothes(previous.stillBrief)
+      ? null
+      : [...(story ?? [])]
+          .reverse()
+          .find(
+            beat =>
+              beat !== previous &&
+              beat.stillBrief?.trim() &&
+              !(current?.id && beat.id === current.id) &&
+              storyPromptNamesClothes(beat.stillBrief)
+          );
   return [
-    `Previous still (continuity): ${previous.stillBrief.trim()}`,
+    withoutText ? '' : `Previous still (continuity): ${previous.stillBrief.trim()}`,
     outfitSource?.stillBrief
       ? `Outfit so far (from an earlier still — keep it): ${outfitSource.stillBrief.trim()}`
       : '',
@@ -324,6 +346,47 @@ export function formatRoleplayContinuityCue(
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+/**
+ * The still writer, shown the previous still for continuity, sometimes hands it back word for word
+ * (live 2026-12-17: 2 of 9 scenes in one story copied the scene before them; with the real
+ * writer 5/8 replies on those beats). True when the reply's scene shares at least
+ * STORY_STILL_COPY_OVERLAP of its words with the previous still — the copies there shared
+ * 0.97–1.00. On made-up test stories (3 stories × 2 writes, 24 neighbour pairs, 2026-12-18):
+ * 19 pairs under 0.70, 3 partial restatements at 0.75–0.77, and 2 copies at 0.84–0.85.
+ */
+export const STORY_STILL_COPY_OVERLAP = 0.8;
+
+/**
+ * Ratings whose copied still is written again. The rewrite drops the previous still's text, and
+ * with it the outfit that text named. On clean and PG-13 the queue dresses her whatever the text
+ * says (the outfit picture as Image 1, else withStoryEverydayWardrobe), so the rewrite is limited
+ * to those. Other ratings keep the reply, and the page asks the player to rewrite the scene.
+ */
+export function storyStillCopyRetries(content: RoleplayContentId | null | undefined): boolean {
+  return content === 'clean' || content === 'pg13';
+}
+
+export function storyStillCopiesPrevious(
+  prompt: string,
+  story: RoleplayStoryBeat[] | undefined,
+  current?: { id?: string; title?: string } | null
+): boolean {
+  const previous = [...(story ?? [])]
+    .reverse()
+    .find(
+      beat =>
+        beat.stillBrief?.trim() &&
+        !(current?.id && beat.id === current.id) &&
+        !(current?.title && beat.title === current.title)
+    );
+  if (!previous?.stillBrief) return false;
+  // Brief against brief: the stored one has no lock, two-figure or place line, so neither may this.
+  const words = roleplaySceneContentTokens(roleplayStillBrief(prompt));
+  const before = roleplaySceneContentTokens(previous.stillBrief);
+  if (words.size < 8 || before.size < 8) return false;
+  return roleplaySceneTokenOverlap(words, before) >= STORY_STILL_COPY_OVERLAP;
 }
 
 export const MAX_ROLEPLAY_STILL_TAKES = 8;
@@ -3500,24 +3563,19 @@ export function roleplayUndoSceneQuestion(title: string | undefined): {
   title: string;
   body: string;
   confirmLabel: string;
+  tone: 'danger';
 } {
   return {
     title: `Undo the last scene${title?.trim() ? ` (“${title.trim()}”)` : ''}?`,
     body: 'It leaves the reel so you can pick a different one. Its still and clip stay in the Gallery.',
     confirmLabel: 'Undo scene',
+    tone: 'danger',
   };
 }
 
-/** What starting over loses and keeps — shared by the in-page dialog and the browser confirm. */
+/** What starting over loses and keeps — shown by the in-page start-over dialog. */
 export function roleplayRestartNotice(beatCount: number): string {
   return `This clears ${beatCount} scene${beatCount === 1 ? '' : 's'} from the reel. Stills and clips stay in the Gallery.`;
-}
-
-export function confirmRoleplayRestart(beatCount: number): boolean {
-  if (beatCount <= 0 || typeof window === 'undefined') {
-    return true;
-  }
-  return window.confirm(`Restart the story? ${roleplayRestartNotice(beatCount)}`);
 }
 
 /** "Silly · PG-13 · rooftop bar" — the Story settings line when the controls are folded. */
