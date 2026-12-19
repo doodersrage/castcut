@@ -125,6 +125,7 @@ nav:
       - Castcut nodes: castcut-nodes.md
       - Workflow takeover: workflow-takeover.md
       - HTTP API: http-api.md
+      - MCP server: mcp.md
       - Prompt limits: prompt-limits.md
       - Prompt examples: prompt-examples.md
       - Pose report card: pose-report-card.md
