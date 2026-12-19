@@ -5,6 +5,8 @@ export type ResolveQueueInputImageOptions = {
   file?: File | null;
   filename?: string;
   imageUrl?: string;
+  /** The address `file` was read from (uploadComfyInputImage's `sourceUrl`). */
+  sourceUrl?: string;
   model?: ComfyImageModel | string;
   comfyUrl?: string;
   kind?: 'image' | 'mask';
@@ -40,6 +42,10 @@ export async function resolveQueueInputImage(
   if (options.file) {
     const uploaded = await uploadComfyInputImage({
       file: options.file,
+      // A picked file's preview (blob:) says nothing of where it is from.
+      ...(options.sourceUrl && !/^(blob|data):/.test(options.sourceUrl)
+        ? { sourceUrl: options.sourceUrl }
+        : {}),
       model: options.model,
       comfyUrl: options.comfyUrl,
       kind: options.kind,

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { servicesAbsent } from '../server/absent-services-test-helper';
 import { closeStudioDb } from '@/lib/sqlite/studio-db';
 import { readRunShadow, writeRunBundle } from '@/lib/sqlite/scene-run-bundles';
 import { categoryLabel } from '@/lib/wardrobe/clothing-catalog-fields';
@@ -22,6 +23,8 @@ import {
 } from './run-bundle';
 import { planTakeModel, planTakeOutfit } from './take-plan';
 import { DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE, dayAdultQueueBlocked } from './still-prompt';
+
+servicesAbsent();
 
 const outfits = categoryLabel('outfit');
 const catalog = [

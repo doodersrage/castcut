@@ -17,7 +17,9 @@ import {
   adultParentLookup,
   adultEntryMayLeave,
   adultRegisterUnreadableMessage,
+  type AdultMediaRef,
 } from '@/lib/gallery/adult-check';
+import { heldForPictureCheckOnly } from '@/lib/adult/untraced-waiting';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -92,16 +94,21 @@ export async function POST(request: Request) {
     return apiError(adultRegisterUnreadableMessage('ZIP'), 503, { adultRegisterUnreadable: true });
   }
   const parentOf = adultParentLookup(normalized);
+  // One held only for the picture check goes on to the job, which asks for that check again, leaves
+  // it out and says so (archive-job.ts).
+  const mayGo = (ref: AdultMediaRef) =>
+    !heldIndex.held(ref) || heldForPictureCheckOnly(heldIndex, ref);
   const leaving = normalized.filter(
     entry =>
       adultEntryMayLeave(entry, parentOf) &&
-      !heldIndex.held({ entryId: entry.id, promptId: entry.promptId }) &&
-      !archivePictureUrls(entry.images).some(url => heldIndex.held({ url }))
+      mayGo({ entryId: entry.id, promptId: entry.promptId }) &&
+      archivePictureUrls(entry.images).every(url => mayGo({ url }))
   );
   const leftOut = normalized.length - leaving.length;
   // Films the server can't check from their clips: said apart, with how many.
+  const staying = new Set(leaving);
   const leftOutRefs = normalized
-    .filter(entry => !leaving.includes(entry))
+    .filter(entry => !staying.has(entry))
     .map(entry => ({ entryId: entry.id, promptId: entry.promptId }));
   const legacyFilms = adultLegacyFilmCount(heldIndex, leftOutRefs);
   const leftOutMessage = [

@@ -273,6 +273,11 @@ export type LineHearingOptions = {
   voiceClipWords?: ReadonlyArray<string | undefined>;
   /** The lines the part says, each taken out as one span (a line and its reply): `line` alone by default. */
   lines?: readonly string[];
+  /**
+   * The part's own prompt as sent (picture labels, look and clothes sentences, headings): two of
+   * its words in a row heard outside the line make it wrong (promptWordsHeard, #554).
+   */
+  promptText?: string;
 };
 
 /**
@@ -298,6 +303,12 @@ export function lineHeardWrong(
   if (
     options.voiceClipWords?.length &&
     voiceClipWordsHeard(transcript, options.lines ?? [line], options.voiceClipWords)
+  ) {
+    return true;
+  }
+  if (
+    options.promptText &&
+    promptWordsHeard(transcript, options.lines ?? [line], options.promptText)
   ) {
     return true;
   }
@@ -427,7 +438,64 @@ export function voiceClipWordsHeard(
     for (let i = 0; i + 1 < said.length; i += 1) pairs.add(`${said[i]} ${said[i + 1]}`);
   }
   if (!pairs.size) return false;
-  // What was heard, in pieces: words either side of a line taken out are not in a row.
+  return heardOutsideLines(transcript, lines).some(piece =>
+    piece.some((word, i) => i + 1 < piece.length && pairs.has(`${word} ${piece[i + 1]}`))
+  );
+}
+
+/**
+ * Short words too common to tell a prompt's run from everyday speech: a run of two counts only
+ * when one of its words is not one of these ("look reference", "exactly as" count; "in the",
+ * "as in", "of her" do not).
+ */
+const PROMPT_RUN_COMMON_WORDS: ReadonlySet<string> = new Set(
+  (
+    'a an the and or but nor so if as at by for from in into of off on onto out over to up ' +
+    'with is are was were be been am it its this that these those there here then than ' +
+    'i im me my you your youre he him his she her hers we us our they them their not no ' +
+    'do does did can will just all one have has had would could should ' +
+    'what who how when where why about like'
+  ).split(' ')
+);
+
+/**
+ * Words of the part's own prompt heard outside its lines (#554): two or more in a row, as the
+ * prompt has them. Live (2026-12-18, Make longer, MiniMax-H3): "Look reference. I kept your …"
+ * — the picture label "<Picture 2>: look reference." said before the line; two words over passed
+ * the line check. Words the lines say are not the prompt's, and a run of only common short words
+ * (PROMPT_RUN_COMMON_WORDS) is not counted. Each line is taken out as one span, as
+ * voiceClipWordsHeard does.
+ */
+export function promptWordsHeard(
+  transcript: string,
+  lines: readonly string[],
+  promptText: string
+): boolean {
+  const lineWords = new Set(lines.flatMap(line => spokenWords(line).map(squashStretched)));
+  const counts = (word: string) => !lineWords.has(word);
+  const pairs = new Set<string>();
+  // Sentence by sentence: the last word of one and the first of the next are not a run.
+  for (const sentence of promptText.split(/[.!?:;\n]+/)) {
+    const said = spokenWords(sentence).map(squashStretched);
+    for (let i = 0; i + 1 < said.length; i += 1) {
+      const [a, b] = [said[i]!, said[i + 1]!];
+      if (!counts(a) || !counts(b)) continue;
+      if (PROMPT_RUN_COMMON_WORDS.has(a) && PROMPT_RUN_COMMON_WORDS.has(b)) continue;
+      pairs.add(`${a} ${b}`);
+    }
+  }
+  if (!pairs.size) return false;
+  return heardOutsideLines(transcript, lines).some(piece =>
+    piece.some((word, i) => i + 1 < piece.length && pairs.has(`${word} ${piece[i + 1]}`))
+  );
+}
+
+/**
+ * What was heard, in pieces, once each line is taken out as one span (in order, lineSpan): words
+ * either side of a line taken out are not in a row. A line heard too little (under 60 % of its
+ * words) is left in.
+ */
+function heardOutsideLines(transcript: string, lines: readonly string[]): string[][] {
   const pieces: string[][] = [spokenWords(transcript).map(squashStretched)];
   for (const line of lines) {
     const said = spokenWords(line).map(squashStretched);
@@ -449,9 +517,60 @@ export function voiceClipWordsHeard(
     const piece = pieces[found.piece]!;
     pieces.splice(found.piece, 1, piece.slice(0, found.from), piece.slice(found.to + 1));
   }
-  return pieces.some(piece =>
-    piece.some((word, i) => i + 1 < piece.length && pairs.has(`${word} ${piece[i + 1]}`))
-  );
+  return pieces;
+}
+
+/** One render of a Make longer part, as it is ranked against the part's other renders. */
+export type PartTry = {
+  /** It cuts to a new shot part-way (never heard then). */
+  cut: boolean;
+  /** Judged wrong: its words, or the other person's voice. */
+  wrong: boolean;
+  /** Spoken in the other person's voice (spokeInOtherVoice), whatever its words. */
+  otherVoice: boolean;
+  /** What Whisper heard in it ('' for nothing); undefined when it wasn't or couldn't be heard. */
+  words?: string;
+  /** Why it couldn't be heard. */
+  unheard?: string;
+};
+
+/** A heard try's words against its lines, by the line check's own rules (lineHeardWrong). */
+function partTryWords(words: string, lines: readonly string[]): { said: boolean; extra: number } {
+  const left = spokenWords(words).map(squashStretched);
+  const said = lines.map(line => spokenWords(line).map(squashStretched));
+  const all = said.every(line => saysLine(left.join(' '), line.join(' ')));
+  for (const word of said.flat()) {
+    const at = left.indexOf(word);
+    if (at >= 0) left.splice(at, 1);
+  }
+  return { said: all, extra: left.filter(word => !HEARD_FILLER_WORDS.has(word)).length };
+}
+
+/**
+ * Which render of a part to keep (#443 review; the last one was kept whatever it said): no cut to
+ * a new shot, then heard right in the right voice, then every line said (saysLine, so a word
+ * misheard is fine), then the right voice, then the fewest words over the lines (#531 review: a
+ * line with words over it in the right voice beats it said exactly in the other person's voice).
+ * A tie keeps the earlier one. One that couldn't be heard counts
+ * as not saying its line, with no telling how much more it says: it never beats one that was heard.
+ * `lines` is empty for a wordless part, where every word heard is one too many.
+ */
+export function bestPartTry(tries: readonly PartTry[], lines: readonly string[]): number {
+  const score = (entry: PartTry): number[] => {
+    const voice = entry.otherVoice ? 1 : 0;
+    if (entry.cut) return [1, 0, 0, 0, 0];
+    if (entry.unheard) return [0, 1, 1, voice, Infinity];
+    if (!entry.wrong) return [0, 0, 0, 0, 0];
+    const { said, extra } = partTryWords(entry.words ?? '', lines);
+    return [0, 1, said ? 0 : 1, voice, extra];
+  };
+  const scores = tries.map(score);
+  let best = 0;
+  scores.forEach((entry, at) => {
+    const differs = entry.findIndex((value, i) => value !== scores[best]![i]);
+    if (differs >= 0 && entry[differs]! < scores[best]![differs]!) best = at;
+  });
+  return best;
 }
 
 const GREETING_RE = /^\W*(?:hi|hello|hey)\b/i;

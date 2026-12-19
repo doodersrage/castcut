@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 import { loadPlayCampaignState } from '@/lib/play/campaign';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { CastExportButton } from '@/components/cast/CastTransferControls';
@@ -106,9 +107,13 @@ export default function CharacterHomeActionRow({
             All characters
           </ButtonLink>
           <CastExportButton characterId={character.id} />
-          <Button size="sm" variant="ghost" onClick={removeFromCast}>
-            Remove from cast
-          </Button>
+          <DangerAction
+            // Asks via confirmLoss(castRemoveQuestionFor) and offers Undo in removeFromCast.
+            confirm={null}
+            onClick={removeFromCast}
+          >
+            Remove from cast…
+          </DangerAction>
         </div>
       </details>
     </div>
