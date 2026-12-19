@@ -4,13 +4,35 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { readComfyInputCopy } from './input-store-server';
-import { beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import {
   comfyInputExists,
   forgetKnownComfyInputs,
   sha256Hex,
   uploadComfyInputContent,
 } from './comfy-input-upload-server';
+
+// A mask's original is judged on the server before it is copied (mask-original-server.ts): read
+// here as the local user (sign-in off), in a throwaway data folder.
+mock.module('server-only', { defaultExport: {}, namedExports: {} });
+const savedData = { dir: process.env.PROMPT_DATA_DIR, auth: process.env.PROMPT_AUTH_ENABLED };
+const dataDir = mkdtempSync(path.join(tmpdir(), 'castcut-upload-data-'));
+before(async () => {
+  process.env.PROMPT_DATA_DIR = dataDir;
+  process.env.PROMPT_AUTH_ENABLED = 'false';
+  // The originals are the local user's own uploads (an untraced one would wait for its check).
+  const { recordComfyFileOwner } = await import('../sqlite/comfy-file-owners');
+  for (const filename of ['a.png', 'b.png', 'plate.png'])
+    recordComfyFileOwner({ filename, subfolder: '', type: 'input' }, '', 'upload');
+});
+after(async () => {
+  (await import('../sqlite/studio-db')).closeStudioDb();
+  if (savedData.dir === undefined) delete process.env.PROMPT_DATA_DIR;
+  else process.env.PROMPT_DATA_DIR = savedData.dir;
+  if (savedData.auth === undefined) delete process.env.PROMPT_AUTH_ENABLED;
+  else process.env.PROMPT_AUTH_ENABLED = savedData.auth;
+});
+const LOCAL = { maskOriginalReader: { kind: 'local' as const } };
 
 type Call = { url: string; method: string; form?: FormData };
 
@@ -27,6 +49,10 @@ function fakeComfy(initial: Record<string, number> = {}) {
       return size === undefined
         ? new Response(null, { status: 404 })
         : new Response(null, { status: 200, headers: { 'content-length': String(size) } });
+    }
+    if (parsed.pathname === '/view' && method === 'GET') {
+      // A mask's original, read to judge it before it is copied.
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } });
     }
     if ((parsed.pathname === '/upload/image' || parsed.pathname === '/upload/mask') && method === 'POST') {
       const form = init!.body as FormData;
@@ -141,6 +167,7 @@ describe('comfy-input-upload-server', () => {
       kind: 'mask',
       originalRef: { filename: 'a.png' },
       fetchImpl: comfy.fetchImpl,
+      ...LOCAL,
     });
     const onB = await uploadComfyInputContent({
       baseUrl: BASE,
@@ -149,10 +176,24 @@ describe('comfy-input-upload-server', () => {
       kind: 'mask',
       originalRef: { filename: 'b.png' },
       fetchImpl: comfy.fetchImpl,
+      ...LOCAL,
     });
     assert.notEqual(onA.name, onB.name);
     const post = comfy.calls.find(call => call.method === 'POST');
     assert.match(post!.url, /\/upload\/mask$/);
+    // No one named to judge the original for: refused, nothing sent.
+    const before = comfy.calls.length;
+    await assert.rejects(
+      uploadComfyInputContent({
+        baseUrl: BASE,
+        bytes: bytes('other mask'),
+        filename: 'm.png',
+        kind: 'mask',
+        originalRef: { filename: 'a.png' },
+        fetchImpl: comfy.fetchImpl,
+      })
+    );
+    assert.equal(comfy.calls.length, before);
     assert.deepEqual(JSON.parse(String(post!.form!.get('original_ref'))), {
       filename: 'a.png',
       type: 'input',
@@ -253,6 +294,7 @@ describe('comfy-input-upload-server', () => {
         kind: 'mask',
         originalRef: { filename: 'plate.png', type: 'input', subfolder: '' },
         fetchImpl: comfy.fetchImpl,
+        ...LOCAL,
       });
       assert.ok((await posted(comfy)).equals(p3));
     });

@@ -163,7 +163,6 @@
       "fake": 1,
       "raw": 3,
       "design-class": 3,
-      "retired": 1,
       "no-reason": 1
     },
     "src/components/MediaScaffoldReadyPanel.tsx": {
@@ -212,10 +211,7 @@
       "no-reason": 1
     },
     "src/components/QueueOrchestrationPanel.tsx": {
-      "no-reason": 3
-    },
-    "src/components/QueueRecipesPanel.tsx": {
-      "retired": 1
+      "no-reason": 2
     },
     "src/components/RegionalPromptBuilderPanel.tsx": {
       "retired": 1,
@@ -275,9 +271,6 @@
       "raw": 1,
       "no-reason": 1
     },
-    "src/components/ThemePreferenceControl.tsx": {
-      "segmented": 1
-    },
     "src/components/ToolEngineToggle.tsx": {
       "raw": 1
     },
@@ -333,10 +326,6 @@
       "no-reason": 1,
       "retired": 2
     },
-    "src/components/character/CastPlacesSection.tsx": {
-      "raw": 1,
-      "design-class": 1
-    },
     "src/components/character/CastPlatePrepareControl.tsx": {
       "no-reason": 1
     },
@@ -359,7 +348,7 @@
       "no-reason": 1
     },
     "src/components/character/CharacterBibleSection.tsx": {
-      "no-reason": 5
+      "no-reason": 3
     },
     "src/components/character/CharacterLookPlateSection.tsx": {
       "no-reason": 2,
@@ -493,7 +482,6 @@
     },
     "src/components/cut/CutRoom.tsx": {
       "no-reason": 5,
-      "segmented": 4,
       "retired": 4,
       "raw": 7,
       "design-class": 3
@@ -521,7 +509,6 @@
       "no-reason": 1
     },
     "src/components/cut/CutTimeline.tsx": {
-      "segmented": 1,
       "retired": 2,
       "fake": 4
     },
@@ -532,8 +519,7 @@
       "no-reason": 1
     },
     "src/components/cut/CutVersions.tsx": {
-      "no-reason": 2,
-      "retired": 1
+      "no-reason": 2
     },
     "src/components/cut/FilmLoudness.tsx": {
       "no-reason": 1
@@ -543,7 +529,7 @@
     },
     "src/components/day-planner/SceneRunPanel.tsx": {
       "segmented": 2,
-      "no-reason": 5
+      "no-reason": 4
     },
     "src/components/day-planner/SceneScriptAndRun.tsx": {
       "raw": 1,
@@ -553,9 +539,6 @@
       "no-reason": 1
     },
     "src/components/day-planner/SceneScriptReading.tsx": {
-      "no-reason": 1
-    },
-    "src/components/day-planner/SceneScriptReimport.tsx": {
       "no-reason": 1
     },
     "src/components/day-planner/SceneScriptShots.tsx": {
@@ -696,17 +679,13 @@
     },
     "src/components/gallery/GalleryFiltersSavedViews.tsx": {
       "raw": 2,
-      "design-class": 2,
-      "retired": 1
+      "design-class": 2
     },
     "src/components/gallery/GalleryLineageBlock.tsx": {
       "retired": 1
     },
     "src/components/gallery/GalleryLookFilter.tsx": {
       "raw": 2
-    },
-    "src/components/gallery/GalleryModeSwitch.tsx": {
-      "segmented": 1
     },
     "src/components/gallery/GalleryPaginator.tsx": {
       "no-reason": 2
@@ -782,18 +761,9 @@
       "raw": 1,
       "design-class": 1
     },
-    "src/components/gallery/filters/GalleryFiltersLayoutGroup.tsx": {
-      "segmented": 1
-    },
     "src/components/gallery/filters/GalleryFiltersSearchGroup.tsx": {
       "raw": 2,
       "design-class": 2
-    },
-    "src/components/gallery/filters/GalleryStacksToggle.tsx": {
-      "segmented": 1
-    },
-    "src/components/gallery/filters/GalleryTypeChips.tsx": {
-      "segmented": 1
     },
     "src/components/gallery/galleryCardStatus.tsx": {
       "raw": 1
@@ -802,8 +772,8 @@
       "no-reason": 2
     },
     "src/components/location/LocationsSection.tsx": {
-      "raw": 2,
-      "design-class": 2,
+      "raw": 1,
+      "design-class": 1,
       "no-reason": 3
     },
     "src/components/mobile/MobileCaptureTool.tsx": {
@@ -820,11 +790,7 @@
     },
     "src/components/mobile/MobileGalleryTool.tsx": {
       "design-class": 1,
-      "segmented": 1,
       "no-reason": 2,
-      "raw": 1
-    },
-    "src/components/mobile/MobileGalleryViewTabs.tsx": {
       "raw": 1
     },
     "src/components/mobile/MobilePlayToolSections.tsx": {
@@ -935,9 +901,6 @@
     "src/components/prompt-result/EnhancedPromptResultPreviewSection.tsx": {
       "retired": 1,
       "raw": 2
-    },
-    "src/components/queue/PoolQueueCount.tsx": {
-      "retired": 1
     },
     "src/components/queue/QueueJobTitle.tsx": {
       "raw": 1,
@@ -1059,8 +1022,8 @@
       "design-class": 1
     },
     "src/components/settings/WildcardListsEditor.tsx": {
-      "retired": 2,
-      "no-reason": 2
+      "retired": 1,
+      "no-reason": 1
     },
     "src/components/settings/comfy-model-assets/ComfyModelAssetsDownloadQueue.tsx": {
       "no-reason": 2
@@ -1080,12 +1043,8 @@
     "src/components/settings/models-manager/ModelFilesView.tsx": {
       "retired": 1,
       "no-reason": 3,
-      "segmented": 1,
       "raw": 1,
       "design-class": 1
-    },
-    "src/components/settings/models-manager/ModelsManager.tsx": {
-      "segmented": 1
     },
     "src/components/settings/panels/AvoidedTokensPanel.tsx": {
       "no-reason": 4,
@@ -1176,8 +1135,8 @@
       "no-reason": 1
     },
     "src/components/settings/panels/sections/SettingsComfyConnectionQueueAutomationSection.tsx": {
-      "raw": 2,
-      "design-class": 2
+      "raw": 1,
+      "design-class": 1
     },
     "src/components/settings/tabs/SettingsAutomationTab.tsx": {
       "raw": 2,

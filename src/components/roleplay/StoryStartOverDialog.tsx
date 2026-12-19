@@ -2,6 +2,7 @@
 
 import { useId } from 'react';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 import Dialog from '@/components/ui/Dialog';
 import type { StoryStartOverChoice } from '@/hooks/roleplay/useStoryStartOver';
 import { roleplayRestartNotice } from '@/lib/story/roleplay';
@@ -46,22 +47,24 @@ export default function StoryStartOverDialog({
       </p>
       {/* Stacked and full width: three choices side by side wrap unevenly on a phone. */}
       <div className="grid gap-2">
-        <Button
-          variant="primary"
+        <DangerAction
+          // Both start-over choices clear the reel; red text, never solid (UI2 reviewer decision).
+          confirm={null}
           className="w-full justify-center"
-          data-testid="story-start-over-keep"
+          testId="story-start-over-keep"
           onClick={() => onResolve('keep-bible')}
         >
           Keep the bible
-        </Button>
-        <Button
-          variant="secondary"
+        </DangerAction>
+        <DangerAction
+          // Replaces the reel and writes a new bible; red text, never solid.
+          confirm={null}
           className="w-full justify-center"
-          data-testid="story-start-over-new-bible"
+          testId="story-start-over-new-bible"
           onClick={() => onResolve('new-bible')}
         >
           Write a new bible
-        </Button>
+        </DangerAction>
         <Button
           variant="ghost"
           className="w-full justify-center"

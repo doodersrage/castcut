@@ -31,7 +31,7 @@ import {
   type CutShotEdits,
 } from '@/lib/film/cut-plan';
 import { Button } from '@/components/ui/Button';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Choice } from '@/components/ui/clickables';
 import { clipFrames } from '@/lib/video/filmstrip-client';
 import { nearestSnap } from '@/lib/film/cut-markers';
 import {
@@ -521,7 +521,8 @@ export default function CutTimeline({
           <span className="type-caption text-[var(--text-muted)]">{modeHint}</span>
         )}
         <span className="flex items-center gap-1">
-          <SegmentedControl
+          <Choice
+            size="sm"
             aria-label="What dragging does"
             value={mode}
             onChange={setMode}

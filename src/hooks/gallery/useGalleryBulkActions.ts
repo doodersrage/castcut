@@ -116,18 +116,40 @@ export function useGalleryBulkActions({
       },
       onDownloadImages: () => {
         setRequeueStatus('Downloading selected images…');
-        void downloadGalleryImagesSequential(selectedEntries).then(count => {
-          setRequeueStatus(`Downloaded ${count} image(s).`);
-        });
+        void downloadGalleryImagesSequential(selectedEntries, { onProgress: setRequeueStatus })
+          .then(result => {
+            setRequeueStatus(
+              [`Downloaded ${result.downloaded} image(s).`, result.message]
+                .filter(Boolean)
+                .join(' ')
+            );
+          })
+          .catch(error => {
+            setRequeueStatus(
+              error instanceof Error ? error.message : 'Could not download the images.'
+            );
+          });
       },
       onExportZip: () => {
         setRequeueStatus('Building ZIP export…');
         void import('@/lib/gallery/zip-export')
-          .then(({ downloadGalleryZipBundle }) => downloadGalleryZipBundle(selectedEntries))
+          .then(({ downloadGalleryZipBundle }) =>
+            downloadGalleryZipBundle(selectedEntries, { onProgress: setRequeueStatus })
+          )
           .then(zip => {
             setRequeueStatus(
-              `ZIP export prepared for ${zip.entryCount} entries (${zip.imageCount} image${zip.imageCount === 1 ? '' : 's'}).`
+              [
+                zip.entryCount > 0
+                  ? `ZIP export prepared for ${zip.entryCount} entries (${zip.imageCount} image${zip.imageCount === 1 ? '' : 's'}).`
+                  : 'No ZIP was made.',
+                zip.message,
+              ]
+                .filter(Boolean)
+                .join(' ')
             );
+          })
+          .catch(error => {
+            setRequeueStatus(error instanceof Error ? error.message : 'Could not build the ZIP.');
           });
       },
       onStitchVideos: () => {

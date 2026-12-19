@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react';
 import { ChipButton } from '@/components/ui/Field';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
 import {
   formatQueueSizeQualityExplain,
   resolveQueueQualityProfile,
@@ -25,7 +27,6 @@ import {
   saveSessionRecipes,
   type SessionRecipe,
 } from '@/lib/prompt/session-recipes';
-import { pushAppToast } from '@/lib/app/toast';
 import {
   loadSettingsCache,
   saveSharedSettings,
@@ -137,26 +138,29 @@ export default function QueueRecipesPanel({
 
   function handleDeleteSession(id: string) {
     const removed = sessionRecipes.find(recipe => recipe.id === id);
-    setSessionRecipes(deleteSessionRecipe(id));
-    setStatus('Session snapshot removed');
     if (!removed) return;
-    // One click on a small ✕ and the snapshot was gone: an Undo puts it back where it was
-    // (the list is ordered by when each was saved).
-    pushAppToast({
-      text: `Removed the snapshot “${removed.label}”.`,
-      tone: 'neutral',
-      ttlMs: 8000,
-      action: {
-        label: 'Undo',
-        onClick: () => {
-          const restored = [
-            removed,
-            ...loadSessionRecipes().filter(entry => entry.id !== removed.id),
-          ];
-          saveSessionRecipes(restored);
-          setSessionRecipes(loadSessionRecipes());
-          setStatus(`Restored the snapshot “${removed.label}”`);
-        },
+    const snapshot = structuredClone(removed);
+    // One click on a small ✕ and the snapshot was gone: act with Undo, or ask when notices are off.
+    void loseWithUndo({
+      act: () => {
+        setSessionRecipes(deleteSessionRecipe(id));
+        setStatus('Session snapshot removed');
+      },
+      undo: () => {
+        const restored = [
+          snapshot,
+          ...loadSessionRecipes().filter(entry => entry.id !== snapshot.id),
+        ];
+        saveSessionRecipes(restored);
+        setSessionRecipes(loadSessionRecipes());
+        setStatus(`Restored the snapshot “${snapshot.label}”`);
+      },
+      text: `Removed the snapshot “${snapshot.label}”`,
+      ask: {
+        what: 'Delete',
+        lost: [`the snapshot “${snapshot.label}”`],
+        confirmLabel: 'Delete',
+        testId: 'queue-recipe-delete-question',
       },
     });
   }
@@ -229,15 +233,15 @@ export default function QueueRecipesPanel({
                 >
                   Restore
                 </Button>
-                <Button
-                  variant="quiet"
-                  type="button"
-                  className="shrink-0 rounded-md px-1.5 py-1 text-3xs transition hover:bg-[var(--bg-muted)]/80 hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
+                <DangerAction
+                  // Acts with Undo via loseWithUndo in handleDeleteSession.
+                  confirm={null}
+                  className="shrink-0"
                   onClick={() => handleDeleteSession(recipe.id)}
                   aria-label={`Delete ${recipe.label}`}
                 >
                   ✕
-                </Button>
+                </DangerAction>
               </li>
             ))}
           </ul>

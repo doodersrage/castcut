@@ -11,6 +11,7 @@
  * playhead; pictures and clips are kept by URL between builds, so a rebuild is quick.
  */
 
+import { cutFrameSources, refuseHeldCutFrame } from '@/lib/film/cut-frame-sources';
 import { FULL_BOX, containBox, framingPoint, moveAt } from '@/lib/video/cut-move';
 import { LOGO_WIDTH, PIP_WIDTH, lowerThirdAlpha } from '@/lib/video/cut-overlay';
 import { reframeXAt, type ReframePoint } from '@/lib/video/cut-reframe';
@@ -109,6 +110,12 @@ export type CutPreviewLoaded = {
   keys: Array<string | null>;
   /** Each clip's full length (null for stills / unknown) — the trim handles' limit. */
   clipSecs: Array<number | null>;
+  /**
+   * What each prepared shot shows came from, as the server knows it: its address before framing
+   * cropped it in the page (a `blob:`), the still a clip that wouldn't load falls back to, and
+   * its take. A saved frame is asked about these (exportFrame).
+   */
+  sources: string[][];
   /** Each prepared shot's colour (cut-look.ts) — the look and the shot match read it. */
   stats: Array<ShotColourStats | null>;
   notes: string[];
@@ -519,6 +526,7 @@ export function useCutPreview(input: {
           shots: played,
           keys: played.map(shot => (shot as KeyedShot).key ?? null),
           clipSecs,
+          sources: cutFrameSources(prepared.shots, played),
           stats,
           notes: [...prepared.notes, ...framed.notes],
           clipNotice: [clipNotice, soundNotice].filter(Boolean).join(' ') || null,
@@ -1003,6 +1011,8 @@ export function useCutPreview(input: {
    * difference from the film.
    */
   const [raiseNote, setRaiseNote] = useState<string | null>(null);
+  /** Why the last frame export was refused (the picture check holds its shot, or no answer). */
+  const [frameNote, setFrameNote] = useState<string | null>(null);
   const raiseMissRef = useRef<{
     server: { count: number; reason: SoundLineRaisesFailure } | null;
     shots: Map<number, { reason: CutRaiseBlocked; since: number }>;
@@ -1552,6 +1562,18 @@ export function useCutPreview(input: {
     const on = previewFrameAt(loaded.timeline, timeRef.current);
     const top = on[on.length - 1];
     if (!top || top.item.kind === 'title') return null;
+    // Saved to disk from a shot's picture: asked about first (page-export-held.ts). A shot the
+    // monitor can't name isn't saved (fail closed).
+    const shot = loaded.shots[top.item.shot];
+    const sources = loaded.sources[top.item.shot] ?? [];
+    try {
+      if (!shot) throw new Error('This frame can’t be saved: its shot isn’t known.');
+      await refuseHeldCutFrame(sources, shot.entryId);
+      setFrameNote(null);
+    } catch (error) {
+      setFrameNote(error instanceof Error ? error.message : 'This frame can’t be saved.');
+      return null;
+    }
     const image =
       top.item.kind === 'still' ? mediaRef.current.images.get(top.item.shot) : undefined;
     const video = top.item.kind === 'clip' ? mediaRef.current.videos.get(top.item.shot) : undefined;
@@ -1603,6 +1625,7 @@ export function useCutPreview(input: {
     skim,
     /** Sound-only lines playing here at their own level, and why (null: none). */
     raiseNote,
+    frameNote,
   };
 }
 

@@ -33,6 +33,8 @@
   "src/app/api/gallery/usage/route.ts",
   "src/app/api/jobs/route.ts",
   "src/app/api/marks-check/route.ts",
+  "src/app/api/mcp/runs/[id]/action/route.ts",
+  "src/app/api/mcp/status/route.ts",
   "src/app/api/play-checks/prepare/route.ts",
   "src/app/api/play-checks/route.ts",
   "src/app/api/play-slot-review/route.ts",

@@ -30,6 +30,7 @@ import { storyboard } from '@/lib/day/storyboard';
 import { requestShotDraft, scriptMoodIsAdult } from '@/lib/day/script-shots-llm';
 import { shotsForScene, withSceneShots } from '@/lib/day/script-shots';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 import {
   renameScriptPatch,
   setScriptCastPatch,
@@ -216,14 +217,14 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
             >
               Save as a file
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              data-testid="script-delete"
+            <DangerAction
+              // Asks via confirmLoss(scriptDeleteQuestion) in useSceneScriptsState.remove.
+              confirm={null}
+              testId="script-delete"
               onClick={() => void remove()}
             >
               Delete
-            </Button>
+            </DangerAction>
           </div>
           {/* Its run (Script brief item 6): the panel here, under its name — or where it is. */}
           {runPanel?.(open.id, setOpenId)}

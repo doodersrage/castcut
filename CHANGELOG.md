@@ -9,6 +9,76 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.52.0] - 2026-12-19
+
+- Every picture is checked by the server before MCP serves it; the first request for one not yet checked answers 409 with Retry-After.
+- MCP pictures: refuse one whose own file is held by name; refusal tests by job, file and bytes
+- MCP run control: starting needs Play and the ComfyUI API; start tests; plainer approval wording
+- MCP gallery search: an entry whose own file is held is left out
+- MCP actions: run control only for now
+- MCP pictures: keep the intent to hold in the server's store
+- MCP pictures: hold at the verdict; no Gallery save lifts the hold
+- MCP pictures: a withheld result holds the entry on every way out
+- MCP pictures: leave other exits as they were; parents in the shared rows
+- MCP pictures: passed only; an older picture is checked when first asked for
+- MCP tokens panel: load it on its own, once
+- MCP gallery search: format
+- MCP gallery search: use the shared exit rule; docs on PROMPT_API_TOKEN
+- MCP: passed-only Gallery media endpoint and tool (Phase 3)
+- MCP: Phase 2 confirmed write actions (queue still, run control, re-check)
+- MCP: read-only /api/mcp/* endpoints, stdio server, and docs
+- MCP: scoped revocable tokens, default-deny gate, and UI
+
+## [v4.51.0] - 2026-12-19
+
+- Tool results follow the picture they were made from
+- Shot: LoRA stack and beat Undo re-insert into the current list; restoreDirection refuses when full
+- Queue: Clear held Undo merges the cleared jobs into the current list
+- Queue: Undo notices and DangerAction for Clear held and snapshot delete (UI2 item 2)
+- Shot: counted delete/discard, unkept take Undo, Director and LoRA stack Undo (UI2 item 2)
+
+## [v4.50.0] - 2026-12-19
+
+- chore: raise size-limit ceiling from 3500 KB to 3550 KB
+- Story still writer: write again when it copies the previous still (#543)
+- Test that export saves fail closed when the ask can't load
+- Export check code is bundled once; size limit back to 3,500 KB
+- Prompt-word check: more common words, a two-person test (#554)
+- Make longer: a part saying words from its own prompt is heard wrong (#554)
+- docs: kept-seed reason that holds once runs record pose stats; status vs What it did
+- docs: what a run does differently from the page, checked against v4.48.0
+- Gallery: both Delete group questions count with the delete's own match (review)
+- Story start-over Undo refuses when the cleared story had no id (review)
+- Cast undo restore tests: read story as optional
+- Outfit: My poses full message drops the retry hint
+- Story: start-over Undo also checks the stored session
+- Gallery: Delete group counts with the delete's own matcher
+- Cast: remove-one Undo re-inserts into the current list; Clear bible Undo only on success and names the Story reel
+- Cut: a thin scrollbar on the panel Tabs row too
+- Cut: version delete question names the version without a shot count
+- Outfit: Undo refuses with a message when the saved list is full
+- Story: start-over Undo restores only into the story that was cleared
+- Script: re-import Undo note says it lasts until the script changes again or the page reloads
+- Clickables: Gallery Grid/By film to Tabs and phone views to TabLinks (UI2 item 3)
+- Clickables: convert jump rows to JumpRow and JumpLink (UI2 item 3)
+- fix(css): wrap .cast-tabs .ui-tabs on phones
+- Clickables: Cast section and media Tabs (UI2 item 3)
+- Clickables: Cut room Tabs and timeline drag-mode Choice (UI2 item 3)
+- Clickables: Gallery mode Tabs and size/stacks/type Choice pickers (UI2 item 3)
+- Clickables: Settings Models tabs, Theme Choice, and PoolQueueCount CardAction (UI2 item 3)
+- Story: danger start-over choices with Undo, danger undo-scene, drop confirmRoleplayRestart (UI2 item 2)
+- Gallery: Trash-cap warning, counted purge/group deletes, and saved-view Undo (UI2 item 2)
+- test(e2e): match cast-remove-question testId on Cast picker confirm dialog
+- Outfit: Undo notices for removing saved garments, shoes, and My poses (UI2 item 2)
+- Cast: counted remove with Story Undo, Undo notices, and danger placement (UI2 item 2)
+- Script: counted delete, danger re-import, and Undo for planned shots (UI2 item 2)
+- Cut: counted version delete and Undo notice for Take out (UI2 item 2)
+
+## [v4.49.0] - 2026-12-18
+
+- Size limit 3,510 KB until the shared export code is bundled once (#565)
+- Exports built in the page ask the server first
+
 ## [v4.48.0] - 2026-12-18
 
 - Server runs use the configured ComfyUI, and free its memory only when it is idle

@@ -299,6 +299,11 @@ export async function persistOwnedPlateImage(input: {
   mediaId: string;
   file: Blob;
   filename?: string;
+  /**
+   * The picture the plate was made from (its address): the server links the plate to it, so the
+   * plate is held while that picture is. A page-only picture (blob:, data:) has none to name.
+   */
+  madeFrom?: string;
 }): Promise<string | null> {
   const id = input.mediaId.trim();
   if (!OWNED_PLATE_ID.test(id) || id === '.' || id === '..') {
@@ -309,7 +314,14 @@ export async function persistOwnedPlateImage(input: {
     input.file instanceof File
       ? input.file
       : new File([input.file], filename, { type: input.file.type || 'image/png' });
-  const stored = await persistGalleryOriginal(id, file);
+  const from = input.madeFrom?.trim();
+  const stored = await persistGalleryOriginal(
+    id,
+    file,
+    from && !from.startsWith('blob:') && !from.startsWith('data:')
+      ? { madeFrom: { url: from } }
+      : {}
+  );
   const url = stored?.originalUrl?.trim();
   return url ? cacheBustOwnedPlateUrl(url) : null;
 }

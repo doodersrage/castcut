@@ -54,7 +54,7 @@ import {
 } from '@/lib/gallery/usage-client';
 import MobileGalleryByFilm from '@/components/mobile/MobileGalleryByFilm';
 import MobileGalleryViewTabs from '@/components/mobile/MobileGalleryViewTabs';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Choice } from '@/components/ui/clickables';
 import { useGalleryStacksMode, useGalleryTakeShots } from '@/hooks/gallery/useGalleryStacks';
 import { saveGalleryStacksMode, type GalleryStacksMode } from '@/lib/gallery/stack-view';
 import {
@@ -281,7 +281,8 @@ function MobileGalleryStills() {
         ) : null}
         {!filmMode ? (
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <SegmentedControl
+            <Choice
+              size="sm"
               aria-label="Stacks"
               value={stacksMode}
               onChange={value => saveGalleryStacksMode(value as GalleryStacksMode)}

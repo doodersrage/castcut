@@ -1793,6 +1793,9 @@ html[data-theme='light'] .page-canvas::before {
 .cut-tabs .ui-segmented {
   scrollbar-width: thin;
 }
+.cut-tabs .ui-tabs {
+  scrollbar-width: thin;
+}
 
 /* Cast home's tabs on a phone: two rows rather than a tab past the edge — "Character bible" is
    longer than "Bible" was, and a phone shows no scrollbar to say there is more (2026-12-16). */
@@ -4065,6 +4068,11 @@ html[data-theme='light'] {
     height: 2px;
     border-radius: 2px;
     background: var(--accent-text);
+  }
+  .mobile-gallery-views .ui-tab {
+    flex: 1;
+    justify-content: center;
+    min-height: 2.75rem;
   }
 
   /* A value picker (Choice): a segmented track; the picked value raised, bordered, semibold. */
