@@ -299,6 +299,11 @@ async function ownSaveLeaving(
   return verdict === 'unknown' ? null : verdict;
 }
 
+/** The ids plates are kept under (media-client.ts persistOwnedPlateImage): no Gallery row. */
+export function isOwnedPlateEntryId(entryId: string): boolean {
+  return /^(?:cast-plate|session-plate|capture)-/.test(entryId.trim());
+}
+
 /** May this entry's kept copies go? Reads a copy only when its source is untraced. */
 export async function keptCopyLeaving(input: {
   owner: string | null;
@@ -412,6 +417,14 @@ async function entryLeaving(
       for (const index of new Set([...files.originals, ...files.thumbs])) {
         if (!row.images?.[index]?.filename?.trim()) check(index, null, null);
       }
+    } else if (isOwnedPlateEntryId(entryId)) {
+      // A plate kept from pixels (a Cast, Day, Outfit or Story plate, a capture): its bytes came
+      // from the page, so they get the picture check — never let go unread. One saved with what
+      // it was made from (madeFromUrl) follows that picture's hold too (heldVerdict above): the
+      // page's word can only add a hold, never stand in for the check. What the page sends about
+      // it (`sent`) changes neither.
+      const kept = keptGalleryFileIndexes({ userId: owner || null, entryId });
+      for (const index of new Set([...kept.originals, ...kept.thumbs])) check(index, null, null);
     }
   } catch (error) {
     // Its row, its link or its hold can't be read or written: it doesn't go.
