@@ -241,6 +241,23 @@ export function saveLocation(
   return location;
 }
 
+/**
+ * Undo for Remove picture: puts `photo` back on the location as it is now, so a name, look or
+ * other edit made since stays. "gone" when the location was deleted since (it is not brought
+ * back); "replaced" when it has another picture since (that one is kept).
+ */
+export function restoreLocationPhoto(
+  id: string,
+  photo: string,
+  now = Date.now()
+): 'restored' | 'present' | 'replaced' | 'gone' {
+  const current = loadLocations().find(entry => entry.id === id);
+  if (!current) return 'gone';
+  if (current.photo === photo) return 'present';
+  if (current.photo) return 'replaced';
+  return saveLocation({ ...current, photo }, now) ? 'restored' : 'gone';
+}
+
 /** What uses a location: the Scenes whose shot is set there (by name, for the refusal). */
 export function locationUsers(
   id: string,
