@@ -4,13 +4,9 @@ import {
   galleryEntryDownloadUrls,
   type ComfyGalleryEntry,
 } from './comfyui-gallery';
-import {
-  galleryTakeAskAddresses as zipAskAddresses,
-  galleryTakeHeldReason,
-} from './gallery-take-ask';
 import { mapWithConcurrency } from '../queue/concurrency';
 import { buildZipBlob, type ZipFileEntry } from './zip-core';
-import { askServerHeld, LeftOutTally, checkingPicturesLabel } from './page-export-held';
+import { loadGalleryExportAsk } from './load-export-ask';
 
 export type { ZipFileEntry } from './zip-core';
 export { buildZipBlob } from './zip-core';
@@ -39,12 +35,14 @@ export async function downloadGalleryZipBundle(
   // Held, withheld or unchecked by the adult-appearance gate, or made from such a take: never
   // exported (adult-check.ts). Then the server's list and picture check, for each take as the
   // server ZIP asks (archive/route.ts): a whole take stays out when any of its pictures does.
+  const { LeftOutTally, askServerHeld, heldReasonOf, checkingPicturesLabel, galleryTakeAsk } =
+    await loadGalleryExportAsk();
   const tally = new LeftOutTally();
   const mayLeave = galleryEntriesThatMayLeave(entries);
   tally.add('withheld', entries.length - mayLeave.length);
   if (mayLeave.length > 0) options?.onProgress?.(checkingPicturesLabel(mayLeave.length));
   const answer = await askServerHeld(
-    mayLeave.flatMap(entry => zipAskAddresses(entry)),
+    mayLeave.flatMap(entry => galleryTakeAsk(entry).addresses),
     {
       ...(options?.fetcher ? { fetcher: options.fetcher } : {}),
     }
@@ -52,7 +50,8 @@ export async function downloadGalleryZipBundle(
   tally.noteAnswer(answer);
   options?.onProgress?.('Building ZIP export…');
   entries = mayLeave.filter(entry => {
-    const reason = galleryTakeHeldReason(answer, entry);
+    const ask = galleryTakeAsk(entry);
+    const reason = heldReasonOf(answer, ask.addresses, { marksOnly: ask.marksOnly });
     if (reason) tally.add(reason);
     return !reason;
   });
