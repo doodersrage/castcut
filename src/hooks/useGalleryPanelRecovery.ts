@@ -160,9 +160,19 @@ export function useGalleryPanelRecovery({
     }
     downloadGallerySidecarBundle(keepers);
     setRequeueStatus(`Exporting ${keepers.length} keeper image(s)…`);
-    void downloadGalleryImagesSequential(keepers).then(count => {
-      setRequeueStatus(`Exported ${count} keeper image(s) + sidecars.`);
-    });
+    void downloadGalleryImagesSequential(keepers, { onProgress: setRequeueStatus })
+      .then(result => {
+        setRequeueStatus(
+          [`Exported ${result.downloaded} keeper image(s) + sidecars.`, result.message]
+            .filter(Boolean)
+            .join(' ')
+        );
+      })
+      .catch(error => {
+        setRequeueStatus(
+          error instanceof Error ? error.message : 'Could not download the keeper images.'
+        );
+      });
   }, [entries, setRequeueStatus]);
 
   const archiveThenPurgeRest = useCallback(async () => {

@@ -1639,7 +1639,12 @@ export function adultLegacyFilmCount(
 
 /** The sentence(s) a refusal or a left-out note adds for those (empty: none), by reason. */
 export function adultLegacyFilmNote(index: AdultHeldIndex, refs: readonly AdultMediaRef[]): string {
-  return [...adultComputedHoldCounts(index, refs)]
+  return adultComputedHoldNote(adultComputedHoldCounts(index, refs));
+}
+
+/** adultLegacyFilmNote's sentence(s) from counts by reason (a page has the server's reasons). */
+export function adultComputedHoldNote(counts: ReadonlyMap<string, number>): string {
+  return [...counts]
     .map(
       ([why, count]) =>
         `${plural(count, 'film')}: ${why.replace('send it out', `send ${count === 1 ? 'it' : 'them'} out`)}.`
