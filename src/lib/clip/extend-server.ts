@@ -25,6 +25,7 @@ import {
   extendLinesHeardWrongNote,
   extendVoiceFallbackNote,
   type H3ReferenceGaps,
+  extendPartsHardCutNote,
   extendReferenceReport,
   gatherH3References,
   type H3ReferenceGathered,
@@ -1910,6 +1911,7 @@ export function storedExtendJob(
   ClipExtendJob,
   | 'linesHeardWrong'
   | 'linesUnheard'
+  | 'partsHardCut'
   | 'shotUnread'
   | 'engineFallback'
   | 'voiceFallback'
@@ -1918,6 +1920,7 @@ export function storedExtendJob(
   const {
     linesHeardWrong: _heard,
     linesUnheard: _unheard,
+    partsHardCut: _hardCut,
     shotUnread: _shot,
     engineFallback: _engine,
     voiceFallback: _voice,
@@ -1949,6 +1952,7 @@ export function extendJobNotice(job: ClipExtendJob): {
       title: 'Your longer clip is ready — check what it says',
       body: [
         extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard),
+        extendPartsHardCutNote(job.partsHardCut),
         job.shotUnread?.trim() ?? '',
         job.engineFallback?.trim() ?? '',
         extendDoneNoticeBody(job),
@@ -1963,6 +1967,7 @@ export function extendJobNotice(job: ClipExtendJob): {
   // (#417) and the engine it fell back to (#389), said here too: the page that started it may be
   // closed. And a start frame left unrestored, with why (#373).
   const body = [
+    extendPartsHardCutNote(job.partsHardCut),
     job.shotUnread?.trim() ?? '',
     job.engineFallback?.trim() ?? '',
     extendDoneNoticeBody(job),
@@ -1971,9 +1976,11 @@ export function extendJobNotice(job: ClipExtendJob): {
     .filter(Boolean)
     .join(' ');
   return {
-    title: 'Your longer clip is ready',
+    title: job.partsHardCut?.length
+      ? 'Your longer clip is ready — check its cuts'
+      : 'Your longer clip is ready',
     ...(body ? { body } : {}),
-    tone: 'success',
+    tone: job.partsHardCut?.length ? 'danger' : 'success',
   };
 }
 
@@ -2028,6 +2035,7 @@ export async function extendClip(
   referenceModelMissing?: boolean;
   voiceFallback?: string;
   linesHeardWrong?: string[];
+  partsHardCut?: number[];
   linesUnheard?: string[];
   shotUnread?: string;
   engineFallback?: string;
@@ -2254,6 +2262,8 @@ export async function extendClip(
     }
     const faces: Array<number | null> = [];
     const linesHeardWrong: string[] = [];
+    // Parts that still had a hard cut after every retry (#532).
+    const partsHardCut: number[] = [];
     // Parts that couldn't be heard at all, and why (#240): listed like linesHeardWrong.
     const linesUnheard: string[] = [];
     const keyframeMisses: string[] = [];
@@ -2725,6 +2735,9 @@ export async function extendClip(
           (keptTry.wordsWrong && partLine && !keptTry.heard
             ? 'Whisper gave nothing usable back'
             : '');
+        if (keptTry.cut) {
+          partsHardCut.push(extendPartNumber(k));
+        }
         if (unheard) {
           linesUnheard.push(`part ${extendPartNumber(k)}: couldn’t be heard — ${unheard}`);
         }
@@ -2904,6 +2917,7 @@ export async function extendClip(
       ...(voiceFallback ? { voiceFallback } : {}),
       ...(keyframeMisses.length ? { keyframeMisses } : {}),
       ...(linesHeardWrong.length ? { linesHeardWrong } : {}),
+      ...(partsHardCut.length ? { partsHardCut } : {}),
       ...(linesUnheard.length ? { linesUnheard } : {}),
       ...(shotUnread ? { shotUnread } : {}),
       ...(engineFallback ? { engineFallback } : {}),
