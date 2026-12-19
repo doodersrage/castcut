@@ -2,10 +2,12 @@
 
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { DangerAction } from '@/components/ui/clickables';
+import { confirmLoss } from '@/components/ui/confirm-loss';
 import { FieldError } from '@/components/ui/Field';
 import UploadButton from '@/components/ui/UploadButton';
 import { SCRIPT_SOURCE_MAX, type SavedScript } from '@/lib/day/scene-scripts';
+import { scriptReimportQuestion } from '@/lib/day/script-loss';
 import { applyReimport, reconcileScript, type ReimportStatus } from '@/lib/day/script-reimport';
 import { parseScript, type ParsedScript } from '@/lib/script/parse';
 
@@ -61,21 +63,14 @@ export default function SceneScriptReimport({
   const apply = async () => {
     if (!next || tooLong) return;
     const removedWithShots = rows.filter(row => row.status === 'removed' && row.shots);
-    if (removedWithShots.length || counts.changed) {
-      const ok = await confirmAction({
-        title: `Replace “${script.name}” with this version?`,
-        body: [
-          `${counts.changed} changed, ${counts.new} new, ${counts.removed} removed.`,
-          removedWithShots.length
-            ? 'Shots made from removed scenes stay, listed as no longer in the script.'
-            : '',
-        ]
-          .filter(Boolean)
-          .join(' '),
-        confirmLabel: 'Replace script',
-      });
-      if (!ok) return;
-    }
+    const question = scriptReimportQuestion({
+      name: script.name,
+      changed: counts.changed,
+      added: counts.new,
+      removed: counts.removed,
+      removedWithShots: removedWithShots.length,
+    });
+    if (question && !(await confirmLoss(question))) return;
     onApply(
       applyReimport(script, text.replace(/\r\n?/g, '\n'), rows, {
         dropPlanned: drop,
@@ -107,15 +102,21 @@ export default function SceneScriptReimport({
           testId="script-reimport-file"
           onFile={file => void file.text().then(value => setText(value))}
         />
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={!next || tooLong}
-          data-testid="script-reimport-apply"
+        <DangerAction
+          // Asks via confirmLoss(scriptReimportQuestion) when anything is changed or removed.
+          confirm={null}
+          disabledReason={
+            !next
+              ? 'Paste or upload a script first'
+              : tooLong
+                ? 'That version is too long to keep'
+                : null
+          }
+          testId="script-reimport-apply"
           onClick={() => void apply()}
         >
           Replace with this version
-        </Button>
+        </DangerAction>
         <Button size="sm" variant="ghost" onClick={onClose}>
           Cancel
         </Button>

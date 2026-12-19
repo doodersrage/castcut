@@ -563,9 +563,6 @@
     "src/components/day-planner/SceneScriptReading.tsx": {
       "no-reason": 1
     },
-    "src/components/day-planner/SceneScriptReimport.tsx": {
-      "no-reason": 1
-    },
     "src/components/day-planner/SceneScriptShots.tsx": {
       "design-class": 1,
       "no-reason": 4
