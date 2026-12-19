@@ -3,6 +3,9 @@
 import { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss } from '@/lib/character/cast-loss';
 import { FieldError, FieldLabel } from '@/components/ui/Field';
 import { ToolActionRow, ToolSection } from '@/components/ui/ToolPageShell';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
@@ -373,9 +376,28 @@ export default function CharacterFilmStudio({
             </Button>
           </>
         ) : null}
-        <Button size="sm" variant="ghost" onClick={() => persistCut(defaultFilmCut(refs))}>
+        <DangerAction
+          // Acts with Undo via loseWithUndo.
+          confirm={null}
+          onClick={() => {
+            const previous = structuredClone(cut);
+            const fallback = defaultFilmCut(refs);
+            void loseWithUndo({
+              act: () => persistCut(fallback),
+              undo: () => persistCut(previous),
+              ...castUndoLoss({
+                text: 'Reset film cut to clips',
+                what: 'Reset',
+                lost: 'your hand-edited film cut order and added stills',
+                kept: 'The clips and stills themselves stay.',
+                confirmLabel: 'Reset',
+                testId: 'cast-film-cut-reset-question',
+              }),
+            });
+          }}
+        >
           Reset to clips
-        </Button>
+        </DangerAction>
       </div>
 
       {/* Encode settings are set-once: keep them one click away, with a summary on the fold. */}

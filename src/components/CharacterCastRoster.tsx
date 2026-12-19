@@ -20,7 +20,6 @@ import {
   getServerCharactersSnapshot,
   looksOf,
   loraTriggerFromCharacter,
-  forgetCharacterRecord,
   subscribeCharacters,
   type CharacterRecord,
 } from '@/lib/character/os';
@@ -34,11 +33,15 @@ import {
   saveSharedSettings,
   SETTINGS_CACHE_UPDATED_EVENT,
 } from '@/lib/settings/cache';
+import { roleplaySessionsForCharacterSync } from '@/lib/story/roleplay-library';
+import { confirmLoss } from '@/components/ui/confirm-loss';
+import { undoNotice } from '@/lib/app/undo-notice';
+import { castRemoveQuestion, castRemoveUndoText } from '@/lib/character/cast-loss';
 import {
-  deleteRoleplayLibrarySession,
-  roleplaySessionsForCharacterSync,
-} from '@/lib/story/roleplay-library';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
+  castRemoveQuestionFor,
+  forgetCastWithStorySession,
+  restoreCastWithStorySession,
+} from '@/lib/character/cast-remove';
 import { TextInput } from '@/components/ui/Field';
 import { BROWSER_STORAGE_HEALTH_EVENT } from '@/lib/storage/browser-storage';
 import {
@@ -139,19 +142,26 @@ export default function CharacterCastRoster() {
   const forgetCharacter = async (id: string) => {
     const character = characters.find(entry => entry.id === id);
     const name = character?.name?.trim() || 'this character';
-    if (
-      !(await confirmAction({
-        title: `Remove ${name} from the cast?`,
-        body: 'Their looks go with them. Gallery stills stay in the Gallery.',
-        confirmLabel: 'Remove',
-        tone: 'danger',
-      }))
-    ) {
+    const question = character
+      ? castRemoveQuestionFor(character)
+      : castRemoveQuestion({
+          name,
+          lookCount: 0,
+          hasBible: false,
+          hasVoice: false,
+          hasStorySession: false,
+        });
+    if (!(await confirmLoss(question))) {
       return;
     }
-    const { roleplaySessionId } = forgetCharacterRecord(id);
-    if (roleplaySessionId) {
-      deleteRoleplayLibrarySession(roleplaySessionId);
+    const snapshot = forgetCastWithStorySession(id);
+    if (snapshot) {
+      undoNotice({
+        text: castRemoveUndoText(name),
+        undo: () => {
+          restoreCastWithStorySession(snapshot);
+        },
+      });
     }
     if (detailsId === id) {
       setDetailsId(null);
