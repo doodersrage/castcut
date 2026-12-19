@@ -10,7 +10,7 @@ import {
   systemPrefersDark,
 } from '@/lib/app/theme-store';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Choice } from '@/components/ui/clickables';
 
 const THEME_OPTIONS = [
   { value: 'auto' as const, label: 'Auto' },
@@ -53,7 +53,7 @@ export default function ThemePreferenceControl({ showHint = true }: { showHint?:
   return (
     <div className="space-y-2 text-sm">
       <span className="type-caption block text-[var(--text-muted)]">Theme</span>
-      <SegmentedControl
+      <Choice
         aria-label="Theme preference"
         value={theme}
         onChange={next => {

@@ -871,6 +871,20 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       if (!data.prompt?.trim()) {
         throw new Error(data.error ?? 'Could not write a still.');
       }
+      const copied = data.metadata?.previousStillCopied;
+      if (copied === 'rewritten' || copied === 'again' || copied === 'kept') {
+        // The writer repeated the scene before it (live 2026-12-17): never silent.
+        pushSystemTrayMessage({
+          text:
+            copied === 'again'
+              ? `${beat.title}: the writer repeated the previous scene twice — rewrite this scene.`
+              : copied === 'kept'
+                ? `${beat.title}: the writer repeated the previous scene — rewrite this scene.`
+                : `${beat.title}: the writer repeated the previous scene, so it was written again.`,
+          tone: copied === 'rewritten' ? 'info' : 'warning',
+          ttlMs: 20_000,
+        });
+      }
       const queueStill = options?.queueStill ?? autoQueue;
       const poseGuide =
         queueStill && playAs === 'photo'

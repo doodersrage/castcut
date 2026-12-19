@@ -11,10 +11,13 @@ import type { GalleryDensity } from '@/lib/gallery/density';
 import {
   deleteGallerySavedView,
   loadGallerySavedViews,
+  restoreGallerySavedView,
   upsertGallerySavedView,
   type GallerySavedView,
 } from '@/lib/gallery/saved-views';
-import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { gallerySavedViewDeleteLoss } from '@/lib/gallery/gallery-loss';
 
 export type GalleryFiltersSavedViewsProps = {
   savedViews: GallerySavedView[];
@@ -53,15 +56,14 @@ export default function GalleryFiltersSavedViews({
             {view.name}
           </button>
           {!lean ? (
-            <Button
-              variant="quiet"
-              type="button"
+            <DangerAction
+              // Acts with Undo via loseWithUndo in deleteView.
+              confirm={null}
               onClick={() => onDeleteView(view.id)}
-              className="rounded-xl px-1 text-xs transition hover:text-[var(--tint-danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
               aria-label={`Delete saved view ${view.name}`}
             >
               ×
-            </Button>
+            </DangerAction>
           ) : null}
         </span>
       ))}
@@ -122,8 +124,21 @@ export function useGallerySavedViewsState() {
   }
 
   function deleteView(id: string) {
-    deleteGallerySavedView(id);
-    setSavedViews(loadGallerySavedViews());
+    const current = loadGallerySavedViews();
+    const index = current.findIndex(entry => entry.id === id);
+    const snapshot = index >= 0 ? structuredClone(current[index]!) : null;
+    if (!snapshot) return;
+    void loseWithUndo({
+      act: () => {
+        deleteGallerySavedView(id);
+        setSavedViews(loadGallerySavedViews());
+      },
+      undo: () => {
+        restoreGallerySavedView(snapshot, index);
+        setSavedViews(loadGallerySavedViews());
+      },
+      ...gallerySavedViewDeleteLoss(snapshot.name),
+    });
   }
 
   return {
