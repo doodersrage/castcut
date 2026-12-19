@@ -9,6 +9,8 @@
  */
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import { galleryTrashCapNote } from '@/lib/gallery/gallery-loss';
+import { loadTrash } from '@/lib/gallery/trash';
 import { galleryCardCaption } from '@/lib/gallery/card-caption';
 import {
   GALLERY_USAGE_UNTRACED_NOTE,
@@ -70,17 +72,22 @@ export async function confirmGalleryRemove(
   const count = entries.length;
   const them = count === 1 ? 'it' : 'them';
   const trashNote = `Removed files wait in Recently deleted for 14 days; you can restore ${them} there.`;
+  const capNote = galleryTrashCapNote(loadTrash().length, count);
   if (plan.kind === 'clear' || (plan.kind === 'unknown' && plan.absent)) {
     if (!plain) return true;
+    const showUntraced = count > 1 && !(plan.kind === 'unknown' && plan.absent);
     return confirmAction({
       ...plain,
-      // Bulk: what "not used" can't promise yet.
-      ...(count > 1 && !(plan.kind === 'unknown' && plan.absent)
+      // Bulk: what "not used" can't promise yet, plus the Trash-cap note when trash + N > 200.
+      ...(showUntraced || capNote
         ? {
             body: (
               <div className="space-y-2">
                 {plain.body ? <p>{plain.body}</p> : null}
-                <p className="text-xs">{GALLERY_USAGE_UNTRACED_NOTE}</p>
+                {showUntraced ? <p className="text-xs">{GALLERY_USAGE_UNTRACED_NOTE}</p> : null}
+                {capNote ? (
+                  <p className="text-xs font-medium text-[var(--tint-danger-text)]">{capNote}</p>
+                ) : null}
               </div>
             ),
           }
@@ -102,6 +109,9 @@ export async function confirmGalleryRemove(
           <UsedList used={plan.used} />
           {plan.caveat ? <p className="text-xs">{plan.caveat}</p> : null}
           <p className="text-xs">{trashNote}</p>
+          {capNote ? (
+            <p className="text-xs font-medium text-[var(--tint-danger-text)]">{capNote}</p>
+          ) : null}
         </div>
       ),
       confirmLabel: 'Remove anyway',
@@ -121,6 +131,9 @@ export async function confirmGalleryRemove(
         </p>
         <p className="text-xs">{GALLERY_USAGE_UNTRACED_NOTE}</p>
         <p className="text-xs">{trashNote}</p>
+        {capNote ? (
+          <p className="text-xs font-medium text-[var(--tint-danger-text)]">{capNote}</p>
+        ) : null}
       </div>
     ),
     confirmLabel: plan.kind === 'unknown' ? 'Remove anyway' : (plain?.confirmLabel ?? 'Remove'),

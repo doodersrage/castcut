@@ -2,7 +2,7 @@
 
 import type { ComfyGallerySort, GalleryLayoutMode } from '@/lib/gallery/comfyui-gallery';
 import type { GalleryDensity } from '@/lib/gallery/density';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Choice } from '@/components/ui/clickables';
 import { GALLERY_SORT_OPTIONS } from '@/components/gallery/gallery-filters-shared';
 import { GalleryStacksToggle } from '@/components/gallery/filters/GalleryStacksToggle';
 
@@ -93,7 +93,8 @@ export function GalleryFiltersLayoutGroup({
 
       {/* One choice for how big the pictures are (2026-11-05): Grid / Dense / List and Comfort /
           Compact were two controls for it. */}
-      <SegmentedControl
+      <Choice
+        size="sm"
         aria-label="Picture size"
         value={gallerySizeOf(layout, density)}
         onChange={value => {
