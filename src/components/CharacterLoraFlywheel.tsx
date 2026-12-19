@@ -272,7 +272,18 @@ export default function CharacterLoraFlywheel({
           onClick={() => {
             setStatus('Exporting…');
             void downloadLoraDatasetZip(keepers, { triggerWord: trigger.trim() })
-              .then(result => setStatus(`Exported ${result.count} images (ZIP download).`))
+              .then(result =>
+                setStatus(
+                  [
+                    result.count > 0
+                      ? `Exported ${result.count} images (ZIP download).`
+                      : 'No dataset was made.',
+                    result.leftOutMessage,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
+                )
+              )
               .catch(error => {
                 setStatus(error instanceof Error ? error.message : 'Could not export dataset.');
               });
