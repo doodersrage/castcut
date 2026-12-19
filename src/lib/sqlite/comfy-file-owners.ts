@@ -63,6 +63,7 @@ export const ADULT_HELD_REGISTER_KEY = 'adult-held-register';
  */
 export const ADULT_CHECK_RECORD_KEYS: ReadonlySet<string> = new Set([
   'adult-derived-links',
+  'adult-job-sources',
   'adult-seals',
   'adult-hash-rollout',
 ]);

@@ -149,4 +149,60 @@ describe("held-max-queue", () => {
       });
     }
   });
+  it("Clear held Undo merges the cleared jobs with the list as it is now (review 2026-12-18)", async () => {
+    const {
+      clearHeldMaxJobs,
+      holdMaxGenerateJob,
+      listHeldMaxJobs,
+      mergeHeldMaxJobs,
+      restoreClearedHeldMaxJobs,
+    } = await import("./held-max-queue");
+    const a = holdMaxGenerateJob({ prompt: "a", model: "m" });
+    const b = holdMaxGenerateJob({ prompt: "b", model: "m" });
+    const cleared = listHeldMaxJobs();
+    clearHeldMaxJobs();
+    assert.deepEqual(listHeldMaxJobs(), []);
+    // A job held during the Undo window must survive the Undo.
+    const c = holdMaxGenerateJob({ prompt: "c", model: "m" });
+    assert.equal(restoreClearedHeldMaxJobs(cleared), "restored");
+    assert.deepEqual(
+      listHeldMaxJobs().map(job => job.id),
+      [a.id, b.id, c.id]
+    );
+    // Undo twice: no duplicate ids.
+    assert.equal(restoreClearedHeldMaxJobs(cleared), "restored");
+    assert.deepEqual(
+      listHeldMaxJobs().map(job => job.id),
+      [a.id, b.id, c.id]
+    );
+    // Pure merge: empty current, overlap, and duplicates inside the snapshot.
+    assert.deepEqual(mergeHeldMaxJobs([a, b], []).map(job => job.id), [a.id, b.id]);
+    assert.deepEqual(mergeHeldMaxJobs([a, a, b], [b, c]).map(job => job.id), [a.id, b.id, c.id]);
+    assert.deepEqual(mergeHeldMaxJobs([], [c]).map(job => job.id), [c.id]);
+  });
+
+  it("Clear held Undo refuses when the merged list would go over the limit, writing nothing", async () => {
+    const {
+      HELD_MAX_JOBS_LIMIT,
+      clearHeldMaxJobs,
+      holdMaxGenerateJob,
+      listHeldMaxJobs,
+      restoreClearedHeldMaxJobs,
+    } = await import("./held-max-queue");
+    holdMaxGenerateJob({ prompt: "old-1", model: "m" });
+    holdMaxGenerateJob({ prompt: "old-2", model: "m" });
+    const cleared = listHeldMaxJobs();
+    clearHeldMaxJobs();
+    for (let i = 0; i < HELD_MAX_JOBS_LIMIT - 1; i += 1) {
+      holdMaxGenerateJob({ prompt: `new-${i}`, model: "m" });
+    }
+    const before = listHeldMaxJobs().map(job => job.id);
+    assert.equal(before.length, HELD_MAX_JOBS_LIMIT - 1);
+    assert.equal(restoreClearedHeldMaxJobs(cleared), "full");
+    // Nothing dropped, nothing put back.
+    assert.deepEqual(
+      listHeldMaxJobs().map(job => job.id),
+      before
+    );
+  });
 });

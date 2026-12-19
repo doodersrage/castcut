@@ -1599,7 +1599,12 @@ export function normalizeRoleplayPlayAs(value: string | null | undefined): Rolep
 }
 
 export function lastRoleplayStillImage(
-  story: RoleplayStoryBeat[] | null | undefined
+  story: RoleplayStoryBeat[] | null | undefined,
+  /**
+   * Is this still held (waiting for its picture check, withheld, or made from one that is)? Such a
+   * still is never offered as the Cast's photo ("Use last still"): its upload would carry no hold.
+   */
+  isHeld?: (url: string) => boolean
 ): { url: string; title: string } | null {
   for (let index = (story ?? []).length - 1; index >= 0; index -= 1) {
     const beat = story?.[index];
@@ -1610,6 +1615,8 @@ export function lastRoleplayStillImage(
     if (!url) {
       continue;
     }
+    // The last still is held: none is offered (an older one is not the "last still").
+    if (isHeld?.(url)) return null;
     return { url, title: beat.title.trim() || 'Still' };
   }
   return null;
