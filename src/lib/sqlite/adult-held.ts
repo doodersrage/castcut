@@ -43,6 +43,11 @@ import { decodeJson, getStudioDb } from './studio-db';
 export const ADULT_HELD_KEY = 'adult-held-register';
 /** What follows what (adult-check.ts AdultDerivedLinks): keys, and the sources to ask again. */
 export const ADULT_LINKS_KEY = 'adult-derived-links';
+/**
+ * What a queued tool job (Fix an area, a Phantom shot) is made from, by its prompt id, until its
+ * outputs are known and linked (recordAdultJobSources / linkAdultJobOutputs). Shared list.
+ */
+export const ADULT_JOB_SOURCES_KEY = 'adult-job-sources';
 
 /** '' / null / '_global' (sign-in off) is the shared owner. */
 function ownerScope(owner: string | null | undefined): string {
@@ -522,15 +527,25 @@ function linksAcrossShared(
  */
 function recordAdultHeldDerivedUnreported(
   owner: string | null | undefined,
-  source: AdultMediaRef,
+  /** What it was made from; several (a still and its face picture): held while any one is. */
+  source: AdultMediaRef | readonly AdultMediaRef[],
   outputs: readonly { filename?: string; subfolder?: string; type?: string }[],
   /** Its source's address, kept so it can be asked about again (adultFileMadeFrom). */
   address?: string
 ): string | null {
-  const heldBy = adultHeldIndexForUser(owner).heldBy(source);
-  const src = adultRefKeys(source);
-  const sha = normalizeAdultSha256(source.sha256);
-  if (sha) src.push(`h:${sha}`);
+  const sources: readonly AdultMediaRef[] = Array.isArray(source)
+    ? source
+    : [source as AdultMediaRef];
+  const index = adultHeldIndexForUser(owner);
+  // The strictest mark any source carries.
+  const marks = sources.map(each => index.heldBy(each)).filter(mark => mark !== null);
+  const heldBy = marks.find(mark => mark.state !== 'pending') ?? marks[0] ?? null;
+  const src: string[] = [];
+  for (const each of sources) {
+    for (const key of adultRefKeys(each)) if (!src.includes(key)) src.push(key);
+    const sha = normalizeAdultSha256(each.sha256);
+    if (sha && !src.includes(`h:${sha}`)) src.push(`h:${sha}`);
+  }
   const keys = outputs.map(output => adultFileKey(output)).filter((key): key is string => !!key);
   if (src.length === 0 || keys.length === 0) return heldBy?.state ?? null;
   let links = readAdultDerivedLinks(owner);
@@ -841,6 +856,97 @@ export function adultFileLinkedFor(
   if (!key || !sha) return false;
   return readAdultDerivedLinks(owner).links[`file:${key}`]?.src.includes(`h:${sha}`) ?? false;
 }
+
+/**
+ * Was this file linked to what it was made from (recordAdultHeldDerived), in any of these owners'
+ * lists or the shared one? A list that can't be read counts as no link (the caller then checks
+ * the file itself). Never throws.
+ */
+export function adultFileLinkedInAny(
+  owners: readonly (string | null | undefined)[],
+  file: { filename?: string; subfolder?: string; type?: string }
+): boolean {
+  const key = adultFileKey(file);
+  if (!key) return false;
+  const scopes = new Map([...owners, ''].map(of => [ownerScope(of), of]));
+  for (const of of scopes.values()) {
+    try {
+      if (readAdultDerivedLinks(of).links[`file:${key}`]) return true;
+    } catch {
+      // Unreadable: not counted as linked.
+    }
+  }
+  return false;
+}
+
+type AdultJobSources = {
+  v: 1;
+  jobs: Record<
+    string,
+    { o: string; s: { url?: string; entryId?: string; sha256: string }[]; t: number }
+  >;
+};
+/** Jobs kept at most; the oldest go first (a job's result found after that is checked itself). */
+const ADULT_JOB_SOURCES_MAX = 2000;
+const ADULT_JOB_SOURCES_SCOPE = 'global';
+
+function readAdultJobSources(): AdultJobSources {
+  const row = readRowStrict(ADULT_JOB_SOURCES_SCOPE, ADULT_JOB_SOURCES_KEY);
+  if (row === undefined) return { v: 1, jobs: {} };
+  let raw: unknown;
+  try {
+    raw = typeof row.json === 'string' ? decodeJson<unknown>(row.json) : null;
+  } catch (error) {
+    throw new AdultRegisterUnreadable(ADULT_JOB_SOURCES_SCOPE, 'undecodable', error);
+  }
+  const jobs = (raw as { jobs?: unknown } | null)?.jobs;
+  if (!jobs || typeof jobs !== 'object' || Array.isArray(jobs)) {
+    throw new AdultRegisterUnreadable(ADULT_JOB_SOURCES_SCOPE, 'undecodable');
+  }
+  return { v: 1, jobs: jobs as AdultJobSources['jobs'] };
+}
+
+/**
+ * A tool job just queued: what it is made from, kept by its prompt id until its outputs are
+ * linked (linkAdultJobOutputs). Throws when it can't be recorded: the caller then fails.
+ */
+function recordAdultJobSourcesUnreported(
+  promptId: string,
+  owner: string | null | undefined,
+  sources: readonly { url?: string; entryId?: string; sha256: string }[]
+): void {
+  const id = promptId.trim();
+  if (!id || sources.length === 0) return;
+  const known = readAdultJobSources();
+  const jobs = { ...known.jobs, [id]: { o: owner?.trim() ?? '', s: [...sources], t: Date.now() } };
+  const ids = Object.keys(jobs);
+  if (ids.length > ADULT_JOB_SOURCES_MAX) {
+    ids
+      .sort((a, b) => jobs[a]!.t - jobs[b]!.t)
+      .slice(0, ids.length - ADULT_JOB_SOURCES_MAX)
+      .forEach(old => delete jobs[old]);
+  }
+  writeKv(ADULT_JOB_SOURCES_SCOPE, ADULT_JOB_SOURCES_KEY, { v: 1, jobs });
+}
+
+/**
+ * A tool job's outputs, now known: linked to what the job was made from (recordAdultJobSources),
+ * under the owner it was queued for. False: no sources were recorded for it (its outputs are then
+ * checked themselves). Throws when the record can't be read or the link written.
+ */
+function linkAdultJobOutputsUnreported(
+  promptId: string,
+  outputs: readonly { filename?: string; subfolder?: string; type?: string }[]
+): boolean {
+  const job = readAdultJobSources().jobs[promptId.trim()];
+  if (!job || !Array.isArray(job.s) || job.s.length === 0) return false;
+  const address = job.s.map(each => each.url).find(url => url && !url.startsWith('data:'));
+  recordAdultHeldDerivedUnreported(job.o || null, job.s, outputs, address);
+  return true;
+}
+
+export const recordAdultJobSources = reported('a tool job', recordAdultJobSourcesUnreported);
+export const linkAdultJobOutputs = reported("a tool job's result", linkAdultJobOutputsUnreported);
 
 export const recordAdultHeldPush = reported('a gallery push', recordAdultHeldPushUnreported);
 export const recordAdultKeptCopy = reported('a kept copy', recordAdultKeptCopyUnreported);

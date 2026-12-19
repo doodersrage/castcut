@@ -74,6 +74,8 @@ import { galleryEntryPrimaryViewUrl, loadComfyGallery } from '@/lib/gallery/comf
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import { daySlotsForScene } from '@/lib/day/scenes';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { unkeptTakeRemoveLoss } from '@/lib/day/shot-loss';
 import { addToTrash, sceneTakeTrashItem, takeFromTrash } from '@/lib/gallery/trash';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
@@ -698,13 +700,16 @@ export function useScenePage(
     []
   );
 
+  const restoreTakeRef = useRef<(trashId: string) => boolean>(() => false);
   const removeTake = useCallback(
     async (takeId: string) => {
       if (!active) return;
-      // The kept take is what Cut and Make it move use: ask first (R7). Others go at once —
-      // they stay in the Gallery.
-      if (takeId === active.keptTakeId) {
-        const index = active.takes.findIndex(take => take.id === takeId);
+      const index = active.takes.findIndex(take => take.id === takeId);
+      const take = active.takes[index];
+      if (!take) return;
+      const wasKept = take.id === active.keptTakeId;
+      // The kept take is what Cut and Make it move use: ask first (R7). Others act with Undo.
+      if (wasKept) {
         const ok = await confirmAction({
           title: `Remove the kept take (take ${index + 1})?`,
           body: [
@@ -718,22 +723,37 @@ export function useScenePage(
           testId: 'scene-remove-kept-confirm',
         });
         if (!ok) return;
+        addToTrash([
+          sceneTakeTrashItem({
+            take,
+            sceneId: active.id,
+            sceneName: active.name,
+            index,
+            wasKept: true,
+            castId: active.castId,
+          }),
+        ]);
+        write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
+        return;
       }
-      const index = active.takes.findIndex(take => take.id === takeId);
-      const take = active.takes[index];
-      if (!take) return;
-      // Into the trash first (M10 T2): Recently deleted, under the takes, puts it back.
-      addToTrash([
-        sceneTakeTrashItem({
-          take,
-          sceneId: active.id,
-          sceneName: active.name,
-          index,
-          wasKept: take.id === active.keptTakeId,
-          castId: active.castId,
-        }),
-      ]);
-      write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
+      const trashItem = sceneTakeTrashItem({
+        take,
+        sceneId: active.id,
+        sceneName: active.name,
+        index,
+        wasKept: false,
+        castId: active.castId,
+      });
+      void loseWithUndo({
+        act: () => {
+          addToTrash([trashItem]);
+          write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
+        },
+        undo: () => {
+          restoreTakeRef.current(trashItem.id);
+        },
+        ...unkeptTakeRemoveLoss(index + 1),
+      });
     },
     [active, cutNoteFor, scenes, write]
   );
@@ -757,6 +777,9 @@ export function useScenePage(
     },
     [scenes, write]
   );
+  useEffect(() => {
+    restoreTakeRef.current = restoreTake;
+  }, [restoreTake]);
 
   /** Make it move starts from the kept take: put it on the card first. */
   const keptOnCard = useCallback((): boolean => {

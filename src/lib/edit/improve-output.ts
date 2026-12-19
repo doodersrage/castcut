@@ -15,7 +15,8 @@ import {
   buildAnatomyRepairGalleryHandoff,
   galleryAnatomyRepairPath,
 } from '../adult/anatomy-repair-handoff';
-import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery';
+import { loadComfyGallery, type ComfyGalleryEntry } from '../gallery/comfyui-gallery';
+import { adultParentLookup, isGalleryEntryHiddenIn } from '../gallery/adult-check';
 import { applyGalleryStackToSession } from '../gallery/stack-restore';
 
 export function startImproveFromResult(input: {
@@ -226,9 +227,18 @@ export function startVideoFromGalleryEntry(entry: ComfyGalleryEntry): void {
   window.location.href = galleryHandoffPath('video');
 }
 
-export function startRoleplayFromGalleryEntry(entry: ComfyGalleryEntry): void {
+/**
+ * Start a Story from this take. Not one still waiting for its picture check, withheld, or made
+ * from one that is (its copy as the Story's picture would carry no hold): false, nothing opened.
+ */
+export function startRoleplayFromGalleryEntry(
+  entry: ComfyGalleryEntry,
+  entries: readonly ComfyGalleryEntry[] = loadComfyGallery()
+): boolean {
+  if (isGalleryEntryHiddenIn(entry, adultParentLookup(entries))) return false;
   saveGalleryHandoff(buildGalleryHandoff(entry, 'roleplay'));
   window.location.href = galleryHandoffPath('roleplay');
+  return true;
 }
 
 export function startReeditRefineFromGalleryEntry(entry: ComfyGalleryEntry): void {
