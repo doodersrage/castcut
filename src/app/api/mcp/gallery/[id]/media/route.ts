@@ -15,7 +15,7 @@ import { galleryEntryIdAdultMarks } from '@/lib/sqlite/gallery';
 export const runtime = 'nodejs';
 
 /** Hard byte cap for images returned to an MCP client (4 MiB). */
-export const MCP_MEDIA_MAX_BYTES = 4 * 1024 * 1024;
+const MCP_MEDIA_MAX_BYTES = 4 * 1024 * 1024;
 
 const notFound = () => mcpJsonResponse({ error: 'Not found.' }, { status: 404 });
 
