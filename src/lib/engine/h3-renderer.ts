@@ -77,6 +77,21 @@ function h3PictureRole(shows: string): string {
   return 'person';
 }
 
+/**
+ * The Cast's pictures without the face picture, for a Make longer redo after a part said other
+ * words than its line (#443); null when there is no face picture to leave out, or nothing would be
+ * left (a face-only Cast keeps its redo as before: no pictures at all measured worse). On an
+ * earlier test prompt (2026-12-17, our test Cast, 4 one-person jobs), the look picture alone
+ * stopped the voice recording's words being said with the line, at a small cost in likeness.
+ * The owner chose this for a redo only (2026-12-18).
+ */
+export function h3PicturesWithoutFace<T extends { shows: string }>(
+  pictures: ReadonlyArray<T>
+): T[] | null {
+  const kept = pictures.filter(picture => h3PictureRole(picture.shows) !== 'face');
+  return kept.length && kept.length < pictures.length ? kept : null;
+}
+
 export const H3_LICENCE_NOTE =
   'MiniMax-H3’s licence does not allow use in the US, EU, UK or South Korea.';
 /** The live test's step count for the 8-step Turbo LoRA (as good as 8, a quarter faster). */
