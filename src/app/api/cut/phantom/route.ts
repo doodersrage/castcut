@@ -1,7 +1,9 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
+import { comfyJobFilterFor } from '@/lib/comfyui/file-access-server';
 import {
+  PhantomReferenceRefused,
   phantomReadinessIn,
   phantomShotStatus,
   queuePhantomShot,
@@ -27,6 +29,8 @@ export async function GET(request: Request) {
     if (params.get('ready')) return apiJson(await phantomReadinessIn(comfyUrl));
     const promptId = text(params.get('promptId'), 80);
     if (!promptId) return apiError('promptId is required.', 400);
+    // Its owner's (an administrator: any), as /api/comfyui/status answers it.
+    if (!comfyJobFilterFor(request)(promptId)) return apiError('Not found.', 404);
     return apiJson(await phantomShotStatus(promptId, comfyUrl));
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'ComfyUI did not answer.', 502);
@@ -70,6 +74,7 @@ export async function POST(request: Request) {
     });
     return apiJson({ promptId });
   } catch (error) {
+    if (error instanceof PhantomReferenceRefused) return apiError(error.message, 409);
     const message = error instanceof Error ? error.message : 'Could not queue the shot.';
     return apiError(message, /does not have Phantom|could be read/i.test(message) ? 400 : 502);
   }

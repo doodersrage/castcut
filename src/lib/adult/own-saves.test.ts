@@ -310,7 +310,7 @@ describe('the one pass over saved data and the adult check’s records', () => {
   it('skips the keys the adult check writes under, by their writers’ own names', () => {
     assert.deepEqual(
       [...m.owners.ADULT_CHECK_RECORD_KEYS].sort(),
-      [m.held.ADULT_LINKS_KEY, m.seal.SEALS_KEY, m.seal.ROLLOUT_KEY].sort()
+      [m.held.ADULT_LINKS_KEY, m.held.ADULT_JOB_SOURCES_KEY, m.seal.SEALS_KEY, m.seal.ROLLOUT_KEY].sort()
     );
     assert.equal(m.owners.ADULT_HELD_REGISTER_KEY, m.held.ADULT_HELD_KEY);
   });
