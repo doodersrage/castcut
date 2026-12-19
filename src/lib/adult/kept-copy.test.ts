@@ -1220,7 +1220,7 @@ describe('Archive & purge removes only takes whose pictures are all in the ZIP',
 
 describe('kept pictures no Gallery entry is left of', () => {
   for (const mode of MODES) {
-    it(`${mode}: a backup carries them, and says how many when it starts and in its own counts`, async () => {
+    it(`${mode}: a backup carries them once their picture check passed, and says how many when it starts and in its own counts`, async () => {
       const who = as(mode);
       keep(who, 'made-1', ['made_1.png'], true);
       for (const index of [0, 1]) {
@@ -1232,6 +1232,13 @@ describe('kept pictures no Gallery entry is left of', () => {
           contentType: 'image/png',
         });
       }
+      // A plate kept from pixels has no row to say what it was made from: its own bytes wait
+      // for the picture check first (2026-12-18), then it goes.
+      const waiting = await startBackup(who);
+      assert.equal(waiting.untracedWaitingLeftOut, 1);
+      const first = await readBackup(who, waiting.url);
+      assert.equal(inBackup(first.names, 'gallery-media/cast-plate-1/'), false);
+      await checkPasses();
       const started = (await startBackup(who)) as { url: string; message?: string };
       assert.equal(
         started.message,
