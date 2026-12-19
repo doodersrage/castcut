@@ -697,8 +697,7 @@
     },
     "src/components/gallery/GalleryFiltersSavedViews.tsx": {
       "raw": 2,
-      "design-class": 2,
-      "retired": 1
+      "design-class": 2
     },
     "src/components/gallery/GalleryLineageBlock.tsx": {
       "retired": 1
