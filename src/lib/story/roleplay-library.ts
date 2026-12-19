@@ -460,6 +460,13 @@ export function upsertRoleplayLibrarySession(
   return normalized;
 }
 
+/** The Story session open now, as stored (read when an Undo runs; the page may be gone). */
+export function storedStorySessionId(): string | undefined {
+  return (
+    loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).activeSessionId?.trim() || undefined
+  );
+}
+
 export function persistRoleplayLibraryFromCache(
   cache: RoleplayToolCache
 ): { session: RoleplayLibrarySession; cache: RoleplayToolCache } | null {
