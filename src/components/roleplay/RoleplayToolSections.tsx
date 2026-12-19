@@ -316,7 +316,7 @@ export default function RoleplayToolSections({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const downloadAction = (
+  const downloadButton = (
     <Button
       variant="secondary"
       loading={session.exporting}
@@ -327,19 +327,40 @@ export default function RoleplayToolSections({
       Download story + stills + clips
     </Button>
   );
+  // What the download left out and why (the ZIP's left-out.txt says it too).
+  const downloadNote = session.downloadNote ? (
+    <p
+      role="status"
+      data-testid="story-download-note"
+      className="type-caption text-[var(--text-muted)]"
+    >
+      {session.downloadNote}
+    </p>
+  ) : null;
+  const downloadAction = downloadNote ? (
+    <div className="flex flex-col gap-1">
+      {downloadButton}
+      {downloadNote}
+    </div>
+  ) : (
+    downloadButton
+  );
   // Once the ending is picked: the two things left, under the picture (owner, 2026-12-12).
   // The same actions as Story options' Download and Start over; Start over asks first.
   const endLine =
     storyProgress.phase === 'complete' && story.length > 0 ? (
-      <StoryEndLine
-        busy={busy}
-        download={{
-          onClick: () => void session.downloadStory(),
-          loading: session.exporting,
-          disabled: (!bio && story.length === 0) || (busy && !session.exporting),
-        }}
-        onStartOver={startOver.ask}
-      />
+      <>
+        <StoryEndLine
+          busy={busy}
+          download={{
+            onClick: () => void session.downloadStory(),
+            loading: session.exporting,
+            disabled: (!bio && story.length === 0) || (busy && !session.exporting),
+          }}
+          onStartOver={startOver.ask}
+        />
+        {downloadNote}
+      </>
     ) : null;
   const posterAction = film.assemblingFilm ? null : (
     <Button

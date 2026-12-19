@@ -16,6 +16,7 @@ import {
   type RoleplayTone,
 } from '@/lib/story/roleplay';
 import { downloadRoleplayStoryBundle } from '@/lib/story/roleplay-export';
+import { runDownloadWithNotice } from '@/lib/app/download-notice';
 import type { FixAreaTarget } from '@/lib/edit/fix-area-client';
 import { buildStoryFixAreaTarget } from '@/lib/story/roleplay-fix-area';
 import type { RoleplayScene } from '@/lib/story/roleplay';
@@ -52,6 +53,8 @@ export function useRoleplaySessionActions({
   setError,
 }: UseRoleplaySessionActionsOptions) {
   const [exporting, setExporting] = useState(false);
+  /** What the last story download left out and why (null: nothing). */
+  const [downloadNote, setDownloadNote] = useState<string | null>(null);
 
   const selectStillTake = useCallback(
     (beat: RoleplayStoryBeat, index: number) => {
@@ -129,26 +132,28 @@ export function useRoleplaySessionActions({
     }
     setExporting(true);
     setError(null);
-    try {
-      const personaLabel =
-        personaId === CUSTOM_ROLEPLAY_PERSONA_ID
-          ? toolSettings.customPersona?.trim() || 'Custom'
-          : (getRoleplayArchetype(personaId)?.label ?? personaId);
-      const toneLabel = ROLEPLAY_TONES.find(entry => entry.id === tone)?.label ?? tone;
-      const contentLabel = ROLEPLAY_CONTENT.find(entry => entry.id === content)?.label ?? content;
-      await downloadRoleplayStoryBundle({
-        bio,
-        story: storyRef.current,
-        tone: toneLabel,
-        content: contentLabel,
-        personaLabel,
-        film: assembledFilmRef.current,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not download the story.');
-    } finally {
-      setExporting(false);
-    }
+    await runDownloadWithNotice(
+      async () => {
+        const personaLabel =
+          personaId === CUSTOM_ROLEPLAY_PERSONA_ID
+            ? toolSettings.customPersona?.trim() || 'Custom'
+            : (getRoleplayArchetype(personaId)?.label ?? personaId);
+        const toneLabel = ROLEPLAY_TONES.find(entry => entry.id === tone)?.label ?? tone;
+        const contentLabel = ROLEPLAY_CONTENT.find(entry => entry.id === content)?.label ?? content;
+        return downloadRoleplayStoryBundle({
+          bio,
+          story: storyRef.current,
+          tone: toneLabel,
+          content: contentLabel,
+          personaLabel,
+          film: assembledFilmRef.current,
+        });
+      },
+      setDownloadNote,
+      setError,
+      'Could not download the story.'
+    );
+    setExporting(false);
   }, [
     assembledFilmRef,
     bio,
@@ -199,6 +204,7 @@ export function useRoleplaySessionActions({
     selectClipTake,
     copyBeatPrompt,
     downloadStory,
+    downloadNote,
     clearBio,
     restartStory,
   };
