@@ -1376,6 +1376,31 @@ export function clearGalleryCharacterStamp(ids: string[]): number {
   return cleared;
 }
 
+/** Restore a Gallery entry's character/look stamp after undoing a Cast removal. */
+export function restoreGalleryCharacterStamp(
+  entryId: string,
+  characterId: string,
+  lookId?: string
+): boolean {
+  const id = entryId.trim();
+  const castId = characterId.trim();
+  if (!id || !castId) {
+    return false;
+  }
+  let changed = false;
+  const next = loadComfyGallery().map(entry => {
+    if (entry.id !== id) {
+      return entry;
+    }
+    changed = true;
+    return { ...entry, characterId: castId, ...(lookId ? { lookId } : {}) };
+  });
+  if (changed) {
+    saveComfyGallery(next);
+  }
+  return changed;
+}
+
 export function setComfyGalleryFavorites(ids: string[], favorite: boolean): void {
   if (ids.length === 0) {
     return;
