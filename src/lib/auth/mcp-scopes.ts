@@ -5,7 +5,7 @@ export const MCP_TOKEN_PREFIX = 'mcp_';
 
 export const MCP_READ_SCOPES = ['read:status', 'read:runs', 'read:gallery'] as const;
 
-export const MCP_WRITE_SCOPES = ['write:queue', 'write:runs', 'write:recheck'] as const;
+export const MCP_WRITE_SCOPES = ['write:runs'] as const;
 
 export const MCP_MEDIA_SCOPES = ['read:media'] as const;
 
@@ -40,27 +40,16 @@ export const MCP_SCOPE_DEFINITIONS: readonly McpScopeDefinition[] = [
     description: 'Search your Gallery metadata (ids, prompts, tags, ratings). No pictures.',
   },
   {
-    id: 'write:queue',
-    label: 'Queue a still (write)',
-    description:
-      'Queue a single still prompt to the server-configured ComfyUI. Requires explicit confirmation.',
-  },
-  {
     id: 'write:runs',
     label: 'Control runs (write)',
-    description: 'Start, pause, or cancel your own shot runs. Requires explicit confirmation.',
-  },
-  {
-    id: 'write:recheck',
-    label: 'Re-check pictures (write)',
     description:
-      'Run the server adult-appearance check on one of your Gallery entries. Requires explicit confirmation.',
+      'Start, pause, or cancel your own shot runs. Your MCP client asks you before each one.',
   },
   {
     id: 'read:media',
     label: 'Gallery pictures',
     description:
-      'Fetch thumbnails or images for your own Gallery entries that have no held or withheld adult-check mark.',
+      'Fetch thumbnails or images of your own Gallery entries whose picture check has passed.',
   },
 ];
 
@@ -109,19 +98,7 @@ export const MCP_ROUTE_ALLOWLIST: readonly McpRouteRule[] = [
   { method: 'GET', pattern: /^\/api\/mcp\/runs$/, scope: 'read:runs' },
   { method: 'GET', pattern: /^\/api\/mcp\/runs\/[^/]+$/, scope: 'read:runs' },
   { method: 'GET', pattern: /^\/api\/mcp\/gallery$/, scope: 'read:gallery', feature: 'gallery' },
-  {
-    method: 'POST',
-    pattern: /^\/api\/mcp\/queue\/still$/,
-    scope: 'write:queue',
-    feature: 'comfyui-api',
-  },
   { method: 'POST', pattern: /^\/api\/mcp\/runs\/[^/]+\/action$/, scope: 'write:runs' },
-  {
-    method: 'POST',
-    pattern: /^\/api\/mcp\/gallery\/recheck$/,
-    scope: 'write:recheck',
-    feature: 'gallery',
-  },
   {
     method: 'GET',
     pattern: /^\/api\/mcp\/gallery\/[^/]+\/media$/,
