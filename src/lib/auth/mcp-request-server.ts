@@ -83,3 +83,38 @@ export function mcpGetOnlyOptions(): NextResponse {
     },
   });
 }
+
+export function mcpPostOnlyOptions(): NextResponse {
+  return new NextResponse(null, {
+    status: 405,
+    headers: {
+      Allow: 'POST',
+      ...MCP_NO_STORE_HEADERS,
+    },
+  });
+}
+
+export async function parseConfirmedMcpPostBody<T extends Record<string, unknown>>(
+  request: Request
+): Promise<T | NextResponse> {
+  const contentType = request.headers.get('content-type')?.toLowerCase() ?? '';
+  if (contentType.split(';')[0]?.trim() !== 'application/json') {
+    return mcpJsonResponse({ error: 'Content-Type must be application/json.' }, { status: 415 });
+  }
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return mcpJsonResponse({ error: 'A JSON body is required.' }, { status: 400 });
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return mcpJsonResponse({ error: 'A JSON object body is required.' }, { status: 400 });
+  }
+  if ((body as { confirm?: unknown }).confirm !== true) {
+    return mcpJsonResponse(
+      { error: 'Explicit confirmation is required (set "confirm": true).' },
+      { status: 400 }
+    );
+  }
+  return body as T;
+}

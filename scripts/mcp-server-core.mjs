@@ -17,6 +17,13 @@ const READ_ONLY_ANNOTATIONS = {
   openWorldHint: false,
 };
 
+const WRITE_ACTION_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+};
+
 export const MCP_TOOLS = [
   {
     name: 'castcut_status',
@@ -126,6 +133,26 @@ export const MCP_TOOLS = [
     },
     annotations: READ_ONLY_ANNOTATIONS,
   },
+  {
+    name: 'castcut_run_action',
+    description:
+      'Start, pause, or cancel one of your own shot runs (requires write:runs and confirm: true; confirm is a guard against a mistaken call, not a person’s approval — that is the MCP client’s own tool approval).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        confirm: {
+          type: 'boolean',
+          const: true,
+          description: 'Must be true to confirm changing run state.',
+        },
+        id: { type: 'string', minLength: 1, description: 'Run id.' },
+        action: { type: 'string', enum: ['start', 'pause', 'cancel'], description: 'Run action.' },
+      },
+      required: ['confirm', 'id', 'action'],
+      additionalProperties: false,
+    },
+    annotations: WRITE_ACTION_ANNOTATIONS,
+  },
 ];
 
 /**
@@ -214,6 +241,28 @@ export function createMcpServer({ baseUrl, token, allowRemoteHttp = false, fetch
     return { ok: true, data: body };
   }
 
+  async function apiPost(path, payload) {
+    const response = await fetchImpl(`${normalizedUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      redirect: 'manual',
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const msg =
+        typeof body?.error === 'string' && body.error.trim()
+          ? body.error.trim()
+          : `Castcut API returned HTTP ${response.status}.`;
+      return { ok: false, error: redactToken(msg, token) };
+    }
+    return { ok: true, data: body };
+  }
+
   async function callTool(name, args = {}) {
     const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
     try {
@@ -262,6 +311,18 @@ export function createMcpServer({ baseUrl, token, allowRemoteHttp = false, fetch
             offset: input.offset,
           });
           const res = await apiGet(`/api/mcp/gallery${q}`);
+          return res.ok ? toolTextResult(res.data) : toolTextResult(res.error, true);
+        }
+        case 'castcut_run_action': {
+          if (input.confirm !== true) {
+            return toolTextResult('confirm: true is required to change a run.', true);
+          }
+          const id = typeof input.id === 'string' ? input.id.trim() : '';
+          if (!id) return toolTextResult('id is required.', true);
+          const res = await apiPost(`/api/mcp/runs/${encodeURIComponent(id)}/action`, {
+            confirm: true,
+            action: input.action,
+          });
           return res.ok ? toolTextResult(res.data) : toolTextResult(res.error, true);
         }
         default:

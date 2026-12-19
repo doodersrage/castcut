@@ -66,9 +66,10 @@ describe('scripts/mcp-server-core', () => {
 
     const listReply = await server.handleMessage({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
     assert.equal(listReply.result.tools.length, MCP_TOOLS.length);
-    for (const tool of listReply.result.tools) {
-      assert.equal(tool.annotations.readOnlyHint, true);
-    }
+    const readCount = listReply.result.tools.filter(t => t.annotations.readOnlyHint).length;
+    const writeCount = listReply.result.tools.filter(t => !t.annotations.readOnlyHint).length;
+    assert.equal(readCount, 6);
+    assert.equal(writeCount, 1);
 
     const statusReply = await server.handleMessage({
       jsonrpc: '2.0',
