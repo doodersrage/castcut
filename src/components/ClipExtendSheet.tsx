@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
 import { FieldError, SelectInput, TextArea, TextInput } from '@/components/ui/Field';
 import SideSheet from '@/components/ui/SideSheet';
 import {
@@ -12,7 +11,7 @@ import {
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { SPOKEN_LINE_TONES } from '@/lib/video/ltx25-renderer';
 import { loadSettingsCache } from '@/lib/settings/cache';
-import { Choice } from '@/components/ui/clickables';
+import { CardAction, Choice, MainButton, StepButton } from '@/components/ui/clickables';
 import { DAY_H3_PART_SECONDS } from '@/lib/day/clip-length';
 
 export type ClipExtendChoice = {
@@ -119,18 +118,10 @@ export default function ClipExtendSheet({
       testId={testId}
       footer={
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="primary"
-            disabled={writing}
-            onClick={start}
-            data-testid={`${testId}-start`}
-          >
+          <MainButton busy={writing} onClick={start} testId={`${testId}-start`}>
             {kept.length ? `Make it longer · ${kept.length} parts` : 'Make it longer'}
-          </Button>
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
+          </MainButton>
+          <StepButton onClick={onClose}>Cancel</StepButton>
         </div>
       }
     >
@@ -150,17 +141,16 @@ export default function ClipExtendSheet({
           </span>
         </label>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
+          <StepButton
             size="sm"
-            disabled={writing}
+            busy={writing}
             loading={writing}
             loadingLabel="Writing"
             onClick={() => void write()}
-            data-testid={`${testId}-write`}
+            testId={`${testId}-write`}
           >
             {beats.length ? 'Write them again' : 'Write the beats'}
-          </Button>
+          </StepButton>
           <span className="type-caption text-[var(--text-muted)]">
             {beats.length
               ? engine === 'wan'
@@ -285,10 +275,10 @@ export default function ClipExtendSheet({
                     />
                   ) : null}
                 </div>
-                <button
-                  type="button"
-                  className="ui-chip mt-1 shrink-0"
-                  aria-label={`Remove part ${index + 1}`}
+                <CardAction
+                  icon="✕"
+                  label={`Remove part ${index + 1}`}
+                  className="mt-1 shrink-0"
                   onClick={() => {
                     setBeats(list => list.filter((_, at) => at !== index));
                     setLines(list => list.filter((_, at) => at !== index));
@@ -296,16 +286,13 @@ export default function ClipExtendSheet({
                     setPartSeconds(list => list.filter((_, at) => at !== index));
                     setSpeakers(list => list.filter((_, at) => at !== index));
                   }}
-                >
-                  ✕
-                </button>
+                />
               </li>
             ))}
             {beats.length < CLIP_EXTEND_MAX_SEGMENTS ? (
               <li>
-                <button
-                  type="button"
-                  className="ui-chip"
+                <CardAction
+                  label="+ Add a part"
                   onClick={() => {
                     setBeats(list => [...list, '']);
                     setLines(list => [...list, '']);
@@ -313,10 +300,8 @@ export default function ClipExtendSheet({
                     setPartSeconds(list => [...list, 0]);
                     setSpeakers(list => [...list, 'lead']);
                   }}
-                  data-testid={`${testId}-add`}
-                >
-                  + Add a part
-                </button>
+                  testId={`${testId}-add`}
+                />
               </li>
             ) : null}
           </ol>
