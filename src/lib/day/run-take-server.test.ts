@@ -595,6 +595,10 @@ async function takeOnFirstShot(
     bodies?: unknown[];
     /** Each send as runDayTake hands it over (its options). */
     onSend?: (prompt: string, options: unknown) => void;
+    /** The take's own options (its draws). */
+    options?: Record<string, unknown>;
+    /** Steps over the server's own (tests: the page's record steps). */
+    steps?: Record<string, unknown>;
     /** The take's reference picture check, and the pictures it is asked of (C3). */
     referenceCheck?: import('../checks/reference-note').StillReferenceCheck;
     referenceInput?: (
@@ -690,6 +694,7 @@ async function takeOnFirstShot(
         images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
       }),
       ...(extra?.onSend ? { onSend: extra.onSend } : {}),
+      ...(extra?.steps ? { steps: extra.steps as never } : {}),
       ...(extra?.referenceCheck ? { referenceCheck: extra.referenceCheck } : {}),
       ...(extra?.referenceInput ? { referenceInput: extra.referenceInput } : {}),
       queue: async body => {
@@ -701,7 +706,7 @@ async function takeOnFirstShot(
           ...(queueNotes ? { queueNotes } : {}),
         } as never;
       },
-    });
+    }, extra?.options as never);
     return { result, runState, queued, sourceKey, firstId: first.id };
   } finally {
     globalThis.fetch = original;
@@ -720,6 +725,80 @@ const finishedCutout = (key: string) => ({
 
 /** The Cast's original picture saved as the plate, uncut. */
 const uncutPlate = { plateImageUrl: '/icon.svg', plateImageFilename: 'e2e-scene.png', plateCharacterId: CAST };
+
+describe('a server take keeps what the page records: outfit worn and pose takes (settings-parity C9)', () => {
+  const SEED = 0x2f6b1e35;
+  /** The page's own record steps for the same take: spies, with the page's pose-guide reducer. */
+  async function pageRecords(sceneTool?: (base: Record<string, unknown>) => Record<string, unknown>) {
+    const { createDeterministicRandom } = await import('../prompt/wildcard-expand');
+    const { recordPoseGuideOutcome } = await import('../pose/guide-status');
+    const outfitWorn: unknown[] = [];
+    const poseQueued: unknown[] = [];
+    const noop = () => undefined;
+    await takeOnFirstShot({}, finishedCutout, undefined, {
+      options: { drawRandom: createDeterministicRandom(SEED) },
+      ...(sceneTool ? { toolSettings: sceneTool } : {}),
+      steps: {
+        record: {
+          poseGuideOutcome: recordPoseGuideOutcome,
+          poseTakeQueued: (input: unknown) => void poseQueued.push(input),
+          castOutfitWorn: (castId: string, input: Record<string, unknown>) =>
+            void outfitWorn.push({ castId, ...input }),
+          syncIdentity: noop,
+          takeShadow: noop,
+          draftFields: noop,
+          playerSlotRender: noop,
+          partnerFaceSent: noop,
+        },
+      },
+    });
+    return { outfitWorn, poseQueued };
+  }
+  async function serverRecords(sceneTool?: (base: Record<string, unknown>) => Record<string, unknown>) {
+    const { createDeterministicRandom } = await import('../prompt/wildcard-expand');
+    const { result } = await takeOnFirstShot({}, finishedCutout, undefined, {
+      options: { drawRandom: createDeterministicRandom(SEED) },
+      ...(sceneTool ? { toolSettings: sceneTool } : {}),
+    });
+    assert.equal(result.error, null);
+    return result.report?.records;
+  }
+  /** Seeds are drawn per take (a page's gallery seed): left out of the comparison. */
+  const withoutSeed = (entries: unknown[] | undefined) =>
+    (entries ?? []).map(entry => {
+      const { seed: _seed, ...rest } = entry as Record<string, unknown>;
+      return rest;
+    });
+
+  it('(i) a clothed take: the outfit and pose take the page’s steps record, as plain data', async () => {
+    const page = await pageRecords();
+    const records = await serverRecords();
+    assert.equal(page.outfitWorn.length, 1, 'the page records the outfit worn');
+    const { castName, ...worn } = (records?.outfitWorn?.[0] ?? {}) as Record<string, unknown>;
+    assert.equal(castName, 'Scene Cast');
+    assert.deepEqual(worn, page.outfitWorn[0]);
+    assert.ok(page.poseQueued.length > 0, 'the page notes the pose take');
+    assert.deepEqual(withoutSeed(records?.poseQueued), withoutSeed(page.poseQueued));
+  });
+
+  it('(iii) the mood’s own clothes (Sport): no outfit recorded, as on the page', async () => {
+    const sport = (base: Record<string, unknown>) => ({
+      ...base,
+      dayMood: 'sport',
+      scenes: (base.scenes as Array<Record<string, unknown>>).map(entry => ({
+        ...entry,
+        dayMood: 'sport',
+      })),
+    });
+    const page = await pageRecords(sport);
+    const records = await serverRecords(sport);
+    assert.equal(page.outfitWorn.length, 0, 'the page records none');
+    assert.equal(records?.outfitWorn, undefined);
+    // Its pose take is still recorded, as the page notes it.
+    assert.ok(page.poseQueued.length > 0);
+    assert.deepEqual(withoutSeed(records?.poseQueued), withoutSeed(page.poseQueued));
+  });
+});
 
 describe('a run’s Shot saved before the plate’s cut-out finished (test film run 1)', () => {
   it('is queued on the page’s finished cut-out, not stopped as pending', async () => {

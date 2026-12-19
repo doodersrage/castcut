@@ -3566,6 +3566,23 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     }
   }
 
+  it('(iv) each take of the pair carries its own pose record; the second never replaces the first (settings-parity C9)', async () => {
+    const { sent } = await twoTakesRun(undefined, () => ({
+      adultGate: async () => pass,
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    const recordsOf = (id: string) =>
+      (
+        sent.find(take => take.promptId === id) as
+          | { poseQueued?: Array<{ takeId: string; replaces?: string | null }> }
+          | undefined
+      )?.poseQueued;
+    assert.deepEqual(recordsOf('job-1')?.map(entry => entry.takeId), ['job-1']);
+    assert.deepEqual(recordsOf('job-2')?.map(entry => entry.takeId), ['job-2']);
+    // As on the page: the pair's second take is the other half of a pick, not a redo.
+    assert.equal(recordsOf('job-2')?.[0]?.replaces ?? null, null);
+  });
+
   it('makes both takes, runs every check on both (the adult check too), keeps the better one; the other stays on the Shot', async () => {
     const gated: string[] = [];
     const checked: string[] = [];
