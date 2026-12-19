@@ -80,6 +80,39 @@ describe('the journal keeps the extend job’s stored shape (#240)', () => {
   });
 });
 
+describe('extendVoiceWouldBeKept (#529)', () => {
+  it('is true when only the partner speaks with a kept voice and the lead has none', async () => {
+    const { extendVoiceWouldBeKept } = await import('./extend-server');
+    assert.equal(
+      extendVoiceWouldBeKept({
+        spokenCount: 1,
+        firstSpeaks: false,
+        partnerSpeaks: true,
+        partnerVoiceClip: 'partner-voice.wav',
+      }),
+      true
+    );
+    assert.equal(
+      extendVoiceWouldBeKept({
+        spokenCount: 1,
+        firstSpeaks: false,
+        partnerSpeaks: false,
+        partnerVoiceClip: 'partner-voice.wav',
+      }),
+      false
+    );
+    assert.equal(
+      extendVoiceWouldBeKept({
+        spokenCount: 0,
+        firstSpeaks: false,
+        partnerSpeaks: true,
+        partnerVoiceClip: 'partner-voice.wav',
+      }),
+      false
+    );
+  });
+});
+
 describe('a Make it 30 s part that couldn’t be heard is never passed (#240 review)', () => {
   it('a talking part not heard: unheard with why, not "right"', async () => {
     const { partHeardWrong } = await import('./extend-server');
