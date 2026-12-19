@@ -644,6 +644,55 @@ async function refuseHeldFilmShots(shots: readonly FilmPlaylistShot[]): Promise<
   }
 }
 
+/** Tests: the in-page recorder's ask (assembleFilmBlob). */
+export async function refuseServerHeldFilmShots(shots: readonly FilmPlaylistShot[]): Promise<void> {
+  const [held, { durableGalleryOriginalUrl }, adult, waiting] = await Promise.all([
+    import('../gallery/page-export-held'),
+    import('../gallery/media-client'),
+    import('../gallery/adult-check'),
+    import('../adult/untraced-waiting'),
+  ]);
+  const asked = shots.map(shot => [
+    shot.url,
+    ...(shot.entryId?.trim() ? [durableGalleryOriginalUrl(shot.entryId.trim())] : []),
+  ]);
+  const answer = await held.askServerHeld(asked.flat(), { what: 'film' });
+  const reasons = asked.map(urls => held.heldReasonOf(answer, urls));
+  const stays = reasons.flatMap((reason, position) => (reason ? [position] : []));
+  if (stays.length === 0) return;
+  const blocked = stays.filter(
+    position =>
+      reasons[position] !== 'waiting' &&
+      reasons[position] !== 'unaskable' &&
+      reasons[position] !== 'unread'
+  );
+  if (blocked.length === 0 && stays.some(position => reasons[position] === 'unaskable')) {
+    // Made in the page or from outside the app: the server can't be asked, so not recorded.
+    const n = stays.filter(position => reasons[position] === 'unaskable').length;
+    throw new Error(
+      `This film can't leave the app: ${n === 1 ? '1 shot was' : `${n} shots were`} made in the page or ${n === 1 ? 'comes' : 'come'} from outside the app, so the picture check can't clear ${n === 1 ? 'it' : 'them'}.`
+    );
+  }
+  if (blocked.length === 0 && stays.some(position => reasons[position] === 'unread')) {
+    // The server couldn't read it just now: never recorded unchecked.
+    const n = stays.filter(position => reasons[position] === 'unread').length;
+    throw new Error(
+      `This film can't leave the app yet: ${n === 1 ? "1 shot couldn't" : `${n} shots couldn't`} be checked just now. Try again in a minute.`
+    );
+  }
+  if (stays.every(position => reasons[position] === 'waiting')) {
+    const said = waiting.untracedWaitingMessage(stays.length, 'film');
+    throw new Error(
+      answer.checkNotReady ? `${said} ${waiting.PICTURE_CHECK_NOT_READY_NOTE}` : said
+    );
+  }
+  throw new Error(
+    adult.adultHeldBlockedMessage(
+      blocked.map(position => shots[position]?.title?.trim() || `Shot ${position + 1}`)
+    )
+  );
+}
+
 export async function assembleFilmBlob(
   shots: FilmPlaylistShot[],
   options?: AssembleFilmOptions
@@ -665,6 +714,10 @@ export async function assembleFilmBlob(
   }
 
   options?.onProgress?.({ ratio: 0.02, label: 'Checking shots…' });
+  // Recorded here, the server never sees this film: it is asked about every shot first, and
+  // refuses as its own film route does — every held shot only waiting for its picture check: said
+  // as waiting; otherwise the held shots named. No answer: refused (page-export-held.ts).
+  await refuseServerHeldFilmShots(shots);
   const resolvedShots: Array<{ shot: FilmPlaylistShot; src: string; revoke?: () => void }> = [];
   try {
     for (const shot of shots) {

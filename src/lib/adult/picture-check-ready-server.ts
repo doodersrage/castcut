@@ -3,6 +3,8 @@
  * The last answer is kept, for the callers that can't wait for one.
  */
 
+import { PICTURE_CHECK_NOT_READY_NOTE } from './untraced-waiting';
+
 let notReady = false;
 let testAnswer: boolean | null = null;
 
@@ -31,7 +33,5 @@ export function pictureCheckNotReady(): boolean {
 
 /** `message`, with why nothing is being checked when the check can't run. */
 export function withPictureCheckState(message: string): string {
-  return message && notReady
-    ? `${message} The picture check can’t run yet: Heal & ready shows what it needs.`
-    : message;
+  return message && notReady ? `${message} ${PICTURE_CHECK_NOT_READY_NOTE}` : message;
 }

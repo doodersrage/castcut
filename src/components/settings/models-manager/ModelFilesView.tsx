@@ -3,7 +3,8 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ChipButton } from '@/components/ui/Field';
-import { SegmentedControl, StatCard } from '@/components/ui/ToolPageShell';
+import { StatCard } from '@/components/ui/ToolPageShell';
+import { Tabs } from '@/components/ui/clickables';
 import type { AssetRow } from '@/components/settings/comfy-model-assets/comfy-model-assets-types';
 import { getComfyModelDefinition } from '@/lib/comfy-models/client';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
@@ -357,7 +358,8 @@ export default function ModelFilesView({
           aria-label="Search model files"
           className="min-w-[12rem] flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-base)] px-3 py-1.5 text-sm"
         />
-        <SegmentedControl<GroupBy>
+        <Tabs<GroupBy>
+          size="sm"
           aria-label="Group files"
           value={groupBy}
           onChange={setGroupBy}
