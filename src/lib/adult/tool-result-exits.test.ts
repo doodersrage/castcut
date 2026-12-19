@@ -22,6 +22,7 @@ const ENV_KEYS = [
   'PROMPT_AUTH_ENABLED',
   'PROMPT_SESSION_SECRET',
   'COMFYUI_API_URL',
+  'DIFFUSERS_API_URL',
 ] as const;
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 const realFetch = globalThis.fetch;
@@ -97,8 +98,23 @@ let comfyFiles: Map<string, Buffer>;
 /** How the picture check answers (null: not yet), and the reads waiting for it. */
 let checkAnswer: ((bytes: Uint8Array) => boolean) | null = null;
 let waitingReads: Array<() => void> = [];
-const graphs = new Map<string, { prefix: string; nodes: string[] }>();
+const graphs = new Map<
+  string,
+  { prefix: string; nodes: string[]; temp?: boolean; n: number; key?: string }
+>();
 let jobs = 0;
+/** The id the stand-in ComfyUI gives the next job (null: the `prompt_id` sent, else `job-<n>`). */
+let nextPromptId: string | null = null;
+/** Each job's id: were its sources already recorded when its graph reached ComfyUI? */
+const sourcesAtSend = new Map<string, boolean>();
+/** The adult check answers (a flagged file is withheld rather than left pending). */
+let gateAnswers = false;
+/** Each upload's name: was a content hash still noted for it when its bytes reached ComfyUI? */
+const notedAtUpload = new Map<string, boolean>();
+/** GET /view requests, by file name. */
+const viewReads = new Map<string, number>();
+/** The stand-in Diffusers engine (on the same address): its jobs, by id. */
+const diffusersJobs = new Set<string>();
 
 before(async () => {
   m = {
@@ -154,15 +170,33 @@ async function comfy(input: string | URL | Request, init?: RequestInit): Promise
   if (url.host !== '127.0.0.1:8188') return none;
   const method = init?.method ?? 'GET';
   if (url.pathname === '/view') {
-    const bytes = comfyFiles.get(url.searchParams.get('filename') ?? '');
+    const asked = url.searchParams.get('filename') ?? '';
+    if (method === 'GET') viewReads.set(asked, (viewReads.get(asked) ?? 0) + 1);
+    const bytes = comfyFiles.get(asked);
     if (!bytes) return none;
     const type = url.searchParams.get('filename')?.endsWith('.mp4') ? 'video/mp4' : 'image/png';
     return method === 'HEAD'
       ? new Response(null, { headers: { 'content-length': String(bytes.length) } })
       : new Response(new Uint8Array(bytes), { headers: { 'content-type': type } });
   }
+  if (url.pathname === '/upload/mask') {
+    // ComfyUI saves the original's pixels with the mask as alpha, under the name sent.
+    const form = init?.body as FormData;
+    const file = form.get('image') as File;
+    const original = JSON.parse(String(form.get('original_ref') ?? '{}')) as { filename?: string };
+    const from = comfyFiles.get(original.filename ?? '');
+    if (!from) return none;
+    comfyFiles.set(file.name, withText(from, 'masked', file.name));
+    return Response.json({ name: file.name, subfolder: '', type: 'input' });
+  }
   if (url.pathname === '/upload/image') {
     const file = (init?.body as FormData).get('image') as File;
+    {
+      const { kvKeyExists } = await import('../sqlite/kv');
+      const { adultFileKey } = await import('../gallery/adult-check');
+      const key = adultFileKey({ filename: file.name, subfolder: '', type: 'input' });
+      notedAtUpload.set(file.name, kvKeyExists('global', `comfy-input-sha:${key}`));
+    }
     comfyFiles.set(file.name, Buffer.from(await file.arrayBuffer()));
     return Response.json({ name: file.name, subfolder: '', type: 'input' });
   }
@@ -175,26 +209,57 @@ async function comfy(input: string | URL | Request, init?: RequestInit): Promise
   }
   if (url.pathname === '/prompt') {
     jobs += 1;
-    const id = `job-${jobs}`;
+    const body = JSON.parse(String(init?.body ?? '{}')) as { prompt_id?: unknown };
+    // ComfyUI runs the job under the `prompt_id` sent, when one is.
+    const sent = typeof body.prompt_id === 'string' ? body.prompt_id : null;
+    const id = nextPromptId ?? sent ?? `job-${jobs}`;
+    nextPromptId = null;
+    if (sent) {
+      const { kvKeyExists } = await import('../sqlite/kv');
+      sourcesAtSend.set(id, kvKeyExists('global', `adult-job-sources:${sent}`));
+    }
     const prompt = JSON.parse(String(init?.body ?? '{}')).prompt as Record<
       string,
       { class_type?: string; inputs?: { filename_prefix?: string } }
     >;
-    const prefix =
-      Object.values(prompt).find(node => /^Save(Image|Video)$/.test(node.class_type ?? ''))
-        ?.inputs?.filename_prefix ?? 'Castcut';
-    graphs.set(id, { prefix, nodes: Object.keys(prompt) });
+    const saver = Object.values(prompt).find(node =>
+      /^(Save(Image|Video)|VHS_VideoCombine)$/.test(node.class_type ?? '')
+    );
+    // A graph that only previews: ComfyUI writes its picture to temp.
+    const preview = !saver && Object.values(prompt).some(node => node.class_type === 'PreviewImage');
+    const prefix = saver?.inputs?.filename_prefix ?? (preview ? 'castcut-gen-preview' : 'Castcut');
+    // VideoHelperSuite reports its file under `gifs`, not `images`.
+    const key = saver?.class_type === 'VHS_VideoCombine' ? 'gifs' : 'images';
+    graphs.set(id, { prefix, nodes: Object.keys(prompt), temp: preview, n: jobs, key });
     return Response.json({ prompt_id: id, number: jobs });
   }
+  // The stand-in Diffusers engine: it takes any graph, and its picture is `<job>.png`.
+  if (url.pathname === '/v1/workflow/classify') return Response.json({ supported: true, family: 'qwen' });
+  if (url.pathname === '/v1/workflow' && method === 'POST') {
+    jobs += 1;
+    const id = `${String(jobs).padStart(8, '0')}-1111-4222-8333-444444444444`;
+    diffusersJobs.add(id);
+    comfyFiles.set(`${id}.png`, withText(png, 'made', `diffusers-${jobs}`));
+    return Response.json({ prompt_id: id });
+  }
+  if (url.pathname === '/v1/view') {
+    const bytes = comfyFiles.get(url.searchParams.get('filename') ?? '');
+    return bytes
+      ? new Response(new Uint8Array(bytes), { headers: { 'content-type': 'image/png' } })
+      : none;
+  }
+  if (url.pathname === '/free') return Response.json({});
   if (url.pathname.startsWith('/history/')) {
-    const id = url.pathname.split('/').pop()!;
+    const id = decodeURIComponent(url.pathname.split('/').pop()!);
     const job = graphs.get(id);
     if (!job) return Response.json({});
     const video = /phantom/.test(job.prefix);
-    const filename = `${job.prefix}_${String(Number(id.slice(4))).padStart(5, '0')}_.${video ? 'mp4' : 'png'}`;
+    const filename = `${job.prefix}_${String(job.n).padStart(5, '0')}_.${video ? 'mp4' : 'png'}`;
     made += 1;
     if (!comfyFiles.has(filename)) comfyFiles.set(filename, withText(png, 'made', String(made)));
-    const saved = { images: [{ filename, subfolder: '', type: 'output' }] };
+    const saved = {
+      [job.key ?? 'images']: [{ filename, subfolder: '', type: job.temp ? 'temp' : 'output' }],
+    };
     return Response.json({
       [id]: {
         status: { completed: true, status_str: 'success', messages: [] },
@@ -229,6 +294,12 @@ beforeEach(() => {
     ['day-face.png', png],
   ]);
   graphs.clear();
+  diffusersJobs.clear();
+  nextPromptId = null;
+  sourcesAtSend.clear();
+  viewReads.clear();
+  notedAtUpload.clear();
+  gateAnswers = false;
   globalThis.fetch = comfy as typeof fetch;
   reset();
   // ComfyUI's files are new each test: names it had before are asked again.
@@ -249,7 +320,13 @@ beforeEach(() => {
         if (checkAnswer) answer();
         else waitingReads.push(answer);
       }),
-    ask: async () => ({ reply: 'FAIL', ok: false }) as never,
+    // Unanswered (a flagged file stays pending), unless a test lets the adult check answer: then it
+    // gives a reply that doesn't pass (withheld).
+    ask: async () =>
+      (gateAnswers
+        ? // A plain "no" (an empty reply is "couldn't check": pending, adult-appearance-gate.ts).
+          { available: true, reply: { answer: 'no', confidence: 90, people: 1, youngestAge: 15 } }
+        : { reply: 'FAIL', ok: false }) as never,
     askClip: async () => null,
     passes: () => false,
     log: () => undefined,
@@ -506,7 +583,10 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
         name => !before.has(name) && /^fix-area-(still|fill)-/.test(name)
       );
       assert.equal(staged.length, 2, staged.join(', '));
-      for (const name of staged) await followsSource(view(name, 'input'), who, STILL);
+      // Staged through the upload path, so they are own uploads: checked themselves too.
+      for (const name of staged) {
+        await followsSource(view(name, 'input'), who, STILL, { selfChecked: true });
+      }
     });
 
     it(`${mode}: Fix the face: the candidate follows the face picture it was fixed with too`, async () => {
@@ -1020,3 +1100,896 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
     }
   });
 }
+
+/** Upload a picture as the page does, named as the user's file was (no source named). */
+async function uploadOwn(who: Who, name: string, bytes: Buffer) {
+  return uploadPageMade(who, name, bytes);
+}
+
+/** Paint a mask over an input picture, as the page's mask editor does (kind=mask, originalRef). */
+async function uploadMask(who: Who, original: string) {
+  const { POST } = await import('../../app/api/comfyui/upload/route');
+  const mask = Buffer.from((await maskDataUrl()).split(',')[1]!, 'base64');
+  const form = new FormData();
+  form.append('image', new File([new Uint8Array(mask)], 'clipspace-mask.png', { type: 'image/png' }));
+  form.append('comfyUrl', COMFY);
+  form.append('kind', 'mask');
+  form.append('originalRef', JSON.stringify({ filename: original, subfolder: '', type: 'input' }));
+  const answer = await runAs(who, () =>
+    POST(
+      new Request('http://castcut.test/api/comfyui/upload', {
+        method: 'POST',
+        body: form,
+        ...(who.cookie ? { headers: { cookie: who.cookie } } : {}),
+      })
+    )
+  );
+  return { status: answer.status, body: (await answer.json()) as { name?: string; error?: string } };
+}
+
+/**
+ * Every way out, review links too: a kept film whose cut holds this shot, asked as
+ * api/review/[token] asks (the picture-check wait, then the held list).
+ */
+async function allExits(url: string, who: Who) {
+  const out = await exits(url, who);
+  const film = { id: 'film-with-upload', cutRecipe: { shots: [{ url }] } };
+  const review =
+    (await m.egress.untracedFilmShareRefusal(
+      who.userId,
+      film.id,
+      'review link',
+      () => film as never
+    )) ??
+    m.heldServer.adultHeldFilmRefusal(who.userId, film.id, 'review link', {
+      readEntries: () => [film as never],
+    });
+  return { ...out, review: review !== null };
+}
+const EVERY_STAY = { ...ALL_STAY, review: true };
+const EVERY_GO = { ...ALL_GO, review: false };
+
+/** The owner still has it in the app: the view route, a server read, a job's graph. */
+async function usableInApp(url: string, who: Who) {
+  const { GET } = await import('../../app/api/comfyui/view/route');
+  const viewed = await GET(
+    new Request(`http://castcut.test${url}`, {
+      ...(who.cookie ? { headers: { cookie: who.cookie } } : {}),
+    })
+  );
+  assert.equal(viewed.status, 200, `owner's view: ${await viewed.clone().text()}`);
+  const read = await m.shots.fetchFilmShotBytes({ url, userId: who.userId });
+  assert.ok(read.buffer.byteLength > 0, 'server read in the app');
+  assert.equal(
+    await m.access.comfyFileReadableBy(reader(who), fileOf(url), { comfyUrl: COMFY }),
+    true,
+    'a job may load it by name'
+  );
+}
+
+for (const mode of ['sign-in off', 'sign-in on'] as const) {
+  describe(`Own uploads get the picture check before they leave (${mode})`, () => {
+    it(`${mode}: an uploaded copy of a waiting picture waits at every way out, review links too`, async () => {
+      const who = as(mode);
+      holdSource(who, STILL, 'pending');
+      // An upload with new bytes and no source named.
+      const name = await uploadOwn(who, 'my-holiday.png', withText(png, 'copy', 'again'));
+      const url = view(name, 'input');
+      assert.deepEqual(await allExits(url, who), EVERY_STAY, 'waiting for its check');
+      const film = await m.egress.refuseUntracedWaitingShots([{ url }], { userId: who.userId });
+      const said = ((await film!.json()) as { error?: string }).error ?? '';
+      assert.match(said, /1 uploaded picture is waiting for the picture check/);
+      const backup = await m.backup.mediaBackupLeavesOut({
+        owner: m.backup.mediaBackupOwner(who.userId),
+        comfyUrl: COMFY,
+        comfyFiles: [fileOf(url) as never],
+        heldIndex: m.heldServer.adultHeldIndexFor(who.userId),
+        reader: reader(who),
+        fetchImpl: comfy as never,
+      });
+      assert.equal(backup.uploaded, 1, 'the backup says it is an uploaded picture');
+    });
+
+    it(`${mode}: a flagged upload is held at every way out`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'flagged.png', withText(png, 'flagged', 'upload'));
+      const url = view(name, 'input');
+      await exits(url, who);
+      await pictureCheckReads(carries('flagged'));
+      assert.deepEqual(await allExits(url, who), EVERY_STAY, 'withheld');
+      assert.deepEqual(await allExits(url, who), EVERY_STAY, 'withheld, asked again');
+    });
+
+    it(`${mode}: a clean upload goes once its check has passed it`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'clean.png', withText(png, 'clean', 'upload'));
+      const url = view(name, 'input');
+      assert.deepEqual(await allExits(url, who), EVERY_STAY, 'not checked yet');
+      await pictureCheckReads(() => false);
+      assert.deepEqual(await allExits(url, who), EVERY_GO, 'passed');
+    });
+
+    it(`${mode}: when the check can't run, the upload is held (waiting, with why)`, async () => {
+      const who = as(mode);
+      // No classifier and no vision model: the read is 'unknown', the gate unavailable.
+      m.untraced.setUntracedCheckDepsForTests({
+        classify: async () => ({ flag: 'unknown', why: 'no model' }) as never,
+        ask: async () => ({ available: false, why: 'no vision model' }) as never,
+        askClip: async () => null,
+        passes: () => false,
+        log: () => undefined,
+      });
+      const before = m.held.adultPendingCountForUser(who.userId);
+      const name = await uploadOwn(who, 'unchecked.png', withText(png, 'unchecked', 'upload'));
+      const url = view(name, 'input');
+      await exits(url, who);
+      await m.untraced.untracedChecksIdle();
+      assert.deepEqual(await allExits(url, who), EVERY_STAY, 'held while the check cannot run');
+      // Held in the shared list as an untraced file is: pending, for the picture check only.
+      const index = m.heldServer.adultHeldIndexFor(who.userId);
+      assert.equal(index.held({ url }), true);
+      const { heldForPictureCheckOnly } = await import('./untraced-waiting');
+      assert.equal(heldForPictureCheckOnly(index, { url }), true);
+      // Counted where Heal & ready says what waits (the shared list: the administrator's too —
+      // with sign-in on, the one account is the install's administrator).
+      m.held.resetAdultHeldRegisterCache();
+      assert.equal(m.held.adultPendingCountForUser(who.userId), before + 1);
+      assert.equal(m.held.adultPendingCountForUser(m.access.installAdministratorId()), before + 1);
+    });
+
+    it(`${mode}: an upload recorded before this release, never checked, waits when it next leaves`, async () => {
+      const who = as(mode);
+      // As an older release left it: the file, and its owner row (origin 'upload'), nothing else.
+      const name = 'old-upload-0123456789abcdef.png';
+      comfyFiles.set(name, withText(png, 'old', 'upload'));
+      m.owners.recordComfyFileOwner(
+        { filename: name, subfolder: '', type: 'input' },
+        who.userId ?? '',
+        'upload'
+      );
+      assert.deepEqual(await allExits(view(name, 'input'), who), EVERY_STAY, 'waits');
+      await pictureCheckReads(() => false);
+      assert.deepEqual(await allExits(view(name, 'input'), who), EVERY_GO, 'passed');
+    });
+
+    it(`${mode}: an input named by saved data when the owner tables began ('before') waits too`, async () => {
+      const who = as(mode);
+      const name = 'outfit-back-view-0123456789abcdef.png';
+      comfyFiles.set(name, withText(png, 'before', 'upload'));
+      m.owners.recordComfyFileOwner(
+        { filename: name, subfolder: '', type: 'input' },
+        who.userId ?? '',
+        'before'
+      );
+      assert.deepEqual(await allExits(view(name, 'input'), who), EVERY_STAY, 'waits');
+      await pictureCheckReads(() => false);
+      assert.deepEqual(await allExits(view(name, 'input'), who), EVERY_GO, 'passed');
+    });
+
+    it(`${mode}: a mask copy made before this release (kind=mask, originalRef), never checked, waits at every way out`, async () => {
+      const who = as(mode);
+      // The original: an own upload its check passed.
+      const original = await uploadOwn(who, 'portrait.png', withText(png, 'portrait', '1'));
+      await exits(view(original, 'input'), who);
+      await pictureCheckReads(() => false);
+      // What the mask path left before this release: ComfyUI's copy and an 'upload' owner row,
+      // no link and no check.
+      const name = 'clipspace-mask-fedcba9876543210.png';
+      comfyFiles.set(name, withText(png, 'masked', 'before'));
+      m.owners.recordComfyFileOwner(
+        { filename: name, subfolder: '', type: 'input' },
+        who.userId ?? '',
+        'upload'
+      );
+      checkAnswer = null;
+      assert.deepEqual(await allExits(view(name, 'input'), who), EVERY_STAY, 'waits');
+    });
+
+    it(`${mode}: a mask copy made now through the upload route waits for its own check`, async () => {
+      const who = as(mode);
+      const original = await uploadOwn(who, 'portrait2.png', withText(png, 'portrait', '2'));
+      await exits(view(original, 'input'), who);
+      await pictureCheckReads(() => false);
+      checkAnswer = null;
+      const masked = await uploadMask(who, original);
+      assert.equal(masked.status, 200, JSON.stringify(masked.body));
+      const url = view(masked.body.name!, 'input');
+      assert.deepEqual(await allExits(url, who), EVERY_STAY, 'mask copy waits');
+      await pictureCheckReads(() => false);
+      assert.deepEqual(await allExits(url, who), EVERY_GO, 'mask copy passed');
+    });
+
+    it(`${mode}: an upload waiting for its check stays usable by its owner in the app`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'in-use.png', withText(png, 'in-use', 'upload'));
+      const url = view(name, 'input');
+      assert.deepEqual(await allExits(url, who), EVERY_STAY, 'waits at every way out');
+      await usableInApp(url, who);
+      // Painted over in the mask editor while it waits: allowed, and the copy follows it.
+      const masked = await uploadMask(who, name);
+      assert.equal(masked.status, 200, JSON.stringify(masked.body));
+      const copy = view(masked.body.name!, 'input');
+      assert.deepEqual(await allExits(copy, who), EVERY_STAY, 'the mask copy waits too');
+      await usableInApp(copy, who);
+    });
+
+    it(`${mode}: a mask copy follows its original: the original flagged, the copy passed, the copy stays`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'to-mask.png', withText(png, 'to-mask', 'original'));
+      const masked = await uploadMask(who, name);
+      assert.equal(masked.status, 200, JSON.stringify(masked.body));
+      const copy = view(masked.body.name!, 'input');
+      await exits(view(name, 'input'), who);
+      await exits(copy, who);
+      // The copy carries the original's marker too: only bytes without the mask's are flagged.
+      await pictureCheckReads(bytes => carries('to-mask')(bytes) && !carries('masked')(bytes));
+      assert.deepEqual(await allExits(view(name, 'input'), who), EVERY_STAY, 'original withheld');
+      assert.deepEqual(await allExits(copy, who), EVERY_STAY, 'the copy follows it');
+    });
+
+    it(`${mode}: no mask over an upload whose named source waits: only its own check is let through`, async () => {
+      const who = as(mode);
+      const name = await uploadPageMade(who, 'follows.png', withText(png, 'follows', '1'), view(STILL));
+      holdSource(who, STILL, 'pending');
+      const masked = await uploadMask(who, name);
+      assert.equal(masked.status, 409, JSON.stringify(masked.body));
+    });
+
+    it(`${mode}: an upload naming a withheld source stays held after its own check passes`, async () => {
+      const who = as(mode);
+      const name = await uploadPageMade(who, 'named.png', withText(png, 'named', '1'), view(STILL));
+      holdSource(who, STILL, 'withheld');
+      await exits(view(name, 'input'), who);
+      await pictureCheckReads(() => false);
+      assert.deepEqual(await allExits(view(name, 'input'), who), EVERY_STAY, 'source withheld');
+      holdSource(who, STILL, null);
+      assert.deepEqual(await allExits(view(name, 'input'), who), EVERY_GO, 'source let go');
+    });
+  });
+}
+
+/**
+ * A plain generation graph: these loader nodes, a chain and a SaveImage fed by node `feed` (a node
+ * nothing reads is pruned before the graph is sent).
+ */
+function generationGraph(
+  loaders: Record<string, { class_type: string; inputs: Record<string, unknown> }>,
+  feed = '5'
+) {
+  return JSON.stringify({
+    '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: 'model.safetensors' } },
+    '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{PROMPT}}', clip: ['1', 1] } },
+    ...loaders,
+    '9': { class_type: 'SaveImage', inputs: { images: [feed, 0], filename_prefix: 'castcut-gen' } },
+  });
+}
+
+/**
+ * Queue a graph as its user's work (the ComfyUI client every queue route uses), then ask its
+ * status as the page does, so its output is recorded: the output's address.
+ */
+async function generate(who: Who, workflowJson: string, inputImage?: string): Promise<string> {
+  const { queuePromptToComfyUi } = await import('../comfyui/client');
+  // No node preflight (the stand-in ComfyUI lists no nodes): the graph as the queue sends it.
+  const queued = await runAs(who, () =>
+    queuePromptToComfyUi(
+      {
+        prompt: 'A woman at a table.',
+        model: 'qwen-image-edit-2511',
+        ...(inputImage ? { params: { inputImageFilename: inputImage } } : {}),
+      },
+      { apiUrl: COMFY, workflowJson },
+      { preflight: false }
+    )
+  );
+  assert.equal(queued.ok, true, queued.error);
+  if (queued.engineId === 'comfyui' && !/LoadAudio/.test(workflowJson)) {
+    assert.equal(
+      sourcesAtSend.get(queued.promptId!),
+      true,
+      'what the job is made from was recorded before its graph was sent'
+    );
+  }
+  const { getComfyUiPromptStatus } = await import('../comfyui/status');
+  const status = await runAs(who, () => getComfyUiPromptStatus(queued.promptId!, { apiUrl: COMFY }));
+  assert.equal(status.status, 'completed');
+  const image = status.images?.[0];
+  assert.ok(image?.filename, 'the job made a picture');
+  assert.match(image.filename, /^castcut-gen(-preview)?_\d+_\.png$/);
+  return view(image.filename, image.type || 'output');
+}
+
+/** Queue a plain LoadImage generation of `inputImage` (the caller's user is current). */
+async function queueGeneration(inputImage: string) {
+  const { queuePromptToComfyUi } = await import('../comfyui/client');
+  return queuePromptToComfyUi(
+    {
+      prompt: 'A woman at a table.',
+      model: 'qwen-image-edit-2511',
+      params: { inputImageFilename: inputImage },
+    },
+    {
+      apiUrl: COMFY,
+      workflowJson: generationGraph({
+        '5': { class_type: 'LoadImage', inputs: { image: '{{INPUT_IMAGE}}' } },
+      }),
+    },
+    { preflight: false }
+  );
+}
+
+/** The ComfyUI file name of an output address, as a LoadImage names it ("x.png [output]"). */
+const loadName = (url: string) => `${fileOf(url).filename} [${fileOf(url).type}]`;
+
+for (const mode of ['sign-in off', 'sign-in on'] as const) {
+  describe(`A generation job's output follows the files its graph loads (${mode})`, () => {
+    it(`${mode}: an own upload never checked, loaded by a plain LoadImage graph: the output waits at every way out, and stays while the upload is withheld`, async () => {
+      const who = as(mode);
+      // Uploaded and used at once: never asked about before the job runs.
+      const name = await uploadOwn(who, 'gen-source.png', withText(png, 'gen-source', '1'));
+      // The picture as the page names it for the job (the graph's {{INPUT_IMAGE}}).
+      const made = await generate(
+        who,
+        generationGraph({ '5': { class_type: 'LoadImage', inputs: { image: '{{INPUT_IMAGE}}' } } }),
+        name
+      );
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'the upload waits for its check');
+      // The upload is flagged; the output's own bytes would pass.
+      await pictureCheckReads(carries('gen-source'));
+      assert.deepEqual(await allExits(view(name, 'input'), who), EVERY_STAY, 'upload withheld');
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'the output follows it');
+    });
+
+    it(`${mode}: an own upload that passes its check lets the output go`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'gen-clean.png', withText(png, 'gen-clean', '1'));
+      const made = await generate(
+        who,
+        generationGraph({ '5': { class_type: 'LoadImage', inputs: { image: '{{INPUT_IMAGE}}' } } }),
+        name
+      );
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'the upload waits for its check');
+      await pictureCheckReads(() => false);
+      assert.deepEqual(await allExits(made, who), EVERY_GO, 'upload passed');
+    });
+
+    it(`${mode}: a LoadImageFromUrl graph's output gets its own picture check`, async () => {
+      const who = as(mode);
+      const graph = generationGraph({
+        '5': { class_type: 'LoadImageFromUrl', inputs: { url: 'https://example.invalid/a.png' } },
+      });
+      const passed = await generate(who, graph);
+      assert.deepEqual(await allExits(passed, who), EVERY_STAY, 'waits for its own check');
+      await pictureCheckReads(() => false);
+      assert.deepEqual(await allExits(passed, who), EVERY_GO, 'its own check passed');
+      // Another job: its own bytes flagged.
+      checkAnswer = null;
+      const flagged = await generate(who, graph);
+      await allExits(flagged, who);
+      await pictureCheckReads(carries('made'));
+      assert.deepEqual(await allExits(flagged, who), EVERY_STAY, 'its own check flagged it');
+    });
+
+    it(`${mode}: an unknown loader given a file name: the output gets its own picture check`, async () => {
+      const who = as(mode);
+      const made = await generate(
+        who,
+        generationGraph({
+          '5': { class_type: 'SomePackLoadPicture', inputs: { path: 'elsewhere/picture.png' } },
+        })
+      );
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'waits for its own check');
+    });
+
+    it(`${mode}: a LoadAudio-only input adds no link: the output goes as before`, async () => {
+      const who = as(mode);
+      comfyFiles.set('voice.wav', Buffer.from('RIFF....WAVE'));
+      m.owners.recordComfyFileOwner(
+        { filename: 'voice.wav', subfolder: '', type: 'input' },
+        who.userId ?? '',
+        'upload'
+      );
+      const made = await generate(
+        who,
+        generationGraph(
+          {
+            '5': { class_type: 'LoadAudio', inputs: { audio: 'voice.wav' } },
+            '6': { class_type: 'SomeSoundToPicture', inputs: { audio: ['5', 0] } },
+          },
+          '6'
+        )
+      );
+      assert.equal(m.held.adultFileLinkedInAny([who.userId], fileOf(made)), false, 'no link');
+      assert.deepEqual(await allExits(made, who), EVERY_GO, 'goes');
+    });
+
+    it(`${mode}: a LoadImageFromUrl graph that only previews: its temp picture gets its own check too`, async () => {
+      const who = as(mode);
+      const made = await generate(
+        who,
+        JSON.stringify({
+          '5': { class_type: 'LoadImageFromUrl', inputs: { url: 'https://example.invalid/b.png' } },
+          '9': { class_type: 'PreviewImage', inputs: { images: ['5', 0] } },
+        })
+      );
+      assert.equal(fileOf(made).type, 'temp');
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'waits for its own check');
+    });
+
+    it(`${mode}: two jobs on: an output loaded by a second job passes the upload's hold on`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'gen-hop.png', withText(png, 'gen-hop', '1'));
+      const graph = generationGraph({
+        '5': { class_type: 'LoadImage', inputs: { image: '{{INPUT_IMAGE}}' } },
+      });
+      const first = await generate(who, graph, name);
+      const second = await generate(who, graph, loadName(first));
+      assert.deepEqual(await allExits(second, who), EVERY_STAY, 'the upload waits');
+      await pictureCheckReads(carries('gen-hop'));
+      assert.deepEqual(await allExits(first, who), EVERY_STAY, 'first output: upload withheld');
+      assert.deepEqual(await allExits(second, who), EVERY_STAY, 'second output: upload withheld');
+    });
+
+    it(`${mode}: the output kept in the Gallery stays with the upload's hold`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'gen-kept.png', withText(png, 'gen-kept', '1'));
+      const made = await generate(
+        who,
+        generationGraph({ '5': { class_type: 'LoadImage', inputs: { image: '{{INPUT_IMAGE}}' } } }),
+        name
+      );
+      const file = fileOf(made);
+      m.owners.ensureComfyOwnerBackfill();
+      const { upsertGalleryEntries } = await import('../sqlite/gallery');
+      upsertGalleryEntries(who.userId ?? '', [
+        {
+          id: 'gen-take',
+          promptId: 'gen-take-job',
+          prompt: 'a woman at a table',
+          status: 'completed',
+          queuedAt: 1,
+          comfyUrl: COMFY,
+          images: [file],
+        } as never,
+      ]);
+      const kept = await m.persist.POST(
+        new Request('http://castcut.test/api/gallery/media/persist', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(who.cookie ? { cookie: who.cookie } : {}),
+          },
+          body: JSON.stringify({ galleryEntryId: 'gen-take', ...file, comfyUrl: COMFY }),
+        })
+      );
+      assert.equal(kept.status, 200, await kept.clone().text());
+      const copy = '/api/gallery/media/gen-take?variant=original';
+      assert.deepEqual(await exits(copy, who, false), ALL_STAY, 'the upload waits');
+      await pictureCheckReads(carries('gen-kept'));
+      assert.deepEqual(await exits(copy, who, false), ALL_STAY, 'upload withheld');
+    });
+
+    it(`${mode}: what the job is made from can't be recorded: nothing is sent`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'gen-unkept.png', withText(png, 'gen-unkept', '1'));
+      const { setJobSourcesRecorderForTests } = await import('../comfyui/graph-job-sources-server');
+      setJobSourcesRecorderForTests(() => {
+        throw new Error('the record store is unavailable');
+      });
+      const before = jobs;
+      try {
+        const queued = await runAs(who, () => queueGeneration(name));
+        assert.equal(queued.ok, false);
+        assert.match(queued.error ?? '', /not sent: .*could not be recorded/);
+      } finally {
+        setJobSourcesRecorderForTests(null);
+      }
+      assert.equal(jobs, before, 'no graph reached ComfyUI');
+      assert.equal(graphs.size, 0);
+    });
+
+    it(`${mode}: ComfyUI runs the job under another id than the one sent (before v0.3.45): its sources are kept again under that id and it goes on`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'gen-other-id.png', withText(png, 'gen-other-id', '1'));
+      // A ComfyUI that ignores the `prompt_id` sent.
+      nextPromptId = 'job-77';
+      const queued = await runAs(who, () => queueGeneration(name));
+      assert.equal(queued.ok, true, queued.error);
+      assert.equal(queued.promptId, 'job-77');
+      assert.deepEqual(m.owners.comfyJobOwners('job-77'), [who.userId ?? ''], 'the owner’s job');
+      const { getComfyUiPromptStatus } = await import('../comfyui/status');
+      const status = await runAs(who, () => getComfyUiPromptStatus('job-77', { apiUrl: COMFY }));
+      const image = status.images?.[0];
+      assert.ok(image?.filename);
+      const made = view(image.filename, image.type || 'output');
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'the upload waits for its check');
+      // The upload is flagged; the output's own bytes would pass: it follows the upload.
+      await pictureCheckReads(carries('gen-other-id'));
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'linked: the output follows the upload');
+    });
+
+    it(`${mode}: ComfyUI runs the job under another id, and its sources can't be kept under it: the output is no one's and waits`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'gen-other-unkept.png', withText(png, 'gen-other-unkept', '1'));
+      nextPromptId = 'job-78';
+      const { recordAdultJobSources } = await import('../sqlite/adult-held');
+      const { setJobSourcesRecorderForTests } = await import('../comfyui/graph-job-sources-server');
+      // Kept under the app's own id before the send; not under the id ComfyUI answers with.
+      setJobSourcesRecorderForTests((id, ...rest) => {
+        if (id === 'job-78') throw new Error('the record store is unavailable');
+        return recordAdultJobSources(id, ...rest);
+      });
+      let queued;
+      try {
+        queued = await runAs(who, () => queueGeneration(name));
+      } finally {
+        setJobSourcesRecorderForTests(null);
+      }
+      assert.equal(queued.ok, false);
+      assert.match(queued.error ?? '', /not the id it was sent with/);
+      assert.deepEqual(m.owners.comfyJobOwners('job-78'), [], 'not recorded as the owner’s');
+      const { getComfyUiPromptStatus } = await import('../comfyui/status');
+      const status = await runAs(who, () => getComfyUiPromptStatus('job-78', { apiUrl: COMFY }));
+      const image = status.images?.[0];
+      assert.ok(image?.filename);
+      const made = view(image.filename, image.type || 'output');
+      await pictureCheckReads(() => false);
+      checkAnswer = null;
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'untraced: waits for its own check');
+    });
+
+    for (const verdict of ['passed', 'withheld'] as const) {
+      it(`${mode}: an upload whose check already ${verdict}: a second job doesn't download it again`, async () => {
+        const who = as(mode);
+        const name = await uploadOwn(who, `gen-again-${verdict}.png`, withText(png, `gen-again-${verdict}`, '1'));
+        const graph = generationGraph({
+          '5': { class_type: 'LoadImage', inputs: { image: '{{INPUT_IMAGE}}' } },
+        });
+        gateAnswers = verdict === 'withheld';
+        const first = await generate(who, graph, name);
+        await allExits(first, who);
+        await pictureCheckReads(verdict === 'withheld' ? carries(`gen-again-${verdict}`) : () => false);
+        const { readComfyInputVerdict } = await import('../sqlite/comfy-file-owners');
+        const { adultFileKey } = await import('../gallery/adult-check');
+        const key = adultFileKey({ filename: name, subfolder: '', type: 'input' })!;
+        assert.equal(
+          readComfyInputVerdict(key, key)?.state,
+          verdict === 'passed' ? 'clear' : 'withheld',
+          'its check gave its verdict'
+        );
+        const readsBefore = viewReads.get(name) ?? 0;
+        assert.ok(readsBefore > 0, 'the first job read it, so its check started');
+        const second = await generate(who, graph, name);
+        assert.equal(viewReads.get(name) ?? 0, readsBefore, 'not downloaded again at queue time');
+        assert.deepEqual(
+          await allExits(second, who),
+          verdict === 'passed' ? EVERY_GO : EVERY_STAY,
+          verdict === 'passed' ? 'it passed: the output goes' : 'it is withheld: the output follows it'
+        );
+      });
+    }
+
+    it(`${mode}: an upload that passed, then written over by the app with other bytes: the next job reads it again`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'gen-swap.png', withText(png, 'gen-swap', 'clean'));
+      const graph = generationGraph({
+        '5': { class_type: 'LoadImage', inputs: { image: '{{INPUT_IMAGE}}' } },
+      });
+      const first = await generate(who, graph, name);
+      await allExits(first, who);
+      await pictureCheckReads(() => false);
+      // The same name sent again as it is (keepName), with other bytes.
+      const { POST } = await import('../../app/api/comfyui/upload/route');
+      const form = new FormData();
+      const other = withText(png, 'gen-swap', 'flagged');
+      form.append('image', new File([new Uint8Array(other)], name, { type: 'image/png' }));
+      form.append('comfyUrl', COMFY);
+      form.append('keepName', 'true');
+      const answer = await runAs(who, () =>
+        POST(
+          new Request('http://castcut.test/api/comfyui/upload', {
+            method: 'POST',
+            body: form,
+            ...(who.cookie ? { headers: { cookie: who.cookie } } : {}),
+          })
+        )
+      );
+      assert.equal(answer.status, 200, await answer.clone().text());
+      assert.equal(((await answer.json()) as { name?: string }).name, name);
+      assert.equal(notedAtUpload.get(name), false, 'its old hash was dropped before the new bytes went');
+      checkAnswer = null;
+      const readsBefore = viewReads.get(name) ?? 0;
+      const second = await generate(who, graph, name);
+      assert.ok((viewReads.get(name) ?? 0) > readsBefore, 'its new bytes are read, so their check starts');
+      assert.deepEqual(await allExits(second, who), EVERY_STAY, 'the new bytes wait for their check');
+    });
+
+    it(`${mode}: a Diffusers job: its picture follows the upload from the first ask`, async () => {
+      const who = as(mode);
+      process.env.DIFFUSERS_API_URL = COMFY;
+      const name = await uploadOwn(who, 'gen-diff.png', withText(png, 'gen-diff', '1'));
+      const { queuePromptToComfyUi } = await import('../comfyui/client');
+      const queued = await runAs(who, () =>
+        queuePromptToComfyUi(
+          {
+            prompt: 'A woman at a table.',
+            model: 'qwen-image-edit-2511',
+            params: { inputImageFilename: name },
+          },
+          {
+            apiUrl: COMFY,
+            workflowJson: generationGraph({
+              '5': { class_type: 'LoadImage', inputs: { image: '{{INPUT_IMAGE}}' } },
+            }),
+          },
+          { preflight: false, preferDiffusers: true, diffusersUrl: COMFY }
+        )
+      );
+      assert.equal(queued.ok, true, queued.error);
+      assert.equal(queued.engineId, 'diffusers');
+      const made = `/api/diffusers/view?${new URLSearchParams({
+        filename: `${queued.promptId}.png`,
+        subfolder: '',
+        type: 'output',
+      })}`;
+      // The held list alone (a route that reads nothing first), before anything else asked.
+      const shots = [{ url: made }];
+      assert.notEqual(
+        m.heldServer.refuseAdultHeldShots(m.heldServer.adultHeldIndexFor(who.userId), shots, 'film'),
+        null,
+        'held from the first ask'
+      );
+      await pictureCheckReads(carries('gen-diff'));
+      // The media backup's list is ComfyUI's files: a Diffusers picture isn't in it.
+      const out = await exits(made, who, false);
+      assert.deepEqual({ ...out, backup: true }, ALL_STAY, 'upload withheld');
+    });
+
+    it(`${mode}: a Diffusers job whose sources can't be recorded is not its owner's, and isn't sent again to ComfyUI`, async () => {
+      const who = as(mode);
+      process.env.DIFFUSERS_API_URL = COMFY;
+      const name = await uploadOwn(who, 'gen-diff-unkept.png', withText(png, 'gen-diff-unkept', '1'));
+      const { setJobSourcesRecorderForTests } = await import('../comfyui/graph-job-sources-server');
+      setJobSourcesRecorderForTests(() => {
+        throw new Error('the record store is unavailable');
+      });
+      const before = jobs;
+      let queued;
+      try {
+        const { queuePromptToComfyUi } = await import('../comfyui/client');
+        queued = await runAs(who, () =>
+          queuePromptToComfyUi(
+            {
+              prompt: 'A woman at a table.',
+              model: 'qwen-image-edit-2511',
+              params: { inputImageFilename: name },
+            },
+            {
+              apiUrl: COMFY,
+              workflowJson: generationGraph({
+                '5': { class_type: 'LoadImage', inputs: { image: '{{INPUT_IMAGE}}' } },
+              }),
+            },
+            { preflight: false, preferDiffusers: true, diffusersUrl: COMFY }
+          )
+        );
+      } finally {
+        setJobSourcesRecorderForTests(null);
+      }
+      assert.equal(queued.ok, false);
+      assert.equal(queued.engineId, 'diffusers');
+      assert.match(queued.error ?? '', /could not be recorded/);
+      assert.equal(jobs, before + 1, 'Diffusers had it; ComfyUI was not sent it as well');
+      assert.equal(graphs.size, 0);
+      // The job Diffusers took (by the stand-in's own list, not by what the queue answered).
+      const taken = [...diffusersJobs].at(-1)!;
+      assert.ok(taken);
+      const { engineFileOwners } = await import('../engine/engine-file-owner-server');
+      assert.deepEqual(
+        engineFileOwners('diffusers', { filename: `${taken}.png`, type: 'output' }),
+        [],
+        'not recorded as the owner’s'
+      );
+    });
+  });
+}
+
+/** A small graph run on the utility runner (relight, upscale, a check…): LoadImage → `saver`. */
+function utilityGraph(image: string, saver: 'SaveImage' | 'VHS_VideoCombine' = 'SaveImage') {
+  return {
+    '1': { class_type: 'LoadImage', inputs: { image } },
+    '2': {
+      class_type: saver,
+      inputs: { images: ['1', 0], filename_prefix: 'castcut-utility' },
+    },
+  };
+}
+
+/** Run a utility graph as its user's work, through the shared runner: the output's address. */
+async function runUtility(
+  who: Who,
+  prompt: Record<string, unknown>,
+  options: { heavy?: boolean } = {}
+): Promise<string> {
+  const { runComfyUtilityGraph } = await import('../comfyui/comfy-utility-graph-server');
+  const { runHeavyComfyGraph } = await import('../server/heavy-graph-server');
+  const run = options.heavy ? runHeavyComfyGraph : runComfyUtilityGraph;
+  const done = await runAs(who, () =>
+    run<{ filename: string; type: string }>({
+      baseUrl: COMFY,
+      label: 'utility-test',
+      prompt,
+      timeoutMs: 5000,
+      read: entry => {
+        const saved = Object.values(entry.outputs ?? {})[0] as
+          | Record<string, Array<{ filename: string; type: string }>>
+          | undefined;
+        return saved ? Object.values(saved)[0]?.[0] : undefined;
+      },
+    })
+  );
+  assert.ok(done.result?.filename, 'the graph made a file');
+  return view(done.result.filename, done.result.type || 'output');
+}
+
+for (const mode of ['sign-in off', 'sign-in on'] as const) {
+  describe(`A utility graph's output follows the files it loads (${mode})`, () => {
+    it(`${mode}: an own upload waiting for its check, loaded by a utility graph: the output waits at every way out, and stays while the upload is withheld`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'util-source.png', withText(png, 'util-source', '1'));
+      const made = await runUtility(who, utilityGraph(name));
+      const sent = [...graphs.keys()].at(-1)!;
+      assert.equal(sourcesAtSend.get(sent), true, 'its sources were kept before the send');
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'the upload waits for its check');
+      await pictureCheckReads(carries('util-source'));
+      assert.deepEqual(await allExits(view(name, 'input'), who), EVERY_STAY, 'upload withheld');
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'the output follows it');
+    });
+
+    it(`${mode}: the heavy runner (lip-sync, upscale, motion transfer…): a clip it saves under VideoHelperSuite's key follows the upload`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'util-clip.png', withText(png, 'util-clip', '1'));
+      const made = await runUtility(who, utilityGraph(name, 'VHS_VideoCombine'), { heavy: true });
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'the upload waits for its check');
+      await pictureCheckReads(carries('util-clip'));
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'the clip follows the upload');
+    });
+
+    it(`${mode}: an own upload that passes its check lets the utility output go`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'util-clean.png', withText(png, 'util-clean', '1'));
+      const made = await runUtility(who, utilityGraph(name));
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'the upload waits for its check');
+      await pictureCheckReads(() => false);
+      assert.deepEqual(await allExits(made, who), EVERY_GO, 'upload passed');
+    });
+
+    it(`${mode}: pose detection on an own upload waiting for its check: its preview waits too`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'util-pose.png', withText(png, 'util-pose', '1'));
+      const { detectPoseInComfyStill } = await import('../pose/detect-server');
+      await runAs(who, () =>
+        detectPoseInComfyStill({
+          imageUrl: view(name, 'input'),
+          comfyUrl: COMFY,
+          reader: reader(who),
+          timeoutMs: 5000,
+        })
+      );
+      const previews = [...comfyFiles.keys()].filter(file => file.startsWith('castcut-gen-preview'));
+      assert.ok(previews.length > 0, 'the DWPose graph ran');
+      for (const file of previews) {
+        assert.deepEqual(await allExits(view(file, 'temp'), who), EVERY_STAY, `${file} waits`);
+      }
+      await pictureCheckReads(carries('util-pose'));
+      for (const file of previews) {
+        assert.deepEqual(await allExits(view(file, 'temp'), who), EVERY_STAY, `${file} stays`);
+      }
+    });
+
+    it(`${mode}: a result kept after its request went away follows the upload too`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'util-abort.png', withText(png, 'util-abort', '1'));
+      const { runComfyUtilityGraph } = await import('../comfyui/comfy-utility-graph-server');
+      const gone = new AbortController();
+      const done = await runAs(who, () =>
+        runComfyUtilityGraph<{ filename: string; type: string }>({
+          baseUrl: COMFY,
+          label: 'utility-test',
+          prompt: utilityGraph(name),
+          timeoutMs: 5000,
+          signal: gone.signal,
+          keepResultOnAbort: true,
+          // The page goes away as soon as ComfyUI has the job.
+          onQueued: () => gone.abort(),
+          read: entry => {
+            const saved = Object.values(entry.outputs ?? {})[0] as
+              | Record<string, Array<{ filename: string; type: string }>>
+              | undefined;
+            return saved ? Object.values(saved)[0]?.[0] : undefined;
+          },
+        })
+      );
+      assert.ok(done.result?.filename, 'the result ComfyUI wrote is kept');
+      const made = view(done.result.filename, done.result.type || 'output');
+      // The upload is flagged; the result's own bytes would pass.
+      await pictureCheckReads(carries('util-abort'));
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'the result follows the upload');
+    });
+
+    it(`${mode}: what a utility graph is made from can't be recorded: nothing is sent`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'util-unkept.png', withText(png, 'util-unkept', '1'));
+      const { setJobSourcesRecorderForTests } = await import('../comfyui/graph-job-sources-server');
+      setJobSourcesRecorderForTests(() => {
+        throw new Error('the record store is unavailable');
+      });
+      const before = jobs;
+      try {
+        await assert.rejects(runUtility(who, utilityGraph(name)), /could not be recorded/);
+      } finally {
+        setJobSourcesRecorderForTests(null);
+      }
+      assert.equal(jobs, before, 'no graph reached ComfyUI');
+    });
+
+    it(`${mode}: ComfyUI runs a utility graph under another id (before v0.3.45): its sources are kept again under it`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'util-other-id.png', withText(png, 'util-other-id', '1'));
+      nextPromptId = 'job-util-77';
+      const made = await runUtility(who, utilityGraph(name));
+      assert.deepEqual(m.owners.comfyJobOwners('job-util-77'), [who.userId ?? '']);
+      await pictureCheckReads(carries('util-other-id'));
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'linked: the output follows the upload');
+    });
+
+    it(`${mode}: under another id whose sources can't be kept: the output is no one's and gets its own check`, async () => {
+      const who = as(mode);
+      const name = await uploadOwn(who, 'util-other-unkept.png', withText(png, 'util-ou', '1'));
+      nextPromptId = 'job-util-78';
+      const { recordAdultJobSources } = await import('../sqlite/adult-held');
+      const { setJobSourcesRecorderForTests } = await import('../comfyui/graph-job-sources-server');
+      setJobSourcesRecorderForTests((id, ...rest) => {
+        if (id === 'job-util-78') throw new Error('the record store is unavailable');
+        return recordAdultJobSources(id, ...rest);
+      });
+      let made;
+      try {
+        made = await runUtility(who, utilityGraph(name));
+      } finally {
+        setJobSourcesRecorderForTests(null);
+      }
+      assert.deepEqual(m.owners.comfyJobOwners('job-util-78'), [], 'not recorded as the owner’s');
+      await pictureCheckReads(() => false);
+      checkAnswer = null;
+      assert.deepEqual(await allExits(made, who), EVERY_STAY, 'untraced: waits for its own check');
+    });
+  });
+}
+
+describe('job sources as stored', () => {
+  it('a job kept in the old shared list is still linked; a row that won’t read links nothing and throws', async () => {
+    as('sign-in off');
+    const { writeKv } = await import('../sqlite/kv');
+    // As an earlier release wrote it: one shared list, sha256 required.
+    writeKv('global', m.held.ADULT_JOB_SOURCES_KEY, {
+      v: 1,
+      jobs: { 'old-job': { o: '', s: [{ url: view(STILL), sha256: 'a'.repeat(64) }], t: 1 } },
+    });
+    m.held.resetAdultHeldRegisterCache();
+    const out = { filename: 'old_00001_.png', subfolder: '', type: 'output' };
+    assert.equal(m.held.linkAdultJobOutputs('old-job', [out]), true);
+    assert.equal(m.held.adultFileLinkedInAny([null], out), true);
+    // A job's own row that won't decode: not read as "no sources".
+    writeKv('global', `${m.held.ADULT_JOB_SOURCES_KEY}:bad-job`, { o: '', s: 'nope' });
+    assert.throws(() => m.held.linkAdultJobOutputs('bad-job', [out]), /adult|register|read/i);
+    assert.equal(m.held.linkAdultJobOutputs('no-such-job', [out]), false);
+    // A new job is kept in its own row: the old shared list is read only, never written again.
+    const { readKv } = await import('../sqlite/kv');
+    const before = JSON.stringify(readKv('global', m.held.ADULT_JOB_SOURCES_KEY));
+    m.held.recordAdultJobSources('new-job', '', [{ url: view(STILL), sha256: 'b'.repeat(64) }]);
+    m.held.linkAdultJobOutputs('new-job', [{ ...out, filename: 'new_00001_.png' }]);
+    assert.equal(JSON.stringify(readKv('global', m.held.ADULT_JOB_SOURCES_KEY)), before);
+    assert.ok(readKv('global', `${m.held.ADULT_JOB_SOURCES_KEY}:new-job`));
+  });
+});

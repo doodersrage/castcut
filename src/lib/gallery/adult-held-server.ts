@@ -12,6 +12,7 @@ import { readGalleryEntryById } from '@/lib/sqlite/gallery';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { keptMediaOf } from '@/lib/adult/kept-media-address';
 import { heldForPictureCheckOnly, untracedWaitingMessage } from '@/lib/adult/untraced-waiting';
+import { isOwnUploadAddress } from '@/lib/adult/tool-output-check';
 import {
   refreshPictureCheckReady,
   withPictureCheckState,
@@ -75,10 +76,19 @@ export function refuseAdultHeldShots(
   const waits = (ref: AdultMediaRef) => !index.held(ref) || heldForPictureCheckOnly(index, ref);
   if (extra.every(waits) && held.every(({ shot }) => adultShotRefs(shot).every(waits))) {
     const count = held.length + extraHeld;
-    return apiError(withPictureCheckState(untracedWaitingMessage(count, what)), 409, {
-      untracedWaiting: count,
-      adultHeld: held.map(({ position }) => position),
-    });
+    // The account's own uploads among them are said apart (tool-output-check.ts).
+    const uploaded =
+      held.filter(({ shot }) => adultShotRefs(shot).some(ref => isOwnUploadAddress(ref.url)))
+        .length +
+      extra.filter(ref => index.size > 0 && index.held(ref) && isOwnUploadAddress(ref.url)).length;
+    return apiError(
+      withPictureCheckState(untracedWaitingMessage(count, what, 'shot', uploaded)),
+      409,
+      {
+        untracedWaiting: count,
+        adultHeld: held.map(({ position }) => position),
+      }
+    );
   }
   const titles = [
     ...adultHeldShotTitles(held),
@@ -184,7 +194,12 @@ export function refuseHeldZipDownload(
   ) {
     return apiError(
       withPictureCheckState(
-        `${untracedWaitingMessage(held, 'ZIP', 'take')} Make the ZIP again then.`
+        `${untracedWaitingMessage(
+          held,
+          'ZIP',
+          'take',
+          heldEntries.filter(entry => entry.urls.some(url => isOwnUploadAddress(url))).length
+        )} Make the ZIP again then.`
       ),
       409,
       {
@@ -306,7 +321,8 @@ export async function refuseAdultHeldCloudUpload(
   // comes up may be a smaller version of it).
   const kept = keptMediaOf(incoming.sourceUrl);
   if (kept) {
-    const { identityLockLeaving, keptCopyLeaving } = await import('@/lib/adult/kept-copy-server');
+    const { identityLockLeaving, isGalleryImportEntry, keptCopyLeaving } =
+      await import('@/lib/adult/kept-copy-server');
     const owner = deps.userId ?? (await requestUserId(request));
     const verdict = kept.identity
       ? identityLockLeaving(owner, index)
@@ -318,9 +334,12 @@ export async function refuseAdultHeldCloudUpload(
         });
     if (verdict === 'waiting') {
       await refreshPictureCheckReady();
-      return apiError(withPictureCheckState(untracedWaitingMessage(1, 'picture', 'picture')), 409, {
-        untracedWaiting: 1,
-      });
+      const imported = !kept.identity && isGalleryImportEntry(owner, kept.entryId) ? 1 : 0;
+      return apiError(
+        withPictureCheckState(untracedWaitingMessage(1, 'picture', 'picture', 0, imported)),
+        409,
+        { untracedWaiting: 1, ...(imported ? { importedWaiting: 1 } : {}) }
+      );
     }
     if (verdict === null) return apiError(NO_IDENTITY_LOCK, 409);
     // One the list holds is said below, with why.
@@ -340,10 +359,11 @@ export async function refuseAdultHeldCloudUpload(
       const read = await untracedAddressLeaving(url, { userId: owner });
       if (read === 'waiting') {
         await refreshPictureCheckReady();
+        const uploaded = isOwnUploadAddress(url) ? 1 : 0;
         return apiError(
-          withPictureCheckState(untracedWaitingMessage(1, 'picture', 'picture')),
+          withPictureCheckState(untracedWaitingMessage(1, 'picture', 'picture', uploaded)),
           409,
-          { untracedWaiting: 1 }
+          { untracedWaiting: 1, ...(uploaded ? { uploadedWaiting: 1 } : {}) }
         );
       }
       if (read === 'adult') return apiError(adultHeldUploadMessage(), 409);
@@ -356,4 +376,31 @@ export async function refuseAdultHeldCloudUpload(
         adultLegacyFilms: legacy,
       })
     : apiError(adultHeldUploadMessage(), 409);
+}
+
+/**
+ * The bytes of a picture uploaded for a cloud engine, judged by themselves, whatever source the
+ * page names or none (adult/cloud-upload-check-server.ts): withheld, the held refusal (409); still
+ * waiting for the picture check, or the check couldn't run, a 409 with Retry-After that says how
+ * many wait and why. Null when they may go. Asked after refuseAdultHeldCloudUpload.
+ */
+export async function refuseUncheckedCloudUploadBytes(
+  request: Request,
+  bytes: Uint8Array,
+  mime?: string,
+  deps: { userId?: string | null } = {}
+): Promise<Response | null> {
+  const { cloudUploadBytesLeaving } = await import('@/lib/adult/cloud-upload-check-server');
+  const userId = deps.userId !== undefined ? deps.userId : await requestUserId(request);
+  const verdict = await cloudUploadBytesLeaving({ userId, bytes, mime });
+  if (verdict === 'go') return null;
+  if (verdict === 'adult') return apiError(adultHeldUploadMessage(), 409);
+  const { pictureWaitingAnswer } = await import('@/lib/adult/untraced-egress-server');
+  const { retryAfterSec } = await pictureWaitingAnswer();
+  return apiError(
+    withPictureCheckState(untracedWaitingMessage(1, 'picture', 'picture', 1)),
+    409,
+    { untracedWaiting: 1, uploadedWaiting: 1, pictureCheckWaiting: true },
+    { 'Retry-After': String(retryAfterSec) }
+  );
 }

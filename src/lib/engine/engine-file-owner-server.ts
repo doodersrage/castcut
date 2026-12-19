@@ -38,6 +38,7 @@ import { ComfyFileRefused } from '@/lib/comfyui/file-read-server';
 import { currentComfyOwner } from '@/lib/comfyui/file-owner-server';
 import { randomUUID } from 'node:crypto';
 import { isAuthEnabled } from '@/lib/auth/store';
+import { adultFileNeedsOwnCheck, linkAdultJobOutputs } from '@/lib/sqlite/adult-held';
 
 /** The engines whose files this rule covers (ComfyUI has its own: file-access-server.ts). */
 export type OwnedEngineId =
@@ -241,12 +242,26 @@ export function engineFileOwners(engine: OwnedEngineId, file: EngineFileRef): st
  * or its record couldn't be written): an unknown source, held for its picture check on use
  * (file-read-server.ts untracedFileState). With sign-in off, work recorded since is the shared
  * owner's ('') and traced; older work is untraced too. An answer that can't be had counts as
- * untraced (checked). Inputs and names that aren't the file's own: false (refused elsewhere).
+ * untraced (checked). A Diffusers upload: true (an own upload is checked before it leaves). Other
+ * inputs and names that aren't the file's own: false (refused elsewhere).
  */
 export function engineFileUntraced(engine: OwnedEngineId, file: EngineFileRef): boolean {
   try {
     const owners = engineFileOwners(engine, file);
-    return owners !== null && owners.length === 0;
+    if (owners === null) return false;
+    // A Diffusers upload is the account's own upload: checked as one before it leaves, whoever
+    // owns it (adult/tool-output-check.ts ownUploadNeedsPictureCheck). Its owner still reads it.
+    if (engine === 'diffusers' && (file.type?.trim() || 'output') === 'input') return true;
+    if (owners.length === 0) return true;
+    // A Diffusers workflow job's output: linked to what its graph loaded before it is judged
+    // (comfyui/graph-job-sources-server.ts kept it at queue time), or checked itself when its graph
+    // loaded what the app can't follow. A link that can't be written: checked itself.
+    if (engine === 'diffusers') {
+      const jobId = engineJobIdOfFilename(file.filename);
+      if (jobId) linkAdultJobOutputs(jobId, [{ ...file, type: 'output' }]);
+      if (adultFileNeedsOwnCheck({ ...file, type: 'output' })) return true;
+    }
+    return false;
   } catch (error) {
     console.error("[file-owner] an engine file's owner could not be read:", error);
     return true;

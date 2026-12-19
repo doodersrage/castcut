@@ -4,9 +4,27 @@
  * (queueNotes, on the Gallery entry). Before, nothing did.
  */
 import assert from 'node:assert/strict';
-import { describe, it, mock } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+
+// A queued graph's untraced inputs start their picture check (comfyui/graph-job-sources-server.ts):
+// a stand-in answers it, so no real model is asked.
+before(async () => {
+  const untraced = await import('../adult/untraced-file-check-server');
+  untraced.setUntracedCheckDepsForTests({
+    classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+    ask: async () => ({ reply: 'FAIL', ok: false }) as never,
+    askClip: async () => null,
+    passes: () => false,
+    log: () => undefined,
+  });
+});
+after(async () => {
+  const untraced = await import('../adult/untraced-file-check-server');
+  await untraced.untracedChecksIdle();
+  untraced.setUntracedCheckDepsForTests(null);
+});
 
 const COMFY = 'http://127.0.0.1:18188';
 const ONE_SPEAKER = 'She says clearly, "I can’t stay." Her lips move with every word.';
@@ -86,8 +104,10 @@ async function queueClip(input: {
   globalThis.fetch = (async (request: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof request === 'string' ? request : request.toString());
     if (url.origin === COMFY && url.pathname === '/prompt' && init?.method === 'POST') {
-      sent = JSON.parse(String(init.body)).prompt;
-      return Response.json({ prompt_id: 'p-clip', number: 1, node_errors: {} });
+      const body = JSON.parse(String(init.body));
+      sent = body.prompt;
+      // ComfyUI runs the job under the id sent.
+      return Response.json({ prompt_id: body.prompt_id ?? 'p-clip', number: 1, node_errors: {} });
     }
     return Response.json({});
   }) as typeof fetch;

@@ -20,12 +20,24 @@ const dataDir = mkdtempSync(path.join(tmpdir(), 'castcut-upload-data-'));
 before(async () => {
   process.env.PROMPT_DATA_DIR = dataDir;
   process.env.PROMPT_AUTH_ENABLED = 'false';
-  // The originals are the local user's own uploads (an untraced one would wait for its check).
+  // The originals are the local user's own uploads. An own upload gets the picture check
+  // (adult/tool-output-check.ts), which passes them here; its owner may paint over it meanwhile.
+  const { setUntracedCheckDepsForTests } = await import('../adult/untraced-file-check-server');
+  setUntracedCheckDepsForTests({
+    classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+    ask: async () => ({ available: false }) as never,
+    askClip: async () => null,
+    passes: () => false,
+    log: () => undefined,
+  });
   const { recordComfyFileOwner } = await import('../sqlite/comfy-file-owners');
   for (const filename of ['a.png', 'b.png', 'plate.png'])
     recordComfyFileOwner({ filename, subfolder: '', type: 'input' }, '', 'upload');
 });
 after(async () => {
+  const untraced = await import('../adult/untraced-file-check-server');
+  await untraced.untracedChecksIdle();
+  untraced.setUntracedCheckDepsForTests(null);
   (await import('../sqlite/studio-db')).closeStudioDb();
   if (savedData.dir === undefined) delete process.env.PROMPT_DATA_DIR;
   else process.env.PROMPT_DATA_DIR = savedData.dir;

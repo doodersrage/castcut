@@ -101,12 +101,14 @@ beforeEach(() => {
     asked.push(`${init?.method ?? 'GET'} ${url.origin}${url.pathname}`);
     if (url.pathname === '/prompt' && init?.method === 'POST') {
       jobs += 1;
-      return Response.json({ prompt_id: `job-${jobs}` });
+      // ComfyUI runs the job under the id sent.
+      const sent = (JSON.parse(String(init.body)) as { prompt_id?: string }).prompt_id;
+      return Response.json({ prompt_id: sent ?? `job-${jobs}` });
     }
     if (url.pathname === '/upload/image') {
       return Response.json({ name: 'up.png', subfolder: '', type: 'input' });
     }
-    const job = /^\/history\/(job-\d+)$/.exec(url.pathname)?.[1];
+    const job = /^\/history\/([^/]+)$/.exec(url.pathname)?.[1];
     if (job) {
       return Response.json({
         [job]: {

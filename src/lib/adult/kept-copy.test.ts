@@ -1319,4 +1319,19 @@ describe('what is said of media waiting for its picture check', () => {
     );
     assert.equal(said.untracedLeftOutThenMessage(0) + said.keptWithoutEntryMessage(0), '');
   });
+
+  it('uploaded and imported pictures are each said apart', async () => {
+    const said = await import('./untraced-waiting');
+    const film = said.untracedWaitingMessage(4, 'film', 'shot', 1, 2);
+    assert.match(film, /1 shot is waiting for the picture check \(the app couldn’t tell where it came from\), and /);
+    assert.match(film, /1 uploaded picture is waiting for the picture check, and 2 imported pictures are waiting/);
+    assert.match(
+      said.untracedWaitingMessage(1, 'picture', 'picture', 0, 1),
+      /: 1 imported picture is waiting for the picture check\. It can leave once it passes\./
+    );
+    const zip = said.untracedLeftOutMessage(3, 'take', 1, 1);
+    assert.match(zip, /^1 take left out — still waiting/);
+    assert.match(zip, /1 uploaded picture left out — waiting for the picture check\./);
+    assert.match(zip, /1 imported picture left out — waiting for the picture check\./);
+  });
 });

@@ -311,6 +311,31 @@ describe('the reader: Diffusers', () => {
     assert.equal((await diffusersView(`${OTHER_JOB}.png`, { cookie: cookie.bob! })).status, 404);
   });
 
+  it('a Diffusers workflow job’s output follows what its graph loaded, or gets its own check', () => {
+    signIn('alice');
+    const output = (job: string) => ({ filename: `${job}.png`, subfolder: '', type: 'output' });
+    // As the ComfyUI client keeps them when Diffusers takes the job (graph-job-sources-server.ts).
+    m.owners.recordComfyJobOwner(JOB, 'alice');
+    m.held.recordAdultJobSources(JOB, 'alice', [], { ownCheck: true });
+    assert.equal(m.engine.engineFileUntraced('diffusers', output(JOB)), true, 'own check');
+    m.owners.recordComfyJobOwner(OTHER_JOB, 'alice');
+    m.held.recordAdultJobSources(OTHER_JOB, 'alice', [
+      { url: '/api/comfyui/view?filename=up.png&subfolder=&type=input' },
+    ]);
+    m.held.recordAdultHeldFile(
+      'alice',
+      'entry-source',
+      { file: { filename: 'up.png', subfolder: '', type: 'input' } },
+      'withheld'
+    );
+    const address = `/api/diffusers/view?filename=${OTHER_JOB}.png&subfolder=&type=output`;
+    assert.equal(m.held.adultFileLinkedInAny(['alice'], output(OTHER_JOB)), false);
+    assert.equal(m.engine.engineFileUntraced('diffusers', output(OTHER_JOB)), false, 'traced');
+    assert.equal(m.held.adultFileLinkedInAny(['alice'], output(OTHER_JOB)), true, 'linked');
+    m.held.resetAdultHeldRegisterCache();
+    assert.equal(m.held.adultHeldIndexForUser('alice').held({ url: address }), true, 'held');
+  });
+
   it('an input: its uploader’s; an input no upload recorded: the administrator’s', async () => {
     const cookie = signIn('alice', 'bob');
     const name = m.engine.diffusersUploadName('face.png', 'image/png');
@@ -321,6 +346,11 @@ describe('the reader: Diffusers', () => {
     assert.equal((await diffusersView(name, { cookie: cookie.alice! }, 'input')).status, 404);
     assert.equal((await diffusersView('face.png', { cookie: cookie.bob! }, 'input')).status, 404);
     assert.equal((await diffusersView('face.png', { cookie: cookie.alice! }, 'input')).status, 200);
+    // An own upload: its owner reads it, and it gets the picture check before it leaves.
+    assert.equal(
+      m.engine.engineFileUntraced('diffusers', { filename: name, subfolder: '', type: 'input' }),
+      true
+    );
   });
 
   it('a job queued through the Diffusers client is its owner’s (a server job’s, too)', async () => {

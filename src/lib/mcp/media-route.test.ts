@@ -522,6 +522,22 @@ describe('MCP pictures: the server checks every picture before MCP serves it', (
       assert.equal(again.status, 409, JSON.stringify(again.body));
     });
 
+    it(`${mode}: a Gallery import marked 'passed' waits for its own check, then is served or refused`, async () => {
+      const who = as(mode);
+      // An import (own-saves.ts 'upload'): the account's own upload, its bytes from the page.
+      keep(who, 'gi-ok', { promptId: 'upload-gi-ok', adultCheck: { state: 'passed', at: 1 } }, false);
+      keep(who, 'gi-bad', { promptId: 'upload-gi-bad', adultCheck: { state: 'passed', at: 1 } }, false);
+      assert.equal((await ask(who, 'gi-ok')).status, 409);
+      await answerChecks('clean');
+      for (let tries = 0; tries < 3 && (await ask(who, 'gi-ok')).status === 409; tries += 1) {
+        await answerChecks('clean');
+      }
+      assert.equal((await ask(who, 'gi-ok')).status, 200);
+      assert.equal((await ask(who, 'gi-bad')).status, 409);
+      await answerChecks('flagged');
+      assert.equal((await ask(who, 'gi-bad')).status, 404);
+    });
+
     it(`${mode}: a picture the server already cleared is served on the next ask without waiting`, async () => {
       const who = as(mode);
       keep(who, 'done-1', { adultCheck: { state: 'passed', at: 1 } });

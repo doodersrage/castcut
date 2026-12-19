@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { contentAddressedInputName } from './comfy-input-name';
 import { keepComfyInputCopy } from './input-store-server';
 import { noteComfyUpload } from './file-owner-server';
+import { adultFileKey } from '@/lib/gallery/adult-check';
+import { forgetComfyInputSha, noteComfyInputSha } from '@/lib/sqlite/comfy-file-owners';
 import { arrivePicture, pictureKey, type ArrivalReport } from '../media/arrival-server';
 import { recordArrival } from '../media/arrival-record-server';
 
@@ -79,6 +81,23 @@ export function forgetKnownComfyInputs(baseUrl?: string): void {
     return;
   }
   knownInputs.delete(hostKey(baseUrl));
+}
+
+/**
+ * Which bytes the app wrote to a ComfyUI file, so a job that loads it later can find its picture
+ * check's verdict without reading it again (graph-job-sources-server.ts). Best effort: unnoted, the
+ * file is read.
+ */
+function noteWrittenSha(
+  file: { filename: string; subfolder: string; type: string },
+  sha256: string | null
+): void {
+  try {
+    const key = adultFileKey(file);
+    if (key) noteComfyInputSha(key, sha256);
+  } catch (error) {
+    console.warn('[comfy-upload] content hash not noted:', error);
+  }
 }
 
 export function sha256Hex(bytes: Uint8Array, extra?: string): string {
@@ -188,6 +207,7 @@ export async function uploadComfyInputContent(input: {
   const fetchImpl = input.fetchImpl ?? fetch;
   const isMask = input.kind === 'mask' && Boolean(input.originalRef?.filename);
   let originalRef: { filename: string; type: string; subfolder: string } | undefined;
+  let maskSource: import('./mask-original-server').MaskOriginalSource | null = null;
   if (isMask) {
     // Judged before anything is sent or reused: a copy of a file this reader may not have, or of
     // one that is held, is never made (nor recorded as theirs).
@@ -197,7 +217,7 @@ export async function uploadComfyInputContent(input: {
     if (input.maskOriginalReader === undefined) {
       throw new Error('A mask upload must name who asks for its original.');
     }
-    await assertMaskOriginalMayBeCopied(input.maskOriginalReader, originalRef, {
+    maskSource = await assertMaskOriginalMayBeCopied(input.maskOriginalReader, originalRef, {
       comfyUrl: baseUrl,
       ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
     });
@@ -222,11 +242,15 @@ export async function uploadComfyInputContent(input: {
   // Whose file this is (the owner rule: comfy-file-owners.ts) — a second user sending the same
   // picture owns it too.
   const owned = async (result: ComfyInputUploadResult): Promise<ComfyInputUploadResult> => {
-    await noteComfyUpload({
-      filename: result.name,
-      subfolder: result.subfolder,
-      type: result.type,
-    });
+    const made = { filename: result.name, subfolder: result.subfolder, type: result.type };
+    await noteComfyUpload(made);
+    // A mask copy carries its original's pixels: held while the original is (a link that can't
+    // be written throws, and the upload fails rather than answering).
+    if (maskSource) {
+      const reader = input.maskOriginalReader;
+      const { linkToolOutput } = await import('@/lib/adult/tool-output-server');
+      linkToolOutput(reader?.kind === 'user' ? reader.id : null, maskSource, [made]);
+    }
     return result;
   };
 
@@ -245,6 +269,9 @@ export async function uploadComfyInputContent(input: {
     }
   }
 
+  // What the app noted about this name's bytes no longer holds once it is written: dropped first,
+  // so no failure below can leave the old hash naming new bytes (not dropped: nothing is sent).
+  forgetComfyInputSha({ filename: name, subfolder: '', type: 'input' });
   const body = new Uint8Array(input.bytes.byteLength);
   body.set(input.bytes);
   const form = new FormData();
@@ -275,5 +302,10 @@ export async function uploadComfyInputContent(input: {
     rememberInput(baseUrl, savedName);
   }
   keepAppCopy(savedName, subfolder, data.type?.trim() || 'input');
+  noteWrittenSha(
+    { filename: savedName, subfolder, type: data.type?.trim() || 'input' },
+    // An image is stored byte for byte; a mask's file is made by ComfyUI, so its bytes aren't known.
+    isMask ? null : createHash('sha256').update(input.bytes).digest('hex')
+  );
   return owned({ name: savedName, subfolder, type: data.type?.trim() || 'input', reused: false });
 }
