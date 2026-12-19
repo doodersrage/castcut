@@ -15,6 +15,7 @@ import {
 } from '../video/resolution';
 import { coverRect } from '../edit/cover-rect';
 import { persistGalleryOriginal } from '../gallery/media-client';
+import { ownSavePromptId } from '../gallery/own-saves';
 import { localDateStamp } from '../app/local-date';
 
 export const POSTER_TAG = 'poster';
@@ -251,6 +252,12 @@ export async function exportFilmPoster(input: {
   if (typeof document === 'undefined') {
     throw new Error('Posters can only be exported in the browser.');
   }
+  // The poster is made from a picture and saved to disk: asked about first (page-export-held.ts).
+  const { refuseHeldPageSave } = await import('../gallery/page-export-held');
+  await refuseHeldPageSave([input.videoFrame?.url ?? input.imageUrl], {
+    what: 'poster',
+    noun: 'picture',
+  });
   const { width, height } = posterSizeFor(input.resolution);
   const source = input.videoFrame
     ? await loadVideoFrameSource(input.videoFrame.url, input.videoFrame.timeSec)
@@ -289,7 +296,9 @@ export async function exportFilmPoster(input: {
   const filename = posterFilename(input.characterName);
   const id = crypto.randomUUID();
   const file = new File([blob], filename, { type: 'image/jpeg' });
-  const persisted = await persistGalleryOriginal(id, file);
+  const persisted = await persistGalleryOriginal(id, file, {
+    madeFrom: { url: input.videoFrame?.url ?? input.imageUrl, entryId: input.parentGalleryEntryId },
+  });
   if (!persisted || persisted.skipped || !persisted.originalPath || !persisted.originalUrl) {
     return { blob, filename, width, height, persisted: false };
   }
@@ -297,7 +306,7 @@ export async function exportFilmPoster(input: {
   const settings = loadComfyUiSettings();
   addComfyGalleryEntry({
     id,
-    promptId: `poster-${id}`,
+    promptId: ownSavePromptId('poster', id),
     prompt: `Film poster · ${input.characterName.trim() || 'character'}`,
     tool: 'day',
     characterId: input.characterId,

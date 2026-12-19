@@ -26,13 +26,16 @@ export function isGpuMemoryError(message: string): boolean {
  */
 export const COMFY_FREE_SETTLE_MS = 1500;
 
-/** Free ComfyUI's cached models and give the worker a moment to apply it. Never throws. */
+/**
+ * Free an idle ComfyUI's cached models and give the worker a moment to apply it. Not freed (it has
+ * jobs, or didn't answer): nothing to wait for, and the caller goes on as it is. Never throws.
+ */
 export async function freeComfyAndSettle(
   comfyUrl?: string,
   deps: { free?: typeof freeComfyUiMemoryServer; wait?: (ms: number) => Promise<void> } = {}
 ): Promise<void> {
-  await (deps.free ?? freeComfyUiMemoryServer)(comfyUrl).catch(() => false);
-  await (deps.wait ?? sleep)(COMFY_FREE_SETTLE_MS);
+  const freed = await (deps.free ?? freeComfyUiMemoryServer)(comfyUrl).catch(() => false);
+  if (freed) await (deps.wait ?? sleep)(COMFY_FREE_SETTLE_MS);
 }
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));

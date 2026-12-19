@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import {
   formatPoolQueueTotal,
   poolQueueBreakdown,
@@ -23,9 +23,8 @@ export default function PoolQueueCount({ summary }: { summary: PoolQueueSummary 
   }
   return (
     <div data-testid="queue-pool-count">
-      <Button
-        variant="quiet"
-        className="text-sm underline decoration-dotted underline-offset-2"
+      <CardAction
+        label={total}
         title={breakdown.join('\n')}
         aria-expanded={open}
         aria-controls={listId}
@@ -35,7 +34,7 @@ export default function PoolQueueCount({ summary }: { summary: PoolQueueSummary 
         }}
       >
         {total}
-      </Button>
+      </CardAction>
       {open ? (
         <ul
           id={listId}

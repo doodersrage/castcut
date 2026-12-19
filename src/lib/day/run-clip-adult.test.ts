@@ -487,7 +487,8 @@ describe('egress routes: a server run clip whose still is held, and a film whose
       post('/api/storage/media-backup', { comfyFiles: [clipFile('run-clip.mp4'), clipFile('ok.png')] })
     );
     const body = (await response.json()) as { comfyFiles: number; adultHeldLeftOut: number };
-    assert.deepEqual([body.comfyFiles, body.adultHeldLeftOut], [1, 1]);
+    // The clip, and the kept copy of the film its still is in.
+    assert.deepEqual([body.comfyFiles, body.adultHeldLeftOut], [1, 2]);
   });
 
   describe('a film whose shot is held after it was cut', () => {

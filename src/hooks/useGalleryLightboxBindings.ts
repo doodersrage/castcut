@@ -65,6 +65,7 @@ export function useGalleryLightboxBindings({
       if (!resolved) {
         return;
       }
+      // Held, waiting for its picture check, or no answer: it throws, and the lightbox says why.
       await downloadGalleryImage(resolved.entry, resolved.imageIndex);
     },
     [lightboxEntriesRef]

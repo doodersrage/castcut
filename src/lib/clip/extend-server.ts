@@ -4,6 +4,7 @@
  * a ComfyUI input. In-memory jobs, polled by the client.
  */
 
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
 import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
@@ -120,6 +121,7 @@ import {
   H3_GUIDE_NODE,
   H3_REF_FILES,
   H3_REF_NODE,
+  H3_REQUIRED_NODE,
   h3ReplaySource,
   withH3Conversation,
   withH3PartSpeaker,
@@ -1334,6 +1336,20 @@ export async function hearPart(baseUrl: string, file: string): Promise<PartHeari
     : { heard: transcript };
 }
 
+/**
+ * The prompt a part's MiniMax-H3 graph sends — its reference node's, else the plain one's ('' for
+ * none): the labels, look and clothes sentences a part must not say aloud (#554).
+ */
+export function h3PromptText(graph: Record<string, unknown>): string {
+  const nodes = Object.values(graph) as Array<
+    { class_type?: unknown; inputs?: { prompt?: unknown } } | null | undefined
+  >;
+  const node =
+    nodes.find(other => other?.class_type === H3_REF_NODE) ??
+    nodes.find(other => other?.class_type === H3_REQUIRED_NODE);
+  return typeof node?.inputs?.prompt === 'string' ? node.inputs.prompt : '';
+}
+
 /** A part's hearing: heard wrong or not; `unheard` (why) when it couldn't be heard at all. */
 export type PartHearingVerdict = { wrong: boolean; unheard?: string };
 
@@ -1352,8 +1368,11 @@ export async function partHeardWrong(
   hear: (baseUrl: string, file: string) => Promise<PartHearing> = hearPart,
   /** A sound-only line's level (fileSoundLevel); null when its sound can't be read. */
   readLevel: (ffmpeg: string, file: string) => Promise<SoundLevel | null> = fileSoundLevel,
-  /** The voice clips' words sent with the part, and its lines one by one (#275). */
-  voice: Pick<LineHearingOptions, 'voiceClipWords' | 'lines'> = {}
+  /**
+   * The voice clips' words sent with the part, its lines one by one (#275), and its own prompt
+   * text (#554).
+   */
+  voice: Pick<LineHearingOptions, 'voiceClipWords' | 'lines' | 'promptText'> = {}
 ): Promise<PartHearingVerdict> {
   const heardOrWhy = async (): Promise<PartHearing> =>
     hear(baseUrl, file).catch((error: unknown) => {
@@ -2298,6 +2317,8 @@ export async function extendClip(
       let saveNode: string | undefined;
       // What the voice clips sent with this part say: never to be heard outside its line (#275).
       let partClipWords: Array<string | undefined> = [];
+      // The part's own prompt as sent (labels, look, clothes): never heard outside its line (#554).
+      let partPromptText = '';
       // The keyframe this part ends on: the start edited a few seconds on, by its beat.
       let endFrame: string | undefined;
       if (keyframes) {
@@ -2455,6 +2476,7 @@ export async function extendClip(
           : anchored && voiceAnchor
             ? [voiceAnchor.words]
             : [];
+        partPromptText = h3PromptText(prompt);
         if (!endFrame) withTailPreview(prompt, partFrames);
       } else if (wan) {
         const patched = patchWanReplayGraph(wan, {
@@ -2590,7 +2612,7 @@ export async function extendClip(
                   return result;
                 },
                 undefined,
-                { voiceClipWords: partClipWords, lines: partLines }
+                { voiceClipWords: partClipWords, lines: partLines, promptText: partPromptText }
               ).catch((): PartHearingVerdict => ({ wrong: false, unheard: 'the hearing failed' }))
             : null;
         // Its words and its voice, apart: a part wrong only for the voice is said as that.
@@ -2825,6 +2847,10 @@ export async function extendClip(
       filename: 'castcut-extended.mp4',
       mimeType: 'video/mp4',
     });
+    // Held while its source is (adult/tool-output-server.ts).
+    linkToolOutput(input.userId, { url: input.clipUrl, bytes: fetched.buffer }, [
+      { ...kept, filename: kept.name },
+    ]);
     return {
       url: `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`,
       seconds: Math.round((done.frames / 24) * 10) / 10,

@@ -4061,6 +4061,11 @@ html[data-theme='light'] {
     border-radius: 2px;
     background: var(--accent-text);
   }
+  .mobile-gallery-views .ui-tab {
+    flex: 1;
+    justify-content: center;
+    min-height: 2.75rem;
+  }
 
   /* A value picker (Choice): a segmented track; the picked value raised, bordered, semibold. */
   .ui-pick {
