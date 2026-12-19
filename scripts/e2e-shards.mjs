@@ -31,6 +31,7 @@ export const SHARDS = {
     'settings-reset-defaults.spec.ts',
     'automation.spec.ts',
     'cast-layout.spec.ts',
+    'cast-leads-supporting.spec.ts',
     'clickables-colours.spec.ts',
     'clip-parity.spec.ts',
     'comfy-abandoned-request.spec.ts',
