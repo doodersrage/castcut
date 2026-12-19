@@ -23,3 +23,5 @@ addons/**/.venv
 services/**/loras
 services/**/outputs
 .prompt-studio-data
+# The picture check model's weights: the image fetches them itself (Dockerfile).
+models/picture-check/**/onnx
