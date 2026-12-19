@@ -136,7 +136,13 @@ import {
   type CastPlaces,
   type CharacterRecord,
 } from '../character/os';
-import { ownedLocation, type LocationRecord } from '../location/records';
+import {
+  deleteLocation,
+  loadLocations,
+  locationUsers,
+  ownedLocation,
+  type LocationRecord,
+} from '../location/records';
 
 export type { CastPlaceChoice, CastPlaces };
 
@@ -323,6 +329,44 @@ export function saveCastPlace(
     upsertCharacter({ ...character, places: undefined });
   }
   return getCharacter(character.id);
+}
+
+/** The Scenes set in her own Location of that kind (none when she has none). */
+export function castPlaceInUseBy(
+  castId: string,
+  kind: CastPlaceKind,
+  scenes: Parameters<typeof locationUsers>[1]
+): string[] {
+  const owned = ownedLocation(castId, kind, loadLocations());
+  return owned ? locationUsers(owned.id, scenes) : [];
+}
+
+/**
+ * A change on the Cast page's Places (a design, own words, off, a room photo) when she may own a
+ * Location of that kind (Cast item 4). Her own Location wins over the Cast record in every
+ * reader, so an edit saved only on the record would change nothing: the record is saved first
+ * (`save`), then her Location of that kind is removed, and the record's place is hers again.
+ * Refused, with nothing saved, while a Scene's shot is set in that Location (`refusedBy`: those
+ * Scenes' names), as deleting a Location is. Without one, it is `save` alone, as before.
+ */
+export function changeCastPlace(
+  castId: string,
+  kind: CastPlaceKind,
+  save: () => CharacterRecord | undefined,
+  scenes: Parameters<typeof locationUsers>[1]
+): { character?: CharacterRecord; refusedBy?: string[] } {
+  const usedBy = castPlaceInUseBy(castId, kind, scenes);
+  if (usedBy.length) return { refusedBy: usedBy };
+  const owned = ownedLocation(castId, kind, loadLocations());
+  const character = save();
+  if (owned && character) deleteLocation(owned.id, scenes);
+  return { character };
+}
+
+/** The refusal's words when a change to her place would take away a Location a Scene uses. */
+export function castPlaceRefusal(usedBy: readonly string[], off: boolean): string {
+  const one = usedBy.length === 1;
+  return `${off ? 'Not turned off' : 'Not changed'}: ${usedBy.join(', ')} ${one ? 'is' : 'are'} set here. Set ${one ? 'it' : 'them'} somewhere else first.`;
 }
 
 /** "home:living room" — the key a room's photo is kept under on the Cast. */

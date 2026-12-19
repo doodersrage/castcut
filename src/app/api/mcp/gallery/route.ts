@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { mcpGetOnlyOptions, requireMcpScope } from '@/lib/auth/mcp-request-server';
 import { mcpJsonResponse } from '@/lib/auth/mcp-tokens-server';
+import {
+  adultRegisterUnreadableMessage,
+  type AdultMarked,
+  type AdultParentLookup,
+} from '@/lib/gallery/adult-check';
+import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import {
   clampInt,
@@ -11,6 +17,30 @@ import {
 import { decodeJson, getStudioDb } from '@/lib/sqlite/studio-db';
 
 export const runtime = 'nodejs';
+
+/**
+ * The owner's entries by id, read as stored — held ones included, since a held source is exactly
+ * what must keep an entry made from it out. A row that won't decode counts as pending (fail closed).
+ */
+function storedParentLookup(owner: string): AdultParentLookup {
+  const stmt = getStudioDb().prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?');
+  const seen = new Map<string, AdultMarked | undefined>();
+  return id => {
+    if (seen.has(id)) return seen.get(id);
+    const row = stmt.get(owner, id) as { json?: unknown } | undefined;
+    let found: AdultMarked | undefined;
+    if (row) {
+      try {
+        found = typeof row.json === 'string' ? decodeJson<ComfyGalleryEntry>(row.json) : undefined;
+      } catch {
+        found = undefined;
+      }
+      if (!found?.id) found = { id, adultCheck: { state: 'pending', at: 0 } };
+    }
+    seen.set(id, found);
+    return found;
+  };
+}
 
 export async function GET(request: Request) {
   const ctx = requireMcpScope(request, 'read:gallery');
@@ -26,6 +56,17 @@ export async function GET(request: Request) {
   const minRatingRaw = searchParams.get('minRating');
   const minRating =
     minRatingRaw !== null && minRatingRaw.trim() !== '' ? Number(minRatingRaw) : undefined;
+
+  // The shared exit rule: the server's held list (unreadable: nothing is listed) and each
+  // entry's sources looked up among the owner's stored rows.
+  const held = adultHeldIndexFor(ctx.galleryOwner || null);
+  if (held.unreadable) {
+    return mcpJsonResponse(
+      { error: adultRegisterUnreadableMessage('Gallery search'), adultRegisterUnreadable: true },
+      { status: 503 }
+    );
+  }
+  const parentOf = storedParentLookup(ctx.galleryOwner);
 
   const filter = {
     q,
@@ -53,7 +94,7 @@ export async function GET(request: Request) {
     } catch {
       continue;
     }
-    const projected = projectMcpGalleryEntry(parsed);
+    const projected = projectMcpGalleryEntry(parsed, { parentOf, held });
     if (!projected) continue;
     if (!matchesMcpGalleryFilter(projected, filter)) continue;
     matched.push(projected);

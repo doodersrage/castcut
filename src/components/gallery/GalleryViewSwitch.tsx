@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Button } from '@/components/ui/Button';
+import { Tabs } from '@/components/ui/clickables';
 
 /** Gallery: the picture grid, or By film (`?view=film`; other address parameters are kept). */
 export default function GalleryViewSwitch({ byFilm }: { byFilm: boolean }) {
@@ -16,28 +16,16 @@ export default function GalleryViewSwitch({ byFilm }: { byFilm: boolean }) {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
   return (
-    <div
-      className="flex gap-1"
-      role="group"
+    <Tabs
       aria-label="Gallery view"
-      data-testid="gallery-view-switch"
-    >
-      <Button
-        size="sm"
-        variant={byFilm ? 'secondary' : 'primary'}
-        aria-pressed={!byFilm}
-        onClick={() => go(false)}
-      >
-        Grid
-      </Button>
-      <Button
-        size="sm"
-        variant={byFilm ? 'primary' : 'secondary'}
-        aria-pressed={byFilm}
-        onClick={() => go(true)}
-      >
-        By film
-      </Button>
-    </div>
+      testId="gallery-view-switch"
+      size="sm"
+      value={byFilm ? 'film' : 'grid'}
+      onChange={value => go(value === 'film')}
+      options={[
+        { value: 'grid', label: 'Grid' },
+        { value: 'film', label: 'By film' },
+      ]}
+    />
   );
 }

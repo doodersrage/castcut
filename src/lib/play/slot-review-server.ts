@@ -37,8 +37,8 @@ export async function reviewPlaySlotStill(options: {
   if (!resolveRequestLlmEnabled(options.llm)) {
     throw new Error(
       hosted
-        ? 'Slot review needs a hosted vision model. Pick one under Settings → LLM and paste your API key.'
-        : 'Slot review needs a vision-capable LLM. Set LLM_ENABLED=true and configure LLM_VISION_MODEL.'
+        ? 'Still review needs a hosted vision model. Pick one under Settings → LLM and paste your API key.'
+        : 'Still review needs a vision-capable LLM. Set LLM_ENABLED=true and configure LLM_VISION_MODEL.'
     );
   }
   const visionModel = await resolveVisionModel(options.llm);
@@ -65,7 +65,7 @@ export async function reviewPlaySlotStill(options: {
   const report = parseSlotQualityReport(text);
   if (!report) {
     throw new Error(
-      'Slot review returned an unreadable reply. Try again or use a larger vision model.'
+      'Still review returned an unreadable reply. Try again or use a larger vision model.'
     );
   }
   const checked = await outfitSecondLook(report, options, visionModel);

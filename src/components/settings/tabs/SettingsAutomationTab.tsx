@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -22,8 +23,13 @@ import UserScheduledCampaignSection from '@/components/settings/UserScheduledCam
 import WebhookSettingsPanel from '@/components/settings/panels/WebhookSettingsPanel';
 import AvoidedTokensPanel from '@/components/settings/panels/AvoidedTokensPanel';
 import ScheduledBatchPanel from '@/components/settings/panels/ScheduledBatchPanel';
-import McpTokensSection from '@/components/settings/panels/McpTokensSection';
 import { APP_HAS_PLAY } from '@/lib/app/profile';
+
+// Loaded on its own (one chunk for Profile and Settings): it fetches its tokens after mount.
+const McpTokensSection = dynamic(() => import('@/components/settings/panels/McpTokensSection'), {
+  ssr: false,
+  loading: () => null,
+});
 
 export type SettingsAutomationTabProps = {
   webhookSettings: WebhookSettings;

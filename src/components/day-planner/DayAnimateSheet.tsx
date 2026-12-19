@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import { Choice, DangerAction, MainButton, StepButton } from '@/components/ui/clickables';
 import { backToBeatQuestion } from '@/lib/day/short-loss-questions';
 import CameraMovePicker from '@/components/video/CameraMovePicker';
@@ -279,8 +280,8 @@ export default function DayAnimateSheet({
       </div>
       {current.talking ? (
         <p className="type-caption text-[var(--text-secondary)]" data-testid="day-animate-talking">
-          This slot has a line, so the clip is her saying it: “{slot.line?.trim()}”. The direction
-          doesn&apos;t apply to talking clips — clear the line for a motion clip.
+          This {UI_LABELS.shortCard} has a line, so the clip is her saying it: “{slot.line?.trim()}
+          ”. The direction doesn&apos;t apply to talking clips — clear the line for a motion clip.
         </p>
       ) : (
         <label className="block space-y-1">
@@ -346,10 +347,10 @@ export default function DayAnimateSheet({
             <>
               <p className="type-caption text-[var(--text-muted)]">
                 About {formatSeconds(dayTalkTotalOut(talk.firstSec, parts))}: the first clip with
-                the slot’s line, then {parts} more part{parts === 1 ? '' : 's'}, each saying the
-                next line. They render after the first clip lands — a few minutes more — and come
-                back as one clip (the short one stays in the Gallery). A part with no line runs
-                without words.
+                the {UI_LABELS.shortCard}’s line, then {parts} more part{parts === 1 ? '' : 's'},
+                each saying the next line. They render after the first clip lands — a few minutes
+                more — and come back as one clip (the short one stays in the Gallery). A part with
+                no line runs without words.
               </p>
               <div className="space-y-1" data-testid="day-animate-lines">
                 <span className="flex items-center justify-between gap-2">

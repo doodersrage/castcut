@@ -824,9 +824,9 @@ test('forgetting a Cast lead asks first', async ({ page }) => {
     .getByRole('radiogroup', { name: 'Active character' })
     .getByTestId('cast-picker-character-e2e-forget');
   await expect(picked).toBeChecked({ timeout: 30_000 });
-  await page.getByTestId('fitting-character').getByRole('button', { name: 'Forget' }).click();
-  const confirm = page.getByTestId('confirm-dialog');
-  await expect(confirm).toContainText(/Forget Keep Me\?/);
+  await page.getByTestId('fitting-character').getByRole('button', { name: 'Remove from cast…' }).click();
+  const confirm = page.getByTestId('cast-remove-question');
+  await expect(confirm).toContainText(/Remove Keep Me from the cast/);
   await confirm.getByTestId('confirm-dialog-cancel').click();
   await expect(confirm).toHaveCount(0);
   await expect(picked).toBeChecked();
@@ -1761,6 +1761,8 @@ test('phone story: start over — keep the bible, or a new bible for the same le
   await expect(dialog).toHaveCount(0);
   await expect(picker.getByTestId('story-start-over')).toHaveCount(0);
   await expect(page.getByTestId('roleplay-story-empty')).toBeVisible();
+  // Story's choices are scenes on screen (docs/glossary.md; it said "Pick a beat below").
+  await expect(page.getByTestId('roleplay-story-empty')).toContainText('Pick a scene below');
   await expect(page.getByText('Continuing as Story Mid')).toBeVisible();
 });
 

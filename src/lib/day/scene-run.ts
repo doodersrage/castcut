@@ -10,6 +10,8 @@ import { CLIP_FAILED_REASON_MAX, clipFailedText } from './animate-kept';
 import {
   STALE_PARTS,
   keptStaleOfYours,
+  keptStaleStays,
+  keptAsYours,
   keptStillStale,
   madeBeforeText,
   type StalePart,
@@ -311,7 +313,7 @@ export function withRunStaleKept(
   /** The Cast's Scenes: a kept cut whose master take changed counts (take-made-from.ts). */
   scenes?: readonly SavedScene[]
 ): SceneRun {
-  const stale = keptStaleOfYours(scene, scenes);
+  const stale = keptStaleStays(scene, scenes);
   if (!stale || !scene.keptTakeId) return run;
   const fresh = newTakeId && newTakeId !== scene.keptTakeId ? newTakeId : undefined;
   const entry = normalizeRunStaleKept({
@@ -336,7 +338,8 @@ export type RunStaleKeptEntry = { sceneId: string; sceneName: string; line: stri
  */
 export function runStaleKeptEntries(
   run: Pick<SceneRun, 'staleKept'> | null | undefined,
-  scenes: readonly Pick<SavedScene, 'id' | 'name' | 'takes' | 'keptTakeId'>[]
+  scenes: readonly (Pick<SavedScene, 'id' | 'name' | 'takes' | 'keptTakeId'> &
+    Partial<Pick<SavedScene, 'keptBy'>>)[]
 ): RunStaleKeptEntry[] {
   const entries: RunStaleKeptEntry[] = [];
   for (const [sceneId, raw] of Object.entries(run?.staleKept ?? {})) {
@@ -348,8 +351,10 @@ export function runStaleKeptEntries(
           take => take.id === entry.newTakeId || take.promptId === entry.newTakeId
         )
       : -1;
+    // A take a run kept stays kept too (mood plan step 3b): said as the kept take, not yours.
+    const whose = keptAsYours(scene) ? 'your kept take' : 'the kept take';
     const what = entry.still?.length
-      ? `your kept take was ${madeBeforeText(entry.still)}`
+      ? `${whose} was ${madeBeforeText(entry.still)}`
       : 'your kept take’s clip was made before the line changed';
     const then =
       at >= 0

@@ -37,9 +37,9 @@ export default function PicturesBackupPanel() {
     setBusy(true);
     setErrors([]);
     try {
-      const { comfyFiles } = await downloadPicturesBackup();
+      const { comfyFiles, message } = await downloadPicturesBackup();
       setLine(
-        `Download started: Gallery copies plus ${comfyFiles} ComfyUI pictures from the Cast and plates. A large Gallery takes a while — let it finish.`
+        `Download started: Gallery copies plus ${comfyFiles} ComfyUI pictures from the Cast and plates. A large Gallery takes a while — let it finish.${message ? ` ${message}` : ''}`
       );
     } catch (error) {
       setLine(`Backup failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -57,7 +57,7 @@ export default function PicturesBackupPanel() {
         setLine(`Restore failed: ${status.message ?? 'unknown error'}`);
       } else {
         setLine(
-          `Restored ${status.galleryFiles} Gallery files, ${status.identityFiles} identity files and ${status.comfyUploaded} ComfyUI pictures (${status.skipped} were already here).${status.notOwned ? ` ${status.notOwned} ComfyUI ${status.notOwned === 1 ? 'picture was' : 'pictures were'} left alone: another account has a picture of that name.` : ''} Reload the page.`
+          `Restored ${status.galleryFiles} Gallery files, ${status.identityFiles} identity files and ${status.comfyUploaded} ComfyUI pictures (${status.skipped} were already here).${status.notOwned ? ` ${status.notOwned} ComfyUI ${status.notOwned === 1 ? 'picture was' : 'pictures were'} left alone: another account has a picture of that name.` : ''}${status.leftOutAtExport ? ` ${status.leftOutAtExport}` : ''} Reload the page.`
         );
       }
       setErrors(status.errors);

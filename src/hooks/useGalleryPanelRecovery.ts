@@ -7,10 +7,14 @@ import {
   downloadGallerySidecarBundle,
 } from '@/lib/gallery/comfyui-gallery-export';
 import { toastBulkQueueSummary } from '@/lib/app/toast';
-import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import { loadOwnerGalleryView, type ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import type { ZipSavedQuestion } from '@/lib/gallery/archive-purge';
 import { loadCharacters } from '@/lib/character/os';
 import { partitionGalleryForArchivePurge } from '@/lib/gallery/protected-ids';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { confirmLoss } from '@/components/ui/confirm-loss';
+import { galleryFinishPurgeQuestion, withGalleryTrashCapNote } from '@/lib/gallery/gallery-loss';
+import { loadTrash } from '@/lib/gallery/trash';
 import { hasLocalStoredWorkflow } from '@/lib/gallery/comfyui-gallery';
 
 export type UseGalleryPanelRecoveryOptions = {
@@ -27,6 +31,12 @@ export type UseGalleryPanelRecoveryResult = {
   purgeRestOnly: () => void;
   /** Finish a server archive that already completed (optional re-download). */
   finishPendingArchivePurge: () => void;
+};
+
+/** What Archive & purge asks and reads again once the ZIP has downloaded. */
+const purgeChecks = {
+  readCurrent: () => ({ entries: loadOwnerGalleryView(), characters: loadCharacters() }),
+  confirmSaved: (question: ZipSavedQuestion) => confirmAction({ ...question, tone: 'danger' }),
 };
 
 export function useGalleryPanelRecovery({
@@ -87,6 +97,7 @@ export function useGalleryPanelRecovery({
         runArchiveFlow(() =>
           resumePendingArchivePurge({
             removeEntries,
+            ...purgeChecks,
             remainingEntryIds: entries.map(entry => entry.id),
             onProgress: progress => {
               setRequeueStatus(progress.message);
@@ -152,9 +163,19 @@ export function useGalleryPanelRecovery({
     }
     downloadGallerySidecarBundle(keepers);
     setRequeueStatus(`Exporting ${keepers.length} keeper image(s)…`);
-    void downloadGalleryImagesSequential(keepers).then(count => {
-      setRequeueStatus(`Exported ${count} keeper image(s) + sidecars.`);
-    });
+    void downloadGalleryImagesSequential(keepers, { onProgress: setRequeueStatus })
+      .then(result => {
+        setRequeueStatus(
+          [`Exported ${result.downloaded} keeper image(s) + sidecars.`, result.message]
+            .filter(Boolean)
+            .join(' ')
+        );
+      })
+      .catch(error => {
+        setRequeueStatus(
+          error instanceof Error ? error.message : 'Could not download the keeper images.'
+        );
+      });
   }, [entries, setRequeueStatus]);
 
   const archiveThenPurgeRest = useCallback(async () => {
@@ -175,7 +196,11 @@ export function useGalleryPanelRecovery({
     if (
       !(await confirmAction({
         title: `Archive ${purgeable.length} entr${purgeable.length === 1 ? 'y' : 'ies'}, then remove them?`,
-        body: `They go into one ZIP on the server, which then downloads. Favorites, 4–5★, plates, look keepers and renders still in use stay (${kept.length} kept).\n\nIf you already saved the ZIP, use “Purge rest” or “Finish purge” instead.`,
+        body: withGalleryTrashCapNote(
+          `They go into one ZIP on the server, which then downloads. You’ll be asked again once it has downloaded, before anything is removed. Favorites, 4–5★, plates, look keepers and renders still in use stay (${kept.length} kept).\n\nIf you already saved the ZIP, use “Purge rest” or “Finish purge” instead.`,
+          loadTrash().length,
+          purgeable.length
+        ),
         confirmLabel: 'Archive and remove',
         tone: 'danger',
       }))
@@ -187,6 +212,7 @@ export function useGalleryPanelRecovery({
       import('@/lib/gallery/archive-purge').then(({ archiveThenPurgeGalleryEntries }) =>
         archiveThenPurgeGalleryEntries(entries, {
           removeEntries,
+          ...purgeChecks,
           characters,
           onProgress: progress => {
             setRequeueStatus(progress.message);
@@ -214,7 +240,11 @@ export function useGalleryPanelRecovery({
     if (
       !(await confirmAction({
         title: `Remove ${purgeable.length} entr${purgeable.length === 1 ? 'y' : 'ies'} without a new archive?`,
-        body: `Only do this if you already have the ZIP, or are fine losing those files.\n\nFavorites, 4–5★, plates, look keepers and renders still in use stay (${kept.length} kept).`,
+        body: withGalleryTrashCapNote(
+          `Only do this if you already have the ZIP, or are fine losing those files.\n\nFavorites, 4–5★, plates, look keepers and renders still in use stay (${kept.length} kept).`,
+          loadTrash().length,
+          purgeable.length
+        ),
         confirmLabel: 'Remove without archive',
         tone: 'danger',
       }))
@@ -232,14 +262,11 @@ export function useGalleryPanelRecovery({
       setRequeueStatus('Archive still running — wait for it to finish.');
       return;
     }
-    if (
-      !(await confirmAction({
-        title: 'Finish the purge for the latest server archive?',
-        body: 'This uses the ZIP already on the server — it does not fetch the images again.',
-        confirmLabel: 'Finish purge',
-        tone: 'danger',
-      }))
-    ) {
+    const { readPendingArchivePurge } = await import('@/lib/gallery/archive-purge');
+    const pending = readPendingArchivePurge();
+    const entryIds = new Set(entries.map(entry => entry.id));
+    const pendingCount = pending ? pending.purgeIds.filter(id => entryIds.has(id)).length : null;
+    if (!(await confirmLoss(galleryFinishPurgeQuestion(pendingCount, loadTrash().length)))) {
       return;
     }
     const skipDownload = await confirmAction({
@@ -257,6 +284,7 @@ export function useGalleryPanelRecovery({
       import('@/lib/gallery/archive-purge').then(({ resumePendingArchivePurge }) =>
         resumePendingArchivePurge({
           removeEntries,
+          ...purgeChecks,
           remainingEntryIds: entries.map(entry => entry.id),
           skipDownload,
           onProgress: progress => {

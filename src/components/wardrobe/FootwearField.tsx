@@ -6,6 +6,8 @@ import FootwearEditorSheet, {
 } from '@/components/wardrobe/FootwearEditorSheet';
 import { useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/Button';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { pushAppToast } from '@/lib/app/toast';
 import { ChipButton, FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
 import { SegmentedControl, accentFocusClass } from '@/components/ui/ToolPageShell';
 import UiIcon from '@/components/ui/UiIcon';
@@ -29,6 +31,7 @@ import {
   findSavedFootwearByFilename,
   loadSavedFootwear,
   removeSavedFootwear,
+  restoreSavedFootwear,
   saveFootwear,
   subscribeSavedFootwear,
   updateSavedFootwearWords,
@@ -459,7 +462,29 @@ export default function FootwearField({
                         footwearImageFilename: entry.imageFilename,
                       })
                     }
-                    onRemove={() => removeSavedFootwear(entry.id)}
+                    onRemove={() => {
+                      const snapshot = structuredClone(entry);
+                      const index = loadSavedFootwear().findIndex(item => item.id === entry.id);
+                      void loseWithUndo({
+                        act: () => removeSavedFootwear(entry.id),
+                        undo: () => {
+                          if (restoreSavedFootwear(snapshot, Math.max(0, index)) === 'full') {
+                            pushAppToast({
+                              text: `Couldn’t put “${entry.label}” back: the saved shoes list is full.`,
+                              tone: 'danger',
+                            });
+                          }
+                        },
+                        text: `Removed “${entry.label}”`,
+                        ask: {
+                          what: 'Remove',
+                          lost: [`saved shoes “${entry.label}”`],
+                          kept: 'The image file stays in ComfyUI input.',
+                          confirmLabel: 'Remove',
+                          testId: 'saved-footwear-remove-question',
+                        },
+                      });
+                    }}
                   />
                 ))}
               </div>

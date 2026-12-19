@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import StillImage from '@/components/ui/StillImage';
 import MotionMedia from '@/components/ui/MotionMedia';
 import { Button } from '@/components/ui/Button';
+import { JumpLink } from '@/components/ui/clickables';
 import { FilmShotRow, FilmTile } from '@/components/gallery/GalleryFilmParts';
 import { useByFilmData } from '@/hooks/gallery/useByFilmData';
 import { loadCharacters } from '@/lib/character/os';
@@ -175,23 +176,23 @@ export default function GalleryByFilmSection({
             </li>
           ))}
           {castTree && castTree.noScript.length > 0 ? (
-            <li>
-              <a href="#by-film-no-script" className="block rounded-lg px-2 py-1 text-sm">
+            <li className="px-2 py-1">
+              <JumpLink to="by-film-no-script" className="block">
                 No script ({castTree.noScript.length})
-              </a>
+              </JumpLink>
             </li>
           ) : null}
           {placed.across.length > 0 ? (
-            <li>
-              <a href="#by-film-across" className="block rounded-lg px-2 py-1 text-sm">
+            <li className="px-2 py-1">
+              <JumpLink to="by-film-across" className="block">
                 Films across scripts
-              </a>
+              </JumpLink>
             </li>
           ) : null}
-          <li>
-            <a href="#by-film-loose" className="block rounded-lg px-2 py-1 text-sm">
+          <li className="px-2 py-1">
+            <JumpLink to="by-film-loose" className="block">
               Loose files ({loose.loose.length})
-            </a>
+            </JumpLink>
           </li>
         </ul>
       </nav>

@@ -387,3 +387,23 @@ export function removeSavedFittingGarment(id: string | null | undefined): SavedF
   }
   return writeAll(readAll().filter(entry => entry.id !== target));
 }
+
+/**
+ * Put a removed saved garment back at `index` (clamped) in the list as it is now. 'present' when
+ * it (or its image) is already there. 'full' when the list is at FITTING_SAVED_GARMENTS_LIMIT:
+ * nothing is written, since the write would push out (and mark deleted) another garment; the
+ * caller says so (review 2026-12-18).
+ */
+export function restoreSavedFittingGarment(
+  entry: SavedFittingGarment,
+  index = 0
+): 'restored' | 'present' | 'full' {
+  const existing = readAll();
+  if (existing.some(item => item.id === entry.id || item.imageFilename === entry.imageFilename)) {
+    return 'present';
+  }
+  if (existing.length >= FITTING_SAVED_GARMENTS_LIMIT) return 'full';
+  const at = Math.max(0, Math.min(index, existing.length));
+  writeAll([...existing.slice(0, at), entry, ...existing.slice(at)]);
+  return 'restored';
+}

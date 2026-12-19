@@ -8,6 +8,7 @@ import {
   runGalleryArchiveJob,
   type GalleryArchiveEntryDescriptor,
 } from '@/lib/gallery/archive-job';
+import { archivePictureUrls } from '@/lib/gallery/archive-job-client';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import {
   adultHeldLeftOutMessage,
@@ -16,7 +17,9 @@ import {
   adultParentLookup,
   adultEntryMayLeave,
   adultRegisterUnreadableMessage,
+  type AdultMediaRef,
 } from '@/lib/gallery/adult-check';
+import { heldForPictureCheckOnly } from '@/lib/adult/untraced-waiting';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -30,6 +33,14 @@ function resolveArchiveOwnerId(request: Request): string | null {
     return null;
   }
   return user.id;
+}
+
+/** Takes with no job id: they can't go in the ZIP, so they stay. */
+function noJobIdMessage(count: number): string {
+  if (count <= 0) return '';
+  return count === 1
+    ? '1 take kept in the Gallery: the app has no record of the job that made it, so it can’t go in the ZIP.'
+    : `${count} takes kept in the Gallery: the app has no record of the jobs that made them, so they can’t go in the ZIP.`;
 }
 
 export async function POST(request: Request) {
@@ -54,6 +65,7 @@ export async function POST(request: Request) {
   }
 
   const normalized: GalleryArchiveEntryDescriptor[] = [];
+  const noJobId: string[] = [];
   for (const raw of entries) {
     if (!raw || typeof raw !== 'object') {
       continue;
@@ -61,6 +73,7 @@ export async function POST(request: Request) {
     const id = typeof raw.id === 'string' ? raw.id.trim() : '';
     const promptId = typeof raw.promptId === 'string' ? raw.promptId.trim() : '';
     if (!id || !promptId) {
+      if (id) noJobId.push(id);
       continue;
     }
     normalized.push({
@@ -81,30 +94,27 @@ export async function POST(request: Request) {
     return apiError(adultRegisterUnreadableMessage('ZIP'), 503, { adultRegisterUnreadable: true });
   }
   const parentOf = adultParentLookup(normalized);
-  const imageUrls = (entry: GalleryArchiveEntryDescriptor) =>
-    entry.images.map(
-      image =>
-        `/view?${new URLSearchParams({
-          filename: String(image?.filename ?? ''),
-          subfolder: String(image?.subfolder ?? ''),
-          type: String(image?.type ?? ''),
-        }).toString()}`
-    );
+  // One held only for the picture check goes on to the job, which asks for that check again, leaves
+  // it out and says so (archive-job.ts).
+  const mayGo = (ref: AdultMediaRef) =>
+    !heldIndex.held(ref) || heldForPictureCheckOnly(heldIndex, ref);
   const leaving = normalized.filter(
     entry =>
       adultEntryMayLeave(entry, parentOf) &&
-      !heldIndex.held({ entryId: entry.id, promptId: entry.promptId }) &&
-      !imageUrls(entry).some(url => heldIndex.held({ url }))
+      mayGo({ entryId: entry.id, promptId: entry.promptId }) &&
+      archivePictureUrls(entry.images).every(url => mayGo({ url }))
   );
   const leftOut = normalized.length - leaving.length;
   // Films the server can't check from their clips: said apart, with how many.
+  const staying = new Set(leaving);
   const leftOutRefs = normalized
-    .filter(entry => !leaving.includes(entry))
+    .filter(entry => !staying.has(entry))
     .map(entry => ({ entryId: entry.id, promptId: entry.promptId }));
   const legacyFilms = adultLegacyFilmCount(heldIndex, leftOutRefs);
   const leftOutMessage = [
-    adultHeldLeftOutMessage(leftOut),
+    leftOut > 0 ? adultHeldLeftOutMessage(leftOut) : '',
     adultLegacyFilmNote(heldIndex, leftOutRefs),
+    noJobIdMessage(noJobId.length),
   ]
     .filter(Boolean)
     .join(' ');
@@ -116,7 +126,7 @@ export async function POST(request: Request) {
           adultHeldLeftOut: leftOut,
           ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
         })
-      : apiError('No valid entries to archive.', 400);
+      : apiError(leftOutMessage || 'No valid entries to archive.', 400);
   }
 
   cleanupStaleGalleryArchiveJobs();
@@ -125,12 +135,16 @@ export async function POST(request: Request) {
     total: normalized.length,
     downloadName: body.downloadName,
     purgeEntryIds: normalized.map(entry => entry.id),
+    leftOut: {
+      ids: [...leftOutRefs.map(ref => ref.entryId), ...noJobId],
+      message: leftOutMessage,
+    },
     // Kept so its download is checked again (a take withheld since holds the ZIP).
     adultRefs: {
       entries: normalized.map(entry => ({
         entryId: entry.id,
         promptId: entry.promptId,
-        urls: imageUrls(entry),
+        urls: archivePictureUrls(entry.images),
       })),
     },
   });
@@ -142,13 +156,9 @@ export async function POST(request: Request) {
     jobId: job.id,
     status: job.status,
     total: job.total,
-    ...(leftOut > 0
-      ? {
-          adultHeldLeftOut: leftOut,
-          message: leftOutMessage,
-          ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
-        }
-      : {}),
+    ...(leftOut > 0 ? { adultHeldLeftOut: leftOut } : {}),
+    ...(leftOutMessage ? { message: leftOutMessage } : {}),
+    ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
   });
 }
 

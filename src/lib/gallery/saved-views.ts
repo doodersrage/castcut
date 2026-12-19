@@ -46,3 +46,11 @@ export function upsertGallerySavedView(
 export function deleteGallerySavedView(id: string): void {
   saveGallerySavedViews(loadGallerySavedViews().filter(entry => entry.id !== id));
 }
+
+/** Put a deleted saved view back at `index` (clamped), unless already present. */
+export function restoreGallerySavedView(view: GallerySavedView, index = 0): void {
+  const existing = loadGallerySavedViews();
+  if (existing.some(entry => entry.id === view.id)) return;
+  const at = Math.max(0, Math.min(index, existing.length));
+  saveGallerySavedViews([...existing.slice(0, at), view, ...existing.slice(at)]);
+}

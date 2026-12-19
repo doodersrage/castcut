@@ -7,7 +7,7 @@ import type { GlobalSearchResult, GlobalSearchSource } from '../search/global-se
 import { loadCharacters } from '../character/os';
 import { normalizeSavedScenes } from '../day/scenes';
 import { loadSceneScriptStore } from '../day/scene-script-store-client';
-import { loadLocations } from '../location/records';
+import { loadLocations, sharedLocations } from '../location/records';
 import { loadSettingsCache } from '../settings/cache';
 
 export type ProductionSearchData = {
@@ -105,7 +105,11 @@ export const searchProduction: GlobalSearchSource = (query, score) => {
       cast: loadCharacters(),
       scenes: normalizeSavedScenes(tools.scene?.scenes),
       scripts: loadSceneScriptStore().scripts,
-      locations: loadLocations(),
+      // A Cast member's own home and workplace are not searched as Locations (Cast item 4).
+      locations: sharedLocations(
+        loadLocations(),
+        loadCharacters().map(character => character.id)
+      ),
       cutVersions: (tools.cut?.versions ?? []).flatMap(version =>
         version?.id && version.name ? [{ id: version.id, name: version.name }] : []
       ),
