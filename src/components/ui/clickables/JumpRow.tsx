@@ -4,26 +4,43 @@ import type { ReactNode } from 'react';
  * Line 5 (docs/ui-clickables.md): jump within the page. A "Jump to" row of grey text items that
  * start with "↓". Not chips and not blue: chips toggle, blue goes somewhere else.
  */
-export function JumpLink({
-  to,
-  className = '',
-  testId,
-  children,
-}: {
-  /** The id of the place on this page, without "#". */
-  to: string;
+type JumpLinkProps = {
   /** Layout only. */
   className?: string;
   testId?: string;
   children: ReactNode;
-}) {
+} & (
+  | {
+      /** The id of the place on this page, without "#". */
+      to: string;
+      onClick?: never;
+    }
+  | {
+      /** Use only when the target mounts after a state change (e.g. switching tabs first). */
+      to?: never;
+      onClick: () => void;
+    }
+);
+
+export function JumpLink(props: JumpLinkProps) {
+  const { className = '', testId, children } = props;
+  const classes = `ui-jump-link ui-clickable ui-focus ui-hit ${className}`.trim();
+  if ('onClick' in props && props.onClick) {
+    return (
+      <button
+        type="button"
+        onClick={props.onClick}
+        data-testid={testId}
+        data-clickable="jump"
+        className={classes}
+      >
+        <span aria-hidden>↓ </span>
+        {children}
+      </button>
+    );
+  }
   return (
-    <a
-      href={`#${to}`}
-      data-testid={testId}
-      data-clickable="jump"
-      className={`ui-jump-link ui-clickable ui-focus ui-hit ${className}`.trim()}
-    >
+    <a href={`#${props.to}`} data-testid={testId} data-clickable="jump" className={classes}>
       <span aria-hidden>↓ </span>
       {children}
     </a>
