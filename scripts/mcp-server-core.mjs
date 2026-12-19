@@ -134,39 +134,9 @@ export const MCP_TOOLS = [
     annotations: READ_ONLY_ANNOTATIONS,
   },
   {
-    name: 'castcut_queue_still',
-    description:
-      'Queue a single still prompt to the server-configured ComfyUI (requires write:queue and confirm: true).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        confirm: {
-          type: 'boolean',
-          const: true,
-          description: 'Must be true to confirm queuing a GPU job.',
-        },
-        prompt: { type: 'string', minLength: 1, maxLength: 4000, description: 'Positive prompt.' },
-        negativePrompt: {
-          type: 'string',
-          maxLength: 4000,
-          description: 'Optional negative prompt.',
-        },
-        model: { type: 'string', maxLength: 120, description: 'Optional model id.' },
-        seed: { type: 'integer', minimum: 0, description: 'Optional seed.' },
-        width: { type: 'integer', minimum: 64, maximum: 4096, description: 'Optional width.' },
-        height: { type: 'integer', minimum: 64, maximum: 4096, description: 'Optional height.' },
-        steps: { type: 'integer', minimum: 1, maximum: 150, description: 'Optional step count.' },
-        cfg: { type: 'number', minimum: 0, maximum: 30, description: 'Optional CFG scale.' },
-      },
-      required: ['confirm', 'prompt'],
-      additionalProperties: false,
-    },
-    annotations: WRITE_ACTION_ANNOTATIONS,
-  },
-  {
     name: 'castcut_run_action',
     description:
-      'Start, pause, or cancel one of your own shot runs (requires write:runs and confirm: true).',
+      'Start, pause, or cancel one of your own shot runs (requires write:runs and confirm: true; your MCP client asks you before it runs).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -179,27 +149,6 @@ export const MCP_TOOLS = [
         action: { type: 'string', enum: ['start', 'pause', 'cancel'], description: 'Run action.' },
       },
       required: ['confirm', 'id', 'action'],
-      additionalProperties: false,
-    },
-    annotations: WRITE_ACTION_ANNOTATIONS,
-  },
-  {
-    name: 'castcut_recheck',
-    description:
-      'Run the server adult-appearance check on one of your kept Gallery entries (requires write:recheck and confirm: true).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        confirm: {
-          type: 'boolean',
-          const: true,
-          description: 'Must be true to confirm running a vision check.',
-        },
-        entryId: { type: 'string', minLength: 1, description: 'Gallery entry id.' },
-        clothed: { type: 'boolean', description: 'Optional clothed-mood check flag.' },
-        index: { type: 'integer', minimum: 0, description: 'Optional output image index.' },
-      },
-      required: ['confirm', 'entryId'],
       additionalProperties: false,
     },
     annotations: WRITE_ACTION_ANNOTATIONS,
@@ -364,23 +313,6 @@ export function createMcpServer({ baseUrl, token, allowRemoteHttp = false, fetch
           const res = await apiGet(`/api/mcp/gallery${q}`);
           return res.ok ? toolTextResult(res.data) : toolTextResult(res.error, true);
         }
-        case 'castcut_queue_still': {
-          if (input.confirm !== true) {
-            return toolTextResult('confirm: true is required to queue a still.', true);
-          }
-          const res = await apiPost('/api/mcp/queue/still', {
-            confirm: true,
-            prompt: input.prompt,
-            ...(input.negativePrompt !== undefined ? { negativePrompt: input.negativePrompt } : {}),
-            ...(input.model !== undefined ? { model: input.model } : {}),
-            ...(input.seed !== undefined ? { seed: input.seed } : {}),
-            ...(input.width !== undefined ? { width: input.width } : {}),
-            ...(input.height !== undefined ? { height: input.height } : {}),
-            ...(input.steps !== undefined ? { steps: input.steps } : {}),
-            ...(input.cfg !== undefined ? { cfg: input.cfg } : {}),
-          });
-          return res.ok ? toolTextResult(res.data) : toolTextResult(res.error, true);
-        }
         case 'castcut_run_action': {
           if (input.confirm !== true) {
             return toolTextResult('confirm: true is required to change a run.', true);
@@ -390,18 +322,6 @@ export function createMcpServer({ baseUrl, token, allowRemoteHttp = false, fetch
           const res = await apiPost(`/api/mcp/runs/${encodeURIComponent(id)}/action`, {
             confirm: true,
             action: input.action,
-          });
-          return res.ok ? toolTextResult(res.data) : toolTextResult(res.error, true);
-        }
-        case 'castcut_recheck': {
-          if (input.confirm !== true) {
-            return toolTextResult('confirm: true is required to run a re-check.', true);
-          }
-          const res = await apiPost('/api/mcp/gallery/recheck', {
-            confirm: true,
-            entryId: input.entryId,
-            ...(input.clothed !== undefined ? { clothed: input.clothed } : {}),
-            ...(input.index !== undefined ? { index: input.index } : {}),
           });
           return res.ok ? toolTextResult(res.data) : toolTextResult(res.error, true);
         }

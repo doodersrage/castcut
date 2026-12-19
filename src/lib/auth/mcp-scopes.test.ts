@@ -36,13 +36,11 @@ describe('auth/mcp-scopes', () => {
     assert.equal(matchMcpRoute('GET', '/api/mcp/runs/run-123')?.scope, 'read:runs');
     assert.equal(matchMcpRoute('GET', '/api/mcp/gallery?q=cat')?.scope, 'read:gallery');
     assert.equal(matchMcpRoute('GET', '/api/mcp/gallery')?.feature, 'gallery');
-    assert.equal(matchMcpRoute('POST', '/api/mcp/queue/still')?.scope, 'write:queue');
-    assert.equal(matchMcpRoute('POST', '/api/mcp/queue/still')?.feature, 'comfyui-api');
     assert.equal(matchMcpRoute('POST', '/api/mcp/runs/run-1/action')?.scope, 'write:runs');
-    assert.equal(matchMcpRoute('POST', '/api/mcp/gallery/recheck')?.scope, 'write:recheck');
-    assert.equal(matchMcpRoute('POST', '/api/mcp/gallery/recheck')?.feature, 'gallery');
 
     // Denied by default
+    assert.equal(matchMcpRoute('POST', '/api/mcp/queue/still'), null);
+    assert.equal(matchMcpRoute('POST', '/api/mcp/gallery/recheck'), null);
     assert.equal(matchMcpRoute('GET', '/api/mcp/tokens'), null);
     assert.equal(matchMcpRoute('POST', '/api/mcp/tokens'), null);
     assert.equal(matchMcpRoute('DELETE', '/api/mcp/tokens'), null);

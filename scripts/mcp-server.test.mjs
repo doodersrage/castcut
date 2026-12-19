@@ -69,7 +69,7 @@ describe('scripts/mcp-server-core', () => {
     const readCount = listReply.result.tools.filter(t => t.annotations.readOnlyHint).length;
     const writeCount = listReply.result.tools.filter(t => !t.annotations.readOnlyHint).length;
     assert.equal(readCount, 6);
-    assert.equal(writeCount, 3);
+    assert.equal(writeCount, 1);
 
     const statusReply = await server.handleMessage({
       jsonrpc: '2.0',

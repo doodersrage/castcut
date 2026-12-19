@@ -323,7 +323,7 @@ export function resetMcpDeniedLogThrottleForTests(): void {
  */
 export function logMcpAction(input: {
   token: McpTokenSummary;
-  action: 'queue_still' | 'run_start' | 'run_pause' | 'run_cancel' | 'recheck';
+  action: 'run_start' | 'run_pause' | 'run_cancel';
   target?: string;
   outcome: string;
 }): void {
