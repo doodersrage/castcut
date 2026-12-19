@@ -486,7 +486,6 @@
     },
     "src/components/cut/CutRoom.tsx": {
       "no-reason": 5,
-      "segmented": 4,
       "retired": 4,
       "raw": 7,
       "design-class": 3
@@ -514,7 +513,6 @@
       "no-reason": 1
     },
     "src/components/cut/CutTimeline.tsx": {
-      "segmented": 1,
       "retired": 2,
       "fake": 4
     },
