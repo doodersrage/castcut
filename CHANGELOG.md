@@ -9,6 +9,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.53.0] - 2026-12-19
+
+- e2e: a jump lands its section below the stuck jump row at every width
+- e2e: Cast bible spec scrolls past the tabs, waits for the saved fold state
+- Settings: wildcard-list Undo re-adds only that list; pose-library Undo says when it can't restore
+- e2e: Cast bible sections, jump links, remembered state and the sticky row
+- Cast bible: the sticky jump row and jump stops measured from the Cast tabs
+- Cast bible: an empty section says "None yet" everywhere; Places keeps "Off"
+- Each heading once: a ToolSection inside a same-titled CollapsibleSection leaves its title out
+- Cast bible: one-line collapsible summaries and sticky section nav (UI2 item 4)
+- Clickables: final SegmentedControl conversions to Tabs and Choice (UI2 item 3)
+- Settings/Profile: Undo notices, T11 Undo, user delete body, and API key revoke confirm (UI2 item 2)
+
 ## [v4.52.0] - 2026-12-19
 
 - Every picture is checked by the server before MCP serves it; the first request for one not yet checked answers 409 with Retry-After.
