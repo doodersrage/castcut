@@ -10,8 +10,9 @@ import { installedComfyModels } from '@/lib/model/picker';
 import { useComfyInventoryWatch } from '@/hooks/useComfyInventoryWatch';
 import { useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
-import { StepButton } from '@/components/ui/clickables';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
+import { confirmLoss } from '@/components/ui/confirm-loss';
+import { shotRunDiscardQuestion } from '@/lib/day/shot-loss';
 import { SegmentedControl, ToolSection } from '@/components/ui/ToolPageShell';
 import { EPISODE_REDO_MAX } from '@/lib/day/episode-run';
 import {
@@ -668,23 +669,20 @@ export default function SceneRunPanel({
               Animate the previews at Draft ({previewsWaiting})
             </Button>
           ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={disabled || run.state === 'running'}
-            data-testid="scene-run-discard"
+          <DangerAction
+            // Asks via confirmLoss(shotRunDiscardQuestion) with shot count.
+            confirm={null}
+            disabledReason={run.state === 'running' ? 'Pause or cancel the run first' : null}
+            busy={disabled && run.state !== 'running'}
+            testId="scene-run-discard"
             onClick={() =>
-              void confirmAction({
-                title: 'Discard this run?',
-                body: 'Its shots stay, with their takes. Only the run’s list goes.',
-                confirmLabel: 'Discard run',
-              }).then(ok => {
+              void confirmLoss(shotRunDiscardQuestion(run.items.length)).then(ok => {
                 if (ok) onChange(null);
               })
             }
           >
             Discard run
-          </Button>
+          </DangerAction>
         </div>
       </div>
     </ToolSection>

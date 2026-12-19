@@ -20,6 +20,7 @@ import {
   type AdultShotLike,
 } from '@/lib/gallery/adult-check';
 import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
+import { toolOutputNeedsPictureCheck } from './tool-output-check';
 import { readGalleryEntryById } from '@/lib/sqlite/gallery';
 import { engineFileUntraced, isOwnedEngineId } from '@/lib/engine/engine-file-owner-server';
 import { isComfyFileRefused, type ComfyReader } from '@/lib/comfyui/file-read-server';
@@ -58,7 +59,12 @@ export function mayBeUntracedAddress(raw: string | null | undefined): boolean {
     if (engine) return isOwnedEngineId(engine) && engineFileUntraced(engine, file);
     if (/\/view\/?$/.test(url.pathname)) {
       const rows = comfyFileOwners(file);
-      return rows.length === 0 || rows.every(row => row.origin === 'untraced');
+      if (rows.length === 0 || rows.every(row => row.origin === 'untraced')) return true;
+      // A tool's result with no link to its source, or a Phantom shot (tool-output-check.ts).
+      return toolOutputNeedsPictureCheck(
+        file,
+        rows.map(row => row.owner)
+      );
     }
   } catch {
     // The owner tables can't be read: read it (below), where the check fails closed.

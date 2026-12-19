@@ -136,6 +136,11 @@ export async function uploadComfyInputContent(input: {
   keepCopy?: boolean;
   /** Store folder override (tests). */
   storeRoot?: string;
+  /**
+   * A mask with an `originalRef`: who asks. ComfyUI copies the original's pixels into the new
+   * file, so the original is judged for this reader first (mask-original-server.ts) — required.
+   */
+  maskOriginalReader?: import('./file-access-server').ComfyReader;
 }): Promise<ComfyInputUploadResult> {
   // A picture arrives upright and in sRGB, its original kept beside it (arrival-server.ts);
   // a mask, audio or video passes through untouched.
@@ -178,13 +183,21 @@ export async function uploadComfyInputContent(input: {
   const baseUrl = hostKey(input.baseUrl);
   const fetchImpl = input.fetchImpl ?? fetch;
   const isMask = input.kind === 'mask' && Boolean(input.originalRef?.filename);
-  const originalRef = isMask
-    ? {
-        filename: input.originalRef!.filename,
-        type: input.originalRef!.type?.trim() || 'input',
-        subfolder: input.originalRef!.subfolder?.trim() || '',
-      }
-    : undefined;
+  let originalRef: { filename: string; type: string; subfolder: string } | undefined;
+  if (isMask) {
+    // Judged before anything is sent or reused: a copy of a file this reader may not have, or of
+    // one that is held, is never made (nor recorded as theirs).
+    const { assertMaskOriginalMayBeCopied, maskOriginalFile } =
+      await import('./mask-original-server');
+    originalRef = maskOriginalFile(input.originalRef!);
+    if (input.maskOriginalReader === undefined) {
+      throw new Error('A mask upload must name who asks for its original.');
+    }
+    await assertMaskOriginalMayBeCopied(input.maskOriginalReader, originalRef, {
+      comfyUrl: baseUrl,
+      ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+    });
+  }
 
   const name = input.keepName
     ? input.filename.trim().split(/[\\/]/).pop() || 'upload.png'

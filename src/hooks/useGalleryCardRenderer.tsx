@@ -1,11 +1,11 @@
 'use client';
 
+import { galleryPickRefusal } from '@/lib/gallery/gallery-pick';
 import { useCallback } from 'react';
 import type { GalleryCardActions } from '@/components/gallery/GalleryCardItem';
 import GalleryCardItem from '@/components/gallery/GalleryCardItem';
 import {
   galleryEntryHeroPreviewUrl,
-  galleryEntryPrimaryMediaKind,
   galleryEntryStripThumbUrls,
   type ComfyGalleryEntry,
   type ComfyGalleryFilter,
@@ -63,11 +63,7 @@ export function useGalleryCardRenderer({
         }
         hasDerivatives={entryIdsWithDerivatives.has(entry.id)}
         pickMode={Boolean(pickFor)}
-        pickable={
-          Boolean(pickFor) &&
-          entry.status === 'completed' &&
-          galleryEntryPrimaryMediaKind(entry) === 'image'
-        }
+        pickable={Boolean(pickFor) && galleryPickRefusal(entry) === null}
         pickLabel={pickFor ? galleryPickActionLabel(pickFor) : undefined}
         leanActions={leanGallery}
       />
