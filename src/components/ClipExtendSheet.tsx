@@ -12,7 +12,7 @@ import {
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { SPOKEN_LINE_TONES } from '@/lib/video/ltx25-renderer';
 import { loadSettingsCache } from '@/lib/settings/cache';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Choice } from '@/components/ui/clickables';
 import { DAY_H3_PART_SECONDS } from '@/lib/day/clip-length';
 
 export type ClipExtendChoice = {
@@ -266,7 +266,8 @@ export default function ClipExtendSheet({
                     </div>
                   ) : null}
                   {engine === 'h3' ? (
-                    <SegmentedControl
+                    <Choice
+                      size="sm"
                       aria-label={`Length of part ${index + 1}`}
                       value={String(partSeconds[index] ?? 0)}
                       onChange={value =>

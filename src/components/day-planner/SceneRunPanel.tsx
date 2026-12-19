@@ -10,10 +10,10 @@ import { installedComfyModels } from '@/lib/model/picker';
 import { useComfyInventoryWatch } from '@/hooks/useComfyInventoryWatch';
 import { useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
-import { DangerAction, StepButton } from '@/components/ui/clickables';
+import { Choice, DangerAction, StepButton } from '@/components/ui/clickables';
 import { confirmLoss } from '@/components/ui/confirm-loss';
 import { shotRunDiscardQuestion } from '@/lib/day/shot-loss';
-import { SegmentedControl, ToolSection } from '@/components/ui/ToolPageShell';
+import { ToolSection } from '@/components/ui/ToolPageShell';
 import { EPISODE_REDO_MAX } from '@/lib/day/episode-run';
 import {
   animatePreviewsRun,
@@ -189,7 +189,9 @@ export default function SceneRunPanel({
           title="Preview drafts every shot quickly for the animatic; Final renders the shots you didn't reject on the finishing engine, checked, on the server overnight."
         >
           <span className="type-caption text-[var(--text-muted)]">Tier</span>
-          <SegmentedControl<RunTier | 'none'>
+          <Choice<RunTier | 'none'>
+            size="sm"
+            busy={disabled || run.state === 'running'}
             aria-label="Tier"
             value={run.tier ?? 'none'}
             onChange={next => {
@@ -212,7 +214,9 @@ export default function SceneRunPanel({
             title="Edit 2511 is the finishing engine. Fibo 2.0 Edit Turbo renders a Final about 3× faster; its faces came out a little less like the Cast in a test run, and its weights are non-commercial."
           >
             <span className="type-caption text-[var(--text-muted)]">Final on</span>
-            <SegmentedControl<'edit' | 'fibo'>
+            <Choice<'edit' | 'fibo'>
+              size="sm"
+              busy={disabled || run.state === 'running'}
               aria-label="Final engine"
               value={run.finalEngine === 'fibo' ? 'fibo' : 'edit'}
               onChange={next => {
