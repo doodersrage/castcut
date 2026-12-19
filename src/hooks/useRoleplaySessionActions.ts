@@ -1,6 +1,11 @@
 'use client';
 
 import { useCallback, useState, type MutableRefObject } from 'react';
+import { countOf } from '@/lib/app/loss-question';
+import { undoNotice } from '@/lib/app/undo-notice';
+import { pushAppToast } from '@/lib/app/toast';
+import { storyStartOverUndo } from '@/lib/story/start-over-undo';
+import { storedStorySessionId } from '@/lib/story/roleplay-library';
 import {
   roleplayUndoSceneQuestion,
   CUSTOM_ROLEPLAY_PERSONA_ID,
@@ -16,6 +21,7 @@ import {
   type RoleplayTone,
 } from '@/lib/story/roleplay';
 import { downloadRoleplayStoryBundle } from '@/lib/story/roleplay-export';
+import { runDownloadWithNotice } from '@/lib/app/download-notice';
 import type { FixAreaTarget } from '@/lib/edit/fix-area-client';
 import { buildStoryFixAreaTarget } from '@/lib/story/roleplay-fix-area';
 import type { RoleplayScene } from '@/lib/story/roleplay';
@@ -26,6 +32,8 @@ type AssembledFilmRef = MutableRefObject<{ filename: string; data: Uint8Array } 
 
 type UseRoleplaySessionActionsOptions = {
   storyRef: MutableRefObject<RoleplayStoryBeat[]>;
+  /** The session Story is on now (useStorySessionGuard), read when an Undo runs. */
+  sessionRef: MutableRefObject<string | undefined>;
   toolSettings: RoleplayToolCache;
   updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
   bio: RoleplayBio | undefined;
@@ -40,6 +48,7 @@ type UseRoleplaySessionActionsOptions = {
 
 export function useRoleplaySessionActions({
   storyRef,
+  sessionRef,
   toolSettings,
   updateToolSettings,
   bio,
@@ -52,6 +61,8 @@ export function useRoleplaySessionActions({
   setError,
 }: UseRoleplaySessionActionsOptions) {
   const [exporting, setExporting] = useState(false);
+  /** What the last story download left out and why (null: nothing). */
+  const [downloadNote, setDownloadNote] = useState<string | null>(null);
 
   const selectStillTake = useCallback(
     (beat: RoleplayStoryBeat, index: number) => {
@@ -129,26 +140,28 @@ export function useRoleplaySessionActions({
     }
     setExporting(true);
     setError(null);
-    try {
-      const personaLabel =
-        personaId === CUSTOM_ROLEPLAY_PERSONA_ID
-          ? toolSettings.customPersona?.trim() || 'Custom'
-          : (getRoleplayArchetype(personaId)?.label ?? personaId);
-      const toneLabel = ROLEPLAY_TONES.find(entry => entry.id === tone)?.label ?? tone;
-      const contentLabel = ROLEPLAY_CONTENT.find(entry => entry.id === content)?.label ?? content;
-      await downloadRoleplayStoryBundle({
-        bio,
-        story: storyRef.current,
-        tone: toneLabel,
-        content: contentLabel,
-        personaLabel,
-        film: assembledFilmRef.current,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not download the story.');
-    } finally {
-      setExporting(false);
-    }
+    await runDownloadWithNotice(
+      async () => {
+        const personaLabel =
+          personaId === CUSTOM_ROLEPLAY_PERSONA_ID
+            ? toolSettings.customPersona?.trim() || 'Custom'
+            : (getRoleplayArchetype(personaId)?.label ?? personaId);
+        const toneLabel = ROLEPLAY_TONES.find(entry => entry.id === tone)?.label ?? tone;
+        const contentLabel = ROLEPLAY_CONTENT.find(entry => entry.id === content)?.label ?? content;
+        return downloadRoleplayStoryBundle({
+          bio,
+          story: storyRef.current,
+          tone: toneLabel,
+          content: contentLabel,
+          personaLabel,
+          film: assembledFilmRef.current,
+        });
+      },
+      setDownloadNote,
+      setError,
+      'Could not download the story.'
+    );
+    setExporting(false);
   }, [
     assembledFilmRef,
     bio,
@@ -173,9 +186,25 @@ export function useRoleplaySessionActions({
 
   /** Clear the scenes, keep the bible. The question is asked in the page (StoryStartOverDialog). */
   const restartStory = useCallback(() => {
+    const previousStory = structuredClone(storyRef.current);
+    const previousRejected = structuredClone(toolSettings.rejectedScenes ?? []);
+    // The story cleared: Undo puts it back only while this session is still the open one.
+    const clearedOn = sessionRef.current;
     updateToolSettings({ story: [], rejectedScenes: [] });
     setScenes([]);
-  }, [setScenes, updateToolSettings]);
+    if (previousStory.length > 0) {
+      undoNotice({
+        text: `Cleared ${countOf(previousStory.length, 'scene')} from the story`,
+        undo: storyStartOverUndo({
+          clearedOn,
+          openSessions: () => [sessionRef.current, storedStorySessionId()],
+          restore: () =>
+            updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
+          refuse: text => pushAppToast({ text, tone: 'danger' }),
+        }),
+      });
+    }
+  }, [sessionRef, setScenes, storyRef, toolSettings.rejectedScenes, updateToolSettings]);
 
   /** Take the last scene back out of the reel — the step before it is open again. */
   const undoLastScene = useCallback(async () => {
@@ -199,6 +228,7 @@ export function useRoleplaySessionActions({
     selectClipTake,
     copyBeatPrompt,
     downloadStory,
+    downloadNote,
     clearBio,
     restartStory,
   };

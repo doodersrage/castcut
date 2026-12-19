@@ -328,7 +328,28 @@ export async function refuseAdultHeldCloudUpload(
       return apiError(adultHeldUploadMessage(), 409);
     }
   }
-  if (!refs.some(ref => index.held(ref))) return null;
+  if (!refs.some(ref => index.held(ref))) {
+    // A file no one could be traced to, or a tool's result with no link to its source (or a
+    // Phantom shot): goes only once its picture check let it go (untraced-egress-server.ts).
+    const { mayBeUntracedAddress, untracedAddressLeaving } =
+      await import('@/lib/adult/untraced-egress-server');
+    const owner = deps.userId !== undefined ? deps.userId : await requestUserId(request);
+    for (const ref of refs) {
+      const url = ref.url?.startsWith('/view?') ? `/api/comfyui${ref.url}` : ref.url;
+      if (!url || !mayBeUntracedAddress(url)) continue;
+      const read = await untracedAddressLeaving(url, { userId: owner });
+      if (read === 'waiting') {
+        await refreshPictureCheckReady();
+        return apiError(
+          withPictureCheckState(untracedWaitingMessage(1, 'picture', 'picture')),
+          409,
+          { untracedWaiting: 1 }
+        );
+      }
+      if (read === 'adult') return apiError(adultHeldUploadMessage(), 409);
+    }
+    return null;
+  }
   const legacy = adultLegacyFilmCount(index, refs);
   return legacy > 0
     ? apiError(`This can't go to a cloud engine: ${adultLegacyFilmNote(index, refs)}`, 409, {
