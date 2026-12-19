@@ -80,6 +80,31 @@ describe('the journal keeps the extend job’s stored shape (#240)', () => {
   });
 });
 
+describe('readPartOutput (#478)', () => {
+  it('never falls back to another node when saveNode is known and empty', async () => {
+    const { readPartOutput } = await import('./extend-server');
+    const previewOnly = {
+      outputs: {
+        '12': { videos: [{ filename: 'voice-preview.mp4', subfolder: '', type: 'input' }] },
+        '99': { videos: [] },
+      },
+    };
+    assert.equal(readPartOutput(previewOnly as never, '99'), undefined);
+  });
+
+  it('reads the save node when present, and falls back to any node only without saveNode', async () => {
+    const { readPartOutput } = await import('./extend-server');
+    const entry = {
+      outputs: {
+        '12': { videos: [{ filename: 'voice-preview.mp4', subfolder: '', type: 'input' }] },
+        '99': { videos: [{ filename: 'part-001.mp4', subfolder: '', type: 'output' }] },
+      },
+    };
+    assert.equal(readPartOutput(entry as never, '99')?.filename, 'part-001.mp4');
+    assert.equal(readPartOutput(entry as never, undefined)?.filename, 'voice-preview.mp4');
+  });
+});
+
 describe('a Make it 30 s part that couldn’t be heard is never passed (#240 review)', () => {
   it('a talking part not heard: unheard with why, not "right"', async () => {
     const { partHeardWrong } = await import('./extend-server');
