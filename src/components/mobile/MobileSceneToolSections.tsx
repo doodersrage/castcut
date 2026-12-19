@@ -1,6 +1,8 @@
 'use client';
 
 import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
+import { DangerAction } from '@/components/ui/clickables';
+import { shotDeletePromptText } from '@/lib/day/shot-loss';
 import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
 import { nextShotOf, shotNeighbours } from '@/lib/day/shot-neighbours';
 import { shotClipRendering, shotMainAction, shotShouldMove } from '@/lib/day/shot-main-action';
@@ -354,16 +356,17 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
                 }}
               />
               {confirmDelete ? null : (
-                <Button
-                  variant="ghost"
-                  className="!min-h-11 shrink-0"
-                  disabled={inFlight}
-                  data-testid="scene-delete"
+                <DangerAction
+                  // Opens the inline counted confirmation with cut note (scene-delete-confirm).
+                  confirm={null}
+                  className="shrink-0"
+                  busy={inFlight}
+                  testId="scene-delete"
                   title="Delete this shot (its takes stay in the Gallery)"
                   onClick={() => setConfirmDelete(true)}
                 >
                   Delete
-                </Button>
+                </DangerAction>
               )}
             </div>
             {confirmDelete ? (
@@ -372,22 +375,26 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
                 data-testid="scene-delete-confirm"
               >
                 <span className="type-caption min-w-0 flex-1">
-                  Delete {active.name}? Its takes stay in the Gallery.
+                  {shotDeletePromptText({
+                    name: active.name,
+                    takeCount: active.takes.length,
+                    hasKeptTake: Boolean(active.keptTakeId),
+                  })}
                   {page.cutNoteFor(active) ? (
                     <span data-testid="scene-delete-cut-note"> {page.cutNoteFor(active)}</span>
                   ) : null}
                 </span>
-                <Button
-                  variant="secondary"
-                  className="!min-h-11"
-                  data-testid="scene-delete-yes"
+                <DangerAction
+                  // Second step of the inline two-step confirmation above.
+                  confirm={null}
+                  testId="scene-delete-yes"
                   onClick={() => {
                     setConfirmDelete(false);
                     deleteScene(active.id);
                   }}
                 >
                   Delete
-                </Button>
+                </DangerAction>
                 <Button
                   variant="ghost"
                   className="!min-h-11"
