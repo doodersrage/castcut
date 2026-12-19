@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button, ButtonLink } from '@/components/ui/Button';
+import { ButtonLink } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
 import { scriptPagePath } from '@/lib/day/scene-links';
 import { SCENE_SCRIPTS_CHANGED_EVENT } from '@/lib/day/scene-script-store';
@@ -152,18 +153,20 @@ export default function StoryTakeToScript({
 
   return (
     <>
-      <Button
-        variant="secondary"
-        disabled={busy || taking || !story?.length}
+      <StepButton
+        busy={busy}
         loading={taking}
         loadingLabel="Taking it to Script"
+        disabledReason={
+          story?.length ? null : 'The story has no scenes yet. It can be taken once it has one.'
+        }
         title="Make this story a script: each scene’s still becomes its shot, nothing is re-rendered"
         onClick={() => void take()}
         className={width}
-        data-testid="story-take-to-script"
+        testId="story-take-to-script"
       >
         Take this to Script
-      </Button>
+      </StepButton>
       {error ? (
         <div role="alert" data-testid="story-to-script-error">
           <FieldError>{error}</FieldError>
