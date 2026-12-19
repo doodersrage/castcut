@@ -3,6 +3,8 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { confirmLoss } from '@/components/ui/confirm-loss';
 import { TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
@@ -123,20 +125,28 @@ export default function ProfileSecurityPanel() {
               <span>
                 {key.label} · {key.prefix}…
               </span>
-              <Button
-                variant="danger-text"
-                type="button"
-                className="text-xs"
-                onClick={() =>
-                  void fetch('/api/auth/api-keys', {
+              <DangerAction
+                // Asks via confirmLoss naming the key label and prefix.
+                confirm={null}
+                onClick={async () => {
+                  const ok = await confirmLoss({
+                    what: 'Revoke',
+                    lost: [`the API key “${key.label} · ${key.prefix}…”`],
+                    kept: 'Anything using this key stops working right away. The token was shown only once and cannot be restored.',
+                    confirmLabel: 'Revoke key',
+                    testId: 'api-key-revoke-question',
+                  });
+                  if (!ok) return;
+                  await fetch('/api/auth/api-keys', {
                     method: 'DELETE',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ keyId: key.id }),
-                  }).then(() => refresh())
-                }
+                  });
+                  await refresh();
+                }}
               >
                 Revoke
-              </Button>
+              </DangerAction>
             </li>
           ))}
         </ul>
