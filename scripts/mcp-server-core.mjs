@@ -136,7 +136,7 @@ export const MCP_TOOLS = [
   {
     name: 'castcut_run_action',
     description:
-      'Start, pause, or cancel one of your own shot runs (requires write:runs and confirm: true; your MCP client asks you before it runs).',
+      'Start, pause, or cancel one of your own shot runs (requires write:runs and confirm: true; confirm is a guard against a mistaken call, not a person’s approval — that is the MCP client’s own tool approval).',
     inputSchema: {
       type: 'object',
       properties: {

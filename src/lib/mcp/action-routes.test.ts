@@ -28,6 +28,7 @@ describe('mcp/action-routes', async () => {
   const { listAuditLog } = await import('@/lib/auth/audit-log');
   const { createMcpToken } = await import('@/lib/auth/mcp-tokens-server');
   const runActionRoute = await import('@/app/api/mcp/runs/[id]/action/route');
+  const { startServerRunFromPage } = await import('@/lib/day/run-service-server');
 
   beforeEach(() => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-mcp-actions-'));
@@ -137,5 +138,63 @@ describe('mcp/action-routes', async () => {
     const logs = listAuditLog(10);
     assert.equal(logs[0]?.action, 'mcp.action.run_pause');
     assert.equal(logs[0]?.details?.includes(token.plaintext), false);
+  });
+
+  it('start: same answer as the page for no bundle and for another user run; a blocked account is refused', async () => {
+    process.env.PROMPT_AUTH_ENABLED = 'true';
+    const admin = createFirstAdmin({ username: 'admin', password: 'StrongPassword123!' });
+    const blocked = upsertUser({
+      username: 'blocked',
+      password: 'StrongPassword123!',
+      role: 'user',
+      groupIds: [],
+      blockedFeatures: ['play'],
+      enabled: true,
+    });
+    writeSceneRun(`user:${admin.id}`, { id: 'r-mine', castId: 'c1', items: [], updatedAt: 100 });
+    writeSceneRun(`user:${blocked.id}`, { id: 'r-b', castId: 'c2', items: [], updatedAt: 100 });
+
+    const start = (plaintext: string, id: string) =>
+      runActionRoute.POST(
+        new Request(`http://127.0.0.1:47832/api/mcp/runs/${id}/action`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${plaintext}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ confirm: true, action: 'start' }),
+        }),
+        { params: Promise.resolve({ id }) }
+      );
+
+    const mine = createMcpToken({ userId: admin.id, label: 'Start', scopes: ['write:runs'] });
+    assert.ok('plaintext' in mine);
+    // No bundle sent for the run: the page's own start answers 404 the same way.
+    const noBundle = await start(mine.plaintext, 'r-mine');
+    assert.equal(noBundle.status, 404);
+    const direct = await startServerRunFromPage(`user:${admin.id}`, 'r-mine', 'http://127.0.0.1');
+    assert.equal(direct.ok, false);
+    assert.equal(!direct.ok && direct.status, 404);
+    // Another user's run is not found.
+    assert.equal((await start(mine.plaintext, 'r-b')).status, 404);
+
+    // An account with Play blocked can't start a run through MCP, and it is logged.
+    const theirs = createMcpToken({ userId: blocked.id, label: 'B', scopes: ['write:runs'] });
+    assert.ok('plaintext' in theirs);
+    const refused = await start(theirs.plaintext, 'r-b');
+    assert.equal(refused.status, 403);
+    const logs = listAuditLog(10);
+    assert.equal(logs[0]?.action, 'mcp.action.run_start');
+    assert.equal(logs[0]?.details?.includes('blocked:play'), true);
+    // Stopping is still allowed (nothing is rendering: 409, not 403).
+    const pause = await runActionRoute.POST(
+      new Request('http://127.0.0.1:47832/api/mcp/runs/r-b/action', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${theirs.plaintext}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ confirm: true, action: 'pause' }),
+      }),
+      { params: Promise.resolve({ id: 'r-b' }) }
+    );
+    assert.equal(pause.status, 409);
   });
 });
