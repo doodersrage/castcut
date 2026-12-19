@@ -41,6 +41,18 @@ describe('print sheets', () => {
     assert.match(sheet, /“Hi”/);
   });
 
+  it('adds a plain-text part after the frames (the Character sheet), only when it has text', () => {
+    const base = { title: 'Rae', origin: 'http://h', frames: [] };
+    const sheet = storyboardHtml({
+      ...base,
+      textSection: { heading: 'Who they are', notes: [['Wants', 'to be <heard>'], ['History', ' ']] },
+    });
+    assert.match(sheet, /<section class="text"><h2>Who they are<\/h2><dl><dt>Wants<\/dt><dd>to be &lt;heard&gt;<\/dd><\/dl>/);
+    assert.doesNotMatch(sheet, /<dt>History/);
+    const empty = storyboardHtml({ ...base, textSection: { heading: 'Who they are', notes: [] } });
+    assert.doesNotMatch(empty, /class="text"/);
+  });
+
   it('writes a script as a page and as Fountain', () => {
     const blocks = [
       { kind: 'heading' as const, text: 'Int. Kitchen - Morning' },

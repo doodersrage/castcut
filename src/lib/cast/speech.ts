@@ -16,6 +16,8 @@ import {
   type CharacterRecord,
 } from '../character/os';
 
+import { CHARACTER_MANNER_MAX } from './character-profile';
+
 export type { CastPronunciation, CastSpeech };
 
 /**
@@ -62,8 +64,11 @@ function clean(value: unknown, max: number): string {
   return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 }
 
-/** How they talk, for the writer: a few words. */
-export const CAST_MANNER_MAX = 120;
+/**
+ * How they talk, for the writer: a few words. One copy of the cap (review, 2026-12-15): it lives
+ * in character-profile.ts, which stays free of the Cast store so the server can read it.
+ */
+export const CAST_MANNER_MAX = CHARACTER_MANNER_MAX;
 
 export function normalizeCastSpeech(raw: unknown): CastSpeech | undefined {
   if (!raw || typeof raw !== 'object') return undefined;

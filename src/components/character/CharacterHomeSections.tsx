@@ -13,6 +13,7 @@ import CastPropsSection from '@/components/character/CastPropsSection';
 import CastReferenceSheetSection from '@/components/character/CastReferenceSheetSection';
 import CastRelationshipsSection from '@/components/character/CastRelationshipsSection';
 import CastSpeechSection from '@/components/character/CastSpeechSection';
+import { castCharacterSheetNotes } from '@/lib/cast/character-profile';
 import CastWardrobeSection from '@/components/character/CastWardrobeSection';
 import CharacterFilmStudio from '@/components/CharacterFilmStudio';
 import CharacterLoraFlywheel from '@/components/CharacterLoraFlywheel';
@@ -158,6 +159,11 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
                         >,
                       })),
                     ],
+                    // Who they are (Cast → Bible → Character), as plain text.
+                    textSection: {
+                      heading: 'Who they are',
+                      notes: castCharacterSheetNotes(character),
+                    },
                   })
                 )
               }
@@ -334,6 +340,14 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
               data-testid="cast-bible-jump-persona"
             >
               Part
+            </Button>
+            <Button
+              size="sm"
+              variant="chip"
+              onClick={() => jumpTo('cast-bible-character')}
+              data-testid="cast-bible-jump-character"
+            >
+              Who they are
             </Button>
             <Button
               size="sm"

@@ -7,7 +7,15 @@ import {
   upsertCharacter,
   type CharacterRecord,
 } from '../character/os';
-import { castBibleWriterAppearance, clearCharacterBio, saveCharacterBio } from './cast';
+import {
+  castBibleWriterAppearance,
+  clearCharacterBio,
+  saveCastCharacterProfile,
+  saveCastPersonality,
+  saveCharacterBio,
+} from './cast';
+import { castCharacterDraft } from '../cast/character-profile';
+import { saveCastSpeech } from '../cast/speech';
 import { loadToolSettings, saveSettingsCache, loadSettingsCache, saveToolSettings } from '../settings/cache';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from './settings';
 import { clearStorySessionBioForCast } from '../story/roleplay-library';
@@ -71,7 +79,7 @@ describe('Cast bible: stays the bible', () => {
         descriptor: bible.look,
         bio: bible,
       });
-      const cleared = clearCharacterBio('cast-old');
+      const cleared = clearCharacterBio('cast-old', { personalityLost: true });
       assert.equal(cleared?.bio, undefined);
       assert.equal(cleared?.descriptor?.trim() || '', '');
       assert.equal(cleared?.looks?.[0]?.descriptor?.trim() || '', '');
@@ -88,7 +96,7 @@ describe('Cast bible: stays the bible', () => {
         descriptor: 'a woman in her thirties with short grey hair',
         bio: bible,
       });
-      const cleared = clearCharacterBio('cast-own');
+      const cleared = clearCharacterBio('cast-own', { personalityLost: true });
       assert.equal(cleared?.bio, undefined);
       assert.equal(cleared?.descriptor, 'a woman in her thirties with short grey hair');
     });
@@ -211,6 +219,36 @@ describe('Cast description with no traits behind it', () => {
         descriptor: 'a woman',
       } as CharacterRecord);
       assert.equal(clearCharacterDescription('cast-traits')?.descriptor, 'a woman');
+    });
+  });
+});
+
+describe('Who they are: the personality and manner have one home (owner, 2026-12-15)', () => {
+  it('the section’s personality is bio.personality, never a copy in characterProfile', () => {
+    withMockLocalStorage(() => {
+      upsertCharacter({ id: 'cast-one', name: 'Wren', version: 1, updatedAt: 1, bio: bible });
+      // Edited from Who they are: lands in the bible's own field.
+      const fromSection = saveCastPersonality('cast-one', 'Quiet now, still loyal.')!;
+      assert.equal(fromSection.bio?.personality, 'Quiet now, still loyal.');
+      assert.equal(fromSection.bio?.look, bible.look);
+      // A profile sent with a personality (or a manner) never stores either.
+      const profile = saveCastCharacterProfile('cast-one', {
+        wants: 'To be heard.',
+        personality: 'A second copy',
+        manner: 'A second copy',
+      } as never)!;
+      assert.deepEqual(profile.characterProfile, { wants: 'To be heard.' });
+      assert.equal(profile.bio?.personality, 'Quiet now, still loyal.');
+      // Edited from the Character bible card: the section reads the same field.
+      saveCharacterBio('cast-one', { ...bible, personality: 'Edited in the bible.' }, {
+        personality: 'replace',
+      });
+      assert.equal(castCharacterDraft(getCharacter('cast-one')!).personality, 'Edited in the bible.');
+      // The manner lives in speech.manner (How they talk): the section reads that same field.
+      saveCastSpeech('cast-one', { manner: 'says little' });
+      const draft = castCharacterDraft(getCharacter('cast-one')!);
+      assert.equal(draft.manner, 'says little');
+      assert.equal(JSON.stringify(getCharacter('cast-one')!.characterProfile).includes('says little'), false);
     });
   });
 });
