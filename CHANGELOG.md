@@ -9,6 +9,26 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.52.0] - 2026-12-19
+
+- Every picture is checked by the server before MCP serves it; the first request for one not yet checked answers 409 with Retry-After.
+- MCP pictures: refuse one whose own file is held by name; refusal tests by job, file and bytes
+- MCP run control: starting needs Play and the ComfyUI API; start tests; plainer approval wording
+- MCP gallery search: an entry whose own file is held is left out
+- MCP actions: run control only for now
+- MCP pictures: keep the intent to hold in the server's store
+- MCP pictures: hold at the verdict; no Gallery save lifts the hold
+- MCP pictures: a withheld result holds the entry on every way out
+- MCP pictures: leave other exits as they were; parents in the shared rows
+- MCP pictures: passed only; an older picture is checked when first asked for
+- MCP tokens panel: load it on its own, once
+- MCP gallery search: format
+- MCP gallery search: use the shared exit rule; docs on PROMPT_API_TOKEN
+- MCP: passed-only Gallery media endpoint and tool (Phase 3)
+- MCP: Phase 2 confirmed write actions (queue still, run control, re-check)
+- MCP: read-only /api/mcp/* endpoints, stdio server, and docs
+- MCP: scoped revocable tokens, default-deny gate, and UI
+
 ## [v4.51.0] - 2026-12-19
 
 - Tool results follow the picture they were made from
