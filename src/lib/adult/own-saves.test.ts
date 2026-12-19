@@ -536,7 +536,10 @@ for (const mode of MODES) {
           new Promise<false>(resolve => setTimeout(() => resolve(false), 2_000)),
         ]);
         assert.ok(answered, 'the save is still waiting');
-        assert.ok(Date.now() - started < LIMIT * 1.8, `${Date.now() - started} ms`);
+        // The hanging source never answers until `answerAll()` runs after this call, so finishing
+        // well under the race timeout proves the save did not wait for it. Keep generous headroom
+        // for busy CI runners (issue #559: 470 ms / 518 ms against the old 450 ms bound).
+        assert.ok(Date.now() - started < LIMIT * 6, `${Date.now() - started} ms`);
       }
       const told = (who: Who, id: string) =>
         (m.held.adultEntryLinks(who.userId, id).madeFrom ?? []).map(source => source.ok === true);
