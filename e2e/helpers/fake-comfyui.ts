@@ -169,7 +169,7 @@ export async function startFakeComfyUi(
           return res.end(req.method === 'HEAD' ? undefined : own);
         }
         // A picture uploaded here comes back as it was received, as ComfyUI does.
-        const kept = uploadedImages.find(image => image.name === name);
+        const kept = uploadedImages.find(image => image.savedAs === name);
         if (req.method === 'HEAD' && !kept) return json(res, 404, { error: 'not here' });
         const out = kept?.bytes ?? PNG;
         res.writeHead(200, {
