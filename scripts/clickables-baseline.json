@@ -333,10 +333,6 @@
       "no-reason": 1,
       "retired": 2
     },
-    "src/components/character/CastPlacesSection.tsx": {
-      "raw": 1,
-      "design-class": 1
-    },
     "src/components/character/CastPlatePrepareControl.tsx": {
       "no-reason": 1
     },
@@ -362,7 +358,7 @@
       "no-reason": 1
     },
     "src/components/character/CharacterBibleSection.tsx": {
-      "no-reason": 5
+      "no-reason": 3
     },
     "src/components/character/CharacterHomeSections.tsx": {
       "segmented": 1
@@ -541,8 +537,7 @@
       "no-reason": 1
     },
     "src/components/cut/CutVersions.tsx": {
-      "no-reason": 2,
-      "retired": 1
+      "no-reason": 2
     },
     "src/components/cut/FilmLoudness.tsx": {
       "no-reason": 1
@@ -562,9 +557,6 @@
       "no-reason": 1
     },
     "src/components/day-planner/SceneScriptReading.tsx": {
-      "no-reason": 1
-    },
-    "src/components/day-planner/SceneScriptReimport.tsx": {
       "no-reason": 1
     },
     "src/components/day-planner/SceneScriptShots.tsx": {
@@ -810,8 +802,8 @@
       "no-reason": 2
     },
     "src/components/location/LocationsSection.tsx": {
-      "raw": 2,
-      "design-class": 2,
+      "raw": 1,
+      "design-class": 1,
       "no-reason": 3
     },
     "src/components/mobile/MobileCaptureTool.tsx": {

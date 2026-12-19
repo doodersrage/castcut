@@ -36,9 +36,14 @@ export default function WardrobePackButtons({
             setMessage(null);
             void import('@/lib/wardrobe/pack-client')
               .then(({ exportWardrobePack }) => exportWardrobePack(kind))
-              .then(({ exported, missing }) =>
+              .then(({ exported, missing, message }) =>
                 setMessage(
-                  `Exported ${exported}${missing ? ` — ${missing} picture${missing === 1 ? '' : 's'} missing from ComfyUI` : ''}.`
+                  [
+                    `Exported ${exported}${missing ? ` — ${missing} picture${missing === 1 ? '' : 's'} missing from ComfyUI` : ''}.`,
+                    message,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
                 )
               )
               .catch(error => setMessage(error instanceof Error ? error.message : 'Export failed.'))

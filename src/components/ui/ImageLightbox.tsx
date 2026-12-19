@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import type { FixAreaTarget } from '@/lib/edit/fix-area-client';
+import { downloadRefusal } from '@/lib/app/download-notice';
 import ImageLightboxBottomChrome from '@/components/ui/image-lightbox/ImageLightboxBottomChrome';
 import ImageLightboxImageStage from '@/components/ui/image-lightbox/ImageLightboxImageStage';
 import ImageLightboxShell from '@/components/ui/image-lightbox/ImageLightboxShell';
@@ -58,11 +59,26 @@ export default function ImageLightbox({
   state,
   onClose,
   onIndexChange,
-  onDownloadImage,
+  onDownloadImage: onDownloadImageProp,
   slideshow,
   slideChrome: slideChromeProp = null,
   fixAreaOnly = false,
 }: ImageLightboxProps) {
+  // A refused download (the picture check holds it, or no answer) is said here, not swallowed.
+  // Kept with the picture it is about: another picture shows no note.
+  const [downloadNote, setDownloadNote] = useState<{ at: number; text: string } | null>(null);
+  const onDownloadImage = useMemo(
+    () =>
+      onDownloadImageProp
+        ? async (at: number) =>
+            setDownloadNote(
+              (text => (text ? { at, text } : null))(
+                await downloadRefusal(() => onDownloadImageProp(at))
+              )
+            )
+        : undefined,
+    [onDownloadImageProp]
+  );
   // "Fix an area": the dialog opens over the lightbox for the still shown when it was asked for.
   const [fixTarget, setFixTarget] = useState<FixAreaTarget | null>(null);
   const fixArea = slideChromeProp?.fixArea ?? null;
@@ -444,7 +460,20 @@ export default function ImageLightbox({
         titleAnimating={titleAnimating}
         stage={stage}
         sideNav={sideNav}
-        bottomChrome={<ImageLightboxBottomChrome compact={isFullscreen} {...bottomChromeProps} />}
+        bottomChrome={
+          <>
+            {downloadNote && downloadNote.at === displayIndex ? (
+              <p
+                role="alert"
+                data-testid="lightbox-download-refused"
+                className="type-caption mx-auto max-w-prose px-3 py-1 text-center text-[var(--text-primary)]"
+              >
+                {downloadNote.text}
+              </p>
+            ) : null}
+            <ImageLightboxBottomChrome compact={isFullscreen} {...bottomChromeProps} />
+          </>
+        }
       />
     </>
   );
