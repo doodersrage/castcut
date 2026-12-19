@@ -71,9 +71,10 @@ jobs:
           sudo install -m 755 "$dir/ffmpeg" "$dir/ffprobe" /usr/local/bin/
           ffmpeg -version | head -1
       # The local matte's model (Xenova/modnet, edit/isolate-subject-server.test.ts) is the only one
-      # a unit test downloads. It's pinned to a commit (edit/isolate-model.ts) and kept between runs
+      # a unit test runs. It's pinned to a commit (edit/isolate-model.ts) and kept between runs
       # by that pin, so the Hub is asked once per pin, not every push (run 47847132390: HF's 429).
-      # A download that still fails for a network reason skips those tests with the reason shown.
+      # Fetched before the tests, which never go online (scripts/unit-test-network-guard.mjs).
+      # A download that fails for a network reason skips those tests with the reason shown.
       # The picture check's model is never fetched in a test (injected; e2e runs with it off).
       - name: Model cache folder
         run: echo "CASTCUT_ISOLATE_MODEL_DIR=$HOME/.cache/castcut-test-models" >> "$GITHUB_ENV"
@@ -83,6 +84,8 @@ jobs:
         with:
           path: ~/.cache/castcut-test-models
           key: test-models-${{ hashFiles('src/lib/edit/isolate-model.ts') }}
+      - run: npm run test:models
+        if: steps.test-models.outputs.cache-hit != 'true'
       - run: npm test
         env:
           CASTCUT_REQUIRE_FFMPEG: '1'

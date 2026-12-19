@@ -469,8 +469,12 @@ describe('the Gallery ZIP and the Pictures backup', () => {
 
   it('sign-in off: a file no one could be traced to waits for its picture check, then goes', async () => {
     files['plain.png'] = text('plain');
+    // Asking whether the check's model is here would give the stand-in check time to finish.
+    const { setPictureCheckReadyForTests } = await import('../adult/picture-check-ready-server');
+    setPictureCheckReadyForTests(true);
     // Read for the backup, its check starts: left out until it lets it go, and counted.
     const first = await backupTar(undefined, ['plain.png']);
+    setPictureCheckReadyForTests(null);
     assert.doesNotMatch(first, /comfy\/output\/plain\.png/);
     assert.match(first, /"untracedWaitingLeftOut": 1/);
     await m.untraced.untracedChecksIdle();

@@ -45,7 +45,21 @@ type Try = { look: Look; heard?: string; hz?: number } | null;
  * Make longer's whole server path (extendClip) against a stand-in ComfyUI on loopback: which try
  * of a part is kept, whose last frames the next part starts from, and what the player is told.
  */
-describe('Make longer keeps a part’s best try (#443)', () => {
+// These tests make their clips with ffmpeg. Like the film tests, they skip without it, except where
+// CI says ffmpeg must be there (CASTCUT_REQUIRE_FFMPEG=1). The release job has no ffmpeg.
+const hasFfmpeg = (() => {
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+if (!hasFfmpeg && process.env.CASTCUT_REQUIRE_FFMPEG === '1') {
+  throw new Error('ffmpeg must be on the PATH (CASTCUT_REQUIRE_FFMPEG=1).');
+}
+
+describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? false : 'ffmpeg is not on the PATH' }, () => {
   const root = mkdtempSync(path.join(tmpdir(), 'castcut-best-try-'));
   const env = {
     PROMPT_DATA_DIR: root,
