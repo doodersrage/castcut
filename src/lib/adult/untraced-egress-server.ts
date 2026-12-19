@@ -100,8 +100,14 @@ async function keptVerdict(
 async function leavingVerdict(
   url: string,
   entryId: string,
-  who: Asker
-): Promise<'go' | 'waiting' | 'adult'> {
+  who: Asker,
+  /**
+   * The page asks (/api/adult-check/held): the page fetches it afterwards through the view route,
+   * which serves a picture still waiting for its check to its owner, so a read that fails here
+   * ('unread': gone, unreachable, someone else's) or is refused is never "go".
+   */
+  pageAsk = false
+): Promise<'go' | 'waiting' | 'adult' | 'unread'> {
   const kept = keptMediaOf(url);
   const entries = new Set<string | null>();
   if (entryId) entries.add(entryId);
@@ -113,8 +119,10 @@ async function leavingVerdict(
     if (next === 'waiting') verdict = 'waiting';
   }
   if (verdict !== 'go' || !mayBeUntracedAddress(url)) return verdict;
+  const read = await untracedAddressLeaving(url, who);
+  if (pageAsk) return read;
   // Refused for its owner or its mark, gone, unreachable: the route's own read answers it.
-  return (await untracedAddressLeaving(url, who)) === 'waiting' ? 'waiting' : 'go';
+  return read === 'waiting' ? 'waiting' : 'go';
 }
 
 /**
@@ -268,10 +276,11 @@ export function resetUntracedReviewAnswersForTests(): void {
 export async function untracedWaitingAddresses(
   urls: readonly string[],
   who: { userId?: string | null }
-): Promise<Map<string, 'waiting' | 'adult'>> {
-  const staying = new Map<string, 'waiting' | 'adult'>();
+): Promise<Map<string, 'waiting' | 'adult' | 'unread'>> {
+  const staying = new Map<string, 'waiting' | 'adult' | 'unread'>();
   for (const url of urls) {
-    const verdict = await leavingVerdict(url, '', who);
+    // Could not be read now: stays too (the page would fetch it unchecked).
+    const verdict = await leavingVerdict(url, '', who, true);
     if (verdict !== 'go') staying.set(url, verdict);
   }
   return staying;

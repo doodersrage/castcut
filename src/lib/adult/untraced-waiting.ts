@@ -10,6 +10,31 @@ export const UNTRACED_RETRY_AFTER_MS = 10 * 60_000;
 
 const retryMinutes = () => Math.round(UNTRACED_RETRY_AFTER_MS / 60_000);
 
+/**
+ * Why /api/adult-check/held names an address that waits for its picture check (a page building a
+ * file tells these from the rest by it).
+ */
+export const UNTRACED_WAITING_WHY =
+  'waiting for the picture check (the app couldn’t tell where it came from)';
+
+/**
+ * Why /api/adult-check/held names an address the server couldn't read just now (gone, unreachable,
+ * busy): the page leaves it out — never clear, since its own fetch would skip the check.
+ */
+export const UNTRACED_UNREAD_WHY = 'could not be checked just now';
+
+/** What a file built in the page says of what it left out for that reason; '' for none. */
+export function unreadLeftOutMessage(count: number, noun = 'item'): string {
+  if (count <= 0) return '';
+  const one = count === 1;
+  return (
+    `${count} ${one ? noun : `${noun}s`} left out — ` +
+    (one
+      ? "it couldn't be checked just now. Try again in a minute."
+      : "they couldn't be checked just now. Try again in a minute.")
+  );
+}
+
 /** Said after what waits when the check can't run here yet (its model's files aren't in place). */
 export const PICTURE_CHECK_NOT_READY_NOTE =
   'The picture check can’t run yet: Heal & ready shows what it needs.';
@@ -36,6 +61,21 @@ export function untracedLeftOutMessage(count: number, noun = 'item'): string {
     `(the app couldn’t tell where ${one ? 'it' : 'they'} came from). ` +
     `${one ? 'It can go once it passes' : 'They can go once they pass'}: ` +
     `try again later. If the check couldn’t run, it is tried again after ${retryMinutes()} minutes.`
+  );
+}
+
+/**
+ * What a file built in the page says of what it left out because it has no address the server
+ * could ask about (a picture made in the page, an address from outside the app); '' for none.
+ */
+export function unaskableLeftOutMessage(count: number, noun = 'item'): string {
+  if (count <= 0) return '';
+  const one = count === 1;
+  return (
+    `${count} ${one ? noun : `${noun}s`} left out — ` +
+    (one
+      ? "it was made in the page or comes from outside the app, so the picture check can't clear it."
+      : "they were made in the page or come from outside the app, so the picture check can't clear them.")
   );
 }
 

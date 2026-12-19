@@ -1,7 +1,7 @@
 'use client';
 
 import type { ComfyGalleryFilter } from '@/lib/gallery/comfyui-gallery';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Choice } from '@/components/ui/clickables';
 
 type GalleryType = 'all' | 'stills' | 'clips' | 'films';
 
@@ -24,7 +24,8 @@ export function GalleryTypeChips({
   setFilter: React.Dispatch<React.SetStateAction<ComfyGalleryFilter>>;
 }) {
   return (
-    <SegmentedControl
+    <Choice
+      size="sm"
       aria-label="Type"
       value={typeOf(filter)}
       onChange={value =>

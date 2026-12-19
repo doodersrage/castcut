@@ -330,7 +330,13 @@ import { resolveStoryFilmCast, storyFilmName } from '@/lib/story/film-cast';
 import { filmResolutionForCutOptions, filmShapeOf } from '@/lib/video/resolution';
 import { filmEngineNames } from '@/lib/video/content-credentials';
 import { COMFY_MODEL_IDS, comfyModelLabel, type ComfyImageModel } from '@/lib/comfy-models';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { confirmLoss, loseWithUndo } from '@/components/ui/confirm-loss';
+import {
+  cutAddedSceneTakeOutLoss,
+  cutVersionDeleteQuestion,
+  removeCutAddedSceneAt,
+  restoreCutAddedSceneAt,
+} from '@/lib/film/cut-loss';
 import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 const EMPTY_GALLERY: ComfyGalleryEntry[] = [];
@@ -2230,16 +2236,9 @@ export function useCutRoom() {
   );
   const deleteVersion = useCallback(
     async (id: string) => {
-      const name = cut.toolSettings.versions?.find(entry => entry.id === id)?.name?.trim();
+      const version = cut.toolSettings.versions?.find(entry => entry.id === id);
       // A saved version is a whole cut (shots, order, extras) with no undo once it goes.
-      if (
-        !(await confirmAction({
-          title: name ? `Delete the version “${name}”?` : 'Delete this version?',
-          body: 'The cut you are editing stays as it is.',
-          confirmLabel: 'Delete version',
-          tone: 'danger',
-        }))
-      ) {
+      if (!(await confirmLoss(cutVersionDeleteQuestion(version)))) {
         return;
       }
       updateCut(deleteCutVersionPatch(cut.toolSettings, id));
@@ -4277,9 +4276,22 @@ export function useCutRoom() {
   const removeAddedScenes = useCallback(
     (index: number) => {
       const gone = scenesAdded[index];
-      if (gone) updateCut({ scenesAdded: scenesAddedAll.filter(entry => entry !== gone) });
+      if (!gone) return;
+      const { index: removedIndex } = removeCutAddedSceneAt(scenesAddedAll, gone);
+      if (removedIndex < 0) return;
+      const view = scenesAddedView[index];
+      const currentAll = () => normalizeCutAddedScenes(cutSettingsRef.current.scenesAdded);
+      void loseWithUndo({
+        act: () => updateCut({ scenesAdded: removeCutAddedSceneAt(currentAll(), gone).next }),
+        undo: () =>
+          updateCut({ scenesAdded: restoreCutAddedSceneAt(currentAll(), gone, removedIndex) }),
+        ...cutAddedSceneTakeOutLoss({
+          scriptName: view?.scriptName ?? 'another script',
+          shots: view?.shots ?? 0,
+        }),
+      });
     },
-    [scenesAdded, scenesAddedAll, updateCut]
+    [scenesAdded, scenesAddedAll, scenesAddedView, updateCut]
   );
 
   return {

@@ -104,13 +104,9 @@ import { useCutAudition, useCutAuditionMonitor } from '@/hooks/useCutAudition';
 import FilmCutShotList from '@/components/FilmCutShotList';
 import FilmRecutPanel from '@/components/character/FilmRecutPanel';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { Tabs } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
-import {
-  SegmentedControl,
-  ToolActionRow,
-  ToolLayout,
-  ToolSection,
-} from '@/components/ui/ToolPageShell';
+import { ToolActionRow, ToolLayout, ToolSection } from '@/components/ui/ToolPageShell';
 import { isUnmadeCard, useCutRoom } from '@/hooks/useCutRoom';
 import { useCommandActions } from '@/hooks/useCommandActions';
 import { PLAY_COMMAND_ACTION_IDS } from '@/lib/play/command-actions';
@@ -531,7 +527,9 @@ export default function CutRoom() {
   const timelineHeading = (
     <>
       <h2 className="type-heading">Timeline</h2>
-      <SegmentedControl
+      <Tabs
+        size="sm"
+        className="ml-3"
         aria-label="Show the film as a filmstrip or a list"
         value={timelineView}
         onChange={setTimelineView}
@@ -928,7 +926,7 @@ export default function CutRoom() {
                     rate={preview.rate}
                     onRate={preview.setRate}
                     shuttle={preview.shuttle}
-                    raiseNote={preview.raiseNote}
+                    raiseNote={preview.frameNote ?? preview.raiseNote}
                     looping={preview.loop !== null}
                     onLoop={() => preview.setLoop(preview.loop ? null : shotRange)}
                     onExportFrame={() =>
@@ -1002,7 +1000,7 @@ export default function CutRoom() {
                 </ToolSection>
               </div>
               <div className="sm:hidden" data-testid="cut-phone-view">
-                <SegmentedControl
+                <Tabs
                   aria-label="Shots, timeline or films"
                   value={phoneView}
                   onChange={setPhoneView}
@@ -1021,11 +1019,21 @@ export default function CutRoom() {
                 <ToolSection className="sidebar-scroll xl:absolute xl:inset-0 xl:overflow-y-auto">
                   {/* One row that scrolls sideways (not two wrapped rows); the picked tab is kept in view. */}
                   <div className="cut-tabs mb-3" ref={tabsRef}>
-                    <SegmentedControl
+                    <Tabs
+                      size="sm"
                       aria-label="Shots, options, transcript, subtitles, continuity and review notes"
                       value={panel}
                       onChange={setPanel}
-                      options={panels}
+                      options={panels.map(({ value, label, testId, tone }) => ({
+                        value,
+                        label:
+                          tone === 'danger' ? (
+                            <span className="text-[var(--tint-danger-text)]">{label}</span>
+                          ) : (
+                            label
+                          ),
+                        testId,
+                      }))}
                     />
                   </div>
                   {panel === 'shots' ? (
@@ -1968,7 +1976,7 @@ export default function CutRoom() {
           className={phoneHidden('films')}
         >
           <div className="mb-3">
-            <SegmentedControl
+            <Tabs
               aria-label="Your films, versions and package"
               value={keep}
               onChange={setKeep}
