@@ -8,13 +8,8 @@ import {
 import { buildComfyViewPath } from '../comfyui/outputs';
 import { getGalleryEntryById } from './db-store';
 import { stripGalleryWorkflowJsonForExport } from './workflow-hygiene';
-import { galleryTakeAskAddresses, galleryTakeHeldReason } from './gallery-take-ask';
-import {
-  askServerHeld,
-  LeftOutTally,
-  checkingPicturesLabel,
-  type ServerHeldAnswer,
-} from './page-export-held';
+import type { ServerHeldAnswer } from './page-export-held';
+import { loadGalleryExportAsk } from './load-export-ask';
 
 export { readSidecarOutputImage, sidecarOutputViewUrl } from '../prompt/sidecar';
 
@@ -125,21 +120,23 @@ export async function downloadGalleryImage(
   if (!image) {
     return;
   }
+  const { LeftOutTally, askServerHeld, heldReasonOf, galleryTakeAsk } =
+    await loadGalleryExportAsk();
   const tally = new LeftOutTally();
   // Held, withheld or unchecked by the adult-appearance gate (or made from such a take): never
   // exported (adult-check.ts).
   if (!galleryEntryMayLeave(entry)) {
     tally.add('withheld');
   } else {
-    const asked = galleryTakeAskAddresses(entry, [imageIndex]);
+    const ask = galleryTakeAsk(entry, [imageIndex]);
     const answer =
       deps.answer ??
-      (await askServerHeld(asked, {
+      (await askServerHeld(ask.addresses, {
         ...(deps.fetcher ? { fetcher: deps.fetcher } : {}),
         what: 'download',
       }));
     tally.noteAnswer(answer);
-    const reason = galleryTakeHeldReason(answer, entry, [imageIndex]);
+    const reason = heldReasonOf(answer, ask.addresses, { marksOnly: ask.marksOnly });
     if (reason) tally.add(reason);
   }
   if (tally.count > 0) {
@@ -205,13 +202,15 @@ export async function downloadGalleryImagesSequential(
     onProgress?: (label: string) => void;
   } = {}
 ): Promise<GalleryImagesDownloadResult> {
+  const { LeftOutTally, askServerHeld, heldReasonOf, checkingPicturesLabel, galleryTakeAsk } =
+    await loadGalleryExportAsk();
   const tally = new LeftOutTally();
   const wanted = entries.filter(entry => entry.status === 'completed' && entry.images.length > 0);
   const mayLeave = galleryEntriesThatMayLeave(wanted);
   tally.add('withheld', wanted.length - mayLeave.length);
   if (mayLeave.length > 0) deps.onProgress?.(checkingPicturesLabel(mayLeave.length));
   const answer = await askServerHeld(
-    mayLeave.flatMap(entry => galleryTakeAskAddresses(entry, [0])),
+    mayLeave.flatMap(entry => galleryTakeAsk(entry, [0]).addresses),
     { ...(deps.fetcher ? { fetcher: deps.fetcher } : {}), what: 'download' }
   );
   tally.noteAnswer(answer);
@@ -219,7 +218,8 @@ export async function downloadGalleryImagesSequential(
   let downloaded = 0;
 
   for (const entry of mayLeave) {
-    const reason = galleryTakeHeldReason(answer, entry, [0]);
+    const ask = galleryTakeAsk(entry, [0]);
+    const reason = heldReasonOf(answer, ask.addresses, { marksOnly: ask.marksOnly });
     if (reason) {
       tally.add(reason);
       continue;

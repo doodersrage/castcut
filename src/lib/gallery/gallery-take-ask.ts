@@ -3,11 +3,13 @@
  * (page-export-held.ts), as its ZIP asks: the take itself (its kept copy, judged as the server ZIP
  * judges it), each picture as it will be fetched, and — where that is the kept copy — each
  * picture's engine file too. Client-safe.
+ *
+ * Loaded on demand, like page-export-held.ts (`await import()`, never a static import from an export
+ * module): it takes no value from page-export-held, so each is bundled once in its own chunk.
  */
 import { galleryEntryDownloadUrls, type ComfyGalleryEntry } from './comfyui-gallery';
 import { buildComfyViewPath } from '../comfyui/outputs';
 import { durableGalleryOriginalUrl, isDurableGalleryMediaUrl } from './media-client';
-import { heldReasonOf, type HeldReason, type ServerHeldAnswer } from './page-export-held';
 
 /** For the whole take, or only the pictures at `indexes`. */
 export function galleryTakeAskAddresses(
@@ -19,18 +21,17 @@ export function galleryTakeAskAddresses(
 }
 
 /**
- * Why this take (or the pictures at `indexes`) stays out of a file built in the page, from the
- * server's answer to galleryTakeAskAddresses; null when it may go. An engine file asked about only
- * for its marks (its picture comes from the kept copy) is not held for being unreadable just now:
- * the server's ZIP packs the kept copy without reading it.
+ * What to judge this take (or the pictures at `indexes`) by, against the server's answer to
+ * galleryTakeAskAddresses: pass both to heldReasonOf (page-export-held.ts). An engine file asked
+ * about only for its marks (`marksOnly`: its picture comes from the kept copy) is not held for
+ * being unreadable just now: the server's ZIP packs the kept copy without reading it.
  */
-export function galleryTakeHeldReason(
-  answer: ServerHeldAnswer,
+export function galleryTakeAsk(
   entry: ComfyGalleryEntry,
   indexes?: readonly number[]
-): HeldReason | null {
+): { addresses: string[]; marksOnly: string[] } {
   const { marksOnly } = takeAddresses(entry, indexes);
-  return heldReasonOf(answer, galleryTakeAskAddresses(entry, indexes), { marksOnly });
+  return { addresses: galleryTakeAskAddresses(entry, indexes), marksOnly };
 }
 
 function takeAddresses(
