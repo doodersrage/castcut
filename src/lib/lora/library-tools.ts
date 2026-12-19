@@ -223,6 +223,21 @@ export function saveLoraStackPreset(
   return [...presets.filter(existing => existing.id !== preset.id), preset];
 }
 
+/**
+ * Undo for deleting one saved stack: puts `preset` back at `index` (clamped) in the stacks as they
+ * are now, so stacks saved or deleted since stay as they are. Not restored when a stack with its
+ * id (the same name in the family) was saved since: that one is kept.
+ */
+export function restoreLoraStackPreset(
+  presets: LoraStackPreset[],
+  preset: LoraStackPreset,
+  index: number
+): { presets: LoraStackPreset[]; restored: boolean } {
+  if (presets.some(item => item.id === preset.id)) return { presets, restored: false };
+  const at = Math.max(0, Math.min(index, presets.length));
+  return { presets: [...presets.slice(0, at), preset, ...presets.slice(at)], restored: true };
+}
+
 export function deleteLoraStackPreset(presets: LoraStackPreset[], id: string): LoraStackPreset[] {
   return presets.filter(preset => preset.id !== id);
 }
