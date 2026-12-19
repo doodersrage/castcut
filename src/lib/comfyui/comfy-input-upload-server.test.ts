@@ -110,6 +110,28 @@ describe('comfy-input-upload-server', () => {
     assert.equal(comfy.calls.length, headsBefore, 'second hit comes from the cache');
   });
 
+  it('reuses the file when HEAD returns 200 without Content-Length (#471)', async () => {
+    const data = bytes('proxy dropped header');
+    const name = `x-${sha256Hex(data).slice(0, 16)}.png`;
+    const calls: string[] = [];
+    const fetchImpl = async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      calls.push(method);
+      if (new URL(url).pathname === '/view' && method === 'HEAD') {
+        return new Response(null, { status: 200 });
+      }
+      return new Response('unexpected', { status: 500 });
+    };
+    const result = await uploadComfyInputContent({
+      baseUrl: BASE,
+      bytes: data,
+      filename: 'x.png',
+      fetchImpl,
+    });
+    assert.deepEqual(result, { name, subfolder: '', type: 'input', reused: true });
+    assert.deepEqual(calls, ['HEAD']);
+  });
+
   it('uploads again when the existing file has a different size', async () => {
     const data = bytes('truncated?');
     const name = `x-${sha256Hex(data).slice(0, 16)}.png`;

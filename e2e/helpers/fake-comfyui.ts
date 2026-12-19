@@ -158,16 +158,32 @@ export async function startFakeComfyUi(
         });
       }
       if (url.pathname === '/view') {
-        const own = options.files?.[url.searchParams.get('filename') ?? ''];
+        const name = url.searchParams.get('filename') ?? '';
+        const own = options.files?.[name];
         if (own === null) return json(res, 404, { error: 'not here' });
         if (own) {
-          res.writeHead(200, { 'content-type': 'image/png' });
-          return res.end(own);
+          res.writeHead(200, {
+            'content-type': 'image/png',
+            'content-length': String(own.byteLength),
+          });
+          return res.end(req.method === 'HEAD' ? undefined : own);
         }
-        // A picture uploaded here comes back as it was received, as ComfyUI does.
-        const kept = uploadedImages.find(image => image.name === url.searchParams.get('filename'));
-        res.writeHead(200, { 'content-type': 'image/png' });
-        return res.end(kept?.bytes ?? PNG);
+        // A picture uploaded here comes back as it was received, as ComfyUI does. Any other name
+        // answers with the stand-in PNG, as before: specs name inputs they never uploaded.
+        // HEAD gives the size of what GET would send, but finds an upload only by the name this
+        // stand-in saved it under (`fake-upload-N.png`): specs find their pictures by `savedAs`,
+        // so an upload reused under its content name would never reach them (#572).
+        const out =
+          req.method === 'HEAD'
+            ? (uploadedImages.find(image => image.savedAs === name)?.bytes ?? PNG)
+            : (uploadedImages.find(image => image.name === name)?.bytes ??
+              uploadedImages.find(image => image.savedAs === name)?.bytes ??
+              PNG);
+        res.writeHead(200, {
+          'content-type': 'image/png',
+          'content-length': String(out.byteLength),
+        });
+        return res.end(req.method === 'HEAD' ? undefined : out);
       }
       if (req.method === 'POST' && url.pathname === '/upload/image') {
         uploads += 1;
