@@ -4,7 +4,8 @@ import dynamic from 'next/dynamic';
 import { useCallback, useMemo, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/ViewState';
-import { SegmentedControl, ToolActionRow, ToolSection } from '@/components/ui/ToolPageShell';
+import { ToolActionRow, ToolSection } from '@/components/ui/ToolPageShell';
+import { Tabs } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import {
@@ -125,7 +126,8 @@ export default function CharacterMediaSection({
       }
       data-testid="cast-media"
     >
-      <SegmentedControl
+      <Tabs
+        size="sm"
         aria-label="Character media"
         value={mediaTab}
         onChange={setMediaTab}
