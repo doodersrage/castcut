@@ -97,6 +97,8 @@ export function useRoleplayBioFlow({
         bio: nextBio,
         story: writingStory,
         rejectedScenes: [],
+        // A new story: the script the last one was taken to stays with that one.
+        scriptLink: undefined,
       });
       // The write below patches the live reel; it holds the opening scene from now.
       storyRef.current = writingStory;

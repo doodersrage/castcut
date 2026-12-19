@@ -15,6 +15,7 @@ import RoleplayBeatOutputSection from '@/components/roleplay/RoleplayBeatOutputS
 import RoleplayCastSection from '@/components/roleplay/RoleplayCastSection';
 import { RoleplayCastToneSettingSection } from '@/components/roleplay/sections/RoleplayCastToneSettingSection';
 import RoleplayStorySection, { StoryCutActions } from '@/components/roleplay/RoleplayStorySection';
+import StoryTakeToScript from '@/components/roleplay/StoryTakeToScript';
 import SideSheet from '@/components/ui/SideSheet';
 import { PlayCastChip } from '@/components/play/PlayFilmHome';
 import { useDayStoryOpening } from '@/hooks/useDayStoryOpening';
@@ -556,6 +557,15 @@ export default function RoleplayToolSections({
                     filmError={film.filmError}
                     filmGuideHref={film.filmGuideHref}
                     downloadAction={null}
+                    takeToScript={
+                      <StoryTakeToScript
+                        toolSettings={toolSettings}
+                        updateToolSettings={updateToolSettings}
+                        castId={activeCharacterId}
+                        adultEnabled={adultEnabled}
+                        busy={busy}
+                      />
+                    }
                     mainAction={mainAction}
                   />
                 </div>

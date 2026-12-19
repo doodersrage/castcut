@@ -141,6 +141,7 @@ export const SHARDS = {
     'sign-in-paths.spec.ts',
     'stale-takes.spec.ts',
     'storage-page.spec.ts',
+    'story-to-script.spec.ts',
     'ui-audit-fixes.spec.ts',
   ],
 };

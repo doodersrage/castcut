@@ -190,7 +190,11 @@ type StoryCutActionsProps = Pick<
   | 'posterBusy'
   | 'downloadAction'
   | 'mainAction'
-> & { hideOpenCut?: boolean };
+> & {
+  hideOpenCut?: boolean;
+  /** "Take this to Script" (StoryTakeToScript), in the cut row. */
+  takeToScript?: ReactNode;
+};
 
 /**
  * Open Cut, Download and Save poster for this Story, and the cut's readiness and links (under the
@@ -209,6 +213,7 @@ export function StoryCutActions({
   onSavePoster,
   posterBusy = false,
   downloadAction,
+  takeToScript,
   mainAction = null,
   hideOpenCut = false,
 }: StoryCutActionsProps) {
@@ -236,6 +241,7 @@ export function StoryCutActions({
       mainAction={mainAction}
       hideOpenCut={hideOpenCut}
     >
+      {takeToScript}
       {downloadAction}
     </RoleplayFilmCutActions>
   );

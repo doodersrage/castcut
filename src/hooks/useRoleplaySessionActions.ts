@@ -179,6 +179,7 @@ export function useRoleplaySessionActions({
       bio: undefined,
       story: [],
       rejectedScenes: [],
+      scriptLink: undefined,
     });
     setScenes([]);
     setOwnBibleOpen(false);
@@ -188,9 +189,10 @@ export function useRoleplaySessionActions({
   const restartStory = useCallback(() => {
     const previousStory = structuredClone(storyRef.current);
     const previousRejected = structuredClone(toolSettings.rejectedScenes ?? []);
+    const previousScriptLink = toolSettings.scriptLink;
     // The story cleared: Undo puts it back only while this session is still the open one.
     const clearedOn = sessionRef.current;
-    updateToolSettings({ story: [], rejectedScenes: [] });
+    updateToolSettings({ story: [], rejectedScenes: [], scriptLink: undefined });
     setScenes([]);
     if (previousStory.length > 0) {
       undoNotice({
@@ -199,12 +201,23 @@ export function useRoleplaySessionActions({
           clearedOn,
           openSessions: () => [sessionRef.current, storedStorySessionId()],
           restore: () =>
-            updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
+            updateToolSettings({
+              story: previousStory,
+              rejectedScenes: previousRejected,
+              scriptLink: previousScriptLink,
+            }),
           refuse: text => pushAppToast({ text, tone: 'danger' }),
         }),
       });
     }
-  }, [sessionRef, setScenes, storyRef, toolSettings.rejectedScenes, updateToolSettings]);
+  }, [
+    sessionRef,
+    setScenes,
+    storyRef,
+    toolSettings.rejectedScenes,
+    toolSettings.scriptLink,
+    updateToolSettings,
+  ]);
 
   /** Take the last scene back out of the reel — the step before it is open again. */
   const undoLastScene = useCallback(async () => {
