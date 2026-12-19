@@ -8,6 +8,7 @@ import { adultEntryMayLeave, effectiveAdultCheck } from '@/lib/gallery/adult-che
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { adultFileVerdict, sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
+import { mcpEntryFilesHeld } from '@/lib/mcp/read-format';
 import { readStoredEntry, storedParentLookup } from '@/lib/mcp/stored-entries-server';
 import { galleryEntryIdAdultMarks } from '@/lib/sqlite/gallery';
 
@@ -23,7 +24,8 @@ const notFound = () => mcpJsonResponse({ error: 'Not found.' }, { status: 404 })
  * picture whose adult check has passed, its own mark or one inherited from what it was made from.
  *
  * - Refused (404), even for its owner: a `pending`, `withheld` or `unchecked` mark on it or on
- *   anything it was made from (adultEntryMayLeave), one the server's held list names, a hash or
+ *   anything it was made from (adultEntryMayLeave), one the server's held list names (by entry,
+ *   job or one of its own files), a hash or
  *   entry mark in the adult record, and anything when the held list can't be read.
  * - No check state (saved before the check): its picture check starts on this first ask, the one a
  *   ZIP runs (untraced-egress-server.ts keptPictureLeaving), and the answer is 409 with
@@ -62,6 +64,14 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const ref = { entryId, promptId: entry.promptId };
   // Held only while its picture check runs: answered as waiting below, by that check.
   if (heldIndex.held(ref) && !heldForPictureCheckOnly(heldIndex, ref)) return notFound();
+  // Its own files, held by name (a tool result linked to a held source is held that way).
+  if (
+    mcpEntryFilesHeld(entry as Parameters<typeof mcpEntryFilesHeld>[0], heldIndex, file =>
+      heldForPictureCheckOnly(heldIndex, file)
+    )
+  ) {
+    return notFound();
+  }
   const effective = effectiveAdultCheck(entry, parentOf)?.state;
   if (effective && effective !== 'passed') return notFound();
 

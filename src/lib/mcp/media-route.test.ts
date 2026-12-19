@@ -7,6 +7,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -419,6 +420,40 @@ describe('MCP pictures: an older picture is checked the first time it is asked f
         .run(who.userId ? `user:${who.userId}` : 'global', 'adult-held-register', '{not json', 1);
       refresh();
       assert.equal((await ask(who, 'fine')).status, 404);
+      assert.equal(classified, 0, 'nothing refused was put to the check');
+    });
+
+    it(`${mode}: refused when held only by its job, its own file, or its bytes under another name`, async () => {
+      const who = as(mode);
+      keep(who, 'by-prompt', { adultCheck: { state: 'passed', at: 1 } });
+      keep(who, 'by-file', { adultCheck: { state: 'passed', at: 1 } });
+      keep(who, 'by-hash', { adultCheck: { state: 'passed', at: 1 } });
+      keep(who, 'clear', { adultCheck: { state: 'passed', at: 1 } });
+      // Each hold is recorded under another entry's name, so only that one key matches.
+      m.held.recordAdultHeldFile(
+        who.userId,
+        'other-job',
+        { file: file('unrelated-1.png'), promptId: 'job-by-prompt' },
+        'withheld'
+      );
+      // A tool result linked to a held source is held this way: by its own file only.
+      m.held.recordAdultHeldFile(who.userId, 'held-source', { file: file('by-file.png') }, 'withheld');
+      // The original's bytes (what ask() fetches by default).
+      const originalBytes = Buffer.concat([TINY_PNG, Buffer.from('by-hash')]);
+      m.held.recordAdultHeldFile(
+        who.userId,
+        'other-bytes',
+        {
+          file: file('unrelated-2.png'),
+          sha256: createHash('sha256').update(originalBytes).digest('hex'),
+        },
+        'withheld'
+      );
+      refresh();
+      for (const id of ['by-prompt', 'by-file', 'by-hash']) {
+        assert.equal((await ask(who, id)).status, 404, id);
+      }
+      assert.equal((await ask(who, 'clear')).status, 200);
       assert.equal(classified, 0, 'nothing refused was put to the check');
     });
   }

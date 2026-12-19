@@ -141,8 +141,10 @@ export type McpGalleryGate = {
  * ComfyUI address, which the list reads as the file's key (adultRefKeys).
  */
 export function mcpEntryFilesHeld(
-  entry: Pick<ComfyGalleryEntry, 'images'>,
-  held: AdultHeldIndex | undefined
+  entry: { images?: readonly { filename?: string; subfolder?: string; type?: string }[] },
+  held: AdultHeldIndex | undefined,
+  /** A file whose hold this says to leave to the caller (held only while its check runs). */
+  except?: (ref: { url: string }) => boolean
 ): boolean {
   if (!held) return false;
   for (const image of entry.images ?? []) {
@@ -153,7 +155,8 @@ export function mcpEntryFilesHeld(
       subfolder: image.subfolder?.trim() ?? '',
       type: image.type?.trim() || 'output',
     });
-    if (held.held({ url: `/api/comfyui/view?${query.toString()}` })) return true;
+    const ref = { url: `/api/comfyui/view?${query.toString()}` };
+    if (held.held(ref) && !except?.(ref)) return true;
   }
   return false;
 }
