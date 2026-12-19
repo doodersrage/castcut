@@ -1676,6 +1676,18 @@ function firstOutput(entry: ComfyHistoryEntry, node?: string): ComfyImageRef | u
   return node ? pick(outputs[node]) : Object.values(outputs).map(pick).find(Boolean);
 }
 
+/**
+ * The rendered part's saved video (#478). When `saveNode` is known, read only that node — never
+ * fall back to another node (a voice `LoadVideo` preview or temp file would be taken as the part).
+ * When `saveNode` is unset (an engine with no save node), keep the any-node lookup.
+ */
+export function readPartOutput(
+  entry: ComfyHistoryEntry,
+  saveNode?: string
+): ComfyImageRef | undefined {
+  return saveNode ? firstOutput(entry, saveNode) : firstOutput(entry);
+}
+
 async function download(baseUrl: string, ref: ComfyImageRef, file: string): Promise<void> {
   const view = new URLSearchParams({
     filename: ref.filename,
@@ -2572,11 +2584,15 @@ export async function extendClip(
           tailFiles = (
             entry.outputs?.[TAIL_PREVIEW_NODE] as { images?: ComfyImageRef[] } | undefined
           )?.images;
-          return firstOutput(entry, saveNode) ?? firstOutput(entry);
+          return readPartOutput(entry, saveNode);
         },
       });
       if (!rendered.result)
-        throw new Error('A segment finished without a clip — check the ComfyUI log.');
+        throw new Error(
+          saveNode
+            ? "the part's video wasn't saved"
+            : 'A segment finished without a clip — check the ComfyUI log.'
+        );
       await download(baseUrl, rendered.result, at(`seg${k}.bin`));
       // H3 can cut to a new shot mid-part (a wide of the sea between two close keyframes, live), or
       // say more than its line (about 1 in 10 voice-anchored parts, M11 T19 — heard by Castcut's
@@ -2675,7 +2691,7 @@ export async function extendClip(
             againTails = (
               entry.outputs?.[TAIL_PREVIEW_NODE] as { images?: ComfyImageRef[] } | undefined
             )?.images;
-            return firstOutput(entry, saveNode) ?? firstOutput(entry);
+            return readPartOutput(entry, saveNode);
           },
         });
         // Finished without a file: the best of the tries so far.

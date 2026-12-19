@@ -306,3 +306,17 @@ export function withMergedRecordLists<T extends ListFields>(incoming: T, stored:
     ...(Object.keys(tombstones).length ? { recordTombstones: tombstones } : {}),
   };
 }
+
+/**
+ * Server merge for a `studio-extras` push (#563): keeps stored top-level keys the push omits
+ * (so a partial push never drops projects, templates, presets or Play state), while merging
+ * record lists via {@link withMergedRecordLists}.
+ */
+export function mergeStudioExtrasPush<T extends ListFields>(incoming: T, stored: ListFields): T {
+  const merged = withMergedRecordLists(incoming, stored);
+  if (!stored || typeof stored !== 'object') return merged;
+  return {
+    ...stored,
+    ...merged,
+  };
+}
