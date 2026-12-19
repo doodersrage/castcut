@@ -1,7 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss, listFullUndoText, restoreListItem } from '@/lib/character/cast-loss';
+import { getCharacter } from '@/lib/character/os';
+import { pushAppToast } from '@/lib/app/toast';
 import { ChipButton, TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
@@ -83,13 +87,49 @@ export default function CastPropsSection({
                 }
                 onBlur={() => commit(prop)}
               />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => save(saved.filter(other => other.id !== prop.id))}
+              <DangerAction
+                // Acts with Undo via loseWithUndo.
+                confirm={null}
+                onClick={() => {
+                  const snapshot = structuredClone(prop);
+                  const index = saved.findIndex(other => other.id === prop.id);
+                  const castId = character.id;
+                  // The props as stored now, at both ends: others removed or edited since stay.
+                  const current = () => normalizeCastProps(getCharacter(castId)?.props) ?? [];
+                  void loseWithUndo({
+                    act: () => save(current().filter(other => other.id !== snapshot.id)),
+                    undo: () => {
+                      const { list, outcome } = restoreListItem(
+                        current(),
+                        snapshot,
+                        Math.max(0, index),
+                        (a, b) => a.id === b.id,
+                        CAST_PROPS_MAX
+                      );
+                      if (outcome === 'full') {
+                        pushAppToast({
+                          text: listFullUndoText(
+                            `the prop “${snapshot.name}”`,
+                            CAST_PROPS_MAX,
+                            'props'
+                          ),
+                          tone: 'danger',
+                        });
+                      }
+                      if (outcome === 'restored') save(list);
+                    },
+                    ...castUndoLoss({
+                      text: `Removed prop “${prop.name}”`,
+                      what: 'Remove',
+                      lost: `the prop “${prop.name}”`,
+                      confirmLabel: 'Remove',
+                      testId: 'cast-prop-remove-question',
+                    }),
+                  });
+                }}
               >
                 Remove
-              </Button>
+              </DangerAction>
             </div>
           );
         })}
