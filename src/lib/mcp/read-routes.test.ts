@@ -307,6 +307,7 @@ describe('mcp/read-routes and formatters', async () => {
   it('gallery search uses the shared exit rule: held sources, the held list, unreadable list', async () => {
     const { writeKv } = await import('@/lib/sqlite/kv');
     const { resetAdultHeldRegisterCache } = await import('@/lib/sqlite/adult-held');
+    const { adultFileKey } = await import('@/lib/gallery/adult-check');
     resetAdultHeldRegisterCache();
     const db = getStudioDb();
     const insert = db.prepare(
@@ -337,12 +338,22 @@ describe('mcp/read-routes and formatters', async () => {
     put('child-of-corrupt', 104, { prompt: 'blue door from unreadable', parentGalleryEntryId: 'src-corrupt' });
     // On the server's held list by promptId, with no mark on the row.
     put('held-by-prompt', 105, { prompt: 'blue door listed', promptId: 'p-held' });
+    // Held only by its own file's name (a tool result linked to a held source), marked passed.
+    const heldFile = { filename: 'Castcut-fix_00001_.png', subfolder: '', type: 'output' };
+    put('held-by-file', 108, {
+      prompt: 'blue door tool result',
+      images: [heldFile],
+      adultCheck: { state: 'passed' },
+    });
     // These may leave: passed through a passed source (inherited), and no state at all.
     put('clip-of-passed', 106, { prompt: 'blue door ok clip', parentGalleryEntryId: 'src-passed' });
     put('plain', 107, { prompt: 'blue door plain' });
     writeKv('global', 'adult-held-register', {
       v: 1,
-      entries: { 'held-elsewhere': { k: [], p: 'p-held', s: 'pending', t: 1 } },
+      entries: {
+        'held-elsewhere': { k: [], p: 'p-held', s: 'pending', t: 1 },
+        'held-source-file': { k: [adultFileKey(heldFile)!], s: 'withheld', t: 1 },
+      },
     });
     resetAdultHeldRegisterCache();
 
@@ -380,13 +391,22 @@ describe('mcp/read-routes and formatters', async () => {
     resetAdultHeldRegisterCache();
   });
 
-  it('gallery projection: held list by entryId or promptId, and an in-flight check', () => {
+  it('gallery projection: held list by entryId, promptId or its own file, and an in-flight check', () => {
     const base = { id: 'g-9', promptId: 'p-9', prompt: 'x', status: 'completed' } as ComfyGalleryEntry;
-    const index = (match: (ref: { entryId?: string; promptId?: string }) => boolean) =>
+    const index = (match: (ref: { entryId?: string; promptId?: string; url?: string }) => boolean) =>
       ({ size: 1, held: match, heldBy: () => null, state: () => null }) as never;
     assert.equal(projectMcpGalleryEntry(base, { held: index(r => r.entryId === 'g-9') }), null);
     assert.equal(projectMcpGalleryEntry(base, { held: index(r => r.promptId === 'p-9') }), null);
     assert.equal(projectMcpGalleryEntry(base, { held: index(() => false) })?.id, 'g-9');
+    const withFile = {
+      ...base,
+      images: [{ filename: 'Castcut-fix_00002_.png', subfolder: 'a', type: 'output' }],
+    } as ComfyGalleryEntry;
+    const byFile = index(
+      (r: { url?: string }) => !!r.url && r.url.includes('filename=Castcut-fix_00002_.png')
+    );
+    assert.equal(projectMcpGalleryEntry(withFile, { held: byFile }), null);
+    assert.equal(projectMcpGalleryEntry(base, { held: byFile })?.id, 'g-9');
     const rendering = {
       ...base,
       status: 'running',
