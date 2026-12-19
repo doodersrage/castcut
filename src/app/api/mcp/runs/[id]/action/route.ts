@@ -5,11 +5,14 @@ import {
   requireMcpScope,
 } from '@/lib/auth/mcp-request-server';
 import { logMcpAction, mcpJsonResponse } from '@/lib/auth/mcp-tokens-server';
+import { userCanAccessFeature } from '@/lib/auth/store';
 import { SERVER_RUN_CANCELLED } from '@/lib/day/run-loop-server';
 import { pauseServerRun, startServerRunFromPage } from '@/lib/day/run-service-server';
 import { readSceneRun } from '@/lib/sqlite/scene-runs';
 
 export const runtime = 'nodejs';
+
+const START_FEATURES = ['play', 'comfyui-api'] as const;
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const ctx = requireMcpScope(request, 'write:runs');
@@ -57,6 +60,25 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       return mcpJsonResponse({ error: 'The server is not rendering that run.' }, { status: 409 });
     }
     return mcpJsonResponse({ ok: true, runId, action });
+  }
+
+  // Starting renders: with sign-in on, the account needs Play and the ComfyUI API (stopping never
+  // widens anything, so pause and cancel need neither).
+  if (ctx.authEnabled) {
+    for (const feature of START_FEATURES) {
+      if (!userCanAccessFeature(ctx.user, feature)) {
+        logMcpAction({
+          token: ctx.token,
+          action: auditAction,
+          target: runId,
+          outcome: `blocked:${feature}`,
+        });
+        return mcpJsonResponse(
+          { error: `Access to ${feature} is blocked for your account.` },
+          { status: 403 }
+        );
+      }
+    }
   }
 
   const started = await startServerRunFromPage(ctx.ownerScope, runId, new URL(request.url).origin);

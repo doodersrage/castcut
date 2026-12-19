@@ -43,7 +43,7 @@ export const MCP_SCOPE_DEFINITIONS: readonly McpScopeDefinition[] = [
     id: 'write:runs',
     label: 'Control runs (write)',
     description:
-      'Start, pause, or cancel your own shot runs. Your MCP client asks you before each one.',
+      'Start, pause, or cancel your own shot runs. Keep your MCP client’s tool approval on, so it asks you first.',
   },
   {
     id: 'read:media',

@@ -131,10 +131,33 @@ export type McpGalleryGate = {
  * Projects a Gallery entry to safe, text-only metadata for MCP search.
  * Returns `null` unless the entry may leave the app by the shared exit rule: its own mark and the
  * mark of every picture it was made from (`adultEntryMayLeave` with `parentOf`), and the server's
- * held list by entryId and promptId. A take whose check is still pending — even one still
+ * held list by entryId, promptId and each of its own files. A take whose check is still pending — even one still
  * rendering — is not listed either.
  * Never returns `workflowJson`, file paths, URLs, `adultCheck.reason`, or image bytes.
  */
+/**
+ * Is any of an entry's own files held by the server's list under its file name (a tool result
+ * linked to a held source is held that way, not by its entry or job id)? Asked as each file's
+ * ComfyUI address, which the list reads as the file's key (adultRefKeys).
+ */
+export function mcpEntryFilesHeld(
+  entry: Pick<ComfyGalleryEntry, 'images'>,
+  held: AdultHeldIndex | undefined
+): boolean {
+  if (!held) return false;
+  for (const image of entry.images ?? []) {
+    const filename = image?.filename?.trim();
+    if (!filename) continue;
+    const query = new URLSearchParams({
+      filename,
+      subfolder: image.subfolder?.trim() ?? '',
+      type: image.type?.trim() || 'output',
+    });
+    if (held.held({ url: `/api/comfyui/view?${query.toString()}` })) return true;
+  }
+  return false;
+}
+
 export function projectMcpGalleryEntry(
   entry: ComfyGalleryEntry,
   gate: McpGalleryGate = {}
@@ -142,6 +165,7 @@ export function projectMcpGalleryEntry(
   if (!entry?.id) return null;
   if (!adultEntryMayLeave(entry, gate.parentOf)) return null;
   if (gate.held?.held({ entryId: entry.id, promptId: entry.promptId })) return null;
+  if (mcpEntryFilesHeld(entry, gate.held)) return null;
   const effective = effectiveAdultCheck(entry, gate.parentOf)?.state;
   if (effective && effective !== 'passed') return null;
   const userTags = Array.isArray(entry.userTags)
