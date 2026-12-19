@@ -5,6 +5,8 @@
     "src/components/mobile/MobileStudioShell.tsx"
   ],
   "strict": [
+    "src/components/NarrationField.tsx",
+    "src/components/SpokenLineField.tsx",
     "src/components/day-planner/AutopilotPanel.tsx",
     "src/components/day-planner/DayAdvancedDrawer.tsx",
     "src/components/day-planner/DayAnimateSheet.tsx",
@@ -190,11 +192,6 @@
       "design-class": 2,
       "fake": 2
     },
-    "src/components/NarrationField.tsx": {
-      "raw": 1,
-      "design-class": 1,
-      "no-reason": 1
-    },
     "src/components/NotificationBell.tsx": {
       "retired": 2,
       "raw": 1
@@ -246,14 +243,8 @@
     "src/components/SetupReadinessBanner.tsx": {
       "raw": 3
     },
-    "src/components/SpokenLineField.tsx": {
-      "raw": 5,
-      "design-class": 5,
-      "no-reason": 5
-    },
     "src/components/StillReferenceTray.tsx": {
-      "raw": 3,
-      "design-class": 2
+      "raw": 1
     },
     "src/components/StorageHealthChip.tsx": {
       "raw": 2,
