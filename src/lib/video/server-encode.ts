@@ -73,6 +73,7 @@ import {
 } from './subtitle-style';
 import { cuesToSrt, speechSpanFromSilence, subtitleCues, type SubtitleCue } from './cut-subtitles';
 import {
+  duckUnderLinesFilter,
   effectsFilterParts,
   heardEffects,
   normalizeAmbienceLevel,
@@ -148,6 +149,7 @@ import {
   takeCachedFilmEncode,
 } from './film-piece-cache';
 import { soundLineRaiseFilter, type SoundLineRaise } from '../clip/sound-line-raise';
+import { endsWithPage } from '../server/page-child-server';
 
 export {
   FILM_RESOLUTION_PRESETS,
@@ -459,12 +461,26 @@ async function ensureDir(dir: string): Promise<void> {
   await fs.mkdir(/* turbopackIgnore: true */ dir, { recursive: true });
 }
 
+/**
+ * Opt-in limits for a read that answers a page (clip-sound-server.ts): killed after `timeoutMs`,
+ * and with the page (`withPage`, page-child-server.ts endsWithPage). The export and encode steps
+ * pass none.
+ */
+export type CaptureLimits = { timeoutMs?: number; withPage?: boolean };
+
 async function runCapture(
   bin: string,
-  args: string[]
+  args: string[],
+  limits?: CaptureLimits
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const spawned = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = limits?.withPage ? endsWithPage(spawned) : spawned;
+    const timeoutMs = limits?.timeoutMs;
+    const timer = timeoutMs ? setTimeout(() => child.kill('SIGKILL'), timeoutMs) : null;
+    child.on('close', () => {
+      if (timer) clearTimeout(timer);
+    });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', chunk => {
@@ -518,19 +534,19 @@ async function speechSpan(
   }
 }
 
-async function clipAudioSec(ffmpeg: string, file: string): Promise<number | null> {
+export async function clipAudioSec(
+  ffmpeg: string,
+  file: string,
+  /** The Cut preview's read (clip-sound-server.ts) only; the export passes none. */
+  limits?: CaptureLimits
+): Promise<number | null> {
   if (!/\.(mp4|webm|mov|mkv)$/i.test(file)) return null;
   try {
-    const { stderr } = await runCapture(ffmpeg, [
-      '-hide_banner',
-      '-i',
-      file,
-      '-map',
-      '0:a:0',
-      '-f',
-      'null',
-      '-',
-    ]);
+    const { stderr } = await runCapture(
+      ffmpeg,
+      ['-hide_banner', '-i', file, '-map', '0:a:0', '-f', 'null', '-'],
+      limits
+    );
     const match = stderr.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
     if (!match) return null;
     const sec = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
@@ -1134,9 +1150,20 @@ export function buildFilterComplex(input: {
         : voiceGain;
     // A sound-only line raised to sit just under the spoken lines (sound-line-raise.ts): on the
     // clip's own sound, as it was measured, before the cleanup, the levels and Even out the voices.
-    const raise = soundLineRaiseFilter(input.soundLineRaises?.[index]);
+    // A sound sharing its clip with a spoken line (#307): only its part, in file seconds from the
+    // trimmed start.
+    const raise = soundLineRaiseFilter(
+      input.soundLineRaises?.[index],
+      Math.max(0, from - lead),
+      `sl${index}`
+    );
+    // Timestamps counted again after the delay (#328): adelay stamps the silence it pads with
+    // from its first input frame, and when that frame comes late (the raise's limiter holds it
+    // back) the padding goes out with no timestamps, then huge negative ones, into the mix. The
+    // padding and the clip run on unbroken from 0, so counting samples gives the same times
+    // whenever they were right.
     parts.push(
-      `[${input.clipAudioInputs?.[index] ?? index}:a]${stereo},atrim=${Math.max(0, from - lead)}:${from + holdSec * speed + tail},asetpts=PTS-STARTPTS,${raise}${cleanup}${paced}${gain}${keyed}${edgeFades}adelay=${Math.max(0, delayMs - Math.round(lead * 1000))}:all=1[s${index}]`
+      `[${input.clipAudioInputs?.[index] ?? index}:a]${stereo},atrim=${Math.max(0, from - lead)}:${from + holdSec * speed + tail},asetpts=PTS-STARTPTS,${raise}${cleanup}${paced}${gain}${keyed}${edgeFades}adelay=${Math.max(0, delayMs - Math.round(lead * 1000))}:all=1,asetpts=N/SR/TB[s${index}]`
     );
   }
   // Narration: a voice-over from its shot's start, mixed with the lines (it ducks the music too).
@@ -1166,8 +1193,13 @@ export function buildFilterComplex(input: {
       // From 0, filled with silence before the first line (first_pts=0): when the film opens on
       // shots with nothing said (a title card, a quiet establishing shot) the mix began at the
       // first line with a timestamp offset, which a piece's join dropped — every line then played
-      // seconds early (the flagship's straight cut, 2026-11-17).
-      `${speechLabels}${speechCount > 1 ? `amix=inputs=${speechCount}:duration=longest:normalize=0` : 'anull'},aresample=async=1:first_pts=0,${input.sound?.evenVoices === true ? EVEN_VOICES_FILTERS : ''}apad=whole_dur=${end}${input.stems ? '[speech0]' : '[speech]'}`
+      // seconds early (the flagship's straight cut, 2026-11-17). Then counted again from 0
+      // (#328): amix can lose its timestamps when its first input ends — every frame after it
+      // went out with none (whether it does hangs on which input's frames come first: a raised
+      // shot's limiter made it happen every time), and the film's closing afade, placed by
+      // time, never came. From first_pts=0 the mix runs on unbroken, so counting samples gives
+      // the same times whenever they were right.
+      `${speechLabels}${speechCount > 1 ? `amix=inputs=${speechCount}:duration=longest:normalize=0` : 'anull'},aresample=async=1:first_pts=0,asetpts=N/SR/TB,${input.sound?.evenVoices === true ? EVEN_VOICES_FILTERS : ''}apad=whole_dur=${end}${input.stems ? '[speech0]' : '[speech]'}`
     );
     if (input.stems) stemTap('speech0', 'speech', 'dialogue', true);
   }
@@ -1199,9 +1231,7 @@ export function buildFilterComplex(input: {
     if (speechCount > 0) {
       // Duck the music under the lines, then lay the lines on top.
       parts.push(`[speech]asplit=2[sp1][sp2]`);
-      parts.push(
-        `[bed][sp1]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400${input.stems ? '[ducked0]' : '[ducked]'}`
-      );
+      parts.push(duckUnderLinesFilter('bed', 'sp1', input.stems ? 'ducked0' : 'ducked'));
       // The music stem is the music as it is in the mix: ducked under the lines.
       if (input.stems) stemTap('ducked0', 'ducked', 'music', true);
       parts.push(
@@ -2849,7 +2879,7 @@ export async function encodeFilmLongFormServer(
       }
       parts.push(
         `[speech]asplit=2[sp1][sp2]`,
-        `[bed][sp1]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[ducked]`,
+        duckUnderLinesFilter('bed', 'sp1', 'ducked'),
         `[ducked][sp2]amix=inputs=2:duration=first:normalize=0[withbed]`
       );
       label = 'withbed';

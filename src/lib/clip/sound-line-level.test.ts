@@ -205,9 +205,9 @@ describe('a sound-only line heard: level, then Whisper (owner 2026-12-12)', () =
       await hearSoundLine({
         line: '*sighs*',
         level,
-        transcribe: async () => ({ unheard: 'Whisper gave nothing back' }),
+        transcribe: async () => ({ unheard: 'Whisper gave nothing usable back' }),
       }),
-      { unheard: 'Whisper gave nothing back', level }
+      { unheard: 'Whisper gave nothing usable back', level }
     );
   });
 });

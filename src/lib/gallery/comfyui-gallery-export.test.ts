@@ -24,7 +24,8 @@ const buildComfyViewPath = mock.fn(
 mock.module("../comfyui/outputs", { namedExports: { buildComfyViewPath } });
 
 const galleryEntryDownloadUrls = mock.fn((entry: ComfyGalleryEntry) => ({
-  url: entry.images.map(img => `download://${img.filename}`),
+  // An app address, as the real one gives: the server is asked about it before it is fetched.
+  url: entry.images.map(img => `/api/comfyui/view?filename=${img.filename}&subfolder=&type=output`),
   filename: entry.images.map(img => img.filename),
 }));
 // The adult check's "may it leave?" as the real module answers it, for these entries alone.
@@ -90,6 +91,14 @@ function installDomStubs() {
       globalThis.URL.revokeObjectURL = originalRevokeObjectURL;
     },
   };
+}
+
+/** The page's network for these downloads: the server holds none of them (page-export-held.ts). */
+function clearOnServer(files: (url: string) => unknown): typeof fetch {
+  return (async (url: string | URL | Request) => {
+    if (String(url) === "/api/adult-check/held") return Response.json({ held: [] });
+    return files(String(url));
+  }) as typeof fetch;
 }
 
 describe("comfyui-gallery-export", async () => {
@@ -166,14 +175,8 @@ describe("comfyui-gallery-export", async () => {
 
     it("fetches the resolved view URL and triggers a download with the resolved filename", async () => {
       const dom = installDomStubs();
-      const originalFetch = globalThis.fetch;
-      // @ts-expect-error test stub
-      globalThis.fetch = async (_url: string) => ({
-        ok: true,
-        blob: async () => new Blob(["fake-bytes"]),
-      });
-      await downloadGalleryImage(entry());
-      globalThis.fetch = originalFetch;
+      const fetcher = clearOnServer(() => ({ ok: true, blob: async () => new Blob(["fake-bytes"]) }));
+      await downloadGalleryImage(entry(), 0, { fetcher });
       dom.restore();
       assert.equal(dom.createdAnchors.length, 1);
       assert.equal(dom.createdAnchors[0]?.download, "out.png");
@@ -181,11 +184,11 @@ describe("comfyui-gallery-export", async () => {
 
     it("throws when the image fetch is not ok", async () => {
       const dom = installDomStubs();
-      const originalFetch = globalThis.fetch;
-      // @ts-expect-error test stub
-      globalThis.fetch = async () => ({ ok: false, status: 404 });
-      await assert.rejects(() => downloadGalleryImage(entry()), /Download failed \(HTTP 404\)/);
-      globalThis.fetch = originalFetch;
+      const fetcher = clearOnServer(() => ({ ok: false, status: 404 }));
+      await assert.rejects(
+        () => downloadGalleryImage(entry(), 0, { fetcher }),
+        /Download failed \(HTTP 404\)/
+      );
       dom.restore();
     });
   });
@@ -210,12 +213,7 @@ describe("comfyui-gallery-export", async () => {
   describe("downloadGalleryImagesSequential", () => {
     it("downloads only completed entries with images, skipping the rest, and counts successes", async () => {
       const dom = installDomStubs();
-      const originalWindow = (globalThis as { window?: unknown }).window;
-      // @ts-expect-error test stub: run the between-download delay immediately
-      globalThis.window = { setTimeout: (fn: () => void) => fn() };
-      const originalFetch = globalThis.fetch;
-      // @ts-expect-error test stub
-      globalThis.fetch = async () => ({ ok: true, blob: async () => new Blob(["x"]) });
+      const fetcher = clearOnServer(() => ({ ok: true, blob: async () => new Blob(["x"]) }));
 
       const entries = [
         entry({ id: "a", status: "completed" }),
@@ -223,52 +221,30 @@ describe("comfyui-gallery-export", async () => {
         entry({ id: "c", status: "completed", images: [] }), // skipped: no images
         entry({ id: "d", status: "completed" }),
       ];
-      const count = await downloadGalleryImagesSequential(entries);
-
-      globalThis.fetch = originalFetch;
-      if (originalWindow === undefined) {
-        // @ts-expect-error test cleanup
-        delete globalThis.window;
-      } else {
-        // @ts-expect-error test cleanup
-        globalThis.window = originalWindow;
-      }
+      const { downloaded } = await downloadGalleryImagesSequential(entries, { fetcher, pauseMs: 0 });
       dom.restore();
 
-      assert.equal(count, 2);
+      assert.equal(downloaded, 2);
       assert.equal(dom.createdAnchors.length, 2);
     });
 
     it("continues with remaining entries after one download fails", async () => {
       const dom = installDomStubs();
-      const originalWindow = (globalThis as { window?: unknown }).window;
-      // @ts-expect-error test stub
-      globalThis.window = { setTimeout: (fn: () => void) => fn() };
-      const originalFetch = globalThis.fetch;
-      let call = 0;
-      // @ts-expect-error test stub
-      globalThis.fetch = async () => {
-        call += 1;
-        if (call === 1) {
-          return { ok: false, status: 500 };
-        }
-        return { ok: true, blob: async () => new Blob(["x"]) };
-      };
+      // The first take's picture can't be had at any size (its thumbnails are tried too).
+      const fetcher = clearOnServer(url =>
+        url.includes("filename=gone.png")
+          ? { ok: false, status: 500 }
+          : { ok: true, blob: async () => new Blob(["x"]) }
+      );
 
-      const entries = [entry({ id: "a" }), entry({ id: "b" })];
-      const count = await downloadGalleryImagesSequential(entries);
-
-      globalThis.fetch = originalFetch;
-      if (originalWindow === undefined) {
-        // @ts-expect-error test cleanup
-        delete globalThis.window;
-      } else {
-        // @ts-expect-error test cleanup
-        globalThis.window = originalWindow;
-      }
+      const entries = [
+        entry({ id: "a", images: [{ filename: "gone.png", subfolder: "", type: "output" }] }),
+        entry({ id: "b" }),
+      ];
+      const { downloaded } = await downloadGalleryImagesSequential(entries, { fetcher, pauseMs: 0 });
       dom.restore();
 
-      assert.equal(count, 1);
+      assert.equal(downloaded, 1);
     });
   });
 });

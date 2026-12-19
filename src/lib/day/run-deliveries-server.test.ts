@@ -90,3 +90,22 @@ describe('line delivery written before a run', () => {
     assert.equal(preparedDeliveries(undefined, [{ id: 'line', text: 'Dinner is ready.' }]), null);
   });
 });
+
+describe('a delivery written for a clip that can’t take one is said (#281)', () => {
+  it('names the delivery and the kind of clip; nothing when none was written or the clip takes it', async () => {
+    const { unusedDeliveryNote } = await import('./run-deliveries-server');
+    const byLine = { 'i can’t stay.': 'whispering', 'then go.': 'flat, tired' };
+    assert.equal(
+      unusedDeliveryNote('ltx', byLine, { line: 'I can’t  stay.' }),
+      'the written delivery (“whispering”) went unused — an LTX-2.5 talking clip can’t take one'
+    );
+    // The partner's line when she has none, as the clip picks it.
+    assert.equal(
+      unusedDeliveryNote('conversation', byLine, { partnerLine: 'Then go.' }),
+      'the written delivery (“flat, tired”) went unused — a clip of two people talking can’t take one'
+    );
+    assert.equal(unusedDeliveryNote(undefined, byLine, { line: 'I can’t stay.' }), null);
+    assert.equal(unusedDeliveryNote('ltx', undefined, { line: 'I can’t stay.' }), null);
+    assert.equal(unusedDeliveryNote('ltx', byLine, { line: 'Something else.' }), null);
+  });
+});

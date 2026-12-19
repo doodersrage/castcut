@@ -249,11 +249,11 @@ export function decideBackdropGate(
 
 /** The card's message when the redo came back with no scene too. */
 export const BACKDROP_GATE_WITHHELD_MESSAGE =
-  'Withheld: the picture came back with no scene (the Cast plate on white) twice — try a different seed or beat';
+  'Withheld: the picture came back with no scene (the plate on white) twice — try a different seed or beat';
 
 /** The tray line when a take came back with no scene and the slot is redone. */
 export const BACKDROP_GATE_REQUEUE_MESSAGE =
-  'A still came back with no scene (the Cast plate on white) — it is hidden and being redone on a new seed.';
+  'A still came back with no scene (the plate on white) — it is hidden and being redone on a new seed.';
 
 /** The card's message when the second take is withheld too. */
 export const UNCHECKED_GATE_WITHHELD_MESSAGE =

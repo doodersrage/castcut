@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import StillImage from '@/components/ui/StillImage';
 import { clipUrlIsVideo } from '@/lib/clip/media-kind';
 import { type MouseEvent } from 'react';
@@ -144,7 +145,7 @@ export function RoleplayStillFrame({
             <div
               className="h-1 w-24 overflow-hidden rounded-full bg-[var(--bg-muted)]"
               role="progressbar"
-              aria-label={`Beat ${beat.title} progress`}
+              aria-label={`${UI_LABELS.storyChoiceTitle} ${beat.title} progress`}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={job.percent}
@@ -166,7 +167,7 @@ export function RoleplayStillFrame({
             <div
               className="h-1 w-24 overflow-hidden rounded-full bg-[var(--bg-muted)]"
               role="progressbar"
-              aria-label={`Beat ${beat.title} progress`}
+              aria-label={`${UI_LABELS.storyChoiceTitle} ${beat.title} progress`}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={job.percent}

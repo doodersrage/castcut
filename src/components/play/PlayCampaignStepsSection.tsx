@@ -36,6 +36,8 @@ type PlayCampaignStepsSectionProps = Pick<
   journey?: PlayJourney | null;
   /** A picture per step (the plate, the kept outfit, the Day's stills, the film). */
   thumbs?: Partial<Record<string, ReactNode>>;
+  /** The current step's Continue is the page's one solid button (film-main-action.ts). */
+  solidStep?: boolean;
 };
 
 const CUT_DESCRIPTION = 'Cut the Short’s stills and clips into one film — once its stills are in.';
@@ -440,7 +442,7 @@ export default function PlayCampaignStepsSection(props: PlayCampaignStepsSection
                 <Button
                   size="sm"
                   className="w-full"
-                  variant={isActive ? 'primary' : 'secondary'}
+                  variant={isActive && props.solidStep ? 'primary' : 'secondary'}
                   disabled={openDisabled}
                   data-testid={storyLocked ? 'play-campaign-step-roleplay-locked' : undefined}
                   aria-label={

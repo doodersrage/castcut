@@ -142,6 +142,37 @@ export function removeCharacterLookPack(
   return getCharacter(characterId);
 }
 
+/**
+ * Undo for removing one look pack: puts it back at `index` (clamped) in the packs as they are
+ * now. "present" when a pack with its id is there already; "full" at MAX_LOOK_PACKS (nothing is
+ * written, so no other pack is pushed out); "gone" when the Cast member no longer exists.
+ */
+export function restoreCharacterLookPack(
+  characterId: string,
+  entry: CharacterLookPack,
+  index: number
+): { character?: CharacterRecord; outcome: 'restored' | 'present' | 'full' | 'gone' } {
+  const character = getCharacter(characterId);
+  if (!character) {
+    return { outcome: 'gone' };
+  }
+  const existing = lookPacksOf(character);
+  if (existing.some(item => item.id === entry.id)) {
+    return { character, outcome: 'present' };
+  }
+  if (existing.length >= MAX_LOOK_PACKS) {
+    return { character, outcome: 'full' };
+  }
+  const at = Math.max(0, Math.min(index, existing.length));
+  upsertCharacter({
+    ...character,
+    looks: looksOf(character),
+    lookPacks: [...existing.slice(0, at), entry, ...existing.slice(at)],
+    updatedAt: Date.now(),
+  });
+  return { character: getCharacter(characterId), outcome: 'restored' };
+}
+
 export function characterFromRoleplaySession(
   session: RoleplayLibrarySession
 ): CharacterRecord | null {
@@ -388,15 +419,22 @@ export function clearCharacterBio(characterId: string): CharacterRecord | undefi
 }
 
 /**
- * What a bible rewrite is told about how the Cast looks: its own description, as fixed — not one
- * that is only the old bible's look (the writer was told to agree with it, and wrote the same
- * bible again).
+ * What a bible rewrite is told about how the Cast looks: its own description, as fixed. Not one
+ * that is only a bible's look — this bible's, a Story-made Cast's (its description is its
+ * session's bible look), or one rolled at random before 2.3: told as fixed, the writer agreed
+ * with it and wrote much the same bible again. A description typed or imported with no traits
+ * stays fixed; a stale copy of an older bible can be cleared in Appearance.
  */
 export function castBibleWriterAppearance(
-  character: Pick<CharacterRecord, 'descriptor' | 'hints' | 'bio'>
+  character: Pick<CharacterRecord, 'id' | 'descriptor' | 'hints' | 'bio' | 'traits'>
 ): string {
   const descriptor = character.descriptor?.trim();
-  if (descriptor && descriptor !== character.bio?.look?.trim()) {
+  const bibleCopy =
+    !descriptor ||
+    descriptor === character.bio?.look?.trim() ||
+    (!character.traits &&
+      (isRolledAppearanceDescriptor(descriptor) || character.id.startsWith('char-rp-')));
+  if (!bibleCopy) {
     return `Appearance (fixed — the look must agree with it, never contradict it): ${descriptor}`;
   }
   return character.hints?.trim() || '';

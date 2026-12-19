@@ -37,8 +37,10 @@ A kit asked for by its id always resolves: nothing you made with one changes.
 
 ### Lookbook
 
-**Lookbook** (at the top) opens your saved clothing and shoes — each picture with its name and the
-words stills are told — on one page to print or save as PDF: a costume reference.
+**Lookbook** (at the top, on the desk and the phone) opens your saved clothing and shoes — each
+picture with its name and the words stills are told — on one page to print or save as PDF: a
+costume reference. A picture the adult check holds (checking, withheld, or never checked) is left
+out: a **Held** tile stands in its place. If the check can't be asked, every picture is held.
 
 ### Footwear editor
 
@@ -109,6 +111,35 @@ The notes are read from the outfits' names, a clothing photo's description and t
 words, never from the pictures. A top or trousers alone, shoes left on **Auto**, or an outfit
 nobody picked gives no note. They are advice only: the run starts the same with them or without
 them.
+
+## A script's wardrobe
+
+On **Script**, an open script's **Wardrobe** (folded under Who's who and places) shows what each
+person wears, story day by story day: **what the Shots will wear**, worked out from the script's
+headings and its Shots. It is read only, and nothing is saved.
+
+- **Story days.** Day 1 starts at the first scene. A new day starts when a heading's time of day
+  goes back (night, then morning) or when the heading, or a scene's first action line, says so:
+  *NEXT DAY*, *THE NEXT MORNING*, *DAYS LATER*, *A WEEK LATER*. *DAY 3* in a heading goes to that
+  day. *CONTINUOUS* and *LATER* stay on the day before. An outline, or a Short's script, is one day.
+- **The lead.** A row for the day (morning and afternoon) and one for the evening (evening and
+  night); Vacation has a row per scene. Each scene wears what its Shots' next takes will wear, by
+  the rule takes use today: the kit a Shot of the same scene wears, else the first Shot made in
+  the same part of the day **anywhere in the script**, else the catalogue's pick. So a script that
+  runs over several days wears one day outfit and one evening outfit on all of them, unless Shots
+  already wear something else. When scenes of a row differ, the cell lists each outfit with its
+  scenes. A locked kit, a Keep or a clothing photo shows as **All through (the Cast's outfit)**; a
+  mood that keeps its own clothes (Sport, heat and adult moods) as **The mood's own clothes**.
+- **Everyone else** in Who's who who is a Cast member wears their kept outfit from Outfit, every
+  day.
+- Each cell says where it comes from: *worn by the Shots*, *picked at the first take* or *the
+  Cast's outfit*.
+- Under the grid: **Shots that keep their own outfit** (a kit or look picked by hand on the Shot)
+  and **Story days that disagree** (a Shot whose typed story day isn't its scene's), each opening
+  the Shot.
+- **Print** opens the same plan as a sheet, one table per story day. Held pictures are left out,
+  as in the Lookbook.
+- On the phone each story day is a card, one person under another.
 
 ## Then
 

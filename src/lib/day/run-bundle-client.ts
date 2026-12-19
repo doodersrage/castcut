@@ -2,6 +2,8 @@
  * A run's bundle and its takes' shadow reports, sent to the server (run-bundle.ts) — best effort:
  * a take never waits for them, and without server storage they go nowhere.
  */
+import { deletedWorkflowNamesFor } from '../comfyui/runtime-for-model';
+import { videoInitImageConfigured } from '../workflow/system-workflow-runtime';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import { loadComfyWorkflowFiles } from '@/lib/comfyui/workflow-files';
 import { loadModelSamplerMemory } from '@/lib/history/sampler-memory';
@@ -17,10 +19,17 @@ import type { RunBundle, TakeShadowReport } from './run-bundle';
  * that leaves the browser is, secret-fields.ts).
  */
 export function captureRunQueueSettings(): ServerQueueSettings {
+  const shared = loadSettingsCache().shared;
+  const workflowFiles = loadComfyWorkflowFiles();
+  // A mapped or picked workflow deleted since: its name, frozen now, for the takes' notes.
+  const deletedWorkflowNames = deletedWorkflowNamesFor(shared, workflowFiles);
   return {
-    shared: sharedWithoutSecrets(loadSettingsCache().shared),
+    shared: sharedWithoutSecrets(shared),
     comfyUi: loadComfyUiSettings(),
-    workflowFiles: loadComfyWorkflowFiles(),
+    workflowFiles,
+    ...(Object.keys(deletedWorkflowNames).length ? { deletedWorkflowNames } : {}),
+    // The Video tool's init image, as the page's pack pick reads it (settings-parity audit B6).
+    ...(videoInitImageConfigured() ? { videoInitImage: true } : {}),
     queueParams: loadQueueParamsSettings(),
     samplerMemory: loadModelSamplerMemory(),
   };

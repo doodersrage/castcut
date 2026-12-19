@@ -4,6 +4,7 @@ import { useState } from 'react';
 import SideSheet from '@/components/ui/SideSheet';
 
 import OutfitPoseShoesNote from '@/components/fitting/OutfitPoseShoesNote';
+import OutfitLookbookButton from '@/components/fitting/OutfitLookbookButton';
 import PlateStanceNudge from '@/components/character/PlateStanceNudge';
 import Link from 'next/link';
 import CharacterOsPicker from '@/components/shared-tool-controls/CharacterOsPicker';
@@ -159,7 +160,7 @@ export default function MobileFittingToolSections(vm: ViewModel) {
           <input
             type="file"
             accept="image/*"
-            aria-label="Upload Cast plate photo"
+            aria-label="Upload plate photo"
             disabled={busy || referenceUploading}
             className="sr-only"
             onChange={event => {
@@ -246,7 +247,7 @@ export default function MobileFittingToolSections(vm: ViewModel) {
         <input
           type="file"
           accept="image/*"
-          aria-label="Upload Cast plate photo"
+          aria-label="Upload plate photo"
           disabled={busy || referenceUploading}
           className="sr-only"
           onChange={event => {
@@ -275,7 +276,10 @@ export default function MobileFittingToolSections(vm: ViewModel) {
   return (
     <div className="space-y-4" data-testid="mobile-fitting">
       <div className="space-y-1">
-        <h1 className="type-display text-2xl tracking-tight">Outfit</h1>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="type-display text-2xl tracking-tight">Outfit</h1>
+          <OutfitLookbookButton />
+        </div>
         <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
           Try clothes on, keep the one you like.
         </p>

@@ -108,5 +108,5 @@ A **vision** model matters: it reads stills for the checks (faces, outfits, pose
 
 ## 4. Check it
 
-**Settings → Overview → Play checks** lists every check and the model or node pack it needs.
+**Settings → Overview → Checks** lists every check and the model or node pack it needs.
 Green means ready. Then go to [Your first film](first-film.md).

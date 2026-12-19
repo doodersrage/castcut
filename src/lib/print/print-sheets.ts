@@ -48,10 +48,15 @@ function page(title: string, css: string, body: string): string {
 <main>${body}</main></body></html>`;
 }
 
+/** What a print shows in a picture's place when the adult check holds it (print-held.ts). */
+export const HELD_PICTURE_TILE = 'Held: the adult check hasn’t passed it';
+
 export type StoryboardFrame = {
   /** "1", "2A"… */
   number: string;
   image?: string;
+  /** The adult check holds its picture: a held tile in its place, the picture left out. */
+  held?: boolean;
   heading: string;
   /** Label / text pairs under the picture (Beat, Line, Camera…); empty texts are left out. */
   notes: Array<[string, string | undefined]>;
@@ -73,6 +78,7 @@ export function storyboardHtml(input: {
     .frame { break-inside: avoid; border: 1px solid #ccc; border-radius: 6px; overflow: hidden; }
     .pic { aspect-ratio: ${ratio}; background: #eee; display: flex; align-items: center; justify-content: center; color: #888; font-size: 9pt; }
     .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .pic.held { background: #f4f4f5; border-bottom: 1px dashed #999; color: #555; text-align: center; padding: 8px; }
     .body { padding: 6px 8px 8px; }
     .num { font-weight: 700; margin-right: 6px; }
     .heading { font-weight: 600; }
@@ -82,13 +88,19 @@ export function storyboardHtml(input: {
   `;
   const frames = input.frames
     .map(frame => {
-      const src = absoluteUrl(frame.image, input.origin);
+      const src = frame.held ? '' : absoluteUrl(frame.image, input.origin);
       const notes = frame.notes
         .filter(([, text]) => text?.trim())
         .map(([label, text]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(text!.trim())}</dd>`)
         .join('');
-      return `<article class="frame"><div class="pic">${
-        src ? `<img src="${escapeHtml(src)}" alt="">` : 'No still yet'
+      return `<article class="frame"><div class="pic${frame.held ? ' held' : ''}"${
+        frame.held ? ' data-held="1"' : ''
+      }>${
+        frame.held
+          ? escapeHtml(HELD_PICTURE_TILE)
+          : src
+            ? `<img src="${escapeHtml(src)}" alt="">`
+            : 'No still yet'
       }</div><div class="body"><span class="num">${escapeHtml(frame.number)}</span><span class="heading">${escapeHtml(frame.heading)}</span>${
         notes ? `<dl>${notes}</dl>` : ''
       }</div></article>`;
@@ -280,6 +292,97 @@ export function tableSheetHtml(input: {
     `<header><h1>${escapeHtml(input.title)}</h1><div class="meta">${escapeHtml(
       input.subtitle ?? ''
     )}</div></header>${facts ? `<div class="facts">${facts}</div>` : ''}${sections}`
+  );
+}
+
+/** One outfit in a wardrobe plan's cell: its picture (or a held tile), its name and where it is from. */
+export type WardrobeSheetOutfit = {
+  name: string;
+  image?: string;
+  held?: boolean;
+  /** "worn by the Shots", "picked at the first take"… */
+  tag?: string;
+  /** "Scenes 3, 4" when the row's scenes don't all wear it. */
+  scenes?: string;
+};
+
+/**
+ * A script's wardrobe plan (Outfit brief item 2): one table per story day — a row per block
+ * (Day, Evening; a scene each on Vacation), a column per person, each cell the outfit's picture,
+ * name and where it comes from — then the day's scenes, the Shots that keep their own outfit and
+ * the story days that disagree. A held picture is left out: a held tile stands in its place.
+ */
+export function wardrobePlanSheetHtml(input: {
+  title: string;
+  subtitle?: string;
+  note?: string;
+  people: readonly string[];
+  days: ReadonlyArray<{
+    day: number;
+    rows: ReadonlyArray<{ label: string; cells: ReadonlyArray<readonly WardrobeSheetOutfit[]> }>;
+    scenes: readonly string[];
+  }>;
+  ownOutfit: readonly string[];
+  dayDisagrees: readonly string[];
+  origin: string;
+}): string {
+  const css = `
+    h2 { font-size: 12.5pt; margin: 22px 0 4px; }
+    .note { color: #555; font-size: 9.5pt; margin: 0 0 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 9.5pt; table-layout: fixed; }
+    th { text-align: left; font-size: 8pt; text-transform: uppercase; letter-spacing: .04em; color: #555; border-bottom: 1.5px solid #111; padding: 4px 6px; }
+    td { border-bottom: 1px solid #ddd; padding: 6px; vertical-align: top; }
+    td.block { width: 7em; font-weight: 600; }
+    tr { break-inside: avoid; }
+    .outfit { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 6px; }
+    .pic { width: 64px; height: 64px; flex: none; border-radius: 4px; background: #eee; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 7.5pt; color: #666; text-align: center; }
+    .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .pic.held { background: #f4f4f5; border: 1px dashed #999; padding: 3px; }
+    .tag, .scenes { color: #666; font-size: 8.5pt; }
+    .chips { color: #444; font-size: 9pt; margin: 4px 0 0; }
+    ul { margin: 4px 0 0; padding-left: 18px; }
+  `;
+  const outfit = (item: WardrobeSheetOutfit) => {
+    const src = item.held ? '' : absoluteUrl(item.image, input.origin);
+    const pic = item.held
+      ? `<div class="pic held" data-held="1">${escapeHtml(HELD_PICTURE_TILE)}</div>`
+      : `<div class="pic">${src ? `<img src="${escapeHtml(src)}" alt="">` : ''}</div>`;
+    return `<div class="outfit">${pic}<div><div>${escapeHtml(item.name)}</div>${
+      item.tag ? `<div class="tag">${escapeHtml(item.tag)}</div>` : ''
+    }${item.scenes ? `<div class="scenes">${escapeHtml(item.scenes)}</div>` : ''}</div></div>`;
+  };
+  const days = input.days
+    .map(
+      day =>
+        `<section class="day" data-day="${day.day}"><h2>Day ${day.day}</h2><table><thead><tr><th></th>${input.people
+          .map(person => `<th>${escapeHtml(person)}</th>`)
+          .join('')}</tr></thead><tbody>${day.rows
+          .map(
+            row =>
+              `<tr><td class="block">${escapeHtml(row.label)}</td>${row.cells
+                .map(cell => `<td>${cell.map(outfit).join('')}</td>`)
+                .join('')}</tr>`
+          )
+          .join('')}</tbody></table>${
+          day.scenes.length
+            ? `<p class="chips">${day.scenes.map(scene => escapeHtml(scene)).join(' · ')}</p>`
+            : ''
+        }</section>`
+    )
+    .join('');
+  const list = (heading: string, items: readonly string[]) =>
+    items.length
+      ? `<h2>${escapeHtml(heading)}</h2><ul>${items.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
+      : '';
+  return page(
+    `${input.title} — wardrobe`,
+    css,
+    `<header><h1>${escapeHtml(input.title)} — wardrobe</h1><div class="meta">${escapeHtml(
+      input.subtitle ?? ''
+    )}</div></header>${input.note ? `<p class="note">${escapeHtml(input.note)}</p>` : ''}${days}${list(
+      'Shots that keep their own outfit',
+      input.ownOutfit
+    )}${list('Story days that disagree', input.dayDisagrees)}`
   );
 }
 

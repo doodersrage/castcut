@@ -29,11 +29,16 @@ export async function startFakeComfyUi(
      * passes as on a full ComfyUI.
      */
     objectInfo?: Record<string, unknown>;
+    /** What /view answers for these file names (null: not found); any other gets the 1×1 picture. */
+    files?: Record<string, Buffer | null>;
   } = {}
 ) {
   let objectInfo = options.objectInfo ? { ...repoNodeTypes(), ...options.objectInfo } : null;
   const renderMs = options.renderMs ?? 500;
   const jobs: FakeComfyJob[] = [];
+  // Ids no other stand-in used, as ComfyUI's are: a retry starts a new one on the same server, and a
+  // repeated id is a repeated file name that another account may already own.
+  const started = Date.now().toString(36);
   let uploads = 0;
   /** Each `/interrupt` ComfyUI received (its JSON body; `{}` for none). */
   const interrupts: unknown[] = [];
@@ -95,7 +100,7 @@ export async function startFakeComfyUi(
       const body = Buffer.concat(chunks);
       if (req.method === 'POST' && url.pathname === '/prompt') {
         const parsed = JSON.parse(body.toString('utf8') || '{}') as { prompt?: unknown };
-        const id = `fake-${jobs.length + 1}`;
+        const id = `fake-${started}-${jobs.length + 1}`;
         jobs.push({
           id,
           prompt: parsed.prompt,
@@ -153,6 +158,12 @@ export async function startFakeComfyUi(
         });
       }
       if (url.pathname === '/view') {
+        const own = options.files?.[url.searchParams.get('filename') ?? ''];
+        if (own === null) return json(res, 404, { error: 'not here' });
+        if (own) {
+          res.writeHead(200, { 'content-type': 'image/png' });
+          return res.end(own);
+        }
         // A picture uploaded here comes back as it was received, as ComfyUI does.
         const kept = uploadedImages.find(image => image.name === url.searchParams.get('filename'));
         res.writeHead(200, { 'content-type': 'image/png' });

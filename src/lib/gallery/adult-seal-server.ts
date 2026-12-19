@@ -112,7 +112,7 @@ export async function hashComfyFile(
 
 /* ---- seal results kept per owner, for the page to apply ---- */
 
-const SEALS_KEY = 'adult-seals';
+export const SEALS_KEY = 'adult-seals';
 const SEALS_MAX = 50_000;
 
 /** A file that was missing when its mark was sealed: judged when it is read again. */
@@ -365,7 +365,7 @@ export function adultFileChecksActive(): boolean {
 
 /* ---- the rollout pass ---- */
 
-const ROLLOUT_KEY = 'adult-hash-rollout';
+export const ROLLOUT_KEY = 'adult-hash-rollout';
 
 type RolloutState = {
   v: 1;

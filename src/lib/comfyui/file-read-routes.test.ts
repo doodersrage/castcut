@@ -469,8 +469,12 @@ describe('the Gallery ZIP and the Pictures backup', () => {
 
   it('sign-in off: a file no one could be traced to waits for its picture check, then goes', async () => {
     files['plain.png'] = text('plain');
+    // Asking whether the check's model is here would give the stand-in check time to finish.
+    const { setPictureCheckReadyForTests } = await import('../adult/picture-check-ready-server');
+    setPictureCheckReadyForTests(true);
     // Read for the backup, its check starts: left out until it lets it go, and counted.
     const first = await backupTar(undefined, ['plain.png']);
+    setPictureCheckReadyForTests(null);
     assert.doesNotMatch(first, /comfy\/output\/plain\.png/);
     assert.match(first, /"untracedWaitingLeftOut": 1/);
     await m.untraced.untracedChecksIdle();
@@ -625,6 +629,46 @@ describe('job controls: cancel, status, queue delete, interrupt', () => {
     process.env.PROMPT_API_TOKEN = TOKEN;
     assert.equal((await clearAs(undefined, { authorization: `Bearer ${TOKEN}` })).status, 200);
     assert.equal((await stopAs(undefined, { authorization: `Bearer ${TOKEN}` })).status, 200);
+  });
+
+  it('the Queue page’s picked job (#369) on an old or unknown ComfyUI: a non-admin’s own job is left running, nothing sent', async () => {
+    const cookie = signIn('admin', 'alice');
+    m.owners.recordComfyJobOwner('p-hers', 'alice', { comfyUrl: COMFY });
+    const stub = globalThis.fetch;
+    let version: string | null = null;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      if (url.pathname === '/queue' && (init?.method ?? 'GET') === 'GET') {
+        asked.push('GET /queue');
+        return Response.json({ queue_running: [[0, 'p-hers', {}, {}, []]], queue_pending: [] });
+      }
+      if (url.pathname === '/system_stats') {
+        asked.push('GET /system_stats');
+        return Response.json({ system: version ? { comfyui_version: version } : {} });
+      }
+      return stub(input, init);
+    }) as typeof fetch;
+    const stopAs = (who: string) =>
+      m.interrupt.POST(
+        post('/api/comfyui/interrupt', { comfyUrl: COMFY, runningPromptId: 'p-hers' }, cookie[who])
+      );
+    const interrupts = () => asked.filter(call => call.startsWith('POST /interrupt'));
+    // An untargeted /interrupt would stop whatever runs: not hers to send.
+    for (const old of ['0.3.40', null]) {
+      version = old;
+      const answer = await stopAs('alice');
+      assert.equal(answer.status, 200, String(old));
+      assert.deepEqual(await answer.json(), { ok: true, leftRunning: true });
+      assert.deepEqual(interrupts(), [], String(old));
+    }
+    // A ComfyUI that stops one prompt by its id: stopped, that one only.
+    version = '0.3.60';
+    assert.equal((await stopAs('alice')).status, 200);
+    assert.equal(interrupts().length, 1);
+    // The administrator may stop whatever runs: sent, untargeted, on an old one.
+    version = null;
+    assert.deepEqual(await (await stopAs('admin')).json(), { ok: true });
+    assert.equal(interrupts().length, 2);
   });
 
   it('sign-in off: unchanged', async () => {

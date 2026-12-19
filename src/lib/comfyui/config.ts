@@ -17,14 +17,15 @@ import {
 } from '../video/ltx25-renderer';
 import {
   convertVideoWorkflowToH3,
-  H3_GUIDE_NODE,
   H3_DRAFT_LONG_SIDE,
-  H3_REF_NODE,
   H3_REQUIRED_NODE,
   withH3Conversation,
   withH3Dialogue,
   withH3VoiceAnchor,
   withH3VoiceLine,
+  deliveryLabel,
+  h3RefModelReady,
+  h3ConversationSpeakers,
 } from '../engine/h3-renderer';
 import {
   convertImage21WorkflowToFibo2,
@@ -308,6 +309,12 @@ export type WorkflowParamValues = {
    * over the clip.
    */
   videoVoiceRead?: string;
+  /**
+   * How a one-speaker H3 line is said (issue #281), the LLM's delivery cleaned to a label
+   * (deliveryLabel): put after the line only when it goes in a kept voice with no voice-engine
+   * read (withH3VoiceLine). Kept on the clip's Gallery entry as its provenance.
+   */
+  videoLineDelivery?: string;
   /** A reaction shot with no line: how it reacts out loud, without words (clip-direction.ts). */
   videoReaction?: string;
   /** Steer is on for the kept voice: LTX-2.5's ID-LoRA path instead of reference tokens. */
@@ -366,6 +373,13 @@ export type ComfyUiRuntimeConfig = {
   workflowFinal?: boolean;
   /** Server-side workflow file path from COMFYUI_WORKFLOW_DIR / COMFYUI_WORKFLOW_PATHS. */
   workflowFileId?: string;
+  /**
+   * The user's mapped or picked workflow that wasn't found (its name or id): the take went out
+   * on the system workflow, and says so (workflowNotFoundNote; settings-parity audit B5).
+   */
+  workflowNotFound?: string;
+  /** That workflow's name, from Recently deleted (never its id, which is shown nowhere). */
+  workflowNotFoundName?: string;
   positiveToken?: string;
   negativeToken?: string;
   queueParams?: WorkflowParamValues;
@@ -382,6 +396,11 @@ export type ComfyUiRuntimeConfig = {
   kleinEnhancerTextEnabled?: boolean;
   kleinEnhancerColorAnchorEnabled?: boolean;
   kleinEnhancerColorAnchorStrength?: number;
+  /**
+   * Upscale tile size (Settings: Upscale tile size) for Max's neural upscale; sent only when it
+   * isn't the default 512. The server enriches the graph and can't read the page's settings.
+   */
+  neuralUpscaleTileSize?: number;
   /** When false, skip direct EmptyLatentImage / loader patching (placeholder injection still runs). */
   directWorkflowPatching?: boolean;
   /** When true, overwrite hardcoded loader filenames with the target model at queue time. */
@@ -669,6 +688,11 @@ export function resolveQueueParams(
   }
   if (merged.videoVoiceRead?.trim()) {
     result.videoVoiceRead = merged.videoVoiceRead.trim();
+  }
+  {
+    // From the page (untrusted): only a value that is a label as it stands.
+    const label = deliveryLabel(merged.videoLineDelivery);
+    if (label) result.videoLineDelivery = label;
   }
   if (merged.videoReaction?.trim()) {
     result.videoReaction = merged.videoReaction.trim();
@@ -2193,9 +2217,9 @@ export function injectPromptsWithFallbacks(
         const readsClipSound =
           !nodeTypes || (nodeTypes.has('LoadVideo') && nodeTypes.has('GetVideoComponents'));
         const voiceSound = readsClipSound || !voiceSample ? conversationClip : undefined;
-        const refModel = !nodeTypes || (nodeTypes.has(H3_REF_NODE) && nodeTypes.has(H3_GUIDE_NODE));
+        const refModel = h3RefModelReady(nodeTypes);
         // Two people talking (M11 T21): the line in the lead's voice, the reply in the partner's.
-        const speakers = input.params?.videoConversation?.split('|').map(noun => noun.trim());
+        const speakers = h3ConversationSpeakers(input.params?.videoConversation);
         const conversation =
           speakers?.length === 2 && input.params?.videoSpeech === 'on' && refModel
             ? withH3Conversation(converted.workflow, {
@@ -2222,6 +2246,7 @@ export function injectPromptsWithFallbacks(
               })
             : null;
         const voiceWho = input.params?.videoVoiceWho === 'He' ? { who: 'He' as const } : {};
+        const lineDelivery = deliveryLabel(input.params?.videoLineDelivery);
         const anchored =
           !conversation &&
           !speakers &&
@@ -2240,6 +2265,8 @@ export function injectPromptsWithFallbacks(
                     ? { voiceSound, clipWords: input.params?.videoVoiceClipWords?.trim() }
                     : { voiceAudio: voiceSample }),
                   ...voiceWho,
+                  // How the line is said (issue #281): only here, never over a voice-engine read.
+                  ...(lineDelivery ? { delivery: lineDelivery } : {}),
                 })
             : null;
         // No voice to speak in (none kept, or no reference model): the plain model, its line in H3's
@@ -2364,6 +2391,15 @@ export function stripEmptyComfyUiRuntime(
     if (runtime.workflowFinal === true) result.workflowFinal = true;
   }
 
+  const workflowNotFound = runtime.workflowNotFound?.trim().slice(0, 200);
+  if (workflowNotFound) {
+    result.workflowNotFound = workflowNotFound;
+    const workflowNotFoundName = runtime.workflowNotFoundName?.trim().slice(0, 200);
+    if (workflowNotFoundName) {
+      result.workflowNotFoundName = workflowNotFoundName;
+    }
+  }
+
   const workflowFileId = runtime.workflowFileId?.trim();
   if (workflowFileId) {
     result.workflowFileId = workflowFileId;
@@ -2431,6 +2467,14 @@ export function stripEmptyComfyUiRuntime(
     Number.isFinite(runtime.kleinEnhancerColorAnchorStrength)
   ) {
     result.kleinEnhancerColorAnchorStrength = runtime.kleinEnhancerColorAnchorStrength;
+  }
+  if (
+    typeof runtime.neuralUpscaleTileSize === 'number' &&
+    Number.isInteger(runtime.neuralUpscaleTileSize) &&
+    runtime.neuralUpscaleTileSize >= 0 &&
+    runtime.neuralUpscaleTileSize <= 8192
+  ) {
+    result.neuralUpscaleTileSize = runtime.neuralUpscaleTileSize;
   }
 
   if (runtime.qwenRenderer === 'qwen-image-2.1') {
@@ -2563,6 +2607,7 @@ export function resolveWorkflowGraphEnrichOptions(runtime?: ComfyUiRuntimeConfig
   enrichSdxlRefiner: boolean;
   enrichNeuralPolish: boolean;
   enrichSharpen: boolean;
+  neuralUpscaleTileSize?: number;
 } {
   const enrichGraph = runtime?.workflowGraphEnrich !== false;
   const isMax = normalizeQueueQualityProfile(runtime?.queueQualityProfile) === 'max';
@@ -2576,6 +2621,9 @@ export function resolveWorkflowGraphEnrichOptions(runtime?: ComfyUiRuntimeConfig
       (isMax
         ? runtime?.workflowSharpenAfterUpscale !== false
         : runtime?.workflowSharpenAfterUpscale === true),
+    ...(typeof runtime?.neuralUpscaleTileSize === 'number'
+      ? { neuralUpscaleTileSize: runtime.neuralUpscaleTileSize }
+      : {}),
   };
 }
 

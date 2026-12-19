@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import CastMoodBoard from '@/components/character/CastMoodBoard';
 import { FILM_STYLES, normalizeFilmStyle } from '@/lib/character/film-style';
 import dynamic from 'next/dynamic';
@@ -7,6 +8,9 @@ import { castBibleWriterAppearance, clearCharacterBio } from '@/lib/play/cast';
 import { useState } from 'react';
 import RoleplayBibleEditor from '@/components/RoleplayBibleEditor';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castBibleClearLoss } from '@/lib/character/cast-loss';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import { ToolSection, accentFocusClass } from '@/components/ui/ToolPageShell';
 import { isRolledAppearanceDescriptor } from '@/lib/character/appearance';
@@ -24,6 +28,8 @@ import { buildRoleplayRequestBody, type RoleplayApiPayload } from '@/lib/story/r
 import {
   clearRoleplayLibraryBioFromCharacter,
   clearStorySessionBioForCast,
+  restoreStoryBioForCast,
+  snapshotStoryBioForCast,
   syncRoleplayLibraryBioFromCharacter,
 } from '@/lib/story/roleplay-library';
 import {
@@ -113,7 +119,7 @@ export default function CharacterBibleSection({
     setSavedBio(saved.bio);
     onUpdated?.(saved);
     setEditorOpen(false);
-    setStatus('Bible saved on Cast — Story will continue from this.');
+    setStatus(`${UI_LABELS.castBibleTab} saved on Cast — Story will continue from this.`);
   };
 
   const castPicture = castReferenceImage(character);
@@ -152,19 +158,49 @@ export default function CharacterBibleSection({
   };
 
   const clearBible = () => {
-    setError(null);
-    setStatus(null);
-    const cleared = clearCharacterBio(character.id);
-    if (!cleared) {
-      setError('Could not clear the bible — try again.');
-      return;
-    }
-    clearRoleplayLibraryBioFromCharacter(cleared);
-    clearStorySessionBioForCast(cleared.id);
-    setSavedBio(undefined);
-    setEditorOpen(true);
-    onUpdated?.(cleared);
-    setStatus('Bible cleared on Cast.');
+    const previousBio = bio ? structuredClone(bio) : undefined;
+    if (!previousBio) return;
+    const storySnapshot = snapshotStoryBioForCast(character.id);
+    const castId = character.id;
+    const reel = storySnapshot.activeCache;
+    let cleared = false;
+    void loseWithUndo({
+      act: () => {
+        setError(null);
+        setStatus(null);
+        cleared = false;
+        const record = clearCharacterBio(castId);
+        if (!record) {
+          setError('Could not clear the bible — try again.');
+          return;
+        }
+        cleared = true;
+        clearRoleplayLibraryBioFromCharacter(record);
+        clearStorySessionBioForCast(record.id);
+        setSavedBio(undefined);
+        setEditorOpen(true);
+        onUpdated?.(record);
+        setStatus(`${UI_LABELS.castBibleTab} cleared on Cast.`);
+      },
+      // Nothing was cleared (the error shows): no Undo notice.
+      succeeded: () => cleared,
+      undo: () => {
+        const saved = saveCharacterBio(castId, previousBio);
+        restoreStoryBioForCast(storySnapshot);
+        if (saved?.bio) {
+          setSavedBio(saved.bio);
+          onUpdated?.(saved);
+        }
+        setStatus(`${UI_LABELS.castBibleTab} put back.`);
+      },
+      ...castBibleClearLoss({
+        name: character.name,
+        bibleLabel: UI_LABELS.castBibleTab,
+        storyReel: reel
+          ? { story: reel.story?.length ?? 0, rejected: reel.rejectedScenes?.length ?? 0 }
+          : null,
+      }),
+    });
   };
 
   const rewriteBible = async () => {
@@ -215,7 +251,7 @@ export default function CharacterBibleSection({
         );
       }
       persistBio(data.bio);
-      setStatus('Bible rewritten on Cast — Story will continue from this.');
+      setStatus(`${UI_LABELS.castBibleTab} rewritten on Cast — Story will continue from this.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not rewrite the bible.');
     } finally {
@@ -321,16 +357,15 @@ export default function CharacterBibleSection({
             >
               Edit bible
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={rewriting}
-              data-testid="cast-bible-clear"
+            <DangerAction
+              // Acts with Undo via loseWithUndo in clearBible.
+              confirm={null}
+              busy={rewriting}
+              testId="cast-bible-clear"
               onClick={clearBible}
             >
               Clear bible
-            </Button>
+            </DangerAction>
           </div>
           <div className="mt-4" data-testid="character-bible-picture-block">
             {hasPicture ? (
@@ -363,8 +398,8 @@ export default function CharacterBibleSection({
                 className="type-caption text-[var(--text-muted)]"
                 data-testid="character-bible-picture-hint"
               >
-                Add a look plate on Overview first to picture this bible — the picture keeps the
-                face from it.
+                Add a plate on Overview first to picture this bible — the picture keeps the face
+                from it.
               </p>
             )}
             {pictureError ? (
@@ -444,16 +479,15 @@ export default function CharacterBibleSection({
               {bio ? 'Rewrite bible' : 'Write bible'}
             </Button>
             {bio ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={rewriting}
-                data-testid="cast-bible-clear"
+              <DangerAction
+                // Acts with Undo via loseWithUndo in clearBible.
+                confirm={null}
+                busy={rewriting}
+                testId="cast-bible-clear"
                 onClick={clearBible}
               >
                 Clear bible
-              </Button>
+              </DangerAction>
             ) : null}
           </div>
           <RoleplayBibleEditor

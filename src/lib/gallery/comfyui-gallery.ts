@@ -431,15 +431,22 @@ export function saveComfyGallery(
     if (evicted.length > 0) {
       // The local cap prefers keeping favorites/high ratings — push the full,
       // untrimmed list so server storage still has the complete history.
-      void import('../storage/sync').then(({ syncNamespaceToServer }) =>
-        syncNamespaceToServer('comfy-gallery', entries)
+      // (Not before this page has pulled from the server, #402: the push after the pull sends it.)
+      void Promise.all([import('../storage/sync'), import('../settings/push-flush')]).then(
+        ([{ syncNamespaceToServer }, { isSettingsSyncedWithServer }]) =>
+          isSettingsSyncedWithServer() ? syncNamespaceToServer('comfy-gallery', entries) : false
       );
       // Also download a local archive of evicted entries so nothing is only on the server.
-      void import('./zip-export').then(({ downloadGalleryZipBundle }) =>
-        downloadGalleryZipBundle(evicted, {
-          filename: `gallery-archive-evicted-${Date.now()}.zip`,
-        })
-      );
+      // The server is asked first (zip-export.ts); with no answer this archive isn't made.
+      void import('./zip-export')
+        .then(({ downloadGalleryZipBundle }) =>
+          downloadGalleryZipBundle(evicted, {
+            filename: `gallery-archive-evicted-${Date.now()}.zip`,
+          })
+        )
+        .catch(error => {
+          console.warn('[gallery] the archive of trimmed entries was not made:', error);
+        });
     }
     void import('../storage/auto-storage-sync').then(({ scheduleAutoPushStorage }) =>
       scheduleAutoPushStorage()
@@ -480,6 +487,19 @@ export function clearComfyGallery(): void {
   void import('./server-sync').then(({ pushGalleryDeletionsToServer }) =>
     pushGalleryDeletionsToServer([], deletedIds)
   );
+}
+
+/**
+ * "Reset local data": empty this browser's copy of the Gallery only. No deletion records are kept
+ * and nothing is sent: the server's entries and their media stay, and the next start pulls them.
+ * (clearComfyGallery above deletes everywhere.)
+ */
+export async function clearLocalComfyGallery(): Promise<void> {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  await clearGalleryDb();
+  notifyGalleryUpdated();
 }
 
 export function filterComfyGalleryEntries(
@@ -1354,6 +1374,31 @@ export function clearGalleryCharacterStamp(ids: string[]): number {
     saveComfyGallery(next);
   }
   return cleared;
+}
+
+/** Restore a Gallery entry's character/look stamp after undoing a Cast removal. */
+export function restoreGalleryCharacterStamp(
+  entryId: string,
+  characterId: string,
+  lookId?: string
+): boolean {
+  const id = entryId.trim();
+  const castId = characterId.trim();
+  if (!id || !castId) {
+    return false;
+  }
+  let changed = false;
+  const next = loadComfyGallery().map(entry => {
+    if (entry.id !== id) {
+      return entry;
+    }
+    changed = true;
+    return { ...entry, characterId: castId, ...(lookId ? { lookId } : {}) };
+  });
+  if (changed) {
+    saveComfyGallery(next);
+  }
+  return changed;
 }
 
 export function setComfyGalleryFavorites(ids: string[], favorite: boolean): void {

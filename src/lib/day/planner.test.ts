@@ -2148,7 +2148,7 @@ describe('day-planner', () => {
     );
     assert.equal(
       dayQueueBlockReason({ hasCharacter: true, hasPlate: false }),
-      'Add a look plate on Cast (or Keep a try-on in Outfit) before Queue day.'
+      'Add a plate on Cast (or Keep a try-on in Outfit) before Queue day.'
     );
     assert.equal(
       dayQueueBlockReason({

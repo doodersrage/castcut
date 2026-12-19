@@ -22,7 +22,7 @@ import { pressKitHtml, tableSheetHtml } from '@/lib/print/print-sheets';
 import { normalizeFilmCredits } from '@/lib/video/polish';
 import { openPrintSheet } from '@/lib/print/print-sheets-client';
 import CutRenderQueue from '@/components/cut/CutRenderQueue';
-import { formatCutTimecode } from '@/lib/film/cut-preview';
+import { formatCutTimecode, plannedClipPiece } from '@/lib/film/cut-preview';
 import { srtToVtt } from '@/lib/video/film-finish';
 import {
   Fragment,
@@ -66,12 +66,18 @@ import CutEffects from '@/components/cut/CutEffects';
 import { CutTrackHeader, CutTracksNote } from '@/components/cut/CutTracks';
 import CutExport from '@/components/cut/CutExport';
 import CutPackage from '@/components/cut/CutPackage';
-import { cutHasSound, cutPreflight } from '@/lib/film/export-profiles';
+import {
+  cutHasSound,
+  cutPreflight,
+  exportProfileInUse,
+  exportSettingsLabel,
+} from '@/lib/film/export-profiles';
 import { filmSubtitleCues, subtitleIssues } from '@/lib/video/cut-subtitle-track';
 import CutSubtitles, { type CutSubtitleRow } from '@/components/cut/CutSubtitles';
 import { filmShotSubtitle } from '@/lib/media/kind';
 import FilmLoudness from '@/components/cut/FilmLoudness';
 import { CUT_TRACKS, cutTrackGain, type CutTrack } from '@/lib/video/cut-sound';
+import CutNoSpeechCount from '@/components/cut/CutNoSpeechCount';
 import CutVersions from '@/components/cut/CutVersions';
 import { importLocalImagesToGallery } from '@/lib/gallery/local-import';
 import CutMarkers from '@/components/cut/CutMarkers';
@@ -419,8 +425,10 @@ export default function CutRoom() {
             title: shot.title,
             kind: item.kind,
             entryId: shot.entryId,
-            fromSec: item.kind === 'clip' ? item.fromSec : 0,
-            durSec: item.durSec,
+            // The planned piece (the editor's hard cut keeps every frame; the 2-frame sound
+            // join is the film encode's own, join-crossfade.ts): the project as before #477.
+            fromSec: item.kind === 'clip' ? plannedClipPiece(item).fromSec : 0,
+            durSec: item.kind === 'clip' ? plannedClipPiece(item).durSec : item.durSec,
           },
         ];
       });
@@ -673,6 +681,8 @@ export default function CutRoom() {
       />
       <CutProblemsDialog
         problems={vm.problems}
+        offerUseStill
+        missingClip={vm.problemsMissingClip}
         onResolve={action =>
           void vm.resolveProblems(action).then(next => {
             if (next) router.push(href(next));
@@ -918,7 +928,7 @@ export default function CutRoom() {
                     rate={preview.rate}
                     onRate={preview.setRate}
                     shuttle={preview.shuttle}
-                    raiseNote={preview.raiseNote}
+                    raiseNote={preview.frameNote ?? preview.raiseNote}
                     looping={preview.loop !== null}
                     onLoop={() => preview.setLoop(preview.loop ? null : shotRange)}
                     onExportFrame={() =>
@@ -1243,6 +1253,7 @@ export default function CutRoom() {
                         <FilmCutOptionsControls
                           value={vm.options}
                           onChange={vm.setOptions}
+                          tightLinesExtra={<CutNoSpeechCount count={vm.countNoSpeech} />}
                           disabled={busy}
                           testIdPrefix="cut"
                           shots={vm.previewShots}
@@ -1257,7 +1268,8 @@ export default function CutRoom() {
                         />
                         <div className="border-t border-[var(--border-subtle)] pt-3">
                           <CutExport
-                            profile={vm.options.exportProfile}
+                            profile={exportProfileInUse(vm.options)?.id}
+                            settingsLabel={exportSettingsLabel(vm.options)}
                             preflight={preflight}
                             output={vm.outputChecks}
                             disabled={busy}

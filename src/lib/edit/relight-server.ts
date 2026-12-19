@@ -3,6 +3,7 @@
  * installed Rapid AIO edit checkpoint with the Relight LoRA. Returns the new still's view URL.
  */
 
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
 import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
@@ -102,6 +103,8 @@ export async function relightStill(input: {
   });
   const image = result.result;
   if (!image) throw new Error('Relight ended without a picture — check the ComfyUI log.');
+  // Held while its source is (adult/tool-output-server.ts).
+  linkToolOutput(input.userId, { url: input.stillUrl, bytes: still.buffer }, [image]);
   return `/api/comfyui/view?${new URLSearchParams({
     filename: image.filename,
     subfolder: image.subfolder ?? '',

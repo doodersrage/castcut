@@ -1,4 +1,4 @@
-import type { APIRequestContext, APIResponse } from '@playwright/test';
+import type { APIRequestContext, APIResponse, Route } from '@playwright/test';
 
 /**
  * Test API reads that survive one dropped keep-alive connection (#75).
@@ -26,6 +26,11 @@ import type { APIRequestContext, APIResponse } from '@playwright/test';
  * the write then reuses whichever connection that retry just used.
  * The read's answer (even a 401 before sign-in) is not looked at: only the connection matters.
  * The write itself is still sent exactly once and never retried.
+ *
+ * Reads a test passes through from a `page.route` handler (`route.fetch()`) go through the same
+ * pool and meet the same reset (#75, one-main-action.spec.ts on `GET /api/health`). They go
+ * through `routeFetchRead`: the same one retry for GET and HEAD, the same `[e2e-retry]` line and
+ * count; any other method is sent once, never retried.
  *
  * `E2E_READ_RETRY=off` turns the retry and the read before a write off (to measure how often
  * resets happen).
@@ -219,4 +224,25 @@ export function apiDelete(
   options?: WriteOptions
 ): Promise<APIResponse> {
   return apiWrite('DELETE', request, url, options);
+}
+
+/** A route.fetch call's options. `maxRetries` is left out: the retry is this module's. */
+export type RouteFetchOptions = Omit<NonNullable<Parameters<Route['fetch']>[0]>, 'maxRetries'>;
+
+/**
+ * `route.fetch()` inside a `page.route` handler, for a read: a GET or HEAD (the request's own
+ * method, or `options.method` when given) is sent again once on a connection reset, with the
+ * same `[e2e-retry]` line. Any other method (a write) is sent exactly once, never retried.
+ */
+export function routeFetchRead(
+  route: Pick<Route, 'fetch' | 'request'>,
+  options?: RouteFetchOptions,
+  retry: { log?: (line: string) => void; enabled?: boolean } = {}
+): Promise<APIResponse> {
+  const request = route.request();
+  const method = (options?.method ?? request.method()).toUpperCase();
+  const url = options?.url ?? request.url();
+  const send = () => route.fetch(options);
+  if (!(READ_METHODS as readonly string[]).includes(method)) return send();
+  return sendReadWithOneRetry(method as ReadMethod, url, send, retry);
 }

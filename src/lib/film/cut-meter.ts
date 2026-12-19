@@ -33,8 +33,14 @@ type RaiseChain = {
   limitDbtp: number | null;
 };
 const chains = new WeakMap<HTMLMediaElement, RaiseChain>();
-/** The raise asked for on each element (gain factor and limiter ceiling), applied once routed. */
-const raises = new WeakMap<HTMLMediaElement, { linear: number; limitDbtp: number | null }>();
+/**
+ * The raise asked for on each element (gain factor and limiter ceiling), applied once routed.
+ * `open` false: the element is outside its raise's window (a sound sharing its clip with a spoken
+ * line, #307) — the chain stays, at unity and with the limiter out of the way, so the gain steps
+ * without rebuilding nodes.
+ */
+type RaiseWant = { linear: number; limitDbtp: number | null; open: boolean };
+const raises = new WeakMap<HTMLMediaElement, RaiseWant>();
 // Played before the bus was running (the Play click resumes it a moment later): tapped then.
 const waiting = new Set<HTMLMediaElement>();
 
@@ -132,7 +138,7 @@ function route(element: HTMLMediaElement): void {
   const limitDbtp = raising ? want!.limitDbtp : null;
   try {
     if (chain && raising && chain.limitDbtp === limitDbtp) {
-      chain.gain.gain.value = want!.linear;
+      setChain(chain, want!);
       return;
     }
     source.disconnect();
@@ -145,7 +151,6 @@ function route(element: HTMLMediaElement): void {
       return;
     }
     const gain = bus.context.createGain();
-    gain.gain.value = want!.linear;
     let limiter: DynamicsCompressorNode | null = null;
     let makeUp: GainNode | null = null;
     if (limitDbtp !== null) {
@@ -156,8 +161,9 @@ function route(element: HTMLMediaElement): void {
       limiter.attack.value = CUT_LIMITER.attack;
       limiter.release.value = CUT_LIMITER.release;
       makeUp = bus.context.createGain();
-      makeUp.gain.value = 10 ** (-compressorMakeUpDb(limitDbtp, CUT_LIMITER.ratio) / 20);
     }
+    const next = { gain, limiter, makeUp, limitDbtp };
+    setChain(next, want!);
     source.connect(gain);
     if (limiter && makeUp) {
       gain.connect(limiter);
@@ -166,9 +172,23 @@ function route(element: HTMLMediaElement): void {
     } else {
       gain.connect(bus.input);
     }
-    chains.set(element, { gain, limiter, makeUp, limitDbtp });
+    chains.set(element, next);
   } catch {
     // Left as the browser has it: the element plays at its own level.
+  }
+}
+
+/**
+ * A chain's values: the gain and the limiter at the raise inside its window; outside it (`open`
+ * false) unity gain and the limiter's threshold at 0 dBFS, where it neither limits a decoded
+ * sound nor adds make-up gain (compressorMakeUpDb(0, …) is 0) — the spoken part plays as recorded.
+ */
+function setChain(chain: RaiseChain, want: RaiseWant): void {
+  chain.gain.gain.value = want.open ? want.linear : 1;
+  if (chain.limiter && chain.makeUp && chain.limitDbtp !== null) {
+    const threshold = want.open ? chain.limitDbtp : 0;
+    chain.limiter.threshold.value = threshold;
+    chain.makeUp.gain.value = 10 ** (-compressorMakeUpDb(threshold, CUT_LIMITER.ratio) / 20);
   }
 }
 
@@ -196,13 +216,15 @@ function webAudioAvailable(): boolean {
 export function setCutElementRaise(
   element: HTMLMediaElement,
   linear: number,
-  limitDbtp: number | null
+  limitDbtp: number | null,
+  open = true
 ): CutRaiseState {
   const value = Number.isFinite(linear) && linear > 0 ? linear : 1;
   const before = raises.get(element);
-  const changed = !before || before.linear !== value || before.limitDbtp !== limitDbtp;
+  const changed =
+    !before || before.linear !== value || before.limitDbtp !== limitDbtp || before.open !== open;
   if (changed && (before || value !== 1)) {
-    raises.set(element, { linear: value, limitDbtp });
+    raises.set(element, { linear: value, limitDbtp, open });
     route(element);
   }
   if (value === 1) return 'none';

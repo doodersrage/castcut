@@ -14,6 +14,17 @@ export type CastPlaceKind = 'home' | 'work';
 export type HomeRoom = 'bedroom' | 'bathroom' | 'kitchen' | 'living room' | 'hallway' | 'balcony';
 export type WorkRoom = 'desk' | 'meeting room' | 'kitchen';
 
+/** Every room of a home and of a workplace (location/records.ts LOCATION_ROOMS must match). */
+export const HOME_ROOM_NAMES: readonly HomeRoom[] = [
+  'bedroom',
+  'bathroom',
+  'kitchen',
+  'living room',
+  'hallway',
+  'balcony',
+];
+export const WORK_ROOM_NAMES: readonly WorkRoom[] = ['desk', 'meeting room', 'kitchen'];
+
 export type CastPlaceDesign = {
   id: string;
   label: string;
@@ -125,6 +136,13 @@ import {
   type CastPlaces,
   type CharacterRecord,
 } from '../character/os';
+import {
+  deleteLocation,
+  loadLocations,
+  locationUsers,
+  ownedLocation,
+  type LocationRecord,
+} from '../location/records';
 
 export type { CastPlaceChoice, CastPlaces };
 
@@ -178,12 +196,24 @@ export type ResolvedPlace = {
   rooms: Record<string, string>;
 };
 
+/**
+ * Her home or workplace as it is used. Read first from her own Location (Cast item 4: a Location
+ * with her id and this kind, its look and rooms), else from the Cast record as before. No
+ * Location is owned yet, so every place still comes from the Cast record.
+ */
 export function resolveCastPlace(
   cast: { id?: string; places?: CastPlaces } | null | undefined,
-  kind: CastPlaceKind
+  kind: CastPlaceKind,
+  locations?: readonly LocationRecord[] | null
 ): ResolvedPlace | null {
   const id = cast?.id?.trim();
   if (!id) return null;
+  // Her own Location wins over the Cast record — also when the record says this place is off:
+  // once she has the Location, it is her place (a Location is turned off by removing it).
+  const owned = ownedLocation(id, kind, locations);
+  if (owned) {
+    return { kind, label: owned.name, style: owned.look, rooms: { ...(owned.rooms ?? {}) } };
+  }
   const choice = normalizeCastPlaces(cast?.places)?.[kind];
   if (choice && 'off' in choice) return null;
   if (choice && 'custom' in choice) {
@@ -193,6 +223,22 @@ export function resolveCastPlace(
     (choice && 'design' in choice && designsOf(kind).find(entry => entry.id === choice.design)) ||
     defaultPlaceDesign(id, kind);
   return { kind, label: design.label, style: design.style, rooms: design.rooms };
+}
+
+/**
+ * The Cast page's line under a place (Cast → Places): what it looks like and the rooms it is
+ * used for, or that it is off. Her own Location first, as every still reads it.
+ */
+export function castPlaceNote(
+  cast: { id?: string; places?: CastPlaces } | null | undefined,
+  kind: CastPlaceKind,
+  rooms: string,
+  locations?: readonly LocationRecord[] | null
+): string {
+  const resolved = resolveCastPlace(cast, kind, locations);
+  return resolved
+    ? `${resolved.style.charAt(0).toUpperCase()}${resolved.style.slice(1)}. Used for: ${rooms}.`
+    : 'Off — each still in these rooms is made up on its own.';
 }
 
 /** Somewhere else with rooms — never her home. */
@@ -246,14 +292,16 @@ const PLACE_MARK_RE = /\b(?:in (?:her|his) (?:apartment|home)|at (?:her|his) off
 export function withCastPlace(
   setting: string | null | undefined,
   cast: { id?: string; places?: CastPlaces } | null | undefined,
-  lead: 'woman' | 'man' | string = 'woman'
+  lead: 'woman' | 'man' | string = 'woman',
+  /** The saved Locations: her own home or workplace among them is read first. */
+  locations?: readonly LocationRecord[] | null
 ): string | undefined {
   const text = setting?.trim();
   if (!text) return text || undefined;
   if (PLACE_MARK_RE.test(text)) return text;
   const where = placeRoomOfSetting(text);
   if (!where) return text;
-  const place = resolveCastPlace(cast, where.kind);
+  const place = resolveCastPlace(cast, where.kind, locations);
   if (!place) return text;
   const pronoun = lead === 'man' ? 'his' : 'her';
   const head = where.kind === 'home' ? `in ${pronoun} apartment` : `at ${pronoun} office`;
@@ -283,6 +331,44 @@ export function saveCastPlace(
   return getCharacter(character.id);
 }
 
+/** The Scenes set in her own Location of that kind (none when she has none). */
+export function castPlaceInUseBy(
+  castId: string,
+  kind: CastPlaceKind,
+  scenes: Parameters<typeof locationUsers>[1]
+): string[] {
+  const owned = ownedLocation(castId, kind, loadLocations());
+  return owned ? locationUsers(owned.id, scenes) : [];
+}
+
+/**
+ * A change on the Cast page's Places (a design, own words, off, a room photo) when she may own a
+ * Location of that kind (Cast item 4). Her own Location wins over the Cast record in every
+ * reader, so an edit saved only on the record would change nothing: the record is saved first
+ * (`save`), then her Location of that kind is removed, and the record's place is hers again.
+ * Refused, with nothing saved, while a Scene's shot is set in that Location (`refusedBy`: those
+ * Scenes' names), as deleting a Location is. Without one, it is `save` alone, as before.
+ */
+export function changeCastPlace(
+  castId: string,
+  kind: CastPlaceKind,
+  save: () => CharacterRecord | undefined,
+  scenes: Parameters<typeof locationUsers>[1]
+): { character?: CharacterRecord; refusedBy?: string[] } {
+  const usedBy = castPlaceInUseBy(castId, kind, scenes);
+  if (usedBy.length) return { refusedBy: usedBy };
+  const owned = ownedLocation(castId, kind, loadLocations());
+  const character = save();
+  if (owned && character) deleteLocation(owned.id, scenes);
+  return { character };
+}
+
+/** The refusal's words when a change to her place would take away a Location a Scene uses. */
+export function castPlaceRefusal(usedBy: readonly string[], off: boolean): string {
+  const one = usedBy.length === 1;
+  return `${off ? 'Not turned off' : 'Not changed'}: ${usedBy.join(', ')} ${one ? 'is' : 'are'} set here. Set ${one ? 'it' : 'them'} somewhere else first.`;
+}
+
 /** "home:living room" — the key a room's photo is kept under on the Cast. */
 export function placePhotoKey(kind: CastPlaceKind, room: string): string {
   return `${kind}:${room}`;
@@ -303,14 +389,23 @@ export const PLACE_PHOTO_ROOMS: ReadonlyArray<{
 
 /**
  * The photo of the room a Setting is set in, when the Cast gave one (and the place is not off).
+ * Her own Location's room photo first (Cast item 4) — when she has that Location, its photos are
+ * the only ones read for it — else the Cast record's.
  */
 export function castPlacePhotoFor(
   cast:
     { id?: string; places?: CastPlaces; placePhotos?: Record<string, string> } | null | undefined,
-  setting: string | null | undefined
+  setting: string | null | undefined,
+  locations?: readonly LocationRecord[] | null
 ): { filename: string; kind: CastPlaceKind; room: string } | null {
   const where = placeRoomOfSetting(setting);
-  if (!where || !cast?.placePhotos) return null;
+  if (!where) return null;
+  const owned = ownedLocation(cast?.id, where.kind, locations);
+  if (owned) {
+    const filename = owned.roomPhotos?.[where.room]?.trim();
+    return filename ? { filename, ...where } : null;
+  }
+  if (!cast?.placePhotos) return null;
   if (!resolveCastPlace(cast, where.kind)) return null;
   const filename = cast.placePhotos[placePhotoKey(where.kind, where.room)]?.trim();
   return filename ? { filename, ...where } : null;
@@ -454,10 +549,21 @@ export function withRoomPhotoAsImage2(
 }
 
 /**
+ * A still's words when the room photo rides as Image 4 (the hook's roomAsImage4). A group still
+ * (a third face in Image 3) names the room: `withPlacePhotoInPrompt(prompt, 4, { lead: true })`.
+ * The Rapid AIO adult duo (Image 3 the two-skeleton map) keeps its words as written and only
+ * sends the photo (#322, 2026-12-15, six pairs: faults 5 → 3 of 6, the room 0 → 1, both people
+ * 6/6 either way). Edit 2511's group still kept its words (a tie by the test's rule).
+ */
+export function withRoomAsImage4(prompt: string, still: 'group' | 'rapid-adult-duo'): string {
+  return still === 'group' ? withPlacePhotoInPrompt(prompt, 4, { lead: true }) : prompt;
+}
+
+/**
  * The long adult brief (qwen-rapid-nude-edit.ts, where Image 3 is the two-skeleton map) with a
  * room photo as Image `image`: its "Change the scene so she is indoors at …" names that room.
  * Live (Rapid AIO NSFW v23, 2026-10-17, the room as Image 4 with only its ReferenceLatent): see
- * the hook's roomAsImage4.
+ * the hook's roomAsImage4. No longer applied there since #322 (withRoomAsImage4).
  */
 export function withPlacePhotoInLongAdultBrief(prompt: string, image = 4): string {
   const scene = /\bChange the scene so (she|he) is indoors at [^.]*?(?= — |, lit )/;

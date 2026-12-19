@@ -37,6 +37,42 @@ export async function fetchServerReadLines(
   return found;
 }
 
+/**
+ * The server's kept values for `keys`, for a count that must not be read as zero when it couldn't
+ * ask (Cut's "no speech" count, #514 review): in batches of up to 5000 (the route's limit), and an
+ * error — with the server's status — when a batch can't be read.
+ */
+export async function fetchServerReadLinesOrThrow(
+  keys: readonly string[]
+): Promise<Record<string, string>> {
+  const wanted = [...new Set(keys.filter(Boolean))];
+  const found: Record<string, string> = {};
+  for (let at = 0; at < wanted.length; at += 5000) {
+    const response = await fetch('/api/film/read-lines', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ keys: wanted.slice(at, at + 5000) }),
+    });
+    if (!response.ok) throw new ReadLinesCountError(response.status);
+    const json = (await response.json()) as { lines?: unknown };
+    if (!json.lines || typeof json.lines !== 'object')
+      throw new ReadLinesCountError(response.status);
+    for (const [key, value] of Object.entries(json.lines as Record<string, unknown>)) {
+      if (typeof value === 'string' && value) found[key] = value;
+    }
+  }
+  return found;
+}
+
+/** The server answered a count's question with an error (its HTTP status). */
+export class ReadLinesCountError extends Error {
+  constructor(readonly status: number) {
+    super(`The server answered with error ${status}.`);
+    this.name = 'ReadLinesCountError';
+  }
+}
+
 /** Keep `lines` on the server (nothing happens when it can't). */
 export async function keepServerReadLines(lines: Record<string, string>): Promise<void> {
   if (!Object.keys(lines).length) return;
