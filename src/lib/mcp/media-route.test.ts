@@ -385,12 +385,13 @@ describe('MCP pictures: an older picture is checked the first time it is asked f
       assert.equal(again.body.error, `${WAITING} ${m.waiting.PICTURE_CHECK_NOT_READY_NOTE}`);
     });
 
-    it(`${mode}: a passed picture is served`, async () => {
+    it(`${mode}: a passed picture is served once the server's check clears it`, async () => {
       const who = as(mode);
       keep(who, 'ok-1', { adultCheck: { state: 'passed', at: 1 } });
+      assert.equal((await ask(who, 'ok-1')).status, 409);
+      await answerChecks('clean');
       const served = await ask(who, 'ok-1');
       assert.equal(served.status, 200, JSON.stringify(served.body));
-      assert.equal(classified, 0);
     });
 
     it(`${mode}: still refused: pending, withheld, unchecked, held, from a held source, an unreadable list`, async () => {
@@ -450,11 +451,87 @@ describe('MCP pictures: an older picture is checked the first time it is asked f
         'withheld'
       );
       refresh();
-      for (const id of ['by-prompt', 'by-file', 'by-hash']) {
+      for (const id of ['by-prompt', 'by-file']) {
         assert.equal((await ask(who, id)).status, 404, id);
       }
-      assert.equal((await ask(who, 'clear')).status, 200);
       assert.equal(classified, 0, 'nothing refused was put to the check');
+      // Held by its bytes only: waits for the check like any picture, then is refused by them.
+      assert.notEqual((await ask(who, 'by-hash')).status, 200);
+      assert.equal((await ask(who, 'clear')).status, 409);
+      await answerChecks('clean');
+      assert.equal((await ask(who, 'by-hash')).status, 404, 'by-hash');
+      assert.equal((await ask(who, 'clear')).status, 200);
+    });
+  }
+});
+
+describe('MCP pictures: the server checks every picture before MCP serves it', () => {
+  for (const mode of MODES) {
+    it(`${mode}: a 'passed' mark the server never checked waits, then is served or refused`, async () => {
+      const who = as(mode);
+      keep(who, 'mk-ok', { adultCheck: { state: 'passed', at: 1 } });
+      keep(who, 'mk-bad', { adultCheck: { state: 'passed', at: 1 } });
+      const first = await ask(who, 'mk-ok');
+      assert.equal(first.status, 409, JSON.stringify(first.body));
+      assert.equal(first.body.pictureCheckWaiting, true);
+      assert.ok(first.response.headers.get('retry-after'));
+      await answerChecks('clean');
+      assert.equal((await ask(who, 'mk-ok')).status, 200);
+      assert.equal((await ask(who, 'mk-bad')).status, 409);
+      await answerChecks('flagged');
+      assert.equal((await ask(who, 'mk-bad')).status, 404);
+    });
+
+    it(`${mode}: an imported picture with a 'passed' mark waits too, then is served or refused`, async () => {
+      const who = as(mode);
+      // Imported: the app never made its file, so no one is recorded as its owner.
+      keep(who, 'imp-ok', { adultCheck: { state: 'passed', at: 1 } }, false);
+      keep(who, 'imp-bad', { adultCheck: { state: 'passed', at: 1 } }, false);
+      assert.equal((await ask(who, 'imp-ok')).status, 409);
+      await answerChecks('clean');
+      // Its ComfyUI file is checked first, then its kept copy: never served in between.
+      assert.equal((await ask(who, 'imp-ok')).status, 409);
+      await answerChecks('clean');
+      assert.equal((await ask(who, 'imp-ok')).status, 200);
+      assert.equal((await ask(who, 'imp-bad')).status, 409);
+      await answerChecks('flagged');
+      assert.equal((await ask(who, 'imp-bad')).status, 404);
+    });
+
+    it(`${mode}: a generated picture the check withholds is refused though its entry says 'passed'`, async () => {
+      const who = as(mode);
+      keep(who, 'gen-1', { adultCheck: { state: 'passed', at: 1 } });
+      assert.equal((await ask(who, 'gen-1')).status, 409);
+      await answerChecks('flagged');
+      assert.equal((await ask(who, 'gen-1')).status, 404);
+      assert.equal((await ask(who, 'gen-1', null)).status, 404, 'its thumbnail too');
+    });
+
+    it(`${mode}: when the check can't run, a 'passed' picture gets 409, never 200`, async () => {
+      const who = as(mode);
+      checkCantRun = true;
+      m.ready.setPictureCheckReadyForTests(false);
+      keep(who, 'cant-1', { adultCheck: { state: 'passed', at: 1 } });
+      assert.equal((await ask(who, 'cant-1')).status, 409);
+      for (let tries = 0; tries < 100 && classified === 0; tries += 1) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      await m.untraced.untracedChecksIdle();
+      refresh();
+      const again = await ask(who, 'cant-1');
+      assert.equal(again.status, 409, JSON.stringify(again.body));
+    });
+
+    it(`${mode}: a picture the server already cleared is served on the next ask without waiting`, async () => {
+      const who = as(mode);
+      keep(who, 'done-1', { adultCheck: { state: 'passed', at: 1 } });
+      assert.equal((await ask(who, 'done-1')).status, 409);
+      await answerChecks('clean');
+      assert.equal((await ask(who, 'done-1')).status, 200);
+      const checks = classified;
+      refresh();
+      assert.equal((await ask(who, 'done-1')).status, 200);
+      assert.equal(classified, checks, 'not checked again');
     });
   }
 });
@@ -515,14 +592,19 @@ describe('MCP pictures and the Gallery ZIP', () => {
         return { served, inZip };
       };
       const first = await check('before the checks');
-      assert.equal(first.served.get('p-passed'), 200);
+      // MCP waits for the server's own check even where the ZIP goes by the mark.
+      assert.equal(first.served.get('p-passed'), 409);
       assert.ok(first.inZip.has('p-passed'), 'the ZIP carries a passed picture');
       assert.equal(first.served.get('p-old'), 409);
       assert.equal(first.served.get('p-untraced'), 409);
       assert.equal(first.served.get('p-withheld'), 404);
       assert.equal(first.served.get('p-child'), 404);
       await answerChecks('clean');
+      // An untraced file's kept copy is checked after its ComfyUI file: one more round.
+      assert.notEqual((await ask(who, 'p-untraced')).status, 200);
+      await answerChecks('clean');
       const second = await check('after the checks passed');
+      assert.equal(second.served.get('p-passed'), 200);
       assert.equal(second.served.get('p-old'), 200);
       assert.equal(second.served.get('p-untraced'), 200);
     });

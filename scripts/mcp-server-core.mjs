@@ -156,7 +156,7 @@ export const MCP_TOOLS = [
   {
     name: 'castcut_gallery_image',
     description:
-      'Fetch a thumbnail or original image (max 4 MiB) of one of your own Gallery entries whose adult check has passed (requires read:media). An older picture is checked the first time it is asked for: until then the answer says it is waiting, and to try again in a few minutes.',
+      'Fetch a thumbnail or original image (max 4 MiB) of one of your own Gallery entries whose adult check has passed (requires read:media). Every picture is checked by the server before MCP serves it; the first request for one not yet checked answers that it is waiting: try again in a few minutes.',
     inputSchema: {
       type: 'object',
       properties: {

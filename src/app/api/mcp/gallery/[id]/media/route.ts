@@ -97,12 +97,13 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     );
   }
 
-  // 4. As a ZIP would send it; one with no check state is checked first (started now).
+  // 4. As a ZIP would send it, and every picture is checked by the server before MCP serves it
+  //    (started now the first time; the answer is kept by content).
   const leaving = await keptPictureLeaving({
     userId,
     entryId,
     index: index ?? 0,
-    unmarked: !effective,
+    unmarked: true,
   });
   if (leaving === 'adult') return notFound();
   if (leaving === 'waiting') {
