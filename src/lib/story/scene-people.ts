@@ -6,6 +6,7 @@
  * recorded writer scene in ten named someone the counter missed, so it was drawn alone.
  */
 import { countPoseGuidePeople } from '../day/pose-guide';
+import { sceneNamesGroup } from '../pose/scene-group';
 
 /** Words that are always a person. */
 const PERSON_NOUNS =
@@ -82,6 +83,26 @@ const ABSENT_PERSON_RE = new RegExp(
   'gi'
 );
 
+/**
+ * "Him" while she leads (or the scene only names her: "Ida turns to face him"): someone is
+ * there with her ("turns to face him", "hands him the ticket").
+ * Live 2026-12-17: "turns her back to him" was planned and drawn as her alone.
+ */
+const HIM_RE = /\bhim\b/i;
+const SHE_LEADS_RE = /\b(?:she|her)\b/i;
+/** No "she"/"her" and a "he"/"his": the lead is likely a man and "him" is the lead. */
+const HE_LEADS_RE = /\b(?:he|his|himself)\b/i;
+
+/** "Him" who isn't in the picture: "waiting for him", "texts him", "thinks of him". */
+const ABSENT_HIM_RE =
+  /\b(?:waiting (?:for|on)|waits (?:for|on)|looking for|looks for|searching for|search(?:es)? for|text(?:ing|s)?|call(?:ing|s)?|messag(?:ing|es)|think(?:ing|s)? (?:about|of)|miss(?:ing|es)|writ(?:ing|es) to|dream(?:ing|s)? (?:of|about)|remember(?:ing|s)?|(?:photo|picture|memory) of|without)\s+him\b/gi;
+
+/** True when "him" names someone in the picture beside her. */
+function sceneHasHimBesideHer(scene: string): boolean {
+  if (!SHE_LEADS_RE.test(scene) && HE_LEADS_RE.test(scene)) return false;
+  return HIM_RE.test(scene.replace(ABSENT_HIM_RE, ' ').replace(UNREAL_CONTACT_RE, ' '));
+}
+
 /** True when the scene names a second person the pose counter does not count. */
 export function storySceneNamesSecondPerson(text: string | null | undefined): boolean {
   // Older saved scenes can have a title and no description.
@@ -98,6 +119,26 @@ export function storySceneNamesSecondPerson(text: string | null | undefined): bo
 }
 
 /**
+ * The Story ratings that get the companion lines: a forced second figure for "him" or a group,
+ * the group's different-faces line and the "TWO PEOPLE in this photo" line. Clean and PG-13
+ * only; every other rating (unknown ones too) keeps the scene's own count and no such line.
+ */
+export function storyCompanionRating(content: string | null | undefined): boolean {
+  return content === 'clean' || content === 'pg13';
+}
+
+/**
+ * Story stills only (clean and PG-13, storyCompanionRating): "him" beside her, or a group ("two boys", "a crowd").
+ * Not part of storySceneNamesSecondPerson, which Day's planner shares: there "her friends cheer
+ * from the pier" stays her alone, as before.
+ */
+export function storySceneNamesCompanion(text: string | null | undefined): boolean {
+  const scene = String(text ?? '').trim();
+  if (!scene) return false;
+  return sceneHasHimBesideHer(scene) || sceneNamesGroup(scene);
+}
+
+/**
  * The headcount Story passes to the pose guide: one on an adult story set to Solo, two when the
  * scene names someone the counter misses, otherwise left to the counter. A pose the player
  * picked is drawn as picked.
@@ -107,8 +148,11 @@ export function storyPoseForcePeople(input: {
   adult: boolean;
   solo: boolean;
   playerPosed: boolean;
+  /** The rating gets the companion lines (storyCompanionRating). Left out: it doesn't. */
+  companions?: boolean;
 }): 1 | 2 | undefined {
   if (input.playerPosed) return undefined;
   if (input.adult && input.solo) return 1;
-  return storySceneNamesSecondPerson(input.text) ? 2 : undefined;
+  if (storySceneNamesSecondPerson(input.text)) return 2;
+  return input.companions === true && storySceneNamesCompanion(input.text) ? 2 : undefined;
 }

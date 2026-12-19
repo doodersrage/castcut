@@ -1,7 +1,9 @@
 'use client';
 
 import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit';
-import { storyPoseForcePeople } from '@/lib/story/scene-people';
+import { withStoryPlaceLead } from '@/lib/story/place-lead';
+import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
+import { storyCompanionRating, storyPoseForcePeople } from '@/lib/story/scene-people';
 
 import { composedPoseForScene } from '@/lib/pose/compose';
 import { queuedDayStillPrompt } from '@/lib/day/still-prompt';
@@ -268,6 +270,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
   const sharedRef = useLatestRef(shared);
   // Clean / PG-13 / Suggestive: "leans against a brick wall" must not become a wall-sex duo.
   const adult = isRoleplayAdultContent(content);
+  // Clean and PG-13 only: a forced companion, the group line and the two-people line.
+  const companions = storyCompanionRating(content);
   // Suggestive and the adult ratings: photo stills wait for the adult-appearance gate.
   const hasOutfitImage = Boolean(
     toolSettings.wardrobeId ||
@@ -292,16 +296,19 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     }
   }, [openedAt, storyRef, toolSettings.story, updateToolSettings]);
 
+  const storyFactsText = toolSettings.storyFacts?.text;
   const dressForRating = useCallback(
-    (prompt: string, headcount?: number) =>
-      adult
-        ? prompt
-        : hasOutfitImage
-          ? withStoryOutfitImageClothes(prompt)
-          : // Suggestive may be implied nudity (a sheet, a towel, an arm across her chest).
-            (content === 'suggestive' && withStoryImpliedNudityCoverage(prompt, headcount)) ||
-            withStoryEverydayWardrobe(prompt, headcount),
-    [adult, content, hasOutfitImage]
+    (prompt: string, headcount?: number) => {
+      if (adult) return prompt;
+      // A beat that names no place: lead it with the story's place, not the plate's white wall.
+      const placed = withStoryPlaceLead(prompt, storyFactsText);
+      return hasOutfitImage
+        ? withStoryOutfitImageClothes(placed)
+        : // Suggestive may be implied nudity (a sheet, a towel, an arm across her chest).
+          (content === 'suggestive' && withStoryImpliedNudityCoverage(placed, headcount)) ||
+            withStoryEverydayWardrobe(placed, headcount);
+    },
+    [adult, content, hasOutfitImage, storyFactsText]
   );
 
   const stampRoleplayCharacter = useCallback(
@@ -752,6 +759,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
               adult,
               solo: toolSettings.intimateMix === 'solo',
               playerPosed: Boolean(beat.poseLayout || beat.posePhoto),
+              companions,
             })
           ),
         });
@@ -841,6 +849,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     },
     [
       adult,
+      companions,
       playAs,
       referenceImageFilename,
       referenceImageUrl,
@@ -903,6 +912,12 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       // Dress plate: she is dressed once, and this still starts from that plate.
       const dressPlate = queueStill ? await resolveDressPlateForBeat(beat) : null;
       const promptWithPose = [
+        // Two figures, clean or PG-13: who the second person is (2.1 drops a two-person map).
+        storyTwoPeopleLine(promptSource, poseGuide?.prompt.headcount, {
+          rating: content,
+          seedKey: storyRef.current[0]?.id ?? 'story',
+          outfitFromImage1: Boolean(dressPlate && dressAsPlate),
+        }),
         poseGuide?.poseFirstLine ?? '',
         dressPlate && dressAsPlate ? DRESS_PLATE_OUTFIT_LINE : footwearPromptLine(footwear),
         withRoleplayPoseGuidePrompt(
@@ -910,7 +925,10 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           Boolean(poseGuide) || (!queueStill && playAs === 'photo'),
           shared.renderRealismMode,
           shared.model,
-          poseGuide?.prompt ?? { style: loadPoseGuideStylePreference(shared.model) },
+          {
+            ...(poseGuide?.prompt ?? { style: loadPoseGuideStylePreference(shared.model) }),
+            groupFaces: companions,
+          },
           adult
         ),
         poseGuide?.cueLine ?? '',
@@ -1086,6 +1104,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     [
       actions,
       adult,
+      companions,
       content,
       dressForRating,
       resolveNudeFaceForBeat,
@@ -1190,21 +1209,33 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         const wordsOnlyLine = wordsOnly
           ? customPoseFirstLine(wordsOnly, leadIsMan() ? 'he' : 'she')
           : '';
-        // The stored prompt carries the outfit / footwear lines of its first queue — drop them
-        // and say what is true now.
-        const promptSource = stripOutfitLeadLines(
-          storyStillPromptSource({
-            llmPrompt: prompt,
-            blurb: latest.blurb,
-            title: latest.title,
-            adult,
-            guideLayout: poseLayoutFromKey(poseGuide?.expect.poseKey),
-          })
+        // The stored prompt carries the outfit / footwear / two-people lines of its first queue —
+        // drop them and say what is true now.
+        const promptSource = stripStoryTwoPeopleLine(
+          stripOutfitLeadLines(
+            storyStillPromptSource({
+              llmPrompt: prompt,
+              blurb: latest.blurb,
+              title: latest.title,
+              adult,
+              guideLayout: poseLayoutFromKey(poseGuide?.expect.poseKey),
+            })
+          )
         );
         const dressPlate = await resolveDressPlateForBeat(latest);
         const retryFootwear =
           adult || beatOwnsFootwear(latest.blurb) ? '' : normalizeFootwear(toolSettings.footwear);
         const queuePrompt = [
+          storyTwoPeopleLine(
+            promptSource,
+            // A words-only retry draws no guide: the last guide's figures still stand.
+            poseGuide?.prompt.headcount ?? (wordsOnly ? lastExpect?.keypoints.length : undefined),
+            {
+              rating: content,
+              seedKey: storyRef.current[0]?.id ?? 'story',
+              outfitFromImage1: Boolean(dressPlate && dressAsPlate),
+            }
+          ),
           wordsOnlyLine || (poseGuide?.poseFirstLine ?? ''),
           dressPlate && dressAsPlate ? DRESS_PLATE_OUTFIT_LINE : footwearPromptLine(retryFootwear),
           withRoleplayPoseGuidePrompt(
@@ -1212,7 +1243,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
             Boolean(poseGuide),
             shared.renderRealismMode,
             shared.model,
-            poseGuide?.prompt,
+            { ...poseGuide?.prompt, groupFaces: companions },
             adult
           ),
           poseGuide?.cueLine ?? '',
@@ -1353,6 +1384,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     [
       actions,
       adult,
+      companions,
       content,
       playAs,
       dressForRating,
