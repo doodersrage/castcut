@@ -125,7 +125,7 @@ test.describe('desk Gallery: By film', () => {
     await dismissBlockingOverlays(page);
     const root = page.getByTestId('gallery-by-film');
     await expect(root).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByTestId('gallery-view-switch').getByRole('button', { name: 'By film' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('gallery-view-switch').getByRole('tab', { name: 'By film' })).toHaveAttribute('aria-selected', 'true');
 
     const scene = root.getByTestId('by-film-scene').first();
     await expect(scene).toContainText('KITCHEN');
@@ -158,7 +158,7 @@ test.describe('desk Gallery: By film', () => {
     await expect(root.getByTestId('by-film-shot').first().getByTestId('by-film-kept-hidden')).toBeVisible();
 
     // Back to the grid keeps the filters.
-    await page.getByTestId('gallery-view-switch').getByRole('button', { name: 'Grid' }).click();
+    await page.getByTestId('gallery-view-switch').getByRole('tab', { name: 'Grid' }).click();
     await expect(page).not.toHaveURL(/view=film/);
     await expect(page).toHaveURL(/minRating=4/);
   });

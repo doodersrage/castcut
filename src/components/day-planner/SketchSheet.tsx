@@ -116,7 +116,9 @@ function SketchSheetOpen({
     try {
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('The drawing could not be read.');
-      setResult(await requestSketch({ image: blob, words, overStill: Boolean(stillUrl) }));
+      setResult(
+        await requestSketch({ image: blob, words, overStill: Boolean(stillUrl), stillUrl })
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sketch failed.');
     } finally {

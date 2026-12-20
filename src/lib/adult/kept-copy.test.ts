@@ -1220,7 +1220,7 @@ describe('Archive & purge removes only takes whose pictures are all in the ZIP',
 
 describe('kept pictures no Gallery entry is left of', () => {
   for (const mode of MODES) {
-    it(`${mode}: a backup carries them, and says how many when it starts and in its own counts`, async () => {
+    it(`${mode}: a backup carries them once their picture check passed, and says how many when it starts and in its own counts`, async () => {
       const who = as(mode);
       keep(who, 'made-1', ['made_1.png'], true);
       for (const index of [0, 1]) {
@@ -1232,6 +1232,13 @@ describe('kept pictures no Gallery entry is left of', () => {
           contentType: 'image/png',
         });
       }
+      // A plate kept from pixels has no row to say what it was made from: its own bytes wait
+      // for the picture check first (2026-12-18), then it goes.
+      const waiting = await startBackup(who);
+      assert.equal(waiting.untracedWaitingLeftOut, 1);
+      const first = await readBackup(who, waiting.url);
+      assert.equal(inBackup(first.names, 'gallery-media/cast-plate-1/'), false);
+      await checkPasses();
       const started = (await startBackup(who)) as { url: string; message?: string };
       assert.equal(
         started.message,
@@ -1311,5 +1318,20 @@ describe('what is said of media waiting for its picture check', () => {
       '2 items were left out when this backup was made, because the picture check hadn’t passed them. To include them, make a new backup on that install.'
     );
     assert.equal(said.untracedLeftOutThenMessage(0) + said.keptWithoutEntryMessage(0), '');
+  });
+
+  it('uploaded and imported pictures are each said apart', async () => {
+    const said = await import('./untraced-waiting');
+    const film = said.untracedWaitingMessage(4, 'film', 'shot', 1, 2);
+    assert.match(film, /1 shot is waiting for the picture check \(the app couldn’t tell where it came from\), and /);
+    assert.match(film, /1 uploaded picture is waiting for the picture check, and 2 imported pictures are waiting/);
+    assert.match(
+      said.untracedWaitingMessage(1, 'picture', 'picture', 0, 1),
+      /: 1 imported picture is waiting for the picture check\. It can leave once it passes\./
+    );
+    const zip = said.untracedLeftOutMessage(3, 'take', 1, 1);
+    assert.match(zip, /^1 take left out — still waiting/);
+    assert.match(zip, /1 uploaded picture left out — waiting for the picture check\./);
+    assert.match(zip, /1 imported picture left out — waiting for the picture check\./);
   });
 });

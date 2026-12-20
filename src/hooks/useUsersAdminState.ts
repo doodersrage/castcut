@@ -9,6 +9,7 @@ import type { SharedProject } from '@/lib/storage/shared-projects-store';
 import type { UserAnalyticsSnapshot } from '@/lib/user/analytics';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { confirmLoss } from '@/components/ui/confirm-loss';
 
 export type UserFormState = {
   username: string;
@@ -267,10 +268,12 @@ export function useUsersAdminState() {
   async function deleteUser(id: string) {
     const name = users.find(user => user.id === id)?.username;
     if (
-      !(await confirmAction({
-        title: name ? `Delete the user “${name}”?` : 'Delete this user?',
+      !(await confirmLoss({
+        what: 'Delete',
+        lost: [name ? `the user “${name}”` : 'this user'],
+        kept: 'Their account is removed and they can no longer sign in. Their saved files on disk are not deleted. This cannot be undone.',
         confirmLabel: 'Delete user',
-        tone: 'danger',
+        testId: 'admin-user-delete-question',
       }))
     ) {
       return;

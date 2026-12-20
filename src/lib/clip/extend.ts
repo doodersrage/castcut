@@ -273,6 +273,11 @@ export type LineHearingOptions = {
   voiceClipWords?: ReadonlyArray<string | undefined>;
   /** The lines the part says, each taken out as one span (a line and its reply): `line` alone by default. */
   lines?: readonly string[];
+  /**
+   * The part's own prompt as sent (picture labels, look and clothes sentences, headings): two of
+   * its words in a row heard outside the line make it wrong (promptWordsHeard, #554).
+   */
+  promptText?: string;
 };
 
 /**
@@ -298,6 +303,12 @@ export function lineHeardWrong(
   if (
     options.voiceClipWords?.length &&
     voiceClipWordsHeard(transcript, options.lines ?? [line], options.voiceClipWords)
+  ) {
+    return true;
+  }
+  if (
+    options.promptText &&
+    promptWordsHeard(transcript, options.lines ?? [line], options.promptText)
   ) {
     return true;
   }
@@ -427,7 +438,64 @@ export function voiceClipWordsHeard(
     for (let i = 0; i + 1 < said.length; i += 1) pairs.add(`${said[i]} ${said[i + 1]}`);
   }
   if (!pairs.size) return false;
-  // What was heard, in pieces: words either side of a line taken out are not in a row.
+  return heardOutsideLines(transcript, lines).some(piece =>
+    piece.some((word, i) => i + 1 < piece.length && pairs.has(`${word} ${piece[i + 1]}`))
+  );
+}
+
+/**
+ * Short words too common to tell a prompt's run from everyday speech: a run of two counts only
+ * when one of its words is not one of these ("look reference", "exactly as" count; "in the",
+ * "as in", "of her" do not).
+ */
+const PROMPT_RUN_COMMON_WORDS: ReadonlySet<string> = new Set(
+  (
+    'a an the and or but nor so if as at by for from in into of off on onto out over to up ' +
+    'with is are was were be been am it its this that these those there here then than ' +
+    'i im me my you your youre he him his she her hers we us our they them their not no ' +
+    'do does did can will just all one have has had would could should ' +
+    'what who how when where why about like'
+  ).split(' ')
+);
+
+/**
+ * Words of the part's own prompt heard outside its lines (#554): two or more in a row, as the
+ * prompt has them. Live (2026-12-18, Make longer, MiniMax-H3): "Look reference. I kept your …"
+ * — the picture label "<Picture 2>: look reference." said before the line; two words over passed
+ * the line check. Words the lines say are not the prompt's, and a run of only common short words
+ * (PROMPT_RUN_COMMON_WORDS) is not counted. Each line is taken out as one span, as
+ * voiceClipWordsHeard does.
+ */
+export function promptWordsHeard(
+  transcript: string,
+  lines: readonly string[],
+  promptText: string
+): boolean {
+  const lineWords = new Set(lines.flatMap(line => spokenWords(line).map(squashStretched)));
+  const counts = (word: string) => !lineWords.has(word);
+  const pairs = new Set<string>();
+  // Sentence by sentence: the last word of one and the first of the next are not a run.
+  for (const sentence of promptText.split(/[.!?:;\n]+/)) {
+    const said = spokenWords(sentence).map(squashStretched);
+    for (let i = 0; i + 1 < said.length; i += 1) {
+      const [a, b] = [said[i]!, said[i + 1]!];
+      if (!counts(a) || !counts(b)) continue;
+      if (PROMPT_RUN_COMMON_WORDS.has(a) && PROMPT_RUN_COMMON_WORDS.has(b)) continue;
+      pairs.add(`${a} ${b}`);
+    }
+  }
+  if (!pairs.size) return false;
+  return heardOutsideLines(transcript, lines).some(piece =>
+    piece.some((word, i) => i + 1 < piece.length && pairs.has(`${word} ${piece[i + 1]}`))
+  );
+}
+
+/**
+ * What was heard, in pieces, once each line is taken out as one span (in order, lineSpan): words
+ * either side of a line taken out are not in a row. A line heard too little (under 60 % of its
+ * words) is left in.
+ */
+function heardOutsideLines(transcript: string, lines: readonly string[]): string[][] {
   const pieces: string[][] = [spokenWords(transcript).map(squashStretched)];
   for (const line of lines) {
     const said = spokenWords(line).map(squashStretched);
@@ -449,9 +517,7 @@ export function voiceClipWordsHeard(
     const piece = pieces[found.piece]!;
     pieces.splice(found.piece, 1, piece.slice(0, found.from), piece.slice(found.to + 1));
   }
-  return pieces.some(piece =>
-    piece.some((word, i) => i + 1 < piece.length && pairs.has(`${word} ${piece[i + 1]}`))
-  );
+  return pieces;
 }
 
 /** One render of a Make longer part, as it is ranked against the part's other renders. */
@@ -1344,6 +1410,11 @@ export type ClipExtendJob = {
    * notice, never passed. Live answer only: never journaled (storedExtendJob).
    */
   linesUnheard?: string[];
+  /**
+   * 1-based part numbers that still had a hard cut after every retry (#532). Live answer only:
+   * never journaled (storedExtendJob).
+   */
+  partsHardCut?: number[];
   /**
    * The clip's last frame couldn't be looked at (#417): what the parts were made for (one person,
    * or two when the lines name a partner) and why, in words. Said in the notice and a toast. Live

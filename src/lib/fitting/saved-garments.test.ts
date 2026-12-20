@@ -8,6 +8,7 @@ import {
   labelForSavedFittingGarment,
   loadSavedFittingGarments,
   removeSavedFittingGarment,
+  restoreSavedFittingGarment,
   replaceSavedFittingGarments,
   saveFittingGarment,
   updateSavedFittingGarmentDescription,
@@ -98,10 +99,24 @@ describe('fitting-saved-garments', () => {
     assert.equal(all[0]?.imageFilename, 'g-39.png');
   });
 
-  it('removeSavedFittingGarment drops by id', () => {
-    const saved = saveFittingGarment({ imageFilename: 'dress.png', description: 'red dress' });
-    removeSavedFittingGarment(saved.id);
-    assert.deepEqual(loadSavedFittingGarments(), []);
+  it('removeSavedFittingGarment drops by id and restoreSavedFittingGarment puts it back at index', () => {
+    const first = saveFittingGarment({ imageFilename: 'first.png', description: 'first' });
+    const middle = saveFittingGarment({ imageFilename: 'middle.png', description: 'middle' });
+    const last = saveFittingGarment({ imageFilename: 'last.png', description: 'last' });
+    // Newest first: [last, middle, first]
+    removeSavedFittingGarment(middle.id);
+    assert.deepEqual(
+      loadSavedFittingGarments().map(entry => entry.id),
+      [last.id, first.id]
+    );
+    restoreSavedFittingGarment(middle, 1);
+    assert.deepEqual(
+      loadSavedFittingGarments().map(entry => entry.id),
+      [last.id, middle.id, first.id]
+    );
+    // Restoring twice does not duplicate.
+    restoreSavedFittingGarment(middle, 1);
+    assert.equal(loadSavedFittingGarments().length, 3);
   });
 
   it('updateSavedFittingGarmentDescription fills a blank saved photo in place', () => {

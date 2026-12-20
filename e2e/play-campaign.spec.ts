@@ -824,9 +824,9 @@ test('forgetting a Cast lead asks first', async ({ page }) => {
     .getByRole('radiogroup', { name: 'Active character' })
     .getByTestId('cast-picker-character-e2e-forget');
   await expect(picked).toBeChecked({ timeout: 30_000 });
-  await page.getByTestId('fitting-character').getByRole('button', { name: 'Forget' }).click();
-  const confirm = page.getByTestId('confirm-dialog');
-  await expect(confirm).toContainText(/Forget Keep Me\?/);
+  await page.getByTestId('fitting-character').getByRole('button', { name: 'Remove from cast…' }).click();
+  const confirm = page.getByTestId('cast-remove-question');
+  await expect(confirm).toContainText(/Remove Keep Me from the cast/);
   await confirm.getByTestId('confirm-dialog-cancel').click();
   await expect(confirm).toHaveCount(0);
   await expect(picked).toBeChecked();
@@ -3247,9 +3247,11 @@ test('a Cast whose look was made up offers Describe from photo', async ({ page }
   await gotoStable(page, '/characters/e2e-made-up');
   await dismissBlockingOverlays(page);
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-bible').click();
   await expect(page.getByTestId('cast-bible-look-made-up')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('cast-bible-describe-photo')).toBeVisible();
   // Appearance: the made-up body is replaced by the picked traits only; the bible stays.
+  await page.getByTestId('cast-bible-jump-appearance').click();
   await expect(page.getByTestId('cast-appearance-made-up')).toBeVisible();
   await page.getByTestId('cast-trait-sex').selectOption('woman');
   await page.getByTestId('cast-trait-ageBand').selectOption('30s');
@@ -3299,6 +3301,7 @@ test('Appearance clears a description no trait made (an old bible copy); the bib
   await gotoStable(page, '/characters/e2e-lone-description');
   await dismissBlockingOverlays(page);
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-appearance').click();
   await expect(page.getByTestId('cast-appearance-description')).toContainText(copied, {
     timeout: 30_000,
   });
@@ -3306,9 +3309,11 @@ test('Appearance clears a description no trait made (an old bible copy); the bib
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect(page.getByTestId('cast-appearance-description')).toContainText('No description');
   await expect(page.getByTestId('cast-appearance-clear-description')).toHaveCount(0);
+  await page.getByTestId('cast-bible-jump-bible').click();
   await expect(page.getByTestId('cast-bible-preview')).toContainText('grey wool coat');
   await page.reload();
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-appearance').click();
   await expect(page.getByTestId('cast-appearance-description')).toContainText('No description', {
     timeout: 30_000,
   });
@@ -3316,6 +3321,7 @@ test('Appearance clears a description no trait made (an old bible copy); the bib
   await gotoStable(page, '/characters/e2e-lone-no-picture');
   await dismissBlockingOverlays(page);
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-appearance').click();
   await expect(page.getByTestId('cast-appearance-description')).toContainText(copied, {
     timeout: 30_000,
   });
@@ -3348,6 +3354,7 @@ test('Appearance locks who the Cast is after the first plate; Start over unlocks
   await gotoStable(page, '/characters/e2e-locked');
   await dismissBlockingOverlays(page);
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-appearance').click();
   await expect(page.getByTestId('cast-appearance-identity-locked')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('cast-trait-eyeColor')).toBeDisabled();
   await expect(page.getByTestId('cast-trait-ageBand')).toBeDisabled();
@@ -3440,6 +3447,7 @@ test('a Cast with a bible and a picture offers Picture this bible', async ({ pag
   await gotoStable(page, '/characters/e2e-bible-picture');
   await dismissBlockingOverlays(page);
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-bible').click();
   await expect(page.getByTestId('character-bible-picture')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('character-bible-picture-hint')).toHaveCount(0);
   // The last picture shows again on a revisit.
@@ -4345,6 +4353,7 @@ test('cast home: tabs, plate empty state, no server/client title swap', async ({
   await expect(page.getByTestId('character-film-studio')).toHaveCount(0);
 
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-bible').click();
   await expect(page.getByTestId('bible-paste')).not.toHaveAttribute('open', '');
   // The bible's field for how someone looks (docs/glossary.md: "look" is a Cast's look; it said Look).
   await expect(page.getByText('How they look', { exact: true })).toBeVisible();

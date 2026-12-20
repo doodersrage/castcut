@@ -8,6 +8,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import ImageLightbox, { type ImageLightboxState } from '@/components/ui/ImageLightbox';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import PortraitTileStrip from '@/components/ui/PortraitTileStrip';
@@ -439,16 +440,16 @@ export default function CharacterLookPlateSection({
                   Undo
                 </Button>
               ) : null}
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={uploading}
-                data-testid="cast-look-plate-clear"
-                // The last look can't go — Remove takes its plate off instead (asks first).
+              <DangerAction
+                // The last look can't go — Remove takes its plate off instead (asks via confirmAction in useCharacterHomeOrchestration).
+                confirm={null}
+                busy={uploading}
+                className="ml-auto"
+                testId="cast-look-plate-clear"
                 onClick={removeLook ?? onClear}
               >
                 {removeLook ? 'Remove look' : 'Remove plate'}
-              </Button>
+              </DangerAction>
             </div>
             <CastLookGenerateControl
               key={activePlate?.id ?? 'look'}
@@ -512,15 +513,16 @@ export default function CharacterLookPlateSection({
               Choose from Gallery
             </ButtonLink>
             {removeLook ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={uploading}
-                data-testid="cast-look-plate-clear"
+              <DangerAction
+                // Asks via confirmAction in useCharacterHomeOrchestration.removeActivePlate.
+                confirm={null}
+                busy={uploading}
+                className="ml-auto"
+                testId="cast-look-plate-clear"
                 onClick={removeLook}
               >
                 Remove look
-              </Button>
+              </DangerAction>
             ) : null}
           </div>
         </div>

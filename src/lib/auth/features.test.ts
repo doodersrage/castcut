@@ -92,6 +92,12 @@ describe('auth/features', () => {
       assert.equal(featureForPath('/m/day'), 'play');
     });
 
+    it('maps Scene runs to the Play loop', () => {
+      assert.equal(featureForPath('/api/scene-runs'), 'play');
+      assert.equal(featureForPath('/api/scene-runs/server'), 'play');
+      assert.equal(featureForPath('/api/scene-runs/bundle'), 'play');
+    });
+
     it('returns null for a path that matches nothing', () => {
       assert.equal(featureForPath('/this-path-does-not-exist'), null);
       assert.equal(featureForPath('/api/this-route-does-not-exist'), null);

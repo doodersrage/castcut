@@ -4,9 +4,7 @@ import { UI_LABELS } from '@/lib/app/ui-labels';
 import { useEffect, useState } from 'react';
 import ActionMenu, { ACTION_MENU_ITEM_CLASS } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/Button';
-import { confirmLoss } from '@/components/ui/confirm-loss';
-import { loadToastPreferenceEnabled } from '@/lib/app/toast';
-import { undoNotice } from '@/lib/app/undo-notice';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
 import {
   DAY_TEMPLATES_CHANGED_EVENT,
   deleteDayTemplate,
@@ -19,26 +17,6 @@ import {
   type DayTemplate,
 } from '@/lib/day/day-templates';
 import type { DaySlot } from '@/lib/day/planner';
-
-/**
- * × on a template (the owner's delete rule): gone at once with an Undo notice naming it; with
- * notices off (or when the notice can't show) it asks first instead.
- */
-async function deleteWithUndo(template: DayTemplate, index: number): Promise<void> {
-  const question = deleteDayTemplateQuestion(template.name);
-  if (!loadToastPreferenceEnabled()) {
-    if (await confirmLoss(question)) deleteDayTemplate(template.id);
-    return;
-  }
-  deleteDayTemplate(template.id);
-  const shown = undoNotice({
-    text: deletedDayTemplateNotice(template.name),
-    undo: () => restoreDayTemplate(template, index),
-  });
-  if (shown) return;
-  restoreDayTemplate(template, index);
-  if (await confirmLoss(question)) deleteDayTemplate(template.id);
-}
 
 /**
  * Day → Templates (Part 18 R7): keep this day's plan — places, beats, lines, camera, light, story
@@ -97,7 +75,15 @@ export default function DayTemplatesMenu({
               variant="icon"
               aria-label={`Delete the template ${template.name}`}
               data-testid="day-template-delete"
-              onClick={() => void deleteWithUndo(template, templates.indexOf(template))}
+              onClick={() => {
+                const index = templates.indexOf(template);
+                void loseWithUndo({
+                  act: () => deleteDayTemplate(template.id),
+                  undo: () => restoreDayTemplate(template, index),
+                  text: deletedDayTemplateNotice(template.name),
+                  ask: deleteDayTemplateQuestion(template.name),
+                });
+              }}
             >
               ×
             </Button>

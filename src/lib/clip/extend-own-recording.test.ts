@@ -49,6 +49,8 @@ describe('Make longer in a voice from the player’s own recording (#443)', () =
     LLM_API_BASE_URL: 'http://127.0.0.1:1/v1',
     CASTCUT_TEST_SEED: '443',
     COMFYUI_API_URL: '',
+    // An empty shipped copy: the picture check can't run and holds (no model download, #175).
+    CASTCUT_NUDITY_BUNDLED_MODEL_DIR: mkdtempSync(path.join(tmpdir(), 'castcut-no-model-')),
   };
   const saved = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   let server: Server;

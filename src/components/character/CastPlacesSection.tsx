@@ -2,6 +2,9 @@
 
 import PictureArrivalNote from '@/components/media/PictureArrivalNote';
 import { useState } from 'react';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss } from '@/lib/character/cast-loss';
 import { ChipButton, TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
@@ -85,7 +88,21 @@ export default function CastPlacesSection({
     const key = placePhotoKey(kind, room);
     setPhotoError(null);
     if (!file) {
-      change(kind, false, () => saveCastPlacePhoto(character.id, kind, room, null));
+      const previous = character.placePhotos?.[key];
+      if (!previous) return;
+      const castId = character.id;
+      void loseWithUndo({
+        act: () => change(kind, false, () => saveCastPlacePhoto(castId, kind, room, null)),
+        undo: () => saveCastPlacePhoto(castId, kind, room, previous),
+        ...castUndoLoss({
+          text: `Removed ${room} photo`,
+          what: 'Remove',
+          lost: `the ${room} photo link`,
+          kept: 'The file stays in ComfyUI input.',
+          confirmLabel: 'Remove',
+          testId: 'cast-place-photo-remove-question',
+        }),
+      });
       return;
     }
     // Refused before the upload, not after it (the photo would be left unused).
@@ -215,13 +232,13 @@ export default function CastPlacesSection({
                       <PictureArrivalNote
                         url={`/api/comfyui/view?${new URLSearchParams({ filename: photo, type: 'input' }).toString()}`}
                       />
-                      <button
-                        type="button"
-                        className="ui-chip"
+                      <DangerAction
+                        // Acts with Undo via loseWithUndo in setPhoto.
+                        confirm={null}
                         onClick={() => void setPhoto(kind, room, null)}
                       >
                         Remove
-                      </button>
+                      </DangerAction>
                     </>
                   ) : (
                     <input

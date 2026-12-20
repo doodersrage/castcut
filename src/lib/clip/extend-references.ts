@@ -327,17 +327,35 @@ export function extendClipGalleryChecks(
   };
 }
 
+/** Notice/note line for parts that still had a hard cut on every try (#532); empty when none. */
+export function extendPartsHardCutNote(parts: readonly number[] | undefined): string {
+  const unique = [...new Set((parts ?? []).filter(n => Number.isInteger(n) && n > 0))].sort(
+    (a, b) => a - b
+  );
+  if (!unique.length) return '';
+  return unique.length === 1
+    ? `Part ${unique[0]} still has a hard cut.`
+    : `Parts ${unique.join(', ')} still have a hard cut.`;
+}
+
 /**
  * The longer clip's Gallery notes (its entry's queueNotes, What it did): the engine its parts fell
- * back to when the first clip's graph was missing (#389), and the kept voice its talking parts
- * don't speak in, for want of H3's reference model (#418). Undefined when there is none.
+ * back to when the first clip's graph was missing (#389), the kept voice its talking parts
+ * don't speak in, for want of H3's reference model (#418), and any part that cut on every try (#532).
+ * Undefined when there is none.
  */
 export function extendGalleryQueueNotes(job: {
   engineFallback?: string;
   voiceFallback?: string;
   faceDropped?: string;
+  partsHardCut?: readonly number[];
 }): string[] | undefined {
-  const lines = [job.engineFallback, job.voiceFallback, job.faceDropped]
+  const lines = [
+    job.engineFallback,
+    job.voiceFallback,
+    job.faceDropped,
+    extendPartsHardCutNote(job.partsHardCut),
+  ]
     .map(line => line?.trim() ?? '')
     .filter(Boolean);
   return lines.length ? lines : undefined;

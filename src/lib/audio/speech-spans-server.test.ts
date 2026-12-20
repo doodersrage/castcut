@@ -40,7 +40,44 @@ function clip(name: string, sound: 'none' | 'silent'): Buffer {
   return readFileSync(file);
 }
 
+function twoBurstClip(name: string): Buffer {
+  const file = path.join(root, `${name}.mp4`);
+  // Two 0.35 s tone bursts separated by 0.6 s of silence so speechPauses finds > 1 pause.
+  execFileSync('ffmpeg', [
+    '-hide_banner',
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=0x808080:size=160x90:rate=24:d=2',
+    '-f',
+    'lavfi',
+    '-i',
+    "aevalsrc='0.5*sin(2*PI*440*t)*(between(t,0.1,0.45)+between(t,1.1,1.45))':s=48000:d=2",
+    '-t',
+    '2',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    file,
+  ]);
+  return readFileSync(file);
+}
+
 const files = new Map<string, { buffer: Buffer; contentType?: string }>();
+mock.module('../comfyui/comfy-utility-graph-server', {
+  namedExports: {
+    COMFY_TRANSCRIBE_NODE: 'CastcutTranscribe',
+    comfyBaseUrl: () => 'http://127.0.0.1:8188',
+    resolveComfyNode: async () => null,
+    transcribeInComfy: async () => null,
+  },
+});
 mock.module('../video/shot-fetch', {
   namedExports: {
     fetchFilmShotBytes: async ({ url }: { url: string }) => {
@@ -72,5 +109,16 @@ describe('speech spans: "no speech" only for a clip that was read', { skip: !has
     assert.deepEqual(spans, { 'no-track': null, quiet: null, picture: null });
     assert.ok(!('gone' in spans), 'a clip that could not be fetched has no answer');
     assert.ok(!('broken' in spans), 'a clip ffmpeg could not read has no answer');
+  });
+
+  it('a talking clip with multiple pauses is left out when transcription cannot run (#508)', async () => {
+    files.set('/two-burst.mp4', { buffer: twoBurstClip('two-burst'), contentType: 'video/mp4' });
+    const { speechSpans } = await import('./speech-spans-server');
+    const spans = await speechSpans(
+      [{ key: 'two-burst', url: '/two-burst.mp4', spoken: 'hello there' }],
+      {},
+      { ffmpeg: 'ffmpeg' }
+    );
+    assert.ok(!('two-burst' in spans), 'unheard multi-pause clip must not be stored as final');
   });
 });

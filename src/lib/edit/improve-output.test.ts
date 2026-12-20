@@ -168,6 +168,21 @@ describe("improve-output", () => {
       });
     }
 
+    it("startRoleplayFromGalleryEntry opens nothing for a still waiting for its check, withheld, or made from one", () => {
+      for (const state of ["pending", "withheld"] as const) {
+        const held = fakeEntry({ adultCheck: { state, at: 1 } } as Partial<ComfyGalleryEntry>);
+        const before = currentWindow().location.href;
+        assert.equal(improveOutput.startRoleplayFromGalleryEntry(held, [held]), false, state);
+        assert.equal(currentWindow().location.href, before, state);
+        const parent = fakeEntry({ id: "g0", adultCheck: { state, at: 1 } } as Partial<ComfyGalleryEntry>);
+        const child = fakeEntry({ parentGalleryEntryId: "g0" } as Partial<ComfyGalleryEntry>);
+        assert.equal(improveOutput.startRoleplayFromGalleryEntry(child, [parent, child]), false, `${state} parent`);
+        assert.equal(currentWindow().location.href, before, `${state} parent`);
+      }
+      assert.equal(improveOutput.startRoleplayFromGalleryEntry(fakeEntry(), [fakeEntry()]), true);
+      assert.equal(currentWindow().location.href, "/story?from=gallery");
+    });
+
     it("startReeditInpaintFromGalleryEntry builds a reedit handoff and forces flux-inpaint", () => {
       improveOutput.startReeditInpaintFromGalleryEntry(fakeEntry({ model: "qwen-image-2512" }));
       assert.equal(currentWindow().location.href, "/inpaint?from=gallery");
