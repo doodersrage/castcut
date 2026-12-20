@@ -1,5 +1,6 @@
 'use client';
 
+import { CardAction } from '@/components/ui/clickables';
 import type { PoseGuidePreview } from '@/lib/pose/guide-status';
 import { Button } from '@/components/ui/Button';
 import FittingKeeperStandInNote from '@/components/fitting/FittingKeeperStandInNote';
@@ -107,14 +108,11 @@ export default function DayStatusStrip({
               Dressed plate — clothed stills start from it while the outfit and shoes stay the same.
             </p>
             {onRedoDressPlate ? (
-              <button
-                type="button"
-                className="ui-text-link type-caption max-md:inline-flex max-md:min-h-8 max-md:items-center"
-                data-testid="day-dress-plate-redo"
+              <CardAction
+                label="Dress the plate again"
+                testId="day-dress-plate-redo"
                 onClick={onRedoDressPlate}
-              >
-                Dress the plate again
-              </button>
+              />
             ) : null}
           </div>
         </div>

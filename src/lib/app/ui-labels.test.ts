@@ -39,6 +39,10 @@ describe('a note’s directions are the menus’ own labels', () => {
     const links = APP_NAV_GROUPS.flatMap(group => group.links);
     assert.equal(links.find(link => link.href === '/day')?.label, UI_LABELS.shortPage);
     assert.equal(links.find(link => link.href === '/scene')?.label, UI_LABELS.shotPage);
+    assert.equal(links.find(link => link.href === '/play')?.label, UI_LABELS.filmPage);
+    assert.equal(links.find(link => link.href === '/fitting')?.label, UI_LABELS.outfitPage);
+    assert.equal(links.find(link => link.href === '/story')?.label, UI_LABELS.storyPage);
+    assert.equal(links.find(link => link.href === '/characters')?.label, UI_LABELS.castPage);
     // The install path: the nav's Settings, its ComfyUI tab, the Models section, Get models.
     assert.ok(notes.fiboNoTurbo.includes(`go to ${getModelsPath()} and choose`));
     assert.ok(notes.extendRestore.includes(`install SeedVR2 from ${getModelsPath()}, then`));
@@ -60,5 +64,19 @@ describe('a note’s directions are the menus’ own labels', () => {
     assert.equal(getModelsPath(), 'Settings → ComfyUI → Models → Get models');
     assert.equal(bestEngineSwitchPath(), 'Quality → Advanced → Checks');
     assert.equal(bestEngineSwitchPages(), 'Short or Shot page');
+  });
+});
+
+describe("Short's Clothing sheet with no kit picked", () => {
+  it('says moment, for one moment or for each (docs/glossary.md; it said slot)', async () => {
+    const { shortEmptyKitLabel } = await import('./ui-labels');
+    assert.equal(
+      shortEmptyKitLabel('slot'),
+      'No kit picked — the planner chooses one for this moment.'
+    );
+    assert.equal(
+      shortEmptyKitLabel('day'),
+      'No kit picked — the planner chooses one for each moment.'
+    );
   });
 });

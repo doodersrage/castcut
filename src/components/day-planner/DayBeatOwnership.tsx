@@ -1,7 +1,7 @@
 'use client';
 
 import { dayBeatIsTyped, restoreDayBeatPatch, type DaySlot } from '@/lib/day/planner';
-import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 
 /**
  * Beside a slot's Beat field: "Your words" when the beat is the player's (it reaches the prompt as
@@ -23,19 +23,17 @@ export function DayBeatOwnership({
       >
         Your words
       </span>
-      <Button
-        variant="quiet"
-        type="button"
-        className="text-2xs underline"
-        data-testid="day-beat-restore"
-        onClick={event => {
-          // Inside the field's <label>: keep the click from focusing the text area.
-          event.preventDefault();
-          updateSlot(slot.id, restoreDayBeatPatch(slot));
-        }}
-      >
-        {slot.sceneHintsDay ? "Use the short's scene" : 'Clear'}
-      </Button>
+      {/* Inside the field's <label>: keep the click from focusing the text area. */}
+      <span className="contents" onClickCapture={event => event.preventDefault()}>
+        <DangerAction
+          // The plan's ↶ Undo puts the typed beat back.
+          confirm={null}
+          testId="day-beat-restore"
+          onClick={() => updateSlot(slot.id, restoreDayBeatPatch(slot))}
+        >
+          {slot.sceneHintsDay ? "Use the short's scene" : 'Clear'}
+        </DangerAction>
+      </span>
     </span>
   );
 }

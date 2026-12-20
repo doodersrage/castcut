@@ -348,3 +348,21 @@ rule) and listed to check; never a redo until a reviewed set holds it to the 70%
 For the whole check, with its posture and gesture questions, the fair figure is the 2026-11-30 held-out test (`castcut-pose-gold2/final-report.txt`), on 377 stills: 17 of 61 flags right, and 44 of 293 right stills flagged.
 
 **Re-run:** copy `gold.jsonl` and `targets.json` from `castcut-pose-gold` to a scratch folder (the bench writes `baseline.json` there). Run `node --import tsx scripts/pose-bench/judge-baseline.mts <that folder>`, then `node --import tsx scripts/pose-gold-to-set.mts <that folder> <date> <commit>` and `npx prettier --write docs/consistency/pose-*.json`. `src/lib/checks/reviewed-sets.test.ts` pins the numbers, and the test film's report shows them under "How far to trust each check".
+
+## Building a new reviewed set (#111, 2026-12-16)
+
+No new set yet; this is how the next one is built. `scripts/review-set.mts` (its header has the commands):
+
+- **The run.** An isolated server with `CASTCUT_REVIEW_LOG` set writes one line per take it files or
+  withholds (`src/lib/checks/review-log-server.ts`). `COMFYUI_QUEUE_EXPORT_DIR` keeps each graph sent,
+  for the seed. Both are off by default, and nothing new is stored on takes.
+- **The set.** `build` writes `<set>-set.json`: every check's state on every take. A check that could
+  not look is `could-not-check` and is never read as a pass. A pass that leaves nothing on the take
+  (realism, anatomy) is `no-record`. Each take also has the outfit check's description (garments and
+  colours, a pass included), the engine and the seed. A rejected take no check flagged where a check
+  could not look is counted apart (`rejectedCouldNotCheck`), not as findless.
+- **The sheet.** `build` also writes a blind sheet, a local page with no findings until the take's
+  verdict is locked. A reviewer taps Good or Reject, then the reasons (pose, outfit, colour, place,
+  body, hands, other), then marks each finding right or wrong. Done gives one line. `labels` turns that
+  line into `<set>-labels.json`, and `agree` gives the two reviewers' kappa. A colour reject counts
+  against the outfit check (`colour.missedByOutfit`). Hands has no check.

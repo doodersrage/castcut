@@ -20,6 +20,7 @@ import {
   type DaySlot,
 } from './planner';
 import { dayMoodFlavor } from './mood-flavor';
+import { DAY_THEMES } from './themes';
 import { normalizeDayWeather } from './weather';
 import { normalizeSpokenLine } from '../video/ltx25-renderer';
 import {
@@ -300,8 +301,78 @@ export function staleParts(
   now?: TakeMadeFrom,
   scenes?: readonly MasterLookupScene[]
 ): StalePart[] {
-  const groups: StalePart[] = staleGroups(take, scene, now) ?? [];
+  const groups: StalePart[] = (staleGroups(take, scene, now) ?? []).flatMap(group =>
+    group === 'mood'
+      ? moodPartsChanged(take, scene)
+      : group === 'people'
+        ? peoplePartChanged(take, scene, scenes)
+        : [group]
+  );
   return masterTakeStale(take, scenes) ? [...groups, 'master'] : groups;
+}
+
+const MOOD_FLAVORS = [
+  'everyday',
+  'suggestive',
+  'sport',
+  'vacation',
+  'intimate',
+  'raunchy',
+  ...Object.keys(DAY_THEMES),
+];
+const MIXES = ['solo', 'mixed', 'duo'] as const;
+
+const moodHash = (mood: string, mix: string) => hashOf({ mood, mix });
+
+/**
+ * Which part of a stale `mood` group changed (mood plan step 3b wording): `mood` when the take's
+ * record matches the shot with only its Mood (and Playful) changed, `mix` when only its Mix did,
+ * both when neither alone explains it. Never "the mood" for a change of the mix alone.
+ */
+function moodPartsChanged(
+  take: Pick<SceneTake, 'madeFrom'> | null | undefined,
+  scene: StaleScene
+): StalePart[] {
+  const was = normalizeTakeMadeFrom(take?.madeFrom)?.mood;
+  const flavor =
+    dayMoodFlavor({
+      dayMood: typeof scene.dayMood === 'string' ? scene.dayMood : undefined,
+      intimatePlayful: scene.intimatePlayful === true,
+    })
+      ?.trim()
+      .toLowerCase() || 'everyday';
+  const mix = normalizeDayIntimateMix(scene.intimateMix);
+  if (MIXES.some(other => other !== mix && moodHash(flavor, other) === was)) return ['mix'];
+  if (MOOD_FLAVORS.some(other => other !== flavor && moodHash(other, mix) === was)) return ['mood'];
+  return ['mood', 'mix'];
+}
+
+/**
+ * Which part of a stale `people` group changed: `partner` when the take's record matches the shot
+ * with only another partner (none, or one of the Cast's Scenes' partners), else `people` ("who is
+ * in it": the companions or a third or fourth Cast).
+ */
+function peoplePartChanged(
+  take: Pick<SceneTake, 'madeFrom'> | null | undefined,
+  scene: StaleScene,
+  scenes?: readonly MasterLookupScene[]
+): StalePart[] {
+  const was = normalizeTakeMadeFrom(take?.madeFrom)?.people;
+  const slot = normalSlot(scene.slot);
+  const people = (partner: string | undefined) =>
+    hashOf({
+      partner,
+      companions: scene.allowCompanions === true,
+      third: slot.thirdCastId,
+      fourth: slot.fourthCastId,
+    });
+  const candidates = new Set<string | undefined>([undefined, '']);
+  for (const other of scenes ?? []) {
+    const id = (other as Partial<Pick<SavedScene, 'partnerCharacterId'>>).partnerCharacterId;
+    if (id) candidates.add(id);
+  }
+  candidates.delete(scene.partnerCharacterId);
+  return [...candidates].some(partner => people(partner) === was) ? ['partner'] : ['people'];
 }
 
 /** The fields of a shot {@link clipLineStale} reads: the words, and who cleared them. */
@@ -347,6 +418,8 @@ const GROUP_NAME: Record<StalePart, string> = {
   kit: 'the outfit',
   clothes: 'the outfit',
   mood: 'the mood',
+  mix: 'the mix',
+  partner: 'the partner',
   weather: 'the weather',
   light: 'the light',
   side: 'the screen side',
@@ -547,4 +620,29 @@ export function keptStaleOfYours(
   if (!keptAsYours(scene)) return null;
   const staleness = keptTakeStaleness(scene, scenes);
   return staleness.still.length || staleness.clip ? staleness : null;
+}
+
+/**
+ * The groups a Short's change moves on its Shots (mood plan step 3b): its Mood, Mix, Weather and
+ * Partner are recorded as `mood`, `people` and `weather`.
+ */
+const MOOD_FOLLOW_GROUPS: readonly StalePart[] = ['mood', 'mix', 'people', 'partner', 'weather'];
+
+/**
+ * A kept take that stays kept though it is stale: yours ({@link keptStaleOfYours}), or one a run
+ * kept whose still was made before only its mood, people or weather changed (mood plan step 3b,
+ * reviewer decision 2026-12-14: "kept takes stay kept, run-kept ones included; the next run adds a
+ * take beside the kept one and says so"). A run-kept take stale in anything else goes as before
+ * (the run's new take may replace it). Else null.
+ */
+export function keptStaleStays(
+  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId' | 'keptBy'>,
+  scenes?: readonly MasterLookupScene[]
+): TakeStaleness | null {
+  const yours = keptStaleOfYours(scene, scenes);
+  if (yours) return yours;
+  if (!scene.keptTakeId) return null;
+  const staleness = keptTakeStaleness(scene, scenes);
+  if (staleness.clip || !staleness.still.length) return null;
+  return staleness.still.every(part => MOOD_FOLLOW_GROUPS.includes(part)) ? staleness : null;
 }

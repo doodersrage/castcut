@@ -23,6 +23,8 @@ const RAW_WRITERS: Record<string, readonly string[]> = {
   ],
   'src/hooks/usePlateCheck.ts': ['plate-check-v1'],
   'src/lib/checks/reference-check-client.ts': ['castcut-reference-checks-v1'],
+  // A standalone page opened from disk (#111): its script is in a template string.
+  'src/lib/checks/review-sheet.ts': ['castcut-review-sheet:'],
   'src/lib/app/server-notices-client.ts': [
     'castcut-server-notice-seq-v1',
     'castcut-server-notice-said-v1',
@@ -37,6 +39,7 @@ const RAW_WRITERS: Record<string, readonly string[]> = {
   'src/lib/gallery/stack-view.ts': ['gallery-stacks-v1'],
   'src/lib/pose/library.ts': ['castcut.poseLibrary.v1'],
   'src/lib/pose/outcome-stats.ts': ['castcut.poseOutcomes.device'],
+  'src/lib/storage/held-edits.ts': ['castcut-held-edit-keys-v1'],
   'src/lib/storage/reset-pull-first.ts': ['castcut-local-reset-pull-first-v1'],
   'src/lib/storage/sync-status.ts': ['comfy-prompt-sync-status-v1'],
   'src/lib/wardrobe/kit-picker.ts': ['wardrobe-kit-recent-ids'],

@@ -159,6 +159,76 @@ export function readGalleryEntryById(owner: string, id: string): ComfyGalleryEnt
   }
 }
 
+/**
+ * The entry a kept copy is of, for its check before it leaves: the owner's row, else the shared
+ * one. Null: no row of that id. 'unreadable': a row that won't decode, or a held one (a text-free
+ * stub) — what it is can't be told from it.
+ */
+export function readGalleryEntryForCheck(
+  owner: string,
+  id: string
+): ComfyGalleryEntry | 'unreadable' | null {
+  for (const of of owner ? [owner, ''] : ['']) {
+    const row = getStudioDb()
+      .prepare('SELECT 1 FROM gallery_entries WHERE owner = ? AND id = ?')
+      .get(of, id);
+    if (row) return readGalleryEntryById(of, id) ?? 'unreadable';
+  }
+  return null;
+}
+
+/** The ids of every entry an owner's kept copies can be of: their rows, and the shared ones. */
+export function galleryEntryIdsFor(owner: string): Set<string> {
+  const rows = getStudioDb()
+    .prepare(`SELECT id FROM gallery_entries WHERE owner IN (?, '')`)
+    .all(owner) as Array<{ id: string }>;
+  return new Set(rows.map(row => row.id));
+}
+
+/** A still's words from the Gallery, or why there are none (readGalleryPromptByPromptId). */
+export type GalleryPromptRead =
+  | { prompt: string }
+  /** No entry for it here (not pushed from the page yet), or one without words. */
+  | { why: 'missing' }
+  /** An entry for it is held or withheld by the adult check: a text-free stub. */
+  | { why: 'held' }
+  /** A row for it can't be read (its JSON doesn't decode, or has no id): none is read past it. */
+  | { why: 'unreadable' };
+
+/**
+ * The words a ComfyUI job's still was queued with, as the page's Gallery finds them
+ * (`loadComfyGallery().find(entry => entry.promptId === id)` over the owner's rows merged with
+ * the shared ones: namespace-storage.ts mergeOwnedAndGlobalGallery): the rows of this owner and
+ * the shared owner ('') with that prompt id, by id with the owner's row winning, newest first.
+ * Fails closed: when any of those rows is held or withheld, or can't be read, none is read.
+ * Read-only.
+ */
+export function readGalleryPromptByPromptId(owner: string, promptId: string): GalleryPromptRead {
+  const rows = getStudioDb()
+    .prepare(`SELECT owner, id, json FROM gallery_entries WHERE prompt_id = ? AND owner IN (?, '')`)
+    .all(promptId, owner) as Array<{ owner?: string; id?: string; json?: string }>;
+  const byId = new Map<string, ComfyGalleryEntry>();
+  // The shared rows first, so the owner's row of the same id replaces them.
+  for (const row of [...rows].sort((a, b) => (a.owner ? 1 : 0) - (b.owner ? 1 : 0))) {
+    // A row that can't be read might be the held one: never read past it.
+    if (typeof row.json !== 'string') return { why: 'unreadable' };
+    let parsed: ComfyGalleryEntry | null;
+    try {
+      parsed = decodeJson<ComfyGalleryEntry>(row.json);
+    } catch {
+      return { why: 'unreadable' };
+    }
+    if (!parsed?.id) return { why: 'unreadable' };
+    if (isGalleryEntryHidden(parsed)) return { why: 'held' };
+    byId.set(parsed.id, parsed);
+  }
+  const newest = [...byId.values()].sort(
+    (a, b) => (b.completedAt ?? b.queuedAt ?? 0) - (a.completedAt ?? a.queuedAt ?? 0)
+  )[0];
+  const prompt = newest?.prompt?.trim();
+  return prompt ? { prompt: newest!.prompt } : { why: 'missing' };
+}
+
 export function isGalleryEntryIdHidden(owner: string, id: string): boolean {
   const rows = getStudioDb()
     .prepare(`SELECT json FROM gallery_entries WHERE id = ? AND owner IN (?, '')`)

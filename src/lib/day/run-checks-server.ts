@@ -22,6 +22,7 @@ import { DUO_STILL_MIN_FACE_MATCH, STILL_MIN_FACE_MATCH } from '@/lib/face/match
 import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { measureLeadFaceInComfy } from '@/lib/face/finish-server';
 import { measureFaceMatchInComfy } from '@/lib/face/match-server';
+import type { ReviewCheckNote } from '@/lib/checks/review-set';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
 import { checkNotRun, uncheckedEntry, type CheckNotRun } from '@/lib/gallery/play-checks';
 import { llmFailureReason, type LlmFallbackReason } from '@/lib/llm/fallback-tally';
@@ -105,8 +106,15 @@ export async function checkServerTake(input: {
   readMarks?: typeof readMarksInStill;
   faceMatch?: typeof measureFaceMatchInComfy;
   leadFaceMatch?: typeof measureLeadFaceInComfy;
+  /**
+   * The review-set harness (CASTCUT_REVIEW_LOG, review-log-server.ts): told what the checks saw
+   * that the take doesn't keep. Set, an Auto-review day's outfit is also described by the outfit
+   * check for the record only — its verdict never reaches the take. Unset: nothing extra is asked.
+   */
+  record?: (note: ReviewCheckNote) => void;
 }): Promise<GalleryPlayChecks | undefined> {
   const { report, shared } = input;
+  const record = input.record;
   if (report.slot.placeOnly) return undefined;
   // The same room as the scene's reference (still/room.ts; advisory) — two shots of one scene in
   // two kitchens went unseen. Asked whoever is in frame.
@@ -130,19 +138,39 @@ export async function checkServerTake(input: {
   const { solo, outfit, wearer, mood } = serverChecksPlan(report, autoReview);
   const checks: GalleryPlayChecks = { at: Date.now() };
   await roomCheck(checks);
-  if (!solo && !wearer && !report.slot.poseLead)
-    return Object.keys(checks).length > 1 ? checks : undefined;
   const llm = runCheckLlmOptions(shared);
   let image: string | null = null;
   const still = async () => (image ??= await dataUrlOf(input.io, input.imageUrl));
-
-  if (outfit && wearer) {
+  // What she wears, in the outfit check's words (each garment and its colour): the take keeps it
+  // only on a miss, so the harness is told on every take (#111).
+  const askOutfit = async (
+    planned: string,
+    asWearer: NonNullable<typeof wearer>,
+    source: 'after-check' | 'record-only'
+  ) => {
     const verdict = await (input.outfitCheck ?? checkOutfitInStill)({
       imageDataUrl: await still(),
-      outfit,
-      wearer,
+      outfit: planned,
+      wearer: asWearer,
       llm,
     }).catch(() => null);
+    record?.({
+      outfit: verdict
+        ? { planned, state: verdict.match ? 'pass' : 'miss', seen: verdict.seen, source }
+        : { planned, state: 'could-not-check', source },
+    });
+    return verdict;
+  };
+  if (record && autoReview) {
+    // Auto-review judges the outfit and keeps no description on a pass: described for the record.
+    const asked = serverChecksPlan(report, false);
+    if (asked.outfit && asked.wearer) await askOutfit(asked.outfit, asked.wearer, 'record-only');
+  }
+  if (!solo && !wearer && !report.slot.poseLead)
+    return Object.keys(checks).length > 1 ? checks : undefined;
+
+  if (outfit && wearer) {
+    const verdict = await askOutfit(outfit, wearer, 'after-check');
     if (verdict) {
       checks.outfitMiss = verdict.match ? '' : verdict.seen;
       checks.outfitChecked = true;
@@ -168,6 +196,7 @@ export async function checkServerTake(input: {
           comfyUrl: input.comfyUrl,
         }).catch(() => null);
       const measured = await measure(side);
+      if (!measured) record?.({ face: 'could-not-check' });
       if (measured) {
         checks.face = measured.similarity;
         checks.faceMiss = measured.similarity < DUO_STILL_MIN_FACE_MATCH;
@@ -198,6 +227,8 @@ export async function checkServerTake(input: {
     if (measured?.available) {
       checks.face = measured.similarity;
       checks.faceMiss = measured.similarity < STILL_MIN_FACE_MATCH;
+    } else {
+      record?.({ face: 'could-not-check' });
     }
   }
 
@@ -217,9 +248,11 @@ export async function checkServerTake(input: {
     if (checkNotRun(reading)) {
       // Couldn't read her: unchecked, with why — never "her marks look right".
       unchecked(checks, uncheckedEntry('marks', reading.unchecked, reading.detail));
+      record?.({ marks: 'could-not-check' });
     } else {
       const issues = marksCheckVerdict(reading, expected, marks).issues;
       if (issues.length) checks.marksMissing = marksCheckNote(issues);
+      record?.({ marks: issues.length ? 'miss' : 'pass' });
     }
   }
   return found();

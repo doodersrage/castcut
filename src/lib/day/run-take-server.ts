@@ -20,6 +20,11 @@ import type { ComfyPromptStatus } from '@/lib/comfyui/status';
 import { normalizeIsolateSubject } from '@/lib/edit/isolate-subject';
 import { serverFacePlateOps } from '@/lib/day/face-plate-ops-server';
 import { checkReferenceOnServer } from '@/lib/checks/reference-check-server';
+import {
+  stillReferenceNote,
+  type StillReferenceCheck,
+  type StillReferencesInput,
+} from '@/lib/checks/reference-note';
 import { renderEmptyPlace } from '@/lib/location/picture-client';
 import { serverEmptyPlaceSteps } from '@/lib/location/picture-server';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
@@ -100,6 +105,8 @@ export function runTakeState(page: RunBundlePage): RunTakeState {
 
 export type ServerTakeDeps = {
   comfyUrl: string;
+  /** A run's voice clip cut and words step (tests); the Cast → Voice ones otherwise (B11). */
+  voiceClip?: import('./run-voice-clip-server').RunVoiceClipSteps;
   /** Where the app's own picture paths are fetched from (the server's own origin). */
   appOrigin?: string;
   /** Whose kept pictures (/api/gallery/media/…) a run reads: its user; null with sign-in off. */
@@ -120,7 +127,29 @@ export type ServerTakeDeps = {
   steps?: Partial<DayTakeSteps>;
   /** Each send the take makes, as runDayTake hands it over (tests compare it with the page's). */
   onSend?: (prompt: string, options: SendComfyUiOptions | undefined) => void;
+  /** One reference picture's check for the card's note (default: checkReferenceOnServer). */
+  referenceCheck?: StillReferenceCheck;
+  /**
+   * Tests only: the pictures the note's checks are asked of, as the take hands them over. A
+   * stand-in take never has a face crop or a clothing image to check (its 1×1 plate has no
+   * face to crop, and its dress plate takes the garment).
+   */
+  referenceInput?: (input: StillReferencesInput) => StillReferencesInput;
 };
+
+/**
+ * The take's `checkStillReferences` step on a server run (settings-parity C3): the page's note
+ * (reference-note.ts) from the server's own check of each picture.
+ */
+export function serverStillReferences(
+  deps: Pick<ServerTakeDeps, 'referenceCheck' | 'referenceInput'>
+): DayTakeSteps['checkStillReferences'] {
+  return input =>
+    stillReferenceNote(
+      deps.referenceInput ? deps.referenceInput(input) : input,
+      deps.referenceCheck ?? checkReferenceOnServer
+    );
+}
 
 export type ServerTakeResult = {
   /** Why the take was not queued (the page's error line), or null. */
@@ -442,6 +471,7 @@ export async function runServerTake(
           ?.fromScript,
         character,
         leadNoun,
+        locations: page.locations,
         render: (place, filename) =>
           renderEmptyPlace(
             place,
@@ -486,7 +516,9 @@ export async function runServerTake(
         ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
         ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
         ...(deps.queue ? { queue: deps.queue } : {}),
-      }).queue!(placeShotJob(slot, { character, leadNoun })).catch(() => null);
+      }).queue!(placeShotJob(slot, { character, leadNoun, locations: page.locations })).catch(
+        () => null
+      );
       const id = queued?.ok && queued.promptId ? queued.promptId.trim() : '';
       const nextStills = upsertDaySlotStill(stillsRef.current, placeShotStill(slot, id));
       stillsRef.current = nextStills;
@@ -511,6 +543,8 @@ export async function runServerTake(
       getCharacter: ((id: string) => getCharacter(id)) as DayTakeSteps['getCharacter'],
       locations: () => page.locations,
       poseLibrary: () => page.poseLibrary,
+      // The partner's Outfit Keep, from the bundle's keepers (settings-parity audit B10).
+      plateGallery: () => page.gallery,
       upload: (file, model) => io.upload(file, model),
       imageSize: async url => {
         if (!url?.trim()) return null;
@@ -522,14 +556,18 @@ export async function runServerTake(
           return null;
         }
       },
-      checkStillReferences: async () => undefined,
+      // The card's reference note from the server's own check, as the page builds it from its
+      // route (settings-parity C3).
+      checkStillReferences: serverStillReferences(deps),
       // The Castcut node pack, read from the run's own ComfyUI (settings-parity B4): Best of two
       // in one job when the pack is in. Asked only when a pose miss may act (POSE_MISS_MAY_ACT),
       // as on the page; read-only, to the configured address alone.
       nodeTypes: () => serverTakeNodeTypes(deps.comfyUrl),
       metrics: {
         weakLayouts,
-        cueLayouts: (() => new Set<string>()) as DayTakeSteps['metrics']['cueLayouts'],
+        // The pose cue the page's play record asks for (settings-parity C1), as sent at Start.
+        cueLayouts: (() =>
+          new Set(bundle.metrics.cueLayouts ?? [])) as DayTakeSteps['metrics']['cueLayouts'],
       },
       notify: {
         toast: (() => null) as unknown as DayTakeSteps['notify']['toast'],

@@ -19,6 +19,7 @@
   "src/app/api/director/video-pose/route.ts",
   "src/app/api/dub-lines/route.ts",
   "src/app/api/film/check/route.ts",
+  "src/app/api/film/clip-sound/route.ts",
   "src/app/api/film/export/route.ts",
   "src/app/api/film/line-delivery/route.ts",
   "src/app/api/film/loudness/route.ts",

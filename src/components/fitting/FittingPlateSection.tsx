@@ -137,7 +137,7 @@ export default function FittingPlateSection({
           <PlateStanceNudge characterId={characterId} />
           <div className="flex flex-wrap items-center gap-2">
             <UploadButton
-              ariaLabel="Upload Cast plate photo"
+              ariaLabel="Upload plate photo"
               label="Replace"
               variant="secondary"
               disabled={busy || referenceUploading}
@@ -172,7 +172,7 @@ export default function FittingPlateSection({
           </p>
           <div className="mt-3 flex flex-wrap justify-center gap-2">
             <UploadButton
-              ariaLabel="Upload Cast plate photo"
+              ariaLabel="Upload plate photo"
               label="Upload plate"
               variant={mainAction === 'upload-plate' ? 'primary' : 'secondary'}
               disabled={busy || referenceUploading}

@@ -1038,7 +1038,7 @@ describe('roleplay Story UX helpers', () => {
         playAsPhoto: true,
         hasPlate: false,
       }),
-      'Add a look plate on Cast (From photo) before queuing stills.'
+      'Add a plate on Cast (From photo) before queuing stills.'
     );
     assert.equal(
       roleplayQueueBlockReason({ hasCharacter: true, hasBio: true }),

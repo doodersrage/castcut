@@ -259,7 +259,7 @@ describe("comfy-editor-workflows-server names", () => {
     const name = editorWorkflowFileName({
       tool: "Day",
       id: "5892db46-1234-5678",
-      date: new Date("2026-10-03T12:00:00Z"),
+      date: new Date(2026, 9, 3, 12),
     });
     assert.equal(name, "day-2026-10-03-5892db46.json");
     assert.equal(isSafeEditorFileName(name), true);

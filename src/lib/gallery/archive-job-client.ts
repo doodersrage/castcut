@@ -29,6 +29,18 @@ export type GalleryArchiveEntryDescriptor = {
   parentGalleryEntryId?: string;
 };
 
+/** A take's listed pictures by address, in order: the same list means the same pictures. */
+export function archivePictureUrls(images: readonly ComfyOutputImage[] | undefined): string[] {
+  return (images ?? []).map(
+    image =>
+      `/view?${new URLSearchParams({
+        filename: String(image?.filename ?? ''),
+        subfolder: String(image?.subfolder ?? ''),
+        type: String(image?.type ?? ''),
+      }).toString()}`
+  );
+}
+
 export function toArchiveEntryDescriptor(entry: ComfyGalleryEntry): GalleryArchiveEntryDescriptor {
   return {
     id: entry.id,

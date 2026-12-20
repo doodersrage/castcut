@@ -142,7 +142,7 @@ export const FITTING_OUTFIT_PHASES: Array<{
   label: string;
   description: string;
 }> = [
-  { id: 'plate', label: 'Plate', description: 'Lock a Cast look plate' },
+  { id: 'plate', label: 'Plate', description: 'Lock a plate' },
   { id: 'tryon', label: 'Try-on', description: 'Queue a kit or BYO clothing' },
   { id: 'keep', label: 'Keep', description: 'Pick a winner for Short' },
   { id: 'day', label: 'Short', description: 'Continue to the short film' },
@@ -186,7 +186,7 @@ export function fittingQueueBlockReason(input: {
     return 'Pick a Cast character first.';
   }
   if (!input.hasPlate) {
-    return 'Add a look plate (upload, Gallery, or Extract look) before Queue try-on.';
+    return 'Add a plate (upload, Gallery, or Extract look) before Queue try-on.';
   }
   if (input.referenceUploading) {
     return 'Wait for the plate upload to finish.';

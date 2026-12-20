@@ -10,6 +10,7 @@ import path from 'node:path';
 import { checkDiffusersHealth } from '../server/service-health';
 import { getDiffusersBaseUrl } from './diffusers-client';
 import { resolveDiffusersEngineDir } from './diffusers-engine-install';
+import { RequestAbandonedError, throwIfAbandoned } from '../server/request-abort';
 
 export type DiffusersEnsureResult = {
   ok: boolean;
@@ -193,6 +194,12 @@ export async function ensureDiffusersRunning(options?: {
   /** From Settings; default true when omitted. */
   autoStart?: boolean;
   waitMs?: number;
+  /**
+   * The asking page's signal (#356): when it aborts, this caller stops waiting (it rejects with
+   * RequestAbandonedError). The start-up itself is shared by every caller and goes on: it is
+   * never stopped, and an engine already started is left running.
+   */
+  signal?: AbortSignal;
 }): Promise<DiffusersEnsureResult> {
   let url: string;
   try {
@@ -244,6 +251,8 @@ export async function ensureDiffusersRunning(options?: {
     };
   }
 
+  // A page already gone doesn't start the engine for nobody.
+  throwIfAbandoned(options?.signal, 'Starting the Diffusers engine');
   if (!spawnInflight) {
     spawnInflight = (async () => {
       try {
@@ -262,5 +271,25 @@ export async function ensureDiffusersRunning(options?: {
     });
   }
 
-  return spawnInflight;
+  return untilAbandoned(spawnInflight, options?.signal);
+}
+
+/** `shared`, or RequestAbandonedError as soon as `signal` aborts; `shared` itself goes on. */
+function untilAbandoned<T>(shared: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return shared;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new RequestAbandonedError('Starting the Diffusers engine'));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    shared.then(
+      value => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      error => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      }
+    );
+  });
 }

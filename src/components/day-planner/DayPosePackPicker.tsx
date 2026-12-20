@@ -1,8 +1,9 @@
 'use client';
 
+import { removePosePackQuestion } from '@/lib/day/short-loss-questions';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import PoseBodiesSvg from '@/components/pose/PoseBodiesSvg';
-import { Button } from '@/components/ui/Button';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { SelectInput, SwitchButton, TextInput } from '@/components/ui/Field';
 import { usePoseOutcomeStats } from '@/hooks/usePoseOutcomeStats';
 import { usePoseReferences } from '@/hooks/usePoseReferences';
@@ -202,16 +203,16 @@ export default function DayPosePackPicker({
           Fill empty beats
         </SwitchButton>
         {posedCount > 0 ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            data-testid="day-pose-pack-clear"
+          // The plan's ↶ Undo puts the poses back.
+          <DangerAction
+            confirm={null}
+            busy={busy}
+            testId="day-pose-pack-clear"
             title="Every moment back to Auto — the pose comes from the beat"
             onClick={clear}
           >
             Clear poses
-          </Button>
+          </DangerAction>
         ) : null}
       </div>
       {active ? (
@@ -252,51 +253,40 @@ export default function DayPosePackPicker({
                 if (event.key === 'Escape') setNaming(false);
               }}
             />
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              data-testid="day-pose-pack-save-confirm"
-              onClick={save}
-            >
+            <StepButton size="sm" busy={busy} testId="day-pose-pack-save-confirm" onClick={save}>
               Save pack
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setNaming(false)}>
+            </StepButton>
+            <StepButton size="sm" onClick={() => setNaming(false)}>
               Cancel
-            </Button>
+            </StepButton>
           </>
         ) : (
-          <Button
+          <StepButton
             size="sm"
-            variant="ghost"
-            disabled={busy || posedCount === 0}
-            data-testid="day-pose-pack-save"
-            title={
-              posedCount === 0
-                ? 'Pick a pose on a moment first'
-                : "Save this short's poses as a pack you can apply to any short"
-            }
+            busy={busy}
+            disabledReason={posedCount === 0 ? 'Pick a pose on a moment first.' : null}
+            testId="day-pose-pack-save"
+            title="Save this short's poses as a pack you can apply to any short"
             onClick={() => {
               setName(active && !active.mine ? '' : (active?.name ?? ''));
               setNaming(true);
             }}
           >
             Save as pack
-          </Button>
+          </StepButton>
         )}
         {active?.mine ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            data-testid="day-pose-pack-remove"
+          <DangerAction
+            confirm={removePosePackQuestion(active.name)}
+            busy={busy}
+            testId="day-pose-pack-remove"
             onClick={() => {
               removeMyPosePack(active.id);
               setStatus(`Removed “${active.name}” from My packs. The moments keep their poses.`);
             }}
           >
             Remove pack
-          </Button>
+          </DangerAction>
         ) : null}
       </div>
       <p

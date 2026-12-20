@@ -44,7 +44,7 @@ import {
 import type { WorkflowParamValues } from '../comfyui/config';
 import { buildGalleryImageUrlsFromQueueParams } from '../queue/requeue-images';
 import { freeComfyUiMemory } from '../comfyui/queue-control';
-import { normalizeQueueQualityProfile } from '../queue/quality-profile';
+import { freesVramAfterMax } from '../queue/free-after-max';
 import { loadSettingsCache } from '../settings/cache';
 import { getCharacter } from '../character/os';
 import { attemptGalleryHostFailover } from '../queue/oom-retry';
@@ -372,7 +372,8 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
     sessionEmbeddingTokens: input.sessionEmbeddingTokens,
     projectId: input.projectId,
     comfyUrl: input.comfyUrl,
-    engineId: input.engineId ?? getEngineAdapter().id,
+    // The engine this tool renders on (engine/play-tools.ts): a Short take polls ComfyUI.
+    engineId: input.engineId ?? getEngineAdapter(input.tool).id,
     clientId: input.clientId,
     status: 'pending',
     statusMessage: 'Queued',
@@ -909,8 +910,7 @@ function applyComfyJobStatus(
     const shouldParkComfy =
       !isCloudEngine(entry.engineId) &&
       (entry.engineId === 'diffusers' ||
-        (loadSettingsCache().shared.freeVramAfterMax === true &&
-          normalizeQueueQualityProfile(entry.queueQualityProfile) === 'max'));
+        freesVramAfterMax(loadSettingsCache().shared.freeVramAfterMax, entry.queueQualityProfile));
     if (shouldParkComfy) {
       // Best-effort — never blocks the completion path. Diffusers jobs park
       // Comfy on the default Comfy host (entry.comfyUrl is the Diffusers URL).
@@ -995,7 +995,9 @@ export async function pollComfyGalleryJob(
   options?: PollComfyGalleryJobOptions
 ): Promise<ComfyGalleryEntry | null> {
   const galleryEntry = loadComfyGallery().find(entry => entry.promptId === promptId);
-  const engine = getEngineAdapterById(galleryEntry?.engineId ?? getEngineAdapter().id);
+  const engine = getEngineAdapterById(
+    galleryEntry?.engineId ?? getEngineAdapter(galleryEntry?.tool).id
+  );
   const comfyUrl = resolveComfyUrlForJob(promptId, options?.comfyUrl);
   const maxAttempts = options?.maxAttempts ?? DEFAULT_MAX_POLL_ATTEMPTS;
   const intervalMs = options?.intervalMs ?? DEFAULT_POLL_INTERVAL_MS;

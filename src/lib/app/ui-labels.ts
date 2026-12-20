@@ -8,6 +8,8 @@ export const UI_LABELS = {
   settings: 'Settings',
   /** Settings' ComfyUI tab (settings/nav.ts). */
   settingsComfyUiTab: 'ComfyUI',
+  /** That tab's engine section, in Castcut (SettingsInferenceEnginePanel). */
+  engineSection: 'Engine for Generate & Video',
   /** That tab's Models section (SettingsModelAssetsPanel). */
   modelsSection: 'Models',
   /** The Models section's download view (ModelsManager). */
@@ -16,12 +18,38 @@ export const UI_LABELS = {
   shortPage: 'Short',
   /** The Shot page in the app nav (/scene). */
   shotPage: 'Shot',
+  /** The Film page in the app nav (/play). */
+  filmPage: 'Film',
+  /** The Outfit page in the app nav (/fitting). */
+  outfitPage: 'Outfit',
+  /** The Story page in the app nav (/story). */
+  storyPage: 'Story',
+  /** The Cast page in the app nav (/characters). */
+  castPage: 'Cast',
+  /** The Cast page's Voice section (CastVoiceSection). */
+  castVoiceSection: 'Voice',
   /** The plan bar's Quality group (DayPlanBar). */
   planQuality: 'Quality',
   /** The plan bar's Advanced drawer toggle (DayPlanBar). */
   planAdvanced: 'Advanced',
   /** The Advanced drawer's Checks row (DayAdvancedDrawer). */
   advancedChecks: 'Checks',
+  /** A card on the Short board (was "slot"; docs/glossary.md). */
+  shortCard: 'moment',
+  /** Cards on the Short board, plural. */
+  shortCards: 'moments',
+  /** The Cast's base picture for the current look (was look / Cast / body plate; glossary). */
+  plate: 'Plate',
+  /** The plate in an outfit (was Outfit plate). */
+  dressedPlate: 'Dressed plate',
+  /** Cut's colour setting (FilmCutOptionsControls; was Look). */
+  cutColour: 'Colour',
+  /** A clip restyle's choice (ClipRestyleHost; was Look). */
+  clipStyle: 'Style',
+  /** Story bible editor's field for how someone looks (RoleplayBibleEditor; was Look). */
+  bibleLook: 'How they look',
+  /** Where the Cast looks, in the pose picks (PosePreview; was Look). */
+  poseEyes: 'Eyes',
   /** The per-pose engine switch in that row (DayAdvancedDrawer). */
   bestEnginePerPose: 'Pick the best engine per pose',
   /** The Auto-review switch in that row (DayAdvancedDrawer). */
@@ -30,8 +58,16 @@ export const UI_LABELS = {
   checkPoses: 'Check poses',
   /** Settings' Overview tab (settings/nav.ts). */
   settingsOverviewTab: 'Overview',
+  /** Cast home's tab for who a Cast member is (CharacterHomeSections; was "Bible"). */
+  castBibleTab: 'Character bible',
   /** The checks' readiness list on that tab (PlayChecksReadinessRows; was "Play checks"). */
   checksSection: 'Checks',
+  /** One of Story's four choices (was "beat"; docs/glossary.md). */
+  storyChoice: 'scene',
+  /** Story's choices, plural. */
+  storyChoices: 'scenes',
+  /** The same, starting a label ("Scene The letter progress"). */
+  storyChoiceTitle: 'Scene',
 };
 
 /** The Advanced drawer's Checks row, from the Short or Shot page: "Quality → Advanced → Checks". */
@@ -62,4 +98,11 @@ export function getModelsPath(): string {
 /** Where the checks' readiness list is: "Settings → Overview → Checks". */
 export function checksSectionPath(): string {
   return [UI_LABELS.settings, UI_LABELS.settingsOverviewTab, UI_LABELS.checksSection].join(' → ');
+}
+
+/** Short's Clothing sheet with no kit picked: one moment's sheet, or the whole short's row. */
+export function shortEmptyKitLabel(scope: 'slot' | 'day'): string {
+  return scope === 'day'
+    ? `No kit picked — the planner chooses one for each ${UI_LABELS.shortCard}.`
+    : `No kit picked — the planner chooses one for this ${UI_LABELS.shortCard}.`;
 }

@@ -543,7 +543,9 @@ export function useGalleryCardActions({
             router.push(galleryHandoffPath(target, { characterId }));
             return;
           }
-          setRequeueStatus('Open Cast look plate → Choose from Gallery so the character is known.');
+          setRequeueStatus(
+            "Open the Cast's plate → Choose from Gallery so the character is known."
+          );
           return;
         }
         saveGalleryHandoff(buildGalleryHandoff(entry, target));

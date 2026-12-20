@@ -17,8 +17,11 @@ import {
 } from '@/lib/engine/settings';
 import { workshopCropToApi } from '@/lib/engine/diffusers-defaults';
 import { formatDiffusersQueueRouting } from '@/lib/engine/diffusers-workflow-support';
+import { comfyOnlyStatusNote, comfyOnlyTakeNote } from '@/lib/engine/play-tools';
+import { rememberQueueNotes } from '@/lib/queue/queue-notes';
 import { toastQueueOutcome } from '@/lib/app/toast';
 import { joinQueueStatusNotes } from '@/lib/queue/status-notes';
+import { VRAM_DOWNGRADE_NOTE } from '@/lib/queue/quality-profile';
 import { dispatchWebhook } from '@/lib/settings/webhook-settings';
 import { markOnboardingFirstQueue } from '@/lib/app/onboarding-hooks';
 import type {
@@ -34,6 +37,8 @@ type QueueRuntime = Awaited<
 
 export async function postQueueSinglePrompt(input: {
   engineAdapter: ReturnType<typeof import('@/lib/engine').getEngineAdapter>;
+  /** The page's tool (its queue config): Short, Shot, Film, Outfit and Story say they rendered on ComfyUI. */
+  pageTool?: string;
   preparedPrompt: string;
   negativePrompt: string | undefined;
   queueModel: ComfyImageModel;
@@ -131,7 +136,19 @@ export async function postQueueSinglePrompt(input: {
     }
 
     const actualEngineId: EngineId = parseEngineId(queued.engineId) ?? engineAdapter.id;
-    if (queued.queueNotes?.length) options?.onQueueNotes?.(queued.queueNotes);
+    // The take's notes: the VRAM guard's drop to Final first (audit B1), as runs say it.
+    const takeNotes = [
+      ...(vramGuard.downgraded ? [VRAM_DOWNGRADE_NOTE] : []),
+      ...(queued.queueNotes ?? []),
+    ];
+    if (takeNotes.length) options?.onQueueNotes?.(takeNotes);
+    // The engine setting isn't ComfyUI, but this page's takes render there (engine/play-tools.ts):
+    // the status line says so, and the take keeps the longer note with the queue's own.
+    const comfyOnly = comfyOnlyStatusNote(input.pageTool, engineSettings.engine);
+    const comfyOnlyTake = comfyOnlyTakeNote(input.pageTool, engineSettings.engine);
+    if (comfyOnlyTake) {
+      rememberQueueNotes(queued.promptId, [...(queued.queueNotes ?? []), comfyOnlyTake]);
+    }
     const routing = formatDiffusersQueueRouting({
       preferredEngineId: engineAdapter.id,
       actualEngineId,
@@ -184,9 +201,13 @@ export async function postQueueSinglePrompt(input: {
     setComfyUiJob({
       promptId: queued.promptId,
       status: 'pending',
-      statusMessage: routing.statusNote
-        ? `Submitted to ${engineDisplayName(actualEngineId)} · ${routing.statusNote}`
-        : `Submitted to ${engineDisplayName(actualEngineId)}`,
+      statusMessage: [
+        `Submitted to ${engineDisplayName(actualEngineId)}`,
+        comfyOnly,
+        routing.statusNote,
+      ]
+        .filter(Boolean)
+        .join(' · '),
       comfyUrl: queued.engineUrl,
       engineId: actualEngineId,
     });

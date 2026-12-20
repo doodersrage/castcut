@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { workflowNotFoundNote } from './workflow-not-found';
 import {
   clampQwenImage21MultiReferenceCfg,
   convertQwenEditWorkflowToImage21,
@@ -67,6 +68,7 @@ import { fetchComfyObjectInfoPayload } from './object-info';
 import { withCastcutQwen21Encode } from '../castcut/nodes';
 import { capQwenEditEncoderForEngine } from '../workflow/lightning-qwen-edit-queue';
 import { readQueuePictureRoles } from '../workflow/picture-roles';
+import { h3VoiceFallbackNote } from '../engine/h3-renderer';
 import {
   UI_LABELS,
   bestEngineSwitchPages,
@@ -1052,8 +1054,25 @@ export async function queuePromptToComfyUi(
               : null
           )
         : null;
+    // A talking clip that went on H3's plain model because this ComfyUI lacks its reference
+    // nodes: its kept voice (or read, or a conversation's voices) went unused — said (#393).
+    const h3VoiceNote =
+      activePromptBody.prompt && typeof activePromptBody.prompt === 'object'
+        ? h3VoiceFallbackNote(
+            activePromptBody.prompt as Record<string, unknown>,
+            activeRequest.params,
+            objectInfo?.nodeTypes
+          )
+        : null;
+    // The user's mapped or picked workflow wasn't found: the system workflow stood in (B5).
+    const missingWorkflow = runtime?.workflowNotFound?.trim();
+    const leadNotes = [
+      handOffNote,
+      h3VoiceNote,
+      missingWorkflow ? workflowNotFoundNote(runtime?.workflowNotFoundName) : null,
+    ].filter((note): note is string => Boolean(note));
     const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
-      const all = handOffNote ? [handOffNote, ...notes] : notes;
+      const all = [...leadNotes, ...notes];
       return all.length > 0 ? { queueNotes: all } : {};
     };
     if (activePromptBody.prompt && typeof activePromptBody.prompt === 'object') {
@@ -1111,6 +1130,7 @@ export async function queuePromptToComfyUi(
       let diffusersFallbackReason: string | undefined;
       if (classified?.supported) {
         const { freeComfyUiMemoryServer } = await import('./free-server');
+        // Only an idle ComfyUI; not freed, the job is queued on Diffusers all the same.
         await freeComfyUiMemoryServer();
         const queued = await queueDiffusersWorkflow(
           {
