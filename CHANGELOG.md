@@ -9,6 +9,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.59.0] - 2026-12-20
+
+- Docs: say runs, as the glossary does
+- Resume the server's own work after a restart with sign-in on (#186)
+
 ## [v4.58.0] - 2026-12-20
 
 - docs(outfit): only voiced talking parts of a longer clip are shown the dressed plate
