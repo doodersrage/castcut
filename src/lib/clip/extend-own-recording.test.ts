@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -41,7 +41,24 @@ const PICTURE =
  * Make longer's whole server path (extendClip) against a stand-in ComfyUI on loopback, so what is
  * asserted is the graph the job really queues (#443).
  */
-describe('Make longer in a voice from the player’s own recording (#443)', () => {
+// This test makes its clip with ffmpeg. Like the other clip tests, it skips without it, except where
+// CI says ffmpeg must be there (CASTCUT_REQUIRE_FFMPEG=1). The release job has no ffmpeg.
+const hasFfmpeg = (() => {
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+if (!hasFfmpeg && process.env.CASTCUT_REQUIRE_FFMPEG === '1') {
+  throw new Error('ffmpeg must be on the PATH (CASTCUT_REQUIRE_FFMPEG=1).');
+}
+
+describe(
+  'Make longer in a voice from the player’s own recording (#443)',
+  { skip: hasFfmpeg ? false : 'ffmpeg is not on the PATH' },
+  () => {
   const root = mkdtempSync(path.join(tmpdir(), 'castcut-own-recording-'));
   const env = {
     PROMPT_DATA_DIR: root,
