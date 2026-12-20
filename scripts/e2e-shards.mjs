@@ -83,6 +83,7 @@ export const SHARDS = {
     'release-2-5.spec.ts',
     'scene-layout.spec.ts',
     'short-moments-first.spec.ts',
+    'short-scene-switches.spec.ts',
     'story-layout.spec.ts',
     'sw-cache-accounts.spec.ts',
     'upgrade.spec.ts',
