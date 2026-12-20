@@ -29,6 +29,8 @@ import {
   type StartFilmAssembleInput,
 } from '../video/assemble-jobs';
 import {
+  CUT_RENDER_KEEP_MS,
+  cutRenderDoneProgress,
   cutRendersAfterRestart,
   expiredCutRenders,
   isCutRenderId,
@@ -72,10 +74,24 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export type CutRenderQueue = ReturnType<typeof createCutRenderQueue>;
 
+/** The files a render may have in the queue's folder. */
+function renderFileNames(entry: CutRender): string[] {
+  return [
+    `${entry.id}.json`,
+    `${entry.id}.mp4`,
+    `${entry.id}.mov`,
+    `${entry.id}-stems.zip`,
+    // The job it was made from (film-job.ts): removed and measured with the render.
+    `${entry.id}-job.json`,
+  ];
+}
+
 export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
   let list: CutRender[] | null = null;
   let pumping: Promise<void> | null = null;
   let closed = false;
+  /** The film encodes this queue started and still holds (the jobs status counts them once). */
+  const encodes = new Set<string>();
   let saving: Promise<void> = Promise.resolve();
 
   const file = (name: string) => path.join(/* turbopackIgnore: true */ deps.dir(), name);
@@ -115,14 +131,32 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
   }
 
   async function removeFiles(entry: CutRender): Promise<void> {
-    const names = [
-      `${entry.id}.json`,
-      `${entry.id}.mp4`,
-      `${entry.id}.mov`,
-      `${entry.id}-stems.zip`,
-      `${entry.id}-job.json`,
-    ];
-    await Promise.all(names.map(name => fs.rm(file(name), { force: true }).catch(() => undefined)));
+    await Promise.all(
+      renderFileNames(entry).map(name => fs.rm(file(name), { force: true }).catch(() => undefined))
+    );
+  }
+
+  /** Finished renders past their week, the cap aside (the Storage page's clear-up). */
+  function pastWeekIds(current: readonly CutRender[]): Set<string> {
+    return new Set(expiredCutRenders(current, deps.now(), CUT_RENDER_KEEP_MS, Infinity));
+  }
+
+  async function measureFiles(
+    current: readonly CutRender[],
+    ids: ReadonlySet<string>
+  ): Promise<{ bytes: number; files: number }> {
+    let bytes = 0;
+    let files = 0;
+    for (const entry of current) {
+      if (!ids.has(entry.id)) continue;
+      for (const name of renderFileNames(entry)) {
+        const stat = await fs.lstat(file(name)).catch(() => null);
+        if (!stat?.isFile()) continue;
+        bytes += stat.size;
+        files += 1;
+      }
+    }
+    return { bytes, files };
   }
 
   /** Finished renders past their week (or past the cap) go, files and all. */
@@ -164,7 +198,8 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
     patch(entry.id, {
       status: 'done',
       ratio: 1,
-      progress: 'Ready to download',
+      // What the sound-only raise did, as an in-page render says it (kept in progress: no new field).
+      progress: cutRenderDoneProgress(job.soundLineNote),
       finishedAt: deps.now(),
       extension,
       byteLength: size,
@@ -188,6 +223,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
       };
       const started = await deps.start(ran);
       jobId = started.id;
+      encodes.add(jobId);
       for (;;) {
         await wait(deps.pollMs);
         const job = deps.job(jobId);
@@ -225,7 +261,10 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
         tone: 'danger',
       });
     } finally {
-      if (jobId) deps.forget(jobId);
+      if (jobId) {
+        deps.forget(jobId);
+        encodes.delete(jobId);
+      }
       // The snapshot has served: the film (or the reason it failed) is what's kept.
       await fs.rm(requestFile(entry.id), { force: true }).catch(() => undefined);
       await save();
@@ -314,6 +353,14 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
       }
     },
 
+    /** The queue as it stands, read only: nothing swept, nothing started (the jobs status). */
+    async peek(): Promise<CutRender[]> {
+      return [...(await load())];
+    },
+
+    /** The film encode jobs this queue's renders are running now. */
+    encodeIds: (): string[] => [...encodes],
+
     /** A waiting or finished render, with its files; a running one can't be taken out. */
     async remove(id: string): Promise<'removed' | 'running' | 'missing'> {
       const current = await load();
@@ -332,6 +379,30 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
       if (!entry || entry.status !== 'done') return null;
       if (which === 'stems') return entry.hasStems ? file(`${id}-stems.zip`) : null;
       return file(`${id}.${entry.extension ?? 'mp4'}`);
+    },
+
+    /**
+     * The finished renders past their week (the Storage page's clear-up): how many, and the bytes
+     * their files hold. Only the week counts here, not the cap — what the next look at the queue
+     * would sweep anyway. A waiting or running render is never among them.
+     */
+    async pastWeek(): Promise<{ renders: number; bytes: number; files: number }> {
+      const current = await load();
+      const ids = pastWeekIds(current);
+      return { renders: ids.size, ...(await measureFiles(current, ids)) };
+    },
+
+    /** Take the renders past their week out of the queue, files and all (decided now, again). */
+    async clearPastWeek(): Promise<{ renders: number; bytes: number; files: number }> {
+      const current = await load();
+      const ids = pastWeekIds(current);
+      if (ids.size === 0) return { renders: 0, bytes: 0, files: 0 };
+      const { bytes, files } = await measureFiles(current, ids);
+      // Out of the list first: a download asked for meanwhile finds no render, never half a file.
+      list = (list ?? current).filter(entry => !ids.has(entry.id));
+      await save();
+      for (const entry of current) if (ids.has(entry.id)) await removeFiles(entry);
+      return { renders: ids.size, bytes, files };
     },
 
     /** For tests: let the running render finish. */

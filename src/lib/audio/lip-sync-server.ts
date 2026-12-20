@@ -5,6 +5,8 @@
  * clip's view URL.
  */
 
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -244,7 +246,7 @@ export async function lipSyncStill(input: {
         ...genSize,
         seconds: seconds + secondSeconds,
         second,
-        seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+        seed: input.seed ?? renderSeed('lip-sync'),
         prefix: 'Castcut-lipsync',
       }),
       read: entry => {
@@ -256,6 +258,8 @@ export async function lipSyncStill(input: {
     });
     const clip = result.result;
     if (!clip) throw new Error('Lip-sync ended without a clip — check the ComfyUI log.');
+    // Held while its source is (adult/tool-output-server.ts).
+    linkToolOutput(input.userId, { url: input.stillUrl, bytes: still.buffer }, [clip]);
     return `/api/comfyui/view?${new URLSearchParams({
       filename: clip.filename,
       subfolder: clip.subfolder ?? '',

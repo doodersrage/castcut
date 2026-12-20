@@ -98,6 +98,11 @@ export type GalleryPlayChecks = {
    */
   keyframeMiss?: string;
   /**
+   * A longer clip whose parts were made without some or all of the Cast's pictures (they couldn't
+   * be fetched or sent, 2026-12-09): which, and why. Not a check — a later check never clears it.
+   */
+  referenceMiss?: string;
+  /**
    * The pose check ran but couldn't judge the still (why: its drawing disagreed with the scene's
    * words). Not a miss — a run lists it to check (2026-11-11: six shots were skipped so, silently).
    */
@@ -216,6 +221,12 @@ export type ComfyGalleryEntry = {
   reviewRating?: 1 | 2 | 3 | 4 | 5;
   /** Short freeform review note from lightbox / review mode. */
   reviewNote?: string;
+  /**
+   * What the queue changed in this job's graph (a picture past the edit encoder's inputs, sent as
+   * a reference latent only or left out — ComfyQueueResult.queueNotes). Absent: nothing changed,
+   * or queued before 2026-12-13.
+   */
+  queueNotes?: string[];
   /** Optional project/campaign id. */
   projectId?: string;
   /** Owner account when user auth is enabled. */

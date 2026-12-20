@@ -20,7 +20,7 @@ export const QUEUE_BEHAVIOR_RELIABLE: QueueBehaviorProfile = {
   id: 'reliable',
   label: 'Reliable',
   description:
-    'Recommended for Play. Patch size/loaders, optimize imports, enrich Final/Max polish. Keeps hand-picked weights inside workflow JSON.',
+    'Recommended. Patch size/loaders, optimize imports, enrich Final/Max polish. Keeps hand-picked weights inside workflow JSON.',
   shared: {
     directWorkflowPatching: true,
     syncWorkflowLoadersToModel: false,

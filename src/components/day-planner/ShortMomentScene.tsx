@@ -1,7 +1,8 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/Button';
+import { CardAction, NavLink } from '@/components/ui/clickables';
 import { useEffect, useMemo, useState } from 'react';
-import { Button } from '@/components/ui/Button';
 import type { DayShortLink } from '@/lib/day/scene-links';
 import { coverShortMoment, planShortMomentWithLlm, scenePagePath } from '@/lib/day/scene-links';
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
@@ -92,14 +93,14 @@ export function ShortTwoVersionsBadge({
   const href = `${scenePagePath()}?${new URLSearchParams({ character: castId, scene: waiting.id }).toString()}`;
   return (
     <div className="border-t border-[var(--border-subtle)] px-3 py-1.5">
-      <a
-        href={href}
-        className="ui-chip inline-flex items-center gap-1 border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] text-[var(--tint-warning-text)]"
-        data-testid={`short-two-versions-${moment.daySlot ?? moment.sceneId}`}
+      <p
+        className="type-caption inline-flex flex-wrap items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] px-2 py-0.5 text-[var(--tint-warning-text)]"
         title="This moment was changed here and elsewhere since — both are kept; choose one on Shot"
       >
-        Two versions — choose on Shot
-      </a>
+        <NavLink href={href} testId={`short-two-versions-${moment.daySlot ?? moment.sceneId}`}>
+          Two versions — choose on Shot
+        </NavLink>
+      </p>
     </div>
   );
 }
@@ -131,16 +132,16 @@ export function ShortStaleTakeBadge({
   const named = scenes.length > 1 ? `${first.scene.name}: ` : '';
   return (
     <div className="border-t border-[var(--border-subtle)] px-3 py-1.5">
-      <a
-        href={href}
-        className="ui-chip inline-flex items-center gap-1 border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] text-[var(--tint-warning-text)]"
-        data-testid={`short-stale-take-${moment.daySlot ?? moment.sceneId}`}
+      <p
+        className="type-caption inline-flex flex-wrap items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] px-2 py-0.5 text-[var(--tint-warning-text)]"
         title="The shot changed after its kept take was made — open it on Shot to make a new take or clip, or keep it as it is"
       >
-        {named}
-        {first.line}
-        {more}
-      </a>
+        <NavLink href={href} testId={`short-stale-take-${moment.daySlot ?? moment.sceneId}`}>
+          {named}
+          {first.line}
+          {more}
+        </NavLink>
+      </p>
     </div>
   );
 }
@@ -177,18 +178,18 @@ export function ShortClipFailedBadge({
   const named = scenes.length > 1 ? `${first.scene.name}: ` : '';
   return (
     <div className="border-t border-[var(--border-subtle)] px-3 py-1.5">
-      <a
-        href={href}
-        className="ui-chip inline-flex items-center gap-1 border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] text-[var(--tint-warning-text)]"
-        data-testid={`short-clip-failed-${moment.daySlot ?? moment.sceneId}`}
+      <p
+        className="type-caption inline-flex flex-wrap items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] px-2 py-0.5 text-[var(--tint-warning-text)]"
         data-reason={first.reason}
         title={`${CLIP_FAILED_MARK}: ${first.reason}. Open it on Shot to animate it again.`}
       >
-        {named}
-        {CLIP_FAILED_MARK}
-        <span className="sr-only">: {first.reason}</span>
-        {more}
-      </a>
+        <NavLink href={href} testId={`short-clip-failed-${moment.daySlot ?? moment.sceneId}`}>
+          {named}
+          {CLIP_FAILED_MARK}
+          <span className="sr-only">: {first.reason}</span>
+          {more}
+        </NavLink>
+      </p>
     </div>
   );
 }
@@ -281,7 +282,8 @@ export default function ShortMomentScene({
               return (
                 <li key={entry.shot.id} className="shrink-0">
                   {entry.scene ? (
-                    <a
+                    <ButtonLink
+                      variant="plain"
                       href={sceneHref(entry.scene.id)}
                       data-flagged={why ? 'true' : undefined}
                       className={`flex h-10 w-14 items-center justify-center overflow-hidden rounded-[var(--radius-sm)] bg-[var(--bg-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${why ? 'ring-2 ring-[var(--tint-warning-border)]' : ''}`}
@@ -289,7 +291,7 @@ export default function ShortMomentScene({
                       title={label}
                     >
                       {thumb}
-                    </a>
+                    </ButtonLink>
                   ) : (
                     <span
                       className="flex h-10 w-14 items-center justify-center rounded-[var(--radius-sm)] border border-dashed border-[var(--border-subtle)]"
@@ -323,17 +325,14 @@ function CoverMoment({
   const slot = moment.daySlot ?? moment.sceneId;
   return (
     <div className="border-t border-[var(--border-subtle)] px-3 py-1.5">
-      <Button
-        variant="link"
-        size="sm"
-        data-testid={`short-cover-${slot}`}
+      <CardAction
+        label="Cover this moment"
+        testId={`short-cover-${slot}`}
         title="Plan this moment as two or three shots — its wide, a close on her, a reaction on whoever else speaks — cut together in order; Render the short makes them"
         onClick={() =>
           setError(coverShortMoment({ scriptId, sceneId: moment.sceneId, leadSpeakers }))
         }
-      >
-        Cover this moment
-      </Button>
+      />
       {error ? (
         <p className="type-caption text-[var(--text-muted)]" role="status">
           {error}
@@ -384,15 +383,12 @@ function ScreenSideSwap({
       {side
         ? `Her side in its two-shots: ${side.lead}${side.set ? ' (set)' : ' (read)'} — her shots alone look ${side.lead === 'left' ? 'right' : 'left'}. `
         : 'Her side in its two-shots: read from the first one kept. '}
-      <Button
-        variant="link"
-        size="sm"
-        data-testid={`short-side-swap-${moment.daySlot ?? moment.sceneId}`}
+      <CardAction
+        label="Swap"
+        testId={`short-side-swap-${moment.daySlot ?? moment.sceneId}`}
         title="Put her on the other side in this scene's shots rendered from now on (kept as set)"
         onClick={swap}
-      >
-        Swap
-      </Button>
+      />
     </p>
   );
 }
@@ -423,12 +419,11 @@ function RulesReplan({ moment }: { moment: ShortMoment }) {
         After your edit, {ruled.length === 1 ? `${which} was` : `${which} were`} planned again by
         the rules, not the LLM.
       </p>
-      <Button
-        variant="link"
-        size="sm"
+      <CardAction
+        label="Plan with the LLM"
         loading={busy}
         loadingLabel="Planning"
-        data-testid={`short-plan-llm-${slot}`}
+        testId={`short-plan-llm-${slot}`}
         title="Ask the LLM to plan this moment's shots; the ones that still matched stay as they are"
         onClick={() => {
           setBusy(true);
@@ -437,9 +432,7 @@ function RulesReplan({ moment }: { moment: ShortMoment }) {
             .then(setError)
             .finally(() => setBusy(false));
         }}
-      >
-        Plan with the LLM
-      </Button>
+      />
       {error ? (
         <p className="type-caption ui-status-danger" role="alert">
           {error}

@@ -3,6 +3,7 @@ import { resolveAvoidanceOptions } from '@/lib/prompt/avoidance-options';
 import { normalizeSharedGenerationOptions } from '@/lib/specialized/normalize';
 import type { LogoMotifId, LogoStylePresetId } from '@/lib/app/logo-presets';
 import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/response';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -24,7 +25,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/logo');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as LogoRequestBody;
     const shared = normalizeSharedGenerationOptions(body);
@@ -51,3 +52,6 @@ export async function POST(request: Request) {
 export function OPTIONS() {
   return apiOptions();
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

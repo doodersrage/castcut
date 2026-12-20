@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { checkFootwearInStill } from '@/lib/wardrobe/footwear-check-server';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -10,7 +11,7 @@ export async function GET() {
 }
 
 /** Does the still show the picked shoes on both feet? (footwear-check.ts) */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json().catch(error => {
       if (error instanceof SyntaxError) {
@@ -54,3 +55,6 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

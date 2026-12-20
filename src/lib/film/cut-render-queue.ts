@@ -27,7 +27,11 @@ export type CutRender = {
   status: CutRenderStatus;
   /** 0–1 while it runs. */
   ratio: number;
-  /** What the encode is doing ("Encoding shot 3 of 12…"), or why it waits. */
+  /**
+   * What the encode is doing ("Encoding shot 3 of 12…"), or why it waits. Once done, what the
+   * sound-only raise did (sound-line-raise.ts soundLineRaiseNote) when it did anything, else
+   * CUT_RENDER_READY (cutRenderDoneProgress, cutRenderSoundNote).
+   */
   progress: string;
   error?: string;
   createdAt: number;
@@ -193,6 +197,28 @@ export function visibleCutRenders(list: readonly CutRender[], userId: string | n
 export function publicCutRender(entry: CutRender): CutRender {
   const { origin: _origin, userId: _userId, adultRefs: _adultRefs, ...rest } = entry;
   return rest;
+}
+
+/** A finished render's progress when the encode had nothing to say about its sound. */
+export const CUT_RENDER_READY = 'Ready to download';
+
+/** The longest sound note kept (as assemble.ts keeps it for a film the page waits on). */
+const SOUND_NOTE_MAX = 300;
+
+/**
+ * A finished render's progress: the encode's sound-only raise note (the one an in-page render
+ * shows in Cut's status), so the queue can show it too; CUT_RENDER_READY without one.
+ */
+export function cutRenderDoneProgress(soundLineNote: unknown): string {
+  const note = typeof soundLineNote === 'string' ? soundLineNote.trim() : '';
+  return note ? note.slice(0, SOUND_NOTE_MAX) : CUT_RENDER_READY;
+}
+
+/** What a finished render's sound-only raise did, to show beside it; null when nothing. */
+export function cutRenderSoundNote(entry: Pick<CutRender, 'status' | 'progress'>): string | null {
+  if (entry.status !== 'done') return null;
+  const note = entry.progress.trim();
+  return note && note !== CUT_RENDER_READY ? note.slice(0, SOUND_NOTE_MAX) : null;
 }
 
 /** Where a finished render's film or stems download from. */

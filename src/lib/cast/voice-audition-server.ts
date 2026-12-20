@@ -50,6 +50,8 @@ export async function renderVoiceAudition(input: {
   comfyUrl?: string;
   requestOrigin?: string;
   userId?: string | null;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<string> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const image = await stagePlate({ ...input, baseUrl });
@@ -64,6 +66,7 @@ export async function renderVoiceAudition(input: {
     baseUrl,
     label: 'voice-audition',
     timeoutMs: 240_000,
+    signal: input.signal,
     prompt: graph,
     read: entry => {
       const out = (

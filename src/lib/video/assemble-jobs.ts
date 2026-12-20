@@ -30,6 +30,7 @@ import {
   readJournaledServerJob,
 } from '../sqlite/server-jobs';
 import { addServerNotice } from '../sqlite/server-notices';
+import { jobVisibleTo, type JobViewer } from '../auth/job-owner-server';
 import {
   encodeFilmLongFormServer,
   encodeFilmPlaylistServer,
@@ -72,6 +73,11 @@ export type FilmAssembleJob = {
   kept?: FilmKept;
   /** Why it couldn't be kept here (the page then tries, as before). */
   keepError?: string;
+  /**
+   * What the sound-only raise did (sound-line-raise.ts soundLineRaiseNote), for the cut's notes.
+   * Live answer only: never journaled.
+   */
+  soundLineNote?: string;
 };
 
 /** What a film was made of, for the adult check when it is downloaded (never in the job's answer). */
@@ -87,7 +93,18 @@ type InternalJob = FilmAssembleJob & {
   input?: StartFilmAssembleInput;
   /** The stems .zip (in memory only, like a fresh film's buffer). */
   stemsZip?: Buffer;
+  /**
+   * The data folder as it was when the job started (#177): every write and read of this job's
+   * film uses it, so a folder change mid-encode can't send the film elsewhere. Never in the job's
+   * answer or its record; a recorded job read back after a restart uses the folder of the day.
+   */
+  dataDir?: string;
 };
+
+/** Where a job's film lives: the folder it started with, else the current one. */
+function jobDataDir(job: Pick<InternalJob, 'dataDir'> | null | undefined): string {
+  return job?.dataDir ?? resolvePromptDataDir();
+}
 
 // On globalThis like the clip jobs (clip-jobs-server.ts): a dev reload of this module, or a
 // second copy of it, still finds the jobs started before.
@@ -110,8 +127,8 @@ const MAX_JOBS = 40;
 const FILM_OUTPUT_PATH = /^film-output[\\/][A-Za-z0-9-]+\.(mp4|mov)$/;
 const MAX_AGE_MS = 60 * 60 * 1000;
 
-function outputDir(): string {
-  return path.join(/* turbopackIgnore: true */ resolvePromptDataDir(), 'film-output');
+function outputDir(dataDir = resolvePromptDataDir()): string {
+  return path.join(/* turbopackIgnore: true */ dataDir, 'film-output');
 }
 
 /** Films older than this are gone from `film-output/` (a job's own download lasts an hour). */
@@ -173,9 +190,7 @@ function pruneJobs(): void {
       forgetJournaledServerJob('film', id);
       if (job.outputRelativePath) {
         void fs
-          .unlink(
-            path.join(/* turbopackIgnore: true */ resolvePromptDataDir(), job.outputRelativePath)
-          )
+          .unlink(path.join(/* turbopackIgnore: true */ jobDataDir(job), job.outputRelativePath))
           .catch(() => undefined);
       }
     }
@@ -194,6 +209,7 @@ function publicJob(job: InternalJob): FilmAssembleJob {
     input: _input,
     owner: _owner,
     adultRefs: _adultRefs,
+    dataDir: _dataDir,
     ...rest
   } = job;
   return { ...rest, ...(stemsZip ? { hasStems: true } : {}) };
@@ -201,7 +217,7 @@ function publicJob(job: InternalJob): FilmAssembleJob {
 
 /** Record a job as it is now, with whose it is; its stems stay in memory, so a recorded one has none. */
 function record(job: InternalJob): void {
-  const { hasStems: _hasStems, ...rest } = publicJob(job);
+  const { hasStems: _hasStems, soundLineNote: _soundLineNote, ...rest } = publicJob(job);
   journalServerJob('film', {
     ...rest,
     ...(job.owner ? { owner: job.owner } : {}),
@@ -217,6 +233,14 @@ export function getFilmAssembleJob(id: string): FilmAssembleJob | null {
     return recorded ? publicJob(recorded) : null;
   }
   return publicJob(job);
+}
+
+/**
+ * The jobs this process holds, as getFilmAssembleJob gives each, with whose each is (the jobs
+ * status, api/jobs).
+ */
+export function listFilmAssembleJobs(): Array<FilmAssembleJob & { owner: string | null }> {
+  return [...jobs.values()].map(job => ({ ...publicJob(job), owner: job.owner || null }));
 }
 
 /**
@@ -255,7 +279,7 @@ export function readFilmAssembleStems(id: string): Buffer | null {
 }
 
 export async function readFilmAssembleOutput(id: string): Promise<Buffer | null> {
-  const job: Pick<InternalJob, 'status' | 'buffer' | 'outputRelativePath'> | null =
+  const job: Pick<InternalJob, 'status' | 'buffer' | 'outputRelativePath' | 'dataDir'> | null =
     jobs.get(id.trim()) ?? getFilmAssembleJob(id);
   if (!job || job.status !== 'completed') {
     return null;
@@ -269,7 +293,7 @@ export async function readFilmAssembleOutput(id: string): Promise<Buffer | null>
   }
   try {
     return await fs.readFile(
-      path.join(/* turbopackIgnore: true */ resolvePromptDataDir(), job.outputRelativePath)
+      path.join(/* turbopackIgnore: true */ jobDataDir(job), job.outputRelativePath)
     );
   } catch {
     return null;
@@ -380,6 +404,7 @@ export async function startFilmAssembleJob(
     input,
     ...(input.userId?.trim() ? { owner: input.userId.trim() } : {}),
     adultRefs: adultFilmRefsOf(input.shots, input.logo?.url),
+    dataDir: resolvePromptDataDir(),
   };
   jobs.set(id, job);
   record(job);
@@ -391,6 +416,7 @@ export async function startFilmAssembleJob(
 async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> {
   const job = jobs.get(id);
   if (!job) return;
+  const dataDir = jobDataDir(job);
   job.status = 'running';
   job.label = 'Starting encode…';
   job.updatedAt = Date.now();
@@ -402,9 +428,8 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     if (process.env.CASTCUT_DEBUG_CUT === '1') {
       const { writeFile } = await import('node:fs/promises');
       const { join } = await import('node:path');
-      const { resolvePromptDataDir } = await import('../prompt/data-paths');
       await writeFile(
-        join(/* turbopackIgnore: true */ resolvePromptDataDir(), `cut-debug-${id}.json`),
+        join(/* turbopackIgnore: true */ dataDir, `cut-debug-${id}.json`),
         JSON.stringify(input, null, 1)
       ).catch(() => undefined);
     }
@@ -459,14 +484,14 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     );
 
     const relative = path.join('film-output', `${id}.${result.extension}`);
-    const written = path.join(/* turbopackIgnore: true */ resolvePromptDataDir(), relative);
+    const written = path.join(/* turbopackIgnore: true */ dataDir, relative);
     try {
-      await fs.mkdir(/* turbopackIgnore: true */ outputDir(), { recursive: true });
+      await fs.mkdir(/* turbopackIgnore: true */ outputDir(dataDir), { recursive: true });
       await fs.writeFile(written, result.buffer);
     } catch (error) {
       // No half film left behind, and a reason a person can act on (H1, ROADMAP §10).
       await fs.rm(written, { force: true }).catch(() => undefined);
-      throw new Error(filmWriteFailure(error, resolvePromptDataDir()));
+      throw new Error(filmWriteFailure(error, dataDir));
     }
     // What the file turned out to be, checked against the cut's profile in Cut (M4 F6).
     const progress = jobs.get(id);
@@ -512,6 +537,7 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     current.outputRelativePath = relative;
     if (result.subtitlesSrt) current.subtitlesSrt = result.subtitlesSrt;
     if (result.chapters?.length) current.chapters = result.chapters;
+    if (result.soundLineNote) current.soundLineNote = result.soundLineNote;
     if (outputProbe) current.outputProbe = outputProbe;
     current.buffer = result.buffer;
     if (result.stemsZip) current.stemsZip = result.stemsZip;
@@ -557,6 +583,11 @@ async function keepOnCast(
     if (result.buffer.byteLength > MAX_SERVER_GALLERY_FILM_BYTES) {
       return { error: 'The film is too large to keep (max 220MB).' };
     }
+    // Linked to its shots before its copy is written, as keepFinishedFilm does.
+    const refs = normalizeAdultFilmRefs(job.adultRefs);
+    if (!refs) return { error: 'The film can’t be checked before it is kept.' };
+    const { recordAdultKeptFilm } = await import('../sqlite/adult-held');
+    recordAdultKeptFilm([job.owner, userId, ''], keep.entryId, refs);
     job.ratio = 0.995;
     job.label = 'Keeping the film on the Cast…';
     job.updatedAt = Date.now();
@@ -607,15 +638,48 @@ export async function keepFinishedFilm(input: {
   jobId: string;
   entryId: string;
   userId: string | null;
+  /** Who asks: only a job they may see is kept (the same rule as reading it, job-owner-server.ts). */
+  viewer: JobViewer;
 }): Promise<
   | { ok: true; originalPath: string; cutJobPath?: string }
-  | { ok: false; status: 404 | 413; error: string }
+  | { ok: false; status: 404 | 409 | 413 | 503; error: string; adultRegisterUnreadable?: true }
 > {
+  // Someone else's job reads as gone, like a job that isn't here: nothing is read or written.
+  const owner = filmAssembleJobOwner(input.jobId);
+  if (owner === undefined || !jobVisibleTo(owner, input.viewer)) {
+    return { ok: false, status: 404, error: 'That encode is not here any more.' };
+  }
   const job = getFilmAssembleJob(input.jobId);
   const buffer = job?.status === 'completed' ? await readFilmAssembleOutput(input.jobId) : null;
   if (!buffer) return { ok: false, status: 404, error: 'That encode is not here any more.' };
   if (buffer.byteLength > MAX_SERVER_GALLERY_FILM_BYTES) {
     return { ok: false, status: 413, error: 'The film is too large to keep (max 220MB).' };
+  }
+  // The kept copy follows the film's shots (adult check): linked before it is written, so it is
+  // never served while one of them is held, now or later — as its download is
+  // (refuseHeldFilmDownload). A film with no shot list can't be checked: not kept, as it isn't
+  // downloaded.
+  const refs = filmAssembleJobAdultRefs(input.jobId);
+  if (!refs) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        'This film can’t be checked before it is kept (it was made by an earlier version). Cut it again to keep it.',
+    };
+  }
+  const { recordAdultKeptFilm, isAdultRegisterUnreadable } = await import('../sqlite/adult-held');
+  try {
+    recordAdultKeptFilm([owner, input.userId, ''], input.entryId, refs);
+  } catch (error) {
+    if (!isAdultRegisterUnreadable(error)) throw error;
+    const { adultRegisterUnreadableSaveMessage } = await import('../gallery/adult-check');
+    return {
+      ok: false,
+      status: 503,
+      error: adultRegisterUnreadableSaveMessage('film', false),
+      adultRegisterUnreadable: true,
+    };
   }
   const { persistGalleryOriginalFile } = await import('../gallery/media-store');
   const original = persistGalleryOriginalFile({

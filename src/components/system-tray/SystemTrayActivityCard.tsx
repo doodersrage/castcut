@@ -12,6 +12,8 @@ import { GalleryTrayRow } from '@/components/system-tray/GalleryTrayRow';
 import { AssetTrayRow } from '@/components/system-tray/AssetTrayRow';
 import { ClipJobTrayRow } from '@/components/system-tray/ClipJobTrayRow';
 import type { TrackedClipJob } from '@/lib/clip/clip-jobs-tracker';
+import type { ServerJobsSnapshot } from '@/lib/app/server-jobs-poll';
+import { ServerJobsSection } from '@/components/system-tray/ServerJobsSection';
 import {
   primaryPercent,
   primarySubtitle,
@@ -32,6 +34,8 @@ type SystemTrayActivityCardProps = {
   cancellingGalleryIds: Set<string>;
   cancelGalleryJob: (entry: ComfyGalleryEntry) => void;
   cancelAssetJob: (jobId: string) => void;
+  /** The server's long jobs, when a feature lists them here (null: none does). */
+  serverJobs?: ServerJobsSnapshot | null;
 };
 
 export function SystemTrayActivityCard({
@@ -48,6 +52,7 @@ export function SystemTrayActivityCard({
   cancellingGalleryIds,
   cancelGalleryJob,
   cancelAssetJob,
+  serverJobs = null,
 }: SystemTrayActivityCardProps) {
   const percent = primaryPercent(primary);
   // Only other sessions' jobs on the ComfyUI server: a small pill, not a card over the page.
@@ -73,7 +78,9 @@ export function SystemTrayActivityCard({
             ? // Phones: the pill sat over chips and links; the header's status dot covers it.
               // Desktop: the header / sidebar jobs chip opens it (it covered page content).
               'w-fit max-w-full self-end max-md:hidden md:hidden'
-            : 'max-md:w-fit max-md:max-w-full max-md:self-end md:hidden'
+            : // Phones: the header's ▾ (AppStatusLine) shows the jobs while it is there, so
+              // the count badge in the corner would say the same thing twice.
+              'max-md:w-fit max-md:max-w-full max-md:self-end md:hidden [html[data-jobs-in-header]_&]:hidden'
       }`}
       data-compact={serverOnly ? 'true' : undefined}
     >
@@ -267,6 +274,14 @@ export function SystemTrayActivityCard({
                 ))}
               </ul>
             </section>
+          ) : null}
+
+          {serverJobs ? (
+            <ServerJobsSection
+              snapshot={serverJobs}
+              runningClipJobs={clipJobs.filter(job => job.state === 'running').length}
+              onNavigate={() => setExpanded(false)}
+            />
           ) : null}
 
           {heldJobs.length > 0 ? (

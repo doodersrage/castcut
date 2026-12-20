@@ -264,7 +264,7 @@ describe("video-assemble-jobs", async () => {
       const job = await startFilmAssembleJob({ shots, resolution: "720p" } as never);
       await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
       const entryId = "44444444-2222-4333-8444-555555555555";
-      const kept = await keepFinishedFilm({ jobId: job.id, entryId, userId: null });
+      const kept = await keepFinishedFilm({ jobId: job.id, entryId, userId: null, viewer: { userId: null, all: true } });
       assert.equal(kept.ok, true);
       assert.match((kept as { cutJobPath?: string }).cutJobPath ?? "", /cut-job\.json$/);
       assert.deepEqual((await readFilmJobOfEntry({ userId: null, entryId }))?.job.shots, shots);
@@ -375,6 +375,60 @@ describe("video-assemble-jobs", async () => {
 
       const onDisk = await fs.readFile(path.join(tmpDataDir, finished.outputRelativePath!));
       assert.equal(onDisk.toString("utf8"), "finished-mp4-bytes");
+    });
+  });
+
+  describe("what the sound-only raise did (sound-line-raise.ts)", () => {
+    it("is on the job's live answer, and never reaches the journal", async () => {
+      encodeImpl = async () => ({
+        buffer: Buffer.from("film-with-a-sigh"),
+        mimeType: "video/mp4",
+        extension: "mp4",
+        width: 640,
+        height: 360,
+        soundLineNote: "raised 1 sound-only line to sit just under the spoken lines (−13.9 LUFS)",
+      });
+      const job = await startFilmAssembleJob({ shots: [{ id: "shot-1" }] as never });
+      await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+      assert.match(getFilmAssembleJob(job.id)?.soundLineNote ?? "", /raised 1 sound-only line/);
+      const { readJournaledServerJob } = await import("../sqlite/server-jobs");
+      const journaled = readJournaledServerJob<{ status: string; soundLineNote?: string }>("film", job.id);
+      assert.equal(journaled?.status, "completed");
+      assert.equal("soundLineNote" in (journaled ?? {}), false);
+    });
+  });
+
+  // #177: the folder was read when the film was written, after the encode, so a folder change
+  // mid-encode sent the film (and its "can't write" reason) to the new folder.
+  describe("the data folder is the one the job started with (#177)", () => {
+    it("writes the film there, though PROMPT_DATA_DIR changes while it encodes", async () => {
+      let resolveEncode!: (value: unknown) => void;
+      const deferred = new Promise(resolve => {
+        resolveEncode = resolve;
+      });
+      encodeImpl = async () => deferred;
+      const otherDir = await fs.mkdtemp(path.join(os.tmpdir(), "film-assemble-other-"));
+      try {
+        const job = await startFilmAssembleJob({ shots: [{ id: "shot-1" }] as never });
+        await waitUntil(() => getFilmAssembleJob(job.id)?.status === "running");
+        process.env.PROMPT_DATA_DIR = otherDir;
+        resolveEncode({
+          buffer: Buffer.from("started-here"),
+          mimeType: "video/mp4",
+          extension: "mp4",
+          width: 640,
+          height: 480,
+        });
+        await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+        const finished = getFilmAssembleJob(job.id)!;
+        assert.equal("dataDir" in finished, false); // the folder is never in the job's answer
+        const onDisk = await fs.readFile(path.join(tmpDataDir, finished.outputRelativePath!));
+        assert.equal(onDisk.toString("utf8"), "started-here");
+        await assert.rejects(fs.access(path.join(otherDir, finished.outputRelativePath!)));
+      } finally {
+        process.env.PROMPT_DATA_DIR = tmpDataDir;
+        await fs.rm(otherDir, { recursive: true, force: true });
+      }
     });
   });
 

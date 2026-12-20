@@ -9,11 +9,16 @@ import {
 } from '@/lib/character/os';
 import { roleplayLookPlateFieldsFromCharacter } from '@/lib/fitting/room';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useRoleplayFilmActions, type FilmSendComfyUi } from '@/hooks/useRoleplayFilmActions';
+import { useRoleplayFilmActions } from '@/hooks/useRoleplayFilmActions';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
 import { useStorySessionGuard } from '@/hooks/roleplay/useStorySessionGuard';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { useRoleplayBeatQueue } from '@/hooks/useRoleplayBeatQueue';
+import {
+  roleplayHandNote,
+  type RoleplayHandFallback,
+  type RoleplayHandNote,
+} from '@/lib/story/roleplay-hand-note';
 import { useRoleplayBioFlow } from '@/hooks/useRoleplayBioFlow';
 import { useRoleplayLookPackDeepLink } from '@/hooks/useRoleplayLookPackDeepLink';
 import { useRoleplayStorySync } from '@/hooks/useRoleplayStorySync';
@@ -82,6 +87,17 @@ export function useMobilePlayToolOrchestrationCore() {
   const [plates, setPlates] = useState<CharacterPlate[]>([]);
   const [activePlate, setActivePlate] = useState<CharacterPlate | null>(null);
   const [scenes, setScenes] = useState<RoleplayScene[]>([]);
+  // What the hand is (built-in cards said), kept beside it: the bible flow here deals the first
+  // hand, the scene flow (Part2) the rest, and both say it the same way.
+  const handNoteState = useState<RoleplayHandNote | null>(null);
+  const [, setHandNote] = handNoteState;
+  const showHand = useCallback(
+    (hand: RoleplayScene[], fallback?: RoleplayHandFallback | null) => {
+      setScenes(hand);
+      setHandNote(roleplayHandNote(hand, fallback));
+    },
+    [setHandNote]
+  );
   const story = toolSettings.story ?? EMPTY_STORY;
   const storyRef = useRef(story);
   useEffect(() => {
@@ -121,30 +137,16 @@ export function useMobilePlayToolOrchestrationCore() {
   const storyProgress = formatRoleplayStoryProgress(story);
   const autoQueue = toolSettings.autoQueue === true;
   const beatOutput = normalizeRoleplayBeatOutput(toolSettings.beatOutput);
-  // The film hook runs before the page's actions exist; widened stills queue through this.
-  const filmSendRef = useRef<FilmSendComfyUi | null>(null);
   const {
     assemblingFilm,
     filmStatus,
-    filmNeedsCast,
-    filmCharacterId,
-    firstCutCelebrate,
-    clearFirstCutCelebrate,
-    cutRoleplayFilm,
-    cutProblems,
-    cutChecking,
-    resolveCutProblems,
-    saveFilmToCast,
-    shareLastCut,
     filmError,
     filmGuideHref,
     filmCutOptions,
     setFilmCutOptions,
-    storyPreviouslyAvailable,
   } = useRoleplayFilmActions({
     toolSettings,
     storyRef,
-    sendComfyUiRef: filmSendRef,
     bioName: bio?.name,
   });
 
@@ -229,12 +231,16 @@ export function useMobilePlayToolOrchestrationCore() {
     void (async () => {
       try {
         const originalName = originalFilename || 'roleplay-ref.png';
+        let sourceUrl = '';
         const blob = await loadImageBlobFromUrls(
           collectIsolateSourceUrls({
             imageUrl: originalUrl || IDENTITY_MEDIA_URL,
             filename: originalName,
             comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
-          })
+          }),
+          url => {
+            sourceUrl = url;
+          }
         );
         const source = new File([blob], originalName, {
           type: blob.type || 'image/png',
@@ -242,6 +248,7 @@ export function useMobilePlayToolOrchestrationCore() {
         });
         const originalUploaded = await resolveQueueInputImage({
           file: source,
+          sourceUrl,
           filename: originalName,
           model: shared.model,
         });
@@ -249,6 +256,7 @@ export function useMobilePlayToolOrchestrationCore() {
         const cutout = await isolateSubjectOnWhite(source, originalName);
         const cutoutUploaded = await resolveQueueInputImage({
           file: cutout,
+          sourceUrl,
           filename: cutout.name,
           model: shared.model,
         });
@@ -257,6 +265,7 @@ export function useMobilePlayToolOrchestrationCore() {
           throw new Error('Cut-out upload did not return a filename.');
         }
         const cutoutDurable = await persistOwnedPlateImage({
+          madeFrom: originalUrl,
           mediaId: sessionPlateMediaId('story'),
           file: cutout,
           filename: cutoutFilename,
@@ -301,9 +310,6 @@ export function useMobilePlayToolOrchestrationCore() {
     autoFixRules: shared.autoFixRules !== false,
     reformatTarget: getReformatTargetModel(shared.model),
   });
-  useEffect(() => {
-    filmSendRef.current = actions.sendComfyUi;
-  }, [actions.sendComfyUi]);
 
   const beatQueue = useRoleplayBeatQueue({
     storyRef,
@@ -365,6 +371,7 @@ export function useMobilePlayToolOrchestrationCore() {
         hasGarmentReference: wardrobeFields.hasGarmentReference,
         intimateMix: toolSettings.intimateMix,
         lead: getCharacter(shared.activeCharacterId),
+        storyFacts: toolSettings.storyFacts,
       });
     },
     [
@@ -376,6 +383,7 @@ export function useMobilePlayToolOrchestrationCore() {
       shared,
       tone,
       toolSettings.allowGore,
+      toolSettings.storyFacts,
       toolSettings.customGarmentDescription,
       toolSettings.customGarmentImageFilename,
       toolSettings.customGarmentImageUrl,
@@ -413,6 +421,7 @@ export function useMobilePlayToolOrchestrationCore() {
     hasReferenceImage,
     setError,
     setScenes,
+    showHand,
     setOwnBibleOpen,
     referenceMissingMessage: 'Capture a plate first.',
     sessionRef,
@@ -428,6 +437,7 @@ export function useMobilePlayToolOrchestrationCore() {
     activePlate,
     scenes,
     setScenes,
+    handNoteState,
     error,
     setError,
     bioLoading,
@@ -448,21 +458,10 @@ export function useMobilePlayToolOrchestrationCore() {
     beatOutput,
     assemblingFilm,
     filmStatus,
-    filmNeedsCast,
-    filmCharacterId,
-    firstCutCelebrate,
-    clearFirstCutCelebrate,
-    cutRoleplayFilm,
-    cutProblems,
-    cutChecking,
-    resolveCutProblems,
-    saveFilmToCast,
-    shareLastCut,
     filmError,
     filmGuideHref,
     filmCutOptions,
     setFilmCutOptions,
-    storyPreviouslyAvailable,
     actions,
     beatQueue,
     wardrobe,

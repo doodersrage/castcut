@@ -1052,7 +1052,7 @@ export async function applyCastLookPlateFromSource(
     if (!mediaId) {
       return Promise.resolve(null);
     }
-    return persistOwnedPlateImage({ mediaId, file, filename });
+    return persistOwnedPlateImage({ mediaId, file, filename, madeFrom: imageUrl });
   };
 
   if (!shouldIsolate) {
@@ -1103,7 +1103,7 @@ export async function applyCastLookPlateFromSource(
     ...(otherLookId ? { lookId: otherLookId } : {}),
   });
   if (!character) {
-    throw new Error('Could not save the look plate to Cast.');
+    throw new Error('Could not save the plate to Cast.');
   }
   // Outfit's session plate was written above; Story's follows when it showed the old plate.
   followCastPlateInSessions(characterId, previousPlate, character, { fitting: false });

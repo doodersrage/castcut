@@ -195,6 +195,17 @@ the light and where each person stands are the master's in every shot. A master 
 of them side by side, faces at one height; one that drew someone else in her place is caught by
 the face check and rendered again. **Animate the kept takes** then makes their clips.
 
+A line the other person speaks, framed close (a close-up in the shot list), is cut as their own
+close-up, not the two-shot: the reverse on their line. Their clip says the line to her, just off
+frame. Framed waist up or wider, their line stays a two-shot of the two of them. Two cuts in a
+row are never the same, so a second close line of theirs straight after goes out to waist up.
+A shot you already cut keeps its cut until its wide gets a new kept take, or the shot's picture
+changes: its framing, its pose or where she looks (**Try another** too), or who is in it. A change
+to its words doesn't count: the beat, either person's line, or who reacts. The shots cut next to
+it, here and in a Short's run, are planned from the cut it kept, so two cuts in a row are still
+never the same. To have a shot cut again under today's rule, remove its kept take (it goes to
+**Recently deleted**, and can be put back) and press **Shoot from the masters**.
+
 A master that has no detail-pass settings to work from isn't cut quietly soft: those shots are
 named, and **Cut them plain** cuts them without it when you choose to.
 
@@ -285,4 +296,16 @@ and animated again when it says the wrong thing or wanders, as on the page; a co
 starts on the shot before's last frame. Two things still wait for the page: a voice kept before
 voice clips existed gets its clip the next time a page animates with it, and **Longer** clips are
 continued on the page. **Preview** and **Final** render stills only.
+
+**A line that is only a sound** — a sigh, a hum or a laugh ("*sighs*", "Mmm...", "(laughs)") — is
+heard by its loudness first, then by Whisper, the same on the page, on the server and for each
+**Longer** part. Too quiet (under −40 dB, read from its second-loudest 50 ms so one click doesn't
+count) or nothing but steady room tone (less than 10 dB over the clip's own background) is *not
+said*, and the clip is made again. Loud enough with no words heard, or the line's own sound heard,
+passes; words or babble fail, however loud. A clip whose sound can't be read is *couldn't be
+heard*: kept, listed to check, never passed, and not made again for that. The run log says the
+level it measured. Steady room tone counts only on quiet clips (under −30 dB); a loud, even
+background (music, rain) is sound. What it can't do: tell the line's sound from the scene's — a
+clip with only scene sound (waves, traffic) and no sigh or hum passes a sound-only line, and in a
+loud scene the check can't confirm the sound was made. Listen to those.
 

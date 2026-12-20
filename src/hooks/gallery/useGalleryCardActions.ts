@@ -1,19 +1,18 @@
 'use client';
 
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { useLayoutEffect, useRef } from 'react';
 import type { GalleryCardActions } from '@/components/gallery/GalleryCardItem';
 import { startAnatomyRepairFromGalleryEntry } from '@/lib/edit/improve-output';
 import { toastHeldMax, toastQueueOutcome } from '@/lib/app/toast';
 import { buildGalleryHandoff, galleryHandoffPath, saveGalleryHandoff } from '@/lib/gallery/handoff';
+import { galleryPickRefusalIn } from '@/lib/gallery/gallery-pick';
 import {
   cancelComfyGalleryJob,
   cancelOutcomeText,
   toastCancelOutcome,
 } from '@/lib/comfyui/queue-cancel';
-import {
-  galleryEntryPrimaryMediaKind,
-  type ComfyGalleryEntry,
-} from '@/lib/gallery/comfyui-gallery';
+import { type ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import { loadSettingsCache } from '@/lib/settings/cache';
 import type { UseGalleryPanelActionsInput } from '@/hooks/gallery/gallery-panel-actions-types';
 import { replayOutcomeLabel } from '@/lib/gallery/provenance';
@@ -84,7 +83,29 @@ export function useGalleryCardActions({
   useLayoutEffect(() => {
     galleryCardActionsRef.current = {
       toggleSelected,
-      remove: removeEntry,
+      // A used file warns first and names where it's used (Gallery item 3); an unused one goes
+      // without a question, as before (it is in Trash).
+      remove: (id: string) => {
+        const entry = entriesRef.current.find(item => item.id === id);
+        if (!entry) {
+          removeEntry(id);
+          return;
+        }
+        void import('@/components/gallery/galleryRemoveCheck')
+          .then(({ confirmGalleryRemove }) => confirmGalleryRemove([entry], null))
+          // The check itself failed: ask, saying so — never remove without a word.
+          .catch(() =>
+            confirmAction({
+              title: 'Remove this from the Gallery?',
+              body: 'Couldn’t check where this file is used.',
+              confirmLabel: 'Remove anyway',
+              tone: 'danger',
+            })
+          )
+          .then(ok => {
+            if (ok) removeEntry(id);
+          });
+      },
       toggleFavorite: (id: string) => {
         const entry = entriesRef.current.find(item => item.id === id);
         const willFavorite = entry ? !entry.favorite : false;
@@ -494,12 +515,11 @@ export function useGalleryCardActions({
           return;
         }
         const entry = entriesRef.current.find(item => item.id === id);
-        if (!entry || entry.status !== 'completed') {
-          setRequeueStatus('Pick a completed still image.');
-          return;
-        }
-        if (galleryEntryPrimaryMediaKind(entry) !== 'image') {
-          setRequeueStatus('Only still images can be picked in this mode.');
+        // Not a completed still, or still waiting for its check, withheld, or made from one that
+        // is: not a plate or a reference (its copy would carry no hold).
+        const refused = galleryPickRefusalIn(entry, entriesRef.current);
+        if (refused || !entry) {
+          setRequeueStatus(refused ?? 'Pick a completed still image.');
           return;
         }
         if (target === 'cast') {
@@ -520,7 +540,9 @@ export function useGalleryCardActions({
             router.push(galleryHandoffPath(target, { characterId }));
             return;
           }
-          setRequeueStatus('Open Cast look plate → Choose from Gallery so the character is known.');
+          setRequeueStatus(
+            "Open the Cast's plate → Choose from Gallery so the character is known."
+          );
           return;
         }
         saveGalleryHandoff(buildGalleryHandoff(entry, target));

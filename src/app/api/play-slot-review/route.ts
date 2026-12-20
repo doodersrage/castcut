@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { reviewPlaySlotStill } from '@/lib/play/slot-review-server';
 import { normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -9,7 +10,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/play-slot-review');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json().catch(error => {
       if (error instanceof SyntaxError) {
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
     });
     return apiJson(report);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Slot review failed.';
+    const message = error instanceof Error ? error.message : 'Still review failed.';
     const status =
       /required|must be|too large|not set|needs a (hosted )?vision|no vision model|vision model under|unknown/i.test(
         message
@@ -69,3 +70,6 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

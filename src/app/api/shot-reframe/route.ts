@@ -1,5 +1,9 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { resolveRequestUser } from '@/lib/auth/access';
+import { isAuthEnabled } from '@/lib/auth/store';
 import { reframeStillInComfy } from '@/lib/pose/shot-reframe-server';
+import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -12,7 +16,7 @@ export async function GET() {
  * (shot-reframe.ts). `available: false` + reason when the still asks for no such shot, shows no
  * face, or is already that close — the still is then kept as it is. `plan: true` only answers.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   let body: { imageUrl?: string; comfyUrl?: string; plan?: boolean } = {};
   try {
     body = (await request.json()) as typeof body;
@@ -21,12 +25,19 @@ export async function POST(request: Request) {
   }
   const imageUrl = body.imageUrl?.trim();
   if (!imageUrl) return apiError('imageUrl is required.', 400);
+  // A picture this account may not have is not there (file-read-server.ts): nothing is run.
+  const unreadable = await refuseUnreadableComfyUrls(comfyReaderOf(request), [imageUrl], {
+    anyFilename: true,
+  });
+  if (unreadable) return unreadable;
   try {
     return apiJson(
       await reframeStillInComfy({
+        userId: isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null,
         imageUrl,
         comfyUrl: body.comfyUrl,
         plan: body.plan === true,
+        signal: request.signal,
       })
     );
   } catch (error) {
@@ -39,3 +50,5 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+export const POST = stopsWithPage(handlePost);

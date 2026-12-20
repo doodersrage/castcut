@@ -5,11 +5,18 @@ import AxeBuilder from '@axe-core/playwright';
 import { routeScriptEpisode, routeScriptShots } from './helpers/fake-writer';
 import { ensureAuthenticated } from './helpers/auth';
 import { editStoredTools, putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { closeDaySheets, openDaySlotSheet } from './helpers/day';
-import { gotoStable } from './helpers/navigation';
+import {
+  clickShortOptionUntilAt,
+  closeDaySheets,
+  openDaySlotSheet,
+  openShortOptions,
+  openShortSetup,
+} from './helpers/day';
+import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { startRun } from './helpers/scene-run';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { apiGet } from './helpers/read-retry';
 import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { dayShortFingerprint } from '../src/lib/day/day-as-short';
 import type { DayToolCache } from '../src/lib/play/settings';
@@ -165,6 +172,16 @@ function sceneWithTakes() {
 }
 
 /** Scripts and Locations have their own page on the desk (/script, 2026-11-08). */
+/**
+ * No writer job left on the shared server for this Cast: the sheet's "the Cast's latest not yet
+ * kept" asks get none (`?castId=`). Its own job (started, polled by `?id=`) still goes through.
+ */
+async function noLeftoverWriterJob(page: Page): Promise<void> {
+  await page.route(/\/api\/script-episode\/writer\?castId=/, route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { job: null } }) : route.fallback()
+  );
+}
+
 async function openScriptPage(page: Page, query = `character=${CAST}`): Promise<void> {
   await gotoStable(page, `/script?${query}`);
   await dismissBlockingOverlays(page);
@@ -1684,9 +1701,11 @@ test('Make it a short: Day’s idea opens the writer, counted in scenes', async 
   });
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('day-idea-short')).toHaveCount(0);
+  // Nothing typed yet: Write it as a script is greyed, its reason beside it (the clickable rule).
+  await expect(page.getByTestId('day-idea-short')).toHaveAttribute('aria-disabled', 'true');
   // Typed before the page settles, the text is wiped: type, open, until Script opens.
   await expect(async () => {
     if (!/\/script\?/.test(page.url())) {
@@ -1784,6 +1803,9 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   });
   // The LLM's shot plan fails (asked on the server, autopilot-job-server.ts): the rules draft it.
   await routeScriptShots(page, route => route.fulfill({ status: 502, json: { error: 'down' } }));
+  // A fresh writer: an earlier test's writer job for this Cast (not kept) would open in the sheet,
+  // and "Write a new outline" now asks before it loses that job's written scenes (#399).
+  await noLeftoverWriterJob(page);
   await openScriptPage(page);
   await page.getByTestId('script-write-episode').click({ timeout: 60_000 });
   const sheet = page.getByTestId('episode-writer');
@@ -1792,7 +1814,9 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   await sheet.getByTestId('episode-write-outline').click();
   await expect(sheet.locator('[data-testid^="episode-scene-"]')).toHaveCount(2);
   await sheet.getByTestId('episode-write-scenes').click();
-  await expect(sheet.getByTestId('episode-use')).toContainText('Put it in the script box');
+  // The scenes are written by the server's job and the sheet asks how it went every 1.5 s: more
+  // than the usual 5 s where the server is slow to answer (`next dev` under load, #135).
+  await expect(sheet.getByTestId('episode-use')).toContainText('Put it in the script box', { timeout: 30_000 });
   // No silent fallbacks: the stand-in's story notes were empty, and the sheet says so.
   await expect(sheet.getByTestId('episode-fallbacks')).toContainText(
     'Story notes: 2 of 2 scenes not added to the story bible, not the LLM — it gave an empty reply (2).'
@@ -1902,6 +1926,9 @@ test('the autopilot ticked before writing: the server hands on when written, the
   });
   // The LLM's shot plan fails (asked on the server, autopilot-job-server.ts): the rules draft it.
   await routeScriptShots(page, route => route.fulfill({ status: 502, json: { error: 'down' } }));
+  // A fresh writer: an earlier test's writer job for this Cast (not kept) would open in the sheet,
+  // and "Write a new outline" now asks before it loses that job's written scenes (#399).
+  await noLeftoverWriterJob(page);
   await openScriptPage(page);
   await page.getByTestId('script-write-episode').click({ timeout: 60_000 });
   const sheet = page.getByTestId('episode-writer');
@@ -2566,6 +2593,35 @@ test('a run rendered on the server goes on with the page closed; the page catche
           .join('|');
       }, { timeout: 30_000 })
       .toBe('srv-a:1k|srv-b:1k');
+
+    // Animate the kept takes, after the run the server rendered (#215): the same run id started
+    // again. The server must render the new run — each kept take its clip — not resume the run
+    // that ended (done at once with its old outcomes, nothing queued).
+    const jobsBefore = fake.jobs.length;
+    const animate = page.getByTestId('scene-run-animate-kept');
+    await waitForHydrated(animate, 60_000);
+    await animate.click();
+    await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'prepared', {
+      timeout: 30_000,
+    });
+    await startRun(page);
+    await expect
+      .poll(() => fake.jobs.length, { timeout: 150_000, intervals: [2000] })
+      .toBeGreaterThan(jobsBefore);
+    await expect
+      .poll(
+        async () => {
+          const answer = (await (
+            await page.request.get(`/api/scene-runs/server?runId=${runId}`)
+          ).json()) as {
+            patches?: Array<{ patch: { run?: { state?: string; auto?: { animate?: boolean } } } }>;
+          };
+          const run = answer.patches?.at(-1)?.patch.run;
+          return run ? `${run.state}:${run.auto?.animate === true}` : '';
+        },
+        { timeout: 150_000, intervals: [2000] }
+      )
+      .toBe('done:true');
   } finally {
     await fake.close();
   }
@@ -2898,6 +2954,39 @@ test('engine lost the job mid-run: the run stops with why, and nothing else is q
   await expect(page.getByTestId('scene-run-stop-reason')).toBeVisible();
   // Each Shot's take tried, never queued twice past its retry.
   expect(takes().length).toBeLessThanOrEqual(4);
+  // #318: the failed take is in the Gallery with the prompt and model it was queued with.
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(
+          () =>
+            new Promise<string>(resolve => {
+              const request = indexedDB.open('comfy-prompt-studio-v1');
+              request.onerror = () => resolve('no db');
+              request.onsuccess = () => {
+                const db = request.result;
+                if (!db.objectStoreNames.contains('galleryEntries')) {
+                  db.close();
+                  resolve('no store');
+                  return;
+                }
+                const all = db.transaction('galleryEntries', 'readonly').objectStore('galleryEntries').getAll();
+                all.onsuccess = () => {
+                  db.close();
+                  const stills = (all.result as Array<{ tool?: string; prompt?: string; model?: string }>).filter(
+                    item => item.tool === 'day'
+                  );
+                  if (!stills.length) return resolve('no stills');
+                  const bare = stills.filter(item => !item.prompt?.trim() || !item.model);
+                  resolve(bare.length ? `${bare.length} of ${stills.length} without prompt or model` : 'ok');
+                };
+                all.onerror = () => resolve('read failed');
+              };
+            })
+        ),
+      { timeout: 30_000 }
+    )
+    .toBe('ok');
 });
 
 // H1 (ROADMAP §10): ComfyUI refuses the job — a model it doesn't have. The error says which,
@@ -3191,7 +3280,7 @@ test('This Day as a script: a scene per moment, its still kept, the Day unchange
   }, { once: true });
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), /\/script\?.*script=/);
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   const reading = page.getByTestId('script-reading');
   await expect(reading).toBeVisible({ timeout: 60_000 });
   await expect(reading).toContainText('SMALL KITCHEN');
@@ -3212,7 +3301,10 @@ test('This Day as a script: a scene per moment, its still kept, the Day unchange
   // The Day is as it was.
   await gotoStable(page, `/day?character=${CAST}`);
   await expect(page.getByTestId('day-progress-scene-evening').first()).toContainText('laughing', { timeout: 30_000 });
-  // Its one short: the button opens it again — no second copy.
+  // Its one short: Short options' first item opens it again — no second copy.
+  await openShortOptions(page);
+  const firstOption = page.getByTestId('day-short-options-panel').getByRole('menuitem').first();
+  await expect(firstOption).toHaveAttribute('data-testid', 'day-as-short');
   await expect(page.getByTestId('day-as-short').first()).toHaveText('Its script →');
   // Cut this short: Cut on its Scenes only.
   await expect(page.getByTestId('day-cut-short').first()).toHaveAttribute(
@@ -3220,7 +3312,7 @@ test('This Day as a script: a scene per moment, its still kept, the Day unchange
     new RegExp(`^/cut\\?from=scenes&character=${CAST}&script=${script!.id}$`)
   );
   // After a page load: a click before hydration is lost, so click until it opens.
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), new RegExp(`script=${script!.id}`));
+  await clickShortOptionUntilAt(page, 'day-as-short', new RegExp(`script=${script!.id}`));
   const again = JSON.parse((await storedSceneTool(page)) || '{}') as typeof tool;
   expect(again.scripts?.filter(entry => entry.name === 'Scene Cast’s short')).toHaveLength(1);
   expect((again.scenes ?? []).filter(scene => scene.fromScript?.scriptId === script!.id)).toHaveLength(3);
@@ -3273,7 +3365,7 @@ test('a short sent to Cut by the router shows its own Scenes only', async ({ pag
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), /\/script\?.*script=/);
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 60_000 });
   const tool = JSON.parse((await storedSceneTool(page)) || '{}') as {
     scripts?: Array<{ id: string; name: string }>;
@@ -3291,7 +3383,7 @@ test('a short sent to Cut by the router shows its own Scenes only', async ({ pag
     return Boolean(w.next?.router ?? w.nd?.router);
   });
   // Once, on a settled page: a second push while /cut still compiles cancels the first.
-  await expect(page.getByTestId('day-as-short').first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('day-short-options-trigger').first()).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(3000);
   await page.evaluate(url => {
     type Router = { push: (href: string) => void };
@@ -3333,7 +3425,7 @@ test('Short and its short stay in step: kept takes back, beats out', async ({ pa
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), /\/script\?.*script=/);
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 60_000 });
 
   // On Scene, the night's Scene gets a take, kept (as a run would) — written with no app page open.
@@ -3416,6 +3508,7 @@ test('Short’s board takes any number of moments, 2 to 12', async ({ page }) =>
   });
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const more = page.getByTestId('day-length-more').first();
   await expect(more).toBeVisible({ timeout: 30_000 });
   // Four to nine, a moment at a time (retried: a tap before the page hydrates does nothing).
@@ -3500,6 +3593,46 @@ test('Short shows its short’s run here: how far, paused, with Resume', async (
   await expect(here).toContainText('Paused', { timeout: 30_000 });
   await expect(here.getByTestId('scene-run-start')).toBeVisible();
   await expect(page.getByTestId('day-short-run')).toHaveCount(0);
+});
+
+// A paused server run says, next to Resume, that changes made while it is paused apply when it is
+// started again (settings-parity C8): Resume picks it up as the server saved it.
+test('a paused server run says changes made while paused apply when it is started again', async ({ page }) => {
+  await isolateServerStorage(page);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      scene: {
+        ...sceneWithTakes(),
+        run: {
+          id: 'run-paused-c8',
+          castId: CAST,
+          label: 'Paused run',
+          items: [{ sceneId: 'scene-e2e', include: true }],
+          maxTakes: 4,
+          maxMinutes: 60,
+          skipKept: false,
+          onServer: true,
+          state: 'paused',
+          position: 0,
+          log: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+    },
+  });
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const controls = page.getByTestId('scene-run-controls').first();
+  await expect(controls.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'paused', {
+    timeout: 60_000,
+  });
+  await expect(controls.getByTestId('scene-run-start')).toHaveText('Resume');
+  await expect(controls.getByTestId('scene-run-paused-changes')).toHaveText(
+    'Changes made while paused apply when you start the run again.'
+  );
 });
 
 // Archive and Save as a file (Script brief item 7): Save as a file downloads the whole script and
@@ -3685,6 +3818,7 @@ test('Make it a short in Sport: the mood goes with the script', async ({ page })
   });
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   // Sport writes its moments too now (Write it beside Write it as a script).
@@ -4147,6 +4281,121 @@ for (const [width, height] of [
   });
 }
 
+/** The bar's controls that something else covers at their centre or lower edge (a notice). */
+async function barControlsCovered(page: Page, testIds: string[]): Promise<string[]> {
+  return page.evaluate(
+    ids =>
+      ids.flatMap(id => {
+        const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+        if (!el) return [`no ${id}`];
+        const box = el.getBoundingClientRect();
+        return (
+          [
+            ['centre', box.top + box.height / 2],
+            ['lower edge', box.bottom - 2],
+          ] as const
+        ).flatMap(([where, y]) => {
+          const hit = document.elementFromPoint(box.left + box.width / 2, y);
+          if (hit && el.contains(hit)) return [];
+          const over = hit?.closest<HTMLElement>('[data-testid]')?.dataset.testid ?? hit?.tagName;
+          return [`${id} ${where}: under ${over}`];
+        });
+      }),
+    testIds
+  );
+}
+
+/** A notice long enough to wrap to three lines or more on a phone. */
+const TALL_NOTICE =
+  'A long notice for the layout check: it says enough to take three or four lines in the corner of the screen.';
+
+for (const [width, height, notice] of [
+  [360, 780, 'short'],
+  [390, 844, 'short'],
+  [360, 780, 'tall'],
+] as const) {
+  test(`phone ${width}×${height}, ${notice} notice: it never covers the Shot bar at the page’s end (#445)`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      isMobile: true,
+      hasTouch: true,
+      storageState: undefined,
+    });
+    const page = await context.newPage();
+    await isolateServerStorage(page);
+    await ensureAuthenticated(page);
+    await stubComfyQueue(page);
+    // A notice that stays: a newer release (the test server never asks GitHub, #438), or a
+    // server notice long enough to make the tray tall.
+    if (notice === 'tall') {
+      await page.route('**/api/notices?**', route =>
+        route.fulfill({
+          json: { notices: [{ key: `e2e-445-${Date.now()}`, title: TALL_NOTICE, at: Date.now() }], seq: 1 },
+        })
+      );
+    } else await page.route('**/api/version', route =>
+      route.fulfill({
+        json: {
+          enabled: true,
+          currentVersion: '1.0.0',
+          latestVersion: '99.0.0',
+          updateAvailable: true,
+          releaseUrl: null,
+          releaseName: 'v99.0.0',
+          publishedAt: null,
+          checkedAt: Date.now(),
+          error: null,
+        },
+      })
+    );
+    // A second shot, so the bar has Next shot too.
+    const scene = sceneWithTakes();
+    const next = { ...scene.scenes[0], id: 'scene-e2e-next', name: 'Hallway', takes: [], createdAt: 3 };
+    await seedSettingsCacheOnNextLoad(page, {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: { scene: { ...scene, scenes: [...scene.scenes, next] } },
+    });
+    await gotoStable(page, `/m/scene?character=${CAST}`);
+    await dismissBlockingOverlays(page);
+    await expect(page.getByTestId('scene-take')).toHaveCount(2, { timeout: 60_000 });
+    await expect(page.getByTestId('scene-next-shot')).toBeVisible();
+    const shown = page
+      .getByTestId('system-tray')
+      .getByText(notice === 'tall' ? TALL_NOTICE : 'Castcut 99.0.0 is available');
+    await expect(shown).toBeVisible({ timeout: 20_000 });
+    if (notice === 'tall') {
+      // Three lines or more: the tray is tall.
+      const lines = await shown.evaluate(
+        el => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)
+      );
+      expect(lines).toBeGreaterThanOrEqual(2.9);
+    }
+    const controls = ['scene-action-edit', 'scene-queue-take', 'scene-next-shot'];
+
+    // Scrolling, the bar is pinned above the dock and the notice above it.
+    const floor = await page.evaluate(
+      () =>
+        window.innerHeight -
+        (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bottom-dock-height')) || 0)
+    );
+    const pinned = await page.getByTestId('scene-action-bar').boundingBox();
+    expect(Math.abs(pinned!.y + pinned!.height - floor)).toBeLessThanOrEqual(1);
+    expect(await barControlsCovered(page, controls)).toEqual([]);
+
+    // At the page's end the bar sits in the page: still clear of the notice.
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement!.scrollHeight));
+    await expect.poll(() => barControlsCovered(page, controls)).toEqual([]);
+    await shot(page, `scene-phone-notice-end-${width}-${notice}`);
+    // And a tap there opens the shot.
+    await page.getByTestId('scene-action-edit').tap();
+    await expect(page.getByTestId('scene-shot-sheet')).toBeVisible({ timeout: 30_000 });
+    await context.close();
+  });
+}
+
 test('queue: the Scene page’s jobs are labelled Scene, not Day', async ({ page }) => {
   const scene = sceneWithTakes();
   await seedSettingsCacheOnNextLoad(page, {
@@ -4576,6 +4825,261 @@ test('phone: a script imported, a shot made a Scene, and a run prepared and star
   await context.close();
 });
 
+// Settings-parity audit A5 (2026-12-14): a script's new Shots take their mood from the script
+// (its Short's, when it is one), else the defaults — never the Shot open on the page. The run
+// renders each Shot as stored, so the page and the run must agree on that Shot's mood: the open
+// Shot's Rain and Suggestive reached the run before.
+test('a script’s new Shots: the run renders the mood the page shows for them, not the open Shot’s', async ({
+  page,
+}) => {
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+  const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
+  await stubComfyQueue(page);
+  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
+    await page.route(`**/api/${check}**`, route =>
+      route.fulfill({ json: { ok: true, skipped: true } })
+    );
+  }
+  // The open Shot: Suggestive, in the rain, with company — all of it its own.
+  const open = sceneWithTakes();
+  const own = { dayMood: 'suggestive', dayWeather: 'rain', allowCompanions: true };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    comfyUi: { apiUrl: fake.url },
+    tools: {
+      scene: { ...open, ...own, scenes: open.scenes.map(scene => ({ ...scene, ...own })) },
+    },
+  }, { once: true });
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-weather')).toHaveValue('rain', { timeout: 60_000 });
+
+  await openScriptPage(page);
+  await page.getByTestId('script-import').click();
+  await page
+    .getByTestId('script-import-text')
+    .fill('Title: Morning\n\nINT. KITCHEN - MORNING\n\nShe pours coffee. She sits down.\n');
+  await page.getByTestId('script-keep').click();
+  await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('script-scene-int-kitchen-morning').locator('summary').click();
+  await page.getByTestId('script-shots-draft-int-kitchen-morning').click();
+  await expect(page.getByTestId('script-shot-int-kitchen-morning~1')).toBeVisible();
+  // One shot made a Shot here ("Make it a Shot"), the rest by Prepare the run.
+  await page.getByTestId('script-shot-make-int-kitchen-morning~1').click();
+  await expect(page.getByTestId('script-shot-int-kitchen-morning~1')).toHaveAttribute(
+    'data-status',
+    'made',
+    { timeout: 30_000 }
+  );
+  await page.getByTestId('script-prepare-run').click({ timeout: 60_000 });
+  const run = page.getByTestId('scene-run');
+  await expect(run).toBeVisible({ timeout: 60_000 });
+
+  const made = async () =>
+    (
+      JSON.parse((await storedSceneTool(page)) || '{}').scenes as Array<Record<string, unknown>>
+    )?.filter(scene => scene.id !== 'scene-e2e') ?? [];
+  await expect.poll(async () => (await made()).length, { timeout: 30_000 }).toBeGreaterThan(0);
+  // The run renders the new Shots without the open Shot's rain: no rain in any still it queues.
+  await page.getByTestId('scene-run-max-takes').fill('1');
+  await startRun(page);
+  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
+    timeout: 120_000,
+  });
+  const stills = fake.jobs.filter(isStillJob);
+  expect(stills.length).toBeGreaterThan(0);
+  for (const job of stills) {
+    expect(job.text).not.toMatch(/rainy day|rain streaking|umbrella/i);
+    expect(job.text).not.toMatch(/suggestive/i);
+  }
+  // Stored as the page shows them: the script's mood (none: Everyday), no weather, alone.
+  for (const scene of await made()) {
+    expect(scene.dayWeather ?? '', String(scene.name)).toBe('');
+    expect(scene.dayMood ?? 'everyday', String(scene.name)).toBe('everyday');
+    expect(scene.allowCompanions ?? false, String(scene.name)).toBe(false);
+  }
+
+  // And the page shows the same for the Shot it opens: no weather, Everyday.
+  const first = (await made())[0]!;
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await page.getByTestId(`scene-list-item-${String(first.id)}`).click({ timeout: 60_000 });
+  await expect(page.getByTestId('day-weather')).toHaveValue('');
+  await expect(page.getByTestId('day-mood')).toHaveValue('everyday');
+  await fake.close();
+});
+
+// New shot with no script starts at the defaults (audit A5), not as the open Shot.
+test('New shot starts at the default mood, not the open Shot’s', async ({ page }) => {
+  const queued = await stubComfyQueue(page);
+  const open = sceneWithTakes();
+  const own = { dayMood: 'suggestive', dayWeather: 'rain', allowCompanions: true };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      scene: { ...open, ...own, scenes: open.scenes.map(scene => ({ ...scene, ...own })) },
+    },
+  });
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-weather')).toHaveValue('rain', { timeout: 60_000 });
+  await page.getByTestId('scene-new').click();
+  await expect(page.getByTestId('scene-name')).not.toHaveValue('Kitchen');
+  await expect(page.getByTestId('day-weather')).toHaveValue('');
+  await expect(page.getByTestId('day-mood')).toHaveValue('everyday');
+  await page.getByTestId('day-slot-location').fill('small kitchen');
+  await page.getByTestId('day-slot-beat').fill('pouring a cup of coffee');
+  await page.getByTestId('scene-queue-take').click();
+  await expect.poll(() => queuedTakes(queued).length, { timeout: 60_000 }).toBeGreaterThan(0);
+  expect(promptOf(queuedTakes(queued)[0]!)).not.toMatch(/rainy day|rain streaking/i);
+});
+
+// Mood plan step 3a (2026-12-15): a mood field you change on the Shot page is recorded on that
+// Shot as set by hand, per field; the fields you didn't touch aren't. Nothing reads it yet.
+test('a mood change on the Shot page records that field on the Shot as set by hand', async ({
+  page,
+}) => {
+  await stubComfyQueue(page);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: { scene: sceneWithTakes() },
+  });
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-mood')).toHaveValue('everyday', { timeout: 60_000 });
+  const stored = async () =>
+    (
+      (JSON.parse((await storedSceneTool(page)) || '{}').scenes ?? []) as Array<
+        Record<string, unknown>
+      >
+    ).find(scene => scene.id === 'scene-e2e');
+  // Opened as it was saved: no record.
+  expect((await stored())?.moodByHand).toBeUndefined();
+  await page.getByTestId('day-weather').selectOption('rain');
+  await expect
+    .poll(async () => (await stored())?.moodByHand, { timeout: 30_000 })
+    .toEqual(['dayWeather']);
+  await page.getByTestId('day-mood').selectOption('sport');
+  await expect
+    .poll(async () => (await stored())?.moodByHand, { timeout: 30_000 })
+    .toEqual(['dayMood', 'intimatePlayful', 'dayWeather']);
+  const shot = await stored();
+  expect(shot?.dayMood).toBe('sport');
+  expect(shot?.dayWeather).toBe('rain');
+});
+
+// Settings-parity audit A4 (2026-12-14): a run renders each Shot with its own mood, whatever Shot
+// is open, so the run list says each Shot's — and the run renders what its row says.
+test('the run list shows each Shot’s own mood, and the run renders that mood', async ({ page }) => {
+  test.setTimeout(240_000);
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+  const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
+  await stubComfyQueue(page);
+  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
+    await page.route(`**/api/${check}**`, route =>
+      route.fulfill({ json: { ok: true, skipped: true } })
+    );
+  }
+  const base = sceneWithTakes();
+  const SCRIPT = 'script-moods';
+  const kitchen = {
+    ...base.scenes[0]!,
+    takes: [],
+    dayMood: 'everyday',
+    fromScript: { scriptId: SCRIPT, sceneId: 'int-kitchen-evening', shotId: 'int-kitchen-evening~1' },
+  };
+  const roofSlot = { id: 'night', label: 'Night', location: 'city rooftop terrace', sceneHints: 'looking out over the city' };
+  const roof = {
+    id: 'scene-roof',
+    castId: CAST,
+    name: 'Rooftop',
+    slot: roofSlot,
+    dayMood: 'suggestive',
+    dayWeather: 'rain',
+    allowCompanions: true,
+    takes: [],
+    fromScript: { scriptId: SCRIPT, sceneId: 'ext-rooftop-night', shotId: 'ext-rooftop-night~1' },
+    createdAt: 3,
+    updatedAt: 3,
+  };
+  const planned = (id: string, sceneId: string, madeSceneId: string) => ({
+    id,
+    sceneId,
+    purpose: 'establishing',
+    framing: 'full',
+    who: [],
+    seconds: 3,
+    madeSceneId,
+  });
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      comfyUi: { apiUrl: fake.url },
+      tools: {
+        scene: {
+          ...base,
+          // The Kitchen is open: the page's working copy is Everyday, alone, no weather.
+          scenes: [kitchen, roof],
+          stills: [],
+          scripts: [
+            {
+              id: SCRIPT,
+              castId: CAST,
+              name: 'Two moods',
+              source: 'INT. KITCHEN - EVENING\n\nShe cooks.\n\nEXT. ROOFTOP - NIGHT\n\nShe looks out.\n',
+              shots: [
+                planned('int-kitchen-evening~1', 'int-kitchen-evening', kitchen.id),
+                planned('ext-rooftop-night~1', 'ext-rooftop-night', roof.id),
+              ],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        },
+      },
+    },
+    { once: true }
+  );
+  // The Shot page shows the open Kitchen's mood: Everyday, no weather.
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('scene-name')).toHaveValue('Kitchen', { timeout: 60_000 });
+  await expect(page.getByTestId('day-weather')).toHaveValue('');
+  // The run, prepared on Script over the script's two Shots, says each Shot's own.
+  await openScriptPage(page, `character=${CAST}&script=${SCRIPT}`);
+  await page.getByTestId('script-prepare-run').click({ timeout: 60_000 });
+  await expect(page.getByTestId('scene-run')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId(`scene-run-item-mood-${kitchen.id}`)).toHaveText('Everyday · Solo');
+  await expect(page.getByTestId(`scene-run-item-mood-${roof.id}`)).toHaveText(
+    'Suggestive · Mixed · Rain'
+  );
+
+  await startRun(page);
+  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
+    timeout: 120_000,
+  });
+  const stills = fake.jobs.filter(isStillJob);
+  const roofJob = stills.find(job => /rooftop terrace/.test(job.text));
+  const kitchenJob = stills.find(job => /risotto/.test(job.text));
+  expect(roofJob, 'the Rooftop still').toBeTruthy();
+  expect(kitchenJob, 'the Kitchen still').toBeTruthy();
+  // Rain and Suggestive where its row says so, and only there.
+  expect(roofJob!.text).toMatch(/rainy day|wet pavement/i);
+  expect(roofJob!.text).toMatch(/suggestive/i);
+  expect(kitchenJob!.text).not.toMatch(/rainy day|wet pavement|rain streaking/i);
+  expect(kitchenJob!.text).not.toMatch(/MOOD: suggestive/i);
+  await fake.close();
+});
+
 // M11 T2: a longer MiniMax-H3 clip's parts each with their own beat and length — written by
 // Write the beats, one edited and one cut short — kept with the clip until it lands.
 test('Animate on MiniMax-H3: each part its own beat and length, written and kept for the clip', async ({
@@ -4622,7 +5126,7 @@ test('Animate on MiniMax-H3: each part its own beat and length, written and kept
   expect(asked).toBe(3);
   await sheet.getByTestId('day-animate-part-beat-1').fill('She sits on the sill.');
   await sheet.getByTestId('day-animate-part-0-sec-3').click();
-  await expect(sheet.getByTestId('day-animate-part-0-sec-3')).toHaveAttribute('aria-selected', 'true');
+  await expect(sheet.getByTestId('day-animate-part-0-sec-3')).toHaveAttribute('aria-checked', 'true');
   // A part can say a line; the other stays wordless.
   await sheet.getByTestId('day-animate-part-line-1').fill('The view never gets old.');
   await expect(sheet.getByTestId('day-animate-part-tone-0')).toBeDisabled();
@@ -4857,6 +5361,7 @@ test('a Short with moments gets its short when opened, once; its edits keep that
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => storedScripts(page), { timeout: 30_000 }).toMatch(new RegExp(`^1\\|${CAST}\\|`));
@@ -4905,6 +5410,7 @@ test('Write it on a Suggestive Short writes its moments in the mood', async ({ p
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('day-idea-write').first()).toBeVisible();
@@ -4978,6 +5484,7 @@ test('Write it with dialogue writes each moment’s scene; the card shows its li
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('day-idea-dialogue').first()).toBeChecked();
@@ -5095,6 +5602,7 @@ test('Next short makes a new short; the one before is left as it was', async ({ 
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(async () => {
@@ -5234,6 +5742,7 @@ test('a Short moment’s time of day is chosen in its editor', async ({ page }) 
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   await expect(page.getByTestId('day-idea-input').first()).toBeVisible({ timeout: 30_000 });
   await openDaySlotSheet(page, 'morning');
   const time = page.getByTestId('day-slot-sheet').getByTestId('day-slot-time');
@@ -5290,6 +5799,7 @@ test('a Short moment edited on its Scene shows on the board', async ({ page }) =
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(async () => {
@@ -5341,6 +5851,7 @@ test('Write it titles each moment at one time; Time sets every moment', async ({
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(async () => {
@@ -6578,8 +7089,10 @@ test('a short’s scene starts an episode’s cut that has no shots yet', async 
 
 // FINISHING_PLAN Phase 3, step 4: the take builder (queueSlot) is split into a plan and an execute
 // step, one path at a time. What each kind of take sends to ComfyUI is frozen here first, and every
-// increment of the split must send exactly the same. A local refactoring tool, not a CI test (the
-// words follow .env.local's adult setting): GOLDEN_TAKES=1 compares, UPDATE_GOLDEN=1 writes.
+// increment of the split must send exactly the same. GOLDEN_TAKES=1 compares (CI's full e2e step
+// sets it, #180), UPDATE_GOLDEN=1 writes. The four variants send the same with Adult on or off
+// (checked 2026-12-11 on a build, both ways); a new variant whose words depend on it would need
+// its own golden file per setting.
 const GOLDEN_MODE = process.env.UPDATE_GOLDEN === '1' ? 'write' : process.env.GOLDEN_TAKES === '1' ? 'compare' : null;
 const PARTNER = 'e2e-scene-partner';
 const goldenCast = {
@@ -6597,7 +7110,12 @@ const goldenCast = {
     },
   ],
 };
-const goldenVariants: Array<{ name: string; scene: (base: ReturnType<typeof sceneWithTakes>) => ReturnType<typeof sceneWithTakes> }> = [
+const goldenVariants: Array<{
+  name: string;
+  scene: (base: ReturnType<typeof sceneWithTakes>) => ReturnType<typeof sceneWithTakes>;
+  /** The page refuses the take (says why) and sends no still: what its golden file holds. */
+  refused?: RegExp;
+}> = [
   { name: 'lead-alone', scene: base => base },
   {
     name: 'suggestive',
@@ -6632,7 +7150,51 @@ const goldenVariants: Array<{ name: string; scene: (base: ReturnType<typeof scen
       return { ...base, slots: [slot], scenes: base.scenes.map(entry => ({ ...entry, slot })) };
     },
   },
+  // People: Mixed, companions allowed (no Cast partner): the take invents a friend, drawn from
+  // the take's own seed — the page and the server invent the same one.
+  {
+    name: 'mixed-companions',
+    scene: base => {
+      const slot = {
+        id: 'evening',
+        label: 'Evening',
+        location: 'small kitchen',
+        sceneHints: 'laughing with a friend over coffee at the counter',
+      };
+      return {
+        ...base,
+        allowCompanions: true,
+        intimateMix: 'mixed',
+        slots: [slot],
+        scenes: base.scenes.map(entry => ({ ...entry, slot })),
+      } as ReturnType<typeof sceneWithTakes>;
+    },
+  },
+  // An Intimate Shot with Adult off on the server: never rendered — the page says to turn Adult
+  // on and sends no still (Adult on: the in-memory comparison below, never a stored file).
+  {
+    name: 'intimate-adult-off',
+    scene: base => intimateShot(base),
+    refused: /turn Adult on to render it/,
+  },
 ];
+
+/** An Intimate Shot, its beat short, invented and not explicit (golden variant). */
+function intimateShot(base: ReturnType<typeof sceneWithTakes>): ReturnType<typeof sceneWithTakes> {
+  const slot = {
+    id: 'evening',
+    label: 'Evening',
+    location: 'bedroom',
+    sceneHints: 'stretching slowly on the bed in the evening light',
+  };
+  return {
+    ...base,
+    dayMood: 'intimate',
+    intimateMix: 'solo',
+    slots: [slot],
+    scenes: base.scenes.map(entry => ({ ...entry, slot, dayMood: 'intimate' })),
+  } as ReturnType<typeof sceneWithTakes>;
+}
 
 /** A take's requests with what changes run to run (seeds, upload names) made stable. */
 function normalizedTakeRequests(raw: readonly string[]): unknown[] {
@@ -6658,95 +7220,149 @@ function normalizedTakeRequests(raw: readonly string[]): unknown[] {
   });
 }
 
+/**
+ * One page take of `scene` and the server's build of the same calls (FINISHING_PLAN Phase 3,
+ * queue-request-server.ts), both normalized: what the golden take tests compare.
+ */
+async function captureGoldenTake(
+  page: Page,
+  scene: ReturnType<typeof sceneWithTakes>,
+  refused?: RegExp,
+  /** Adult on, read by the page from /api/health: the take waits until the page knows it. */
+  adult?: boolean
+): Promise<{ got: unknown[]; rebuilt: unknown[] }> {
+  // The app's random picks from a seeded sequence. How many numbers the page draws before the
+  // take varies with timing, so the take's own draws (a blank beat filled, a beat drawn again)
+  // come from a seed of their own, fresh per take (window.__castcutTakeDrawSeed, #180); the
+  // server test (run-take-server.test.ts) passes the same seed.
+  await page.addInitScript(() => {
+    (window as unknown as { __castcutTakeDrawSeed: number }).__castcutTakeDrawSeed = 0x2f6b1e35;
+    let state = 0x2f6b1e35;
+    Math.random = () => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  });
+  // Each sendComfyUi call noted (queue-call-record.ts), to rebuild on the server below.
+  await page.addInitScript(() => {
+    (window as unknown as { __castcutQueueCalls: unknown[] }).__castcutQueueCalls = [];
+  });
+  // An empty server each time: what one take records (an outfit worn) chose the next one's.
+  await isolateServerStorage(page);
+  const queued = await stubComfyQueue(page);
+  await seedSettingsCacheOnNextLoad(
+    page,
+    { shared: { activeCharacterId: CAST }, characters: goldenCast, tools: { scene: scene } },
+    { once: true }
+  );
+  const adultRead = adult
+    ? page.waitForResponse(
+        response => new URL(response.url()).pathname === '/api/health' && response.ok(),
+        { timeout: 90_000 }
+      )
+    : null;
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  if (adultRead) await adultRead;
+  await page.getByTestId('scene-queue-take').click({ timeout: 60_000 });
+  // The take's still, not only its dress plate: the still is queued after the plate has been
+  // polled done, fetched, shoe-checked and uploaded again, which can take longer than the quiet
+  // spell below (on `next dev`, each new route compiles first). Issue #170.
+  if (refused) {
+    // Refused, said where the take was asked for; nothing reaches the queue.
+    await expect(page.getByText(refused).first()).toBeVisible({ timeout: 90_000 });
+  } else {
+    if (adult) {
+      // Until the page has read Adult, an Adult take says to try again in a moment: then it is
+      // asked again, as the player would.
+      const checking = page.getByText(/still checking whether Adult is on/).first();
+      for (let tries = 0; tries < 5 && queuedTakes(queued).length === 0; tries += 1) {
+        const said = await checking.isVisible().catch(() => false);
+        if (!said) {
+          await page.waitForTimeout(3000);
+          continue;
+        }
+        await page.waitForTimeout(3000);
+        await page.getByTestId('scene-queue-take').click({ timeout: 60_000 });
+      }
+    }
+    await expect.poll(() => queuedTakes(queued).length, { timeout: 90_000 }).toBeGreaterThan(0);
+  }
+  // Everything one take sends: settled once nothing new comes.
+  let count = -1;
+  while (count !== queued.length) {
+    count = queued.length;
+    await page.waitForTimeout(4000);
+  }
+  if (refused) expect(queuedTakes(queued), 'no still is sent').toEqual([]);
+  const got = normalizedTakeRequests(queued);
+  // The server's build of the same calls (FINISHING_PLAN Phase 3, queue-request-server.ts) sends
+  // exactly what the page sent.
+  const calls = await page.evaluate(
+    () => (window as unknown as { __castcutQueueCalls: unknown[] }).__castcutQueueCalls
+  );
+  const { buildServerQueueRequest } = await import('../src/lib/queue/queue-request-server');
+  let uploadsOnServer = 0;
+  const rebuilt: string[] = [];
+  for (const call of calls as Array<Parameters<typeof buildServerQueueRequest>[0] extends string
+    ? {
+        prompt: string;
+        sport?: Parameters<typeof buildServerQueueRequest>[4];
+        options?: Parameters<typeof buildServerQueueRequest>[1];
+        config: Parameters<typeof buildServerQueueRequest>[2];
+        settings: Parameters<typeof buildServerQueueRequest>[3]['settings'];
+        inventory: Parameters<typeof buildServerQueueRequest>[3]['inventory'];
+        character?: Parameters<typeof buildServerQueueRequest>[3]['character'];
+      }
+    : never>) {
+    const body = await buildServerQueueRequest(
+      call.prompt,
+      call.options,
+      call.config,
+      {
+        settings: call.settings,
+        inventory: call.inventory,
+        character: call.character,
+        // As the page's upload: a name in ComfyUI, and the size of the picture it got.
+        upload: async (url: string, name?: string) => {
+          // Measured as the page measures it (its routes, its decoder).
+          const size = await page.evaluate(async src => {
+            try {
+              const bitmap = await createImageBitmap(await (await fetch(src)).blob());
+              return { width: bitmap.width, height: bitmap.height };
+            } catch {
+              // probeImageUrlDimensions' fallback (an SVG plate): an <img>.
+              return new Promise<{ width?: number; height?: number }>(resolve => {
+                const img = new Image();
+                img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+                img.onerror = () => resolve({});
+                img.src = src;
+              });
+            }
+          }, url);
+          return { filename: `e2e-upload-${uploadKind(name)}-${900_000 + ++uploadsOnServer}.png`, ...size };
+        },
+      },
+      call.sport
+    );
+    rebuilt.push(JSON.stringify({ ...body, clientId: 'server' }));
+  }
+  return { got, rebuilt: normalizedTakeRequests(rebuilt) };
+}
+
 for (const variant of goldenVariants) {
   test(`golden take requests: ${variant.name}`, async ({ page }) => {
-    test.skip(!GOLDEN_MODE, 'GOLDEN_TAKES=1 or UPDATE_GOLDEN=1 (a local refactoring tool)');
-    // The app's random picks (a blank beat filled, a pose chosen) the same every run.
-    await page.addInitScript(() => {
-      let state = 0x2f6b1e35;
-      Math.random = () => {
-        state = (state + 0x6d2b79f5) | 0;
-        let t = Math.imul(state ^ (state >>> 15), 1 | state);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-      };
-    });
-    // Each sendComfyUi call noted (queue-call-record.ts), to rebuild on the server below.
-    await page.addInitScript(() => {
-      (window as unknown as { __castcutQueueCalls: unknown[] }).__castcutQueueCalls = [];
-    });
-    // An empty server each time: what one take records (an outfit worn) chose the next one's.
-    await isolateServerStorage(page);
-    const queued = await stubComfyQueue(page);
-    await seedSettingsCacheOnNextLoad(
+    test.skip(!GOLDEN_MODE, 'GOLDEN_TAKES=1 or UPDATE_GOLDEN=1 (CI sets GOLDEN_TAKES)');
+    test.setTimeout(240_000);
+    const { got, rebuilt } = await captureGoldenTake(
       page,
-      { shared: { activeCharacterId: CAST }, characters: goldenCast, tools: { scene: variant.scene(sceneWithTakes()) } },
-      { once: true }
+      variant.scene(sceneWithTakes()),
+      variant.refused
     );
-    await gotoStable(page, `/scene?character=${CAST}`);
-    await dismissBlockingOverlays(page);
-    await page.getByTestId('scene-queue-take').click({ timeout: 60_000 });
-    await expect.poll(() => queued.length, { timeout: 60_000 }).toBeGreaterThan(0);
-    // Everything one take sends (a dress plate first, say): settled once nothing new comes.
-    let count = -1;
-    while (count !== queued.length) {
-      count = queued.length;
-      await page.waitForTimeout(4000);
-    }
+    expect(rebuilt, 'the server builds the requests the page sent').toEqual(got);
     const file = path.join(__dirname, 'golden', 'take-requests', `${variant.name}.json`);
-    const got = normalizedTakeRequests(queued);
-    // The server's build of the same calls (FINISHING_PLAN Phase 3, queue-request-server.ts) sends
-    // exactly what the page sent.
-    const calls = await page.evaluate(
-      () => (window as unknown as { __castcutQueueCalls: unknown[] }).__castcutQueueCalls
-    );
-    const { buildServerQueueRequest } = await import('../src/lib/queue/queue-request-server');
-    let uploadsOnServer = 0;
-    const rebuilt: string[] = [];
-    for (const call of calls as Array<Parameters<typeof buildServerQueueRequest>[0] extends string
-      ? {
-          prompt: string;
-          sport?: Parameters<typeof buildServerQueueRequest>[4];
-          options?: Parameters<typeof buildServerQueueRequest>[1];
-          config: Parameters<typeof buildServerQueueRequest>[2];
-          settings: Parameters<typeof buildServerQueueRequest>[3]['settings'];
-          inventory: Parameters<typeof buildServerQueueRequest>[3]['inventory'];
-          character?: Parameters<typeof buildServerQueueRequest>[3]['character'];
-        }
-      : never>) {
-      const body = await buildServerQueueRequest(
-        call.prompt,
-        call.options,
-        call.config,
-        {
-          settings: call.settings,
-          inventory: call.inventory,
-          character: call.character,
-          // As the page's upload: a name in ComfyUI, and the size of the picture it got.
-          upload: async (url: string, name?: string) => {
-            // Measured as the page measures it (its routes, its decoder).
-            const size = await page.evaluate(async src => {
-              try {
-                const bitmap = await createImageBitmap(await (await fetch(src)).blob());
-                return { width: bitmap.width, height: bitmap.height };
-              } catch {
-                // probeImageUrlDimensions' fallback (an SVG plate): an <img>.
-                return new Promise<{ width?: number; height?: number }>(resolve => {
-                  const img = new Image();
-                  img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-                  img.onerror = () => resolve({});
-                  img.src = src;
-                });
-              }
-            }, url);
-            return { filename: `e2e-upload-${uploadKind(name)}-${900_000 + ++uploadsOnServer}.png`, ...size };
-          },
-        },
-        call.sport
-      );
-      rebuilt.push(JSON.stringify({ ...body, clientId: 'server' }));
-    }
-    expect(normalizedTakeRequests(rebuilt), 'the server builds the requests the page sent').toEqual(got);
     if (GOLDEN_MODE === 'write') {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, `${JSON.stringify(got, null, 1)}\n`);
@@ -6755,6 +7371,55 @@ for (const variant of goldenVariants) {
     expect(got).toEqual(JSON.parse(fs.readFileSync(file, 'utf8')));
   });
 }
+
+/**
+ * Where two requests differ, as field paths and the first differing character's offset only —
+ * never their text (an Adult take's prompt; CI logs are public).
+ */
+function requestDifferences(a: unknown, b: unknown, at = '$'): string[] {
+  if (typeof a === 'string' && typeof b === 'string') {
+    if (a === b) return [];
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+    return [`${at} (first difference at character ${i}; lengths ${a.length} and ${b.length})`];
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return [...keys].flatMap(key =>
+      requestDifferences(
+        (a as Record<string, unknown>)[key],
+        (b as Record<string, unknown>)[key],
+        `${at}.${key}`
+      )
+    );
+  }
+  return JSON.stringify(a) === JSON.stringify(b) ? [] : [`${at} (a different value or type)`];
+}
+
+// An Intimate Shot with Adult on: the page's requests and the server's build of the same take,
+// compared in memory — no stored file (the app's Adult-on wording is not kept in the repo). CI
+// runs it in the Adult step (E2E_EXPECT_ADULT), where it must run, never skip.
+test('golden take requests, Adult on: an Intimate Shot, page and server alike (in memory)', async ({ page }) => {
+  test.skip(!GOLDEN_MODE, 'GOLDEN_TAKES=1 or UPDATE_GOLDEN=1');
+  test.setTimeout(240_000);
+  const health = (await (await apiGet(page.request, '/api/health')).json()) as {
+    serverEnv?: { groups?: { fields: { key: string; value: string }[] }[] };
+  };
+  const adultOn = (health.serverEnv?.groups ?? []).some(group =>
+    group.fields.some(field => field.key === 'PROMPT_NSFW_GENERATOR_ENABLED' && field.value === 'true')
+  );
+  if (process.env.E2E_EXPECT_ADULT === '1') expect(adultOn, 'Adult on on the test server').toBe(true);
+  test.skip(!adultOn, 'Adult is off on this test server (PROMPT_NSFW_GENERATOR_ENABLED)');
+  const { got, rebuilt } = await captureGoldenTake(
+    page,
+    intimateShot(sceneWithTakes()),
+    undefined,
+    true
+  );
+  expect(got.length, 'the take sent its requests').toBeGreaterThan(0);
+  const differences = requestDifferences(rebuilt, got);
+  expect(differences, 'the server builds the requests the page sent').toEqual([]);
+});
 
 // The run on Script (Script brief item 6): a shot the run left to check shows its place in the
 // run on Shot, with Next to check → and Back to the run; another script open says where the run

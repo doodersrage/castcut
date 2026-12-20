@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
+import { openShortSetup } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
@@ -53,7 +54,8 @@ test('Day reads top to bottom: idea, cards of one size, one action bar', async (
   await expect(bar.getByTestId('day-cut-coach')).toContainText(/Ready to cut · 2 of \d stills/);
   await expect(bar.getByTestId('day-cut-coach-cut')).toHaveAttribute('href', /\/cut\?from=day/);
   await expect(page.getByTestId('day-cut-coach-queue')).toHaveCount(0);
-  // The idea comes before the cards.
+  // The idea comes before the cards (folded into the setup line once there are moments).
+  await openShortSetup(page);
   const ideaY = (await page.getByTestId('day-idea').first().boundingBox())!.y;
   const cardY = (await page.getByTestId('day-progress-morning').boundingBox())!.y;
   expect(ideaY).toBeLessThan(cardY);
@@ -78,6 +80,11 @@ test('Day keys: arrows pick a slot, Enter edits it, arrows step the sheet, A ani
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('day-progress-morning')).toBeVisible({ timeout: 30_000 });
+  // A card on Short is a moment (docs/glossary.md; its menu said "Edit slot").
+  await page.getByTestId('day-progress-menu-morning').first().click();
+  await expect(page.getByTestId('day-progress-menu-edit-morning')).toHaveText('Edit moment');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('day-progress-menu-edit-morning')).toHaveCount(0);
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   // The board starts on the next slot to render; ← steps back to the first.
   for (let step = 0; step < 4; step += 1) await page.keyboard.press('ArrowLeft');
@@ -144,4 +151,26 @@ test('Day templates: save the plan, change it, use the template — the plan com
   await expect(page.getByTestId('day-template-use')).toHaveCount(1);
   await page.getByTestId('day-template-use').click();
   await expect(page.getByTestId('day-action-bar')).toBeVisible();
+});
+
+test('Day templates: × deletes at once with an Undo that names it, and Undo brings it back', async ({
+  page,
+}) => {
+  await seed(page);
+  await gotoStable(page, `/day?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('day-templates-menu-trigger').click();
+  await page.getByTestId('day-template-save').click();
+  await page.getByTestId('day-templates-menu-trigger').click();
+  await expect(page.getByTestId('day-template-use')).toHaveCount(1);
+  // By its name, as on main (where × deleted with no notice).
+  await page.getByRole('button', { name: /^Delete the template / }).click();
+  await expect(page.getByTestId('day-template-use')).toHaveCount(0);
+  const tray = page.getByTestId('system-tray');
+  await expect(tray.getByText(/^Deleted the template “/)).toBeVisible();
+  await tray.getByRole('button', { name: 'Undo' }).click();
+  if (!(await page.getByTestId('day-template-use').isVisible().catch(() => false))) {
+    await page.getByTestId('day-templates-menu-trigger').click();
+  }
+  await expect(page.getByTestId('day-template-use')).toHaveCount(1);
 });

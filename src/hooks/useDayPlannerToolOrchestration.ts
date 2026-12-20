@@ -249,7 +249,7 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
       });
       setMakePlateStatus(
         result === 'queued'
-          ? 'Rendering a plate from the description — it becomes the Cast plate when it lands.'
+          ? 'Rendering a plate from the description — it becomes the plate when it lands.'
           : result === 'ready'
             ? 'Plate ready.'
             : result === 'failed'

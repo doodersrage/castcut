@@ -35,7 +35,9 @@ pictures. You need all three — Castcut can install the LLM for you.
 
     Open `http://<host>:47832`. ComfyUI on the Docker host is
     `http://host.docker.internal:8188` (start it with `--listen`, bound as in
-    [Keep ComfyUI on this machine](#2-connect-comfyui)). Optional extras:
+    [Keep ComfyUI on this machine](#2-connect-comfyui)). LM Studio needs **Serve on Local
+    Network** on (Developer tab, then restart its server); see
+    [Configuration](configuration.md#docker). Optional extras:
 
     - `--profile llm` — an LLM in a container (NVIDIA GPU) — the built-in LLM can't run
       inside the Castcut image; see [Built-in LLM in Docker](configuration.md#llm-in-docker)
@@ -106,5 +108,5 @@ A **vision** model matters: it reads stills for the checks (faces, outfits, pose
 
 ## 4. Check it
 
-**Settings → Overview → Play checks** lists every check and the model or node pack it needs.
+**Settings → Overview → Checks** lists every check and the model or node pack it needs.
 Green means ready. Then go to [Your first film](first-film.md).

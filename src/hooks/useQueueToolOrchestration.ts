@@ -14,6 +14,7 @@ import {
   freeComfyUiMemory,
   interruptComfyUiQueue,
   restartComfyUi,
+  stopRunningComfyJob,
 } from '@/lib/comfyui/queue-control';
 import { claimOrphanComfyJob, claimOrphanComfyJobs } from '@/lib/gallery/comfyui-gallery-client';
 import { mergeHostJobLists, type ComfyJobListItem, type HostOrphanJob } from '@/lib/comfyui/jobs';
@@ -28,6 +29,10 @@ import { queueJobLists } from '@/lib/queue/queue-lists';
 import { loadCharacters } from '@/lib/character/os';
 import { whenBrowserStorageReady } from '@/lib/storage/browser-storage';
 import { estimateQueueEta } from '@/lib/queue/eta';
+import { interruptQuestion, readInterruptPool } from '@/lib/comfyui/interrupt-confirm';
+import { pickInterruptJob } from '@/components/queue/InterruptPickDialog';
+import { comfyUiJobProgressPercent } from '@/lib/comfyui/job-status';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import {
   describeQueueJob,
   groupQueueJobs,
@@ -155,17 +160,6 @@ export function useQueueToolOrchestration() {
     [orphanHostJobs]
   );
 
-  const interruptComfyQueue = useCallback(async () => {
-    setStatus('Sending interrupt to ComfyUI…');
-    const result = await interruptComfyUiQueue(queueHealth?.url);
-    if (!result.ok) {
-      setStatus(result.error ?? 'Interrupt failed.');
-      return;
-    }
-    setStatus('ComfyUI interrupt sent.');
-    void refreshHealth();
-  }, [queueHealth?.url, refreshHealth]);
-
   const freeComfyVram = useCallback(async () => {
     setStatus('Freeing ComfyUI VRAM…');
     const result = await freeComfyUiMemory(queueHealth?.url);
@@ -237,6 +231,75 @@ export function useQueueToolOrchestration() {
     // Re-read the Play context whenever the gallery entries refresh or storage hydrates.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- storageReady gates the reads
   }, [entries, storageReady]);
+
+  // Stops the job on whichever ComfyUI is rendering it (#369; before, whatever the main ComfyUI
+  // ran, whoever queued it): every ComfyUI is read first and the question names what runs (by the
+  // app's own label, when it is one of this Gallery's) and where, that its progress is lost, what
+  // a going run does next, what carries on, and any machine that couldn't be reached
+  // (lib/comfyui/interrupt-confirm.ts). Two or more rendering: you pick, never guessed. The stop
+  // goes to that ComfyUI only, for that job only.
+  const [interruptAsking, setInterruptAsking] = useState(false);
+  const interruptComfyQueue = useCallback(async () => {
+    setInterruptAsking(true);
+    let target: { url: string; promptId: string } | { url?: string } | null = null;
+    try {
+      const read = await readInterruptPool(queueHealth?.url);
+      const byPrompt = new Map(
+        entries.filter(entry => entry.promptId).map(entry => [entry.promptId!, entry])
+      );
+      const question = interruptQuestion(
+        read,
+        promptId => {
+          const entry = byPrompt.get(promptId);
+          if (!entry) return undefined;
+          return {
+            label: jobLabels.get(entry.id)?.label,
+            percent: comfyUiJobProgressPercent(entry),
+          };
+        },
+        {
+          several: poolEndpoints.filter(host => host.url?.trim()).length > 1,
+          url: queueHealth?.url,
+        }
+      );
+      const { stop, ...text } = question;
+      if (stop.kind === 'pick') {
+        const choice = await pickInterruptJob(question, stop.choices);
+        if (choice) target = { url: choice.url, promptId: choice.promptId };
+      } else {
+        // Nothing to stop: said, with only Close. Otherwise Keep running has the focus.
+        const confirmed = await confirmAction({
+          ...text,
+          hideConfirm: stop.kind === 'none',
+          tone: 'danger',
+          testId: 'queue-interrupt-confirm',
+        });
+        if (confirmed && stop.kind === 'job') target = { url: stop.url, promptId: stop.promptId };
+        if (confirmed && stop.kind === 'whatever-runs')
+          target = { url: stop.url ?? queueHealth?.url };
+      }
+    } finally {
+      setInterruptAsking(false);
+    }
+    if (!target) return;
+    setStatus('Sending interrupt to ComfyUI…');
+    const result =
+      'promptId' in target
+        ? await stopRunningComfyJob(target.url, target.promptId)
+        : await interruptComfyUiQueue(target.url);
+    if (!result.ok) {
+      setStatus(result.error ?? 'Interrupt failed.');
+      return;
+    }
+    if (result.leftRunning) {
+      // Not stopped: this ComfyUI can't stop one job by its id, and you may not stop whatever runs.
+      setStatus('Couldn’t stop it safely on this ComfyUI version; it keeps running.');
+      return;
+    }
+    setStatus('ComfyUI interrupt sent.');
+    void refreshHealth();
+  }, [entries, jobLabels, poolEndpoints, queueHealth?.url, refreshHealth]);
+
   // Batches are told apart by Cast too: a row without its details is grouped as its take is.
   const pendingGroups = useMemo(
     () =>
@@ -438,6 +501,7 @@ export function useQueueToolOrchestration() {
     refreshEntries,
     refreshHealth,
     interruptComfyQueue,
+    interruptAsking,
     freeComfyVram,
     restartComfy,
     cancelJob,

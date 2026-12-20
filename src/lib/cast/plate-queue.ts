@@ -1,6 +1,6 @@
 'use client';
 
-import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import { resolveCastPlatePrepareModelFetched } from '@/lib/cast/plate-prepare';
 import { getCharacter, setCastPlateTraits } from '@/lib/character/os';
 import {
   fetchComfyObjectInfoModelsCached,
@@ -50,8 +50,8 @@ export async function queueCastLookPlate(input: {
     : (readCachedComfyObjectInfoModels() ??
       (await fetchComfyObjectInfoModelsCached().catch(() => null)));
   const queueModel = original
-    ? resolveCastPlatePrepareModel(undefined)
-    : (castFirstPlateModel(inventory) ?? resolveCastPlatePrepareModel(undefined));
+    ? await resolveCastPlatePrepareModelFetched(undefined)
+    : (castFirstPlateModel(inventory) ?? (await resolveCastPlatePrepareModelFetched(undefined)));
   const result = await ensureOutfitPlateAfterLook({
     characterId: input.characterId,
     lookId: input.lookId,

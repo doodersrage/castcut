@@ -8,16 +8,21 @@
  */
 
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
+import { cutSceneSelection } from '@/lib/film/cut-scene-selection';
+import {
+  countNoSpeech as countNoSpeechClips,
+  noSpeechCuts,
+  noSpeechKeysToAsk,
+  type NoSpeechCount,
+} from '@/lib/film/no-speech-count';
 import { speakerKey } from '@/lib/day/script-cast';
 import {
   aliasedCutEdits,
   CUT_SCRIPTS_MODEL,
-  cutCastChoice,
+  cutIsEmpty,
   cutKeyAliases,
   cutSavedBeforeThisRelease,
-  cutLooseScenes,
   cutScriptShots,
-  cutScriptsChoice,
 } from '@/lib/film/cut-scripts';
 import type { FilmChapter, FilmRange } from '@/lib/video/film-finish';
 import { formatCutTimecode } from '@/lib/film/cut-preview';
@@ -165,7 +170,7 @@ import { mergeDeliveryProblems } from '@/lib/film/delivery-check';
 import { fitLineToClip } from '@/lib/audio/line-fit-client';
 import { lineSpanCap, roomForSceneBreaks, tightLineTrim } from '@/lib/audio/line-fit';
 import { SCENE_BREAK_SEC } from '@/lib/film/cut-media';
-import { requestSpeechSpans } from '@/lib/film/speech-span-client';
+import { requestSpeechSpans, speechSpansToKeep } from '@/lib/film/speech-span-client';
 import { ROOM_TONE_PREFIX } from '@/lib/film/room-tone';
 import { checkCutDelivery } from '@/lib/film/delivery-check-client';
 import {
@@ -182,6 +187,17 @@ import {
   CLIP_LINE_END_PAUSE_SEC,
   quietTalkingClips,
 } from '@/lib/film/cut-plan';
+import {
+  isMissingFileReason,
+  missingShotNotes,
+  missingStillsThatFail,
+  leftOutLossSec,
+  type ClipFileFacts,
+  plannedShotSec,
+  withMissingShotsAsStills,
+  type MissingShotOutcome,
+} from '@/lib/film/cut-missing-export';
+import type { CutProblemsAction } from '@/components/CutProblemsDialog';
 import { renderNarrationLine, renderSpokenLine } from '@/lib/film/narration-client';
 import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { loadWideStills, rememberWideStill } from '@/lib/film/wide-stills';
@@ -189,10 +205,12 @@ import { loadReadLines, rememberReadLine } from '@/lib/film/read-lines';
 import {
   browserOnlyReads,
   fetchServerReadLines,
+  fetchServerReadLinesOrThrow,
   keepReadLineEverywhere,
   keepServerReadLines,
   readLinesKept,
   readLinesOnServer,
+  ReadLinesCountError,
   type LineToReadOnServer,
 } from '@/lib/film/read-lines-client';
 import { requestLineDeliveries, type LineDeliveryAsk } from '@/lib/film/line-delivery';
@@ -200,6 +218,7 @@ import { cutLineNotes } from '@/lib/film/line-delivery-cut';
 import { isAssembledFilmEntry } from '@/lib/media/kind';
 import { completePlayCampaign } from '@/lib/play/campaign';
 import { markOnboardingFirstFilmCut, markOnboardingFirstPlayCampaign } from '@/lib/play/onboarding';
+import { isGuideMeOn } from '@/lib/play/guide-me';
 import {
   loadPlaySeriesStore,
   nextDayFilmTitleCard,
@@ -234,7 +253,6 @@ import { useServerRunPending } from './day-planner/useServerRunPending';
 import { parseScript } from '@/lib/script/parse';
 import {
   cutAddedSceneList,
-  cutAddedScenesFor,
   cutAddedScenesTagged,
   cutOrderWithAfter,
   normalizeCutAddedScenes,
@@ -262,6 +280,7 @@ import {
   applyExportProfile,
   cutHasSound,
   cutLoudnessTarget,
+  exportSettingsLabel,
   verifyFilmOutput,
   type ExportProfileId,
 } from '@/lib/film/export-profiles';
@@ -312,7 +331,13 @@ import { resolveStoryFilmCast, storyFilmName } from '@/lib/story/film-cast';
 import { filmResolutionForCutOptions, filmShapeOf } from '@/lib/video/resolution';
 import { filmEngineNames } from '@/lib/video/content-credentials';
 import { COMFY_MODEL_IDS, comfyModelLabel, type ComfyImageModel } from '@/lib/comfy-models';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { confirmLoss, loseWithUndo } from '@/components/ui/confirm-loss';
+import {
+  cutAddedSceneTakeOutLoss,
+  cutVersionDeleteQuestion,
+  removeCutAddedSceneAt,
+  restoreCutAddedSceneAt,
+} from '@/lib/film/cut-loss';
 import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 const EMPTY_GALLERY: ComfyGalleryEntry[] = [];
@@ -339,6 +364,26 @@ export function isUnmadeCard(key: string): boolean {
 
 /** Where a talking clip says its line (POST /api/film/speech-spans), as kept. */
 type LineSpan = { startSec: number; endSec: number; resumeSec?: number };
+
+/**
+ * Whether a missing clip's still loads, as the preview loads it (an image in the page): checked
+ * before the film is built, so a still that is gone too is black instead of failing the film.
+ */
+function stillLoads(url: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const image = new Image();
+    const timer = window.setTimeout(() => resolve(false), 20_000);
+    image.onload = () => {
+      window.clearTimeout(timer);
+      resolve(true);
+    };
+    image.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(false);
+    };
+    image.src = url;
+  });
+}
 
 export function useCutRoom() {
   const cut = useCachedSettings('cut', DEFAULT_CUT_TOOL_CACHE);
@@ -436,103 +481,40 @@ export function useCutRoom() {
     return () => window.removeEventListener(SCENE_SCRIPTS_CHANGED_EVENT, read);
   }, []);
   // The board's short (Short's link), when it is this Cast's: a script like any other in Cut.
-  const dayShort = normalizeDayShortLink(day.toolSettings.shortLink);
+  const dayShort = useMemo(
+    () => normalizeDayShortLink(day.toolSettings.shortLink),
+    [day.toolSettings.shortLink]
+  );
   const shortScriptId = dayShort?.castId === sceneCastId ? dayShort.scriptId : undefined;
   // What the cut plays (Scene brief item 4, cut-scripts.ts): scripts, each in its own order (a
   // short is one), and the loose shots — a shot belongs to one script or none, so it is in once.
   // Kept per Cast (Cut's settings are shared). A Cast with none is a cut saved before this
   // release: it plays what v4.4.0 played — the same shots, order, pins — until its scripts are
-  // changed (Docker data, 2026-12-03: a 59-shot cut had opened with one shot).
-  const castChoice = useMemo(
-    () => cutCastChoice({ stored: cut.toolSettings, castId: sceneCastId, scripts: storedScripts }),
-    [cut.toolSettings, sceneCastId, storedScripts]
-  );
-  // Only a cut an earlier release saved: a new one (or none yet) plays as scripts.
-  const legacy = castChoice === null && cutSavedBeforeThisRelease(cut.toolSettings);
-  // The picks a change starts from: the Cast's own, else what the cut's old settings read as.
-  const choice = useMemo(
+  // changed (Docker data, 2026-12-03: a 59-shot cut had opened with one shot). One pure reading
+  // (cut-scene-selection.ts), shared with the "no speech" count.
+  const selection = useMemo(
     () =>
-      castChoice ??
-      cutScriptsChoice({
+      cutSceneSelection({
         stored: cut.toolSettings,
         castId: sceneCastId,
-        ...(shortScriptId ? { shortScriptId } : {}),
         scripts: storedScripts,
         scenes: savedScenes,
+        dayShort,
       }),
-    [castChoice, cut.toolSettings, savedScenes, sceneCastId, shortScriptId, storedScripts]
+    [cut.toolSettings, dayShort, savedScenes, sceneCastId, storedScripts]
   );
-  const pickedScripts = useMemo(
-    () =>
-      legacy
-        ? []
-        : choice.scripts.flatMap(id => {
-            const script = storedScripts.find(entry => entry.id === id);
-            return script ? [script] : [];
-          }),
-    [choice.scripts, legacy, storedScripts]
-  );
-  // A cut from before: its Scenes script as v4.4.0 read it (this Cast's only).
-  const legacyScenesScriptId = cut.toolSettings.scenesScriptId?.trim() || '';
-  const legacyScenesScript = legacy
-    ? storedScripts.find(
-        script => script.id === legacyScenesScriptId && script.castId === sceneCastId
-      )
-    : undefined;
-  // One script's cut (an episode, a short): scenes added from other scripts belong to it.
-  const scenesScript = legacy
-    ? legacyScenesScript
-    : pickedScripts.length === 1
-      ? pickedScripts[0]
-      : undefined;
+  const {
+    legacy,
+    choice,
+    pickedScripts,
+    scenesScript,
+    scenesAddedAll,
+    scenesAdded,
+    addedSceneIds,
+    looseList,
+    listed: listedScenes,
+  } = selection;
   const scenesScriptId = scenesScript?.id ?? '';
-  // v4.4.0: a Short played by Short's source wasn't also played among the Scenes.
-  const legacyShortInByDay =
-    legacy &&
-    dayShort?.castId === sceneCastId &&
-    (!cut.toolSettings.sources || cut.toolSettings.sources.includes('day'))
-      ? dayShort.scriptId
-      : '';
-  // Scenes added from other scripts (Step 5e): a short's scene in this script's cut.
-  const scenesAddedAll = useMemo(
-    () => normalizeCutAddedScenes(cut.toolSettings.scenesAdded),
-    [cut.toolSettings.scenesAdded]
-  );
-  // Only those added to this script's cut: the list is the Cut's (a short sent to Cut showed the
-  // scenes added to an episode's cut after its own — user, 2026-11-10).
-  const scenesAdded = useMemo(
-    () => cutAddedScenesFor(scenesAddedAll, scenesScriptId || undefined),
-    [scenesAddedAll, scenesScriptId]
-  );
-  // The loose shots (cut-scripts.ts cutLooseScenes): a kept shot never leaves a film unless it
-  // is taken out — made with no script, its script deleted, or dropped from its script's list.
-  // Scenes added to this script's cut from other scripts (Step 5e): played with it, not loose.
-  const addedSceneIds = useMemo(
-    () =>
-      new Set(
-        !legacy && scenesScript
-          ? cutAddedSceneList({
-              added: scenesAdded,
-              scenes: savedScenes,
-              scripts: storedScripts,
-              ownScriptId: scenesScript.id,
-            }).map(scene => scene.id)
-          : []
-      ),
-    [legacy, savedScenes, scenesAdded, scenesScript, storedScripts]
-  );
-  const looseList = useMemo(
-    () =>
-      legacy
-        ? []
-        : cutLooseScenes({
-            scenes: savedScenes,
-            castId: sceneCastId,
-            scripts: storedScripts,
-            choice: castChoice ?? { ...choice, picked: choice.scripts },
-          }).filter(scene => !addedSceneIds.has(scene.id)),
-    [addedSceneIds, castChoice, choice, legacy, savedScenes, sceneCastId, storedScripts]
-  );
   // The Gallery as it is now: a clip's checks (where it cuts away, a line said twice, talking when
   // it should not) shape its shot, and they land after the page opens — read once at mount, the
   // flagship's 5E played its words though marked quiet (2026-11-16).
@@ -568,39 +550,7 @@ export function useCutRoom() {
     for (const [id, atSec] of scenesTalkingClips(savedScenes)) {
       if (!talks.has(id) || talks.get(id) === undefined) talks.set(id, atSec);
     }
-    const added = scenesScript
-      ? cutAddedSceneList({
-          added: scenesAdded,
-          scenes: savedScenes,
-          scripts: storedScripts,
-          ownScriptId: scenesScript.id,
-        })
-      : [];
-    const listed = legacy
-      ? // As v4.4.0 listed them: its Scenes script in order, else every kept Scene, oldest first.
-        scenesScript
-        ? sceneCutShots(
-            [...scriptScenesInOrder(savedScenes, scenesScript), ...added],
-            sceneCastId,
-            3,
-            true
-          )
-        : sceneCutShots(
-            legacyShortInByDay
-              ? savedScenes.filter(scene => scene.fromScript?.scriptId !== legacyShortInByDay)
-              : savedScenes,
-            sceneCastId
-          )
-      : sceneCutShots(
-          uniqueScenes([
-            ...pickedScripts.flatMap(script => scriptScenesInOrder(savedScenes, script)),
-            ...added,
-            ...looseList,
-          ]),
-          sceneCastId,
-          3,
-          true
-        );
+    const listed = listedScenes;
     const shots = quietTalkingClips(
       trimClipsAtTheirCuts(listed, id => cutAt.get(id)),
       id => ({ talks: talks.has(id), atSec: talks.get(id) })
@@ -632,21 +582,7 @@ export function useCutRoom() {
           shot => caps.get(shot.key)
         )
       : tight;
-  }, [
-    legacy,
-    legacyShortInByDay,
-    looseList,
-    pickedScripts,
-    sceneBreaksOn,
-    gallery,
-    sceneCastId,
-    savedScenes,
-    scenesAdded,
-    scenesScript,
-    speechSpanMap,
-    storedScripts,
-    tightLinesOn,
-  ]);
+  }, [gallery, listedScenes, savedScenes, sceneBreaksOn, speechSpanMap, tightLinesOn]);
   // The talking clips whose speech isn't known yet: found (POST /api/film/speech-spans), kept.
   useEffect(() => {
     if (!tightLinesOn) return;
@@ -690,7 +626,12 @@ export function useCutRoom() {
           server
         )
       );
-      const unknown = talking.filter(shot => !(shot.url in keptSpans));
+      const notKept = talking.filter(shot => !(shot.url in keptSpans));
+      if (!notKept.length) return;
+      // A clip whose file is missing isn't asked about: there is nothing to find a line in (#505).
+      const fileStatus = await checkMediaUrls(notKept.map(shot => shot.url));
+      if (cancelled) return;
+      const unknown = notKept.filter(shot => fileStatus.get(shot.url) !== 'missing');
       if (!unknown.length) return;
       const spans = await requestSpeechSpans(
         unknown.map(shot => ({
@@ -701,16 +642,22 @@ export function useCutRoom() {
         }))
       );
       if (cancelled) return;
+      // Only what the server answered is kept: a failed request or a clip it couldn't read keeps
+      // nothing, so it is asked again next time (#505: it used to keep "none" for every clip).
+      const answered = speechSpansToKeep(
+        unknown.map(shot => shot.url),
+        spans
+      );
       const found: Record<string, string> = {};
-      for (const shot of unknown) {
-        const span = spans[shot.url] ?? null;
-        found[spanKey(shot.url)] = span ? JSON.stringify(span) : 'none';
-        rememberReadLine(spanKey(shot.url), found[spanKey(shot.url)]!);
+      for (const [url, value] of Object.entries(answered)) {
+        found[spanKey(url)] = value;
+        rememberReadLine(spanKey(url), value);
       }
       void keepServerReadLines(found);
+      if (!Object.keys(answered).length) return;
       setSpeechSpanMap(current => ({
         ...current,
-        ...Object.fromEntries(unknown.map(shot => [shot.url, spans[shot.url] ?? null])),
+        ...Object.fromEntries(Object.keys(answered).map(url => [url, spans?.[url] ?? null])),
       }));
     })();
     return () => {
@@ -2302,16 +2249,9 @@ export function useCutRoom() {
   );
   const deleteVersion = useCallback(
     async (id: string) => {
-      const name = cut.toolSettings.versions?.find(entry => entry.id === id)?.name?.trim();
+      const version = cut.toolSettings.versions?.find(entry => entry.id === id);
       // A saved version is a whole cut (shots, order, extras) with no undo once it goes.
-      if (
-        !(await confirmAction({
-          title: name ? `Delete the version “${name}”?` : 'Delete this version?',
-          body: 'The cut you are editing stays as it is.',
-          confirmLabel: 'Delete version',
-          tone: 'danger',
-        }))
-      ) {
+      if (!(await confirmLoss(cutVersionDeleteQuestion(version)))) {
         return;
       }
       updateCut(deleteCutVersionPatch(cut.toolSettings, id));
@@ -2714,7 +2654,16 @@ export function useCutRoom() {
         const theirs = packageVersions(manifest, packaged.versions, now);
         const added = theirs.slice(0, CUT_VERSIONS_LIMIT - yours - 1);
         // Its short's Scenes on Cut when its lead is the Cast here; else the status says whose.
-        const showShort = restored && restored.leadId === sceneCastId;
+        // With no Cast picked here (a restore on a new machine: V5 walkthrough, 2026-12-16), its
+        // lead becomes the Cast — Cut has no Cast menu, and "pick … as the Cast" led nowhere.
+        const leadRecord =
+          restored && !sceneCastId && restored.leadId ? getCharacter(restored.leadId) : null;
+        if (leadRecord) updateShared(applyCharacterRecord(leadRecord));
+        // The cut plays the short only when the cut here is empty: one already made here stays as
+        // it was, byte for byte (the reviewer, 2026-12-16) — the short is then under Versions.
+        const takeCut = Boolean(leadRecord) && cutIsEmpty(cut.toolSettings);
+        const showShort =
+          restored && (restored.leadId === sceneCastId || (Boolean(leadRecord) && takeCut));
         // As setScenesScript: added scenes from before entries said which cut keep the old one.
         const tagged = showShort
           ? cutAddedScenesTagged(scenesAddedAll, scenesScriptId || undefined)
@@ -2722,6 +2671,9 @@ export function useCutRoom() {
         updateCut({
           ...saveCutVersionsPatch(cut.toolSettings, [...added].reverse().concat(main)),
           ...(showShort ? { scenesScriptId: restored!.scriptId } : {}),
+          // Its lead just picked: the cut plays the short alone, as setScenesScript picks one
+          // (else it said it plays "as it did before this release").
+          ...(takeCut ? { scripts: [restored!.scriptId], loose: false } : {}),
           ...(JSON.stringify(tagged) !== JSON.stringify(scenesAddedAll)
             ? { scenesAdded: tagged }
             : {}),
@@ -2731,7 +2683,7 @@ export function useCutRoom() {
             restored
               ? `Imported the short “${restored.scriptName}” (${restored.scenes} shot${restored.scenes === 1 ? '' : 's'}${
                   restored.castAdded.length ? `; Cast added: ${restored.castAdded.join(', ')}` : ''
-                })${showShort ? '' : ` — pick ${restored.leadName || 'its lead'} as the Cast to see it`}, and its cut as a version — open it under Versions.`
+                })${leadRecord ? ` — ${leadRecord.name} is the Cast here now` : showShort ? '' : ` — pick ${restored.leadName || 'its lead'} as the Cast to see it`}, and its cut as a version — open it under Versions.`
               : `Imported “${manifest.name}” as a version${added.length ? ` (with ${added.length} of its own)` : ''} — open it under Versions.`,
             restored?.takesNotStored
               ? `${restored.takesNotStored} take${restored.takesNotStored === 1 ? '' : 's'} couldn’t be stored on this server (no data folder: set PROMPT_DATA_DIR) — the shots come without ${restored.takesNotStored === 1 ? 'it' : 'them'}; the imported version plays them.`
@@ -2770,7 +2722,7 @@ export function useCutRoom() {
         setPackaging(false);
       }
     },
-    [cut.toolSettings, scenesAddedAll, scenesScriptId, sceneCastId, updateCut]
+    [cut.toolSettings, scenesAddedAll, scenesScriptId, sceneCastId, updateCut, updateShared]
   );
   /** "Back to the earlier take": the take and trim the shot had before Use it here. */
   const backToEarlierTake = useCallback(
@@ -2911,6 +2863,8 @@ export function useCutRoom() {
   const [assembling, setAssembling] = useState(false);
   const [checking, setChecking] = useState(false);
   const [problems, setProblems] = useState<CutShotProblem[] | null>(null);
+  /** The last delivery check's clip lengths and sound tracks (the Leave out note's join plan). */
+  const clipFactsRef = useRef<ReadonlyMap<string, ClipFileFacts>>(new Map());
   const [lastFilmEntryId, setLastFilmEntryId] = useState<string | undefined>(undefined);
   /** The last cut, for what comes next (watch it, tomorrow's Day, a Story). */
   const [cutDone, setCutDone] = useState<{
@@ -2997,7 +2951,22 @@ export function useCutRoom() {
       /** The options for this render only (a queued profile); the cut keeps its own. */
       over?: FilmCutOptionsValue,
       /** Line it up in the render queue (on the server) under this name, instead of cutting now. */
-      queueAs?: string
+      queueAs?: string,
+      /**
+       * Shots whose file is missing (cut-missing-export.ts): `stillKeys` render their planned
+       * frames from their still (black without one); `leftOut` were left out, as chosen — both
+       * said in the export notes.
+       */
+      missing?: {
+        stillKeys?: readonly string[];
+        leftOut?: MissingShotOutcome[];
+        /** How much shorter the film is, new joins counted (leftOutLossSec). */
+        leftOutSec?: number;
+        /** Shots whose sound couldn't be checked: the loss is "about". */
+        leftOutUnsure?: number[];
+        /** Lines are read or tightened in this cut: the loss is "about" (missingShotNotes). */
+        leftOutLinesChanged?: boolean;
+      }
     ) => {
       // Muted tracks (M4 F4) are left out of the encode, and the status says so.
       const { options: cutOptions, left: mutedLeft } = withMutedTracksLeftOut(
@@ -3032,6 +3001,9 @@ export function useCutRoom() {
         );
         return;
       }
+      const missingNotes: string[] = [];
+      // Shots whose file is gone, rendered from their still (or black) below.
+      const missingSet = new Set(missing?.stillKeys ?? []);
       // The film keeps the media it is rendered with: a re-cut brings the same shots back.
       const inFilm = new Set(picked.map(shot => shot.key));
       const now = stateRef.current.options;
@@ -3303,8 +3275,10 @@ export function useCutRoom() {
         if (cutOptions.tightLines === true) {
           const tightenedKeys = new Set<string>();
           const capOfKey = new Map<string, number>();
+          // A missing clip (rendered from its still, below) isn't asked for: its file is gone,
+          // and a 'none' kept for its address would stop tightening if the file came back.
           const talking = picked.flatMap((shot, index) =>
-            shot.kind === 'clip' && shot.spoken?.trim() && shot.url
+            shot.kind === 'clip' && shot.spoken?.trim() && shot.url && !missingSet.has(shot.key)
               ? [
                   {
                     index,
@@ -3331,9 +3305,15 @@ export function useCutRoom() {
                 spoken,
               }))
             );
+            // Only what the server answered is kept (#505): a clip with no answer is cut whole
+            // this time and asked again next time.
+            const answered = speechSpansToKeep(
+              unknown.map(entry => entry.key),
+              spans
+            );
             for (const entry of unknown) {
-              const span = spans[entry.key];
-              const value = span ? JSON.stringify(span) : 'none';
+              const value = answered[entry.key];
+              if (value === undefined) continue;
               keepReadLine(spanKey(entry.url), value);
               spansBefore[spanKey(entry.url)] = value;
             }
@@ -3376,6 +3356,8 @@ export function useCutRoom() {
           for (const [index, shot] of picked.entries()) {
             const spoken = shot.spoken?.trim();
             if (shot.kind !== 'clip' || shot.narrationUrl || !spoken || !shot.entryId) continue;
+            // A missing clip has no file to fit its line to (it renders from its still).
+            if (missingSet.has(shot.key)) continue;
             const entry = gallery.find(
               item => item.id === shot.entryId || item.promptId === shot.entryId
             );
@@ -3443,6 +3425,31 @@ export function useCutRoom() {
                   name,
                 })
             : [];
+        // A missing shot renders its planned frames from its still (or black), so the shots after
+        // it keep their place, their subtitles and their music; the notes say so.
+        if (missingSet.size) {
+          const listKeys = applyCutShotEdits(shots, cutOptions.shotEdits).map(shot => shot.key);
+          // A still that won't load either is black, not a failed film (#504 review).
+          const stillFails = await missingStillsThatFail(picked, missingSet, stillLoads);
+          const swapped = withMissingShotsAsStills(
+            picked,
+            missingSet,
+            key => listKeys.indexOf(key) + 1,
+            stillFails
+          );
+          picked.splice(0, picked.length, ...swapped.shots);
+          missingNotes.push(...missingShotNotes({ stills: swapped.stills, black: swapped.black }));
+        }
+        if (missing?.leftOut?.length) {
+          missingNotes.push(
+            ...missingShotNotes({
+              leftOut: missing.leftOut,
+              leftOutSec: missing.leftOutSec,
+              leftOutUnsure: missing.leftOutUnsure,
+              leftOutLinesChanged: missing.leftOutLinesChanged,
+            })
+          );
+        }
         setStatus('Checking shots…');
         const assembleInput: Parameters<typeof assembleAndStampFilm>[0] = {
           source: cutRoomRecipeSource(sources),
@@ -3541,8 +3548,12 @@ export function useCutRoom() {
           );
         }
         setLastChapters(result.chapters ?? null);
+        // Which profile it was made with, or its own settings said (V5 walkthrough, #481).
+        const madeWith = exportSettingsLabel(cutOptions);
         if (over && !master && !part) {
-          setStatus(`Downloaded ${result.filename} — a queued render, not kept on the Cast.`);
+          setStatus(
+            `Downloaded ${result.filename} — a queued render, not kept on the Cast. Made with ${madeWith}.`
+          );
           return true;
         }
         if (master && !part) {
@@ -3620,18 +3631,21 @@ export function useCutRoom() {
         ]
           .map(note => ` · ${note}`)
           .join('');
+        // The missing shots' notes, then "Made with {profile}." last (#495).
+        const missingTail = missingNotes.length ? ` ${missingNotes.join(' ')}` : '';
         // Not kept with a Cast chosen says why, not "pick a Cast" (M6 D16).
         setStatus(
           cast && result.persisted
-            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${notes}) and started the download.`
+            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${notes}) and started the download.${missingTail} Made with ${madeWith}.`
             : !cast
-              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — pick a Cast lead on Short or Story to keep films on the Cast.`
+              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — pick a Cast lead on Short or Story to keep films on the Cast.${missingTail} Made with ${madeWith}.`
               : result.reason === 'too-large'
-                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — too large to keep on ${cast.name}; keep the downloaded file.`
-                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.`
+                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — too large to keep on ${cast.name}; keep the downloaded file.${missingTail} Made with ${madeWith}.`
+                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.${missingTail} Made with ${madeWith}.`
         );
         markOnboardingFirstPlayCampaign();
-        if (markOnboardingFirstFilmCut()) {
+        // The first-cut burst is the guide's ("Guide me through the steps", guide-me.ts).
+        if (markOnboardingFirstFilmCut() && isGuideMeOn()) {
           void import('@/lib/app/system-tray-celebrate').then(({ celebrateSystemTray }) => {
             celebrateSystemTray('job');
           });
@@ -3642,11 +3656,10 @@ export function useCutRoom() {
           withStory: sources.includes('story'),
           persisted: result.persisted,
         });
-        void import('@/lib/server/local-observability').then(({ noteFilmCutSourceMetric }) => {
-          for (const source of sources) {
-            // Scenes are optional, outside the film's steps: not a Play source metric.
-            if (source !== 'scenes') noteFilmCutSourceMetric(source === 'day' ? 'day' : 'roleplay');
-          }
+        // A film kept on the Cast counts as Save to Cast (issue #289).
+        const keptOnCast = Boolean(cast && result.persisted);
+        void import('@/lib/server/local-observability').then(({ noteCutFilmMetrics }) => {
+          noteCutFilmMetrics({ sources, keptOnCast });
         });
         if (cast) {
           for (const source of sources) {
@@ -3787,6 +3800,7 @@ export function useCutRoom() {
         ? Boolean(slots.find(slot => slot.id === key)?.line?.trim())
         : Boolean(beatByKey.get(key)?.line?.trim());
     }).finally(() => setChecking(false));
+    clipFactsRef.current = delivery?.clipFacts ?? new Map();
     const all = mergeDeliveryProblems(found, picked, delivery?.reasons);
     if (all.length > 0) {
       setProblems(all);
@@ -3797,19 +3811,144 @@ export function useCutRoom() {
   }, [beats, cutNow, options.shotEdits, savedScenes, shots, slots]);
 
   /** The check's answer. Redo sends you to the shots' page (its Retry flagged redoes them). */
+  /** A shot in the check's problems is a clip whose file is missing: "Use the still" is offered. */
+  const problemsMissingClip = useMemo(() => {
+    if (!problems?.length) return false;
+    const listed = applyCutShotEdits(shots, options.shotEdits);
+    return problems.some(
+      problem =>
+        problem.reasons.some(isMissingFileReason) &&
+        listed.find(shot => shot.key === problem.key)?.kind === 'clip'
+    );
+  }, [options.shotEdits, problems, shots]);
+
+  /**
+   * The read-only "no speech" count (speech-recheck review, 2026-12-17): the clips Tight lines
+   * keeps as "no speech" on the server and in this browser, the cuts (the current cut and saved
+   * versions, per Cast) whose talking clips use one, and the stores' rows against their caps.
+   * Writes nothing.
+   */
+  const countNoSpeech = useCallback(async (): Promise<NoSpeechCount> => {
+    const response = await fetch('/api/film/read-lines/no-speech', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new ReadLinesCountError(response.status);
+    const server = (await response.json()) as {
+      available?: unknown;
+      noSpeech?: unknown;
+      rows?: unknown;
+      cap?: unknown;
+    };
+    const available = server.available === true;
+    const cuts = noSpeechCuts({
+      stored: cut.toolSettings,
+      activeCastId: sceneCastId,
+      scripts: storedScripts,
+      scenes: savedScenes,
+      dayShort,
+      day: { slots, stills: dayStills },
+      story: beats,
+    });
+    const browserLines = loadReadLines();
+    // Each clip's value as Cut sees it: the server's (asked by address), else this browser's.
+    const serverValues = available
+      ? await fetchServerReadLinesOrThrow(noSpeechKeysToAsk(cuts, browserLines))
+      : {};
+    return countNoSpeechClips({
+      server: {
+        available,
+        noSpeech: typeof server.noSpeech === 'number' ? server.noSpeech : 0,
+        rows: typeof server.rows === 'number' ? server.rows : 0,
+        cap: typeof server.cap === 'number' ? server.cap : 0,
+      },
+      serverValues,
+      browserLines,
+      cuts,
+    });
+  }, [
+    beats,
+    cut.toolSettings,
+    dayShort,
+    dayStills,
+    savedScenes,
+    sceneCastId,
+    slots,
+    storedScripts,
+  ]);
+
   const resolveProblems = useCallback(
-    async (action: 'retry' | 'leave-out' | 'cut-anyway' | 'cancel'): Promise<string | null> => {
+    async (action: CutProblemsAction): Promise<string | null> => {
       const current = problems ?? [];
       setProblems(null);
-      if (action === 'leave-out') await cutNow(current.map(problem => problem.key));
-      else if (action === 'cut-anyway') await cutNow();
-      else if (action === 'retry') {
+      // Shots whose file is gone: "Use the still" and "Cut anyway" render them from their still.
+      const missingKeys = current
+        .filter(problem => problem.reasons.some(isMissingFileReason))
+        .map(problem => problem.key);
+      if (action === 'leave-out') {
+        // Their planned length, for the note: a still's hold, a clip's planned piece.
+        const listed = applyCutShotEdits(shots, options.shotEdits);
+        const listKeys = listed.map(shot => shot.key);
+        const missing = new Set(missingKeys);
+        const leftOut: MissingShotOutcome[] = [];
+        for (const problem of current) {
+          const shot = listed.find(entry => entry.key === problem.key);
+          if (!shot) continue;
+          const clipSec =
+            shot.kind === 'clip' && !missing.has(shot.key)
+              ? await probeMediaDurationSec(shot.url, 'video').catch(() => null)
+              : null;
+          leftOut.push({
+            number: listKeys.indexOf(shot.key) + 1,
+            sec: plannedShotSec(shot, clipSec ?? null),
+          });
+        }
+        const loss = leftOutLossSec({
+          shots: listed,
+          leftKeys: new Set(current.map(problem => problem.key)),
+          missingKeys: missing,
+          facts: clipFactsRef.current,
+          crossfadeSec: options.crossfadeSec,
+        });
+        await cutNow(
+          current.map(problem => problem.key),
+          undefined,
+          false,
+          undefined,
+          undefined,
+          {
+            leftOut,
+            // The export's own join plan on the cut before and after (a new clip–clip join counted).
+            leftOutSec: loss.sec,
+            leftOutUnsure: loss.unsureKeys.map(key => listKeys.indexOf(key) + 1),
+            // These change shots' lengths after the plan: the note gives "about" own frames.
+            leftOutLinesChanged:
+              options.readLines === true ||
+              options.tightLines === true ||
+              options.sceneBreaks === true ||
+              options.audioDescription === true,
+          }
+        );
+      } else if (action === 'cut-anyway' || action === 'use-still') {
+        await cutNow([], undefined, false, undefined, undefined, { stillKeys: missingKeys });
+      } else if (action === 'retry') {
         const first = current[0] ? splitCutRoomKey(current[0].key).source : sources[0];
         return CUT_SOURCES.find(entry => entry.id === first)?.href ?? '/day';
       }
       return null;
     },
-    [cutNow, problems, sources]
+    [
+      cutNow,
+      options.audioDescription,
+      options.crossfadeSec,
+      options.readLines,
+      options.sceneBreaks,
+      options.shotEdits,
+      options.tightLines,
+      problems,
+      shots,
+      sources,
+    ]
   );
 
   // The Cast's films (newest first) — re-cut, export or share them here.
@@ -4150,9 +4289,22 @@ export function useCutRoom() {
   const removeAddedScenes = useCallback(
     (index: number) => {
       const gone = scenesAdded[index];
-      if (gone) updateCut({ scenesAdded: scenesAddedAll.filter(entry => entry !== gone) });
+      if (!gone) return;
+      const { index: removedIndex } = removeCutAddedSceneAt(scenesAddedAll, gone);
+      if (removedIndex < 0) return;
+      const view = scenesAddedView[index];
+      const currentAll = () => normalizeCutAddedScenes(cutSettingsRef.current.scenesAdded);
+      void loseWithUndo({
+        act: () => updateCut({ scenesAdded: removeCutAddedSceneAt(currentAll(), gone).next }),
+        undo: () =>
+          updateCut({ scenesAdded: restoreCutAddedSceneAt(currentAll(), gone, removedIndex) }),
+        ...cutAddedSceneTakeOutLoss({
+          scriptName: view?.scriptName ?? 'another script',
+          shots: view?.shots ?? 0,
+        }),
+      });
     },
-    [scenesAdded, scenesAddedAll, updateCut]
+    [scenesAdded, scenesAddedAll, scenesAddedView, updateCut]
   );
 
   return {
@@ -4294,6 +4446,8 @@ export function useCutRoom() {
     assembling,
     checking,
     problems,
+    countNoSpeech,
+    problemsMissingClip,
     resolveProblems,
     status,
     /** Put a line in the status (a timeline slip or roll says what it did, or why it can't). */
@@ -4307,10 +4461,4 @@ export function useCutRoom() {
     /** The Cast whose film this is (pictures dropped on the timeline are theirs). */
     filmCastId,
   };
-}
-
-/** Scenes once each, in the order first listed (a scene added to a script's cut may be its own). */
-function uniqueScenes<T extends { id: string }>(scenes: readonly T[]): T[] {
-  const seen = new Set<string>();
-  return scenes.filter(scene => (seen.has(scene.id) ? false : (seen.add(scene.id), true)));
 }

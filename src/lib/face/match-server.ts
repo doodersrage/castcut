@@ -17,7 +17,9 @@ import {
   comfyBaseUrl,
   fillComfyNodeInputs,
   parseComfyViewRef,
-  resolveComfyNode,
+  checkComfyNode,
+  comfyNodeAbsentReason,
+  foundComfyNode,
   runComfyUtilityGraph,
   stageComfyImageAsInput,
   type ComfyImageRef,
@@ -29,6 +31,7 @@ import {
   parseFaceDistance,
   type FaceMatchResult,
 } from '@/lib/face/match';
+import { RequestAbandonedError } from '@/lib/server/request-abort';
 
 export type { FaceMatchResult };
 
@@ -61,7 +64,8 @@ async function measureFaceMatchDirect(
   baseUrl: string,
   reference: ComfyImageRef,
   image: ComfyImageRef,
-  timeoutMs?: number
+  timeoutMs?: number,
+  signal?: AbortSignal
 ): Promise<FaceMatchResult | null> {
   const routes = await castcutRoutes(baseUrl);
   if (!castcutCanAnalyze(routes, 'face-distance')) return null;
@@ -71,8 +75,11 @@ async function measureFaceMatchDirect(
       reference,
       images: [image],
       timeoutMs,
+      signal,
     });
   } catch (error) {
+    // The page went away: stop here, with no warning and no fallback graph queued for nobody.
+    if (signal?.aborted) throw new RequestAbandonedError('The face check');
     console.warn('Castcut face check failed; queueing the face graph instead:', error);
     recordCastcutFallback('face-distance');
     return null;
@@ -97,6 +104,8 @@ export async function measureFaceMatchInComfy(input: {
   imageUrl: string;
   comfyUrl?: string;
   timeoutMs?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<FaceMatchResult> {
   const referenceRef = parseComfyViewRef(input.referenceUrl);
   const imageRef = parseComfyViewRef(input.imageUrl);
@@ -104,22 +113,40 @@ export async function measureFaceMatchInComfy(input: {
     return { available: false, reason: 'Reference or still is not a ComfyUI image.' };
   }
   const baseUrl = comfyBaseUrl(input.comfyUrl);
-  const direct = await measureFaceMatchDirect(baseUrl, referenceRef, imageRef, input.timeoutMs);
+  const direct = await measureFaceMatchDirect(
+    baseUrl,
+    referenceRef,
+    imageRef,
+    input.timeoutMs,
+    input.signal
+  );
   if (direct) return direct;
-  const [models, distance, preview] = await Promise.all([
-    resolveComfyNode(baseUrl, ['FaceAnalysisModels']),
-    resolveComfyNode(baseUrl, ['FaceEmbedDistance']),
-    resolveComfyNode(baseUrl, ['PreviewAny']),
-  ]);
+  const checks = await Promise.all(
+    ['FaceAnalysisModels', 'FaceEmbedDistance', 'PreviewAny'].map(name =>
+      checkComfyNode(baseUrl, [name])
+    )
+  );
+  const [models, distance, preview] = checks.map(foundComfyNode);
   if (!models || !distance) {
     return {
       available: false,
-      reason: 'Face check needs ComfyUI_FaceAnalysis (cubiq) with insightface in ComfyUI.',
+      reason: comfyNodeAbsentReason(
+        checks.slice(0, 2),
+        'the face check nodes',
+        'Face check needs ComfyUI_FaceAnalysis (cubiq) with insightface in ComfyUI.'
+      ),
     };
   }
   const previewInput = preview ? firstInputName(preview.info) : null;
   if (!preview || !previewInput) {
-    return { available: false, reason: 'Face check needs a newer ComfyUI (PreviewAny node).' };
+    return {
+      available: false,
+      reason: comfyNodeAbsentReason(
+        checks[2]!,
+        'PreviewAny',
+        'Face check needs a newer ComfyUI (PreviewAny node).'
+      ),
+    };
   }
   const [referenceName, imageName] = await Promise.all([
     stageComfyImageAsInput(baseUrl, referenceRef, 'face-check-ref'),
@@ -138,6 +165,7 @@ export async function measureFaceMatchInComfy(input: {
     baseUrl,
     label: 'face-check',
     priority: 'check',
+    signal: input.signal,
     timeoutMs: input.timeoutMs,
     prompt: {
       '1': { class_type: 'LoadImage', inputs: { image: referenceName } },

@@ -189,6 +189,27 @@ export function readGalleryOriginalFile(input: {
   };
 }
 
+/** Which of an entry's outputs have a kept file here: its originals, and its small copies. */
+export function keptGalleryFileIndexes(input: { userId?: string | null; entryId: string }): {
+  originals: number[];
+  thumbs: number[];
+} {
+  const kept = { originals: [] as number[], thumbs: [] as number[] };
+  if (!isServerStorageEnabled() || !isSafeId(input.entryId.trim())) return kept;
+  let names: string[];
+  try {
+    names = fs.readdirSync(thumbDir(mediaOwner(input.userId), input.entryId.trim()));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return kept;
+    throw error;
+  }
+  for (const name of names) {
+    const match = /^(?:(original)(?:-(\d+))?|thumb(?:-(\d+))?\.webp)$/.exec(name);
+    if (match) kept[match[1] ? 'originals' : 'thumbs'].push(Number(match[2] ?? match[3] ?? 0));
+  }
+  return kept;
+}
+
 export function persistGalleryThumbFile(input: {
   userId?: string | null;
   entryId: string;

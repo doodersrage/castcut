@@ -15,7 +15,6 @@ import {
   getCharactersSnapshot,
   getServerCharactersSnapshot,
   looksOf,
-  forgetCharacterRecord,
   renameLook,
   setLookPlateDeprecated,
   setLookPreferredKeeper,
@@ -26,6 +25,7 @@ import { addCharacterLookPack, lookPacksOf, removeCharacterLookPack } from '@/li
 import {
   COMFYUI_GALLERY_UPDATED_EVENT,
   clearGalleryCharacterStamp,
+  restoreGalleryCharacterStamp,
   filterComfyGalleryEntries,
   galleryEntryPrimaryMediaKind,
   getGalleryCache,
@@ -39,11 +39,18 @@ import { isGalleryClipEntry } from '@/lib/story/roleplay-film';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { selectCharacterKeepers } from '@/lib/gallery/lora-dataset-export';
 import {
-  deleteRoleplayLibrarySession,
   getRoleplayLibrarySession,
   resolveRoleplayContinueFromCharacter,
   roleplayLibraryIdForCharacter,
 } from '@/lib/story/roleplay-library';
+import { confirmLoss, loseWithUndo } from '@/components/ui/confirm-loss';
+import { undoNotice } from '@/lib/app/undo-notice';
+import { castRemoveUndoText, castUndoLoss } from '@/lib/character/cast-loss';
+import {
+  castRemoveQuestionFor,
+  forgetCastWithStorySession,
+  restoreCastWithStorySession,
+} from '@/lib/character/cast-remove';
 import {
   SETTINGS_CACHE_UPDATED_EVENT,
   loadSettingsCache,
@@ -342,19 +349,18 @@ export function useCharacterHomeOrchestration(characterId: string) {
     if (!character) {
       return;
     }
-    if (
-      !(await confirmAction({
-        title: `Remove ${character.name} from the cast?`,
-        body: 'Their looks go with them. Gallery stills stay in the Gallery.',
-        confirmLabel: 'Remove',
-        tone: 'danger',
-      }))
-    ) {
+    if (!(await confirmLoss(castRemoveQuestionFor(character)))) {
       return;
     }
-    const { roleplaySessionId } = forgetCharacterRecord(character.id);
-    if (roleplaySessionId) {
-      deleteRoleplayLibrarySession(roleplaySessionId);
+    const name = character.name;
+    const snapshot = forgetCastWithStorySession(character.id);
+    if (snapshot) {
+      undoNotice({
+        text: castRemoveUndoText(name),
+        undo: () => {
+          restoreCastWithStorySession(snapshot);
+        },
+      });
     }
     router.push('/characters');
   };
@@ -424,10 +430,37 @@ export function useCharacterHomeOrchestration(characterId: string) {
   };
 
   const removeFromCharacter = (entry: ComfyGalleryEntry) => {
-    if (currentLook && keepers.some(keeper => keeper.id === entry.id)) {
-      toggleKeeper(entry.id);
-    }
-    clearGalleryCharacterStamp([entry.id]);
+    const castId = entry.characterId;
+    if (!castId) return;
+    const lookId = entry.lookId;
+    const wasKeeper = Boolean(currentLook && keepers.some(keeper => keeper.id === entry.id));
+    const wasPreferred = Boolean(currentLook && currentLook.preferredKeeperId === entry.id);
+    const activeLookId = currentLook?.id;
+    void loseWithUndo({
+      act: () => {
+        if (wasKeeper) {
+          toggleKeeper(entry.id);
+        }
+        clearGalleryCharacterStamp([entry.id]);
+      },
+      undo: () => {
+        restoreGalleryCharacterStamp(entry.id, castId, lookId);
+        if (wasKeeper && activeLookId) {
+          persistApply(toggleLookKeeper(castId, activeLookId, entry.id));
+          if (wasPreferred) {
+            persistApply(setLookPreferredKeeper(castId, activeLookId, entry.id));
+          }
+        }
+      },
+      ...castUndoLoss({
+        text: 'Removed still from Cast',
+        what: 'Remove',
+        lost: 'this still from Cast',
+        kept: 'The file stays in the Gallery.',
+        confirmLabel: 'Remove',
+        testId: 'cast-media-remove-question',
+      }),
+    });
   };
 
   const applyLookPlate = useCallback(
@@ -443,7 +476,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
       }
       setPlateUploading(true);
       setPlateError(null);
-      setPlateStatus(input.file ? 'Uploading look plate…' : 'Applying look plate…');
+      setPlateStatus(input.file ? 'Uploading plate…' : 'Applying plate…');
       try {
         const result = await applyCastLookPlateFromSource({
           characterId: character.id,
@@ -459,7 +492,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
         setPlateFaceDrift(false);
         const saved = input.newPlate
           ? `New look “${input.newPlate.name || 'look'}” made and in use`
-          : 'Look plate saved';
+          : 'Plate saved';
         // Stay here to look it over (and Prepare plate) — the upload used to move on to Outfit
         // by itself. The checklist's Next step points onward.
         setPlateStatus(
@@ -468,7 +501,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
         return true;
       } catch (err) {
         setPlateStatus(null);
-        setPlateError(err instanceof Error ? err.message : 'Could not update the look plate.');
+        setPlateError(err instanceof Error ? err.message : 'Could not update the plate.');
         return false;
       } finally {
         setPlateUploading(false);
@@ -531,7 +564,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
       );
       setPlateUndo(null);
       setPlateFaceDrift(false);
-      setPlateStatus('Look plate restored.');
+      setPlateStatus('Plate restored.');
     } catch (err) {
       setPlateError(err instanceof Error ? err.message : 'Could not restore the previous plate.');
     } finally {
@@ -549,7 +582,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
     }
     if (
       !(await confirmAction({
-        title: `Remove the look plate for ${record.name}?`,
+        title: `Remove the plate for ${record.name}?`,
         body: 'Outfit and Short will need a new plate.',
         confirmLabel: 'Remove plate',
         tone: 'danger',
@@ -568,10 +601,10 @@ export function useCharacterHomeOrchestration(characterId: string) {
       }
       setPlateUndo(null);
       setPlateFaceDrift(false);
-      setPlateStatus('Look plate removed.');
+      setPlateStatus('Plate removed.');
       setPlateError(null);
     } else {
-      setPlateError('Nothing to remove — no look plate on this Cast.');
+      setPlateError('Nothing to remove — no plate on this Cast.');
     }
   }, [characterId]);
 

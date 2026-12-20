@@ -13,6 +13,7 @@ import {
 import type { LightboxOwnAction } from '@/lib/gallery/lightbox-state';
 import type { ImageLightboxState } from '@/components/ui/image-lightbox/types';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import { useGalleryTakeMarksMap } from '@/hooks/gallery/useGalleryTakeMarks';
 
 export type UseGalleryLightboxBindingsOptions = {
   resolvedLightbox: ImageLightboxState | null;
@@ -64,11 +65,13 @@ export function useGalleryLightboxBindings({
       if (!resolved) {
         return;
       }
+      // Held, waiting for its picture check, or no answer: it throws, and the lightbox says why.
       await downloadGalleryImage(resolved.entry, resolved.imageIndex);
     },
     [lightboxEntriesRef]
   );
 
+  const takeMarks = useGalleryTakeMarksMap();
   const lightboxSlideChrome = useMemo<ImageLightboxSlideChrome | null>(
     () =>
       buildGalleryLightboxSlideChrome({
@@ -88,8 +91,10 @@ export function useGalleryLightboxBindings({
         setFilter,
         applyPlaylistState,
         noteOwnAction,
+        takeMarks,
       }),
     [
+      takeMarks,
       applyPlaylistState,
       entries,
       entryIdsWithDerivatives,

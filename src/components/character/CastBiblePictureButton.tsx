@@ -81,7 +81,7 @@ export default function CastBiblePictureButton({
         model: shared.model,
       });
       if (!stillOpts) {
-        throw new Error('Add a look plate first — the picture keeps the face from it.');
+        throw new Error('Add a plate first — the picture keeps the face from it.');
       }
       const identity = withCastIdentityQueueFields(
         cast,

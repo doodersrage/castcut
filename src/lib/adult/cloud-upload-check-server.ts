@@ -1,0 +1,144 @@
+import 'server-only';
+
+/**
+ * The bytes a page sends up for a cloud engine (the fal, Replicate, Runway, Luma, Grok, Gemini and
+ * OpenAI upload routes): checked by the server themselves before they go, whatever source the page
+ * names (or none):
+ *
+ * - Their sha256 is asked about in the user's held list (the shared register included): withheld
+ *   there, they stay.
+ * - Then the picture check reads them, now, with its usual time limits
+ *   (untraced-file-check-server.ts readPictureBytesNow). Clean: they go, and the answer is kept.
+ * - Flagged, or not read (no model, a failure): they wait, and the full check runs in the
+ *   background, keyed by their sha256 (the untraced file machinery: held in the shared register
+ *   while it runs, its answer kept in comfy_file_checks). The page's retry with the same bytes
+ *   gets that answer: clear goes, withheld stays.
+ *
+ * These routes take no audio: every upload is judged as a picture, whatever type the page claims
+ * (upload-parse.ts also admits application/octet-stream and an unnamed type).
+ */
+
+import { adultFileKey } from '@/lib/gallery/adult-check';
+import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
+import { sha256Hex } from '@/lib/gallery/adult-seal-server';
+import { readComfyFileCheck, writeComfyFileCheck } from '@/lib/sqlite/comfy-file-owners';
+import { nudityClassifierEnabled, nudityReadReason } from './nudity-classifier';
+import {
+  ensureUntracedFileCheck,
+  readPictureBytesNow,
+  untracedCheckKey,
+  untracedCheckWaiting,
+} from './untraced-file-check-server';
+import { pictureCheckNotReady, refreshPictureCheckReady } from './picture-check-ready-server';
+import { heldForPictureCheckOnly } from './untraced-waiting';
+
+/** The check's own scope: these bytes have no file, only their content. */
+export const CLOUD_UPLOAD_CHECK_SCOPE = 'cloud-upload';
+
+/** At most this many bytes kept in memory for uploads whose check runs in the background. */
+export const CLOUD_UPLOAD_BYTES_CAP = 200 * 1024 * 1024;
+let bytesCap = CLOUD_UPLOAD_BYTES_CAP;
+let heldBytes = 0;
+
+/** Bytes kept in memory now for uploads whose check runs in the background. */
+export function cloudUploadBytesHeld(): number {
+  return heldBytes;
+}
+
+/** Tests: another cap (null: the usual one). */
+export function setCloudUploadBytesCapForTests(cap: number | null): void {
+  bytesCap = cap ?? CLOUD_UPLOAD_BYTES_CAP;
+}
+
+/** The record the check of these bytes is kept under (named by their sha256 only). */
+export function cloudUploadCheckFile(sha256: string) {
+  return { filename: `${sha256}.upload`, subfolder: '', type: 'input' };
+}
+
+/**
+ * May these uploaded bytes go to a cloud engine? 'go', 'waiting' (their check runs; ask again),
+ * or 'adult' (withheld). Never throws: what can't be answered waits.
+ */
+export async function cloudUploadBytesLeaving(input: {
+  userId: string | null;
+  bytes: Uint8Array;
+  mime?: string;
+}): Promise<'go' | 'waiting' | 'adult'> {
+  try {
+    const sha256 = sha256Hex(input.bytes);
+    const ref = { sha256 };
+    const index = adultHeldIndexFor(input.userId);
+    if (index.unreadable) return 'adult';
+    // Held by content (a held take's bytes, or these bytes' own check withheld them).
+    if (index.held(ref) && !heldForPictureCheckOnly(index, ref)) return 'adult';
+    // The e2e harness's words-only switch: nothing is read or held (as for an untraced file).
+    if (!nudityClassifierEnabled()) return 'go';
+
+    const file = cloudUploadCheckFile(sha256);
+    const checkKey = untracedCheckKey(adultFileKey(file) ?? '', CLOUD_UPLOAD_CHECK_SCOPE);
+    let known: ReturnType<typeof readComfyFileCheck> = null;
+    try {
+      known = readComfyFileCheck(checkKey, sha256);
+    } catch {
+      known = null;
+    }
+    if (known?.state === 'clear') return 'go';
+    // Withheld stays withheld: these records are never pruned (a later upload of the same bytes
+    // is refused without another check).
+    if (known?.state === 'withheld') return 'adult';
+
+    const bytes = input.bytes;
+    const queue = (read?: Awaited<ReturnType<typeof readPictureBytesNow>>) => {
+      // Already queued or running (with its own bytes): it waits.
+      if (untracedCheckWaiting(checkKey, sha256)) return 'waiting' as const;
+      // No room for its bytes: it waits, not queued; a later retry queues it once there is room.
+      if (heldBytes + bytes.byteLength > bytesCap) return 'waiting' as const;
+      heldBytes += bytes.byteLength;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        heldBytes -= bytes.byteLength;
+      };
+      let state: ReturnType<typeof ensureUntracedFileCheck>;
+      try {
+        state = ensureUntracedFileCheck({
+          file,
+          sha256,
+          mime: input.mime || 'image/png',
+          engine: CLOUD_UPLOAD_CHECK_SCOPE,
+          // The page can't be asked again for them: kept with the waiting check.
+          load: async () => bytes,
+          ...(read ? { read } : {}),
+          onDone: release,
+        });
+      } catch (error) {
+        release();
+        throw error;
+      }
+      // Not queued by this call (a check of it started lately, the queue is full): not kept.
+      if (!untracedCheckWaiting(checkKey, sha256)) release();
+      return state === 'clear' ? 'go' : state === 'withheld' ? 'adult' : 'waiting';
+    };
+    // Its check is running (or waits to be tried again): it waits.
+    if (known?.state === 'pending') return queue();
+
+    // Its model isn't in place (missing, being fetched): not read now, so the upload isn't kept
+    // waiting on a download; the background check reads it once it can.
+    await refreshPictureCheckReady();
+    if (pictureCheckNotReady()) return queue();
+    const read = await readPictureBytesNow(bytes);
+    if (read.flag === 'clean') {
+      try {
+        writeComfyFileCheck(checkKey, sha256, 'clear', nudityReadReason(read));
+      } catch {
+        // read again on the next upload of these bytes
+      }
+      return 'go';
+    }
+    return queue(read);
+  } catch (error) {
+    console.error('[file-owner] an upload for a cloud engine could not be checked:', error);
+    return 'waiting';
+  }
+}

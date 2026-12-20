@@ -8,7 +8,8 @@ import { ButtonLink } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/ViewState';
 import { useStudioEmptyCta } from '@/hooks/useEmptyCta';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
-import { remixDayFilmHref, startStarterPlayFilm } from '@/lib/play/starter';
+import { remixDayFilmHref } from '@/lib/play/starter';
+import { startStarterFilmAsking } from '@/components/play/startStarterFilmAsking';
 
 import type { GalleryEmptySlotProps } from '@/components/AppSlot';
 
@@ -91,8 +92,9 @@ export default function PlayGalleryEmptyPanel({
             ? {
                 label: filmCta.label,
                 onClick: () => {
-                  const result = startStarterPlayFilm();
-                  window.location.assign(toMobileStudioHref(result.href));
+                  void startStarterFilmAsking().then(result => {
+                    if (result) window.location.assign(toMobileStudioHref(result.href));
+                  });
                 },
               }
             : { label: filmCta.label, href: href(filmCta.href) }

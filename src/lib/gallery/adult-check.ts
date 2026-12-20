@@ -856,14 +856,32 @@ export function nextAdultHeldRegister(
 ): AdultHeldRegister {
   const entries: Record<string, AdultHeldRecord> = { ...previous.entries };
   const pushedById = adultParentLookup(pushed);
+  // What the server's own picture check withheld, and what it named as made from it, by entry.
+  const pictureChecked = new Map<string, AdultHeldRecord>();
+  for (const [id, record] of Object.entries(entries)) {
+    if (!id.startsWith(adultPictureCheckRecordId(''))) continue;
+    for (const key of record.k) if (key.startsWith('e:')) pictureChecked.set(key.slice(2), record);
+  }
   const parentOf: AdultParentLookup = id => {
     const fresh = pushedById(id);
+    // Held by the server's check whatever this push says of it.
+    const checked = pictureChecked.get(id);
+    if (checked) {
+      return {
+        ...fresh,
+        id,
+        adultCheck: strictestAdultCheck(fresh?.adultCheck, { state: checked.s, at: checked.t }),
+      };
+    }
     if (fresh) return fresh;
     const held = entries[id];
     return held ? { id, adultCheck: { state: held.s, at: held.t } } : undefined;
   };
-  // A film's shots named only by address (no entry id): matched against what is held already.
-  const heldBefore = adultHeldIndex({ v: 1, entries });
+  // A film's shots named only by address (no entry id): matched against what is held — after
+  // this push's other entries are applied (2026-12-09): matched against the register as it was,
+  // a film pushed with the clip that just passed was held again by that clip's old record, and
+  // released only by some later push.
+  let heldBefore = adultHeldIndex({ v: 1, entries });
   const heldShot = (entry: AdultMarked) => {
     for (const shot of (entry.cutRecipe?.shots ?? []) as readonly AdultShotLike[]) {
       const found = shot
@@ -889,8 +907,16 @@ export function nextAdultHeldRegister(
       if (entries[id]?.p === entry.promptId) delete entries[id];
     }
   };
-  for (const entry of pushed) {
+  const hasShots = (entry: AdultMarked) => Boolean(entry.cutRecipe?.shots?.length);
+  // Films last, against the register with the rest of this push applied.
+  const ordered = [...pushed.filter(entry => !hasShots(entry)), ...pushed.filter(hasShots)];
+  let filmsStarted = false;
+  for (const entry of ordered) {
     if (!entry.id) continue;
+    if (!filmsStarted && hasShots(entry)) {
+      filmsStarted = true;
+      heldBefore = adultHeldIndex({ v: 1, entries });
+    }
     const shotHeld = heldShot(entry);
     if (shotHeld && adultEntryMayLeave(entry, parentOf)) {
       entries[entry.id] = {
@@ -902,6 +928,9 @@ export function nextAdultHeldRegister(
       };
       continue;
     }
+    // The server's picture check withheld it (adultPictureCheckRecordId): no push takes that off,
+    // whatever mark it carries — only the server can.
+    if (entries[adultPictureCheckRecordId(entry.id)]) continue;
     if (adultEntryMayLeave(entry, parentOf)) {
       delete entries[entry.id];
       releaseServerClips(entry);
@@ -1152,13 +1181,50 @@ export function adultServerClipRecordId(fileKey: string): string {
 }
 
 /**
+ * The register record of a Gallery picture the server's own picture check withheld (an older
+ * picture with no mark of its own, checked the first time an MCP client asked for it). Kept apart
+ * from the entry's id: no Gallery push takes it off, whatever mark it carries — only the server
+ * decides (nextAdultHeldRegister). Its keys
+ * name the entry (`e:`), its job and its files, so every route out refuses it, and what was made
+ * from it.
+ */
+export function adultPictureCheckRecordId(entryId: string): string {
+  return `picture-check:${entryId}`;
+}
+
+/**
  * Media held while what it was made from is (2026-12-08): a server run's clip and its still, a
  * master cut and its master, a kept film and its shots. `k`: the media's own keys (`e:`, `p:`,
  * `f:`); `src`: its sources' keys — any one held holds it, with the strictest mark among them.
  * Kept apart from the register (kv `adult-derived-links`) because a source passes and is held
  * again: the link stays, and the register follows it (withAdultDerivedLinks) on every write.
  */
-export type AdultDerivedLink = { k: string[]; src: string[]; t: number };
+export type AdultDerivedLink = {
+  k: string[];
+  src: string[];
+  t: number;
+  /** What it was made from by name, so it can be asked about again (its keys can't be read back). */
+  from?: AdultLinkSource[];
+};
+/**
+ * One named source: an address or a Gallery entry. `ok`: asked about as the link was made, it could
+ * be told from (it might leave, or the held list had it), so it is still told once it is gone.
+ */
+export type AdultLinkSource = { a?: string; e?: string; ok?: true };
+/** The longest address kept with a link. */
+export const ADULT_LINK_ADDRESS_MAX = 4_000;
+
+function normalizeAdultLinkSources(raw: unknown): AdultLinkSource[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item: Partial<AdultLinkSource> | null) => {
+    const name = (value: unknown, max: number) =>
+      typeof value === 'string' && value.length > 0 && value.length <= max ? value : null;
+    const a = name(item?.a, ADULT_LINK_ADDRESS_MAX);
+    const e = name(item?.e, 300);
+    if (!a && !e) return [];
+    return [{ ...(a ? { a } : { e: e! }), ...(item?.ok === true ? { ok: true as const } : {}) }];
+  });
+}
 export type AdultDerivedLinks = { v: 1; links: Record<string, AdultDerivedLink> };
 
 export const ADULT_DERIVED_LINKS_MAX = 50_000;
@@ -1187,7 +1253,13 @@ export function normalizeAdultDerivedLinks(raw: unknown): AdultDerivedLinks {
     const k = keys(link.k);
     const src = keys(link.src);
     if (k.length === 0 || src.length === 0) continue;
-    links.links[id] = { k, src, t: typeof link.t === 'number' ? link.t : 0 };
+    const from = normalizeAdultLinkSources(link.from);
+    links.links[id] = {
+      k,
+      src,
+      t: typeof link.t === 'number' ? link.t : 0,
+      ...(from.length ? { from } : {}),
+    };
   }
   return links;
 }
@@ -1266,7 +1338,20 @@ export function withAdultDerivedEntryKeys(
   return next;
 }
 
-const LINK_RECORD = 'link:';
+/** The register id of what a link holds (withAdultDerivedLinks). */
+export const LINK_RECORD = 'link:';
+
+/**
+ * The stricter of two marks. Level: one that isn't only waiting for the picture check of a file no
+ * one could be traced to, so "only waiting" is never said of media held for more than that.
+ */
+function stricterMark(
+  a: { id: string; state: GalleryAdultCheckState },
+  b: { id: string; state: GalleryAdultCheckState }
+): boolean {
+  const by = ADULT_STATE_RANK[a.state] - ADULT_STATE_RANK[b.state];
+  return by > 0 || (by === 0 && b.id.startsWith('untraced:') && !a.id.startsWith('untraced:'));
+}
 
 /**
  * The register with every link applied: each linked media held exactly while a source is, with
@@ -1289,7 +1374,7 @@ export function withAdultDerivedLinks(
   const strictest = new Map<string, { id: string; state: GalleryAdultCheckState }>();
   const note = (key: string, mark: { id: string; state: GalleryAdultCheckState }) => {
     const known = strictest.get(key);
-    if (!known || ADULT_STATE_RANK[mark.state] > ADULT_STATE_RANK[known.state]) {
+    if (!known || stricterMark(mark, known)) {
       strictest.set(key, mark);
     }
   };
@@ -1311,7 +1396,7 @@ export function withAdultDerivedLinks(
       let held: { id: string; state: GalleryAdultCheckState } | null = null;
       for (const key of link.src) {
         const mark = strictest.get(key);
-        if (mark && (!held || ADULT_STATE_RANK[mark.state] > ADULT_STATE_RANK[held.state])) {
+        if (mark && (!held || stricterMark(mark, held))) {
           held = mark;
         }
       }
@@ -1395,16 +1480,19 @@ export function normalizeAdultFilmRefs(value: unknown): AdultFilmRefs | null {
   return adultFilmRefsOf(raw.shots as AdultShotLike[], refText(raw.logo));
 }
 
-/** Does any of a shot's media name a take that may not leave? */
-export function adultShotHeld(shot: AdultShotLike, index: AdultHeldIndex): boolean {
-  if (index.size === 0) return false;
+/** Everything a shot is made of, as the held list is asked about it. */
+export function adultShotRefs(shot: AdultShotLike): AdultMediaRef[] {
   const still = shot.stillEntryId?.trim();
-  const refs: AdultMediaRef[] = [
+  return [
     { url: shot.url, entryId: shot.entryId, promptId: shot.promptId },
     ...(shot.pipUrl ? [{ url: shot.pipUrl }] : []),
     ...(still ? [{ promptId: still, entryId: still }] : []),
   ];
-  return refs.some(ref => index.held(ref));
+}
+
+/** Does any of a shot's media name a take that may not leave? */
+export function adultShotHeld(shot: AdultShotLike, index: AdultHeldIndex): boolean {
+  return index.size > 0 && adultShotRefs(shot).some(ref => index.held(ref));
 }
 
 /** The shots (with their place in the list) that may not leave. */
@@ -1581,7 +1669,12 @@ export function adultLegacyFilmCount(
 
 /** The sentence(s) a refusal or a left-out note adds for those (empty: none), by reason. */
 export function adultLegacyFilmNote(index: AdultHeldIndex, refs: readonly AdultMediaRef[]): string {
-  return [...adultComputedHoldCounts(index, refs)]
+  return adultComputedHoldNote(adultComputedHoldCounts(index, refs));
+}
+
+/** adultLegacyFilmNote's sentence(s) from counts by reason (a page has the server's reasons). */
+export function adultComputedHoldNote(counts: ReadonlyMap<string, number>): string {
+  return [...counts]
     .map(
       ([why, count]) =>
         `${plural(count, 'film')}: ${why.replace('send it out', `send ${count === 1 ? 'it' : 'them'} out`)}.`

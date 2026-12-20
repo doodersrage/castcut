@@ -30,8 +30,18 @@ import {
   formatRoleplayBio,
   formatRoleplaySettingCue,
   formatRoleplayContinuityCue,
+  storyStillCopiesPrevious,
+  storyStillCopyRetries,
   storyLastOutfitPhrase,
   formatRoleplayStoryDigest,
+  formatRoleplayStoryPosition,
+  formatRoleplayStoryFactsAnswer,
+  ROLEPLAY_INTRO_SCENE_ID,
+  ROLEPLAY_STORY_FACTS_RULE,
+  formatRoleplayDirectionRules,
+  roleplayDirectionIssue,
+  roleplaySceneWordIssues,
+  filterFreshRoleplayScenes,
   formatRoleplayPoseVarietyCue,
   recentRoleplayPoseKeys,
   roleplayScenePoseRepeats,
@@ -44,6 +54,7 @@ import {
   mergeRoleplaySceneOptions,
   normalizeAvoidedRoleplayNames,
   parseRoleplayBio,
+  roleplayBioAnswerComplete,
   pickFreshRoleplayName,
   resolveRoleplayLockedCharacterName,
   parseRoleplayScenes,
@@ -66,6 +77,7 @@ import { runSpecializedPrompt } from './runner';
 import { getDetailLimits } from '../prompt/detail-level';
 import { SCENE_POSE_ACT_IDS, SCENE_POSE_BODY_IDS, SCENE_POSE_LAYOUT_IDS } from '../day/pose-guide';
 import type { SharedGenerationOptions, ToolGenerateResult } from './types';
+import { requestGone } from '@/lib/server/request-abort';
 
 export type RoleplaySharedOptions = SharedGenerationOptions & {
   personaId?: string;
@@ -94,6 +106,8 @@ export type RoleplaySharedOptions = SharedGenerationOptions & {
   leadDescriptor?: string;
   /** Who the lead's people are (story-cast-lines.ts storyPeopleLine) — family never romantic. */
   leadPeople?: string;
+  /** The story's facts section, when written through its last scene (roleplayStoryFactsFor). */
+  storyFacts?: string;
 };
 
 /** What decides whether the story's stills may show effects (fantasy / sci-fi setups only). */
@@ -406,10 +420,11 @@ async function llmJson(options: {
     if (!resolveRequestTemplateFallback(options.llm)) {
       throw error;
     }
-    console.warn(
-      '[roleplay] LLM failed, using the built-in text:',
-      error instanceof Error ? error.message : error
-    );
+    if (!requestGone())
+      console.warn(
+        '[roleplay] LLM failed, using the built-in text:',
+        error instanceof Error ? error.message : error
+      );
     options.onFail?.(error);
     return null;
   }
@@ -492,7 +507,14 @@ ${storyPhotographableLine(storySetup(options))}`,
   if (!raw) {
     return { bio: fallback, provider: 'template' };
   }
-  let bio = parseRoleplayBio(extractJsonValue(raw), fallback, characterName);
+  const answer = extractJsonValue(raw);
+  if (!roleplayBioAnswerComplete(answer)) {
+    // A field missing: parseRoleplayBio would hand back the built-in bible. Said as that, so the
+    // Cast page doesn't save the same template bible on every rewrite as if it were new.
+    if (!requestGone()) console.warn('[roleplay] The bible answer was incomplete; built-in text.');
+    return { bio: fallback, provider: 'template' };
+  }
+  let bio = parseRoleplayBio(answer, fallback, characterName);
   if (
     !characterName &&
     avoidNames.some(name => name.toLowerCase() === bio.name.trim().toLowerCase())
@@ -503,6 +525,42 @@ ${storyPhotographableLine(storySetup(options))}`,
     bio,
     provider: 'llm',
   };
+}
+
+/**
+ * The story's facts section, written once when a scene is picked (owner, Story item 5): who is who
+ * and whose, where things are, and the story's main open question. '' when the writer gives none;
+ * the caller then rolls without facts rather than with stale ones.
+ */
+export async function generateRoleplayStoryFacts(
+  options: RoleplaySharedOptions & { previousFacts?: string }
+): Promise<string> {
+  const story = (options.story ?? []).filter(beat => beat.id !== ROLEPLAY_INTRO_SCENE_ID);
+  if (story.length === 0) return '';
+  const bio = applyRoleplayCharacterName(
+    options.bio ?? templateRoleplayBio(options.personaId, options.customPersona),
+    options.characterName
+  );
+  const raw = await llmJson({
+    llm: options.llm,
+    maxTokens: 260,
+    temperature: 0.3,
+    system: `You keep the facts sheet for a choose-your-own-adventure story.
+Return ONLY JSON: {"who":"","where":"","question":""}
+- who: each person in the story and who they are to whom, by the names or roles the scenes use (e.g. "Mara: the investigator, the lead. The accountant: Mara's client. His brother: the accountant's missing brother").
+- where: the places in the story and where important things are.
+- question: the story's main open question, in one sentence.
+- Only what the scenes say. No guesses, no new people or places. Under 90 words in all.`,
+    user: [
+      formatRoleplayBio(bio),
+      options.previousFacts?.trim() ? `Facts sheet so far:\n${options.previousFacts.trim()}` : '',
+      `Story so far:\n${story.map((beat, index) => `${index + 1}. ${beat.title} — ${beat.blurb}`).join('\n')}`,
+      'Write the facts sheet as it stands after the last scene.',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+  });
+  return raw ? formatRoleplayStoryFactsAnswer(extractJsonValue(raw)) : '';
 }
 
 /** Built-in cards in a roll's hand where the LLM's should be (no silent fallbacks). */
@@ -567,6 +625,11 @@ export async function generateRoleplayScenes(options: RoleplaySharedOptions): Pr
   });
   const intimateMixCue = roleplayIntimateMixLine(content, options.intimateMix);
   const recentPoses = recentRoleplayPoseKeys(options.story);
+  // Story brief item 5: a mid-story hand's four cards each do their own job for the story.
+  const storyFacts = options.storyFacts?.trim() ?? '';
+  const directionRules = formatRoleplayDirectionRules(options.story, {
+    hasFacts: Boolean(storyFacts),
+  });
   let failedWhy: unknown = null;
   const writeScenes = (extraRule = '') =>
     llmJson({
@@ -574,8 +637,8 @@ export async function generateRoleplayScenes(options: RoleplaySharedOptions): Pr
         failedWhy = why;
       },
       llm: options.llm,
-      // Four scenes with a pose each (limbs included) need the room.
-      maxTokens: 950,
+      // Four scenes with a pose each (limbs included) and a direction need the room.
+      maxTokens: 1000,
       temperature: continuing ? 0.98 : 1.08,
       system: `You write choose-your-own-adventure forks for an image roleplay.
 ${toneLine(tone)}
@@ -585,7 +648,7 @@ ${settingCue}
 ${wardrobeCue}
 ${poseGuideCue}
 ${intimateMixCue}
-Return ONLY JSON: {"scenes":[{"title":"","blurb":"","line":"","pose":{"body":"","people":1,"act":"","limbs":{"right_arm":["",""],"left_arm":["",""]}}${finale ? ',"kind":"ending"' : ''}}]}
+Return ONLY JSON: {"scenes":[{"title":"","blurb":"","line":"",${directionRules ? '"direction":"",' : ''}"pose":{"body":"","people":1,"act":"","limbs":{"right_arm":["",""],"left_arm":["",""]}}${finale ? ',"kind":"ending"' : ''}}]}
 - Exactly 4 scenes. Titles 2–6 words. Blurbs one sentence, visual, actionable.
 - line: what the lead says out loud in that scene, in their own voice — 2 to 12 words, no quotation marks, no stage directions; about something concrete in that scene (not a description of what they are doing, no metaphors). ${SCENE_LINE_TONE[spokenLineHeat(content)]}
 ${scenePoseFieldLine(content)}
@@ -594,9 +657,12 @@ ${
   finale
     ? '- These are ENDINGS: last stills that close the story. Resolution, twist, fade-out, or aftermath. Do not tease a sequel still.'
     : "- Each option is a different way THIS character's story continues from the last chosen beat."
-}
-- The four stills must not look alike: vary action, place or time of day, wardrobe or who else is in frame, and pose.
-- At least two options must change location, time of day, or wardrobe. Do not offer four angles on the same room and pose.
+}${directionRules ? `\n${directionRules}` : ''}
+${
+  directionRules
+    ? '- The four stills must not look alike: vary the action, who else is in frame, the place when the story moves, and the pose.'
+    : '- The four stills must not look alike: vary action, place or time of day, wardrobe or who else is in frame, and pose.\n- At least two options must change location, time of day, or wardrobe. Do not offer four angles on the same room and pose.'
+}${continuing ? `\n${ROLEPLAY_STORY_FACTS_RULE}` : ''}
 - Do not start every title with the last beat's words. Do not paraphrase an earlier blurb.
 ${
   setting
@@ -609,7 +675,9 @@ ${storyPhotographableLine(storySetup(options, bio))}
 - ${sceneGuard(content, allowGore)}`,
       user: [
         formatRoleplayBio(bio),
-        formatRoleplayStoryDigest(options.story),
+        formatRoleplayStoryDigest(options.story, { whole: true }),
+        storyFacts ? `Story facts (keep to these):\n${storyFacts}` : '',
+        formatRoleplayStoryPosition(options.story),
         formatRoleplayAvoidedScenes(rejectedScenes),
         finale
           ? 'The plot is complete. Write four mutually exclusive endings that follow from the last chosen beat — four last photographs, not four captions for the same one.'
@@ -677,15 +745,57 @@ ${storyPhotographableLine(storySetup(options, bio))}
   const checkScenes = (list: RoleplayScene[]) =>
     list.map(scene => repairStoryScene(scene, checkContext));
   let checked = checkScenes(parsed);
+  // Mid-story cards also get word checks (time of day, clothes, stock surprises): named in the
+  // same one retry, and a card that still has one is kept, not dropped (owner, Story item 5).
+  const wordIssues = (list: typeof checked) =>
+    directionRules
+      ? list.flatMap(entry => roleplaySceneWordIssues(entry.scene, options.story))
+      : [];
+  // A short hand (fewer than four usable cards: too few written, or dropped as too close to the
+  // story) gets the same retry before any built-in card fills it.
+  const missing = (list: typeof checked) =>
+    Math.max(
+      0,
+      4 -
+        filterFreshRoleplayScenes(
+          list.filter(entry => entry.remaining.length === 0).map(entry => entry.scene),
+          options.story,
+          rejectedScenes
+        ).length
+    );
   const wrong = checked.flatMap(entry => entry.remaining.map(issue => issue.message));
-  if (wrong.length > 0) {
+  // Two cards with one job (or none) join the same one retry: a roll stays at three calls at most.
+  const directionIssue = roleplayDirectionIssue(
+    checked.map(entry => entry.scene),
+    options.story
+  );
+  const firstWords = wordIssues(checked);
+  const firstMissing = missing(checked);
+  if (wrong.length > 0 || directionIssue || firstWords.length > 0 || firstMissing > 0) {
+    const named = [
+      ...new Set([...wrong, ...(directionIssue ? [directionIssue] : []), ...firstWords]),
+    ];
+    const shortNote =
+      firstMissing > 0
+        ? `Only ${4 - firstMissing} of your options were usable (too few, or too close to earlier scenes). Write four new ones.`
+        : '';
     const retryRaw = await writeScenes(
-      `- Your last options broke these rules: ${[...new Set(wrong)].join(' ')} Write four that do not.`
+      `- Your last options broke these rules: ${[...named, shortNote].filter(Boolean).join(' ')} Write four that do not.`
     );
     const retry = retryRaw ? checkScenes(parseScenesLoose(retryRaw)) : [];
-    const stillWrong = (list: typeof checked) =>
-      list.filter(entry => entry.remaining.length > 0).length;
-    if (retry.length >= checked.length && stillWrong(retry) < stillWrong(checked)) {
+    // A short hand counts most, then cards that break the story's rules, then word notes; a hand
+    // whose directions are sorted out wins a tie.
+    const score = (list: typeof checked) =>
+      missing(list) * 100 +
+      list.filter(entry => entry.remaining.length > 0).length * 10 +
+      wordIssues(list).length * 2 +
+      (roleplayDirectionIssue(
+        list.map(entry => entry.scene),
+        options.story
+      )
+        ? 1
+        : 0);
+    if (retry.length > 0 && score(retry) < score(checked)) {
       checked = retry;
     }
   }
@@ -715,10 +825,16 @@ ${storyPhotographableLine(storySetup(options, bio))}
     );
   }
   // Built-in cards filling places the LLM's didn't (no silent fallbacks): how many, and why.
-  const builtInCards = Math.max(0, next.length - parsed.length);
+  // Counted from the hand itself: the writer's cards the merge kept. Counted from what it wrote,
+  // 4 written with 2 dropped as too close to earlier scenes (and 2 built-in in their place) read
+  // as 0 built-in, and a writer's 6 hid a gap of up to 2.
+  const written = new Set(parsed);
+  const writerCards = scenes.filter(scene => written.has(scene)).length;
+  const builtInCards = Math.max(0, next.length - writerCards);
+  const repeated = writerCards < Math.min(parsed.length, next.length);
   return {
     scenes: clarifyRoleplaySceneBlurbs(next, isRoleplayAdultContent(content)),
-    provider: parsed.length > 0 ? 'llm' : 'template',
+    provider: writerCards > 0 ? 'llm' : 'template',
     ...(builtInCards
       ? {
           fallback: {
@@ -728,7 +844,9 @@ ${storyPhotographableLine(storySetup(options, bio))}
               ? LLM_FALLBACK_REASON_TEXT.unreadable
               : brokeRules
                 ? 'cards it wrote broke the story’s rules and were dropped'
-                : 'it wrote fewer than four cards',
+                : repeated
+                  ? 'cards it wrote were too close to earlier or turned-down scenes and were dropped'
+                  : 'it wrote fewer than four cards',
           },
         }
       : {}),
@@ -786,10 +904,11 @@ export async function generateRoleplayPrompt(
   const identityLine = hasReferenceImage
     ? `- Face, hair and body come from the reference image — do not describe them again. Use the name ${bio.name} once.`
     : `- The SAME character must appear (face, hair, body): ${lookLock}`;
-  return runSpecializedPrompt({
-    model: options.model,
-    detail: options.detail,
-    toolInstructions: `You write a single image prompt for a roleplay still.
+  const write = (withContinuity: boolean) =>
+    runSpecializedPrompt({
+      model: options.model,
+      detail: options.detail,
+      toolInstructions: `You write a single image prompt for a roleplay still.
 ${toneLine(tone)}
 ${uncensoredAdultLine(content)}
 ${options.leadPeople ?? ''}
@@ -804,81 +923,104 @@ ${identityLine}
 - Write ONE take of this beat — never a second version, alternates, or a list. At most ${maxChars} characters, 2–3 sentences.
 ${leadPronounLine(bio, roleplayLeadIsMan(bio, options))}
 - Open with what ${bio.name} is doing and where (this beat's pose and place), then the clothes and the props; light last, briefly.${
-      hasReferenceImage
-        ? isolatedSubject
-          ? "\n- This still is img2img from a subject cut-out on white: keep face/hair/body identity, replace clothing with this beat's outfit, fill the white with the beat's environment — do not leave a studio backdrop or the photo's clothes."
-          : "\n- This still is img2img from the reference photo: keep face/hair/body identity only. Replace wardrobe with this beat's clothes. Change pose and especially the environment — do not keep the photo's background or outfit."
-        : ''
-    }
+        hasReferenceImage
+          ? isolatedSubject
+            ? "\n- This still is img2img from a subject cut-out on white: keep face/hair/body identity, replace clothing with this beat's outfit, fill the white with the beat's environment — do not leave a studio backdrop or the photo's clothes."
+            : "\n- This still is img2img from the reference photo: keep face/hair/body identity only. Replace wardrobe with this beat's clothes. Change pose and especially the environment — do not keep the photo's background or outfit."
+          : ''
+      }
 - If this is a first-look / establishing beat, make a character portrait in a fitting environment${
-      isRoleplayAdultContent(content)
-        ? ' that already matches the rating (skin, wardrobe state, sexual heat) — not a fully clothed yearbook photo'
-        : ' — not a crowded plot'
-    }.
+        isRoleplayAdultContent(content)
+          ? ' that already matches the rating (skin, wardrobe state, sexual heat) — not a fully clothed yearbook photo'
+          : ' — not a crowded plot'
+      }.
 ${
   situation.kind === 'ending'
     ? '- This is the LAST still of the story. Resolve or fade out. Do not stage a cliffhanger that needs another frame.\n'
     : ''
 }${photographable ? `${STORY_PHOTOGRAPHABLE_RULE}\n` : ''}- ${styleLine} No camera brand names, no quality-tag soup, no comic-book lettering.`,
-    userMessage: [
-      formatRoleplayBio(bio),
-      formatRoleplayStoryDigest(options.story),
-      formatRoleplayContinuityCue(options.story, situation),
-      `This beat: ${situation.title} — ${clarifiedBlurb}`,
-      setting
-        ? `Seeded setting: ${setting}. Put this still there.`
-        : 'Keep continuity with the last chosen beats: same character, and the same setting/props unless this beat clearly moves.',
-      options.extraHints?.trim() ? `Player notes: ${options.extraHints.trim()}` : '',
-      options.avoidedTokensInstruction ?? '',
-      'Write only the image prompt.',
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
-    sanitizeInput: [persona, situation.title, options.extraHints, setting]
-      .filter(Boolean)
-      .join(' '),
-    temperature: options.llm?.temperature ?? roleplayToneTemperature(tone),
-    allowTemplateFallback: options.llm?.allowTemplateFallback,
-    llmModel: options.llm?.llmModel,
-    llmEnabled: options.llm?.llmEnabled,
-    llmProvider: options.llm?.llmProvider,
-    llmApiKey: options.llm?.llmApiKey,
-    waitForSlotMs: ROLEPLAY_LLM_SLOT_WAIT_MS,
-    templateFallback: () =>
-      adultStill(
-        templatePromptFallback(
-          lookLock,
-          clarifiedBlurb,
-          tone,
-          content,
-          allowGore,
-          setting,
-          hasReferenceImage,
-          options.wardrobeLabel || options.garmentDescription || options.hasGarmentReference
-            ? undefined
-            : storyLastOutfitPhrase(options.story)
-        )
-      ),
-    preProcessPrompt: prompt => {
-      const first = keepFirstStoryTake(prompt, bio.name);
-      // Floating cups and glowing roots render as CGI on Rapid; drop what no camera could take.
-      const take = photographable ? photographableStoryPrompt(first) : first;
-      // The reference carries face and hair; a restated (often wrong) look overrides it on Rapid.
-      return hasReferenceImage ? stripRestatedStoryLook(take) : take;
-    },
-    postProcessPrompt: adultStill,
-    metadata: {
-      tool: 'roleplay',
-      personaId: options.personaId ?? null,
-      tone,
-      content,
-      allowGore,
-      hasReferenceImage,
-      isolatedSubject,
-      setting: setting || null,
-      bioName: bio.name,
-      sceneTitle: situation.title,
-      sceneBlurb: situation.blurb,
-    },
-  });
+      userMessage: [
+        formatRoleplayBio(bio),
+        formatRoleplayStoryDigest(options.story),
+        formatRoleplayContinuityCue(options.story, situation, {
+          withoutPreviousText: !withContinuity,
+        }),
+        `This beat: ${situation.title} — ${clarifiedBlurb}`,
+        setting
+          ? `Seeded setting: ${setting}. Put this still there.`
+          : 'Keep continuity with the last chosen beats: same character, and the same setting/props unless this beat clearly moves.',
+        options.extraHints?.trim() ? `Player notes: ${options.extraHints.trim()}` : '',
+        options.avoidedTokensInstruction ?? '',
+        'Write only the image prompt.',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      sanitizeInput: [persona, situation.title, options.extraHints, setting]
+        .filter(Boolean)
+        .join(' '),
+      temperature: options.llm?.temperature ?? roleplayToneTemperature(tone),
+      allowTemplateFallback: options.llm?.allowTemplateFallback,
+      llmModel: options.llm?.llmModel,
+      llmEnabled: options.llm?.llmEnabled,
+      llmProvider: options.llm?.llmProvider,
+      llmApiKey: options.llm?.llmApiKey,
+      waitForSlotMs: ROLEPLAY_LLM_SLOT_WAIT_MS,
+      templateFallback: () =>
+        adultStill(
+          templatePromptFallback(
+            lookLock,
+            clarifiedBlurb,
+            tone,
+            content,
+            allowGore,
+            setting,
+            hasReferenceImage,
+            options.wardrobeLabel || options.garmentDescription || options.hasGarmentReference
+              ? undefined
+              : storyLastOutfitPhrase(options.story)
+          )
+        ),
+      preProcessPrompt: prompt => {
+        const first = keepFirstStoryTake(prompt, bio.name);
+        // Floating cups and glowing roots render as CGI on Rapid; drop what no camera could take.
+        const take = photographable ? photographableStoryPrompt(first) : first;
+        // The reference carries face and hair; a restated (often wrong) look overrides it on Rapid.
+        return hasReferenceImage ? stripRestatedStoryLook(take) : take;
+      },
+      postProcessPrompt: adultStill,
+      metadata: {
+        tool: 'roleplay',
+        personaId: options.personaId ?? null,
+        tone,
+        content,
+        allowGore,
+        hasReferenceImage,
+        isolatedSubject,
+        setting: setting || null,
+        bioName: bio.name,
+        sceneTitle: situation.title,
+        sceneBlurb: situation.blurb,
+      },
+    });
+  const first = await write(true);
+  if (!storyStillCopiesPrevious(first.prompt, options.story, situation)) return first;
+  // The rewrite quotes no earlier still, so its outfit rests on the queue's own clothing: clean and
+  // PG-13 only (storyStillCopyRetries). Other ratings keep the reply; the page asks for a rewrite.
+  if (!storyStillCopyRetries(content)) {
+    console.info(
+      `Story still writer: "${situation.title}" repeated the previous still; kept, not written again.`
+    );
+    return { ...first, metadata: { ...first.metadata, previousStillCopied: 'kept' } };
+  }
+  // A reply that hands back the previous still: write again without its text (0/8 copies, live
+  // 2026-12-17). The page says so (previousStillCopied), and again if the second one copies too.
+  const again = await write(false);
+  const stillCopied = storyStillCopiesPrevious(again.prompt, options.story, situation);
+  console.info(
+    `Story still writer: "${situation.title}" repeated the previous still; written again${stillCopied ? ' — still close to it' : ''}.`
+  );
+  return {
+    ...again,
+    metadata: { ...again.metadata, previousStillCopied: stillCopied ? 'again' : 'rewritten' },
+  };
 }

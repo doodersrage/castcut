@@ -32,19 +32,48 @@ function asIds(data: unknown): string[] {
   return [];
 }
 
-export function upsertGalleryEntries(owner: string, data: unknown): void {
+export type GalleryUpsertResult = {
+  /** Pushed rows refused because this owner's tombstones (gallery_deleted_ids) hold their id. */
+  refusedDeleted: number;
+};
+
+export type GalleryUpsertOptions = {
+  /**
+   * Write rows even when their id is tombstoned. Only the adult-check hold
+   * (holdGalleryEntryOnServer) uses it: its text-free pending stub is never read back, and it
+   * must be there before the kept copy is written.
+   */
+  allowDeleted?: boolean;
+};
+
+/**
+ * Writes pushed Gallery rows for one owner. A row whose id is in that owner's tombstones
+ * (gallery_deleted_ids) is refused: a device that still holds an entry the server deleted must
+ * not bring it back. Trash restore makes a new id (gallery/trash.ts), so it is never refused.
+ */
+export function upsertGalleryEntries(
+  owner: string,
+  data: unknown,
+  options: GalleryUpsertOptions = {}
+): GalleryUpsertResult {
   const entries = asEntries(data);
   if (entries.length === 0) {
-    return;
+    return { refusedDeleted: 0 };
   }
   const now = Date.now();
+  const refusedIds = new Set<string>();
   withStudioTransaction(db => {
+    const tombstoned = db.prepare('SELECT 1 FROM gallery_deleted_ids WHERE owner = ? AND id = ?');
     const stmt = db.prepare(
       `INSERT OR REPLACE INTO gallery_entries
         (owner, id, prompt_id, queued_at, completed_at, json, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     );
     for (const entry of entries) {
+      if (!options.allowDeleted && tombstoned.get(owner, entry.id)) {
+        refusedIds.add(entry.id);
+        continue;
+      }
       // Held or withheld by the adult-appearance gate (a legacy 'unchecked' mark too): the
       // server keeps none of its text — only a bare stub, so its kept copies are not served
       // (/api/gallery/media/[id]) while it is hidden. Reads never return it.
@@ -76,6 +105,14 @@ export function upsertGalleryEntries(owner: string, data: unknown): void {
   // routes that send media out refuse it (adult-held.ts).
   recordAdultHeldPush(owner, entries);
   noteGalleryRowsChanged();
+  if (refusedIds.size > 0) {
+    console.warn(
+      `[gallery] refused ${refusedIds.size} pushed ${
+        refusedIds.size === 1 ? 'entry' : 'entries'
+      } the server has deleted (${owner ? 'a user' : 'shared'} Gallery)`
+    );
+  }
+  return { refusedDeleted: refusedIds.size };
 }
 
 export function readGalleryEntries(owner: string): ComfyGalleryEntry[] {
@@ -120,6 +157,76 @@ export function readGalleryEntryById(owner: string, id: string): ComfyGalleryEnt
   } catch {
     return null;
   }
+}
+
+/**
+ * The entry a kept copy is of, for its check before it leaves: the owner's row, else the shared
+ * one. Null: no row of that id. 'unreadable': a row that won't decode, or a held one (a text-free
+ * stub) — what it is can't be told from it.
+ */
+export function readGalleryEntryForCheck(
+  owner: string,
+  id: string
+): ComfyGalleryEntry | 'unreadable' | null {
+  for (const of of owner ? [owner, ''] : ['']) {
+    const row = getStudioDb()
+      .prepare('SELECT 1 FROM gallery_entries WHERE owner = ? AND id = ?')
+      .get(of, id);
+    if (row) return readGalleryEntryById(of, id) ?? 'unreadable';
+  }
+  return null;
+}
+
+/** The ids of every entry an owner's kept copies can be of: their rows, and the shared ones. */
+export function galleryEntryIdsFor(owner: string): Set<string> {
+  const rows = getStudioDb()
+    .prepare(`SELECT id FROM gallery_entries WHERE owner IN (?, '')`)
+    .all(owner) as Array<{ id: string }>;
+  return new Set(rows.map(row => row.id));
+}
+
+/** A still's words from the Gallery, or why there are none (readGalleryPromptByPromptId). */
+export type GalleryPromptRead =
+  | { prompt: string }
+  /** No entry for it here (not pushed from the page yet), or one without words. */
+  | { why: 'missing' }
+  /** An entry for it is held or withheld by the adult check: a text-free stub. */
+  | { why: 'held' }
+  /** A row for it can't be read (its JSON doesn't decode, or has no id): none is read past it. */
+  | { why: 'unreadable' };
+
+/**
+ * The words a ComfyUI job's still was queued with, as the page's Gallery finds them
+ * (`loadComfyGallery().find(entry => entry.promptId === id)` over the owner's rows merged with
+ * the shared ones: namespace-storage.ts mergeOwnedAndGlobalGallery): the rows of this owner and
+ * the shared owner ('') with that prompt id, by id with the owner's row winning, newest first.
+ * Fails closed: when any of those rows is held or withheld, or can't be read, none is read.
+ * Read-only.
+ */
+export function readGalleryPromptByPromptId(owner: string, promptId: string): GalleryPromptRead {
+  const rows = getStudioDb()
+    .prepare(`SELECT owner, id, json FROM gallery_entries WHERE prompt_id = ? AND owner IN (?, '')`)
+    .all(promptId, owner) as Array<{ owner?: string; id?: string; json?: string }>;
+  const byId = new Map<string, ComfyGalleryEntry>();
+  // The shared rows first, so the owner's row of the same id replaces them.
+  for (const row of [...rows].sort((a, b) => (a.owner ? 1 : 0) - (b.owner ? 1 : 0))) {
+    // A row that can't be read might be the held one: never read past it.
+    if (typeof row.json !== 'string') return { why: 'unreadable' };
+    let parsed: ComfyGalleryEntry | null;
+    try {
+      parsed = decodeJson<ComfyGalleryEntry>(row.json);
+    } catch {
+      return { why: 'unreadable' };
+    }
+    if (!parsed?.id) return { why: 'unreadable' };
+    if (isGalleryEntryHidden(parsed)) return { why: 'held' };
+    byId.set(parsed.id, parsed);
+  }
+  const newest = [...byId.values()].sort(
+    (a, b) => (b.completedAt ?? b.queuedAt ?? 0) - (a.completedAt ?? a.queuedAt ?? 0)
+  )[0];
+  const prompt = newest?.prompt?.trim();
+  return prompt ? { prompt: newest!.prompt } : { why: 'missing' };
 }
 
 export function isGalleryEntryIdHidden(owner: string, id: string): boolean {
@@ -168,18 +275,22 @@ export function holdGalleryEntryOnServer(owner: string, id: string, now = Date.n
     .prepare('SELECT 1 FROM gallery_entries WHERE owner = ? AND id = ?')
     .get(owner, id);
   if (exists) return;
-  upsertGalleryEntries(owner, [
-    {
-      id,
-      promptId: '',
-      prompt: '',
-      comfyUrl: '',
-      status: 'completed',
-      queuedAt: now,
-      images: [],
-      adultCheck: { state: 'pending', sweep: true, reason: 'held for the adult check', at: now },
-    },
-  ]);
+  upsertGalleryEntries(
+    owner,
+    [
+      {
+        id,
+        promptId: '',
+        prompt: '',
+        comfyUrl: '',
+        status: 'completed',
+        queuedAt: now,
+        images: [],
+        adultCheck: { state: 'pending', sweep: true, reason: 'held for the adult check', at: now },
+      },
+    ],
+    { allowDeleted: true }
+  );
 }
 
 export function countGalleryEntries(owner: string): number {

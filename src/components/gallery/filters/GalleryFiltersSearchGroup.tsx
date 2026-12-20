@@ -2,10 +2,18 @@
 
 import type React from 'react';
 
-import type { ComfyGalleryFilter, ComfyGalleryJobStatus } from '@/lib/gallery/comfyui-gallery';
-import { GALLERY_UNGROUPED_FILTER } from '@/lib/gallery/custom-groups';
+import {
+  loadComfyGallery,
+  type ComfyGalleryFilter,
+  type ComfyGalleryJobStatus,
+} from '@/lib/gallery/comfyui-gallery';
+import { galleryDeleteGroupQuestion } from '@/lib/gallery/gallery-loss';
+import {
+  countGalleryCustomGroupEntries,
+  GALLERY_UNGROUPED_FILTER,
+} from '@/lib/gallery/custom-groups';
 import { FilterChip } from '@/components/gallery/GalleryFilterChip';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { confirmLoss } from '@/components/ui/confirm-loss';
 
 type Props = {
   /**
@@ -173,15 +181,10 @@ export function GalleryFiltersSearchGroup({
                   data-testid="gallery-group-delete"
                   className="ui-btn-ghost ui-btn-sm text-2xs text-[var(--tint-danger-text)]"
                   onClick={async () => {
-                    if (
-                      await confirmAction({
-                        title: `Delete the group “${filter.customGroup}”?`,
-                        body: 'The label comes off every gallery item. The stills and clips stay.',
-                        confirmLabel: 'Delete group',
-                        tone: 'danger',
-                      })
-                    ) {
-                      onDeleteCustomGroup(filter.customGroup!);
+                    const name = filter.customGroup!;
+                    const itemCount = countGalleryCustomGroupEntries(loadComfyGallery(), name);
+                    if (await confirmLoss(galleryDeleteGroupQuestion(name, itemCount))) {
+                      onDeleteCustomGroup(name);
                       setFilter(previous => ({ ...previous, customGroup: undefined }));
                     }
                   }}

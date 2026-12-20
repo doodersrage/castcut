@@ -22,6 +22,10 @@ export type MediaRestoreStatus = {
   castData?: string;
   /** Files the exporting install already lacked. */
   missingAtExport?: string[];
+  /** ComfyUI files left alone: a file of that name belongs to another account. */
+  notOwned?: number;
+  /** What the backup was made without, and why. */
+  leftOutAtExport?: string;
 };
 
 export type MediaRestoreProgress =
@@ -42,8 +46,11 @@ function wait(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-/** Start the download; resolves with how many ComfyUI pictures it will carry. */
-export async function downloadPicturesBackup(): Promise<{ comfyFiles: number }> {
+/**
+ * Start the download; resolves with how many ComfyUI pictures it will carry, and what the server
+ * left out and why.
+ */
+export async function downloadPicturesBackup(): Promise<{ comfyFiles: number; message?: string }> {
   const comfyFiles = collectComfyFileRefs(exportStudioBackup());
   const response = await fetch('/api/storage/media-backup', {
     method: 'POST',
@@ -54,14 +61,18 @@ export async function downloadPicturesBackup(): Promise<{ comfyFiles: number }> 
     }),
   });
   if (!response.ok) throw new Error(await errorText(response));
-  const { url } = (await response.json()) as { url: string };
+  const {
+    url,
+    comfyFiles: carried,
+    message,
+  } = (await response.json()) as { url: string; comfyFiles?: number; message?: string };
   const link = document.createElement('a');
   link.href = url;
   link.rel = 'noopener';
   document.body.appendChild(link);
   link.click();
   link.remove();
-  return { comfyFiles: comfyFiles.length };
+  return { comfyFiles: carried ?? comfyFiles.length, message };
 }
 
 async function putChunk(id: string, offset: number, chunk: Blob): Promise<number> {

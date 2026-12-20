@@ -4,6 +4,7 @@
  * Rapid AIO checkpoint. Returns the picture's view URL.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
@@ -14,6 +15,7 @@ import {
 import { buildRelightGraph, RELIGHT_SAVE_NODE, relightSize } from './relight';
 import { pickRelightCheckpoint, RelightUnavailableError } from './relight-server';
 import { sketchPrompt } from './sketch';
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
 
 export async function renderSketch(input: {
   image: Uint8Array;
@@ -21,6 +23,13 @@ export async function renderSketch(input: {
   overStill: boolean;
   comfyUrl?: string;
   seed?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
+  /**
+   * The still drawn over, read for the asker (sketch route): the drawing and the result are
+   * linked to it, so they are held while it is — whether or not a Gallery copy is made.
+   */
+  source?: { url: string; bytes: Uint8Array; owner: string | null };
 }): Promise<string> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const response = await fetch(`${baseUrl}/models/checkpoints`, {
@@ -44,6 +53,7 @@ export async function renderSketch(input: {
   const result = await runComfyUtilityGraph<ComfyImageRef>({
     baseUrl,
     label: 'sketch',
+    signal: input.signal,
     // It waits its turn behind a running job (a long clip can take minutes).
     timeoutMs: 10 * 60_000,
     prompt: buildRelightGraph({
@@ -51,7 +61,7 @@ export async function renderSketch(input: {
       image: uploaded.name,
       prompt: sketchPrompt(input.words, input.overStill),
       ...relightSize(meta.width, meta.height),
-      seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+      seed: input.seed ?? renderSeed('sketch'),
       prefix: 'Castcut-sketch',
       noLora: true,
     }),
@@ -63,6 +73,14 @@ export async function renderSketch(input: {
   });
   const image = result.result;
   if (!image) throw new Error('Sketch ended without a picture — check the ComfyUI log.');
+  // Before its address is handed out. Drawn over nothing the app can name: no link, and the
+  // result is checked itself before it leaves (adult/tool-output-check.ts).
+  if (input.source) {
+    linkToolOutput(input.source.owner, { url: input.source.url, bytes: input.source.bytes }, [
+      { filename: uploaded.name, subfolder: uploaded.subfolder, type: uploaded.type },
+      image,
+    ]);
+  }
   return `/api/comfyui/view?${new URLSearchParams({
     filename: image.filename,
     subfolder: image.subfolder ?? '',

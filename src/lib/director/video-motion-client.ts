@@ -11,7 +11,7 @@ import { liftVideoMotion, type VideoPoseRead } from './video-motion';
 
 type ReadJob = {
   id: string;
-  status: 'running' | 'completed' | 'error';
+  status: 'running' | 'completed' | 'error' | 'cancelled';
   note?: string;
   read?: VideoPoseRead;
   error?: string;
@@ -22,6 +22,17 @@ async function jobReply(response: Response): Promise<ReadJob> {
   if (!response.ok || !data.job)
     throw new Error(data.error || `Reading the video failed (HTTP ${response.status}).`);
   return data.job;
+}
+
+/**
+ * The server stopped the read: nobody had asked after it for a few minutes (the page was asleep
+ * or away — video-pose-server.ts). It can simply be read again.
+ */
+export class VideoReadStoppedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'VideoReadStoppedError';
+  }
 }
 
 /** The body in every frame of `video`, read on ComfyUI. */
@@ -44,7 +55,12 @@ export async function readVideoPoses(
       })
     );
   }
-  if (job.status === 'error' || !job.read)
+  if (job.status === 'cancelled') {
+    throw new VideoReadStoppedError(
+      job.note || 'Stopped: nobody asked after the read for a few minutes.'
+    );
+  }
+  if (job.status !== 'completed' || !job.read)
     throw new Error(job.error || 'Could not read the moves.');
   return job.read;
 }

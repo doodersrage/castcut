@@ -7,6 +7,7 @@ import type { FilmAssembleJob, StartFilmAssembleInput } from '../video/assemble-
 import { createCutRenderQueue, type CutRenderQueueDeps } from './cut-render-queue-server';
 import { filmJobToRebuild } from '../video/film-job';
 import { parseFilmAssembleRequest } from '../video/assemble-request';
+import { CUT_RENDER_READY, cutRenderSoundNote } from './cut-render-queue';
 
 const shots = [{ url: '/a.png', title: 'A', kind: 'still' as const }];
 
@@ -16,7 +17,9 @@ describe('cut render queue on the server', () => {
   let started: StartFilmAssembleInput[];
   let busy = false;
   let fail = '';
+  let soundLineNote: string | undefined;
   let notices: Array<{ key: string; title: string; tone: string; owner?: string | null }> = [];
+  let clock = () => Date.now();
   const deps = (): CutRenderQueueDeps => ({
     dir: () => path.join(dataDir, 'cut-renders'),
     dataDir: () => dataDir,
@@ -44,6 +47,7 @@ describe('cut render queue on the server', () => {
           status: 'completed',
           extension: 'mp4',
           outputRelativePath: path.join('film-output', `${id}.mp4`),
+          ...(soundLineNote ? { soundLineNote } : {}),
         });
       }, 1);
       return { id };
@@ -53,7 +57,7 @@ describe('cut render queue on the server', () => {
     busy: () => busy,
     forget: id => void jobs.delete(id),
     pollMs: 5,
-    now: () => Date.now(),
+    now: () => clock(),
     notify: notice => void notices.push(notice),
   });
 
@@ -63,7 +67,9 @@ describe('cut render queue on the server', () => {
     started = [];
     busy = false;
     fail = '';
+    soundLineNote = undefined;
     notices = [];
+    clock = () => Date.now();
   });
   afterEach(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 
@@ -184,5 +190,61 @@ describe('cut render queue on the server', () => {
     assert.equal(await queue.remove(waiting.id), 'removed');
     assert.equal(fs.existsSync(path.join(dataDir, 'cut-renders', `${waiting.id}.json`)), false);
     busy = false;
+  });
+
+  it('the Storage page clears only finished renders past their week', async () => {
+    let now = Date.UTC(2026, 11, 1);
+    clock = () => now;
+    const queue = createCutRenderQueue(deps());
+    const old = await queue.add({ label: 'Old', filename: 'o', request: { shots }, userId: null });
+    await queue.idle();
+    now += 8 * 24 * 60 * 60 * 1000;
+    const fresh = await queue.add({ label: 'New', filename: 'n', request: { shots }, userId: null });
+    await queue.idle();
+    busy = true;
+    const waiting = await queue.add({ label: 'W', filename: 'w', request: { shots }, userId: null });
+    const dir = path.join(dataDir, 'cut-renders');
+    assert.deepEqual(await queue.pastWeek(), { renders: 1, bytes: 'film bytes'.length, files: 1 });
+    // Measuring removes nothing.
+    assert.equal(fs.existsSync(path.join(dir, `${old.id}.mp4`)), true);
+    assert.deepEqual(await queue.clearPastWeek(), {
+      renders: 1,
+      bytes: 'film bytes'.length,
+      files: 1,
+    });
+    assert.equal(fs.existsSync(path.join(dir, `${old.id}.mp4`)), false);
+    assert.equal(await queue.get(old.id), null);
+    // Under a week old, and waiting: both stay, with their files.
+    assert.equal((await queue.get(fresh.id))!.status, 'done');
+    assert.equal(fs.existsSync(path.join(dir, `${fresh.id}.mp4`)), true);
+    assert.equal((await queue.get(waiting.id))!.status, 'waiting');
+    assert.equal(fs.existsSync(path.join(dir, `${waiting.id}.json`)), true);
+    assert.deepEqual(await queue.pastWeek(), { renders: 0, bytes: 0, files: 0 });
+    queue.close();
+    busy = false;
+  });
+
+  it('a finished render keeps the sound-only raise note an in-page render shows (#313)', async () => {
+    soundLineNote =
+      'raised 2 sound-only lines to sit just under the spoken lines (−13.9 LUFS): 1 limited; 1 not raised: 1 too quiet';
+    const queue = createCutRenderQueue(deps());
+    const entry = await queue.add({ label: 'Film', filename: 'f', request: { shots }, userId: null });
+    await queue.idle();
+    const done = await queue.get(entry.id);
+    assert.equal(done!.status, 'done');
+    assert.equal(cutRenderSoundNote(done!), soundLineNote);
+    // Kept through a restart: a new process reads it back from queue.json.
+    queue.close();
+    const again = await createCutRenderQueue(deps()).get(entry.id);
+    assert.equal(cutRenderSoundNote(again!), soundLineNote);
+
+    // No sound-only line: nothing to show, and the entry reads as before.
+    soundLineNote = undefined;
+    const fresh = createCutRenderQueue(deps());
+    const plain = await fresh.add({ label: 'P', filename: 'p', request: { shots }, userId: null });
+    await fresh.idle();
+    const plainDone = await fresh.get(plain.id);
+    assert.equal(plainDone!.progress, CUT_RENDER_READY);
+    assert.equal(cutRenderSoundNote(plainDone!), null);
   });
 });

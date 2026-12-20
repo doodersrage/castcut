@@ -7,6 +7,7 @@ import { loadFindingDecisions, subscribeFindingDecisions } from '@/lib/checks/fi
 import { awaitFullGalleryHydration } from '@/lib/gallery/db-store';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { downloadText } from '@/lib/storage/download-text';
+import { localDateStamp } from '@/lib/app/local-date';
 
 /**
  * How good each continuity check is (M2 C5): per check, what it found across the Gallery and
@@ -34,7 +35,7 @@ export default function CheckQualityPanel() {
   const exportSet = () => {
     const set = labelledFindings(loadComfyGallery(), loadFindingDecisions());
     downloadText(
-      `castcut-continuity-labels-${new Date().toISOString().slice(0, 10)}.json`,
+      `castcut-continuity-labels-${localDateStamp()}.json`,
       JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), findings: set }, null, 2)
     );
   };

@@ -6,6 +6,7 @@
  * edit mid-run) is asked when its clip is made, as before.
  */
 import type { CharacterRecord } from '@/lib/character/os';
+import { castVoiceOf } from '@/lib/cast/voice';
 import { DELIVERY_BATCH, type LineDeliveryAsk } from '@/lib/film/line-delivery';
 import { writeLineDeliveries } from '@/lib/film/line-delivery-server';
 import {
@@ -20,6 +21,28 @@ import { dayPartnerNoun, inventedDayPartner } from './partner';
 import type { RunBundle } from './run-bundle';
 import type { SceneRun } from './scene-run';
 
+/** The line a shot's clip says, as the clip picks it: hers, else the partner's. */
+export function runDeliveryLine(slot: { line?: string; partnerLine?: string }): string {
+  return normalizeSpokenLine(slot.line) || normalizeSpokenLine(slot.partnerLine);
+}
+
+/**
+ * What it did says of a clip whose line had a delivery written before the run but can't take
+ * one (issue #281: an LTX-2.5 talking clip, two people talking): null when nothing was written
+ * for it, or it isn't such a clip.
+ */
+export function unusedDeliveryNote(
+  unfit: 'ltx' | 'conversation' | undefined,
+  byLine: Record<string, string> | undefined,
+  slot: { line?: string; partnerLine?: string }
+): string | null {
+  if (!unfit || !byLine) return null;
+  const delivery = byLine[runDeliveryKey(runDeliveryLine(slot))]?.trim();
+  if (!delivery) return null;
+  const clip = unfit === 'ltx' ? 'an LTX-2.5 talking clip' : 'a clip of two people talking';
+  return `the written delivery (“${delivery}”) went unused — ${clip} can’t take one`;
+}
+
 /** A line's key: its words, spaced and cased alike (the clip asks with the same words). */
 export function runDeliveryKey(text: string): string {
   return normalizeSpokenLine(text).replace(/\s+/g, ' ').trim().toLowerCase();
@@ -27,8 +50,9 @@ export function runDeliveryKey(text: string): string {
 
 /**
  * The lines this run's clips will say, one ask each (a line said twice is asked once): a kept
- * take the run animates, with a line and no tone set by hand. Speaker and context as the clip
- * asks them (day-animate-run.ts).
+ * take the run animates, with a line and no tone set by hand, said by someone with a kept voice
+ * (the delivery is only for the voice engine's read in it — with none, never read: issue #281).
+ * Speaker and context as the clip asks them (day-animate-run.ts).
  */
 export function runDeliveryAsks(
   bundle: Pick<RunBundle, 'scenes' | 'cast' | 'castId'> & {
@@ -40,6 +64,7 @@ export function runDeliveryAsks(
   const castById = new Map(bundle.cast.map(record => [record.id, record]));
   const lookup = (id: string | null | undefined) =>
     (id ? castById.get(id) : undefined) as CharacterRecord | undefined;
+  const leadId = bundle.queue?.shared?.activeCharacterId || bundle.castId;
   const lead = lookup(bundle.queue?.shared?.activeCharacterId) ?? lookup(bundle.castId);
   const manLead = dayPartnerNoun(lead ?? {}) === 'man';
   const asks = new Map<string, LineDeliveryAsk>();
@@ -48,9 +73,12 @@ export function runDeliveryAsks(
     if (slot.placeOnly || slot.lineTone || !episodeAnimates(run.auto, slot)) continue;
     const leadLine = normalizeSpokenLine(slot.line);
     const partnerLine = leadLine ? '' : normalizeSpokenLine(slot.partnerLine);
-    const text = leadLine || partnerLine;
+    const text = runDeliveryLine(slot);
     if (!text || asks.has(runDeliveryKey(text))) continue;
-    const partner = lookup(scene.partnerCharacterId?.trim());
+    // Whose voice reads it, as the clip picks it: the partner's for their line, else the lead's.
+    const partnerId = scene.partnerCharacterId?.trim();
+    if (!castVoiceOf(partnerLine && partnerId ? partnerId : leadId, lookup)) continue;
+    const partner = lookup(partnerId);
     const partnerNoun = partner
       ? dayPartnerNoun(partner)
       : inventedDayPartner(scene.partnerCharacterId)?.noun;

@@ -118,6 +118,7 @@ import { PLAY_FACE_CROP_CANVAS } from '@/lib/plate/render-size';
 import type { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import type { MutableRefObject } from 'react';
 import { useLatestRef } from '@/hooks/useLatestRef';
+import { loadLocations } from '@/lib/location/records';
 
 /** The pose guide's forcePeople option, when Story's words settle the headcount. */
 const withForcedPeople = (people: 1 | 2 | undefined) => (people ? { forcePeople: people } : {});
@@ -756,6 +757,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         });
         const poseFile = poseBuild.file;
         const uploaded = await resolveQueueInputImage({
+          tool: 'roleplay',
           file: poseFile,
           filename: poseFile.name,
           model: shared.model,
@@ -869,6 +871,20 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       if (!data.prompt?.trim()) {
         throw new Error(data.error ?? 'Could not write a still.');
       }
+      const copied = data.metadata?.previousStillCopied;
+      if (copied === 'rewritten' || copied === 'again' || copied === 'kept') {
+        // The writer repeated the scene before it (live 2026-12-17): never silent.
+        pushSystemTrayMessage({
+          text:
+            copied === 'again'
+              ? `${beat.title}: the writer repeated the previous scene twice — rewrite this scene.`
+              : copied === 'kept'
+                ? `${beat.title}: the writer repeated the previous scene — rewrite this scene.`
+                : `${beat.title}: the writer repeated the previous scene, so it was written again.`,
+          tone: copied === 'rewritten' ? 'info' : 'warning',
+          ttlMs: 20_000,
+        });
+      }
       const queueStill = options?.queueStill ?? autoQueue;
       const poseGuide =
         queueStill && playAs === 'photo'
@@ -905,6 +921,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           setting: castRef.current.setting,
           undressed: adult,
           man: leadIsMan(),
+          locations: loadLocations(),
         }),
       ]
         .filter(Boolean)

@@ -83,6 +83,8 @@ export async function comfyCastcutCutout(input: {
   fill: { r: number; g: number; b: number };
   comfyUrl?: string;
   timeoutMs?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<{ png: Buffer; model: string; report: CastcutMaskRepairReport } | null> {
   let baseUrl: string;
   try {
@@ -110,6 +112,7 @@ export async function comfyCastcutCutout(input: {
       baseUrl,
       label: 'isolate-cutout',
       priority: 'check',
+      signal: input.signal,
       timeoutMs: input.timeoutMs ?? 60_000,
       prompt: buildCastcutCutoutGraph({ imageName, modelInput, modelName, fill: input.fill }),
       read: entry => {
@@ -156,6 +159,8 @@ export async function comfySubjectMask(input: {
   height: number;
   comfyUrl?: string;
   timeoutMs?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<{ mask: Uint8Array; model: string } | null> {
   let baseUrl: string;
   try {
@@ -180,6 +185,7 @@ export async function comfySubjectMask(input: {
     baseUrl,
     label: 'isolate-matte',
     priority: 'check',
+    signal: input.signal,
     // Runs right after the job in progress (ahead of queued renders); past this, MODNet takes over.
     timeoutMs: input.timeoutMs ?? 60_000,
     prompt: buildComfyMatteGraph({ imageName, modelInput, modelName }),

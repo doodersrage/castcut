@@ -3,13 +3,13 @@ import type { ReactNode } from 'react';
 import MobileStudioShell from '@/components/mobile/MobileStudioShell';
 
 export const metadata: Metadata = {
-  title: 'Castcut Film',
+  title: 'Phone view',
   description:
-    'Phone-first film loop: Film hub → Look → Outfit → Short → Story. Stills and clips, Cut film, and Save to Cast on the phone. Desk handoff is optional.',
+    'Castcut on a phone: Film, Short, Outfit, Story, Shot and Cut. Stills and clips, the cut and Save to Cast on the phone. The desk is optional.',
   manifest: '/manifest-mobile.json',
   appleWebApp: {
     capable: true,
-    title: 'Castcut Film',
+    title: 'Phone view',
     statusBarStyle: 'black-translucent',
   },
 };

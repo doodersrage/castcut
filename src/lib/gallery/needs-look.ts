@@ -51,6 +51,7 @@ export function galleryNeedsLookReasons(
     checks.roomMiss ? `maybe not the scene's room (${checks.roomMiss})` : '',
     checks.anatomyMiss ? 'the anatomy may be wrong' : '',
     checks.keyframeMiss ? `a part's keyframe failed its checks (${checks.keyframeMiss})` : '',
+    checks.referenceMiss ? `its parts were ${checks.referenceMiss}` : '',
     checks.realismMiss ? checks.realismMiss : '',
   ].filter(Boolean);
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from 'react';
 import ScriptBiblePanel from '@/components/day-planner/ScriptBiblePanel';
+import ScriptWardrobePanel from '@/components/day-planner/ScriptWardrobePanel';
 import { setScriptBiblePatch, setScriptReadNotesPatch } from '@/lib/day/scene-scripts';
 import ScriptReadPanel from '@/components/day-planner/ScriptReadPanel';
 import TableReadPanel from '@/components/day-planner/TableReadPanel';
@@ -29,6 +30,7 @@ import { storyboard } from '@/lib/day/storyboard';
 import { requestShotDraft, scriptMoodIsAdult } from '@/lib/day/script-shots-llm';
 import { shotsForScene, withSceneShots } from '@/lib/day/script-shots';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 import {
   renameScriptPatch,
   setScriptCastPatch,
@@ -215,14 +217,14 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
             >
               Save as a file
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              data-testid="script-delete"
+            <DangerAction
+              // Asks via confirmLoss(scriptDeleteQuestion) in useSceneScriptsState.remove.
+              confirm={null}
+              testId="script-delete"
               onClick={() => void remove()}
             >
               Delete
-            </Button>
+            </DangerAction>
           </div>
           {/* Its run (Script brief item 6): the panel here, under its name — or where it is. */}
           {runPanel?.(open.id, setOpenId)}
@@ -321,6 +323,14 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
             }}
             casting={casting}
             {...(llmBody ? { onMakeCast: speakers => void makeCast(speakers) } : {})}
+          />
+          {/* What each person wears, story day by story day (Outfit brief item 2): read only. */}
+          <ScriptWardrobePanel
+            key={`wardrobe-${open.id}`}
+            script={open}
+            parsed={openParsed}
+            shots={scenes}
+            onOpenScene={openScene}
           />
           {prepareNote ? (
             <p className="type-caption" data-testid="script-prepare-note">

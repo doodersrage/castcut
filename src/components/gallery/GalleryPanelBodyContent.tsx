@@ -10,9 +10,14 @@ import GalleryPanelLightboxSlot from '@/components/gallery/GalleryPanelLightboxS
 import GalleryPanelStatusSection from '@/components/gallery/GalleryPanelStatusSection';
 import GalleryPanelAuxiliarySection from '@/components/gallery/GalleryPanelAuxiliarySection';
 import GalleryDerivedKindChips from '@/components/gallery/GalleryDerivedKindChips';
+import GalleryByFilmSection from '@/components/gallery/GalleryByFilmSection';
+import GalleryViewSwitch from '@/components/gallery/GalleryViewSwitch';
 import { useGalleryLoraExportConfirm } from '@/hooks/useGalleryLoraExportConfirm';
 import type { GalleryPanelBodyProps } from '@/components/gallery/gallery-panel-body-types';
 import { useGalleryManageMode } from '@/lib/gallery/manage-mode';
+import { useSearchParams } from 'next/navigation';
+import { GalleryExperimentToolsProvider } from '@/components/gallery/GalleryExperimentToolsContext';
+import { GalleryExperimentToolsSwitch } from '@/components/gallery/GalleryExperimentToolsSwitch';
 
 export default function GalleryPanelBodyContent({
   chrome,
@@ -34,6 +39,7 @@ export default function GalleryPanelBodyContent({
 }: GalleryPanelBodyProps) {
   // Browse hides the admin surfaces; Manage shows them (see gallery-manage-mode.ts).
   const manage = useGalleryManageMode();
+  const byFilm = useSearchParams().get('view') === 'film';
   const { onLoraExportCancel, onLoraExportConfirm } = useGalleryLoraExportConfirm({
     loraExportScope: modals.loraExportScope,
     selectedEntries: selection.selectedEntries,
@@ -43,7 +49,7 @@ export default function GalleryPanelBodyContent({
   });
 
   return (
-    <>
+    <GalleryExperimentToolsProvider value={chrome.experimentToolsHidden}>
       <GalleryPanelLightboxSlot
         uploadInputRef={upload.uploadInputRef}
         importDroppedImages={upload.importDroppedImages}
@@ -146,8 +152,16 @@ export default function GalleryPanelBodyContent({
         setPage={browse.setPage}
       />
 
+      {chrome.leanGallery ? (
+        <GalleryExperimentToolsSwitch
+          show={chrome.showExperimentTools}
+          onChange={chrome.setShowExperimentTools}
+        />
+      ) : null}
+
       <GalleryPanelBulkSection
         leanGallery={chrome.leanGallery}
+        experimentToolsHidden={chrome.experimentToolsHidden}
         leanBulkEnabled={chrome.leanBulkEnabled && manage}
         // Browse: the selection bar appears once something is selected, not before.
         bulkEnabled={chrome.bulkEnabled && (manage || selection.selectedIds.length > 0)}
@@ -195,44 +209,57 @@ export default function GalleryPanelBodyContent({
         onLoraExportConfirm={onLoraExportConfirm}
       />
 
-      <GalleryPanelGridSection
-        visibleEntries={browse.visibleEntries}
-        entriesLength={browse.entries.length}
-        clearGalleryFilters={browse.clearGalleryFilters}
-        onUpload={() => upload.uploadInputRef.current?.click()}
-        lineageGroups={grid.lineageGroups}
-        collapsedLineageGroups={grid.collapsedLineageGroups}
-        toggleLineageGroup={grid.toggleLineageGroup}
-        experimentGroups={grid.experimentGroups}
-        collapsedExperimentGroups={grid.collapsedExperimentGroups}
-        toggleExperimentGroup={grid.toggleExperimentGroup}
-        experimentWinners={grid.experimentWinners}
-        experimentGridHandlers={grid.experimentGridHandlers}
-        layout={browse.layout}
-        density={browse.density}
-        // Date headings while sorted by date (newest or oldest first).
-        dayHeadings={['queued-desc', 'queued-asc', 'completed-desc'].includes(browse.sort)}
-        compact={chrome.compact}
-        galleryCardGridClass={grid.galleryCardGridClass}
-        galleryVirtualGridClass={grid.galleryVirtualGridClass}
-        renderGalleryCard={grid.renderGalleryCard}
-        showPagination={browse.showPagination}
-        currentPage={browse.currentPage}
-        totalPages={browse.totalPages}
-        totalFiltered={browse.totalFiltered}
-        pageRangeStart={browse.pageRangeStart}
-        pageRangeEnd={browse.pageRangeEnd}
-        setPage={browse.setPage}
-        // reviewFocusEntry falls back to the first card even outside review mode —
-        // passing it unconditionally scrolled every Gallery load down to the grid.
-        scrollToEntryId={
-          (browse.filter.reviewMode ? review.reviewFocusEntry?.id : undefined) ??
-          browse.filter.focusEntryId?.trim() ??
-          null
-        }
-        derivedKind={browse.filter.derivedKind}
-        characterId={browse.filter.characterId}
-      />
+      {chrome.showFilters && !chrome.pickFor ? <GalleryViewSwitch byFilm={byFilm} /> : null}
+
+      {byFilm && chrome.showFilters && !chrome.pickFor ? (
+        <GalleryByFilmSection
+          entries={browse.entries}
+          filteredEntries={browse.filteredEntries}
+          characterId={browse.filter.characterId}
+          setCharacterId={castId =>
+            browse.setFilter(previous => ({ ...previous, characterId: castId, lookId: undefined }))
+          }
+        />
+      ) : (
+        <GalleryPanelGridSection
+          visibleEntries={browse.visibleEntries}
+          entriesLength={browse.entries.length}
+          clearGalleryFilters={browse.clearGalleryFilters}
+          onUpload={() => upload.uploadInputRef.current?.click()}
+          lineageGroups={grid.lineageGroups}
+          collapsedLineageGroups={grid.collapsedLineageGroups}
+          toggleLineageGroup={grid.toggleLineageGroup}
+          experimentGroups={grid.experimentGroups}
+          collapsedExperimentGroups={grid.collapsedExperimentGroups}
+          toggleExperimentGroup={grid.toggleExperimentGroup}
+          experimentWinners={grid.experimentWinners}
+          experimentGridHandlers={grid.experimentGridHandlers}
+          layout={browse.layout}
+          density={browse.density}
+          // Date headings while sorted by date (newest or oldest first).
+          dayHeadings={['queued-desc', 'queued-asc', 'completed-desc'].includes(browse.sort)}
+          compact={chrome.compact}
+          galleryCardGridClass={grid.galleryCardGridClass}
+          galleryVirtualGridClass={grid.galleryVirtualGridClass}
+          renderGalleryCard={grid.renderGalleryCard}
+          showPagination={browse.showPagination}
+          currentPage={browse.currentPage}
+          totalPages={browse.totalPages}
+          totalFiltered={browse.totalFiltered}
+          pageRangeStart={browse.pageRangeStart}
+          pageRangeEnd={browse.pageRangeEnd}
+          setPage={browse.setPage}
+          // reviewFocusEntry falls back to the first card even outside review mode —
+          // passing it unconditionally scrolled every Gallery load down to the grid.
+          scrollToEntryId={
+            (browse.filter.reviewMode ? review.reviewFocusEntry?.id : undefined) ??
+            browse.filter.focusEntryId?.trim() ??
+            null
+          }
+          derivedKind={browse.filter.derivedKind}
+          characterId={browse.filter.characterId}
+        />
+      )}
 
       {browse.filter.reviewMode && review.reviewFocusEntry ? (
         <GalleryPanelReviewSlot
@@ -244,6 +271,6 @@ export default function GalleryPanelBodyContent({
           onSelectEntry={entryId => selection.setSelectedIds([entryId])}
         />
       ) : null}
-    </>
+    </GalleryExperimentToolsProvider>
   );
 }

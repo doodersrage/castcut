@@ -11,6 +11,7 @@ import { normalizeImagePromptDescriptionPreset } from '@/lib/prompt/image-prompt
 import { parseLlmRequestOptions, parseLlmRequestOptionsFromForm } from '@/lib/llm/request-options';
 import { NextResponse } from 'next/server';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -113,7 +114,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/image-prompt');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const parsed = await parseImagePromptRequest(request);
 
@@ -159,3 +160,6 @@ export function OPTIONS() {
     },
   });
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

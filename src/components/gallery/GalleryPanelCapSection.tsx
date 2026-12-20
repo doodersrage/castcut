@@ -8,6 +8,8 @@ import type { ComfyGalleryEntry, ComfyGalleryFilter } from '@/lib/gallery/comfyu
 import type { GalleryCapWarningLevel } from '@/lib/gallery/cap';
 import { MAX_GALLERY_ENTRIES } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { withGalleryTrashCapNote } from '@/lib/gallery/gallery-loss';
+import { loadTrash } from '@/lib/gallery/trash';
 
 type GalleryPanelCapSectionProps = {
   showFilters: boolean;
@@ -129,7 +131,11 @@ export default function GalleryPanelCapSection({
             if (
               await confirmAction({
                 title: `Delete ${capEvictionPreview.length} at-risk gallery entries?`,
-                body: 'Favorites, ratings, Cast look plates, look keepers and renders still in use stay.',
+                body: withGalleryTrashCapNote(
+                  'Favorites, ratings, plates, look keepers and renders still in use stay.',
+                  loadTrash().length,
+                  capEvictionPreview.length
+                ),
                 confirmLabel: 'Delete',
                 tone: 'danger',
               })

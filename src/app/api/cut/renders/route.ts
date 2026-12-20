@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { refuseUntracedWaitingShots } from '@/lib/adult/untraced-egress-server';
 import { Readable } from 'node:stream';
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/response';
@@ -123,6 +124,14 @@ export async function POST(request: Request) {
         })
       : null;
   if (!film) return apiError('Include at least one shot with url and kind.', 400);
+  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts):
+  // asked before the held list, so the refusal says why.
+  const waiting = await refuseUntracedWaitingShots(
+    [...film.shots, { url: film.logo?.url }],
+    { userId: who.userId, requestOrigin: new URL(request.url).origin },
+    'film'
+  );
+  if (waiting) return waiting;
   // A shot the adult check hasn't passed never goes into a film (adult-held-server.ts).
   const held = refuseAdultHeldShots(adultHeldIndexFor(who.userId), film.shots, 'film', [
     { url: film.logo?.url },

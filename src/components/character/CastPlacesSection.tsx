@@ -2,6 +2,9 @@
 
 import PictureArrivalNote from '@/components/media/PictureArrivalNote';
 import { useState } from 'react';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss } from '@/lib/character/cast-loss';
 import { ChipButton, TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
@@ -11,7 +14,10 @@ import {
   normalizeCastPlaces,
   PLACE_PHOTO_ROOMS,
   placePhotoKey,
-  resolveCastPlace,
+  castPlaceNote,
+  castPlaceInUseBy,
+  castPlaceRefusal,
+  changeCastPlace,
   saveCastPlace,
   saveCastPlacePhoto,
   WORK_DESIGNS,
@@ -19,6 +25,15 @@ import {
 } from '@/lib/cast/places';
 import type { CharacterRecord } from '@/lib/character/os';
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
+import { useLocations } from '@/components/location/useLocations';
+import { normalizeSavedScenes } from '@/lib/day/scenes';
+import { loadSettingsCache } from '@/lib/settings/cache';
+
+/** Every Scene, for the refusal when her own Location is in use (records.ts locationUsers). */
+const savedScenes = () =>
+  normalizeSavedScenes(
+    (loadSettingsCache().tools as { scene?: { scenes?: unknown } }).scene?.scenes
+  );
 
 const KINDS: Array<{ kind: CastPlaceKind; title: string; rooms: string }> = [
   {
@@ -41,10 +56,31 @@ export default function CastPlacesSection({
   onUpdated?: (character: CharacterRecord) => void;
 }) {
   const places = normalizeCastPlaces(character.places) ?? {};
+  // What each place is shows her own Location first (Cast item 4); the choices below still edit
+  // the Cast record (the editor moves to her Location with the import).
+  const locations = useLocations();
   const [drafts, setDrafts] = useState<Partial<Record<CastPlaceKind, string>>>({});
+  // A change her own Location of that kind would hide (Cast item 4): refused while a Scene uses it.
+  const [refused, setRefused] = useState<{ kind: CastPlaceKind; message: string } | null>(null);
+  /** Save on the Cast record; her own Location of that kind, if any, gives way to it. */
+  const change = (
+    kind: CastPlaceKind,
+    off: boolean,
+    write: () => CharacterRecord | undefined
+  ): boolean => {
+    const result = changeCastPlace(character.id, kind, write, savedScenes());
+    if (result.refusedBy) {
+      setRefused({ kind, message: castPlaceRefusal(result.refusedBy, off) });
+      return false;
+    }
+    setRefused(null);
+    if (result.character) onUpdated?.(result.character);
+    return true;
+  };
   const save = (kind: CastPlaceKind, choice: Parameters<typeof saveCastPlace>[2]) => {
-    const next = saveCastPlace(character.id, kind, choice);
-    if (next) onUpdated?.(next);
+    change(kind, Boolean(choice && 'off' in choice), () =>
+      saveCastPlace(character.id, kind, choice)
+    );
   };
   const [photoBusy, setPhotoBusy] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -52,15 +88,33 @@ export default function CastPlacesSection({
     const key = placePhotoKey(kind, room);
     setPhotoError(null);
     if (!file) {
-      const next = saveCastPlacePhoto(character.id, kind, room, null);
-      if (next) onUpdated?.(next);
+      const previous = character.placePhotos?.[key];
+      if (!previous) return;
+      const castId = character.id;
+      void loseWithUndo({
+        act: () => change(kind, false, () => saveCastPlacePhoto(castId, kind, room, null)),
+        undo: () => saveCastPlacePhoto(castId, kind, room, previous),
+        ...castUndoLoss({
+          text: `Removed ${room} photo`,
+          what: 'Remove',
+          lost: `the ${room} photo link`,
+          kept: 'The file stays in ComfyUI input.',
+          confirmLabel: 'Remove',
+          testId: 'cast-place-photo-remove-question',
+        }),
+      });
+      return;
+    }
+    // Refused before the upload, not after it (the photo would be left unused).
+    const usedBy = castPlaceInUseBy(character.id, kind, savedScenes());
+    if (usedBy.length) {
+      setRefused({ kind, message: castPlaceRefusal(usedBy, false) });
       return;
     }
     setPhotoBusy(key);
     try {
       const uploaded = await uploadComfyInputImage({ file });
-      const next = saveCastPlacePhoto(character.id, kind, room, uploaded.name);
-      if (next) onUpdated?.(next);
+      change(kind, false, () => saveCastPlacePhoto(character.id, kind, room, uploaded.name));
     } catch (error) {
       setPhotoError(error instanceof Error ? error.message : 'The photo could not be added.');
     } finally {
@@ -82,7 +136,6 @@ export default function CastPlacesSection({
             choice && 'design' in choice ? choice.design : choice ? null : fallback.id;
           const own = Boolean(choice && 'custom' in choice);
           const off = Boolean(choice && 'off' in choice);
-          const resolved = resolveCastPlace(character, kind);
           const draft = drafts[kind] ?? (choice && 'custom' in choice ? choice.custom : '');
           return (
             <div key={kind} className="space-y-2" data-testid={`cast-place-${kind}`}>
@@ -137,10 +190,17 @@ export default function CastPlacesSection({
                 className="type-caption text-[var(--text-muted)]"
                 data-testid={`cast-place-${kind}-note`}
               >
-                {resolved
-                  ? `${resolved.style.charAt(0).toUpperCase()}${resolved.style.slice(1)}. Used for: ${rooms}.`
-                  : 'Off — each still in these rooms is made up on its own.'}
+                {castPlaceNote(character, kind, rooms, locations)}
               </p>
+              {refused?.kind === kind ? (
+                <p
+                  className="type-caption text-[var(--tint-warning-text,var(--accent-text))]"
+                  role="status"
+                  data-testid={`cast-place-${kind}-refused`}
+                >
+                  {refused.message}
+                </p>
+              ) : null}
             </div>
           );
         })}
@@ -172,13 +232,13 @@ export default function CastPlacesSection({
                       <PictureArrivalNote
                         url={`/api/comfyui/view?${new URLSearchParams({ filename: photo, type: 'input' }).toString()}`}
                       />
-                      <button
-                        type="button"
-                        className="ui-chip"
+                      <DangerAction
+                        // Acts with Undo via loseWithUndo in setPhoto.
+                        confirm={null}
                         onClick={() => void setPhoto(kind, room, null)}
                       >
                         Remove
-                      </button>
+                      </DangerAction>
                     </>
                   ) : (
                     <input

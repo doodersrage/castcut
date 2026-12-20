@@ -21,12 +21,14 @@ import {
 } from '@/lib/day/run-lease-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
+import { holdPage } from '@/lib/app/page-hold';
 import { chainStartFor } from '@/lib/day/continuous-take-client';
 import { keptClipNeeded } from '@/lib/day/continuous-take';
-import { clipLineStale, keptStaleOfYours } from '@/lib/day/take-made-from';
+import { clipLineStale, keptAsYours, keptStaleStays } from '@/lib/day/take-made-from';
 import { announceRunEnd } from '@/lib/day/run-notice-client';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
+import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import {
   COMFYUI_GALLERY_UPDATED_EVENT,
@@ -37,9 +39,20 @@ import { scheduleComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
 import { CANCEL_LEFT_RUNNING_TEXT, cancelComfyGalleryJob } from '@/lib/comfyui/queue-cancel';
 import { typicalRenderMs } from '@/lib/queue/eta';
 import {
+  notStartedTrayText,
+  PLATE_CUTOUT_DIDNT_FINISH,
+  PLATE_CUTOUT_NOT_READY,
+  plateCutoutGate,
+  waitForPlateCutout,
+  type PlateCutoutState,
+} from '@/lib/day/run-start-cutout';
+import { captureRunBundleWhenAdultKnown } from '@/lib/day/run-start-adult';
+import { runBundleIsAdult } from '@/lib/day/run-bundle';
+import {
   nextRunStep,
   pausedAfterReload,
   runQueue,
+  runTakesPerShot,
   runTakeSettled,
   runTakesHanded,
   runTakesTaken,
@@ -74,7 +87,12 @@ import {
   CLIP_TALKED_FLAG,
   clipFailedReason,
   clipFailedText,
+  clipHearingVerdict,
   type ClipFailure,
+  type ClipHearingAnswer,
+  type ClipHearingVerdict,
+  type ClipLanded,
+  withVoiceNote,
 } from '@/lib/day/animate-kept';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
@@ -121,16 +139,15 @@ async function driftOfKeptClip(
   return checkNotRun(why) ? why : { unchecked: 'other' };
 }
 
-/** What the kept take's clip says against its line (/api/clip/hear); null when not heard. */
+/**
+ * What the kept take's clip says against its line (/api/clip/hear), read as the server's run reads
+ * hearClip (clipHearingVerdict): a clip that couldn't be heard is "not heard — why", never passed.
+ */
 async function hearKeptClip(
   kept: { clipUrl?: string; clipPromptId?: string } | null | undefined,
-  line: string
-): Promise<{
-  wrong: boolean;
-  transcript?: string;
-  lineEndSec?: number;
-  talksAtSec?: number;
-} | null> {
+  line: string,
+  partner: boolean
+): Promise<ClipHearingVerdict> {
   const clipUrl = kept?.clipUrl?.trim();
   if (!clipUrl) return null;
   const entry = kept?.clipPromptId
@@ -143,28 +160,23 @@ async function hearKeptClip(
     body: JSON.stringify({
       clipUrl,
       line,
+      ...(partner ? { partner: true } : {}),
       ...(entry ? { entryId: entry.id, comfyUrl: entry.comfyUrl } : {}),
     }),
   }).catch(() => null);
-  if (!response?.ok) return null;
-  const json = (await response.json().catch(() => null)) as {
-    heard?: boolean;
-    wrong?: boolean;
-    transcript?: string;
-    lineEndSec?: number;
-    talksAtSec?: number;
-  } | null;
-  return json?.heard
-    ? {
-        wrong: Boolean(json.wrong),
-        transcript: json.transcript,
-        ...(typeof json.lineEndSec === 'number' ? { lineEndSec: json.lineEndSec } : {}),
-        ...(typeof json.talksAtSec === 'number' ? { talksAtSec: json.talksAtSec } : {}),
-      }
-    : null;
+  // The route failed: as the server's run reads hearClip throwing (no answer).
+  if (!response?.ok) return clipHearingVerdict(null);
+  return clipHearingVerdict((await response.json().catch(() => null)) as ClipHearingAnswer);
 }
 
 type DayEngineView = ReturnType<typeof useDayPlannerToolOrchestration>;
+
+/** The page's plate cut-out, as Start waits on it (named, so a renamed field fails to build). */
+const cutoutOf = (view: DayEngineView): PlateCutoutState => ({
+  isolateSubject: view.isolateSubject,
+  isolatePending: view.isolatePending,
+  isolateBusy: view.isolateBusy,
+});
 type ScenePage = ReturnType<typeof useScenePage>;
 
 /** How long a take may take to render, and its checks after it. */
@@ -214,14 +226,20 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   const runRef = useRef<SceneRun | undefined>(page.run);
   const pageRef = useRef(page);
   const vmRef = useRef(vm);
+  const intimateEnabled = useNsfwGeneratorEnabled();
+  const intimateRef = useRef(intimateEnabled);
   useEffect(() => {
     runRef.current = page.run;
     pageRef.current = page;
     vmRef.current = vm;
+    intimateRef.current = intimateEnabled;
   });
   const loopingRef = useRef(false);
   const stopRef = useRef<'pause' | 'cancel' | null>(null);
   const [looping, setLooping] = useState(false);
+  // A run rendering in this tab: leaving the page would stop it, so a note's link to another
+  // page opens in a new tab meanwhile (NoteText, page-hold.ts).
+  useEffect(() => (looping ? holdPage() : undefined), [looping]);
   /** Pause or Cancel asked for, waiting for the take in flight. */
   const [stopping, setStopping] = useState<'pause' | 'cancel' | null>(null);
 
@@ -306,7 +324,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       const animateOnce = async (
         direction?: string,
         holdShot?: boolean
-      ): Promise<true | ClipFailure> => {
+      ): Promise<true | ClipFailure | ClipLanded> => {
         const clipBefore = pageRef.current.still?.clipPromptId;
         // A continuous take starts on the shot before's last frame (continuous-take.ts); the run
         // animates in script order, so that shot's clip is there first.
@@ -316,7 +334,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           scenes,
           note => pushSystemTrayMessage({ text: note, tone: 'info' })
         );
-        await vmRef.current.animateSlot(pageRef.current.slot, {
+        // Its line not read in the kept voice: What it did says so, as a server run's does (#281).
+        const said = await vmRef.current.animateSlot(pageRef.current.slot, {
           manageBusy: false,
           ...(direction ? { direction } : {}),
           ...(chain ? { chain } : {}),
@@ -349,7 +368,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               pageRef.current.kept?.clipPromptId === pageRef.current.still?.clipPromptId,
             OPEN_TIMEOUT_MS
           );
-          return true;
+          return withVoiceNote(true, said?.voiceReadNote);
         }
         const cause =
           queued !== 'queued' && queued !== 'running' && queued !== 'completed'
@@ -357,14 +376,14 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
             : landed
               ? 'comfy-error'
               : 'timed-out';
-        return { ok: false, reason: clipFailedReason(cause) };
+        return withVoiceNote({ ok: false, reason: clipFailedReason(cause) }, said?.voiceReadNote);
       };
-      const line =
-        normalizeSpokenLine(pageRef.current.slot.line) ||
-        normalizeSpokenLine(pageRef.current.slot.partnerLine);
+      const ownLine = normalizeSpokenLine(pageRef.current.slot.line);
+      const line = ownLine || normalizeSpokenLine(pageRef.current.slot.partnerLine);
       const outcome = await animateKeptWithChecks({
         name,
         line,
+        partner: !ownLine && Boolean(line),
         steps: {
           animateOnce,
           kept: () => pageRef.current.kept,
@@ -512,7 +531,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       }
       // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take
       // is beside it, not kept, not animated; What it did says so.
-      if (active && keptStaleOfYours(active, castScenes)) {
+      if (active && keptStaleStays(active, castScenes)) {
         const said = withRunStaleKept(
           { ...run, attempts: { ...(run.attempts ?? {}), [sceneId]: tries } },
           active,
@@ -525,7 +544,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               at: Date.now(),
               sceneId,
               event: 'kept',
-              detail: `${name}: your kept take stays kept`,
+              detail: `${name}: ${keptAsYours(active) ? 'your' : 'its'} kept take stays kept`,
             }),
             sceneId,
             'landed',
@@ -940,7 +959,25 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     };
   }, [serverRunId, serverRunLive, serverTick]);
 
+  // A Start whose bundle and start request are still on their way: a second click is ignored.
+  // Otherwise its own save(running), built from the run before the first start, could land after
+  // the server's patches (a run already done) and leave the page saying "running" for good.
+  const startingRef = useRef(false);
+  const [starting, setStarting] = useState(false);
+  // Start waiting for the plate's cut-out (run-start-cutout.ts): said on the controls. A page
+  // left while it waits sends nothing.
+  const [waitingForCutout, setWaitingForCutout] = useState(false);
+  // Start waiting for this page's Adult status (run-start-adult.ts): said on the controls.
+  const [waitingForAdult, setWaitingForAdult] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const start = useCallback(() => {
+    if (startingRef.current) return;
     const run = runRef.current;
     if (!run || run.state === 'running' || run.state === 'done' || run.state === 'cancelled')
       return;
@@ -952,6 +989,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       return;
     }
     stopRef.current = null;
+    startingRef.current = true;
+    setStarting(true);
     void (async () => {
       // Rendered by the server (Phase 3): its inputs frozen and sent, the server asked to start;
       // the page then applies what it does (the effect below). Refused: it stays as it was and
@@ -959,19 +998,53 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       // A run from before every run went to the server (prepared or paused): started or resumed
       // on the server too — no run starts in a page any more.
       {
+        // Isolate on white with the plate's cut-out still being made: wait for it, else every
+        // take of the run fails on the server for want of it.
+        let notReady: string | null = null;
+        if (plateCutoutGate(cutoutOf(vmRef.current)) !== 'ready') {
+          setWaitingForCutout(true);
+          const waited = await waitForPlateCutout({
+            read: () => cutoutOf(vmRef.current),
+            left: () => !mountedRef.current,
+          }).finally(() => setWaitingForCutout(false));
+          if (waited === 'left') return;
+          if (waited === 'failed') notReady = PLATE_CUTOUT_DIDNT_FINISH;
+          else if (waited !== 'ready') notReady = PLATE_CUTOUT_NOT_READY;
+          // The run may have changed while it waited (up to 2 minutes): cancelled, paused,
+          // replaced. Then this Start is dropped — a cancelled run never starts.
+          const latestRun = runRef.current;
+          if (!latestRun || latestRun.id !== run.id || latestRun.state !== run.state) return;
+        }
         const now = Date.now();
         const { stopReason: _reason, ...rest } = runRef.current ?? run;
         const running = withRunLog(
           { ...rest, onServer: true, state: 'running', startedAt: run.startedAt ?? now },
           { at: now, event: 'resumed', detail: 'on the server' }
         );
-        let refused: string | null = null;
-        try {
-          refused = (await sendRunBundle(vmRef.current.captureRunBundle(running)))
-            ? await askServerRun(run.id, 'start')
-            : 'its inputs did not reach the server';
-        } catch (error) {
-          refused = error instanceof Error ? error.message : 'its inputs could not be captured';
+        let refused: string | null = notReady;
+        if (!refused) {
+          try {
+            // An adult run waits for this page's Adult status (run-start-adult.ts): a runner
+            // just mounted (ShortRun on Render the short) has not read it yet.
+            const bundle = await captureRunBundleWhenAdultKnown({
+              capture: () => vmRef.current.captureRunBundle(running),
+              isAdult: runBundleIsAdult,
+              ready: () => vmRef.current.adultReady,
+              left: () => !mountedRef.current,
+              onWaiting: waiting => {
+                if (mountedRef.current) setWaitingForAdult(waiting);
+              },
+            });
+            if (!bundle) return;
+            // Changed while it waited (cancelled, paused, replaced): this Start is dropped.
+            const latestRun = runRef.current;
+            if (!latestRun || latestRun.id !== run.id || latestRun.state !== run.state) return;
+            refused = (await sendRunBundle(bundle))
+              ? await askServerRun(run.id, 'start')
+              : 'its inputs did not reach the server';
+          } catch (error) {
+            refused = error instanceof Error ? error.message : 'its inputs could not be captured';
+          }
         }
         if (!refused) {
           save(running);
@@ -981,17 +1054,27 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         const latest = runRef.current ?? run;
         save(
           withRunLog(
-            { ...latest, stopReason: `the server didn't start it — ${refused}` },
+            {
+              ...latest,
+              stopReason: notReady
+                ? `not started — ${refused}`
+                : `the server didn't start it — ${refused}`,
+            },
             { at: Date.now(), event: 'paused', detail: `not started: ${refused}` }
           )
         );
         pushSystemTrayMessage({
-          text: `“${run.label}” didn't start — ${refused}. Start tries again.`,
+          text: notStartedTrayText(run.label, refused, {
+            startRetries: refused !== PLATE_CUTOUT_DIDNT_FINISH,
+          }),
           tone: 'warning',
         });
         return;
       }
-    })();
+    })().finally(() => {
+      startingRef.current = false;
+      setStarting(false);
+    });
   }, [me, save]);
 
   // Said when it ends or stops by itself (not a pause you clicked): a note in Castcut, and a
@@ -1021,7 +1104,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     const run = runRef.current;
     if (!run || run.state !== 'prepared') return;
     const typicalSec = typicalRenderMs(loadComfyGallery()) / 1000;
-    const sceneIds = runQueue(run, pageRef.current.castScenes, typicalSec).queued.map(
+    // Two takes of an intimate still count twice (the owner's rule, 2026-12-14).
+    const takesOf = runTakesPerShot({
+      twoTakesIntimate: vmRef.current.toolSettings.twoTakesIntimate,
+      intimateEnabled: intimateRef.current,
+    });
+    const sceneIds = runQueue(run, pageRef.current.castScenes, typicalSec, takesOf).queued.map(
       entry => entry.sceneId
     );
     if (!sceneIds.length) return;
@@ -1094,7 +1182,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     [save]
   );
 
-  return { looping, start, queueAll, stop, stopping };
+  return { looping, start, starting, waitingForCutout, waitingForAdult, queueAll, stop, stopping };
 }
 
 /**

@@ -3,6 +3,8 @@
  * to 2× or 4K. Returns the new still's view URL.
  */
 
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl, type ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
@@ -60,7 +62,7 @@ export async function upscaleStill(input: {
     prompt: buildStillUpscaleGraph({
       image: uploaded.name,
       ...size,
-      seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+      seed: input.seed ?? renderSeed('upscale'),
       prefix: 'Castcut-upscaled',
     }),
     read: entry => {
@@ -72,6 +74,8 @@ export async function upscaleStill(input: {
   });
   const image = result.result;
   if (!image) throw new Error('Upscale ended without a picture — check the ComfyUI log.');
+  // Held while its source is (adult/tool-output-server.ts).
+  linkToolOutput(input.userId, { url: input.stillUrl, bytes: still.buffer }, [image]);
   return `/api/comfyui/view?${new URLSearchParams({
     filename: image.filename,
     subfolder: image.subfolder ?? '',

@@ -4,7 +4,7 @@ import { openClipRestyle } from '@/lib/clip/restyle-open';
 import { useClipJobProgress } from '@/hooks/useClipJobProgress';
 import ClipExtendSheet from '@/components/ClipExtendSheet';
 import { clipUrlIsVideo } from '@/lib/clip/media-kind';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import ShotCardMenu, {
   SHOT_CARD_MENU_ITEM_CLASS,
@@ -17,6 +17,7 @@ import { getCharacter } from '@/lib/character/os';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import { continueClipActionLabel } from '@/lib/video/clip-mode';
 import { loadEngineSettings } from '@/lib/engine/settings';
+import { engineIdForTool } from '@/lib/engine/play-tools';
 import {
   canRetryRoleplayClip,
   canRetryRoleplayStill,
@@ -80,6 +81,8 @@ type Props = {
   onSelectClipTake?: (beat: RoleplayStoryBeat, index: number) => void;
   /** ⋯ → Fix an area…: paint over what's wrong in the shown still (fix-area.ts). */
   onFixArea?: (beat: RoleplayStoryBeat) => void;
+  /** Right under the picture, before its title (Story's end line on the stage). */
+  afterFrame?: ReactNode;
   onPoseChange?: (
     beat: RoleplayStoryBeat,
     patch: Pick<
@@ -112,6 +115,7 @@ export function RoleplayStoryBeatCard({
   onSelectTake,
   onSelectClipTake,
   onFixArea,
+  afterFrame = null,
   onPoseChange,
 }: Props) {
   const takes = roleplayStillTakes(beat);
@@ -206,7 +210,13 @@ export function RoleplayStoryBeatCard({
   return (
     <li key={`${beat.id}-${beat.at}`}>
       <article className="space-y-2" data-testid="story-beat-card">
-        <div className="relative">
+        {/* On a desk the scene's picture fits whole above Story's pinned "What happens next?"
+            picker (its measured height, --sticky-bottom-height) and the header: the width is
+            capped at 4/5 of that height, so the 4:5 frame keeps its shape and the menu stays on
+            its corner (2026-12-11; it ran 598 px under the picker). On the stage the height is
+            from where the picture starts on the page (--story-stage-top, useStoryStageTop), so
+            the newest picture is whole as the page opens, not only once scrolled to. */}
+        <div className="relative lg:mx-auto lg:max-w-[max(6rem,calc((100dvh-var(--story-stage-top,calc(var(--header-offset,4.35rem)+1.5rem))-var(--story-panel-rest,var(--sticky-bottom-height,0px))-var(--story-end-line,0px)-1rem)*0.8))]">
           <RoleplayStillFrame
             beat={beat}
             liveUrl={liveUrl}
@@ -427,7 +437,7 @@ export function RoleplayStoryBeatCard({
                 >
                   {continueClipActionLabel({
                     parentUrl: beat.clipUrl,
-                    engine: loadEngineSettings().engine,
+                    engine: engineIdForTool('roleplay', loadEngineSettings().engine),
                   })}
                 </button>
               ) : null}
@@ -474,7 +484,7 @@ export function RoleplayStoryBeatCard({
                       run: choice =>
                         runMedia(
                           media.restyle(beat, choice),
-                          'Done — the clip is in its new look (the original is in the Gallery).'
+                          'Done — the clip is in its new style (the original is in the Gallery).'
                         ),
                     })
                   }
@@ -551,6 +561,7 @@ export function RoleplayStoryBeatCard({
             </ShotCardMenuGroup>
           </ShotCardMenu>
         </div>
+        {afterFrame}
         <div className="space-y-1">
           <p className="text-sm font-medium text-[var(--text-primary)]">
             <span className="type-caption mr-2 text-[var(--text-muted)]">{index + 1}.</span>
@@ -705,7 +716,8 @@ export function RoleplayStoryBeatCard({
               </p>
               <Button
                 size="sm"
-                variant="primary"
+                // Secondary: one per edited scene, and Story has one solid button.
+                variant="secondary"
                 loading={rewriting}
                 loadingLabel="Writing the scene again"
                 disabled={busy || textLocked}

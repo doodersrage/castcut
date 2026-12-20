@@ -268,6 +268,56 @@ test('Director: a move from your own video becomes a beat and renders with the r
   expect(body).toContain('moves as the person in her reference video does, then turns around');
 });
 
+test('Director: a video read the server stopped says why and reads again on one click', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const read = JSON.parse(
+    readFileSync(join(process.cwd(), 'e2e/fixtures/director-video-read.json'), 'utf8')
+  ) as unknown;
+  // The first read was stopped on the server (its page didn't ask after it for 3 minutes:
+  // video-pose-server.ts); the second completes.
+  let sent = 0;
+  await page.route('**/api/director/video-pose**', route => {
+    if (route.request().method() === 'POST') {
+      sent += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ job: { id: `e2e-read-${sent}`, status: 'running' } }),
+      });
+    }
+    const job =
+      sent === 1
+        ? {
+            id: 'e2e-read-1',
+            status: 'cancelled',
+            note: 'Stopped: the page didn’t ask after this read for 3 minutes, so ComfyUI was freed.',
+          }
+        : { id: 'e2e-read-2', status: 'completed', read };
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ job }),
+    });
+  });
+  await openDirector(page);
+  const d = (id: string) => page.getByTestId(`day-director-${id}`);
+  await d('video-file').setInputFiles({
+    name: 'my-wave.mp4',
+    mimeType: 'video/mp4',
+    buffer: Buffer.from('not really a video: the read is mocked'),
+  });
+  await expect(d('video-stopped')).toContainText('didn’t ask after this read for 3 minutes', {
+    timeout: 30_000,
+  });
+  await expect(d('beat-1')).toHaveCount(0);
+  await d('video-again').click();
+  await expect(d('beat-1')).toContainText('From my-wave', { timeout: 30_000 });
+  expect(sent).toBe(2);
+  await expect(d('video-stopped')).toHaveCount(0);
+});
+
 test('Director: continues a finished clip from its last frame, filmed at 24 fps', async ({
   page,
 }) => {

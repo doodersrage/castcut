@@ -137,7 +137,7 @@ path for plates, making Cast) can move to the server too.
 | "Is this still wide already" (`imageAspect`)             | `new Image()`                           | sharp metadata                                                                 |
 | Widening stills to 16:9 (`widenStillForFilm`)            | The page's ComfyUI queue                | A server graph path, as the server run renders takes; the graph builder shared |
 | Text cards (unmade-shot cards, scene cards)              | Canvas text (`cut-text-card.ts`)        | sharp SVG or ffmpeg `drawtext`. **Fonts render differently: a visible change** |
-| Making Cast plates (autopilot)                           | The page's ComfyUI queue                | The same server graph path as widening                                         |
+| Making plates (autopilot)                           | The page's ComfyUI queue                | The same server graph path as widening                                         |
 
 ## "Then the cut": the design kept for later (option A)
 

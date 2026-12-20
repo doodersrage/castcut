@@ -266,6 +266,60 @@ export default function ImageLightboxSlideChromeBar({
             testId: 'lightbox-action-save-look',
           })
         : null}
+      {slideChrome?.filmTake?.kept ? (
+        <span
+          className="ui-badge"
+          data-tone="success"
+          data-size="xs"
+          data-testid="lightbox-take-kept"
+        >
+          Kept
+        </span>
+      ) : null}
+      {slideChrome?.filmTake?.rejected ? (
+        <span
+          className="ui-badge"
+          data-tone="danger"
+          data-size="xs"
+          data-testid="lightbox-take-rejected"
+        >
+          Rejected
+        </span>
+      ) : null}
+      {slideChrome?.filmTake?.looksWrong ? (
+        <span
+          className="ui-badge"
+          data-tone="warning"
+          data-size="xs"
+          data-testid="lightbox-take-looks-wrong"
+        >
+          Looks wrong
+        </span>
+      ) : null}
+      {slideChrome?.filmTake?.onKeep
+        ? renderIconAction(compact, {
+            label: 'Keep',
+            title: 'Keep this take on its Shot',
+            onClick: () => slideChrome.filmTake?.onKeep?.(),
+            testId: 'lightbox-take-keep',
+          })
+        : null}
+      {slideChrome?.filmTake?.onReject
+        ? renderIconAction(compact, {
+            label: 'Reject',
+            title: 'Reject this take on its Shot — Cut never plays it',
+            onClick: () => slideChrome.filmTake?.onReject?.(),
+            testId: 'lightbox-take-reject',
+          })
+        : null}
+      {slideChrome?.filmTake?.onRestore
+        ? renderIconAction(compact, {
+            label: 'Restore',
+            title: 'Put this take back as a candidate on its Shot',
+            onClick: () => slideChrome.filmTake?.onRestore?.(),
+            testId: 'lightbox-take-restore',
+          })
+        : null}
       {slideChrome?.showKeep && slideChrome?.onKeep
         ? renderIconAction(compact, {
             label: 'Keep',

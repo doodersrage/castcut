@@ -1,4 +1,5 @@
 import {
+  clearLocalPromptHistory,
   LOCATION_BLOCKLIST_KEY,
   PROMPT_HISTORY_KEY,
   saveLocationBlocklist,
@@ -6,25 +7,47 @@ import {
 import { SCENE_PRESETS_KEY } from '../scene/presets';
 import { DEFAULT_SHARED_SETTINGS, SETTINGS_CACHE_KEY, saveSettingsCache } from '../settings/cache';
 import { COMFYUI_SETTINGS_KEY, resetComfyUiSettings } from '../comfyui/settings';
-import { clearComfyGallery, COMFYUI_GALLERY_KEY } from '../gallery/comfyui-gallery';
+import { clearLocalComfyGallery, COMFYUI_GALLERY_KEY } from '../gallery/comfyui-gallery';
 import { COMFY_WORKFLOW_FILES_KEY, saveComfyWorkflowFiles } from '../comfyui/workflow-files';
 import { AVOIDED_TOKENS_KEY } from '../prompt/avoided-tokens';
 import { WEBHOOK_LOG_KEY } from '../server/webhook-log';
 import { COMFY_WORKFLOW_PRESETS_KEY } from '../comfyui/workflow-presets';
 import { USER_TEMPLATES_KEY } from '../user/templates';
+import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
+import { withSuppressedDurableSyncPush } from './browser-storage';
+import { markLocalResetPullFirst } from './reset-pull-first';
 
+/**
+ * Settings → Data → "Reset local data": clears this browser only. Nothing reaches the server: no
+ * Gallery deletion records (they deleted the server's entries and media), and no push of the
+ * cleared copies (they replaced the server's settings, Film progress and ComfyUI settings). The
+ * page stops pushing until it has pulled again, and the next start takes the server's copy first.
+ */
 export function clearAllLocalPromptData(): void {
   if (typeof window === 'undefined') {
     return;
   }
 
-  saveLocationBlocklist([]);
-  saveSettingsCache({ shared: DEFAULT_SHARED_SETTINGS, tools: {} });
-  resetComfyUiSettings();
-  clearComfyGallery();
-  // Clearing this device is not deleting everywhere: no deletion records.
-  saveComfyWorkflowFiles([], { fromSync: true });
-  for (const reset of localDataResets.values()) reset.clear();
+  // First, so that no push started from here on (a write below, the page-exit flush) sends the
+  // cleared copies: every push waits for a pull from the server.
+  markSettingsNotSyncedWithServer();
+  // And the next start takes the server's copy before it pushes anything (reset-pull-first.ts).
+  markLocalResetPullFirst({ reset: true });
+  withSuppressedDurableSyncPush(() => {
+    saveLocationBlocklist([]);
+    saveSettingsCache({ shared: DEFAULT_SHARED_SETTINGS, tools: {} });
+    resetComfyUiSettings();
+    clearLocalPromptHistory();
+    void clearLocalComfyGallery();
+    // Clearing this device is not deleting everywhere: no deletion records.
+    saveComfyWorkflowFiles([], { fromSync: true });
+    for (const reset of localDataResets.values()) reset.clear();
+  });
+  // A push already waiting would send what this browser now holds.
+  // (Not waiting for it changes nothing: until the next pull, a push sends nothing.)
+  void import('./auto-storage-sync')
+    .then(({ cancelScheduledAutoPush }) => cancelScheduledAutoPush())
+    .catch(() => {});
 }
 
 /**

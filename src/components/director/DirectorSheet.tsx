@@ -3,6 +3,9 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CardAction, DangerAction, MainButton, StepButton } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { pushAppToast } from '@/lib/app/toast';
 import Dialog from '@/components/ui/Dialog';
 import { ChipButton, FieldError, TextInput } from '@/components/ui/Field';
 import type { PoseRig3d, Rig3dBodyKind } from '@/lib/pose/rig3d';
@@ -59,6 +62,7 @@ import {
   DIRECTOR_PRESETS,
   moveBeat,
   removeBeat,
+  restoreBeat,
   videoBeat,
   replaceBeat,
   resizeBeat,
@@ -78,6 +82,7 @@ import {
   DEFAULT_DIRECTOR_CAMERA,
   DIRECTOR_CAMERA_MOVES,
   DIRECTOR_CAMERA_MOVE_LABELS,
+  DIRECTOR_MAX_BEATS,
   DIRECTOR_MAX_SECONDS,
   directionLength,
   directionParts,
@@ -87,13 +92,20 @@ import {
 } from '@/lib/director/types';
 import {
   loadDirections,
+  loadAllDirections,
+  DIRECTIONS_PER_CAST,
   removeDirection,
+  restoreDirection,
   saveDirection,
   subscribeDirections,
   type SavedDirection,
 } from '@/lib/director/store';
 import DirectorPreview from '@/components/director/DirectorPreview';
-import { liftVideoMotionAsync, readVideoPoses } from '@/lib/director/video-motion-client';
+import {
+  liftVideoMotionAsync,
+  readVideoPoses,
+  VideoReadStoppedError,
+} from '@/lib/director/video-motion-client';
 
 const PoseJointEditor3D = dynamic(() => import('@/components/pose/PoseJointEditor3D'), {
   ssr: false,
@@ -417,6 +429,12 @@ function DirectorSheetOpen({
   // Leaving mid-render stops it.
   useEffect(() => () => abortRef.current?.abort(), []);
 
+  // The direction as it is now, for a beat's Undo (a click-time copy would undo later edits).
+  const directionRef = useRef(direction);
+  useEffect(() => {
+    directionRef.current = direction;
+  }, [direction]);
+
   const update = (next: Direction) => {
     touched.current = true;
     changes.current += 1;
@@ -470,12 +488,15 @@ function DirectorSheetOpen({
   const videoInput = useRef<HTMLInputElement>(null);
   const videoAbort = useRef<AbortController | null>(null);
   const [videoNote, setVideoNote] = useState<string | null>(null);
+  /** A read the server stopped (nobody asked after it): its reason, and the video to read again. */
+  const [videoStopped, setVideoStopped] = useState<{ file: File; reason: string } | null>(null);
   useEffect(() => () => videoAbort.current?.abort(), []);
   const addFromVideo = async (file: File) => {
     videoAbort.current?.abort();
     const controller = new AbortController();
     videoAbort.current = controller;
     setError(null);
+    setVideoStopped(null);
     setVideoNote('Sending the video');
     try {
       const read = await readVideoPoses(file, {
@@ -492,7 +513,9 @@ function DirectorSheetOpen({
       setPlaying(false);
       setDirection(current => addBeat(current, beat));
     } catch (failure) {
-      if (!controller.signal.aborted) {
+      if (failure instanceof VideoReadStoppedError && !controller.signal.aborted) {
+        setVideoStopped({ file, reason: failure.message });
+      } else if (!controller.signal.aborted) {
         setError(failure instanceof Error ? failure.message : 'Could not read the moves.');
       }
     } finally {
@@ -663,31 +686,44 @@ function DirectorSheetOpen({
           ? `Filming the moves… ${rendering.done} of ${rendering.total} frames`
           : `${fmt(length)} · ${parts === 1 ? 'one part' : `${parts} parts`} · about ${minutes} min on ComfyUI`}
       </p>
-      <Button
+      <StepButton
         size="sm"
-        variant="ghost"
-        disabled={Boolean(check.errors.length) || rendering !== null || sizing}
+        disabledReason={
+          check.errors.length
+            ? check.errors[0]
+            : rendering !== null
+              ? 'Already filming the moves.'
+              : sizing
+                ? 'Measuring the scene…'
+                : undefined
+        }
         title="Save the driving video (the 3D body) to look at or use elsewhere"
-        data-testid={`${p}-download`}
+        testId={`${p}-download`}
         onClick={() => void render('download')}
       >
         Save driving video
-      </Button>
+      </StepButton>
       <Button size="sm" variant="secondary" data-testid={`${p}-cancel`} onClick={onClose}>
         Cancel
       </Button>
-      <Button
+      <MainButton
         size="sm"
-        variant="primary"
-        disabled={Boolean(check.errors.length) || busy || sizing}
+        disabledReason={
+          check.errors.length
+            ? check.errors[0]
+            : busy
+              ? 'Another clip job is running — one at a time.'
+              : sizing
+                ? 'Measuring the scene…'
+                : undefined
+        }
         loading={rendering !== null}
         loadingLabel={rendering ? `Filming ${rendering.done}/${rendering.total}…` : undefined}
-        title={busy ? 'Another clip job is running — one at a time.' : undefined}
-        data-testid={`${p}-render`}
+        testId={`${p}-render`}
         onClick={() => void render('copy')}
       >
         Render
-      </Button>
+      </MainButton>
     </div>
   );
 
@@ -891,33 +927,67 @@ function DirectorSheetOpen({
                       ) : null}
                       {index > 0 ? (
                         <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Move beat ${index + 1} earlier`}
-                            disabled={index <= 1}
+                          <CardAction
+                            icon="↑"
+                            label={`Move beat ${index + 1} earlier`}
+                            disabledReason={index <= 1 ? 'Already the first beat.' : undefined}
                             onClick={() => update(shiftBeat(direction, index, -1))}
-                          >
-                            ↑
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Move beat ${index + 1} later`}
-                            disabled={index >= direction.beats.length - 1}
+                          />
+                          <CardAction
+                            icon="↓"
+                            label={`Move beat ${index + 1} later`}
+                            disabledReason={
+                              index >= direction.beats.length - 1
+                                ? 'Already the last beat.'
+                                : undefined
+                            }
                             onClick={() => update(shiftBeat(direction, index, 1))}
-                          >
-                            ↓
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
+                          />
+                          <DangerAction
+                            // Acts with Undo via loseWithUndo.
+                            confirm={null}
                             aria-label={`Remove beat ${index + 1}`}
-                            data-testid={`${p}-beat-${index}-remove`}
-                            onClick={() => update(removeBeat(direction, index))}
+                            testId={`${p}-beat-${index}-remove`}
+                            onClick={() => {
+                              const removed = structuredClone(direction.beats[index]);
+                              const next = removeBeat(direction, index);
+                              if (next === direction || !removed) return;
+                              void loseWithUndo({
+                                act: () => {
+                                  directionRef.current = next;
+                                  update(next);
+                                },
+                                undo: () => {
+                                  // Back into the direction as it is now: beats removed or edited
+                                  // since stay as they are.
+                                  const { direction: back, outcome } = restoreBeat(
+                                    directionRef.current,
+                                    removed,
+                                    index
+                                  );
+                                  if (outcome === 'full') {
+                                    pushAppToast({
+                                      text: `Couldn't put beat ${index + 1} back: the direction has ${DIRECTOR_MAX_BEATS} beats, the most it can hold.`,
+                                      tone: 'danger',
+                                    });
+                                    return;
+                                  }
+                                  if (outcome !== 'restored') return;
+                                  directionRef.current = back;
+                                  update(back);
+                                },
+                                text: `Removed beat ${index + 1}`,
+                                ask: {
+                                  what: 'Remove',
+                                  lost: [`beat ${index + 1} from this direction`],
+                                  confirmLabel: 'Remove beat',
+                                  testId: 'director-beat-remove-question',
+                                },
+                              });
+                            }}
                           >
                             ✕
-                          </Button>
+                          </DangerAction>
                         </>
                       ) : null}
                     </div>
@@ -990,16 +1060,15 @@ function DirectorSheetOpen({
                 >
                   + Add a real pose…
                 </Button>
-                <Button
+                <StepButton
                   size="sm"
-                  variant="secondary"
-                  disabled={Boolean(videoNote)}
+                  disabledReason={videoNote || undefined}
                   title="Moves from your own video: a person moving, whole in the frame, up to 10 s"
-                  data-testid={`${p}-add-video`}
+                  testId={`${p}-add-video`}
                   onClick={() => videoInput.current?.click()}
                 >
                   + From a video…
-                </Button>
+                </StepButton>
                 <input
                   ref={videoInput}
                   type="file"
@@ -1022,6 +1091,23 @@ function DirectorSheetOpen({
                   {videoNote}…
                 </p>
               ) : null}
+              {videoStopped ? (
+                <div
+                  className="flex flex-wrap items-center gap-2"
+                  role="status"
+                  data-testid={`${p}-video-stopped`}
+                >
+                  <p className="type-caption text-[var(--text-secondary)]">{videoStopped.reason}</p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void addFromVideo(videoStopped.file)}
+                    data-testid={`${p}-video-again`}
+                  >
+                    Read it again
+                  </Button>
+                </div>
+              ) : null}
               {realPoses === 'add' ? realPosePicker : null}
               <p className="type-caption text-[var(--text-muted)]">Add a ready-made move</p>
               <div className="flex flex-wrap gap-1.5" data-testid={`${p}-moves`}>
@@ -1042,7 +1128,21 @@ function DirectorSheetOpen({
                   <ChipButton
                     key={preset.id}
                     active={false}
-                    onClick={() => update(applyPreset(direction, preset))}
+                    onClick={() => {
+                      const previous = structuredClone(direction);
+                      const next = applyPreset(direction, preset);
+                      void loseWithUndo({
+                        act: () => update(next),
+                        undo: () => update(previous),
+                        text: `Applied “${preset.label}”`,
+                        ask: {
+                          what: 'Replace',
+                          lost: [`the beats after the start with “${preset.label}”`],
+                          confirmLabel: 'Apply preset',
+                          testId: 'director-preset-apply-question',
+                        },
+                      });
+                    }}
                     data-testid={`${p}-preset-${preset.id}`}
                   >
                     {preset.label}
@@ -1228,20 +1328,64 @@ function DirectorSheetOpen({
                         variant="ghost"
                         data-testid={`${p}-load-${entry.id}`}
                         onClick={() => {
-                          update(entry.direction);
-                          setTime(0);
+                          const previous = structuredClone(direction);
+                          const previousTime = time;
+                          void loseWithUndo({
+                            act: () => {
+                              update(entry.direction);
+                              setTime(0);
+                            },
+                            undo: () => {
+                              update(previous);
+                              setTime(previousTime);
+                            },
+                            text: `Loaded “${entry.name}”`,
+                            ask: {
+                              what: 'Replace',
+                              lost: [`the current direction with “${entry.name}”`],
+                              confirmLabel: 'Load',
+                              testId: 'director-load-question',
+                            },
+                          });
                         }}
                       >
                         Load
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
+                      <DangerAction
+                        // Acts with Undo via loseWithUndo.
+                        confirm={null}
                         aria-label={`Delete ${entry.name}`}
-                        onClick={() => setSaved(removeDirection(castId, entry.id))}
+                        onClick={() => {
+                          const snapshot = structuredClone(entry);
+                          const index = loadAllDirections().findIndex(item => item.id === entry.id);
+                          void loseWithUndo({
+                            act: () => setSaved(removeDirection(castId, entry.id)),
+                            undo: () => {
+                              const { saved: back, outcome } = restoreDirection(
+                                castId,
+                                snapshot,
+                                Math.max(0, index)
+                              );
+                              setSaved(back);
+                              if (outcome === 'full') {
+                                pushAppToast({
+                                  text: `Couldn't put back “${snapshot.name}”: this Cast member has ${DIRECTIONS_PER_CAST} saved directions, the most it keeps. Delete one first.`,
+                                  tone: 'danger',
+                                });
+                              }
+                            },
+                            text: `Deleted direction “${entry.name}”`,
+                            ask: {
+                              what: 'Delete',
+                              lost: [`saved direction “${entry.name}”`],
+                              confirmLabel: 'Delete',
+                              testId: 'director-delete-question',
+                            },
+                          });
+                        }}
                       >
                         ✕
-                      </Button>
+                      </DangerAction>
                     </li>
                   ))}
                 </ul>

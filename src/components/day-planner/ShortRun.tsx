@@ -1,5 +1,6 @@
 'use client';
 
+import { NavLink } from '@/components/ui/clickables';
 import { useEffect } from 'react';
 import SceneRunControls from '@/components/day-planner/SceneRunControls';
 import { runScriptHref } from '@/lib/day/run-links';
@@ -20,8 +21,11 @@ import { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchest
 export default function ShortRun({
   scriptId,
   onLooping,
+  solidStart = true,
 }: {
   scriptId: string;
+  /** Start / Resume is Short's one solid button now (short-main-action.ts). */
+  solidStart?: boolean;
   /** Whether it is rendering now (Short holds its own Queue meanwhile). */
   onLooping?: (looping: boolean) => void;
 }) {
@@ -39,22 +43,23 @@ export default function ShortRun({
   return (
     <div data-testid="day-short-run-here">
       {/* The same run as Script's panel (Script brief item 6): its controls here, the rest there. */}
-      <a
-        className="ui-text-link type-caption"
-        href={runScriptHref(run, vm.character?.id)}
-        data-testid="day-short-run-script"
-      >
-        The whole run on Script →
-      </a>
+      <p className="type-caption">
+        <NavLink href={runScriptHref(run, vm.character?.id)} testId="day-short-run-script">
+          The whole run on Script
+        </NavLink>
+      </p>
       <SceneRunControls
         run={run}
         scenes={page.castScenes}
         looping={runner.looping}
         stopping={runner.stopping}
-        disabled={page.inFlight && !runner.looping}
+        disabled={(page.inFlight && !runner.looping) || runner.starting}
         onStart={runner.start}
         onStop={runner.stop}
         clipJob={cardClipJob(page.active?.id, page.still)}
+        waitingForCutout={runner.waitingForCutout}
+        waitingForAdult={runner.waitingForAdult}
+        startVariant={solidStart ? 'primary' : 'secondary'}
       />
       {/* Paused: what its Scene says (why a take wasn't queued) — on Scene it is under the card. */}
       {run.state === 'paused' && (page.note || vm.error) ? (

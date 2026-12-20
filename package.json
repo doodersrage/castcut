@@ -1,6 +1,6 @@
 {
   "name": "castcut",
-  "version": "4.31.0",
+  "version": "4.55.0",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -24,9 +24,12 @@
     "analyze": "ANALYZE=true next build",
     "start": "next start -p 47832",
     "prepare": "husky",
-    "lint": "eslint \"src/**/*.{ts,tsx}\" && node scripts/check-client-server-imports.mjs",
+    "lint": "eslint \"src/**/*.{ts,tsx}\" && node scripts/check-client-server-imports.mjs && node scripts/check-public-env-reads.mjs && node scripts/check-browser-storage-keys.mjs && node --import tsx scripts/check-clickables.mts",
     "lint:fix": "eslint --fix \"src/**/*.{ts,tsx}\"",
     "lint:boundaries": "node scripts/check-client-server-imports.mjs",
+    "lint:public-env": "node scripts/check-public-env-reads.mjs",
+    "lint:storage-keys": "node scripts/check-browser-storage-keys.mjs",
+    "check:clickables": "node --import tsx scripts/check-clickables.mts",
     "format": "prettier --write --cache --log-level error .",
     "format:check": "prettier --check --cache --log-level error .",
     "format:src": "prettier --write --cache --log-level error src/**/*.{ts,tsx,js,jsx}",
@@ -53,8 +56,10 @@
     "wardrobe:thumbs:comfy:all": "node --import tsx scripts/generate-wardrobe-thumbs.mjs --comfy --add all",
     "wardrobe:thumbs:comfy:curated": "node --import tsx scripts/generate-wardrobe-thumbs.mjs --comfy",
     "prompt:cli": "node scripts/qwen-prompt.mjs",
+    "test:models": "node --import tsx scripts/fetch-test-models.mts",
     "test": "node scripts/run-unit-tests.mjs && npm run compose:validate",
     "check:private-names": "node --import tsx scripts/check-private-names.mts",
+    "check:docs-words": "node --import tsx scripts/check-docs-words.mts",
     "test:e2e": "playwright test",
     "docs:serve": "python -m mkdocs serve",
     "docs:build": "python -m mkdocs build",
@@ -63,7 +68,8 @@
     "test:e2e:ops": "playwright test e2e/auth-queue-inpaint.spec.ts e2e/workflow-heal-auth.spec.ts --workers=1",
     "test:e2e:ops:auth": "PROMPT_E2E_AUTH=1 playwright test e2e/auth-queue-inpaint.spec.ts e2e/workflow-heal-auth.spec.ts --workers=1",
     "test:e2e:a11y": "playwright test e2e/accessibility.spec.ts",
-    "test:e2e:signin": "playwright test e2e/sign-in-paths.spec.ts e2e/file-owner-rule.spec.ts e2e/picture-arrival.spec.ts e2e/auth-queue-inpaint.spec.ts e2e/workflow-heal-auth.spec.ts e2e/sw-cache-accounts.spec.ts --workers=1",
+    "test:e2e:contrast": "playwright test e2e/a11y-contrast.spec.ts --workers=1",
+    "test:e2e:signin": "playwright test e2e/sign-in-paths.spec.ts e2e/jobs-status.spec.ts e2e/jobs-status-tray.spec.ts e2e/jobs-status-queue.spec.ts e2e/file-owner-rule.spec.ts e2e/picture-arrival.spec.ts e2e/auth-queue-inpaint.spec.ts e2e/workflow-heal-auth.spec.ts e2e/sw-cache-accounts.spec.ts e2e/collab.spec.ts e2e/storage-page.spec.ts --workers=1",
     "test:e2e:signin:three": "playwright test e2e/clip-parity.spec.ts e2e/cut-room.spec.ts e2e/scene.spec.ts --grep \"Motion brush: a drawn path and a pin go up with the still|Day and Story hand off to Cut|after a Preview run, Animate the previews makes each preview a Draft clip, on the server\" --workers=1",
     "compose:validate": "node scripts/validate-compose.mjs",
     "size": "size-limit --config size-limit.json && node scripts/check-shared-bundle-size.mjs",
@@ -71,7 +77,8 @@
     "desktop:stage": "node desktop/scripts/stage-standalone.mjs",
     "desktop:node": "node desktop/scripts/fetch-node.mjs",
     "desktop:icons": "node desktop/scripts/generate-icons.mjs",
-    "desktop:build": "node desktop/scripts/build.mjs"
+    "desktop:build": "node desktop/scripts/build.mjs",
+    "model:fetch": "node scripts/fetch-picture-check-model.mjs"
   },
   "lint-staged": {
     "*.{ts,tsx}": [

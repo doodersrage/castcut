@@ -78,7 +78,7 @@ test('Scene: the shot beside its takes, one action bar, and a link to Script', a
   // One bar: Another take, Redo, Animate (needs a kept take), Send to Day, Cut.
   const bar = page.getByTestId('scene-action-bar');
   await expect(bar.getByTestId('scene-queue-take')).toBeVisible();
-  await expect(bar.getByTestId('scene-bar-animate')).toBeDisabled();
+  await expect(bar.getByTestId('scene-animate')).toBeDisabled();
   await expect(bar.getByTestId('scene-send-day-slot')).toBeVisible();
   // Scenes show done / to do; scripts and places are on their own page, a link away.
   await expect(page.getByTestId('scene-list-item-sc-1').locator('[data-status]')).toHaveAttribute('data-status', 'todo');
@@ -87,7 +87,7 @@ test('Scene: the shot beside its takes, one action bar, and a link to Script', a
   await page.getByTestId('scene-take').nth(1).hover();
   await page.getByTestId('scene-take-quick-keep-1').click();
   await expect(page.getByTestId('scene-take-kept-badge-1')).toBeVisible();
-  await expect(bar.getByTestId('scene-bar-animate')).toBeEnabled();
+  await expect(bar.getByTestId('scene-animate')).toBeEnabled();
   await expect(page.getByTestId('scene-list-item-sc-1').locator('[data-status]')).toHaveAttribute('data-status', 'done');
 });
 

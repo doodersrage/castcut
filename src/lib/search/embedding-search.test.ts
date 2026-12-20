@@ -85,10 +85,11 @@ describe("embedding-search", async () => {
     it("returns null when the embedding field is missing or empty", async () => {
       const stub = installFetchStub(() => embeddingResponse(null));
       const missing = await embedText("missing-embed-text");
-      const stub2 = installFetchStub(() => embeddingResponse([]));
       stub.restore();
+      const stub2 = installFetchStub(() => embeddingResponse([]));
       const empty = await embedText("empty-embed-text");
       stub2.restore();
+      assert.equal(stub2.calls.length, 1);
       assert.equal(missing, null);
       assert.equal(empty, null);
     });

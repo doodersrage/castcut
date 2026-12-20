@@ -7,6 +7,7 @@
  * Client-safe: the request's shape, its check, and the entry both sides build from it.
  */
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
+import { ownSavePromptId } from '../gallery/own-saves';
 import { isCutRecipe, type CutRecipe } from './cut-recipe';
 
 export type FilmKeepRequest = {
@@ -94,7 +95,7 @@ export function filmKeptGalleryEntry(
   const originalUrl = `/api/gallery/media/${encodeURIComponent(keep.entryId)}?variant=original`;
   return {
     id: keep.entryId,
-    promptId: `film-${keep.entryId}`,
+    promptId: ownSavePromptId('film', keep.entryId),
     prompt: keep.prompt,
     tool: keep.tool,
     derivedKind: 'film',

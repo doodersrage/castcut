@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it, beforeEach, afterEach } from 'node:test';
-import { getCollabRoom, updateCollabRoom } from './collab-store';
+import { getCollabRoom, resetCollabRoomsForTests, updateCollabRoom } from './collab-store';
 import { closeStudioDb } from '../sqlite/studio-db';
-import { loadCollabRoom } from '../sqlite/tables';
+import { loadCollabRoom, saveCollabRoom } from '../sqlite/tables';
 
 describe('collab-store', () => {
   const previousDataDir = process.env.PROMPT_DATA_DIR;
@@ -15,6 +15,7 @@ describe('collab-store', () => {
     closeStudioDb();
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-collab-'));
     process.env.PROMPT_DATA_DIR = tempDir;
+    resetCollabRoomsForTests();
   });
 
   afterEach(() => {
@@ -29,21 +30,31 @@ describe('collab-store', () => {
     }
   });
 
-  it('persists draft updates to SQLite when PROMPT_DATA_DIR is set', async () => {
-    await updateCollabRoom('project-a', current => ({
+  it('keeps rooms in memory and never writes them to studio.sqlite (2026-12-10)', async () => {
+    await updateCollabRoom('user:a', current => ({
       ...current,
       draft: {
-        projectId: 'project-a',
+        projectId: 'default',
         peerId: 'peer-1',
         draft: 'hello world',
         updatedAt: Date.now(),
       },
     }));
 
-    assert.equal(fs.existsSync(path.join(tempDir, 'studio.sqlite')), true);
-    const stored = loadCollabRoom('project-a');
-    assert.equal(stored?.draft?.draft, 'hello world');
-    const room = await getCollabRoom('project-a');
+    const room = await getCollabRoom('user:a');
     assert.equal(room.draft?.draft, 'hello world');
+    // Not written: a draft's text stays off disk, and the old page-keyed rows are never read.
+    assert.equal(loadCollabRoom('user:a'), null);
+    assert.equal((await getCollabRoom('user:b')).draft, undefined);
+  });
+
+  it('never reads an old page-keyed room row (the shared "default" room)', async () => {
+    saveCollabRoom('default', {
+      peers: [],
+      draft: { projectId: 'default', peerId: 'old', draft: 'old shared draft', updatedAt: 1 },
+    });
+    resetCollabRoomsForTests();
+    assert.equal((await getCollabRoom('default')).draft, undefined);
+    assert.equal((await getCollabRoom('user:local')).draft, undefined);
   });
 });

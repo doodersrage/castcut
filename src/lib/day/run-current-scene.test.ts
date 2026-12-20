@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, describe, it, mock } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
 import { serverOwnOrigin } from '../server/own-origin';
 
@@ -22,6 +22,11 @@ type Scene = import('./scenes').SavedScene;
 type Patch = { scene?: Scene; sceneBase?: unknown; run?: import('./scene-run').SceneRun };
 
 const COMFY = 'http://127.0.0.1:8188';
+// The picture check's model (87 MB, from Hugging Face) is answered here: a clean picture.
+before(async () => {
+  const { setNudityClassifierForTests } = await import('../adult/nudity-classifier-server');
+  setNudityClassifierForTests({ scorer: async () => async () => 0 });
+});
 const CAST = 'e2e-scene';
 const cast = [
   {

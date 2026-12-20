@@ -2,6 +2,7 @@ import { scoreGalleryEntryHeuristic } from '@/lib/vision/aesthetic-score';
 import { scoreGalleryEntryVision } from '@/lib/vision/aesthetic-score-vision';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -10,7 +11,7 @@ type AestheticScoreBody = Partial<ComfyGalleryEntry> & {
   imageDataUrl?: string;
 };
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as AestheticScoreBody;
     if (!body.prompt?.trim()) {
@@ -65,3 +66,5 @@ export async function POST(request: Request) {
 export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/aesthetic/score');
 }
+
+export const POST = stopsWithPage(handlePost);

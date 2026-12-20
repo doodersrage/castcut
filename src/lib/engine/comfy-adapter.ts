@@ -46,6 +46,7 @@ export const comfyEngineAdapter: EngineAdapter = {
       workflowSource: result.workflowSource,
       engineId: result.engineId ?? 'comfyui',
       family: result.family,
+      ...(result.queueNotes ? { queueNotes: result.queueNotes } : {}),
       raw: result.raw,
       releaseLiveSocket: result.releaseLiveSocket,
     };

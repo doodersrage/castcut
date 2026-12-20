@@ -1,9 +1,11 @@
 'use client';
 
-import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import { loadComfyGallery, type ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import { galleryDeleteGroupQuestion } from '@/lib/gallery/gallery-loss';
+import { countGalleryCustomGroupEntries } from '@/lib/gallery/custom-groups';
 import type { ParamExperimentAxis } from '@/lib/experiment/param-experiment-queue';
 import { ActionMenu, MenuItem } from '@/components/gallery/GallerySelectionBarMenus';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { confirmLoss } from '@/components/ui/confirm-loss';
 
 type QueueCapabilities = {
   canUpscale: boolean;
@@ -21,6 +23,8 @@ type GallerySelectionBarBulkMenusProps = {
   selectedCount: number;
   selectedEntries: ComfyGalleryEntry[];
   lean?: boolean;
+  /** Film level with "Show experiment tools" off (Gallery item 7); defaults to `lean`. */
+  experimentsHidden?: boolean;
   compareReady: boolean;
   stitchReady: boolean;
   stitchableCount: number;
@@ -76,6 +80,7 @@ export default function GallerySelectionBarBulkMenus(props: GallerySelectionBarB
     selectedCount,
     selectedEntries,
     lean,
+    experimentsHidden = lean,
     compareReady,
     stitchReady,
     stitchableCount,
@@ -111,7 +116,7 @@ export default function GallerySelectionBarBulkMenus(props: GallerySelectionBarB
         ) : null}
         {!lean ? <MenuItem label="CSV" onClick={props.onExportCsv} /> : null}
         {!lean ? <MenuItem label="JSONL" onClick={props.onExportJsonl} /> : null}
-        {!lean ? (
+        {!experimentsHidden ? (
           <>
             <MenuItem
               label="Compare JSON"
@@ -169,7 +174,7 @@ export default function GallerySelectionBarBulkMenus(props: GallerySelectionBarB
             />
           </>
         ) : null}
-        {queueCapabilities.allLightning ? (
+        {experimentsHidden ? null : queueCapabilities.allLightning ? (
           <MenuItem
             label="Bulk variation → Lightning (new seeds + Final quality)"
             onClick={props.onBulkRequeue}
@@ -177,7 +182,7 @@ export default function GallerySelectionBarBulkMenus(props: GallerySelectionBarB
         ) : (
           <MenuItem label="Bulk new variation (randomized seeds)" onClick={props.onBulkRequeue} />
         )}
-        {!lean ? (
+        {!experimentsHidden ? (
           <>
             <MenuItem
               label="Seed experiment → perturb seed"
@@ -307,14 +312,9 @@ export default function GallerySelectionBarBulkMenus(props: GallerySelectionBarB
                 if (!name) {
                   return;
                 }
-                if (
-                  await confirmAction({
-                    title: `Delete the group “${name}”?`,
-                    body: 'The label comes off every gallery item. The stills and clips stay.',
-                    confirmLabel: 'Delete group',
-                    tone: 'danger',
-                  })
-                ) {
+                // The same match the delete uses (case and spaces), so the count is what goes.
+                const itemCount = countGalleryCustomGroupEntries(loadComfyGallery(), name);
+                if (await confirmLoss(galleryDeleteGroupQuestion(name, itemCount))) {
                   props.onDeleteCustomGroup?.(name);
                 }
               }}

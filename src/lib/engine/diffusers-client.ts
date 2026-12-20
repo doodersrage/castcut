@@ -63,6 +63,16 @@ export type DiffusersQueueResult = {
   raw: Record<string, unknown>;
 };
 
+/** Whose job it is (engine-file-owner-server.ts): its outputs are served to them alone. */
+async function recordDiffusersJobOwner(promptId: string): Promise<void> {
+  try {
+    const { recordEngineJobOwner } = await import('./engine-file-owner-server');
+    await recordEngineJobOwner('diffusers', promptId);
+  } catch (error) {
+    console.warn('[file-owner] Diffusers job owner not recorded:', error);
+  }
+}
+
 export async function queueDiffusersTxt2Img(
   body: DiffusersTxt2ImgBody,
   engineUrlHint?: string
@@ -107,6 +117,7 @@ export async function queueDiffusersTxt2Img(
         engineUrl,
       };
     }
+    await recordDiffusersJobOwner(promptId);
     return {
       ok: true,
       status: response.status,
@@ -223,8 +234,16 @@ export { classifyDiffusersWorkflow } from './diffusers-classify';
 
 export async function queueDiffusersWorkflow(
   body: { prompt: Record<string, unknown>; client_id?: string },
-  engineUrlHint?: string
-): Promise<DiffusersQueueResult & { family?: string }> {
+  engineUrlHint?: string,
+  options?: {
+    /**
+     * Runs once Diffusers names the job, before it is recorded as the owner's (Diffusers sets the
+     * job id itself, so this can't come before the send). False: not recorded as the owner's, and
+     * the result says `sourcesNotKept`.
+     */
+    beforeOwner?: (promptId: string) => Promise<boolean>;
+  }
+): Promise<DiffusersQueueResult & { family?: string; sourcesNotKept?: true }> {
   let engineUrl: string;
   try {
     engineUrl = getDiffusersBaseUrl(engineUrlHint);
@@ -269,6 +288,18 @@ export async function queueDiffusersWorkflow(
         engineUrl,
       };
     }
+    if (options?.beforeOwner && !(await options.beforeOwner(promptId))) {
+      return {
+        ok: false,
+        status: 500,
+        error: 'What the job is made from could not be recorded.',
+        promptId,
+        engineUrl: returnedUrl || engineUrl,
+        raw,
+        sourcesNotKept: true,
+      };
+    }
+    await recordDiffusersJobOwner(promptId);
     return {
       ok: true,
       status: response.status,

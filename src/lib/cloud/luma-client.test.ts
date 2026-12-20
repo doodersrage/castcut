@@ -160,6 +160,20 @@ describe('Luma on the Agents API', () => {
 
   it('extend: a Luma clip carried on by its generation id; any other clip is refused', async () => {
     const { queueLumaImage } = await import('./luma-client');
+    // The parent clip's job is on record (as every Luma job queued since owners were recorded is):
+    // one no one could be traced to waits for its picture check first (untraced-egress.test.ts).
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const previousDataDir = process.env.PROMPT_DATA_DIR;
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-luma-extend-'));
+    process.env.PROMPT_DATA_DIR = dataDir;
+    const { closeStudioDb } = await import('../sqlite/studio-db');
+    closeStudioDb();
+    const { recordEngineJobOwner } = await import('../engine/engine-file-owner-server');
+    await recordEngineJobOwner('luma', 'ray-3.2::gen_parent01', '');
+    calls = [];
+    try {
     const ok = await queueLumaImage({
       prompt: 'she keeps walking',
       tool: 'video',
@@ -182,6 +196,12 @@ describe('Luma on the Agents API', () => {
     assert.equal(other.ok, false);
     assert.match(other.error ?? '', /only a clip Luma made.*Continue from last frame/);
     assert.equal(calls.length, 0);
+    } finally {
+      closeStudioDb();
+      if (previousDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
+      else process.env.PROMPT_DATA_DIR = previousDataDir;
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it('a length Luma refuses: its own error is shown', async () => {

@@ -9,8 +9,19 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fetchEngineOutputBuffer } from '../engine/output-fetch';
-import { type GalleryArchiveEntryDescriptor } from './archive-job-client';
-import { readGalleryOriginalFile } from './media-store';
+import { comfyReaderForOwner, isComfyFileRefused } from '../comfyui/file-read-server';
+import { getComfyUiBaseUrl } from '../comfyui/client';
+import { isGalleryImportEntry, keptCopyLeaving } from '../adult/kept-copy-server';
+import {
+  refreshPictureCheckReady,
+  withPictureCheckState,
+} from '../adult/picture-check-ready-server';
+import { heldForPictureCheckOnly, untracedLeftOutMessage } from '../adult/untraced-waiting';
+import { isOwnUploadAddress } from '../adult/tool-output-check';
+import { adultHeldIndexFor } from './adult-held-server';
+import { adultHeldLeftOutMessage } from './adult-check';
+import { archivePictureUrls, type GalleryArchiveEntryDescriptor } from './archive-job-client';
+import { keptGalleryFileIndexes, readGalleryOriginalFile } from './media-store';
 import { createZipFileFromDiskPaths, type ZipDiskEntry } from './zip-stream';
 import { resolvePromptDataDir } from '../prompt/data-paths';
 import {
@@ -45,10 +56,37 @@ export type GalleryArchiveJob = {
   purgeEntryIds?: string[];
   /** The takes in it, checked again against the owner's adult list as it is downloaded. */
   adultRefs?: { entries: { entryId: string; promptId?: string; urls: string[] }[] };
+  /** Takes not (all) in the ZIP, so never purged for it: which, and how many and why. */
+  leftOut?: GalleryArchiveLeftOut;
+  /**
+   * The ZIP is made and `purgeEntryIds` names only takes that are all in it. A job an earlier
+   * version made doesn't have it, so its list can't be trusted for a purge.
+   */
+  purgeChecked?: boolean;
+  /** Its downloads by the page's own id for each, the newest ones: whether each was sent whole. */
+  downloads?: Record<string, GalleryArchiveDownload>;
 };
+
+export type GalleryArchiveDownload = {
+  state: 'sending' | 'done' | 'stopped';
+  /** Bytes sent so far. */
+  sent: number;
+  at: number;
+};
+
+export type GalleryArchiveLeftOut = { ids: string[]; message: string };
+
+/** Takes whose pictures aren't all in the ZIP: they stay. */
+function partlyInZipMessage(count: number): string {
+  if (count <= 0) return '';
+  return count === 1
+    ? '1 take kept in the Gallery: not all of its pictures are in the ZIP.'
+    : `${count} takes kept in the Gallery: not all of their pictures are in the ZIP.`;
+}
 
 const JOB_ID = /^[a-zA-Z0-9_-]{8,64}$/;
 const JOB_TTL_MS = 60 * 60 * 1000;
+const KEPT_DOWNLOADS = 20;
 const runningJobs = new Set<string>();
 
 function jobsRoot(): string {
@@ -123,6 +161,7 @@ export function createGalleryArchiveJob(input: {
   downloadName?: string;
   purgeEntryIds?: string[];
   adultRefs?: GalleryArchiveJob['adultRefs'];
+  leftOut?: GalleryArchiveLeftOut;
 }): GalleryArchiveJob {
   const id = crypto.randomBytes(12).toString('hex');
   const stamp = Date.now();
@@ -146,6 +185,7 @@ export function createGalleryArchiveJob(input: {
       input.downloadName?.trim().replace(/\.zip$/i, '') || `gallery-archive-purge-${stamp}`,
     ...(purgeEntryIds.length > 0 ? { purgeEntryIds } : {}),
     ...(input.adultRefs ? { adultRefs: input.adultRefs } : {}),
+    ...(input.leftOut?.ids.length ? { leftOut: input.leftOut } : {}),
   };
   fs.mkdirSync(stagingDir(id), { recursive: true });
   return writeJob(job);
@@ -157,7 +197,11 @@ function safeEntryFolder(index: number, promptId: string): string {
 }
 
 function sanitizeArchiveFilename(name: string, fallback: string): string {
-  const trimmed = name.trim().replace(/[/\\?%*:|"<>]/g, '_');
+  // The ZIP writer skips a path with ".." in it.
+  const trimmed = name
+    .trim()
+    .replace(/[/\\?%*:|"<>]/g, '_')
+    .replace(/\.{2,}/g, '.');
   return trimmed.slice(0, 120) || fallback;
 }
 
@@ -184,12 +228,77 @@ function buildArchiveSidecar(entry: GalleryArchiveEntryDescriptor): Record<strin
   };
 }
 
+/** One of its pictures as the engine has it, read to leave the app. Throws when it may not. */
+async function readFromEngine(
+  ownerId: string,
+  entry: GalleryArchiveEntryDescriptor,
+  image: GalleryArchiveEntryDescriptor['images'][number]
+): Promise<Buffer | null> {
+  const filename = sanitizeComfyViewFilename(image?.filename);
+  if (!filename) return null;
+  const fetched = await fetchEngineOutputBuffer({
+    engineId: entry.engineId,
+    engineUrl: entry.comfyUrl,
+    promptId: entry.promptId,
+    filename,
+    subfolder: sanitizeComfyViewSubfolder(image.subfolder ?? ''),
+    type: normalizeComfyViewType(image.type ?? 'output'),
+    // Read as the archive's owner: a file they may not have (someone else's, or held for its
+    // owner) is left out, as a missing one is (file-read-server.ts).
+    reader: comfyReaderForOwner(ownerId),
+    // Leaving the app: one no one could be traced to waits for its picture check.
+    leaving: true,
+  });
+  return fetched?.buffer ?? null;
+}
+
 async function stageEntryImages(input: {
   jobId: string;
   ownerId: string;
   entry: GalleryArchiveEntryDescriptor;
   entryIndex: number;
-}): Promise<{ diskEntries: ZipDiskEntry[]; imageCount: number }> {
+}): Promise<
+  | {
+      diskEntries: ZipDiskEntry[];
+      imageCount: number;
+      /** Not every picture it has is among them: it must not be purged for this ZIP. */
+      partly: boolean;
+    }
+  | 'waiting'
+  | 'adult'
+> {
+  const userId = input.ownerId === '_global' ? null : input.ownerId;
+  // Listed before they are asked about, so none kept since is packed without having been.
+  const kept = keptGalleryFileIndexes({ userId, entryId: input.entry.id }).originals;
+  // The whole take is left out when one of its pictures may not leave, asked before any is read
+  // (kept-copy-server.ts).
+  const heldIndex = adultHeldIndexFor(input.ownerId);
+  const verdict = await keptCopyLeaving({
+    owner: input.ownerId,
+    entryId: input.entry.id,
+    index: heldIndex,
+    comfyUrl: getComfyUiBaseUrl(),
+    sent: input.entry,
+  });
+  if (verdict !== 'go') return verdict;
+  // Its files by name, as the start of the ZIP asked.
+  const images = input.entry.images ?? [];
+  const heldFiles = archivePictureUrls(images).flatMap((url, index) =>
+    heldIndex.held({ url }) ? [{ url, image: images[index]! }] : []
+  );
+  if (heldFiles.some(ref => !heldForPictureCheckOnly(heldIndex, ref))) return 'adult';
+  if (heldFiles.length > 0) {
+    // Waiting for its check: read once more for that alone, since a check that couldn't run is
+    // only tried again when its file is asked for.
+    for (const { image } of heldFiles) {
+      try {
+        await readFromEngine(input.ownerId, input.entry, image);
+      } catch (error) {
+        if (isComfyFileRefused(error) && error.reason === 'adult') return 'adult';
+      }
+    }
+    return 'waiting';
+  }
   const folder = safeEntryFolder(input.entryIndex, input.entry.promptId);
   const entryDir = path.join(stagingDir(input.jobId), folder);
   fs.mkdirSync(entryDir, { recursive: true });
@@ -201,10 +310,17 @@ async function stageEntryImages(input: {
     { archivePath: `${folder}/sidecar.json`, diskPath: sidecarPath },
   ];
   let imageCount = 0;
+  const listed = input.entry.images?.length ?? 0;
+  // A picture kept past the ones it lists, or kept since it was asked about, isn't packed below,
+  // and a purge would remove it too.
+  const unlisted = keptGalleryFileIndexes({ userId, entryId: input.entry.id }).originals.some(
+    index => index >= listed || !kept.includes(index)
+  );
 
-  if (input.entry.status !== 'completed' || !input.entry.images?.length) {
-    return { diskEntries, imageCount };
+  if (input.entry.status !== 'completed' || listed === 0) {
+    return { diskEntries, imageCount, partly: unlisted || listed > 0 };
   }
+  const usedNames = new Set(['sidecar.json']);
 
   for (let imageIndex = 0; imageIndex < input.entry.images.length; imageIndex += 1) {
     const image = input.entry.images[imageIndex];
@@ -213,13 +329,13 @@ async function stageEntryImages(input: {
     }
     let buffer: Buffer | null = null;
 
-    const durable =
-      input.entry.durableOriginalPaths?.[imageIndex] ??
-      (imageIndex === 0 ? input.entry.durableOriginalPath : undefined);
-    if (durable) {
+    // The server's own copy first, whether or not the page listed it: the engine may have given the
+    // name to another picture since. One that is there but can't be read isn't replaced by that.
+    const isKept = kept.includes(imageIndex);
+    if (isKept) {
       try {
         const file = readGalleryOriginalFile({
-          userId: input.ownerId === '_global' ? null : input.ownerId,
+          userId,
           entryId: input.entry.id,
           index: imageIndex,
         });
@@ -227,26 +343,18 @@ async function stageEntryImages(input: {
           buffer = file.buffer;
         }
       } catch {
-        // fall through to engine fetch
+        // Not in the ZIP, so the take stays.
       }
     }
 
-    if (!buffer) {
-      const filename = sanitizeComfyViewFilename(image.filename);
-      if (!filename) {
-        continue;
-      }
+    if (!buffer && !isKept) {
       try {
-        const fetched = await fetchEngineOutputBuffer({
-          engineId: input.entry.engineId,
-          engineUrl: input.entry.comfyUrl,
-          promptId: input.entry.promptId,
-          filename,
-          subfolder: sanitizeComfyViewSubfolder(image.subfolder ?? ''),
-          type: normalizeComfyViewType(image.type ?? 'output'),
-        });
-        buffer = fetched?.buffer ?? null;
-      } catch {
+        buffer = await readFromEngine(input.ownerId, input.entry, image);
+      } catch (error) {
+        if (isComfyFileRefused(error) && error.reason !== 'owner') {
+          fs.rmSync(entryDir, { recursive: true, force: true });
+          return error.reason;
+        }
         buffer = null;
       }
     }
@@ -255,17 +363,20 @@ async function stageEntryImages(input: {
       continue;
     }
 
-    const outName = sanitizeArchiveFilename(
+    let outName = sanitizeArchiveFilename(
       image.filename || `output-${imageIndex + 1}`,
       `output-${imageIndex + 1}`
     );
+    // Two of one name (from different folders): both go, neither over the other.
+    while (usedNames.has(outName.toLowerCase())) outName = `${imageIndex + 1}-${outName}`;
+    usedNames.add(outName.toLowerCase());
     const diskPath = path.join(entryDir, outName);
     fs.writeFileSync(diskPath, buffer);
     diskEntries.push({ archivePath: `${folder}/${outName}`, diskPath });
     imageCount += 1;
   }
 
-  return { diskEntries, imageCount };
+  return { diskEntries, imageCount, partly: unlisted || imageCount < listed };
 }
 
 export async function runGalleryArchiveJob(
@@ -295,6 +406,16 @@ export async function runGalleryArchiveJob(
     const allDiskEntries: ZipDiskEntry[] = [];
     let imageCount = 0;
     let expectsImages = false;
+    const left = {
+      waiting: new Set<string>(),
+      /** Of `waiting`, takes that are the account's own uploads (said apart). */
+      uploaded: 0,
+      /** Of `waiting`, takes that are the account's own Gallery imports (said apart). */
+      imported: 0,
+      adult: new Set<string>(),
+      /** In the ZIP, but not with every picture. */
+      partly: new Set<string>(),
+    };
 
     for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index]!;
@@ -307,8 +428,21 @@ export async function runGalleryArchiveJob(
         entry,
         entryIndex: index,
       });
-      allDiskEntries.push(...staged.diskEntries);
-      imageCount += staged.imageCount;
+      if (typeof staged === 'string') {
+        left[staged].add(entry.id);
+        if (
+          staged === 'waiting' &&
+          archivePictureUrls(entry.images ?? []).some(url => isOwnUploadAddress(url))
+        ) {
+          left.uploaded += 1;
+        } else if (staged === 'waiting' && isGalleryImportEntry(job.ownerId, entry.id)) {
+          left.imported += 1;
+        }
+      } else {
+        allDiskEntries.push(...staged.diskEntries);
+        imageCount += staged.imageCount;
+        if (staged.partly) left.partly.add(entry.id);
+      }
       const processed = index + 1;
       // Fetching is 0–85% of the job.
       const progress = clampProgress(0.01 + (processed / Math.max(1, total)) * 0.84);
@@ -322,18 +456,53 @@ export async function runGalleryArchiveJob(
       });
     }
 
+    // Said, and not purged. One that isn't in it at all isn't asked about again at the download.
+    const leftIds = [...left.waiting, ...left.adult];
+    if (left.waiting.size > 0) await refreshPictureCheckReady();
+    const leftMessage = [
+      job.leftOut?.message,
+      left.adult.size > 0 ? adultHeldLeftOutMessage(left.adult.size) : '',
+      withPictureCheckState(
+        untracedLeftOutMessage(left.waiting.size, 'take', left.uploaded, left.imported)
+      ),
+      partlyInZipMessage(left.partly.size),
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const stay = new Set([...leftIds, ...left.partly]);
+    if (stay.size > 0) {
+      const gone = new Set(leftIds);
+      patchJob(jobId, {
+        leftOut: { ids: [...(job.leftOut?.ids ?? []), ...stay], message: leftMessage },
+        purgeEntryIds: (job.purgeEntryIds ?? []).filter(id => !stay.has(id)),
+        ...(job.adultRefs
+          ? { adultRefs: { entries: job.adultRefs.entries.filter(e => !gone.has(e.entryId)) } }
+          : {}),
+      });
+    }
+
+    if (allDiskEntries.length === 0 && leftIds.length > 0) {
+      const message = `${leftMessage} Nothing was archived or deleted.`;
+      patchJob(jobId, { status: 'error', phase: 'error', progress: 0, error: message, message });
+      return;
+    }
+
     if (allDiskEntries.length === 0 || (expectsImages && imageCount === 0)) {
+      const message = [
+        expectsImages
+          ? 'Archive failed (no images fetched) — nothing was deleted.'
+          : 'Archive failed — nothing was deleted.',
+        leftMessage,
+      ]
+        .filter(Boolean)
+        .join(' ');
       patchJob(jobId, {
         status: 'error',
         phase: 'error',
         progress: 0,
         imageCount,
-        error: expectsImages
-          ? 'Archive failed (no images fetched) — nothing was deleted.'
-          : 'Archive failed — nothing was deleted.',
-        message: expectsImages
-          ? 'Archive failed (no images fetched) — nothing was deleted.'
-          : 'Archive failed — nothing was deleted.',
+        error: message,
+        message,
       });
       return;
     }
@@ -350,7 +519,7 @@ export async function runGalleryArchiveJob(
 
     const zipPath = archiveZipPath(jobId);
     let lastZipPatch = 0;
-    await createZipFileFromDiskPaths(zipPath, allDiskEntries, {
+    const { fileCount } = await createZipFileFromDiskPaths(zipPath, allDiskEntries, {
       onProgress: ({ processed, total, bytesWritten }) => {
         const now = Date.now();
         // Throttle disk job.json writes (~2/s) while still yielding the event loop often.
@@ -372,6 +541,10 @@ export async function runGalleryArchiveJob(
       },
     });
 
+    if (fileCount !== zipTotal) {
+      throw new Error('Archive failed (some files could not be added) — nothing was deleted.');
+    }
+
     // Free staging files after ZIP is on disk.
     try {
       fs.rmSync(stagingDir(jobId), { recursive: true, force: true });
@@ -385,7 +558,8 @@ export async function runGalleryArchiveJob(
       progress: 1,
       processed: total,
       imageCount,
-      message: `Ready — ${total} entries (${imageCount} image${imageCount === 1 ? '' : 's'}).`,
+      message: `Ready — ${total - leftIds.length} entries (${imageCount} image${imageCount === 1 ? '' : 's'}).`,
+      purgeChecked: true,
     });
   } catch (error) {
     patchJob(jobId, {
@@ -409,7 +583,27 @@ export function getGalleryArchiveZipPath(jobId: string): string | null {
   return fs.existsSync(zipPath) ? zipPath : null;
 }
 
+/** How far one download of the ZIP has got. The job's own status stays as it is. */
+export function noteGalleryArchiveDownload(
+  jobId: string,
+  downloadId: string,
+  download: Pick<GalleryArchiveDownload, 'state' | 'sent'>
+): void {
+  const job = readGalleryArchiveJob(jobId);
+  if (!job) return;
+  const newest = Object.entries({
+    ...job.downloads,
+    [downloadId]: { ...download, at: Date.now() },
+  })
+    .sort(([, a], [, b]) => b.at - a.at)
+    .slice(0, KEPT_DOWNLOADS);
+  patchJob(jobId, { downloads: Object.fromEntries(newest) });
+}
+
+/** The whole ZIP was sent (never called for one that stopped partway). */
 export function markGalleryArchiveDownloaded(jobId: string): void {
+  const status = readGalleryArchiveJob(jobId)?.status;
+  if (status !== 'ready' && status !== 'downloaded') return;
   patchJob(jobId, {
     status: 'downloaded',
     phase: 'downloaded',

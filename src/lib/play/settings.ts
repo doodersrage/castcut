@@ -5,6 +5,7 @@
  */
 
 import type { CutToolCache } from '../film/cut-room';
+import type { FilmGuideToolCache } from './guide-me';
 import { registerToolSchema, type StoredMigration } from '../settings/tool-schema';
 
 export type RoleplayToolCache = {
@@ -26,6 +27,11 @@ export type RoleplayToolCache = {
   referenceCharacterId?: string;
   bio?: import('../story/roleplay').RoleplayBio;
   story?: import('../story/roleplay').RoleplayStoryBeat[];
+  /**
+   * The story's facts section (Story item 5): who is whose, where things are, the open question.
+   * Written when a scene is picked; used only while the story still ends at that scene.
+   */
+  storyFacts?: import('../story/roleplay').RoleplayStoryFacts;
   /** Unpicked beat cards remembered across rolls for continuity. */
   rejectedScenes?: import('../story/roleplay').RoleplayScene[];
   autoQueue?: boolean;
@@ -384,5 +390,7 @@ declare module '../settings/cache' {
     scene?: SceneToolCache;
     moodboard?: MoodboardToolCache;
     cut?: CutToolCache;
+    /** "Guide me through the steps" (guide-me.ts). */
+    filmGuide?: FilmGuideToolCache;
   }
 }
