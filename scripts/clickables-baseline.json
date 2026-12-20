@@ -5,6 +5,7 @@
     "src/components/mobile/MobileStudioShell.tsx"
   ],
   "strict": [
+    "src/components/ClipExtendSheet.tsx",
     "src/components/NarrationField.tsx",
     "src/components/SpokenLineField.tsx",
     "src/components/day-planner/AutopilotPanel.tsx",
@@ -88,10 +89,6 @@
     },
     "src/components/CharacterPresetControls.tsx": {
       "retired": 1
-    },
-    "src/components/ClipExtendSheet.tsx": {
-      "raw": 2,
-      "design-class": 2
     },
     "src/components/CollabPresenceBar.tsx": {
       "raw": 1,
