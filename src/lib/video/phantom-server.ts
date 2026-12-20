@@ -5,7 +5,7 @@
  */
 import { renderSeed } from '../comfyui/test-seed';
 import { randomInt } from 'node:crypto';
-import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import { sha256Hex, uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { noteComfyJobOutputs, noteQueuedComfyJob } from '../comfyui/file-owner-server';
 import {
   comfyBaseUrl,
@@ -25,6 +25,21 @@ import {
   type PhantomShape,
 } from './phantom';
 import { COMFY_RUN_READ_MS } from '../comfyui/read-limits';
+import { linkToolOutput } from '../adult/tool-output-server';
+import { keptMediaOf } from '../adult/kept-media-address';
+import { linkAdultJobOutputs, recordAdultJobSources } from '../sqlite/adult-held';
+
+/** A Cast picture Phantom may not read now (the identity lock waiting for its check, or held). */
+export class PhantomReferenceRefused extends Error {
+  constructor(readonly why: 'waiting' | 'adult') {
+    super(
+      why === 'waiting'
+        ? "The Cast's face picture is still waiting for the picture check — try again once it has passed."
+        : "The Cast's face picture hasn't passed the adult check, so it can't be used for a shot."
+    );
+    this.name = 'PhantomReferenceRefused';
+  }
+}
 
 async function modelNames(baseUrl: string, folder: string): Promise<string[]> {
   const response = await fetch(`${baseUrl}/models/${folder}`, {
@@ -73,26 +88,46 @@ export async function queuePhantomShot(input: {
     );
   }
   const { fetchFilmShotBytes } = await import('./shot-fetch');
+  const references = input.references.slice(0, PHANTOM_MAX_REFERENCES);
+  // The identity lock is read for its owner even while it waits for its check: a shot is new
+  // footage of her, so a lock that waits (or is held) is refused here, never made into one.
+  if (references.some(url => keptMediaOf(url)?.identity)) {
+    const [{ identityLockLeaving }, { adultHeldIndexFor }] = await Promise.all([
+      import('../adult/kept-copy-server'),
+      import('../gallery/adult-held-server'),
+    ]);
+    const owner = input.userId ?? null;
+    const lock = identityLockLeaving(owner, adultHeldIndexFor(owner));
+    if (lock === 'waiting' || lock === 'adult') throw new PhantomReferenceRefused(lock);
+  }
   const uploaded: string[] = [];
-  for (const url of input.references.slice(0, PHANTOM_MAX_REFERENCES)) {
+  const sources: { url: string; bytes: Uint8Array }[] = [];
+  const staged: { filename: string; subfolder: string; type: string }[] = [];
+  for (const url of references) {
     try {
       const fetched = await fetchFilmShotBytes({
         url,
         requestOrigin: input.requestOrigin,
         userId: input.userId,
       });
+      const bytes = new Uint8Array(fetched.buffer);
       const file = await uploadComfyInputContent({
         baseUrl,
-        bytes: new Uint8Array(fetched.buffer),
+        bytes,
         filename: 'castcut-phantom-ref.png',
         mimeType: fetched.contentType || 'image/png',
       });
       uploaded.push(file.name);
+      sources.push({ url, bytes });
+      staged.push({ filename: file.name, subfolder: file.subfolder, type: file.type });
     } catch {
       // A picture that can't be read is left out; the others still carry her.
     }
   }
   if (!uploaded.length) throw new Error('None of the Cast’s pictures could be read.');
+  // What the shot is made from: its staged copies follow the pictures now, the shot once it lands.
+  const owner = input.userId ?? null;
+  linkToolOutput(owner, sources, staged);
   const graph = buildPhantomGraph({
     prompt: phantomPrompt(input.words, input.cast),
     references: uploaded,
@@ -115,6 +150,11 @@ export async function queuePhantomShot(input: {
     throw new Error(`ComfyUI did not take the shot: ${body.error?.message ?? response.status}`);
   }
   await noteQueuedComfyJob(body.prompt_id, baseUrl);
+  recordAdultJobSources(
+    body.prompt_id,
+    owner,
+    sources.map(each => ({ url: each.url, sha256: sha256Hex(each.bytes) }))
+  );
   return body.prompt_id;
 }
 
@@ -138,6 +178,8 @@ export async function phantomShotStatus(
       ?.images?.[0];
     if (file?.filename) {
       noteComfyJobOutputs(promptId, [file]);
+      // Linked to the Cast pictures it was made from before its address is handed out.
+      linkAdultJobOutputs(promptId, [file]);
       return {
         status: 'ready',
         url: `/api/comfyui/view?${new URLSearchParams({

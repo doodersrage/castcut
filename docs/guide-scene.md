@@ -4,7 +4,7 @@ One shot, exactly as you want it. Open **Shot** (`/scene`, on the phone `/m/scen
 Film bar (between Story and Cut, on desk and phone), Play (**One shot**) or the Cast page
 (**Shot**). It is optional — not a step of the film.
 
-A shot is a [Short](guide-day.md) slot on its own: the same slot controls and the same still
+A shot is a [Short](guide-day.md) moment on its own: the same moment controls and the same still
 engine, without Short's planning (no moments across the day, no Suggest moments, no auto beats). Every
 fix to Short's stills — the pose check and its redos, the close-shot crop, duo placement, the
 keeper stand-in plate, the Camera row — applies to a shot too.
@@ -17,7 +17,7 @@ on the right, kept in view while the form scrolls.
 | Part             | What's in it                                                                                                                                                                                                                                                   |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Shots**        | The Cast's saved shots, each with a dot: green when a take is kept, amber when it still needs one; **New shot** starts one                                                                                                                                     |
-| **The shot**     | Name · Time of day · Mood, People, Weather, Quality, Advanced (the clip engine is in there) · the slot editor (Setting, **Location**, Beat, **Story state**, line, narration, pose with the 3D editor and Camera row, look, engine, clothing, setting presets) |
+| **The shot**     | Name · Time of day · Mood, People, Weather, Quality, Advanced (the clip engine is in there) · the moment editor (Setting, **Location**, Beat, **Story state**, line, narration, pose with the 3D editor and Camera row, look, engine, clothing, setting presets) |
 | **Takes**        | The take on the card (with its ⋯ tools) · every take as a card — **★ Kept** on the one Cut uses; hover a take for **Keep** and **Reject**; **Compare takes** for two side by side                                                                              |
 | **Make it move** | From the kept take: **Animate**, **Copy moves…**, **Direct a move…** (the Director), **Continue shot** · **Cut →**                                                                                                                                             |
 | **Action bar**   | Kept at the bottom of the screen: **Another take** · **Redo · same seed** · **Animate** · **Send to a Short moment** · **Cut →**                                                                                                                                     |
@@ -43,7 +43,7 @@ for one thumb:
 | **Name · Time**          | The shot's name (and **Delete**, with a confirm), the time of day as four buttons                                                                                                                                                        |
 | **The card**             | The take on the card (live preview while it renders, its ⋯ tools)                                                                                                                                                                        |
 | **Takes**                | One swipeable strip: tap a take to put it on the card (_On card_), **☆ Keep** / **×** under each                                                                                                                                         |
-| **Shot · Mood · Engine** | A short summary; each row opens a bottom sheet — the slot editor (setting, beat, pose with the 3D editor and Camera row, look, engine, clothing), Mood & people (mood, Playful, People, partner, weather, quality, Advanced), the engine |
+| **Shot · Mood · Engine** | A short summary; each row opens a bottom sheet — the moment editor (setting, beat, pose with the 3D editor and Camera row, look, engine, clothing), Mood & people (mood, Playful, People, partner, weather, quality, Advanced), the engine |
 | **Make it move**         | The kept take and its clip; **Animate**, **Copy moves**, **Direct**; **Send to Short…** (a sheet listing the moments of the Cast's short) and **Cut →**                                                                                               |
 | **Action bar**           | **Edit shot** and **Queue a take** / **Another take**, pinned above the bottom bar while the page scrolls                                                                                                                                |
 
@@ -121,7 +121,7 @@ for review, never a reason to render it again.
 
 ## Make it move
 
-From the kept take: **Animate** (a clip from it; the slot's line makes it a talking clip), **Copy
+From the kept take: **Animate** (a clip from it; the moment's line makes it a talking clip), **Copy
 moves…** (film yourself or pick a video) and **Direct a move…** (pose beats on the 3D body).
 **Animate clips on** picks Animate's engine — LTX-2.5, WAN or MiniMax-H3 — with Short's switches
 for faster clothed one-person clips (and two-person adult clips, when the mood is Intimate and
@@ -151,7 +151,7 @@ Scripts — importing or writing one, casting its parts, planning its shots — 
 render them have their own page and guide: [Script](guide-script.md). A shot of a script opens
 here, with **Script →** back to it; a shot in a run shows its place in the run (see
 [Runs](guide-script.md#runs)). The script writer knows each person from their Cast's
-**Who they are** (Cast → Bible → Who they are); see [Story bible](guide-script.md).
+**Who they are** (Cast → Character bible → Who they are); see [Story bible](guide-script.md).
 
 ## Mood
 

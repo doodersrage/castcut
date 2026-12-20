@@ -16,6 +16,18 @@ import { resolvePromptDataDir } from '../prompt/data-paths';
 import { type ComfyFileRef } from './media-backup-refs';
 import { noteComfyUpload } from '../comfyui/file-owner-server';
 import type { AdultHeldIndex } from '../gallery/adult-check';
+import { mayBeUntracedAddress } from '../adult/untraced-egress-server';
+import { isOwnUploadAddress } from '../adult/tool-output-check';
+import { heldForPictureCheckOnly, untracedLeftOutThenMessage } from '../adult/untraced-waiting';
+import { keptGalleryFileIndexes } from '../gallery/media-store';
+import { galleryEntryIdsFor } from '../sqlite/gallery';
+import { forgetComfyInputSha } from '../sqlite/comfy-file-owners';
+import {
+  identityLockLeaving,
+  isGalleryImportEntry,
+  keptCopyLeaving,
+  type LeavingVerdict,
+} from '../adult/kept-copy-server';
 import { lastModifiedMs } from '../gallery/adult-seal-server';
 import {
   comfyFileWriteAccess,
@@ -91,8 +103,12 @@ export type MediaBackupCounts = {
   identityFiles: number;
   comfyFiles: number;
   comfyMissing: number;
-  /** Files left out: takes the adult check hasn't passed (adult-check.ts). */
+  /** Pictures left out: takes the adult check hasn't passed (adult-check.ts). */
   adultHeldLeftOut?: number;
+  /** Pictures left out until their picture check passes (no one could be traced to them). */
+  untracedWaitingLeftOut?: number;
+  /** Pictures in it that no Gallery entry is left of. */
+  withoutGalleryEntry?: number;
   /** The adult check record could not be read: every picture was left out. */
   adultRegisterUnreadable?: true;
 };
@@ -100,6 +116,142 @@ export type MediaBackupCounts = {
 /** A ComfyUI file as the held list's address test reads it. */
 export function comfyRefViewUrl(ref: ComfyFileRef): string {
   return `/view?${new URLSearchParams({ filename: ref.filename, subfolder: ref.subfolder, type: ref.type }).toString()}`;
+}
+
+/** A ComfyUI file read for a backup, as the backup's owner may have it (it leaves the app). */
+async function readBackupComfyFile(
+  reader: ComfyReader,
+  ref: ComfyFileRef,
+  base: string,
+  fetchImpl: FetchLike
+): Promise<{ bytes: Uint8Array | null; verdict: LeavingVerdict }> {
+  const params = new URLSearchParams({
+    filename: ref.filename,
+    subfolder: ref.subfolder,
+    type: ref.type,
+  });
+  try {
+    const read = await readComfyFileFor(
+      reader,
+      ref,
+      // Leaving the app: a file no one could be traced to waits for its picture check.
+      { comfyUrl: base, fetchImpl: fetchImpl as typeof fetch, leaving: true },
+      async () => {
+        let fetched: Uint8Array | null = null;
+        let modifiedMs: number | null = null;
+        let contentType: string | null = null;
+        try {
+          const response = await fetchImpl(`${base}/view?${params.toString()}`, {
+            signal: AbortSignal.timeout(60_000),
+          });
+          if (response.ok) {
+            fetched = new Uint8Array(await response.arrayBuffer());
+            modifiedMs = lastModifiedMs(response.headers.get('last-modified'));
+            contentType = response.headers.get('content-type');
+          }
+        } catch {
+          fetched = null;
+        }
+        // ComfyUI lost it (another install, a cleaned folder): the app's own copy.
+        if (!fetched) fetched = readComfyInputCopy(ref);
+        return fetched ? { bytes: fetched, modifiedMs, contentType } : null;
+      }
+    );
+    return { bytes: read?.bytes ?? null, verdict: 'go' };
+  } catch (error) {
+    if (isComfyFileRefused(error) && (error.reason === 'adult' || error.reason === 'waiting')) {
+      return { bytes: null, verdict: error.reason };
+    }
+    // Not this reader's (or unreadable): left out as a file the install doesn't have.
+    return { bytes: null, verdict: 'go' };
+  }
+}
+
+/** The Gallery entries with a kept copy on this server (their folders). */
+function keptEntryIds(owner: string): string[] {
+  try {
+    return fs
+      .readdirSync(path.join(/* turbopackIgnore: true */ dataRoot(), 'gallery-media', owner), {
+        withFileTypes: true,
+      })
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Counts the kept pictures of folders no Gallery entry is left of (a Cast plate, what a deleted
+ * take left): they stay in a backup, which says how many.
+ */
+function withoutEntryCounter(owner: string): (entryId: string) => number {
+  const rows = galleryEntryIdsFor(owner === '_global' ? '' : owner);
+  return entryId => {
+    if (rows.has(entryId)) return 0;
+    const files = keptGalleryFileIndexes({ userId: owner, entryId });
+    return new Set([...files.originals, ...files.thumbs]).size;
+  };
+}
+
+/**
+ * What a backup about to start will leave out, and why — said when it starts (the archive decides
+ * again as it is written). Starts the picture checks it is waiting for.
+ */
+export async function mediaBackupLeavesOut(input: {
+  owner: string;
+  comfyUrl: string;
+  comfyFiles: ComfyFileRef[];
+  galleryEntryIds?: string[];
+  heldIndex: AdultHeldIndex;
+  reader: ComfyReader;
+  fetchImpl?: FetchLike;
+}): Promise<{
+  held: number;
+  waiting: number;
+  /** Of `waiting`, the account's own uploads (said apart: tool-output-check.ts). */
+  uploaded: number;
+  /** Of `waiting`, the account's own Gallery imports (said apart). */
+  imported: number;
+  comfyFiles: number;
+  withoutEntry: number;
+}> {
+  const { heldIndex, owner, comfyUrl } = input;
+  const left = { held: 0, waiting: 0, uploaded: 0, imported: 0, comfyFiles: 0, withoutEntry: 0 };
+  const withoutEntry = withoutEntryCounter(owner);
+  const count = (verdict: LeavingVerdict | null) => {
+    if (verdict === 'adult') left.held += 1;
+    if (verdict === 'waiting') left.waiting += 1;
+  };
+  const asked = input.galleryEntryIds ? new Set(input.galleryEntryIds) : null;
+  let judged = 0;
+  for (const entryId of new Set([...(asked ?? []), ...keptEntryIds(owner)])) {
+    if (asked && !asked.has(entryId)) continue;
+    // Thousands of folders, and judging one hardly ever waits: the server's other requests get
+    // their turn.
+    if ((judged += 1) % 20 === 0) await new Promise(resolve => setImmediate(resolve));
+    const verdict = await keptCopyLeaving({ owner, entryId, index: heldIndex, comfyUrl });
+    count(verdict);
+    if (verdict === 'waiting' && isGalleryImportEntry(owner, entryId)) left.imported += 1;
+    if (verdict === 'go') left.withoutEntry += withoutEntry(entryId);
+  }
+  if (!asked) count(identityLockLeaving(owner, heldIndex));
+  const others = left.held + left.waiting;
+  const base = comfyUrl.replace(/\/+$/, '');
+  for (const ref of input.comfyFiles) {
+    const address = { url: comfyRefViewUrl(ref) };
+    const held = heldIndex.held(address);
+    if (held && !heldForPictureCheckOnly(heldIndex, address)) count('adult');
+    else if (held || mayBeUntracedAddress(address.url)) {
+      const read = await readBackupComfyFile(input.reader, ref, base, input.fetchImpl ?? fetch);
+      const verdict = held && read.verdict === 'go' ? 'waiting' : read.verdict;
+      count(verdict);
+      if (verdict === 'waiting' && isOwnUploadAddress(address.url)) left.uploaded += 1;
+    }
+  }
+  /** Of those, the ComfyUI files. */
+  left.comfyFiles = left.held + left.waiting - others;
+  return left;
 }
 
 /** The whole Pictures backup as one tar stream. */
@@ -136,6 +288,16 @@ export async function* mediaBackupTar(input: {
     yield tarPadding(bytes.length);
   }
   const fetchImpl = input.fetchImpl ?? fetch;
+  const base = input.comfyUrl.replace(/\/+$/, '');
+  const leaveOut = (verdict: LeavingVerdict | null) => {
+    if (verdict === 'adult') heldLeftOut += 1;
+    if (verdict === 'waiting') waitingLeftOut += 1;
+  };
+  const withoutEntry = withoutEntryCounter(input.owner);
+  let withoutEntryKept = 0;
+  let judged: { id: string | null; verdict: LeavingVerdict } = { id: null, verdict: 'go' };
+  const lockVerdict = bundle ? null : identityLockLeaving(input.owner, heldIndex);
+  leaveOut(lockVerdict);
   const counts: MediaBackupCounts = {
     galleryFiles: 0,
     identityFiles: 0,
@@ -155,11 +317,24 @@ export async function* mediaBackupTar(input: {
       if (section.prefix === 'gallery-media') {
         const entryId = rel.split('/')[0] ?? '';
         if (onlyEntries && !onlyEntries.has(entryId)) continue;
-        // A kept copy of a take the adult check hasn't passed never leaves (adult-check.ts).
-        if (heldIndex.held({ entryId })) {
-          heldLeftOut += 1;
-          continue;
+        // A kept copy of a take the adult check hasn't passed never leaves (adult-check.ts), nor
+        // one waiting for its picture check (kept-copy-server.ts). Counted by take.
+        if (entryId !== judged.id) {
+          judged = {
+            id: entryId,
+            verdict: await keptCopyLeaving({
+              owner: input.owner,
+              entryId,
+              index: heldIndex,
+              comfyUrl: base,
+            }),
+          };
+          leaveOut(judged.verdict);
+          if (judged.verdict === 'go') withoutEntryKept += withoutEntry(entryId);
         }
+        if (judged.verdict !== 'go') continue;
+      } else if (lockVerdict !== 'go') {
+        continue;
       }
       const filePath = path.join(root, rel);
       let stat: fs.Stats;
@@ -175,58 +350,19 @@ export async function* mediaBackupTar(input: {
     }
   }
 
-  const base = input.comfyUrl.replace(/\/+$/, '');
   const missing: string[] = [];
   for (const ref of input.comfyFiles) {
-    if (heldIndex.held({ url: comfyRefViewUrl(ref) })) {
+    const address = { url: comfyRefViewUrl(ref) };
+    const held = heldIndex.held(address);
+    if (held && !heldForPictureCheckOnly(heldIndex, address)) {
       heldLeftOut += 1;
       continue;
     }
-    const params = new URLSearchParams({
-      filename: ref.filename,
-      subfolder: ref.subfolder,
-      type: ref.type,
-    });
-    let bytes: Uint8Array | null = null;
-    try {
-      const read = await readComfyFileFor(
-        input.reader,
-        ref,
-        // Leaving the app: a file no one could be traced to waits for its picture check.
-        { comfyUrl: base, fetchImpl: fetchImpl as typeof fetch, leaving: true },
-        async () => {
-          let fetched: Uint8Array | null = null;
-          let modifiedMs: number | null = null;
-          let contentType: string | null = null;
-          try {
-            const response = await fetchImpl(`${base}/view?${params.toString()}`, {
-              signal: AbortSignal.timeout(60_000),
-            });
-            if (response.ok) {
-              fetched = new Uint8Array(await response.arrayBuffer());
-              modifiedMs = lastModifiedMs(response.headers.get('last-modified'));
-              contentType = response.headers.get('content-type');
-            }
-          } catch {
-            fetched = null;
-          }
-          // ComfyUI lost it (another install, a cleaned folder): the app's own copy.
-          if (!fetched) fetched = readComfyInputCopy(ref);
-          return fetched ? { bytes: fetched, modifiedMs, contentType } : null;
-        }
-      );
-      bytes = read?.bytes ?? null;
-    } catch (error) {
-      if (isComfyFileRefused(error) && error.reason === 'adult') {
-        heldLeftOut += 1;
-        continue;
-      }
-      if (isComfyFileRefused(error) && error.reason === 'waiting') {
-        waitingLeftOut += 1;
-        continue;
-      }
-      // Not this reader's (or unreadable): left out as a file the install doesn't have.
-      bytes = null;
+    const { bytes, verdict } = await readBackupComfyFile(input.reader, ref, base, fetchImpl);
+    // Held for its picture check: read above so the check is asked for again, left out this time.
+    if (held || verdict !== 'go') {
+      leaveOut(verdict === 'adult' ? 'adult' : 'waiting');
+      continue;
     }
     if (!bytes) {
       counts.comfyMissing += 1;
@@ -254,9 +390,10 @@ export async function* mediaBackupTar(input: {
             ? {
                 untracedWaitingLeftOut: waitingLeftOut,
                 untracedWaitingNote:
-                  'Left out until the picture check passes: the app couldn’t tell who made them.',
+                  'Left out until the picture check passes: the app couldn’t tell where they came from.',
               }
             : {}),
+          ...(withoutEntryKept ? { withoutGalleryEntry: withoutEntryKept } : {}),
           ...(heldIndex.unreadable ? { adultRegisterUnreadable: true } : {}),
         },
         // ComfyUI files the data names that the exporting install no longer had.
@@ -372,6 +509,8 @@ export type MediaRestoreJob = {
   missingAtExport?: string[];
   /** ComfyUI files left alone: a file of that name belongs to another account. */
   notOwned?: number;
+  /** What the exporting install left out of the backup, how many and why (its manifest). */
+  leftOutAtExport?: string;
 };
 
 const jobs = new Map<string, MediaRestoreJob>();
@@ -449,6 +588,9 @@ async function comfyUpload(
   ref: ComfyFileRef,
   bytes: Uint8Array
 ): Promise<void> {
+  // The name's noted content hash (comfy-file-owners.ts) is dropped before it is written: the file
+  // is read again at queue time. Not dropped (throws): not written.
+  forgetComfyInputSha(ref);
   const form = new FormData();
   form.set('image', new Blob([bytes as BlobPart]), ref.filename);
   form.set('type', ref.type);
@@ -461,6 +603,25 @@ async function comfyUpload(
     signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok) throw new Error(`ComfyUI upload returned HTTP ${response.status}`);
+}
+
+/**
+ * What a backup was made without, from its own counts, as a restore says it ("3 items were left
+ * out when this backup was made, …"); '' when it left nothing out.
+ */
+export function leftOutOfBackupMessage(counts: unknown): string {
+  const raw = (counts && typeof counts === 'object' ? counts : {}) as Record<string, unknown>;
+  const count = (value: unknown) =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0;
+  const held = count(raw.adultHeldLeftOut);
+  return [
+    held
+      ? `${held} withheld ${held === 1 ? 'item was' : 'items were'} left out when this backup was made: the adult check hadn’t passed ${held === 1 ? 'it' : 'them'}.`
+      : '',
+    untracedLeftOutThenMessage(count(raw.untracedWaitingLeftOut)),
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** Unpack a staged backup. Files already on this server (same size) are skipped, so a rerun is safe. */
@@ -512,7 +673,9 @@ export async function runMediaRestore(input: {
             new TextDecoder().decode(
               await readExactly(handle, bodyAt, Math.min(header.size, 1 << 20))
             )
-          ) as { missing?: unknown };
+          ) as { missing?: unknown; counts?: unknown };
+          const leftOut = leftOutOfBackupMessage(manifest.counts);
+          if (leftOut) job.leftOutAtExport = leftOut;
           if (Array.isArray(manifest.missing)) {
             job.missingAtExport = manifest.missing.filter(
               (entry): entry is string => typeof entry === 'string'

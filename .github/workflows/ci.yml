@@ -23,6 +23,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # The Castcut node pack's own tests (comfyui-nodes/castcut/tests): plain Python with numpy and Pillow, no
+      # ComfyUI or torch. Before #376 they ran only by hand.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Castcut node pack tests
+        run: |
+          python -m pip install --quiet numpy Pillow
+          python -m unittest discover -s comfyui-nodes/castcut/tests
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
@@ -62,9 +71,10 @@ jobs:
           sudo install -m 755 "$dir/ffmpeg" "$dir/ffprobe" /usr/local/bin/
           ffmpeg -version | head -1
       # The local matte's model (Xenova/modnet, edit/isolate-subject-server.test.ts) is the only one
-      # a unit test downloads. It's pinned to a commit (edit/isolate-model.ts) and kept between runs
+      # a unit test runs. It's pinned to a commit (edit/isolate-model.ts) and kept between runs
       # by that pin, so the Hub is asked once per pin, not every push (run 47847132390: HF's 429).
-      # A download that still fails for a network reason skips those tests with the reason shown.
+      # Fetched before the tests, which never go online (scripts/unit-test-network-guard.mjs).
+      # A download that fails for a network reason skips those tests with the reason shown.
       # The picture check's model is never fetched in a test (injected; e2e runs with it off).
       - name: Model cache folder
         run: echo "CASTCUT_ISOLATE_MODEL_DIR=$HOME/.cache/castcut-test-models" >> "$GITHUB_ENV"
@@ -74,6 +84,8 @@ jobs:
         with:
           path: ~/.cache/castcut-test-models
           key: test-models-${{ hashFiles('src/lib/edit/isolate-model.ts') }}
+      - run: npm run test:models
+        if: steps.test-models.outputs.cache-hit != 'true'
       - run: npm test
         env:
           CASTCUT_REQUIRE_FFMPEG: '1'
@@ -168,6 +180,19 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # GitHub's runner image carries a Microsoft apt source (packages.microsoft.com) that answered
+      # 403 "repository no longer signed" (#415's e2e-shard-2), failing apt-get update and so the
+      # browser deps below before any spec ran. Nothing here installs from it.
+      - name: Drop the Microsoft apt source
+        run: |
+          mapfile -t ms_sources < <(grep -rlsE 'packages\.microsoft\.com' /etc/apt/sources.list.d/ || true)
+          for f in /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources; do
+            if [ -e "$f" ]; then ms_sources+=("$f"); fi
+          done
+          if [ "${#ms_sources[@]}" -gt 0 ]; then
+            printf 'Removing %s\n' "${ms_sources[@]}"
+            sudo rm -f -- "${ms_sources[@]}"
+          fi
       - if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
       - if: steps.playwright-cache.outputs.cache-hit == 'true'
@@ -283,10 +308,13 @@ jobs:
       # Adult stays off for the rest; E2E_EXPECT_ADULT makes the test fail rather than skip. The
       # public flag is set empty: next.config falls back to PROMPT_NSFW_GENERATOR_ENABLED only when
       # it is unset, and the build would then have Adult built in (no loading, nothing tested).
+      # Also the Adult-on golden take: an Intimate Shot's page requests against the server's build
+      # of the same take, in memory (no stored file; a difference prints paths and offsets only).
       - if: matrix.adult
-        run: npx playwright test e2e/sign-in-paths.spec.ts -g "Render the short on an Adult Short" --workers=1
+        run: npx playwright test e2e/sign-in-paths.spec.ts e2e/scene.spec.ts -g "Render the short on an Adult Short|golden take requests, Adult on" --workers=1
         env:
           CI: true
+          GOLDEN_TAKES: '1'
           PROMPT_AUTH_ENABLED: 'true'
           PROMPT_E2E_AUTH: '1'
           PROMPT_NSFW_GENERATOR_ENABLED: 'true'

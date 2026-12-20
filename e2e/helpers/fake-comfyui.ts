@@ -29,11 +29,16 @@ export async function startFakeComfyUi(
      * passes as on a full ComfyUI.
      */
     objectInfo?: Record<string, unknown>;
+    /** What /view answers for these file names (null: not found); any other gets the 1×1 picture. */
+    files?: Record<string, Buffer | null>;
   } = {}
 ) {
   let objectInfo = options.objectInfo ? { ...repoNodeTypes(), ...options.objectInfo } : null;
   const renderMs = options.renderMs ?? 500;
   const jobs: FakeComfyJob[] = [];
+  // Ids no other stand-in used, as ComfyUI's are: a retry starts a new one on the same server, and a
+  // repeated id is a repeated file name that another account may already own.
+  const started = Date.now().toString(36);
   let uploads = 0;
   /** Each `/interrupt` ComfyUI received (its JSON body; `{}` for none). */
   const interrupts: unknown[] = [];
@@ -94,8 +99,14 @@ export async function startFakeComfyUi(
     req.on('end', () => {
       const body = Buffer.concat(chunks);
       if (req.method === 'POST' && url.pathname === '/prompt') {
-        const parsed = JSON.parse(body.toString('utf8') || '{}') as { prompt?: unknown };
-        const id = `fake-${jobs.length + 1}`;
+        const parsed = JSON.parse(body.toString('utf8') || '{}') as {
+          prompt?: unknown;
+          prompt_id?: unknown;
+        };
+        // As ComfyUI 0.3.45 and later: the id the app sent is the job's. (The stand-in in
+        // comfy-abandoned-request.spec.ts answers with its own id, as older ComfyUI does.)
+        const sent = typeof parsed.prompt_id === 'string' ? parsed.prompt_id : '';
+        const id = /^[0-9a-f-]{36}$/.test(sent) ? sent : `fake-${started}-${jobs.length + 1}`;
         jobs.push({
           id,
           prompt: parsed.prompt,
@@ -153,10 +164,32 @@ export async function startFakeComfyUi(
         });
       }
       if (url.pathname === '/view') {
-        // A picture uploaded here comes back as it was received, as ComfyUI does.
-        const kept = uploadedImages.find(image => image.name === url.searchParams.get('filename'));
-        res.writeHead(200, { 'content-type': 'image/png' });
-        return res.end(kept?.bytes ?? PNG);
+        const name = url.searchParams.get('filename') ?? '';
+        const own = options.files?.[name];
+        if (own === null) return json(res, 404, { error: 'not here' });
+        if (own) {
+          res.writeHead(200, {
+            'content-type': 'image/png',
+            'content-length': String(own.byteLength),
+          });
+          return res.end(req.method === 'HEAD' ? undefined : own);
+        }
+        // A picture uploaded here comes back as it was received, as ComfyUI does. Any other name
+        // answers with the stand-in PNG, as before: specs name inputs they never uploaded.
+        // HEAD gives the size of what GET would send, but finds an upload only by the name this
+        // stand-in saved it under (`fake-upload-N.png`): specs find their pictures by `savedAs`,
+        // so an upload reused under its content name would never reach them (#572).
+        const out =
+          req.method === 'HEAD'
+            ? (uploadedImages.find(image => image.savedAs === name)?.bytes ?? PNG)
+            : (uploadedImages.find(image => image.name === name)?.bytes ??
+              uploadedImages.find(image => image.savedAs === name)?.bytes ??
+              PNG);
+        res.writeHead(200, {
+          'content-type': 'image/png',
+          'content-length': String(out.byteLength),
+        });
+        return res.end(req.method === 'HEAD' ? undefined : out);
       }
       if (req.method === 'POST' && url.pathname === '/upload/image') {
         uploads += 1;

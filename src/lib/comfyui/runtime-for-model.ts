@@ -39,7 +39,11 @@ import {
 import { resolveWorkflowForModel, resolveWorkflowForModelSelection } from '../model/workflow-map';
 import { resolveSelectedWorkflowRuntime, getSelectedWorkflowFileId } from './runtime';
 import type { ComfyUiRuntimeConfig } from './config';
-import { resolveQueueQualityProfile, normalizeQueueQualityProfile } from '../queue/quality-profile';
+import {
+  DEFAULT_NEURAL_UPSCALE_TILE_SIZE,
+  resolveQueueQualityProfile,
+  normalizeQueueQualityProfile,
+} from '../queue/quality-profile';
 import { isVideoModel, resolveModelForQueueTool } from '../queue/tool-model';
 import { workflowGraphIsVideo } from '../workflow/graph-kind';
 import { rankWorkflowFilesForModel } from '../workflow/category-defaults';
@@ -52,6 +56,7 @@ import { workflowHasLoraLoader } from '../workflow/lightning-queue';
 import {
   applySystemWorkflowToRuntime,
   usesSystemWorkflowPath,
+  sharedHasEditSource,
 } from '../workflow/system-workflow-runtime';
 import { resolveIdentityLockApiUrl } from '../character/identity-lock-host';
 
@@ -128,6 +133,11 @@ export type RuntimeSettingsSource = {
    * frozen at a run's Start (id → name): a take's note names the workflow, never its id.
    */
   deletedWorkflowNames?: Record<string, string>;
+  /**
+   * The Video tool has an init image (videoInitImageConfigured), frozen at a run's Start: the
+   * system pack pick prefers an image-to-video pack, as on the page (settings-parity audit B6).
+   */
+  videoInitImage?: boolean;
 };
 
 const sharedOf = (options?: ResolveRuntimeOptions) =>
@@ -364,6 +374,13 @@ function sharedQueueFlags(
       tool,
       anchorMax
     ),
+    // The Upscale tile size the user set (the default 512 isn't sent: the server's default).
+    ...(typeof shared.neuralUpscaleTileSize === 'number' &&
+    Number.isInteger(shared.neuralUpscaleTileSize) &&
+    shared.neuralUpscaleTileSize >= 0 &&
+    shared.neuralUpscaleTileSize !== DEFAULT_NEURAL_UPSCALE_TILE_SIZE
+      ? { neuralUpscaleTileSize: shared.neuralUpscaleTileSize }
+      : {}),
     queueTargetModel: model,
     queueQualityProfile: profile,
     modelCheckpointMap: shared.modelCheckpointMap,
@@ -495,7 +512,15 @@ function resolveRuntimeForModelOf(
       inventory,
       {
         tool: videoRequest ? (tool ?? 'video') : tool,
-        ...(options?.settings ? { comfyUi: options.settings.comfyUi } : {}),
+        ...(options?.settings
+          ? {
+              comfyUi: options.settings.comfyUi,
+              // The pack pick's edit source and init image from the given settings, not this
+              // browser's stores (empty on the server: settings-parity audit B6).
+              editSourceImage: sharedHasEditSource(shared),
+              videoInitImage: options.settings.videoInitImage === true,
+            }
+          : {}),
       }
     );
     const lightning = attachLightningTokens(model, base.customTokens, base.workflowCustomTokens);

@@ -8,6 +8,9 @@ const STORAGE_KEY = 'prompt-studio.held-max-jobs.v1';
 
 export const HELD_MAX_UPDATED_EVENT = 'prompt-studio-held-max-updated';
 
+/** At most this many held jobs are kept (the newest). */
+export const HELD_MAX_JOBS_LIMIT = 40;
+
 export type HeldMaxGalleryJob = {
   id: string;
   createdAt: number;
@@ -55,7 +58,7 @@ function writeJobs(jobs: HeldMaxJob[]): void {
   // Jobs are appended to the end (see holdMaxGalleryEnhance/holdMaxGenerate below), so keeping
   // the *last* 40 keeps the newest ones; slice(0, 40) was keeping the oldest and silently
   // dropping every job queued past the cap.
-  writeBrowserValue(STORAGE_KEY, jobs.slice(-40));
+  writeBrowserValue(STORAGE_KEY, jobs.slice(-HELD_MAX_JOBS_LIMIT));
   emitHeldMaxUpdated();
 }
 
@@ -150,6 +153,37 @@ export function removeHeldMaxJob(id: string): void {
 
 export function clearHeldMaxJobs(): void {
   writeJobs([]);
+}
+
+/**
+ * The held list with the jobs Clear held took out put back (review 2026-12-18): the cleared jobs
+ * first (they were held earlier), then any job held since, each id once. The list as it is now
+ * is kept, not replaced by the copy from when Clear was clicked. Pure.
+ */
+export function mergeHeldMaxJobs(
+  cleared: readonly HeldMaxJob[],
+  current: readonly HeldMaxJob[]
+): HeldMaxJob[] {
+  const seen = new Set<string>();
+  const out: HeldMaxJob[] = [];
+  for (const job of [...cleared, ...current]) {
+    if (!job?.id || seen.has(job.id)) continue;
+    seen.add(job.id);
+    out.push(job);
+  }
+  return out;
+}
+
+/**
+ * Undo for Clear held: puts the cleared jobs back into the held list as it is now. 'full' when
+ * that would go over HELD_MAX_JOBS_LIMIT: nothing is written (the write would drop the oldest
+ * jobs without a word), and the caller says so.
+ */
+export function restoreClearedHeldMaxJobs(cleared: readonly HeldMaxJob[]): 'restored' | 'full' {
+  const merged = mergeHeldMaxJobs(cleared, readJobs());
+  if (merged.length > HELD_MAX_JOBS_LIMIT) return 'full';
+  writeJobs(merged);
+  return 'restored';
 }
 
 /** Idle only when both counts were read as zero: missing counts are a queue not checked (#294). */

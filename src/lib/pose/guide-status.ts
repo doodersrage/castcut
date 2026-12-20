@@ -7,6 +7,8 @@
  * anywhere saying why. These helpers turn that into one readable line.
  */
 
+import { UI_LABELS } from '../app/ui-labels';
+
 export type PoseGuideState = 'attached' | 'skipped' | 'failed';
 
 export type PoseGuideOutcome = {
@@ -94,7 +96,7 @@ export function summarizePoseGuideOutcomes(outcomes: PoseGuideOutcome[]): string
   }
   if (skipped.length > 0) {
     const reason = firstReason(outcomes, 'skipped');
-    return `Pose guide on ${attached.length} of ${outcomes.length} slots; off on ${list(skipped)}${
+    return `Pose guide on ${attached.length} of ${outcomes.length} ${UI_LABELS.shortCards}; off on ${list(skipped)}${
       reason ? ` — ${reason}` : ''
     }.`;
   }
@@ -103,7 +105,7 @@ export function summarizePoseGuideOutcomes(outcomes: PoseGuideOutcome[]): string
   );
   return `Pose guide${openPose ? ' (OpenPose)' : ''} attached on ${attached.length} of ${
     outcomes.length
-  } ${outcomes.length === 1 ? 'slot' : 'slots'}.`;
+  } ${outcomes.length === 1 ? UI_LABELS.shortCard : UI_LABELS.shortCards}.`;
 }
 
 /** Upsert one slot's outcome, keeping slot order stable. */

@@ -3,6 +3,7 @@
  * finished image as a ComfyUI view ref.
  */
 
+import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
 import {
   castcutCanAnalyze,
   castcutFaceProbe,
@@ -246,6 +247,8 @@ export async function planFaceFinishInComfy(input: {
 
 export async function runFaceFinishInComfy(input: {
   imageUrl: string;
+  /** Whose it is (null: sign-in off): the new picture is linked to the still it was made from. */
+  userId?: string | null;
   faceUrl: string;
   comfyUrl?: string;
   seed?: number;
@@ -367,6 +370,8 @@ export async function runFaceFinishInComfy(input: {
       };
     }
   }
+  // Held while the still it was made from is.
+  recordAdultHeldDerived(input.userId, { url: input.imageUrl }, [run.result]);
   return {
     available: true,
     image: {
@@ -390,6 +395,8 @@ export type PartnerFaceFinishResult =
  */
 export async function runPartnerFaceFinishInComfy(input: {
   imageUrl: string;
+  /** Whose it is (null: sign-in off): the new picture is linked to the still it was made from. */
+  userId?: string | null;
   /** The lead's face (her plate or face crop): which face is hers. */
   leadFaceUrl: string;
   /** The partner's face crop the take was sent. */
@@ -472,6 +479,8 @@ export async function runPartnerFaceFinishInComfy(input: {
       before: decision.before,
     };
   }
+  // Held while the still it was made from is.
+  recordAdultHeldDerived(input.userId, { url: input.imageUrl }, [image]);
   return { finished: true, image, before: decision.before, after: kept.after };
 }
 

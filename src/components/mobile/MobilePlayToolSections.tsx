@@ -5,6 +5,11 @@ import StoryOwnScene from '@/components/roleplay/StoryOwnScene';
 import { storyMainAction, storyRenderBusy } from '@/lib/play/story-main-action';
 import { StoryBeatEditProvider } from '@/components/roleplay/StoryBeatEditContext';
 import StoryScenePoseFigure from '@/components/roleplay/StoryScenePoseFigure';
+import { countOf } from '@/lib/app/loss-question';
+import { undoNotice } from '@/lib/app/undo-notice';
+import { pushAppToast } from '@/lib/app/toast';
+import { storyStartOverUndo } from '@/lib/story/start-over-undo';
+import { storedStorySessionId } from '@/lib/story/roleplay-library';
 import StoryStartOverDialog from '@/components/roleplay/StoryStartOverDialog';
 import { storyBeatAwaitsRewrite } from '@/hooks/roleplay/story-beat-edit';
 import { useStoryScenePoses } from '@/hooks/roleplay/useStoryScenePoses';
@@ -82,6 +87,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
     bio,
     story,
     storyRef,
+    sessionRef,
     storyProgress,
     beatOutput,
     autoQueue,
@@ -144,8 +150,24 @@ export default function MobilePlayToolSections({ description: _description, ...v
   // Asked in the page, as on desk: keep the bible, or have a new one written for this lead.
   const startOver = useStoryStartOver({
     clearStory: () => {
+      const previousStory = structuredClone(storyRef.current);
+      const previousRejected = structuredClone(toolSettings.rejectedScenes ?? []);
+      // The story cleared: Undo puts it back only while this session is still the open one.
+      const clearedOn = sessionRef.current;
       updateToolSettings({ story: [], rejectedScenes: [] });
       setScenes([]);
+      if (previousStory.length > 0) {
+        undoNotice({
+          text: `Cleared ${countOf(previousStory.length, 'scene')} from the story`,
+          undo: storyStartOverUndo({
+            clearedOn,
+            openSessions: () => [sessionRef.current, storedStorySessionId()],
+            restore: () =>
+              updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
+            refuse: text => pushAppToast({ text, tone: 'danger' }),
+          }),
+        });
+      }
     },
     clearScenes: () => setScenes([]),
     writeBio,
@@ -345,7 +367,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
         </div>
       ) : castId ? (
         <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] px-4 py-8 text-center">
-          <p className="text-sm text-[var(--text-muted)]">No look plate yet — set one on Cast.</p>
+          <p className="text-sm text-[var(--text-muted)]">No plate yet — set one on Cast.</p>
           <Link
             href={`/characters/${encodeURIComponent(castId)}`}
             className="ui-btn-secondary mt-3 inline-flex justify-center"

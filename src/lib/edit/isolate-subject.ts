@@ -1,5 +1,6 @@
 import { IDENTITY_MEDIA_URL } from '../gallery/media-client';
 import { stampedUploadName } from '../storage/upload-name';
+import { notePageRead } from '../media/page-read-source';
 
 export const ISOLATE_FILL_WHITE = { r: 255, g: 255, b: 255 } as const;
 
@@ -116,7 +117,11 @@ export function collectIsolateSourceUrls(input: {
   return urls;
 }
 
-export async function loadImageBlobFromUrls(urls: string[]): Promise<Blob> {
+/** The first of these that loads; `onLoaded` gets its address. */
+export async function loadImageBlobFromUrls(
+  urls: string[],
+  onLoaded?: (url: string) => void
+): Promise<Blob> {
   let lastError: Error | null = null;
   for (const url of urls) {
     const trimmed = url.trim();
@@ -133,6 +138,8 @@ export async function loadImageBlobFromUrls(urls: string[]): Promise<Blob> {
       if (blob.size === 0) {
         continue;
       }
+      onLoaded?.(trimmed);
+      notePageRead(trimmed);
       return blob;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error('Could not load that photo to isolate.');

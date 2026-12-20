@@ -23,6 +23,7 @@
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { canonicalServiceAddress } from '@/lib/server/url-safety';
 import { getSchemaMeta, getStudioDb, setSchemaMeta } from './studio-db';
+import { deleteKv, readKv, writeKv } from './kv';
 
 export const COMFY_OWNER_SHARED = '';
 export const COMFY_OWNER_ADMIN = '@admin';
@@ -51,8 +52,30 @@ export type ComfyFileCheck = {
 };
 
 const BACKFILL_META_KEY = 'comfy-owner-backfill';
-/** sqlite/adult-held.ts's kv key (not imported: that module reads this one's neighbours). */
-const ADULT_HELD_REGISTER_KEY = 'adult-held-register';
+/**
+ * sqlite/adult-held.ts's kv key. The adult check's keys here are not imported (that module reads
+ * this one's neighbours): a test checks they match the writers' own.
+ */
+export const ADULT_HELD_REGISTER_KEY = 'adult-held-register';
+/**
+ * Records the adult check writes about files, never what a user saved (sqlite/adult-held.ts's
+ * links, gallery/adult-seal-server.ts's seals and rollout): not read by the one pass. A link
+ * names what a result was made from — the address it was read from — never who owns that file.
+ */
+export const ADULT_CHECK_RECORD_KEYS: ReadonlySet<string> = new Set([
+  'adult-derived-links',
+  'adult-job-sources',
+  'adult-own-check',
+  'adult-seals',
+  'adult-hash-rollout',
+  'comfy-input-sha',
+]);
+
+/** One of those keys, or a row of one kept per job or file (`adult-job-sources:<prompt id>`). */
+export function isAdultCheckRecordKey(key: string): boolean {
+  const colon = key.indexOf(':');
+  return ADULT_CHECK_RECORD_KEYS.has(colon >= 0 ? key.slice(0, colon) : key);
+}
 const FILE_KEY = /^f:[0-9a-f]{16}$/;
 
 const ownerOf = (owner: string | null | undefined) => owner?.trim() ?? '';
@@ -241,6 +264,7 @@ export function ensureComfyOwnerBackfill(now = Date.now()): void {
         json?: unknown;
       }>) {
         if (typeof row.scope !== 'string') continue;
+        if (typeof row.key === 'string' && isAdultCheckRecordKey(row.key)) continue;
         const owner = ownerOfKvScope(row.scope);
         if (owner === null) continue;
         if (typeof row.json !== 'string') {
@@ -529,6 +553,48 @@ export function readComfyFileCheck(
     return null;
   }
   return { state: row.state, reason: row.reason ?? null, at: Number(row.at) || 0 };
+}
+
+/** kv (scope `global`): the content hash of the bytes the app last wrote to a ComfyUI input. */
+export const COMFY_INPUT_SHA_KEY = 'comfy-input-sha';
+const INPUT_SHA_SCOPE = 'global';
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/**
+ * Note the content hash of the bytes the app just wrote to a ComfyUI file (null: they aren't
+ * known, as for a mask ComfyUI makes). Throws when it can't be written; the caller goes on, since
+ * an unknown hash only means the file is read again.
+ */
+export function noteComfyInputSha(fileKey: string, sha256: string | null): void {
+  const key = `${COMFY_INPUT_SHA_KEY}:${fileKey}`;
+  const sha = sha256?.trim().toLowerCase() ?? '';
+  if (SHA256_HEX.test(sha)) writeKv(INPUT_SHA_SCOPE, key, sha);
+  else deleteKv(INPUT_SHA_SCOPE, key);
+}
+
+/**
+ * Before anything writes to a ComfyUI file: its noted hash is no longer known (the file is read
+ * again until new bytes are noted). Throws when it can't be dropped: the caller doesn't write.
+ */
+export function forgetComfyInputSha(file: ComfyFileRef): void {
+  const key = adultFileKey(file);
+  if (key) deleteKv(INPUT_SHA_SCOPE, `${COMFY_INPUT_SHA_KEY}:${key}`);
+}
+
+/**
+ * The picture check's verdict (clear or withheld, not pending) for the bytes the app last wrote
+ * to this file, with their hash; null when they aren't known or have no verdict yet. A file
+ * written outside the app keeps the hash of what the app wrote.
+ */
+export function readComfyInputVerdict(
+  fileKey: string,
+  checkKey: string
+): { sha256: string; state: 'clear' | 'withheld' } | null {
+  const sha = readKv<string>(INPUT_SHA_SCOPE, `${COMFY_INPUT_SHA_KEY}:${fileKey}`);
+  if (typeof sha !== 'string' || !SHA256_HEX.test(sha)) return null;
+  const check = readComfyFileCheck(checkKey, sha);
+  if (check?.state !== 'clear' && check?.state !== 'withheld') return null;
+  return { sha256: sha, state: check.state };
 }
 
 export function writeComfyFileCheck(

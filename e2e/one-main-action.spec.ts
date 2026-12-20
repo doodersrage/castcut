@@ -612,9 +612,11 @@ async function openDemo(
       campaign: state.campaign === undefined ? { stepIndex: 3 } : state.campaign,
     }
   );
-  // Read-only: a state is what the test seeded, never what a write made of it.
+  // Read-only: a state is what the test seeded, never what a write made of it. The held ask is a
+  // question, not a write: a film recorded in the page asks it about each shot first, and with no
+  // answer records nothing (page-export-held.ts).
   await page.route('**/api/**', route =>
-    route.request().method() === 'GET'
+    route.request().method() === 'GET' || new URL(route.request().url()).pathname === '/api/adult-check/held'
       ? route.fallback()
       : route.fulfill({ status: 503, json: { error: 'Read-only in this spec.' } })
   );

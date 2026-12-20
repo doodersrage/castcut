@@ -3,6 +3,7 @@
  * link), and keeping them pointed at a job "Run next" resubmitted. Registered by play-features.ts.
  */
 
+import { UI_LABELS } from '../app/ui-labels';
 import type { DaySlot, DaySlotStill } from '../day/planner';
 import type { SavedScene, SceneJob } from '../day/scenes';
 import type { RoleplayStoryBeat } from '../story/roleplay';
@@ -42,7 +43,7 @@ export function buildPlayJobIndex(input: {
     }
   }
   (input.story ?? []).forEach((beat, beatIndex) => {
-    const title = beat.title?.trim() || 'Beat';
+    const title = beat.title?.trim() || 'Scene';
     const takes = beat.stillTakes ?? [];
     takes.forEach((take, takeIndex) => {
       const id = take.promptId?.trim();
@@ -135,7 +136,7 @@ export function playJobLabeller(index: PlayJobIndex): QueueJobLabeller {
     return {
       label: [
         'Story',
-        `beat ${ref.index + 1} “${ref.title}”`,
+        `${UI_LABELS.storyChoice} ${ref.index + 1} “${ref.title}”`,
         ref.kind === 'clip' ? 'clip' : ref.retry ? 'retry' : null,
         cast,
       ]

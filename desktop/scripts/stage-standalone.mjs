@@ -1,6 +1,11 @@
 import { cp, lstat, mkdir, readdir, readFile, readlink, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  COMMITTED_DIR,
+  MODEL_FOLDER,
+  fetchPictureCheckModel,
+} from '../../scripts/fetch-picture-check-model.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dest = path.join(repoRoot, 'desktop', 'src-tauri', 'resources', 'server');
@@ -201,6 +206,36 @@ export async function materializeHashedExternals(serverDir, fallbackNodeModules)
   return made;
 }
 
+/**
+ * The picture check's model, shipped with the app: copied from models/picture-check (the weights
+ * put there by `npm run model:fetch`) into the staged server's picture-check-model/, every file
+ * checked against its pin. A missing or wrong file fails the staging — an installer without the
+ * model would hold every take for the adult check until reinstalled. lib.rs points the server at
+ * it (CASTCUT_NUDITY_BUNDLED_MODEL_DIR).
+ */
+export async function stagePictureCheckModel(serverDir, options = {}) {
+  const committedDir = options.committedDir ?? COMMITTED_DIR;
+  const weightsDir = path.join(committedDir, ...MODEL_FOLDER, 'onnx');
+  const target = path.join(serverDir, 'picture-check-model');
+  await rm(target, { recursive: true, force: true });
+  try {
+    const result = await fetchPictureCheckModel({
+      ...options,
+      committedDir,
+      dest: target,
+      from: weightsDir,
+      log: () => {},
+    });
+    console.log(`Staged the picture check model at ${path.relative(repoRoot, result.modelDir)}`);
+    return result;
+  } catch (error) {
+    await rm(target, { recursive: true, force: true });
+    throw new Error(
+      `The picture check model can't be staged (run npm run model:fetch first): ${error instanceof Error ? error.message : error}`
+    );
+  }
+}
+
 async function main() {
   const standalone = path.join(repoRoot, '.next', 'standalone');
   const staticDir = path.join(repoRoot, '.next', 'static');
@@ -216,6 +251,7 @@ async function main() {
   await vendorOnnxRuntimeNativeLibs();
   await dropMuslNativePackages();
   await materializeHashedExternals(dest, path.join(repoRoot, 'node_modules'));
+  await stagePictureCheckModel(dest);
   console.log(`Staged standalone server at ${path.relative(repoRoot, dest)}`);
 }
 

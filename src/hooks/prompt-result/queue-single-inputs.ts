@@ -31,6 +31,8 @@ export async function resolveQueueSingleInputs(input: {
   effectiveTool: string;
   cloudEngine: boolean;
   engineAdapter: EngineAdapter;
+  /** The page's tool (its queue config): where the pictures upload (play-tools.ts). */
+  pageTool?: string;
   setComfyUiStatus: (status: string) => void;
 }): Promise<QueueSingleInputsResult> {
   const { options, queueModel, effectiveTool, cloudEngine, engineAdapter, setComfyUiStatus } =
@@ -65,6 +67,7 @@ export async function resolveQueueSingleInputs(input: {
       filename: options.inputImageFilename,
       imageUrl: options.inputImageUrl,
       model: queueModel,
+      tool: input.pageTool,
     });
     inputImageFilename = uploaded?.filename;
     if (uploaded?.filename) {

@@ -10,8 +10,10 @@ import { installedComfyModels } from '@/lib/model/picker';
 import { useComfyInventoryWatch } from '@/hooks/useComfyInventoryWatch';
 import { useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
-import { SegmentedControl, ToolSection } from '@/components/ui/ToolPageShell';
+import { Choice, DangerAction, StepButton } from '@/components/ui/clickables';
+import { confirmLoss } from '@/components/ui/confirm-loss';
+import { shotRunDiscardQuestion } from '@/lib/day/shot-loss';
+import { ToolSection } from '@/components/ui/ToolPageShell';
 import { EPISODE_REDO_MAX } from '@/lib/day/episode-run';
 import {
   animatePreviewsRun,
@@ -24,6 +26,7 @@ import {
   RUN_MAX_TAKES,
   runQueue,
   runTakesPerShot,
+  runShotsToChoose,
   sceneKeptForRun,
   type SceneRun,
 } from '@/lib/day/scene-run';
@@ -124,6 +127,14 @@ export default function SceneRunPanel({
   const set = (patch: Partial<SceneRun>) => onChange({ ...run, ...patch, updatedAt: Date.now() });
   const toAnimate = useMemo(() => keptTakesWithoutClip(run, scenes), [run, scenes]);
   const previewsWaiting = useMemo(() => previewsToAnimate(run, scenes), [run, scenes]);
+  // A run that never keeps ends with takes to choose: the way on to them (V5, 2026-12-16).
+  const toChoose = useMemo(() => runShotsToChoose(run, scenes), [run, scenes]);
+  const choosing =
+    !run.auto?.keep &&
+    run.tier !== 'preview' &&
+    !run.animatePreviews &&
+    (run.state === 'done' || run.state === 'cancelled' || run.state === 'paused') &&
+    toChoose.length > 0;
   // A Final run holds back the shots whose newest preview you rejected (run-tier.ts).
   const heldCount =
     run.tier === 'final'
@@ -178,7 +189,9 @@ export default function SceneRunPanel({
           title="Preview drafts every shot quickly for the animatic; Final renders the shots you didn't reject on the finishing engine, checked, on the server overnight."
         >
           <span className="type-caption text-[var(--text-muted)]">Tier</span>
-          <SegmentedControl<RunTier | 'none'>
+          <Choice<RunTier | 'none'>
+            size="sm"
+            busy={disabled || run.state === 'running'}
             aria-label="Tier"
             value={run.tier ?? 'none'}
             onChange={next => {
@@ -201,7 +214,9 @@ export default function SceneRunPanel({
             title="Edit 2511 is the finishing engine. Fibo 2.0 Edit Turbo renders a Final about 3× faster; its faces came out a little less like the Cast in a test run, and its weights are non-commercial."
           >
             <span className="type-caption text-[var(--text-muted)]">Final on</span>
-            <SegmentedControl<'edit' | 'fibo'>
+            <Choice<'edit' | 'fibo'>
+              size="sm"
+              busy={disabled || run.state === 'running'}
               aria-label="Final engine"
               value={run.finalEngine === 'fibo' ? 'fibo' : 'edit'}
               onChange={next => {
@@ -614,6 +629,17 @@ export default function SceneRunPanel({
         </ol>
         <div className="flex flex-wrap items-center gap-2">
           {children}
+          {choosing && onOpenScene ? (
+            <StepButton
+              size="sm"
+              busy={disabled}
+              testId="scene-run-choose"
+              title="Opens the first shot without a kept take on Shot: keep its best take (★), then the next"
+              onClick={() => onOpenScene(toChoose[0]!)}
+            >
+              Choose the keepers ({toChoose.length})
+            </StepButton>
+          ) : null}
           {/* A prepared run too, once not already made to animate: every shot kept before it ran
               (cut from its master) leaves nothing to render, and nothing to start (2026-11-18). */}
           {(run.state === 'done' ||
@@ -647,23 +673,20 @@ export default function SceneRunPanel({
               Animate the previews at Draft ({previewsWaiting})
             </Button>
           ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={disabled || run.state === 'running'}
-            data-testid="scene-run-discard"
+          <DangerAction
+            // Asks via confirmLoss(shotRunDiscardQuestion) with shot count.
+            confirm={null}
+            disabledReason={run.state === 'running' ? 'Pause or cancel the run first' : null}
+            busy={disabled && run.state !== 'running'}
+            testId="scene-run-discard"
             onClick={() =>
-              void confirmAction({
-                title: 'Discard this run?',
-                body: 'Its shots stay, with their takes. Only the run’s list goes.',
-                confirmLabel: 'Discard run',
-              }).then(ok => {
+              void confirmLoss(shotRunDiscardQuestion(run.items.length)).then(ok => {
                 if (ok) onChange(null);
               })
             }
           >
             Discard run
-          </Button>
+          </DangerAction>
         </div>
       </div>
     </ToolSection>

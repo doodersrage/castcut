@@ -173,7 +173,11 @@ export async function exportKeepersAndTrain(input: {
     lookId: input.lookId,
   });
   if (exported.count === 0 || !exported.datasetPath) {
-    throw new Error('Could not export any keeper stills to the server dataset folder.');
+    throw new Error(
+      ['Could not export any keeper stills to the server dataset folder.', exported.leftOutMessage]
+        .filter(Boolean)
+        .join(' ')
+    );
   }
 
   const trained = await startCharacterLookTrain({
@@ -189,7 +193,12 @@ export async function exportKeepersAndTrain(input: {
     jobs: trained.jobs,
     datasetPath: exported.datasetPath,
     exportCount: exported.count,
-    message: `${trained.message} Exported ${exported.count} keepers → train.`,
+    message: [
+      `${trained.message} Exported ${exported.count} keepers → train.`,
+      exported.leftOutMessage,
+    ]
+      .filter(Boolean)
+      .join(' '),
   };
 }
 

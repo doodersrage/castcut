@@ -26,7 +26,12 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { deleteComfyUiHistoryItems } from '@/lib/comfyui/status';
 import { extractImagesFromOutputs } from '@/lib/comfyui/outputs';
-import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
+import {
+  currentComfyOwner,
+  noteComfyJobOutputs,
+  noteQueuedComfyJob,
+} from '@/lib/comfyui/file-owner-server';
+import { currentComfyReader } from '@/lib/comfyui/graph-file-access-server';
 import { parseTextChunks } from '@/lib/history/png-metadata';
 import { RequestAbandonedError, throwIfAbandoned } from '@/lib/server/request-abort';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
@@ -419,12 +424,30 @@ export async function runComfyUtilityGraph<T>(input: {
     const notes = qwenEditEncoderCapNotes(capQwenEditEncoderImageInputs(input.prompt, declared));
     if (notes.length > 0) console.warn(`[${label}] ${notes.join(' ')}`);
   }
+  // What the job is made from, kept against the id it is sent with before the send (as
+  // queuePromptToComfyUi does: graph-job-sources-server.ts), so its outputs follow each source's
+  // holds when noteComfyJobOutputs records them. Not kept: nothing is sent.
+  const owner = await currentComfyOwner();
+  const { prepareGraphJobSources, recordGraphJobSources } =
+    await import('@/lib/comfyui/graph-job-sources-server');
+  const jobSources = await prepareGraphJobSources(input.prompt, {
+    comfyUrl: baseUrl,
+    reader: await currentComfyReader(),
+  });
+  const sentId = randomUUID();
+  try {
+    await recordGraphJobSources(sentId, jobSources, owner);
+  } catch (error) {
+    console.error(`[${label}] a job's sources could not be recorded:`, error);
+    throw new Error(`${label} not sent: what it is made from could not be recorded.`);
+  }
   const queued = await fetch(`${baseUrl}/prompt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     // Jump pending renders: a check is a few seconds of work and should not wait for them.
     body: JSON.stringify({
       prompt: input.prompt,
+      prompt_id: sentId,
       client_id: `castcut-${label}`,
       ...(input.priority === 'check'
         ? { number: checkQueueNumber() }
@@ -444,8 +467,24 @@ export async function runComfyUtilityGraph<T>(input: {
   if (!promptId) {
     throw new Error(`${label} queue returned no prompt id.`);
   }
+  // ComfyUI ran it under another id (a build before v0.3.45 ignores `prompt_id`): its sources are
+  // kept again under that id. Not kept: the job isn't recorded as the owner's, so its outputs stay
+  // untraced and get the picture check.
+  let sourcesKept =
+    promptId === sentId || (jobSources.sources.length === 0 && !jobSources.ownCheck);
+  if (!sourcesKept) {
+    try {
+      await recordGraphJobSources(promptId, jobSources, owner);
+      sourcesKept = true;
+    } catch (error) {
+      console.error(
+        `[${label}] ComfyUI ran the job as ${promptId}, not ${sentId}, and its sources could not be recorded under it; its result waits for the picture check:`,
+        error
+      );
+    }
+  }
   // Whose job this is, and (below) whose its outputs are: the owner rule (comfy-file-owners.ts).
-  await noteQueuedComfyJob(promptId, baseUrl);
+  if (sourcesKept) await noteQueuedComfyJob(promptId, baseUrl, owner);
   input.onQueued?.(promptId);
   const deadline = Date.now() + (input.timeoutMs ?? 180_000);
   const readHistory = async (): Promise<ComfyHistoryEntry | undefined> => {
@@ -462,6 +501,12 @@ export async function runComfyUtilityGraph<T>(input: {
       const entry = await readHistory();
       if (entry) {
         const result = entry.status?.status_str === 'error' ? undefined : input.read(entry);
+        if (result !== undefined) {
+          noteComfyJobOutputs(
+            promptId,
+            extractImagesFromOutputs(entry.outputs as Record<string, unknown> | undefined)
+          );
+        }
         return result !== undefined ? { result } : null;
       }
       if (!stillQueued) return null;
@@ -662,13 +707,13 @@ export function transcriptLooksStuck(text: string): boolean {
 
 /**
  * What a clip says — `file`, a video already in ComfyUI's input folder — transcribed on ComfyUI
- * by CastcutTranscribe (Whisper). Null when the node is missing, the run fails, or Whisper is
- * stuck on one word (transcriptLooksStuck, #376): couldn't be heard, never its words; '' when it
- * is silent.
+ * by CastcutTranscribe (Whisper). Null when the node is missing, the run fails, the node flags its
+ * answer as garbled (castcut_unheard), or Whisper is stuck on one word (transcriptLooksStuck,
+ * #376): couldn't be heard, never its words; '' when it is silent.
  */
 export async function transcribeInComfy(baseUrl: string, file: string): Promise<string | null> {
   if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) return null;
-  const run = await runComfyUtilityGraph<string>({
+  const run = await runComfyUtilityGraph<{ text: string; unheard?: string }>({
     baseUrl,
     label: 'transcribe',
     priority: 'front',
@@ -682,17 +727,29 @@ export async function transcribeInComfy(baseUrl: string, file: string): Promise<
       },
     },
     read: entry => {
-      const text = (entry.outputs?.hear3 as { castcut_text?: unknown[] } | undefined)
-        ?.castcut_text?.[0];
-      return typeof text === 'string' ? text : undefined;
+      const out = entry.outputs?.hear3 as
+        { castcut_text?: unknown[]; castcut_unheard?: unknown[] } | undefined;
+      const text = out?.castcut_text?.[0];
+      if (typeof text !== 'string') return undefined;
+      const unheard = out?.castcut_unheard?.[0];
+      return typeof unheard === 'string' && unheard ? { text, unheard } : { text };
     },
   }).catch(() => null);
-  if (typeof run?.result !== 'string') return null;
-  if (transcriptLooksStuck(run.result)) {
+  const heard = run?.result;
+  if (!heard || typeof heard.text !== 'string') return null;
+  // The node says its answer is garbled (castcut-nodes 1.11.0, #376): couldn't hear, never its words
+  // and never silence. Read first; the app's own check stays for an older node.
+  if (heard.unheard) {
     console.warn(
-      `[hear] Whisper answered one word over and over ("${run.result.slice(0, 40)}…"); read as couldn't hear. Restart ComfyUI if it keeps happening.`
+      `[hear] The transcribe node flagged its answer as garbled (${heard.unheard}); read as couldn't hear.`
     );
     return null;
   }
-  return run.result;
+  if (transcriptLooksStuck(heard.text)) {
+    console.warn(
+      `[hear] Whisper answered one word over and over ("${heard.text.slice(0, 40)}…"); read as couldn't hear. Restart ComfyUI if it keeps happening.`
+    );
+    return null;
+  }
+  return heard.text;
 }

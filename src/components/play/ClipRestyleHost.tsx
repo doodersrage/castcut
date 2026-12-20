@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import { useEffect, useState } from 'react';
 import Dialog from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
@@ -104,11 +105,11 @@ export default function ClipRestyleHost() {
           Restyle the clip
         </h2>
         <p className="type-caption text-[var(--text-muted)]">
-          Repainted in a look — its scene, framing and motion kept. Several minutes; the original
+          Repainted in a style — its scene, framing and motion kept. Several minutes; the original
           stays in the Gallery.
         </p>
       </div>
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Look">
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={UI_LABELS.clipStyle}>
         {STYLE_IDS.map(id => (
           <Button
             key={id}
@@ -130,12 +131,12 @@ export default function ClipRestyleHost() {
           onClick={() => setStyle('own')}
           data-testid="clip-restyle-own"
         >
-          Your own look
+          Your own style
         </Button>
       </div>
       {style !== 'own' && CLIP_STYLES[style].approximate ? (
         <p className="type-caption text-[var(--text-muted)]" data-testid="clip-restyle-approximate">
-          This look comes out closer to a painted illustration than its name. Anime and Film noir
+          This style comes out closer to a painted illustration than its name. Anime and Film noir
           come through best.
         </p>
       ) : null}
@@ -145,7 +146,7 @@ export default function ClipRestyleHost() {
           value={look}
           maxLength={CLIP_LOOK_MAX}
           placeholder="1980s VHS · oil painting · pastel storybook"
-          aria-label="Your own look"
+          aria-label="Your own style"
           className="ui-input"
           autoFocus
           onChange={event => setLook(event.target.value)}

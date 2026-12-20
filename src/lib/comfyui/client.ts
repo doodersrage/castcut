@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { workflowNotFoundNote } from './workflow-not-found';
 import {
@@ -68,6 +69,7 @@ import { fetchComfyObjectInfoPayload } from './object-info';
 import { withCastcutQwen21Encode } from '../castcut/nodes';
 import { capQwenEditEncoderForEngine } from '../workflow/lightning-qwen-edit-queue';
 import { readQueuePictureRoles } from '../workflow/picture-roles';
+import { h3VoiceFallbackNote } from '../engine/h3-renderer';
 import {
   UI_LABELS,
   bestEngineSwitchPages,
@@ -299,6 +301,8 @@ export type ComfyPromptPostBody = {
     };
   };
   front?: boolean;
+  /** Set by the app (a lowercase UUID, as ComfyUI asks): ComfyUI runs the job under this id. */
+  prompt_id?: string;
 };
 
 /** Body for ComfyUI `POST /prompt`, including PNG replay metadata. */
@@ -306,6 +310,7 @@ export function buildComfyPromptPostBody(input: {
   prompt: Record<string, unknown>;
   clientId: string;
   front?: boolean;
+  promptId?: string;
 }): ComfyPromptPostBody {
   // The release test film's renders in their own output folder (test only: unset, unchanged).
   const prompt = withTestOutputFolder(input.prompt);
@@ -319,6 +324,7 @@ export function buildComfyPromptPostBody(input: {
       },
     },
     ...(input.front ? { front: true } : {}),
+    ...(input.promptId ? { prompt_id: input.promptId } : {}),
   };
 }
 
@@ -1053,10 +1059,21 @@ export async function queuePromptToComfyUi(
               : null
           )
         : null;
+    // A talking clip that went on H3's plain model because this ComfyUI lacks its reference
+    // nodes: its kept voice (or read, or a conversation's voices) went unused — said (#393).
+    const h3VoiceNote =
+      activePromptBody.prompt && typeof activePromptBody.prompt === 'object'
+        ? h3VoiceFallbackNote(
+            activePromptBody.prompt as Record<string, unknown>,
+            activeRequest.params,
+            objectInfo?.nodeTypes
+          )
+        : null;
     // The user's mapped or picked workflow wasn't found: the system workflow stood in (B5).
     const missingWorkflow = runtime?.workflowNotFound?.trim();
     const leadNotes = [
       handOffNote,
+      h3VoiceNote,
       missingWorkflow ? workflowNotFoundNote(runtime?.workflowNotFoundName) : null,
     ].filter((note): note is string => Boolean(note));
     const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
@@ -1102,6 +1119,67 @@ export async function queuePromptToComfyUi(
       await checkGraphFiles(activePromptBody.prompt as Record<string, unknown>);
     }
 
+    // What the job is made from, read from the graph as it is sent (a Diffusers copy is capped from
+    // it): kept against its prompt id, so its outputs follow each source's holds when they are
+    // recorded (graph-job-sources-server.ts). On ComfyUI it is kept before the send, under the id
+    // the app gives the job; not kept, nothing is sent. Diffusers names its jobs itself, so there
+    // it is kept as soon as the id is known and before the job is recorded as the owner's; not
+    // kept, the job isn't the owner's and its outputs get the picture check.
+    const { prepareGraphJobSources, recordGraphJobSources } =
+      await import('./graph-job-sources-server');
+    const jobSources = await prepareGraphJobSources(activePromptBody.prompt, {
+      comfyUrl: config.apiUrl,
+      reader: fileReader,
+    });
+    const keepJobSources = async (
+      promptId: string | undefined,
+      knownOutputs: readonly string[] = []
+    ): Promise<boolean> => {
+      try {
+        await recordGraphJobSources(promptId, jobSources);
+        if (promptId && knownOutputs.length) {
+          const { linkAdultJobOutputs } = await import('../sqlite/adult-held');
+          linkAdultJobOutputs(
+            promptId,
+            knownOutputs.map(filename => ({ filename, subfolder: '', type: 'output' }))
+          );
+        }
+        return true;
+      } catch (error) {
+        console.error("[comfyui] a job's sources could not be recorded:", error);
+        return false;
+      }
+    };
+    const sourcesNotKept = (
+      comfyUrl: string,
+      engineId: 'comfyui' | 'diffusers'
+    ): ComfyQueueResult => ({
+      ok: false,
+      error:
+        engineId === 'comfyui'
+          ? 'The job was not sent: what it is made from could not be recorded.'
+          : 'The job was sent, but what it is made from could not be recorded: its result waits for the picture check.',
+      comfyUrl,
+      engineId,
+    });
+    // The id ComfyUI runs the job under (ComfyUI takes a client-set `prompt_id` on /prompt).
+    const comfyPromptId = randomUUID();
+    const sourcesRecorded = jobSources.sources.length > 0 || jobSources.ownCheck;
+    // ComfyUI answered with another id (a build before v0.3.45 ignores `prompt_id`): the sources
+    // kept under the id sent are kept again under the id it runs under, and the job goes on (the
+    // row under the id sent is pruned with the others). Not kept: the job is not taken as the
+    // owner's and its outputs get the check.
+    const sentIdNotKept = (answered: string | undefined, comfyUrl: string): ComfyQueueResult => ({
+      ok: false,
+      error: `ComfyUI ran the job under id ${answered ?? '(none)'}, not the id it was sent with, and what it is made from could not be recorded under it: its result waits for the picture check.`,
+      comfyUrl,
+      engineId: 'comfyui',
+    });
+    const answeredIdKept = async (answered: string | undefined): Promise<boolean> =>
+      !sourcesRecorded ||
+      answered === comfyPromptId ||
+      (Boolean(answered?.trim()) && (await keepJobSources(answered)));
+
     const clientId =
       activeRequest.clientId?.trim() ||
       `srv${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`;
@@ -1118,14 +1196,29 @@ export async function queuePromptToComfyUi(
       let diffusersFallbackReason: string | undefined;
       if (classified?.supported) {
         const { freeComfyUiMemoryServer } = await import('./free-server');
+        // Only an idle ComfyUI; not freed, the job is queued on Diffusers all the same.
         await freeComfyUiMemoryServer();
+        // Diffusers names the job's picture `<prompt id>.png`: linked with its sources, before
+        // the job is recorded as the owner's and before anything can ask for it
+        // (engine-file-owner-server.ts links any later one when it is judged).
         const queued = await queueDiffusersWorkflow(
           {
             prompt: diffusersGraph,
             client_id: clientId,
           },
-          options?.diffusersUrl
+          options?.diffusersUrl,
+          { beforeOwner: id => keepJobSources(id, [`${id}.png`]) }
         );
+        if (queued.sourcesNotKept) {
+          return {
+            ...sourcesNotKept(
+              queued.engineUrl ?? options?.diffusersUrl ?? config.apiUrl,
+              'diffusers'
+            ),
+            ...(queued.promptId ? { promptId: queued.promptId } : {}),
+            clientId,
+          };
+        }
         if (queued.ok && queued.promptId) {
           writeQueueArtifact({
             prompt: activeRequest.prompt,
@@ -1232,10 +1325,14 @@ export async function queuePromptToComfyUi(
               prompt: activePromptBody.prompt as Record<string, unknown>,
               clientId,
               front: activeRequest.front === true,
+              promptId: comfyPromptId,
             })
           ),
         });
 
+      if (!(await keepJobSources(comfyPromptId))) {
+        return { ...sourcesNotKept(routedUrl, 'comfyui'), clientId };
+      }
       let workflowResponse: Response;
       try {
         workflowResponse = await postPrompt(routedUrl);
@@ -1303,6 +1400,9 @@ export async function queuePromptToComfyUi(
         model: activeRequest.model,
         graph,
       });
+      if (!(await answeredIdKept(data.prompt_id))) {
+        return { ...sentIdNotKept(data.prompt_id, routedUrl), clientId };
+      }
       await noteQueuedComfyJob(data.prompt_id, routedUrl);
       const success: ComfyQueueResult = {
         ok: true,
@@ -1332,10 +1432,14 @@ export async function queuePromptToComfyUi(
             prompt: activePromptBody.prompt as Record<string, unknown>,
             clientId,
             front: activeRequest.front === true,
+            promptId: comfyPromptId,
           })
         ),
       });
 
+    if (!(await keepJobSources(comfyPromptId))) {
+      return { ...sourcesNotKept(routedUrl, 'comfyui'), clientId };
+    }
     let workflowResponse: Response;
     try {
       workflowResponse = await postPrompt(routedUrl);
@@ -1409,6 +1513,9 @@ export async function queuePromptToComfyUi(
       model: activeRequest.model,
       graph: activePromptBody.prompt,
     });
+    if (!(await answeredIdKept(data.prompt_id))) {
+      return { ...sentIdNotKept(data.prompt_id, routedUrl), clientId };
+    }
     // Whose job this is (the owner rule: comfy-file-owners.ts).
     await noteQueuedComfyJob(data.prompt_id, routedUrl);
     const success: ComfyQueueResult = {

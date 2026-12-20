@@ -223,6 +223,8 @@ export function untracedFileState(input: {
   load: () => Promise<Uint8Array>;
   /** Another engine's output: its engine id. */
   engine?: string;
+  /** Queue its check again though one started lately (ensureUntracedFileCheck). */
+  requeue?: boolean;
 }): 'clear' | 'pending' | 'withheld' | 'unheld' | null {
   if (!pictureCheckApplies(input.file.filename, input.contentType)) return null;
   try {
@@ -233,6 +235,7 @@ export function untracedFileState(input: {
       mime: input.contentType || 'image/png',
       load: kept ? async () => kept : input.load,
       ...(input.engine ? { engine: input.engine } : {}),
+      ...(input.requeue ? { requeue: true } : {}),
     });
   } catch (error) {
     if (!(error instanceof UntracedHoldFailed)) {

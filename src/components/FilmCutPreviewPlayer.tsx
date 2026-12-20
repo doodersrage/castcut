@@ -90,6 +90,15 @@ export default function FilmCutPreviewPlayer({
               Close
             </Button>
           </div>
+          {loaded.clipNotice ? (
+            <p
+              className="type-caption text-[var(--tint-warning-text)]"
+              role="status"
+              data-testid={`${testIdPrefix}-preview-clip-notice`}
+            >
+              {loaded.clipNotice}
+            </p>
+          ) : null}
           <p
             className="type-caption text-[var(--text-muted)]"
             data-testid={`${testIdPrefix}-preview-notes`}

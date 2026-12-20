@@ -5,6 +5,7 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { normalizeRunBundle } from '@/lib/day/run-bundle';
+import { withConfiguredRunComfy } from '@/lib/day/run-comfy-address-server';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
 import { writeRunBundle } from '@/lib/sqlite/scene-run-bundles';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
@@ -23,8 +24,10 @@ export async function POST(request: Request) {
   } catch {
     return apiError('A JSON body is required.', 400);
   }
-  const bundle = normalizeRunBundle(body.bundle);
-  if (!bundle) return apiError('That is not a run bundle.', 400);
+  const sent = normalizeRunBundle(body.bundle);
+  if (!sent) return apiError('That is not a run bundle.', 400);
+  // Kept with a ComfyUI this server is configured with, or none: then its own.
+  const bundle = withConfiguredRunComfy(sent);
   const scope = kvScopeForUser(userId);
   if (writeRunBundle(scope, bundle.runId, bundle)) return apiJson({ ok: true });
   // A large workflow library can push the queue settings over the cap: the rest is kept (the run

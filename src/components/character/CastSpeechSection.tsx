@@ -2,6 +2,10 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss, listFullUndoText, restoreListItem } from '@/lib/character/cast-loss';
+import { pushAppToast } from '@/lib/app/toast';
 import { TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
@@ -13,7 +17,7 @@ import {
   saveCastSpeech,
   type CastSpeech,
 } from '@/lib/cast/speech';
-import type { CharacterRecord } from '@/lib/character/os';
+import { getCharacter, type CharacterRecord } from '@/lib/character/os';
 
 /**
  * Cast → How they talk (cast-speech.ts): sounds-like spellings for words the clip voice gets
@@ -42,6 +46,9 @@ export default function CastSpeechSection({
     const saved = saveCastSpeech(character.id, next);
     if (saved) onUpdated?.(saved);
   };
+  // Speech as stored now, for Undo: a click-time copy would bring back items removed since.
+  const castId = character.id;
+  const currentSpeech = (): CastSpeech => normalizeCastSpeech(getCharacter(castId)?.speech) ?? {};
   const addPronunciation = () => {
     if (!word.trim() || !sayAs.trim()) return;
     save({ ...speech, pronunciations: [...pronunciations, { word, sayAs }] });
@@ -71,18 +78,55 @@ export default function CastSpeechSection({
               <span className="text-[var(--text-primary)]">{item.word}</span>
               <span className="text-[var(--text-muted)]">→</span>
               <span className="text-[var(--text-secondary)]">{item.sayAs}</span>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  save({
-                    ...speech,
-                    pronunciations: pronunciations.filter(other => other.word !== item.word),
-                  })
-                }
+              <DangerAction
+                // Acts with Undo via loseWithUndo.
+                confirm={null}
+                onClick={() => {
+                  const snapshot = { ...item };
+                  const index = pronunciations.findIndex(other => other.word === item.word);
+                  void loseWithUndo({
+                    act: () => {
+                      const now = currentSpeech();
+                      save({
+                        ...now,
+                        pronunciations: (now.pronunciations ?? []).filter(
+                          other => other.word !== snapshot.word
+                        ),
+                      });
+                    },
+                    undo: () => {
+                      const now = currentSpeech();
+                      const { list, outcome } = restoreListItem(
+                        now.pronunciations ?? [],
+                        snapshot,
+                        Math.max(0, index),
+                        (a, b) => a.word === b.word,
+                        CAST_PRONUNCIATIONS_MAX
+                      );
+                      if (outcome === 'full') {
+                        pushAppToast({
+                          text: listFullUndoText(
+                            `the pronunciation for “${snapshot.word}”`,
+                            CAST_PRONUNCIATIONS_MAX,
+                            'pronunciations'
+                          ),
+                          tone: 'danger',
+                        });
+                      }
+                      if (outcome === 'restored') save({ ...now, pronunciations: list });
+                    },
+                    ...castUndoLoss({
+                      text: `Removed pronunciation for “${item.word}”`,
+                      what: 'Remove',
+                      lost: `the pronunciation for “${item.word}”`,
+                      confirmLabel: 'Remove',
+                      testId: 'cast-pronunciation-remove-question',
+                    }),
+                  });
+                }}
               >
                 Remove
-              </Button>
+              </DangerAction>
             </div>
           ))}
           {pronunciations.length < CAST_PRONUNCIATIONS_MAX ? (
@@ -140,15 +184,52 @@ export default function CastSpeechSection({
           {catchphrases.map(item => (
             <div key={item} className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-[var(--text-secondary)]">“{item}”</span>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  save({ ...speech, catchphrases: catchphrases.filter(other => other !== item) })
-                }
+              <DangerAction
+                // Acts with Undo via loseWithUndo.
+                confirm={null}
+                onClick={() => {
+                  const index = catchphrases.indexOf(item);
+                  void loseWithUndo({
+                    act: () => {
+                      const now = currentSpeech();
+                      save({
+                        ...now,
+                        catchphrases: (now.catchphrases ?? []).filter(other => other !== item),
+                      });
+                    },
+                    undo: () => {
+                      const now = currentSpeech();
+                      const { list, outcome } = restoreListItem(
+                        now.catchphrases ?? [],
+                        item,
+                        Math.max(0, index),
+                        (a, b) => a === b,
+                        CAST_CATCHPHRASES_MAX
+                      );
+                      if (outcome === 'full') {
+                        pushAppToast({
+                          text: listFullUndoText(
+                            `the line “${item}”`,
+                            CAST_CATCHPHRASES_MAX,
+                            'lines'
+                          ),
+                          tone: 'danger',
+                        });
+                      }
+                      if (outcome === 'restored') save({ ...now, catchphrases: list });
+                    },
+                    ...castUndoLoss({
+                      text: `Removed line “${item}”`,
+                      what: 'Remove',
+                      lost: `the line “${item}”`,
+                      confirmLabel: 'Remove',
+                      testId: 'cast-catchphrase-remove-question',
+                    }),
+                  });
+                }}
               >
                 Remove
-              </Button>
+              </DangerAction>
             </div>
           ))}
           {catchphrases.length < CAST_CATCHPHRASES_MAX ? (

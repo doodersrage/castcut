@@ -113,7 +113,7 @@ people, the threads it left open, and what happened in it in one line.
 **Story bible.** Every script the writer writes keeps a short bible: **the people** (who each is to
 the others, what they want, how they talk), **what has happened** (a line for each scene) and
 **what is unresolved**. The people start from the Cast: each Who's who member's **Who they are**
-(Cast → Bible → Who they are: personality, how they talk, wants, would never, history — not the
+(Cast → Character bible → Who they are: personality, how they talk, wants, would never, history — not the
 sample lines, which only **Suggest a line** reads), the lead first. They share 1,200
 characters, built once when the script starts: the lead about 450, everyone else an equal share of
 the rest (at least 60 each). When it doesn't all fit, each person's history goes first, then

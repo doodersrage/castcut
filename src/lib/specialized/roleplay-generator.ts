@@ -30,6 +30,8 @@ import {
   formatRoleplayBio,
   formatRoleplaySettingCue,
   formatRoleplayContinuityCue,
+  storyStillCopiesPrevious,
+  storyStillCopyRetries,
   storyLastOutfitPhrase,
   formatRoleplayStoryDigest,
   formatRoleplayStoryPosition,
@@ -969,10 +971,11 @@ export async function generateRoleplayPrompt(
   const identityLine = hasReferenceImage
     ? `- Face, hair and body come from the reference image — do not describe them again. Use the name ${bio.name} once.`
     : `- The SAME character must appear (face, hair, body): ${lookLock}`;
-  return runSpecializedPrompt({
-    model: options.model,
-    detail: options.detail,
-    toolInstructions: `You write a single image prompt for a roleplay still.
+  const write = (withContinuity: boolean) =>
+    runSpecializedPrompt({
+      model: options.model,
+      detail: options.detail,
+      toolInstructions: `You write a single image prompt for a roleplay still.
 ${toneLine(tone)}
 ${uncensoredAdultLine(content)}
 ${options.leadPeople ?? ''}
@@ -987,81 +990,104 @@ ${identityLine}
 - Write ONE take of this beat — never a second version, alternates, or a list. At most ${maxChars} characters, 2–3 sentences.
 ${leadPronounLine(bio, roleplayLeadIsMan(bio, options))}
 - Open with what ${bio.name} is doing and where (this beat's pose and place), then the clothes and the props; light last, briefly.${
-      hasReferenceImage
-        ? isolatedSubject
-          ? "\n- This still is img2img from a subject cut-out on white: keep face/hair/body identity, replace clothing with this beat's outfit, fill the white with the beat's environment — do not leave a studio backdrop or the photo's clothes."
-          : "\n- This still is img2img from the reference photo: keep face/hair/body identity only. Replace wardrobe with this beat's clothes. Change pose and especially the environment — do not keep the photo's background or outfit."
-        : ''
-    }
+        hasReferenceImage
+          ? isolatedSubject
+            ? "\n- This still is img2img from a subject cut-out on white: keep face/hair/body identity, replace clothing with this beat's outfit, fill the white with the beat's environment — do not leave a studio backdrop or the photo's clothes."
+            : "\n- This still is img2img from the reference photo: keep face/hair/body identity only. Replace wardrobe with this beat's clothes. Change pose and especially the environment — do not keep the photo's background or outfit."
+          : ''
+      }
 - If this is a first-look / establishing beat, make a character portrait in a fitting environment${
-      isRoleplayAdultContent(content)
-        ? ' that already matches the rating (skin, wardrobe state, sexual heat) — not a fully clothed yearbook photo'
-        : ' — not a crowded plot'
-    }.
+        isRoleplayAdultContent(content)
+          ? ' that already matches the rating (skin, wardrobe state, sexual heat) — not a fully clothed yearbook photo'
+          : ' — not a crowded plot'
+      }.
 ${
   situation.kind === 'ending'
     ? '- This is the LAST still of the story. Resolve or fade out. Do not stage a cliffhanger that needs another frame.\n'
     : ''
 }${photographable ? `${STORY_PHOTOGRAPHABLE_RULE}\n` : ''}- ${styleLine} No camera brand names, no quality-tag soup, no comic-book lettering.`,
-    userMessage: [
-      formatRoleplayBio(bio),
-      formatRoleplayStoryDigest(options.story),
-      formatRoleplayContinuityCue(options.story, situation),
-      `This beat: ${situation.title} — ${clarifiedBlurb}`,
-      setting
-        ? `Seeded setting: ${setting}. Put this still there.`
-        : 'Keep continuity with the last chosen beats: same character, and the same setting/props unless this beat clearly moves.',
-      options.extraHints?.trim() ? `Player notes: ${options.extraHints.trim()}` : '',
-      options.avoidedTokensInstruction ?? '',
-      'Write only the image prompt.',
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
-    sanitizeInput: [persona, situation.title, options.extraHints, setting]
-      .filter(Boolean)
-      .join(' '),
-    temperature: options.llm?.temperature ?? roleplayToneTemperature(tone),
-    allowTemplateFallback: options.llm?.allowTemplateFallback,
-    llmModel: options.llm?.llmModel,
-    llmEnabled: options.llm?.llmEnabled,
-    llmProvider: options.llm?.llmProvider,
-    llmApiKey: options.llm?.llmApiKey,
-    waitForSlotMs: ROLEPLAY_LLM_SLOT_WAIT_MS,
-    templateFallback: () =>
-      adultStill(
-        templatePromptFallback(
-          lookLock,
-          clarifiedBlurb,
-          tone,
-          content,
-          allowGore,
-          setting,
-          hasReferenceImage,
-          options.wardrobeLabel || options.garmentDescription || options.hasGarmentReference
-            ? undefined
-            : storyLastOutfitPhrase(options.story)
-        )
-      ),
-    preProcessPrompt: prompt => {
-      const first = keepFirstStoryTake(prompt, bio.name);
-      // Floating cups and glowing roots render as CGI on Rapid; drop what no camera could take.
-      const take = photographable ? photographableStoryPrompt(first) : first;
-      // The reference carries face and hair; a restated (often wrong) look overrides it on Rapid.
-      return hasReferenceImage ? stripRestatedStoryLook(take) : take;
-    },
-    postProcessPrompt: adultStill,
-    metadata: {
-      tool: 'roleplay',
-      personaId: options.personaId ?? null,
-      tone,
-      content,
-      allowGore,
-      hasReferenceImage,
-      isolatedSubject,
-      setting: setting || null,
-      bioName: bio.name,
-      sceneTitle: situation.title,
-      sceneBlurb: situation.blurb,
-    },
-  });
+      userMessage: [
+        formatRoleplayBio(bio),
+        formatRoleplayStoryDigest(options.story),
+        formatRoleplayContinuityCue(options.story, situation, {
+          withoutPreviousText: !withContinuity,
+        }),
+        `This beat: ${situation.title} — ${clarifiedBlurb}`,
+        setting
+          ? `Seeded setting: ${setting}. Put this still there.`
+          : 'Keep continuity with the last chosen beats: same character, and the same setting/props unless this beat clearly moves.',
+        options.extraHints?.trim() ? `Player notes: ${options.extraHints.trim()}` : '',
+        options.avoidedTokensInstruction ?? '',
+        'Write only the image prompt.',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      sanitizeInput: [persona, situation.title, options.extraHints, setting]
+        .filter(Boolean)
+        .join(' '),
+      temperature: options.llm?.temperature ?? roleplayToneTemperature(tone),
+      allowTemplateFallback: options.llm?.allowTemplateFallback,
+      llmModel: options.llm?.llmModel,
+      llmEnabled: options.llm?.llmEnabled,
+      llmProvider: options.llm?.llmProvider,
+      llmApiKey: options.llm?.llmApiKey,
+      waitForSlotMs: ROLEPLAY_LLM_SLOT_WAIT_MS,
+      templateFallback: () =>
+        adultStill(
+          templatePromptFallback(
+            lookLock,
+            clarifiedBlurb,
+            tone,
+            content,
+            allowGore,
+            setting,
+            hasReferenceImage,
+            options.wardrobeLabel || options.garmentDescription || options.hasGarmentReference
+              ? undefined
+              : storyLastOutfitPhrase(options.story)
+          )
+        ),
+      preProcessPrompt: prompt => {
+        const first = keepFirstStoryTake(prompt, bio.name);
+        // Floating cups and glowing roots render as CGI on Rapid; drop what no camera could take.
+        const take = photographable ? photographableStoryPrompt(first) : first;
+        // The reference carries face and hair; a restated (often wrong) look overrides it on Rapid.
+        return hasReferenceImage ? stripRestatedStoryLook(take) : take;
+      },
+      postProcessPrompt: adultStill,
+      metadata: {
+        tool: 'roleplay',
+        personaId: options.personaId ?? null,
+        tone,
+        content,
+        allowGore,
+        hasReferenceImage,
+        isolatedSubject,
+        setting: setting || null,
+        bioName: bio.name,
+        sceneTitle: situation.title,
+        sceneBlurb: situation.blurb,
+      },
+    });
+  const first = await write(true);
+  if (!storyStillCopiesPrevious(first.prompt, options.story, situation)) return first;
+  // The rewrite quotes no earlier still, so its outfit rests on the queue's own clothing: clean and
+  // PG-13 only (storyStillCopyRetries). Other ratings keep the reply; the page asks for a rewrite.
+  if (!storyStillCopyRetries(content)) {
+    console.info(
+      `Story still writer: "${situation.title}" repeated the previous still; kept, not written again.`
+    );
+    return { ...first, metadata: { ...first.metadata, previousStillCopied: 'kept' } };
+  }
+  // A reply that hands back the previous still: write again without its text (0/8 copies, live
+  // 2026-12-17). The page says so (previousStillCopied), and again if the second one copies too.
+  const again = await write(false);
+  const stillCopied = storyStillCopiesPrevious(again.prompt, options.story, situation);
+  console.info(
+    `Story still writer: "${situation.title}" repeated the previous still; written again${stillCopied ? ' — still close to it' : ''}.`
+  );
+  return {
+    ...again,
+    metadata: { ...again.metadata, previousStillCopied: stillCopied ? 'again' : 'rewritten' },
+  };
 }

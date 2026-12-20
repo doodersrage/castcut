@@ -283,8 +283,8 @@ export default function SettingsComfySetupPanel({
           <>
             <Step n={1} title="Bring your pictures">
               <p className="type-caption text-[var(--text-secondary)]">
-                Cast plates, clothing and shoe photos, face crops and the renders your Cast uses
-                live in ComfyUI’s folders.{' '}
+                plates, clothing and shoe photos, face crops and the renders your Cast uses live in
+                ComfyUI’s folders.{' '}
                 {report.kept.files > 0
                   ? `The app keeps its own copy of ${report.kept.files.toLocaleString()} of them (${formatBytes(report.kept.bytes)}).`
                   : 'The app holds no copies yet — it keeps them as you upload and use pictures.'}

@@ -176,7 +176,11 @@ export async function persistGalleryOriginal(
   entryId: string,
   file: File,
   /** Held for the adult check: the server marks it before writing the copy (never served first). */
-  options: { adultHold?: boolean } = {}
+  options: {
+    adultHold?: boolean;
+    /** What it was made from (a tool's result, a poster): the server links it to both. */
+    madeFrom?: { url?: string; entryId?: string };
+  } = {}
 ): Promise<{
   skipped?: boolean;
   thumbUrl?: string;
@@ -196,6 +200,10 @@ export async function persistGalleryOriginal(
     form.append('kind', 'original');
     form.append('galleryEntryId', id);
     if (options.adultHold) form.append('adultHold', 'pending');
+    const from = options.madeFrom;
+    // A picture held in the page has no address to link.
+    if (from?.url && !from.url.startsWith('data:')) form.append('madeFromUrl', from.url);
+    if (from?.entryId) form.append('madeFromEntryId', from.entryId);
     form.append('file', file, file.name || 'upload.png');
     const response = await fetch('/api/gallery/media/persist', {
       method: 'POST',
@@ -291,6 +299,11 @@ export async function persistOwnedPlateImage(input: {
   mediaId: string;
   file: Blob;
   filename?: string;
+  /**
+   * The picture the plate was made from (its address): the server links the plate to it, so the
+   * plate is held while that picture is. A page-only picture (blob:, data:) has none to name.
+   */
+  madeFrom?: string;
 }): Promise<string | null> {
   const id = input.mediaId.trim();
   if (!OWNED_PLATE_ID.test(id) || id === '.' || id === '..') {
@@ -301,7 +314,14 @@ export async function persistOwnedPlateImage(input: {
     input.file instanceof File
       ? input.file
       : new File([input.file], filename, { type: input.file.type || 'image/png' });
-  const stored = await persistGalleryOriginal(id, file);
+  const from = input.madeFrom?.trim();
+  const stored = await persistGalleryOriginal(
+    id,
+    file,
+    from && !from.startsWith('blob:') && !from.startsWith('data:')
+      ? { madeFrom: { url: from } }
+      : {}
+  );
   const url = stored?.originalUrl?.trim();
   return url ? cacheBustOwnedPlateUrl(url) : null;
 }

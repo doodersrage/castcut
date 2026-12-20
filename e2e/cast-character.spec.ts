@@ -43,6 +43,8 @@ async function openBible(page: Page, extra: Record<string, unknown> = {}) {
   await gotoStable(page, '/characters/e2e-character');
   await dismissBlockingOverlays(page);
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  // The Character bible section opens folded (UI2 item 4): Who they are's jump opens it.
+  await page.getByTestId('cast-bible-jump-character').click();
   await expect(page.getByTestId('cast-character-section')).toBeVisible({ timeout: 30_000 });
 }
 
@@ -66,6 +68,8 @@ test('Who they are: parts save on leaving them, survive a reload, and Clear name
 
   await page.reload();
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  // The Character bible section opens folded (UI2 item 4): Who they are's jump opens it.
+  await page.getByTestId('cast-bible-jump-character').click();
   await expect(page.getByTestId('cast-character-wants')).toHaveValue('To be taken seriously.', {
     timeout: 30_000,
   });
@@ -86,6 +90,8 @@ test('Who they are: parts save on leaving them, survive a reload, and Clear name
   await expect(page.getByTestId('cast-bible-preview')).toContainText(personality);
   await page.reload();
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  // The Character bible section opens folded (UI2 item 4): Who they are's jump opens it.
+  await page.getByTestId('cast-bible-jump-character').click();
   await expect(page.getByTestId('cast-character-never')).toHaveValue('', { timeout: 30_000 });
 });
 
@@ -227,6 +233,8 @@ test('Who they are: in the bible card, under its text; the personality shows onc
   await expect(page.getByText('Edited in the bible.')).toHaveCount(1);
   await page.reload();
   await page.getByRole('tab', { name: 'Character bible' }).click();
+  // The Character bible section opens folded (UI2 item 4): Who they are's jump opens it.
+  await page.getByTestId('cast-bible-jump-character').click();
   await expect(page.getByTestId('cast-bible-preview')).toContainText('Edited in the bible.', {
     timeout: 30_000,
   });
