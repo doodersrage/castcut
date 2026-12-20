@@ -78,6 +78,23 @@ describe('the journal keeps the extend job’s stored shape (#240)', () => {
     };
     assert.deepEqual(storedExtendJob(job), { id: 'j1', status: 'completed', done: 2, total: 2, url: '/x.mp4' });
   });
+
+  it('strips partsHardCut from the journal and reports it in the done notice (#532)', async () => {
+    const { extendJobNotice, storedExtendJob } = await import('./extend-server');
+    const job = {
+      id: 'j-cut',
+      status: 'completed' as const,
+      done: 3,
+      total: 3,
+      url: '/cut.mp4',
+      partsHardCut: [2],
+    };
+    assert.deepEqual(storedExtendJob(job), { id: 'j-cut', status: 'completed', done: 3, total: 3, url: '/cut.mp4' });
+    const notice = extendJobNotice(job);
+    assert.match(notice.title, /check its cuts/);
+    assert.match(notice.body ?? '', /Part 2 still has a hard cut\./);
+    assert.equal(notice.tone, 'danger');
+  });
 });
 
 describe('extendVoiceWouldBeKept (#529)', () => {
