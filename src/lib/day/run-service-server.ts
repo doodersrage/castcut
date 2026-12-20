@@ -101,7 +101,13 @@ type Active = {
   /** The bundle it renders from (its Adult setting can be updated: adoptResentAdultSetting). */
   bundle: RunBundle;
 };
-const active = new Map<string, Active>();
+/**
+ * The runs this process renders, on globalThis: start-up resumes them from instrumentation
+ * (instrumentation-play.ts), a module graph of its own, and the routes must see the same runs.
+ */
+const active = ((
+  globalThis as { __castcutServerRuns?: Map<string, Active> }
+).__castcutServerRuns ??= new Map<string, Active>());
 /** A run's scope ("user:<id>", or "global" with sign-in off) as the owner of its ComfyUI work. */
 const ownerOfRunScope = (scope: string) =>
   scope.startsWith('user:') ? scope.slice('user:'.length) : '';

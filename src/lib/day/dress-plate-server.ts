@@ -75,6 +75,8 @@ export function serverDressPlateDeps(input: {
     visionShared: input.settings.shared,
     checkFootwear: (options, hook) => checkStillFootwearOnServer(options, io, hook),
     store: input.store,
+    // One user's renders, waits and checks are never handed to another user's run.
+    owner: input.userId ?? '',
     comfyUrl: input.comfyUrl,
     installed: installed ? modelId => installed.has(modelId) : null,
     resultUrl: wait.resultUrl,
