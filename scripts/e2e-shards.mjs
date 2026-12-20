@@ -143,6 +143,7 @@ export const SHARDS = {
     'stale-takes.spec.ts',
     'storage-page.spec.ts',
     'story-to-script.spec.ts',
+    'story-stills.spec.ts',
     'ui-audit-fixes.spec.ts',
   ],
 };
