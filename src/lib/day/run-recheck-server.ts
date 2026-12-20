@@ -524,7 +524,10 @@ export function recheckDue(saved: unknown): boolean {
   return Object.keys(normalizeRunRecheckQueue(raw?.recheck)).length > 0;
 }
 
-const scheduled = new Map<string, Promise<void>>();
+/** On globalThis: start-up (instrumentation) and the routes see the same re-checks. */
+const scheduled = ((
+  globalThis as { __castcutRunRechecks?: Map<string, Promise<void>> }
+).__castcutRunRechecks ??= new Map<string, Promise<void>>());
 
 /**
  * Run a run's re-check in the background, one at a time per run: a pass, and while it waits,
