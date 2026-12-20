@@ -181,6 +181,30 @@ export function removeDirection(castId: string | null | undefined, id: string): 
   return loadDirections(castId);
 }
 
+/**
+ * Undo for deleting one saved direction: puts it back at `index` (clamped) in the list as it is
+ * now, so directions saved or deleted since stay as they are. "present" when it is there already;
+ * "full" when its Cast member has DIRECTIONS_PER_CAST (or the store DIRECTIONS_LIMIT): nothing
+ * is written, so no other direction is pushed out.
+ */
+export function restoreDirection(
+  castId: string | null | undefined,
+  entry: SavedDirection,
+  index = 0
+): { saved: SavedDirection[]; outcome: 'restored' | 'present' | 'full' } {
+  const all = loadAllDirections();
+  if (all.some(item => item.id === entry.id)) {
+    return { saved: loadDirections(castId), outcome: 'present' };
+  }
+  const mine = all.filter(item => item.castId === entry.castId).length;
+  if (mine >= DIRECTIONS_PER_CAST || all.length >= DIRECTIONS_LIMIT) {
+    return { saved: loadDirections(castId), outcome: 'full' };
+  }
+  const at = Math.max(0, Math.min(index, all.length));
+  writeAll([...all.slice(0, at), entry, ...all.slice(at)]);
+  return { saved: loadDirections(castId), outcome: 'restored' };
+}
+
 /** Server pull (studio-extras): the merged list as it is, no edit stamps or deletions. */
 export function replaceDirections(entries: unknown): void {
   if (!Array.isArray(entries)) return;

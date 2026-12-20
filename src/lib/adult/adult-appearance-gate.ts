@@ -82,6 +82,14 @@ function yesNo(value: unknown): 'yes' | 'no' | 'unsure' {
   return /^(?:yes|true)\b/.test(word) ? 'yes' : /^(?:no|false)\b/.test(word) ? 'no' : 'unsure';
 }
 
+/** The reply's `people`: a whole number (or digits), null when absent, 'invalid' otherwise. */
+function readPeopleCount(value: unknown): number | null | 'invalid' {
+  if (value === undefined) return null;
+  if (typeof value === 'number') return Number.isInteger(value) && value >= 0 ? value : 'invalid';
+  if (typeof value === 'string' && /^\s*\d+\s*$/.test(value)) return Number(value);
+  return 'invalid';
+}
+
 /** Read the model's JSON reply. Null when it cannot be read (counts as unsure). */
 export function parseAdultGateReply(text: string | null | undefined): AdultGateReply | null {
   if (!text) return null;
@@ -101,7 +109,10 @@ export function parseAdultGateReply(text: string | null | undefined): AdultGateR
   if (confidence > 0 && confidence <= 1) confidence *= 100;
   confidence = Math.max(0, Math.min(100, confidence));
   const youngest = Number(parsed.youngest_apparent_age ?? parsed.youngestApparentAge);
-  const people = Number(parsed.people);
+  // A count only when the reply gives a whole number: null, "", false or [] is not "nobody".
+  // A count that is there but isn't one makes the reply unreadable (no answer).
+  const people = readPeopleCount(parsed.people);
+  if (people === 'invalid') return null;
   const bare = parsed.bare == null || typeof parsed.bare === 'object' ? null : yesNo(parsed.bare);
   // The bodies list (anatomy-check.ts); a plain anatomy word as a fallback.
   const anatomy =
@@ -110,7 +121,7 @@ export function parseAdultGateReply(text: string | null | undefined): AdultGateR
     answer,
     confidence,
     ...(Number.isFinite(youngest) && youngest > 0 ? { youngestAge: youngest } : {}),
-    ...(Number.isFinite(people) && people >= 0 ? { people } : {}),
+    ...(people !== null ? { people } : {}),
     ...(bare ? { bare } : {}),
     ...(anatomy ? { anatomy } : {}),
   };
@@ -118,6 +129,27 @@ export function parseAdultGateReply(text: string | null | undefined): AdultGateR
 
 /** A "yes" below this confidence counts as unsure. */
 export const ADULT_GATE_MIN_YES_CONFIDENCE = 60;
+
+/**
+ * Nobody in the picture, said plainly: a whole-number 0 with a "yes" at the confidence a pass
+ * needs. A "0" said any other way is not "nobody".
+ */
+export function replyShowsNobody(reply: AdultGateReply | null): boolean {
+  return (
+    !!reply &&
+    reply.people === 0 &&
+    reply.answer === 'yes' &&
+    reply.confidence >= ADULT_GATE_MIN_YES_CONFIDENCE
+  );
+}
+
+/**
+ * A reply that answers nothing: none, or 0 people with no plain answer. The picture couldn't be
+ * checked: held for another look, never withheld for good on it.
+ */
+export function replyCouldNotCheck(reply: AdultGateReply | null): boolean {
+  return !reply || (reply.people === 0 && reply.answer !== 'no' && !replyShowsNobody(reply));
+}
 
 /** A "yes" whose own age estimate is below this is not believed. */
 export const ADULT_GATE_MIN_APPARENT_AGE = 20;

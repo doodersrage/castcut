@@ -17,4 +17,10 @@ describe('buildComfyPromptPostBody', () => {
     const body = buildComfyPromptPostBody({ prompt, clientId: 'client-1', front: true });
     assert.equal(body.front, true);
   });
+
+  it('carries the id the app gives the job, and none when it gives none', () => {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    assert.equal(buildComfyPromptPostBody({ prompt, clientId: 'c', promptId: id }).prompt_id, id);
+    assert.equal('prompt_id' in buildComfyPromptPostBody({ prompt, clientId: 'c' }), false);
+  });
 });

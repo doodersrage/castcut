@@ -5,7 +5,7 @@ import { replaceGalleryIdb } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
+import { FAKE_COMFY_URL, startFakeComfyUi } from './helpers/fake-comfyui';
 
 test.beforeEach(async ({ page }) => {
   // Before the first page load, which pulls the server's deletions: the Gallery's Restore test
@@ -86,6 +86,17 @@ test('gallery deep-links into lightbox via ?lightbox=', async ({ page }) => {
 test.describe('the list changes under the open picture', () => {
   // The app's service worker fetches pictures itself, past the stub below: Download got a 502.
   test.use({ serviceWorkers: 'block' });
+  // Download asks the server first (page-export-held.ts), which reads the picture from the test
+  // server's ComfyUI: a stand-in answers, as the page's own stub below does. With none, the
+  // server can't read it and the page rightly leaves it out ("couldn't be checked just now").
+  let comfy: Awaited<ReturnType<typeof startFakeComfyUi>> | null = null;
+  test.beforeAll(async () => {
+    comfy = await startFakeComfyUi({ port: Number(new URL(FAKE_COMFY_URL).port), renderMs: 0 });
+  });
+  test.afterAll(async () => {
+    await comfy?.close();
+    comfy = null;
+  });
 
   test('the open picture stays, and is the one acted on, when a newer one lands', async ({ page }) => {
     const now = Date.now();

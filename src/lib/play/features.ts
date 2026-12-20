@@ -32,9 +32,16 @@ import { dayPartnerReferenceHealth } from './reference-health';
 import { registerFaceCheckReference } from '../face/check-reference';
 import { comfyInputViewUrl } from '../face/match-client';
 import { registerCharacterLookSwitcher, registerCharacterStorePreparer } from '../character/hooks';
+import { registerCastStorySessionHook } from '../character/cast-remove';
 import { migrateCharactersFromLegacy } from './cast';
 import { switchCastPlate } from '../cast/plate-switch';
-import { roleplaySessionsForCharacterSync } from '../story/roleplay-library';
+import {
+  deleteRoleplayLibrarySession,
+  getRoleplayLibrarySession,
+  roleplaySessionsForCharacterSync,
+  upsertRoleplayLibrarySession,
+  type RoleplayLibrarySession,
+} from '../story/roleplay-library';
 import { listSavedIdentityBundles } from '../settings/cache';
 import { registerNavClickFollower, registerNavHrefResolver } from '../app/nav-links';
 import { followCurrentPlayLoopHref } from './loop-nav-click';
@@ -267,4 +274,17 @@ registerGalleryStillTool({
       characterId: entry.characterId,
       tool: entry.tool,
     }),
+});
+
+// Cast removal (K1/K2/K3): also snapshot, delete, and restore the Cast's linked Story session.
+registerCastStorySessionHook({
+  get: id => getRoleplayLibrarySession(id),
+  remove: id => deleteRoleplayLibrarySession(id),
+  restore: (session, now) => {
+    const entry = session as RoleplayLibrarySession;
+    upsertRoleplayLibrarySession({
+      ...entry,
+      updatedAt: Math.max(now, entry.updatedAt + 1),
+    });
+  },
 });

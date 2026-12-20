@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, it, mock } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
@@ -40,6 +40,33 @@ function standIn(said: string, unheard?: string): { base: string; restore: () =>
 }
 
 describe('a Whisper stuck on one word is not what a clip said (#376)', () => {
+  // A graph's input clip is read for its picture check before the send (graph-job-sources-server):
+  // its own data folder, and a check that answers without a model.
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'castcut-transcript-stuck-'));
+  const savedDataDir = process.env.PROMPT_DATA_DIR;
+  before(async () => {
+    process.env.PROMPT_DATA_DIR = dataDir;
+    const { setUntracedCheckDepsForTests } = await import('../adult/untraced-file-check-server');
+    setUntracedCheckDepsForTests({
+      classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+      ask: async () => ({ reply: 'FAIL', ok: false }) as never,
+      askClip: async () => null,
+      passes: () => false,
+      log: () => undefined,
+    });
+  });
+  after(async () => {
+    const { setUntracedCheckDepsForTests, untracedChecksIdle } =
+      await import('../adult/untraced-file-check-server');
+    await untracedChecksIdle();
+    setUntracedCheckDepsForTests(null);
+    const { closeStudioDb } = await import('../sqlite/studio-db');
+    closeStudioDb();
+    if (savedDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
+    else process.env.PROMPT_DATA_DIR = savedDataDir;
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
   it('reads "people people people …" as stuck', async () => {
     const { transcriptLooksStuck } = await import('./comfy-utility-graph-server');
     assert.equal(transcriptLooksStuck(people), true);

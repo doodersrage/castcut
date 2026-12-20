@@ -143,6 +143,14 @@ export async function uploadComfyInputCopy(
   const bytes = readComfyInputCopy(ref, options.root);
   if (!bytes) return false;
   const fetchImpl = options.fetchImpl ?? fetch;
+  try {
+    // The name's noted content hash (comfy-file-owners.ts) is dropped before it is written: the
+    // file is read again at queue time. Not dropped: not written.
+    const { forgetComfyInputSha } = await import('../sqlite/comfy-file-owners');
+    forgetComfyInputSha(ref);
+  } catch {
+    return false;
+  }
   const body = new Uint8Array(bytes.byteLength);
   body.set(bytes);
   const form = new FormData();

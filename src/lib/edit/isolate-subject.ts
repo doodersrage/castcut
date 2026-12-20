@@ -1,5 +1,6 @@
 import { IDENTITY_MEDIA_URL } from '../gallery/media-client';
 import { stampedUploadName } from '../storage/upload-name';
+import { notePageRead } from '../media/page-read-source';
 
 export const ISOLATE_FILL_WHITE = { r: 255, g: 255, b: 255 } as const;
 
@@ -138,6 +139,7 @@ export async function loadImageBlobFromUrls(
         continue;
       }
       onLoaded?.(trimmed);
+      notePageRead(trimmed);
       return blob;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error('Could not load that photo to isolate.');

@@ -11,12 +11,13 @@ import path from 'node:path';
 import { fetchEngineOutputBuffer } from '../engine/output-fetch';
 import { comfyReaderForOwner, isComfyFileRefused } from '../comfyui/file-read-server';
 import { getComfyUiBaseUrl } from '../comfyui/client';
-import { keptCopyLeaving } from '../adult/kept-copy-server';
+import { isGalleryImportEntry, keptCopyLeaving } from '../adult/kept-copy-server';
 import {
   refreshPictureCheckReady,
   withPictureCheckState,
 } from '../adult/picture-check-ready-server';
 import { heldForPictureCheckOnly, untracedLeftOutMessage } from '../adult/untraced-waiting';
+import { isOwnUploadAddress } from '../adult/tool-output-check';
 import { adultHeldIndexFor } from './adult-held-server';
 import { adultHeldLeftOutMessage } from './adult-check';
 import { archivePictureUrls, type GalleryArchiveEntryDescriptor } from './archive-job-client';
@@ -407,6 +408,10 @@ export async function runGalleryArchiveJob(
     let expectsImages = false;
     const left = {
       waiting: new Set<string>(),
+      /** Of `waiting`, takes that are the account's own uploads (said apart). */
+      uploaded: 0,
+      /** Of `waiting`, takes that are the account's own Gallery imports (said apart). */
+      imported: 0,
       adult: new Set<string>(),
       /** In the ZIP, but not with every picture. */
       partly: new Set<string>(),
@@ -425,6 +430,14 @@ export async function runGalleryArchiveJob(
       });
       if (typeof staged === 'string') {
         left[staged].add(entry.id);
+        if (
+          staged === 'waiting' &&
+          archivePictureUrls(entry.images ?? []).some(url => isOwnUploadAddress(url))
+        ) {
+          left.uploaded += 1;
+        } else if (staged === 'waiting' && isGalleryImportEntry(job.ownerId, entry.id)) {
+          left.imported += 1;
+        }
       } else {
         allDiskEntries.push(...staged.diskEntries);
         imageCount += staged.imageCount;
@@ -449,7 +462,9 @@ export async function runGalleryArchiveJob(
     const leftMessage = [
       job.leftOut?.message,
       left.adult.size > 0 ? adultHeldLeftOutMessage(left.adult.size) : '',
-      withPictureCheckState(untracedLeftOutMessage(left.waiting.size, 'take')),
+      withPictureCheckState(
+        untracedLeftOutMessage(left.waiting.size, 'take', left.uploaded, left.imported)
+      ),
       partlyInZipMessage(left.partly.size),
     ]
       .filter(Boolean)

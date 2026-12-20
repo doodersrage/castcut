@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { CardAction } from '@/components/ui/clickables';
 import { FieldLabel, TextArea } from '@/components/ui/Field';
 
 /**
@@ -37,25 +38,22 @@ export default function NarrationField({
     }
   };
   return (
-    <label className="space-y-1.5">
-      <span className="flex flex-wrap items-center justify-between gap-2">
-        <FieldLabel>Narration</FieldLabel>
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <FieldLabel htmlFor={testId}>Narration</FieldLabel>
         {onSuggest ? (
-          <button
-            type="button"
-            className="ui-chip"
-            disabled={asking}
-            data-testid={`${testId}-suggest`}
-            onClick={event => {
-              event.preventDefault();
-              void suggest();
-            }}
-          >
-            {asking ? 'Writing…' : draft.trim() ? 'Another narration' : 'Suggest a narration'}
-          </button>
+          <CardAction
+            label={draft.trim() ? 'Another narration' : 'Suggest a narration'}
+            busy={asking}
+            loading={asking}
+            loadingLabel="Writing…"
+            testId={`${testId}-suggest`}
+            onClick={() => void suggest()}
+          />
         ) : null}
-      </span>
+      </div>
       <TextArea
+        id={testId}
         rows={2}
         maxLength={140}
         data-testid={testId}
@@ -74,6 +72,6 @@ export default function NarrationField({
           {error}
         </span>
       ) : null}
-    </label>
+    </div>
   );
 }
