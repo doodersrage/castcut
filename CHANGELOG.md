@@ -9,6 +9,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.57.0] - 2026-12-20
+
+- The own-recording Make longer test skips without ffmpeg, like the other clip tests (the release job has none)
+- Cite the final #443 run in the face-free redo comments
+- Make longer: comments no longer quote the earlier prompt's numbers (#443 review)
+- Make longer: a face-only Cast keeps its redo as before (#443 review)
+- Make longer: a redo after other words goes without the face picture (#443)
+- Make longer in a recorded voice: the comments say what was measured (#443)
+- Make longer in a recorded voice: the first clip's form of prompt (#443)
+
 ## [v4.56.0] - 2026-12-20
 
 - Model copy: fix the time of the copy's own folder too
