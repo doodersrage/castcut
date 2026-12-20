@@ -80,10 +80,10 @@ function h3PictureRole(shows: string): string {
 /**
  * The Cast's pictures without the face picture, for a Make longer redo after a part said other
  * words than its line (#443); null when there is no face picture to leave out, or nothing would be
- * left (a face-only Cast keeps its redo as before: no pictures at all measured worse). On an
- * earlier test prompt (2026-12-17, our test Cast, 4 one-person jobs), the look picture alone
- * stopped the voice recording's words being said with the line, at a small cost in likeness.
- * The owner chose this for a redo only (2026-12-18).
+ * left (a face-only Cast keeps its redo as before: no pictures at all measured worse). On this
+ * prompt with this redo (live run 2026-12-18, our test Cast, 4 one-person jobs): 0 of 8 kept parts
+ * said other words, against 5 of 8 first tries; the face stayed as close as the first tries on
+ * average. The owner chose it (2026-12-20).
  */
 export function h3PicturesWithoutFace<T extends { shows: string }>(
   pictures: ReadonlyArray<T>
