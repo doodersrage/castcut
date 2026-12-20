@@ -8,6 +8,7 @@ import {
   moveBeat,
   removeBeat,
   resizeBeat,
+  restoreBeat,
   setBeatTime,
   shiftBeat,
 } from './edit';
@@ -27,6 +28,7 @@ import { mergeRecordList, recordListSpec } from '@/lib/storage/record-list-sync'
 import {
   checkDirection,
   DEFAULT_DIRECTOR_CAMERA,
+  DIRECTOR_MAX_BEATS,
   DIRECTOR_MAX_SECONDS,
   DIRECTOR_ONE_PART_SECONDS,
   directionLength,
@@ -290,5 +292,42 @@ describe('director: video and saving', () => {
       mergeRecordList(spec, desk, again, undefined).map(e => e.name),
       ['turn']
     );
+  });
+});
+
+describe('director: a removed beat comes back into the direction as it is now', () => {
+  it('remove two, undo the first: the second stays removed', () => {
+    const a = moveBeat('wave');
+    const b = moveBeat('reach');
+    const c = moveBeat('sit');
+    const d0 = direction([start(), a, b, c]);
+    const d1 = removeBeat(d0, 1); // a
+    const d2 = removeBeat(d1, 1); // b
+    const { direction: back, outcome } = restoreBeat(d2, a, 1);
+    assert.equal(outcome, 'restored');
+    assert.deepEqual(
+      back.beats.map(beat => beat.id),
+      [d0.beats[0]!.id, a.id, c.id]
+    );
+  });
+
+  it('keeps an edit made since, never goes before the start, and is not added twice', () => {
+    const a = moveBeat('wave');
+    const d0 = direction([start(), a]);
+    const edited = { ...removeBeat(d0, 1), body: 'male' as const };
+    const { direction: back } = restoreBeat(edited, a, 0);
+    assert.equal(back.body, 'male');
+    assert.equal(back.beats[1]!.id, a.id);
+    assert.equal(restoreBeat(back, a, 1).outcome, 'present');
+  });
+
+  it('refuses at the beat limit instead of pushing one out', () => {
+    const full = direction([
+      start(),
+      ...Array.from({ length: DIRECTOR_MAX_BEATS - 1 }, () => moveBeat('wave')),
+    ]);
+    const { direction: same, outcome } = restoreBeat(full, moveBeat('reach'), 1);
+    assert.equal(outcome, 'full');
+    assert.equal(same, full);
   });
 });

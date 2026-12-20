@@ -142,6 +142,22 @@ export function mergeWildcardMaps(...maps: Array<WildcardMap | undefined | null>
   return merged;
 }
 
+/**
+ * Undo for removing one custom list: puts `name` back into the lists as they are now, so lists
+ * removed or edited since stay as they are. When a list with that name exists again (added
+ * since), nothing is overwritten and `restored` is false.
+ */
+export function restoreWildcardList(
+  current: WildcardMap,
+  name: string,
+  lines: string[]
+): { lists: WildcardMap; restored: boolean } {
+  if (Object.prototype.hasOwnProperty.call(current, name)) {
+    return { lists: current, restored: false };
+  }
+  return { lists: { ...current, [name]: [...lines] }, restored: true };
+}
+
 /** Parses one `name.txt`-style file: one entry per line, `#`/`//` comments and blank lines ignored. */
 export function parseWildcardListFile(contents: string): string[] {
   return contents

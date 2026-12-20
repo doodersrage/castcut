@@ -58,8 +58,8 @@ uses these pictures yet: stills start from the plate, and clips from the still.
     (**Edit plate**) and it carries into every still.
 
 Removing a Cast member removes their relationships from the rest of the Cast too. The
-confirmation says how many first (*Also removes 2 relationships from the rest of the Cast*). A
-removal can't be undone.
+question counts them first (*… and 2 relationships with the rest of the Cast?*), and **Undo**
+puts them back with the Cast member.
 
 ## Photos you upload
 

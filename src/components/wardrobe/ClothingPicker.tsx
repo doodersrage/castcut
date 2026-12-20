@@ -3,8 +3,11 @@
 import WardrobePackButtons from '@/components/wardrobe/WardrobePackButtons';
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { pushAppToast } from '@/lib/app/toast';
 import { FieldLabel, SelectInput, TextArea } from '@/components/ui/Field';
-import { SegmentedControl, accentFocusClass } from '@/components/ui/ToolPageShell';
+import { accentFocusClass } from '@/components/ui/ToolPageShell';
+import { Tabs } from '@/components/ui/clickables';
 import UiIcon from '@/components/ui/UiIcon';
 import ClothingTile, { CLOTHING_STRIP_CLASS } from '@/components/wardrobe/ClothingTile';
 import FootwearField, { type FootwearFieldValue } from '@/components/wardrobe/FootwearField';
@@ -23,6 +26,7 @@ import type { ToolAccent } from '@/lib/app/tool-theme';
 import {
   findSavedFittingGarmentByFilename,
   loadSavedFittingGarments,
+  restoreSavedFittingGarment,
   subscribeSavedFittingGarments,
   updateSavedFittingGarmentDescription,
   type SavedFittingGarment,
@@ -148,7 +152,8 @@ export default function ClothingPicker({
 
   return (
     <div className="space-y-3" data-testid={`${testIdPrefix}-clothing-picker`}>
-      <SegmentedControl<ClothingMode>
+      <Tabs<ClothingMode>
+        size="sm"
         aria-label="Clothing source"
         value={mode}
         onChange={setPickedMode}
@@ -426,7 +431,33 @@ export default function ClothingPicker({
                           );
                         }
                       }}
-                      onRemove={() => garment.onRemoveSaved(entry.id)}
+                      onRemove={() => {
+                        const snapshot = structuredClone(entry);
+                        const index = loadSavedFittingGarments().findIndex(
+                          item => item.id === entry.id
+                        );
+                        void loseWithUndo({
+                          act: () => garment.onRemoveSaved(entry.id),
+                          undo: () => {
+                            if (
+                              restoreSavedFittingGarment(snapshot, Math.max(0, index)) === 'full'
+                            ) {
+                              pushAppToast({
+                                text: `Couldn’t put “${entry.label}” back: the saved garments list is full.`,
+                                tone: 'danger',
+                              });
+                            }
+                          },
+                          text: `Removed “${entry.label}”`,
+                          ask: {
+                            what: 'Remove',
+                            lost: [`saved garment “${entry.label}”`],
+                            kept: 'The image file stays in ComfyUI input.',
+                            confirmLabel: 'Remove',
+                            testId: 'saved-garment-remove-question',
+                          },
+                        });
+                      }}
                     />
                   );
                 })}

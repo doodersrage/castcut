@@ -4,6 +4,7 @@ import { beforeEach, describe, it, mock } from 'node:test';
 let noticesOn = true;
 let noticeShows = true;
 let answer = false;
+let noticeCalls = 0;
 const asked: string[] = [];
 mock.module('./ConfirmDialog', {
   namedExports: {
@@ -17,7 +18,12 @@ mock.module('../../lib/app/toast', {
   namedExports: { loadToastPreferenceEnabled: () => noticesOn },
 });
 mock.module('../../lib/app/undo-notice', {
-  namedExports: { undoNotice: () => noticeShows },
+  namedExports: {
+    undoNotice: () => {
+      noticeCalls += 1;
+      return noticeShows;
+    },
+  },
 });
 
 const loseWithUndo = async (input: Parameters<typeof import('./confirm-loss').loseWithUndo>[0]) =>
@@ -47,6 +53,7 @@ describe('loseWithUndo', () => {
     noticesOn = true;
     noticeShows = true;
     answer = false;
+    noticeCalls = 0;
     asked.length = 0;
   });
 
@@ -79,5 +86,22 @@ describe('loseWithUndo', () => {
     assert.equal(await loseWithUndo(input), false);
     assert.equal(state.value, 'pose');
     assert.deepEqual(asked, ['Clear the end pose?']);
+  });
+
+  it('a step that fails offers no Undo notice', async () => {
+    let offered = false;
+    const result = await loseWithUndo({
+      act: () => undefined,
+      succeeded: () => false,
+      undo: () => {
+        offered = true;
+      },
+      text: 'Cleared',
+      ask,
+    });
+    assert.equal(result, false);
+    assert.equal(offered, false);
+    assert.equal(noticeCalls, 0);
+    assert.deepEqual(asked, []);
   });
 });

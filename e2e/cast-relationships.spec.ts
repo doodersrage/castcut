@@ -182,12 +182,13 @@ for (const viewport of VIEWPORTS) {
       await expect(remove).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 30_000 });
     await remove.click();
-    const dialog = page.getByTestId('confirm-dialog');
+    // The counted Cast remove question (UI2 item 2): the links are among what goes.
+    const dialog = page.getByTestId('cast-remove-question');
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('Also removes 2 relationships from the rest of the Cast.');
+    await expect(dialog).toContainText('2 relationships with the rest of the Cast');
     // Asked first: nothing has changed yet.
     expect(relationsOf(await storedCast(page), 'e2e-del-bea')).toHaveLength(2);
-    await page.getByTestId('confirm-dialog-confirm').click();
+    await dialog.getByTestId('confirm-dialog-confirm').click();
     await expect(page.getByTestId('cast-roster-card-e2e-del-ana')).toHaveCount(0);
     const cast = await storedCast(page);
     expect(cast.map(member => member.id).sort()).toEqual(['e2e-del-bea', 'e2e-del-cleo']);
@@ -197,7 +198,7 @@ for (const viewport of VIEWPORTS) {
     // From the Cast page too: Bea now has one link left, and Cancel changes nothing.
     await gotoStable(page, '/characters/e2e-del-bea');
     await dismissBlockingOverlays(page);
-    const removeHere = page.getByRole('button', { name: 'Remove from cast', exact: true });
+    const removeHere = page.getByRole('button', { name: 'Remove from cast…', exact: true });
     await expect(async () => {
       if (!(await removeHere.isVisible())) {
         await page.getByTestId('character-home-actions').locator('details > summary').click();
@@ -205,8 +206,8 @@ for (const viewport of VIEWPORTS) {
       await removeHere.click({ timeout: 2_000 });
       await expect(dialog).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 30_000 });
-    await expect(dialog).toContainText('Also removes 1 relationship from the rest of the Cast.');
-    await page.getByTestId('confirm-dialog-cancel').click();
+    await expect(dialog).toContainText('1 relationship with the rest of the Cast');
+    await dialog.getByTestId('confirm-dialog-cancel').click();
     await expect(dialog).toBeHidden();
     expect(relationsOf(await storedCast(page), 'e2e-del-cleo')).toHaveLength(1);
   });

@@ -63,11 +63,22 @@ describe('a dress plate made on the server (Phase 3)', () => {
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input instanceof Request ? input.url : input));
       if (url.pathname === '/prompt' && init?.method === 'POST') {
-        prompts.push(JSON.parse(String(init.body)));
-        return Response.json({ prompt_id: `job-${prompts.length}`, number: 1, node_errors: {} });
+        const body = JSON.parse(String(init.body)) as { prompt_id?: string };
+        prompts.push(body);
+        // ComfyUI runs the job under the id sent.
+        return Response.json({
+          prompt_id: body.prompt_id ?? `job-${prompts.length}`,
+          number: 1,
+          node_errors: {},
+        });
       }
       if (url.pathname === '/view') {
-        if (init?.method === 'HEAD') return new Response(null, { status: 200 });
+        if (init?.method === 'HEAD') {
+          const name = url.searchParams.get('filename') ?? '';
+          return name === 'cast-plate.png' || uploads.includes(name)
+            ? new Response(null, { status: 200 })
+            : new Response(null, { status: 404 });
+        }
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {
@@ -130,7 +141,7 @@ describe('a dress plate made on the server (Phase 3)', () => {
       const first = await ensureDayDressPlate(request, deps);
       assert.equal(first.fresh, true);
       assert.equal(prompts.length, 1, 'one try-on queued');
-      assert.deepEqual(asked, ['job-1']);
+      assert.deepEqual(asked, [(prompts[0] as { prompt_id?: string }).prompt_id]);
       assert.match(JSON.stringify(prompts[0]), /black dress/);
       assert.equal(uploads.length, 1, 'the finished plate put in ComfyUI’s input folder');
       assert.equal(first.entry.filename, uploads[0]);
@@ -155,10 +166,22 @@ describe('a partner stand-in made on the server (Phase 3)', () => {
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input instanceof Request ? input.url : input));
       if (url.pathname === '/prompt' && init?.method === 'POST') {
-        prompts.push(JSON.parse(String(init.body)));
-        return Response.json({ prompt_id: 'stand-in-1', number: 1, node_errors: {} });
+        const body = JSON.parse(String(init.body)) as { prompt_id?: string };
+        prompts.push(body);
+        // ComfyUI runs the job under the id sent.
+        return Response.json({
+          prompt_id: body.prompt_id ?? 'stand-in-1',
+          number: 1,
+          node_errors: {},
+        });
       }
       if (url.pathname === '/view') {
+        if (init?.method === 'HEAD') {
+          const name = url.searchParams.get('filename') ?? '';
+          return name === 'lead-face.png' || uploads.some(u => u.name === name)
+            ? new Response(null, { status: 200 })
+            : new Response(null, { status: 404 });
+        }
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {

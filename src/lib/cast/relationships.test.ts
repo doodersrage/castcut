@@ -22,6 +22,12 @@ import {
   upsertCharacter,
   type CharacterRecord,
 } from '../character/os';
+import {
+  castRemoveQuestionFor,
+  forgetCastWithStorySession,
+  restoreCastWithStorySession,
+} from '../character/cast-remove';
+import { lossQuestion } from '../app/loss-question';
 import { resetBrowserStorageCache } from '../storage/browser-storage';
 import { dayPartnerApplies, type DayPartner } from '../day/partner';
 
@@ -209,6 +215,48 @@ describe('removing a Cast member removes their relationships', () => {
 
       removeCharacter(bea.id);
       assert.equal(getCharacter(cleo.id)?.relationships, undefined);
+    });
+  });
+
+  it('the remove question counts them, and Undo puts every link back, notes and all', () => {
+    withMockLocalStorage(() => {
+      const [ana, bea, cleo] = threeCast();
+      saveCastRelationship(ana.id, bea.id, 'sibling', 'twins');
+      saveCastRelationship(ana.id, cleo.id, 'rival');
+      saveCastRelationship(bea.id, cleo.id, 'coworker');
+      const question = lossQuestion(castRemoveQuestionFor(getCharacter(ana.id)!));
+      assert.match(question.title, /2 relationships with the rest of the Cast\?$/);
+      assert.doesNotMatch(
+        lossQuestion(castRemoveQuestionFor({ ...getCharacter(ana.id)!, id: 'nobody' })).title,
+        /relationship/
+      );
+
+      const snapshot = forgetCastWithStorySession(ana.id)!;
+      assert.deepEqual(getCharacter(bea.id)?.relationships, [{ castId: cleo.id, kind: 'coworker' }]);
+      restoreCastWithStorySession(snapshot, Date.now() + 1000);
+      assert.deepEqual(getCharacter(ana.id)?.relationships, [
+        { castId: bea.id, kind: 'sibling', note: 'twins' },
+        { castId: cleo.id, kind: 'rival' },
+      ]);
+      assert.deepEqual(getCharacter(bea.id)?.relationships, [
+        { castId: cleo.id, kind: 'coworker' },
+        { castId: ana.id, kind: 'sibling', note: 'twins' },
+      ]);
+      assert.deepEqual(getCharacter(cleo.id)?.relationships, [
+        { castId: bea.id, kind: 'coworker' },
+        { castId: ana.id, kind: 'rival' },
+      ]);
+    });
+  });
+
+  it('Undo leaves a link made again since as it is', () => {
+    withMockLocalStorage(() => {
+      const [ana, bea] = threeCast();
+      saveCastRelationship(ana.id, bea.id, 'sibling', 'twins');
+      const snapshot = forgetCastWithStorySession(ana.id)!;
+      upsertCharacter({ ...getCharacter(bea.id)!, relationships: [{ castId: ana.id, kind: 'friend' }] });
+      restoreCastWithStorySession(snapshot, Date.now() + 1000);
+      assert.deepEqual(getCharacter(bea.id)?.relationships, [{ castId: ana.id, kind: 'friend' }]);
     });
   });
 });

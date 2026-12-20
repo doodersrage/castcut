@@ -1846,6 +1846,50 @@ export function removeCharacter(id: string): CharacterRecord[] {
   return loadCharacters();
 }
 
+/**
+ * The rest of the Cast's links to `castId`: what removeCharacter takes off them, kept by a Cast
+ * removal's snapshot so its Undo can put them back (restoreCastLinksTo).
+ */
+export function castLinksTo(castId: string): Array<{ id: string; links: CastRelationship[] }> {
+  const key = castId.trim();
+  if (!key) return [];
+  return loadCharacters().flatMap(entry => {
+    if (entry.id === key || !Array.isArray(entry.relationships)) return [];
+    const links = entry.relationships.filter(link => link?.castId === key);
+    return links.length ? [{ id: entry.id, links: structuredClone(links) }] : [];
+  });
+}
+
+/**
+ * A Cast removal's Undo for its links (castLinksTo): each member still here gets its links to
+ * `castId` back, unless it has one to them again already. Those records get a fresh time so the
+ * change syncs.
+ */
+export function restoreCastLinksTo(
+  castId: string,
+  saved: ReadonlyArray<{ id: string; links: readonly CastRelationship[] }>,
+  now = Date.now()
+): void {
+  const key = castId.trim();
+  if (!key || !saved.length) return;
+  const byId = new Map(saved.map(entry => [entry.id, entry.links]));
+  const store = readStore();
+  let changed = false;
+  const characters = store.characters.map(entry => {
+    const links = byId.get(entry.id);
+    if (!links?.length) return entry;
+    const current = Array.isArray(entry.relationships) ? entry.relationships : [];
+    if (current.some(link => link?.castId === key)) return entry;
+    changed = true;
+    return {
+      ...entry,
+      relationships: [...current, ...links.map(link => ({ ...link }))],
+      updatedAt: Math.max(now, entry.updatedAt + 1),
+    };
+  });
+  if (changed) writeStore({ ...store, characters });
+}
+
 /** Drop a Cast record, remember the id so Roleplay migrate does not bring it back, and clear the session lock. */
 export function forgetCharacterRecord(id: string): {
   roleplaySessionId?: string;
@@ -1866,6 +1910,38 @@ export function forgetCharacterRecord(id: string): {
     roleplaySessionId: roleplayLibraryIdFromCharacter(key),
     wasActive,
   };
+}
+
+/** Restore a forgotten Cast record with an updatedAt strictly newer than its removal tombstone. */
+export function restoreCharacterRecord(
+  record: CharacterRecord,
+  now = Date.now(),
+  restoreActive = false
+): CharacterRecord | undefined {
+  const key = record.id.trim();
+  if (!key) {
+    return undefined;
+  }
+  const store = readStore();
+  const removedAt = store.removedAt?.[key] ?? 0;
+  const existing = store.characters.filter(entry => entry.id !== key);
+  const restored: CharacterRecord = {
+    ...record,
+    id: key,
+    updatedAt: Math.max(now, removedAt + 1, record.updatedAt + 1),
+  };
+  saveCharacters([restored, ...existing]);
+  if (restoreActive) {
+    const shared = loadSettingsCache().shared;
+    if (!shared.activeCharacterId) {
+      saveSharedSettings({
+        ...shared,
+        activeCharacterId: key,
+        activeLookId: restored.activeLookId,
+      });
+    }
+  }
+  return getCharacter(key);
 }
 
 export function getCharacter(id: string | undefined): CharacterRecord | undefined {

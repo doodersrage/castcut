@@ -15,18 +15,17 @@ import {
   getCharactersSnapshot,
   getServerCharactersSnapshot,
   looksOf,
-  forgetCharacterRecord,
   renameLook,
   setLookPlateDeprecated,
   setLookPreferredKeeper,
   subscribeCharacters,
   toggleLookKeeper,
-  castRemovalConfirmBody,
 } from '@/lib/character/os';
 import { addCharacterLookPack, lookPacksOf, removeCharacterLookPack } from '@/lib/play/cast';
 import {
   COMFYUI_GALLERY_UPDATED_EVENT,
   clearGalleryCharacterStamp,
+  restoreGalleryCharacterStamp,
   filterComfyGalleryEntries,
   galleryEntryPrimaryMediaKind,
   getGalleryCache,
@@ -40,11 +39,18 @@ import { isGalleryClipEntry } from '@/lib/story/roleplay-film';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { selectCharacterKeepers } from '@/lib/gallery/lora-dataset-export';
 import {
-  deleteRoleplayLibrarySession,
   getRoleplayLibrarySession,
   resolveRoleplayContinueFromCharacter,
   roleplayLibraryIdForCharacter,
 } from '@/lib/story/roleplay-library';
+import { confirmLoss, loseWithUndo } from '@/components/ui/confirm-loss';
+import { undoNotice } from '@/lib/app/undo-notice';
+import { castRemoveUndoText, castUndoLoss } from '@/lib/character/cast-loss';
+import {
+  castRemoveQuestionFor,
+  forgetCastWithStorySession,
+  restoreCastWithStorySession,
+} from '@/lib/character/cast-remove';
 import {
   SETTINGS_CACHE_UPDATED_EVENT,
   loadSettingsCache,
@@ -343,22 +349,18 @@ export function useCharacterHomeOrchestration(characterId: string) {
     if (!character) {
       return;
     }
-    if (
-      !(await confirmAction({
-        title: `Remove ${character.name} from the cast?`,
-        body: castRemovalConfirmBody(
-          'Their looks go with them. Gallery stills stay in the Gallery.',
-          character.id
-        ),
-        confirmLabel: 'Remove',
-        tone: 'danger',
-      }))
-    ) {
+    if (!(await confirmLoss(castRemoveQuestionFor(character)))) {
       return;
     }
-    const { roleplaySessionId } = forgetCharacterRecord(character.id);
-    if (roleplaySessionId) {
-      deleteRoleplayLibrarySession(roleplaySessionId);
+    const name = character.name;
+    const snapshot = forgetCastWithStorySession(character.id);
+    if (snapshot) {
+      undoNotice({
+        text: castRemoveUndoText(name),
+        undo: () => {
+          restoreCastWithStorySession(snapshot);
+        },
+      });
     }
     router.push('/characters');
   };
@@ -428,10 +430,37 @@ export function useCharacterHomeOrchestration(characterId: string) {
   };
 
   const removeFromCharacter = (entry: ComfyGalleryEntry) => {
-    if (currentLook && keepers.some(keeper => keeper.id === entry.id)) {
-      toggleKeeper(entry.id);
-    }
-    clearGalleryCharacterStamp([entry.id]);
+    const castId = entry.characterId;
+    if (!castId) return;
+    const lookId = entry.lookId;
+    const wasKeeper = Boolean(currentLook && keepers.some(keeper => keeper.id === entry.id));
+    const wasPreferred = Boolean(currentLook && currentLook.preferredKeeperId === entry.id);
+    const activeLookId = currentLook?.id;
+    void loseWithUndo({
+      act: () => {
+        if (wasKeeper) {
+          toggleKeeper(entry.id);
+        }
+        clearGalleryCharacterStamp([entry.id]);
+      },
+      undo: () => {
+        restoreGalleryCharacterStamp(entry.id, castId, lookId);
+        if (wasKeeper && activeLookId) {
+          persistApply(toggleLookKeeper(castId, activeLookId, entry.id));
+          if (wasPreferred) {
+            persistApply(setLookPreferredKeeper(castId, activeLookId, entry.id));
+          }
+        }
+      },
+      ...castUndoLoss({
+        text: 'Removed still from Cast',
+        what: 'Remove',
+        lost: 'this still from Cast',
+        kept: 'The file stays in the Gallery.',
+        confirmLabel: 'Remove',
+        testId: 'cast-media-remove-question',
+      }),
+    });
   };
 
   const applyLookPlate = useCallback(

@@ -26,7 +26,12 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { deleteComfyUiHistoryItems } from '@/lib/comfyui/status';
 import { extractImagesFromOutputs } from '@/lib/comfyui/outputs';
-import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
+import {
+  currentComfyOwner,
+  noteComfyJobOutputs,
+  noteQueuedComfyJob,
+} from '@/lib/comfyui/file-owner-server';
+import { currentComfyReader } from '@/lib/comfyui/graph-file-access-server';
 import { parseTextChunks } from '@/lib/history/png-metadata';
 import { RequestAbandonedError, throwIfAbandoned } from '@/lib/server/request-abort';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
@@ -419,12 +424,30 @@ export async function runComfyUtilityGraph<T>(input: {
     const notes = qwenEditEncoderCapNotes(capQwenEditEncoderImageInputs(input.prompt, declared));
     if (notes.length > 0) console.warn(`[${label}] ${notes.join(' ')}`);
   }
+  // What the job is made from, kept against the id it is sent with before the send (as
+  // queuePromptToComfyUi does: graph-job-sources-server.ts), so its outputs follow each source's
+  // holds when noteComfyJobOutputs records them. Not kept: nothing is sent.
+  const owner = await currentComfyOwner();
+  const { prepareGraphJobSources, recordGraphJobSources } =
+    await import('@/lib/comfyui/graph-job-sources-server');
+  const jobSources = await prepareGraphJobSources(input.prompt, {
+    comfyUrl: baseUrl,
+    reader: await currentComfyReader(),
+  });
+  const sentId = randomUUID();
+  try {
+    await recordGraphJobSources(sentId, jobSources, owner);
+  } catch (error) {
+    console.error(`[${label}] a job's sources could not be recorded:`, error);
+    throw new Error(`${label} not sent: what it is made from could not be recorded.`);
+  }
   const queued = await fetch(`${baseUrl}/prompt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     // Jump pending renders: a check is a few seconds of work and should not wait for them.
     body: JSON.stringify({
       prompt: input.prompt,
+      prompt_id: sentId,
       client_id: `castcut-${label}`,
       ...(input.priority === 'check'
         ? { number: checkQueueNumber() }
@@ -444,8 +467,24 @@ export async function runComfyUtilityGraph<T>(input: {
   if (!promptId) {
     throw new Error(`${label} queue returned no prompt id.`);
   }
+  // ComfyUI ran it under another id (a build before v0.3.45 ignores `prompt_id`): its sources are
+  // kept again under that id. Not kept: the job isn't recorded as the owner's, so its outputs stay
+  // untraced and get the picture check.
+  let sourcesKept =
+    promptId === sentId || (jobSources.sources.length === 0 && !jobSources.ownCheck);
+  if (!sourcesKept) {
+    try {
+      await recordGraphJobSources(promptId, jobSources, owner);
+      sourcesKept = true;
+    } catch (error) {
+      console.error(
+        `[${label}] ComfyUI ran the job as ${promptId}, not ${sentId}, and its sources could not be recorded under it; its result waits for the picture check:`,
+        error
+      );
+    }
+  }
   // Whose job this is, and (below) whose its outputs are: the owner rule (comfy-file-owners.ts).
-  await noteQueuedComfyJob(promptId, baseUrl);
+  if (sourcesKept) await noteQueuedComfyJob(promptId, baseUrl, owner);
   input.onQueued?.(promptId);
   const deadline = Date.now() + (input.timeoutMs ?? 180_000);
   const readHistory = async (): Promise<ComfyHistoryEntry | undefined> => {
@@ -462,6 +501,12 @@ export async function runComfyUtilityGraph<T>(input: {
       const entry = await readHistory();
       if (entry) {
         const result = entry.status?.status_str === 'error' ? undefined : input.read(entry);
+        if (result !== undefined) {
+          noteComfyJobOutputs(
+            promptId,
+            extractImagesFromOutputs(entry.outputs as Record<string, unknown> | undefined)
+          );
+        }
         return result !== undefined ? { result } : null;
       }
       if (!stillQueued) return null;

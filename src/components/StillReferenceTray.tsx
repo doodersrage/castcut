@@ -1,7 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { CardAction, NavLink } from '@/components/ui/clickables';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { stillReferenceViewUrl, type StillReference } from '@/lib/still/references';
 import { loadStillReferences } from '@/lib/still/references-client';
@@ -75,24 +75,22 @@ export default function StillReferenceTray({
             </span>
             {(actions?.(ref) ?? []).map(action =>
               action.href ? (
-                <Link
+                <NavLink
                   key={action.label}
                   href={action.href}
-                  className="ui-text-link type-caption block text-center"
-                  data-testid={action.testId}
+                  className="block text-center"
+                  testId={action.testId}
                 >
                   {action.label}
-                </Link>
+                </NavLink>
               ) : (
-                <button
+                <CardAction
                   key={action.label}
-                  type="button"
-                  className="ui-text-link type-caption block w-full text-center"
-                  data-testid={action.testId}
+                  label={action.label}
+                  className="block w-full"
+                  testId={action.testId}
                   onClick={action.onClick}
-                >
-                  {action.label}
-                </button>
+                />
               )
             )}
           </li>
