@@ -564,9 +564,6 @@
       "raw": 2,
       "design-class": 2
     },
-    "src/components/director/DirectorSheet.tsx": {
-      "no-reason": 5
-    },
     "src/components/fitting/FittingActionRow.tsx": {
       "no-reason": 4
     },
@@ -597,9 +594,6 @@
     },
     "src/components/fix-area/FixAreaBrushCanvas.tsx": {
       "no-reason": 1
-    },
-    "src/components/fix-area/FixAreaDialog.tsx": {
-      "no-reason": 5
     },
     "src/components/gallery/GalleryByFilmSection.tsx": {
       "raw": 3
