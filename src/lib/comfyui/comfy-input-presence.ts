@@ -14,8 +14,11 @@ export type ComfyInputRef = {
   type: 'input' | 'output' | 'temp';
 };
 
-/** Input names per loader node: the field holding the file name. */
-const INPUT_FIELDS: Record<string, string> = {
+/**
+ * Input names per loader node: the field holding the file name. Shared: the owner rule and a job's
+ * sources (graph-file-access-server.ts) read the same list.
+ */
+export const COMFY_LOADER_FILE_FIELDS: Readonly<Record<string, string>> = {
   LoadImage: 'image',
   LoadImageMask: 'image',
   LoadImageOutput: 'image',
@@ -51,7 +54,7 @@ export function comfyInputFilesInGraph(
       class_type?: string;
       inputs?: Record<string, unknown>;
     };
-    const field = classType ? INPUT_FIELDS[classType] : undefined;
+    const field = classType ? COMFY_LOADER_FILE_FIELDS[classType] : undefined;
     const value = field ? inputs?.[field] : undefined;
     if (typeof value !== 'string') continue;
     const ref = parseComfyInputName(value);

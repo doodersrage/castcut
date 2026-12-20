@@ -21,7 +21,7 @@ import {
   type AdultShotLike,
 } from '@/lib/gallery/adult-check';
 import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
-import { toolOutputNeedsPictureCheck } from './tool-output-check';
+import { isOwnUploadAddress, ownedFileNeedsPictureCheck } from './tool-output-check';
 import { readGalleryEntryById } from '@/lib/sqlite/gallery';
 import {
   holdPictureCheckedEntry,
@@ -71,11 +71,9 @@ export function mayBeUntracedAddress(raw: string | null | undefined): boolean {
     if (/\/view\/?$/.test(url.pathname)) {
       const rows = comfyFileOwners(file);
       if (rows.length === 0 || rows.every(row => row.origin === 'untraced')) return true;
-      // A tool's result with no link to its source, or a Phantom shot (tool-output-check.ts).
-      return toolOutputNeedsPictureCheck(
-        file,
-        rows.map(row => row.owner)
-      );
+      // An own upload, a tool's result with no link to its source, or a Phantom shot
+      // (tool-output-check.ts).
+      return ownedFileNeedsPictureCheck(file, rows);
     }
   } catch {
     // The owner tables can't be read: read it (below), where the check fails closed.
@@ -84,6 +82,7 @@ export function mayBeUntracedAddress(raw: string | null | undefined): boolean {
   return false;
 }
 
+export { isOwnUploadAddress } from './tool-output-check';
 export { untracedWaitingMessage } from './untraced-waiting';
 
 type Asker = { userId?: string | null; reader?: ComfyReader; requestOrigin?: string };
@@ -163,7 +162,7 @@ export async function untracedAddressLeaving(
 async function judgeShots(
   refs: readonly (AdultShotLike | AdultMediaRef)[],
   who: Asker
-): Promise<{ waiting: number; stays: string[] }> {
+): Promise<{ waiting: number; uploaded: number; imported: number; stays: string[] }> {
   const asked = new Map<string, { url: string; entryId: string; title: string }>();
   for (const ref of refs) {
     const shot = ref as AdultShotLike;
@@ -176,10 +175,15 @@ async function judgeShots(
       }
     }
   }
-  const found = { waiting: 0, stays: [] as string[] };
+  const found = { waiting: 0, uploaded: 0, imported: 0, stays: [] as string[] };
+  const { isGalleryImportEntry } = await import('./kept-copy-server');
   for (const { url, entryId, title } of asked.values()) {
     const verdict = await leavingVerdict(url, entryId, who);
-    if (verdict === 'waiting') found.waiting += 1;
+    if (verdict === 'waiting') {
+      found.waiting += 1;
+      if (!entryId && isOwnUploadAddress(url)) found.uploaded += 1;
+      else if (entryId && isGalleryImportEntry(who.userId ?? null, entryId)) found.imported += 1;
+    }
     if (verdict !== 'adult') continue;
     const held = adultHeldIndexFor(who.userId ?? null).held({ url, entryId });
     // One the list holds is refused by the route's own ask, which names the shot and why.
@@ -205,12 +209,18 @@ export async function refuseUntracedWaitingShots(
   who: Asker,
   what = 'film'
 ): Promise<Response | null> {
-  const { waiting, stays } = await judgeShots(refs, who);
+  const { waiting, uploaded, imported, stays } = await judgeShots(refs, who);
   if (waiting > 0) {
     await refreshPictureCheckReady();
-    return apiError(withPictureCheckState(untracedWaitingMessage(waiting, what)), 409, {
-      untracedWaiting: waiting,
-    });
+    return apiError(
+      withPictureCheckState(untracedWaitingMessage(waiting, what, 'shot', uploaded, imported)),
+      409,
+      {
+        untracedWaiting: waiting,
+        ...(uploaded > 0 ? { uploadedWaiting: uploaded } : {}),
+        ...(imported > 0 ? { importedWaiting: imported } : {}),
+      }
+    );
   }
   return stays.length > 0 ? apiError(adultHeldBlockedMessage(stays, what), 409) : null;
 }

@@ -36,7 +36,7 @@ import {
   type AdultMarked,
   type AdultMediaRef,
 } from '@/lib/gallery/adult-check';
-import { kvScopeForUser, writeKv } from './kv';
+import { kvKeyExists, kvScopeForUser, writeKv } from './kv';
 import { addServerNotice } from './server-notices';
 import { decodeJson, getStudioDb } from './studio-db';
 
@@ -44,10 +44,17 @@ export const ADULT_HELD_KEY = 'adult-held-register';
 /** What follows what (adult-check.ts AdultDerivedLinks): keys, and the sources to ask again. */
 export const ADULT_LINKS_KEY = 'adult-derived-links';
 /**
- * What a queued tool job (Fix an area, a Phantom shot) is made from, by its prompt id, until its
- * outputs are known and linked (recordAdultJobSources / linkAdultJobOutputs). Shared list.
+ * What a queued job (a generation graph, Fix an area, a Phantom shot) is made from, by its prompt
+ * id, until its outputs are known and linked (recordAdultJobSources / linkAdultJobOutputs). One
+ * shared row per job under `adult-job-sources:<prompt id>`; the single shared list this key named
+ * before is still read for jobs queued then.
  */
 export const ADULT_JOB_SOURCES_KEY = 'adult-job-sources';
+/**
+ * A job output that gets the picture check itself (its graph loaded what the app can't follow:
+ * an address, an unknown loader): one shared row per file, `adult-own-check:<file key>`.
+ */
+export const ADULT_OWN_CHECK_KEY = 'adult-own-check';
 
 /** '' / null / '_global' (sign-in off) is the shared owner. */
 function ownerScope(owner: string | null | undefined): string {
@@ -184,6 +191,7 @@ export function readAdultHeldRegister(owner: string | null | undefined): AdultHe
 export function resetAdultHeldRegisterCache(): void {
   cache.clear();
   legacyCache.clear();
+  legacyJobSources.clear();
   allOwners = null;
   unreadableReads = 0;
   lastLoggedReason = '';
@@ -530,8 +538,8 @@ function recordAdultHeldDerivedUnreported(
   /** What it was made from; several (a still and its face picture): held while any one is. */
   source: AdultMediaRef | readonly AdultMediaRef[],
   outputs: readonly { filename?: string; subfolder?: string; type?: string }[],
-  /** Its source's address, kept so it can be asked about again (adultFileMadeFrom). */
-  address?: string
+  /** Its sources' addresses, kept so they can be asked about again (adultFileMadeFrom). */
+  address?: string | readonly string[]
 ): string | null {
   const sources: readonly AdultMediaRef[] = Array.isArray(source)
     ? source
@@ -550,7 +558,10 @@ function recordAdultHeldDerivedUnreported(
   if (src.length === 0 || keys.length === 0) return heldBy?.state ?? null;
   let links = readAdultDerivedLinks(owner);
   const now = Date.now();
-  const from = address ? { from: [{ a: address }] } : {};
+  const addresses = [...new Set(typeof address === 'string' ? [address] : (address ?? []))].filter(
+    each => each && !each.startsWith('data:')
+  );
+  const from = addresses.length ? { from: addresses.map(a => ({ a })) } : {};
   for (const key of keys)
     links = withAdultDerivedLink(links, `file:${key}`, { k: [key], src, t: now, ...from });
   writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
@@ -879,18 +890,42 @@ export function adultFileLinkedInAny(
   return false;
 }
 
-type AdultJobSources = {
-  v: 1;
-  jobs: Record<
-    string,
-    { o: string; s: { url?: string; entryId?: string; sha256: string }[]; t: number }
-  >;
+type AdultJobSource = { url?: string; entryId?: string; sha256?: string };
+type AdultJobRecord = {
+  o: string;
+  s: AdultJobSource[];
+  t: number;
+  /** Its outputs get the picture check themselves (ADULT_OWN_CHECK_KEY). */
+  c?: 1;
+  /** Outputs already linked (their file keys): not written again on each status read. */
+  l?: string[];
 };
-/** Jobs kept at most; the oldest go first (a job's result found after that is checked itself). */
-const ADULT_JOB_SOURCES_MAX = 2000;
+type AdultJobSources = { v: 1; jobs: Record<string, AdultJobRecord> };
 const ADULT_JOB_SOURCES_SCOPE = 'global';
+/** A job's own row is kept this long after it was last written, then pruned. */
+const ADULT_JOB_SOURCES_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+/** Pruned at most this often (on a write). */
+const ADULT_JOB_SOURCES_PRUNE_EVERY_MS = 60 * 60 * 1000;
+let lastJobSourcesPrune = 0;
+/** The prompt ids a row may be kept under (ComfyUI's and Diffusers' uuids, the cloud engines'). */
+const ADULT_JOB_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 
-function readAdultJobSources(): AdultJobSources {
+const jobRowKey = (id: string) => `${ADULT_JOB_SOURCES_KEY}:${id}`;
+
+/** The old shared list, read once per data folder (nothing writes it now). */
+const legacyJobSources = new Map<string, AdultJobSources>();
+
+/** The shared list jobs were kept in before each had its own row (read only). */
+function readLegacyAdultJobSources(): AdultJobSources {
+  const dataDir = process.env.PROMPT_DATA_DIR ?? '';
+  const known = legacyJobSources.get(dataDir);
+  if (known) return known;
+  const read = readLegacyAdultJobSourcesRow();
+  legacyJobSources.set(dataDir, read);
+  return read;
+}
+
+function readLegacyAdultJobSourcesRow(): AdultJobSources {
   const row = readRowStrict(ADULT_JOB_SOURCES_SCOPE, ADULT_JOB_SOURCES_KEY);
   if (row === undefined) return { v: 1, jobs: {} };
   let raw: unknown;
@@ -906,42 +941,127 @@ function readAdultJobSources(): AdultJobSources {
   return { v: 1, jobs: jobs as AdultJobSources['jobs'] };
 }
 
+/** A job's record (its own row, else the old shared list), or null. Throws when unreadable. */
+function readAdultJobRecord(id: string): { job: AdultJobRecord; own: boolean } | null {
+  if (ADULT_JOB_ID.test(id)) {
+    const row = readRowStrict(ADULT_JOB_SOURCES_SCOPE, jobRowKey(id));
+    if (row !== undefined) {
+      let raw: unknown;
+      try {
+        raw = typeof row.json === 'string' ? decodeJson<unknown>(row.json) : null;
+      } catch (error) {
+        throw new AdultRegisterUnreadable(ADULT_JOB_SOURCES_SCOPE, 'undecodable', error);
+      }
+      const job = raw as Partial<AdultJobRecord> | null;
+      if (!job || typeof job !== 'object' || !Array.isArray(job.s)) {
+        throw new AdultRegisterUnreadable(ADULT_JOB_SOURCES_SCOPE, 'undecodable');
+      }
+      return {
+        job: {
+          o: typeof job.o === 'string' ? job.o : '',
+          s: job.s,
+          t: typeof job.t === 'number' ? job.t : 0,
+          ...(job.c === 1 ? { c: 1 as const } : {}),
+          ...(Array.isArray(job.l) ? { l: job.l.filter(key => typeof key === 'string') } : {}),
+        },
+        own: true,
+      };
+    }
+  }
+  const legacy = readLegacyAdultJobSources().jobs[id];
+  return legacy && Array.isArray(legacy.s) ? { job: legacy, own: false } : null;
+}
+
+function pruneAdultJobSources(now: number): void {
+  if (now - lastJobSourcesPrune < ADULT_JOB_SOURCES_PRUNE_EVERY_MS) return;
+  lastJobSourcesPrune = now;
+  try {
+    getStudioDb()
+      .prepare('DELETE FROM kv WHERE scope = ? AND key LIKE ? AND updated_at < ?')
+      .run(ADULT_JOB_SOURCES_SCOPE, `${ADULT_JOB_SOURCES_KEY}:%`, now - ADULT_JOB_SOURCES_KEEP_MS);
+  } catch (error) {
+    console.warn('[adult-held] old job sources not pruned:', error);
+  }
+}
+
 /**
- * A tool job just queued: what it is made from, kept by its prompt id until its outputs are
- * linked (linkAdultJobOutputs). Throws when it can't be recorded: the caller then fails.
+ * A job just queued: what it is made from, kept by its prompt id until its outputs are linked
+ * (linkAdultJobOutputs); `ownCheck`: its outputs also get the picture check themselves. Throws when
+ * it can't be recorded: the caller then fails.
  */
 function recordAdultJobSourcesUnreported(
   promptId: string,
   owner: string | null | undefined,
-  sources: readonly { url?: string; entryId?: string; sha256: string }[]
+  sources: readonly AdultJobSource[],
+  options: { ownCheck?: boolean } = {}
 ): void {
   const id = promptId.trim();
-  if (!id || sources.length === 0) return;
-  const known = readAdultJobSources();
-  const jobs = { ...known.jobs, [id]: { o: owner?.trim() ?? '', s: [...sources], t: Date.now() } };
-  const ids = Object.keys(jobs);
-  if (ids.length > ADULT_JOB_SOURCES_MAX) {
-    ids
-      .sort((a, b) => jobs[a]!.t - jobs[b]!.t)
-      .slice(0, ids.length - ADULT_JOB_SOURCES_MAX)
-      .forEach(old => delete jobs[old]);
-  }
-  writeKv(ADULT_JOB_SOURCES_SCOPE, ADULT_JOB_SOURCES_KEY, { v: 1, jobs });
+  if (!id || (sources.length === 0 && !options.ownCheck)) return;
+  if (!ADULT_JOB_ID.test(id)) throw new Error('A job id its sources cannot be kept under.');
+  const now = Date.now();
+  const job: AdultJobRecord = {
+    o: owner?.trim() ?? '',
+    s: [...sources],
+    t: now,
+    ...(options.ownCheck ? { c: 1 as const } : {}),
+  };
+  writeKv(ADULT_JOB_SOURCES_SCOPE, jobRowKey(id), job);
+  pruneAdultJobSources(now);
+}
+
+/** This output gets the picture check itself (adultFileNeedsOwnCheck). Throws when not written. */
+function markAdultFileOwnCheck(fileKey: string): void {
+  writeKv(ADULT_JOB_SOURCES_SCOPE, `${ADULT_OWN_CHECK_KEY}:${fileKey}`, { t: Date.now() });
 }
 
 /**
- * A tool job's outputs, now known: linked to what the job was made from (recordAdultJobSources),
- * under the owner it was queued for. False: no sources were recorded for it (its outputs are then
- * checked themselves). Throws when the record can't be read or the link written.
+ * Does this file get the picture check itself because the job that made it loaded what the app
+ * can't follow (linkAdultJobOutputs)? Never throws: an answer that can't be had is yes.
+ */
+export function adultFileNeedsOwnCheck(file: {
+  filename?: string;
+  subfolder?: string;
+  type?: string;
+}): boolean {
+  const key = adultFileKey(file);
+  if (!key) return false;
+  try {
+    return kvKeyExists(ADULT_JOB_SOURCES_SCOPE, `${ADULT_OWN_CHECK_KEY}:${key}`);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * A job's outputs, now known: each marked for its own check when the job needs it, then linked to
+ * what the job was made from (recordAdultJobSources), under the owner it was queued for — before
+ * the outputs are recorded as the owner's. False: nothing was recorded for the job (a tool's
+ * result is then checked by its name). Throws when the record can't be read or the link written.
  */
 function linkAdultJobOutputsUnreported(
   promptId: string,
   outputs: readonly { filename?: string; subfolder?: string; type?: string }[]
 ): boolean {
-  const job = readAdultJobSources().jobs[promptId.trim()];
-  if (!job || !Array.isArray(job.s) || job.s.length === 0) return false;
-  const address = job.s.map(each => each.url).find(url => url && !url.startsWith('data:'));
-  recordAdultHeldDerivedUnreported(job.o || null, job.s, outputs, address);
+  const id = promptId.trim();
+  if (!id) return false;
+  const found = readAdultJobRecord(id);
+  if (!found) return false;
+  const { job } = found;
+  const linked = new Set(job.l ?? []);
+  const fresh = outputs.filter(output => {
+    const key = adultFileKey(output);
+    return key ? !linked.has(key) : false;
+  });
+  if (fresh.length === 0) return true;
+  if (job.c === 1) for (const output of fresh) markAdultFileOwnCheck(adultFileKey(output)!);
+  if (job.s.length > 0) {
+    const addresses = job.s.flatMap(each => (each.url ? [each.url] : []));
+    recordAdultHeldDerivedUnreported(job.o || null, job.s, fresh, addresses);
+  }
+  if (found.own) {
+    for (const output of fresh) linked.add(adultFileKey(output)!);
+    writeKv(ADULT_JOB_SOURCES_SCOPE, jobRowKey(id), { ...job, l: [...linked] });
+  }
   return true;
 }
 

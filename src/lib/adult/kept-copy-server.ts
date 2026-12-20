@@ -364,6 +364,16 @@ export function isOwnedPlateEntryId(entryId: string): boolean {
   return /^(?:cast-plate|session-plate|capture)-/.test(entryId.trim());
 }
 
+/** Is this Gallery entry an import (own-saves.ts 'upload'): the account's own upload? Never throws. */
+export function isGalleryImportEntry(owner: string | null, entryId: string): boolean {
+  try {
+    const row = readGalleryEntryForCheck(scopeOf(owner), entryId);
+    return !!row && row !== 'unreadable' && ownSaveMadeOf(row) === 'nothing';
+  } catch {
+    return false;
+  }
+}
+
 /** May this entry's kept copies go? Reads a copy only when its source is untraced. */
 export async function keptCopyLeaving(input: {
   owner: string | null;
@@ -401,8 +411,16 @@ async function entryLeaving(
    * One kept file: of `source` (its original is checked as that file), or of nothing known.
    * Only its small copy left: checked as itself, not as the file it was made from.
    */
-  const check = (index: number, source: FileRef | null, engineId: string | null): boolean => {
-    const state = keptFileCheckState({ owner, entryId, index, source, engineId });
+  const checked = new Set<number>();
+  const check = (
+    index: number,
+    source: FileRef | null,
+    engineId: string | null,
+    link = true
+  ): boolean => {
+    if (source === null && checked.has(index)) return true;
+    if (source === null) checked.add(index);
+    const state = keptFileCheckState({ owner, entryId, index, source, engineId, link });
     if (state === undefined) return false;
     if (state === 'withheld') verdict = 'adult';
     else if (state === 'pending' || state === 'unheld') verdict = stricter(verdict, 'waiting');
@@ -424,6 +442,20 @@ async function entryLeaving(
         own && heldIndex.size > 0 && readGalleryOriginalFile({ userId: owner || null, entryId });
       if (copy) own = stricter(own!, heldVerdict(heldIndex, { sha256: sha256Hex(copy.buffer) }));
       if (own) verdict = stricter(verdict, own);
+    }
+    const ownKind = row ? ownSaveMadeOf(row) : null;
+    const pageNamedSource =
+      ownKind === 'source' && !adultEntryLinks(owner, entryId).madeFrom?.length;
+    if (row && (ownKind === 'nothing' || pageNamedSource)) {
+      // An import (own-saves.ts 'upload'): the account's own upload. And a result with a named
+      // source but no server link to it. Either gets the picture check itself before it leaves,
+      // whatever mark it was saved with (adult/tool-output-check.ts: every own upload is checked).
+      // The source's
+      // holds still apply as well (ownSaveLeaving above): its own check doesn't link the entry to
+      // the file checked, so they are still asked for next time.
+      for (const index of new Set([...files.originals, ...files.thumbs])) {
+        check(index, null, null, ownKind === 'nothing');
+      }
     }
     const source: KeptSource | null = row ?? sent ?? null;
     const engine = source?.engineId?.trim() ?? '';

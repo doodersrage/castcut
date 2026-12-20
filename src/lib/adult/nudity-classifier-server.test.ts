@@ -174,7 +174,11 @@ describe('frames for the gate', () => {
   });
 
   it('a frame with nobody in it does not hold the clip; an unsure one does', async () => {
-    assert.equal((await gate()).frameReplyPasses({ answer: 'unsure', confidence: 10, people: 0 }), true);
+    assert.equal((await gate()).frameReplyPasses({ answer: 'yes', confidence: 90, people: 0 }), true);
+    // A "nobody" below a pass's confidence is not a pass.
+    assert.equal((await gate()).frameReplyPasses({ answer: 'yes', confidence: 10, people: 0 }), false);
+    // "Unsure" about an empty frame is "could not check" (2026-12-18): held, never passed.
+    assert.equal((await gate()).frameReplyPasses({ answer: 'unsure', confidence: 10, people: 0 }), false);
     assert.equal((await gate()).frameReplyPasses({ answer: 'unsure', confidence: 10, people: 1 }), false);
     assert.equal((await gate()).frameReplyPasses(null), false);
   });

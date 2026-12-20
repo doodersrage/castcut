@@ -1185,6 +1185,15 @@ describe('single saves from the page ask the server too, and say why they are re
       const upload = { filename: 'garment-clear.png', subfolder: '', type: 'input' };
       m.owners.recordComfyFileOwner(upload, who.userId, 'upload');
       comfyFiles[upload.filename] = 'garment bytes';
+      // An own upload goes once its picture check has passed it (tool-output-check.ts).
+      const { adultFileKey } = await import('../gallery/adult-check');
+      const { sha256Hex } = await import('../gallery/adult-seal-server');
+      m.owners.writeComfyFileCheck(
+        adultFileKey(upload)!,
+        sha256Hex(new TextEncoder().encode('garment bytes')),
+        'clear',
+        'passed'
+      );
       comfyFiles['garment-untraced.png'] = 'garment from elsewhere';
       const undo = domStubs();
       try {

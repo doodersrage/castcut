@@ -12,6 +12,11 @@ import 'server-only';
  *    hasn't let it go): refused until it has.
  *
  * Nothing is copied, and nothing is recorded, for a refusal.
+ *
+ * One exception keeps an own upload usable while it waits (tool-output-check.ts: every own upload
+ * is checked before it leaves): an original that is this account's own upload, held only for its
+ * own picture check, may be painted over. The mask copy is linked to it (held while it is) and is
+ * itself an own upload, so it is checked before it leaves too.
  */
 
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
@@ -22,6 +27,11 @@ import {
   sanitizeComfyViewSubfolder,
 } from '@/lib/server/url-safety';
 import { isComfyFileRefused, readComfyFileFor, type ComfyReader } from './file-read-server';
+import { ownUploadNeedsPictureCheck } from '@/lib/adult/tool-output-check';
+import { heldForPictureCheckOnly } from '@/lib/adult/untraced-waiting';
+import { untracedHoldId } from '@/lib/adult/untraced-file-check-server';
+import { adultFileKey } from '@/lib/gallery/adult-check';
+import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
 
 export type MaskOriginalRefusal = 'owner' | 'adult' | 'waiting' | 'unreadable' | 'invalid';
 
@@ -68,9 +78,21 @@ export function maskOriginalFile(ref: { filename: string; type?: string; subfold
   }
 }
 
+/** The original a mask copy is made from: its address and the bytes read (for its link). */
+export type MaskOriginalSource = { url: string; bytes: Uint8Array };
+
+/** Is this original an own upload (an 'upload' owner row, or an input from before the owner tables: 'before')? Never throws: no. */
+function ownUploadOriginal(file: { filename: string; subfolder: string; type: string }): boolean {
+  try {
+    return ownUploadNeedsPictureCheck(comfyFileOwners(file), file);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Judge a mask's original for `reader` before it is copied. Throws MaskOriginalRefused; returns
- * when it may be copied.
+ * what was read (the caller links the copy to it) when it may be copied.
  */
 export async function assertMaskOriginalMayBeCopied(
   reader: ComfyReader,
@@ -79,7 +101,10 @@ export async function assertMaskOriginalMayBeCopied(
     comfyUrl: string;
     fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>;
   }
-): Promise<void> {
+): Promise<MaskOriginalSource> {
+  // An own upload is read as its owner uses it in the app (one waiting for its own check is
+  // served); the held list below still refuses any other hold on it.
+  const ownUpload = ownUploadOriginal(file);
   const fetchImpl = options.fetchImpl ?? fetch;
   const base = options.comfyUrl.replace(/\/+$/, '');
   const params = new URLSearchParams({
@@ -95,7 +120,7 @@ export async function assertMaskOriginalMayBeCopied(
       // Its pixels go into a new file: judged as a read that leaves (an untraced original waits).
       {
         comfyUrl: base,
-        leaving: true,
+        leaving: !ownUpload,
         ...(options.fetchImpl ? { fetchImpl: options.fetchImpl as typeof fetch } : {}),
       },
       async () => {
@@ -124,7 +149,17 @@ export async function assertMaskOriginalMayBeCopied(
   const index = adultHeldIndexFor(userId);
   if (index.unreadable) throw new MaskOriginalRefused('unreadable');
   const ref = { url: `/api/comfyui/view?${params.toString()}`, sha256: sha256Hex(bytes) };
+  // Held only by its own picture check (its own hold: not one it follows from a source).
+  const key = adultFileKey(file);
+  const ownHold = key ? untracedHoldId(key) : null;
+  const onlyOwnCheck =
+    ownUpload &&
+    heldForPictureCheckOnly(index, ref) &&
+    (index.marks?.(ref) ?? []).every(mark => mark.id === ownHold);
   const heldBy = index.heldBy(ref);
-  if (heldBy) throw new MaskOriginalRefused(heldBy.state === 'pending' ? 'waiting' : 'adult');
-  if (index.held(ref)) throw new MaskOriginalRefused('adult');
+  if (heldBy && !onlyOwnCheck) {
+    throw new MaskOriginalRefused(heldBy.state === 'pending' ? 'waiting' : 'adult');
+  }
+  if (index.held(ref) && !onlyOwnCheck) throw new MaskOriginalRefused('adult');
+  return { url: ref.url, bytes };
 }

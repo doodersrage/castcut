@@ -99,8 +99,14 @@ export async function startFakeComfyUi(
     req.on('end', () => {
       const body = Buffer.concat(chunks);
       if (req.method === 'POST' && url.pathname === '/prompt') {
-        const parsed = JSON.parse(body.toString('utf8') || '{}') as { prompt?: unknown };
-        const id = `fake-${started}-${jobs.length + 1}`;
+        const parsed = JSON.parse(body.toString('utf8') || '{}') as {
+          prompt?: unknown;
+          prompt_id?: unknown;
+        };
+        // As ComfyUI 0.3.45 and later: the id the app sent is the job's. (The stand-in in
+        // comfy-abandoned-request.spec.ts answers with its own id, as older ComfyUI does.)
+        const sent = typeof parsed.prompt_id === 'string' ? parsed.prompt_id : '';
+        const id = /^[0-9a-f-]{36}$/.test(sent) ? sent : `fake-${started}-${jobs.length + 1}`;
         jobs.push({
           id,
           prompt: parsed.prompt,
