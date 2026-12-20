@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Button } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { CardAction, DangerAction, MainButton, StepButton } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { pushAppToast } from '@/lib/app/toast';
 import Dialog from '@/components/ui/Dialog';
@@ -686,31 +686,44 @@ function DirectorSheetOpen({
           ? `Filming the moves… ${rendering.done} of ${rendering.total} frames`
           : `${fmt(length)} · ${parts === 1 ? 'one part' : `${parts} parts`} · about ${minutes} min on ComfyUI`}
       </p>
-      <Button
+      <StepButton
         size="sm"
-        variant="ghost"
-        disabled={Boolean(check.errors.length) || rendering !== null || sizing}
+        disabledReason={
+          check.errors.length
+            ? check.errors[0]
+            : rendering !== null
+              ? 'Already filming the moves.'
+              : sizing
+                ? 'Measuring the scene…'
+                : undefined
+        }
         title="Save the driving video (the 3D body) to look at or use elsewhere"
-        data-testid={`${p}-download`}
+        testId={`${p}-download`}
         onClick={() => void render('download')}
       >
         Save driving video
-      </Button>
+      </StepButton>
       <Button size="sm" variant="secondary" data-testid={`${p}-cancel`} onClick={onClose}>
         Cancel
       </Button>
-      <Button
+      <MainButton
         size="sm"
-        variant="primary"
-        disabled={Boolean(check.errors.length) || busy || sizing}
+        disabledReason={
+          check.errors.length
+            ? check.errors[0]
+            : busy
+              ? 'Another clip job is running — one at a time.'
+              : sizing
+                ? 'Measuring the scene…'
+                : undefined
+        }
         loading={rendering !== null}
         loadingLabel={rendering ? `Filming ${rendering.done}/${rendering.total}…` : undefined}
-        title={busy ? 'Another clip job is running — one at a time.' : undefined}
-        data-testid={`${p}-render`}
+        testId={`${p}-render`}
         onClick={() => void render('copy')}
       >
         Render
-      </Button>
+      </MainButton>
     </div>
   );
 
@@ -914,24 +927,22 @@ function DirectorSheetOpen({
                       ) : null}
                       {index > 0 ? (
                         <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Move beat ${index + 1} earlier`}
-                            disabled={index <= 1}
+                          <CardAction
+                            icon="↑"
+                            label={`Move beat ${index + 1} earlier`}
+                            disabledReason={index <= 1 ? 'Already the first beat.' : undefined}
                             onClick={() => update(shiftBeat(direction, index, -1))}
-                          >
-                            ↑
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Move beat ${index + 1} later`}
-                            disabled={index >= direction.beats.length - 1}
+                          />
+                          <CardAction
+                            icon="↓"
+                            label={`Move beat ${index + 1} later`}
+                            disabledReason={
+                              index >= direction.beats.length - 1
+                                ? 'Already the last beat.'
+                                : undefined
+                            }
                             onClick={() => update(shiftBeat(direction, index, 1))}
-                          >
-                            ↓
-                          </Button>
+                          />
                           <DangerAction
                             // Acts with Undo via loseWithUndo.
                             confirm={null}
@@ -1049,16 +1060,15 @@ function DirectorSheetOpen({
                 >
                   + Add a real pose…
                 </Button>
-                <Button
+                <StepButton
                   size="sm"
-                  variant="secondary"
-                  disabled={Boolean(videoNote)}
+                  disabledReason={videoNote || undefined}
                   title="Moves from your own video: a person moving, whole in the frame, up to 10 s"
-                  data-testid={`${p}-add-video`}
+                  testId={`${p}-add-video`}
                   onClick={() => videoInput.current?.click()}
                 >
                   + From a video…
-                </Button>
+                </StepButton>
                 <input
                   ref={videoInput}
                   type="file"
