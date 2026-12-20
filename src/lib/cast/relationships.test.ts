@@ -13,8 +13,6 @@ import {
 } from './relationships';
 import {
   castRelationshipCount,
-  castRelationshipRemovalNotice,
-  castRemovalConfirmBody,
   createBlankCharacter,
   getCharacter,
   loadCharacters,
@@ -181,21 +179,14 @@ describe('cast relationship notes', () => {
 });
 
 describe('removing a Cast member removes their relationships', () => {
-  it('counts the links and says so before the delete', () => {
+  it('counts the links', () => {
     withMockLocalStorage(() => {
       const [ana, bea, cleo] = threeCast();
       assert.equal(castRelationshipCount(ana.id, loadCharacters()), 0);
-      assert.equal(castRemovalConfirmBody('Their looks go.', ana.id), 'Their looks go.');
       saveCastRelationship(ana.id, bea.id, 'sibling', 'twins');
       saveCastRelationship(ana.id, cleo.id, 'rival');
       assert.equal(castRelationshipCount(ana.id, loadCharacters()), 2);
       assert.equal(castRelationshipCount(bea.id, loadCharacters()), 1);
-      assert.equal(
-        castRemovalConfirmBody('Their looks go.', ana.id),
-        'Their looks go. Also removes 2 relationships from the rest of the Cast.'
-      );
-      assert.equal(castRelationshipRemovalNotice(1), 'Also removes 1 relationship from the rest of the Cast.');
-      assert.equal(castRelationshipRemovalNotice(0), '');
     });
   });
 

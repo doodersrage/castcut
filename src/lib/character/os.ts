@@ -1809,18 +1809,6 @@ export function castRelationshipCount(
   ).length;
 }
 
-/** The delete confirmation's line about links, or '' when there are none. */
-export function castRelationshipRemovalNotice(count: number): string {
-  if (count <= 0) return '';
-  return `Also removes ${count} relationship${count === 1 ? '' : 's'} from the rest of the Cast.`;
-}
-
-/** A Cast delete confirmation's body, with how many relationships go too (none: as it was). */
-export function castRemovalConfirmBody(body: string, castId: string): string {
-  const notice = castRelationshipRemovalNotice(castRelationshipCount(castId, loadCharacters()));
-  return notice ? `${body} ${notice}` : body;
-}
-
 export function removeCharacter(id: string): CharacterRecord[] {
   const key = id.trim();
   if (!key) {
