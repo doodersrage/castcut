@@ -9,6 +9,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.56.0] - 2026-12-20
+
+- Model copy: fix the time of the copy's own folder too
+- Ship the picture check model with the app (our own conversion)
+
 ## [v4.55.0] - 2026-12-20
 
 - Clickables: add disabledReason to DirectorSheet and FixAreaDialog (UI2 item 3)
