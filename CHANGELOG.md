@@ -9,6 +9,13 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.58.0] - 2026-12-20
+
+- docs(outfit): only voiced talking parts of a longer clip are shown the dressed plate
+- fix(scene): keep the job that rendered a take's clip for Make it 30 s
+- docs(outfit): say plainly what older takes' longer clips get
+- fix(scene): keep a take's dressed plate so H3 Make it 30 s shows her clothes
+
 ## [v4.57.0] - 2026-12-20
 
 - The own-recording Make longer test skips without ffmpeg, like the other clip tests (the release job has none)
