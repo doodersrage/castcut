@@ -25,6 +25,7 @@ import {
   extendLinesHeardWrongNote,
   extendVoiceFallbackNote,
   type H3ReferenceGaps,
+  extendPartsHardCutNote,
   extendReferenceReport,
   gatherH3References,
   type H3ReferenceGathered,
@@ -1676,6 +1677,18 @@ function firstOutput(entry: ComfyHistoryEntry, node?: string): ComfyImageRef | u
   return node ? pick(outputs[node]) : Object.values(outputs).map(pick).find(Boolean);
 }
 
+/**
+ * The rendered part's saved video (#478). When `saveNode` is known, read only that node — never
+ * fall back to another node (a voice `LoadVideo` preview or temp file would be taken as the part).
+ * When `saveNode` is unset (an engine with no save node), keep the any-node lookup.
+ */
+export function readPartOutput(
+  entry: ComfyHistoryEntry,
+  saveNode?: string
+): ComfyImageRef | undefined {
+  return saveNode ? firstOutput(entry, saveNode) : firstOutput(entry);
+}
+
 async function download(baseUrl: string, ref: ComfyImageRef, file: string): Promise<void> {
   const view = new URLSearchParams({
     filename: ref.filename,
@@ -1685,6 +1698,31 @@ async function download(baseUrl: string, ref: ComfyImageRef, file: string): Prom
   const response = await fetch(`${baseUrl}/view?${view.toString()}`);
   if (!response.ok) throw new Error(`Could not fetch a segment (HTTP ${response.status}).`);
   await fs.writeFile(/* turbopackIgnore: true */ file, Buffer.from(await response.arrayBuffer()));
+}
+
+/**
+ * Whether Make longer would keep a voice (the lead's, the first clip's, the partner's when they
+ * speak, or the first talking part's for the parts after it) — so a missing H3 reference model is
+ * never silent when only the partner has a kept voice (#529).
+ */
+export function extendVoiceWouldBeKept(input: {
+  spokenCount: number;
+  voiceClip?: string;
+  voiceSample?: string;
+  firstSpeaks: boolean;
+  partnerVoiceClip?: string;
+  partnerSpeaks: boolean;
+}): boolean {
+  return (
+    input.spokenCount > 0 &&
+    Boolean(
+      input.voiceClip?.trim() ||
+      input.voiceSample?.trim() ||
+      input.firstSpeaks ||
+      input.spokenCount > 1 ||
+      (input.partnerSpeaks && input.partnerVoiceClip?.trim())
+    )
+  );
 }
 
 export type ClipExtendInput = {
@@ -1873,6 +1911,7 @@ export function storedExtendJob(
   ClipExtendJob,
   | 'linesHeardWrong'
   | 'linesUnheard'
+  | 'partsHardCut'
   | 'shotUnread'
   | 'engineFallback'
   | 'voiceFallback'
@@ -1881,6 +1920,7 @@ export function storedExtendJob(
   const {
     linesHeardWrong: _heard,
     linesUnheard: _unheard,
+    partsHardCut: _hardCut,
     shotUnread: _shot,
     engineFallback: _engine,
     voiceFallback: _voice,
@@ -1912,6 +1952,7 @@ export function extendJobNotice(job: ClipExtendJob): {
       title: 'Your longer clip is ready — check what it says',
       body: [
         extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard),
+        extendPartsHardCutNote(job.partsHardCut),
         job.shotUnread?.trim() ?? '',
         job.engineFallback?.trim() ?? '',
         extendDoneNoticeBody(job),
@@ -1926,6 +1967,7 @@ export function extendJobNotice(job: ClipExtendJob): {
   // (#417) and the engine it fell back to (#389), said here too: the page that started it may be
   // closed. And a start frame left unrestored, with why (#373).
   const body = [
+    extendPartsHardCutNote(job.partsHardCut),
     job.shotUnread?.trim() ?? '',
     job.engineFallback?.trim() ?? '',
     extendDoneNoticeBody(job),
@@ -1934,9 +1976,11 @@ export function extendJobNotice(job: ClipExtendJob): {
     .filter(Boolean)
     .join(' ');
   return {
-    title: 'Your longer clip is ready',
+    title: job.partsHardCut?.length
+      ? 'Your longer clip is ready — check its cuts'
+      : 'Your longer clip is ready',
     ...(body ? { body } : {}),
-    tone: 'success',
+    tone: job.partsHardCut?.length ? 'danger' : 'success',
   };
 }
 
@@ -1991,6 +2035,7 @@ export async function extendClip(
   referenceModelMissing?: boolean;
   voiceFallback?: string;
   linesHeardWrong?: string[];
+  partsHardCut?: number[];
   linesUnheard?: string[];
   shotUnread?: string;
   engineFallback?: string;
@@ -2084,11 +2129,14 @@ export async function extendClip(
     // Said only when a voice would have been kept: the Cast's, the first clip's own, or the first
     // talking part's for the parts after it. A line made only of sounds goes with none (#302).
     const spoken = (input.lines ?? []).filter(line => line?.trim() && lineSounds(line) === null);
-    const voiceKept =
-      spoken.length > 0 &&
-      Boolean(
-        input.voiceClip?.trim() || input.voiceSample?.trim() || firstSpeaks || spoken.length > 1
-      );
+    const voiceKept = extendVoiceWouldBeKept({
+      spokenCount: spoken.length,
+      voiceClip: input.voiceClip,
+      voiceSample: input.voiceSample,
+      firstSpeaks,
+      partnerVoiceClip: input.partnerVoiceClip,
+      partnerSpeaks: Boolean(input.speakers?.includes('partner')),
+    });
     const voiceFallback =
       voiceGaps && !voiceModel && voiceKept
         ? extendVoiceFallbackNote(voiceGaps, {
@@ -2214,6 +2262,8 @@ export async function extendClip(
     }
     const faces: Array<number | null> = [];
     const linesHeardWrong: string[] = [];
+    // Parts that still had a hard cut after every retry (#532).
+    const partsHardCut: number[] = [];
     // Parts that couldn't be heard at all, and why (#240): listed like linesHeardWrong.
     const linesUnheard: string[] = [];
     const keyframeMisses: string[] = [];
@@ -2544,11 +2594,15 @@ export async function extendClip(
           tailFiles = (
             entry.outputs?.[TAIL_PREVIEW_NODE] as { images?: ComfyImageRef[] } | undefined
           )?.images;
-          return firstOutput(entry, saveNode) ?? firstOutput(entry);
+          return readPartOutput(entry, saveNode);
         },
       });
       if (!rendered.result)
-        throw new Error('A segment finished without a clip — check the ComfyUI log.');
+        throw new Error(
+          saveNode
+            ? "the part's video wasn't saved"
+            : 'A segment finished without a clip — check the ComfyUI log.'
+        );
       await download(baseUrl, rendered.result, at(`seg${k}.bin`));
       // H3 can cut to a new shot mid-part (a wide of the sea between two close keyframes, live), or
       // say more than its line (about 1 in 10 voice-anchored parts, M11 T19 — heard by Castcut's
@@ -2647,7 +2701,7 @@ export async function extendClip(
             againTails = (
               entry.outputs?.[TAIL_PREVIEW_NODE] as { images?: ComfyImageRef[] } | undefined
             )?.images;
-            return firstOutput(entry, saveNode) ?? firstOutput(entry);
+            return readPartOutput(entry, saveNode);
           },
         });
         // Finished without a file: the best of the tries so far.
@@ -2681,6 +2735,9 @@ export async function extendClip(
           (keptTry.wordsWrong && partLine && !keptTry.heard
             ? 'Whisper gave nothing usable back'
             : '');
+        if (keptTry.cut) {
+          partsHardCut.push(extendPartNumber(k));
+        }
         if (unheard) {
           linesUnheard.push(`part ${extendPartNumber(k)}: couldn’t be heard — ${unheard}`);
         }
@@ -2860,6 +2917,7 @@ export async function extendClip(
       ...(voiceFallback ? { voiceFallback } : {}),
       ...(keyframeMisses.length ? { keyframeMisses } : {}),
       ...(linesHeardWrong.length ? { linesHeardWrong } : {}),
+      ...(partsHardCut.length ? { partsHardCut } : {}),
       ...(linesUnheard.length ? { linesUnheard } : {}),
       ...(shotUnread ? { shotUnread } : {}),
       ...(engineFallback ? { engineFallback } : {}),

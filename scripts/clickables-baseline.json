@@ -5,6 +5,9 @@
     "src/components/mobile/MobileStudioShell.tsx"
   ],
   "strict": [
+    "src/components/ClipExtendSheet.tsx",
+    "src/components/NarrationField.tsx",
+    "src/components/SpokenLineField.tsx",
     "src/components/day-planner/AutopilotPanel.tsx",
     "src/components/day-planner/DayAdvancedDrawer.tsx",
     "src/components/day-planner/DayAnimateSheet.tsx",
@@ -87,11 +90,6 @@
     "src/components/CharacterPresetControls.tsx": {
       "retired": 1
     },
-    "src/components/ClipExtendSheet.tsx": {
-      "segmented": 1,
-      "raw": 2,
-      "design-class": 2
-    },
     "src/components/CollabPresenceBar.tsx": {
       "raw": 1,
       "design-class": 1,
@@ -163,7 +161,6 @@
       "fake": 1,
       "raw": 3,
       "design-class": 3,
-      "retired": 1,
       "no-reason": 1
     },
     "src/components/MediaScaffoldReadyPanel.tsx": {
@@ -190,11 +187,6 @@
       "design-class": 2,
       "fake": 2
     },
-    "src/components/NarrationField.tsx": {
-      "raw": 1,
-      "design-class": 1,
-      "no-reason": 1
-    },
     "src/components/NotificationBell.tsx": {
       "retired": 2,
       "raw": 1
@@ -212,10 +204,7 @@
       "no-reason": 1
     },
     "src/components/QueueOrchestrationPanel.tsx": {
-      "no-reason": 3
-    },
-    "src/components/QueueRecipesPanel.tsx": {
-      "retired": 1
+      "no-reason": 2
     },
     "src/components/RegionalPromptBuilderPanel.tsx": {
       "retired": 1,
@@ -246,14 +235,8 @@
     "src/components/SetupReadinessBanner.tsx": {
       "raw": 3
     },
-    "src/components/SpokenLineField.tsx": {
-      "raw": 5,
-      "design-class": 5,
-      "no-reason": 5
-    },
     "src/components/StillReferenceTray.tsx": {
-      "raw": 3,
-      "design-class": 2
+      "raw": 1
     },
     "src/components/StorageHealthChip.tsx": {
       "raw": 2,
@@ -274,9 +257,6 @@
     "src/components/TaskRequirementsCard.tsx": {
       "raw": 1,
       "no-reason": 1
-    },
-    "src/components/ThemePreferenceControl.tsx": {
-      "segmented": 1
     },
     "src/components/ToolEngineToggle.tsx": {
       "raw": 1
@@ -336,9 +316,6 @@
     "src/components/character/CastPlatePrepareControl.tsx": {
       "no-reason": 1
     },
-    "src/components/character/CastProfileHeader.tsx": {
-      "retired": 1
-    },
     "src/components/character/CastReferenceSheetSection.tsx": {
       "raw": 1,
       "design-class": 1
@@ -360,17 +337,11 @@
     "src/components/character/CharacterBibleSection.tsx": {
       "no-reason": 3
     },
-    "src/components/character/CharacterHomeSections.tsx": {
-      "segmented": 1
-    },
     "src/components/character/CharacterLookPlateSection.tsx": {
       "no-reason": 2,
       "retired": 1,
       "raw": 1,
       "design-class": 1
-    },
-    "src/components/character/CharacterMediaSection.tsx": {
-      "segmented": 1
     },
     "src/components/character/CharacterMediaTile.tsx": {
       "raw": 1,
@@ -498,7 +469,6 @@
     },
     "src/components/cut/CutRoom.tsx": {
       "no-reason": 5,
-      "segmented": 4,
       "retired": 4,
       "raw": 7,
       "design-class": 3
@@ -526,7 +496,6 @@
       "no-reason": 1
     },
     "src/components/cut/CutTimeline.tsx": {
-      "segmented": 1,
       "retired": 2,
       "fake": 4
     },
@@ -546,8 +515,7 @@
       "no-reason": 3
     },
     "src/components/day-planner/SceneRunPanel.tsx": {
-      "segmented": 2,
-      "no-reason": 5
+      "no-reason": 4
     },
     "src/components/day-planner/SceneScriptAndRun.tsx": {
       "raw": 1,
@@ -596,9 +564,6 @@
       "raw": 2,
       "design-class": 2
     },
-    "src/components/director/DirectorSheet.tsx": {
-      "no-reason": 5
-    },
     "src/components/fitting/FittingActionRow.tsx": {
       "no-reason": 4
     },
@@ -630,11 +595,8 @@
     "src/components/fix-area/FixAreaBrushCanvas.tsx": {
       "no-reason": 1
     },
-    "src/components/fix-area/FixAreaDialog.tsx": {
-      "no-reason": 5
-    },
     "src/components/gallery/GalleryByFilmSection.tsx": {
-      "raw": 6
+      "raw": 3
     },
     "src/components/gallery/GalleryCapCleanupWizard.tsx": {
       "raw": 8,
@@ -697,17 +659,13 @@
     },
     "src/components/gallery/GalleryFiltersSavedViews.tsx": {
       "raw": 2,
-      "design-class": 2,
-      "retired": 1
+      "design-class": 2
     },
     "src/components/gallery/GalleryLineageBlock.tsx": {
       "retired": 1
     },
     "src/components/gallery/GalleryLookFilter.tsx": {
       "raw": 2
-    },
-    "src/components/gallery/GalleryModeSwitch.tsx": {
-      "segmented": 1
     },
     "src/components/gallery/GalleryPaginator.tsx": {
       "no-reason": 2
@@ -783,18 +741,9 @@
       "raw": 1,
       "design-class": 1
     },
-    "src/components/gallery/filters/GalleryFiltersLayoutGroup.tsx": {
-      "segmented": 1
-    },
     "src/components/gallery/filters/GalleryFiltersSearchGroup.tsx": {
       "raw": 2,
       "design-class": 2
-    },
-    "src/components/gallery/filters/GalleryStacksToggle.tsx": {
-      "segmented": 1
-    },
-    "src/components/gallery/filters/GalleryTypeChips.tsx": {
-      "segmented": 1
     },
     "src/components/gallery/galleryCardStatus.tsx": {
       "raw": 1
@@ -821,11 +770,7 @@
     },
     "src/components/mobile/MobileGalleryTool.tsx": {
       "design-class": 1,
-      "segmented": 1,
       "no-reason": 2,
-      "raw": 1
-    },
-    "src/components/mobile/MobileGalleryViewTabs.tsx": {
       "raw": 1
     },
     "src/components/mobile/MobilePlayToolSections.tsx": {
@@ -936,9 +881,6 @@
     "src/components/prompt-result/EnhancedPromptResultPreviewSection.tsx": {
       "retired": 1,
       "raw": 2
-    },
-    "src/components/queue/PoolQueueCount.tsx": {
-      "retired": 1
     },
     "src/components/queue/QueueJobTitle.tsx": {
       "raw": 1,
@@ -1060,8 +1002,8 @@
       "design-class": 1
     },
     "src/components/settings/WildcardListsEditor.tsx": {
-      "retired": 2,
-      "no-reason": 2
+      "retired": 1,
+      "no-reason": 1
     },
     "src/components/settings/comfy-model-assets/ComfyModelAssetsDownloadQueue.tsx": {
       "no-reason": 2
@@ -1081,12 +1023,8 @@
     "src/components/settings/models-manager/ModelFilesView.tsx": {
       "retired": 1,
       "no-reason": 3,
-      "segmented": 1,
       "raw": 1,
       "design-class": 1
-    },
-    "src/components/settings/models-manager/ModelsManager.tsx": {
-      "segmented": 1
     },
     "src/components/settings/panels/AvoidedTokensPanel.tsx": {
       "no-reason": 4,
@@ -1177,8 +1115,8 @@
       "no-reason": 1
     },
     "src/components/settings/panels/sections/SettingsComfyConnectionQueueAutomationSection.tsx": {
-      "raw": 2,
-      "design-class": 2
+      "raw": 1,
+      "design-class": 1
     },
     "src/components/settings/tabs/SettingsAutomationTab.tsx": {
       "raw": 2,
@@ -1241,11 +1179,9 @@
       "no-reason": 1
     },
     "src/components/wardrobe/ClothingEditorSheet.tsx": {
-      "no-reason": 1,
-      "segmented": 1
+      "no-reason": 1
     },
     "src/components/wardrobe/ClothingPicker.tsx": {
-      "segmented": 1,
       "no-reason": 6
     },
     "src/components/wardrobe/ClothingSheet.tsx": {
@@ -1265,7 +1201,6 @@
       "no-reason": 5
     },
     "src/components/wardrobe/FootwearField.tsx": {
-      "segmented": 1,
       "no-reason": 2
     },
     "src/components/wardrobe/WardrobeKitBrowser.tsx": {

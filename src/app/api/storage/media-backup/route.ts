@@ -129,7 +129,9 @@ export async function POST(request: Request) {
           message: [
             leftOut.held > 0 ? adultHeldLeftOutMessage(leftOut.held, 'item') : '',
             adultLegacyFilmNote(heldIndex, leftOutRefs),
-            withPictureCheckState(untracedLeftOutMessage(leftOut.waiting)),
+            withPictureCheckState(
+              untracedLeftOutMessage(leftOut.waiting, 'item', leftOut.uploaded, leftOut.imported)
+            ),
             keptWithoutEntryMessage(leftOut.withoutEntry),
           ]
             .filter(Boolean)

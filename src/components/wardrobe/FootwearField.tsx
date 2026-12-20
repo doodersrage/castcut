@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/Button';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { pushAppToast } from '@/lib/app/toast';
 import { ChipButton, FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
-import { SegmentedControl, accentFocusClass } from '@/components/ui/ToolPageShell';
+import { accentFocusClass } from '@/components/ui/ToolPageShell';
+import { Tabs } from '@/components/ui/clickables';
 import UiIcon from '@/components/ui/UiIcon';
 import ClothingTile, { CLOTHING_STRIP_CLASS } from '@/components/wardrobe/ClothingTile';
 import UploadTile from '@/components/wardrobe/UploadTile';
@@ -160,7 +161,8 @@ export default function FootwearField({
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <FieldLabel htmlFor={mode === 'words' ? fieldId : undefined}>Footwear</FieldLabel>
-        <SegmentedControl<FootwearMode>
+        <Tabs<FootwearMode>
+          size="sm"
           aria-label="Footwear source"
           value={mode}
           onChange={setPickedMode}

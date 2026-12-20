@@ -39,8 +39,53 @@ export function unreadLeftOutMessage(count: number, noun = 'item'): string {
 export const PICTURE_CHECK_NOT_READY_NOTE =
   'The picture check can’t run yet: Heal & ready shows what it needs.';
 
-/** "3 shots are waiting for the picture check…" (the refusal's text; neutral, no file names). */
-export function untracedWaitingMessage(count: number, what = 'film', noun = 'shot'): string {
+/** "2 uploaded pictures are waiting for the picture check" (an own upload: tool-output-check.ts). */
+export function uploadedWaitingPhrase(count: number): string {
+  return ownWaitingPhrase(count, 'uploaded');
+}
+
+/** "2 uploaded pictures are …" / "1 imported picture is …" (a Gallery import: own-saves.ts). */
+function ownWaitingPhrase(count: number, kind: 'uploaded' | 'imported'): string {
+  return `${count} ${kind} ${count === 1 ? 'picture is' : 'pictures are'} waiting for the picture check`;
+}
+
+/** The account's own pictures among those waiting, each kind said apart; '' for none. */
+function ownWaitingPhrases(uploaded: number, imported: number): string {
+  return [
+    uploaded > 0 ? ownWaitingPhrase(uploaded, 'uploaded') : '',
+    imported > 0 ? ownWaitingPhrase(imported, 'imported') : '',
+  ]
+    .filter(Boolean)
+    .join(', and ');
+}
+
+/**
+ * "3 shots are waiting for the picture check…" (the refusal's text; neutral, no file names).
+ * `uploaded` / `imported`: how many of them are the account's own uploads or Gallery imports,
+ * each said apart with their own reason.
+ */
+export function untracedWaitingMessage(
+  count: number,
+  what = 'film',
+  noun = 'shot',
+  uploaded = 0,
+  imported = 0
+): string {
+  const ups = Math.max(0, Math.min(uploaded, count));
+  const imps = Math.max(0, Math.min(imported, count - ups));
+  if (ups + imps > 0) {
+    const rest = count - ups - imps;
+    const many = count > 1;
+    const others =
+      rest > 0
+        ? `${rest} ${rest === 1 ? `${noun} is` : `${noun}s are`} waiting for the picture check ` +
+          `(the app couldn’t tell where ${rest === 1 ? 'it' : 'they'} came from), and `
+        : '';
+    return (
+      `This ${what} can't leave the app yet: ${others}${ownWaitingPhrases(ups, imps)}. ` +
+      `${many ? 'They can leave once they pass' : 'It can leave once it passes'}. The check runs in the background; if it couldn’t run, it is tried again when the picture is used after ${retryMinutes()} minutes. Heal & ready counts what is waiting.`
+    );
+  }
   const one = count === 1;
   return (
     `This ${what} can't leave the app yet: ${count} ${one ? `${noun} is` : `${noun}s are`} ` +
@@ -51,10 +96,35 @@ export function untracedWaitingMessage(count: number, what = 'film', noun = 'sho
 
 /**
  * What a ZIP (a "take") or a backup (an "item") says of what it left out for the same reason; ''
- * for none.
+ * for none. `uploaded` / `imported`: the account's own uploads and Gallery imports, said apart.
  */
-export function untracedLeftOutMessage(count: number, noun = 'item'): string {
+export function untracedLeftOutMessage(
+  count: number,
+  noun = 'item',
+  uploaded = 0,
+  imported = 0
+): string {
   if (count <= 0) return '';
+  const ups = Math.max(0, Math.min(uploaded, count));
+  const imps = Math.max(0, Math.min(imported, count - ups));
+  if (ups + imps > 0) {
+    const rest = untracedLeftOutMessage(count - ups - imps, noun);
+    const said = [
+      [ups, 'uploaded'],
+      [imps, 'imported'],
+    ]
+      .filter(([n]) => (n as number) > 0)
+      .map(([n, kind]) => {
+        const one = n === 1;
+        return (
+          `${n} ${kind} ${one ? 'picture' : 'pictures'} left out — waiting for the picture check. ` +
+          `${one ? 'It can go once it passes' : 'They can go once they pass'}: try again later. ` +
+          `If the check couldn’t run, it is tried again after ${retryMinutes()} minutes.`
+        );
+      })
+      .join(' ');
+    return rest ? `${rest} ${said}` : said;
+  }
   const one = count === 1;
   return (
     `${count} ${one ? noun : `${noun}s`} left out — still waiting for the picture check ` +

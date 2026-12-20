@@ -1052,7 +1052,7 @@ export async function applyCastLookPlateFromSource(
     if (!mediaId) {
       return Promise.resolve(null);
     }
-    return persistOwnedPlateImage({ mediaId, file, filename });
+    return persistOwnedPlateImage({ mediaId, file, filename, madeFrom: imageUrl });
   };
 
   if (!shouldIsolate) {

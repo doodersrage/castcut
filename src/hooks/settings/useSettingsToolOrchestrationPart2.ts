@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo } from 'react';
+import { undoNotice } from '@/lib/app/undo-notice';
 import { STUDIO_BACKUP_LAST_EXPORT_KEY } from '@/lib/storage/studio-backup-meta';
 import { writeBrowserString } from '@/lib/storage/browser-storage';
 import { validateWorkflowJson, type CustomWorkflowToken } from '@/lib/comfyui/config';
@@ -340,11 +341,20 @@ export function useSettingsToolOrchestrationPart2(ctx: SettingsToolOrchestration
       return;
     }
     // The libraries the user built stay (SERVER_DEFAULTS_RESET_KEEPS); the rest goes back.
+    const previous = structuredClone(settings);
     const next = serverDefaultsKeepingLibraries(settings);
     resetComfyUiSettings();
     updateSettings(next);
     setWorkflowError(null);
     setStatus('ComfyUI settings reset to server defaults.');
+    undoNotice({
+      text: 'ComfyUI settings reset to server defaults',
+      undo: () => {
+        updateSettings(previous);
+        setStatus('Restored previous ComfyUI settings.');
+        void refreshHealth();
+      },
+    });
     void refreshHealth();
   }, [refreshHealth, settings, updateSettings, setStatus, setWorkflowError]);
 

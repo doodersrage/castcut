@@ -110,18 +110,24 @@ function clipUpTo(ffmpeg: string, source: string, endSec: number, out: string): 
   });
 }
 
+type HeardPauseResult =
+  { kind: 'found'; sec: number } | { kind: 'not-found' } | { kind: 'unheard' };
+
 /**
- * The first pause by which the clip has said all of its line, heard; null when it can't be heard
- * (no ComfyUI or no transcribe node) or never is — then the span is first sound to last, as before.
+ * The first pause by which the clip has said all of its line, heard. Returns:
+ * - `found`: the pause where the whole line was heard;
+ * - `not-found`: every pause was heard and none had the whole line (keep first sound to last);
+ * - `unheard`: transcription could not run (no ComfyUI / node, upload or transcribe failed), so
+ *   the caller must leave the span out of the answer instead of keeping it as final (#508).
  */
 async function pauseAfterLine(input: {
   ffmpeg: string;
   bytes: Uint8Array;
   pauses: readonly number[];
   line: string;
-}): Promise<number | null> {
+}): Promise<HeardPauseResult> {
   const baseUrl = comfyBaseUrl();
-  if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) return null;
+  if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) return { kind: 'unheard' };
   const dir = await readyFilmTempOsDir();
   const source = path.join(dir, `castcut-line-${randomUUID()}.mp4`);
   try {
@@ -130,22 +136,22 @@ async function pauseAfterLine(input: {
     for (const pause of input.pauses) {
       const part = path.join(dir, `castcut-line-${randomUUID()}.mp4`);
       try {
-        if (!(await clipUpTo(input.ffmpeg, source, pause + 0.12, part))) return null;
+        if (!(await clipUpTo(input.ffmpeg, source, pause + 0.12, part))) return { kind: 'unheard' };
         const uploaded = await uploadComfyInputContent({
           baseUrl,
           bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ part)),
           filename: 'castcut-line-part.mp4',
           mimeType: 'video/mp4',
         }).catch(() => null);
-        if (!uploaded) return null;
+        if (!uploaded) return { kind: 'unheard' };
         const transcript = await transcribeInComfy(baseUrl, uploaded.name);
-        if (transcript === null) return null;
-        if (heardWholeLine(transcript, input.line)) return pause;
+        if (transcript === null) return { kind: 'unheard' };
+        if (heardWholeLine(transcript, input.line)) return { kind: 'found', sec: pause };
       } finally {
         await fs.rm(/* turbopackIgnore: true */ part, { force: true }).catch(() => undefined);
       }
     }
-    return null;
+    return { kind: 'not-found' };
   } finally {
     await fs.rm(/* turbopackIgnore: true */ source, { force: true }).catch(() => undefined);
   }
@@ -191,15 +197,18 @@ export async function speechSpans(
     const pauses = speechPauses(samples, RATE);
     const lastSec = pauses[pauses.length - 1] ?? bursts[bursts.length - 1]!.endSec;
     // More than one place it could end: heard, from the earliest.
-    const heardEnd =
-      shot.spoken?.trim() && pauses.length > 1
-        ? await pauseAfterLine({
-            ffmpeg,
-            bytes: new Uint8Array(fetched!.buffer),
-            pauses: pauses.slice(0, MAX_PAUSES_HEARD - 1).concat(lastSec),
-            line: shot.spoken,
-          }).catch(() => null)
-        : null;
+    let heardEnd: number | null = null;
+    if (shot.spoken?.trim() && pauses.length > 1) {
+      const heard = await pauseAfterLine({
+        ffmpeg,
+        bytes: new Uint8Array(fetched!.buffer),
+        pauses: pauses.slice(0, MAX_PAUSES_HEARD - 1).concat(lastSec),
+        line: shot.spoken,
+      }).catch((): HeardPauseResult => ({ kind: 'unheard' }));
+      // Transcription couldn't run: leave it out so it is asked again when back (#508).
+      if (heard.kind === 'unheard') continue;
+      heardEnd = heard.kind === 'found' ? heard.sec : null;
+    }
     // Ended by hearing, before its last sound: where it talks on, the shot must end before.
     const resumeSec =
       heardEnd !== null && heardEnd < lastSec
