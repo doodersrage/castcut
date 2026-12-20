@@ -207,6 +207,26 @@ test('Clear bible asks first, quoting the personality it would delete', async ({
   ).toBeVisible();
 });
 
+// The jump lands on the part itself, not on the top of the Character bible section it opens:
+// on a desk and on a phone.
+for (const [device, viewport] of [
+  ['desk', { width: 1440, height: 900 }],
+  ['phone', { width: 390, height: 844 }],
+] as const) {
+  test(`Who they are: the jump lands on the part (${device})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    // A long bible text above the part, so the top of the Character bible section (where the
+    // jump used to land) leaves the part below the fold. openBible's own check is toBeVisible,
+    // which never scrolls: nothing here moves the page but the jump.
+    const look = Array.from(
+      { length: 40 },
+      (_, line) => `Line ${line + 1} of the look: an ink coat, a grey scarf and worn boots.`
+    ).join(' ');
+    await openBible(page, { bio: { name: 'Wren', look, personality } });
+    await expect(page.locator('#cast-bible-character')).toBeInViewport();
+  });
+}
+
 // Owner, 2026-12-15: the personality has one home (the Character bible's bio.personality) and the
 // manner one (How they talk's speech.manner). Layout A (owner, 2026-12-15): Who they are sits in
 // the Character bible card, under the bible text; the personality shows once, in that text, and
