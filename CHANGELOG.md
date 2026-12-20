@@ -9,6 +9,114 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.55.0] - 2026-12-20
+
+- Clickables: add disabledReason to DirectorSheet and FixAreaDialog (UI2 item 3)
+- Clickables: make ClipExtendSheet strict (UI2 item 3)
+- Make longer: note parts that still have a hard cut after every retry (#532)
+
+## [v4.54.0] - 2026-12-20
+
+- Uploads, imports and cloud sends get the picture check before they leave
+- test(e2e): fake ComfyUI HEAD answers names specs never uploaded
+- test(e2e): match fake-comfyui HEAD /view against savedAs name (#471)
+- Make longer: include kept partner voice when only partner speaks (#529)
+- tests: fake ComfyUI HEAD /view returns 404 when missing and Content-Length when present (#471)
+- fix: MCP media route exports only route handlers
+- ci(release): promote :latest and X.Y only after upgrade check passes (#469)
+- Script writer: instruct model not to copy speaker names from worked examples (#448)
+- Make it 30 s: never fall back to another node when saveNode is empty (#478)
+- Tight lines: omit multi-pause spans when transcription cannot run (#508)
+- Storage push: keep stored studio-extras keys omitted by a partial push (#563)
+- test(adult): widen own-saves timing bound to avoid CI flakiness (#559)
+- Gallery vision review: return 200 unavailable for optional LLM refusals (#499)
+- ComfyUI upload: reuse content-addressed input when HEAD omits Content-Length (#471)
+- Short: DayTemplatesMenu uses shared loseWithUndo helper (D0)
+- Clickables: NarrationField, SpokenLineField, and StillReferenceTray actions (UI2 item 3)
+
+## [v4.53.0] - 2026-12-19
+
+- e2e: a jump lands its section below the stuck jump row at every width
+- e2e: Cast bible spec scrolls past the tabs, waits for the saved fold state
+- Settings: wildcard-list Undo re-adds only that list; pose-library Undo says when it can't restore
+- e2e: Cast bible sections, jump links, remembered state and the sticky row
+- Cast bible: the sticky jump row and jump stops measured from the Cast tabs
+- Cast bible: an empty section says "None yet" everywhere; Places keeps "Off"
+- Each heading once: a ToolSection inside a same-titled CollapsibleSection leaves its title out
+- Cast bible: one-line collapsible summaries and sticky section nav (UI2 item 4)
+- Clickables: final SegmentedControl conversions to Tabs and Choice (UI2 item 3)
+- Settings/Profile: Undo notices, T11 Undo, user delete body, and API key revoke confirm (UI2 item 2)
+
+## [v4.52.0] - 2026-12-19
+
+- Every picture is checked by the server before MCP serves it; the first request for one not yet checked answers 409 with Retry-After.
+- MCP pictures: refuse one whose own file is held by name; refusal tests by job, file and bytes
+- MCP run control: starting needs Play and the ComfyUI API; start tests; plainer approval wording
+- MCP gallery search: an entry whose own file is held is left out
+- MCP actions: run control only for now
+- MCP pictures: keep the intent to hold in the server's store
+- MCP pictures: hold at the verdict; no Gallery save lifts the hold
+- MCP pictures: a withheld result holds the entry on every way out
+- MCP pictures: leave other exits as they were; parents in the shared rows
+- MCP pictures: passed only; an older picture is checked when first asked for
+- MCP tokens panel: load it on its own, once
+- MCP gallery search: format
+- MCP gallery search: use the shared exit rule; docs on PROMPT_API_TOKEN
+- MCP: passed-only Gallery media endpoint and tool (Phase 3)
+- MCP: Phase 2 confirmed write actions (queue still, run control, re-check)
+- MCP: read-only /api/mcp/* endpoints, stdio server, and docs
+- MCP: scoped revocable tokens, default-deny gate, and UI
+
+## [v4.51.0] - 2026-12-19
+
+- Tool results follow the picture they were made from
+- Shot: LoRA stack and beat Undo re-insert into the current list; restoreDirection refuses when full
+- Queue: Clear held Undo merges the cleared jobs into the current list
+- Queue: Undo notices and DangerAction for Clear held and snapshot delete (UI2 item 2)
+- Shot: counted delete/discard, unkept take Undo, Director and LoRA stack Undo (UI2 item 2)
+
+## [v4.50.0] - 2026-12-19
+
+- chore: raise size-limit ceiling from 3500 KB to 3550 KB
+- Story still writer: write again when it copies the previous still (#543)
+- Test that export saves fail closed when the ask can't load
+- Export check code is bundled once; size limit back to 3,500 KB
+- Prompt-word check: more common words, a two-person test (#554)
+- Make longer: a part saying words from its own prompt is heard wrong (#554)
+- docs: kept-seed reason that holds once runs record pose stats; status vs What it did
+- docs: what a run does differently from the page, checked against v4.48.0
+- Gallery: both Delete group questions count with the delete's own match (review)
+- Story start-over Undo refuses when the cleared story had no id (review)
+- Cast undo restore tests: read story as optional
+- Outfit: My poses full message drops the retry hint
+- Story: start-over Undo also checks the stored session
+- Gallery: Delete group counts with the delete's own matcher
+- Cast: remove-one Undo re-inserts into the current list; Clear bible Undo only on success and names the Story reel
+- Cut: a thin scrollbar on the panel Tabs row too
+- Cut: version delete question names the version without a shot count
+- Outfit: Undo refuses with a message when the saved list is full
+- Story: start-over Undo restores only into the story that was cleared
+- Script: re-import Undo note says it lasts until the script changes again or the page reloads
+- Clickables: Gallery Grid/By film to Tabs and phone views to TabLinks (UI2 item 3)
+- Clickables: convert jump rows to JumpRow and JumpLink (UI2 item 3)
+- fix(css): wrap .cast-tabs .ui-tabs on phones
+- Clickables: Cast section and media Tabs (UI2 item 3)
+- Clickables: Cut room Tabs and timeline drag-mode Choice (UI2 item 3)
+- Clickables: Gallery mode Tabs and size/stacks/type Choice pickers (UI2 item 3)
+- Clickables: Settings Models tabs, Theme Choice, and PoolQueueCount CardAction (UI2 item 3)
+- Story: danger start-over choices with Undo, danger undo-scene, drop confirmRoleplayRestart (UI2 item 2)
+- Gallery: Trash-cap warning, counted purge/group deletes, and saved-view Undo (UI2 item 2)
+- test(e2e): match cast-remove-question testId on Cast picker confirm dialog
+- Outfit: Undo notices for removing saved garments, shoes, and My poses (UI2 item 2)
+- Cast: counted remove with Story Undo, Undo notices, and danger placement (UI2 item 2)
+- Script: counted delete, danger re-import, and Undo for planned shots (UI2 item 2)
+- Cut: counted version delete and Undo notice for Take out (UI2 item 2)
+
+## [v4.49.0] - 2026-12-18
+
+- Size limit 3,510 KB until the shared export code is bundled once (#565)
+- Exports built in the page ask the server first
+
 ## [v4.48.0] - 2026-12-18
 
 - Server runs use the configured ComfyUI, and free its memory only when it is idle

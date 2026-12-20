@@ -1835,6 +1835,38 @@ export function forgetCharacterRecord(id: string): {
   };
 }
 
+/** Restore a forgotten Cast record with an updatedAt strictly newer than its removal tombstone. */
+export function restoreCharacterRecord(
+  record: CharacterRecord,
+  now = Date.now(),
+  restoreActive = false
+): CharacterRecord | undefined {
+  const key = record.id.trim();
+  if (!key) {
+    return undefined;
+  }
+  const store = readStore();
+  const removedAt = store.removedAt?.[key] ?? 0;
+  const existing = store.characters.filter(entry => entry.id !== key);
+  const restored: CharacterRecord = {
+    ...record,
+    id: key,
+    updatedAt: Math.max(now, removedAt + 1, record.updatedAt + 1),
+  };
+  saveCharacters([restored, ...existing]);
+  if (restoreActive) {
+    const shared = loadSettingsCache().shared;
+    if (!shared.activeCharacterId) {
+      saveSharedSettings({
+        ...shared,
+        activeCharacterId: key,
+        activeLookId: restored.activeLookId,
+      });
+    }
+  }
+  return getCharacter(key);
+}
+
 export function getCharacter(id: string | undefined): CharacterRecord | undefined {
   const key = id?.trim();
   if (!key) {

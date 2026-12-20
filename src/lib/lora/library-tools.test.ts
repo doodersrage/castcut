@@ -14,6 +14,7 @@ import {
   removeLoraEntries,
   loraStackPresetsForModel,
   pruneIncompatibleLoraPicks,
+  restoreLoraStackPreset,
   saveLoraStackPreset,
 } from './library-tools';
 import type { LoraLibraryEntry } from './stack';
@@ -199,5 +200,37 @@ describe('a Qwen-Image 2.1 LoRA starts off', () => {
     const turnedOn = { ...first.library[0]!, enabled: true };
     const again = applyLoraScanResults([turnedOn], [{ filename: 'qwen21_a.safetensors', family: 'qwen21', source: 'keys' }]);
     assert.equal(again.library[0]!.enabled, true);
+  });
+});
+
+describe('restoreLoraStackPreset', () => {
+  const model = 'qwen-image-2512-lightning-8';
+  const three = () => {
+    let presets = saveLoraStackPreset([], { name: 'A', model, loraIds: ['a'] });
+    presets = saveLoraStackPreset(presets, { name: 'B', model, loraIds: ['b'] });
+    return saveLoraStackPreset(presets, { name: 'C', model, loraIds: ['c'] });
+  };
+
+  it('remove two, undo the first: the second stays removed', () => {
+    const start = three();
+    const [a, b] = start;
+    const afterA = deleteLoraStackPreset(start, a!.id);
+    const afterB = deleteLoraStackPreset(afterA, b!.id);
+    const { presets, restored } = restoreLoraStackPreset(afterB, a!, 0);
+    assert.equal(restored, true);
+    assert.deepEqual(presets.map(p => p.name), ['A', 'C']);
+  });
+
+  it('keeps a stack of the same name saved since', () => {
+    const start = three();
+    const a = start[0]!;
+    const resaved = saveLoraStackPreset(deleteLoraStackPreset(start, a.id), {
+      name: 'A',
+      model,
+      loraIds: ['new'],
+    });
+    const { presets, restored } = restoreLoraStackPreset(resaved, a, 0);
+    assert.equal(restored, false);
+    assert.deepEqual(presets.find(p => p.name === 'A')!.loraIds, ['new']);
   });
 });

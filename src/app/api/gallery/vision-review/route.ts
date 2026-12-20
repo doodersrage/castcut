@@ -1,11 +1,26 @@
 import { apiError, apiErrorFrom, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { reviewGalleryImage, VisionModelUnavailableError } from '@/lib/gallery/vision-review';
+import { LLM_FALLBACK_REASON_TEXT, llmFailureReason } from '@/lib/llm/fallback-tally';
 import { parseLlmRequestOptions, type LlmRequestBody } from '@/lib/llm/request-options';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
+
+const OPTIONAL_UNAVAILABLE_REASONS = new Set(['novision', 'off', 'unreachable', 'gpu']);
+
+function optionalUnavailableReason(error: unknown): string | null {
+  const reason = llmFailureReason(error);
+  if (OPTIONAL_UNAVAILABLE_REASONS.has(reason)) {
+    return LLM_FALLBACK_REASON_TEXT[reason];
+  }
+  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error ?? '');
+  if (/\b(401|403)\b|refused|no model loaded|not loaded/i.test(text)) {
+    return 'the LLM refused the request';
+  }
+  return null;
+}
 
 async function handlePost(request: Request) {
   let body: { imageDataUrl?: string; prompt?: string; optional?: boolean } & LlmRequestBody;
@@ -29,6 +44,10 @@ async function handlePost(request: Request) {
     if (error instanceof VisionModelUnavailableError) {
       // Auto-tagging asks after every still: no vision model is a skip, not an error.
       return body.optional ? apiJson({ unavailable: error.message }) : apiError(error.message, 400);
+    }
+    if (body.optional) {
+      const unavailable = optionalUnavailableReason(error);
+      if (unavailable) return apiJson({ unavailable });
     }
     return apiErrorFrom(error, 500, { service: 'llm', fallback: 'Vision review failed.' });
   }

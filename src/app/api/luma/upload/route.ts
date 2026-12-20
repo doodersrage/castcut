@@ -2,7 +2,10 @@ import { arriveEngineUpload } from '@/lib/media/arrival-upload-server';
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
-import { refuseAdultHeldCloudUpload } from '@/lib/gallery/adult-held-server';
+import {
+  refuseAdultHeldCloudUpload,
+  refuseUncheckedCloudUploadBytes,
+} from '@/lib/gallery/adult-held-server';
 import { storeLumaUpload } from '@/lib/cloud/luma-client';
 import { LUMA_API_HOST } from '@/lib/engine/capabilities';
 
@@ -22,10 +25,14 @@ export async function POST(request: Request) {
     // A take the adult check hasn't passed never goes to a cloud engine (adult-held-server.ts).
     const held = await refuseAdultHeldCloudUpload(request, incoming);
     if (held) return held;
+    // The bytes themselves get the picture check before they go, whatever source is named.
+    const received = Buffer.from(await incoming.file.arrayBuffer());
+    const unchecked = await refuseUncheckedCloudUploadBytes(request, received, incoming.file.type);
+    if (unchecked) return unchecked;
     // The picture made ready for the engine (upright, sRGB, personal metadata removed).
     const ready = await arriveEngineUpload(
       {
-        bytes: Buffer.from(await incoming.file.arrayBuffer()),
+        bytes: received,
         mimeType: incoming.file.type || 'image/png',
         filename: incoming.file.name,
       },

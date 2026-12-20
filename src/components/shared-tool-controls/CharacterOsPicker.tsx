@@ -2,6 +2,15 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { confirmLoss } from '@/components/ui/confirm-loss';
+import { undoNotice } from '@/lib/app/undo-notice';
+import { castRemoveQuestion, castRemoveUndoText } from '@/lib/character/cast-loss';
+import {
+  castRemoveQuestionFor,
+  forgetCastWithStorySession,
+  restoreCastWithStorySession,
+} from '@/lib/character/cast-remove';
 import { FieldLabel } from '@/components/ui/Field';
 import PortraitTileStrip from '@/components/ui/PortraitTileStrip';
 import {
@@ -21,7 +30,6 @@ import {
   getServerCharactersSnapshot,
   looksOf,
   loraTriggerFromCharacter,
-  removeCharacter,
   subscribeCharacters,
   type CharacterRecord,
   renameActiveLook,
@@ -32,7 +40,6 @@ import { castPickerOrder, castSourceScriptOf, isSupportingCast } from '@/lib/cha
 import type { SharedToolSettings } from '@/lib/settings/cache';
 import { APP_HAS_PLAY } from '@/lib/app/profile';
 import { pushAppToast } from '@/lib/app/toast';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
 
 type CharacterOsPickerProps = {
   /**
@@ -248,24 +255,25 @@ export default function CharacterOsPicker({
             >
               Open Cast page
             </ButtonLink>
-            <Button
-              size="sm"
-              variant="ghost"
-              title="Delete this Cast record (asks first)"
+            <DangerAction
+              // Asks via confirmLoss(castRemoveQuestionFor), calls forgetCharacterRecord + Story delete, and offers Undo.
+              confirm={null}
+              title="Remove this Cast record (asks first)"
               onClick={async () => {
-                // Forget deletes the Cast record everywhere — it sat next to "Go to home" with no
-                // confirmation.
-                if (
-                  !(await confirmAction({
-                    title: `Forget ${active?.name || 'this character'}?`,
-                    body: 'This deletes the Cast record and its looks from every tool. Gallery stills stay in the Gallery.',
-                    confirmLabel: 'Forget',
-                    tone: 'danger',
-                  }))
-                ) {
+                const name = active?.name?.trim() || 'this character';
+                const question = active
+                  ? castRemoveQuestionFor(active)
+                  : castRemoveQuestion({
+                      name,
+                      lookCount: 0,
+                      hasBible: false,
+                      hasVoice: false,
+                      hasStorySession: false,
+                    });
+                if (!(await confirmLoss(question))) {
                   return;
                 }
-                removeCharacter(activeId);
+                const snapshot = forgetCastWithStorySession(activeId);
                 onApply({
                   activeCharacterId: undefined,
                   activeLookId: undefined,
@@ -278,10 +286,21 @@ export default function CharacterOsPicker({
                   ipAdapterModelFilename: undefined,
                   identityKind: undefined,
                 });
+                if (snapshot) {
+                  undoNotice({
+                    text: castRemoveUndoText(name),
+                    undo: () => {
+                      const restored = restoreCastWithStorySession(snapshot);
+                      if (restored && snapshot.wasActive) {
+                        onApply(applyCharacterRecordFresh(restored));
+                      }
+                    },
+                  });
+                }
               }}
             >
-              Forget
-            </Button>
+              Remove from cast…
+            </DangerAction>
           </>
         ) : null}
       </div>

@@ -688,7 +688,7 @@ export function episodeSceneMessages(input: {
       content: [
         `"${input.outline.title}" — ${input.outline.logline}`,
         // Who they are (looks, what they are to her, how they talk): each sounds like themselves.
-        `The cast: ${castLine(input.lead, input.cast)}.`,
+        `The cast: ${castLine(input.lead, input.cast)}. Use only these cast names for speakers — never copy names from the example above.`,
         input.tone?.trim() ? `Tone: ${input.tone.trim()}.` : '',
         `The episode's scenes:\n${list}`,
         input.yourEdit?.written.trim() && input.yourEdit.kept.trim()

@@ -6,6 +6,7 @@ import {
   expandWildcardText,
   mergeWildcardMaps,
   parseWildcardListFile,
+  restoreWildcardList,
   textHasWildcardTokens,
 } from "./wildcard-expand";
 
@@ -154,5 +155,32 @@ describe("expandWildcardText", () => {
     });
     // Either resolves after the pass cap or keeps the literal token — must not hang/throw.
     assert.equal(typeof result, "string");
+  });
+});
+
+describe("restoreWildcardList", () => {
+  it("re-adds only the removed list: a list removed since stays removed", () => {
+    // Remove A, then remove B, then Undo A.
+    const start = { a: ["one"], b: ["two"], c: ["three"] };
+    const lines = start.a;
+    const afterA = { b: start.b, c: start.c };
+    const afterB = { c: afterA.c };
+    const { lists, restored } = restoreWildcardList(afterB, "a", lines);
+    assert.equal(restored, true);
+    assert.deepEqual(lists, { a: ["one"], c: ["three"] });
+    assert.equal("b" in lists, false);
+  });
+
+  it("keeps edits made to other lists since", () => {
+    const now = { c: ["three", "edited"] };
+    const { lists } = restoreWildcardList(now, "a", ["one"]);
+    assert.deepEqual(lists, { a: ["one"], c: ["three", "edited"] });
+  });
+
+  it("does not overwrite a list with the same name added since", () => {
+    const now = { a: ["new one"] };
+    const { lists, restored } = restoreWildcardList(now, "a", ["old one"]);
+    assert.equal(restored, false);
+    assert.deepEqual(lists, { a: ["new one"] });
   });
 });

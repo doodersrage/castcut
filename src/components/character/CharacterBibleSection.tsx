@@ -8,6 +8,9 @@ import { castBibleWriterAppearance, clearCharacterBio } from '@/lib/play/cast';
 import { useState } from 'react';
 import RoleplayBibleEditor from '@/components/RoleplayBibleEditor';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castBibleClearLoss } from '@/lib/character/cast-loss';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import { ToolSection, accentFocusClass } from '@/components/ui/ToolPageShell';
 import { isRolledAppearanceDescriptor } from '@/lib/character/appearance';
@@ -25,6 +28,8 @@ import { buildRoleplayRequestBody, type RoleplayApiPayload } from '@/lib/story/r
 import {
   clearRoleplayLibraryBioFromCharacter,
   clearStorySessionBioForCast,
+  restoreStoryBioForCast,
+  snapshotStoryBioForCast,
   syncRoleplayLibraryBioFromCharacter,
 } from '@/lib/story/roleplay-library';
 import {
@@ -153,19 +158,49 @@ export default function CharacterBibleSection({
   };
 
   const clearBible = () => {
-    setError(null);
-    setStatus(null);
-    const cleared = clearCharacterBio(character.id);
-    if (!cleared) {
-      setError('Could not clear the bible — try again.');
-      return;
-    }
-    clearRoleplayLibraryBioFromCharacter(cleared);
-    clearStorySessionBioForCast(cleared.id);
-    setSavedBio(undefined);
-    setEditorOpen(true);
-    onUpdated?.(cleared);
-    setStatus(`${UI_LABELS.castBibleTab} cleared on Cast.`);
+    const previousBio = bio ? structuredClone(bio) : undefined;
+    if (!previousBio) return;
+    const storySnapshot = snapshotStoryBioForCast(character.id);
+    const castId = character.id;
+    const reel = storySnapshot.activeCache;
+    let cleared = false;
+    void loseWithUndo({
+      act: () => {
+        setError(null);
+        setStatus(null);
+        cleared = false;
+        const record = clearCharacterBio(castId);
+        if (!record) {
+          setError('Could not clear the bible — try again.');
+          return;
+        }
+        cleared = true;
+        clearRoleplayLibraryBioFromCharacter(record);
+        clearStorySessionBioForCast(record.id);
+        setSavedBio(undefined);
+        setEditorOpen(true);
+        onUpdated?.(record);
+        setStatus(`${UI_LABELS.castBibleTab} cleared on Cast.`);
+      },
+      // Nothing was cleared (the error shows): no Undo notice.
+      succeeded: () => cleared,
+      undo: () => {
+        const saved = saveCharacterBio(castId, previousBio);
+        restoreStoryBioForCast(storySnapshot);
+        if (saved?.bio) {
+          setSavedBio(saved.bio);
+          onUpdated?.(saved);
+        }
+        setStatus(`${UI_LABELS.castBibleTab} put back.`);
+      },
+      ...castBibleClearLoss({
+        name: character.name,
+        bibleLabel: UI_LABELS.castBibleTab,
+        storyReel: reel
+          ? { story: reel.story?.length ?? 0, rejected: reel.rejectedScenes?.length ?? 0 }
+          : null,
+      }),
+    });
   };
 
   const rewriteBible = async () => {
@@ -322,16 +357,15 @@ export default function CharacterBibleSection({
             >
               Edit bible
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={rewriting}
-              data-testid="cast-bible-clear"
+            <DangerAction
+              // Acts with Undo via loseWithUndo in clearBible.
+              confirm={null}
+              busy={rewriting}
+              testId="cast-bible-clear"
               onClick={clearBible}
             >
               Clear bible
-            </Button>
+            </DangerAction>
           </div>
           <div className="mt-4" data-testid="character-bible-picture-block">
             {hasPicture ? (
@@ -445,16 +479,15 @@ export default function CharacterBibleSection({
               {bio ? 'Rewrite bible' : 'Write bible'}
             </Button>
             {bio ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={rewriting}
-                data-testid="cast-bible-clear"
+              <DangerAction
+                // Acts with Undo via loseWithUndo in clearBible.
+                confirm={null}
+                busy={rewriting}
+                testId="cast-bible-clear"
                 onClick={clearBible}
               >
                 Clear bible
-              </Button>
+              </DangerAction>
             ) : null}
           </div>
           <RoleplayBibleEditor

@@ -429,6 +429,9 @@ describe('a run’s take on the server (Phase 3)', () => {
       const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
       // The app's own paths are fetched from the server's own origin (own-origin.ts).
       if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+        if (init?.method === 'HEAD' && url.pathname === '/view') {
+          return new Response(null, { status: 404 });
+        }
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {
@@ -609,6 +612,9 @@ async function takeOnFirstShot(
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
     if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+      if (init?.method === 'HEAD' && url.pathname === '/view') {
+        return new Response(null, { status: 404 });
+      }
       return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
     }
     if (url.pathname === '/upload/image' && init?.method === 'POST') {
@@ -848,6 +854,9 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
       if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+        if (init?.method === 'HEAD' && url.pathname === '/view') {
+          return new Response(null, { status: 404 });
+        }
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {
@@ -997,6 +1006,9 @@ describe('a two-person still on a run: the partner’s Outfit Keep (settings-par
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
       if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+        if (init?.method === 'HEAD' && url.pathname === '/view') {
+          return new Response(null, { status: 404 });
+        }
         fetched.push(`${url.pathname}${url.search}`);
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
