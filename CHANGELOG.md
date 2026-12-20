@@ -9,6 +9,25 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.54.0] - 2026-12-20
+
+- Uploads, imports and cloud sends get the picture check before they leave
+- test(e2e): fake ComfyUI HEAD answers names specs never uploaded
+- test(e2e): match fake-comfyui HEAD /view against savedAs name (#471)
+- Make longer: include kept partner voice when only partner speaks (#529)
+- tests: fake ComfyUI HEAD /view returns 404 when missing and Content-Length when present (#471)
+- fix: MCP media route exports only route handlers
+- ci(release): promote :latest and X.Y only after upgrade check passes (#469)
+- Script writer: instruct model not to copy speaker names from worked examples (#448)
+- Make it 30 s: never fall back to another node when saveNode is empty (#478)
+- Tight lines: omit multi-pause spans when transcription cannot run (#508)
+- Storage push: keep stored studio-extras keys omitted by a partial push (#563)
+- test(adult): widen own-saves timing bound to avoid CI flakiness (#559)
+- Gallery vision review: return 200 unavailable for optional LLM refusals (#499)
+- ComfyUI upload: reuse content-addressed input when HEAD omits Content-Length (#471)
+- Short: DayTemplatesMenu uses shared loseWithUndo helper (D0)
+- Clickables: NarrationField, SpokenLineField, and StillReferenceTray actions (UI2 item 3)
+
 ## [v4.53.0] - 2026-12-19
 
 - e2e: a jump lands its section below the stuck jump row at every width

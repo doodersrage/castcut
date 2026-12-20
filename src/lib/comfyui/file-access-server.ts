@@ -39,7 +39,7 @@ import {
   type ComfyFileRef,
 } from '@/lib/sqlite/comfy-file-owners';
 import { extractImagesFromOutputs } from './outputs';
-import { toolOutputNeedsPictureCheck } from '@/lib/adult/tool-output-check';
+import { ownedFileNeedsPictureCheck } from '@/lib/adult/tool-output-check';
 import { noteComfyJobOutputs } from './file-owner-server';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
 
@@ -344,15 +344,9 @@ export async function resolveComfyFileAccessFor(
       rows = [{ owner: COMFY_OWNER_ADMIN, origin: 'untraced' }];
       untraced = true;
     }
-    // A tool's result with no link to what it was made from (or a Phantom shot): owned, but
-    // checked as an untraced file is (adult/tool-output-check.ts).
-    if (
-      !untraced &&
-      toolOutputNeedsPictureCheck(
-        file,
-        rows.map(row => row.owner)
-      )
-    ) {
+    // An own upload, a tool's result with no link to what it was made from, or a Phantom shot:
+    // owned, but checked as an untraced file is (adult/tool-output-check.ts).
+    if (!untraced && ownedFileNeedsPictureCheck(file, rows)) {
       untraced = true;
     }
     const adminId = requester?.kind === 'user' ? installAdministratorId() : null;

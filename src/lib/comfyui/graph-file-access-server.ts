@@ -23,7 +23,7 @@ import {
 } from '@/lib/server/url-safety';
 import { comfyFileReadableBy, comfyReaderForOwner, type ComfyReader } from './file-access-server';
 import { currentComfyOwner } from './file-owner-server';
-import { parseComfyInputName } from './comfy-input-presence';
+import { COMFY_LOADER_FILE_FIELDS, parseComfyInputName } from './comfy-input-presence';
 
 export type { ComfyReader };
 
@@ -102,16 +102,8 @@ function annotatedNameRef(raw: string): ComfyFileRef | null {
   }
 }
 
-/** comfy-input-presence.ts INPUT_FIELDS (not exported there): the known loaders' file field. */
-const KNOWN_LOADER_FIELDS: Record<string, string> = {
-  LoadImage: 'image',
-  LoadImageMask: 'image',
-  LoadImageOutput: 'image',
-  LoadVideo: 'file',
-  LoadAudio: 'audio',
-  VHS_LoadVideo: 'video',
-  VHS_LoadAudioUpload: 'audio',
-};
+/** The known loaders' file field (comfy-input-presence.ts: one list for every reader). */
+const KNOWN_LOADER_FIELDS = COMFY_LOADER_FILE_FIELDS;
 
 /**
  * Every file a graph loads by name: the known loaders' file field (whatever it holds), and any
@@ -156,6 +148,104 @@ export function graphFileNames(graph: Record<string, unknown> | null | undefined
     }
   }
   return [...found.values()];
+}
+
+/** Known loaders of a sound: not a picture source (the picture check doesn't judge sound). */
+const SOUND_LOADERS: ReadonlySet<string> = new Set(['LoadAudio', 'VHS_LoadAudioUpload']);
+/** A model file a loader names (a checkpoint, a LoRA): never a picture. */
+const MODEL_NAME = /\.(safetensors|sft|ckpt|pt|pth|bin|gguf|onnx|pkl)$/i;
+/** A loader by its name of a model, not media (its string inputs are names and options). */
+const MODEL_LOADER_CLASS =
+  /(model|checkpoint|ckpt|lora|clip|vae|unet|encoder|t5|controlnet|upscaler?|ipadapter|insightface|detector|pipeline|tokenizer)/i;
+/** An unknown loader that by its name loads media (a picture, a folder of frames, a latent…). */
+const MEDIA_LOADER_CLASS =
+  /(image|img|picture|photo|frame|base64|video|gif|latent|mask|media|file|path|url|directory|folder)/i;
+/** An address with a scheme (http, file…) or a data: URI: bytes the app never sees. */
+const ADDRESS = /^(?:[a-z][a-z0-9+.-]*:\/\/|data:)/i;
+/** An address any node is given that names a picture or clip by its ending, or a data: picture. */
+const MEDIA_ADDRESS =
+  /^(?:(?:https?|ftp|file|s3|gs):\/\/\S+\.(?:png|jpe?g|webp|gif|bmp|tiff?|avif|heic|exr|mp4|webm|mov|mkv|avi|m4v)(?:[?#]\S*)?|data:(?:image|video)\/)/i;
+/** A node that by its name fetches from an address. */
+const ADDRESS_NODE_CLASS = /(url|http|web|download|fetch)/i;
+
+/** What a queued graph is made from (a job's sources: graph-job-sources-server.ts). */
+export type GraphJobSources = {
+  /** The pictures and clips it loads from ComfyUI by name: its output follows each one's holds. */
+  files: ComfyFileRef[];
+  /**
+   * It also loads something the app can't follow (LoadImageFromUrl, an unknown loader given a
+   * file, a folder or an address, a name no ComfyUI file can have): its output gets the picture
+   * check itself.
+   */
+  ownCheck: boolean;
+};
+
+/**
+ * A graph's sources, from the same loader list as the owner rule (graphFileNames): the known
+ * picture and clip loaders' files (LoadImage, LoadImageMask, LoadImageOutput, LoadVideo,
+ * VHS_LoadVideo) and any `/view` address a loader is given. LoadAudio and the other sound loaders
+ * add nothing. Any other loader given an address or a picture, clip or sound name, a media loader
+ * by its name (image, frames, latent, video…) given any name, folder or string, and any node given
+ * a picture's or clip's address make the output's own check apply: fail closed. Model loaders and
+ * model names (`.safetensors`) add nothing. Pure.
+ */
+export function graphJobSources(
+  graph: Record<string, unknown> | null | undefined
+): GraphJobSources {
+  const files = new Map<string, ComfyFileRef>();
+  let ownCheck = false;
+  const add = (ref: ComfyFileRef) => files.set(`${ref.type}/${ref.subfolder}/${ref.filename}`, ref);
+  for (const node of Object.values(graph ?? {})) {
+    if (!node || typeof node !== 'object') continue;
+    const { class_type: classType, inputs } = node as {
+      class_type?: unknown;
+      inputs?: Record<string, unknown>;
+    };
+    if (typeof classType !== 'string') continue;
+    const field = KNOWN_LOADER_FIELDS[classType];
+    if (field) {
+      if (SOUND_LOADERS.has(classType)) continue;
+      const value = inputs?.[field];
+      const raw = typeof value === 'string' ? value.trim() : '';
+      if (!raw || PLACEHOLDER.test(raw)) continue;
+      const address = viewAddressRef(raw);
+      const ref = address !== undefined ? address : annotatedNameRef(raw);
+      if (ref) add(ref);
+      // A name no ComfyUI file can have (refused by the owner rule) or another address.
+      else ownCheck = true;
+      continue;
+    }
+    const loader = LOADER_CLASS.test(classType);
+    const mediaLoader =
+      loader && MEDIA_LOADER_CLASS.test(classType) && !MODEL_LOADER_CLASS.test(classType);
+    const addressNode = ADDRESS_NODE_CLASS.test(classType);
+    for (const value of Object.values(inputs ?? {})) {
+      if (typeof value !== 'string') continue;
+      const raw = value.trim();
+      if (!raw || PLACEHOLDER.test(raw) || MODEL_NAME.test(raw)) continue;
+      // Any node given a picture's or clip's address (not only a loader): fetched past the app.
+      if (MEDIA_ADDRESS.test(raw) || (addressNode && ADDRESS.test(raw))) {
+        const address = viewAddressRef(raw);
+        if (address) add(address);
+        ownCheck = true;
+        continue;
+      }
+      if (!loader) continue;
+      const address = viewAddressRef(raw);
+      if (address !== undefined) {
+        if (address) add(address);
+        ownCheck = true;
+      } else if (ADDRESS.test(raw) || MEDIA_NAME.test(raw)) {
+        const ref = ADDRESS.test(raw) ? null : annotatedNameRef(raw);
+        if (ref) add(ref);
+        ownCheck = true;
+      } else if (mediaLoader) {
+        // A media loader by its name given a folder, a bare name, a base64 string: fail closed.
+        ownCheck = true;
+      }
+    }
+  }
+  return { files: [...files.values()], ownCheck };
 }
 
 /**

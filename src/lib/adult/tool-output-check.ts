@@ -14,7 +14,8 @@
  * (comfy-input-name.ts: `<prefix>-<16 hex>.<ext>`). No bulk rewrite: judged when the file is read.
  */
 
-import { adultFileLinkedInAny } from '@/lib/sqlite/adult-held';
+import { adultFileLinkedInAny, adultFileNeedsOwnCheck } from '@/lib/sqlite/adult-held';
+import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
 import { PAGE_MADE_INPUT_PREFIXES } from './page-made-names';
 
 type FileRef = { filename?: string; subfolder?: string; type?: string };
@@ -68,7 +69,9 @@ export function isToolMadeFile(file: FileRef): boolean {
 
 /**
  * Does this file, owned by these accounts ('' the shared owner), get the picture check before it
- * leaves? (A Phantom shot; another tool's file with no link to what it was made from.) Never
+ * leaves? (A Phantom shot; another tool's file with no link to what it was made from; a job's
+ * output whose graph loaded what the app can't follow — LoadImageFromUrl, an unknown loader —
+ * marked when its outputs were recorded: sqlite/adult-held.ts adultFileNeedsOwnCheck.) Never
  * throws: a link that can't be read counts as none.
  */
 export function toolOutputNeedsPictureCheck(
@@ -77,9 +80,69 @@ export function toolOutputNeedsPictureCheck(
 ): boolean {
   try {
     if (matches(ALWAYS_CHECKED, file)) return true;
+    if (adultFileNeedsOwnCheck(file)) return true;
     if (!matches(CHECKED_UNLESS_LINKED, file)) return false;
     return !adultFileLinkedInAny(owners, file);
   } catch {
     return true;
+  }
+}
+
+/**
+ * The account's own uploads (owner origin 'upload': /api/comfyui/upload, a mask copy, a staged
+ * copy a server job sent, a restored file). Every own upload gets the picture check before it
+ * leaves, as an untraced file does. Its owner keeps using it in the app meanwhile; the ownership
+ * record is not changed. No bulk rewrite: judged when it is read.
+ *
+ * An input file whose owner was taken from saved data when the owner tables began ('before') was
+ * put in ComfyUI's input folder by the app then: an upload too, checked the same way.
+ */
+export function ownUploadNeedsPictureCheck(
+  rows: readonly { origin?: string | null }[],
+  file?: FileRef
+): boolean {
+  const input = (file?.type?.trim() || 'output') === 'input';
+  return rows.some(row => row.origin === 'upload' || (input && row.origin === 'before'));
+}
+
+/**
+ * Does an owned file (these owner rows) get the picture check before it leaves? An own upload;
+ * a tool's file by toolOutputNeedsPictureCheck. Never throws: an answer that can't be had is yes.
+ */
+export function ownedFileNeedsPictureCheck(
+  file: FileRef,
+  rows: readonly { owner: string | null | undefined; origin?: string | null }[]
+): boolean {
+  try {
+    if (ownUploadNeedsPictureCheck(rows, file)) return true;
+    return toolOutputNeedsPictureCheck(
+      file,
+      rows.map(row => row.owner)
+    );
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Is this the address of an own upload (a ComfyUI file with an 'upload' owner row, or a Diffusers
+ * upload)? For what a refusal says ("N uploaded pictures are waiting…") only: never decides
+ * whether it may go. Never throws (false).
+ */
+export function isOwnUploadAddress(raw: string | null | undefined): boolean {
+  const trimmed = raw?.trim();
+  if (!trimmed || trimmed.startsWith('data:')) return false;
+  try {
+    const url = new URL(trimmed, 'http://castcut.local');
+    const filename = url.searchParams.get('filename')?.trim();
+    if (!filename) return false;
+    const type = url.searchParams.get('type')?.trim() || 'output';
+    if (/^\/api\/diffusers\/view\/?$/.test(url.pathname)) return type === 'input';
+    if (/^\/api\/(?!comfyui\/)[^/]+\/view\/?$/.test(url.pathname)) return false;
+    if (!/\/view\/?$/.test(url.pathname)) return false;
+    const file = { filename, subfolder: url.searchParams.get('subfolder') ?? '', type };
+    return ownUploadNeedsPictureCheck(comfyFileOwners(file), file);
+  } catch {
+    return false;
   }
 }

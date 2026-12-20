@@ -12,6 +12,7 @@ import {
 import { getComfyUiRoot } from './comfy-asset-paths';
 import { parseComfyUiSystemStats } from './system-stats';
 import { resolvePromptDataDir } from '../prompt/data-paths';
+import { graphJobSources } from './graph-file-access-server';
 
 /**
  * Server side of the model-aware queue: what ComfyUI is doing (whose jobs wait on which model,
@@ -173,13 +174,23 @@ function mainModelFiles(graph: unknown): string[] {
   return files;
 }
 
+/**
+ * Does the warm-up copy still load a file (a clip loader or an unknown loader it keeps)? Such a
+ * copy is not kept or sent: a warm-up loads only weights.
+ */
+function warmUpLoadsFiles(graph: unknown): boolean {
+  if (!graph || typeof graph !== 'object' || Array.isArray(graph)) return true;
+  const found = graphJobSources(graph as Record<string, unknown>);
+  return found.files.length > 0 || found.ownCheck;
+}
+
 /** Remember a just-queued graph as its engine's warm-up template (called for every queue). */
 export function rememberWarmUpTemplate(input: { graph: unknown; model?: string }): void {
   try {
     const key = mainModelKeyFromGraph(input.graph);
     if (!key) return;
     const warm = buildWarmUpGraph(input.graph);
-    if (!warm) return;
+    if (!warm || warmUpLoadsFiles(warm)) return;
     const store = loadTemplates();
     const previous = store.get(key);
     const modelId = input.model?.trim();
@@ -216,6 +227,8 @@ function findTemplate(models: readonly string[]): { key: string; template: Templ
   let best: { key: string; template: Template } | null = null;
   for (const [key, template] of loadTemplates()) {
     if (!template.modelIds.some(id => wanted.has(id))) continue;
+    // Kept by an earlier release: one that loads a file is never sent.
+    if (warmUpLoadsFiles(template.graph)) continue;
     if (!best || template.at > best.template.at) best = { key, template };
   }
   return best;

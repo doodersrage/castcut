@@ -51,6 +51,7 @@ describe('an empty place rendered on the server (Phase 3)', () => {
         return Response.json({ prompt_id: 'room-1', number: 1, node_errors: {} });
       }
       if (url.pathname === '/view') {
+        if (init?.method === 'HEAD') return new Response(null, { status: 404 });
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {

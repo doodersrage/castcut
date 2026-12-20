@@ -98,7 +98,7 @@ function reset() {
   m.inputs.forgetKnownComfyInputs();
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-mask-original-'));
   process.env.PROMPT_DATA_DIR = tempDir;
@@ -111,9 +111,21 @@ beforeEach(() => {
   maskPosts = [];
   globalThis.fetch = comfy as typeof fetch;
   reset();
+  // An own upload gets the picture check (adult/tool-output-check.ts): a stand-in here, so the
+  // test never asks a real model. Its owner may paint over it meanwhile.
+  (await import('../adult/untraced-file-check-server')).setUntracedCheckDepsForTests({
+    classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+    ask: async () => ({ available: false }) as never,
+    askClip: async () => null,
+    passes: () => false,
+    log: () => undefined,
+  });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  const untraced = await import('../adult/untraced-file-check-server');
+  await untraced.untracedChecksIdle();
+  untraced.setUntracedCheckDepsForTests(null);
   globalThis.fetch = realFetch;
   reset();
   for (const key of ENV_KEYS) {

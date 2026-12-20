@@ -29,6 +29,9 @@ describe('mcp/action-routes', async () => {
   const { createMcpToken } = await import('@/lib/auth/mcp-tokens-server');
   const runActionRoute = await import('@/app/api/mcp/runs/[id]/action/route');
   const { startServerRunFromPage } = await import('@/lib/day/run-service-server');
+  const sceneRunServerRoute = await import('@/app/api/scene-runs/server/route');
+  const { createSessionToken } = await import('@/lib/auth/session');
+  const { authorizeAppRequest } = await import('@/lib/auth/access');
 
   beforeEach(() => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-mcp-actions-'));
@@ -196,5 +199,49 @@ describe('mcp/action-routes', async () => {
       { params: Promise.resolve({ id: 'r-b' }) }
     );
     assert.equal(pause.status, 409);
+  });
+
+  it('the Scene page start refuses an account blocked from Play or the ComfyUI API, as MCP does', async () => {
+    process.env.PROMPT_AUTH_ENABLED = 'true';
+    process.env.PROMPT_SESSION_SECRET ??= 'a-test-secret-that-is-long-enough-0123456789';
+    createFirstAdmin({ username: 'admin', password: 'StrongPassword123!' });
+    const cookieFor = (blockedFeatures: string[], username: string) => {
+      const user = upsertUser({
+        username,
+        password: 'StrongPassword123!',
+        role: 'user',
+        groupIds: [],
+        blockedFeatures: blockedFeatures as never,
+        enabled: true,
+      });
+      writeSceneRun(`user:${user.id}`, { id: 'r-1', castId: 'c1', items: [], updatedAt: 100 });
+      const session = createSessionToken({ userId: user.id, username, role: user.role });
+      return `prompt-studio-session=${session}`;
+    };
+    const post = (cookie: string, action: string) =>
+      new Request('http://127.0.0.1:47832/api/scene-runs/server', {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ runId: 'r-1', action }),
+      });
+    const noComfy = cookieFor(['comfyui-api'], 'no-comfy');
+    const noPlay = cookieFor(['play'], 'no-play');
+    const allowed = cookieFor([], 'allowed');
+    // The route itself: start refused for either block; stopping still answers as before.
+    for (const cookie of [noComfy, noPlay]) {
+      const res = await sceneRunServerRoute.POST(post(cookie, 'start'));
+      assert.equal(res.status, 403, await res.clone().text());
+      assert.equal((await sceneRunServerRoute.POST(post(cookie, 'pause'))).status, 409);
+    }
+    // Allowed: past the check (no bundle sent: 404, the page's usual answer).
+    assert.equal((await sceneRunServerRoute.POST(post(allowed, 'start'))).status, 404);
+    // The sign-in check in front of every route: Play blocked is refused on every Scene run route.
+    for (const url of ['/api/scene-runs', '/api/scene-runs/bundle', '/api/scene-runs/server']) {
+      const gate = authorizeAppRequest(
+        new Request(`http://127.0.0.1:47832${url}`, { headers: { cookie: noPlay } })
+      );
+      assert.equal(gate.ok, false, url);
+      assert.equal(!gate.ok && gate.status, 403, url);
+    }
   });
 });

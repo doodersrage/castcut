@@ -290,7 +290,7 @@ async function render(who: Who, ids: string[]) {
   return Promise.all(
     answers.map(async answer => ({
       status: answer.status,
-      body: (await answer.json()) as { error?: string; untracedWaiting?: number },
+      body: (await answer.json()) as { error?: string; untracedWaiting?: number; importedWaiting?: number },
     }))
   );
 }
@@ -310,8 +310,20 @@ describe('the one pass over saved data and the adult check’s records', () => {
   it('skips the keys the adult check writes under, by their writers’ own names', () => {
     assert.deepEqual(
       [...m.owners.ADULT_CHECK_RECORD_KEYS].sort(),
-      [m.held.ADULT_LINKS_KEY, m.held.ADULT_JOB_SOURCES_KEY, m.seal.SEALS_KEY, m.seal.ROLLOUT_KEY].sort()
+      [
+        m.held.ADULT_LINKS_KEY,
+        m.held.ADULT_JOB_SOURCES_KEY,
+        m.held.ADULT_OWN_CHECK_KEY,
+        m.owners.COMFY_INPUT_SHA_KEY,
+        m.seal.SEALS_KEY,
+        m.seal.ROLLOUT_KEY,
+      ].sort()
     );
+    // A job's or a file's own row under one of them is skipped too.
+    assert.equal(m.owners.isAdultCheckRecordKey(`${m.held.ADULT_JOB_SOURCES_KEY}:job-1`), true);
+    assert.equal(m.owners.isAdultCheckRecordKey(`${m.held.ADULT_OWN_CHECK_KEY}:f:0123`), true);
+    assert.equal(m.owners.isAdultCheckRecordKey(`${m.owners.COMFY_INPUT_SHA_KEY}:f:0123`), true);
+    assert.equal(m.owners.isAdultCheckRecordKey('gallery-entries'), false);
     assert.equal(m.owners.ADULT_HELD_REGISTER_KEY, m.held.ADULT_HELD_KEY);
   });
 });
@@ -326,14 +338,33 @@ for (const mode of MODES) {
       const from = { madeFromUrl: view('tool_out.png'), madeFromEntryId: 'src' };
       await save(who, 'relight', 'lit', { parentGalleryEntryId: 'src' }, from);
       await save(who, 'finish', 'fin', { parentGalleryEntryId: 'src' }, from);
-      await accepts(who, ['lit', 'fin']);
+      // The file it was made from is an own upload: it gets the picture check before it leaves
+      // (tool-output-check.ts), which can't run here, so the film waits for it.
+      await refuses(who, ['lit', 'fin'], 'waiting');
     });
 
-    it('saved before results were linked, by the parent its row names', async () => {
+    it('saved before results were linked, by the parent its row names: it gets its own check', async () => {
       const who = as(mode);
       take(who, 'src', { traced: true });
       await save(who, 'relight', 'lit', { parentGalleryEntryId: 'src' });
-      await accepts(who, ['lit']);
+      // Only the page names what it was made from: its own picture check, which can't run here.
+      await refuses(who, ['lit'], 'waiting', 'row-named');
+      await m.untraced.untracedChecksIdle();
+      checkReads('clean');
+      m.db.getStudioDb().prepare('DELETE FROM comfy_file_checks').run();
+      await render(who, ['lit']);
+      await m.untraced.untracedChecksIdle();
+      await accepts(who, ['lit'], 'once checked');
+    });
+
+    it('a passed import going out again does not wait', async () => {
+      const who = as(mode);
+      checkReads('clean');
+      await save(who, 'upload', 'mine');
+      await render(who, ['mine']);
+      await m.untraced.untracedChecksIdle();
+      await accepts(who, ['mine'], 'first');
+      await accepts(who, ['mine'], 'again');
     });
 
     it('a film, a poster and an import do too', async () => {
@@ -344,7 +375,21 @@ for (const mode of MODES) {
       m.held.recordAdultKeptFilm([who.userId], 'linked', { shots: [shot('src')] });
       await save(who, 'poster', 'post', {}, { madeFromUrl: keptUrl('src') });
       await save(who, 'upload', 'mine');
-      for (const id of ['listed', 'linked', 'post', 'mine']) await accepts(who, [id], id);
+      for (const id of ['listed', 'linked', 'post']) await accepts(who, [id], id);
+      // An import is the account's own upload: it waits for its own picture check, which can't
+      // run here (adult/tool-output-check.ts).
+      await refuses(who, ['mine'], 'waiting', 'mine');
+    });
+
+    it('an import saved with no mark from the page still waits for its own picture check', async () => {
+      const who = as(mode);
+      // A page that fetched a picture waiting for its check and imported its bytes again.
+      await save(who, 'upload', 'again');
+      await refuses(who, ['again'], 'waiting', 'import');
+      // Said as an import, apart from pictures the app couldn't trace.
+      const [{ body }] = await render(who, ['again']);
+      assert.match(String(body.error), /1 imported picture is waiting for the picture check/);
+      assert.equal(body.importedWaiting, 1);
     });
 
     it('each follows what it was made from: held, refused; let go, accepted', async () => {
@@ -357,12 +402,21 @@ for (const mode of MODES) {
       await save(who, 'poster', 'post', {}, { madeFromUrl: keptUrl('src') });
       await save(who, 'film', 'film', { cutRecipe: { version: 1, shots: [shot('src')] } });
       await save(who, 'extend', 'further', { parentGalleryEntryId: 'by-row' });
-      const all = ['by-link', 'by-entry', 'by-row', 'post', 'film', 'further'];
+      const all = ['by-link', 'by-entry', 'post', 'film'];
+      // Named by the page only: they also get their own check (passed here).
+      const pageNamed = ['by-row', 'further'];
+      checkReads('clean');
+      for (const id of pageNamed) await render(who, [id]);
+      await m.untraced.untracedChecksIdle();
       for (const state of ['withheld', 'pending'] as const) {
         hold(who, 'src', state);
         for (const id of all) await refuses(who, [id], 'held', `${id} ${state}`);
+        for (const id of pageNamed) {
+          const [{ status }] = await render(who, [id]);
+          assert.equal(status, 409, `${id} ${state}`);
+        }
         hold(who, 'src', null);
-        for (const id of all) await accepts(who, [id], id);
+        for (const id of [...all, ...pageNamed]) await accepts(who, [id], id);
       }
     });
 
@@ -761,14 +815,15 @@ for (const mode of MODES) {
       assert.deepEqual(job.purgeEntryIds, []);
     });
 
-    it('a backup carries it', async () => {
+    it('a backup leaves an import out until its own picture check has passed it', async () => {
       const who = as(mode);
       await save(who, 'upload', 'mine');
       refresh();
       const started = await m.backup.POST(post(who, '/api/storage/media-backup', { comfyFiles: [] }));
       const body = (await started.json()) as { untracedWaitingLeftOut?: number };
       assert.equal(started.status, 200);
-      assert.equal(body.untracedWaitingLeftOut, undefined, JSON.stringify(body));
+      // An own upload (adult/tool-output-check.ts); the check can't run here.
+      assert.equal(body.untracedWaitingLeftOut, 1, JSON.stringify(body));
     });
 
     it('one that can’t be linked to its source isn’t kept', async () => {
@@ -800,8 +855,9 @@ for (const mode of MODES) {
     it('saving one records no owner for its file name', async () => {
       const who = as(mode);
       await save(who, 'upload', 'mine');
-      await accepts(who, ['mine']);
       assert.deepEqual(m.owners.comfyFileOwners(file('castcut-upload-mine.png')), []);
+      // It waits for its own picture check (an own upload).
+      await refuses(who, ['mine'], 'waiting');
     });
 
     it('the wait says when the check can’t run, and nothing more when it can', async () => {
