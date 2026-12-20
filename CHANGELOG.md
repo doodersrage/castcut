@@ -9,6 +9,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.55.0] - 2026-12-20
+
+- Clickables: add disabledReason to DirectorSheet and FixAreaDialog (UI2 item 3)
+- Clickables: make ClipExtendSheet strict (UI2 item 3)
+- Make longer: note parts that still have a hard cut after every retry (#532)
+
 ## [v4.54.0] - 2026-12-20
 
 - Uploads, imports and cloud sends get the picture check before they leave
