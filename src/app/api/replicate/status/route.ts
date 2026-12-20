@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { engineJobAllowedFor } from '@/lib/engine/engine-file-owner-server';
 import { fetchReplicateJobStatus } from '@/lib/cloud/replicate-client';
 
 export const runtime = 'nodejs';
@@ -10,6 +11,10 @@ export async function GET(request: Request) {
   const promptId = searchParams.get('promptId')?.trim();
   if (!promptId) {
     return apiError('promptId query parameter is required.', 400);
+  }
+  // The owner rule (engine-file-owner-server.ts): another account's job is not found.
+  if (!engineJobAllowedFor(request, 'replicate', promptId)) {
+    return apiError('Not found.', 404);
   }
 
   const status = await fetchReplicateJobStatus(promptId);

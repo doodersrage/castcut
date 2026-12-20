@@ -6,15 +6,13 @@ import type { GalleryCardActions } from '@/components/gallery/GalleryCardItem';
 import { startAnatomyRepairFromGalleryEntry } from '@/lib/edit/improve-output';
 import { toastHeldMax, toastQueueOutcome } from '@/lib/app/toast';
 import { buildGalleryHandoff, galleryHandoffPath, saveGalleryHandoff } from '@/lib/gallery/handoff';
+import { galleryPickRefusalIn } from '@/lib/gallery/gallery-pick';
 import {
   cancelComfyGalleryJob,
   cancelOutcomeText,
   toastCancelOutcome,
 } from '@/lib/comfyui/queue-cancel';
-import {
-  galleryEntryPrimaryMediaKind,
-  type ComfyGalleryEntry,
-} from '@/lib/gallery/comfyui-gallery';
+import { type ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import { loadSettingsCache } from '@/lib/settings/cache';
 import type { UseGalleryPanelActionsInput } from '@/hooks/gallery/gallery-panel-actions-types';
 import { replayOutcomeLabel } from '@/lib/gallery/provenance';
@@ -517,12 +515,11 @@ export function useGalleryCardActions({
           return;
         }
         const entry = entriesRef.current.find(item => item.id === id);
-        if (!entry || entry.status !== 'completed') {
-          setRequeueStatus('Pick a completed still image.');
-          return;
-        }
-        if (galleryEntryPrimaryMediaKind(entry) !== 'image') {
-          setRequeueStatus('Only still images can be picked in this mode.');
+        // Not a completed still, or still waiting for its check, withheld, or made from one that
+        // is: not a plate or a reference (its copy would carry no hold).
+        const refused = galleryPickRefusalIn(entry, entriesRef.current);
+        if (refused || !entry) {
+          setRequeueStatus(refused ?? 'Pick a completed still image.');
           return;
         }
         if (target === 'cast') {
@@ -543,7 +540,9 @@ export function useGalleryCardActions({
             router.push(galleryHandoffPath(target, { characterId }));
             return;
           }
-          setRequeueStatus('Open Cast look plate → Choose from Gallery so the character is known.');
+          setRequeueStatus(
+            "Open the Cast's plate → Choose from Gallery so the character is known."
+          );
           return;
         }
         saveGalleryHandoff(buildGalleryHandoff(entry, target));

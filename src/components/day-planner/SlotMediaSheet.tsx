@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { MainButton, StepButton } from '@/components/ui/clickables';
 import { ChipButton, FieldError, TextInput } from '@/components/ui/Field';
 import SideSheet from '@/components/ui/SideSheet';
 import { MUSIC_DANCE_AMPLITUDES, MUSIC_DANCE_STYLES } from '@/lib/audio/music-dance';
@@ -103,15 +104,13 @@ function AudioPick({
     <div className="space-y-2">
       <span className="type-label block">{label}</span>
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="secondary"
+        <StepButton
           size="sm"
           onClick={() => (recording ? recorderRef.current?.stop() : void record())}
-          data-testid={`${testId}-record`}
+          testId={`${testId}-record`}
         >
           {recording ? 'Stop recording' : recorded && value ? 'Record again' : 'Record a line'}
-        </Button>
+        </StepButton>
         <span className="type-caption text-[var(--text-muted)]">
           {recording ? 'Recording… (30 seconds at most)' : value ? 'Ready.' : 'or pick a file:'}
         </span>
@@ -166,15 +165,19 @@ function SlotMediaSheetOpen({
           </Button>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="primary"
-              disabled={
+            <MainButton
+              disabledReason={
                 kind === 'moves' || kind === 'dance'
-                  ? !file
-                  : !audio || recording.first || recording.second
+                  ? file
+                    ? null
+                    : 'Pick a video first.'
+                  : recording.first || recording.second
+                    ? 'Stop recording first.'
+                    : audio
+                      ? null
+                      : 'Add the voice first.'
               }
-              data-testid={`${testId}-start`}
+              testId={`${testId}-start`}
               onClick={() => {
                 if (kind === 'moves' && file) onMoves(file, { motion, keepSound });
                 if (kind === 'lip-sync' && audio) onLipSync(audio, audio2);
@@ -184,7 +187,7 @@ function SlotMediaSheetOpen({
               }}
             >
               {kind === 'moves' ? 'Copy the moves' : kind === 'dance' ? 'Dance' : 'Lip-sync'}
-            </Button>
+            </MainButton>
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
@@ -196,19 +199,18 @@ function SlotMediaSheetOpen({
         {kind === 'relight' ? (
           <div className="grid grid-cols-2 gap-2" data-testid={`${testId}-looks`}>
             {RELIGHT_LOOKS.map(look => (
-              <Button
+              <StepButton
                 key={look.id}
-                type="button"
-                variant="secondary"
+
                 title={look.light}
-                data-testid={`${testId}-look-${look.id}`}
+                testId={`${testId}-look-${look.id}`}
                 onClick={() => {
                   onRelight(look.id);
                   onClose();
                 }}
               >
                 {look.label}
-              </Button>
+              </StepButton>
             ))}
           </div>
         ) : null}

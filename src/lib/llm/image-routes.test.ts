@@ -81,6 +81,23 @@ let parseEngineUploadRequestImpl: (request: Request) => Promise<ParsedUpload> = 
 });
 const parseEngineUploadRequest = mock.fn((request: Request) => parseEngineUploadRequestImpl(request));
 mock.module('@/lib/engine/upload-parse', { namedExports: { parseEngineUploadRequest } });
+// The adult checks of an upload (its named source, its bytes) have their own tests
+// (adult-egress.test.ts, cloud-upload-check.test.ts): here every upload may go.
+mock.module('@/lib/gallery/adult-held-server', {
+  namedExports: {
+    refuseAdultHeldCloudUpload: async () => null,
+    refuseUncheckedCloudUploadBytes: async () => null,
+  },
+});
+// Whose a file is (engine-file-owner-server.ts) has its own tests: here every output is the
+// local user's, on record.
+mock.module('@/lib/engine/engine-file-owner-server', {
+  namedExports: {
+    engineFileAllowedFor: () => true,
+    engineJobAllowedFor: () => true,
+    engineFileUntraced: () => false,
+  },
+});
 
 function resetMocks() {
   for (const m of [

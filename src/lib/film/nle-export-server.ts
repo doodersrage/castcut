@@ -101,6 +101,8 @@ async function buildInto(
         entryId: shot.entryId,
         userId: input.userId,
         requestOrigin: input.requestOrigin,
+        // Leaving the app: one no one could be traced to waits for its picture check.
+        leaving: true,
       });
       const source = path.join(/* turbopackIgnore: true */ dir, `${base}.src`);
       await fs.writeFile(source, fetched.buffer);
@@ -191,6 +193,8 @@ async function buildInto(
         url: input.recipe.audioBedUrl,
         userId: input.userId,
         requestOrigin: input.requestOrigin,
+        // Leaving the app: one no one could be traced to waits for its picture check.
+        leaving: true,
       });
       const source = path.join(/* turbopackIgnore: true */ dir, 'music.src');
       await fs.writeFile(source, fetched.buffer);

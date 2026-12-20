@@ -125,6 +125,7 @@ nav:
       - Castcut nodes: castcut-nodes.md
       - Workflow takeover: workflow-takeover.md
       - HTTP API: http-api.md
+      - MCP server: mcp.md
       - Prompt limits: prompt-limits.md
       - Prompt examples: prompt-examples.md
       - Pose report card: pose-report-card.md
@@ -132,6 +133,7 @@ nav:
       - Pose reference credits: pose-reference-credits.md
   - Contributors:
       - Architecture: architecture.md
+      - Clickable controls: ui-clickables.md
       - Moving work off the page: off-the-page.md
       - Releases: releasing.md
       - Plugin iframe host: plugin-iframe-host.md

@@ -163,6 +163,9 @@ export function ShotRunPart({ vm, page, runner }: { vm: Vm; page: Page; runner: 
         runner={runner}
         model={vm.shared.model}
         leadName={getCharacter(vm.shared.activeCharacterId ?? '')?.name}
+        twoTakes={{
+          twoTakesIntimate: vm.toolSettings.twoTakesIntimate,
+        }}
       />
     );
   }
@@ -279,6 +282,9 @@ export function ScriptRunPanel({
           runner={runner}
           model={vm.shared.model}
           leadName={getCharacter(vm.shared.activeCharacterId ?? '')?.name}
+          twoTakes={{
+            twoTakesIntimate: vm.toolSettings.twoTakesIntimate,
+          }}
           {...(onOpenScene ? { onOpenScene } : {})}
         />
       </div>
@@ -314,10 +320,13 @@ function SceneRunPanelOf({
   model,
   leadName,
   onOpenScene,
+  twoTakes,
 }: {
   page: Page;
   runner: Runner;
   model?: string;
+  /** Two takes (Advanced): the estimate counts both takes of an intimate shot. */
+  twoTakes?: { twoTakesIntimate?: boolean };
   leadName?: string;
   /** Opening a Shot from the panel (on Script: going to Shot); unset: opened here. */
   onOpenScene?: (sceneId: string) => void;
@@ -357,6 +366,7 @@ function SceneRunPanelOf({
           run={page.run}
           scenes={page.castScenes}
           {...(model ? { model } : {})}
+          {...(twoTakes ? { twoTakes } : {})}
           disabled={page.inFlight || runner.looping}
           onChange={page.updateRun}
           onOpenScene={sceneId => (onOpenScene ? onOpenScene(sceneId) : page.openScene(sceneId))}
@@ -372,6 +382,7 @@ function SceneRunPanelOf({
             onStop={runner.stop}
             clipJob={cardClipJob(page.active?.id, page.still)}
             waitingForCutout={runner.waitingForCutout}
+            waitingForAdult={runner.waitingForAdult}
           />
           {/* Not while a run is rendering (here or on the server): a paused run can wait. */}
           {page.run.state !== 'running' && page.run.state !== 'handed' ? (
@@ -439,6 +450,9 @@ export default function SceneScriptAndRun({
           runner={runner}
           model={vm.shared.model}
           leadName={getCharacter(vm.shared.activeCharacterId ?? '')?.name}
+          twoTakes={{
+            twoTakesIntimate: vm.toolSettings.twoTakesIntimate,
+          }}
         />
       ) : null}
     </>

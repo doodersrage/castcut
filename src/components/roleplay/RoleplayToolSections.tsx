@@ -1,5 +1,6 @@
 'use client';
 
+import { StoryEndLine } from '@/components/roleplay/StoryOptions';
 import StoryOutlineSheet from '@/components/roleplay/StoryOutlineSheet';
 import { branchRoleplayStory } from '@/lib/story/roleplay-library';
 import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
@@ -30,7 +31,7 @@ import { useStoryStartOver } from '@/hooks/roleplay/useStoryStartOver';
 import PlaySoftAdvanceBanner from '@/components/PlaySoftAdvanceBanner';
 import { usePlaySoftAdvance } from '@/hooks/usePlaySoftAdvance';
 import type { useRoleplayToolOrchestration } from '@/hooks/useRoleplayToolOrchestration';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { ToolActionRow, ToolLayout, ToolSection } from '@/components/ui/ToolPageShell';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 import { getCharacter } from '@/lib/character/os';
@@ -240,7 +241,6 @@ export default function RoleplayToolSections({
     onIsolateStatusChange: reference.setIsolateStatus,
     onError: setError,
     onScanWithVision: () => void reference.scanWithVision(),
-    onRestartStory: startOver.ask,
     hideMoodSection: true as const,
   };
 
@@ -317,7 +317,7 @@ export default function RoleplayToolSections({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const downloadAction = (
+  const downloadButton = (
     <Button
       variant="secondary"
       loading={session.exporting}
@@ -326,6 +326,54 @@ export default function RoleplayToolSections({
       onClick={() => void session.downloadStory()}
     >
       Download story + stills + clips
+    </Button>
+  );
+  // What the download left out and why (the ZIP's left-out.txt says it too).
+  const downloadNote = session.downloadNote ? (
+    <p
+      role="status"
+      data-testid="story-download-note"
+      className="type-caption text-[var(--text-muted)]"
+    >
+      {session.downloadNote}
+    </p>
+  ) : null;
+  const downloadAction = downloadNote ? (
+    <div className="flex flex-col gap-1">
+      {downloadButton}
+      {downloadNote}
+    </div>
+  ) : (
+    downloadButton
+  );
+  // Once the ending is picked: the two things left, under the picture (owner, 2026-12-12).
+  // The same actions as Story options' Download and Start over; Start over asks first.
+  const endLine =
+    storyProgress.phase === 'complete' && story.length > 0 ? (
+      <>
+        <StoryEndLine
+          busy={busy}
+          download={{
+            onClick: () => void session.downloadStory(),
+            loading: session.exporting,
+            disabled: (!bio && story.length === 0) || (busy && !session.exporting),
+          }}
+          onStartOver={startOver.ask}
+        />
+        {downloadNote}
+      </>
+    ) : null;
+  const posterAction = film.assemblingFilm ? null : (
+    <Button
+      variant="secondary"
+      disabled={busy || story.length === 0}
+      loading={film.posterBusy}
+      loadingLabel="Saving"
+      onClick={() => void film.saveFilmPoster()}
+      data-testid="roleplay-save-poster"
+      title="Save a poster frame from a finished still"
+    >
+      Save poster
     </Button>
   );
 
@@ -419,6 +467,18 @@ export default function RoleplayToolSections({
               statusLine={storyStatusLine}
               queueBlockReason={queueBlockReason}
             />
+            {/* Cut is the film's own step (options, preview, shot list and the cut live there):
+                by the title, out of the pinned panel, solid once the ending is picked. */}
+            {story.length > 0 ? (
+              <ButtonLink
+                href="/cut?from=story"
+                variant={mainAction === 'open-cut' ? 'primary' : 'secondary'}
+                className="ml-auto"
+                data-testid="story-open-cut"
+              >
+                Open Cut →
+              </ButtonLink>
+            ) : null}
           </div>
 
           {/* Reel first: the story so far (newest scene large), what happens next; who, photo
@@ -438,13 +498,10 @@ export default function RoleplayToolSections({
                   bioPresent={Boolean(bio)}
                   castBibleHref={castHomeHref}
                   scenesLoading={sceneFlow.scenesLoading}
-                  filmNeedsCast={film.filmNeedsCast}
-                  filmCharacterId={film.filmCharacterId}
                   filmStatus={film.filmStatus}
                   filmError={film.filmError}
                   filmGuideHref={film.filmGuideHref}
                   downloadAction={downloadAction}
-                  onSaveToCast={film.saveFilmToCast}
                   onSavePoster={() => void film.saveFilmPoster()}
                   posterBusy={film.posterBusy}
                   filmCutOptions={film.filmCutOptions}
@@ -465,6 +522,7 @@ export default function RoleplayToolSections({
                   onRollScenes={() => void sceneFlow.rollScenes()}
                   dayOpening={dayOpening}
                   mainAction={mainAction}
+                  endLine={endLine}
                 />
               ) : null}
               {showAnimateCoach ? (
@@ -486,41 +544,39 @@ export default function RoleplayToolSections({
                   <ClipEngineNote twoPersonAdultPossible story />
                 </ToolSection>
               ) : null}
+              {story.length > 0 ? (
+                <div className="space-y-2" data-testid="story-cut-actions">
+                  <StoryCutActions
+                    hideOpenCut
+                    story={story}
+                    filmCutOptions={film.filmCutOptions}
+                    onFilmCutOptionsChange={film.setFilmCutOptions}
+                    assemblingFilm={film.assemblingFilm}
+                    busy={busy}
+                    filmStatus={film.filmStatus}
+                    filmError={film.filmError}
+                    filmGuideHref={film.filmGuideHref}
+                    downloadAction={null}
+                    takeToScript={
+                      <StoryTakeToScript
+                        toolSettings={toolSettings}
+                        updateToolSettings={updateToolSettings}
+                        castId={activeCharacterId}
+                        adultEnabled={adultEnabled}
+                        busy={busy}
+                      />
+                    }
+                    mainAction={mainAction}
+                  />
+                </div>
+              ) : null}
               <RoleplayBeatOutputSection
                 composer
                 hideRoll={
                   story.length === 0 && Boolean(dayOpening) && sceneFlow.scenes.length === 0
                 }
-                footer={
-                  story.length > 0 ? (
-                    <StoryCutActions
-                      story={story}
-                      filmCutOptions={film.filmCutOptions}
-                      onFilmCutOptionsChange={film.setFilmCutOptions}
-                      assemblingFilm={film.assemblingFilm}
-                      busy={busy}
-                      filmNeedsCast={film.filmNeedsCast}
-                      filmCharacterId={film.filmCharacterId}
-                      filmStatus={film.filmStatus}
-                      filmError={film.filmError}
-                      filmGuideHref={film.filmGuideHref}
-                      onSaveToCast={film.saveFilmToCast}
-                      onSavePoster={() => void film.saveFilmPoster()}
-                      posterBusy={film.posterBusy}
-                      downloadAction={downloadAction}
-                      takeToScript={
-                        <StoryTakeToScript
-                          toolSettings={toolSettings}
-                          updateToolSettings={updateToolSettings}
-                          castId={film.filmCharacterId?.trim() || activeCharacterId}
-                          adultEnabled={adultEnabled}
-                          busy={busy}
-                        />
-                      }
-                      mainAction={mainAction}
-                    />
-                  ) : null
-                }
+                downloadAction={downloadAction}
+                posterAction={posterAction}
                 mainAction={mainAction}
                 storyProgress={storyProgress}
                 beatOutput={beatOutput}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseComfyObjectInfoModelLists } from "./object-info";
+import { parseComfyObjectInfoModelLists, readEditEncoderImageSlots } from "./object-info";
 
 describe("comfyui-object-info", () => {
   it("parses checkpoint and upscale lists from object_info shape", () => {
@@ -99,5 +99,37 @@ describe('combo inputs in every ComfyUI shape', () => {
       },
     } as never);
     assert.deepEqual(lists.upscaleModels, ['4x-UltraSharp.pth']);
+  });
+});
+
+describe('edit encoder picture inputs from /object_info', () => {
+  it('counts the imageN inputs ComfyUI declares (required or optional)', () => {
+    assert.deepEqual(
+      readEditEncoderImageSlots({
+        TextEncodeQwenImageEditPlus: {
+          input: {
+            required: { clip: ['CLIP'], prompt: ['STRING'] },
+            optional: { vae: ['VAE'], image1: ['IMAGE'], image2: ['IMAGE'], image3: ['IMAGE'] },
+          },
+        },
+      }),
+      { TextEncodeQwenImageEditPlus: 3 }
+    );
+    assert.deepEqual(
+      readEditEncoderImageSlots({
+        TextEncodeQwenImageEditPlus: {
+          input: { optional: { image1: ['IMAGE'], image4: ['IMAGE'] } },
+        },
+      }),
+      { TextEncodeQwenImageEditPlus: 4 }
+    );
+  });
+
+  it('says nothing for a node it does not list, or one with no picture inputs', () => {
+    assert.deepEqual(readEditEncoderImageSlots({}), {});
+    assert.deepEqual(
+      readEditEncoderImageSlots({ TextEncodeQwenImageEditPlus: { input: { required: {} } } }),
+      {}
+    );
   });
 });

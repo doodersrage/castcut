@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { randomUUID } from 'node:crypto';
+
 type BinaryRecord = {
   bytes: Buffer;
   mimeType: string;
@@ -49,7 +51,7 @@ export function storeLlmImageUpload(input: {
       : input.mimeType === 'image/webp'
         ? 'webp'
         : 'png';
-  const name = `${input.engineId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const name = `${input.engineId}-${Date.now().toString(36)}-${randomUUID().replace(/-/g, '')}.${ext}`;
   uploads.set(name, {
     bytes: input.bytes,
     mimeType: input.mimeType?.startsWith('image/') ? input.mimeType : `image/${ext}`,

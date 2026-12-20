@@ -9,8 +9,10 @@
  * route that sends media out refuses it for every user while it is pending or withheld.
  */
 
+import { refreshPictureCheckReady } from './picture-check-ready-server';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { recordAdultHeldFile } from '@/lib/sqlite/adult-held';
+import { settlePictureCheckIntents } from '@/lib/sqlite/picture-check-intents';
 import {
   readComfyFileCheck,
   writeComfyFileCheck,
@@ -20,14 +22,15 @@ import {
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
 import type { NudityRead } from './nudity-classifier';
 import { nudityClassifierEnabled } from './nudity-classifier';
+import { UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
 import { checkUntracedFile, type UntracedFileVerdict } from './untraced-file-check';
 
-/** A read that couldn't run ('unknown': no model, offline) is tried again on an open after this. */
-export const UNTRACED_RETRY_AFTER_MS = 10 * 60_000;
 /** Files waiting for their read; more are held and read on a later open. */
 const QUEUE_MAX = 200;
 /** Bytes kept with a waiting file up to this size; a bigger file is fetched again when read. */
 const KEEP_BYTES_MAX = 8 * 1024 * 1024;
+
+export { UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
 
 export type UntracedCheckDeps = {
   classify: (bytes: Uint8Array) => Promise<NudityRead>;
@@ -48,7 +51,7 @@ let testDeps: Partial<UntracedCheckDeps> | null = null;
 /** Tests: stand-ins for the classifier, the vision model and the log. */
 export function setUntracedCheckDepsForTests(deps: Partial<UntracedCheckDeps> | null): void {
   testDeps = deps;
-  queue.length = 0;
+  for (const item of queue.splice(0)) item.onDone?.();
   waiting.clear();
 }
 
@@ -76,18 +79,36 @@ type Waiting = {
   id: string;
   file: Required<ComfyFileRef>;
   fileKey: string;
+  /** Its own record: the hold's id in the register and the check's key (scoped by engine). */
+  holdId: string;
+  checkKey: string;
   sha256: string;
   mime: string;
   load: () => Promise<Uint8Array>;
+  /** The picture check's read already made of these bytes (not read again). */
+  read?: NudityRead;
+  /** Called once its check has run (or the queue was cleared). */
+  onDone?: () => void;
 };
 
 const queue: Waiting[] = [];
 const waiting = new Set<string>();
 let draining: Promise<void> | null = null;
 
-/** The register's record id of an untraced file. */
-export function untracedHoldId(fileKey: string): string {
-  return `untraced:${fileKey}`;
+/**
+ * The register's record id of an untraced file. Another engine's output (Fal, Luma, Diffusers…)
+ * carries its engine: file keys don't name the engine, so a ComfyUI file and an engine's under
+ * the same name keep their own holds, and one's check never takes the other's hold off.
+ */
+export function untracedHoldId(fileKey: string, engine?: string | null): string {
+  const scope = engine?.trim();
+  return scope ? `untraced:${scope}:${fileKey}` : `untraced:${fileKey}`;
+}
+
+/** The key an untraced file's check is kept under (comfy_file_checks), scoped as its hold. */
+export function untracedCheckKey(fileKey: string, engine?: string | null): string {
+  const scope = engine?.trim();
+  return scope ? `${scope}:${fileKey}` : fileKey;
 }
 
 /** A hold that couldn't be written: the file isn't shown (the reader answers 503). */
@@ -114,13 +135,13 @@ export function untracedHoldFailureCount(): number {
  * (the first, every 100th, and when the reason changes) and thrown, so nothing is served on it.
  */
 function hold(
-  item: Pick<Waiting, 'file' | 'fileKey'>,
+  item: Pick<Waiting, 'file' | 'holdId'>,
   state: 'pending' | 'withheld' | null,
   sha256: string
 ) {
   try {
     // '' : the shared register — held for every user's routes out.
-    recordAdultHeldFile('', untracedHoldId(item.fileKey), { file: item.file, sha256 }, state);
+    recordAdultHeldFile('', item.holdId, { file: item.file, sha256 }, state);
   } catch (error) {
     holdFailures += 1;
     const failed = new UntracedHoldFailed(error);
@@ -144,22 +165,35 @@ export function ensureUntracedFileCheck(input: {
   mime?: string;
   load: () => Promise<Uint8Array>;
   now?: number;
+  /** Another engine's output: its engine id (its own hold and check record). Unset: ComfyUI's. */
+  engine?: string | null;
+  /**
+   * Queue it again even though a check of it started lately (one a restart cut short — at
+   * start-up, for a picture an MCP client is waiting on: picture-check-intents.ts).
+   */
+  requeue?: boolean;
+  /** The picture check's read already made of these bytes: the queued check starts at the gate. */
+  read?: NudityRead;
+  /** Called once its check has run, when this call queued it (untracedCheckWaiting says so). */
+  onDone?: () => void;
 }): ComfyFileCheckState {
   // Switched off: nothing reads it and nothing holds it (the owner rule still applies).
   if (!nudityClassifierEnabled()) return 'clear';
   const fileKey = adultFileKey(input.file);
   if (!fileKey || !input.sha256) return 'pending';
   const now = input.now ?? Date.now();
-  const id = `${fileKey}|${input.sha256}`;
+  const holdId = untracedHoldId(fileKey, input.engine);
+  const checkKey = untracedCheckKey(fileKey, input.engine);
+  const id = `${checkKey}|${input.sha256}`;
   let known: ReturnType<typeof readComfyFileCheck> = null;
   try {
-    known = readComfyFileCheck(fileKey, input.sha256);
+    known = readComfyFileCheck(checkKey, input.sha256);
   } catch {
     known = null;
   }
   if (known && known.state !== 'pending') return known.state;
   if (waiting.has(id)) return 'pending';
-  if (known && now - known.at < UNTRACED_RETRY_AFTER_MS) return 'pending';
+  if (known && !input.requeue && now - known.at < UNTRACED_RETRY_AFTER_MS) return 'pending';
   const file = {
     filename: input.file.filename?.trim() ?? '',
     subfolder: input.file.subfolder?.trim() ?? '',
@@ -167,9 +201,9 @@ export function ensureUntracedFileCheck(input: {
   };
   // Held from this moment, before the reader sends a byte; a hold that can't be written throws
   // (UntracedHoldFailed), and the reader doesn't send it.
-  hold({ file, fileKey }, 'pending', input.sha256);
+  hold({ file, holdId }, 'pending', input.sha256);
   try {
-    writeComfyFileCheck(fileKey, input.sha256, 'pending', 'waiting for the picture check', now);
+    writeComfyFileCheck(checkKey, input.sha256, 'pending', 'waiting for the picture check', now);
   } catch {
     // read again on the next open
   }
@@ -179,14 +213,41 @@ export function ensureUntracedFileCheck(input: {
     id,
     file,
     fileKey,
+    holdId,
+    checkKey,
     sha256: input.sha256,
     mime: input.mime ?? 'image/png',
     load: input.load,
+    ...(input.read ? { read: input.read } : {}),
+    ...(input.onDone ? { onDone: input.onDone } : {}),
   });
+  // Said with what waits (picture-check-ready-server.ts).
+  if (!testDeps) void refreshPictureCheckReady();
   draining ??= drain().finally(() => {
     draining = null;
   });
   return 'pending';
+}
+
+/**
+ * The picture check's read of these bytes, now (the classifier with its own time limits, or the
+ * tests' stand-in). A read that fails is 'unknown', never clean. Never throws.
+ */
+export async function readPictureBytesNow(bytes: Uint8Array): Promise<NudityRead> {
+  try {
+    const deps = await resolveDeps();
+    return await deps.classify(bytes);
+  } catch (error) {
+    return {
+      flag: 'unknown',
+      why: error instanceof Error ? error.message : 'the picture check failed',
+    };
+  }
+}
+
+/** Is the check of this content under this key queued or running now? */
+export function untracedCheckWaiting(checkKey: string, sha256: string): boolean {
+  return waiting.has(`${checkKey}|${sha256}`);
 }
 
 /** Tests: wait until every queued read has run. */
@@ -203,6 +264,7 @@ async function drain(): Promise<void> {
       deps.log(`[file-owner] untraced file check failed: ${String(error)}`);
     } finally {
       waiting.delete(item.id);
+      item.onDone?.();
     }
   }
 }
@@ -212,7 +274,7 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
   const fileBytes = () => (bytes ??= item.load());
   const verdict = await checkUntracedFile({
     hold: (state, sha256) => hold(item, state, sha256 ?? item.sha256),
-    classify: async () => deps.classify(await fileBytes()),
+    classify: async () => item.read ?? deps.classify(await fileBytes()),
     gate: async frames => {
       const data = await fileBytes();
       const clip = await deps.askClip(data, frames, deps.ask);
@@ -222,12 +284,14 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
     passes: deps.passes,
   });
   try {
-    writeComfyFileCheck(item.fileKey, item.sha256, verdict.state, verdict.reason);
+    writeComfyFileCheck(item.checkKey, item.sha256, verdict.state, verdict.reason);
   } catch {
     // the hold stands; read again on a later open
   }
+  // A Gallery picture an MCP client asked for waits on this answer: withheld holds its entry.
+  settlePictureCheckIntents(item.checkKey, item.sha256, verdict.state);
   if (verdict.state !== 'clear') {
-    deps.log(`[file-owner] an untraced ComfyUI file is ${verdict.state}: ${verdict.reason}`);
+    deps.log(`[file-owner] an untraced file is ${verdict.state}: ${verdict.reason}`);
   }
   return verdict;
 }

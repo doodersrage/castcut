@@ -14,9 +14,10 @@ import path from 'node:path';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
   COMFY_TRANSCRIBE_NODE,
+  checkComfyNode,
   comfyBaseUrl,
-  resolveComfyNode,
   transcribeInComfy,
+  transcribeNodeWhy,
 } from '../comfyui/comfy-utility-graph-server';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { readyFilmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
@@ -138,8 +139,10 @@ export async function hearClip(input: {
   requestOrigin?: string;
 }): Promise<ClipHearing> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
-  if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) {
-    return { heard: false, wrong: false, why: 'ComfyUI has no Whisper (transcribe) node' };
+  const transcriber = await checkComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]);
+  if (transcriber.state !== 'found') {
+    // Unknown (ComfyUI slow or down) is "couldn't be heard" too — never a pass (#294).
+    return { heard: false, wrong: false, why: transcribeNodeWhy(transcriber) };
   }
   const fetched = await fetchFilmShotBytes({
     url: input.url,
@@ -204,7 +207,7 @@ export async function hearClip(input: {
   if (!uploaded) return { heard: false, wrong: false, why: 'its clip couldn’t be sent to ComfyUI' };
   const transcript = await transcribeInComfy(baseUrl, uploaded.name);
   if (transcript === null) {
-    return { heard: false, wrong: false, why: 'Whisper gave nothing back' };
+    return { heard: false, wrong: false, why: 'Whisper gave nothing usable back' };
   }
   return {
     heard: true,
@@ -264,7 +267,9 @@ async function hearSoundOnlyClip(
       }).catch(() => null);
       if (!uploaded) return { unheard: 'its clip couldn’t be sent to ComfyUI' };
       const transcript = await transcribeInComfy(baseUrl, uploaded.name);
-      return transcript === null ? { unheard: 'Whisper gave nothing back' } : { heard: transcript };
+      return transcript === null
+        ? { unheard: 'Whisper gave nothing usable back' }
+        : { heard: transcript };
     },
   });
   return soundLineClipHearing(hearing);

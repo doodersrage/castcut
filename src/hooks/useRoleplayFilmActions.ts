@@ -6,20 +6,18 @@ import {
   type FilmCutOptionsValue,
 } from '@/components/FilmCutOptionsControls';
 import { useCallback, useRef, useState, type MutableRefObject } from 'react';
-import { downloadFilmBlob, stampAssembledFilm } from '@/lib/film/character-film-assemble-lazy';
+import { downloadFilmBlob } from '@/lib/film/character-film-assemble-lazy';
 import { roleplayWatchPlaylist } from '@/lib/film/character-film';
-import { applyCharacterRecord, getCharacter } from '@/lib/character/os';
-import { upsertCharacterFromRoleplaySession } from '@/lib/play/cast';
-import { persistRoleplayLibraryFromCache } from '@/lib/story/roleplay-library';
-import { loadSettingsCache, saveSharedSettings } from '@/lib/settings/cache';
 import { type RoleplayToolCache } from '@/lib/play/settings';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
 import { filmResolutionForCutOptions } from '@/lib/video/resolution';
 import { exportFilmPoster, pickPosterShotUrl } from '@/lib/film/poster';
 
 /**
- * Story's film actions that are still on the page: Save poster and Save to Cast.
- * Sharing a film is on Cast → Films → "Share for review".
+ * Story's film action that is still on the page: Save poster.
+ * Sharing a film is on Cast → Films → "Share for review". Story saves its lead to Cast by
+ * itself (useRoleplayLibraryPersist on desk, the library save in the phone's orchestration),
+ * and a cut film opens from Cast → Films.
  * The film itself is cut in Cut (Story's "Open Cut →", since e46cccb7).
  */
 export function useRoleplayFilmActions(input: {
@@ -30,61 +28,12 @@ export function useRoleplayFilmActions(input: {
   // Story no longer cuts (Cut does, since e46cccb7): nothing assembles a film here.
   const assemblingFilm = false;
   const [filmStatus, setFilmStatus] = useState<string | null>(null);
-  const [filmNeedsCast, setFilmNeedsCast] = useState(false);
-  const [filmCharacterId, setFilmCharacterId] = useState<string | null>(null);
   const [filmCutOptions, setFilmCutOptions] =
     useState<FilmCutOptionsValue>(DEFAULT_FILM_CUT_OPTIONS);
   const assembledFilmRef = useRef<{ filename: string; data: Uint8Array } | null>(null);
   const [posterBusy, setPosterBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filmGuideHref, setFilmGuideHref] = useState<string | null>(null);
-
-  const saveFilmToCast = useCallback(() => {
-    const persisted = persistRoleplayLibraryFromCache(input.toolSettings);
-    if (!persisted) {
-      setError('Name the character and add a beat before saving to Cast.');
-      return;
-    }
-    const created =
-      getCharacter(
-        persisted.session.id.startsWith('char-')
-          ? persisted.session.id
-          : `char-rp-${persisted.session.id}`
-      ) ?? upsertCharacterFromRoleplaySession(persisted.session);
-    if (!created) {
-      setError('Name the character before saving to Cast.');
-      return;
-    }
-    saveSharedSettings({
-      ...loadSettingsCache().shared,
-      ...applyCharacterRecord(created),
-    });
-    setFilmCharacterId(created.id);
-    void import('@/lib/server/local-observability').then(({ noteSaveToCastMetric }) => {
-      noteSaveToCastMetric();
-    });
-    const film = assembledFilmRef.current;
-    if (!film) {
-      setFilmNeedsCast(false);
-      setFilmStatus(`Saved ${created.name} to Cast.`);
-      return;
-    }
-    void (async () => {
-      const stamped = await stampAssembledFilm({
-        blob: new Blob([film.data.slice()]),
-        filename: film.filename,
-        characterId: created.id,
-        characterName: created.name,
-        lookId: created.activeLookId,
-      });
-      setFilmNeedsCast(false);
-      setFilmStatus(
-        stamped.persisted
-          ? `Saved ${created.name} to Cast and stamped ${film.filename}.`
-          : `Saved ${created.name} to Cast. Studio storage could not keep the film.`
-      );
-    })();
-  }, [input.toolSettings]);
 
   /** Save a poster frame from the first completed Story still, matching the cut's aspect. */
   const saveFilmPoster = useCallback(async () => {
@@ -110,7 +59,6 @@ export function useRoleplayFilmActions(input: {
           ? { videoFrame: { url: picked.videoUrl, timeSec: picked.timeSec } }
           : { imageUrl: posterUrl ?? undefined }),
         characterName: name,
-        characterId: filmCharacterId ?? undefined,
         resolution: filmResolutionForCutOptions(filmCutOptions),
         titleCard: filmCutOptions.titles ? { title: name, subtitle: 'A Castcut story' } : null,
       });
@@ -126,22 +74,13 @@ export function useRoleplayFilmActions(input: {
     } finally {
       setPosterBusy(false);
     }
-  }, [
-    filmCharacterId,
-    filmCutOptions,
-    input.bioName,
-    input.storyRef,
-    input.toolSettings.characterName,
-  ]);
+  }, [filmCutOptions, input.bioName, input.storyRef, input.toolSettings.characterName]);
 
   return {
     assemblingFilm,
     saveFilmPoster,
     posterBusy,
     filmStatus,
-    filmNeedsCast,
-    filmCharacterId,
-    saveFilmToCast,
     filmError: error,
     filmGuideHref,
     assembledFilmRef,

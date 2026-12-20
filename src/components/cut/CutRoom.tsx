@@ -22,7 +22,7 @@ import { pressKitHtml, tableSheetHtml } from '@/lib/print/print-sheets';
 import { normalizeFilmCredits } from '@/lib/video/polish';
 import { openPrintSheet } from '@/lib/print/print-sheets-client';
 import CutRenderQueue from '@/components/cut/CutRenderQueue';
-import { formatCutTimecode } from '@/lib/film/cut-preview';
+import { formatCutTimecode, plannedClipPiece } from '@/lib/film/cut-preview';
 import { srtToVtt } from '@/lib/video/film-finish';
 import {
   Fragment,
@@ -66,12 +66,18 @@ import CutEffects from '@/components/cut/CutEffects';
 import { CutTrackHeader, CutTracksNote } from '@/components/cut/CutTracks';
 import CutExport from '@/components/cut/CutExport';
 import CutPackage from '@/components/cut/CutPackage';
-import { cutHasSound, cutPreflight } from '@/lib/film/export-profiles';
+import {
+  cutHasSound,
+  cutPreflight,
+  exportProfileInUse,
+  exportSettingsLabel,
+} from '@/lib/film/export-profiles';
 import { filmSubtitleCues, subtitleIssues } from '@/lib/video/cut-subtitle-track';
 import CutSubtitles, { type CutSubtitleRow } from '@/components/cut/CutSubtitles';
 import { filmShotSubtitle } from '@/lib/media/kind';
 import FilmLoudness from '@/components/cut/FilmLoudness';
 import { CUT_TRACKS, cutTrackGain, type CutTrack } from '@/lib/video/cut-sound';
+import CutNoSpeechCount from '@/components/cut/CutNoSpeechCount';
 import CutVersions from '@/components/cut/CutVersions';
 import { importLocalImagesToGallery } from '@/lib/gallery/local-import';
 import CutMarkers from '@/components/cut/CutMarkers';
@@ -98,13 +104,9 @@ import { useCutAudition, useCutAuditionMonitor } from '@/hooks/useCutAudition';
 import FilmCutShotList from '@/components/FilmCutShotList';
 import FilmRecutPanel from '@/components/character/FilmRecutPanel';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { Tabs } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
-import {
-  SegmentedControl,
-  ToolActionRow,
-  ToolLayout,
-  ToolSection,
-} from '@/components/ui/ToolPageShell';
+import { ToolActionRow, ToolLayout, ToolSection } from '@/components/ui/ToolPageShell';
 import { isUnmadeCard, useCutRoom } from '@/hooks/useCutRoom';
 import { useCommandActions } from '@/hooks/useCommandActions';
 import { PLAY_COMMAND_ACTION_IDS } from '@/lib/play/command-actions';
@@ -419,8 +421,10 @@ export default function CutRoom() {
             title: shot.title,
             kind: item.kind,
             entryId: shot.entryId,
-            fromSec: item.kind === 'clip' ? item.fromSec : 0,
-            durSec: item.durSec,
+            // The planned piece (the editor's hard cut keeps every frame; the 2-frame sound
+            // join is the film encode's own, join-crossfade.ts): the project as before #477.
+            fromSec: item.kind === 'clip' ? plannedClipPiece(item).fromSec : 0,
+            durSec: item.kind === 'clip' ? plannedClipPiece(item).durSec : item.durSec,
           },
         ];
       });
@@ -523,7 +527,9 @@ export default function CutRoom() {
   const timelineHeading = (
     <>
       <h2 className="type-heading">Timeline</h2>
-      <SegmentedControl
+      <Tabs
+        size="sm"
+        className="ml-3"
         aria-label="Show the film as a filmstrip or a list"
         value={timelineView}
         onChange={setTimelineView}
@@ -673,6 +679,8 @@ export default function CutRoom() {
       />
       <CutProblemsDialog
         problems={vm.problems}
+        offerUseStill
+        missingClip={vm.problemsMissingClip}
         onResolve={action =>
           void vm.resolveProblems(action).then(next => {
             if (next) router.push(href(next));
@@ -918,6 +926,7 @@ export default function CutRoom() {
                     rate={preview.rate}
                     onRate={preview.setRate}
                     shuttle={preview.shuttle}
+                    raiseNote={preview.frameNote ?? preview.raiseNote}
                     looping={preview.loop !== null}
                     onLoop={() => preview.setLoop(preview.loop ? null : shotRange)}
                     onExportFrame={() =>
@@ -991,7 +1000,7 @@ export default function CutRoom() {
                 </ToolSection>
               </div>
               <div className="sm:hidden" data-testid="cut-phone-view">
-                <SegmentedControl
+                <Tabs
                   aria-label="Shots, timeline or films"
                   value={phoneView}
                   onChange={setPhoneView}
@@ -1010,11 +1019,21 @@ export default function CutRoom() {
                 <ToolSection className="sidebar-scroll xl:absolute xl:inset-0 xl:overflow-y-auto">
                   {/* One row that scrolls sideways (not two wrapped rows); the picked tab is kept in view. */}
                   <div className="cut-tabs mb-3" ref={tabsRef}>
-                    <SegmentedControl
+                    <Tabs
+                      size="sm"
                       aria-label="Shots, options, transcript, subtitles, continuity and review notes"
                       value={panel}
                       onChange={setPanel}
-                      options={panels}
+                      options={panels.map(({ value, label, testId, tone }) => ({
+                        value,
+                        label:
+                          tone === 'danger' ? (
+                            <span className="text-[var(--tint-danger-text)]">{label}</span>
+                          ) : (
+                            label
+                          ),
+                        testId,
+                      }))}
                     />
                   </div>
                   {panel === 'shots' ? (
@@ -1242,6 +1261,7 @@ export default function CutRoom() {
                         <FilmCutOptionsControls
                           value={vm.options}
                           onChange={vm.setOptions}
+                          tightLinesExtra={<CutNoSpeechCount count={vm.countNoSpeech} />}
                           disabled={busy}
                           testIdPrefix="cut"
                           shots={vm.previewShots}
@@ -1256,7 +1276,8 @@ export default function CutRoom() {
                         />
                         <div className="border-t border-[var(--border-subtle)] pt-3">
                           <CutExport
-                            profile={vm.options.exportProfile}
+                            profile={exportProfileInUse(vm.options)?.id}
+                            settingsLabel={exportSettingsLabel(vm.options)}
                             preflight={preflight}
                             output={vm.outputChecks}
                             disabled={busy}
@@ -1955,7 +1976,7 @@ export default function CutRoom() {
           className={phoneHidden('films')}
         >
           <div className="mb-3">
-            <SegmentedControl
+            <Tabs
               aria-label="Your films, versions and package"
               value={keep}
               onChange={setKeep}

@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import {
-  modelDownloadUnavailableReason,
-  skipIfModelDownloadUnavailable,
-} from './download-unavailable';
+import { modelDownloadUnavailableReason } from './download-unavailable';
 
 const URL_Q8 = '"https://huggingface.co/Xenova/modnet/resolve/abc/onnx/model_quantized.onnx"';
 
@@ -72,23 +69,5 @@ describe('modelDownloadUnavailableReason', () => {
       new Error(`Error (429) occurred while trying to load file:\n${'x'.repeat(400)}`)
     );
     assert.ok(reason && reason.length <= 200 && !reason.includes('\n'));
-  });
-});
-
-describe('skipIfModelDownloadUnavailable', () => {
-  it('skips with the reason on a network failure, and says so', () => {
-    const skipped: Array<string | undefined> = [];
-    const t = { skip: (message?: string) => void skipped.push(message) };
-    const error = new Error(`Error (429) occurred while trying to load file: ${URL_Q8}.`);
-    assert.equal(skipIfModelDownloadUnavailable(t, error), true);
-    assert.deepEqual(skipped, [`model download unavailable: ${error.message}`]);
-  });
-
-  it('leaves any other error to the test', () => {
-    const skipped: Array<string | undefined> = [];
-    const t = { skip: (message?: string) => void skipped.push(message) };
-    assert.equal(skipIfModelDownloadUnavailable(t, new Error('Could not locate file')), false);
-    assert.equal(skipIfModelDownloadUnavailable(t, null), false);
-    assert.deepEqual(skipped, []);
   });
 });

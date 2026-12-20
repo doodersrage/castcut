@@ -11,6 +11,7 @@
  * playhead; pictures and clips are kept by URL between builds, so a rebuild is quick.
  */
 
+import { cutFrameSources, refuseHeldCutFrame } from '@/lib/film/cut-frame-sources';
 import { FULL_BOX, containBox, framingPoint, moveAt } from '@/lib/video/cut-move';
 import { LOGO_WIDTH, PIP_WIDTH, lowerThirdAlpha } from '@/lib/video/cut-overlay';
 import { reframeXAt, type ReframePoint } from '@/lib/video/cut-reframe';
@@ -49,6 +50,9 @@ import {
 } from '@/lib/video/cut-sound';
 import { frameCutStills, prepareCutShots } from '@/lib/film/cut-media';
 import { applyCutShotEdits, framingAspect, type KeyedShot } from '@/lib/film/cut-plan';
+import { clipFallbackShot, unloadedMediaNotice } from '@/lib/film/cut-preview-fallback';
+import { clipSoundTracks } from '@/lib/film/clip-sound-client';
+import { monitorUncheckedSoundNotice, uncheckedSoundShots } from '@/lib/film/clip-sound-notice';
 import {
   CREDITS_SHOT,
   previewFrameAt,
@@ -58,7 +62,22 @@ import {
 import type { FilmPlaylistShot } from '@/lib/media/kind';
 import { cutShuttleTimeAt, nextCutShuttle, type CutShuttle } from '@/lib/film/cut-shuttle';
 import { FILM_FPS } from '@/lib/video/film-fps';
-import { playMetered, resumeCutMeter } from '@/lib/film/cut-meter';
+import {
+  cutRaiseMissNote,
+  playMetered,
+  resumeCutMeter,
+  setCutElementRaise,
+  type CutRaiseBlocked,
+} from '@/lib/film/cut-meter';
+import {
+  SOUND_LINE_RAISES_DEBOUNCE_MS,
+  cutShotRaise,
+  fetchSoundLineRaises,
+  soundLineRaisesKey,
+  soundLineShotCount,
+  type SoundLineRaisesFailure,
+} from '@/lib/film/cut-sound-line-raise';
+import type { SoundLineRaise } from '@/lib/clip/sound-line-raise';
 import { loadStoredLut, lutFitMatrix } from '@/lib/video/cut-lut';
 import {
   captionOpacity,
@@ -91,9 +110,20 @@ export type CutPreviewLoaded = {
   keys: Array<string | null>;
   /** Each clip's full length (null for stills / unknown) — the trim handles' limit. */
   clipSecs: Array<number | null>;
+  /**
+   * What each prepared shot shows came from, as the server knows it: its address before framing
+   * cropped it in the page (a `blob:`), the still a clip that wouldn't load falls back to, and
+   * its take. A saved frame is asked about these (exportFrame).
+   */
+  sources: string[][];
   /** Each prepared shot's colour (cut-look.ts) — the look and the shot match read it. */
   stats: Array<ShotColourStats | null>;
   notes: string[];
+  /**
+   * Clips that couldn't load and play as their stills, and stills that couldn't load and hold
+   * black (cut-preview-fallback.ts); null: none.
+   */
+  clipNotice: string | null;
 };
 
 const STATS_SIZE = 48;
@@ -360,31 +390,78 @@ export function useCutPreview(input: {
         );
         const images = new Map<number, HTMLImageElement>();
         const videos = new Map<number, HTMLVideoElement>();
+        const cachedVideo = (url: string) => {
+          let pending = videoCache.current.get(url);
+          if (!pending) {
+            pending = loadVideo(url);
+            videoCache.current.set(url, pending);
+            pending.catch(() => videoCache.current.delete(url));
+          }
+          return pending;
+        };
+        const cachedImage = (url: string) => {
+          let pending = imageCache.current.get(url);
+          if (!pending) {
+            pending = loadImage(url);
+            imageCache.current.set(url, pending);
+            pending.catch(() => imageCache.current.delete(url));
+          }
+          return pending;
+        };
+        // Clips settle one by one: one that won't load plays as its own still for its planned
+        // length (cut-preview-fallback.ts), and the rest of the preview carries on — with
+        // Promise.all one missing clip blanked it, and Music by scene and Room tone with it.
+        // Which clips have a sound track (read on the server as the export reads it), asked
+        // while the clips load: the join plan cuts a sound-to-sound cut as the export does (#477).
+        const soundTracks = clipSoundTracks(
+          framed.shots.flatMap(shot =>
+            shot.kind === 'clip' ? [{ url: shot.url, entryId: shot.entryId }] : []
+          )
+        ).catch(() => new Map<string, boolean | null>());
+        const clipLoads = await Promise.allSettled(
+          framed.shots.map(shot => (shot.kind === 'clip' ? cachedVideo(shot.url) : null))
+        );
+        const unloaded = new Set<number>();
+        clipLoads.forEach((result, index) => {
+          if (framed.shots[index]!.kind !== 'clip') return;
+          if (result.status === 'fulfilled' && result.value) videos.set(index, result.value);
+          else unloaded.add(index);
+        });
+        const stillsUnloaded = new Set<number>();
+        const played = framed.shots.map((shot, index) =>
+          unloaded.has(index) ? clipFallbackShot(shot) : shot
+        );
         await Promise.all(
-          framed.shots.map(async (shot, index) => {
-            if (shot.kind === 'clip') {
-              let pending = videoCache.current.get(shot.url);
-              if (!pending) {
-                pending = loadVideo(shot.url);
-                videoCache.current.set(shot.url, pending);
-                pending.catch(() => videoCache.current.delete(shot.url));
-              }
-              videos.set(index, await pending);
-            } else {
-              let pending = imageCache.current.get(shot.url);
-              if (!pending) {
-                pending = loadImage(shot.url);
-                imageCache.current.set(shot.url, pending);
-                pending.catch(() => imageCache.current.delete(shot.url));
-              }
-              images.set(index, await pending);
+          played.map(async (shot, index) => {
+            if (shot.kind === 'clip') return;
+            if (unloaded.has(index)) {
+              // Its still, if there is one; without it the slot holds black for its length.
+              const image = shot.url ? await cachedImage(shot.url).catch(() => null) : null;
+              if (image) images.set(index, image);
+              return;
             }
+            // A still that won't load holds black for its planned length, as a missing clip
+            // with no still does — one missing picture no longer blanks the whole preview.
+            const image = await cachedImage(shot.url).catch(() => null);
+            if (image) images.set(index, image);
+            else stillsUnloaded.add(index);
           })
         );
+        // Shot numbers as the shot list counts them (the prepared shots can differ from it).
+        const listKeys = edited.map(shot => (shot as KeyedShot).key ?? null);
+        const shotNumber = (index: number) => {
+          const key = (framed.shots[index] as KeyedShot).key;
+          const at = key ? listKeys.indexOf(key) : -1;
+          return (at >= 0 ? at : index) + 1;
+        };
+        const clipNotice = unloadedMediaNotice({
+          clips: [...unloaded].map(shotNumber),
+          stills: [...stillsUnloaded].map(shotNumber),
+        });
         // A line that will not load is left out, as the encode leaves it out.
         const voices = new Map<number, HTMLAudioElement>();
         await Promise.all(
-          framed.shots.map(async (shot, index) => {
+          played.map(async (shot, index) => {
             const url = shot.narrationUrl?.trim();
             if (!url) return;
             let pending = audioCache.current.get(url);
@@ -396,18 +473,34 @@ export function useCutPreview(input: {
             if (audio) voices.set(index, audio);
           })
         );
-        const clipSecs = framed.shots.map((shot, index) => {
+        const clipSecs = played.map((shot, index) => {
           const duration = videos.get(index)?.duration;
           return shot.kind === 'clip' && duration && Number.isFinite(duration) ? duration : null;
         });
+        const sound = await soundTracks;
+        // A clip that didn't load plays as its still (no sound of its own).
+        const voiced = played.map((shot, index) =>
+          shot.kind === 'clip' && !unloaded.has(index) ? (sound.get(shot.url) ?? null) : null
+        );
         const timeline = previewTimeline({
-          shots: framed.shots,
+          shots: played,
           clipSecs,
+          voiced,
           crossfadeSec: value.crossfadeSec,
           titleCard: titleCardOn,
           captions: titles,
           creditsSec: creditsDurationSec(normalizeFilmCredits(value.credits)),
         });
+        // A clip whose sound couldn't be checked, where it moves the timing (#491, Notice A).
+        const soundNotice = monitorUncheckedSoundNotice(
+          uncheckedSoundShots({
+            shots: played,
+            clipSecs,
+            crossfadeSec: value.crossfadeSec,
+            titleCard: titleCardOn,
+            voiced,
+          }).map(shotNumber)
+        );
         const bedUrl = value.audioBedUrl.trim();
         if (bedRef.current?.url !== bedUrl) {
           bedRef.current?.audio.pause();
@@ -419,7 +512,7 @@ export function useCutPreview(input: {
         for (const [, voice] of mediaRef.current.voices) voice.pause();
         mediaRef.current = { images, videos, voices, bed: bedRef.current?.audio ?? null };
         // Each shot's colour, for the look and the shot match (as the encode measures it).
-        const stats = framed.shots.map((_, index) => {
+        const stats = played.map((_, index) => {
           const image = images.get(index);
           if (image) return sampleColourStats(image, image.naturalWidth, image.naturalHeight);
           const video = videos.get(index);
@@ -430,11 +523,13 @@ export function useCutPreview(input: {
         setError(null);
         setLoaded({
           timeline,
-          shots: framed.shots,
-          keys: framed.shots.map(shot => (shot as KeyedShot).key ?? null),
+          shots: played,
+          keys: played.map(shot => (shot as KeyedShot).key ?? null),
           clipSecs,
+          sources: cutFrameSources(prepared.shots, played),
           stats,
           notes: [...prepared.notes, ...framed.notes],
+          clipNotice: [clipNotice, soundNotice].filter(Boolean).join(' ') || null,
         });
         // Keep the playhead where it was (inside the new length).
         const t = Math.min(timeRef.current, timeline.totalSec);
@@ -902,6 +997,88 @@ export function useCutPreview(input: {
     ]
   );
 
+  /**
+   * Each shot's sound-only raise (sound-line-raise.ts), from the server as the film build works
+   * it out, for the cut as it is now (`key`): asked again only when a clip or its line changes.
+   */
+  const raisesRef = useRef<{ key: string; raises: Array<SoundLineRaise | null> }>({
+    key: '',
+    raises: [],
+  });
+  /**
+   * Sound-only lines the monitor plays at their own level, and why (the server couldn't work out
+   * their raise, or the browser couldn't route a clip): said under the monitor, never a silent
+   * difference from the film.
+   */
+  const [raiseNote, setRaiseNote] = useState<string | null>(null);
+  /** Why the last frame export was refused (the picture check holds its shot, or no answer). */
+  const [frameNote, setFrameNote] = useState<string | null>(null);
+  const raiseMissRef = useRef<{
+    server: { count: number; reason: SoundLineRaisesFailure } | null;
+    shots: Map<number, { reason: CutRaiseBlocked; since: number }>;
+  }>({ server: null, shots: new Map() });
+  const sayRaiseMiss = useCallback(() => {
+    const miss = raiseMissRef.current;
+    // A clip waiting for the sound to start is only counted once it has waited a while.
+    const now = performance.now();
+    const blocked = [...miss.shots.values()].filter(
+      entry => entry.reason !== 'not-started' || now - entry.since > 2000
+    );
+    const note = miss.server
+      ? cutRaiseMissNote(miss.server.count, miss.server.reason)
+      : blocked.length
+        ? cutRaiseMissNote(blocked.length, blocked[0]!.reason)
+        : null;
+    setRaiseNote(prev => (prev === note ? prev : note));
+  }, []);
+  useEffect(() => {
+    const shots = loaded?.shots ?? [];
+    const key = soundLineRaisesKey(shots);
+    if (key === raisesRef.current.key) return;
+    raiseMissRef.current = { server: null, shots: new Map() };
+    if (!key) {
+      raisesRef.current = { key, raises: [] };
+      sayRaiseMiss();
+      return;
+    }
+    // Asked a moment after the last edit, not on every rebuild.
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void fetchSoundLineRaises(shots, controller.signal)
+        .then(({ raises, failed }) => {
+          if (controller.signal.aborted) return;
+          raisesRef.current = { key, raises };
+          raiseMissRef.current.server = failed
+            ? { count: soundLineShotCount(shots), reason: failed }
+            : null;
+          sayRaiseMiss();
+        })
+        .catch(() => undefined);
+    }, SOUND_LINE_RAISES_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loaded, sayRaiseMiss]);
+  /** What a raise on a shot's element came to: a miss is kept for the note, a success clears it. */
+  const noteRaise = useCallback(
+    (shot: number, state: ReturnType<typeof setCutElementRaise>) => {
+      const misses = raiseMissRef.current.shots;
+      const was = misses.get(shot);
+      if (state === 'raised' || state === 'none') {
+        if (!was) return;
+        misses.delete(shot);
+      } else if (!was || was.reason !== state) {
+        misses.set(shot, { reason: state, since: performance.now() });
+      } else if (state !== 'not-started') {
+        return;
+      }
+      // (A clip still waiting for the sound is looked at again: it is said once it has waited.)
+      sayRaiseMiss();
+    },
+    [sayRaiseMiss]
+  );
+
   /** J / L clip players, by shot. */
   const overlapAudio = useRef(new Map<number, HTMLAudioElement>());
   /** A clip's J / L cut, clamped to the sound its file has (as the render clamps it). */
@@ -956,6 +1133,12 @@ export function useCutPreview(input: {
           ),
           local
         );
+        // A sound-only line raised as the film raises it (Web Audio: a volume stops at 1).
+        // A sound sharing its clip with a spoken line: only inside its window (#307).
+        const raise = cutShotRaise(raisesRef.current.raises[item.shot], video.currentTime);
+        const raiseState = setCutElementRaise(video, raise.linear, raise.limitDbtp, raise.open);
+        // Only while it plays: a paused monitor hasn't started its sound yet.
+        if (running) noteRaise(item.shot, raiseState);
         // A J / L clip's sound comes from its own player (below), so the picture plays silent.
         video.volume = overlapOf(item)
           ? 0
@@ -997,6 +1180,10 @@ export function useCutPreview(input: {
         const to = item.startSec + item.durSec + overlap.tailSec;
         if (t >= from && t < to) {
           overlapping = true;
+          const raise = cutShotRaise(raisesRef.current.raises[item.shot], audio.currentTime);
+          const raiseState = setCutElementRaise(audio, raise.linear, raise.limitDbtp, raise.open);
+          // Only while it plays: a paused monitor hasn't started its sound yet.
+          if (running) noteRaise(item.shot, raiseState);
           const own = shot.volume ?? 1;
           audio.volume = Math.min(
             1,
@@ -1106,7 +1293,16 @@ export function useCutPreview(input: {
         }
       }
     },
-    [loaded, overlapOf, value.musicLevel, value.voiceLevel, value.sound, value.shotEdits, solo]
+    [
+      loaded,
+      overlapOf,
+      value.musicLevel,
+      value.voiceLevel,
+      value.sound,
+      value.shotEdits,
+      solo,
+      noteRaise,
+    ]
   );
 
   /** Every playing medium at the monitor's speed (pitch kept). */
@@ -1366,6 +1562,18 @@ export function useCutPreview(input: {
     const on = previewFrameAt(loaded.timeline, timeRef.current);
     const top = on[on.length - 1];
     if (!top || top.item.kind === 'title') return null;
+    // Saved to disk from a shot's picture: asked about first (page-export-held.ts). A shot the
+    // monitor can't name isn't saved (fail closed).
+    const shot = loaded.shots[top.item.shot];
+    const sources = loaded.sources[top.item.shot] ?? [];
+    try {
+      if (!shot) throw new Error('This frame can’t be saved: its shot isn’t known.');
+      await refuseHeldCutFrame(sources, shot.entryId);
+      setFrameNote(null);
+    } catch (error) {
+      setFrameNote(error instanceof Error ? error.message : 'This frame can’t be saved.');
+      return null;
+    }
     const image =
       top.item.kind === 'still' ? mediaRef.current.images.get(top.item.shot) : undefined;
     const video = top.item.kind === 'clip' ? mediaRef.current.videos.get(top.item.shot) : undefined;
@@ -1415,6 +1623,9 @@ export function useCutPreview(input: {
     loop,
     setLoop,
     skim,
+    /** Sound-only lines playing here at their own level, and why (null: none). */
+    raiseNote,
+    frameNote,
   };
 }
 

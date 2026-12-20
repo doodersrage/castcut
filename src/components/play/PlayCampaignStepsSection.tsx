@@ -9,8 +9,9 @@ import {
   type PlayJourney,
   type PlayJourneyStepId,
 } from '@/lib/play/step-machine';
-import { filmStepMade, type FilmStepMade } from '@/lib/play/film-step-cards';
+import { FILM_STEP_ICON, filmStepMade, type FilmStepMade } from '@/lib/play/film-step-cards';
 import { Button } from '@/components/ui/Button';
+import UiIcon from '@/components/ui/UiIcon';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
@@ -35,6 +36,8 @@ type PlayCampaignStepsSectionProps = Pick<
   journey?: PlayJourney | null;
   /** A picture per step (the plate, the kept outfit, the Day's stills, the film). */
   thumbs?: Partial<Record<string, ReactNode>>;
+  /** The current step's Continue is the page's one solid button (film-main-action.ts). */
+  solidStep?: boolean;
 };
 
 const CUT_DESCRIPTION = 'Cut the Short’s stills and clips into one film — once its stills are in.';
@@ -65,12 +68,14 @@ function latestFilmAt(characterId: string): number {
 }
 
 /** Up to three faces of the people in Who's who (their plates, as the Cast card's picture). */
-function WhosWhoFaces({ ids }: { ids: readonly string[] }) {
-  const faces = ids
+function whosWhoFaceUrls(ids: readonly string[]): string[] {
+  return ids
     .map(id => resolveFittingPlateFromCharacter(getCharacter(id))?.imageUrl?.trim() || null)
     .filter((url): url is string => Boolean(url))
     .slice(0, 3);
-  if (!faces.length) return null;
+}
+
+function WhosWhoFaces({ faces }: { faces: readonly string[] }) {
   return (
     <div className="flex h-full gap-px">
       {faces.map(url => (
@@ -84,6 +89,32 @@ function WhosWhoFaces({ ids }: { ids: readonly string[] }) {
         />
       ))}
     </div>
+  );
+}
+
+/**
+ * A step's picture, or (#295) its page's icon when it has none — never an empty grey box. The
+ * box around it keeps its size, so the cards and rows stay lined up.
+ */
+function FilmStepPicture({
+  stepId,
+  thumb,
+  iconSize,
+  testId,
+}: {
+  stepId: PlayJourneyStepId;
+  thumb: ReactNode;
+  iconSize: number;
+  testId: string;
+}) {
+  if (thumb) return <>{thumb}</>;
+  return (
+    <span
+      className="flex h-full w-full items-center justify-center text-[var(--text-muted)]"
+      data-testid={testId}
+    >
+      <UiIcon name={FILM_STEP_ICON[stepId]} size={iconSize} />
+    </span>
   );
 }
 
@@ -258,7 +289,12 @@ function FilmStepsList({
               className="flex h-12 w-12 shrink-0 overflow-hidden rounded-[var(--radius-sm)] bg-[var(--bg-muted)]"
               aria-hidden
             >
-              {thumbs[step.id] ?? null}
+              <FilmStepPicture
+                stepId={step.id}
+                thumb={thumbs[step.id]}
+                iconSize={20}
+                testId={`play-steps-row-${step.id}-icon`}
+              />
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline gap-1.5">
@@ -335,10 +371,12 @@ export default function PlayCampaignStepsSection(props: PlayCampaignStepsSection
   const { loading, shown, film } = row;
   // The script's row: the Cast card shows the faces in Who's who; the Short's stills and the
   // latest film are not this script's, so they are not its pictures.
+  const faces = film ? whosWhoFaceUrls(film.people.ids) : [];
   const stepThumbs: Partial<Record<string, ReactNode>> = film
-    ? { character: <WhosWhoFaces ids={film.people.ids} />, fitting: thumbs.fitting }
+    ? { character: faces.length ? <WhosWhoFaces faces={faces} /> : null, fitting: thumbs.fitting }
     : thumbs;
-  const anyThumb = Object.values(thumbs).some(Boolean);
+  // The cards get a picture area when one of them has a picture; the others show their icon.
+  const anyThumb = Object.values(stepThumbs).some(Boolean);
 
   return (
     // One row of small cards, each with what it made (2026-11-05) — five tall rows repeated the
@@ -375,7 +413,12 @@ export default function PlayCampaignStepsSection(props: PlayCampaignStepsSection
             >
               {anyThumb ? (
                 <div className="h-20 overflow-hidden bg-[var(--bg-muted)]" aria-hidden>
-                  {stepThumbs[step.id] ?? null}
+                  <FilmStepPicture
+                    stepId={step.id}
+                    thumb={stepThumbs[step.id]}
+                    iconSize={28}
+                    testId={`play-campaign-step-${step.id}-icon`}
+                  />
                 </div>
               ) : null}
               <div className="flex flex-1 flex-col gap-2 px-2.5 py-2">
@@ -399,7 +442,7 @@ export default function PlayCampaignStepsSection(props: PlayCampaignStepsSection
                 <Button
                   size="sm"
                   className="w-full"
-                  variant={isActive ? 'primary' : 'secondary'}
+                  variant={isActive && props.solidStep ? 'primary' : 'secondary'}
                   disabled={openDisabled}
                   data-testid={storyLocked ? 'play-campaign-step-roleplay-locked' : undefined}
                   aria-label={

@@ -1,14 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo } from 'react';
+import { undoNotice } from '@/lib/app/undo-notice';
 import { STUDIO_BACKUP_LAST_EXPORT_KEY } from '@/lib/storage/studio-backup-meta';
 import { writeBrowserString } from '@/lib/storage/browser-storage';
 import { validateWorkflowJson, type CustomWorkflowToken } from '@/lib/comfyui/config';
 import {
-  DEFAULT_COMFYUI_SETTINGS,
   mergeLoraLibraryIntoCustomTokens,
   placeholderTokensFromSettings,
   resetComfyUiSettings,
+  serverDefaultsKeepingLibraries,
   saveComfyUiSettings,
 } from '@/lib/comfyui/settings';
 import {
@@ -332,19 +333,30 @@ export function useSettingsToolOrchestrationPart2(ctx: SettingsToolOrchestration
     if (
       !(await confirmAction({
         title: 'Reset the ComfyUI settings?',
-        body: 'The address, workflow, models and the rest of this page go back to the server defaults.',
+        body: "The address, workflow, models, queue settings and this page's switches go back to the server defaults. Your LoRA library, saved stacks, custom tokens and negative profiles stay.",
         confirmLabel: 'Reset',
         tone: 'danger',
       }))
     ) {
       return;
     }
+    // The libraries the user built stay (SERVER_DEFAULTS_RESET_KEEPS); the rest goes back.
+    const previous = structuredClone(settings);
+    const next = serverDefaultsKeepingLibraries(settings);
     resetComfyUiSettings();
-    updateSettings(DEFAULT_COMFYUI_SETTINGS);
+    updateSettings(next);
     setWorkflowError(null);
     setStatus('ComfyUI settings reset to server defaults.');
+    undoNotice({
+      text: 'ComfyUI settings reset to server defaults',
+      undo: () => {
+        updateSettings(previous);
+        setStatus('Restored previous ComfyUI settings.');
+        void refreshHealth();
+      },
+    });
     void refreshHealth();
-  }, [refreshHealth, updateSettings, setStatus, setWorkflowError]);
+  }, [refreshHealth, settings, updateSettings, setStatus, setWorkflowError]);
 
   const handleEnableNotifications = useCallback(async () => {
     const permission = await requestComfyNotificationPermission();

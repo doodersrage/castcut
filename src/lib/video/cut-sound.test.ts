@@ -136,7 +136,7 @@ describe('cut sound', () => {
     assert.match(cuesOnly.filter, /\[2:a\][^;]*afade=t=in:st=0:d=1\.5[^;]*\[cue0\]/);
     assert.match(cuesOnly.filter, /\[cue0\]\[cue1\]amix=inputs=2[^;]*\[cue\]/);
     assert.match(cuesOnly.filter, /\[cue\]anull\[bed\]/);
-    assert.match(cuesOnly.filter, /\[bed\]\[sp1\]sidechaincompress/);
+    assert.match(cuesOnly.filter, /\[bed\]\[sp1\]amerge=inputs=2,.*sidechaincompress/);
     // The door is a sound: on top, not in the bed, not faded in.
     assert.match(cuesOnly.filter, /\[4:a\][^;]*adelay=5000:all=1\[fx0\]/);
     assert.doesNotMatch(cuesOnly.filter, /\[4:a\][^;]*afade=t=in/);

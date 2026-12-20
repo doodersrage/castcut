@@ -142,6 +142,37 @@ export function removeCharacterLookPack(
   return getCharacter(characterId);
 }
 
+/**
+ * Undo for removing one look pack: puts it back at `index` (clamped) in the packs as they are
+ * now. "present" when a pack with its id is there already; "full" at MAX_LOOK_PACKS (nothing is
+ * written, so no other pack is pushed out); "gone" when the Cast member no longer exists.
+ */
+export function restoreCharacterLookPack(
+  characterId: string,
+  entry: CharacterLookPack,
+  index: number
+): { character?: CharacterRecord; outcome: 'restored' | 'present' | 'full' | 'gone' } {
+  const character = getCharacter(characterId);
+  if (!character) {
+    return { outcome: 'gone' };
+  }
+  const existing = lookPacksOf(character);
+  if (existing.some(item => item.id === entry.id)) {
+    return { character, outcome: 'present' };
+  }
+  if (existing.length >= MAX_LOOK_PACKS) {
+    return { character, outcome: 'full' };
+  }
+  const at = Math.max(0, Math.min(index, existing.length));
+  upsertCharacter({
+    ...character,
+    looks: looksOf(character),
+    lookPacks: [...existing.slice(0, at), entry, ...existing.slice(at)],
+    updatedAt: Date.now(),
+  });
+  return { character: getCharacter(characterId), outcome: 'restored' };
+}
+
 export function characterFromRoleplaySession(
   session: RoleplayLibrarySession
 ): CharacterRecord | null {
@@ -311,16 +342,10 @@ export function saveCharacterBio(
   }
   const name = bio.name.trim() || character.name;
   const look = bio.look.trim();
-  const looks = looksOf(character);
-  const current = looks.find(entry => entry.id === character.activeLookId) ?? looks[0]!;
-  // The bible is Story's. Its look became the Cast's physical description too, and story
-  // wording (clothes, mood, a raccoon's tricorn) went into Day and Look prompts. It still seeds
-  // the description of a Cast that has none (one made from a Story).
-  const seedsDescription =
-    Boolean(look) && !current.descriptor?.trim() && !character.descriptor?.trim();
-  const nextLooks = seedsDescription
-    ? looks.map(entry => (entry.id === current.id ? { ...entry, descriptor: look } : entry))
-    : looks;
+  // The bible is Story's. It used to seed the description of a Cast that had none, and that copy
+  // is what Short's writer and every still read: the bible's wording took over Short scenes, and
+  // stayed after the bible was cleared. A Cast's look is its Appearance; Story-made Casts get
+  // theirs from their session (characterFromRoleplaySession).
   upsertCharacter({
     ...character,
     name,
@@ -331,9 +356,7 @@ export function saveCharacterBio(
       personality: bio.personality.trim(),
       ...(bio.catchphrase?.trim() ? { catchphrase: bio.catchphrase.trim() } : {}),
     },
-    descriptor: seedsDescription ? look : character.descriptor,
-    looks: nextLooks,
-    activeLookId: current.id,
+    looks: looksOf(character),
   });
   return getCharacter(id);
 }
@@ -375,15 +398,46 @@ export function clearCharacterBio(characterId: string): CharacterRecord | undefi
   if (!character) {
     return undefined;
   }
+  // A description that is only the bible's look (copied in by saveCharacterBio before 4.42, or a
+  // Story-made Cast's) goes with it: left, Short kept writing and drawing the cleared bible. A
+  // description the Cast set itself (traits, or any other wording) stays.
+  const bibleLook = character.bio?.look?.trim();
+  const copied = (descriptor: string | undefined) =>
+    Boolean(bibleLook) && !character.traits && descriptor?.trim() === bibleLook;
   upsertCharacter({
     ...character,
     bio: undefined,
     // The picture showed that bible.
     biblePicture: undefined,
-    looks: looksOf(character),
+    ...(copied(character.descriptor) ? { descriptor: undefined } : {}),
+    looks: looksOf(character).map(look =>
+      copied(look.descriptor) ? { ...look, descriptor: undefined } : look
+    ),
     updatedAt: Date.now(),
   });
   return getCharacter(id);
+}
+
+/**
+ * What a bible rewrite is told about how the Cast looks: its own description, as fixed. Not one
+ * that is only a bible's look — this bible's, a Story-made Cast's (its description is its
+ * session's bible look), or one rolled at random before 2.3: told as fixed, the writer agreed
+ * with it and wrote much the same bible again. A description typed or imported with no traits
+ * stays fixed; a stale copy of an older bible can be cleared in Appearance.
+ */
+export function castBibleWriterAppearance(
+  character: Pick<CharacterRecord, 'id' | 'descriptor' | 'hints' | 'bio' | 'traits'>
+): string {
+  const descriptor = character.descriptor?.trim();
+  const bibleCopy =
+    !descriptor ||
+    descriptor === character.bio?.look?.trim() ||
+    (!character.traits &&
+      (isRolledAppearanceDescriptor(descriptor) || character.id.startsWith('char-rp-')));
+  if (!bibleCopy) {
+    return `Appearance (fixed — the look must agree with it, never contradict it): ${descriptor}`;
+  }
+  return character.hints?.trim() || '';
 }
 
 /**

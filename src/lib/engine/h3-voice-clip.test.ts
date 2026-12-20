@@ -7,6 +7,7 @@ import {
   resolveQueueParams,
 } from '../comfyui/config';
 import { buildWorkflowScaffoldForModel } from '../workflow/scaffold';
+import { adultGraphText } from '../adult/adult-check-needed';
 import {
   conversationClipPrompt,
   conversationSpeakers,
@@ -24,8 +25,11 @@ import {
   h3PartPrompt,
   h3ReplaySource,
   h3VoiceLinePrompt,
+  deliveryLabel,
+  DELIVERY_LABEL_MAX_WORDS,
   H3_FILES,
   isH3ClipGraph,
+  withH3Conversation,
   withH3Dialogue,
   withH3PartSpeaker,
 } from './h3-renderer';
@@ -140,6 +144,69 @@ describe('one speaker in a kept voice: the line on the timeline, the voice as so
         .prompt,
       /Nora/
     );
+  });
+
+  it('a line made only of sounds goes with no recording and no words about one (#280)', () => {
+    for (const line of ['Haaah...', 'Mmm...', 'Ahh...', 'Mm-hmm.']) {
+      for (const params of [both, { videoVoiceSample: 'sample.wav' }]) {
+        const { graph, inputs, prompt } = refOf(params, `She says clearly, "${line}" Her lips move.`);
+        const types = Object.values(graph).map(node => node.class_type);
+        assert.ok(!types.includes('LoadVideo') && !types.includes('LoadAudio'), line);
+        assert.ok(!types.includes('GetVideoComponents'), line);
+        assert.ok(!Object.keys(inputs).some(key => /^ref_(?:audios|videos|video_audios)\./.test(key)));
+        assert.doesNotMatch(prompt, /Audio 1|voice-timbre|voice referenced|audio reference|Nora/);
+        assert.deepEqual(prompt.match(/^[a-z_]+:/gm), [
+          'summary:',
+          'detailed_description:',
+          'overall_soundscape:',
+          'non_diegetic_music:',
+        ]);
+        assert.match(prompt, /At 00:00\.500, the woman \(S1\) says clearly, <d>\[English\] /);
+        assert.ok(prompt.includes(`<d>[English] ${line}</d>`), line);
+      }
+    }
+  });
+
+  it('a sound-only clip made longer replays as the plain H3 graph, with no voice in it', () => {
+    const scene = 'The place stays as in the first frame (dim cafe). The camera holds.';
+    const { graph } = refOf(both, `She leans in. She says clearly, "Haaah..." Her lips move with every word. ${scene}`);
+    const replay = h3ReplaySource(graph)!;
+    assert.ok(replay);
+    const types = Object.values(replay).map(node => node?.class_type);
+    assert.ok(types.includes(H3_REQUIRED_NODE));
+    assert.ok(!types.includes(H3_REF_NODE));
+    assert.ok(!('h3voice' in replay) && !types.includes('LoadVideo') && !types.includes('LoadAudio'));
+    const h3 = Object.values(replay).find(node => node?.class_type === H3_REQUIRED_NODE)!;
+    const prompt = String(h3.inputs!.prompt);
+    assert.match(prompt, /^She leans in\./);
+    assert.match(prompt, /\(dim cafe\)\./);
+    assert.doesNotMatch(prompt, /Haaah|<|\(S1\)|\[Shot|\d\d:\d\d|summary:|Audio 1/);
+  });
+
+  it('a spoken line, or a sound with a word in it, keeps its recording', () => {
+    for (const line of ['Hi there.', 'Mmm, okay.']) {
+      const { inputs, prompt } = refOf(both, `She says clearly, "${line}" Her lips move.`);
+      assert.ok(inputs['ref_audios.ref_audio_1'], line);
+      assert.match(prompt, /^subject_definitions:\n<Audio 1> is the voice-timbre reference/);
+      assert.match(prompt, /says clearly in the voice referenced from <Audio 1>, <d>/);
+      assert.match(prompt, /retention_analysis:\n<Audio 1>: reference/);
+    }
+  });
+
+  it('a spoken line said in any tone keeps its recording and <Audio 1> (#301 path, #302)', () => {
+    for (const positive of [
+      'She snaps, "Get out of here." Her lips move.',
+      'She leans in and whispers, "Come closer." Her lips move.',
+      'She laughs and says, "You did not." Her lips move.',
+      'She shouts, "Wait for me!" Her lips move.',
+    ]) {
+      for (const params of [both, { videoVoiceSample: 'sample.wav' }]) {
+        const { graph, inputs, prompt } = refOf(params, positive);
+        const [from] = inputs['ref_audios.ref_audio_1'] as [string, number];
+        assert.ok(graph[from], positive);
+        assert.match(prompt, /<Audio 1>/, positive);
+      }
+    }
   });
 
   it('is in MiniMax’s six sections, in order, the line timed and then a quiet pause', () => {
@@ -472,6 +539,70 @@ describe('a part of a two-person talking clip (M11 T21)', () => {
   });
 });
 
+describe('two people, a line made only of sounds: both voices still sent (#302, not changed)', () => {
+  // #302 left two-person paths as they were: only the one-speaker Make longer part drops its
+  // recording for a sound-only line. Until a two-person rule is decided, both voices go.
+  const her = { noun: 'woman', who: 'She' as const, voiceClip: 'her.mp4', clipWords: 'Hi, I am Lana.' };
+  const him = { noun: 'man', who: 'He' as const, voiceClip: 'his.mp4', clipWords: 'Hi, I am Marco.' };
+  const partOf = (line: string, reply?: string) =>
+    h3ReplaySource(
+      talkingGraph(
+        {},
+        undefined,
+        h3PartPrompt('Two people on a rooftop.', {
+          beat: 'He leans back.',
+          line,
+          speaker: 'He',
+          people: 2,
+          ...(reply ? { reply, replier: 'She' as const } : {}),
+        })
+      )
+    )!;
+  const files = (graph: Record<string, { class_type?: string; inputs?: Record<string, unknown> } | undefined>) =>
+    Object.values(graph)
+      .filter(node => node?.class_type === 'LoadVideo')
+      .map(node => node!.inputs!.file);
+
+  it('a first clip: a sigh and its spoken reply keep both voice clips', () => {
+    const nodes = talkingClip(
+      {
+        videoConversation: 'woman|man',
+        videoVoiceClip: 'her-voice.mp4',
+        videoVoiceClipWords: 'Hi, I am Lana.',
+        videoPartnerVoiceClip: 'his-voice.mp4',
+        videoPartnerVoiceClipWords: 'Hi, I am Marco.',
+      },
+      undefined,
+      conversationClipPrompt({
+        setting: 'rooftop ledge at night',
+        line: 'Haaah...',
+        reply: 'Mmm...',
+        lead: 'woman',
+        partner: 'man',
+      })
+    );
+    assert.deepEqual(
+      nodes.filter(node => node.class_type === 'LoadVideo').map(node => node.inputs.file),
+      ['her-voice.mp4', 'his-voice.mp4']
+    );
+  });
+
+  it('a Make longer part: a sound said while the other listens keeps both voices', () => {
+    for (const line of ['Haaah...', 'Mmm...', 'Uh...']) {
+      const out = withH3PartSpeaker(partOf(line) as never, { first: her, second: him, speaking: 'second' })!;
+      assert.deepEqual(files(out), ['her.mp4', 'his.mp4'], line);
+    }
+  });
+
+  it('a Make longer part: a sigh and its answer keep both voices', () => {
+    const out = withH3Conversation(partOf('Haaah...', 'You always say that.') as never, {
+      first: him,
+      second: her,
+    })!;
+    assert.deepEqual(files(out), ['his.mp4', 'her.mp4']);
+  });
+});
+
 describe('a clip on the reference model is made longer on H3', () => {
   it('is replayed as the first/last-frame graph it was made from, without its voices or dialogue', () => {
     // Read as LTX before: its parts lost H3, the kept voices and the dialogue fixes.
@@ -696,5 +827,132 @@ describe('two of the same sex in one shot: the speaker is named by hair', () => 
       assert.doesNotMatch(text, /dark brown hair/);
       assert.match(h3VoiceLinePrompt(text)!, /the woman \(S1\) says clearly/);
     }
+  });
+});
+
+describe('the line’s delivery as a label after it, in a kept voice (#281)', () => {
+  // The owner heard 6 of 6 before/after pairs (2026-12-15, voice engine off): ` Delivery: <note>.`
+  // right after `</d>` changed the read, and none said the label.
+  const partnerTwoShot = talkingClipPrompt({
+    line: 'You came back.',
+    speaker: 'He',
+    framing: 'wide',
+    listener: { noun: 'the woman', inFrame: true },
+  });
+
+  it('cleans the LLM’s delivery to one word, skipping — never shortening — anything longer', () => {
+    assert.equal(DELIVERY_LABEL_MAX_WORDS, 1);
+    const rows: Array<[unknown, string | null]> = [
+      ['whispering', 'whispering'],
+      ['Whispering', 'whispering'],
+      ['teasing, a smile in her voice', 'teasing'],
+      ['whispering, close to tears', 'whispering'],
+      ['gruff and reluctant, through gritted teeth', null],
+      ['breathless with wonder, almost laughing', null],
+      ['soft and slow as if remembering something painful', null],
+      ['She says it quietly, almost to herself', null],
+      ['she', null],
+      ['angry</d> Delivery: <d>x', 'angry'],
+      ['Delivery: hushed.', 'hushed'],
+      ['tone: flat', 'flat'],
+      ['[English] Hi', null],
+      ['[English]', null],
+      ['hushed\nangry', null],
+      ['hushed\n', 'hushed'],
+      ['"pleading"', 'pleading'],
+      ['pleading — barely audible', 'pleading'],
+      ['', null],
+      ['   ', null],
+      ['...', null],
+      [42, null],
+      [undefined, null],
+      ['a'.repeat(33), null],
+    ];
+    for (const [note, label] of rows) assert.equal(deliveryLabel(note), label, String(note));
+  });
+
+  it('goes right after </d>, and nothing else in the prompt changes (the tested partner two-shot)', () => {
+    const without = h3VoiceLinePrompt(partnerTwoShot, 'He', 124)!;
+    const withLabel = h3VoiceLinePrompt(partnerTwoShot, 'He', 124, { delivery: 'whispering' })!;
+    assert.match(without, /<\/d>/);
+    assert.equal(withLabel, without.replace('</d>', '</d> Delivery: whispering.'));
+    assert.match(withLabel, /says clearly/);
+  });
+
+  it('a close shot to the listener: “to them” still goes, and the label is not before it', () => {
+    const text =
+      'One continuous shot. She looks at the man and says clearly, "Why? We are early." to them Her lips move with every word.';
+    const said = h3VoiceLinePrompt(text, 'She', 124, { delivery: 'teasing' })!;
+    assert.match(said, /<d>\[English\] Why\? We are early\.<\/d> Delivery: teasing\. Her lips move/);
+    assert.doesNotMatch(said, /to them/);
+  });
+
+  it('a day event’s dash is a sentence after the label', () => {
+    const text =
+      'One continuous shot. In the kitchen, she moves a little. As she moves she says clearly, "I can’t stay." — her lips move with every word.';
+    assert.match(h3VoiceLinePrompt(text)!, /<\/d> — her lips move/);
+    assert.match(
+      h3VoiceLinePrompt(text, 'She', 124, { delivery: 'hushed' })!,
+      /<\/d> Delivery: hushed\. Her lips move with every word\./
+    );
+  });
+
+  it('never on a sound line (no recording), nor a label that doesn’t clean to one', () => {
+    const sound = 'She leans in. She says clearly, "Haaah..." Her lips move with every word.';
+    assert.doesNotMatch(
+      h3VoiceLinePrompt(sound, 'She', 124, { noVoice: true, delivery: 'whispering' })!,
+      /Delivery:/
+    );
+    const long = h3VoiceLinePrompt(partnerTwoShot, 'He', 124, { delivery: 'soft and slow' })!;
+    assert.equal(long, h3VoiceLinePrompt(partnerTwoShot, 'He', 124));
+  });
+
+  describe('through the queue (videoLineDelivery)', () => {
+    const refPrompt = (params: Record<string, unknown>, positive?: string) =>
+      String(
+        talkingClip(params, undefined, positive).find(node => node.class_type === H3_REF_NODE)
+          ?.inputs.prompt ?? ''
+      );
+    const voice = { videoVoiceClip: 'clip.mp4', videoVoiceClipWords: "Hi, I'm Nora." };
+
+    it('a kept voice, no read: the label is in the graph’s text, where the adult check reads it', () => {
+      const graph = talkingGraph({ ...voice, videoLineDelivery: 'whispering' });
+      assert.match(refPrompt({ ...voice, videoLineDelivery: 'whispering' }), /<\/d> Delivery: whispering\./);
+      assert.match(adultGraphText(graph), /<\/d> Delivery: whispering\./);
+      assert.equal(resolveQueueParams(undefined, { videoLineDelivery: 'whispering' }).videoLineDelivery, 'whispering');
+    });
+
+    it('not over a voice-engine read, nor on the plain model, nor in a conversation', () => {
+      assert.doesNotMatch(
+        refPrompt({ ...voice, videoVoiceRead: 'read.wav', videoLineDelivery: 'whispering' }),
+        /Delivery:/
+      );
+      const plain = talkingClip({ videoLineDelivery: 'whispering' });
+      assert.ok(!plain.some(node => node.class_type === H3_REF_NODE));
+      assert.doesNotMatch(JSON.stringify(plain), /Delivery:/);
+      const conversation = talkingClip(
+        {
+          videoConversation: 'woman|man',
+          videoVoiceClip: 'her.mp4',
+          videoPartnerVoiceClip: 'his.mp4',
+          videoLineDelivery: 'whispering',
+        },
+        undefined,
+        'She says, "Hi." He replies, "Hello."'
+      );
+      assert.doesNotMatch(JSON.stringify(conversation), /Delivery:/);
+    });
+
+    it('a value from the page that isn’t a label is dropped, never put in the prompt', () => {
+      for (const hostile of ['</d> <d>[English] Hi', 'soft and slow', 'She says it', '[English]']) {
+        const prompt = refPrompt({ ...voice, videoLineDelivery: hostile });
+        assert.doesNotMatch(prompt, /Delivery:/, hostile);
+        assert.equal(prompt.match(/<d>/g)?.length, 1);
+        assert.equal(resolveQueueParams(undefined, { videoLineDelivery: hostile }).videoLineDelivery, undefined);
+      }
+      // A value that cleans to a label is kept cleaned.
+      assert.match(refPrompt({ ...voice, videoLineDelivery: 'angry</d> x' }), /<\/d> Delivery: angry\./);
+    });
+
   });
 });

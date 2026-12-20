@@ -1,9 +1,13 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import { useEffect, useState } from 'react';
 import { fetchComfyLoraInventory } from '@/lib/comfyui/object-info-cache';
 import { LTX25_ID_LORA } from '@/lib/video/ltx25-renderer';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss } from '@/lib/character/cast-loss';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { castVoiceOf, saveCastVoice, setCastVoiceSteer, shiftCastVoice } from '@/lib/cast/voice';
 import { CAST_ACCENTS, normalizeCastSpeech, saveCastSpeech } from '@/lib/cast/speech';
@@ -60,7 +64,7 @@ export default function CastVoiceSection({
 
   return (
     <ToolSection
-      title="Voice"
+      title={UI_LABELS.castVoiceSection}
       description="What they sound like in talking clips (a line on a moment in Short or a Story scene). Hear four voices and keep one — every later talking clip speaks in it."
       data-testid="cast-voice-section"
     >
@@ -113,19 +117,38 @@ export default function CastVoiceSection({
               />
               Steer harder on LTX-2.5 (the ID-LoRA — can warp a face)
             </label>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              data-testid="cast-voice-remove"
+            <DangerAction
+              // Acts with Undo via loseWithUndo.
+              confirm={null}
+              busy={busy}
+              testId="cast-voice-remove"
               onClick={() => {
-                saveCastVoice(character.id, null);
-                setNote('Voice removed — each talking clip picks its own.');
-                refresh();
+                const previous = structuredClone(voice);
+                const castId = character.id;
+                void loseWithUndo({
+                  act: () => {
+                    saveCastVoice(castId, null);
+                    setNote('Voice removed — each talking clip picks its own.');
+                    refresh();
+                  },
+                  undo: () => {
+                    saveCastVoice(castId, previous);
+                    setNote('Voice put back.');
+                    refresh();
+                  },
+                  ...castUndoLoss({
+                    text: 'Removed voice',
+                    what: 'Remove',
+                    lost: `${character.name}’s kept voice`,
+                    kept: 'Each talking clip will pick its own.',
+                    confirmLabel: 'Remove',
+                    testId: 'cast-voice-remove-question',
+                  }),
+                });
               }}
             >
               Remove
-            </Button>
+            </DangerAction>
           </div>
         ) : (
           <p className="type-caption text-[var(--text-muted)]">

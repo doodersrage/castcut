@@ -57,6 +57,7 @@ import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import { shortShotRows } from '@/lib/day/short-shot-list';
 import { shortHasMoments, shortSetupSummary } from '@/lib/day/short-setup';
 import { shortTimeOf } from '@/lib/day/planner';
+import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
 import { useShortSetupDisclosure } from '@/components/day-planner/ShortSetupLine';
 import { shortMainAction, shortRenderBusy, shortRunPart } from '@/lib/day/short-main-action';
 
@@ -195,6 +196,9 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     setPeople,
     intimateEnabled,
     intimateMix,
+    shortFollow,
+    answerShortFollow,
+    dismissShortFollow,
     suggestDayScenes,
     writeDayFromIdea,
     leaveDayEvent,
@@ -700,6 +704,14 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
   const setup = useShortSetupDisclosure(
     shortHasMoments({ slots, stills, scriptMoments: shortMoments.moments.length })
   );
+  // A note's Checks link (NoteText, ?advanced=checks): the setup and the drawer open at Checks.
+  const showSetup = setup.show;
+  useAdvancedChecksLink(
+    useCallback(() => {
+      showSetup();
+      setAdvancedOpen(true);
+    }, [showSetup])
+  );
   const setupParts = shortSetupSummary({
     withIdea: true,
     moments: slots.length,
@@ -818,6 +830,9 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     identityBoost,
     intimateEnabled,
     intimateMix,
+    shortFollow,
+    answerShortFollow,
+    dismissShortFollow,
     isolateBusy,
     isolatePending,
     isolateStatus,

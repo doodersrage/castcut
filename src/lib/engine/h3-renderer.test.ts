@@ -22,6 +22,7 @@ import {
   withH3References,
   withH3VoiceAnchor,
   H3_GUIDE_NODE,
+  h3PartVoiceAnchor,
   h3Dialogue,
   withH3Dialogue,
   H3_DRAFT_LONG_SIDE,
@@ -396,6 +397,81 @@ describe('a talking part keeps her voice (M11 T16)', () => {
     assert.equal(nodes.find(node => node.class_type === 'UNETLoader')!.inputs!.unet_name, H3_REF_FILES.transformer);
     // Not an H3 first/last-frame graph: nothing to anchor.
     assert.equal(withH3VoiceAnchor(wanClipGraph(), { voiceClip: 'v.mp4' }), null);
+  });
+
+  /** A Make longer talking part saying `line`, anchored as extend-server anchors one. */
+  const anchoredPart = (line: string, voice: { voiceClip?: string; voiceAudio?: string }) => {
+    const { workflow } = convertVideoWorkflowToH3(wanClipGraph(), { speech: true });
+    const part = patchH3ReplayGraph(workflow, {
+      lastFrame: 'start.png',
+      prompt: h3PartPrompt('She sits at the bar.', { beat: 'She looks away.', line, place: 'dim bar' }),
+      seed: 1,
+      prefix: 'x',
+    })!;
+    // As extend-server builds a one-speaker part's anchor.
+    const graph = withH3VoiceAnchor(
+      part.graph,
+      h3PartVoiceAnchor(line, { ...voice, clipWords: 'Hi, I am the voice sample.' }, {
+        pictures: [{ image: 'face.png', shows: 'her face' }],
+        look: 'Short red hair.',
+        who: 'She',
+      })
+    )!;
+    const ref = Object.values(graph).find(node => node.class_type === H3_REF_NODE)!.inputs!;
+    return { graph, ref, prompt: String(ref.prompt) };
+  };
+
+  it('a part whose line is only sounds goes with no voice clip or sample (#302)', () => {
+    for (const line of ['Haaah...', 'Mmm...', 'Uh...', '(laughs)', 'Mm-hmm.']) {
+      for (const voice of [{ voiceClip: 'voice.mp4' }, { voiceAudio: 'sample.wav' }]) {
+        const { graph, ref, prompt } = anchoredPart(line, voice);
+        const types = Object.values(graph).map(node => node.class_type);
+        assert.ok(!types.includes('LoadVideo') && !types.includes('LoadAudio'), line);
+        assert.ok(!('h3voice' in graph), line);
+        assert.ok(!Object.keys(ref).some(key => /^ref_(?:audios|videos|video_audios)\./.test(key)), line);
+        assert.doesNotMatch(prompt, /Audio 1|Video 1|voice sample|in exactly that voice/, line);
+        // Still the reference model, her picture and look sent, the sound on the timeline.
+        assert.equal(ref['ref_images.ref_image_1'] !== undefined, true, line);
+        assert.match(prompt, /^<Picture 1>: face reference\. Short red hair\./, line);
+        assert.match(prompt, /\(S1\), on-screen, says <d>\[English\] /, line);
+        assert.ok(types.includes(H3_GUIDE_NODE), line);
+      }
+    }
+  });
+
+  it('a spoken part, or a sound with a word in it, keeps its voice as before', () => {
+    for (const line of ['Hi there.', 'Mmm, okay.']) {
+      const clip = anchoredPart(line, { voiceClip: 'voice.mp4' });
+      assert.deepEqual(clip.ref['ref_videos.ref_video_1'], ['h3voiceparts', 0], line);
+      assert.match(clip.prompt, /<Video 1> with its sound <Audio 1> is \(S1\), speaking/, line);
+      const sample = anchoredPart(line, { voiceAudio: 'sample.wav' });
+      assert.deepEqual(sample.ref['ref_audios.ref_audio_1'], ['h3voice', 0], line);
+      assert.equal(sample.graph.h3voice!.inputs!.audio, 'sample.wav', line);
+    }
+  });
+
+  it('builds the part’s anchor from its own line: sounds only, no voice (#302)', () => {
+    const rest = { pictures: [{ image: 'face.png', shows: 'her face' }], look: 'Short red hair.', who: 'He' as const };
+    const voice = { voiceClip: 'voice.mp4', clipWords: 'Hi.' };
+    assert.deepEqual(h3PartVoiceAnchor('Haaah...', voice, rest), { noVoice: true, ...rest });
+    assert.deepEqual(h3PartVoiceAnchor(' (laughs) ', { voiceAudio: 'sample.wav' }, rest), { noVoice: true, ...rest });
+    assert.deepEqual(h3PartVoiceAnchor('Hi there.', voice, rest), { ...voice, ...rest });
+    assert.deepEqual(h3PartVoiceAnchor(undefined, voice, rest), { ...voice, ...rest });
+  });
+
+  it('the shared anchor itself is unchanged: a sound-only prompt still gets the voice it is given', () => {
+    const { workflow } = convertVideoWorkflowToH3(wanClipGraph(), { speech: true });
+    const part = patchH3ReplayGraph(workflow, {
+      lastFrame: 'start.png',
+      prompt: 'She says, "Haaah..."',
+      seed: 1,
+      prefix: 'x',
+    })!;
+    // A reading of the line (config.ts) and a voice clip both still go: only the part's caller decides.
+    assert.equal(withH3VoiceAnchor(part.graph, { voiceAudio: 'read.wav', readLine: true })!.h3voice!.inputs!.audio, 'read.wav');
+    assert.equal(withH3VoiceAnchor(part.graph, { voiceClip: 'voice.mp4' })!.h3voice!.inputs!.file, 'voice.mp4');
+    // And with no voice at all, nothing to anchor, as before.
+    assert.equal(withH3VoiceAnchor(part.graph, {}), null);
   });
 });
 

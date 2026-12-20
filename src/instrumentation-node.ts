@@ -52,6 +52,18 @@ export async function registerNode(
   }, 60_000);
   inputStoreTimer.unref?.();
 
+  // Pictures MCP clients asked for whose picture check a restart cut short: started again, and
+  // any whose answer came already settled (a withheld one holds its Gallery entry). Once, soon.
+  const pictureIntentTimer = setTimeout(() => {
+    void (async () => {
+      const { isServerStorageEnabled } = await import('@/lib/storage/server-storage');
+      if (!isServerStorageEnabled()) return;
+      const { resumePictureCheckIntents } = await import('@/lib/adult/untraced-egress-server');
+      await resumePictureCheckIntents(true);
+    })().catch(error => console.warn('[file-owner] picture check intents not resumed', error));
+  }, 30_000);
+  pictureIntentTimer.unref?.();
+
   // Adult marks tied to each picture's content (adult-seal.ts): marks from before have no hash —
   // once per data folder, in the background, resumable; a notice and a log line say the counts.
   const adultHashTimer = setTimeout(() => {

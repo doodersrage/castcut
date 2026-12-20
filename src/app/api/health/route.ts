@@ -8,12 +8,13 @@ import {
   checkDiffusersHealth,
   checkLlmHealth,
   getExpandedComfyUiHealth,
+  loadPersistedComfyPoolUrls,
 } from '@/lib/server/service-health';
 import { getLlmConfig, isLlmEnabled, allowTemplateFallback } from '@/lib/llm/client';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { getComfyUiWorkflowSummary } from '@/lib/comfyui/status';
 import { summarizeApiUsage } from '@/lib/server/api-usage-log';
-import { isServerStorageEnabled, readServerStorage } from '@/lib/storage/server-storage';
+import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { isEmailConfigured } from '@/lib/email/config';
 import { stripEmptyComfyUiRuntime, type ComfyUiRuntimeConfig } from '@/lib/comfyui/config';
 import { diffusersEngineAvailability } from '@/lib/engine/diffusers-engine-install';
@@ -23,14 +24,6 @@ import { getServerEnvSummary } from '@/lib/server/server-env-summary';
 import { comfyUiExposureCached, COMFYUI_EXPOSED_WARNING } from '@/lib/comfyui/exposure';
 
 export const runtime = 'nodejs';
-
-function loadPersistedComfyPoolUrls(): string[] {
-  if (!isServerStorageEnabled()) {
-    return [];
-  }
-  const cache = readServerStorage<{ shared?: { comfyPoolUrls?: string[] } }>('settings-cache');
-  return Array.isArray(cache?.shared?.comfyPoolUrls) ? cache.shared.comfyPoolUrls : [];
-}
 
 function parseRuntimeFromSearch(searchParams: URLSearchParams): ComfyUiRuntimeConfig | undefined {
   return stripEmptyComfyUiRuntime({

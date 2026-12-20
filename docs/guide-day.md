@@ -13,14 +13,14 @@ Top to bottom, the way a short is made:
 | --- | --- |
 | **Idea** | Start from words: one idea box with **Write it** (the short as moments here: a title, a beat and a place each, all close together in time — one stretch of the story, not a tour of the day) and **Write it as a script →** (scenes with lines, any length, on [Script](guide-script.md)); a short or one event; **Import a script… (on Script)** |
 | **Plan bar** | Stills (2, 3, 4, 6, 8 — or − and + for any count from 2 to 12) · **Time** (every moment at one time of day — a short is one stretch of time, so its stills cut together; *Mixed* when they differ) · Mood · People · Weather · Quality · Advanced (the clip engine is in there too) |
-| **Slot cards** | One per moment, all the same size — tap a card to open its **slot sheet**; hover for **Retry**, **Animate** and **Edit** |
-| **As a script** | Once the short has its script: in step or not, how its run is going, **Its script →** · **Cut this short →** · **Its next short →** |
+| **Moment cards** | One per moment, all the same size — tap a card to open its **moment sheet**; hover for **Retry**, **Animate** and **Edit** |
+| **Short row** | Under the cards: the title (**Script:** its name **· the board and its shots stay in step**, or **Script: none yet**), **Render the short** with what it makes (Stills, Animate the lines, Animate every shot), how its run is going, and **Short options ▾**: **Its script →** · **Cut this short →** · **Add to a cut →** · **Write its next short →** (or **These moments as a script →** before it has one) · **One room a scene** |
 | **Action bar** | Kept at the bottom of the screen: how far the short is (**Ready to cut · 3 of 4 stills**, **Details** for what's checked and left out) · Suggest moments · Quick stills for the rest · **Render the short** (stills, or animate the lines or every moment) · **These moments as a script →** (before it has its script) · Animate all · **Open Cut →** — quick stills with Queue, or the short with its checks, best takes and cut with Render the short |
 | **Reel** | The finished stills and clips, from the first frame |
 
-Keys on the board (not while typing): **← →** the slot before / after, **Enter** opens it,
-**Q** queues (or requeues) it, **A** animates its still. In the slot sheet **← →** step between
-slots and **Esc** closes it.
+Keys on the board (not while typing): **← →** the moment before / after, **Enter** opens it,
+**Q** queues (or requeues) it, **A** animates its still. In the moment sheet **← →** step between
+moments and **Esc** closes it.
 
 ## Moods
 
@@ -41,9 +41,9 @@ silly / raunchy.
 
 ## Plan it
 
-1. **Suggest moments** writes a place and a moment for every slot (no LLM needed); or type an
+1. **Suggest moments** writes a place and a beat for every moment (no LLM needed); or type an
    idea and **Write it**.
-2. Edit any card in its **slot sheet** — Setting, Beat, pose, clothes.
+2. Edit any card in its **moment sheet** — Setting, Beat, pose, clothes.
 3. **Quick stills** renders the stills. A card shows *#3 in queue*, then *Rendering · 45%*.
 
 !!! tip "A short with a story"
@@ -94,7 +94,7 @@ silly / raunchy.
     last take**), and the board's edits (Suggest moments, One event, a beat, a template) go into the
     script's shots a moment later, each keeping its takes and kept take; a new moment gets a
     Shot. A moment changed away from Short — **Send to a Short moment** on Shot, a pose from
-    Pose, an outfit from Fitting — goes into the script too, a moment later, with Short closed. The link reads **Its script →**. In Cut, a short with its script is in once — through Short; the shots source
+    Pose, an outfit from Fitting — goes into the script too, a moment later, with Short closed. **Its script →**, first in **Short options ▾**, opens it. In Cut, a short with its script is in once — through Short; the shots source
     leaves that script's shots out while Short is on. A Cast keeps 24 scripts on its list besides the
     ones its shots use: a short's script never counts and is never archived, so Short can always
     make another. Keeping a 25th plain script on Script asks first, naming the one it would archive
@@ -119,7 +119,7 @@ silly / raunchy.
     run, state and **Start** / **Pause** / **Cancel** as its panel on Script; **The whole run on
     Script →** goes there), and when it's done Cut cuts the short. Without server storage (no
     `PROMPT_DATA_DIR`) the run can't start, and Short says why. Each kept take becomes its moment's still, and **Cut this short →**
-    opens Cut on its shots only, in its order. **Its next short →** writes the one after it — how
+    opens Cut on its shots only, in its order. **Write its next short →** (in **Short options ▾**) writes the one after it — how
     it ended, as many scenes, the same mood — on Script's writer. It won't
     start over a run already listed, going or paused: finish or cancel that one first (on Script).
 
@@ -146,10 +146,10 @@ silly / raunchy.
 
 !!! tip "One event instead of a whole day"
     Switch the idea row to **One event** and write one line — *a dinner date at a candlelit
-    trattoria*. Every slot becomes the next moment of that event, and the clips run straight
+    trattoria*. Every moment becomes the next moment of that event, and the clips run straight
     into each other.
 
-## The slot sheet
+## The moment sheet
 
 | Field | What it does |
 | --- | --- |
@@ -157,15 +157,15 @@ silly / raunchy.
 | **Time of day** | Morning · Afternoon · Evening · Night — this moment's own; its light, its setting's suggestions and its script scene follow it |
 | **Setting · Beat** | Where she is and what she does |
 | **Pose** | The pose the beat matched — **Change pose**, **Try another**, **From a photo…**, **Edit joints** (the pose editor, below) |
-| **Camera** | **Height** (low, eye level, high, overhead), **Direction** (front, three-quarter, side, back — from where she faces), **Shot** (full body, knees up, waist up, head & shoulders) and **Lens** (wide, normal, long). Each is *auto* until you pick it: auto keeps the camera Short picks for the slot. A pose posed in the 3D editor brings its own camera, and the row says **From the pose** |
-| **Clothing** | This slot's outfit and shoes |
+| **Camera** | **Height** (low, eye level, high, overhead), **Direction** (front, three-quarter, side, back — from where she faces), **Shot** (full body, knees up, waist up, head & shoulders) and **Lens** (wide, normal, long). Each is *auto* until you pick it: auto keeps the camera Short picks for the moment. A pose posed in the 3D editor brings its own camera, and the row says **From the pose** |
+| **Clothing** | This moment's outfit and shoes |
 | **Line** | What she says in the clip — *Suggest a line* writes one |
 | **Narration** | Voice-over heard over the shot in the film — *Suggest a narration* writes one |
 | **Also in this still** | A third Cast member with her and the partner (People: Mixed or Duo, clothed moods, Edit 2511 or Qwen-Image 2.1). **And a fourth** adds one more on Qwen-Image 2.1; the Cast's room photo still comes along, as a fifth picture |
 
 ### Light
 
-**Light** (under the pose, in a slot's sheet — Shot has the same) picks how the shot is lit: soft
+**Light** (under the pose, in a moment's sheet — Shot has the same) picks how the shot is lit: soft
 window light, golden hour, overcast, hard noon sun, blue hour, night by the place's own lights,
 neon, candlelight, backlit, or low-key. It replaces Short's own light for the time of day in the
 still's prompt; "by the time of day" leaves it to Short. The storyboard and call sheet show it.
@@ -179,8 +179,8 @@ is made.
 ## Templates
 
 **Templates** (at the top) keeps a day's plan to start another from: **Save this day as a template**
-keeps every slot's place, beat, line, reply, narration, camera, light and story state, and the
-mood — never the outfits, the Cast or the stills. **Use** puts a template's plan on the slots (Undo
+keeps every moment's place, beat, line, reply, narration, camera, light and story state, and the
+mood — never the outfits, the Cast or the stills. **Use** puts a template's plan on the moments (Undo
 takes it back); the stills already made stay until you make them again. Templates are kept on the
 server with the rest of your studio, so they are on every computer and the phone: one saved or
 deleted on one shows on the others. Templates saved in a browser before this were kept there only;
@@ -221,11 +221,11 @@ exactly.
 
 **The camera reaches the still.** The still's prompt gets one line from it — *"Camera: a low
 angle looking up at her, three-quarter view, waist-up shot, legs out of frame, wide-angle
-lens."* — in place of the camera Short would pick for that slot, and the framing words that
+lens."* — in place of the camera Short would pick for that moment, and the framing words that
 would argue with it ("full body in frame", Qwen-Image 2.1's candid three-quarter camera, an
 edit's "keep the camera framing") are left out. Which camera wins: a custom pose's own camera
-(posed in the 3D editor), then the slot's **Camera** row, then Short's own. A pose with no camera
-of its own opens in the editor through the slot's Camera row. Story scenes take the same row and
+(posed in the 3D editor), then the moment's **Camera** row, then Short's own. A pose with no camera
+of its own opens in the editor through the moment's Camera row. Story scenes take the same row and
 line; on Outfit a custom pose's camera is said in words. A pose
 made elsewhere (a Short pose, a real pose, My poses, *From a photo*) opens as the body read from
 its points; check a foreshortened limb and flip it if it reads the wrong way.
@@ -233,7 +233,7 @@ its points; check a foreshortened limb and flip it if it reads the wrong way.
 **Waist up** and **Head & shoulders** on the Qwen-Image 2.1 engines are cut from the still:
 2.1 draws a close pick thigh-up at best, whatever the prompt says, so once a Short take lands it is
 cropped around her face to the shot and enlarged back to the still's size (a second or two, no
-re-render), and that is what the slot shows — Face finish, the pose check and the other checks
+re-render), and that is what the moment shows — Face finish, the pose check and the other checks
 look at the cut. A take with no face to find (her back to the camera), a lying pose, a
 two-person still or one already that close is kept as rendered; the Advanced drawer's status
 line says why. Story scenes (their Camera row) and Outfit try-ons (a custom pose's camera)
@@ -256,12 +256,16 @@ The bodies are Blender Studio's *Human Base Meshes* (CC0).
 
 **Animate all** turns each still into a clip (LTX-2.5 by default).
 
-- A slot with a **line** becomes a **talking clip** — lip-synced, in the Cast's voice.
+- A moment with a **line** becomes a **talking clip** — lip-synced, in the Cast's voice.
 - **Add sound** gives a silent clip the sound of its place.
 - **Make it 30 s** carries a clip on in parts that continue from each other.
+  Its parts are made on the first clip's own engine (WAN or MiniMax-H3), read back from ComfyUI's
+  history. When ComfyUI no longer has that clip's graph (after a restart, say), the added parts are made
+  with LTX-2.5 and the clip says so: in the notice, a warning and the kept clip's Gallery notes.
+  When ComfyUI's history can't be read at all, nothing is made, and the job says why.
 - The **Animate** sheet's **Camera** picks a move for a clip without a line — **Still** (the
   default, a locked-off camera), **Push in**, **Pull out**, **Pan left**, **Pan right**,
-  **Orbit**, **Rise** or **Handheld**. Each tile plays the move on the slot's own still; the
+  **Orbit**, **Rise** or **Handheld**. Each tile plays the move on the moment's own still; the
   move's words take the locked camera's place in what gets sent.
 - On **MiniMax-H3** a longer **Length** is the first clip and then parts (~5 s each). The top field
   becomes **The scene** — what the whole clip is about, which every part starts from — and under
@@ -295,7 +299,7 @@ The bodies are Blender Studio's *Human Base Meshes* (CC0).
   its first and last frames (about 3½ min a part instead of 3).
   With MiniMax-H3's reference model in ComfyUI (`minimax_h3_ref2va_pruned_int8_convrot` in
   `models/diffusion_models` and the `minimax_h3_ref2v_turbo_8step` LoRA), each part also sees the
-  Cast's face lock and look plate, so her face holds; her clothes stay as the clip has them.
+  Cast's face lock and plate, so her face holds; her clothes stay as the clip has them.
   When the still was dressed from a dressed plate, that plate is shown instead, so her clothes
   also keep their colour and shoes. Shot's Make it longer sends the Cast's face lock and plate too.
 
@@ -303,12 +307,12 @@ Each card's **⋯** menu is grouped in the order you work on a shot:
 
 | Group | Has |
 | --- | --- |
-| **Redo** | Requeue · new seed, Looks wrong · redo, Retry, Queue this slot only, Reroll plan |
+| **Redo** | Requeue · new seed, Looks wrong · redo, Retry, Queue this moment only, Reroll plan |
 | **Touch up the still** | Fix an area, Sketch, Relight, Upscale to 4K |
 | **Make it move** | Animate, Copy moves, Direct a move, Dance to music, Lip-sync |
 | **The clip** | Sharpen & smooth, Make more realistic, Make it 30 s, Continue with a directed move, Add sound, Use this voice |
 
-Edit slot and Open full size sit at the top, Open in ComfyUI at the bottom. A group with
+Edit moment and Open full size sit at the top, Open in ComfyUI at the bottom. A group with
 nothing to offer yet is left out. See [Finishing tools](finishing-tools.md).
 
 ## Which engine for stills
@@ -323,9 +327,9 @@ nothing to offer yet is left out. See [Finishing tools](finishing-tools.md).
 
 **Sheets** (beside the Cast chip at the top) opens the day as a page to print or save as PDF:
 
-- **Storyboard** — every slot's still, numbered, with its beat, line, narration, camera and story
+- **Storyboard** — every moment's still, numbered, with its beat, line, narration, camera and story
   state.
-- **Call sheet** — one row a slot: when, where, who (with anyone added), what happens, the line,
+- **Call sheet** — one row a moment: when, where, who (with anyone added), what happens, the line,
   what she wears, the camera, and whether it is shot.
 
 Each opens in a new tab with a **Print / save as PDF** button; nothing is uploaded.

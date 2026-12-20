@@ -6,7 +6,7 @@ import {
   type StorageNamespace,
 } from '@/lib/storage/server-storage';
 import { isStorageNamespace } from '@/lib/storage/namespaces';
-import { withMergedRecordLists } from '@/lib/storage/record-list-sync';
+import { mergeStudioExtrasPush } from '@/lib/storage/record-list-sync';
 import { withMergedSettingsRecords } from '@/lib/storage/tool-record-merge';
 import { storageFingerprint } from '@/lib/storage/sync';
 import {
@@ -31,21 +31,23 @@ function isUserNamespace(namespace: StorageNamespace): namespace is UserStorageN
   return USER_STORAGE_NAMESPACES.includes(namespace as UserStorageNamespace);
 }
 
-function writeScopedStorage(namespace: StorageNamespace, data: unknown, userId: string | null) {
+/** Where the write went (userScoped), and what the store refused (a Gallery push's deleted ids). */
+function writeScopedStorage(
+  namespace: StorageNamespace,
+  data: unknown,
+  userId: string | null
+): { userScoped: boolean; refusedDeleted?: number } {
   if (isUserNamespace(namespace)) {
     if (isAuthEnabled()) {
       if (!userId) {
         throw Object.assign(new Error('Sign in required for user storage sync.'), { status: 401 });
       }
-      writeUserServerStorage(userId, namespace, data);
-      return true;
+      return { userScoped: true, ...writeUserServerStorage(userId, namespace, data) };
     }
     // Auth off — persist globally so PROMPT_DATA_DIR still backs full sync.
-    writeServerStorage(namespace, data);
-    return false;
+    return { userScoped: false, ...writeServerStorage(namespace, data) };
   }
-  writeServerStorage(namespace, data);
-  return false;
+  return { userScoped: false, ...writeServerStorage(namespace, data) };
 }
 
 /**
@@ -120,7 +122,7 @@ export async function POST(request: Request) {
       // (record-list-sync.ts) — one device's whole-list push replaced the other's Cast edits.
       const data =
         body.namespace === 'studio-extras' && body.data && typeof body.data === 'object'
-          ? withMergedRecordLists(
+          ? mergeStudioExtrasPush(
               body.data as Record<string, unknown>,
               (readScopedStorage(body.namespace, userId) ?? {}) as Record<string, unknown>
             )
@@ -136,11 +138,13 @@ export async function POST(request: Request) {
       // Its Scene run kept as a record of its own (Phase 3: the server's job watcher reads it).
       if (body.namespace === 'settings-cache')
         recordSettingsRun(kvScopeForUser(isAuthEnabled() ? userId : null), body.data);
-      const userScoped = writeScopedStorage(body.namespace, data, userId);
+      const { userScoped, refusedDeleted } = writeScopedStorage(body.namespace, data, userId);
       return apiJson({
         ok: true,
         namespace: body.namespace,
         userScoped,
+        // A Gallery push: rows whose id the server has deleted are not brought back.
+        ...(refusedDeleted !== undefined ? { refusedDeleted } : {}),
       });
     } catch (error) {
       const status = (error as { status?: number })?.status;

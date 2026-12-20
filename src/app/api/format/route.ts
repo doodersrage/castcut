@@ -1,5 +1,6 @@
 import { formatPrompt, normalizeFormatSettings, type FormatMode } from '@/lib/prompt/formatter';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -16,7 +17,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/format');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as FormatRequestBody;
     const input = body.input?.trim();
@@ -54,3 +55,5 @@ export function OPTIONS() {
     },
   });
 }
+
+export const POST = stopsWithPage(handlePost);

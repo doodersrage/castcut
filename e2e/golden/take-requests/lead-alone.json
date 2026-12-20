@@ -185,7 +185,11 @@
     "upload-day-dress-plate-3.png",
     "",
     "upload-day-pose-guide-cook-4.png"
-   ]
+   ],
+   "inputImageRoles": {
+    "upload-day-dress-plate-3.png": "lead-plate",
+    "upload-day-pose-guide-cook-4.png": "pose-map"
+   }
   },
   "front": true,
   "comfy": {

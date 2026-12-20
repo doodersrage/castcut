@@ -5,6 +5,7 @@ import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL, isStillJob, startFakeComfyUi } from './helpers/fake-comfyui';
+import { apiPost } from './helpers/read-retry';
 
 /**
  * The owner rule for ComfyUI files (2026-12-08), on a setup like the user's: sign-in on, one
@@ -405,7 +406,13 @@ test('4. a server run’s stills load while it runs and after', async ({ page })
     .poll(
       async () => {
         const now = await state.getAttribute('data-state');
-        if (now === startState) await page.getByTestId('scene-run-start').click();
+        // The run can start between the read and the click, and Start is gone then: a click that
+        // waits for it would use up the whole poll. The next read decides.
+        if (now === startState)
+          await page
+            .getByTestId('scene-run-start')
+            .click({ timeout: 4000 })
+            .catch(() => undefined);
         return now;
       },
       { timeout: 150_000, intervals: [5000] }
@@ -458,7 +465,7 @@ test('6. a second account is refused what it can’t be traced to (404)', async 
   test.setTimeout(120_000);
   const mine = await queueThroughApp(page, 'the admin’s own picture');
   const password = `second-account-${Date.now()}`;
-  const created = await page.request.post('/api/auth/users', {
+  const created = await apiPost(page.request, '/api/auth/users', {
     data: { username: `second${Date.now().toString(36)}`, password, role: 'user', enabled: true },
   });
   expect(created.ok(), await created.text()).toBe(true);
@@ -469,7 +476,7 @@ test('6. a second account is refused what it can’t be traced to (404)', async 
     extraHTTPHeaders: {},
   });
   try {
-    const login = await second.post('/api/auth/login', {
+    const login = await apiPost(second, '/api/auth/login', {
       data: { username: user.username, password },
       headers: { origin: test.info().project.use.baseURL! },
     });
@@ -533,7 +540,7 @@ test('7. the second account is refused the server’s other readers and the job 
   const mine = await queueThroughApp(page, 'the admin’s picture the second account names');
   const myPrompt = mine.replace(/\.png$/, '');
   const password = `second-account-${Date.now()}`;
-  const created = await page.request.post('/api/auth/users', {
+  const created = await apiPost(page.request, '/api/auth/users', {
     data: { username: `reader${Date.now().toString(36)}`, password, role: 'user', enabled: true },
   });
   expect(created.ok(), await created.text()).toBe(true);
@@ -544,19 +551,19 @@ test('7. the second account is refused the server’s other readers and the job 
     extraHTTPHeaders: {},
   });
   try {
-    const login = await second.post('/api/auth/login', {
+    const login = await apiPost(second, '/api/auth/login', {
       data: { username: user.username, password },
       headers: { origin },
     });
     expect(login.ok(), await login.text()).toBe(true);
     const get = async (path: string) => (await second.get(path, { headers: { origin } })).status();
     const post = async (path: string, data: unknown) =>
-      (await second.post(path, { data, headers: { origin } })).status();
+      (await apiPost(second, path, { data, headers: { origin } })).status();
     await expect.poll(async () => get('/api/comfyui/history?limit=1'), { timeout: 30_000 }).toBe(200);
     const theirs = await queueThroughAppAs(second, 'the second account’s own picture');
     /** The Pictures backup as `who` asks for it: does the tar hold `name`? */
     const backupHolds = async (who: import('@playwright/test').APIRequestContext, name: string) => {
-      const started = await who.post('/api/storage/media-backup', {
+      const started = await apiPost(who, '/api/storage/media-backup', {
         data: { comfyFiles: [{ filename: name, subfolder: '', type: 'output' }] },
         headers: { origin },
       });
@@ -614,7 +621,7 @@ async function queueThroughAppAs(
   prompt: string
 ): Promise<string> {
   const origin = test.info().project.use.baseURL!;
-  const response = await request.post('/api/comfyui', {
+  const response = await apiPost(request, '/api/comfyui', {
     headers: { origin },
     data: {
       prompt,
@@ -649,7 +656,7 @@ test('8. a second account: no graph loads the admin’s file, no live id or disk
   const origin = test.info().project.use.baseURL!;
   const mine = await queueThroughApp(page, 'the admin’s picture a graph must not load');
   const password = `third-account-${Date.now()}`;
-  const created = await page.request.post('/api/auth/users', {
+  const created = await apiPost(page.request, '/api/auth/users', {
     data: { username: `third${Date.now().toString(36)}`, password, role: 'user', enabled: true },
   });
   expect(created.ok(), await created.text()).toBe(true);
@@ -660,7 +667,7 @@ test('8. a second account: no graph loads the admin’s file, no live id or disk
     extraHTTPHeaders: {},
   });
   try {
-    const login = await second.post('/api/auth/login', {
+    const login = await apiPost(second, '/api/auth/login', {
       data: { username: user.username, password },
       headers: { origin },
     });
@@ -686,7 +693,7 @@ test('8. a second account: no graph loads the admin’s file, no live id or disk
       workflowJson: string,
       clientId?: string
     ) => {
-      const response = await request.post('/api/comfyui', {
+      const response = await apiPost(request, '/api/comfyui', {
         headers: { origin },
         data: {
           prompt: 'a copy',

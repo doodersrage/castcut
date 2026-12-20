@@ -43,6 +43,7 @@ import {
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
 import GalleryWhereUsed from '@/components/gallery/GalleryWhereUsed';
+import GalleryQueueNotes from '@/components/gallery/GalleryQueueNotes';
 import { confirmGalleryRemove } from '@/components/gallery/galleryRemoveCheck';
 import { useGalleryUsageState } from '@/hooks/gallery/useGalleryUsage';
 import {
@@ -53,7 +54,7 @@ import {
 } from '@/lib/gallery/usage-client';
 import MobileGalleryByFilm from '@/components/mobile/MobileGalleryByFilm';
 import MobileGalleryViewTabs from '@/components/mobile/MobileGalleryViewTabs';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Choice } from '@/components/ui/clickables';
 import { useGalleryStacksMode, useGalleryTakeShots } from '@/hooks/gallery/useGalleryStacks';
 import { saveGalleryStacksMode, type GalleryStacksMode } from '@/lib/gallery/stack-view';
 import {
@@ -280,7 +281,8 @@ function MobileGalleryStills() {
         ) : null}
         {!filmMode ? (
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <SegmentedControl
+            <Choice
+              size="sm"
               aria-label="Stacks"
               value={stacksMode}
               onChange={value => saveGalleryStacksMode(value as GalleryStacksMode)}
@@ -585,6 +587,7 @@ function MobileGalleryStills() {
             </Button>
           </div>
           <GalleryWhereUsed entry={selected} />
+          <GalleryQueueNotes notes={selected.queueNotes} />
           <Button
             variant="ghost"
             className="text-[var(--tint-danger-text)]"

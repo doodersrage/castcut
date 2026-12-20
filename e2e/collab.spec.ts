@@ -2,6 +2,7 @@ import { test, expect, type Browser, type BrowserContext, type Page } from '@pla
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
+import { apiPost } from './helpers/read-retry';
 
 /*
  * Collab (2026-12-10): a server setting, off by default — the test server turns it on
@@ -34,6 +35,16 @@ async function typeInstruction(page: Page, text: string): Promise<void> {
     await field.fill(text, { timeout: 3_000 });
     await expect(field).toHaveValue(text, { timeout: 1_000 });
   }).toPass({ timeout: 20_000 });
+}
+
+/**
+ * Re-renders the page every 50 ms without changing its text: a settings-cache refresh (what
+ * another part of the page saving a setting sends).
+ */
+async function keepRerendering(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.setInterval(() => window.dispatchEvent(new Event('settings-cache-updated')), 50);
+  });
 }
 
 /** The other browser is offered the draft, and applying it fills its instruction. */
@@ -73,6 +84,65 @@ test.describe('Shared-project collab', () => {
       await other.close();
     }
   });
+
+  // #350: a page re-rendering with its own text unchanged hasn't edited anything; a draft that
+  // arrives meanwhile is still offered (it was dropped as "within 250 ms of a local edit").
+  test('sign-in off: a draft reaches a page that keeps re-rendering', async ({ page, browser }) => {
+    test.skip(
+      process.env.PROMPT_AUTH_ENABLED === 'true',
+      'sign-in on: the two-account test below covers it'
+    );
+    await ensureAuthenticated(page);
+    const other = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+    try {
+      const second = await other.newPage();
+      await ensureAuthenticated(second);
+      await gotoStable(second, '/compose');
+      await expect(second.getByPlaceholder(INSTRUCTION)).toBeVisible({ timeout: 15_000 });
+      await keepRerendering(second);
+      await gotoStable(page, '/compose');
+      await expect(page.getByTestId('collab-open').or(page.getByTestId('collab-bar'))).toBeVisible(
+        { timeout: 15_000 }
+      );
+      const draft = `busy draft ${Date.now().toString(36)}`;
+      await typeInstruction(page, draft);
+      await expectDraftArrives(second, draft);
+    } finally {
+      await other.close();
+    }
+  });
+
+  // #358, the sending side of #350: a regression guard, it passes on main. It guards the timing
+  // of the 400 ms draft send against the settings hook's 500 ms refresh guard after a local edit
+  // (useCachedSettings, LOCAL_EDIT_REFRESH_GUARD_MS): the send fires inside the guard, so a page
+  // re-rendering every 50 ms still sends its draft.
+  test('sign-in off: a page that keeps re-rendering still sends its draft (#358 regression guard)', async ({
+    page,
+    browser,
+  }) => {
+    test.skip(
+      process.env.PROMPT_AUTH_ENABLED === 'true',
+      'sign-in on: the two-account test below covers it'
+    );
+    await ensureAuthenticated(page);
+    const other = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+    try {
+      const second = await other.newPage();
+      await ensureAuthenticated(second);
+      await gotoStable(second, '/compose');
+      await expect(second.getByPlaceholder(INSTRUCTION)).toBeVisible({ timeout: 15_000 });
+      await gotoStable(page, '/compose');
+      await expect(page.getByTestId('collab-open').or(page.getByTestId('collab-bar'))).toBeVisible(
+        { timeout: 15_000 }
+      );
+      await keepRerendering(page);
+      const draft = `busy sender ${Date.now().toString(36)}`;
+      await typeInstruction(page, draft);
+      await expectDraftArrives(second, draft);
+    } finally {
+      await other.close();
+    }
+  });
 });
 
 test.describe('Collab with sign-in on: rooms follow accounts and project sharing', () => {
@@ -92,7 +162,7 @@ test.describe('Collab with sign-in on: rooms follow accounts and project sharing
       .poll(
         async () =>
           (
-            await context.request.post('/api/auth/login', {
+            await apiPost(context.request, '/api/auth/login', {
               data: { username, password },
               headers: { origin: origin() },
             })
@@ -114,7 +184,7 @@ test.describe('Collab with sign-in on: rooms follow accounts and project sharing
     await ensureAuthenticated(page);
     const stamp = Date.now().toString(36);
     const password = `collab-e2e-${stamp}-password`;
-    const group = await page.request.post('/api/auth/groups', {
+    const group = await apiPost(page.request, '/api/auth/groups', {
       data: { name: `collab-team-${stamp}` },
     });
     expect(group.ok(), await group.text()).toBe(true);
@@ -124,13 +194,13 @@ test.describe('Collab with sign-in on: rooms follow accounts and project sharing
       ['member', [groupId]],
       ['outsider', []],
     ] as const) {
-      const created = await page.request.post('/api/auth/users', {
+      const created = await apiPost(page.request, '/api/auth/users', {
         data: { username: `collab${role}${stamp}`, password, role: 'user', enabled: true, groupIds },
       });
       expect(created.ok(), await created.text()).toBe(true);
       made[role] = ((await created.json()) as { user: { username: string } }).user.username;
     }
-    const projectMade = await page.request.post('/api/shared-projects', {
+    const projectMade = await apiPost(page.request, '/api/shared-projects', {
       data: { name: `collab-film-${stamp}`, groupIds: [groupId] },
     });
     expect(projectMade.ok(), await projectMade.text()).toBe(true);
@@ -167,7 +237,7 @@ test.describe('Collab with sign-in on: rooms follow accounts and project sharing
       await expect(outsider.page.getByRole('button', { name: 'Apply draft' })).toHaveCount(0);
 
       // …it can't write as the member's connection, nor read or write the project's room.
-      const spoof = await outsider.context.request.post('/api/collab', {
+      const spoof = await apiPost(outsider.context.request, '/api/collab', {
         data: { type: 'draft', projectId: 'default', peerId: laptopPeerId, draft: 'spoofed' },
         headers: { origin: origin() },
       });
@@ -177,7 +247,7 @@ test.describe('Collab with sign-in on: rooms follow accounts and project sharing
         { headers: { origin: origin() } }
       );
       expect(projectRead.status()).toBe(403);
-      const projectWrite = await outsider.context.request.post('/api/collab', {
+      const projectWrite = await apiPost(outsider.context.request, '/api/collab', {
         data: { type: 'draft', projectId, peerId: laptopPeerId, draft: 'spoofed' },
         headers: { origin: origin() },
       });

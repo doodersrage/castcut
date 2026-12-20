@@ -13,6 +13,13 @@ import {
   type ComfyReader,
 } from '../comfyui/file-read-server';
 import { lastModifiedMs } from '../gallery/adult-seal-server';
+import {
+  assertEngineFileOwned,
+  engineFileUntraced,
+  engineJobIdOfFilename,
+  engineJobIdOfPromptId,
+  isOwnedEngineId,
+} from './engine-file-owner-server';
 
 export type FetchedEngineBuffer = { buffer: Buffer; contentType: string };
 
@@ -25,48 +32,98 @@ export async function fetchEngineOutputBuffer(input: {
   type: 'output' | 'input' | 'temp';
   /**
    * Who reads: on a ComfyUI file the owner rule and the adult verdict apply to them; on another
-   * engine's output, the adult verdict (assertEngineFileServable)
+   * engine's output, its owner rule (engine-file-owner-server.ts) and the adult verdict
+   * (assertEngineFileServable)
    * (file-read-server.ts; a refusal throws ComfyFileRefused). Null with sign-in on: refused.
    */
   reader: ComfyReader;
+  /** Read to leave the app: a file no one could be traced to goes only once its check let it go. */
+  leaving?: boolean;
 }): Promise<FetchedEngineBuffer | null> {
   const engineId = input.engineId?.trim() || 'comfyui';
+  // Another engine's file: the owner rule its view route gives (engine-file-owner-server.ts),
+  // before anything is read or a provider asked. A refusal throws ComfyFileRefused. The file names
+  // its job; the prompt id here comes from a Gallery entry, not from the file, so it is judged by
+  // the file alone and passed on only when it names the file's own job.
+  let promptId = input.promptId;
+  if (isOwnedEngineId(engineId)) {
+    assertEngineFileOwned(input.reader, engineId, {
+      filename: input.filename,
+      subfolder: input.subfolder,
+      type: input.type,
+    });
+    if (engineJobIdOfPromptId(promptId) !== engineJobIdOfFilename(input.filename)) {
+      promptId = undefined;
+    }
+  }
+  // No owner record: an unknown source, held for its picture check on this read
+  // (file-read-server.ts untracedFileState) — a Gallery copy of it is checked before it is kept.
+  const untraced = (contentType: string | null, load: () => Promise<Uint8Array>) =>
+    isOwnedEngineId(engineId) &&
+    engineFileUntraced(engineId, {
+      filename: input.filename,
+      subfolder: input.subfolder,
+      type: input.type,
+    })
+      ? { engine: engineId, contentType, load, leaving: input.leaving === true }
+      : null;
 
   if (engineId === 'fal' || engineId === 'replicate') {
-    const file =
+    const readCloud = async () =>
       engineId === 'fal'
         ? await (
             await import('@/lib/cloud/fal-client')
           ).ensureFalOutput({
-            promptId: input.promptId,
+            promptId,
             filename: input.filename,
             subfolder: input.subfolder,
           })
         : await (
             await import('@/lib/cloud/replicate-client')
           ).ensureReplicateOutput({
-            promptId: input.promptId,
+            promptId,
             filename: input.filename,
             subfolder: input.subfolder,
           });
+    const file = await readCloud();
     if (!file) {
       return null;
     }
-    assertEngineFileServable(input.reader, input, file.bytes);
+    assertEngineFileServable(
+      input.reader,
+      input,
+      file.bytes,
+      untraced(file.mimeType, async () => {
+        const again = await readCloud();
+        if (!again) throw new Error('the file is gone');
+        return again.bytes;
+      })
+    );
     return { buffer: Buffer.from(file.bytes), contentType: file.mimeType };
   }
 
   if (engineId === 'openai' || engineId === 'gemini' || engineId === 'grok') {
     const { ensureLlmImageOutput } = await import('@/lib/llm/image-client');
-    const file = await ensureLlmImageOutput({
-      engineId,
-      filename: input.filename,
-      subfolder: input.subfolder,
-    });
+    const readLlm = () =>
+      ensureLlmImageOutput({
+        engineId,
+        filename: input.filename,
+        subfolder: input.subfolder,
+      });
+    const file = await readLlm();
     if (!file) {
       return null;
     }
-    assertEngineFileServable(input.reader, input, file.bytes);
+    assertEngineFileServable(
+      input.reader,
+      input,
+      file.bytes,
+      untraced(file.mimeType, async () => {
+        const again = await readLlm();
+        if (!again) throw new Error('the file is gone');
+        return again.bytes;
+      })
+    );
     return { buffer: Buffer.from(file.bytes), contentType: file.mimeType };
   }
 
@@ -82,10 +139,20 @@ export async function fetchEngineOutputBuffer(input: {
       throw new Error(`Diffusers view returned HTTP ${response.status}`);
     }
     const buffer = Buffer.from(await response.arrayBuffer());
-    assertEngineFileServable(input.reader, input, buffer);
+    const contentType = response.headers.get('content-type');
+    assertEngineFileServable(
+      input.reader,
+      input,
+      buffer,
+      untraced(contentType, async () => {
+        const again = await fetch(upstream.toString(), { signal: AbortSignal.timeout(30_000) });
+        if (!again.ok) throw new Error(`Diffusers view returned HTTP ${again.status}`);
+        return new Uint8Array(await again.arrayBuffer());
+      })
+    );
     return {
       buffer,
-      contentType: response.headers.get('content-type') ?? 'application/octet-stream',
+      contentType: contentType ?? 'application/octet-stream',
     };
   }
 
@@ -98,7 +165,7 @@ export async function fetchEngineOutputBuffer(input: {
   const read = await readComfyFileFor(
     input.reader,
     { filename: input.filename, subfolder: input.subfolder, type: input.type },
-    { comfyUrl },
+    { comfyUrl, leaving: input.leaving === true },
     async () => {
       const response = await fetch(viewUrl.toString(), {
         signal: AbortSignal.timeout(15_000),

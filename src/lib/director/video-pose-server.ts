@@ -13,8 +13,10 @@ import { spawn } from 'node:child_process';
 import { writeClipSource } from '@/lib/clip/clip-source-server';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import {
+  checkComfyNode,
   comfyBaseUrl,
-  resolveComfyNode,
+  comfyNodeAbsentReason,
+  foundComfyNode,
   runComfyUtilityGraph,
 } from '@/lib/comfyui/comfy-utility-graph-server';
 import { buildDetectorInputs } from '@/lib/pose/detect-server';
@@ -86,8 +88,17 @@ export async function readVideoPoses(input: {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
   const baseUrl = comfyBaseUrl(input.comfyUrl);
-  const detector = await resolveComfyNode(baseUrl, ['DWPreprocessor', 'OpenposePreprocessor']);
-  if (!detector) throw new Error('DWPose is not installed in ComfyUI (comfyui_controlnet_aux).');
+  const detectorCheck = await checkComfyNode(baseUrl, ['DWPreprocessor', 'OpenposePreprocessor']);
+  const detector = foundComfyNode(detectorCheck);
+  if (!detector) {
+    throw new Error(
+      comfyNodeAbsentReason(
+        detectorCheck,
+        'DWPose',
+        'DWPose is not installed in ComfyUI (comfyui_controlnet_aux).'
+      )
+    );
+  }
   const dir = path.join(/* turbopackIgnore: true */ filmTempOsDir(), `video-pose-${randomUUID()}`);
   await fs.mkdir(/* turbopackIgnore: true */ dir, { recursive: true });
   try {

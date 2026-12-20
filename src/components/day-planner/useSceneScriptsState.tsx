@@ -63,6 +63,9 @@ import {
   type ShotSceneDraft,
 } from '@/lib/day/script-shots';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { confirmLoss } from '@/components/ui/confirm-loss';
+import { normalizeScriptBible } from '@/lib/day/script-bible';
+import { scriptDeleteQuestion } from '@/lib/day/script-loss';
 import {
   addScriptPatch,
   createScript,
@@ -515,12 +518,14 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
 
   const remove = async () => {
     if (!open) return;
-    const ok = await confirmAction({
-      title: `Delete the script “${open.name}”?`,
-      body: 'Shots already made from it stay. The script text goes.',
-      confirmLabel: 'Delete script',
-      tone: 'danger',
-    });
+    const ok = await confirmLoss(
+      scriptDeleteQuestion({
+        name: open.name,
+        sceneCount: openParsed?.scenes.length ?? 0,
+        plannedShotCount: open.shots?.length ?? 0,
+        hasBible: Boolean(normalizeScriptBible(open.bible)),
+      })
+    );
     if (!ok) return;
     update(removeScriptPatch(cache, open.id));
     setOpenId(null);

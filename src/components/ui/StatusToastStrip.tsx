@@ -1,5 +1,6 @@
 'use client';
 
+import NoteText from '@/components/ui/NoteText';
 import { useEffect, useMemo, useState } from 'react';
 import { isTransientProgressStatus } from '@/lib/app/status-progress';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
@@ -87,7 +88,9 @@ export default function StatusToastStrip({
       } ui-tray-notice ${className}`.trim()}
     >
       <div className="flex items-start gap-3">
-        <p className="type-caption min-w-0 flex-1 leading-relaxed">{latest.text}</p>
+        <p className="type-caption min-w-0 flex-1 leading-relaxed">
+          <NoteText text={latest.text} />
+        </p>
         <div className="flex shrink-0 items-center gap-2">
           {older.length > 0 ? (
             <button
@@ -112,7 +115,7 @@ export default function StatusToastStrip({
         <ul className="mt-2 space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
           {[...older].reverse().map(note => (
             <li key={`${note.id}-${note.text}`} className="type-caption opacity-80">
-              {note.text}
+              <NoteText text={note.text} />
             </li>
           ))}
         </ul>

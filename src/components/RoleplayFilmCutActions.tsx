@@ -10,21 +10,17 @@ import type { FilmCutOptionsValue } from '@/components/FilmCutOptionsControls';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { FieldError } from '@/components/ui/Field';
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
-import { remixDayFilmHref } from '@/lib/play/starter';
 import type { StoryMainAction } from '@/lib/play/story-main-action';
 
 export type RoleplayFilmCutActionsProps = {
   assemblingFilm: boolean;
   busy: boolean;
   storyEmpty: boolean;
-  filmNeedsCast: boolean;
-  filmCharacterId: string | null | undefined;
   filmStatus: string | null | undefined;
   filmError?: string | null;
   filmGuideHref?: string | null;
   filmCutOptions?: FilmCutOptionsValue;
   onFilmCutOptionsChange?: (next: FilmCutOptionsValue) => void;
-  onSaveToCast: () => void;
   onSavePoster?: () => void;
   posterBusy?: boolean;
   /** Shots the cut would use — shows the shot list under Cut options. */
@@ -39,30 +35,29 @@ export type RoleplayFilmCutActionsProps = {
   children?: ReactNode;
   /** Story's one solid button (story-main-action.ts): Open Cut is solid only when it is picked. */
   mainAction?: StoryMainAction | null;
+  /** Open Cut is drawn elsewhere on the page (desk Story: in the row under the title). */
+  hideOpenCut?: boolean;
 };
 
 export default function RoleplayFilmCutActions({
   assemblingFilm,
   busy,
   storyEmpty,
-  filmNeedsCast,
-  filmCharacterId,
   filmStatus,
   filmError,
   filmGuideHref,
-  onSaveToCast,
   onSavePoster,
   posterBusy = false,
   checksCoverage,
   children,
   mainAction = null,
+  hideOpenCut = false,
 }: RoleplayFilmCutActionsProps) {
   const openCutVariant = mainAction === 'open-cut' ? 'primary' : 'secondary';
   const pathname = usePathname();
   const cutHref = isMobileStudioPath(pathname)
     ? toMobileStudioHref('/cut?from=story')
     : '/cut?from=story';
-  const showPostCut = Boolean(filmCharacterId && filmStatus && !assemblingFilm);
 
   return (
     <>
@@ -71,7 +66,7 @@ export default function RoleplayFilmCutActions({
       ) : null}
       <div className="flex flex-wrap gap-2">
         {/* Cut is the film's own step: options, preview, shot list and the cut live there. */}
-        {storyEmpty ? (
+        {hideOpenCut ? null : storyEmpty ? (
           <>
             <Button
               variant={openCutVariant}
@@ -109,46 +104,6 @@ export default function RoleplayFilmCutActions({
           >
             Save poster
           </Button>
-        ) : null}
-        {filmNeedsCast ? (
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={onSaveToCast}
-            data-testid="roleplay-save-film-cast"
-          >
-            Save to Cast
-          </Button>
-        ) : null}
-        {showPostCut ? (
-          <ButtonLink
-            href={`/characters/${encodeURIComponent(filmCharacterId!)}?media=films`}
-            size="sm"
-            variant="ghost"
-            data-testid="roleplay-open-cast-film"
-          >
-            Open on Cast
-          </ButtonLink>
-        ) : null}
-        {showPostCut ? (
-          <ButtonLink
-            href={`/gallery?character=${encodeURIComponent(filmCharacterId!)}&derivedKind=film`}
-            size="sm"
-            variant="ghost"
-            data-testid="roleplay-open-gallery"
-          >
-            Open in Gallery
-          </ButtonLink>
-        ) : null}
-        {showPostCut ? (
-          <ButtonLink
-            href={remixDayFilmHref(filmCharacterId!)}
-            size="sm"
-            variant="secondary"
-            data-testid="roleplay-remix-day"
-          >
-            Same look, new short
-          </ButtonLink>
         ) : null}
       </div>
       {filmStatus ? <p className="type-caption text-[var(--text-muted)]">{filmStatus}</p> : null}

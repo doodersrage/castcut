@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { NORA, SETTINGS } from './helpers/demo-install';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
+import { routeFetchRead } from './helpers/read-retry';
 import { isolateServerStorage } from './helpers/storage';
 
 /**
@@ -39,13 +40,28 @@ async function openShort(page: Page, settings: Record<string, unknown>): Promise
   // A ready install, as the README pictures are taken (scripts/screenshots.mts --ready): the
   // test server has no ComfyUI or LLM, and their "offline" banner would sit above the page.
   await page.route('**/api/health', async route => {
-    const response = await route.fetch();
+    const response = await routeFetchRead(route);
     const body = (await response.json()) as Record<string, Record<string, unknown> | undefined>;
     for (const key of ['comfyui', 'llm'] as const) {
       if (body[key]) body[key] = { ...body[key], ok: true, error: undefined };
     }
     await route.fulfill({ response, json: body });
   });
+  // No server notices either, a guard against leftovers: the test server is shared with the specs
+  // before this one, and their data can leave notices ("4 films can't be sent out: could not
+  // check", in CI's e2e shard 2, 2026-12-14). That one didn't move the cards; it isn't this test's.
+  await page.route(/\/api\/notices(?:\?.*)?$/, route =>
+    route.fulfill({ json: { notices: [], seq: 0 } })
+  );
+  // Nor the files check (as one-main-action.spec.ts): an earlier spec's ComfyUI stand-in can leave
+  // its node list cached on the server (fast-final-offer.spec.ts, shard 2), and with no ComfyUI
+  // folder in CI the check then lists face finish's files as missing above the cards. Unanswered,
+  // the check shows nothing, as with no ComfyUI to ask.
+  await page.route('**/api/comfyui/assets**', route =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ status: 503, json: { error: 'Not checked in this spec.' } })
+      : route.fallback()
+  );
   await page.goto('/manifest.json');
   await seedSettingsCacheOnNextLoad(page, settings);
   await page.goto(`/day?character=${NORA}`, { waitUntil: 'domcontentloaded' });

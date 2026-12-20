@@ -11,11 +11,34 @@ let appendMediaRestoreChunk: Server['appendMediaRestoreChunk'];
 let mediaBackupTar: Server['mediaBackupTar'];
 let runMediaRestore: Server['runMediaRestore'];
 let startMediaRestoreUpload: Server['startMediaRestoreUpload'];
+let recordComfyFileOwner: typeof import('../sqlite/comfy-file-owners')['recordComfyFileOwner'];
+
+let writeComfyFileCheck: typeof import('../sqlite/comfy-file-owners')['writeComfyFileCheck'];
 
 before(async () => {
   ({ appendMediaRestoreChunk, mediaBackupTar, runMediaRestore, startMediaRestoreUpload } =
     await import('./media-backup-server'));
+  ({ recordComfyFileOwner, writeComfyFileCheck } = await import('../sqlite/comfy-file-owners'));
 });
+
+/**
+ * An own upload, its picture check already passed: every own upload is checked before it leaves
+ * (adult/tool-output-check.ts), and one not yet checked waits (tool-result-exits.test.ts).
+ */
+async function checkedUpload(
+  file: { filename: string; subfolder: string; type: string },
+  bytes: string
+) {
+  recordComfyFileOwner(file, '', 'upload');
+  const { adultFileKey } = await import('../gallery/adult-check');
+  const { sha256Hex } = await import('../gallery/adult-seal-server');
+  writeComfyFileCheck(
+    adultFileKey(file)!,
+    sha256Hex(new TextEncoder().encode(bytes)),
+    'clear',
+    'passed'
+  );
+}
 
 let dir = '';
 const savedDataDir = process.env.PROMPT_DATA_DIR;
@@ -71,11 +94,18 @@ describe('media-backup-server', () => {
     write('gallery-media/user-admin-default/e1/thumb.webp', 'THUMB');
     write('gallery-media/someone-else/e9/original', 'NOT MINE');
     write('identity/user-admin-default/lock', 'LOCK');
+    // Saved with its source recorded, as the app saves it (kept-copy.test.ts: one without waits).
+    const { linkIdentityLock } = await import('../adult/kept-copy-server');
+    linkIdentityLock('user-admin-default', {}, Buffer.from('LOCK'));
     const oldComfy = new Map<string, Uint8Array>([
       ['input//lock.png', new TextEncoder().encode('LOCKPNG')],
       ['output/cast/ref.png', new TextEncoder().encode('REFPNG')],
     ]);
 
+    // On record (as uploads and the app's own jobs are): a file no one could be traced to waits
+    // for its picture check before a backup carries it (untraced-egress.test.ts).
+    await checkedUpload({ filename: 'lock.png', subfolder: '', type: 'input' }, 'LOCKPNG');
+    await checkedUpload({ filename: 'ref.png', subfolder: 'cast', type: 'output' }, 'REFPNG');
     const tar = await collect(
       mediaBackupTar({
         owner: 'user-admin-default',
@@ -101,12 +131,27 @@ describe('media-backup-server', () => {
     assert.equal(held, tar.length);
 
     const newComfy = new Map<string, Uint8Array>();
+    // A content hash noted for the name: dropped before the restored bytes are sent.
+    const { noteComfyInputSha } = await import('../sqlite/comfy-file-owners');
+    const { kvKeyExists } = await import('../sqlite/kv');
+    const { adultFileKey } = await import('../gallery/adult-check');
+    const lockKey = adultFileKey({ filename: 'lock.png', subfolder: '', type: 'input' })!;
+    noteComfyInputSha(lockKey, 'b'.repeat(64));
+    const notedAtSend: boolean[] = [];
+    const restoreTo = fakeComfy(newComfy);
     const job = await runMediaRestore({
       uploadId: id,
       owner: '_global',
       comfyUrl: 'http://new:8188',
-      fetchImpl: fakeComfy(newComfy),
+      fetchImpl: async (url: string, init?: RequestInit) => {
+        const form = init?.body instanceof FormData ? init.body : null;
+        if ((form?.get('image') as File | null)?.name === 'lock.png') {
+          notedAtSend.push(kvKeyExists('global', `comfy-input-sha:${lockKey}`));
+        }
+        return restoreTo(url, init);
+      },
     });
+    assert.deepEqual(notedAtSend, [false]);
     assert.equal(job.state, 'done', job.message);
     assert.deepEqual(job.errors, []);
     assert.equal(job.galleryFiles, 2);
@@ -148,6 +193,7 @@ describe('media-backup-server', () => {
     write('gallery-media/u/other/original', 'OTHER');
     write('identity/u/lock', 'LOCK');
     const comfy = new Map<string, Uint8Array>([['input//plate.png', new TextEncoder().encode('P')]]);
+    await checkedUpload({ filename: 'plate.png', subfolder: '', type: 'input' }, 'P');
     const tar = await collect(
       mediaBackupTar({
         owner: 'u',

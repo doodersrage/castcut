@@ -7,6 +7,7 @@
  */
 
 import {
+  LINK_RECORD,
   ADULT_REGISTER_UNREADABLE,
   adultFileKey,
   adultFilmLink,
@@ -14,6 +15,8 @@ import {
   adultHoldAllIndex,
   adultLegacyFilmKind,
   adultLegacyFilmRegister,
+  adultMediaKeys,
+  adultPictureCheckRecordId,
   adultRefKeys,
   adultServerClipRecordId,
   emptyAdultHeldRegister,
@@ -25,6 +28,7 @@ import {
   withAdultDerivedLink,
   withAdultDerivedLinks,
   type AdultDerivedLinks,
+  type AdultLinkSource,
   type AdultFilmRefs,
   type AdultHeldIndex,
   type AdultHeldRegister,
@@ -32,13 +36,25 @@ import {
   type AdultMarked,
   type AdultMediaRef,
 } from '@/lib/gallery/adult-check';
-import { kvScopeForUser, writeKv } from './kv';
+import { kvKeyExists, kvScopeForUser, writeKv } from './kv';
 import { addServerNotice } from './server-notices';
 import { decodeJson, getStudioDb } from './studio-db';
 
-const ADULT_HELD_KEY = 'adult-held-register';
-/** What follows what (adult-check.ts AdultDerivedLinks): keys only, like the register. */
-const ADULT_LINKS_KEY = 'adult-derived-links';
+export const ADULT_HELD_KEY = 'adult-held-register';
+/** What follows what (adult-check.ts AdultDerivedLinks): keys, and the sources to ask again. */
+export const ADULT_LINKS_KEY = 'adult-derived-links';
+/**
+ * What a queued job (a generation graph, Fix an area, a Phantom shot) is made from, by its prompt
+ * id, until its outputs are known and linked (recordAdultJobSources / linkAdultJobOutputs). One
+ * shared row per job under `adult-job-sources:<prompt id>`; the single shared list this key named
+ * before is still read for jobs queued then.
+ */
+export const ADULT_JOB_SOURCES_KEY = 'adult-job-sources';
+/**
+ * A job output that gets the picture check itself (its graph loaded what the app can't follow:
+ * an address, an unknown loader): one shared row per file, `adult-own-check:<file key>`.
+ */
+export const ADULT_OWN_CHECK_KEY = 'adult-own-check';
 
 /** '' / null / '_global' (sign-in off) is the shared owner. */
 function ownerScope(owner: string | null | undefined): string {
@@ -175,6 +191,7 @@ export function readAdultHeldRegister(owner: string | null | undefined): AdultHe
 export function resetAdultHeldRegisterCache(): void {
   cache.clear();
   legacyCache.clear();
+  legacyJobSources.clear();
   allOwners = null;
   unreadableReads = 0;
   lastLoggedReason = '';
@@ -448,6 +465,15 @@ export function adultHeldIndexForUser(userId: string | null | undefined): AdultH
     index = shared === own ? adultHeldIndex(own) : adultHeldIndex(own, shared);
     byShared.set(shared, index);
   }
+  // This user's links (media made from a source: a Continue last frame, a master cut, a kept
+  // copy) followed into the shared list as well: a source held only there — a file no one could
+  // be traced to, waiting for its picture check — holds what was made from it, and lets it go
+  // when it is let go. (Their own list's links are applied when it is written.)
+  const crossed =
+    !sharedOnly && Object.keys(shared.entries).length > 0
+      ? linksAcrossShared(userId, own, shared)
+      : null;
+  if (crossed) index = adultHeldIndex(own, shared, crossed);
   // Films the server can't check from their clips ("could not check"): this owner's, and the
   // shared ones a signed-in user's gallery also shows. Rows that can't be read throw
   // AdultRegisterUnreadable, as an unreadable register does (adultHeldIndexFor holds everything).
@@ -469,10 +495,34 @@ export function adultHeldIndexForUser(userId: string | null | undefined): AdultH
   const cachedKey = legacyOwn;
   let combined = byLegacy.get(cachedKey);
   if (!combined) {
-    combined = shared === own ? adultHeldIndex(own, legacy) : adultHeldIndex(own, shared, legacy);
+    combined =
+      shared === own
+        ? adultHeldIndex(own, legacy)
+        : adultHeldIndex(own, shared, legacy, ...(crossed ? [crossed] : []));
     byLegacy.set(cachedKey, combined);
   }
   return combined;
+}
+
+/**
+ * A signed-in user's links resolved against their list and the shared one together: the link
+ * records that hold something only because of a shared hold, or null when there are none.
+ * Throws AdultRegisterUnreadable when the links can't be read (as the registers do).
+ */
+function linksAcrossShared(
+  userId: string | null | undefined,
+  own: AdultHeldRegister,
+  shared: AdultHeldRegister
+): AdultHeldRegister | null {
+  const links = readAdultDerivedLinks(userId);
+  if (Object.keys(links.links).length === 0) return null;
+  const both: AdultHeldRegister = { v: 1, entries: { ...shared.entries, ...own.entries } };
+  const linked = withAdultDerivedLinks(both, links);
+  const entries: AdultHeldRegister['entries'] = {};
+  for (const [id, record] of Object.entries(linked.entries)) {
+    if (id.startsWith('link:') && !(id in own.entries)) entries[`shared-${id}`] = record;
+  }
+  return Object.keys(entries).length ? { v: 1, entries } : null;
 }
 
 /**
@@ -485,19 +535,35 @@ export function adultHeldIndexForUser(userId: string | null | undefined): AdultH
  */
 function recordAdultHeldDerivedUnreported(
   owner: string | null | undefined,
-  source: AdultMediaRef,
-  outputs: readonly { filename?: string; subfolder?: string; type?: string }[]
+  /** What it was made from; several (a still and its face picture): held while any one is. */
+  source: AdultMediaRef | readonly AdultMediaRef[],
+  outputs: readonly { filename?: string; subfolder?: string; type?: string }[],
+  /** Its sources' addresses, kept so they can be asked about again (adultFileMadeFrom). */
+  address?: string | readonly string[]
 ): string | null {
-  const heldBy = adultHeldIndexForUser(owner).heldBy(source);
-  const src = adultRefKeys(source);
-  const sha = normalizeAdultSha256(source.sha256);
-  if (sha) src.push(`h:${sha}`);
+  const sources: readonly AdultMediaRef[] = Array.isArray(source)
+    ? source
+    : [source as AdultMediaRef];
+  const index = adultHeldIndexForUser(owner);
+  // The strictest mark any source carries.
+  const marks = sources.map(each => index.heldBy(each)).filter(mark => mark !== null);
+  const heldBy = marks.find(mark => mark.state !== 'pending') ?? marks[0] ?? null;
+  const src: string[] = [];
+  for (const each of sources) {
+    for (const key of adultRefKeys(each)) if (!src.includes(key)) src.push(key);
+    const sha = normalizeAdultSha256(each.sha256);
+    if (sha && !src.includes(`h:${sha}`)) src.push(`h:${sha}`);
+  }
   const keys = outputs.map(output => adultFileKey(output)).filter((key): key is string => !!key);
   if (src.length === 0 || keys.length === 0) return heldBy?.state ?? null;
   let links = readAdultDerivedLinks(owner);
   const now = Date.now();
+  const addresses = [...new Set(typeof address === 'string' ? [address] : (address ?? []))].filter(
+    each => each && !each.startsWith('data:')
+  );
+  const from = addresses.length ? { from: addresses.map(a => ({ a })) } : {};
   for (const key of keys)
-    links = withAdultDerivedLink(links, `file:${key}`, { k: [key], src, t: now });
+    links = withAdultDerivedLink(links, `file:${key}`, { k: [key], src, t: now, ...from });
   writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
   const previous = readAdultHeldRegister(owner);
   writeAdultHeldRegister(owner, previous, previous, links);
@@ -560,6 +626,60 @@ export function recordAdultHeldFile(
 }
 
 /**
+ * A Gallery picture the server's own picture check withheld (adultPictureCheckRecordId): held
+ * under its entry, its job, its files and the checked bytes, in its owner's register — so the
+ * ZIP, backup, films, review links, exports and what was made from it refuse it, as they refuse
+ * one the Gallery's check withheld; the takes already made from it are named in it too (one made
+ * later is held by its push: nextAdultHeldRegister). Only the server writes it. Throws when it can't be written
+ * (AdultRegisterUnreadable, or the write itself): the picture then stays refused by its caller.
+ */
+export function recordAdultPictureCheckHold(
+  owner: string | null | undefined,
+  entry: {
+    id: string;
+    promptId?: string;
+    images?: readonly { filename?: string; subfolder?: string; type?: string }[];
+  },
+  checked: { file: { filename?: string; subfolder?: string; type?: string }; sha256: string },
+  /** The takes already made from it (its Gallery children, theirs, …): held with it. */
+  madeFrom: readonly {
+    id: string;
+    promptId?: string;
+    images?: readonly { filename?: string; subfolder?: string; type?: string }[];
+  }[] = []
+): void {
+  const id = entry.id.trim();
+  if (!id) throw new Error('the picture has no entry id');
+  const keys = new Set<string>([`e:${id}`, ...adultMediaKeys(entry)]);
+  for (const take of madeFrom) {
+    const takeId = take.id?.trim();
+    if (!takeId) continue;
+    keys.add(`e:${takeId}`);
+    if (take.promptId?.trim()) keys.add(`p:${take.promptId.trim()}`);
+    for (const key of adultMediaKeys(take)) keys.add(key);
+  }
+  const fileKey = adultFileKey(checked.file);
+  if (fileKey) keys.add(fileKey);
+  const h = normalizeAdultSha256(checked.sha256);
+  const promptId = entry.promptId?.trim();
+  const previous = readAdultHeldRegister(owner);
+  const next: AdultHeldRegister = {
+    v: 1,
+    entries: {
+      ...previous.entries,
+      [adultPictureCheckRecordId(id)]: {
+        ...(promptId ? { p: promptId } : {}),
+        ...(h ? { h } : {}),
+        k: [...keys],
+        s: 'withheld',
+        t: Date.now(),
+      },
+    },
+  };
+  writeAdultHeldRegister(owner, previous, next);
+}
+
+/**
  * How many of a user's takes are held waiting for the adult check (pending; not withheld): said
  * in Heal & ready beside the picture check's model status. Their own list and the shared one.
  */
@@ -570,7 +690,8 @@ export function adultPendingCountForUser(userId: string | null | undefined): num
   const pending = new Set<string>();
   for (const register of registers) {
     for (const [id, record] of Object.entries(register.entries)) {
-      if (record.s === 'pending') pending.add(id);
+      // What was made or kept from one isn't another take waiting.
+      if (record.s === 'pending' && !id.startsWith(LINK_RECORD)) pending.add(id);
     }
   }
   return pending.size;
@@ -624,7 +745,332 @@ function reported<A extends unknown[], R>(where: string, write: (...args: A) => 
   };
 }
 
+/**
+ * A Gallery copy kept on the server of a file no one could be traced to (held for its picture
+ * check in the shared list, untraced-file-check-server.ts): linked by its entry to that file, so
+ * every route that names the entry (its kept copy at /api/gallery/media/[id], a ZIP, a backup, a
+ * review link) holds it while the file is held, and lets it go when the check does. Throws
+ * AdultRegisterUnreadable, writing nothing, when the links or the register can't be read.
+ */
+function recordAdultKeptCopyUnreported(
+  owner: string | null | undefined,
+  entryId: string,
+  source: { file: { filename?: string; subfolder?: string; type?: string }; sha256?: string | null }
+): void {
+  const id = entryId.trim();
+  const key = adultFileKey(source.file);
+  if (!id || !key) return;
+  const known = readAdultDerivedLinks(owner);
+  // An entry with several files keeps each one's source: held while any of them is.
+  const before = known.links[`kept:${id}`]?.src ?? [];
+  const src = new Set([...before, key]);
+  const sha = normalizeAdultSha256(source.sha256);
+  if (sha) src.add(`h:${sha}`);
+  // Linked to it already: nothing to write.
+  if (src.size === before.length) return;
+  const links = withAdultDerivedLink(known, `kept:${id}`, {
+    k: [`e:${id}`],
+    src: [...src],
+    t: Date.now(),
+  });
+  writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  const previous = readAdultHeldRegister(owner);
+  writeAdultHeldRegister(owner, previous, previous, links);
+}
+
+/**
+ * The Gallery copy of a tool's result or a poster, about to be written: linked by its entry to
+ * what it was made from (the address it was read from, the entry it came from), so it is held
+ * while either is. The server's own link (id `made:<entry>`): saving it again only adds sources.
+ * `ok`: which of the two could be told from when asked (kept-copy-server.ts judgeMadeFrom); none
+ * until then. Throws AdultRegisterUnreadable, writing nothing, when the links or the register
+ * can't be read.
+ */
+function recordAdultMadeCopyUnreported(
+  owner: string | null | undefined,
+  entryId: string,
+  source: { url?: string; entryId?: string },
+  ok: { url?: boolean; entryId?: boolean } = {}
+): void {
+  const id = entryId.trim();
+  const own = `e:${id}`;
+  const keys = adultRefKeys(source).filter(key => key !== own);
+  if (!id || keys.length === 0) return;
+  const known = readAdultDerivedLinks(owner);
+  const before = known.links[`made:${id}`];
+  const named: AdultLinkSource[] = [
+    ...(source.url ? [{ a: source.url, ...(ok.url ? { ok: true as const } : {}) }] : []),
+    ...(source.entryId
+      ? [{ e: source.entryId, ...(ok.entryId ? { ok: true as const } : {}) }]
+      : []),
+  ];
+  const others = (before?.from ?? []).filter(
+    item => !named.some(each => each.a === item.a && each.e === item.e)
+  );
+  const links = withAdultDerivedLink(known, `made:${id}`, {
+    k: [own],
+    src: [...new Set([...(before?.src ?? []), ...keys])],
+    t: Date.now(),
+    from: [...others, ...named],
+  });
+  const previous = readAdultHeldRegister(owner);
+  writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  writeAdultHeldRegister(owner, previous, previous, links);
+}
+
+/** The links of this owner's list and the shared one. Throws AdultRegisterUnreadable. */
+function linksFor(owner: string | null | undefined): AdultDerivedLinks['links'][] {
+  const scopes = new Map([owner, ''].map(of => [ownerScope(of), of]));
+  return [...scopes.values()].map(of => readAdultDerivedLinks(of).links);
+}
+
+/**
+ * The links the server itself wrote for an entry, in this owner's list or the shared one: `kept`
+ * (a copy of a file no one could be traced to), `film` (a film it kept, linked to its shots), and
+ * what a tool's result or poster was `madeFrom` (null: not linked). Throws
+ * AdultRegisterUnreadable.
+ */
+export function adultEntryLinks(
+  owner: string | null | undefined,
+  entryId: string
+): { kept: boolean; film: boolean; madeFrom: AdultLinkSource[] | null } {
+  const found = { kept: false, film: false, madeFrom: null as AdultLinkSource[] | null };
+  for (const links of linksFor(owner)) {
+    if (links[`kept:${entryId}`]) found.kept = true;
+    if (links[`keep:${entryId}`]) found.film = true;
+    const made = links[`made:${entryId}`];
+    if (made) found.madeFrom = [...(found.madeFrom ?? []), ...(made.from ?? [])];
+  }
+  return found;
+}
+
+/** The addresses a tool made the file at this address from. Throws AdultRegisterUnreadable. */
+export function adultFileMadeFrom(owner: string | null | undefined, url: string): string[] {
+  const keys = adultRefKeys({ url }).filter(key => key.startsWith('f:'));
+  if (keys.length === 0) return [];
+  return linksFor(owner).flatMap(links =>
+    keys.flatMap(key => (links[`file:${key}`]?.from ?? []).flatMap(item => item.a ?? []))
+  );
+}
+
+/**
+ * Was this file linked (recordAdultHeldDerived) when these bytes were kept under it? False for a
+ * file kept before its link was, or for other bytes since. Throws AdultRegisterUnreadable.
+ */
+export function adultFileLinkedFor(
+  owner: string | null | undefined,
+  file: { filename?: string; subfolder?: string; type?: string },
+  sha256: string
+): boolean {
+  const key = adultFileKey(file);
+  const sha = normalizeAdultSha256(sha256);
+  if (!key || !sha) return false;
+  return readAdultDerivedLinks(owner).links[`file:${key}`]?.src.includes(`h:${sha}`) ?? false;
+}
+
+/**
+ * Was this file linked to what it was made from (recordAdultHeldDerived), in any of these owners'
+ * lists or the shared one? A list that can't be read counts as no link (the caller then checks
+ * the file itself). Never throws.
+ */
+export function adultFileLinkedInAny(
+  owners: readonly (string | null | undefined)[],
+  file: { filename?: string; subfolder?: string; type?: string }
+): boolean {
+  const key = adultFileKey(file);
+  if (!key) return false;
+  const scopes = new Map([...owners, ''].map(of => [ownerScope(of), of]));
+  for (const of of scopes.values()) {
+    try {
+      if (readAdultDerivedLinks(of).links[`file:${key}`]) return true;
+    } catch {
+      // Unreadable: not counted as linked.
+    }
+  }
+  return false;
+}
+
+type AdultJobSource = { url?: string; entryId?: string; sha256?: string };
+type AdultJobRecord = {
+  o: string;
+  s: AdultJobSource[];
+  t: number;
+  /** Its outputs get the picture check themselves (ADULT_OWN_CHECK_KEY). */
+  c?: 1;
+  /** Outputs already linked (their file keys): not written again on each status read. */
+  l?: string[];
+};
+type AdultJobSources = { v: 1; jobs: Record<string, AdultJobRecord> };
+const ADULT_JOB_SOURCES_SCOPE = 'global';
+/** A job's own row is kept this long after it was last written, then pruned. */
+const ADULT_JOB_SOURCES_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+/** Pruned at most this often (on a write). */
+const ADULT_JOB_SOURCES_PRUNE_EVERY_MS = 60 * 60 * 1000;
+let lastJobSourcesPrune = 0;
+/** The prompt ids a row may be kept under (ComfyUI's and Diffusers' uuids, the cloud engines'). */
+const ADULT_JOB_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
+
+const jobRowKey = (id: string) => `${ADULT_JOB_SOURCES_KEY}:${id}`;
+
+/** The old shared list, read once per data folder (nothing writes it now). */
+const legacyJobSources = new Map<string, AdultJobSources>();
+
+/** The shared list jobs were kept in before each had its own row (read only). */
+function readLegacyAdultJobSources(): AdultJobSources {
+  const dataDir = process.env.PROMPT_DATA_DIR ?? '';
+  const known = legacyJobSources.get(dataDir);
+  if (known) return known;
+  const read = readLegacyAdultJobSourcesRow();
+  legacyJobSources.set(dataDir, read);
+  return read;
+}
+
+function readLegacyAdultJobSourcesRow(): AdultJobSources {
+  const row = readRowStrict(ADULT_JOB_SOURCES_SCOPE, ADULT_JOB_SOURCES_KEY);
+  if (row === undefined) return { v: 1, jobs: {} };
+  let raw: unknown;
+  try {
+    raw = typeof row.json === 'string' ? decodeJson<unknown>(row.json) : null;
+  } catch (error) {
+    throw new AdultRegisterUnreadable(ADULT_JOB_SOURCES_SCOPE, 'undecodable', error);
+  }
+  const jobs = (raw as { jobs?: unknown } | null)?.jobs;
+  if (!jobs || typeof jobs !== 'object' || Array.isArray(jobs)) {
+    throw new AdultRegisterUnreadable(ADULT_JOB_SOURCES_SCOPE, 'undecodable');
+  }
+  return { v: 1, jobs: jobs as AdultJobSources['jobs'] };
+}
+
+/** A job's record (its own row, else the old shared list), or null. Throws when unreadable. */
+function readAdultJobRecord(id: string): { job: AdultJobRecord; own: boolean } | null {
+  if (ADULT_JOB_ID.test(id)) {
+    const row = readRowStrict(ADULT_JOB_SOURCES_SCOPE, jobRowKey(id));
+    if (row !== undefined) {
+      let raw: unknown;
+      try {
+        raw = typeof row.json === 'string' ? decodeJson<unknown>(row.json) : null;
+      } catch (error) {
+        throw new AdultRegisterUnreadable(ADULT_JOB_SOURCES_SCOPE, 'undecodable', error);
+      }
+      const job = raw as Partial<AdultJobRecord> | null;
+      if (!job || typeof job !== 'object' || !Array.isArray(job.s)) {
+        throw new AdultRegisterUnreadable(ADULT_JOB_SOURCES_SCOPE, 'undecodable');
+      }
+      return {
+        job: {
+          o: typeof job.o === 'string' ? job.o : '',
+          s: job.s,
+          t: typeof job.t === 'number' ? job.t : 0,
+          ...(job.c === 1 ? { c: 1 as const } : {}),
+          ...(Array.isArray(job.l) ? { l: job.l.filter(key => typeof key === 'string') } : {}),
+        },
+        own: true,
+      };
+    }
+  }
+  const legacy = readLegacyAdultJobSources().jobs[id];
+  return legacy && Array.isArray(legacy.s) ? { job: legacy, own: false } : null;
+}
+
+function pruneAdultJobSources(now: number): void {
+  if (now - lastJobSourcesPrune < ADULT_JOB_SOURCES_PRUNE_EVERY_MS) return;
+  lastJobSourcesPrune = now;
+  try {
+    getStudioDb()
+      .prepare('DELETE FROM kv WHERE scope = ? AND key LIKE ? AND updated_at < ?')
+      .run(ADULT_JOB_SOURCES_SCOPE, `${ADULT_JOB_SOURCES_KEY}:%`, now - ADULT_JOB_SOURCES_KEEP_MS);
+  } catch (error) {
+    console.warn('[adult-held] old job sources not pruned:', error);
+  }
+}
+
+/**
+ * A job just queued: what it is made from, kept by its prompt id until its outputs are linked
+ * (linkAdultJobOutputs); `ownCheck`: its outputs also get the picture check themselves. Throws when
+ * it can't be recorded: the caller then fails.
+ */
+function recordAdultJobSourcesUnreported(
+  promptId: string,
+  owner: string | null | undefined,
+  sources: readonly AdultJobSource[],
+  options: { ownCheck?: boolean } = {}
+): void {
+  const id = promptId.trim();
+  if (!id || (sources.length === 0 && !options.ownCheck)) return;
+  if (!ADULT_JOB_ID.test(id)) throw new Error('A job id its sources cannot be kept under.');
+  const now = Date.now();
+  const job: AdultJobRecord = {
+    o: owner?.trim() ?? '',
+    s: [...sources],
+    t: now,
+    ...(options.ownCheck ? { c: 1 as const } : {}),
+  };
+  writeKv(ADULT_JOB_SOURCES_SCOPE, jobRowKey(id), job);
+  pruneAdultJobSources(now);
+}
+
+/** This output gets the picture check itself (adultFileNeedsOwnCheck). Throws when not written. */
+function markAdultFileOwnCheck(fileKey: string): void {
+  writeKv(ADULT_JOB_SOURCES_SCOPE, `${ADULT_OWN_CHECK_KEY}:${fileKey}`, { t: Date.now() });
+}
+
+/**
+ * Does this file get the picture check itself because the job that made it loaded what the app
+ * can't follow (linkAdultJobOutputs)? Never throws: an answer that can't be had is yes.
+ */
+export function adultFileNeedsOwnCheck(file: {
+  filename?: string;
+  subfolder?: string;
+  type?: string;
+}): boolean {
+  const key = adultFileKey(file);
+  if (!key) return false;
+  try {
+    return kvKeyExists(ADULT_JOB_SOURCES_SCOPE, `${ADULT_OWN_CHECK_KEY}:${key}`);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * A job's outputs, now known: each marked for its own check when the job needs it, then linked to
+ * what the job was made from (recordAdultJobSources), under the owner it was queued for — before
+ * the outputs are recorded as the owner's. False: nothing was recorded for the job (a tool's
+ * result is then checked by its name). Throws when the record can't be read or the link written.
+ */
+function linkAdultJobOutputsUnreported(
+  promptId: string,
+  outputs: readonly { filename?: string; subfolder?: string; type?: string }[]
+): boolean {
+  const id = promptId.trim();
+  if (!id) return false;
+  const found = readAdultJobRecord(id);
+  if (!found) return false;
+  const { job } = found;
+  const linked = new Set(job.l ?? []);
+  const fresh = outputs.filter(output => {
+    const key = adultFileKey(output);
+    return key ? !linked.has(key) : false;
+  });
+  if (fresh.length === 0) return true;
+  if (job.c === 1) for (const output of fresh) markAdultFileOwnCheck(adultFileKey(output)!);
+  if (job.s.length > 0) {
+    const addresses = job.s.flatMap(each => (each.url ? [each.url] : []));
+    recordAdultHeldDerivedUnreported(job.o || null, job.s, fresh, addresses);
+  }
+  if (found.own) {
+    for (const output of fresh) linked.add(adultFileKey(output)!);
+    writeKv(ADULT_JOB_SOURCES_SCOPE, jobRowKey(id), { ...job, l: [...linked] });
+  }
+  return true;
+}
+
+export const recordAdultJobSources = reported('a tool job', recordAdultJobSourcesUnreported);
+export const linkAdultJobOutputs = reported("a tool job's result", linkAdultJobOutputsUnreported);
+
 export const recordAdultHeldPush = reported('a gallery push', recordAdultHeldPushUnreported);
+export const recordAdultKeptCopy = reported('a kept copy', recordAdultKeptCopyUnreported);
+export const recordAdultMadeCopy = reported('a saved result', recordAdultMadeCopyUnreported);
 export const recordAdultHeldDerived = reported(
   'media made from a picture',
   recordAdultHeldDerivedUnreported

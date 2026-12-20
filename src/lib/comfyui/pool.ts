@@ -1,4 +1,5 @@
 import { parseComfyUiSystemStats } from './system-stats';
+import { COMFY_RUN_READ_MS } from './read-limits';
 import { normalizeSafeHttpUrl, getComfyUiAllowedHosts } from '../server/url-safety';
 
 let poolIndex = 0;
@@ -155,17 +156,19 @@ export function pickLoadBalancedComfyUiEndpoint(
 async function fetchComfyUiPoolEndpointStat(url: string): Promise<ComfyUiPoolEndpointStat> {
   try {
     const [queueResponse, statsResponse] = await Promise.all([
+      // Read to pick where a render queues: a run path (read-limits.ts).
       fetch(`${url}/queue`, {
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
         redirect: 'manual',
       }),
       fetch(`${url}/system_stats`, {
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
         redirect: 'manual',
       }),
     ]);
 
-    let ok = statsResponse.ok;
+    // No queue counts is not an idle member (#294): it isn't picked on a guess.
+    let ok = statsResponse.ok && queueResponse.ok;
     let queuePending: number | undefined;
     let queueRunning: number | undefined;
     let vram: ComfyUiPoolEndpointStat['vram'];

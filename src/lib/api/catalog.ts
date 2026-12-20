@@ -321,7 +321,7 @@ export function buildApiCatalog(baseUrl: string) {
       {
         id: 'roleplay',
         name: 'Story',
-        description: 'Cast a character, roll story beats, and write still prompts.',
+        description: 'Cast a character, roll story scenes, and write still prompts.',
         method: 'POST',
         path: '/api/roleplay',
       },

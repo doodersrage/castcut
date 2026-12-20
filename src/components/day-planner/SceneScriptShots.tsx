@@ -1,9 +1,16 @@
 'use client';
 
 import { shotLineInScene } from '@/lib/day/script-edit';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { DangerAction } from '@/components/ui/clickables';
+import { confirmLoss, loseWithUndo } from '@/components/ui/confirm-loss';
+import {
+  MADE_SHOT_REMOVE_QUESTION,
+  plannedShotRemoveLoss,
+  removePlannedShotAt,
+  restorePlannedShotAt,
+} from '@/lib/day/script-loss';
 import type { ContinuityFinding } from '@/lib/checks/findings';
 import type { FindingDecision, FindingDecisionKind } from '@/lib/checks/finding-decisions';
 import type { SavedScene } from '@/lib/day/scenes';
@@ -106,17 +113,23 @@ export default function SceneScriptShots({
   const number = scene.number ?? String(sceneIndex + 1);
   const change = (id: string, patch: Partial<PlannedShot>) =>
     onShots(shots.map(shot => (shot.id === id ? { ...shot, ...patch } : shot)));
-  const remove = async (shot: PlannedShot, made: boolean) => {
+  const shotsRef = useRef(shots);
+  useEffect(() => {
+    shotsRef.current = shots;
+  }, [shots]);
+  const remove = async (shot: PlannedShot, made: boolean, label: string) => {
     if (made) {
-      const ok = await confirmAction({
-        title: 'Remove this shot from the list?',
-        body: 'Its shot and takes stay on the Shot page.',
-        confirmLabel: 'Remove shot',
-        tone: 'danger',
-      });
-      if (!ok) return;
+      if (!(await confirmLoss(MADE_SHOT_REMOVE_QUESTION))) return;
+      onShots(removePlannedShotAt(shotsRef.current, shot.id).next);
+      return;
     }
-    onShots(shots.filter(entry => entry.id !== shot.id));
+    const { index } = removePlannedShotAt(shotsRef.current, shot.id);
+    if (index < 0) return;
+    void loseWithUndo({
+      act: () => onShots(removePlannedShotAt(shotsRef.current, shot.id).next),
+      undo: () => onShots(restorePlannedShotAt(shotsRef.current, shot, index)),
+      ...plannedShotRemoveLoss(label),
+    });
   };
   const seconds = shots.reduce((sum, shot) => sum + shot.seconds, 0);
   const [refused, setRefused] = useState<{ id: string; why: string } | null>(null);
@@ -157,15 +170,15 @@ export default function SceneScriptShots({
                   Open shot
                 </Button>
               ) : null}
-              <Button
-                size="sm"
-                variant="ghost"
+              <DangerAction
+                // Made shots ask via confirmLoss; unmade shots act with Undo via loseWithUndo.
+                confirm={null}
                 aria-label={`Remove shot ${shot.id}`}
-                data-testid={`script-orphan-remove-${shot.id}`}
-                onClick={() => void remove(shot, Boolean(status.scene))}
+                testId={`script-orphan-remove-${shot.id}`}
+                onClick={() => void remove(shot, Boolean(status.scene), shot.id)}
               >
                 Remove
-              </Button>
+              </DangerAction>
               {status.scene?.storyStills?.length && storyStills ? (
                 <div className="w-full">
                   <StoryStillsFold scene={status.scene} view={storyStills} />
@@ -417,15 +430,15 @@ export default function SceneScriptShots({
                     </Button>
                   ) : null}
                 </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
+                <DangerAction
+                  // Made shots ask via confirmLoss; unmade shots act with Undo via loseWithUndo.
+                  confirm={null}
                   aria-label={`Remove shot ${shotLabel(number, index)}`}
-                  data-testid={`script-shot-remove-${shot.id}`}
-                  onClick={() => void remove(shot, Boolean(status.scene))}
+                  testId={`script-shot-remove-${shot.id}`}
+                  onClick={() => void remove(shot, Boolean(status.scene), shotLabel(number, index))}
                 >
                   Remove
-                </Button>
+                </DangerAction>
                 {refused?.id === shot.id ? (
                   <p
                     className="type-caption w-full text-[var(--tint-warning-text,var(--accent-text))]"

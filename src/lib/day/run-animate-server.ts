@@ -15,11 +15,20 @@ import {
 } from '@/hooks/day-planner/day-animate-run';
 import type { CharacterRecord } from '@/lib/character/os';
 import { castVoiceIsBase, castVoiceOf } from '@/lib/cast/voice';
-import { comfyInputFileOfViewUrl } from '@/lib/cast/voice-read-url';
-import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
-import { fetchComfyObjectInfoNodeTypes } from '@/lib/comfyui/object-info';
+import {
+  voiceReadOutcome,
+  VOICE_READ_NO_VOICE,
+  VOICE_READ_SAMPLE_UNREADABLE,
+} from '@/lib/cast/voice-read-url';
+import { installedModelCheckFrom, resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import {
+  fetchComfyObjectInfoNodeTypes,
+  fetchComfyObjectInfoPayload,
+  type ComfyUiModelLists,
+} from '@/lib/comfyui/object-info';
 import { writeLineDeliveries } from '@/lib/film/line-delivery-server';
 import { renderNarration } from '@/lib/film/narration-server';
+import { voiceInputReadableNow } from '@/lib/cast/voice-input-access-server';
 import { speakerSeed } from '@/lib/film/still-lines';
 import {
   FILM_WIDE_CANVAS,
@@ -35,6 +44,9 @@ import {
   talkingStillFramingOnServer,
 } from '@/lib/clip/talking-clip-framing-server';
 import { dayClipEngineFor } from './clip-engine';
+import { runEnsureVoiceClip, runVoiceClips } from './run-voice-clip-server';
+import { voiceAnchorFromClipUrl, voiceAnchorWords } from '@/lib/cast/voice-anchor-server';
+import { VoiceClipNotReadyError } from '@/lib/cast/voice-words';
 import { serverDressPlateDeps } from './dress-plate-server';
 import { serverFacePlateOps } from './face-plate-ops-server';
 import { normalizeDaySlotStills } from './planner';
@@ -57,14 +69,29 @@ export type ServerClipQueued = {
   prompt: string;
   model?: string;
   queueParams?: Record<string, string | number | boolean>;
+  /** What the queue changed in its graph (ComfyQueueResult.queueNotes), as the page's entry keeps. */
+  queueNotes?: string[];
 };
 
-export type ServerAnimateResult = DayAnimateResult & { error?: string; queued?: ServerClipQueued };
+export type ServerAnimateResult = DayAnimateResult & {
+  error?: string;
+  queued?: ServerClipQueued;
+  /** Voice clips this run cut for itself, said once per Cast in What it did (B11). */
+  voiceClipsPrepared?: Array<{ castId: string; who: string }>;
+  /** No talking clip: the speaker's voice clip couldn't be prepared (B11; voice-words.ts). */
+  voiceClipNotMade?: { castId: string; who: string; reason: string };
+  /**
+   * Its engine and words were chosen without the still's words, and why (the still's prompt
+   * wasn't found: run-still-words-server.ts). What it did says it once for the Shot.
+   */
+  stillWordsNote?: string;
+};
 
 /** The queue settings a clip's Gallery entry keeps (as the page's queue stores them). */
 const CLIP_QUEUE_PARAMS = [
   'videoSpeech',
   'videoVoiceRead',
+  'videoLineDelivery',
   'videoStillHold',
   'videoReaction',
   'videoFrames',
@@ -144,10 +171,36 @@ export async function runServerAnimate(
   ) as DayToolCache;
   const tierEngine = runTierEngine(state.sceneTool.run);
   const shared = tierEngine ? { ...queue.shared, model: tierEngine } : queue.shared;
+  // The models of the ComfyUI this run renders on, asked once and only when a widen needs them:
+  // without them Qwen-Image 2.1 Turbo was never counted as installed (2026-12-14).
+  let inventoryOnce: Promise<ComfyUiModelLists | null> | null = null;
+  const inventory = () =>
+    (inventoryOnce ??= fetchComfyObjectInfoPayload({ apiUrl: deps.comfyUrl })
+      .then(payload => payload?.models ?? null)
+      .catch(() => null));
   const castById = new Map(bundle.cast.map(record => [record.id, record]));
   const lookup = (id: string | undefined | null) =>
     (id ? castById.get(id) : undefined) as CharacterRecord | undefined;
   const character = lookup(shared.activeCharacterId) ?? lookup(bundle.castId);
+  // The run's voice clips (B11): cut once per run per Cast, on this run's ComfyUI.
+  const voiceClips = runVoiceClips(
+    bundle,
+    deps.voiceClip ?? {
+      cut: async fromClipUrl => {
+        const anchor = await voiceAnchorFromClipUrl({
+          clipUrl: fromClipUrl,
+          baseUrl: deps.comfyUrl,
+          ...(deps.appOrigin ? { requestOrigin: deps.appOrigin } : {}),
+          userId: deps.userId ?? null,
+        });
+        return anchor
+          ? { clip: anchor.clip, ...(anchor.words !== undefined ? { words: anchor.words } : {}) }
+          : null;
+      },
+      words: clip => voiceAnchorWords(deps.comfyUrl, clip),
+    }
+  );
+  const prepared: Array<{ castId: string; who: string }> = [];
   const video = bundle.video ?? {};
 
   const plateDeps = serverDressPlateDeps({
@@ -233,7 +286,12 @@ export async function runServerAnimate(
         readLine: async input => {
           const id = input.castId?.trim();
           const voice = castVoiceOf(id, lookup);
-          if (!id || !voice?.sample) return undefined;
+          if (!id || !voice?.sample) return { notRead: VOICE_READ_NO_VOICE };
+          // The saved Cast names the voice: read aloud only if the run's owner may have that file
+          // (the ComfyUI owner rule, voice-input-access-server.ts) — else not read, as a failed read.
+          if (!(await voiceInputReadableNow(voice.sample, deps.comfyUrl))) {
+            return { notRead: VOICE_READ_SAMPLE_UNREADABLE };
+          }
           const read = await renderNarration({
             line: input.line,
             speaker: input.speaker,
@@ -244,11 +302,15 @@ export async function runServerAnimate(
             engineOnly: true,
             acted: true,
             comfyUrl: deps.comfyUrl,
-          }).catch(() => null);
-          return comfyInputFileOfViewUrl(read?.url) ?? undefined;
+          }).then(
+            done => done,
+            (error: unknown) => ({ error })
+          );
+          return voiceReadOutcome(read);
         },
-        // A voice kept before voice clips were cut gets its clip on the page (it writes the Cast).
-        ensureVoiceClip: async () => null,
+        // A voice kept before voice clips were cut: cut for this run only, in memory, the Cast
+        // left as it is (B11, run-voice-clip-server.ts); couldn't be: no talking clip.
+        ensureVoiceClip: runEnsureVoiceClip(castById, voiceClips, prepared),
         wideStill: async (_slotId, url) => {
           // Shot 16:9 to begin with: it starts the clip as it is.
           const blob = await io.loadBlob([url]).catch(() => null);
@@ -262,7 +324,10 @@ export async function runServerAnimate(
             .sendComfyUi(FILM_WIDEN_PROMPT, null, undefined, {
               inputImageUrl: url,
               identityLock: false,
-              queueModel: resolveCastPlatePrepareModel(shared.model, null),
+              queueModel: resolveCastPlatePrepareModel(
+                shared.model,
+                installedModelCheckFrom(await inventory(), shared.modelCheckpointMap)
+              ),
               queueTool: 'fitting',
               turboEditStrength: 'balanced',
               castPlateReference: true,
@@ -282,16 +347,28 @@ export async function runServerAnimate(
           return (entry ? plateDeps.resultUrl(entry)?.trim() : '') || null;
         },
         sendComfyUi: (prompt, queueOptions) => {
-          queued = serverClipQueued(prompt, queueOptions);
-          return plateDeps.sendComfyUi(prompt, null, undefined, queueOptions);
+          const clip = serverClipQueued(prompt, queueOptions);
+          queued = clip;
+          return plateDeps.sendComfyUi(prompt, null, undefined, {
+            ...queueOptions,
+            // Kept with the clip, as the page's queue keeps them (#393: a dropped kept voice).
+            onQueueNotes: (notes: string[]) => {
+              clip.queueNotes = [...new Set([...(clip.queueNotes ?? []), ...notes])];
+            },
+          } as typeof queueOptions);
         },
       },
     });
-    return result.promptId && queued ? { ...result, queued } : result;
+    const said = prepared.length ? { voiceClipsPrepared: prepared } : {};
+    return result.promptId && queued ? { ...result, queued, ...said } : { ...result, ...said };
   } catch (error) {
     return {
       endPoseNote: '',
       error: error instanceof Error ? error.message : 'Could not queue the clip.',
+      ...(prepared.length ? { voiceClipsPrepared: prepared } : {}),
+      ...(error instanceof VoiceClipNotReadyError
+        ? { voiceClipNotMade: { castId: error.castId, who: error.who, reason: error.reason } }
+        : {}),
     };
   }
 }

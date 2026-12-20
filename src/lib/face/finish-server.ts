@@ -3,6 +3,7 @@
  * finished image as a ComfyUI view ref.
  */
 
+import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
 import {
   castcutCanAnalyze,
   castcutFaceProbe,
@@ -10,7 +11,10 @@ import {
   recordCastcutFallback,
 } from '@/lib/castcut/routes-server';
 import {
+  checkComfyNode,
   comfyBaseUrl,
+  comfyNodeAbsentReason,
+  foundComfyNode,
   parseComfyViewRef,
   readComfyImageGraph,
   resolveComfyNode,
@@ -127,16 +131,25 @@ async function resolveFinisherForStill(
   baseUrl: string,
   stillRef: ComfyImageRef
 ): Promise<{ finisher: FaceFinisher } | { reason: string }> {
-  const [detailer, detector, unetNode, loraNode, clipNode, vaeNode] = await Promise.all([
-    resolveComfyNode(baseUrl, ['FaceDetailer']),
-    resolveComfyNode(baseUrl, ['UltralyticsDetectorProvider']),
-    resolveComfyNode(baseUrl, ['UNETLoader']),
-    resolveComfyNode(baseUrl, ['LoraLoaderModelOnly']),
-    resolveComfyNode(baseUrl, ['CLIPLoader']),
-    resolveComfyNode(baseUrl, ['VAELoader']),
-  ]);
+  const checks = await Promise.all(
+    [
+      'FaceDetailer',
+      'UltralyticsDetectorProvider',
+      'UNETLoader',
+      'LoraLoaderModelOnly',
+      'CLIPLoader',
+      'VAELoader',
+    ].map(name => checkComfyNode(baseUrl, [name]))
+  );
+  const [detailer, detector, unetNode, loraNode, clipNode, vaeNode] = checks.map(foundComfyNode);
   if (!detailer || !detector) {
-    return { reason: 'Face finish needs ComfyUI Impact Pack + Subpack.' };
+    return {
+      reason: comfyNodeAbsentReason(
+        checks.slice(0, 2),
+        'the face finish nodes',
+        'Face finish needs ComfyUI Impact Pack + Subpack.'
+      ),
+    };
   }
   const options = (node: typeof unetNode, input: string): string[] => {
     const spec = node?.info.input?.required?.[input]?.[0];
@@ -154,9 +167,13 @@ async function resolveFinisherForStill(
     readStillCheckpoint(await readComfyImageGraph(baseUrl, stillRef))
   );
   if (!finisher) {
+    // A loader ComfyUI didn't answer lists no models: not checked, rather than not installed.
     return {
-      reason:
-        'Face finish needs Qwen Edit 2511 + its Lightning LoRA or FLUX.2 Klein 9B Distilled in ComfyUI.',
+      reason: comfyNodeAbsentReason(
+        checks.slice(2),
+        'the face finish models',
+        'Face finish needs Qwen Edit 2511 + its Lightning LoRA or FLUX.2 Klein 9B Distilled in ComfyUI.'
+      ),
     };
   }
   return { finisher };
@@ -230,6 +247,8 @@ export async function planFaceFinishInComfy(input: {
 
 export async function runFaceFinishInComfy(input: {
   imageUrl: string;
+  /** Whose it is (null: sign-in off): the new picture is linked to the still it was made from. */
+  userId?: string | null;
   faceUrl: string;
   comfyUrl?: string;
   seed?: number;
@@ -268,13 +287,16 @@ export async function runFaceFinishInComfy(input: {
         'BboxDetectorSEGS',
         'ImpactSEGSOrderedFilter',
         'DetailerForEach',
-      ].map(name => resolveComfyNode(baseUrl, [name]))
+      ].map(name => checkComfyNode(baseUrl, [name]))
     );
-    if (nodes.some(node => !node)) {
+    if (nodes.some(node => node.state !== 'found')) {
       return {
         available: false,
-        reason:
-          'Face finish on a two-person still needs the ComfyUI FaceAnalysis nodes and Impact Pack.',
+        reason: comfyNodeAbsentReason(
+          nodes,
+          'the two-person face finish nodes',
+          'Face finish on a two-person still needs the ComfyUI FaceAnalysis nodes and Impact Pack.'
+        ),
       };
     }
     // The plan's probe when Day sent it — the same still is not probed twice.
@@ -348,6 +370,8 @@ export async function runFaceFinishInComfy(input: {
       };
     }
   }
+  // Held while the still it was made from is.
+  recordAdultHeldDerived(input.userId, { url: input.imageUrl }, [run.result]);
   return {
     available: true,
     image: {
@@ -371,6 +395,8 @@ export type PartnerFaceFinishResult =
  */
 export async function runPartnerFaceFinishInComfy(input: {
   imageUrl: string;
+  /** Whose it is (null: sign-in off): the new picture is linked to the still it was made from. */
+  userId?: string | null;
   /** The lead's face (her plate or face crop): which face is hers. */
   leadFaceUrl: string;
   /** The partner's face crop the take was sent. */
@@ -453,6 +479,8 @@ export async function runPartnerFaceFinishInComfy(input: {
       before: decision.before,
     };
   }
+  // Held while the still it was made from is.
+  recordAdultHeldDerived(input.userId, { url: input.imageUrl }, [image]);
   return { finished: true, image, before: decision.before, after: kept.after };
 }
 

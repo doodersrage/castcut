@@ -3,6 +3,7 @@
 import { useState, type ComponentProps } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 
 const SELECT =
   'rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-0.5 text-sm';
@@ -115,15 +116,15 @@ export default function CutAddScenes({
               · {entry.shots} shot{entry.shots === 1 ? '' : 's'}
             </span>
           </span>
-          <Button
-            size="sm"
-            variant="link"
-            disabled={busy}
-            data-testid="cut-added-scene-remove"
+          <DangerAction
+            // Acts with Undo via loseWithUndo in useCutRoom.removeAddedScenes.
+            confirm={null}
+            busy={busy}
+            testId="cut-added-scene-remove"
             onClick={() => onRemove(index)}
           >
             Take out
-          </Button>
+          </DangerAction>
         </div>
       ))}
     </div>

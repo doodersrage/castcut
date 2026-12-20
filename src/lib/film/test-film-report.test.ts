@@ -5,10 +5,12 @@ import { describe, it } from 'node:test';
 import { measureReviewedSet } from '../checks/reviewed-sets';
 import {
   POSE_TRUST_NOTE,
+  TEST_FILM_POSE_READ_WARN_MS,
   acceptedFolderName,
   checkTrustLines,
   compareTestFilm,
   isTestFilmRunFolder,
+  slowPoseReadNotes,
   testFilmRunFolderName,
   parseEbur128,
   parseSignalStats,
@@ -143,6 +145,29 @@ describe('compareTestFilm', () => {
     assert.equal(compareTestFilm(measures(), null).looks, 0);
   });
 
+  it('a pose read over 2 s is a look and a note, whatever the accepted run took (#121)', () => {
+    assert.equal(TEST_FILM_POSE_READ_WARN_MS, 2000);
+    const now = measures();
+    now.shots[0]!.poseReadMs = 2450;
+    now.shots[1]!.poseReadMs = 2000; // at the budget: fine
+    const then = measures();
+    then.shots[0]!.poseReadMs = 2600; // the accepted run was slow too: still a look
+    const report = compareTestFilm(now, then);
+    assert.equal(report.looks, 1);
+    assert.ok(
+      report.notes.includes(
+        'a~1: the pose read took 2.5 s, over the 2.0 s per take budget (#121).'
+      )
+    );
+    assert.equal(report.shots[0]!.poseReadMs, 2450);
+    const html = testFilmReportHtml(report, '.');
+    assert.match(html, /<small class="flag">pose read 2\.5 s<\/small>/);
+    assert.match(html, /<small>pose read 2\.0 s<\/small>/);
+    // Under the budget, or not measured: nothing to look at.
+    assert.deepEqual(slowPoseReadNotes([{ shotId: 'x', poseReadMs: 900 }, { shotId: 'y' }]), []);
+    assert.equal(compareTestFilm(measures(), null).looks, 0);
+  });
+
   it('never compares the sign-in-on pass with the sign-in-off baseline', () => {
     const report = compareTestFilm(measures({ pass: 'signin-on' }), measures());
     assert.equal(report.acceptedAt, null);
@@ -240,7 +265,7 @@ describe('testFilmReportHtml', () => {
 
 describe('the run folders', () => {
   it('have their own prefix, and the accepted ones sit beside them', () => {
-    const name = testFilmRunFolderName(new Date('2026-12-10T21:00:00Z'), 'signin-on');
+    const name = testFilmRunFolderName(new Date(2026, 11, 10, 21), 'signin-on');
     assert.equal(name, 'testfilm-2026-12-10-signin-on');
     assert.ok(isTestFilmRunFolder(name));
     assert.ok(isTestFilmRunFolder('testfilm-2026-12-10-signin-off-2'));

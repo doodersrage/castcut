@@ -18,6 +18,9 @@ import {
   runFromScript,
   runProgress,
   runQueue,
+  runShotsToChoose,
+  withRunPairTake,
+  runTakesPerShot,
   runTakesTaken,
   settleHandedRun,
   shotsToPrepare,
@@ -80,6 +83,52 @@ describe('a prepared run (M5 W3)', () => {
     const short = runQueue({ ...run, maxMinutes: 1 }, scenes, 90);
     assert.equal(short.queued.length, 0, 'a take longer than the time limit is left out');
     assert.deepEqual(runQueue(run, [scene('a')], 60).gone, ['c']);
+  });
+
+  it('the estimate counts both takes of an intimate shot with Two takes on (the owner’s rule, 2026-12-14)', () => {
+    const script = scriptWith({ 'int-kitchen-day~1': 'a', 'ext-roof-night~1': 'b', 'ext-roof-night~2': 'c' });
+    const scenes = [scene('a', { dayMood: 'intimate' }), scene('b'), scene('c')];
+    const run = runFromScript({ script, scenes, now: 5, id: 'r1' });
+    const takesOf = runTakesPerShot({ twoTakesIntimate: true, intimateEnabled: true });
+    const plan = runQueue(run, scenes, 60, takesOf);
+    assert.deepEqual(
+      plan.queued.map(entry => [entry.sceneId, entry.estimateSec, entry.endsAtSec, entry.takes]),
+      [
+        ['a', 120, 120, 2],
+        ['b', 60, 180, undefined],
+        ['c', 60, 240, undefined],
+      ]
+    );
+    assert.equal(plan.totalSec, 240);
+    // Within the time limit with one take a shot, over it with two: left out, not squeezed in.
+    assert.equal(runQueue({ ...run, maxMinutes: 3 }, scenes, 60).queued.length, 3);
+    assert.equal(runQueue({ ...run, maxMinutes: 3 }, scenes, 60, takesOf).queued.length, 2);
+    // Only an intimate shot, with the switch on and adult content on.
+    for (const off of [
+      { twoTakesIntimate: false, intimateEnabled: true },
+      { twoTakesIntimate: true, intimateEnabled: false },
+    ]) {
+      assert.equal(runQueue(run, scenes, 60, runTakesPerShot(off)).totalSec, 180);
+    }
+    // A shot with no mood of its own renders Everyday (the run opens it over the working copy),
+    // whatever Shot is open (settings-parity audit A4): one take.
+    assert.equal(runTakesPerShot({ twoTakesIntimate: true, intimateEnabled: true })(scene('b')), 1);
+  });
+
+  it('a pair counts as two against the take limit: in the plan and in the takes taken', () => {
+    const script = scriptWith({ 'int-kitchen-day~1': 'a', 'ext-roof-night~1': 'b', 'ext-roof-night~2': 'c' });
+    const scenes = [scene('a', { dayMood: 'intimate' }), scene('b'), scene('c')];
+    const run = runFromScript({ script, scenes, now: 5, id: 'r1' });
+    const takesOf = runTakesPerShot({ twoTakesIntimate: true, intimateEnabled: true });
+    const tight = runQueue({ ...run, maxTakes: 3 }, scenes, 60, takesOf);
+    assert.deepEqual(tight.queued.map(entry => entry.sceneId), ['a', 'b']);
+    assert.deepEqual(tight.left.map(entry => entry.sceneId), ['c']);
+    const taken = { ...run, outcomes: { a: 'landed' as const } };
+    assert.equal(runTakesTaken(taken), 1);
+    const paired = withRunPairTake(taken, 'a');
+    assert.equal(runTakesTaken(paired), 2);
+    assert.deepEqual(normalizeSceneRun(JSON.parse(JSON.stringify(paired)))?.pairTakes, { a: 1 });
+    assert.equal(normalizeSceneRun({ ...paired, pairTakes: { a: 'x' } })?.pairTakes, undefined);
   });
 
   it('prepares a run for one script scene alone', () => {
@@ -579,5 +628,59 @@ describe('one run mode (Scene brief item 5, 2026-12-03)', () => {
     // Stored by an earlier release with no say: it renders on the page, as it did.
     const { onServer: _was, ...old } = run;
     assert.equal(normalizeSceneRun(old)?.onServer, undefined);
+  });
+});
+
+describe('a finished run that never keeps: the shots to choose (V5 walkthrough)', () => {
+  const take = (id: string, review?: 'rejected') => ({
+    id,
+    promptId: id,
+    imageUrl: `/${id}.png`,
+    at: 1,
+    ...(review ? { review } : {}),
+  });
+  const scenes = [
+    scene('a', { takes: [take('a1')] }),
+    scene('b', { takes: [take('b1')], keptTakeId: 'b1' }),
+    scene('c'),
+    scene('d', { takes: [take('d1', 'rejected')] }),
+    scene('e', { takes: [take('e1'), take('e2')] }),
+    scene('f', { takes: [take('f1')] }),
+  ];
+  const run: SceneRun = {
+    ...runFromScript({ script: scriptWith(), scenes: [], now: 1, id: 'r' }),
+    items: ['a', 'b', 'c', 'd', 'e', 'f', 'gone'].map(sceneId => ({
+      sceneId,
+      include: sceneId !== 'f',
+    })),
+    state: 'done',
+  };
+
+  it('lists, in run order, the shots with a take and none kept', () => {
+    // b kept one, c has no take, d only a rejected one, f was left out, gone is gone.
+    assert.deepEqual(runShotsToChoose(run, scenes), ['a', 'e']);
+  });
+
+  it('is empty once every shot of it has a kept take', () => {
+    const kept = scenes.map(entry =>
+      entry.takes[0] ? { ...entry, keptTakeId: entry.takes[0].id } : entry
+    );
+    assert.deepEqual(runShotsToChoose(run, kept), []);
+  });
+});
+
+describe('changes made while a run is paused (settings-parity C8)', () => {
+  it('a paused server run always says they apply when it is started again; nothing otherwise', async () => {
+    const { RUN_PAUSED_CHANGES_LINE, runPausedChangesLine } = await import('./scene-run');
+    assert.equal(
+      RUN_PAUSED_CHANGES_LINE,
+      'Changes made while paused apply when you start the run again.'
+    );
+    assert.equal(runPausedChangesLine({ state: 'paused', onServer: true }), RUN_PAUSED_CHANGES_LINE);
+    for (const state of ['prepared', 'running', 'done', 'cancelled', 'handed'] as const) {
+      assert.equal(runPausedChangesLine({ state, onServer: true }), '', state);
+    }
+    // A run stored before every run went to the server renders on the page, not on the server.
+    assert.equal(runPausedChangesLine({ state: 'paused' }), '');
   });
 });

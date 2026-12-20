@@ -357,6 +357,8 @@ export function optimizeWorkflowForQueue(input: {
   availableUpscaleModels?: string[] | null;
   availableCheckpoints?: string[] | null;
   supportsNeuralUpscaleTileSize?: boolean;
+  /** Upscale tile size from the queue's settings; unset: the default. */
+  neuralUpscaleTileSize?: number;
   /** ComfyUI object_info node class names — used to pick WebP save nodes for Draft. */
   availableNodeTypes?: Iterable<string> | null;
   /** Live object_info WebP save adapters (from format combo discovery). */
@@ -572,6 +574,7 @@ export function optimizeWorkflowForQueue(input: {
       availableUpscaleModels: input.availableUpscaleModels,
       availableCheckpoints: input.availableCheckpoints,
       supportsNeuralUpscaleTileSize: input.supportsNeuralUpscaleTileSize,
+      neuralUpscaleTileSize: input.neuralUpscaleTileSize,
       hasInputImage: input.hasInputImage,
     });
     workflow = enriched.workflow;

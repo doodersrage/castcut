@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { FieldError, FieldLabel, SelectInput, TextArea, TextInput } from '@/components/ui/Field';
 import SideSheet from '@/components/ui/SideSheet';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Choice } from '@/components/ui/clickables';
 import {
   SAVED_GARMENT_CONTEXTS,
   editSavedFittingGarment,
@@ -339,7 +339,8 @@ function ClothingEditorBody({
         </label>
         <div className="space-y-1.5">
           <FieldLabel>For</FieldLabel>
-          <SegmentedControl<SavedGarmentGender>
+          <Choice<SavedGarmentGender>
+            size="sm"
             aria-label="Who it is for"
             value={gender}
             onChange={setGender}

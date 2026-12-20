@@ -23,13 +23,10 @@ export type RoleplayStorySectionProps = {
   story: RoleplayStoryBeat[];
   bioPresent?: boolean;
   scenesLoading?: boolean;
-  filmNeedsCast: boolean;
-  filmCharacterId: string | null | undefined;
   filmStatus: string | null | undefined;
   filmError?: string | null;
   filmGuideHref?: string | null;
   downloadAction: ReactNode;
-  onSaveToCast: () => void;
   onSavePoster?: () => void;
   posterBusy?: boolean;
   onQueue: (beat: RoleplayStoryBeat) => void;
@@ -59,6 +56,8 @@ export type RoleplayStorySectionProps = {
   dayOpening?: { count: number; use: () => void } | null;
   /** Story's one solid button (story-main-action.ts). */
   mainAction?: StoryMainAction | null;
+  /** Stage: under the picture once the ending is picked (StoryEndLine). */
+  endLine?: ReactNode;
   /** Cast home where bible rewrite/edit/clear live. */
   castBibleHref?: string;
   filmCutOptions?: import('@/components/FilmCutOptionsControls').FilmCutOptionsValue;
@@ -79,13 +78,10 @@ export default function RoleplayStorySection({
   story,
   bioPresent = false,
   scenesLoading = false,
-  filmNeedsCast,
-  filmCharacterId,
   filmStatus,
   filmError,
   filmGuideHref,
   downloadAction,
-  onSaveToCast,
   onSavePoster,
   posterBusy = false,
   onQueue,
@@ -109,6 +105,7 @@ export default function RoleplayStorySection({
   stage = false,
   cutInComposer = false,
   mainAction = null,
+  endLine = null,
 }: RoleplayStorySectionProps) {
   // Desk stage: Cut film under the story, not above its pictures — or in the composer.
   const cutActions = cutInComposer ? null : (
@@ -118,12 +115,9 @@ export default function RoleplayStorySection({
       onFilmCutOptionsChange={onFilmCutOptionsChange}
       assemblingFilm={assemblingFilm}
       busy={busy}
-      filmNeedsCast={filmNeedsCast}
-      filmCharacterId={filmCharacterId}
       filmStatus={filmStatus}
       filmError={filmError}
       filmGuideHref={filmGuideHref}
-      onSaveToCast={onSaveToCast}
       onSavePoster={onSavePoster}
       posterBusy={posterBusy}
       downloadAction={downloadAction}
@@ -174,6 +168,7 @@ export default function RoleplayStorySection({
           mainAction={mainAction}
           fixAreaFor={fixAreaFor}
           layout={stage ? 'stage' : 'grid'}
+          endLine={stage ? endLine : null}
         />
       </StoryBeatEditProvider>
       {stage ? cutActions : null}
@@ -188,39 +183,39 @@ type StoryCutActionsProps = Pick<
   | 'onFilmCutOptionsChange'
   | 'assemblingFilm'
   | 'busy'
-  | 'filmNeedsCast'
-  | 'filmCharacterId'
   | 'filmStatus'
   | 'filmError'
   | 'filmGuideHref'
-  | 'onSaveToCast'
   | 'onSavePoster'
   | 'posterBusy'
   | 'downloadAction'
   | 'mainAction'
 > & {
-  /** "Take this to Script" (StoryTakeToScript), beside Open Cut. */
+  hideOpenCut?: boolean;
+  /** "Take this to Script" (StoryTakeToScript), in the cut row. */
   takeToScript?: ReactNode;
 };
 
-/** Open Cut →, Download and Save poster for this Story (under the reel, or in the composer). */
+/**
+ * Open Cut, Download and Save poster for this Story, and the cut's readiness and links (under the
+ * reel). Desk Story draws Open Cut by its title and Download / Save poster in Story options, and
+ * keeps the rest here.
+ */
 export function StoryCutActions({
   story,
   filmCutOptions,
   onFilmCutOptionsChange,
   assemblingFilm,
   busy,
-  filmNeedsCast,
-  filmCharacterId,
   filmStatus,
   filmError,
   filmGuideHref,
-  onSaveToCast,
   onSavePoster,
   posterBusy = false,
   downloadAction,
   takeToScript,
   mainAction = null,
+  hideOpenCut = false,
 }: StoryCutActionsProps) {
   return (
     <RoleplayFilmCutActions
@@ -236,17 +231,15 @@ export function StoryCutActions({
       assemblingFilm={assemblingFilm}
       busy={busy}
       storyEmpty={story.length === 0}
-      filmNeedsCast={filmNeedsCast}
-      filmCharacterId={filmCharacterId}
       filmStatus={filmStatus}
       filmError={filmError}
       filmGuideHref={filmGuideHref}
       filmCutOptions={filmCutOptions}
       onFilmCutOptionsChange={onFilmCutOptionsChange}
-      onSaveToCast={onSaveToCast}
       onSavePoster={onSavePoster}
       posterBusy={posterBusy}
       mainAction={mainAction}
+      hideOpenCut={hideOpenCut}
     >
       {takeToScript}
       {downloadAction}

@@ -11,6 +11,7 @@
 import { filmStyleLine } from '../character/film-style';
 import { castMarksLine } from '../cast/marks';
 import { placeRoomOfSetting, resolveCastPlace } from '../cast/places';
+import type { LocationRecord } from '../location/records';
 import { castPropsLine } from '../cast/props';
 import { castRelationInfo, normalizeCastRelationships } from '../cast/relationships';
 import { activeLook, looksOf, type CastRelationKind, type CharacterRecord } from '../character/os';
@@ -31,11 +32,17 @@ type CastLike =
 const OWN_PLACE_RE =
   /\b(?:at home|back home|home from|(?:her|his) (?:own )?(?:apartment|flat|place|home|kitchen|bedroom|bathroom|living room|hallway|balcony|office|desk)|at (?:the|her|his) office|at work)\b/i;
 
-export function storyPlaceLine(cast: CastLike, scene: string, man = false): string {
+export function storyPlaceLine(
+  cast: CastLike,
+  scene: string,
+  man = false,
+  /** The saved Locations: her own home or workplace among them is read first (Cast item 4). */
+  locations?: readonly LocationRecord[]
+): string {
   if (!OWN_PLACE_RE.test(scene)) return '';
   const where = placeRoomOfSetting(scene);
   if (!where) return '';
-  const place = resolveCastPlace(cast, where.kind);
+  const place = resolveCastPlace(cast, where.kind, locations);
   if (!place) return '';
   const pronoun = man ? 'his' : 'her';
   const head = where.kind === 'home' ? `${pronoun} apartment` : `${pronoun} office`;
@@ -61,6 +68,8 @@ export function storyCastLines(
     setting?: string | null;
     undressed?: boolean;
     man?: boolean;
+    /** The saved Locations: her own home or workplace among them is read first (Cast item 4). */
+    locations?: readonly LocationRecord[];
   }
 ): string {
   const lines = [
@@ -73,7 +82,9 @@ export function storyCastLines(
   ].filter(Boolean);
   const text = lines.join('\n');
   // Adult stills pick their own room (as on Day); clothed ones are set in her place.
-  const place = input.undressed ? '' : storyPlaceLine(cast, input.scene, input.man);
+  const place = input.undressed
+    ? ''
+    : storyPlaceLine(cast, input.scene, input.man, input.locations);
   // The Cast's film style (day/shot-look.ts) — a STYLE line on every still of their films.
   const style = filmStyleLine(cast?.filmStyle);
   return [input.man ? forMan(text) : text, place, style].filter(Boolean).join('\n');

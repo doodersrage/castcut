@@ -22,6 +22,8 @@
 
 import { resolveRequestUser } from '@/lib/auth/access';
 import { hasOperatorToken } from '@/lib/auth/server-admin-server';
+import { isConfiguredEngineAddress } from '@/lib/server/engine-addresses';
+import { canonicalServiceAddress } from '@/lib/server/url-safety';
 import { isAuthEnabled, listUsers } from '@/lib/auth/store';
 import {
   COMFY_OWNER_ADMIN,
@@ -30,11 +32,14 @@ import {
   comfyJobOwners,
   comfyOwnerBackfillReport,
   recordComfyFileOwner,
+  comfyJobsInFlight,
+  settleComfyJob,
   unlandedComfyJobs,
   type ComfyFileOwnerRow,
   type ComfyFileRef,
 } from '@/lib/sqlite/comfy-file-owners';
 import { extractImagesFromOutputs } from './outputs';
+import { ownedFileNeedsPictureCheck } from '@/lib/adult/tool-output-check';
 import { noteComfyJobOutputs } from './file-owner-server';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
 
@@ -101,9 +106,39 @@ async function traceRecentJobs(
   if (now - last < LOOKUP_EVERY_MS) return;
   lastLookup.set(owner, now);
   if (lastLookup.size > 1000) lastLookup.clear();
-  const jobs = unlandedComfyJobs(owner, { now });
+  await lookUpJobOutputs(unlandedComfyJobs(owner, { now }), comfyUrl, fetchImpl, now, {
+    settleGone: true,
+  });
+}
+
+/** Each job's history read once more: its outputs recorded under its owners (if it has any). */
+const lastJobLookup = new Map<string, number>();
+const JOB_LOOKUP_EVERY_MS = 1_000;
+
+async function lookUpJobOutputs(
+  jobs: ReadonlyArray<{ promptId: string; comfyUrl: string | null }>,
+  comfyUrl: string,
+  fetchImpl: typeof fetch,
+  now = Date.now(),
+  /** Jobs ComfyUI neither finished nor has queued (lost, cancelled before they ran): settled. */
+  options: { settleGone?: boolean } = {}
+): Promise<void> {
+  if (lastJobLookup.size > 1000) lastJobLookup.clear();
+  const unanswered = new Map<string, string[]>();
+  const due = jobs.filter(
+    job => now - (lastJobLookup.get(job.promptId) ?? 0) >= JOB_LOOKUP_EVERY_MS
+  );
+  for (const job of due) lastJobLookup.set(job.promptId, now);
   await Promise.all(
-    jobs.map(async job => {
+    due.map(async job => {
+      // Only an engine this server is set up with is asked (a stored address is never trusted).
+      if (
+        job.comfyUrl &&
+        !isConfiguredEngineAddress('comfyui', job.comfyUrl) &&
+        !isConfiguredEngineAddress('diffusers', job.comfyUrl)
+      ) {
+        return;
+      }
       const base = (job.comfyUrl || comfyUrl).replace(/\/+$/, '');
       try {
         const response = await fetchImpl(`${base}/history/${encodeURIComponent(job.promptId)}`, {
@@ -113,13 +148,78 @@ async function traceRecentJobs(
         if (!response.ok) return;
         const payload = (await response.json()) as Record<
           string,
-          { outputs?: Record<string, unknown> }
+          {
+            outputs?: Record<string, unknown>;
+            status?: { completed?: boolean; status_str?: string };
+          }
         >;
         const entry = payload?.[job.promptId];
+        if (!entry) {
+          // Only a job recorded on this ComfyUI can be called gone from it (one with no address
+          // may be on a pool member or another engine: it stays in flight).
+          const recorded = job.comfyUrl ? canonicalServiceAddress(job.comfyUrl) : null;
+          if (recorded && recorded === canonicalServiceAddress(base)) {
+            unanswered.set(base, [...(unanswered.get(base) ?? []), job.promptId]);
+          }
+          return;
+        }
         const files = extractImagesFromOutputs(entry?.outputs);
         if (files.length) noteComfyJobOutputs(job.promptId, files);
+        // Finished with nothing to show, failed or cancelled: no longer in flight.
+        else if (
+          entry?.status?.completed === true ||
+          entry?.status?.status_str === 'error' ||
+          entry?.status?.status_str === 'success'
+        ) {
+          settleComfyJob(job.promptId);
+        }
       } catch {
         // ComfyUI busy or gone: untraced for now
+      }
+    })
+  );
+  if (!options.settleGone || unanswered.size === 0) return;
+  // No history for them: still queued or running — or gone. Each ComfyUI's queue, asked once.
+  await Promise.all(
+    [...unanswered].map(async ([base, ids]) => {
+      try {
+        const response = await fetchImpl(`${base}/queue`, {
+          signal: AbortSignal.timeout(4000),
+          redirect: 'manual',
+        });
+        if (!response.ok) return;
+        const queue = (await response.json()) as {
+          queue_running?: unknown[];
+          queue_pending?: unknown[];
+        };
+        // Each queue item is [number, prompt id, …]: matched on its id, exactly. A queue that
+        // doesn't read that way settles nothing (a job it hides is never called gone).
+        const items = [...(queue.queue_running ?? []), ...(queue.queue_pending ?? [])];
+        const queuedIds = items.map(item => (Array.isArray(item) ? item[1] : undefined));
+        if (queuedIds.some(id => typeof id !== 'string')) return;
+        const live = new Set(queuedIds as string[]);
+        // Not queued any more: finished since the history was read, or gone. Read once more
+        // before it is settled, so one that just finished is traced, never called gone.
+        await Promise.all(
+          ids
+            .filter(id => !live.has(id))
+            .map(async id => {
+              const again = await fetchImpl(`${base}/history/${encodeURIComponent(id)}`, {
+                signal: AbortSignal.timeout(4000),
+                redirect: 'manual',
+              }).catch(() => null);
+              if (!again?.ok) return;
+              const payload = (await again.json().catch(() => null)) as Record<
+                string,
+                { outputs?: Record<string, unknown> }
+              > | null;
+              const files = extractImagesFromOutputs(payload?.[id]?.outputs);
+              if (files.length) noteComfyJobOutputs(id, files);
+              else settleComfyJob(id);
+            })
+        );
+      } catch {
+        // ComfyUI busy or gone: still counted as in flight
       }
     })
   );
@@ -128,6 +228,7 @@ async function traceRecentJobs(
 /** Test hook. */
 export function resetComfyFileAccessMemo(): void {
   lastLookup.clear();
+  lastJobLookup.clear();
   backfillTold = false;
 }
 
@@ -211,10 +312,41 @@ export async function resolveComfyFileAccessFor(
       );
       rows = comfyFileOwners(file);
     }
+    if (rows.length === 0 && requester?.kind === 'user') {
+      // Someone's job still in flight may have written it before its outputs were recorded (a
+      // server run reads its job's status about once a second): looked up, and while any is in
+      // flight a file no one can be traced to is no one's to open yet — never the
+      // administrator's by default.
+      const inFlight = comfyJobsInFlight({
+        now: options.now ?? Date.now(),
+        comfyUrl: options.comfyUrl,
+      });
+      if (inFlight.length) {
+        await lookUpJobOutputs(
+          inFlight,
+          options.comfyUrl,
+          options.fetchImpl ?? fetch,
+          options.now ?? Date.now(),
+          { settleGone: true }
+        );
+        rows = comfyFileOwners(file);
+        const stillInFlight =
+          comfyJobsInFlight({ now: options.now ?? Date.now(), comfyUrl: options.comfyUrl }).length >
+          0;
+        if (rows.length === 0 && stillInFlight) {
+          return { allowed: false, untraced: false, requester };
+        }
+      }
+    }
     let untraced = rows.length > 0 && rows.every(row => row.origin === 'untraced');
     if (rows.length === 0) {
       recordComfyFileOwner(file, COMFY_OWNER_ADMIN, 'untraced');
       rows = [{ owner: COMFY_OWNER_ADMIN, origin: 'untraced' }];
+      untraced = true;
+    }
+    // An own upload, a tool's result with no link to what it was made from, or a Phantom shot:
+    // owned, but checked as an untraced file is (adult/tool-output-check.ts).
+    if (!untraced && ownedFileNeedsPictureCheck(file, rows)) {
       untraced = true;
     }
     const adminId = requester?.kind === 'user' ? installAdministratorId() : null;
@@ -288,7 +420,30 @@ export function comfyQueueWideAllowed(request: Request): boolean {
     if (!requester) return false;
     if (requester.kind !== 'user') return true;
     const user = resolveRequestUser(request);
-    return Boolean(user?.enabled && user.id === requester.id && user.role === 'admin');
+    return Boolean(user && user.id === requester.id && accountActsOnWholeQueue(user));
+  } catch {
+    return false;
+  }
+}
+
+/** The whole-queue rule for a signed-in account: an enabled administrator. */
+function accountActsOnWholeQueue(
+  user: { enabled?: boolean; role?: string } | null | undefined
+): boolean {
+  return Boolean(user?.enabled && user.role === 'admin');
+}
+
+/**
+ * {@link comfyQueueWideAllowed} for work with no request: a server run, by its scope ("user:<id>",
+ * or "global" with sign-in off). Sign-in off: yes. Sign-in on: only an enabled administrator's
+ * run; "global" (no account) is no. Never throws (no answer: no).
+ */
+export function comfyQueueWideAllowedForScope(scope: string): boolean {
+  try {
+    if (!isAuthEnabled()) return true;
+    if (!scope.startsWith('user:')) return false;
+    const id = scope.slice('user:'.length);
+    return accountActsOnWholeQueue(listUsers().find(user => user.id === id));
   } catch {
     return false;
   }

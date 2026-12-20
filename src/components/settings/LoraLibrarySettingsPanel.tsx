@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { countOf } from '@/lib/app/loss-question';
 import { EmptyState } from '@/components/ui/ViewState';
 import {
   createEmptyLoraLibraryEntry,
@@ -123,20 +125,85 @@ export default function LoraLibrarySettingsPanel({
     [onChange]
   );
   const removeMissing = useCallback(() => {
-    removeFromLibrary(missing.map(entry => entry.id));
-    onStatus?.(
-      `Removed ${missing.length} LoRA entr${missing.length === 1 ? 'y' : 'ies'} whose file is gone.`
-    );
-  }, [missing, onStatus, removeFromLibrary]);
+    const ids = missing.map(entry => entry.id);
+    if (ids.length === 0) return;
+    const prevLibrary = structuredClone(entriesRef.current);
+    const prevShared = loadSettingsCache().shared;
+    const prevByModel = structuredClone(prevShared.sessionActiveLoraIdsByModel);
+    const prevActive = structuredClone(prevShared.sessionActiveLoraIds);
+    const label = countOf(ids.length, 'missing LoRA entry', 'missing LoRA entries');
+    void loseWithUndo({
+      act: () => {
+        removeFromLibrary(ids);
+        onStatus?.(
+          `Removed ${ids.length} LoRA entr${ids.length === 1 ? 'y' : 'ies'} whose file is gone.`
+        );
+      },
+      undo: () => {
+        entriesRef.current = prevLibrary;
+        onChange(prevLibrary);
+        const currentShared = loadSettingsCache().shared;
+        saveSharedSettings(
+          {
+            ...currentShared,
+            sessionActiveLoraIdsByModel: prevByModel,
+            sessionActiveLoraIds: prevActive,
+          },
+          { notify: true }
+        );
+        onStatus?.(`Restored ${label}.`);
+      },
+      text: `Removed ${label}`,
+      ask: {
+        what: 'Remove',
+        lost: [label],
+        kept: 'Their files are already missing; they will be dropped from per-model stacks.',
+        confirmLabel: 'Remove',
+        testId: 'lora-remove-missing-question',
+      },
+    });
+  }, [missing, onChange, onStatus, removeFromLibrary]);
   const mergeDuplicates = useCallback(() => {
     const replaceWith: Record<string, string> = {};
     for (const [keep, ...extras] of duplicates) {
       for (const extra of extras) replaceWith[extra.id] = keep!.id;
     }
     const ids = Object.keys(replaceWith);
-    removeFromLibrary(ids, replaceWith);
-    onStatus?.(`Merged ${ids.length} duplicate LoRA entr${ids.length === 1 ? 'y' : 'ies'}.`);
-  }, [duplicates, onStatus, removeFromLibrary]);
+    if (ids.length === 0) return;
+    const prevLibrary = structuredClone(entriesRef.current);
+    const prevShared = loadSettingsCache().shared;
+    const prevByModel = structuredClone(prevShared.sessionActiveLoraIdsByModel);
+    const prevActive = structuredClone(prevShared.sessionActiveLoraIds);
+    const label = countOf(ids.length, 'duplicate LoRA entry', 'duplicate LoRA entries');
+    void loseWithUndo({
+      act: () => {
+        removeFromLibrary(ids, replaceWith);
+        onStatus?.(`Merged ${ids.length} duplicate LoRA entr${ids.length === 1 ? 'y' : 'ies'}.`);
+      },
+      undo: () => {
+        entriesRef.current = prevLibrary;
+        onChange(prevLibrary);
+        const currentShared = loadSettingsCache().shared;
+        saveSharedSettings(
+          {
+            ...currentShared,
+            sessionActiveLoraIdsByModel: prevByModel,
+            sessionActiveLoraIds: prevActive,
+          },
+          { notify: true }
+        );
+        onStatus?.(`Restored ${label}.`);
+      },
+      text: `Merged ${label}`,
+      ask: {
+        what: 'Merge',
+        lost: [label],
+        kept: 'Existing stack picks will point to the kept entry.',
+        confirmLabel: 'Merge duplicates',
+        testId: 'lora-merge-duplicates-question',
+      },
+    });
+  }, [duplicates, onChange, onStatus, removeFromLibrary]);
 
   const addBlank = useCallback(() => {
     onChange([...entries, createEmptyLoraLibraryEntry()]);
@@ -166,7 +233,33 @@ export default function LoraLibrarySettingsPanel({
 
   const removeEntry = useCallback(
     (index: number) => {
-      onChange(entries.filter((_, entryIndex) => entryIndex !== index));
+      const target = entries[index];
+      if (!target) return;
+      const snapshot = structuredClone(target);
+      const label = target.label?.trim() || target.tokenValue?.trim() || 'LoRA entry';
+      void loseWithUndo({
+        act: () => {
+          const next = entriesRef.current.filter(item => item.id !== snapshot.id);
+          entriesRef.current = next;
+          onChange(next);
+        },
+        undo: () => {
+          const current = entriesRef.current;
+          if (current.some(item => item.id === snapshot.id)) return;
+          const at = Math.max(0, Math.min(index, current.length));
+          const next = [...current.slice(0, at), snapshot, ...current.slice(at)];
+          entriesRef.current = next;
+          onChange(next);
+        },
+        text: `Removed “${label}” from LoRA library`,
+        ask: {
+          what: 'Remove',
+          lost: [`“${label}” from your LoRA library`],
+          kept: 'The file stays on disk.',
+          confirmLabel: 'Remove',
+          testId: 'lora-entry-remove-question',
+        },
+      });
     },
     [entries, onChange]
   );

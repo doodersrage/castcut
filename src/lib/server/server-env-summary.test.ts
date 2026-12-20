@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { servicesAbsent } from "./absent-services-test-helper";
 import type { ServerEnvField, ServerEnvGroup, ServerEnvSummary } from "./server-env-summary";
+
+// Reading the pool's summary also asks its members how busy they are, in the background.
+servicesAbsent(["http://a.test:8188", "http://b.test:8188", "http://c.test:8188"]);
 
 const ENV_KEYS = [
   "LLM_ENABLED",

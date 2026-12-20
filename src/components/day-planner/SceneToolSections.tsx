@@ -1,5 +1,9 @@
 'use client';
 
+import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
+import { DangerAction } from '@/components/ui/clickables';
+import { shotDeletePromptText } from '@/lib/day/shot-loss';
+import { bestEngineSwitchPath } from '@/lib/app/ui-labels';
 import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
 import { nextShotOf, shotNeighbours, shotScriptOrder } from '@/lib/day/shot-neighbours';
 import { shotClipRendering, shotMainAction, shotShouldMove } from '@/lib/day/shot-main-action';
@@ -7,7 +11,7 @@ import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
 import { useLocations } from '@/components/location/useLocations';
 import { ShotRunPart } from '@/components/day-planner/SceneScriptAndRun';
 import type { useSceneRun } from '@/hooks/day-planner/useSceneRun';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
 import DayAdvancedDrawer, {
   DayQualityStatusLines,
@@ -114,6 +118,12 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
   } = page;
   const { renderOffline, queueBlocked, quality, mediaBusy, engineControls } = views;
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // A note's Checks link (NoteText, ?advanced=checks): the drawer opens at Checks.
+  const checksLink = useAdvancedChecksLink(
+    useCallback(() => setAdvancedOpen(true), []),
+    // The drawer is the open shot's: with none open, the link waits for one (and says so).
+    { ready: Boolean(active), waitWhenNotReady: true }
+  );
   const locations = useLocations();
   // The list groups a script's Scenes by its scenes (SceneList): the Cast's scripts, read.
   const { scripts } = useSceneScripts({
@@ -383,7 +393,11 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                     {confirmDelete ? (
                       <span className="flex items-center gap-2" data-testid="scene-delete-confirm">
                         <span className="type-caption">
-                          Delete {active.name}?
+                          {shotDeletePromptText({
+                            name: active.name,
+                            takeCount: active.takes.length,
+                            hasKeptTake: Boolean(active.keptTakeId),
+                          })}
                           {page.cutNoteFor(active) ? (
                             <span data-testid="scene-delete-cut-note">
                               {' '}
@@ -391,32 +405,32 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                             </span>
                           ) : null}
                         </span>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          data-testid="scene-delete-yes"
+                        <DangerAction
+                          // Second step of the inline two-step confirmation above.
+                          confirm={null}
+                          testId="scene-delete-yes"
                           onClick={() => {
                             setConfirmDelete(false);
                             deleteScene(active.id);
                           }}
                         >
                           Delete
-                        </Button>
+                        </DangerAction>
                         <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
                           Keep
                         </Button>
                       </span>
                     ) : (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={inFlight}
-                        data-testid="scene-delete"
+                      <DangerAction
+                        // Opens the inline counted confirmation with cut note (scene-delete-confirm).
+                        confirm={null}
+                        busy={inFlight}
+                        testId="scene-delete"
                         title="Delete this shot (its takes stay in the Gallery)"
                         onClick={() => setConfirmDelete(true)}
                       >
                         Delete shot
-                      </Button>
+                      </DangerAction>
                     )}
                   </div>
                   <TaskRequirementsCard
@@ -850,6 +864,15 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
           </>
         ) : null}
         {/* The run lives on Script (Script brief item 6): here, the open shot's place in it. */}
+        {checksLink.waitingNotReady ? (
+          <p
+            className="type-caption text-[var(--text-secondary)]"
+            role="status"
+            data-testid="scene-checks-link-waiting"
+          >
+            Open a shot first: {bestEngineSwitchPath()} opens on it.
+          </p>
+        ) : null}
         <ShotRunPart vm={vm} page={page} runner={runner} />
         <ToolSection data-testid="scene-script-link" className="!py-3 sm:!py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

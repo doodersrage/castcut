@@ -1,3 +1,4 @@
+import { queuePictureRolesReordered, type QueuePictureRole } from '@/lib/workflow/picture-roles';
 import type { ComfyImageModel } from '@/lib/comfy-models/client';
 import { loadSettingsCache } from '@/lib/settings/cache';
 import { engineDisplayName } from '@/lib/engine/capabilities';
@@ -17,6 +18,11 @@ export type QueueSingleInputsResult = {
   controlImageFilenames: string[];
   /** Weighted identity prompt suffix for cloud face-ref (no IP-Adapter). */
   cloudFaceRefPromptInstruction?: string;
+  /**
+   * The pictures' roles in their new order, when this route reordered them (cloud face-ref):
+   * the queue params use these instead of the take's (picture-roles.ts).
+   */
+  inputImageRoles?: Array<QueuePictureRole | undefined>;
 };
 
 export async function resolveQueueSingleInputs(input: {
@@ -25,6 +31,8 @@ export async function resolveQueueSingleInputs(input: {
   effectiveTool: string;
   cloudEngine: boolean;
   engineAdapter: EngineAdapter;
+  /** The page's tool (its queue config): where the pictures upload (play-tools.ts). */
+  pageTool?: string;
   setComfyUiStatus: (status: string) => void;
 }): Promise<QueueSingleInputsResult> {
   const { options, queueModel, effectiveTool, cloudEngine, engineAdapter, setComfyUiStatus } =
@@ -59,6 +67,7 @@ export async function resolveQueueSingleInputs(input: {
       filename: options.inputImageFilename,
       imageUrl: options.inputImageUrl,
       model: queueModel,
+      tool: input.pageTool,
     });
     inputImageFilename = uploaded?.filename;
     if (uploaded?.filename) {
@@ -203,6 +212,7 @@ export async function resolveQueueSingleInputs(input: {
   }
 
   let cloudFaceRefPromptInstruction: string | undefined;
+  let reorderedRoles: Array<QueuePictureRole | undefined> | undefined;
   if (cloudEngine && options?.identityLock === true) {
     const { buildCloudComposeFaceRefPayload } = await import('@/lib/cloud/cloud-compose-refs');
     const { loadEngineSettings } = await import('@/lib/engine/settings');
@@ -245,6 +255,13 @@ export async function resolveQueueSingleInputs(input: {
     });
     if (faceRef) {
       cloudFaceRefPromptInstruction = faceRef.promptInstruction;
+      // The roles follow the pictures to their new places (the session face, added first, has
+      // none), so the saved roles never name the wrong picture.
+      reorderedRoles = queuePictureRolesReordered(
+        [inputImageFilename, ...uploadedFilenames.slice(1)],
+        options.inputImageRoles,
+        faceRef.filenames
+      );
       inputImageFilenames.length = 0;
       inputImageFilenames.push(...faceRef.filenames);
       while (uploadedFilenames.length < faceRef.filenames.length) {
@@ -327,5 +344,6 @@ export async function resolveQueueSingleInputs(input: {
     controlImageFilename,
     controlImageFilenames,
     cloudFaceRefPromptInstruction,
+    ...(reorderedRoles ? { inputImageRoles: reorderedRoles } : {}),
   };
 }

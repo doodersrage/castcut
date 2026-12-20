@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import { useId, useState } from 'react';
 
 /**
@@ -36,6 +37,8 @@ export function useShortSetupDisclosure(hasMoments: boolean) {
     folds: hasMoments,
     controls: ids.join(' '),
     toggle: () => setChoice(!open),
+    /** Open the setup (a note's link to the Advanced drawer inside it). */
+    show: () => setChoice(true),
     regionProps,
   };
 }
@@ -53,8 +56,9 @@ export default function ShortSetupLine({
   if (!disclosure.folds) return null;
   const text = parts.join(' · ');
   return (
-    <button
-      type="button"
+    <Button
+      variant="plain"
+
       className={`flex w-full min-w-0 items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-left transition hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${className}`.trim()}
       aria-expanded={disclosure.open}
       aria-controls={disclosure.controls}
@@ -70,6 +74,6 @@ export default function ShortSetupLine({
         {disclosure.open ? '▾ Hide' : '▸ Edit'}
       </span>
       <span className="sr-only">{disclosure.open ? 'Hide the setup' : 'Edit the setup'}</span>
-    </button>
+    </Button>
   );
 }

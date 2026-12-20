@@ -153,6 +153,7 @@ async function backViewPoseGuide(
       forcePeople: 1,
     });
     const uploaded = await resolveQueueInputImage({
+      tool: 'fitting',
       file: build.file,
       filename: build.file.name,
       model,
@@ -435,6 +436,7 @@ export function useFittingRoomQueueCore(input: FittingRoomQueueInput) {
               forcePeople: 1,
             });
             const uploaded = await resolveQueueInputImage({
+              tool: 'fitting',
               file: build.file,
               filename: build.file.name,
               model: input.shared.model,
@@ -804,6 +806,7 @@ export function useFittingRoomQueueCore(input: FittingRoomQueueInput) {
         const blob = await loadImageBlobFromUrls([landed.imageUrl]);
         const name = `outfit-${feetPass ? 'feet-pass' : 'back-view'}-${Date.now()}.png`;
         const uploaded = await resolveQueueInputImage({
+          tool: 'fitting',
           file: new File([blob], name, {
             type: blob.type || 'image/png',
             lastModified: Date.now(),
