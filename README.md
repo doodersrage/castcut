@@ -43,7 +43,7 @@ and export the film in the same app.
 
 | Step | What you do |
 | --- | --- |
-| **Cast** | Create a character once: a face plate, traits, marks, a voice, their home and workplace. |
+| **Cast** | Create a character once: a face close-up, traits, marks, a voice, their home and workplace. |
 | **Outfit** | Dress them from a kit, your own photo or words. Edit a piece ("make it red", "a lower heel"). |
 | **Short** | Plan a short as moments. Each becomes a still, then a clip. Give a moment a line and it's spoken, lip-synced, in the character's voice. |
 | **Script** | Import a screenplay (Fountain or plain text) or write one from a premise with the LLM. Cast the parts, plan each scene's shots, and render them in a run. |
@@ -174,4 +174,4 @@ left for someone to dig out of the branch history.
 
 ## License
 
-[MIT](./LICENSE) © 2026 Robert McDowell. Third-party model weights you download (e.g. via Hugging Face) remain under their own licenses. Short and Story's real-world reference poses are skeletons only — read from openly licensed photos (CC0, public domain, CC BY, CC BY-SA), projected from the CMU Graphics Lab Motion Capture Database, or mapped from the COCO 2017 person keypoint annotations; no photo ships with the app. See [the pose reference credits](docs/pose-reference-credits.md); the harvesters are in [scripts/pose-refs](scripts/pose-refs/README.md). The 3D pose editor's bodies are Blender Studio's *Human Base Meshes* (CC0), rigged for Castcut — see [public/pose-3d/LICENSE.md](public/pose-3d/LICENSE.md).
+[MIT](./LICENSE) © 2026 Robert McDowell. Third-party model weights you download (e.g. via Hugging Face) remain under their own licenses. The picture check's model that ships with the app is Falconsai's *nsfw_image_detection* (Apache-2.0), converted to ONNX by the Castcut project — see its [LICENSE](models/picture-check/castcut/nsfw_image_detection/LICENSE) and [NOTICE](models/picture-check/castcut/nsfw_image_detection/NOTICE). Short and Story's real-world reference poses are skeletons only — read from openly licensed photos (CC0, public domain, CC BY, CC BY-SA), projected from the CMU Graphics Lab Motion Capture Database, or mapped from the COCO 2017 person keypoint annotations; no photo ships with the app. See [the pose reference credits](docs/pose-reference-credits.md); the harvesters are in [scripts/pose-refs](scripts/pose-refs/README.md). The 3D pose editor's bodies are Blender Studio's *Human Base Meshes* (CC0), rigged for Castcut — see [public/pose-3d/LICENSE.md](public/pose-3d/LICENSE.md).

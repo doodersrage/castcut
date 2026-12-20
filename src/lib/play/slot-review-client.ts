@@ -70,7 +70,7 @@ export async function reviewDaySlotStill(options: {
     response
   );
   if (!response.ok || typeof data.faceIntegrity !== 'number') {
-    throw new Error(data.error ?? 'Slot review failed.');
+    throw new Error(data.error ?? 'Still review failed.');
   }
   return data as SlotQualityReport;
 }

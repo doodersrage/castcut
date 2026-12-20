@@ -1,6 +1,8 @@
 'use client';
 
 import { DEFAULT_NEGATIVE_PROFILES, type NegativeProfile } from '@/lib/prompt/negative-profiles';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { CollapsibleSection } from '@/components/ui/ToolPageShell';
 import type { SettingsComfyConnectionPanelProps } from '@/components/settings/panels/settings-comfy-connection-types';
 
@@ -139,17 +141,32 @@ export function SettingsComfyConnectionQueueAutomationSection({
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          onClick={() =>
-            updateSettings({
-              negativeProfiles: DEFAULT_NEGATIVE_PROFILES,
-            })
-          }
-          className="type-caption ui-text-link"
+        <DangerAction
+          // Acts with Undo via loseWithUndo.
+          confirm={null}
+          onClick={() => {
+            const previous = structuredClone(settings.negativeProfiles);
+            void loseWithUndo({
+              act: () =>
+                updateSettings({
+                  negativeProfiles: DEFAULT_NEGATIVE_PROFILES,
+                }),
+              undo: () =>
+                updateSettings({
+                  negativeProfiles: previous,
+                }),
+              text: 'Reset negative profiles to defaults',
+              ask: {
+                what: 'Reset',
+                lost: ['all negative profiles to their defaults'],
+                confirmLabel: 'Reset profiles',
+                testId: 'negative-profiles-reset-question',
+              },
+            });
+          }}
         >
           Reset profiles to defaults
-        </button>
+        </DangerAction>
       </div>
 
       <label className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">

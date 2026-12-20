@@ -1,4 +1,5 @@
 import type { ComfyImageModel } from '@/lib/comfy-models/client';
+import { engineIdForTool } from '@/lib/engine/play-tools';
 import type { WorkflowParamValues } from '@/lib/comfyui/config';
 import { loadSettingsCache } from '@/lib/settings/cache';
 import { resolveQueueParams } from '@/lib/queue/params-settings';
@@ -41,7 +42,6 @@ export async function buildQueueSingleParams(input: {
     pluginDenoise,
     pluginCfg,
   } = input;
-  void input.config;
 
   const queueParams = resolveQueueParams({
     model: queueModel,
@@ -128,7 +128,10 @@ export async function buildQueueSingleParams(input: {
     const { isFluxKleinModel, isZImageModel } = await import('@/lib/model/denoise-defaults');
     const { isCloudEngine } = await import('@/lib/engine/capabilities');
     const cloudEngine = isCloudEngine(
-      (input.settings?.shared ?? loadSettingsCache().shared).inferenceEngine
+      engineIdForTool(
+        input.config.tool,
+        (input.settings?.shared ?? loadSettingsCache().shared).inferenceEngine
+      )
     );
     // Cloud face-ref uses ordered image refs + prompt instruction — never IP-Adapter patches.
     if (!cloudEngine && isFluxKleinModel(queueModel)) {
@@ -159,7 +162,13 @@ export async function buildQueueSingleParams(input: {
     }
   } else if (options?.identityLock) {
     const { isCloudEngine } = await import('@/lib/engine/capabilities');
-    if (!isCloudEngine((input.settings?.shared ?? loadSettingsCache().shared).inferenceEngine)) {
+    // The page tool's engine (engine/play-tools.ts): page and server alike, a Short take's
+    // identity lock is ComfyUI's whatever Settings → Engine says.
+    const engine = engineIdForTool(
+      input.config.tool,
+      (input.settings?.shared ?? loadSettingsCache().shared).inferenceEngine
+    );
+    if (!isCloudEngine(engine)) {
       const { buildComposeIdentityLockQueuePatch } =
         await import('@/lib/prompt/compose-identity-lock');
       const identityPatch = buildComposeIdentityLockQueuePatch({

@@ -7,7 +7,12 @@
  */
 import type { FilmCutOptionsValue } from '@/components/FilmCutOptionsControls';
 import type { FilmOutputProbe } from '../video/output-probe';
-import { FILM_PRESET_SIZE, filmResolutionForCutOptions, type FilmShape } from '../video/resolution';
+import {
+  FILM_PRESET_SIZE,
+  filmResolutionForCutOptions,
+  filmShapeOf,
+  type FilmShape,
+} from '../video/resolution';
 import { heardEffects } from '../video/cut-sound';
 import { lowSpaceCheck, lowSpaceLine } from '../storage/usage';
 import { LOUDNESS_TARGETS, loudnessNotes, loudnessSummary, type LoudnessTarget } from './loudness';
@@ -86,6 +91,51 @@ export function applyExportProfile(
     reviewBurnIn: profile.id === 'review' ? true : undefined,
     ...(shape !== 'wide' ? { followFaces: true } : {}),
   };
+}
+
+type ProfileSettings = Pick<
+  FilmCutOptionsValue,
+  'exportProfile' | 'shape' | 'vertical' | 'quality' | 'subtitles' | 'reviewBurnIn'
+>;
+
+function settingsMatch(options: ProfileSettings, profile: ExportProfile): boolean {
+  const quality = options.quality === '1080p' ? '1080p' : '720p';
+  return (
+    (!profile.shape || filmShapeOf(options) === profile.shape) &&
+    quality === profile.quality &&
+    (options.subtitles !== false) === profile.subtitles &&
+    (options.reviewBurnIn === true) === (profile.id === 'review')
+  );
+}
+
+/**
+ * The profile the cut is made with now (V5 walkthrough, #481): the one last picked while the
+ * size, shape, subtitles and review burn-in are still its own, else the first whose settings the
+ * cut has. Null: the cut's own settings, which no profile has (the defaults: 720p, subtitles on).
+ */
+export function exportProfileInUse(options: ProfileSettings): ExportProfile | null {
+  const picked = exportProfileById(options.exportProfile);
+  if (picked && settingsMatch(options, picked)) return picked;
+  return EXPORT_PROFILES.find(profile => settingsMatch(options, profile)) ?? null;
+}
+
+const SHAPE_WORDS: Record<FilmShape, string> = {
+  wide: 'widescreen',
+  vertical: 'vertical',
+  square: 'square',
+};
+
+/** "Review copy", or the cut's own settings said: "its own settings (720p widescreen, subtitles on)". */
+export function exportSettingsLabel(options: ProfileSettings): string {
+  const profile = exportProfileInUse(options);
+  if (profile) return profile.label;
+  const quality = options.quality === '1080p' ? '1080p' : '720p';
+  const parts = [
+    `${quality} ${SHAPE_WORDS[filmShapeOf(options)]}`,
+    options.subtitles === false ? 'no subtitles' : 'subtitles on',
+    ...(options.reviewBurnIn === true ? ['REVIEW burned in'] : []),
+  ];
+  return `its own settings (${parts.join(', ')})`;
 }
 
 /** The loudness target the cut is checked against: its profile's, else the web's. */

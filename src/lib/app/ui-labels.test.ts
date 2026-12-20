@@ -30,12 +30,22 @@ describe('a note’s directions are the menus’ own labels', () => {
     assert.match(menus.planBar, new RegExp(`>${UI_LABELS.planAdvanced} ▾<`));
     assert.match(menus.drawer, new RegExp(`>${UI_LABELS.advancedChecks}<`));
     assert.ok(menus.drawer.includes(UI_LABELS.bestEnginePerPose));
+    // The Checks row's Auto-review and Check poses switches, as notes name them.
+    assert.equal(UI_LABELS.autoReviewStills, 'Auto-review stills');
+    assert.equal(UI_LABELS.checkPoses, 'Check poses');
+    assert.ok(menus.drawer.includes(`>${UI_LABELS.autoReviewStills}<`), 'the drawer shows Auto-review stills');
+    assert.ok(menus.drawer.includes(`>${UI_LABELS.checkPoses}<`), 'the drawer shows Check poses');
     const { APP_NAV_GROUPS, APP_NAV_SETTINGS_LINK } = await import('./nav-catalog');
     const links = APP_NAV_GROUPS.flatMap(group => group.links);
     assert.equal(links.find(link => link.href === '/day')?.label, UI_LABELS.shortPage);
     assert.equal(links.find(link => link.href === '/scene')?.label, UI_LABELS.shotPage);
+    assert.equal(links.find(link => link.href === '/play')?.label, UI_LABELS.filmPage);
+    assert.equal(links.find(link => link.href === '/fitting')?.label, UI_LABELS.outfitPage);
+    assert.equal(links.find(link => link.href === '/story')?.label, UI_LABELS.storyPage);
+    assert.equal(links.find(link => link.href === '/characters')?.label, UI_LABELS.castPage);
     // The install path: the nav's Settings, its ComfyUI tab, the Models section, Get models.
     assert.ok(notes.fiboNoTurbo.includes(`go to ${getModelsPath()} and choose`));
+    assert.ok(notes.extendRestore.includes(`install SeedVR2 from ${getModelsPath()}, then`));
     assert.equal(APP_NAV_SETTINGS_LINK.label, UI_LABELS.settings);
     const { SETTINGS_TABS } = await import('../settings/nav');
     assert.equal(SETTINGS_TABS.find(tab => tab.id === 'comfyui')?.label, UI_LABELS.settingsComfyUiTab);
@@ -54,5 +64,19 @@ describe('a note’s directions are the menus’ own labels', () => {
     assert.equal(getModelsPath(), 'Settings → ComfyUI → Models → Get models');
     assert.equal(bestEngineSwitchPath(), 'Quality → Advanced → Checks');
     assert.equal(bestEngineSwitchPages(), 'Short or Shot page');
+  });
+});
+
+describe("Short's Clothing sheet with no kit picked", () => {
+  it('says moment, for one moment or for each (docs/glossary.md; it said slot)', async () => {
+    const { shortEmptyKitLabel } = await import('./ui-labels');
+    assert.equal(
+      shortEmptyKitLabel('slot'),
+      'No kit picked — the planner chooses one for this moment.'
+    );
+    assert.equal(
+      shortEmptyKitLabel('day'),
+      'No kit picked — the planner chooses one for each moment.'
+    );
   });
 });

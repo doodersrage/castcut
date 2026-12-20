@@ -94,12 +94,20 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm run lint
         if: inputs.only != 'desktop'
+      - run: npm run test:models
+        if: inputs.only != 'desktop'
       - run: npm test
         if: inputs.only != 'desktop'
-      - run: npm run build
+      # Release builds must not carry the e2e flag: checked in the build's own step, so it sees
+      # that step's environment (scripts/check-release-env.mjs).
+      - run: node scripts/check-release-env.mjs && npm run build
         if: inputs.only != 'desktop'
       - run: npm run size
         if: inputs.only != 'desktop'
+      # The picture check model's release asset (its own tag, picture-check-model-1): downloaded
+      # and checked against its pins here, dry runs included, so a missing or changed asset stops
+      # the release before anything is tagged. The image and the installers fetch it again.
+      - run: npm run model:fetch
 
       - name: Cut version on main
         id: cut
@@ -215,6 +223,11 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      latest: ${{ steps.src.outputs.latest }}
+      minor_latest: ${{ steps.src.outputs.minor_latest }}
+      images: ${{ steps.images.outputs.list }}
+      hub_logged_in: ${{ steps.hub.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -290,8 +303,6 @@ jobs:
             latest=false
           tags: |
             type=semver,pattern={{version}},value=v${{ needs.release.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.release.outputs.version }},enable=${{ steps.src.outputs.minor_latest }}
-            type=raw,value=latest,enable=${{ steps.src.outputs.latest }}
           labels: |
             org.opencontainers.image.title=Castcut
             org.opencontainers.image.description=Local character films with ComfyUI
@@ -315,6 +326,72 @@ jobs:
         run: |
           echo "::error::GHCR denied the image push (usually permission_denied: write_package). Open https://github.com/users/${GITHUB_REPOSITORY_OWNER}/packages/container/package/castcut/settings → Manage Actions access → add ${GITHUB_REPOSITORY} with Write. Or set repo secret GHCR_TOKEN to a classic PAT with write:packages. GitHub Release assets can still succeed."
           exit 1
+
+  # #108: the previous release's image, seeded with a made-up project, upgraded in place to this
+  # one on the same volume (scripts/image-upgrade-check.sh). A lost count, a 5xx or a server-log
+  # error fails it. :latest and X.Y only move in docker-promote after this passes (#469).
+  upgrade:
+    name: Image upgrade check
+    needs: [release, docker]
+    if: needs.release.outputs.dry_run != 'true' && needs.release.outputs.tag != '' && needs.release.outputs.desktop_only != 'true'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/image-upgrade.yml
+    with:
+      new_tag: ${{ needs.release.outputs.tag }}
+
+  # #469: retag the already-pushed X.Y.Z image to X.Y and :latest only after the upgrade check passes.
+  docker-promote:
+    name: Promote container tags
+    needs: [release, docker, upgrade]
+    if: >-
+      needs.release.outputs.dry_run != 'true' &&
+      needs.release.outputs.tag != '' &&
+      needs.release.outputs.desktop_only != 'true' &&
+      (needs.docker.outputs.latest == 'true' || needs.docker.outputs.minor_latest == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ secrets.GHCR_TOKEN != '' && github.repository_owner || github.actor }}
+          password: ${{ secrets.GHCR_TOKEN != '' && secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: needs.docker.outputs.hub_logged_in == 'true'
+        continue-on-error: true
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Move X.Y and latest tags
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          IMAGES: ${{ needs.docker.outputs.images }}
+          MOVE_LATEST: ${{ needs.docker.outputs.latest }}
+          MOVE_MINOR: ${{ needs.docker.outputs.minor_latest }}
+        run: |
+          set -euo pipefail
+          MINOR="${VERSION%.*}"
+          while IFS= read -r image; do
+            [ -n "$image" ] || continue
+            tags=()
+            if [ "$MOVE_MINOR" = "true" ]; then
+              tags+=(-t "${image}:${MINOR}")
+            fi
+            if [ "$MOVE_LATEST" = "true" ]; then
+              tags+=(-t "${image}:latest")
+            fi
+            if [ "${#tags[@]}" -gt 0 ]; then
+              docker buildx imagetools create "${tags[@]}" "${image}:${VERSION}"
+            fi
+          done <<< "$IMAGES"
 
   desktop:
     name: Desktop ${{ matrix.label }}
@@ -348,6 +425,21 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # GitHub's runner image carries a Microsoft apt source (packages.microsoft.com) that answered
+      # 403 "repository no longer signed" in CI (#415), failing apt-get update. Nothing here
+      # installs from it.
+      - name: Drop the Microsoft apt source
+        if: runner.os == 'Linux'
+        run: |
+          mapfile -t ms_sources < <(grep -rlsE 'packages\.microsoft\.com' /etc/apt/sources.list.d/ || true)
+          for f in /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources; do
+            if [ -e "$f" ]; then ms_sources+=("$f"); fi
+          done
+          if [ "${#ms_sources[@]}" -gt 0 ]; then
+            printf 'Removing %s\n' "${ms_sources[@]}"
+            sudo rm -f -- "${ms_sources[@]}"
+          fi
+
       - name: Linux WebKit
         if: runner.os == 'Linux'
         run: |
@@ -357,8 +449,10 @@ jobs:
             patchelf libfuse2 squashfs-tools file
 
       - run: npm ci
+      # Release builds must not carry the e2e flag: checked in the build's own step, so it sees
+      # that step's environment (scripts/check-release-env.mjs).
       - name: Next.js standalone (desktop flags)
-        run: npm run build
+        run: node scripts/check-release-env.mjs && npm run build
         env:
           # Node's default heap ran out in the type check on macos-latest (~7 GB) for v4.3.5, twice
           # (2026-12-02); Linux, Windows and the image built. 4 GB leaves room for the rest.
@@ -371,6 +465,9 @@ jobs:
       - name: Official icns/ico
         working-directory: desktop
         run: npx tauri icon ../public/icon.svg -o src-tauri/icons
+      # The picture check model ships with the app: fetched and checked against its pins, then
+      # staged with the server (desktop:stage refuses without it).
+      - run: npm run model:fetch
       - run: npm run desktop:stage
       - run: npm run desktop:node
 
@@ -490,3 +587,16 @@ jobs:
             exit 1
           fi
           gh release upload "$TAG" "${files[@]}" --clobber
+
+  # #108: the .deb just attached, installed in a clean ubuntu:24.04 container, started under Xvfb
+  # and checked (scripts/deb-smoke.sh). It runs once the desktop legs are done, whatever the macOS
+  # or Windows legs did; if the Linux leg failed there is no .deb and this fails too.
+  deb-smoke:
+    name: Desktop .deb smoke
+    needs: [release, desktop]
+    if: ${{ !cancelled() && needs.release.outputs.dry_run != 'true' && needs.release.outputs.tag != '' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deb-smoke.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}

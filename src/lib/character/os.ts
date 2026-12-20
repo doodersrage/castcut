@@ -550,9 +550,15 @@ type CharacterStore = {
 const EMPTY_CHARACTERS: CharacterRecord[] = [];
 let charactersSnapshot: CharacterRecord[] = EMPTY_CHARACTERS;
 let charactersSnapshotKey = '';
+/**
+ * Bumped on every write through writeStore. Two writes in the same millisecond carry the same
+ * updatedAt (Suggest saves the personality, then the parts): keyed on id:updatedAt alone, the list
+ * stayed the first write's and the page showed an empty History the store held (2026-12-16).
+ */
+let charactersStoreWrites = 0;
 
 function charactersSnapshotKeyFor(characters: CharacterRecord[]): string {
-  return characters.map(character => `${character.id}:${character.updatedAt}`).join('|');
+  return `${charactersStoreWrites}#${characters.map(character => `${character.id}:${character.updatedAt}`).join('|')}`;
 }
 
 function cacheCharactersSnapshot(characters: CharacterRecord[]): CharacterRecord[] {
@@ -1151,6 +1157,7 @@ export function writeStore(store: CharacterStore): void {
       Object.entries(store.removedAt ?? {}).filter(([id]) => (store.removedIds ?? []).includes(id))
     ),
   });
+  charactersStoreWrites += 1;
   notifyCharactersUpdated();
 }
 
@@ -1815,6 +1822,38 @@ export function forgetCharacterRecord(id: string): {
     roleplaySessionId: roleplayLibraryIdFromCharacter(key),
     wasActive,
   };
+}
+
+/** Restore a forgotten Cast record with an updatedAt strictly newer than its removal tombstone. */
+export function restoreCharacterRecord(
+  record: CharacterRecord,
+  now = Date.now(),
+  restoreActive = false
+): CharacterRecord | undefined {
+  const key = record.id.trim();
+  if (!key) {
+    return undefined;
+  }
+  const store = readStore();
+  const removedAt = store.removedAt?.[key] ?? 0;
+  const existing = store.characters.filter(entry => entry.id !== key);
+  const restored: CharacterRecord = {
+    ...record,
+    id: key,
+    updatedAt: Math.max(now, removedAt + 1, record.updatedAt + 1),
+  };
+  saveCharacters([restored, ...existing]);
+  if (restoreActive) {
+    const shared = loadSettingsCache().shared;
+    if (!shared.activeCharacterId) {
+      saveSharedSettings({
+        ...shared,
+        activeCharacterId: key,
+        activeLookId: restored.activeLookId,
+      });
+    }
+  }
+  return getCharacter(key);
 }
 
 export function getCharacter(id: string | undefined): CharacterRecord | undefined {

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
-import { markJobCancelled, markJobSeen } from '@/lib/sqlite/run-watch-jobs';
+import { claimJobRequeue, markJobCancelled, markJobSeen } from '@/lib/sqlite/run-watch-jobs';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
 import { closeStudioDb } from '@/lib/sqlite/studio-db';
 import { recordSubmittedGraph, readSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
@@ -42,16 +42,22 @@ function fakeComfy() {
 
 describe('the server’s run watch (Phase 3, step 3): close the page, kill ComfyUI, no duplicates', () => {
   const previousDataDir = process.env.PROMPT_DATA_DIR;
+  const previousComfy = process.env.COMFYUI_API_URL;
+  const realFetch = globalThis.fetch;
   let tempDir = '';
   beforeEach(() => {
     closeStudioDb();
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-watch-'));
     process.env.PROMPT_DATA_DIR = tempDir;
+    process.env.COMFYUI_API_URL = COMFY;
   });
   afterEach(() => {
     closeStudioDb();
     if (previousDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
     else process.env.PROMPT_DATA_DIR = previousDataDir;
+    if (previousComfy === undefined) delete process.env.COMFYUI_API_URL;
+    else process.env.COMFYUI_API_URL = previousComfy;
+    globalThis.fetch = realFetch;
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
@@ -153,5 +159,112 @@ describe('the server’s run watch (Phase 3, step 3): close the page, kill Comfy
     const status = await watchedPromptStatus('srv-1', undefined, comfy.status);
     assert.equal(status.status, 'completed');
     assert.equal(status.promptId, 'srv-1');
+  });
+
+  it('a lost take whose ComfyUI is no longer configured stays lost: nothing sent, nothing claimed', async () => {
+    const now = Date.now();
+    const comfyUrl = 'http://comfy-before.test:8188';
+    recordSubmittedGraph({ promptId: 'old-1', comfyUrl, graph: { '1': { class_type: 'Take', inputs: {} } } });
+    markJobSeen('old-1', { runId: 'run-s', sceneId: 's1', comfyUrl }, now);
+    const comfy = fakeComfy();
+    assert.equal(
+      await requeueLostJob('old-1', { runId: 'run-s', sceneId: 's1' }, { submit: comfy.submit }),
+      null
+    );
+    assert.equal(comfy.submitted.length, 0);
+    assert.equal(claimJobRequeue('old-1', now), true, 'still there to claim');
+  });
+
+  it('a lost take’s sources are recorded before it is sent again, under the id it is sent with; not recorded, it isn’t sent', async () => {
+    const { kvKeyExists } = await import('@/lib/sqlite/kv');
+    const { setJobSourcesRecorderForTests } = await import('@/lib/comfyui/graph-job-sources-server');
+    // A loader the app can't follow: the output gets its own check, recorded with the job.
+    const graph = {
+      '1': { class_type: 'LoadImageFromUrl', inputs: { url: 'https://example.invalid/a.png' } },
+      '2': { class_type: 'SaveImage', inputs: { images: ['1', 0] } },
+    };
+    recordSubmittedGraph({ promptId: 'srv-3', comfyUrl: COMFY, graph });
+    markJobSeen('srv-3', { runId: 'run-s', sceneId: 's1', comfyUrl: COMFY });
+    let sends = 0;
+    setJobSourcesRecorderForTests(() => {
+      throw new Error('the record store is unavailable');
+    });
+    const errors = console.error;
+    console.error = () => {};
+    try {
+      const next = await requeueLostJob('srv-3', { runId: 'run-s', sceneId: 's1' }, {
+        submit: async () => {
+          sends += 1;
+          return 'never';
+        },
+      });
+      assert.equal(next, null);
+    } finally {
+      setJobSourcesRecorderForTests(null);
+      console.error = errors;
+    }
+    assert.equal(sends, 0, 'not sent');
+    assert.equal(claimJobRequeue('srv-3', Date.now()), true, 'the claim was let go');
+    const { releaseJobRequeue } = await import('@/lib/sqlite/run-watch-jobs');
+    releaseJobRequeue('srv-3');
+    // Recorded: sent under that id, its sources already kept when it reaches ComfyUI.
+    let keptAtSend: boolean | null = null;
+    const next = await requeueLostJob('srv-3', { runId: 'run-s', sceneId: 's1' }, {
+      submit: async (_graph, _url, promptId) => {
+        keptAtSend = kvKeyExists('global', `adult-job-sources:${promptId}`);
+        return promptId;
+      },
+    });
+    assert.match(next ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(keptAtSend, true);
+  });
+
+  it('a lost take ComfyUI runs under another id: its sources kept again under it and it is the owners’; not kept, it isn’t', async () => {
+    const { kvKeyExists } = await import('@/lib/sqlite/kv');
+    const { recordAdultJobSources } = await import('@/lib/sqlite/adult-held');
+    const { recordComfyJobOwner, comfyJobOwners } = await import('@/lib/sqlite/comfy-file-owners');
+    const { setJobSourcesRecorderForTests } = await import('@/lib/comfyui/graph-job-sources-server');
+    const graph = {
+      '1': { class_type: 'LoadImageFromUrl', inputs: { url: 'https://example.invalid/a.png' } },
+      '2': { class_type: 'SaveImage', inputs: { images: ['1', 0] } },
+    };
+    for (const [lost, answered, keeps] of [
+      ['srv-4', 'old-id-4', true],
+      ['srv-5', 'old-id-5', false],
+    ] as const) {
+      recordSubmittedGraph({ promptId: lost, comfyUrl: COMFY, graph });
+      recordComfyJobOwner(lost, 'dave');
+      markJobSeen(lost, { runId: 'run-s', sceneId: 's1', comfyUrl: COMFY });
+      setJobSourcesRecorderForTests((id, ...rest) => {
+        if (!keeps && id === answered) throw new Error('the record store is unavailable');
+        return recordAdultJobSources(id, ...rest);
+      });
+      const errors = console.error;
+      console.error = () => {};
+      try {
+        // A ComfyUI before v0.3.45: ignores the id sent.
+        const next = await requeueLostJob(lost, { runId: 'run-s', sceneId: 's1' }, {
+          submit: async () => answered,
+        });
+        assert.equal(next, answered);
+      } finally {
+        setJobSourcesRecorderForTests(null);
+        console.error = errors;
+      }
+      assert.equal(kvKeyExists('global', `adult-job-sources:${answered}`), keeps);
+      assert.deepEqual(comfyJobOwners(answered), keeps ? ['dave'] : [], `${lost}: owners`);
+    }
+  });
+
+  it('a lost take is sent to the ComfyUI it was on, without following a redirect', async () => {
+    recordSubmittedGraph({ promptId: 'srv-2', comfyUrl: COMFY, graph: { '1': { class_type: 'Take', inputs: {} } } });
+    markJobSeen('srv-2', { runId: 'run-s', sceneId: 's1', comfyUrl: COMFY });
+    const sent: Array<[string, RequestInit['redirect']]> = [];
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      sent.push([String(input), init?.redirect]);
+      return Response.json({ prompt_id: 'q-2' });
+    }) as typeof fetch;
+    assert.equal(await requeueLostJob('srv-2', { runId: 'run-s', sceneId: 's1' }), 'q-2');
+    assert.deepEqual(sent, [[`${COMFY}/prompt`, 'manual']]);
   });
 });

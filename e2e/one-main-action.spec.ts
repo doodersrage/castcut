@@ -6,10 +6,11 @@ import { routeFetchRead } from './helpers/read-retry';
 import { isolateServerStorage } from './helpers/storage';
 
 /**
- * One main action per screen (owner's item 4, 2026-12-11): on Short, Shot, Story, Outfit and Cut,
- * desk and phone, exactly one button is solid (`.ui-btn-primary`, visible and not disabled) and
- * it is the one the page's helper picks for its state (short-main-action.ts, shot-main-action.ts,
- * story-main-action.ts, outfit-main-action.ts, cut-main-action.ts). While a render or run is
+ * One main action per screen (owner's item 4, 2026-12-11): on Short, Shot, Story, Outfit, Cut and
+ * Film, desk and phone, exactly one button is solid (`.ui-btn-primary`, visible and not disabled)
+ * and it is the one the page's helper picks for its state (short-main-action.ts,
+ * shot-main-action.ts, story-main-action.ts, outfit-main-action.ts, cut-main-action.ts,
+ * film-main-action.ts). While a render or run is
  * going, none is (none of these pages has a button that opens a render's progress; Short's way
  * to a run's progress is a text link). On the demo install (e2e/helpers/demo-install.ts),
  * read-only: every write to the API is answered here, as scripts/screenshots.mts does.
@@ -70,6 +71,10 @@ type State = {
   act?: (page: Page, size: Size) => Promise<void>;
   /** Shown (not solid) in a state with none solid: the page has drawn its buttons. */
   shows?: string;
+  /** The film in progress (play-campaign-v1): null for none; default mid-film, at Short. */
+  campaign?: Record<string, unknown> | null;
+  /** No Cast picked: no `character=` in the address (and none in the seeded settings). */
+  noCast?: boolean;
 };
 
 /** Holds a request unanswered (the state it starts stays) until the test ends. */
@@ -456,26 +461,134 @@ const CUT: State[] = [
   },
 ];
 
+/** No Cast picked yet: the demo install's settings without an active Cast. */
+const noActiveCast = () => {
+  const settings = demo();
+  delete (settings.shared as Loose).activeCharacterId;
+  return settings;
+};
+
+const FILM: State[] = [
+  {
+    name: "mid-film: the Continue card's next step (Watch outlined)",
+    settings: () => demo(),
+    solid: {
+      desk: { testId: 'play-campaign-continue' },
+      phone: { testId: 'play-campaign-continue' },
+    },
+  },
+  {
+    name: 'a Cast with no film in progress: the actions row (Open Cut, the Short has its stills)',
+    settings: () => demo(),
+    campaign: null,
+    solid: {
+      desk: { testId: 'play-campaign-start-day' },
+      phone: { testId: 'play-campaign-start-day' },
+    },
+  },
+  {
+    name: 'film complete: Watch film on Cast',
+    settings: () => demo(),
+    campaign: { stepIndex: 3, completedAt: Date.now() },
+    shows: 'play-campaign-cut-another',
+    solid: {
+      desk: { testId: 'play-campaign-open-cast-film' },
+      phone: { testId: 'play-campaign-open-cast-film' },
+    },
+  },
+  {
+    name: 'no Cast yet: Make a starter film',
+    settings: noActiveCast,
+    campaign: null,
+    noCast: true,
+    shows: 'play-campaign-create-continue',
+    solid: { desk: { testId: 'play-campaign-starter' }, phone: { testId: 'play-campaign-starter' } },
+  },
+  {
+    name: 'New character (?new=1): Create',
+    settings: noActiveCast,
+    campaign: null,
+    noCast: true,
+    query: 'new=1',
+    shows: 'play-campaign-starter',
+    solid: {
+      desk: { testId: 'play-campaign-create-continue' },
+      phone: { testId: 'play-campaign-create-continue' },
+    },
+  },
+  {
+    // Create a Cast with no photo: its first plate is queued on Film. While it is queueing or
+    // rendering (the ComfyUI requests held here), Plan the short is outlined and nothing is solid.
+    name: 'the first plate rendering: none',
+    settings: noActiveCast,
+    campaign: null,
+    noCast: true,
+    query: 'new=1',
+    before: async page => {
+      await page.route('**/api/comfyui/**', async route => {
+        await new Promise(resolve => setTimeout(resolve, 600_000));
+        await route.abort().catch(() => undefined);
+      });
+    },
+    act: async page => {
+      const name = page.getByTestId('play-campaign-create-name');
+      await expect(async () => {
+        await name.fill('Test lead');
+        await expect(name).toHaveValue('Test lead');
+        await page.getByTestId('play-campaign-create-continue').click();
+        await expect(page.getByTestId('play-campaign-first-plate')).toBeVisible({
+          timeout: 5_000,
+        });
+      }).toPass({ timeout: 45_000 });
+    },
+    shows: 'play-campaign-first-plate-day',
+    solid: { desk: null, phone: null },
+  },
+  {
+    name: 'a Short still rendering: none',
+    settings: () =>
+      demo(tools => {
+        tools.day.stills[3] = { slotId: 'night', promptId: 'demo-running', status: 'running' };
+      }),
+    shows: 'play-campaign-continue',
+    solid: { desk: null, phone: null },
+  },
+  {
+    name: 'a Short clip rendering: none',
+    settings: () =>
+      demo(tools => {
+        dayClips(tools, 3);
+        Object.assign(tools.day.stills[3], {
+          clipStatus: 'running',
+          clipPromptId: 'demo-clip-running',
+        });
+      }),
+    shows: 'play-campaign-continue',
+    solid: { desk: null, phone: null },
+  },
+];
+
 const PAGES = [
   { page: 'Short', desk: '/day', phone: '/m/day', ready: 'day-slot-board', states: SHORT },
   { page: 'Shot', desk: '/scene', phone: '/m/scene', ready: 'scene-list', states: SHOT },
   { page: 'Story', desk: '/story', phone: '/m/story', ready: 'story-reel', states: STORY },
   { page: 'Outfit', desk: '/fitting', phone: '/m/fitting', ready: 'fitting-queue-try-on', states: OUTFIT },
   { page: 'Cut', desk: '/cut?from=day', phone: '/m/cut?from=day', ready: 'cut-shot-list', states: CUT },
+  { page: 'Film', desk: '/play', phone: '/m/film', ready: 'play-campaign-steps', states: FILM },
 ] as const;
 
 async function openDemo(
   page: Page,
   path: string,
   settings: Settings,
-  state: Pick<State, 'query' | 'fresh' | 'before'> = {}
+  state: Pick<State, 'query' | 'fresh' | 'before' | 'campaign' | 'noCast'> = {}
 ): Promise<void> {
   const baseURL = test.info().project.use.baseURL ?? 'http://127.0.0.1:47832';
   await page
     .context()
     .addCookies([{ name: 'comfy-workspace-mode-v1', value: 'play', url: new URL(baseURL).origin }]);
   await page.addInitScript(
-    ({ characterId, fresh }) => {
+    ({ characterId, fresh, campaign }) => {
     try {
       localStorage.setItem('comfy-workspace-mode-v1', 'play');
       localStorage.setItem('comfy-workspace-mode-chosen-v1', '1');
@@ -484,19 +597,26 @@ async function openDemo(
           'comfy-play-metrics-v1',
           JSON.stringify({ version: 1, firstFilmCutAt: Date.now() })
         );
-      sessionStorage.setItem(
-        'play-campaign-v1',
-        JSON.stringify({ version: 1, characterId, stepIndex: 3, updatedAt: Date.now() })
-      );
+      if (campaign)
+        sessionStorage.setItem(
+          'play-campaign-v1',
+          JSON.stringify({ version: 1, characterId, updatedAt: Date.now(), ...campaign })
+        );
     } catch {
       /* storage unavailable */
     }
     },
-    { characterId: NORA, fresh: state.fresh === true }
+    {
+      characterId: NORA,
+      fresh: state.fresh === true,
+      campaign: state.campaign === undefined ? { stepIndex: 3 } : state.campaign,
+    }
   );
-  // Read-only: a state is what the test seeded, never what a write made of it.
+  // Read-only: a state is what the test seeded, never what a write made of it. The held ask is a
+  // question, not a write: a film recorded in the page asks it about each shot first, and with no
+  // answer records nothing (page-export-held.ts).
   await page.route('**/api/**', route =>
-    route.request().method() === 'GET'
+    route.request().method() === 'GET' || new URL(route.request().url()).pathname === '/api/adult-check/held'
       ? route.fallback()
       : route.fulfill({ status: 503, json: { error: 'Read-only in this spec.' } })
   );
@@ -523,8 +643,8 @@ async function openDemo(
   await state.before?.(page);
   await page.goto('/manifest.json');
   await seedSettingsCacheOnNextLoad(page, settings);
-  const query = [`character=${NORA}`, state.query].filter(Boolean).join('&');
-  await page.goto(`${path}${path.includes('?') ? '&' : '?'}${query}`, {
+  const query = [state.noCast ? '' : `character=${NORA}`, state.query].filter(Boolean).join('&');
+  await page.goto(`${path}${query ? (path.includes('?') ? '&' : '?') + query : ''}`, {
     waitUntil: 'domcontentloaded',
   });
   await dismissBlockingOverlays(page);

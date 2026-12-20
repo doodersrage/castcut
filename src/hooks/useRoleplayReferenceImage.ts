@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGalleryHandoff } from '@/hooks/useGalleryHandoff';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import {
@@ -17,6 +17,8 @@ import {
   loadImageBlobFromUrls,
 } from '@/lib/edit/isolate-subject';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
+import { adultHeldIndexFromEntries } from '@/lib/gallery/adult-check';
+import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import {
   lastRoleplayStillImage,
   normalizeRoleplayIsolateSubject,
@@ -84,7 +86,15 @@ export function useRoleplayReferenceImage({
   const referenceImageUrl = toolSettings.referenceImageUrl?.trim() || '';
   const referenceImageFilename = toolSettings.referenceImageFilename?.trim() || '';
   const hasReferenceImage = Boolean(referenceImageUrl || referenceImageFilename);
-  const lastStill = lastRoleplayStillImage(story);
+  // Not one still waiting for its picture check, withheld, or made from one that is.
+  // The Gallery is read once per story change, and only when there is a still to ask about.
+  const lastStill = useMemo(
+    () =>
+      lastRoleplayStillImage(story, url =>
+        adultHeldIndexFromEntries(loadComfyGallery()).held({ url })
+      ),
+    [story]
+  );
   const isolateSubject = normalizeRoleplayIsolateSubject(toolSettings.isolateSubject);
   const referenceOriginalUrl = toolSettings.referenceOriginalUrl?.trim() || '';
   const referenceOriginalFilename = toolSettings.referenceOriginalFilename?.trim() || '';
@@ -125,6 +135,7 @@ export function useRoleplayReferenceImage({
       try {
         const originalName = input.filename || file?.name || `roleplay-ref-${Date.now()}.png`;
         const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
+        let sourceUrl = imageUrl;
         const sourceFile =
           file ??
           (await (async () => {
@@ -133,7 +144,10 @@ export function useRoleplayReferenceImage({
                 imageUrl,
                 filename: originalName,
                 comfyUrl,
-              })
+              }),
+              url => {
+                sourceUrl = url;
+              }
             );
             return new File([blob], originalName, {
               type: blob.type || 'image/png',
@@ -145,6 +159,7 @@ export function useRoleplayReferenceImage({
         }
         const originalUploaded = await resolveQueueInputImage({
           file: sourceFile,
+          sourceUrl,
           filename: originalName,
           model: shared.model,
         });
@@ -172,6 +187,7 @@ export function useRoleplayReferenceImage({
 
         if (!shouldIsolate) {
           const originalDurable = await persistOwnedPlateImage({
+            madeFrom: imageUrl,
             mediaId: sessionPlateMediaId('story'),
             file: sourceFile,
             filename: originalFilename,
@@ -189,6 +205,7 @@ export function useRoleplayReferenceImage({
             }
             const cutoutUploaded = await resolveQueueInputImage({
               file: cutout,
+              sourceUrl,
               filename: cutout.name,
               model: shared.model,
             });
@@ -197,6 +214,7 @@ export function useRoleplayReferenceImage({
               throw new Error('Cut-out upload did not return a filename.');
             }
             const cutoutDurable = await persistOwnedPlateImage({
+              madeFrom: imageUrl,
               mediaId: sessionPlateMediaId('story'),
               file: cutout,
               filename: cutoutFilename,
@@ -223,6 +241,7 @@ export function useRoleplayReferenceImage({
                 : ISOLATE_QUEUE_BLOCKED_MESSAGE
             );
             const originalDurable = await persistOwnedPlateImage({
+              madeFrom: imageUrl,
               mediaId: sessionPlateMediaId('story'),
               file: sourceFile,
               filename: originalFilename,

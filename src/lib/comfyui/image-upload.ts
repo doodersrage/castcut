@@ -16,7 +16,12 @@ export type ComfyUploadedImage = {
 async function uploadJson(
   file: File,
   comfyUrl: string | undefined,
-  extra?: { kind?: 'image' | 'mask'; originalRef?: ComfyUploadedImage; keepName?: boolean }
+  extra?: {
+    kind?: 'image' | 'mask';
+    originalRef?: ComfyUploadedImage;
+    keepName?: boolean;
+    sourceUrl?: string;
+  }
 ): Promise<ComfyUploadedImage> {
   const image = await fileToDataUrl(file);
   // ~10MB proxy/Next truncation — refuse before a cryptic JSON parse error.
@@ -36,6 +41,7 @@ async function uploadJson(
       ...(comfyUrl ? { comfyUrl } : {}),
       ...(extra?.kind ? { kind: extra.kind } : {}),
       ...(extra?.keepName ? { keepName: true } : {}),
+      ...(extra?.sourceUrl ? { sourceUrl: extra.sourceUrl } : {}),
       ...(extra?.originalRef?.name
         ? {
             originalRef: {
@@ -94,7 +100,12 @@ async function readUploadJson(
 async function uploadMultipart(
   file: File,
   comfyUrl: string | undefined,
-  extra?: { kind?: 'image' | 'mask'; originalRef?: ComfyUploadedImage; keepName?: boolean }
+  extra?: {
+    kind?: 'image' | 'mask';
+    originalRef?: ComfyUploadedImage;
+    keepName?: boolean;
+    sourceUrl?: string;
+  }
 ): Promise<ComfyUploadedImage> {
   const formData = new FormData();
   formData.append('image', file, file.name);
@@ -106,6 +117,9 @@ async function uploadMultipart(
   }
   if (extra?.keepName) {
     formData.append('keepName', 'true');
+  }
+  if (extra?.sourceUrl) {
+    formData.append('sourceUrl', extra.sourceUrl);
   }
   if (extra?.originalRef?.name) {
     formData.append(
@@ -150,6 +164,8 @@ export async function uploadComfyInputImage(input: {
   keepName?: boolean;
   /** The gallery address the picture was read from: a cloud engine never gets a held take's. */
   sourceUrl?: string;
+  /** The page tool it's for: Short, Shot, Film, Outfit and Story upload to ComfyUI (play-tools.ts). */
+  tool?: string;
 }): Promise<ComfyUploadedImage> {
   const runtime = input.model ? resolveRuntimeForModel(input.model as ComfyImageModel) : undefined;
   const comfyUrl = input.comfyUrl?.trim() || runtime?.apiUrl?.trim() || undefined;
@@ -157,6 +173,8 @@ export async function uploadComfyInputImage(input: {
     kind: input.kind,
     originalRef: input.originalRef,
     keepName: input.keepName,
+    // What a page-made picture was made from: the server links it (it can only add a hold).
+    ...(input.sourceUrl && input.kind !== 'mask' ? { sourceUrl: input.sourceUrl } : {}),
   };
 
   // Masks stay lossless so inpaint edges remain sharp. Compress figures only.
@@ -183,7 +201,7 @@ export async function uploadComfyInputImage(input: {
   }
 
   const { getEngineAdapter } = await import('../engine');
-  const adapter = getEngineAdapter();
+  const adapter = getEngineAdapter(input.tool);
   if (adapter.id !== 'comfyui') {
     const { isCloudEngine } = await import('../engine/capabilities');
     if (isCloudEngine(adapter.id) && input.sourceUrl) {

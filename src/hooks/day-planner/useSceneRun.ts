@@ -24,7 +24,7 @@ import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { holdPage } from '@/lib/app/page-hold';
 import { chainStartFor } from '@/lib/day/continuous-take-client';
 import { keptClipNeeded } from '@/lib/day/continuous-take';
-import { clipLineStale, keptStaleOfYours } from '@/lib/day/take-made-from';
+import { clipLineStale, keptAsYours, keptStaleStays } from '@/lib/day/take-made-from';
 import { announceRunEnd } from '@/lib/day/run-notice-client';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
@@ -537,7 +537,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       }
       // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take
       // is beside it, not kept, not animated; What it did says so.
-      if (active && keptStaleOfYours(active, castScenes)) {
+      if (active && keptStaleStays(active, castScenes)) {
         const said = withRunStaleKept(
           { ...run, attempts: { ...(run.attempts ?? {}), [sceneId]: tries } },
           active,
@@ -550,7 +550,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               at: Date.now(),
               sceneId,
               event: 'kept',
-              detail: `${name}: your kept take stays kept`,
+              detail: `${name}: ${keptAsYours(active) ? 'your' : 'its'} kept take stays kept`,
             }),
             sceneId,
             'landed',

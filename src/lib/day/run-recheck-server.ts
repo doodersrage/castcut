@@ -21,8 +21,8 @@
  * - LLM switched off, or no vision model: nothing can look — those checks wait (kept for the
  *   next start) and the run says so.
  */
-import { normalizeRunBundle } from './run-bundle';
-import { readRunBundle } from '@/lib/sqlite/scene-run-bundles';
+import { runCheckLlmOptions } from './run-check-llm-server';
+import { readServerRunBundle } from './run-comfy-address-server';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
@@ -30,11 +30,7 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { askSameRoom } from '@/lib/still/room-server';
 import { clipDrift } from '@/lib/clip/drift-server';
 import { isLlmBusy } from '@/lib/llm/backpressure';
-import {
-  parseLlmRequestOptions,
-  resolveRequestLlmEnabled,
-  sharedLlmRequestBody,
-} from '@/lib/llm/request-options';
+import { resolveRequestLlmEnabled } from '@/lib/llm/request-options';
 import { resolveVisionModel } from '@/lib/vision/model-auto';
 import { llmFailureReason, type LlmFallbackReason } from '@/lib/llm/fallback-tally';
 import { checkStillRealismAndPlace } from '@/lib/pose/gesture-vision-client';
@@ -577,12 +573,12 @@ export function serverRecheckDeps(input: {
   isRendering: () => boolean;
 }): RunRecheckDeps {
   const { scope, runId, appOrigin } = input;
-  const bundle = normalizeRunBundle(readRunBundle(scope, runId));
+  const bundle = readServerRunBundle(scope, runId);
   const shared = bundle?.queue?.shared;
   const comfyUrl = bundle?.queue?.comfyUi.apiUrl?.trim() || getComfyUiBaseUrl().replace(/\/+$/, '');
   const userId = scope.startsWith('user:') ? scope.slice('user:'.length) : null;
   const io = serverPictureIo({ comfyUrl, appOrigin, userId });
-  const llm = parseLlmRequestOptions(shared ? sharedLlmRequestBody(shared) : {});
+  const llm = runCheckLlmOptions(shared);
   const missing = (): CheckNotRun => ({
     unchecked: 'other',
     detail: 'the run’s settings are gone',

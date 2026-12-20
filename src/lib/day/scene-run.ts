@@ -10,6 +10,8 @@ import { CLIP_FAILED_REASON_MAX, clipFailedText } from './animate-kept';
 import {
   STALE_PARTS,
   keptStaleOfYours,
+  keptStaleStays,
+  keptAsYours,
   keptStillStale,
   madeBeforeText,
   type StalePart,
@@ -18,6 +20,7 @@ import { parseScript } from '../script/parse';
 import { normalizeFallbackTally, type LlmFallbackTally } from '../llm/fallback-tally';
 import { episodeAnimates, normalizeEpisodeRunAuto, type EpisodeRunAuto } from './episode-run';
 import { normalizeRunOutOfMemory, type RunOutOfMemory } from './run-oom';
+import { normalizeRunFreeVram, type RunFreeVram } from './run-free-vram';
 import {
   isFinalEngineChoice,
   isRunTier,
@@ -192,6 +195,12 @@ export type SceneRun = {
    */
   outOfMemory?: RunOutOfMemory;
   /**
+   * Settings → Free VRAM after Max on a server run (audit B9): how often it freed ComfyUI after a
+   * Max take or clip, and how often it skipped and why (run-free-vram.ts) — said in What it did.
+   * Absent before 2026-12-16 and when the setting never came up.
+   */
+  freeVram?: RunFreeVram;
+  /**
    * Shots where the run kept a take but yours is kept (Scene revision design, step 4, the user's
    * rule 2026-12-07): you kept another by hand during the run — yours wins — or rejected or took
    * out the run's. Scene id → the take the run would have kept. Written on the page as it applies
@@ -304,7 +313,7 @@ export function withRunStaleKept(
   /** The Cast's Scenes: a kept cut whose master take changed counts (take-made-from.ts). */
   scenes?: readonly SavedScene[]
 ): SceneRun {
-  const stale = keptStaleOfYours(scene, scenes);
+  const stale = keptStaleStays(scene, scenes);
   if (!stale || !scene.keptTakeId) return run;
   const fresh = newTakeId && newTakeId !== scene.keptTakeId ? newTakeId : undefined;
   const entry = normalizeRunStaleKept({
@@ -329,7 +338,8 @@ export type RunStaleKeptEntry = { sceneId: string; sceneName: string; line: stri
  */
 export function runStaleKeptEntries(
   run: Pick<SceneRun, 'staleKept'> | null | undefined,
-  scenes: readonly Pick<SavedScene, 'id' | 'name' | 'takes' | 'keptTakeId'>[]
+  scenes: readonly (Pick<SavedScene, 'id' | 'name' | 'takes' | 'keptTakeId'> &
+    Partial<Pick<SavedScene, 'keptBy'>>)[]
 ): RunStaleKeptEntry[] {
   const entries: RunStaleKeptEntry[] = [];
   for (const [sceneId, raw] of Object.entries(run?.staleKept ?? {})) {
@@ -341,8 +351,10 @@ export function runStaleKeptEntries(
           take => take.id === entry.newTakeId || take.promptId === entry.newTakeId
         )
       : -1;
+    // A take a run kept stays kept too (mood plan step 3b): said as the kept take, not yours.
+    const whose = keptAsYours(scene) ? 'your kept take' : 'the kept take';
     const what = entry.still?.length
-      ? `your kept take was ${madeBeforeText(entry.still)}`
+      ? `${whose} was ${madeBeforeText(entry.still)}`
       : 'your kept take’s clip was made before the line changed';
     const then =
       at >= 0
@@ -657,6 +669,19 @@ export function runRecheckDoneLine(run: Pick<SceneRun, 'recheck'> | null | undef
     ? `${ran ? '' : 'After the run: '}${checks(setup)} wait for the LLM to be switched on or a vision model.`
     : '';
   return [head, waits].filter(Boolean).join(' ');
+}
+
+/**
+ * Said next to Resume on a paused server run, always (settings-parity C8): Resume picks up the
+ * run as the server saved it, so Shot and setting changes made while paused aren't read until
+ * the run is started again.
+ */
+export const RUN_PAUSED_CHANGES_LINE =
+  'Changes made while paused apply when you start the run again.';
+
+/** {@link RUN_PAUSED_CHANGES_LINE} for a paused server run; empty otherwise. */
+export function runPausedChangesLine(run: Pick<SceneRun, 'state' | 'onServer'>): string {
+  return run.state === 'paused' && run.onServer === true ? RUN_PAUSED_CHANGES_LINE : '';
 }
 
 export const RUN_DEFAULT_MAX_TAKES = 8;
@@ -987,6 +1012,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
       : {}),
     ...(normalizeRunOutOfMemory(run.outOfMemory)
       ? { outOfMemory: normalizeRunOutOfMemory(run.outOfMemory)! }
+      : {}),
+    ...(normalizeRunFreeVram(run.freeVram)
+      ? { freeVram: normalizeRunFreeVram(run.freeVram)! }
       : {}),
     ...countsField('keptByHand', run.keptByHand, value =>
       typeof value === 'string' && value.trim() ? value.trim().slice(0, 160) : null
@@ -1578,6 +1606,26 @@ export function keptTakesWithoutClip(run: SceneRun, scenes: readonly SavedScene[
     const scene = byId.get(item.sceneId);
     return Boolean(scene && !scene.slot.placeOnly && keptClipNeeded(scene, scenes));
   }).length;
+}
+
+/**
+ * The run's shots with a take to choose from and none kept, in run order: a run that never keeps
+ * ("you choose") ends with these (V5 walkthrough, 2026-12-16: the finished run had no way on to
+ * them). A shot left out of the run, gone, or with only rejected takes isn't one.
+ */
+export function runShotsToChoose(run: SceneRun, scenes: readonly SavedScene[]): string[] {
+  const byId = new Map(scenes.map(scene => [scene.id, scene]));
+  return run.items
+    .filter(item => {
+      const scene = byId.get(item.sceneId);
+      return Boolean(
+        item.include &&
+        scene &&
+        !scene.keptTakeId &&
+        scene.takes.some(take => take.review !== 'rejected')
+      );
+    })
+    .map(item => item.sceneId);
 }
 
 /**

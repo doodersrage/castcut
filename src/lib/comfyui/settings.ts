@@ -440,6 +440,32 @@ export function saveComfyUiSettings(settings: ComfyUiSettings): void {
   }
 }
 
+/**
+ * What Settings → ComfyUI's "Reset to server defaults" keeps: the libraries the user built (the
+ * LoRA library, its saved stacks and strength cap, custom tokens, negative profiles) and the
+ * switch that section doesn't show. Everything else goes back to DEFAULT_COMFYUI_SETTINGS.
+ * (Settings → Data's "Reset local data" still clears it all, through resetComfyUiSettings.)
+ */
+export const SERVER_DEFAULTS_RESET_KEEPS = [
+  'loraLibrary',
+  'loraStackPresets',
+  'loraStrengthBudget',
+  'customTokens',
+  'negativeProfiles',
+  'autoSkinRefineOnPlayStill',
+] as const satisfies readonly (keyof ComfyUiSettings)[];
+
+/** The settings after "Reset to server defaults": the defaults, with the kept fields as they were. */
+export function serverDefaultsKeepingLibraries(current: ComfyUiSettings): ComfyUiSettings {
+  const next: ComfyUiSettings = { ...DEFAULT_COMFYUI_SETTINGS };
+  for (const key of SERVER_DEFAULTS_RESET_KEEPS) {
+    if (current[key] !== undefined) {
+      (next as Record<string, unknown>)[key] = current[key];
+    }
+  }
+  return next;
+}
+
 export function resetComfyUiSettings(): void {
   if (typeof window === 'undefined') {
     return;

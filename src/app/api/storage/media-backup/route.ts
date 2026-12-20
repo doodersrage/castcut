@@ -13,13 +13,19 @@ import {
   adultRegisterUnreadableMessage,
 } from '@/lib/gallery/adult-check';
 import {
-  comfyRefViewUrl,
   createMediaBackupTicket,
+  mediaBackupLeavesOut,
   mediaBackupWebStream,
   takeMediaBackupTicket,
 } from '@/lib/storage/media-backup-server';
+import { keptWithoutEntryMessage, untracedLeftOutMessage } from '@/lib/adult/untraced-waiting';
+import {
+  refreshPictureCheckReady,
+  withPictureCheckState,
+} from '@/lib/adult/picture-check-ready-server';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { comfyReaderOf } from '@/lib/comfyui/file-read-server';
+import { localDateStamp } from '@/lib/app/local-date';
 
 export const runtime = 'nodejs';
 export const maxDuration = 3600;
@@ -67,22 +73,31 @@ export async function POST(request: Request) {
   // The list can't be read: no backup until it can — said, not sent without its pictures.
   if (heldIndex.unreadable) return unreadableBackup();
   const askedFiles = cleanRefs(body.comfyFiles);
-  const comfyFiles = askedFiles.filter(ref => !heldIndex.held({ url: comfyRefViewUrl(ref) }));
   // A Cast bundle: only its Gallery entries' copies, plus its data file.
   const askedIds = Array.isArray(body.galleryEntryIds)
     ? body.galleryEntryIds
         .filter((id): id is string => typeof id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(id))
         .slice(0, 20_000)
     : undefined;
-  const galleryEntryIds = askedIds?.filter(id => !heldIndex.held({ entryId: id }));
-  const adultHeldLeftOut =
-    askedFiles.length -
-    comfyFiles.length +
-    (askedIds?.length ?? 0) -
-    (galleryEntryIds?.length ?? 0);
+  let comfyUrl: string;
+  try {
+    comfyUrl = mediaBackupComfyUrl(typeof body.comfyUrl === 'string' ? body.comfyUrl : undefined);
+  } catch (error) {
+    return apiError(error instanceof Error ? error.message : 'Invalid ComfyUI URL.', 400);
+  }
+  // Left out and said: what the adult check hasn't passed, and what waits for its picture check.
+  // The link keeps the whole list, so the archive judges, counts and records each again.
+  const leftOut = await mediaBackupLeavesOut({
+    owner,
+    comfyUrl,
+    comfyFiles: askedFiles,
+    ...(askedIds ? { galleryEntryIds: askedIds } : {}),
+    heldIndex,
+    reader: comfyReaderOf(request),
+  });
   // Films the server can't check from their clips: said apart, with how many.
   const leftOutRefs = (askedIds ?? [])
-    .filter(id => !galleryEntryIds?.includes(id))
+    .filter(id => heldIndex.held({ entryId: id }))
     .map(entryId => ({ entryId }));
   const legacyFilms = adultLegacyFilmCount(heldIndex, leftOutRefs);
   const castData = typeof body.castData === 'string' ? body.castData : undefined;
@@ -96,27 +111,34 @@ export async function POST(request: Request) {
   const ticket = createMediaBackupTicket({
     owner,
     comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl : undefined,
-    comfyFiles,
-    ...(galleryEntryIds ? { galleryEntryIds } : {}),
+    comfyFiles: askedFiles,
+    ...(askedIds ? { galleryEntryIds: askedIds } : {}),
     ...(castData ? { castData } : {}),
     ...(filename ? { filename } : {}),
   });
+  if (leftOut.waiting > 0) await refreshPictureCheckReady();
   return apiJson({
     url: `/api/storage/media-backup?ticket=${ticket}`,
-    comfyFiles: comfyFiles.length,
+    comfyFiles: askedFiles.length - leftOut.comfyFiles,
     serverStorage: isServerStorageEnabled(),
-    ...(adultHeldLeftOut > 0
+    ...(leftOut.held > 0 ? { adultHeldLeftOut: leftOut.held } : {}),
+    ...(leftOut.waiting > 0 ? { untracedWaitingLeftOut: leftOut.waiting } : {}),
+    ...(leftOut.withoutEntry > 0 ? { withoutGalleryEntry: leftOut.withoutEntry } : {}),
+    ...(leftOut.held + leftOut.waiting + leftOut.withoutEntry > 0
       ? {
-          adultHeldLeftOut,
           message: [
-            adultHeldLeftOutMessage(adultHeldLeftOut),
+            leftOut.held > 0 ? adultHeldLeftOutMessage(leftOut.held, 'item') : '',
             adultLegacyFilmNote(heldIndex, leftOutRefs),
+            withPictureCheckState(
+              untracedLeftOutMessage(leftOut.waiting, 'item', leftOut.uploaded, leftOut.imported)
+            ),
+            keptWithoutEntryMessage(leftOut.withoutEntry),
           ]
             .filter(Boolean)
             .join(' '),
-          ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
         }
       : {}),
+    ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
   });
 }
 
@@ -138,7 +160,7 @@ export async function GET(request: Request) {
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Invalid ComfyUI URL.', 400);
   }
-  const day = new Date().toISOString().slice(0, 10);
+  const day = localDateStamp();
   const stream = mediaBackupWebStream({
     owner,
     comfyUrl,

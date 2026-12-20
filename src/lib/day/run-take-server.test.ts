@@ -17,7 +17,10 @@ import { createDeterministicRandom } from '../prompt/wildcard-expand';
 import { serverOwnOrigin } from '../server/own-origin';
 import { uploadKind } from '../comfyui/upload-kind-test-helper';
 import { runBundleSceneOf } from './run-bundle';
+import { POSE_PICKER_GROUPS } from '../pose/layout-labels';
+import { poseLayoutCueLine } from '../pose/coaching';
 import { sceneWorkingBaseOf, settleWorking, withMoodByHand } from './scenes';
+import { shortFollowPlan, shortFollowScenes } from './short-mood-follow';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-run-take-'));
@@ -84,8 +87,28 @@ function sceneWithTakes() {
   };
 }
 
+/** An Intimate Shot, its beat short, invented and not explicit (golden e2e: intimateShot). */
+function intimateShot(base: ReturnType<typeof sceneWithTakes>, mood = 'intimate') {
+  const slot = {
+    id: 'evening',
+    label: 'Evening',
+    location: 'bedroom',
+    sceneHints: 'stretching slowly on the bed in the evening light',
+  };
+  return {
+    ...base,
+    dayMood: mood,
+    intimateMix: 'solo',
+    slots: [slot],
+    scenes: base.scenes.map(entry => ({ ...entry, slot, dayMood: mood })),
+  };
+}
+
 /** The golden take test's draw seed (e2e/scene.spec.ts sets the same on the page). */
 const TAKE_DRAW_SEED = 0x2f6b1e35;
+
+/** Every pose layout the pose picker offers (the pose cue test cues them all). */
+const ALL_POSE_LAYOUTS = POSE_PICKER_GROUPS.flatMap(group => [...group.ids]);
 
 /** As the golden test normalizes them: seeds, client ids and upload names made stable. */
 function normalized(raw: readonly string[]): unknown[] {
@@ -125,6 +148,8 @@ async function serverCatalog() {
 describe('a run’s take on the server (Phase 3)', () => {
   after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
+  /** Requests a variant kept for a later one to compare with (in memory, never written). */
+  const builds: { everyday?: unknown[] } = {};
   /** The parity test's run (mood plan step 3a): its Shot as stored, and the bundle as sent. */
   const setOnShot: { stored?: Record<string, unknown>; scenes?: unknown[] } = {};
   const variants: Array<{
@@ -136,8 +161,124 @@ describe('a run’s take on the server (Phase 3)', () => {
     asStored?: boolean;
     /** Checked after the take, on the run's copy of the page. */
     then?: (sceneTool: Record<string, unknown>) => void;
+    /** The bundle's settings over the base (as the page captured them). */
+    settings?: Record<string, unknown>;
+    /** The take is refused, saying this (nothing queued): its golden file is empty. */
+    refused?: RegExp;
+    /** Instead of equal to a golden file (none kept: an Adult-on take): checked so. */
+    checkBuild?: (got: unknown[], report: unknown) => void;
+    /** The bundle's play metrics (default: none learned). */
+    metrics?: Record<string, unknown>;
+    /** How the requests must relate to the golden file (default: equal). */
+    compare?: (got: unknown, golden: unknown) => void;
   }> = [
     { name: 'lead-alone', scene: base => base },
+    // People: Mixed with companions allowed: the invented friend, drawn from the take's own seed,
+    // is the one the page invented (golden e2e: mixed-companions).
+    {
+      name: 'mixed-companions',
+      settings: { allowCompanions: true },
+      scene: base => {
+        const slot = {
+          id: 'evening',
+          label: 'Evening',
+          location: 'small kitchen',
+          sceneHints: 'laughing with a friend over coffee at the counter',
+        };
+        return {
+          ...base,
+          allowCompanions: true,
+          intimateMix: 'mixed',
+          slots: [slot],
+          scenes: base.scenes.map(entry => ({ ...entry, slot })),
+        };
+      },
+    },
+    // An Intimate Shot with Adult off: refused, nothing queued (golden e2e: intimate-adult-off).
+    {
+      name: 'intimate-adult-off',
+      scene: base => intimateShot(base),
+      refused: /turn Adult on to render it/,
+    },
+    // The same beat as an Everyday Shot: kept for the Adult-on comparison below (no file).
+    {
+      name: 'intimate-beat-as-everyday',
+      scene: base => intimateShot(base, 'everyday'),
+      checkBuild: got => {
+        builds.everyday = got;
+      },
+    },
+    // Adult on (golden e2e, in memory): the server builds the Intimate take as Intimate — never
+    // the Everyday take of the same beat. Read by the mood and the request's size only, never its
+    // words (the app's Adult-on wording is not kept or printed).
+    {
+      name: 'intimate-adult-on',
+      settings: { intimateEnabled: true },
+      scene: base => intimateShot(base),
+      checkBuild: (got, report) => {
+        assert.equal(
+          (report as { toolSettings?: { dayMood?: string } }).toolSettings?.dayMood,
+          'intimate'
+        );
+        assert.ok(builds.everyday?.length, 'the Everyday build ran first');
+        const size = (requests: unknown[]) => JSON.stringify(requests).length;
+        const sameRequests = size(got) === size(builds.everyday!) &&
+          JSON.stringify(got) === JSON.stringify(builds.everyday);
+        assert.equal(sameRequests, false, 'the Intimate take is not the Everyday take');
+      },
+    },
+    {
+      // The pose cue's layouts are only tested against the drawn layout (settings-parity C1):
+      // strings that are no layout add nothing — the requests stay the page's own.
+      name: 'unknown-cue-layouts',
+      golden: 'lead-alone',
+      scene: base => base,
+      metrics: { weakLayouts: [], cueLayouts: ['not-a-layout', 'POSE DETAIL: anything', ''] },
+    },
+    {
+      // The pose cue on (settings-parity C1): every layout cued, so the drawn one is. The take
+      // sends the page's requests with the page's own cue line for it added, nothing else.
+      name: 'pose-cue-on',
+      golden: 'lead-alone',
+      scene: base => base,
+      metrics: { weakLayouts: [], cueLayouts: ALL_POSE_LAYOUTS },
+      compare: (got, golden) => {
+        // The page's cue line for each layout; the image it names is numbered as the take's
+        // pictures are (the pose guide is Image 2 here).
+        const lines = ALL_POSE_LAYOUTS.map(layout => poseLayoutCueLine(layout, 1))
+          .filter(Boolean)
+          .map(
+            line =>
+              new RegExp(
+                `\\n?${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('Image 3', 'Image \\d')}`,
+                'g'
+              )
+          );
+        const cued = new Set<string>();
+        // Each text the take sends, its cue line taken out.
+        const strip = (value: unknown): unknown => {
+          if (typeof value === 'string') {
+            let text = value;
+            for (const line of lines) {
+              if (!line.test(text)) continue;
+              cued.add(line.source);
+              // The cue line ends the sentence before it ("…in frame\nPOSE DETAIL …: cue."):
+              // taken out, that sentence gets its own full stop back.
+              text = text.replace(line, found => (found.startsWith('\n') ? '.' : ''));
+            }
+            return text;
+          }
+          if (Array.isArray(value)) return value.map(strip);
+          if (value && typeof value === 'object') {
+            return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, strip(entry)]));
+          }
+          return value;
+        };
+        const without = strip(got);
+        assert.equal(cued.size, 1, 'one cue line, the drawn layout’s');
+        assert.deepEqual(without, golden);
+      },
+    },
     {
       name: 'suggestive',
       scene: base => ({
@@ -161,6 +302,38 @@ describe('a run’s take on the server (Phase 3)', () => {
           allowCompanions: true,
           slots: [slot],
           scenes: base.scenes.map(entry => ({ ...entry, slot, partnerCharacterId: PARTNER })),
+        };
+      },
+    },
+    {
+      // A Shot that isn't the open one: the run renders its own Shot as stored, never the open
+      // Shot's working copy (another place, beat and mood) — the same requests as when it is open.
+      name: 'another-shot-open',
+      golden: 'lead-alone',
+      scene: base => {
+        const openSlot = {
+          id: 'evening',
+          label: 'Evening',
+          location: 'rooftop bar',
+          sceneHints: 'laughing with friends around a small table',
+        };
+        const open = {
+          id: 'scene-open',
+          castId: CAST,
+          name: 'Rooftop',
+          slot: openSlot,
+          dayMood: 'suggestive',
+          takes: [],
+          createdAt: 1,
+          updatedAt: 3,
+        };
+        return {
+          ...base,
+          scenes: [open, ...base.scenes],
+          activeSceneId: 'scene-open',
+          slots: [openSlot],
+          stills: [],
+          dayMood: 'suggestive',
         };
       },
     },
@@ -203,6 +376,40 @@ describe('a run’s take on the server (Phase 3)', () => {
         assert.deepEqual(shot?.moodByHand, ['dayMood', 'intimatePlayful']);
       },
     },
+    {
+      // The parity test for mood plan step 3b: the Short's Mood changed to Suggestive on the
+      // Short page, followed by its Shot (a copy of the Short's old mood) as followShortMood
+      // writes it — the stored Shot and the open Shot's working copy — and queued by
+      // runServerTake: the same requests as a Shot stored Suggestive.
+      name: 'suggestive-followed-from-the-short',
+      golden: 'suggestive',
+      scene: base => {
+        const link = { castId: CAST, scriptId: 'script-short' };
+        const before = { dayMood: 'everyday' };
+        const after = { dayMood: 'suggestive' };
+        const scenes = base.scenes as never as import('./scenes').SavedScene[];
+        const plan = shortFollowPlan({
+          scenes: scenes.map(entry => ({
+            ...entry,
+            fromScript: { scriptId: link.scriptId, sceneId: 'scene-1', shotId: 'shot-1' },
+          })),
+          link,
+          before,
+          after,
+        });
+        assert.deepEqual(plan.follow, { 'scene-e2e': ['dayMood'] });
+        const [followed] = shortFollowScenes({ scenes, plan, after, now: 5 });
+        assert.equal(followed?.dayMood, 'suggestive');
+        assert.equal(followed?.moodByHand, undefined, 'a follow is not a hand edit');
+        return { ...base, dayMood: followed!.dayMood, scenes: [followed] };
+      },
+      then: sceneTool => {
+        const shot = (sceneTool.scenes as Array<Record<string, unknown>>).find(
+          entry => entry.id === 'scene-e2e'
+        );
+        assert.equal(shot?.dayMood, 'suggestive');
+      },
+    },
   ];
   for (const variant of variants) it(`${variant.name}: the requests the page sent (golden)`, async () => {
     let state = 0x2f6b1e35;
@@ -222,6 +429,9 @@ describe('a run’s take on the server (Phase 3)', () => {
       const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
       // The app's own paths are fetched from the server's own origin (own-origin.ts).
       if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+        if (init?.method === 'HEAD' && url.pathname === '/view') {
+          return new Response(null, { status: 404 });
+        }
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {
@@ -259,11 +469,12 @@ describe('a run’s take on the server (Phase 3)', () => {
           allowCompanions: false,
           bestEnginePerPose: false,
           clothingGender: 'women' as const,
+          ...(variant.settings ?? {}),
         },
         pagePlate: { hasPlate: true },
         cast: cast as never,
         scenes: variant.asStored ? (setOnShot.scenes ?? []) : [],
-        metrics: { weakLayouts: [] },
+        metrics: variant.metrics ?? { weakLayouts: [] },
         queue: {
           shared,
           comfyUi: loadComfyUiSettings(),
@@ -318,6 +529,10 @@ describe('a run’s take on the server (Phase 3)', () => {
         // e2e), fresh per take: a drawn beat is the same here, alone or in this file (#180).
         drawRandom: createDeterministicRandom(TAKE_DRAW_SEED),
       });
+      if (variant.refused) {
+        assert.match(result.error ?? '', variant.refused);
+        assert.equal(bodies.filter(body => !/outfit try-on/i.test(body)).length, 0, 'no still sent');
+      } else {
       assert.equal(result.error, null);
       // The take on its still, in the run's working copy and in the patches the page applies.
       const last = `e2e-scene-${bodies.length}`;
@@ -328,6 +543,16 @@ describe('a run’s take on the server (Phase 3)', () => {
         'the take reaches the page through the patch queue'
       );
       variant.then?.(runState.sceneTool as Record<string, unknown>);
+      }
+      // The server names its ComfyUI where the page leaves it to the route's default: the same one.
+      const got = normalized(bodies).map(body => {
+        const { apiUrl: _apiUrl, ...comfy } = (body as { comfy: Record<string, unknown> }).comfy;
+        return { ...(body as object), comfy };
+      });
+      if (variant.checkBuild) {
+        variant.checkBuild(got, result.report);
+        return;
+      }
       const golden = JSON.parse(
         fs.readFileSync(
           path.join(
@@ -340,16 +565,12 @@ describe('a run’s take on the server (Phase 3)', () => {
           'utf8'
         )
       );
-      // The server names its ComfyUI where the page leaves it to the route's default: the same one.
-      const got = normalized(bodies).map(body => {
-        const { apiUrl: _apiUrl, ...comfy } = (body as { comfy: Record<string, unknown> }).comfy;
-        return { ...(body as object), comfy };
-      });
       fs.writeFileSync(
         path.join(os.tmpdir(), `run-take-got-${variant.name}.json`),
         JSON.stringify(got, null, 1)
       );
-      assert.deepEqual(got, golden);
+      if (variant.compare) variant.compare(got, golden);
+      else assert.deepEqual(got, golden);
     } finally {
       globalThis.fetch = original;
       Math.random = random;
@@ -377,6 +598,11 @@ async function takeOnFirstShot(
     bodies?: unknown[];
     /** Each send as runDayTake hands it over (its options). */
     onSend?: (prompt: string, options: unknown) => void;
+    /** The take's reference picture check, and the pictures it is asked of (C3). */
+    referenceCheck?: import('../checks/reference-note').StillReferenceCheck;
+    referenceInput?: (
+      input: import('../checks/reference-note').StillReferencesInput
+    ) => import('../checks/reference-note').StillReferencesInput;
   }
 ) {
   const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
@@ -386,6 +612,9 @@ async function takeOnFirstShot(
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
     if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+      if (init?.method === 'HEAD' && url.pathname === '/view') {
+        return new Response(null, { status: 404 });
+      }
       return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
     }
     if (url.pathname === '/upload/image' && init?.method === 'POST') {
@@ -467,6 +696,8 @@ async function takeOnFirstShot(
         images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
       }),
       ...(extra?.onSend ? { onSend: extra.onSend } : {}),
+      ...(extra?.referenceCheck ? { referenceCheck: extra.referenceCheck } : {}),
+      ...(extra?.referenceInput ? { referenceInput: extra.referenceInput } : {}),
       queue: async body => {
         extra?.bodies?.push(JSON.parse(JSON.stringify(body)));
         queued += 1;
@@ -542,6 +773,27 @@ describe('what the queue changed reaches the take (#317)', () => {
     assert.match(String(still?.referenceNote ?? ''), /Image 4 still guided the picture/);
   });
 
+  it('a reference picture that doesn’t fit its role: the run’s take carries the card’s note (settings-parity C3)', async () => {
+    // The face crop is forced: a stand-in take never has one to check (its 1×1 plate has no
+    // face to crop), so the take's own step is handed one; the rest is the take's own path.
+    const asked: string[] = [];
+    const { result, runState, queued } = await takeOnFirstShot({}, finishedCutout, undefined, {
+      referenceInput: input => ({ ...input, face: { filename: 'stand-in-face.png' } }),
+      referenceCheck: async input => {
+        asked.push(`${input.role}:${input.filename}`);
+        return {
+          status: 'mismatch',
+          issues: [],
+          message: 'Stand-in: this picture does not fit its role.',
+        };
+      },
+    });
+    assert.equal(result.error, null);
+    assert.ok(asked.includes('face:stand-in-face.png'), asked.join());
+    const still = runState.sceneTool.stills?.find(entry => entry.promptId === `e2e-cutout-${queued}`);
+    assert.match(String(still?.referenceNote ?? ''), /Stand-in: this picture does not fit its role\./);
+  });
+
   it('nothing changed: no notes on the report', async () => {
     const { result } = await takeOnFirstShot({}, finishedCutout);
     assert.equal(result.report?.queueNotes, undefined);
@@ -602,6 +854,9 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
       if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+        if (init?.method === 'HEAD' && url.pathname === '/view') {
+          return new Response(null, { status: 404 });
+        }
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {
@@ -737,5 +992,135 @@ describe('an adult Shot with Adult off: the run refuses it, and its run-list row
     const line = shotMoodLine(firstOf(page), false);
     assert.notEqual(line, SHOT_ADULT_OFF_LINE);
     assert.match(line, /^Everyday/);
+  });
+});
+
+describe('a two-person still on a run: the partner’s Outfit Keep (settings-parity B10)', () => {
+  it('the partner wears their kept outfit, read from the bundle’s gallery, not dressed from the kit', async () => {
+    const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
+      .png()
+      .toBuffer();
+    const original = globalThis.fetch;
+    const fetched: string[] = [];
+    let uploaded = 0;
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
+      if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+        if (init?.method === 'HEAD' && url.pathname === '/view') {
+          return new Response(null, { status: 404 });
+        }
+        fetched.push(`${url.pathname}${url.search}`);
+        return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
+      }
+      if (url.pathname === '/upload/image' && init?.method === 'POST') {
+        uploaded += 1;
+        const sent = ((init.body as FormData).get('image') as File | null)?.name;
+        return Response.json({
+          name: `e2e-upload-${uploadKind(sent)}-${uploaded}.png`,
+          subfolder: '',
+          type: 'input',
+        });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    globalThis.fetch = fetchImpl;
+    try {
+      const { DEFAULT_SHARED_SETTINGS, normalizeSharedSettingsInPlace } = await import(
+        '../settings/cache'
+      );
+      const { loadComfyUiSettings } = await import('../comfyui/settings');
+      const { loadQueueParamsSettings } = await import('../queue/params-settings');
+      const { runServerTake, runTakeState } = await import('./run-take-server');
+      // The partner's body goes in on Qwen-Image 2.1 (the two-person still that dresses them).
+      const shared = {
+        ...DEFAULT_SHARED_SETTINGS,
+        activeCharacterId: CAST,
+        model: 'qwen-image-2.1-edit-turbo-8',
+      };
+      normalizeSharedSettingsInPlace(shared);
+      const slot = {
+        id: 'evening',
+        label: 'Evening',
+        location: 'small kitchen',
+        sceneHints: 'Scene Cast and Theo, the two of them together, cooking risotto at the stove',
+      };
+      const base = sceneWithTakes();
+      const sceneTool = {
+        ...base,
+        partnerCharacterId: PARTNER,
+        allowCompanions: true,
+        slots: [slot],
+        scenes: base.scenes.map(entry => ({ ...entry, slot, partnerCharacterId: PARTNER })),
+      };
+      // Theo's Outfit Keep: a kept picture of him in his outfit, among the bundle's keepers.
+      const look = { id: 'theo-look', name: 'Theo', keeperEntryIds: ['theo-keep'] };
+      const partner = { ...cast[1], looks: [look], activeLookId: 'theo-look' };
+      const keep = {
+        id: 'theo-keep',
+        promptId: 'theo-keep',
+        status: 'completed',
+        createdAt: 1,
+        images: [{ filename: 'theo-kept-outfit.png', subfolder: '', type: 'output' }],
+      };
+      const bundle = {
+        version: 1 as const,
+        runId: 'run-partner-keep',
+        castId: CAST,
+        capturedAt: 1,
+        settings: {
+          model: shared.model,
+          intimateEnabled: false,
+          allowCompanions: true,
+          bestEnginePerPose: false,
+          partnerCharacterId: PARTNER,
+          clothingGender: 'women' as const,
+        },
+        pagePlate: { hasPlate: true },
+        cast: [cast[0], partner] as never,
+        scenes: [],
+        metrics: { weakLayouts: [] },
+        queue: {
+          shared,
+          comfyUi: loadComfyUiSettings(),
+          workflowFiles: [],
+          queueParams: loadQueueParamsSettings(),
+          samplerMemory: {},
+        },
+        page: { sceneTool, gallery: [keep], leanChrome: false, locations: [], poseLibrary: [] },
+      };
+      const prompts: string[] = [];
+      const result = await runServerTake(
+        bundle as never,
+        runTakeState(bundle.page as never),
+        'scene-e2e',
+        {
+          comfyUrl: COMFY,
+          appOrigin: 'http://app',
+          inventory: null,
+          catalog: await serverCatalog(),
+          dressPlateStore: { all: () => [], find: () => null, save: () => undefined },
+          fetchImpl,
+          sleep: async () => undefined,
+          status: async promptId => ({
+            promptId,
+            status: 'completed',
+            comfyUrl: COMFY,
+            images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
+          }),
+          queue: async (_body, prompt) => {
+            prompts.push(prompt);
+            return { ok: true, promptId: `e2e-partner-${prompts.length}` } as never;
+          },
+        },
+        { drawRandom: createDeterministicRandom(TAKE_DRAW_SEED) }
+      );
+      assert.equal(result.error, null);
+      assert.ok(
+        fetched.some(entry => entry.includes('theo-kept-outfit.png')),
+        `the partner's kept picture was read: ${fetched.join(', ')}`
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });

@@ -6,8 +6,8 @@ import { takeShotGroups } from '@/lib/day/take-made-from';
 import {
   castPlacePhotoFor,
   withPlacePhotoInAdultPrompt,
-  withPlacePhotoInLongAdultBrief,
   withPlacePhotoInPrompt,
+  withRoomAsImage4,
   withRoomPhotoAsImage2,
 } from '@/lib/cast/places';
 
@@ -60,7 +60,7 @@ import {
 
 import { fetchClothingSelectOptions } from '@/lib/wardrobe/clothing-catalog-client';
 
-import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
+import { loadComfyGallery, type ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import { clothedOnlyHandOffNote, resolveAdultNudePlateQueueModel } from '@/lib/queue/tool-model';
 
 import {
@@ -417,6 +417,11 @@ export type DayTakeSteps = {
   getCharacter: typeof getCharacter;
   locations: typeof loadLocations;
   poseLibrary: typeof loadPoseLibrary;
+  /**
+   * The gallery a Cast's kept pictures are read from (the partner's Outfit Keep): a run's
+   * bundle's keepers (page.gallery). Unset: this browser's gallery.
+   */
+  plateGallery?: () => ComfyGalleryEntry[];
   /** A picture put in ComfyUI's inputs (the pose guide). */
   upload: (file: File, model?: string) => Promise<{ filename?: string } | null | undefined>;
   imageSize: typeof probeImage1Size;
@@ -449,7 +454,8 @@ export const PAGE_TAKE_STEPS: DayTakeSteps = {
   getCharacter,
   locations: loadLocations,
   poseLibrary: loadPoseLibrary,
-  upload: (file, model) => resolveQueueInputImage({ file, filename: file.name, model }),
+  upload: (file, model) =>
+    resolveQueueInputImage({ file, filename: file.name, model, tool: TOOL_ID }),
   imageSize: probeImage1Size,
   checkStillReferences,
   nodeTypes: fetchComfyObjectInfoNodeTypesCached,
@@ -1483,6 +1489,7 @@ export async function runDayTake(
     // runs), from the decisions made above.
     const assembled = assembleDayStillPrompt({
       slotPrompt,
+      drawRandom,
       // Edit 2511: clothed stills only (A/B'd with its pose map). Qwen-Image 2.1 drops the
       // planner's own maps (a custom pose's map is attached): the words lead in every mood
       // (day-still-prompt.ts).
@@ -1693,12 +1700,14 @@ export async function runDayTake(
     // Set in a location record (M8): its picture, when it has one — never a room of her home
     // (a photo added beside the Setting is kept on one). The adult and group prompts below
     // say "the room shown in Image N": an outdoor location's photo is not theirs.
-    const slotLocations = queueTarget.locationId?.trim() ? steps.locations() : [];
+    // Her own home's room photos are read from her Location first (Cast item 4), so the list
+    // is read for every shot, not only one set in a Location.
+    const slotLocations = steps.locations();
     const settingPhoto = (indoorsOnly = false) =>
       shotPlacePhoto(
         queueTarget.locationId,
         slotLocations,
-        () => castPlacePhotoFor(lookCharacter, queueTarget.location),
+        () => castPlacePhotoFor(lookCharacter, queueTarget.location, slotLocations),
         { indoorsOnly }
       );
     // One room a scene (a run's oneRoom): the scene's own room when nothing else gives one.
@@ -1830,6 +1839,7 @@ export async function runDayTake(
     // the two-skeleton map of the long adult duo brief. Its ReferenceLatent carries the room
     // (the text encoder reads only three pictures). Live 2026-10-17: group stills the room
     // 8/8 (three people, own clothes); two-skeleton duos the room 4/4, both people.
+    // The Rapid adult duo's words no longer name it (#322, withRoomAsImage4); the photo still goes.
     const roomAsImage4 =
       !placePhoto &&
       !adultPlacePhoto &&
@@ -1974,7 +1984,8 @@ export async function runDayTake(
     ) {
       const partnerKeep = resolveDayPlate({
         character: partnerCharacter,
-        gallery: loadComfyGallery(),
+        // A run's take reads the bundle's keepers (this process has no gallery store: B10).
+        gallery: steps.plateGallery?.() ?? loadComfyGallery(),
       });
       let partnerBody: { filename?: string; imageUrl?: string } | null =
         partnerKeep?.source === 'keeper' ? partnerKeep : null;
@@ -2173,14 +2184,14 @@ export async function runDayTake(
       withNudeDuoBody(
         thirdPerson
           ? roomAsImage4
-            ? withPlacePhotoInPrompt(withThirdPerson(finalized, thirdPerson), 4, { lead: true })
+            ? withRoomAsImage4(withThirdPerson(finalized, thirdPerson), 'group')
             : roomAsImage5
               ? withPlacePhotoInPrompt(withThirdPerson(finalized, thirdPerson, fourthPerson), 5, {
                   lead: true,
                 })
               : withThirdPerson(finalized, thirdPerson, fourthPerson)
           : roomAsImage4
-            ? withPlacePhotoInLongAdultBrief(finalized, 4)
+            ? withRoomAsImage4(finalized, 'rapid-adult-duo')
             : placePhoto?.asImage === 2
               ? (withRoomPhotoAsImage2(finalized, {
                   beat: queueTarget.sceneHints,

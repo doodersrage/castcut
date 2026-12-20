@@ -2,6 +2,9 @@ import { appDb } from '../app/db';
 import { COMFYUI_GALLERY_KEY } from '../gallery/comfyui-gallery-storage-meta';
 import { mergeSessionLoraIdsByModel } from '../model/lora-map';
 import { DURABLE_BROWSER_SYNC_KEYS } from './durable-sync-keys';
+import { noteHeldEdit } from './held-edits';
+import { isLocalResetPullFirst } from './reset-pull-first';
+import { getSyncStatus } from './sync-status';
 
 const cache = new Map<string, unknown>();
 const dirtyKeys = new Set<string>();
@@ -115,12 +118,18 @@ export const RAW_LOCALSTORAGE_KEYS = new Set([
   'castcut-server-notice-said-v1',
   'castcut-autotag-after-run-v1',
   'castcut-local-reset-pull-first-v1',
+  'castcut-held-edit-keys-v1',
   // Read only, in a build for the e2e harness (AutoStorageSyncInit): set by a spec.
   'castcut-e2e-startup-sync',
 ]);
 
 /** Families of raw localStorage keys (one key per run). */
-const RAW_LOCALSTORAGE_PREFIXES = ['castcut-server-run-seq:', 'castcut-run-end-said:'] as const;
+const RAW_LOCALSTORAGE_PREFIXES = [
+  'castcut-server-run-seq:',
+  'castcut-run-end-said:',
+  // The review-set sheet (checks/review-sheet.ts): a page opened from disk, never the app's origin.
+  'castcut-review-sheet:',
+] as const;
 
 export function isRawLocalStorageKey(key: string): boolean {
   return (
@@ -333,7 +342,26 @@ export function resetBrowserStorageCache(): void {
   flushListenersAttached = false;
 }
 
+/** While set: every key read through readBrowserValue (traceBrowserReads). */
+let readTrace: Set<string> | null = null;
+
+/**
+ * The keys `fn` reads through readBrowserValue, with its result. The studio-extras key → field map
+ * (studio-extras.ts studioExtrasKeyFields) is derived this way from the fields' own loaders.
+ */
+export function traceBrowserReads<T>(fn: () => T): { value: T; keys: string[] } {
+  const previous = readTrace;
+  const keys = new Set<string>();
+  readTrace = keys;
+  try {
+    return { value: fn(), keys: [...keys] };
+  } finally {
+    readTrace = previous;
+  }
+}
+
 export function readBrowserValue<T>(key: string): T | null {
+  readTrace?.add(key);
   if (typeof window === 'undefined') {
     return null;
   }
@@ -405,7 +433,14 @@ function skipForPreservedLocalWrite(key: string): boolean {
 function noteLocalWrite(key: string): void {
   if (suppressDurableSyncPush === 0) {
     localWriteAt.set(key, Date.now());
+    // While this browser's pushes are held, the key's name is kept for the next start: if that
+    // start takes the server's copy first, it says what it replaced (held-edits.ts, #411).
+    if (pushesHeld()) noteHeldEdit(key);
   }
+}
+
+function pushesHeld(): boolean {
+  return isLocalResetPullFirst() || getSyncStatus().pullFailedAt !== undefined;
 }
 
 export function withSuppressedDurableSyncPush<T>(fn: () => T): T {

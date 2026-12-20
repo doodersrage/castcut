@@ -406,7 +406,13 @@ test('4. a server run’s stills load while it runs and after', async ({ page })
     .poll(
       async () => {
         const now = await state.getAttribute('data-state');
-        if (now === startState) await page.getByTestId('scene-run-start').click();
+        // The run can start between the read and the click, and Start is gone then: a click that
+        // waits for it would use up the whole poll. The next read decides.
+        if (now === startState)
+          await page
+            .getByTestId('scene-run-start')
+            .click({ timeout: 4000 })
+            .catch(() => undefined);
         return now;
       },
       { timeout: 150_000, intervals: [5000] }

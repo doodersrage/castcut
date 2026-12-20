@@ -208,7 +208,13 @@ test('a gallery import re-sent by a server run: the stored original untouched, C
       .poll(
         async () => {
           const now = await state.getAttribute('data-state');
-          if (now === before) await page.getByTestId('scene-run-start').click();
+          // The run can start between the read and the click, and Start is gone then: a click that
+          // waits for it would use up the whole poll. The next read decides.
+          if (now === before)
+            await page
+              .getByTestId('scene-run-start')
+              .click({ timeout: 4000 })
+              .catch(() => undefined);
           return now;
         },
         { timeout: 150_000, intervals: [5000] }

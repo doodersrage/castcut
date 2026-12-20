@@ -40,7 +40,7 @@ hide:
 <div class="cc-flow" markdown="1">
 
 1. **Cast**
-   Create a character once: a face plate, traits, a voice, their home and workplace.
+   Create a character once: a plate, traits, a voice, their home and workplace.
 2. **Outfit**
    Dress them from a kit, your own photo or words, and edit any piece.
 3. **Short**
@@ -69,7 +69,7 @@ hide:
 
     ---
 
-    One Cast plate, one dressed plate per outfit and the Cast's own places carry through every
+    One plate, one dressed plate per outfit and the Cast's own places carry through every
     still and clip. Face, marks and outfit are checked on every take.
 
     [:octicons-arrow-right-24: Cast](guide-cast.md)
