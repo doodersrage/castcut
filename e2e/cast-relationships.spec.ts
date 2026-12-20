@@ -47,7 +47,11 @@ async function openBible(page: Page, id: string): Promise<void> {
     await tab.click();
     await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
-  await expect(page.getByTestId('cast-relationships-section')).toBeVisible({ timeout: 15_000 });
+  // The bible's sections open folded (UI2 item 4): the jump row opens People in their life.
+  await expect(async () => {
+    await page.getByTestId('cast-bible-jump-relationships').click();
+    await expect(page.getByTestId('cast-relationships-section')).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 for (const viewport of VIEWPORTS) {
