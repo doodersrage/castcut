@@ -27,23 +27,6 @@ import CharacterPersonaSection from '@/components/character/CharacterPersonaSect
 /** CastCharacterSection's anchor, inside the Character bible section. */
 const WHO_THEY_ARE_ID = 'cast-bible-character';
 
-/**
- * The part is only there once the folded Character bible section has opened, so the anchor's own
- * jump misses it: scroll to it once it renders (the way CharacterHomeSections lands on Voice).
- */
-function scrollToWhoTheyAre(): void {
-  let frames = 0;
-  const step = () => {
-    const part = document.getElementById(WHO_THEY_ARE_ID);
-    if (part && part.getClientRects().length > 0) {
-      part.scrollIntoView({ block: 'start' });
-      return;
-    }
-    if (++frames < 60) window.requestAnimationFrame(step);
-  };
-  window.requestAnimationFrame(step);
-}
-
 type StickyOffsets = { top: number; scrollMargin: number };
 
 /**
@@ -196,14 +179,9 @@ export default function CastBibleTab({
           testId="cast-bible-jump"
           // Who they are sits inside the Character bible card (owner: layout A): its jump opens
           // that section and lands on the part.
-          onJump={id => {
-            if (id !== WHO_THEY_ARE_ID) {
-              onJumpSection(id as CastBibleSectionId);
-              return;
-            }
-            onJumpSection('cast-bible-bible');
-            scrollToWhoTheyAre();
-          }}
+          onJump={id =>
+            onJumpSection((id === WHO_THEY_ARE_ID ? 'cast-bible-bible' : id) as CastBibleSectionId)
+          }
           items={sections.flatMap(section => [
             ...(section.id === 'cast-bible-bible'
               ? [
