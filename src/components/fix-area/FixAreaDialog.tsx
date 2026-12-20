@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Dialog from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
+import { MainButton, StepButton } from '@/components/ui/clickables';
 import FixAreaBrushCanvas, {
   type FixAreaBrushHandle,
 } from '@/components/fix-area/FixAreaBrushCanvas';
@@ -401,27 +402,37 @@ export default function FixAreaDialog({
             <Button variant="ghost" onClick={close}>
               Cancel
             </Button>
-            <Button
-              variant="secondary"
-              disabled={submitting !== null || unavailable}
+            <StepButton
+              busy={submitting !== null}
               loading={submitting === 'face'}
               loadingLabel="Finding the face"
+              disabledReason={
+                unavailable
+                  ? "This picture's ComfyUI output isn't available, so it can't be fixed here."
+                  : undefined
+              }
               title="Finds the face, paints over it and redraws it with the Cast's face as the reference."
               onClick={() => void fixFace()}
-              data-testid="fix-area-fix-face"
+              testId="fix-area-fix-face"
             >
               Fix the face
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!hasMask || submitting !== null || unavailable}
+            </StepButton>
+            <MainButton
+              busy={submitting !== null}
               loading={submitting === 'area'}
               loadingLabel="Queueing"
+              disabledReason={
+                unavailable
+                  ? "This picture's ComfyUI output isn't available, so it can't be fixed here."
+                  : !hasMask
+                    ? 'Paint over the area to fix first.'
+                    : undefined
+              }
               onClick={() => void submit('area')}
-              data-testid="fix-area-submit"
+              testId="fix-area-submit"
             >
               Fix
-            </Button>
+            </MainButton>
           </div>
         </>
       ) : (
@@ -442,15 +453,14 @@ export default function FixAreaDialog({
                   showArea={showArea}
                 />
               </Frame>
-              <Button
+              <StepButton
                 size="sm"
-                variant="secondary"
                 onClick={discardAndClose}
-                disabled={using !== null}
-                data-testid="fix-area-keep-original"
+                busy={using !== null}
+                testId="fix-area-keep-original"
               >
                 Keep original
-              </Button>
+              </StepButton>
             </li>
             {candidates.map((candidate, index) => (
               <li
@@ -490,16 +500,15 @@ export default function FixAreaDialog({
                         />
                       </Frame>
                     </Button>
-                    <Button
+                    <MainButton
                       size="sm"
-                      variant="primary"
                       onClick={() => void pickCandidate(candidate)}
-                      disabled={using !== null}
+                      busy={using !== null}
                       loading={using === candidate.promptId}
-                      data-testid={`fix-area-use-${index}`}
+                      testId={`fix-area-use-${index}`}
                     >
                       Use this
-                    </Button>
+                    </MainButton>
                   </>
                 ) : (
                   <div
@@ -574,14 +583,9 @@ export default function FixAreaDialog({
                 Zoom to the area
               </label>
             </div>
-            <Button
-              variant="ghost"
-              onClick={paintAgain}
-              disabled={using !== null}
-              data-testid="fix-area-paint-again"
-            >
+            <StepButton onClick={paintAgain} busy={using !== null} testId="fix-area-paint-again">
               Paint again
-            </Button>
+            </StepButton>
           </div>
         </>
       )}

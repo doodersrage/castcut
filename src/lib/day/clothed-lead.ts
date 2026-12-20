@@ -14,10 +14,18 @@ const BODY_MARK_CLAUSE_RE =
   /,?\s*(?:and\s+)?(?:an?\s+)?[^,]*\b(?:scar|tattoo|birthmark|burn|bruise|wound|mole)s?\b[^,]*/gi;
 
 /** A composed stranger's look without body marks ("a Latina woman in her forties with …"). */
-export function pickCompanionLook(gender: 'man' | 'woman' | 'any' = 'any', face = false): string {
+export function pickCompanionLook(
+  gender: 'man' | 'woman' | 'any' = 'any',
+  face = false,
+  /** The take's own draws (a page and a server run pick the same for the same seed). */
+  random?: () => number
+): string {
   const look =
-    pickDistinctSubjects(1, gender === 'man' ? 'men' : gender === 'woman' ? 'women' : 'any')[0] ??
-    'a stranger';
+    pickDistinctSubjects(
+      1,
+      gender === 'man' ? 'men' : gender === 'woman' ? 'women' : 'any',
+      random
+    )[0] ?? 'a stranger';
   const clean = look
     .replace(BODY_MARK_CLAUSE_RE, '')
     .replace(/\s{2,}/g, ' ')
@@ -45,6 +53,8 @@ export function dayClothedLeadLines(input: {
   leadOutfit?: string | null;
   /** The partner's own kit. Named here so a later pass does not invent a substitute outfit. */
   partnerOutfit?: string | null;
+  /** The take's own draws, for a composed companion (page and server alike for a seed). */
+  random?: () => number;
 }): string[] {
   const beat = input.beat?.trim();
   const mood = normalizeDayMood(input.dayMood);
@@ -68,7 +78,8 @@ export function dayClothedLeadLines(input: {
     // A partner on a romantic beat is a man unless one was chosen (a man lead's prompt is swapped
     // afterwards, so his partner reads as a woman); friends can be anyone.
     const look = (
-      input.companionLook?.trim() || pickCompanionLook(who === 'her partner' ? 'man' : 'any', true)
+      input.companionLook?.trim() ||
+      pickCompanionLook(who === 'her partner' ? 'man' : 'any', true, input.random)
     ).replace(/[.\s]+$/, '');
     // A named partner kit replaces "in their own different clothes" — that phrase was rewritten
     // into a generic black sweater and overrode the partner's wardrobe.

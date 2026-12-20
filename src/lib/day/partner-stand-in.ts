@@ -146,6 +146,7 @@ export async function renderDayPartnerStandIn(input: {
   const uploaded = input.steps?.io
     ? await input.steps.io.upload(file, input.model ?? undefined)
     : await resolveQueueInputImage({
+        tool: 'day',
         file,
         filename: file.name,
         model: input.model ?? undefined,
@@ -182,6 +183,7 @@ export async function uploadDayPartnerVlFace(input: {
     const uploaded = input.io
       ? await input.io.upload(file, input.model ?? undefined)
       : await resolveQueueInputImage({
+          tool: 'day',
           file,
           filename: file.name,
           model: input.model ?? undefined,

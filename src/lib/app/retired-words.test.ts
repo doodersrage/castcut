@@ -66,6 +66,77 @@ describe('retired words in the docs', () => {
     assert.equal(hits[0]!.use, 'Checks (Settings → Overview → Checks)');
   });
 
+  it("finds Story's old beats, now scenes", () => {
+    const hits = findRetiredWords(
+      ['Each Story beat card.', '**1–4** pick a beat · **R** rolls new beats.'].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['Story beat', 'pick a beat']
+    );
+    assert.deepEqual(
+      findRetiredWords('**R** rolls new beats.').map(hit => hit.found),
+      ['new beats']
+    );
+    assert.deepEqual(
+      findRetiredWords('- **Beat picker first** (desk + phone).').map(hit => hit.found),
+      ['Beat picker']
+    );
+    assert.deepEqual(
+      findRetiredWords(['Roll story beats.', 'Tap a beat to start.'].join('\n')).map(hit => hit.found),
+      ['story beats', 'Tap a beat']
+    );
+    // Still allowed: Short's action line, the Move director, the writer's beat board, new beats
+    // a writer adds, the Story bible, and a script's Scene.
+    assert.deepEqual(
+      findRetiredWords(
+        '+ Add a beat; beats on the 3D body; a beat board; write new beats; the Story bible; Scene 3 of the script.'
+      ),
+      []
+    );
+  });
+
+  it("finds Short's old slot, now a moment", () => {
+    const hits = findRetiredWords(
+      ['Open its **slot sheet**.', '⋯ → *Edit slot*.', 'Queue this slot only.'].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['slot sheet', 'Edit slot', 'this slot only']
+    );
+    assert.deepEqual(
+      findRetiredWords(
+        [
+          'Each slot’s Narration.',
+          'From slot to slot.',
+          'For every slot.',
+          'A second slot.',
+          'Check the slot has a Setting.',
+          'The Day slots.',
+        ].join('\n')
+      ).map(hit => hit.found),
+      ['Each slot', 'slot to slot', 'every slot', 'second slot', 'the slot has', 'Day slots']
+    );
+    // An image slot, and the plan's slots in general, keep the word.
+    assert.deepEqual(findRetiredWords('Image 2 takes the slot; four time slots.'), []);
+  });
+
+  it('finds the old plate names, now plate and dressed plate', () => {
+    const hits = findRetiredWords(
+      [
+        'Add a look plate on Cast.',
+        'The Cast plate on white.',
+        'Outfit plates made by a job.',
+        'Face plate + face finish.',
+      ].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => hit.found),
+      ['look plate', 'Cast plate', 'Outfit plates', 'Face plate']
+    );
+    assert.deepEqual(findRetiredWords('The plate, the dressed plate, a full-body plate.'), []);
+  });
+
   it("finds Cast's old Bible tab, now the Character bible", () => {
     const hits = findRetiredWords(
       ['Open Bible → Voice.', 'In the **Bible** tab.', 'Cast → Bible.'].join('\n')

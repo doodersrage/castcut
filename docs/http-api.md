@@ -27,7 +27,7 @@ curl -sS "http://localhost:47832/api/models?id=sdxl" | jq .
 | `/api/topics`       | POST   | Seed theme (optional) → list of topic ideas                                  |
 | `/api/random-scene` | POST   | Random cohesive scene prompt (also available via Generate → Random surprise) |
 | `/api/character`    | POST   | Detailed single-person prompt                                                |
-| `/api/roleplay`     | POST   | Roleplay bio, scene beats, or still prompt (`action`: bio / scenes / prompt) |
+| `/api/roleplay`     | POST   | Roleplay bio, scenes, or still prompt (`action`: bio / scenes / prompt)      |
 | `/api/background`   | POST   | People-free environment prompt                                               |
 | `/api/image-prompt` | POST   | Image upload/base64 → prompt (vision LLM)                                    |
 | `/api/compose/transfer-scan` | POST | Multi-image vision → Compose transfer instruction (pose/people recipes) |
@@ -73,7 +73,7 @@ Model IDs match the registry in `src/lib/comfy-models/registry.ts`.
 
 ## Health, cluster, and operator
 
-Same-origin browser UI does not need `PROMPT_API_TOKEN`. Cross-origin scripts should send `Authorization: Bearer <token>` when that env is set. Admin routes require an admin session cookie when auth is on.
+Same-origin browser UI does not need `PROMPT_API_TOKEN`. Cross-origin scripts should send `Authorization: Bearer <token>` when that env is set. Personal `pt_` API keys are accepted in its place, and scoped `mcp_` tokens skip it on the routes they allow ([mcp.md](mcp.md)). Admin routes require an admin session cookie when auth is on.
 
 ```bash
 # LLM + ComfyUI + pool + storage + SMTP configured?
@@ -105,7 +105,7 @@ Allowlist miss: HTTP 400 `{ "error": "Host … is not on COMFYUI_ALLOWED_HOSTS�
 | `/api/lora-train` | GET, POST | Admin LoRA train jobs (SQLite-durable). POST actions: `export-dataset`, `start` (accepts `datasetPath`; the trainer command and kohya script come from `TRAINER_COMMAND` / `TRAINER_KOHYA_SCRIPT` only, and a `trainerCommand` or `kohyaScript` in the body is refused with 400), `progress`, `complete` |
 | `/api/plugins/server` | GET, POST, DELETE | Server plugin registry under `PROMPT_DATA_DIR/plugins` (ZIP/URL install — URL from a public host only, 8 MB cap; optional HMAC). Feature `plugins`; admin when auth on |
 
-Operator walkthrough: [operator.md](operator.md). Env names: [configuration.md](configuration.md).
+Operator walkthrough: [operator.md](operator.md). Env names: [configuration.md](configuration.md). Local stdio MCP server: [mcp.md](mcp.md).
 
 ## Auth
 

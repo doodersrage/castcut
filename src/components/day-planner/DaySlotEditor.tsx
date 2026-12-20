@@ -1,5 +1,7 @@
 'use client';
 
+import { CardAction } from '@/components/ui/clickables';
+import { Choice } from '@/components/ui/clickables';
 import BlockingDiagram from '@/components/pose/BlockingDiagram';
 import { normalizeShotLighting, SHOT_LIGHTINGS } from '@/lib/day/shot-look';
 import { castCatchphrases } from '@/lib/cast/speech';
@@ -37,7 +39,7 @@ import {
   type DaySlotStill,
 } from '@/lib/day/planner';
 import type { PoseMissView } from '@/lib/pose/coaching';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { useSharedLocations } from '@/components/location/useLocations';
 import { DAY_PARTS, slotDayPart, type DayPart } from '@/lib/day/parts';
 import { ROLEPLAY_SETTING_PRESETS } from '@/lib/story/roleplay';
 
@@ -48,6 +50,8 @@ export type DaySlotEditorProps = {
   character: CharacterRecord | null | undefined;
   busy: boolean;
   queueBlocked: boolean;
+  /** Why Queue waits (ComfyUI offline, the queue's own reason), when `queueBlocked`. */
+  queueBlockReason?: string | null;
   dayMood: string;
   intimateEnabled: boolean;
   intimateMix?: string;
@@ -105,6 +109,7 @@ export default function DaySlotEditor({
   character,
   busy,
   queueBlocked,
+  queueBlockReason,
   dayMood,
   intimateEnabled,
   intimateMix,
@@ -131,6 +136,9 @@ export default function DaySlotEditor({
   storyState = false,
 }: DaySlotEditorProps) {
   const [clothingOpen, setClothingOpen] = useState(false);
+  // The Location menu: a Cast member's own home and workplace are not offered (Cast item 4);
+  // the one this shot is already set in stays.
+  const listedLocations = useSharedLocations(locations ?? [], slot.locationId);
   const outfitRef = useRef<HTMLDivElement>(null);
   const still = stills.find(entry => entry.slotId === slot.id);
   // The beat the still was rendered from (rolled when the slot has no scene of its own).
@@ -238,7 +246,7 @@ export default function DaySlotEditor({
             // Its light, setting and presets follow it (slotDayPart), whatever its title.
             <div className="flex flex-wrap items-center gap-2" data-testid="day-slot-time">
               <FieldLabel>Time of day</FieldLabel>
-              <SegmentedControl<DayPart>
+              <Choice<DayPart>
                 aria-label="Time of day"
                 value={slotDayPart(slot)}
                 onChange={part => {
@@ -328,7 +336,7 @@ export default function DaySlotEditor({
                 {slot.locationId && !locations.some(entry => entry.id === slot.locationId) ? (
                   <option value={slot.locationId}>A location no longer here</option>
                 ) : null}
-                {locations.map(entry => (
+                {listedLocations.map(entry => (
                   <option key={entry.id} value={entry.id}>
                     {entry.name}
                   </option>
@@ -527,11 +535,11 @@ export default function DaySlotEditor({
             data-testid="day-slot-differs"
           >
             Different from the short ·
-            <button
-              type="button"
-              className="ui-text-link"
-              disabled={busy}
-              data-testid="day-slot-use-day"
+            <CardAction
+              label="Use the short's"
+              busy={busy}
+
+              testId="day-slot-use-day"
               onClick={() => {
                 onUseDayOutfit?.();
                 // The line goes with the override: keep focus in the sheet (its look tiles or
@@ -544,7 +552,7 @@ export default function DaySlotEditor({
               }}
             >
               Use the short&apos;s
-            </button>
+            </CardAction>
           </p>
         ) : null}
         <div ref={outfitRef} className="space-y-3">
@@ -568,6 +576,7 @@ export default function DaySlotEditor({
           still={still}
           busy={busy}
           blocked={queueBlocked}
+          blockedReason={queueBlockReason}
           onRedo={onRedoSameSeed}
           onKeepOld={onKeepOldTake}
           onKeepNew={onKeepNewTake}

@@ -25,6 +25,7 @@ import {
   withH3VoiceLine,
   deliveryLabel,
   h3RefModelReady,
+  h3ConversationSpeakers,
 } from '../engine/h3-renderer';
 import {
   convertImage21WorkflowToFibo2,
@@ -395,6 +396,11 @@ export type ComfyUiRuntimeConfig = {
   kleinEnhancerTextEnabled?: boolean;
   kleinEnhancerColorAnchorEnabled?: boolean;
   kleinEnhancerColorAnchorStrength?: number;
+  /**
+   * Upscale tile size (Settings: Upscale tile size) for Max's neural upscale; sent only when it
+   * isn't the default 512. The server enriches the graph and can't read the page's settings.
+   */
+  neuralUpscaleTileSize?: number;
   /** When false, skip direct EmptyLatentImage / loader patching (placeholder injection still runs). */
   directWorkflowPatching?: boolean;
   /** When true, overwrite hardcoded loader filenames with the target model at queue time. */
@@ -2213,7 +2219,7 @@ export function injectPromptsWithFallbacks(
         const voiceSound = readsClipSound || !voiceSample ? conversationClip : undefined;
         const refModel = h3RefModelReady(nodeTypes);
         // Two people talking (M11 T21): the line in the lead's voice, the reply in the partner's.
-        const speakers = input.params?.videoConversation?.split('|').map(noun => noun.trim());
+        const speakers = h3ConversationSpeakers(input.params?.videoConversation);
         const conversation =
           speakers?.length === 2 && input.params?.videoSpeech === 'on' && refModel
             ? withH3Conversation(converted.workflow, {
@@ -2462,6 +2468,14 @@ export function stripEmptyComfyUiRuntime(
   ) {
     result.kleinEnhancerColorAnchorStrength = runtime.kleinEnhancerColorAnchorStrength;
   }
+  if (
+    typeof runtime.neuralUpscaleTileSize === 'number' &&
+    Number.isInteger(runtime.neuralUpscaleTileSize) &&
+    runtime.neuralUpscaleTileSize >= 0 &&
+    runtime.neuralUpscaleTileSize <= 8192
+  ) {
+    result.neuralUpscaleTileSize = runtime.neuralUpscaleTileSize;
+  }
 
   if (runtime.qwenRenderer === 'qwen-image-2.1') {
     result.qwenRenderer = 'qwen-image-2.1';
@@ -2593,6 +2607,7 @@ export function resolveWorkflowGraphEnrichOptions(runtime?: ComfyUiRuntimeConfig
   enrichSdxlRefiner: boolean;
   enrichNeuralPolish: boolean;
   enrichSharpen: boolean;
+  neuralUpscaleTileSize?: number;
 } {
   const enrichGraph = runtime?.workflowGraphEnrich !== false;
   const isMax = normalizeQueueQualityProfile(runtime?.queueQualityProfile) === 'max';
@@ -2606,6 +2621,9 @@ export function resolveWorkflowGraphEnrichOptions(runtime?: ComfyUiRuntimeConfig
       (isMax
         ? runtime?.workflowSharpenAfterUpscale !== false
         : runtime?.workflowSharpenAfterUpscale === true),
+    ...(typeof runtime?.neuralUpscaleTileSize === 'number'
+      ? { neuralUpscaleTileSize: runtime.neuralUpscaleTileSize }
+      : {}),
   };
 }
 

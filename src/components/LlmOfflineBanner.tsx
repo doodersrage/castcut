@@ -91,7 +91,7 @@ export default function LlmOfflineBanner() {
           The language model isn’t answering
         </p>
         <p className="type-caption text-[var(--text-secondary)]">
-          Rendering still works. Written prompts, suggested lines, story beats, image reviews and
+          Rendering still works. Written prompts, suggested lines, story scenes, image reviews and
           auto-tags are off until it’s back. Start LM Studio and load a model, or turn the LLM off
           in Settings → LLM.
         </p>

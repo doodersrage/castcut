@@ -113,6 +113,40 @@ describe('comfy input store', () => {
     assert.deepEqual(comfy.uploads, [{ name: 'a.png', type: 'input', subfolder: '' }]);
   });
 
+  it('a copy put back: the name’s noted content hash is dropped before its bytes are sent', async () => {
+    const { closeStudioDb } = await import('../sqlite/studio-db');
+    const { kvKeyExists } = await import('../sqlite/kv');
+    const { adultFileKey } = await import('../gallery/adult-check');
+    const { noteComfyInputSha } = await import('../sqlite/comfy-file-owners');
+    const previous = process.env.PROMPT_DATA_DIR;
+    process.env.PROMPT_DATA_DIR = path.join(root, 'data');
+    closeStudioDb();
+    try {
+      const ref = { filename: 'a.png', subfolder: '', type: 'input' };
+      const key = adultFileKey(ref)!;
+      noteComfyInputSha(key, 'a'.repeat(64));
+      keepComfyInputCopy({ filename: 'a.png' }, new Uint8Array([1]), root);
+      const comfy = fakeComfy();
+      let notedAtSend: boolean | null = null;
+      const fetchImpl = async (url: string, init?: RequestInit) => {
+        if (new URL(url).pathname === '/upload/image') {
+          notedAtSend = kvKeyExists('global', `comfy-input-sha:${key}`);
+        }
+        return comfy.fetchImpl(url, init);
+      };
+      const outcome = await restoreComfyInputsFromStore('http://new-comfy', [ref], {
+        fetchImpl,
+        root,
+      });
+      assert.equal(outcome.restored.length, 1);
+      assert.equal(notedAtSend, false);
+    } finally {
+      closeStudioDb();
+      if (previous === undefined) delete process.env.PROMPT_DATA_DIR;
+      else process.env.PROMPT_DATA_DIR = previous;
+    }
+  });
+
   it('captures files ComfyUI has that the store lacks, once', async () => {
     const comfy = fakeComfy({ 'input//old.png': new Uint8Array([4, 5]) });
     const refs = [{ filename: 'old.png' }, { filename: 'gone.png' }, { filename: 'old.png' }];

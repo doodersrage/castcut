@@ -9,7 +9,10 @@
  */
 
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { saveEngineAddress } from '../server/engine-addresses';
 import { cancelComfyPrompt } from './comfy-utility-graph-server';
@@ -23,6 +26,18 @@ import { fetchComfyQueueIdle, isComfyQueueIdle } from '../queue/held-max-queue';
 import { fetchComfyNodeDefs } from './comfy-editor-workflows-server';
 import { COMFY_RUN_READ_MS } from './read-limits';
 import * as restartRoute from '../../app/api/comfyui/restart/route';
+
+// Fix an area's and Phantom's result reads link the result to its source (the adult record): a
+// throwaway data folder, never the checkout's.
+const savedDataDir = process.env.PROMPT_DATA_DIR;
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-read-limits-'));
+process.env.PROMPT_DATA_DIR = dataDir;
+after(async () => {
+  (await import('../sqlite/studio-db')).closeStudioDb();
+  if (savedDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
+  else process.env.PROMPT_DATA_DIR = savedDataDir;
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
 
 const BASE = 'http://comfy-slow.test:8188';
 const POOL = 'http://comfy-pool.test:8188';

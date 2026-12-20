@@ -101,6 +101,7 @@ beforeEach(() => {
       return Response.json({ prompt_id: `fix-${posted.length}`, number: 1, node_errors: {} });
     }
     if (url.pathname === '/view') {
+      if (init?.method === 'HEAD') return new Response(null, { status: 404 });
       viewed.push(url.searchParams.get('filename') ?? '');
       return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
     }

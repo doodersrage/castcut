@@ -1,3 +1,5 @@
+import { clearHeldEdits, startHeldEdits } from './held-edits';
+
 /**
  * "Reset local data" (local-data-reset.ts) leaves a mark for the next start: until a startup sync
  * has pulled the server's copy, this browser's copies are the reset's defaults, not edits. The
@@ -16,7 +18,10 @@
  */
 export const RESET_PULL_FIRST_KEY = 'castcut-local-reset-pull-first-v1';
 
-export function markLocalResetPullFirst(): void {
+export function markLocalResetPullFirst(options: { reset?: boolean } = {}): void {
+  // What this browser writes from now on is held (held-edits.ts); after a reset, nothing from
+  // before it is.
+  startHeldEdits({ fresh: options.reset });
   try {
     window.localStorage.setItem(RESET_PULL_FIRST_KEY, String(Date.now()));
   } catch {
@@ -35,6 +40,7 @@ export function isLocalResetPullFirst(): boolean {
 }
 
 export function clearLocalResetPullFirst(): void {
+  clearHeldEdits();
   try {
     window.localStorage.removeItem(RESET_PULL_FIRST_KEY);
   } catch {

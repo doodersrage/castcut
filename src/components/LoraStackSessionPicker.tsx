@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { loadComfyUiSettings, saveComfyUiSettings } from '@/lib/comfyui/settings';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { pushAppToast } from '@/lib/app/toast';
 import {
   clampLoraStrength,
   clearSessionLoraStrengthOverride,
@@ -42,6 +45,7 @@ import {
   loraStackPresetsForModel,
   LORA_STACK_WARN_SIZE,
   normalizeLoraStackPresets,
+  restoreLoraStackPreset,
   saveLoraStackPreset,
 } from '@/lib/lora/library-tools';
 import { DataListSkeleton } from '@/components/ui/ViewState';
@@ -364,15 +368,46 @@ export default function LoraStackSessionPicker({
                     >
                       {preset.name} · {preset.loraIds.length}
                     </ChipButton>
-                    <Button
-                      variant="quiet"
-                      type="button"
+                    <DangerAction
+                      // Acts with Undo via loseWithUndo.
+                      confirm={null}
                       aria-label={`Delete saved stack ${preset.name}`}
-                      onClick={() => savePresets(deleteLoraStackPreset(presets, preset.id))}
-                      className="text-2xs hover:text-[var(--accent-text)]"
+                      onClick={() => {
+                        const snapshot = structuredClone(preset);
+                        const index = presets.findIndex(item => item.id === preset.id);
+                        // Read the stacks as they are now, at both ends: another stack deleted or
+                        // saved in the meantime stays as it is.
+                        const current = () =>
+                          normalizeLoraStackPresets(loadComfyUiSettings().loraStackPresets);
+                        void loseWithUndo({
+                          act: () => savePresets(deleteLoraStackPreset(current(), snapshot.id)),
+                          undo: () => {
+                            const { presets: next, restored } = restoreLoraStackPreset(
+                              current(),
+                              snapshot,
+                              index
+                            );
+                            if (!restored) {
+                              pushAppToast({
+                                text: `Couldn't put back stack “${snapshot.name}”: a stack with that name was saved since.`,
+                                tone: 'danger',
+                              });
+                              return;
+                            }
+                            savePresets(next);
+                          },
+                          text: `Deleted stack “${preset.name}”`,
+                          ask: {
+                            what: 'Delete',
+                            lost: [`saved LoRA stack “${preset.name}”`],
+                            confirmLabel: 'Delete',
+                            testId: 'lora-stack-delete-question',
+                          },
+                        });
+                      }}
                     >
                       ×
-                    </Button>
+                    </DangerAction>
                   </span>
                 ))}
               </div>

@@ -51,7 +51,7 @@ const PEOPLE_LABELS: Record<DayIntimateMix, string> = {
 };
 
 /**
- * "Idea · 4 moments · Mixed time · General · Everyday · Solo · Balanced · Face plate + face finish
+ * "Idea · 4 moments · Mixed time · General · Everyday · Solo · Balanced · Plate + face finish
  * · Default kit": what the folded setup holds, in the order it shows when opened.
  */
 export function shortSetupSummary(input: {
@@ -98,13 +98,7 @@ export function shortSetupSummary(input: {
       : (DAY_QUALITY_PRESET_OPTIONS.find(option => option.id === input.quality)?.label ??
           'Custom quality')
   );
-  parts.push(
-    input.hasPlate
-      ? input.faceFinish
-        ? 'Face plate + face finish'
-        : 'Face plate'
-      : 'No face plate'
-  );
+  parts.push(input.hasPlate ? (input.faceFinish ? 'Plate + face finish' : 'Plate') : 'No plate');
   const clothing = input.clothing?.trim();
   if (clothing) parts.push(clothing);
   return parts;

@@ -1,7 +1,6 @@
 'use client';
 
-import Link from 'next/link';
-import { Button } from '@/components/ui/Button';
+import { NavLink, StepButton } from '@/components/ui/clickables';
 import DayPartnerPicker, { type DayPartnerOption } from '@/components/day-planner/DayPartnerPicker';
 import { DAY_NEW_PARTNER_OPTIONS, type DayPartnerNoun } from '@/lib/day/partner';
 import {
@@ -110,13 +109,12 @@ export default function DayPartnerRow({
           {partnerOutfit
             ? `${partner.name} wears ${partnerOutfit} on every two-person still. `
             : `${partner.name} has no kept outfit, so each still dresses them anew. `}
-          <Link
-            className="ui-text-link"
+          <NavLink
             href={`/fitting?character=${encodeURIComponent(partner.id)}`}
             title={`Outfit opens with ${partner.name} as the active Cast — switch back to your lead afterwards`}
           >
             {partnerOutfit ? `Dress ${partner.name} again` : `Dress ${partner.name} in Outfit`}
-          </Link>{' '}
+          </NavLink>{' '}
           (Outfit switches to {partner.name}; switch back to your lead after Keep).
         </p>
       ) : null}
@@ -147,30 +145,28 @@ export default function DayPartnerRow({
             </span>
           )}
           {partnerStandInUrl ? (
-            <Button
+            <StepButton
               size="sm"
-              variant="ghost"
-              disabled={busy}
-              data-testid="day-partner-new-face"
+              busy={busy}
+              testId="day-partner-new-face"
               title="Use a different stranger from the next two-person still on"
               onClick={onNewPartnerStandIn}
             >
               New face
-            </Button>
+            </StepButton>
           ) : null}
           {partnerStandInUrl && onKeepPartnerAsCast ? (
-            <Button
+            <StepButton
               size="sm"
-              variant="secondary"
-              disabled={busy}
-              data-testid="day-partner-keep-cast"
+              busy={busy}
+              testId="day-partner-keep-cast"
               title="Make this partner a Cast member: the same face in later shorts, and they can lead their own"
               onClick={() => {
                 onKeepPartnerAsCast();
               }}
             >
               Keep as Cast
-            </Button>
+            </StepButton>
           ) : null}
         </div>
       ) : null}

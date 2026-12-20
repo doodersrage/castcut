@@ -151,6 +151,7 @@ export function useDayPlateIsolate(input: {
         }
 
         const originalUploaded = await resolveQueueInputImage({
+          tool: 'day',
           file: sourceFile,
           filename: originalName,
           model: model ?? undefined,
@@ -176,6 +177,7 @@ export function useDayPlateIsolate(input: {
 
         if (!shouldIsolate) {
           const originalDurable = await persistOwnedPlateImage({
+            madeFrom: originalUrl,
             mediaId: sessionPlateMediaId('day'),
             file: sourceFile,
             filename: uploadedOriginalFilename,
@@ -196,6 +198,7 @@ export function useDayPlateIsolate(input: {
               return;
             }
             const cutoutUploaded = await resolveQueueInputImage({
+              tool: 'day',
               file: cutout,
               filename: cutout.name,
               model: model ?? undefined,
@@ -205,6 +208,7 @@ export function useDayPlateIsolate(input: {
               throw new Error('Cut-out upload did not return a filename.');
             }
             const cutoutDurable = await persistOwnedPlateImage({
+              madeFrom: originalUrl,
               mediaId: sessionPlateMediaId('day'),
               file: cutout,
               filename: cutoutFilename,
@@ -232,6 +236,7 @@ export function useDayPlateIsolate(input: {
               `The plate couldn't be cut out (${err instanceof Error ? err.message : 'no matte'}) — takes use the photo as it is, background and all.`
             );
             const originalDurable = await persistOwnedPlateImage({
+              madeFrom: originalUrl,
               mediaId: sessionPlateMediaId('day'),
               file: sourceFile,
               filename: uploadedOriginalFilename,

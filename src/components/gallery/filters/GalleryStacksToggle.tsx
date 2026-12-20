@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Choice } from '@/components/ui/clickables';
 import { useGalleryStacksMode } from '@/hooks/gallery/useGalleryStacks';
 import { GALLERY_STACKS_SHOTS_UNREADABLE } from '@/lib/gallery/stacks';
 import {
@@ -26,7 +26,8 @@ export function GalleryStacksToggle() {
   );
   return (
     <>
-      <SegmentedControl
+      <Choice
+        size="sm"
         aria-label="Stacks"
         value={mode}
         onChange={value => saveGalleryStacksMode(value as GalleryStacksMode)}

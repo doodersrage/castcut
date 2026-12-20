@@ -197,6 +197,7 @@ import {
   rerollBeatKey,
   rerollProneLayouts,
   weakPoseLayouts,
+  cuePoseLayouts,
 } from '@/lib/play/metrics';
 import { getReformatTargetModel } from '@/lib/edit/reformat-target';
 
@@ -215,6 +216,7 @@ import {
   sceneSlotsPatch,
   withMoodByHand,
 } from '@/lib/day/scenes';
+import { followShortMood } from '@/lib/day/scene-links';
 
 const TOOL_ID = 'day' as const;
 
@@ -308,7 +310,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
    * set by hand on that Shot (mood plan step 3a, withMoodByHand). The Short page's change, and
    * any change the page makes itself, records nothing.
    */
-  const updateMoodByHand = (partial: Parameters<typeof storeToolSettings>[0]) =>
+  const updateMoodByHand = (partial: Parameters<typeof storeToolSettings>[0]) => {
     updateToolSettings(
       sceneMode
         ? (withMoodByHand(
@@ -317,6 +319,55 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           ) as typeof partial)
         : partial
     );
+    if (!sceneMode) followOnShots(partial);
+  };
+  /**
+   * The Short page's change of its Mood, Mix, Weather or Partner, followed by its Shots (mood plan
+   * step 3b, short-mood-follow.ts): only from these setters, never on a sync. Shots with their own
+   * value and no record wait for the question (`shortFollow.askCount`), answered once.
+   */
+  const [shortFollow, setShortFollow] = useState<{
+    before: Record<string, unknown>;
+    after: Record<string, unknown>;
+    askCount: number;
+    askFields: import('@/lib/day/short-mood-follow').ShortFollowField[];
+    plan: import('@/lib/day/short-mood-follow').ShortFollowPlan;
+    line: string | null;
+  } | null>(null);
+  const followOnShots = (partial: Parameters<typeof storeToolSettings>[0]) => {
+    const before = storedToolSettings as Record<string, unknown>;
+    const after = { ...before, ...(partial as Record<string, unknown>) };
+    const result = followShortMood({
+      link: storedToolSettings.shortLink,
+      castId: shared.activeCharacterId,
+      before,
+      after,
+    });
+    if (result) {
+      setShortFollow({
+        before,
+        after,
+        askCount: result.askCount,
+        askFields: result.askFields,
+        plan: result.plan,
+        line: result.line,
+      });
+    }
+  };
+  const answerShortFollow = (answer: 'follow' | 'keep') => {
+    if (!shortFollow) return;
+    const result = followShortMood({
+      link: storedToolSettings.shortLink,
+      castId: shared.activeCharacterId,
+      before: shortFollow.before,
+      after: shortFollow.after,
+      answer,
+      plan: shortFollow.plan,
+    });
+    setShortFollow(
+      result ? { ...shortFollow, askCount: 0, askFields: [], line: result.line } : null
+    );
+  };
   useEngineWarmUp({ mounted, model: shared.model });
 
   const [output, setOutput] = useState('');
@@ -449,6 +500,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         )?.fromScript,
         character,
         leadNoun,
+        locations: loadLocations(),
         render: async (place, filename) => {
           const { renderEmptyPlace } = await import('@/lib/location/picture-client');
           return renderEmptyPlace(place, filename);
@@ -1033,6 +1085,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         ),
         metrics: {
           weakLayouts: [...weakPoseLayouts()],
+          cueLayouts: [...cuePoseLayouts()],
           poseReport: blendedPoseEngineReport(),
         },
         // Read at Start from this browser's stores, as the run's takes' queue reads them.
@@ -1106,7 +1159,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       actions.resetStatuses();
       const { requeueComfyJob } = await import('@/lib/comfyui/requeue');
       const queued = await requeueComfyJob({
-        ...placeShotJob(slot, { character, leadNoun }),
+        ...placeShotJob(slot, { character, leadNoun, locations: loadLocations() }),
         tool: 'scene',
         workflowFinal: true,
       }).catch(() => null);
@@ -1610,6 +1663,10 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   return {
     variant,
     sceneMode,
+    /** The Short's last change as its Shots took it, and the once-only question (Short page). */
+    shortFollow: sceneMode ? null : shortFollow,
+    answerShortFollow,
+    dismissShortFollow: () => setShortFollow(null),
     /** Clip jobs (Copy moves, Sharpen…) are owned per page, so a reload hands each its own. */
     clipJobFeature: sceneMode ? 'scene' : 'day',
     router,

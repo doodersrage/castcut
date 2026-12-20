@@ -31,6 +31,7 @@ type Mods = {
   liveRoute: typeof import('../../app/api/comfyui/live/route');
   jobsRoute: typeof import('../../app/api/comfyui/jobs/route');
   assembleRoute: typeof import('../../app/api/film/assemble/route');
+  untraced: typeof import('../adult/untraced-file-check-server');
 };
 let m: Mods;
 
@@ -47,6 +48,7 @@ before(async () => {
     liveRoute: await import('../../app/api/comfyui/live/route'),
     jobsRoute: await import('../../app/api/comfyui/jobs/route'),
     assembleRoute: await import('../../app/api/film/assemble/route'),
+    untraced: await import('../adult/untraced-file-check-server'),
   };
 });
 
@@ -86,6 +88,15 @@ beforeEach(() => {
   delete process.env.PROMPT_ADMIN_PASSWORD;
   process.env.PROMPT_SESSION_SECRET = 'a-test-secret-that-is-long-enough-0123456789';
   resetStores();
+  // A queued graph's own upload starts its picture check (graph-job-sources-server.ts): a stand-in
+  // answers it, so no real model is asked.
+  m.untraced.setUntracedCheckDepsForTests({
+    classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+    ask: async () => ({ reply: 'FAIL', ok: false }) as never,
+    askClip: async () => null,
+    passes: () => false,
+    log: () => undefined,
+  });
   posted = [];
   asked = [];
   jobsList = [];
@@ -93,9 +104,17 @@ beforeEach(() => {
     const url = new URL(typeof input === 'string' ? input : input.toString());
     asked.push(`${init?.method ?? 'GET'} ${url.pathname}${url.search}`);
     if (url.pathname === '/prompt' && init?.method === 'POST') {
-      const body = JSON.parse(String(init.body)) as { prompt: Record<string, unknown> };
+      const body = JSON.parse(String(init.body)) as {
+        prompt: Record<string, unknown>;
+        prompt_id?: string;
+      };
       posted.push(body.prompt);
-      return Response.json({ prompt_id: `p-${posted.length}`, number: 1, node_errors: {} });
+      // ComfyUI runs the job under the id sent.
+      return Response.json({
+        prompt_id: body.prompt_id ?? `p-${posted.length}`,
+        number: 1,
+        node_errors: {},
+      });
     }
     if (url.pathname === '/api/jobs') return Response.json({ jobs: jobsList });
     if (url.pathname === '/view') return new Response('png', { status: 200 });
@@ -103,7 +122,9 @@ beforeEach(() => {
   }) as typeof fetch;
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await m.untraced.untracedChecksIdle();
+  m.untraced.setUntracedCheckDepsForTests(null);
   globalThis.fetch = realFetch;
   resetStores();
   for (const key of ENV_KEYS) {
@@ -198,6 +219,84 @@ describe('1. files a page-sent graph loads', () => {
         { filename: 'far.png', subfolder: '', type: 'output' },
         null,
       ]
+    );
+  });
+
+  it('a job’s sources: the picture and clip loaders’ files from the same list; sound and models add nothing; what can’t be followed makes the output’s own check apply', () => {
+    const plain = m.graph.graphJobSources({
+      '1': { class_type: 'LoadImage', inputs: { image: 'up.png' } },
+      '2': { class_type: 'LoadImageMask', inputs: { image: 'sub/mask.png', channel: 'alpha' } },
+      '3': { class_type: 'LoadImageOutput', inputs: { image: 'take_00001_.png [output]' } },
+      '4': { class_type: 'LoadVideo', inputs: { file: 'clip.mp4' } },
+      '5': { class_type: 'VHS_LoadVideo', inputs: { video: 'vhs.mp4', force_rate: 0 } },
+      '6': { class_type: 'LoadAudio', inputs: { audio: 'voice.wav' } },
+      '7': { class_type: 'VHS_LoadAudioUpload', inputs: { audio: 'song.mp3' } },
+      '8': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: 'model.safetensors' } },
+      '9': { class_type: 'ImageOnlyCheckpointLoader', inputs: { ckpt_name: 'svd.safetensors' } },
+      '10': {
+        class_type: 'WanVideoModelLoader',
+        inputs: { model: 'wan.safetensors', base_precision: 'bf16', quantization: 'disabled' },
+      },
+      '11': { class_type: 'LoadImage', inputs: { image: '{{INPUT_IMAGE}}' } },
+    });
+    assert.deepEqual(plain, {
+      files: [
+        { filename: 'up.png', subfolder: '', type: 'input' },
+        { filename: 'mask.png', subfolder: 'sub', type: 'input' },
+        { filename: 'take_00001_.png', subfolder: '', type: 'output' },
+        { filename: 'clip.mp4', subfolder: '', type: 'input' },
+        { filename: 'vhs.mp4', subfolder: '', type: 'input' },
+      ],
+      ownCheck: false,
+    });
+    assert.deepEqual(
+      m.graph.graphJobSources({ '6': { class_type: 'LoadAudio', inputs: { audio: 'v.wav' } } }),
+      { files: [], ownCheck: false }
+    );
+    const ownCheck = (node: { class_type: string; inputs: Record<string, unknown> }) =>
+      m.graph.graphJobSources({ '1': node }).ownCheck;
+    assert.equal(
+      ownCheck({ class_type: 'LoadImageFromUrl', inputs: { url: 'https://example.invalid/a.png' } }),
+      true
+    );
+    assert.equal(
+      ownCheck({
+        class_type: 'LoadImageFromUrl',
+        inputs: { url: `${COMFY}/view?filename=far.png&subfolder=&type=output` },
+      }),
+      true,
+      'a /view address given to another loader: followed, and checked itself'
+    );
+    assert.equal(ownCheck({ class_type: 'SomePackLoadPicture', inputs: { path: 'x/y.png' } }), true);
+    assert.equal(ownCheck({ class_type: 'VHS_LoadImagesPath', inputs: { directory: 'frames/a' } }), true);
+    assert.equal(
+      ownCheck({ class_type: 'ETN_LoadImageBase64', inputs: { image: 'iVBORw0KGgo'.repeat(8) } }),
+      true
+    );
+    assert.equal(ownCheck({ class_type: 'LoadImage', inputs: { image: '/abs/path.png' } }), true);
+    assert.equal(ownCheck({ class_type: 'VHS_LoadImages', inputs: { directory: 'frames' } }), true);
+    assert.equal(ownCheck({ class_type: 'LoadLatent', inputs: { latent: 'saved.latent' } }), true);
+    assert.equal(
+      ownCheck({ class_type: 'ImageFromWeb', inputs: { address: 'https://example.invalid/p' } }),
+      true,
+      'a node named for fetching, given an address'
+    );
+    assert.equal(
+      ownCheck({ class_type: 'SomeNode', inputs: { src: 'https://example.invalid/p.webp?x=1' } }),
+      true,
+      'any node given a picture’s address'
+    );
+    assert.equal(
+      ownCheck({ class_type: 'CLIPTextEncode', inputs: { text: 'see https://example.invalid' } }),
+      false
+    );
+    assert.equal(ownCheck({ class_type: 'LoraLoader', inputs: { lora_name: 'a.safetensors' } }), false);
+    assert.equal(
+      ownCheck({
+        class_type: 'LoadWanVideoT5TextEncoder',
+        inputs: { model_name: 'umt5.safetensors', precision: 'bf16' },
+      }),
+      false
     );
   });
 

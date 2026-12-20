@@ -1,18 +1,16 @@
 'use client';
 
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { UI_LABELS } from '@/lib/app/ui-labels';
+import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
+import type { CastBibleSectionId } from '@/lib/cast/bible-summary';
 import CastExpressionSheetButton from '@/components/character/CastExpressionSheetButton';
 import { storyboardHtml } from '@/lib/print/print-sheets';
 import { openPrintSheet } from '@/lib/print/print-sheets-client';
 import { lookPlateDrifted } from '@/lib/character/look-plate-guard';
-import CastVoiceSection from '@/components/character/CastVoiceSection';
+import CastBibleTab from '@/components/character/CastBibleTab';
 import CastLikenessSection from '@/components/character/CastLikenessSection';
-import CastMarksSection from '@/components/character/CastMarksSection';
-import CastPlacesSection from '@/components/character/CastPlacesSection';
-import CastPropsSection from '@/components/character/CastPropsSection';
 import CastReferenceSheetSection from '@/components/character/CastReferenceSheetSection';
-import CastRelationshipsSection from '@/components/character/CastRelationshipsSection';
-import CastSpeechSection from '@/components/character/CastSpeechSection';
 import { castCharacterSheetNotes } from '@/lib/cast/character-profile';
 import CastWardrobeSection from '@/components/character/CastWardrobeSection';
 import CharacterFilmStudio from '@/components/CharacterFilmStudio';
@@ -20,7 +18,8 @@ import CharacterLoraFlywheel from '@/components/CharacterLoraFlywheel';
 import PlaySoftAdvanceBanner from '@/components/PlaySoftAdvanceBanner';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { FieldError } from '@/components/ui/Field';
-import { SegmentedControl, ToolLayout } from '@/components/ui/ToolPageShell';
+import { ToolLayout } from '@/components/ui/ToolPageShell';
+import { Tabs } from '@/components/ui/clickables';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
 import CastChecklist from '@/components/character/CastChecklist';
 import CastProfileHeader from '@/components/character/CastProfileHeader';
@@ -29,15 +28,12 @@ import { castPlateThumbUrl } from '@/lib/character/plate-thumb';
 import { castAccent } from '@/lib/cast/speech';
 import type { CharacterRecord } from '@/lib/character/os';
 import CastStatusStrip from '@/components/character/CastStatusStrip';
-import CharacterAppearanceSection from '@/components/character/CharacterAppearanceSection';
-import CharacterBibleSection from '@/components/character/CharacterBibleSection';
 import CharacterHomeActionRow from '@/components/character/CharacterHomeActionRow';
 import CharacterLookPacksSection from '@/components/character/CharacterLookPacksSection';
 import CharacterLookPlateSection from '@/components/character/CharacterLookPlateSection';
 import { activeLook, looksOf } from '@/lib/character/os';
 import CastSeasonsSection from '@/components/character/CastSeasonsSection';
 import CharacterMediaSection from '@/components/character/CharacterMediaSection';
-import CharacterPersonaSection from '@/components/character/CharacterPersonaSection';
 import type { useCharacterHomeOrchestration } from '@/hooks/useCharacterHomeOrchestration';
 
 type CharacterHomeViewModel = ReturnType<typeof useCharacterHomeOrchestration>;
@@ -45,15 +41,30 @@ type CharacterHomeViewModel = ReturnType<typeof useCharacterHomeOrchestration>;
 export default function CharacterHomeSections(props: CharacterHomeViewModel) {
   const { character } = props;
 
-  const jumpTo = (id: string) =>
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const [bibleOpenSignals, setBibleOpenSignals] = useState<
+    Partial<Record<CastBibleSectionId, number>>
+  >({});
+  const previousTabRef = useRef(props.homeTab);
+
+  useEffect(() => {
+    const prev = previousTabRef.current;
+    previousTabRef.current = props.homeTab;
+    if (prev === 'bible' && props.homeTab !== 'bible') {
+      scheduleAfterCommit(() => setBibleOpenSignals({}));
+    }
+  }, [props.homeTab]);
+
+  const openBibleSection = useCallback((id: CastBibleSectionId) => {
+    setBibleOpenSignals(previous => ({ ...previous, [id]: (previous[id] ?? 0) + 1 }));
+  }, []);
 
   // Their voice, in the header: open the Character bible tab at the Voice section.
   const openVoice = () => {
     props.setHomeTab('bible');
+    openBibleSection('cast-bible-voice');
     window.setTimeout(() => {
       document
-        .querySelector('[data-testid="cast-voice-section"]')
+        .getElementById('cast-bible-voice')
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 120);
   };
@@ -183,7 +194,7 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
       {props.continueError ? <FieldError>{props.continueError}</FieldError> : null}
       {/* Kept in reach under the app header on a long tab. */}
       <div className="cast-tabs ui-sticky-surface sticky top-16 z-10 w-fit max-w-full rounded-[var(--radius-md)]">
-        <SegmentedControl
+        <Tabs
           aria-label="Character sections"
           value={props.homeTab}
           onChange={props.setHomeTab}
@@ -270,122 +281,13 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
         />
       ) : null}
       {props.homeTab === 'bible' ? (
-        <>
-          {/* Nine sections on one tab: a row to jump to each (2026-11-05). */}
-          <nav
-            aria-label={`${UI_LABELS.castBibleTab} sections`}
-            className="flex flex-wrap gap-1.5"
-            data-testid="cast-bible-jump"
-          >
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-appearance')}
-              data-testid="cast-bible-jump-appearance"
-            >
-              Appearance
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-marks')}
-              data-testid="cast-bible-jump-marks"
-            >
-              Marks
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-places')}
-              data-testid="cast-bible-jump-places"
-            >
-              Places
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-props')}
-              data-testid="cast-bible-jump-props"
-            >
-              Props
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-voice')}
-              data-testid="cast-bible-jump-voice"
-            >
-              Voice
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-speech')}
-              data-testid="cast-bible-jump-speech"
-            >
-              How they talk
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-relationships')}
-              data-testid="cast-bible-jump-relationships"
-            >
-              People
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-persona')}
-              data-testid="cast-bible-jump-persona"
-            >
-              Part
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-character')}
-              data-testid="cast-bible-jump-character"
-            >
-              Who they are
-            </Button>
-            <Button
-              size="sm"
-              variant="chip"
-              onClick={() => jumpTo('cast-bible-bible')}
-              data-testid="cast-bible-jump-bible"
-            >
-              Character bible
-            </Button>
-          </nav>
-          <div id="cast-bible-appearance" className="scroll-mt-32">
-            <CharacterAppearanceSection character={character} onUpdated={props.persistApply} />
-          </div>
-          <div id="cast-bible-marks" className="scroll-mt-32">
-            <CastMarksSection character={character} onUpdated={props.persistApply} />
-          </div>
-          <div id="cast-bible-places" className="scroll-mt-32">
-            <CastPlacesSection character={character} onUpdated={props.persistApply} />
-          </div>
-          <div id="cast-bible-props" className="scroll-mt-32">
-            <CastPropsSection character={character} onUpdated={props.persistApply} />
-          </div>
-          <div id="cast-bible-voice" className="scroll-mt-32">
-            <CastVoiceSection character={character} onUpdated={props.persistApply} />
-          </div>
-          <div id="cast-bible-speech" className="scroll-mt-32">
-            <CastSpeechSection character={character} onUpdated={props.persistApply} />
-          </div>
-          <div id="cast-bible-relationships" className="scroll-mt-32">
-            <CastRelationshipsSection character={character} onUpdated={props.persistApply} />
-          </div>
-          <div id="cast-bible-persona" className="scroll-mt-32">
-            <CharacterPersonaSection character={character} onUpdated={props.persistApply} />
-          </div>
-          <div id="cast-bible-bible" className="scroll-mt-32">
-            <CharacterBibleSection character={character} onUpdated={props.persistApply} />
-          </div>
-        </>
+        <CastBibleTab
+          character={character}
+          voiceLine={castVoiceLine(character)}
+          onUpdated={props.persistApply}
+          openSignals={bibleOpenSignals}
+          onJumpSection={openBibleSection}
+        />
       ) : null}
       {props.homeTab === 'film' ? (
         <>

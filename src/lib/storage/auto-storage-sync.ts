@@ -1,6 +1,13 @@
 import { settingsWithLocalSecrets } from '../settings/secret-fields';
 import type { StorageNamespace } from './namespaces';
-import { noteStartupPull, noteSyncPending } from './sync-status';
+import {
+  noteReplacedOnLoad,
+  noteStartupPull,
+  noteSyncPending,
+  type SyncStatus,
+} from './sync-status';
+import { clearHeldEdits, readHeldEdits } from './held-edits';
+import { studioExtrasFieldLabel } from '../app/studio-extras-labels';
 import { SYNC_STORAGE_NAMESPACES } from './namespaces';
 import {
   pullNamespaceFromServer,
@@ -47,6 +54,8 @@ import {
   localStudioExtrasLooksEmpty,
   mergeStudioExtras,
   type StudioExtrasPayload,
+  studioExtrasKeyFields,
+  studioExtrasPlainFieldLoaders,
 } from '../app/studio-extras';
 import {
   buildLoaderMapDiffSamples,
@@ -379,6 +388,8 @@ export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
     const pulled = isSettingsSyncedWithServer();
     noteStartupPull(pulled);
     if (pulled) {
+      // Everything held has reached the server or was kept over its copy: nothing held now.
+      clearHeldEdits();
       heldSince = null;
       cancelStartupPullRetry();
     } else {
@@ -465,7 +476,11 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   const gallery = loadComfyGallery();
   // After "Reset local data" this browser's copies are defaults, not edits: the server's copy is
   // taken as on an empty browser (reset-pull-first.ts), even if a Gallery pull came in first.
-  if ((history.length === 0 && gallery.length === 0) || isLocalResetPullFirst()) {
+  // Read before this start marks the browser itself: an earlier page here held its pushes, and
+  // which keys it wrote then (held-edits.ts, #411).
+  const heldBefore = isLocalResetPullFirst();
+  const heldEdits = heldBefore ? readHeldEdits() : null;
+  if ((history.length === 0 && gallery.length === 0) || heldBefore) {
     // #402: this path writes the server's history and Gallery into this browser before it pulls
     // studio-extras and settings. A page that leaves in between left a browser that no longer
     // looks empty, and the next start merged only record lists into its extras and pushed them
@@ -515,10 +530,16 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     if (serverExtras) {
       // Records this browser has that the server may not yet (a Cast member imported just before
       // a reload) are merged in, not replaced, and pushed once the pull is done.
-      const { apply, ownRecords } = extrasForEmptyStartup(collectStudioExtras(), serverExtras);
+      const localBefore = collectStudioExtras();
+      const { apply, ownRecords } = extrasForEmptyStartup(localBefore, serverExtras);
       keptLocalEdits =
         withLocalWritesPreserved(pullStartedAt, () => applyStudioExtras(apply)) +
         (ownRecords ? 1 : 0);
+      if (heldBefore) {
+        noteReplacedOnLoad(
+          replacedOnLoad(localBefore, serverExtras, collectStudioExtras(), heldEdits)
+        );
+      }
       synced.push('studio-extras');
     } else if (extrasPull.ok) {
       await syncNamespaceToServer('studio-extras', collectStudioExtras());
@@ -628,6 +649,31 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     // A history merge brought in another device's entries — lists on screen need a refresh.
     pulledIntoEmpty: galleryPull.changed || result.synced.includes('prompt-history'),
   };
+}
+
+/**
+ * What a start that took the server's copy first replaced of this browser's own (#411): the plain
+ * fields whose keys an earlier page wrote while its pushes were held (`held`) and whose value the
+ * server's copy changed. With no list of held keys (an older build set the mark, or it can't be
+ * read), only that something may have been, when any plain field changed.
+ */
+export function replacedOnLoad(
+  before: StudioExtrasPayload,
+  server: StudioExtrasPayload,
+  after: StudioExtrasPayload,
+  held: readonly string[] | null
+): SyncStatus['replacedOnLoad'] | null {
+  const value = (payload: StudioExtrasPayload, field: string) =>
+    JSON.stringify((payload as Record<string, unknown>)[field] ?? null);
+  const replaced = (field: string) =>
+    value(before, field) !== value(server, field) && value(after, field) !== value(before, field);
+  const plain = Object.keys(studioExtrasPlainFieldLoaders());
+  if (held === null) return plain.some(replaced) ? { unknown: true } : null;
+  const keyFields = studioExtrasKeyFields();
+  const fields = [
+    ...new Set(held.map(key => keyFields.get(key)).filter((f): f is string => Boolean(f))),
+  ].filter(field => plain.includes(field) && replaced(field));
+  return fields.length ? { names: fields.map(studioExtrasFieldLabel) } : null;
 }
 
 export async function autoPushStorageDebounced(): Promise<void> {
