@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { mergeCastSync, mergeStoryLists, withMergedRecordLists } from './record-list-sync';
+import {
+  mergeCastSync,
+  mergeStoryLists,
+  mergeStudioExtrasPush,
+  withMergedRecordLists,
+} from './record-list-sync';
 
 const c = (id: string, updatedAt: number, name = id) => ({ id, updatedAt, name });
 
@@ -91,6 +96,32 @@ describe('withMergedRecordLists', () => {
     assert.deepEqual(
       (out as { characters?: { id: string }[] }).characters?.map(x => x.id),
       ['sam']
+    );
+  });
+
+  it('mergeStudioExtrasPush keeps stored top-level keys omitted by a partial push (#563)', () => {
+    const out = mergeStudioExtrasPush(
+      {
+        appTheme: 'dark',
+        characters: [c('nora', 10)],
+        characterRemovedIds: [],
+        explicitClear: null,
+      } as Record<string, unknown>,
+      {
+        appTheme: 'light',
+        characters: [c('sam', 20)],
+        dayTemplates: [{ id: 't1' }],
+        playCampaign: { active: true },
+        explicitClear: 'old',
+      } as Record<string, unknown>
+    );
+    assert.equal(out.appTheme, 'dark');
+    assert.equal(out.explicitClear, null);
+    assert.deepEqual(out.dayTemplates, [{ id: 't1' }]);
+    assert.deepEqual(out.playCampaign, { active: true });
+    assert.deepEqual(
+      (out as { characters?: { id: string }[] }).characters?.map(x => x.id),
+      ['sam', 'nora']
     );
   });
 

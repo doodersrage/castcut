@@ -149,6 +149,16 @@ describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? fal
 
   before(async () => {
     Object.assign(process.env, env);
+    // The files a part's graph loads are read for the picture check before it is sent
+    // (graph-job-sources-server): a check that answers without a model.
+    const { setUntracedCheckDepsForTests } = await import('../adult/untraced-file-check-server');
+    setUntracedCheckDepsForTests({
+      classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+      ask: async () => ({ reply: 'FAIL', ok: false }) as never,
+      askClip: async () => null,
+      passes: () => true,
+      log: () => undefined,
+    });
     const make = (name: string, video: string[], hz = LEAD_HZ) => {
       const file = path.join(root, `${name}.mp4`);
       execFileSync('ffmpeg', [
@@ -220,6 +230,10 @@ describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? fal
   });
 
   after(async () => {
+    const { setUntracedCheckDepsForTests, untracedChecksIdle } =
+      await import('../adult/untraced-file-check-server');
+    await untracedChecksIdle();
+    setUntracedCheckDepsForTests(null);
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

@@ -1,7 +1,11 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { cancelFixAreaJobs, queueFixAreaInComfy, readFixAreaJob } from '@/lib/edit/fix-area-server';
 import { comfyJobFilterFor } from '@/lib/comfyui/file-access-server';
-import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
+import {
+  comfyReaderOf,
+  isComfyFileRefused,
+  refuseUnreadableComfyUrls,
+} from '@/lib/comfyui/file-read-server';
 import { isComfyGraphFileRefused } from '@/lib/comfyui/graph-file-access-server';
 import { claimLiveClientId } from '@/lib/comfyui/live-client-owner-server';
 
@@ -110,6 +114,8 @@ export async function POST(request: Request) {
   } catch (error) {
     // A file its graph loads that this account may not open is not there (as on /api/comfyui).
     if (isComfyGraphFileRefused(error)) return apiError('Not found.', 404);
+    // The still or face picture refused for this account (someone else's, or withheld).
+    if (isComfyFileRefused(error)) return apiError('Not found.', 404);
     const message = error instanceof Error ? error.message : 'Fix an area failed.';
     const status = /not allowed|Invalid URL|allowlist/i.test(message) ? 400 : 502;
     return apiError(message, status);

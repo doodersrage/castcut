@@ -185,13 +185,16 @@ export function mergePoseLibraries(
     .reduce((list, entry) => withPoseLibraryEntry(list, entry), local);
 }
 
-/** Replace the stored library (applying the server copy). */
-export function replacePoseLibrary(entries: PoseLibraryEntry[]): void {
+/** Replace the stored library (applying the server copy). False when it couldn't be written. */
+export function replacePoseLibrary(entries: PoseLibraryEntry[]): boolean {
   try {
-    storage()?.setItem(STORAGE_KEY, JSON.stringify(entries));
+    const store = storage();
+    if (!store) return false;
+    store.setItem(STORAGE_KEY, JSON.stringify(entries));
     notifyChange();
+    return true;
   } catch {
-    // ignore
+    return false;
   }
 }
 

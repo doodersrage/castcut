@@ -1411,6 +1411,11 @@ export type ClipExtendJob = {
    */
   linesUnheard?: string[];
   /**
+   * 1-based part numbers that still had a hard cut after every retry (#532). Live answer only:
+   * never journaled (storedExtendJob).
+   */
+  partsHardCut?: number[];
+  /**
    * The clip's last frame couldn't be looked at (#417): what the parts were made for (one person,
    * or two when the lines name a partner) and why, in words. Said in the notice and a toast. Live
    * answer only: never journaled (storedExtendJob).

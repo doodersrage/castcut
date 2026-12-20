@@ -91,3 +91,14 @@ export function deleteGalleryCustomGroupEntries<T extends { customGroup?: string
   });
   return { entries: next, changed };
 }
+
+/**
+ * How many entries Delete group would clear: a dry run of the delete itself, so the count in its
+ * question matches on the same name rules (spaces tidied, any case).
+ */
+export function countGalleryCustomGroupEntries<T extends { customGroup?: string }>(
+  entries: T[],
+  name: string
+): number {
+  return deleteGalleryCustomGroupEntries(entries, name).changed;
+}

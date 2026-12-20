@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { memo } from 'react';
 import BrandBars from '@/components/BrandBars';
+import { ToolSectionHeading } from '@/components/ui/ToolSectionHeading';
 import { type ToolAccent } from '@/lib/app/tool-theme';
 
 export type ToolPageWidth = 'default' | 'wide' | 'full';
@@ -154,10 +155,11 @@ export const ToolSection = memo(function ToolSection({
       className={`${id ? 'scroll-mt-28 ' : ''}${sectionSurfaceClasses[variant]} ${padded ? 'p-[var(--card-padding)] sm:p-[var(--card-padding-lg)]' : ''} ${className}`.trim()}
     >
       {title ? (
-        <div className="ui-section-heading">
-          <h2 className={variant === 'primary' ? 'type-title' : 'type-heading'}>{title}</h2>
-          {description ? <p className="type-caption">{description}</p> : null}
-        </div>
+        <ToolSectionHeading
+          title={title}
+          description={description}
+          titleClassName={variant === 'primary' ? 'type-title' : 'type-heading'}
+        />
       ) : null}
       <div className="ui-block-group">{children}</div>
     </section>

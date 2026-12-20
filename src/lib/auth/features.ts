@@ -157,6 +157,9 @@ const API_FEATURE_MAP: Array<{ prefix: string; feature: AppFeatureId }> = [
   { prefix: '/api/scheduled-batch', feature: 'settings' },
   { prefix: '/api/maintenance', feature: 'settings' },
   { prefix: '/api/collab', feature: 'studio' },
+  // Scene runs (bundles, the server's rendering, leases): the Play loop's. Starting a run on the
+  // server also needs comfyui-api, checked in the route (app/api/scene-runs/server/route.ts).
+  { prefix: '/api/scene-runs', feature: 'play' },
 ];
 
 export function featureForPath(pathname: string): AppFeatureId | null {
