@@ -204,15 +204,15 @@ describe('cut render queue on the server', () => {
     busy = true;
     const waiting = await queue.add({ label: 'W', filename: 'w', request: { shots }, userId: null });
     const dir = path.join(dataDir, 'cut-renders');
-    assert.deepEqual(await queue.pastWeek(), { renders: 1, bytes: 'film bytes'.length, files: 1 });
+    // The film and the job it was made from (film-job.ts) are counted and go together.
+    const jobBytes = fs.statSync(path.join(dir, `${old.id}-job.json`)).size;
+    const pastWeek = { renders: 1, bytes: 'film bytes'.length + jobBytes, files: 2 };
+    assert.deepEqual(await queue.pastWeek(), pastWeek);
     // Measuring removes nothing.
     assert.equal(fs.existsSync(path.join(dir, `${old.id}.mp4`)), true);
-    assert.deepEqual(await queue.clearPastWeek(), {
-      renders: 1,
-      bytes: 'film bytes'.length,
-      files: 1,
-    });
+    assert.deepEqual(await queue.clearPastWeek(), pastWeek);
     assert.equal(fs.existsSync(path.join(dir, `${old.id}.mp4`)), false);
+    assert.equal(fs.existsSync(path.join(dir, `${old.id}-job.json`)), false);
     assert.equal(await queue.get(old.id), null);
     // Under a week old, and waiting: both stay, with their files.
     assert.equal((await queue.get(fresh.id))!.status, 'done');
