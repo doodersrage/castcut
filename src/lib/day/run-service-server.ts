@@ -79,10 +79,11 @@ import {
   type RunPatch,
   type ServerRunState,
 } from './run-loop-server';
-import type { SceneRun } from './scene-run';
+import { withRunLog, type SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
 import { serverClipLanded, serverStillHold, serverTakeHold } from './run-clip-adult-server';
 import { ensureComfyJobOwner, runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
+import { ownerOfRunScope, runOwnerRefusal, SERVER_RUN_FEATURES } from '@/lib/auth/run-owner-server';
 import {
   beginRunRecheck,
   recheckDue,
@@ -108,10 +109,18 @@ type Active = {
 const active = ((
   globalThis as { __castcutServerRuns?: Map<string, Active> }
 ).__castcutServerRuns ??= new Map<string, Active>());
-/** A run's scope ("user:<id>", or "global" with sign-in off) as the owner of its ComfyUI work. */
-const ownerOfRunScope = (scope: string) =>
-  scope.startsWith('user:') ? scope.slice('user:'.length) : '';
 const keyOf = (scope: string, runId: string) => `${scope}\u0000${runId}`;
+
+export { SERVER_RUN_FEATURES };
+
+/**
+ * Why the run's account may no longer have it rendered (auth/run-owner-server.ts), said as the
+ * run's stop reason; null when it may. With sign-in off: always null.
+ */
+export function serverRunOwnerRefusal(scope: string): string | null {
+  const why = runOwnerRefusal(scope);
+  return why ? `Stopped: ${why}.` : null;
+}
 
 export type StartServerRun =
   { ok: true; started: boolean } | { ok: false; error: string; status: number };
@@ -273,6 +282,13 @@ export function resumeServerRuns(appOrigin: string): number {
         }
         continue;
       }
+      // Its account may no longer render it (gone, disabled, a feature taken away): stopped with
+      // the reason, and nothing queued for it.
+      const refusal = serverRunOwnerRefusal(row.scope);
+      if (refusal) {
+        stopRunNotResumed(row.scope, row.run_id, refusal);
+        continue;
+      }
       if (startServerRun(row.scope, row.run_id, appOrigin).ok) resumed += 1;
     } catch {
       // A row that can't be read is left for the page.
@@ -281,12 +297,36 @@ export function resumeServerRuns(appOrigin: string): number {
   return resumed;
 }
 
+/** A saved "running" run not picked up at start: paused, the reason in What it did and the log. */
+function stopRunNotResumed(scope: string, runId: string, why: string) {
+  console.warn(`[server-run] ${runId} (${scope}) not resumed: ${why}`);
+  const saved = readRunState(scope, runId) as {
+    sceneTool?: { run?: SceneRun };
+  } | null;
+  const run = saved?.sceneTool?.run;
+  if (!saved?.sceneTool || !run) return;
+  const at = Date.now();
+  const paused = withRunLog(
+    { ...run, state: 'paused', stopReason: why },
+    { at, event: 'paused', detail: why }
+  );
+  writeRunState(scope, runId, { ...saved, sceneTool: { ...saved.sceneTool, run: paused } });
+  appendRunPatch(scope, runId, { run: paused });
+  writeSceneRun(scope, paused);
+}
+
 /**
  * A run over (done or cancelled): what is still unchecked on its takes queued, and run again in the
  * background while no run renders and the LLM is free (run-recheck-server.ts). Also at start, for
  * a re-check a restart cut short.
  */
 function recheckAfterRun(scope: string, runId: string, appOrigin: string) {
+  // Its account may no longer render: its checks aren't run again for it.
+  const refusal = serverRunOwnerRefusal(scope);
+  if (refusal) {
+    console.warn(`[run-recheck] ${runId} (${scope}) not queued: ${refusal}`);
+    return;
+  }
   try {
     const store = {
       readState: () => readRunState(scope, runId),
@@ -363,6 +403,15 @@ async function renderOnServer(
   // never lowered on a full card on runs. Only the run's own address is read.
   const readVram = () => readComfyVramOnServer(comfyUrl);
   let leaseLost = false;
+  // Before each step: its account may still render it (serverRunOwnerRefusal). Once refused, it
+  // stays refused, said once in the server's log.
+  let ownerRefused: string | null = null;
+  const ownerStop = () => {
+    if (ownerRefused) return ownerRefused;
+    ownerRefused = serverRunOwnerRefusal(scope);
+    if (ownerRefused) console.warn(`[server-run] ${runId} (${scope}) stopped: ${ownerRefused}`);
+    return ownerRefused;
+  };
   const renew = setInterval(() => {
     const claim = claimRunLease(scope, runId, SERVER_RUN_HOLDER);
     if (!claim?.held) leaseLost = true;
@@ -385,7 +434,7 @@ async function renderOnServer(
       queue: freeAfterMax.queue,
       freeVramCounts: freeAfterMax.counts,
       readVram,
-      requeueLost: (promptId, sceneId) => requeueLostJob(promptId, { runId, sceneId }),
+      requeueLost: (promptId, sceneId) => requeueLostJob(promptId, { runId, sceneId, scope }),
       // Kept for the job watcher: what it re-queues needs the job on its list; a landed job's
       // status answers for it once ComfyUI forgets it.
       onJob: (event, promptId, sceneId, status) =>
@@ -748,7 +797,8 @@ async function renderOnServer(
       },
       // ComfyUI ran out of memory on a take: the LLM unloaded before it is tried once more.
       freeLlmForOom: () => freeRunLoadedLlm(),
-      shouldStop: () => entry.stop ?? (leaseLost ? 'Another device took the run over.' : null),
+      shouldStop: () =>
+        entry.stop ?? ownerStop() ?? (leaseLost ? 'Another device took the run over.' : null),
     });
   } catch (error) {
     console.error('[server-run] stopped:', error);

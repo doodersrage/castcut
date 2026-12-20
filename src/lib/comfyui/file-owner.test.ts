@@ -457,7 +457,7 @@ describe('each queue path records its owner', () => {
     m.owners.recordComfyJobOwner('p-lost', 'dave');
     recordSubmittedGraph({ promptId: 'p-lost', comfyUrl: COMFY, model: 'm', graph: {}, now: 1 });
     markJobSeen('p-lost', { runId: 'r', sceneId: 's', comfyUrl: COMFY }, 1);
-    const next = await requeueLostJob('p-lost', { runId: 'r', sceneId: 's' }, {
+    const next = await requeueLostJob('p-lost', { runId: 'r', sceneId: 's', scope: 'global' }, {
       submit: async () => 'p-again',
     });
     assert.equal(next, 'p-again');

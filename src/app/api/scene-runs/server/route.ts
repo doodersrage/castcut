@@ -13,6 +13,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled, userCanAccessFeature } from '@/lib/auth/store';
 import {
   pauseServerRun,
+  SERVER_RUN_FEATURES,
   serverRunActive,
   startServerRunFromPage,
 } from '@/lib/day/run-service-server';
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
   // does (app/api/mcp/runs/[id]/action/route.ts). Pausing or cancelling needs neither.
   if (isAuthEnabled()) {
     const user = resolveRequestUser(request);
-    for (const feature of ['play', 'comfyui-api'] as const) {
+    for (const feature of SERVER_RUN_FEATURES) {
       if (user && !userCanAccessFeature(user, feature)) {
         return apiError(`Access to ${feature} is blocked for your account.`, 403);
       }

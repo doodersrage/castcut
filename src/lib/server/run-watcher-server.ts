@@ -26,7 +26,8 @@ import {
   requeuedJobOf,
 } from '@/lib/sqlite/run-watch-jobs';
 import { isConfiguredComfyUiAddress } from '@/lib/server/engine-addresses';
-import { readSceneRuns } from '@/lib/sqlite/scene-runs';
+import { readSceneRun, readSceneRuns, writeSceneRun } from '@/lib/sqlite/scene-runs';
+import { runOwnerRefusal } from '@/lib/auth/run-owner-server';
 import { getStudioDb } from '@/lib/sqlite/studio-db';
 import { comfyJobOwners } from '@/lib/sqlite/comfy-file-owners';
 import { noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
@@ -87,7 +88,8 @@ function jobOf(status: ComfyPromptStatus): WatchedJob | null {
  */
 export async function requeueLostJob(
   promptId: string,
-  owner: { runId: string; sceneId: string },
+  /** The run it is for, and the run's scope ("user:<id>", or "global"): whose account it is. */
+  owner: { runId: string; sceneId: string; scope: string },
   deps: Pick<RunWatchDeps, 'submit' | 'now'> = {}
 ): Promise<string | null> {
   const now = deps.now?.() ?? Date.now();
@@ -95,6 +97,13 @@ export async function requeueLostJob(
   if (!graph) return null;
   if (graph.comfyUrl && !isConfiguredComfyUiAddress(graph.comfyUrl)) return null;
   if (!claimJobRequeue(promptId, now)) return null;
+  // The run's account may no longer have ComfyUI work done for it (auth/run-owner-server.ts): the
+  // claim is kept, so the job is never sent again, and the run says why.
+  const refusal = runOwnerRefusal(owner.scope);
+  if (refusal) {
+    notSentAgain(promptId, owner, refusal, now);
+    return null;
+  }
   const comfyUrl = graph.comfyUrl || getComfyUiBaseUrl();
   const owners = comfyJobOwners(promptId);
   // What the job again is made from, from the graph sent (graph-job-sources-server.ts), kept
@@ -150,6 +159,34 @@ export async function requeueLostJob(
   return next;
 }
 
+/** RUN_LOG_MAX (day/scene-run.ts, Play's): the newest log lines a run keeps. */
+const RUN_LOG_KEPT = 200;
+
+/** A lost job not sent again for its account: said once in the server's log and in What it did. */
+function notSentAgain(
+  promptId: string,
+  owner: { runId: string; sceneId: string; scope: string },
+  why: string,
+  now: number
+) {
+  const detail = `ComfyUI lost ${promptId}; not queued again: ${why}.`;
+  console.warn(`[run-watch] ${owner.runId} (${owner.scope}): ${detail}`);
+  try {
+    const run = readSceneRun(owner.scope, owner.runId) as
+      (Record<string, unknown> & { log?: unknown; updatedAt: number }) | null;
+    if (!run) return;
+    const log = Array.isArray(run.log) ? run.log : [];
+    const at = Math.max(now, run.updatedAt + 1);
+    writeSceneRun(owner.scope, {
+      ...run,
+      log: [...log, { at, sceneId: owner.sceneId, event: 'failed', detail }].slice(-RUN_LOG_KEPT),
+      updatedAt: at,
+    });
+  } catch (error) {
+    console.error(`[run-watch] ${owner.runId}: could not note the job not sent again:`, error);
+  }
+}
+
 export type RunWatchTick = { watched: number; landed: number; requeued: number };
 
 export async function tickRunWatcher(deps: RunWatchDeps = {}): Promise<RunWatchTick> {
@@ -162,9 +199,13 @@ export async function tickRunWatcher(deps: RunWatchDeps = {}): Promise<RunWatchT
   const scopes = (
     getStudioDb().prepare('SELECT DISTINCT scope FROM scene_runs').all() as Array<{ scope: string }>
   ).map(row => row.scope);
-  const runs = scopes
-    .flatMap(scope => readSceneRuns(scope))
-    .filter(run => run.state === 'handed' && now - run.updatedAt < WATCH_RUNS_UPDATED_WITHIN_MS);
+  // Each run with its scope: whose account a job queued again is for.
+  const watched = scopes
+    .flatMap(scope => readSceneRuns(scope).map(run => ({ scope, run })))
+    .filter(
+      ({ run }) => run.state === 'handed' && now - run.updatedAt < WATCH_RUNS_UPDATED_WITHIN_MS
+    );
+  const runs = watched.map(({ run }) => run);
   const takes = runs.flatMap(run => runTakesOut(run));
   if (!takes.length) return tick;
   const state = readRunWatchState(takes.map(take => take.promptId));
@@ -194,14 +235,17 @@ export async function tickRunWatcher(deps: RunWatchDeps = {}): Promise<RunWatchT
     ...[...jobs].filter(([, job]) => job.state !== 'unknown').map(([id]) => id),
   ]);
   for (const id of state.cancelled) seen.delete(id);
-  const actions = watchRunTakes({
-    runs,
-    // A job ComfyUI didn't answer about is waited for.
-    job: id => jobs.get(id) ?? { state: 'queued' },
-    requeued: state.requeued,
-    landed: state.landed,
-    seen,
-  });
+  // Run by run, so each re-queue knows its run's scope.
+  const actions = watched.flatMap(({ scope, run }) =>
+    watchRunTakes({
+      runs: [run],
+      // A job ComfyUI didn't answer about is waited for.
+      job: id => jobs.get(id) ?? { state: 'queued' },
+      requeued: state.requeued,
+      landed: state.landed,
+      seen,
+    }).map(action => ({ ...action, scope }))
+  );
   for (const action of actions) {
     if (action.kind === 'land') {
       markJobLanded(action.promptId, statuses.get(action.promptId), now);
