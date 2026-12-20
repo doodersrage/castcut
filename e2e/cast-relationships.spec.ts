@@ -189,7 +189,7 @@ for (const viewport of VIEWPORTS) {
     // The counted Cast remove question (UI2 item 2): the links are among what goes.
     const dialog = page.getByTestId('cast-remove-question');
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('2 relationships with the rest of the Cast');
+    await expect(dialog).toContainText('2 relationships with the rest of the cast');
     // Asked first: nothing has changed yet.
     expect(relationsOf(await storedCast(page), 'e2e-del-bea')).toHaveLength(2);
     await dialog.getByTestId('confirm-dialog-confirm').click();
@@ -210,7 +210,7 @@ for (const viewport of VIEWPORTS) {
       await removeHere.click({ timeout: 2_000 });
       await expect(dialog).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 30_000 });
-    await expect(dialog).toContainText('1 relationship with the rest of the Cast');
+    await expect(dialog).toContainText('1 relationship with the rest of the cast');
     await dialog.getByTestId('confirm-dialog-cancel').click();
     await expect(dialog).toBeHidden();
     expect(relationsOf(await storedCast(page), 'e2e-del-cleo')).toHaveLength(1);

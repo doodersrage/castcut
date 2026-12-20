@@ -26,7 +26,7 @@ export function castRemoveQuestion(input: CastRemoveCounts): LossQuestionInput {
     ...(input.hasBible ? ['their bible'] : []),
     ...(input.hasVoice ? ['their voice'] : []),
     ...(input.hasStorySession ? ['their Story session'] : []),
-    ...(links > 0 ? [`${countOf(links, 'relationship')} with the rest of the Cast`] : []),
+    ...(links > 0 ? [`${countOf(links, 'relationship')} with the rest of the cast`] : []),
   ];
   return {
     what: 'Remove',

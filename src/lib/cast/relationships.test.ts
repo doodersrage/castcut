@@ -216,7 +216,7 @@ describe('removing a Cast member removes their relationships', () => {
       saveCastRelationship(ana.id, cleo.id, 'rival');
       saveCastRelationship(bea.id, cleo.id, 'coworker');
       const question = lossQuestion(castRemoveQuestionFor(getCharacter(ana.id)!));
-      assert.match(question.title, /2 relationships with the rest of the Cast\?$/);
+      assert.match(question.title, /2 relationships with the rest of the cast\?$/);
       assert.doesNotMatch(
         lossQuestion(castRemoveQuestionFor({ ...getCharacter(ana.id)!, id: 'nobody' })).title,
         /relationship/
