@@ -215,9 +215,11 @@ for (const [device, viewport] of [
 ] as const) {
   test(`Who they are: the jump lands on the part (${device})`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    // A long bible text above the part, so the top of the Character bible section (where the
-    // jump used to land) leaves the part below the fold. openBible's own check is toBeVisible,
-    // which never scrolls: nothing here moves the page but the jump.
+    // Guards behaviour that already works, not a fail-first test: the jump is a link to
+    // #cast-bible-character, and Chromium opens the folded section's <details> on the fragment
+    // jump and lands on the part (measured 2026-12-20). A long bible text above the part keeps
+    // the top of the section from passing for it. openBible's own check is toBeVisible, which
+    // never scrolls: nothing here moves the page but the jump.
     const look = Array.from(
       { length: 40 },
       (_, line) => `Line ${line + 1} of the look: an ink coat, a grey scarf and worn boots.`
