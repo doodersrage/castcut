@@ -408,6 +408,11 @@ describe('the Gallery ZIP and the Pictures backup', () => {
     const cookie = signIn('admin', 'alice', 'bob');
     made('alice', 'p-z', 'zip_00001_.png');
     assert.equal(await zipImages(cookie.bob!, 'bob', 'zip_00001_.png'), 0);
+    // P3 item 5: a job's output gets the server's picture check before it first leaves: the
+    // first ZIP starts it, the next one carries it.
+    await zipImages(cookie.alice!, 'alice', 'zip_00001_.png');
+    await m.untraced.untracedChecksIdle();
+    m.held.resetAdultHeldRegisterCache();
     assert.equal(await zipImages(cookie.alice!, 'alice', 'zip_00001_.png'), 1);
     assert.equal(await zipImages(cookie.admin!, 'admin', 'zip_00001_.png'), 0);
   });

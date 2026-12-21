@@ -3,6 +3,13 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { fetchNudityModel, nudityModelStatus } from '@/lib/adult/nudity-classifier-server';
 import { adultPendingCountForUser } from '@/lib/sqlite/adult-held';
+import { backgroundPictureCheckStatus } from '@/lib/adult/background-picture-check-server';
+
+/** The background picture check since the update (P3), for Heal & ready. */
+function checkedSinceUpdate(): { checked: number; total: number } | null {
+  const { checked, total } = backgroundPictureCheckStatus();
+  return total > 0 ? { checked, total } : null;
+}
 
 export const runtime = 'nodejs';
 /** The weights are ~87 MB. */
@@ -21,7 +28,8 @@ function pendingCount(userId: string | null): number | null {
  * The picture check's model files (nudity-classifier-server.ts), for Heal & ready:
  * `{ state, files?, lastError?, replaced?, loaded, backend, loadedFrom, downloadMb, pending }` —
  * state is off / bundled / downloaded / fetching / missing / mismatch; `pending` the takes held
- * waiting for the adult check (null when it can't be counted).
+ * waiting for the adult check (null when it can't be counted); `checkedSinceUpdate` the background
+ * picture check's `{ checked, total }` since the update (null before it found anything).
  */
 export async function GET(request: Request) {
   let userId: string | null = null;
@@ -30,7 +38,11 @@ export async function GET(request: Request) {
     if (!user?.enabled) return apiError('Sign in required.', 401);
     userId = user.id;
   }
-  return apiJson({ ...(await nudityModelStatus()), pending: pendingCount(userId) });
+  return apiJson({
+    ...(await nudityModelStatus()),
+    pending: pendingCount(userId),
+    checkedSinceUpdate: checkedSinceUpdate(),
+  });
 }
 
 /**

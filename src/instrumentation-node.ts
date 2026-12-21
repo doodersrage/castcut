@@ -131,6 +131,18 @@ export async function registerNode(
     resumeTimer.unref?.();
   }
 
+  // The background picture check over what waits for its first server verdict since P3 (adult/
+  // background-picture-check-server.ts): low priority, after the runs are picked up; it waits
+  // while a run renders or the LLM is busy. Through its route, as the runs are.
+  if (process.env.PROMPT_DATA_DIR?.trim()) {
+    const picturePassTimer = setTimeout(() => {
+      void postInstrumentationRoute('/api/adult-check/picture-pass').catch(error =>
+        console.warn('[picture-check-pass] start failed', error)
+      );
+    }, 120_000);
+    picturePassTimer.unref?.();
+  }
+
   // The built-in LLM's hooks (llm-local.ts): LLM calls find it, start it on demand.
   await import('@/lib/llm/local-server');
 

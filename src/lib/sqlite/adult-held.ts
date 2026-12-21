@@ -20,7 +20,7 @@ import {
   adultRefKeys,
   adultServerClipRecordId,
   emptyAdultHeldRegister,
-  nextAdultHeldRegister,
+  nextAdultHeldRegisterWithAsks,
   normalizeAdultDerivedLinks,
   normalizeAdultHeldRegister,
   normalizeAdultSha256,
@@ -35,10 +35,18 @@ import {
   type AdultLegacyFilmRow,
   type AdultMarked,
   type AdultMediaRef,
+  type AdultReleaseAsk,
+  ADULT_HELD_REGISTER_MAX,
+  adultParentLookup,
 } from '@/lib/gallery/adult-check';
 import { kvKeyExists, kvScopeForUser, writeKv } from './kv';
 import { addServerNotice } from './server-notices';
 import { decodeJson, getStudioDb } from './studio-db';
+import {
+  entryConfirmed,
+  jobGraphRating,
+  serverVerdictGeneration,
+} from '@/lib/adult/server-verdict-server';
 
 export const ADULT_HELD_KEY = 'adult-held-register';
 /** What follows what (adult-check.ts AdultDerivedLinks): keys, and the sources to ask again. */
@@ -191,6 +199,9 @@ export function readAdultHeldRegister(owner: string | null | undefined): AdultHe
 export function resetAdultHeldRegisterCache(): void {
   cache.clear();
   legacyCache.clear();
+  unconfirmedCache.clear();
+  unconfirmedRoots.clear();
+  computedCache.clear();
   legacyJobSources.clear();
   allOwners = null;
   unreadableReads = 0;
@@ -278,6 +289,126 @@ export function adultLegacyFilmRegisterFor(owner: string | null | undefined): Ad
   return register;
 }
 
+/* ---- old page passes the server never confirmed (P3 3.5: convert on use, no bulk change) ---- */
+
+/** The id prefix of a computed "waiting for the server's adult check" record. */
+export const ADULT_UNCONFIRMED_RECORD = 'unconfirmed:';
+
+/** Said at an exit of an old page pass (and what was made from it) until the server confirms it. */
+export const ADULT_UNCONFIRMED_REASON = "waiting for the server's adult check";
+
+const unconfirmedCache = new Map<
+  string,
+  { generation: number; verdicts: number; register: AdultHeldRegister }
+>();
+/** Each computed record: whose Gallery it is, and the passes it waits on (their entry ids). */
+const unconfirmedRoots = new Map<string, { owner: string; roots: string[] }>();
+
+/** The old page passes (and what was made from them) a computed record waits on, or null. */
+export function adultUnconfirmedRootsOf(
+  recordId: string
+): { owner: string; roots: string[] } | null {
+  return unconfirmedRoots.get(recordId) ?? null;
+}
+
+/**
+ * This owner's Gallery rows with a `passed` mark of their own that the server never confirmed
+ * (no `gate:e:` marker: server-verdict-server.ts), and what was made from them (parent chain and
+ * shots), as pending records — computed from the server's own rows, cached per Gallery change and
+ * verdict write, never stored. Rows that can't be read throw AdultRegisterUnreadable.
+ */
+export function adultUnconfirmedPassRegisterFor(
+  owner: string | null | undefined
+): AdultHeldRegister {
+  const trimmed = owner?.trim() ?? '';
+  const rowOwner = trimmed === '_global' ? '' : trimmed;
+  const key = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${rowOwner}`;
+  const verdicts = serverVerdictGeneration();
+  const known = unconfirmedCache.get(key);
+  if (known && known.generation === galleryGeneration && known.verdicts === verdicts) {
+    return known.register;
+  }
+  let register: AdultHeldRegister = emptyAdultHeldRegister();
+  try {
+    const rows = galleryRows(rowOwner);
+    const roots = new Set(
+      rows
+        .filter(row => row.adultCheck?.state === 'passed' && !row.adultCheck.inherited)
+        // The server's own marker: its release step confirmed the entry, on bytes it read.
+        .filter(row => !entryConfirmed(rowOwner, row.id!))
+        .map(row => row.id!)
+    );
+    if (roots.size > 0) {
+      const parentOf = adultParentLookup(rows);
+      const rootsOf = (row: AdultLegacyFilmRow): string[] => {
+        const found = new Set<string>();
+        const seen = new Set<string>();
+        const walk = (id: string | undefined, depth: number) => {
+          const trimmedId = id?.trim();
+          if (!trimmedId || seen.has(trimmedId) || depth > 32) return;
+          seen.add(trimmedId);
+          if (roots.has(trimmedId)) found.add(trimmedId);
+          const node = parentOf(trimmedId);
+          if (!node) return;
+          walk(node.parentGalleryEntryId, depth + 1);
+          for (const shot of node.cutRecipe?.shots ?? []) walk(shot?.entryId, depth + 1);
+        };
+        walk(row.id, 0);
+        return [...found];
+      };
+      const entries: AdultHeldRegister['entries'] = {};
+      for (const row of rows) {
+        const waitsOn = rootsOf(row);
+        if (waitsOn.length === 0) continue;
+        const id = `${ADULT_UNCONFIRMED_RECORD}${rowOwner}\u0000${row.id}`;
+        const h = roots.has(row.id!) ? normalizeAdultSha256(row.adultCheck?.sha256) : null;
+        entries[id] = {
+          ...(row.promptId ? { p: row.promptId } : {}),
+          ...(h ? { h } : {}),
+          k: [`e:${row.id}`, ...adultMediaKeys(row as Parameters<typeof adultMediaKeys>[0])],
+          s: 'pending',
+          t: 0,
+          r: ADULT_UNCONFIRMED_REASON,
+        };
+        unconfirmedRoots.set(id, { owner: rowOwner, roots: waitsOn });
+      }
+      register = { v: 1, entries };
+    }
+  } catch (error) {
+    throw new AdultRegisterUnreadable(ownerScope(rowOwner), 'query-failed', error);
+  }
+  unconfirmedCache.set(key, { generation: galleryGeneration, verdicts, register });
+  return register;
+}
+
+/**
+ * What the server works out from its own rows for this owner (never stored): films it can't
+ * check from their clips, and old page passes it never confirmed. One object per change.
+ */
+const computedCache = new Map<
+  string,
+  { legacy: AdultHeldRegister; unconfirmed: AdultHeldRegister; register: AdultHeldRegister }
+>();
+function adultComputedRegisterFor(owner: string | null | undefined): AdultHeldRegister {
+  const legacy = adultLegacyFilmRegisterFor(owner);
+  const unconfirmed = adultUnconfirmedPassRegisterFor(owner);
+  const key = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${owner?.trim() ?? ''}`;
+  const known = computedCache.get(key);
+  if (known && known.legacy === legacy && known.unconfirmed === unconfirmed) return known.register;
+  // An entry the legacy film hold already names keeps that hold and its reason (re-stitch, cut
+  // again): the unconfirmed-pass hold is for the rest.
+  const legacyKeys = new Set(Object.values(legacy.entries).flatMap(record => record.k));
+  const extra = Object.entries(unconfirmed.entries).filter(
+    ([, record]) => !legacyKeys.has(record.k[0] ?? '')
+  );
+  const register =
+    extra.length === 0
+      ? legacy
+      : { v: 1 as const, entries: { ...Object.fromEntries(extra), ...legacy.entries } };
+  computedCache.set(key, { legacy, unconfirmed, register });
+  return register;
+}
+
 /**
  * Where an admin sees these holds: one server notice per set (ids and counts only — no names,
  * prompts or files), in the feed every open page reads (ServerNoticeWatcher).
@@ -315,11 +446,22 @@ function adultHoldSetKey(ids: readonly string[]): string {
 }
 
 /** Every owner's register, with whose it is: the file readers refuse a withheld file to anyone. */
-let allOwners: { dir: string; generation: number; index: AdultHeldIndex } | null = null;
+let allOwners: {
+  dir: string;
+  generation: number;
+  verdicts: number;
+  index: AdultHeldIndex;
+} | null = null;
 
 export function adultHeldIndexAllOwners(): AdultHeldIndex {
   const dir = process.env.PROMPT_DATA_DIR ?? '';
-  if (allOwners?.dir === dir && allOwners.generation === galleryGeneration) return allOwners.index;
+  if (
+    allOwners?.dir === dir &&
+    allOwners.generation === galleryGeneration &&
+    allOwners.verdicts === serverVerdictGeneration()
+  ) {
+    return allOwners.index;
+  }
   let rows: Array<{ scope: string; json?: unknown }>;
   try {
     rows = getStudioDb()
@@ -352,7 +494,7 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
   }
   for (const { owner } of galleryOwners) {
     try {
-      const register = adultLegacyFilmRegisterFor(owner);
+      const register = adultComputedRegisterFor(owner);
       if (Object.keys(register.entries).length) {
         owned.push({ owner: ownerScope(owner), register });
       }
@@ -363,7 +505,12 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
   }
   const base = adultHeldIndex(...owned);
   if (unreadable.length > 0) return adultHoldAllIndex(unreadable, base);
-  allOwners = { dir, generation: galleryGeneration, index: base };
+  allOwners = {
+    dir,
+    generation: galleryGeneration,
+    verdicts: serverVerdictGeneration(),
+    index: base,
+  };
   return base;
 }
 
@@ -421,7 +568,19 @@ function recordAdultHeldPushUnreported(
 ): void {
   if (pushed.length === 0) return;
   const previous = readAdultHeldRegister(owner);
-  const next = nextAdultHeldRegister(previous, pushed);
+  // Picture strength only when the server's own record of the job (the graph it sent) shows no
+  // adult signal: a page's `classify` mark alone never sets it (P3 ruling 2).
+  const { register: next, asks } = nextAdultHeldRegisterWithAsks(
+    previous,
+    pushed,
+    Date.now(),
+    entry => (jobGraphRating(entry.promptId) === 'plain' ? 'p' : undefined)
+  );
+  if (Object.keys(next.entries).length > ADULT_HELD_REGISTER_MAX) {
+    console.warn(
+      `[adult-held] a register holds ${Object.keys(next.entries).length} records (past ${ADULT_HELD_REGISTER_MAX}); none is dropped`
+    );
+  }
   const read = readAdultDerivedLinks(owner);
   // Media the server linked to its source, now filed in the Gallery: held by its entry too.
   let links = withAdultDerivedEntryKeys(read, pushed);
@@ -439,6 +598,115 @@ function recordAdultHeldPushUnreported(
   }
   if (linksChanged) writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
   writeAdultHeldRegister(owner, previous, next, links);
+  // The page asked for these to be lifted: only the server's release step decides.
+  if (asks.length > 0) {
+    const who = owner?.trim() === '_global' ? '' : (owner?.trim() ?? '');
+    if (releaseAsked) releaseAsked(who, asks);
+    else {
+      void import('@/lib/adult/adult-release-server')
+        .then(release => release.queueAdultReleases(who, asks))
+        .catch(error => console.error('[adult-held] release asks not queued:', error));
+    }
+  }
+}
+
+/** Is this entry held by the server's own picture check (adultPictureCheckRecordId)? */
+export function adultPictureCheckHeld(register: AdultHeldRegister, entryId: string): boolean {
+  return Boolean(register.entries[adultPictureCheckRecordId(entryId)]);
+}
+
+/**
+ * The release step's hand-offs (adult-release-server.ts registers them when it loads; until then
+ * the first ask loads it).
+ */
+let releaseAsked: ((owner: string, asks: AdultReleaseAsk[]) => void) | null = null;
+let unconfirmedAsked: ((recordId: string) => void) | null = null;
+let heldAsked: ((owners: readonly string[], recordId: string) => void) | null = null;
+export function onAdultReleaseAsked(
+  handler: ((owner: string, asks: AdultReleaseAsk[]) => void) | null,
+  unconfirmed: ((recordId: string) => void) | null = null,
+  held: ((owners: readonly string[], recordId: string) => void) | null = null
+): void {
+  releaseAsked = handler;
+  unconfirmedAsked = unconfirmed;
+  heldAsked = held;
+}
+
+/** A way out named an old page pass the server hasn't confirmed: put it to the server's check. */
+export function askUnconfirmedRelease(recordId: string): void {
+  if (!recordId.startsWith(ADULT_UNCONFIRMED_RECORD)) return;
+  if (unconfirmedAsked) {
+    unconfirmedAsked(recordId);
+    return;
+  }
+  void import('@/lib/adult/adult-release-server')
+    .then(release => release.queueUnconfirmedRelease(recordId))
+    .catch(error => console.error('[adult-held] release ask not queued:', error));
+}
+
+/**
+ * A way out named a held record (not withheld) for this user: ask the server's release step about
+ * it again if its Gallery row says it may leave (adult-release-server.ts queueHeldRecordRelease;
+ * it waits between asks). The user's own register first, then the shared one.
+ */
+export function askHeldRecordRelease(userId: string | null | undefined, recordId: string): void {
+  if (/^(untraced|picture-check|link|film|legacy|unconfirmed):/.test(recordId)) return;
+  const user = userId?.trim() ?? '';
+  const owners = !user || user === '_global' ? [''] : [user, ''];
+  if (heldAsked) {
+    heldAsked(owners, recordId);
+    return;
+  }
+  // A test standing in the release step (its ask handler set, this one not): nothing to ask.
+  if (releaseAsked) return;
+  void import('@/lib/adult/adult-release-server')
+    .then(release => release.queueHeldRecordRelease(owners, recordId))
+    .catch(error => console.error('[adult-held] release ask not queued:', error));
+}
+
+/**
+ * The server's release step lifts holds (P3): these records and what follows them (`from`) come
+ * off. Only adult-release-server.ts calls this, on its own verdict. Throws when the register
+ * can't be read or written.
+ */
+export function liftAdultHolds(owner: string | null | undefined, ids: readonly string[]): void {
+  const previous = readAdultHeldRegister(owner);
+  const entries = { ...previous.entries };
+  for (const id of ids) {
+    delete entries[id];
+    for (const [other, record] of Object.entries(entries)) {
+      if (record.from === id) delete entries[other];
+    }
+  }
+  writeAdultHeldRegister(owner, previous, { v: 1, entries });
+}
+
+/**
+ * The server's release step found a source withheld: the record is raised to withheld (created
+ * when there was none — an old page pass the server now withholds). Throws when not written.
+ */
+export function raiseAdultHold(
+  owner: string | null | undefined,
+  id: string,
+  record: { p?: string; k: string[]; h?: string }
+): void {
+  const previous = readAdultHeldRegister(owner);
+  const old = previous.entries[id];
+  const next: AdultHeldRegister = {
+    v: 1,
+    entries: {
+      ...previous.entries,
+      [id]: {
+        ...(old ?? {}),
+        ...(record.p ? { p: record.p } : {}),
+        ...(record.h && !old?.h ? { h: record.h } : {}),
+        k: [...new Set([...(old?.k ?? []), ...record.k])],
+        s: 'withheld',
+        t: Date.now(),
+      },
+    },
+  };
+  writeAdultHeldRegister(owner, previous, next);
 }
 
 /**
@@ -477,8 +745,9 @@ export function adultHeldIndexForUser(userId: string | null | undefined): AdultH
   // Films the server can't check from their clips ("could not check"): this owner's, and the
   // shared ones a signed-in user's gallery also shows. Rows that can't be read throw
   // AdultRegisterUnreadable, as an unreadable register does (adultHeldIndexFor holds everything).
-  const legacyOwn = adultLegacyFilmRegisterFor(userId);
-  const legacyShared = sharedOnly ? emptyAdultHeldRegister() : adultLegacyFilmRegisterFor('');
+  // And old page passes the server never confirmed (adultUnconfirmedPassRegisterFor).
+  const legacyOwn = adultComputedRegisterFor(userId);
+  const legacyShared = sharedOnly ? emptyAdultHeldRegister() : adultComputedRegisterFor('');
   const legacyCount =
     Object.keys(legacyOwn.entries).length + Object.keys(legacyShared.entries).length;
   if (legacyCount === 0) return index;
@@ -604,7 +873,9 @@ export function recordAdultHeldFile(
     promptId?: string;
     sha256?: string | null;
   },
-  state: 'pending' | 'withheld' | null
+  state: 'pending' | 'withheld' | null,
+  /** Why it is held (the record's `r`), when it says more than its id. */
+  why?: string
 ): void {
   const key = adultFileKey(clip.file);
   if (!key || !id) return;
@@ -618,6 +889,7 @@ export function recordAdultHeldFile(
       k: [key],
       s: state,
       t: Date.now(),
+      ...(why ? { r: why } : {}),
     };
   } else {
     delete entries[id];

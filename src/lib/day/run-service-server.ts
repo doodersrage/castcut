@@ -5,6 +5,7 @@
  * a run whose working copy says "running"). The loop is run-loop-server.ts; its state and
  * patches are kept in the server store (sqlite/scene-run-patches.ts); the page applies them.
  */
+import { onPictureCheckPassRendering } from '@/lib/adult/background-picture-check-server';
 import { runCheckLlmOptions, runCheckLlmRefusal } from './run-check-llm-server';
 import { FACE_FINISH_NO_ONE, faceFinishSkipsPlace } from './finish-order';
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
@@ -66,6 +67,9 @@ import {
 } from '@/lib/adult/nudity-classifier-server';
 import { judgeStillBackdrop } from '@/lib/checks/still-backdrop';
 import { measureStillBackdropBytes } from '@/lib/checks/still-backdrop-server';
+import { comfyRefFromViewUrl } from '@/lib/storage/media-backup-refs';
+import { nudityReadReason } from '@/lib/adult/nudity-classifier';
+import { judgeGateResult, keepServerRunVerdict } from '@/lib/adult/server-verdict-server';
 import { askAdultAppearanceVision } from '@/lib/adult/adult-appearance-gate-server';
 import {
   parseLlmRequestOptions,
@@ -109,6 +113,8 @@ type Active = {
 const active = ((
   globalThis as { __castcutServerRuns?: Map<string, Active> }
 ).__castcutServerRuns ??= new Map<string, Active>());
+// The background picture check (P3) waits while a run renders here.
+onPictureCheckPassRendering(() => active.size > 0);
 const keyOf = (scope: string, runId: string) => `${scope}\u0000${runId}`;
 
 export { SERVER_RUN_FEATURES };
@@ -469,6 +475,17 @@ async function renderOnServer(
           comfyImageUrl: imageUrl,
           comfyUrl,
         });
+        // The server's own verdict on these bytes (P3): this run knows the take's mood, so the
+        // bare-skin question is settled either way (asked on a clothed mood, allowed otherwise).
+        const judged = judgeGateResult(vision, { bare: clothed === true });
+        keepServerRunVerdict({
+          file: comfyRefFromViewUrl(imageUrl),
+          bytes,
+          kind: 'gate',
+          state: judged.state,
+          asked: ['age', 'bare'],
+          why: judged.why,
+        });
         return decideAdultGate({
           visionAvailable: vision.available,
           ...(vision.why ? { unavailableWhy: vision.why } : {}),
@@ -485,7 +502,19 @@ async function renderOnServer(
         ? {
             pictureCheck: async ({ imageUrl }: { imageUrl: string }) => {
               const blob = await io.loadBlob([imageUrl]);
-              return classifyPictureBytes(new Uint8Array(await blob.arrayBuffer()));
+              const bytes = new Uint8Array(await blob.arrayBuffer());
+              const read = await classifyPictureBytes(bytes);
+              // A clean read of the run's own take: the server's picture verdict (P3).
+              if (read.flag === 'clean') {
+                keepServerRunVerdict({
+                  file: comfyRefFromViewUrl(imageUrl),
+                  bytes,
+                  kind: 'picture',
+                  state: 'clear',
+                  why: nudityReadReason(read),
+                });
+              }
+              return read;
             },
           }
         : {}),
