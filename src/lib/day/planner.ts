@@ -3993,7 +3993,7 @@ export function buildDaySlotPrompt(input: {
     : null;
   const soloLock = soloSubject
     ? soloToy
-      ? `${buildSinglePersonUserDirective()} SOLO TOY LOCK: exactly one adult woman — never invent a man, male partner, boyfriend, second face, or second body. ${SOLO_DILDO_INSERTION_CUE}. ${SOLO_DILDO_NO_EXTERNAL_HOLD_CUE}`
+      ? `${buildSinglePersonUserDirective()} SOLO TOY LOCK: exactly one adult woman alone. ${SOLO_DILDO_INSERTION_CUE}. ${SOLO_DILDO_NO_EXTERNAL_HOLD_CUE}`
       : dayMood === 'suggestive' || dayMood === 'vacation'
         ? `${buildSinglePersonUserDirective()} CLOTHED SOLO LOCK: exactly one woman — never invent a man, boyfriend, or second adult; clothes stay on; match the beat stance (reclining, seated, mid-stride, dancing, reaching, leaning) — never rear-presenting or hands-and-knees; never a square-on standing catalog pose with arms at her sides.`
         : buildSinglePersonUserDirective()

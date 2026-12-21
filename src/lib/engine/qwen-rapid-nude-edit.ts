@@ -50,7 +50,7 @@ export const SOLO_DILDO_INSERTION_CUE =
   'a bright purple silicone dildo with the tip of the dildo pushed halfway into her vaginal opening — both hands wrapped around the thick base handle';
 
 export const SOLO_DILDO_NO_EXTERNAL_HOLD_CUE =
-  'one woman alone holding the silicone dildo handle between her spread thighs, pushing it into her vaginal opening';
+  'holding the silicone dildo handle between the spread thighs, pushing it into the vaginal opening';
 
 export type QwenRapidNudeEditLeadOptions = {
   soloHands?: boolean;
