@@ -233,26 +233,32 @@ export function resolveStoryAdultQueueModel(
     penetrationDuo: boolean;
     /** Non-adult solo custom pose off the plate (Edit 2511 → Noct-Q / Turbo). */
     customPoseOffPlate?: boolean;
+    /** Optional live ComfyUI inventory predicate; defaults to assuming the target is installed. */
+    installed?: (modelId: string) => boolean;
   }
 ): ComfyImageModel | undefined {
   const picked = model?.trim() || '';
   if (!picked) {
     return undefined;
   }
+  const installed = options.installed ?? (() => true);
   const profile = poseProfileForModel(picked);
   if (!options.adult) {
     if (options.customPoseOffPlate && profile.customPoseEngines?.length) {
       return resolveDayStillModel(picked, {
         adultNude: false,
         customPoseOffPlate: true,
-        installed: () => true,
+        installed,
       });
     }
     return undefined;
   }
   const explicitHandOff = options.omitGarment || options.penetrationDuo;
   if (explicitHandOff && profile.clothedOnly) {
-    return resolveAdultNudePlateQueueModel(picked, { adultNude: true });
+    return resolveAdultNudePlateQueueModel(picked, {
+      adultNude: true,
+      ...(options.installed ? { installed: options.installed } : {}),
+    });
   }
   const canHandOff =
     (options.penetrationDuo && Boolean(profile.penetrationEngine)) ||
@@ -261,11 +267,11 @@ export function resolveStoryAdultQueueModel(
     return resolveDayStillModel(picked, {
       adultNude: explicitHandOff,
       penetrationDuo: options.penetrationDuo,
-      installed: () => true,
+      installed,
     });
   }
   return options.omitGarment
-    ? resolveAdultNudePlateQueueModel(picked, { adultNude: true })
+    ? resolveAdultNudePlateQueueModel(picked, { adultNude: true, installed })
     : undefined;
 }
 

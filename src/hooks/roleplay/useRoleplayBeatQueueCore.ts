@@ -462,6 +462,10 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const hasPoseGuide = Boolean(
         stillOpts?.inputImageFilenames?.[2]?.trim() || stillOpts?.inputImageUrls?.[2]
       );
+      const setting = castRef.current.setting?.trim() || undefined;
+      const descriptor =
+        getCharacter(castRef.current.activeCharacterId?.trim() || '')?.descriptor?.trim() ||
+        undefined;
       if (!adult) {
         const queueModel = stillOpts?.queueModel ?? shared.model;
         // Klein reads the overlapping clothed spoon map as a third person (use compact recipe).
@@ -473,7 +477,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           })
         ) {
           const spoonRecipe = buildKleinSpoonRecipe({
-            setting: castRef.current.setting,
+            setting,
             partnerOutfit: KLEIN_MALE_PARTNER_GARMENTS,
           });
           return extra?.trim() ? `${spoonRecipe} ${extra.trim()}` : spoonRecipe;
@@ -490,6 +494,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           hasGarmentImage,
           hasPoseGuide,
           lead: leadIsMan() ? 'man' : 'woman',
+          setting,
+          descriptor,
         });
         return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
       }
@@ -505,6 +511,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           blurb: beat.blurb,
           hasGarmentImage,
           hasPoseGuide,
+          setting,
+          descriptor,
         });
         if (soloRecipe) {
           return extra?.trim() ? `${soloRecipe} ${extra.trim()}` : soloRecipe;
@@ -519,6 +527,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         hasPoseGuide,
         guideLayout,
         lead: leadIsMan() ? 'man' : 'woman',
+        setting,
+        descriptor,
       });
       return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
     },

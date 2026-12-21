@@ -854,6 +854,10 @@ export function buildStoryRapidDuoRecipe(input: {
   guideLayout?: string | null;
   /** The Cast lead (default a woman). */
   lead?: DayPartnerNoun;
+  /** Story room / setting for consistent environments across beats. */
+  setting?: string | null;
+  /** Cast physical descriptor for consistent body build across beats. */
+  descriptor?: string | null;
 }): string | null {
   if (!isQwenRapidAioModel(input.model ?? undefined)) {
     return null;
@@ -870,6 +874,8 @@ export function buildStoryRapidDuoRecipe(input: {
     // The encoder packs images in order — no packshot means the guide is the second image.
     poseGuide: input.hasPoseGuide ? (outfitImage ? 'third' : 'second') : false,
     lead: input.lead,
+    setting: input.setting,
+    descriptor: input.descriptor,
     layout: input.hasPoseGuide ? (input.guideLayout as IntimateLayout | null | undefined) : null,
   });
 }
@@ -885,6 +891,10 @@ export function buildStoryRapidSoloRecipe(input: {
   blurb?: string | null;
   hasPoseGuide: boolean;
   hasGarmentImage: boolean;
+  /** Story room / setting for consistent environments across beats. */
+  setting?: string | null;
+  /** Cast physical descriptor for consistent body build across beats. */
+  descriptor?: string | null;
 }): string | null {
   if (!isQwenRapidAioModel(input.model ?? undefined)) {
     return null;
@@ -900,6 +910,8 @@ export function buildStoryRapidSoloRecipe(input: {
   return buildRapidSoloRecipe({
     beat,
     toy,
+    setting: input.setting,
+    descriptor: input.descriptor,
     poseGuide: input.hasPoseGuide ? (input.hasGarmentImage ? 'third' : 'second') : false,
   });
 }
@@ -918,6 +930,10 @@ export function buildStoryClothedDuoRecipe(input: {
   hasGarmentImage: boolean;
   hasPoseGuide: boolean;
   lead?: DayPartnerNoun;
+  /** Story room / setting for consistent environments across beats. */
+  setting?: string | null;
+  /** Cast physical descriptor for consistent body build across beats. */
+  descriptor?: string | null;
 }): string | null {
   if (!isQwenRapidAioModel(input.model ?? undefined)) {
     return null;
@@ -934,6 +950,8 @@ export function buildStoryClothedDuoRecipe(input: {
     outfitFromFirst: input.fromDressedPlate,
     poseGuide: input.hasPoseGuide ? (input.hasGarmentImage ? 'third' : 'second') : false,
     lead: input.lead,
+    setting: input.setting,
+    descriptor: input.descriptor,
   });
 }
 
