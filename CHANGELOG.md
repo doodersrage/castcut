@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.61.0] - 2026-12-21
+
+- Server runs record outfits and pose takes as page runs do (settings-parity C9)
+
 ## [v4.60.0] - 2026-12-21
 
 - Server runs stop when their account can no longer run them
