@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.62.0] - 2026-12-21
+
+- A background picture check after updating, and clearer waiting counts on the way out
+
 ## [v4.61.0] - 2026-12-21
 
 - Server runs record outfits and pose takes as page runs do (settings-parity C9)
