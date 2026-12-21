@@ -12,6 +12,7 @@
 import { refreshPictureCheckReady } from './picture-check-ready-server';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { recordAdultHeldFile } from '@/lib/sqlite/adult-held';
+import { SERVER_CHECK_HOLD_WHY } from './untraced-waiting';
 import { settlePictureCheckIntents } from '@/lib/sqlite/picture-check-intents';
 import {
   readComfyFileCheck,
@@ -24,6 +25,26 @@ import type { NudityRead } from './nudity-classifier';
 import { nudityClassifierEnabled } from './nudity-classifier';
 import { UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
 import { checkUntracedFile, type UntracedFileVerdict } from './untraced-file-check';
+import {
+  fileJobIds,
+  gateFileKey,
+  jobGraphRating,
+  readGateVerdict,
+  writeGateVerdict,
+} from './server-verdict-server';
+
+/**
+ * An app-queued job's output whose graph (as the server sent it) has adult words: the gate was
+ * needed, so only a gate verdict lets it go (P3 ruling 5). Never throws (no: false).
+ */
+function gateNeededFor(file: ComfyFileRef, engine?: string | null): boolean {
+  if (engine?.trim()) return false;
+  try {
+    return fileJobIds(file).some(id => jobGraphRating(id) === 'adult');
+  } catch {
+    return false;
+  }
+}
 
 /** Files waiting for their read; more are held and read on a later open. */
 const QUEUE_MAX = 200;
@@ -87,6 +108,10 @@ type Waiting = {
   load: () => Promise<Uint8Array>;
   /** The picture check's read already made of these bytes (not read again). */
   read?: NudityRead;
+  /** Only the gate lets it go (gateNeededFor). */
+  needsGate?: boolean;
+  /** A job's output the app queued (its hold says it waits for the server's check). */
+  traced?: boolean;
   /** Called once its check has run (or the queue was cleared). */
   onDone?: () => void;
 };
@@ -135,13 +160,20 @@ export function untracedHoldFailureCount(): number {
  * (the first, every 100th, and when the reason changes) and thrown, so nothing is served on it.
  */
 function hold(
-  item: Pick<Waiting, 'file' | 'holdId'>,
+  item: Pick<Waiting, 'file' | 'holdId'> & { traced?: boolean },
   state: 'pending' | 'withheld' | null,
   sha256: string
 ) {
   try {
-    // '' : the shared register — held for every user's routes out.
-    recordAdultHeldFile('', item.holdId, { file: item.file, sha256 }, state);
+    // '' : the shared register — held for every user's routes out. An output of a job the app
+    // queued says so (its waiting is said as the server's picture check, not as untraced).
+    recordAdultHeldFile(
+      '',
+      item.holdId,
+      { file: item.file, sha256 },
+      state,
+      state === 'pending' && item.traced ? SERVER_CHECK_HOLD_WHY : undefined
+    );
   } catch (error) {
     holdFailures += 1;
     const failed = new UntracedHoldFailed(error);
@@ -176,6 +208,8 @@ export function ensureUntracedFileCheck(input: {
   read?: NudityRead;
   /** Called once its check has run, when this call queued it (untracedCheckWaiting says so). */
   onDone?: () => void;
+  /** An output of a job the app queued, checked before it first leaves (P3 ruling 5). */
+  traced?: boolean;
 }): ComfyFileCheckState {
   // Switched off: nothing reads it and nothing holds it (the owner rule still applies).
   if (!nudityClassifierEnabled()) return 'clear';
@@ -191,6 +225,16 @@ export function ensureUntracedFileCheck(input: {
   } catch {
     known = null;
   }
+  const needsGate = gateNeededFor(input.file, input.engine);
+  if (needsGate) {
+    // A clean picture read isn't enough: only the gate's own verdict on these bytes.
+    const gate = readGateVerdict(gateFileKey(input.file), input.sha256);
+    if (gate?.state === 'withheld' || known?.state === 'withheld') return 'withheld';
+    if (gate?.state === 'clear' && (gate.asked.has('age') || gate.asked.has('frames'))) {
+      return 'clear';
+    }
+    if (known?.state === 'clear') known = { ...known, state: 'pending' };
+  }
   if (known && known.state !== 'pending') return known.state;
   if (waiting.has(id)) return 'pending';
   if (known && !input.requeue && now - known.at < UNTRACED_RETRY_AFTER_MS) return 'pending';
@@ -201,7 +245,7 @@ export function ensureUntracedFileCheck(input: {
   };
   // Held from this moment, before the reader sends a byte; a hold that can't be written throws
   // (UntracedHoldFailed), and the reader doesn't send it.
-  hold({ file, holdId }, 'pending', input.sha256);
+  hold({ file, holdId, traced: input.traced === true }, 'pending', input.sha256);
   try {
     writeComfyFileCheck(checkKey, input.sha256, 'pending', 'waiting for the picture check', now);
   } catch {
@@ -219,6 +263,8 @@ export function ensureUntracedFileCheck(input: {
     mime: input.mime ?? 'image/png',
     load: input.load,
     ...(input.read ? { read: input.read } : {}),
+    ...(needsGate ? { needsGate: true } : {}),
+    ...(input.traced ? { traced: true } : {}),
     ...(input.onDone ? { onDone: input.onDone } : {}),
   });
   // Said with what waits (picture-check-ready-server.ts).
@@ -282,9 +328,15 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
       return deps.ask(`data:${item.mime};base64,${Buffer.from(data).toString('base64')}`);
     },
     passes: deps.passes,
+    ...(item.needsGate ? { needsGate: true } : {}),
   });
   try {
     writeComfyFileCheck(item.checkKey, item.sha256, verdict.state, verdict.reason);
+    // The gate's own pass (or a plain fail) is kept as a gate verdict too (P3).
+    const gateKey = gateFileKey(item.file);
+    if (gateKey && (verdict.gated || verdict.state === 'withheld')) {
+      writeGateVerdict(gateKey, item.sha256, verdict.state, ['age'], verdict.reason);
+    }
   } catch {
     // the hold stands; read again on a later open
   }

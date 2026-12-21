@@ -6,10 +6,12 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { adultFileKey } from '../gallery/adult-check';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 mock.module('next/headers', { namedExports: { headers: async () => new Headers() } });
@@ -251,6 +253,23 @@ function take(who: Who, id: string, how: { traced: boolean; kept?: boolean; prom
   if (how.traced) m.owners.recordComfyFileOwner(file(name), who.userId ?? '', 'output');
 }
 
+/**
+ * P3 item 5: an app-queued job's output gets its own picture check before it first leaves, and the
+ * check can't run in these tests. For tests about what was saved from it, a stand-in row: the
+ * take's own check already passed (its kept copy's and its ComfyUI file's bytes are the same).
+ * Written before anything is saved from it: a save records a source as told only when it may go.
+ */
+function outputChecked(id: string) {
+  const name = `${id}.png`;
+  m.owners.writeComfyFileCheck(
+    adultFileKey(file(name))!,
+    createHash('sha256').update(Buffer.from(`bytes of ${name}`)).digest('hex'),
+    'clear',
+    'its own picture check passed'
+  );
+  refresh();
+}
+
 /** Deleted: its row and its kept copy. */
 function remove(who: Who, id: string) {
   m.db.getStudioDb().prepare('DELETE FROM gallery_entries WHERE id = ?').run(id);
@@ -370,6 +389,8 @@ for (const mode of MODES) {
     it('a film, a poster and an import do too', async () => {
       const who = as(mode);
       take(who, 'src', { traced: true });
+      // P3 item 5: the traced take's own picture check already passed (a stand-in).
+      outputChecked('src');
       await save(who, 'film', 'listed', { cutRecipe: { version: 1, shots: [shot('src')] } });
       await save(who, 'film', 'linked');
       m.held.recordAdultKeptFilm([who.userId], 'linked', { shots: [shot('src')] });
@@ -395,6 +416,8 @@ for (const mode of MODES) {
     it('each follows what it was made from: held, refused; let go, accepted', async () => {
       const who = as(mode);
       take(who, 'src', { traced: true });
+      // P3 item 5: the traced take's own picture check already passed (a stand-in).
+      outputChecked('src');
       const parent = { parentGalleryEntryId: 'src' };
       await save(who, 'relight', 'by-link', {}, { madeFromUrl: view('src.png') });
       await save(who, 'finish', 'by-entry', {}, { madeFromEntryId: 'src' });
@@ -455,6 +478,9 @@ for (const mode of MODES) {
     it('a traced source deleted since: what was saved from it still goes', async () => {
       const who = as(mode);
       take(who, 'src', { traced: true });
+      // P3 item 5: the traced take's own picture check passed before anything was saved from it
+      // (a stand-in), so the saves record it as told.
+      outputChecked('src');
       await save(who, 'relight', 'lit', {}, { madeFromEntryId: 'src' });
       await save(who, 'poster', 'post', {}, { madeFromUrl: keptUrl('src') });
       remove(who, 'src');
@@ -611,6 +637,9 @@ for (const mode of MODES) {
       it('only the one that answered is recorded as told', async () => {
         const who = as(mode);
         take(who, 'src', { traced: true });
+        // P3 item 5: the traced take's own picture check already passed (a stand-in): one still
+        // waiting for it isn't told from.
+        outputChecked('src');
         take(who, 'bare', { traced: false, kept: false });
         hanging = new Set(['loose.png', 'bare.png']);
         await savesInTime(who, 'a', { madeFromUrl: view('loose.png'), madeFromEntryId: 'src' });
@@ -739,6 +768,9 @@ for (const mode of MODES) {
     it('a picture waiting by its file name is asked about again by the ZIP, its kept copy or not', async () => {
       const who = as(mode);
       take(who, 'src', { traced: true });
+      // P3 item 5: the take's own output check already passed (a stand-in); this test is about
+      // the waiting file the ZIP names.
+      outputChecked('src');
       comfyFiles['loose.png'] = 'bytes of loose.png';
       const { readGalleryArchiveJob } = await import('../gallery/archive-job');
       /** A ZIP of this take, listed with the waiting file: its job, every check it started over. */
@@ -845,6 +877,8 @@ for (const mode of MODES) {
       const who = as(mode);
       take(who, 'one', { traced: true });
       take(who, 'two', { traced: true });
+      // P3 item 5: both traced takes' own picture checks already passed (stand-ins).
+      for (const id of ['one', 'two']) outputChecked(id);
       await save(who, 'relight', 'lit', {}, { madeFromEntryId: 'one', madeFromUrl: view('one.png') });
       await save(who, 'relight', 'lit', {}, { madeFromEntryId: 'two' });
       await accepts(who, ['lit']);

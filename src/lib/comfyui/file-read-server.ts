@@ -146,7 +146,9 @@ export async function readComfyFileFor<T extends ComfyFileLoaded>(
   const loaded = await load();
   if (!loaded) return null;
   const verdict = comfyFileContentVerdict(reader, ref, loaded, {
-    untraced: access.untraced,
+    // An app-queued job's output is checked like one, on its way out only (P3 ruling 5).
+    untraced: access.untraced || (options.leaving === true && access.leaveCheck === true),
+    traced: !access.untraced,
     load,
     leaving: options.leaving === true,
   });
@@ -165,6 +167,8 @@ function comfyFileContentVerdict(
   loaded: ComfyFileLoaded,
   context: {
     untraced: boolean;
+    /** Its owner is known (a job's output checked on its way out, not an untraced file). */
+    traced?: boolean;
     load: () => Promise<ComfyFileLoaded | null>;
     leaving: boolean;
   }
@@ -190,6 +194,7 @@ function comfyFileContentVerdict(
           if (!again) throw new Error('the file is gone');
           return again.bytes;
         },
+        ...(context.traced ? { traced: true } : {}),
       });
       // Its hold couldn't be written, or its check couldn't start: not read until it can be.
       if (state === 'unheld') return 'adult';
@@ -225,6 +230,8 @@ export function untracedFileState(input: {
   engine?: string;
   /** Queue its check again though one started lately (ensureUntracedFileCheck). */
   requeue?: boolean;
+  /** A job's output checked on its way out (ensureUntracedFileCheck `traced`). */
+  traced?: boolean;
 }): 'clear' | 'pending' | 'withheld' | 'unheld' | null {
   if (!pictureCheckApplies(input.file.filename, input.contentType)) return null;
   try {
@@ -236,6 +243,7 @@ export function untracedFileState(input: {
       load: kept ? async () => kept : input.load,
       ...(input.engine ? { engine: input.engine } : {}),
       ...(input.requeue ? { requeue: true } : {}),
+      ...(input.traced ? { traced: true } : {}),
     });
   } catch (error) {
     if (!(error instanceof UntracedHoldFailed)) {
