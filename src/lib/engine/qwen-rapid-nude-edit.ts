@@ -47,10 +47,10 @@ const DEFAULT_INDOOR_SETTING = 'a dimly lit bedroom with rumpled sheets and warm
  * and penis-shaped wording (toy object — not a man).
  */
 export const SOLO_DILDO_INSERTION_CUE =
-  'a realistic penis-shaped silicone dildo with the tip of the penis pushed deep into her vaginal opening — shaft entering her vagina, tip buried inside, both hands on the base thrusting deeper';
+  'a bright purple silicone dildo with the tip of the dildo pushed halfway into her vaginal opening — both hands wrapped around the thick base handle';
 
 export const SOLO_DILDO_NO_EXTERNAL_HOLD_CUE =
-  'never hold the dildo upright against her belly or pubic mound with the tip pointing at her chest; never merely press it to her vulva without penetration; never invent a man attached to the penis';
+  'one woman alone holding the silicone dildo handle between her spread thighs, pushing it into her vaginal opening';
 
 export type QwenRapidNudeEditLeadOptions = {
   soloHands?: boolean;
@@ -88,8 +88,8 @@ export function buildQwenRapidNudeEditLead(
 
   if (soloToy) {
     return (
-      `${base} ${SOLO_DILDO_INSERTION_CUE}. ${SOLO_DILDO_NO_EXTERNAL_HOLD_CUE} ` +
-      `Exactly one adult woman alone — the penis-shaped dildo is a silicone object she inserts, not a penis attached to a man. ` +
+      `${base} ${SOLO_DILDO_INSERTION_CUE}. ${SOLO_DILDO_NO_EXTERNAL_HOLD_CUE}. ` +
+      `Exactly one adult woman alone. ` +
       `Do not raise her hands to chest or shoulder height, and do not point fingers at the camera.`
     );
   }

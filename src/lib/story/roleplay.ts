@@ -1119,10 +1119,15 @@ export function storyBeatOmitsGarmentPackshot(
   }
   const haystack = [beat?.title, beat?.blurb, beat?.prompt].filter(Boolean).join(' · ');
   const layout = parseIntimateLayout(haystack);
-  if (!layout || KEEP_GARMENT_INTIMATE_LAYOUTS.has(layout)) {
+  if (layout && KEEP_GARMENT_INTIMATE_LAYOUTS.has(layout)) {
     return false;
   }
-  return intimateTextDefaultsToNude(haystack);
+  if (intimateTextDefaultsToNude(haystack)) {
+    return true;
+  }
+  // Adult beats that explicitly say nude/naked without wardrobe words (e.g. solo shower/window,
+  // threesome, morning-after) drop the garment packshot too — otherwise Image 2 dresses them.
+  return /\b(?:nude|naked)\b/i.test(haystack) && !intimateTextMentionsWardrobe(haystack);
 }
 
 /** Cap IP-Adapter when Image 3 intimate layouts need body freedom (face stays). */
@@ -2494,7 +2499,7 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
   {
     titlePrefix: 'Oral interruption',
     blurb: (name, _last) =>
-      `A distinct adult partner kneeling for oral sex on ${name} — head between thighs, nude bodies, close framing.`,
+      `A distinct adult partner kneeling for oral sex on ${name} on the edge of the bed — head between thighs, nude bodies, close framing.`,
   },
   {
     titlePrefix: 'From behind',
@@ -2524,7 +2529,7 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
   {
     titlePrefix: 'Public risk',
     blurb: (name, _last) =>
-      `${name} having quick standing sex with a distinct adult partner in a half-hidden public spot — clothes open, risk of being seen.`,
+      `${name} having quick standing sex with a distinct adult partner against a wall in a half-hidden public spot — clothes open, risk of being seen.`,
   },
   // One person. With People set to Solo these are the whole pool: the template set had no solo
   // scene to continue with, and a Solo story was offered partner sex.
