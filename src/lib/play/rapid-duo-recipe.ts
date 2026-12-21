@@ -277,9 +277,9 @@ function placement(
       return `Side view, both bodies in profile, exactly two people. The woman and the man kneel upright on ${on('bed')} facing each other, chest to chest: her thighs astride his, her knees on ${on('bed')} either side of his hips, ${FULL_PENETRATION}; her arms around his neck, his hands on her hips; their faces close, both in profile.`;
     case 'lap':
       // Front-on, Rapid turned her to the camera and buried him under her 3/3 (03085); side view
-      // with both faces in profile kept them chest to chest 3/3 (2026-10-07). Give his hands a
-      // clear job on her waist so they aren't left floating or merged.
-      return `Side view of ${on('chair')}. The man sits in it, his face in profile, his hands gripping her waist; the woman sits on his lap facing him, chest to chest, straddling him with her knees on either side of his hips, riding him, ${FULL_PENETRATION}, her arms around his neck — her face in profile too, his whole body visible under her.`;
+      // with his back on the backrest, feet on the floor, his hands on her hips, and her shins
+      // down along the cushion (live A/B: lap-a) reads most naturally.
+      return `Side view of ${on('chair')}. The man sits upright on the cushion with his back against the backrest, his feet on the floor, his hands holding her hips; the woman sits upright on his lap facing him chest to chest, straddling his thighs with her knees beside his waist and her shins down along the cushion, riding him, ${FULL_PENETRATION}, her arms resting around his shoulders, both faces close in profile.`;
     default:
       return null;
   }

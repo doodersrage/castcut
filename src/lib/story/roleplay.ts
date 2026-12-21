@@ -2554,7 +2554,7 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
   {
     titlePrefix: 'On his lap',
     blurb: (name, _last) =>
-      `${name} sitting on a distinct adult partner's lap on the couch — nude, face-to-face lotus position, arms wrapped around shoulders.`,
+      `${name} sitting on a distinct adult partner's lap on the couch — nude, facing him chest to chest, arms resting around his shoulders.`,
   },
   {
     titlePrefix: 'Held aloft',
