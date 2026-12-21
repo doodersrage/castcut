@@ -241,5 +241,16 @@ describe('roleplay-play-core', () => {
       }),
       undefined
     );
+
+    // Non-adult off-plate custom pose on Edit 2511 hands off to Noct-Q.
+    assert.equal(
+      resolveStoryAdultQueueModel('qwen-image-edit-2511-lightning-8', {
+        adult: false,
+        omitGarment: false,
+        penetrationDuo: false,
+        customPoseOffPlate: true,
+      }),
+      'qwen-image-2.1-edit-noct'
+    );
   });
 });

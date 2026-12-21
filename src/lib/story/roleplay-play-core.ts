@@ -231,16 +231,25 @@ export function resolveStoryAdultQueueModel(
     adult: boolean;
     omitGarment: boolean;
     penetrationDuo: boolean;
+    /** Non-adult solo custom pose off the plate (Edit 2511 → Noct-Q / Turbo). */
+    customPoseOffPlate?: boolean;
   }
 ): ComfyImageModel | undefined {
-  if (!options.adult) {
-    return undefined;
-  }
   const picked = model?.trim() || '';
   if (!picked) {
     return undefined;
   }
   const profile = poseProfileForModel(picked);
+  if (!options.adult) {
+    if (options.customPoseOffPlate && profile.customPoseEngines?.length) {
+      return resolveDayStillModel(picked, {
+        adultNude: false,
+        customPoseOffPlate: true,
+        installed: () => true,
+      });
+    }
+    return undefined;
+  }
   const explicitHandOff = options.omitGarment || options.penetrationDuo;
   if (explicitHandOff && profile.clothedOnly) {
     return resolveAdultNudePlateQueueModel(picked, { adultNude: true });
@@ -285,6 +294,8 @@ export function buildRoleplayQueueStillOptions(input: {
   adult?: boolean;
   /** Two-person penetration beat (hands off on 2.1 / Edit 2511 / Fibo 2.0). */
   penetrationDuo?: boolean;
+  /** Non-adult solo custom pose off the plate (Edit 2511 → Noct-Q / Turbo). */
+  customPoseOffPlate?: boolean;
   /** Active Comfy model — gates ControlNet attach when a CN weight is mapped. */
   model?: string | null;
   /** FLUX.2 Klein: head crop of the Cast as the last reference (see klein-face-reference.ts). */
@@ -346,6 +357,7 @@ export function buildRoleplayQueueStillOptions(input: {
     adult: input.adult ?? Boolean(input.omitGarment),
     omitGarment: Boolean(input.omitGarment),
     penetrationDuo: Boolean(input.penetrationDuo),
+    customPoseOffPlate: Boolean(input.customPoseOffPlate),
   });
   return {
     inputImageFilename: filename || undefined,

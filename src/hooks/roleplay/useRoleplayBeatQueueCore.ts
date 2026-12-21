@@ -45,8 +45,11 @@ import {
   buildStoryClothedDuoRecipe,
   buildStoryRapidDuoRecipe,
   buildStoryRapidSoloRecipe,
+  dayWalkingDuoSkipsPoseGuide,
   rapidAdultSkipsPoseGuide,
 } from '@/lib/play/rapid-duo-recipe';
+import { buildKleinSpoonRecipe, kleinSpoonRecipeApplies } from '@/lib/play/klein-duo-recipe';
+import { customPoseOffPlate } from '@/lib/pose/custom-pose-engine';
 import {
   loadSettingsCache,
   saveSharedSettings,
@@ -95,7 +98,11 @@ import {
 } from '@/lib/day/pose-guide';
 import { customPoseFirstLine, customPoseWords } from '@/lib/pose/describe';
 import { groundSitRedoFor } from '@/lib/pose/ground-sit-redo';
-import { mergeAvoidedPoseLayouts, modelPlainPostureBase } from '@/lib/pose/guide-prompt';
+import {
+  KLEIN_MALE_PARTNER_GARMENTS,
+  mergeAvoidedPoseLayouts,
+  modelPlainPostureBase,
+} from '@/lib/pose/guide-prompt';
 import {
   KLEIN_FACE_REFERENCE_LINE,
   shouldAppendKleinFaceReference,
@@ -456,12 +463,27 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         stillOpts?.inputImageFilenames?.[2]?.trim() || stillOpts?.inputImageUrls?.[2]
       );
       if (!adult) {
+        const queueModel = stillOpts?.queueModel ?? shared.model;
+        // Klein reads the overlapping clothed spoon map as a third person (use compact recipe).
+        if (
+          kleinSpoonRecipeApplies({
+            model: queueModel,
+            adultMood: false,
+            beat: beat.blurb,
+          })
+        ) {
+          const spoonRecipe = buildKleinSpoonRecipe({
+            setting: castRef.current.setting,
+            partnerOutfit: KLEIN_MALE_PARTNER_GARMENTS,
+          });
+          return extra?.trim() ? `${spoonRecipe} ${extra.trim()}` : spoonRecipe;
+        }
         // A clothed two-person still on Rapid: the compact couple recipe holds the headcount.
         if (!clothed || (clothed.people ?? 0) < 2) {
           return null;
         }
         const recipe = buildStoryClothedDuoRecipe({
-          model: stillOpts?.queueModel ?? shared.model,
+          model: queueModel,
           title: beat.title,
           blurb: beat.blurb,
           fromDressedPlate: clothed.fromDressedPlate,
@@ -525,6 +547,10 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         adult &&
         toolSettings.intimateMix !== 'solo' &&
         isPenetrationLayout(parseIntimateLayout(beat?.blurb));
+      const customOffPlate =
+        !adult &&
+        Boolean(beat?.posePhoto?.people.length) &&
+        customPoseOffPlate(photoPoseForStill(beat?.posePhoto, 1)) !== null;
       return buildRoleplayQueueStillOptions({
         photoMode: playAs === 'photo',
         isolateSubject,
@@ -557,6 +583,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         omitGarment,
         adult,
         penetrationDuo,
+        customPoseOffPlate: customOffPlate,
         model: shared.model,
         faceReferenceFilename: kleinFaceFilename,
       });
@@ -753,13 +780,21 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           }) ?? shared.model;
         // Rapid AIO's spoon / prone / wall / scissors recipes are worded for no pose map — the
         // map fought those words (Day skips it via rapidAdultSkipsPoseGuide).
+        // Non-adult clothed safeguards: Edit 2511 walking hand-in-hand & Klein clothed spoon.
         if (
           !playerPosed &&
-          rapidAdultSkipsPoseGuide({
+          (rapidAdultSkipsPoseGuide({
             model: effectiveModel,
             adultMood: adult,
             beat: poseText,
-          })
+          }) ||
+            (!adult &&
+              (dayWalkingDuoSkipsPoseGuide(effectiveModel, poseText) ||
+                kleinSpoonRecipeApplies({
+                  model: effectiveModel,
+                  adultMood: false,
+                  beat: poseText,
+                }))))
         ) {
           return undefined;
         }
