@@ -2531,6 +2531,56 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
     blurb: (name, _last) =>
       `${name} having quick standing sex with a distinct adult partner against a wall in a half-hidden public spot — clothes open, risk of being seen.`,
   },
+  {
+    titlePrefix: 'Slow spooning',
+    blurb: (name, _last) =>
+      `${name} spooning on her side in bed with a distinct adult partner curled close behind her — nude, hips moving slow under soft lamp light.`,
+  },
+  {
+    titlePrefix: 'Face down',
+    blurb: (name, _last) =>
+      `${name} lying face-down flat on her stomach on the bed with a distinct adult partner over her back — prone bone, nude, cheeks flushed on the pillow.`,
+  },
+  {
+    titlePrefix: 'Pinned deep',
+    blurb: (name, _last) =>
+      `${name} in a mating press on the bed with a distinct adult partner — nude, legs folded back toward her shoulders, close framing.`,
+  },
+  {
+    titlePrefix: 'Reverse ride',
+    blurb: (name, _last) =>
+      `${name} in reverse cowgirl straddling a distinct adult partner — nude, facing away while riding, hands on thighs, warm bedroom light.`,
+  },
+  {
+    titlePrefix: 'On his lap',
+    blurb: (name, _last) =>
+      `${name} sitting on a distinct adult partner's lap on the couch — nude, face-to-face lotus position, arms wrapped around shoulders.`,
+  },
+  {
+    titlePrefix: 'Held aloft',
+    blurb: (name, _last) =>
+      `${name} lifted up by a distinct adult partner mid-sex — nude, legs wrapped around his waist, chest to chest.`,
+  },
+  {
+    titlePrefix: 'Both kneeling',
+    blurb: (name, _last) =>
+      `${name} kneeling upright on the bed face to face with a distinct adult partner — nude, hips close, slow grinding rhythm.`,
+  },
+  {
+    titlePrefix: 'Interlocked',
+    blurb: (name, _last) =>
+      `${name} scissoring on the bed with a distinct adult partner — nude, seated facing each other with legs interlocked, soft evening light.`,
+  },
+  {
+    titlePrefix: 'Both at once',
+    blurb: (name, _last) =>
+      `${name} and a distinct adult partner in sixty-nine on the bed — nude, tangled sheets, close warm light.`,
+  },
+  {
+    titlePrefix: 'Take control',
+    blurb: (name, _last) =>
+      `${name} face-sitting a distinct adult partner on the bed — nude, sitting above his face with knees planted on either side.`,
+  },
   // One person. With People set to Solo these are the whole pool: the template set had no solo
   // scene to continue with, and a Solo story was offered partner sex.
   {
@@ -2562,6 +2612,16 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
     titlePrefix: 'Window light',
     blurb: (name, _last) =>
       `${name} alone and nude at a sunlit window — stretching, bare back and hips, curtains half drawn, unhurried.`,
+  },
+  {
+    titlePrefix: 'On her side',
+    blurb: (name, _last) =>
+      `${name} alone, lying on her side nude in rumpled sheets — top knee drawn forward, one hand between her thighs, solo.`,
+  },
+  {
+    titlePrefix: 'All fours solo',
+    blurb: (name, _last) =>
+      `${name} alone on all fours naked on the bed — hips raised, looking back over her shoulder, one hand reaching under with a toy, solo.`,
   },
 ];
 
