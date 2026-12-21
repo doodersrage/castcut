@@ -158,10 +158,15 @@ export function resetPictureCheckPassForTests(): void {
 
 /* ---- the server's own deps ---- */
 
-/** Set by the run service when it loads (a Play module): does a server run render now? */
-let renderingNow: () => boolean = () => false;
+/**
+ * Set by the run service when it loads (a Play module): does a server run render now? On
+ * globalThis, like the run service's runs: Next.js can load this module more than once (route
+ * bundles, instrumentation), and every copy must see the hook the run service set.
+ */
+const renderingHook = globalThis as { __castcutPictureCheckRendering?: () => boolean };
+const renderingNow = (): boolean => renderingHook.__castcutPictureCheckRendering?.() ?? false;
 export function onPictureCheckPassRendering(check: () => boolean): void {
-  renderingNow = check;
+  renderingHook.__castcutPictureCheckRendering = check;
 }
 
 /**
