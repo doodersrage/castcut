@@ -37,7 +37,12 @@ import {
   keptTakeToCheck,
   takeUncheckedReasons,
 } from './episode-run';
-import { uncheckedEntry, withPlayChecks, type CheckNotRun } from '../gallery/play-checks';
+import {
+  uncheckedEntry,
+  uncheckedFromMessage,
+  withPlayChecks,
+  type CheckNotRun,
+} from '../gallery/play-checks';
 import { previewChainNote } from './continuous-take';
 import { normalizeRunRecheckQueue, recheckEntryOf, type RunRecheckQueue } from './run-recheck';
 import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
@@ -56,7 +61,14 @@ import {
 import type { ServerTakeReview } from './run-review-server';
 import type { MarksRepairOutcome } from './run-checks-server';
 import { clipOutputOf, type ServerAnimateResult } from './run-animate-server';
-import { runCheckPosesNote } from './run-check-poses-note';
+import {
+  runCheckPosesMissingNote,
+  serverPoseCheckApplies,
+  withPoseRedoQueued,
+  type ServerPoseCheck,
+} from './run-pose-check-server';
+import type { PoseCheckRedo } from './pose-check';
+import type { PoseRedoLedger } from './pose-redo';
 import {
   isVoiceClipsNotMadeLine,
   voiceClipPreparedLine,
@@ -315,11 +327,22 @@ export type ServerRunState = RunTakeState & {
   secondTakes?: Record<string, string>;
   /** Scenes whose next take is a pair again: neither of the first could be shown (one redo). */
   pairRedo?: Record<string, true>;
+  /**
+   * Check poses (Auto-review off; run-pose-check-server.ts): per Scene, the last take it redid
+   * and that redo's take — once per take, as the page's ledger (pose-redo.ts).
+   */
+  poseRedo?: PoseRedoLedger;
 };
 
 /** A landed take through the adult check and its checks (runSceneRunOnServer's landTake). */
 type TakeLanding =
-  | { kind: 'passed'; take: RunPatchTake; reviewed: ServerTakeReview | null }
+  | {
+      kind: 'passed';
+      take: RunPatchTake;
+      reviewed: ServerTakeReview | null;
+      /** Check poses asked for a redo (Auto-review off). */
+      posed?: { redo: PoseCheckRedo; line: string } | null;
+    }
   | {
       kind: 'withheld';
       decision: AdultGateDecision;
@@ -368,6 +391,17 @@ export type ServerRunDeps = ServerTakeDeps & {
     state: ServerRunState;
     bundle: RunBundle;
   }) => Promise<ServerTakeReview | null>;
+  /**
+   * Check poses with Auto-review off (run-pose-check-server.ts checkPoseOnServer), on the takes
+   * the page's gate lets through (serverPoseCheckApplies). Unset: not checked.
+   */
+  checkPose?: (input: {
+    imageUrl: string;
+    sceneId: string;
+    promptId: string;
+    report: ServerTakeReport;
+    state: ServerRunState;
+  }) => Promise<ServerPoseCheck>;
   /**
    * The review-set harness (#111, CASTCUT_REVIEW_LOG): each take as filed or withheld, with what
    * its marks repair found. Unset (every install's run): nothing is recorded.
@@ -623,6 +657,26 @@ function sentShotsOf(value: object): Record<string, SceneRunBase> {
   return out;
 }
 
+/** A saved run state's Check poses ledger read back: entries with a missed take, the rest dropped. */
+function poseRedoLedgerOf(value: object): PoseRedoLedger {
+  const out: PoseRedoLedger = {};
+  for (const [sceneId, raw] of Object.entries(value)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const entry = raw as Record<string, unknown>;
+    if (typeof entry.missedTake !== 'string' || !entry.missedTake) continue;
+    const reason =
+      entry.reason === 'pose' || entry.reason === 'realism' || entry.reason === 'ground-sit'
+        ? entry.reason
+        : undefined;
+    out[sceneId] = {
+      missedTake: entry.missedTake,
+      ...(typeof entry.redoTake === 'string' && entry.redoTake ? { redoTake: entry.redoTake } : {}),
+      ...(reason ? { reason } : {}),
+    };
+  }
+  return out;
+}
+
 /** A saved run state's id map read back (clips made: Scene → take; second takes: take → take). */
 function stringMapOf(value: object): Record<string, string> {
   return Object.fromEntries(
@@ -680,6 +734,9 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
         : {}),
       ...(restored.secondTakes && typeof restored.secondTakes === 'object'
         ? { secondTakes: stringMapOf(restored.secondTakes) }
+        : {}),
+      ...(restored.poseRedo && typeof restored.poseRedo === 'object'
+        ? { poseRedo: poseRedoLedgerOf(restored.poseRedo) }
         : {}),
       ...(restored.pairRedo && typeof restored.pairRedo === 'object'
         ? {
@@ -1725,12 +1782,21 @@ export async function runSceneRunOnServer(
     const latest = runOf()!;
     setRun({ ...latest, planNotes: [comfyNote, ...(latest.planNotes ?? [])] });
   }
-  // Check poses on with Auto-review off: not on runs yet (B3) — said once, never silent.
-  const checkPosesNote = runCheckPosesNote(state.sceneTool);
+  // Check poses (Auto-review off) not in the run's own settings — the bundle as the page sent
+  // it, before the server fills the page's defaults in (runTakeState): nothing checked, said once.
+  const sentTool = (bundle.page?.sceneTool ?? null) as Partial<SceneToolCache> | null;
+  const checkPosesSet = typeof sentTool?.redoPoseMisses === 'boolean';
+  const checkPosesNote = deps.checkPose
+    ? runCheckPosesMissingNote({
+        redoPoseMisses: sentTool?.redoPoseMisses,
+        autoReviewStills: state.sceneTool.autoReviewStills,
+      })
+    : '';
   if (checkPosesNote && !(runOf()!.planNotes ?? []).includes(checkPosesNote)) {
     const latest = runOf()!;
     setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), checkPosesNote] });
   }
+
   // How every line is said, asked before the first take: ComfyUI is idle now, so the LLM has
   // room; asked per clip mid-run, its load failed beside ComfyUI's models (2026-12-06).
   if (deps.prepareDeliveries && !state.deliveries) {
@@ -2526,6 +2592,37 @@ export async function runSceneRunOnServer(
       if (partnerFace !== undefined) {
         state.checks[promptId] = withPlayChecks(state.checks[promptId], { partnerFace }, now());
       }
+      // Check poses (the run's Auto-review off): the page's check, its findings on the take's
+      // checks; a redo it asks for is rendered below, within the run's takes.
+      let posed: { redo: PoseCheckRedo; line: string } | null = null;
+      if (
+        report &&
+        deps.checkPose &&
+        checkPosesSet &&
+        serverPoseCheckApplies(report, { preview: tier === 'preview', paired })
+      ) {
+        const checked = await deps
+          .checkPose({ imageUrl, sceneId, promptId, report, state })
+          .catch((error: unknown) => ({
+            checks: { unchecked: [uncheckedFromMessage('pose', error, now())] },
+            redo: null,
+            ledger: state.poseRedo ?? {},
+            line: null,
+          }));
+        state.poseRedo = checked.ledger;
+        state.checks[promptId] = withPlayChecks(state.checks[promptId], checked.checks, now());
+        if (checked.redo && checked.line) posed = { redo: checked.redo, line: checked.line };
+        else if (checked.line) {
+          setRun(
+            withRunLog(runOf()!, {
+              at: now(),
+              sceneId,
+              event: 'flagged',
+              detail: `${scene.name}: ${checked.line}`,
+            })
+          );
+        }
+      }
       // A check that couldn't run: what it reads kept, to run again after the run (run-recheck.ts).
       const recheck =
         tier === 'preview'
@@ -2545,7 +2642,7 @@ export async function runSceneRunOnServer(
         ...(adultCheck ? { adultCheck } : {}),
       };
       recordTake(take);
-      return { kind: 'passed', take, reviewed };
+      return { kind: 'passed', take, reviewed, posed };
     };
     const imageUrl = landed.status === 'completed' ? comfyOutputViewUrl(landed) : null;
     // Two takes (the owner's rule, 2026-12-14): both takes are finished and checked, the adult
@@ -2817,7 +2914,7 @@ export async function runSceneRunOnServer(
       emit({ scene: sceneOf(sceneId), takes: [withheld] });
       continue;
     }
-    const { take, reviewed } = landing;
+    const { take, reviewed, posed } = landing;
     // What the page is sent of this shot's takes: both of a pair.
     const emitted = pairTakes ?? [take];
 
@@ -2831,6 +2928,28 @@ export async function runSceneRunOnServer(
     ) {
       const why = reviewed.review.decision.reasons.join(', ') || 'Auto-review';
       setRun(withRunRedo(now0, sceneId, `${scene.name}: ${why} — rendering it again`, now()));
+      emit({ scene: sceneOf(sceneId), takes: emitted });
+      continue;
+    }
+    // Check poses (Auto-review off) asked for a redo: rendered again once, as the page requeues
+    // it — a pose miss with what was off spelled out, a computer-made look on a new seed.
+    // Counted as a redo, within the run's takes. (An episode run's keep-best reads its checks.)
+    if (!now0.auto?.keep && posed && runTakesTaken(now0) + 1 < now0.maxTakes) {
+      state.poseRedo = withPoseRedoQueued(state.poseRedo ?? {}, sceneId, promptId, posed.redo);
+      const review = state.review ?? { ledger: {}, hints: {} };
+      const variant = review.hints[sceneId]?.poseVariant ?? 0;
+      state.review = {
+        ...review,
+        hints: {
+          ...review.hints,
+          [sceneId]: {
+            ...(posed.redo.nudge ? { nudge: posed.redo.nudge } : {}),
+            poseVariant: variant,
+            ...(posed.redo.wordsOnly ? { wordsOnly: posed.redo.wordsOnly } : {}),
+          },
+        },
+      };
+      setRun(withRunRedo(now0, sceneId, `${scene.name}: ${posed.line}`, now()));
       emit({ scene: sceneOf(sceneId), takes: emitted });
       continue;
     }
