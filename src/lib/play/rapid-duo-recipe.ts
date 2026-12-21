@@ -202,8 +202,9 @@ function placement(
       return `Both stand. The woman leans forward with her hands braced on ${on('wall')}, hips pushed back; the man stands close behind her holding her hips, ${FULL_PENETRATION} from behind; she looks back over her shoulder.`;
     case 'prone':
       // The side-view map can't say which way she faces: face-up 2/3 (03092). Back and buttocks
-      // up, breasts in the sheets (as the solo prone line) → face-down 3/3 (2026-10-07).
-      return `The woman lies flat on her stomach on ${on('bed')}, seen from the side: her bare back and buttocks up, her breasts pressed into the sheets, her face turned toward the camera on the pillow; the man lies on top of her back, his chest over her back, propped up on his arms, ${FULL_PENETRATION} from behind.`;
+      // up with the partner kneeling low behind her hips (live A/B: face-down-b) avoids tangled
+      // torsos and breast-visibility contradictions.
+      return `Side view, wide shot, two separate bodies clearly visible. The woman lies flat on her stomach on ${on('bed')}, her bare back and buttocks facing up, her cheek resting on the pillow turned toward the camera; the man kneels low right behind her hips, leaning his torso forward over her back with his hands gripping her waist, ${FULL_PENETRATION} from behind.`;
     case 'spoon':
       // "Lifts her top leg … his hand holding it up" put the leg straight up at the ceiling 3/3
       // (03082); the knee drawn forward stayed natural 3/3, the act still in view (2026-10-07).
@@ -529,6 +530,8 @@ export const DUO_SWEAT =
 
 const NUDE =
   'Both are completely nude — her bare breasts with nipples visible and bare vulva, his bare chest and penis; zero fabric on either body.';
+const NUDE_PRONE =
+  'Both are completely nude — her bare back, buttocks and hips, his bare torso and penis; zero fabric on either body.';
 
 /**
  * What a duo beat keeps on (the user: Intimate duo beats name clothes — "dress pushed up",
@@ -789,7 +792,9 @@ export function buildRapidDuoRecipe(input: {
           ? NUDE_TWO_MEN
           : input.keeps?.length
             ? nudeKeeping(input.keeps)
-            : NUDE,
+            : drawn === 'prone'
+              ? NUDE_PRONE
+              : NUDE,
     // Whose genitals are whose (DUO_ANATOMY); two men need no line. Non-penetration acts (oral,
     // 69, face-sit, scissors) drop ", entering her".
     twoMen
@@ -799,8 +804,8 @@ export function buildRapidDuoRecipe(input: {
         : drawn === 'oral' || drawn === 'sixty_nine' || drawn === 'facesit' || drawn === 'scissors'
           ? DUO_ANATOMY_NON_PENETRATION
           : DUO_ANATOMY,
-    // Sweat (DUO_SWEAT): her chest and his back; two men or two women, their bodies.
-    twoMen || twoWomen
+    // Sweat (DUO_SWEAT): her chest and his back; two men, two women, or prone use neutral wording.
+    twoMen || twoWomen || drawn === 'prone'
       ? 'Both are flushed and glistening with sweat — a sheen on their skin, damp hair at the temples.'
       : DUO_SWEAT,
     leadMan
@@ -994,10 +999,8 @@ function soloPlacement(
         ? `She lies on her back on ${on('bed')}, ${pillow}, both knees pulled up toward her chest, feet in the air — two legs only.`
         : `She lies on her back on ${on('bed')}, ${pillow}, one knee drawn up toward her chest and the other leg bent out to the side — two legs only.`;
     case 'side_lying':
-      // "Top knee raised high" shot the top leg straight up in a near-split (4/7 of the user's own
-      // renders of one beat, re-rolled in six sessions; 3/3 replays). Knee drawn forward, foot on
-      // the mattress: a natural side-lying pose 3/3, map kept (2026-10-09).
-      return `She lies on her side on ${on('bed')} facing the camera, bottom leg straight along ${on('mattress')}; her top leg is bent, the knee drawn forward toward her chest and that foot resting flat on ${on('mattress')} in front of her bottom knee.`;
+      // Simple horizontal side-lying with knees slightly bent reads cleanly without twisted legs.
+      return `Wide shot. She lies horizontally on her side on ${on('bed')} facing the camera, head resting on her lower arm${surface && !/\bbed\b/.test(surface) ? '' : ' on a pillow'}, legs together along ${on('mattress')} with knees slightly bent.`;
     case 'prone':
       // Live 2026-09-27: "face-down … cheek on the pillow" rendered her on her back 3/3 (the
       // side-view guide can't say which way she faces); naming back-up/breasts-down got 3/4.
