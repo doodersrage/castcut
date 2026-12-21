@@ -49,6 +49,7 @@ import {
   runTakeState,
   type RunTakeState,
   type ServerTakeDeps,
+  type ServerTakeRecords,
   type ServerTakeReport,
   type TakeReviewHints,
 } from './run-take-server';
@@ -204,7 +205,26 @@ export type RunPatchTake = {
   queueParams?: Record<string, string | number | boolean>;
   /** The clip's output, so the entry is filed finished without asking ComfyUI again. */
   images?: Array<{ filename: string; subfolder: string; type: string }>;
+  /**
+   * What the page records for this take when it files it (settings-parity C9), as its own steps
+   * would have: the outfit worn (Cast home's wardrobe) and the pose × engine take. Absent: none.
+   */
+  outfitWorn?: NonNullable<ServerTakeRecords['outfitWorn']>[number];
+  poseQueued?: NonNullable<ServerTakeRecords['poseQueued']>;
 };
+
+/** A take patch's records, from its server take's report: this job's only (a pair's are two). */
+function takeRecordsOf(
+  report: { records?: ServerTakeRecords } | null | undefined,
+  promptId: string
+): Pick<RunPatchTake, 'outfitWorn' | 'poseQueued'> {
+  const outfitWorn = report?.records?.outfitWorn?.find(entry => entry.promptId === promptId);
+  const poseQueued = report?.records?.poseQueued?.filter(entry => entry.takeId === promptId);
+  return {
+    ...(outfitWorn ? { outfitWorn } : {}),
+    ...(poseQueued?.length ? { poseQueued } : {}),
+  };
+}
 
 /** A run's "queued" line: the job, then what the queue changed in its graph, if anything. */
 function queuedDetail(
@@ -2394,6 +2414,7 @@ export async function runSceneRunOnServer(
             ...(withheldEngine ? { model: withheldEngine } : {}),
             adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
             ...queueNotesOf(report),
+            ...takeRecordsOf(report, promptId),
           };
           takeHold(promptId, heldUrls, 'withheld');
           recordTake(withheld);
@@ -2519,6 +2540,7 @@ export async function runSceneRunOnServer(
         comfyUrl: deps.comfyUrl,
         ...provenance,
         ...queueNotesOf(report),
+        ...takeRecordsOf(report, promptId),
         ...(state.checks[promptId] ? { playChecks: state.checks[promptId] } : {}),
         ...(adultCheck ? { adultCheck } : {}),
       };
@@ -2544,6 +2566,7 @@ export async function runSceneRunOnServer(
           comfyUrl: deps.comfyUrl,
           ...provenance,
           ...queueNotesOf(report),
+          ...takeRecordsOf(report, jobId),
         },
       });
       const secondUrl =
@@ -2714,6 +2737,7 @@ export async function runSceneRunOnServer(
                 comfyUrl: deps.comfyUrl,
                 ...provenance,
                 ...queueNotesOf(report),
+                ...takeRecordsOf(report, promptId),
               },
             ],
           });
@@ -2744,6 +2768,7 @@ export async function runSceneRunOnServer(
             comfyUrl: deps.comfyUrl,
             ...provenance,
             ...queueNotesOf(report),
+            ...takeRecordsOf(report, promptId),
           },
         ],
       });
