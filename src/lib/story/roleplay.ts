@@ -2621,7 +2621,7 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
   {
     titlePrefix: 'All fours solo',
     blurb: (name, _last) =>
-      `${name} alone on all fours naked on the bed — hips raised, looking back over her shoulder, one hand reaching under with a toy, solo.`,
+      `${name} alone on all fours naked on the bed — hips raised, looking back over her shoulder, one hand reaching back between her thighs, solo.`,
   },
 ];
 
