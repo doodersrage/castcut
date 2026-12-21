@@ -277,8 +277,9 @@ function placement(
       return `Side view, both bodies in profile, exactly two people. The woman and the man kneel upright on ${on('bed')} facing each other, chest to chest: her thighs astride his, her knees on ${on('bed')} either side of his hips, ${FULL_PENETRATION}; her arms around his neck, his hands on her hips; their faces close, both in profile.`;
     case 'lap':
       // Front-on, Rapid turned her to the camera and buried him under her 3/3 (03085); side view
-      // with both faces in profile kept them chest to chest 3/3 (2026-10-07).
-      return `Side view of ${on('chair')}. The man sits in it, his face in profile; the woman sits on his lap facing him, chest to chest, straddling him with her knees on either side of his hips, riding him, ${FULL_PENETRATION}, her arms around his neck — her face in profile too, his whole body visible under her.`;
+      // with both faces in profile kept them chest to chest 3/3 (2026-10-07). Give his hands a
+      // clear job on her waist so they aren't left floating or merged.
+      return `Side view of ${on('chair')}. The man sits in it, his face in profile, his hands gripping her waist; the woman sits on his lap facing him, chest to chest, straddling him with her knees on either side of his hips, riding him, ${FULL_PENETRATION}, her arms around his neck — her face in profile too, his whole body visible under her.`;
     default:
       return null;
   }
@@ -904,7 +905,7 @@ export function buildStoryRapidSoloRecipe(input: {
     return null;
   }
   const toy =
-    /\b(?:dildo|vibrator|wand\s+vibrator|magic\s*wand|rabbit\s+vibe|sex\s+toy|toy\s+play)\b/i.test(
+    /\b(?:dildo|vibrator|wand\s+vibrator|magic\s*wand|rabbit\s+vibe|sex\s+toy|toy\s+play|toy)\b/i.test(
       beat
     );
   return buildRapidSoloRecipe({
