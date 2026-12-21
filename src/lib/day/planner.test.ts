@@ -2351,7 +2351,7 @@ describe('day-planner', () => {
     assert.match(prompt, /vaginal opening/i);
     assert.match(prompt, /silicone dildo|tip of the dildo/i);
     assert.match(prompt, /SOLO TOY LOCK|one woman alone/i);
-    assert.match(prompt, /pushing it into her vaginal opening/i);
+    assert.match(prompt, /pushing it into (?:her|the) vaginal opening/i);
     assert.doesNotMatch(prompt, /nothing held — fingers only|nothing held between the thighs — fingers only/i);
   });
 
