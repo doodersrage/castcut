@@ -67,6 +67,7 @@ export const SHARDS = {
   4: [
     'automation.spec.ts',
     'cast-looks.spec.ts',
+    'cast-leads-supporting.spec.ts',
     'cast-reference-status.spec.ts',
     'cast-relationships.spec.ts',
     'collab.spec.ts',
