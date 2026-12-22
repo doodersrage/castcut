@@ -424,6 +424,23 @@ describe('the bible after the LLM’s draft', () => {
     assert.equal(roomy.added, 1);
   });
 
+  it('someone whose name begins like a Cast member’s, or who is told by them, is not dropped', () => {
+    const lines = [
+      'Anaïs — runs the kiosk.',
+      'Ana-Lucia — a cousin.',
+      'Anabel — a nurse.',
+      'Ana’s mother — worries.',
+      "Ana's brother — owes money.",
+    ];
+    const drafted = withDraftedPeople('Ana — the lead.', ['Ana'], lines.join('\n'));
+    assert.equal(drafted.people, ['Ana — the lead.', ...lines].join('\n'));
+    assert.equal(drafted.added, 5);
+    // The Cast's own, however the draft writes them, are still left out.
+    for (const own of ['Ana — bold.', '- **Ana**: bold.', 'ANA (the lead)', 'Ana']) {
+      assert.equal(withDraftedPeople('Ana — the lead.', ['Ana'], own).added, 0, own);
+    }
+  });
+
   it('a line that gives no name is still counted, shown as “and N more”', () => {
     const full = 'Mara. ' + 'x'.repeat(1192);
     const drafted = withDraftedPeople(full, ['Mara'], '- Sara: a cook\n- (a stranger)');

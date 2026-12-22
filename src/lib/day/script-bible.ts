@@ -368,7 +368,13 @@ export function withDraftedPeople(
   const names = castNames.map(name => name.trim().toLowerCase()).filter(Boolean);
   const startsWithCast = (line: string) => {
     const lower = line.replace(/^[\s*•\-–—\d.)]+/, '').toLowerCase();
-    return names.some(name => lower.startsWith(name) && !/[a-z]/.test(lower.charAt(name.length)));
+    // Not someone whose name only begins like theirs ("Anaïs", "Ana-Lucia") or who is told by them
+    // ("Ana’s mother"): dropped as the Cast's own, nobody was told (2026-12-22).
+    return names.some(
+      name =>
+        lower.startsWith(name) &&
+        !/^(?:\p{L}|-\p{L}|['’](?:s\b|\s))/u.test(lower.slice(name.length))
+    );
   };
   const isNone = (line: string) =>
     /^(none|n\/a|nobody|no one)\b[.!]?$/i.test(line.replace(/^[-*•]\s*/, ''));
