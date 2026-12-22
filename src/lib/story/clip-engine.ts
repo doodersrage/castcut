@@ -1,8 +1,7 @@
 /**
  * Which engine a Story clip renders on, from the Video tool's choices and the still's own words
- * (day/clip-engine.ts is a moment's). Pure. Asked once, before the clip's prompt is written: the
- * writer is told the same engine the clip is queued on (#588 — it was told the Video tool's model,
- * WAN by default, whatever the clip rendered on).
+ * (day/clip-engine.ts is a moment's), and which model the prompt's writer is told (#588). Pure.
+ * Both are asked once, before the clip's prompt is written.
  */
 import { isAdultContentPrompt } from '../adult/adult-age-safeguard';
 import { resolvePreferredVideoModel } from '../queue/tool-model';
@@ -16,6 +15,29 @@ export type StoryClipVideoSettings = {
   ltxClothedSolo?: boolean;
   ltxAdultDuo?: boolean;
 };
+
+const isWan = (model: string) => model.startsWith('wan-');
+
+/**
+ * The model the clip's writer is told. It was the Video tool's, whatever the clip rendered on: an
+ * H3 or LTX-2.5 clip was written for WAN (#588). Now it is the clip's own engine, except on WAN,
+ * where the writer keeps the guide it had: the Rapid AIO one asks for "one subject, one continuous
+ * motion" in 55 words, against FROM_STILL_WRITER_RULES (most words on movement) and two-person
+ * scenes — a change to how clips move, to be judged on renders first.
+ */
+export function storyClipWriterModel(input: {
+  /** What the clip is queued on (storyClipEngineFor). */
+  clipModel: string;
+  sharedModel?: string;
+  video: StoryClipVideoSettings;
+}): string {
+  if (!isWan(input.clipModel)) return input.clipModel;
+  const videoModel = resolvePreferredVideoModel({
+    toolModel: input.video.model,
+    sharedModel: input.sharedModel,
+  });
+  return isWan(videoModel) ? videoModel : 'wan-video';
+}
 
 export function storyClipEngineFor(input: {
   clipMode: 'i2v' | 't2v' | 'extend';

@@ -41,7 +41,7 @@ import {
   loadSettingsCache,
   loadToolSettings,
 } from '@/lib/settings/cache';
-import { storyClipEngineFor } from '@/lib/story/clip-engine';
+import { storyClipEngineFor, storyClipWriterModel } from '@/lib/story/clip-engine';
 import {
   beginRoleplayClipRetryPatch,
   isRoleplayAdultContent,
@@ -257,14 +257,21 @@ export function useRoleplayBeatQueuePart2(
           intimateLayout !== 'undress' &&
           intimateLayout !== 'afterglow');
       const speaking = Boolean(spokenLine) && queueClipMode === 'i2v' && !adultDuo;
-      // The engine the clip renders on, before its prompt is written: the writer is told it (#588).
+      // The engine the clip renders on, before its prompt is written: the writer's model follows
+      // it (#588, storyClipWriterModel).
+      const clipVideo = loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE);
       const clipModel = storyClipEngineFor({
         clipMode: queueClipMode,
         adultDuo,
         speaking,
         stillPrompts: [latest.prompt, parentEntry?.prompt],
         sharedModel: shared.model,
-        video: loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE),
+        video: clipVideo,
+      });
+      const writerModel = storyClipWriterModel({
+        clipModel,
+        sharedModel: shared.model,
+        video: clipVideo,
       });
       let prompt = '';
       if (adultStory && intimateLayout) {
@@ -278,7 +285,7 @@ export function useRoleplayBeatQueuePart2(
             body: JSON.stringify({
               subject: latest.title,
               motion: prompt,
-              model: clipModel,
+              model: writerModel,
               durationSec: 4,
               fromStill: hasInit,
             }),

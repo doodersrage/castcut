@@ -1,12 +1,13 @@
 /**
  * #588: the writer of a Story clip's prompt was told the Video tool's model (WAN by default) while
- * the clip rendered on Story's own choice. The hook is run here with a stand-in queue: what
- * /api/video-prompt is asked with must name the engine the clip is queued on. Every way in — auto
+ * the clip rendered on Story's own choice. The hook is run here with a stand-in queue: an H3 or
+ * LTX-2.5 clip's writer is told that engine; a WAN clip's keeps the guide it had. Every way in — auto
  * clips, Animate, Continue and the clip redo, on the desk and the phone — is `queueBeatMotion`.
  */
 import assert from 'node:assert/strict';
 import { afterEach, before, describe, it, mock } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { RAPID_DUO_RECIPE_MARK } from '../../lib/prompt/recipe-mark';
 import type { RoleplayStoryBeat } from '../../lib/story/roleplay';
 
 let settings: typeof import('../../lib/settings/cache');
@@ -86,7 +87,7 @@ async function clip(scene: RoleplayStoryBeat, options?: { retry?: boolean }) {
   return { told: asked[0]!.model, rendered: queued[0]!.queueModel, mode: queued[0]!.clipMode };
 }
 
-describe('the Story clip writer is told the engine the clip renders on (#588)', () => {
+describe('what the Story clip writer is told (#588)', () => {
   it('MiniMax-H3 picked: told H3', async () => {
     video = { storyClips: 'h3' };
     assert.deepEqual(await clip(beat()), {
@@ -114,16 +115,46 @@ describe('the Story clip writer is told the engine the clip renders on (#588)', 
     });
   });
 
-  it('WAN picked, and a scene with no still: told the WAN engine that renders it', async () => {
-    video = { storyClips: 'wan' };
-    const wan = await clip(beat());
-    assert.deepEqual([wan.told, wan.rendered], ['wan-video-rapid-aio', 'wan-video-rapid-aio']);
-    video = { storyClips: 'h3' };
-    const none = await clip(beat({ imageUrl: undefined, stillStatus: undefined }));
-    assert.deepEqual(none, {
-      told: 'wan-video-rapid-aio',
-      rendered: 'wan-video-rapid-aio',
-      mode: 't2v',
-    });
+  it('a clip on WAN keeps the guide it had, whatever WAN the Video tool is on', async () => {
+    const { buildVideoLlmSystemPrompt } = await import('../../lib/video/prompt');
+    const noStill = { imageUrl: undefined, stillStatus: undefined };
+    const duo = { prompt: `${RAPID_DUO_RECIPE_MARK} two people at a table.` };
+    const cases = [
+      { name: 'WAN picked', scene: beat(), storyClips: 'wan', fromStill: true },
+      { name: 'no still', scene: beat(noStill), storyClips: 'h3', fromStill: false },
+      { name: 'a two-person adult scene', scene: beat(duo), storyClips: 'ltx', fromStill: true },
+    ];
+    for (const model of ['wan-video', 'wan-video-rapid-aio', 'wan-video-lightning-4']) {
+      for (const { name, scene, storyClips, fromStill } of cases) {
+        video = { storyClips, model };
+        const { told, rendered } = await clip(scene);
+        const why = `${name}, Video tool on ${model}`;
+        assert.match(rendered ?? '', /^wan-/, why);
+        assert.equal(
+          buildVideoLlmSystemPrompt(told, fromStill),
+          buildVideoLlmSystemPrompt(model, fromStill),
+          why
+        );
+      }
+    }
+  });
+
+  it('a WAN clip with the Video tool on another engine: the general guide, named for WAN', async () => {
+    for (const model of ['ltx-video-2.5', 'minimax-h3', 'hunyuan-video']) {
+      video = { model };
+      const duo = await clip(beat({ prompt: `${RAPID_DUO_RECIPE_MARK} two people at a table.` }));
+      assert.deepEqual([duo.told, duo.rendered], ['wan-video', 'wan-video-rapid-aio'], model);
+    }
+  });
+
+  it('the Video tool on Rapid AIO, the clip on H3: the general guide, not Rapid AIO’s', async () => {
+    const { buildVideoLlmSystemPrompt } = await import('../../lib/video/prompt');
+    video = { storyClips: 'h3', model: 'wan-video-rapid-aio' };
+    const { told, rendered } = await clip(beat());
+    assert.deepEqual([told, rendered], ['minimax-h3', 'minimax-h3']);
+    assert.equal(
+      buildVideoLlmSystemPrompt(told, true).replace('MiniMax-H3', 'WAN Video'),
+      buildVideoLlmSystemPrompt('wan-video', true)
+    );
   });
 });
