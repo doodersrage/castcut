@@ -439,31 +439,14 @@ export function storyShotsPlayedAsScenes(input: {
 }
 
 /**
- * The Scenes a cut plays from its scripts (cutScriptShots' made shots): this Cast's kept Scenes of
- * a picked script (not loose), those added to a one-script cut, and the loose ones — none while
- * Scripts and shots is off. Kept in step with useCutRoom's scriptShots.
+ * The Scenes a cut plays from its scripts: those cutSceneSelection lists (a picked script's kept
+ * Scenes, those added to a one-script cut, and the loose ones) — none while Scripts and shots is
+ * off. Read from that one list, so the two never disagree.
  */
 export function cutPlayedSceneIds(input: {
-  scenes: readonly SavedScene[];
-  castId: string;
-  scripts: readonly string[];
-  loose: ReadonlySet<string>;
-  added: ReadonlySet<string>;
+  /** cutSceneSelection's `listed`: the Scenes' shots the cut plays, keyed by Scene id. */
+  listed: readonly { key: string }[];
   scenesOn: boolean;
 }): Set<string> {
-  if (!input.scenesOn) return new Set();
-  const picked = new Set(input.scripts);
-  return new Set(
-    input.scenes
-      .filter(scene => {
-        if (scene.castId !== input.castId || !keptTakeOf(scene)) return false;
-        if (input.loose.has(scene.id)) return true;
-        const scriptId = scene.fromScript?.scriptId;
-        return (
-          (Boolean(scriptId) && picked.has(scriptId!)) ||
-          (input.scripts.length === 1 && input.added.has(scene.id))
-        );
-      })
-      .map(scene => scene.id)
-  );
+  return input.scenesOn ? new Set(input.listed.map(shot => shot.key)) : new Set();
 }

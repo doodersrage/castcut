@@ -4,8 +4,10 @@ import type { RoleplayStoryBeat } from '../story/roleplay';
 import type { RoleplayToolCache } from '../play/settings';
 import { sceneCutShots, type SavedScene } from '../day/scenes';
 import { storyAsScript, storyBeatSceneId, type StoryAsScript } from '../day/story-as-script';
-import { cutRoomShots, cutRoomSourceShots, type CutSource } from './cut-room';
-import { cutLooseScenes, cutPlayedSceneIds, storyShotsPlayedAsScenes } from './cut-scripts';
+import type { SavedScript } from '../day/scene-scripts';
+import { cutRoomShots, cutRoomSourceShots, type CutSource, type CutToolCache } from './cut-room';
+import { cutSceneSelection } from './cut-scene-selection';
+import { cutPlayedSceneIds, storyShotsPlayedAsScenes } from './cut-scripts';
 
 // A Story taken to Script, in a cut (Story brief item 1; the owner's answer B, 2026-12-11): each
 // picture plays once, and "a kept shot never leaves a film unless I remove it".
@@ -62,21 +64,20 @@ function film(input: {
   loose: boolean;
   sources?: CutSource[];
 }): string[] {
-  const choice = { scripts: input.picked, loose: input.loose, picked: input.picked };
-  const looseList = cutLooseScenes({
-    scenes: input.scenes,
-    castId: 'cast-a',
-    scripts: input.scripts,
-    choice,
-  });
-  const loose = new Set(looseList.map(scene => scene.id));
   const sources = input.sources ?? ['scenes', 'story'];
-  const played = cutPlayedSceneIds({
-    scenes: input.scenes,
+  // The cut's own reading (cutSceneSelection), as useCutRoom plays it.
+  const selection = cutSceneSelection({
+    stored: {
+      castScripts: { 'cast-a': { scripts: input.picked, loose: input.loose } },
+      sources,
+    } as CutToolCache,
     castId: 'cast-a',
-    scripts: input.picked.filter(id => input.scripts.some(script => script.id === id)),
-    loose,
-    added: new Set(),
+    scripts: input.scripts as unknown as SavedScript[],
+    scenes: input.scenes,
+    dayShort: null,
+  });
+  const played = cutPlayedSceneIds({
+    listed: selection.listed,
     scenesOn: sources.includes('scenes'),
   });
   const asScenes = storyShotsPlayedAsScenes({

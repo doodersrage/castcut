@@ -523,8 +523,8 @@ export function useCutRoom() {
     [beats, story.toolSettings.scriptLink]
   );
   // Its shots whose Scene the cut plays, read as those Scenes (once, in the script's order); the
-  // rest play on as Story, after the scripts. As scriptShots below plays them: Scripts and shots
-  // on (as picked, or by default), the picked scripts' kept Scenes, added ones and loose ones.
+  // rest play on as Story, after the scripts. The Scenes are cutSceneSelection's list, as
+  // scriptShots below plays them, while Scripts and shots is on (as picked, or by default).
   const storyAsScenes = useMemo(() => {
     if (legacy || !storyLink) return new Map<string, string>();
     const picked = cut.toolSettings.sources?.map(source =>
@@ -533,25 +533,11 @@ export function useCutRoom() {
     return storyShotsPlayedAsScenes({
       link: storyLink,
       played: cutPlayedSceneIds({
-        scenes: savedScenes,
-        castId: sceneCastId,
-        scripts: pickedScripts.map(script => script.id),
-        loose: new Set(looseList.map(scene => scene.id)),
-        added: addedSceneIds,
+        listed: listedScenes,
         scenesOn: !picked?.length || picked.includes('scenes'),
       }),
     });
-  }, [
-    addedSceneIds,
-    cut.toolSettings.sources,
-    legacy,
-    looseList,
-    pickedScripts,
-    savedScenes,
-    sceneCastId,
-    shortScriptId,
-    storyLink,
-  ]);
+  }, [cut.toolSettings.sources, legacy, listedScenes, shortScriptId, storyLink]);
   // The Gallery as it is now: a clip's checks (where it cuts away, a line said twice, talking when
   // it should not) shape its shot, and they land after the page opens — read once at mount, the
   // flagship's 5E played its words though marked quiet (2026-11-16).
