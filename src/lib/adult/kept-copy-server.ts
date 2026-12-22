@@ -21,7 +21,13 @@ import 'server-only';
 
 import { comfyReaderForOwner, untracedFileState } from '../comfyui/file-read-server';
 import { resolveComfyFileAccessFor } from '../comfyui/file-access-server';
-import { isOwnedEngineId } from '../engine/engine-file-owner-server';
+import {
+  engineFileUntraced,
+  isOwnedEngineId,
+  type OwnedEngineId,
+} from '../engine/engine-file-owner-server';
+import { comfyFileOwners } from '../sqlite/comfy-file-owners';
+import { queuedOutputNeedsLeaveCheck } from './tool-output-check';
 import {
   adultLegacyFilmKind,
   adultShotRefs,
@@ -299,6 +305,99 @@ async function ownSaveLeaving(
   return verdict === 'unknown' ? null : verdict;
 }
 
+/**
+ * One of an entry's kept files put to its picture check (started here the first time; after that,
+ * its answer): its original when it has one, else its small copy. `source`: the file its original
+ * is a copy of, which the check is then recorded as; null: checked as itself. Undefined: no kept
+ * file. Null: the check doesn't apply (not a picture or a clip). Throws when the link to its source
+ * can't be written. `link: false`: the entry isn't linked to the file checked (recordAdultKeptCopy),
+ * so how its other exits judge it is left as it was; the check and its hold are the same.
+ */
+export function keptFileCheckState(
+  input: Parameters<typeof keptFileCheck>[0]
+): ReturnType<typeof untracedFileState> | undefined {
+  return keptFileCheck(input)?.state;
+}
+
+/** keptFileCheckState, with the file it was checked as and the checked bytes' sha256. */
+export function keptFileCheck(input: {
+  owner: string | null;
+  entryId: string;
+  index: number;
+  source: FileRef | null;
+  engineId: string | null;
+  link?: boolean;
+  /** Queue its check again though one started lately (a restart cut it short). */
+  requeue?: boolean;
+}): { state: ReturnType<typeof untracedFileState>; file: FileRef; sha256: string } | undefined {
+  const { entryId, index, source, engineId } = input;
+  const owner = scopeOf(input.owner);
+  const where = { userId: owner || null, entryId, index };
+  const original = readGalleryOriginalFile(where);
+  const kept = original ?? readGalleryThumbFile(where);
+  if (!kept) return undefined;
+  const unknownType = kept.contentType === 'application/octet-stream';
+  const extension = /\.[a-z0-9]{1,8}$/i.exec(original?.filename ?? '')?.[0] ?? '';
+  const checked =
+    original && source
+      ? source
+      : {
+          filename: original ? `original-${index}${extension}` : `thumb-${index}.webp`,
+          subfolder: `gallery-media/${owner || '_global'}/${entryId}`,
+          type: 'kept',
+        };
+  const sha256 = sha256Hex(kept.buffer);
+  if (input.link !== false) recordAdultKeptCopy(owner, entryId, { file: checked, sha256 });
+  const state = untracedFileState({
+    file: checked,
+    sha256,
+    // Nothing says what kind of file it is: read as a picture, which lets nothing by unread.
+    contentType: !unknownType ? kept.contentType : source || extension ? null : 'image/png',
+    bytes: kept.buffer,
+    load: async () => {
+      const again = original ? readGalleryOriginalFile(where) : readGalleryThumbFile(where);
+      if (!again) throw new Error('the file is gone');
+      return again.buffer;
+    },
+    ...(original && source && engineId ? { engine: engineId } : {}),
+    ...(input.requeue ? { requeue: true } : {}),
+    // A copy of a job's output the app queued: it waits for the server's own check, said as that.
+    ...(original && source && sourceTraced(source, engineId) ? { traced: true } : {}),
+  });
+  return { state, file: checked, sha256 };
+}
+
+/** Is the file a kept copy was made from a job's output the app queued? Never throws. */
+function sourceTraced(source: FileRef, engineId: string | null): boolean {
+  try {
+    const file = {
+      filename: source.filename,
+      subfolder: source.subfolder ?? '',
+      type: source.type || 'output',
+    };
+    return engineId
+      ? !engineFileUntraced(engineId as OwnedEngineId, file)
+      : queuedOutputNeedsLeaveCheck(comfyFileOwners(file));
+  } catch {
+    return false;
+  }
+}
+
+/** The ids plates are kept under (media-client.ts persistOwnedPlateImage): no Gallery row. */
+export function isOwnedPlateEntryId(entryId: string): boolean {
+  return /^(?:cast-plate|session-plate|capture)-/.test(entryId.trim());
+}
+
+/** Is this Gallery entry an import (own-saves.ts 'upload'): the account's own upload? Never throws. */
+export function isGalleryImportEntry(owner: string | null, entryId: string): boolean {
+  try {
+    const row = readGalleryEntryForCheck(scopeOf(owner), entryId);
+    return !!row && row !== 'unreadable' && ownSaveMadeOf(row) === 'nothing';
+  } catch {
+    return false;
+  }
+}
+
 /** May this entry's kept copies go? Reads a copy only when its source is untraced. */
 export async function keptCopyLeaving(input: {
   owner: string | null;
@@ -336,36 +435,17 @@ async function entryLeaving(
    * One kept file: of `source` (its original is checked as that file), or of nothing known.
    * Only its small copy left: checked as itself, not as the file it was made from.
    */
-  const check = (index: number, source: FileRef | null, engineId: string | null): boolean => {
-    const where = { userId: owner || null, entryId, index };
-    const original = readGalleryOriginalFile(where);
-    const kept = original ?? readGalleryThumbFile(where);
-    if (!kept) return false;
-    const unknownType = kept.contentType === 'application/octet-stream';
-    const extension = /\.[a-z0-9]{1,8}$/i.exec(original?.filename ?? '')?.[0] ?? '';
-    const checked =
-      original && source
-        ? source
-        : {
-            filename: original ? `original-${index}${extension}` : `thumb-${index}.webp`,
-            subfolder: `gallery-media/${owner || '_global'}/${entryId}`,
-            type: 'kept',
-          };
-    const sha256 = sha256Hex(kept.buffer);
-    recordAdultKeptCopy(owner, entryId, { file: checked, sha256 });
-    const state = untracedFileState({
-      file: checked,
-      sha256,
-      // Nothing says what kind of file it is: read as a picture, which lets nothing by unread.
-      contentType: !unknownType ? kept.contentType : source || extension ? null : 'image/png',
-      bytes: kept.buffer,
-      load: async () => {
-        const again = original ? readGalleryOriginalFile(where) : readGalleryThumbFile(where);
-        if (!again) throw new Error('the file is gone');
-        return again.buffer;
-      },
-      ...(original && source && engineId ? { engine: engineId } : {}),
-    });
+  const checked = new Set<number>();
+  const check = (
+    index: number,
+    source: FileRef | null,
+    engineId: string | null,
+    link = true
+  ): boolean => {
+    if (source === null && checked.has(index)) return true;
+    if (source === null) checked.add(index);
+    const state = keptFileCheckState({ owner, entryId, index, source, engineId, link });
+    if (state === undefined) return false;
     if (state === 'withheld') verdict = 'adult';
     else if (state === 'pending' || state === 'unheld') verdict = stricter(verdict, 'waiting');
     return true;
@@ -387,6 +467,20 @@ async function entryLeaving(
       if (copy) own = stricter(own!, heldVerdict(heldIndex, { sha256: sha256Hex(copy.buffer) }));
       if (own) verdict = stricter(verdict, own);
     }
+    const ownKind = row ? ownSaveMadeOf(row) : null;
+    const pageNamedSource =
+      ownKind === 'source' && !adultEntryLinks(owner, entryId).madeFrom?.length;
+    if (row && (ownKind === 'nothing' || pageNamedSource)) {
+      // An import (own-saves.ts 'upload'): the account's own upload. And a result with a named
+      // source but no server link to it. Either gets the picture check itself before it leaves,
+      // whatever mark it was saved with (adult/tool-output-check.ts: every own upload is checked).
+      // The source's
+      // holds still apply as well (ownSaveLeaving above): its own check doesn't link the entry to
+      // the file checked, so they are still asked for next time.
+      for (const index of new Set([...files.originals, ...files.thumbs])) {
+        check(index, null, null, ownKind === 'nothing');
+      }
+    }
     const source: KeptSource | null = row ?? sent ?? null;
     const engine = source?.engineId?.trim() ?? '';
     const engineId = isOwnedEngineId(engine) ? engine : null;
@@ -403,6 +497,9 @@ async function entryLeaving(
         const marked = heldVerdict(heldIndex, { url: address, promptId: row?.promptId });
         if (marked === 'adult') return 'adult';
         verdict = stricter(verdict, marked);
+      } else if (heldVerdict(heldIndex, { url: address, promptId: row?.promptId }) === 'adult') {
+        // Its file is held already: no check of it is started (it couldn't let it go).
+        return 'adult';
       }
       if (!(await untracedSource(owner, engineId, file, comfyUrl))) continue;
       if (check(index, file, engineId) || !isSource) continue;
@@ -412,6 +509,14 @@ async function entryLeaving(
       for (const index of new Set([...files.originals, ...files.thumbs])) {
         if (!row.images?.[index]?.filename?.trim()) check(index, null, null);
       }
+    } else if (isOwnedPlateEntryId(entryId)) {
+      // A plate kept from pixels (a Cast, Day, Outfit or Story plate, a capture): its bytes came
+      // from the page, so they get the picture check — never let go unread. One saved with what
+      // it was made from (madeFromUrl) follows that picture's hold too (heldVerdict above): the
+      // page's word can only add a hold, never stand in for the check. What the page sends about
+      // it (`sent`) changes neither.
+      const kept = keptGalleryFileIndexes({ userId: owner || null, entryId });
+      for (const index of new Set([...kept.originals, ...kept.thumbs])) check(index, null, null);
     }
   } catch (error) {
     // Its row, its link or its hold can't be read or written: it doesn't go.

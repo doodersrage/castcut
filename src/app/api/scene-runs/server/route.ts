@@ -9,9 +9,11 @@
  * on; 503 without server storage.
  */
 import { apiError, apiJson } from '@/lib/api/response';
-import { isAuthEnabled } from '@/lib/auth/store';
+import { resolveRequestUser } from '@/lib/auth/access';
+import { isAuthEnabled, userCanAccessFeature } from '@/lib/auth/store';
 import {
   pauseServerRun,
+  SERVER_RUN_FEATURES,
   serverRunActive,
   startServerRunFromPage,
 } from '@/lib/day/run-service-server';
@@ -65,6 +67,16 @@ export async function POST(request: Request) {
     return stopped ? apiJson({ ok: true }) : apiError('The server is not rendering that run.', 409);
   }
   if (body.action !== 'start') return apiError("action must be 'start' or 'pause'.", 400);
+  // Starting renders on ComfyUI: the account needs Play and the ComfyUI API, as the MCP start
+  // does (app/api/mcp/runs/[id]/action/route.ts). Pausing or cancelling needs neither.
+  if (isAuthEnabled()) {
+    const user = resolveRequestUser(request);
+    for (const feature of SERVER_RUN_FEATURES) {
+      if (user && !userCanAccessFeature(user, feature)) {
+        return apiError(`Access to ${feature} is blocked for your account.`, 403);
+      }
+    }
+  }
   const started = await startServerRunFromPage(scope, runId, new URL(request.url).origin);
   if (!started.ok) return apiError(started.error, started.status);
   return apiJson({ ok: true, started: started.started });

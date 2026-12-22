@@ -234,8 +234,16 @@ export { classifyDiffusersWorkflow } from './diffusers-classify';
 
 export async function queueDiffusersWorkflow(
   body: { prompt: Record<string, unknown>; client_id?: string },
-  engineUrlHint?: string
-): Promise<DiffusersQueueResult & { family?: string }> {
+  engineUrlHint?: string,
+  options?: {
+    /**
+     * Runs once Diffusers names the job, before it is recorded as the owner's (Diffusers sets the
+     * job id itself, so this can't come before the send). False: not recorded as the owner's, and
+     * the result says `sourcesNotKept`.
+     */
+    beforeOwner?: (promptId: string) => Promise<boolean>;
+  }
+): Promise<DiffusersQueueResult & { family?: string; sourcesNotKept?: true }> {
   let engineUrl: string;
   try {
     engineUrl = getDiffusersBaseUrl(engineUrlHint);
@@ -278,6 +286,17 @@ export async function queueDiffusersWorkflow(
         error: 'Diffusers did not return prompt_id.',
         raw,
         engineUrl,
+      };
+    }
+    if (options?.beforeOwner && !(await options.beforeOwner(promptId))) {
+      return {
+        ok: false,
+        status: 500,
+        error: 'What the job is made from could not be recorded.',
+        promptId,
+        engineUrl: returnedUrl || engineUrl,
+        raw,
+        sourcesNotKept: true,
       };
     }
     await recordDiffusersJobOwner(promptId);

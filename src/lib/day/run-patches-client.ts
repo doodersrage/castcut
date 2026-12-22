@@ -104,6 +104,10 @@ export async function applyServerRunTakes(
     } = await import('@/lib/gallery/comfyui-gallery');
     const { registerComfyGalleryJob } = await import('@/lib/gallery/comfyui-gallery-client');
     const { scheduleComfyGalleryPoll } = await import('@/lib/gallery/comfyui-gallery-poller');
+    const { getCharacter } = await import('@/lib/character/os');
+    const { recordCastOutfitWorn } = await import('@/lib/cast/wardrobe');
+    const { notePoseTakeQueued } = await import('@/lib/pose/outcome-stats');
+    const { pushAppToast } = await import('@/lib/app/toast');
     const known = new Set(loadComfyGallery().map(entry => entry.promptId));
     for (const take of takes) {
       // A clip the run made: filed as a page run's clip is (2026-12-08).
@@ -119,38 +123,104 @@ export async function applyServerRunTakes(
         });
         continue;
       }
-      // The server's adult-appearance gate (run-loop-server.ts): withheld is hidden for good —
-      // set before the entry is polled, so it never shows.
-      const adult = take.adultCheck;
-      if (!known.has(take.promptId)) {
-        registerComfyGalleryJob({
-          promptId: take.promptId,
-          prompt: take.prompt ?? '',
-          tool: 'day',
-          ...(take.model ? { model: take.model } : {}),
-          ...(owner.characterId ? { characterId: owner.characterId } : {}),
-          comfyUrl: take.comfyUrl ?? 'http://127.0.0.1:8188',
-          ...(take.queueNotes?.length ? { queueNotes: take.queueNotes } : {}),
-        } as Parameters<typeof registerComfyGalleryJob>[0]);
-        known.add(take.promptId);
-        // The server run retries its own takes (an out-of-memory take once, the LLM unloaded:
-        // run-oom.ts): this page's gallery doesn't queue a second copy of a failed one.
-        updateComfyGalleryByPromptId(take.promptId, { oomRetryAttempted: true });
-        if (adult) setGalleryAdultCheck(take.promptId, adult);
-        // Its picture and status, from ComfyUI (the page's own poll).
-        void scheduleComfyGalleryPoll(take.promptId, { comfyUrl: take.comfyUrl });
-      } else if (adult) {
-        setGalleryAdultCheck(take.promptId, adult);
-      }
-      if (take.playChecks) {
-        const { at: _at, ...checks } = take.playChecks;
-        recordGalleryPlayChecks(take.promptId, checks);
-      }
+      applyServerStillTake(take, owner, {
+        known,
+        register: job => void registerComfyGalleryJob(job as never),
+        update: (promptId, patch) => void updateComfyGalleryByPromptId(promptId, patch),
+        record: (promptId, checks) => void recordGalleryPlayChecks(promptId, checks),
+        poll: (promptId, comfyUrl) => void scheduleComfyGalleryPoll(promptId, { comfyUrl }),
+        adult: (promptId, check) => void setGalleryAdultCheck(promptId, check),
+        recordOutfit: (castId, input) => {
+          if (!getCharacter(castId)) return false;
+          recordCastOutfitWorn(castId, input);
+          return true;
+        },
+        notePose: input => notePoseTakeQueued(input),
+        toast: text => void pushAppToast({ text, tone: 'warning', ttlMs: 12_000 }),
+      });
     }
   }
   if (plates?.length) {
     const { findDressPlate, saveDressPlate } = await import('./dress-plate-store');
     for (const plate of plates) if (!findDressPlate(plate.key)) saveDressPlate(plate);
+  }
+}
+
+/** Where {@link applyServerStillTake} files a still, and records what its take recorded. */
+export type ServerStillGalleryIo = {
+  /** Prompt ids already in the Gallery (added to as it files). */
+  known: Set<string>;
+  register: (job: Record<string, unknown>) => void;
+  update: (promptId: string, patch: Partial<ComfyGalleryEntry>) => void;
+  record: (promptId: string, checks: Omit<GalleryPlayChecks, 'at'>) => void;
+  poll: (promptId: string, comfyUrl: string | undefined) => void;
+  adult: (promptId: string, check: NonNullable<RunPatchTake['adultCheck']>) => void;
+  /** Cast home's wardrobe (recordCastOutfitWorn); false when the Cast is gone. */
+  recordOutfit: (
+    castId: string,
+    input: Omit<NonNullable<RunPatchTake['outfitWorn']>, 'castId' | 'castName'>
+  ) => boolean;
+  /** The pose × engine stats (notePoseTakeQueued). */
+  notePose: (input: NonNullable<RunPatchTake['poseQueued']>[number]) => void;
+  toast: (text: string) => void;
+};
+
+/** Said on the take and as a toast when a run's outfit can't be recorded: its Cast is gone. */
+export function outfitNotRecordedNote(castName: string | undefined): string {
+  const who = castName?.trim() ? `${castName.trim()}’s` : 'This Cast’s';
+  return `${who} outfit from this run wasn’t recorded: the Cast was removed.`;
+}
+
+/**
+ * A server run's still in the page's Gallery, registered as the page's own queue would (polled
+ * from ComfyUI for its picture), with its checks and its adult mark. The first time it is filed
+ * (a patch applied again changes nothing) it records what the take's own steps record on a page
+ * run (settings-parity C9): the outfit worn, for Cast home's wardrobe, and the pose × engine
+ * takes. A Cast removed since: not recorded — said on the take (its notes) and as a toast. What
+ * it did isn't used: the server's run record replaces the page's with every patch.
+ */
+export function applyServerStillTake(
+  take: RunPatchTake,
+  owner: { characterId?: string },
+  io: ServerStillGalleryIo
+): void {
+  // The server's adult-appearance gate (run-loop-server.ts): withheld is hidden for good —
+  // set before the entry is polled, so it never shows.
+  const adult = take.adultCheck;
+  if (!io.known.has(take.promptId)) {
+    const notes = [...(take.queueNotes ?? [])];
+    const worn = take.outfitWorn;
+    if (worn) {
+      const { castId, castName, ...input } = worn;
+      if (!io.recordOutfit(castId, input)) {
+        const note = outfitNotRecordedNote(castName);
+        notes.push(note);
+        io.toast(note);
+      }
+    }
+    for (const queued of take.poseQueued ?? []) io.notePose(queued);
+    io.register({
+      promptId: take.promptId,
+      prompt: take.prompt ?? '',
+      tool: 'day',
+      ...(take.model ? { model: take.model } : {}),
+      ...(owner.characterId ? { characterId: owner.characterId } : {}),
+      comfyUrl: take.comfyUrl ?? 'http://127.0.0.1:8188',
+      ...(notes.length ? { queueNotes: notes } : {}),
+    });
+    io.known.add(take.promptId);
+    // The server run retries its own takes (an out-of-memory take once, the LLM unloaded:
+    // run-oom.ts): this page's gallery doesn't queue a second copy of a failed one.
+    io.update(take.promptId, { oomRetryAttempted: true });
+    if (adult) io.adult(take.promptId, adult);
+    // Its picture and status, from ComfyUI (the page's own poll).
+    io.poll(take.promptId, take.comfyUrl);
+  } else if (adult) {
+    io.adult(take.promptId, adult);
+  }
+  if (take.playChecks) {
+    const { at: _at, ...checks } = take.playChecks;
+    io.record(take.promptId, checks);
   }
 }
 

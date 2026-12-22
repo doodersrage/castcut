@@ -211,6 +211,43 @@ export function extendDoneNoticeBody(
   return [voice, pictures].filter(Boolean).join(' ');
 }
 
+function partsSaid(parts: readonly number[]): string {
+  return parts.length > 1
+    ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+    : String(parts[0] ?? '');
+}
+
+/**
+ * The parts kept from a redo made without the face picture (#443), in words: "Part 2 was made
+ * again without the face picture, so it says only its line." A part that still says other words is
+ * said without the "so" (its words are in linesHeardWrong). '' when none.
+ */
+export function extendWithoutFaceNote(
+  parts: ReadonlyArray<{ part: number; lineRight: boolean }>
+): string {
+  if (!parts.length) return '';
+  const right = parts.filter(part => part.lineRight).map(part => part.part);
+  const wrong = parts.filter(part => !part.lineRight).map(part => part.part);
+  const said: string[] = [];
+  if (right.length === 1) {
+    said.push(
+      `Part ${right[0]} was made again without the face picture, so it says only its line.`
+    );
+  } else if (right.length) {
+    said.push(
+      `${right.length} parts (${partsSaid(right)}) were made again without the face picture, so they say only their lines.`
+    );
+  }
+  if (wrong.length === 1) {
+    said.push(`Part ${wrong[0]} was made again without the face picture.`);
+  } else if (wrong.length) {
+    said.push(
+      `${wrong.length} parts (${partsSaid(wrong)}) were made again without the face picture.`
+    );
+  }
+  return `${said.join(' ')} Check that the face still looks right.`;
+}
+
 /** A linesHeardWrong entry for a part said in the other person's voice: "part N: …" (#531 review). */
 export const EXTEND_OTHER_VOICE = 'in the other person’s voice';
 
@@ -290,16 +327,35 @@ export function extendClipGalleryChecks(
   };
 }
 
+/** Notice/note line for parts that still had a hard cut on every try (#532); empty when none. */
+export function extendPartsHardCutNote(parts: readonly number[] | undefined): string {
+  const unique = [...new Set((parts ?? []).filter(n => Number.isInteger(n) && n > 0))].sort(
+    (a, b) => a - b
+  );
+  if (!unique.length) return '';
+  return unique.length === 1
+    ? `Part ${unique[0]} still has a hard cut.`
+    : `Parts ${unique.join(', ')} still have a hard cut.`;
+}
+
 /**
  * The longer clip's Gallery notes (its entry's queueNotes, What it did): the engine its parts fell
- * back to when the first clip's graph was missing (#389), and the kept voice its talking parts
- * don't speak in, for want of H3's reference model (#418). Undefined when there is none.
+ * back to when the first clip's graph was missing (#389), the kept voice its talking parts
+ * don't speak in, for want of H3's reference model (#418), and any part that cut on every try (#532).
+ * Undefined when there is none.
  */
 export function extendGalleryQueueNotes(job: {
   engineFallback?: string;
   voiceFallback?: string;
+  faceDropped?: string;
+  partsHardCut?: readonly number[];
 }): string[] | undefined {
-  const lines = [job.engineFallback, job.voiceFallback]
+  const lines = [
+    job.engineFallback,
+    job.voiceFallback,
+    job.faceDropped,
+    extendPartsHardCutNote(job.partsHardCut),
+  ]
     .map(line => line?.trim() ?? '')
     .filter(Boolean);
   return lines.length ? lines : undefined;

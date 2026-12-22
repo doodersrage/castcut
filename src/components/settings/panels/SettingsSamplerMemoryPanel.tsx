@@ -4,6 +4,9 @@ import type { SharedToolSettings } from '@/lib/settings/cache';
 import { CollapsibleSection, ToolSection } from '@/components/ui/ToolPageShell';
 import { EmptyState } from '@/components/ui/ViewState';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { countOf } from '@/lib/app/loss-question';
 
 export type SettingsSamplerMemoryPanelProps = {
   sharedSettings: SharedToolSettings;
@@ -41,15 +44,34 @@ export default function SettingsSamplerMemoryPanel({
         ) : (
           <div className="space-y-2">
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
+              <DangerAction
+                // Acts with Undo via loseWithUndo.
+                confirm={null}
                 onClick={() => {
-                  updateSharedSettings({ modelSamplerMemory: {} });
-                  setStatus('Cleared all sampler memory.');
+                  const previous = structuredClone(memory);
+                  const count = entries.length;
+                  void loseWithUndo({
+                    act: () => {
+                      updateSharedSettings({ modelSamplerMemory: {} });
+                      setStatus('Cleared all sampler memory.');
+                    },
+                    undo: () => {
+                      updateSharedSettings({ modelSamplerMemory: previous });
+                      setStatus('Restored sampler memory.');
+                    },
+                    text: `Cleared sampler memory for ${countOf(count, 'model')}`,
+                    ask: {
+                      what: 'Clear',
+                      lost: [`sampler memory for ${countOf(count, 'model')}`],
+                      kept: 'It rebuilds automatically from 4–5★ ratings.',
+                      confirmLabel: 'Clear all',
+                      testId: 'sampler-memory-clear-question',
+                    },
+                  });
                 }}
               >
                 Clear all
-              </Button>
+              </DangerAction>
             </div>
             <ul className="space-y-2">
               {entries.map(([model, remembered]) => (

@@ -6,7 +6,7 @@ import {
   type StorageNamespace,
 } from '@/lib/storage/server-storage';
 import { isStorageNamespace } from '@/lib/storage/namespaces';
-import { withMergedRecordLists } from '@/lib/storage/record-list-sync';
+import { mergeStudioExtrasPush } from '@/lib/storage/record-list-sync';
 import { withMergedSettingsRecords } from '@/lib/storage/tool-record-merge';
 import { storageFingerprint } from '@/lib/storage/sync';
 import {
@@ -122,7 +122,7 @@ export async function POST(request: Request) {
       // (record-list-sync.ts) — one device's whole-list push replaced the other's Cast edits.
       const data =
         body.namespace === 'studio-extras' && body.data && typeof body.data === 'object'
-          ? withMergedRecordLists(
+          ? mergeStudioExtrasPush(
               body.data as Record<string, unknown>,
               (readScopedStorage(body.namespace, userId) ?? {}) as Record<string, unknown>
             )

@@ -1136,7 +1136,7 @@ const SOLO_BRIEF_RE =
   /\b(?:SOLO SUBJECT \(mandatory\)|SOLO ACT:|SOLO TOY LOCK|MOOD:\s*(?:intimate|raunchy)\s+solo)/i;
 const SOLO_BEAT_RE =
   // "Exactly one person" is the headcount the still / clip prompts write for a one-person scene.
-  /\b(?:solo|alone|masturbat\w*|self[- ]pleasur\w*|self[- ]touch\w*|touch(?:es|ing)?\s+herself|finger(?:s|ing)?\s+herself|her\s+own\s+hand|one\s+adult\s+only|exactly\s+one\s+person)\b/i;
+  /\b(?:solo|alone|masturbat\w*|self[- ]pleasur\w*|self[- ]touch\w*|touch(?:es|ing)?\s+herself|finger(?:s|ing)?\s+herself|her\s+own\s+hand|one\s+adult\s+only|exactly\s+one\s+person|toy\s+play|vibrator|dildo|magic\s*wand|sex\s+toy)\b/i;
 const DUO_BEAT_RE =
   /\b(?:partner|lover|boyfriend|girlfriend|husband|wife|second\s+adult|two\s+adults|both\s+of\s+them|PARTNERS:|mid-sex|his\s+(?:cock|penis|dick|hips|mouth|tongue|lap))\b/i;
 
@@ -1344,30 +1344,32 @@ export function reinforceIntimateStillPrompt(
       /\b(dildo|vibrator|wand\s+vibrator|magic\s*wand|rabbit\s+vibe|sex\s*toy|toy\s+play)\b/i.test(
         next
       );
-    if (raunchySolo) {
+    if (raunchySolo || (soloToy && solo)) {
       if (
         !/FOREGROUND:\s*(?:match the beat pose|rumpled sheets and (?:fingers|bare skin|both hands|her (?:hand|fingers)|a realistic silicone)|empty rumpled sheets|bare sheets)/i.test(
           next
         )
       ) {
         next = soloToy
-          ? `${next} FOREGROUND: match the beat pose — rumpled sheets and bare skin; a realistic penis-shaped silicone dildo with the tip of the penis pushed deep into her vaginal opening as written; never invent a man; never books on the bed.`
+          ? `${next} FOREGROUND: match the beat pose — rumpled sheets and bare skin; one woman alone holding a silicone dildo as written.`
           : `${next} FOREGROUND: match the beat pose — rumpled sheets and bare skin; fingers on her vulva mid-act as written; nothing held; never books on the bed.`;
       }
       if (!/PROPS \+ FRAME:|PROPS:\s*empty hands|bare nightstand/i.test(next)) {
         next = soloToy
-          ? `${next} PROPS + FRAME: beat pose fills the frame — tip of the penis-shaped dildo deep into her vaginal opening thrusting deeper as written; bare nightstand; zero fabric on the body; never invent a man; never dildo upright against belly.`
+          ? `${next} PROPS + FRAME: beat pose fills the frame — the silicone dildo pushed into her vaginal opening as written; bare nightstand; zero fabric on the body; one woman alone.`
           : `${next} PROPS + FRAME: beat pose fills the frame — fingers on vulva mid-act as written; bare nightstand; zero fabric on the body; nothing held.`;
       }
     } else if (
       !/FOREGROUND:\s*empty rumpled sheets|FOREGROUND:\s*bare sheets|FOREGROUND:\s*rumpled sheets and (?:fingers|both hands|her)|empty lap|nothing held/i.test(
         next
-      )
+      ) &&
+      !soloToy
     ) {
       next = `${next} FOREGROUND: empty rumpled sheets only between the knees and in front of the body — bare fabric, empty lap, nothing held, nothing open on the bed; hands on own body only.`;
     }
     if (
       !raunchySolo &&
+      !soloToy &&
       !/PROPS:\s*empty hands|PROPS \+ FRAME|bare nightstand|nothing open on the bed/i.test(next)
     ) {
       next = `${next} PROPS + FRAME: beat pose and bare skin fill the frame — sheets and skin only; empty hands on bodies; bare nightstand.`;
@@ -1391,14 +1393,14 @@ export function reinforceIntimateStillPrompt(
       )
     ) {
       next = soloToy
-        ? `${next} POSE WINS: follow the beat body stance exactly — a realistic penis-shaped silicone dildo with the tip of the penis pushed deep into her vaginal opening, shaft entering her vagina, both hands on the base thrusting deeper; bare breasts with nipples visible; never invent a man or partner; never hold the dildo upright against her belly; never claw/splayed/heart/V fingers on thighs; never raised rock-on/peace/jazz hands; never a soft floral-dress, tan bikini top, or beige-lingerie pin-up staring at the lens; SETTING is empty backdrop only.`
+        ? `${next} POSE WINS: follow the beat body stance exactly — one woman alone holding a silicone dildo pushed into her vaginal opening, bare breasts with nipples visible; SETTING is empty backdrop only.`
         : `${next} POSE WINS: follow the beat body stance exactly — on her back, kneeling, all fours, side-lying, standing, leaning, or seated as written; fingers on her vulva mid-act as the beat says; bare breasts with nipples visible; nothing held; never claw/splayed/heart/V fingers on thighs; never raised rock-on/peace/jazz hands; never a soft floral-dress, tan bikini top, or beige-lingerie pin-up staring at the lens; SETTING is empty backdrop only.`;
     }
     if (
       !/ANATOMY:\s*one adult woman|natural vulva|never a penis|futa|vaginal opening/i.test(next)
     ) {
       next = soloToy
-        ? `${next} ANATOMY: one adult woman alone — natural vulva and labia only; penis-shaped silicone dildo with tip pushed into her vaginal opening — never a penis attached to a man, never invent a male partner, never futa; exactly two hands with five fingers each.`
+        ? `${next} ANATOMY: one adult woman alone — natural vulva and labia; holding a silicone dildo toy; exactly two hands with five fingers each.`
         : `${next} ANATOMY: one adult woman — natural vulva and labia only; never a penis, phallus, futa, or fleshy crotch protrusion; exactly two hands with five fingers each.`;
     }
     if (!/never free-floating steam|never floating steam|schematic vapor/i.test(next)) {
