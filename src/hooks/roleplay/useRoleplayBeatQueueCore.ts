@@ -1,7 +1,14 @@
 'use client';
 
 import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit';
-import { storyPoseForcePeople } from '@/lib/story/scene-people';
+import { withStoryPlaceLead } from '@/lib/story/place-lead';
+import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
+import {
+  storyClothedCoupleFits,
+  storyCompanionRating,
+  storyPoseForcePeople,
+  storyPoseMapFailedLine,
+} from '@/lib/story/scene-people';
 
 import { composedPoseForScene } from '@/lib/pose/compose';
 import { queuedDayStillPrompt } from '@/lib/day/still-prompt';
@@ -292,6 +299,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
   const sharedRef = useLatestRef(shared);
   // Clean / PG-13 / Suggestive: "leans against a brick wall" must not become a wall-sex duo.
   const adult = isRoleplayAdultContent(content);
+  // Clean and PG-13 only: a forced companion, the group line and the two-people line.
+  const companions = storyCompanionRating(content);
   // Suggestive and the adult ratings: photo stills wait for the adult-appearance gate.
   const hasOutfitImage = Boolean(
     toolSettings.wardrobeId ||
@@ -316,16 +325,19 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     }
   }, [openedAt, storyRef, toolSettings.story, updateToolSettings]);
 
+  const storyFactsText = toolSettings.storyFacts?.text;
   const dressForRating = useCallback(
-    (prompt: string, headcount?: number) =>
-      adult
-        ? prompt
-        : hasOutfitImage
-          ? withStoryOutfitImageClothes(prompt)
-          : // Suggestive may be implied nudity (a sheet, a towel, an arm across her chest).
-            (content === 'suggestive' && withStoryImpliedNudityCoverage(prompt, headcount)) ||
-            withStoryEverydayWardrobe(prompt, headcount),
-    [adult, content, hasOutfitImage]
+    (prompt: string, headcount?: number) => {
+      if (adult) return prompt;
+      // A beat that names no place: lead it with the story's place, not the plate's white wall.
+      const placed = withStoryPlaceLead(prompt, storyFactsText);
+      return hasOutfitImage
+        ? withStoryOutfitImageClothes(placed)
+        : // Suggestive may be implied nudity (a sheet, a towel, an arm across her chest).
+          (content === 'suggestive' && withStoryImpliedNudityCoverage(placed, headcount)) ||
+            withStoryEverydayWardrobe(placed, headcount);
+    },
+    [adult, content, hasOutfitImage, storyFactsText]
   );
 
   const stampRoleplayCharacter = useCallback(
@@ -453,7 +465,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       beat: RoleplayStoryBeat,
       stillOpts: ReturnType<typeof buildRoleplayQueueStillOptions>,
       extra?: string,
-      clothed?: { people?: number; fromDressedPlate: boolean },
+      clothed?: { people?: number; fromDressedPlate: boolean; scene: string },
       /** The pose map's layout (its pose key), so the recipe places the bodies the map draws. */
       guideLayout?: string | null
     ) => {
@@ -485,7 +497,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           return extra?.trim() ? `${spoonRecipe} ${extra.trim()}` : spoonRecipe;
         }
         // A clothed two-person still on Rapid: the compact couple recipe holds the headcount.
-        if (!clothed || (clothed.people ?? 0) < 2) {
+        if (!clothed || !storyClothedCoupleFits({ ...clothed, companions })) {
           return null;
         }
         const recipe = buildStoryClothedDuoRecipe({
@@ -543,7 +555,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       });
       return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
     },
-    [adult, shared.model, toolSettings.intimateMix]
+    [adult, companions, shared.model, toolSettings.intimateMix]
   );
 
   // Story's clothed stills start from the full reference plate on every engine, so the dressed
@@ -762,6 +774,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         afterPoseMiss?: boolean;
         /** The still's own description, when written (storyPoseSceneText). */
         stillText?: string;
+        /** The planned headcount, told before the map is sent: it holds if the upload fails. */
+        onPlanned?: (people: number) => void;
       }
     ) => {
       if (playAs !== 'photo') {
@@ -884,9 +898,12 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
               adult,
               solo: toolSettings.intimateMix === 'solo',
               playerPosed,
+              companions,
+              cardPeople: oralFallback.pose?.people,
             })
           ),
         });
+        options?.onPlanned?.(poseBuild.figureCount);
         const poseFile = poseBuild.file;
         const uploaded = await resolveQueueInputImage({
           tool: 'roleplay',
@@ -897,6 +914,11 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         const poseGuideFilename = uploaded?.filename?.trim() || undefined;
         if (!poseGuideFilename) {
           console.warn('Story pose guide upload returned no filename — queueing without Image 3.');
+          pushSystemTrayMessage({
+            text: storyPoseMapFailedLine(beat.title),
+            tone: 'warning',
+            ttlMs: 20_000,
+          });
           return undefined;
         }
         const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
@@ -963,16 +985,22 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         };
       } catch (poseError) {
         // Pose guide is best-effort — Story still queues without Image 3 — but a silent drop
-        // reads as "posing is broken", so say why in the console at least.
+        // reads as "posing is broken", so say so in the tray, and why in the console.
         console.warn(
           `Story pose guide could not be attached: ${poseGuideFailureReason(poseError)}`,
           poseError
         );
+        pushSystemTrayMessage({
+          text: storyPoseMapFailedLine(beat.title),
+          tone: 'warning',
+          ttlMs: 20_000,
+        });
         return undefined;
       }
     },
     [
       adult,
+      companions,
       playAs,
       referenceImageFilename,
       referenceImageUrl,
@@ -1018,10 +1046,18 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         });
       }
       const queueStill = options?.queueStill ?? autoQueue;
+      // Kept when the map's upload fails: the words still say how many people there are.
+      let plannedPeople: number | undefined;
       const poseGuide =
         queueStill && playAs === 'photo'
-          ? await resolvePoseGuideForBeat(beat, { stillText: data.prompt })
+          ? await resolvePoseGuideForBeat(beat, {
+              stillText: data.prompt,
+              onPlanned: people => {
+                plannedPeople = people;
+              },
+            })
           : undefined;
+      const people = poseGuide?.prompt.headcount ?? plannedPeople;
       const promptSource = storyStillPromptSource({
         llmPrompt: data.prompt,
         blurb: beat.blurb,
@@ -1037,14 +1073,23 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       // Dress plate: she is dressed once, and this still starts from that plate.
       const dressPlate = queueStill ? await resolveDressPlateForBeat(beat) : null;
       const promptWithPose = [
+        // Two figures, clean or PG-13: who the second person is (2.1 drops a two-person map).
+        storyTwoPeopleLine(promptSource, people, {
+          rating: content,
+          seedKey: storyRef.current[0]?.id ?? 'story',
+          outfitFromImage1: Boolean(dressPlate && dressAsPlate),
+        }),
         poseGuide?.poseFirstLine ?? '',
         dressPlate && dressAsPlate ? DRESS_PLATE_OUTFIT_LINE : footwearPromptLine(footwear),
         withRoleplayPoseGuidePrompt(
-          dressForRating(promptSource, poseGuide?.prompt.headcount),
+          dressForRating(promptSource, people),
           Boolean(poseGuide) || (!queueStill && playAs === 'photo'),
           shared.renderRealismMode,
           shared.model,
-          poseGuide?.prompt ?? { style: loadPoseGuideStylePreference(shared.model) },
+          {
+            ...(poseGuide?.prompt ?? { style: loadPoseGuideStylePreference(shared.model) }),
+            groupFaces: companions,
+          },
           adult
         ),
         poseGuide?.cueLine ?? '',
@@ -1138,6 +1183,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           {
             people: poseGuide?.prompt.headcount,
             fromDressedPlate: fromDressPlate,
+            scene: storyPoseSceneText(beat.blurb, data.prompt),
           },
           poseLayoutFromKey(poseGuide?.expect.poseKey)
         );
@@ -1152,7 +1198,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         const { prompt: sentPrompt, promptCheck } = checkedStoryPrompt(
           rapidRecipe ?? (fromDressPlate ? storyDressPlatePrompt(prompt) : prompt),
           beat.title,
-          poseGuide?.prompt.headcount,
+          people,
           leadIsMan(),
           { content },
           storyStillImages(stillOpts)
@@ -1220,6 +1266,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     [
       actions,
       adult,
+      companions,
       content,
       dressForRating,
       resolveNudeFaceForBeat,
@@ -1304,12 +1351,17 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
               )?.words ?? lastExpect.wordsOnly)
             : lastExpect?.wordsOnly
           : undefined;
+        let plannedPeople: number | undefined;
         const poseGuide = wordsOnly
           ? undefined
           : await resolvePoseGuideForBeat(latest, {
               variant: retry ? roleplayStillTakes(latest).length : 0,
               afterPoseMiss,
+              onPlanned: people => {
+                plannedPeople = people;
+              },
             });
+        const people = poseGuide?.prompt.headcount ?? plannedPeople;
         poseGuideUrl = poseGuide?.imageUrl;
         poseGuideExpectBase =
           wordsOnly && lastExpect
@@ -1324,33 +1376,47 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         const wordsOnlyLine = wordsOnly
           ? customPoseFirstLine(wordsOnly, leadIsMan() ? 'he' : 'she')
           : '';
-        // The stored prompt carries the outfit / footwear lines of its first queue — drop them
-        // and say what is true now.
-        const promptSource = stripOutfitLeadLines(
-          storyStillPromptSource({
-            llmPrompt: prompt,
-            blurb: latest.blurb,
-            title: latest.title,
-            adult,
-            guideLayout:
-              poseLayoutFromKey(poseGuide?.expect.poseKey) ??
-              (adult
-                ? parseIntimateLayout(storyPoseSceneText(latest.blurb, latest.stillBrief))
-                : null),
-          })
+        // The stored prompt carries the outfit / footwear / two-people lines of its first queue —
+        // drop them and say what is true now.
+        const promptSource = stripStoryTwoPeopleLine(
+          stripOutfitLeadLines(
+            storyStillPromptSource({
+              llmPrompt: prompt,
+              blurb: latest.blurb,
+              title: latest.title,
+              adult,
+              guideLayout:
+                poseLayoutFromKey(poseGuide?.expect.poseKey) ??
+                (adult
+                  ? parseIntimateLayout(storyPoseSceneText(latest.blurb, latest.stillBrief))
+                  : null),
+            })
+          )
         );
         const dressPlate = await resolveDressPlateForBeat(latest);
         const retryFootwear =
           adult || beatOwnsFootwear(latest.blurb) ? '' : normalizeFootwear(toolSettings.footwear);
         const queuePrompt = [
+          storyTwoPeopleLine(
+            promptSource,
+            // A words-only retry draws no guide: the last guide's figures still stand.
+            people ?? (wordsOnly ? lastExpect?.keypoints.length : undefined),
+            {
+              rating: content,
+              seedKey: storyRef.current[0]?.id ?? 'story',
+              outfitFromImage1: Boolean(dressPlate && dressAsPlate),
+              // Not the stored prompt: its pose lock says "people" and reads as a group.
+              scene: latest.stillBrief?.trim() || roleplayStillBrief(promptSource) || latest.blurb,
+            }
+          ),
           wordsOnlyLine || (poseGuide?.poseFirstLine ?? ''),
           dressPlate && dressAsPlate ? DRESS_PLATE_OUTFIT_LINE : footwearPromptLine(retryFootwear),
           withRoleplayPoseGuidePrompt(
-            dressForRating(promptSource, poseGuide?.prompt.headcount),
+            dressForRating(promptSource, people),
             Boolean(poseGuide),
             shared.renderRealismMode,
             shared.model,
-            poseGuide?.prompt,
+            { ...poseGuide?.prompt, groupFaces: companions },
             adult
           ),
           poseGuide?.cueLine ?? '',
@@ -1400,6 +1466,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           {
             people: poseGuide?.prompt.headcount,
             fromDressedPlate: Boolean(dressPlate) && dressAsPlate && !nudeFace,
+            scene: storyPoseSceneText(latest.blurb, latest.stillBrief),
           },
           poseLayoutFromKey(poseGuide?.expect.poseKey)
         );
@@ -1415,7 +1482,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         const checked = checkedStoryPrompt(
           rapidRecipe ?? (fromDressPlate ? storyDressPlatePrompt(queuePrompt) : queuePrompt),
           latest.title,
-          poseGuide?.prompt.headcount,
+          people,
           leadIsMan(),
           { content, strong: options?.strongAgeLine === true },
           storyStillImages(stillOpts)
@@ -1491,6 +1558,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     [
       actions,
       adult,
+      companions,
       content,
       playAs,
       dressForRating,
