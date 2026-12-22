@@ -572,9 +572,13 @@ const HER_CLOTHES_PUSHED_OPEN =
   'Her clothes stay on, pushed open as the beat says — her bare breasts and bare vulva showing; he is completely nude, his bare chest and penis.';
 
 /** Clothed sex ("clothes open"): name the outfit image, or Image 1's underwear plate wins. */
-function clothedLine(outfitImage: RecipeImage | null | undefined): string {
-  return outfitImage
-    ? `She wears the outfit from the ${outfitImage} image, pushed open: top pulled up over her bare breasts, bottoms pulled down around her thighs; his trousers open. Only that outfit — the first image's underwear is not worn.`
+function clothedLine(outfitImage: RecipeImage | null | undefined, outfit?: string | null): string {
+  const named = outfit?.trim();
+  if (outfitImage) {
+    return `She wears the outfit from the ${outfitImage} image, pushed open: top pulled up over her bare breasts, bottoms pulled down around her thighs; his trousers open. Only that outfit — the first image's underwear is not worn.`;
+  }
+  return named
+    ? `She wears ${named}, pushed open or pulled aside for the act; his trousers open.`
     : 'Clothes pushed open as the beat says: her top pulled up over her bare breasts and bottoms pulled down around her thighs; his trousers open.';
 }
 
@@ -685,6 +689,8 @@ export function buildRapidDuoRecipe(input: {
   clothedHerOnly?: boolean;
   /** Clothed only: the encoder image holding the outfit packshot. */
   outfitImage?: RecipeImage | null;
+  /** Clothed only (when no outfitImage): the outfit words from the Story beat's brief. */
+  outfit?: string | null;
   /** A Cast member as the man (Day "Partner"), with the encoder image holding his face. */
   partner?: { partner: DayPartner; image: RecipeImage } | null;
   /** The Cast lead (default a woman). A man lead takes the man's place, or two-men layouts. */
@@ -780,13 +786,13 @@ export function buildRapidDuoRecipe(input: {
       ? twoMen
         ? 'Clothes pushed open as the beat says: both men with shirts open and trousers pulled down.'
         : twoWomen
-          ? clothedLine(input.outfitImage).replace(
+          ? clothedLine(input.outfitImage, input.outfit).replace(
               /his trousers open/,
               "her girlfriend's clothes pushed open too"
             )
           : input.clothedHerOnly
             ? HER_CLOTHES_PUSHED_OPEN
-            : clothedLine(input.outfitImage)
+            : clothedLine(input.outfitImage, input.outfit)
       : twoWomen
         ? NUDE_TWO_WOMEN
         : twoMen
@@ -859,6 +865,8 @@ export function buildStoryRapidDuoRecipe(input: {
   setting?: string | null;
   /** Cast physical descriptor for consistent body build across beats. */
   descriptor?: string | null;
+  /** Clothed only (when no garment image): outfit wording from the Story beat's brief. */
+  outfit?: string | null;
 }): string | null {
   if (!isQwenRapidAioModel(input.model ?? undefined)) {
     return null;
@@ -872,6 +880,7 @@ export function buildStoryRapidDuoRecipe(input: {
     beat,
     nude: input.omitGarment,
     outfitImage,
+    outfit: input.outfit,
     // The encoder packs images in order — no packshot means the guide is the second image.
     poseGuide: input.hasPoseGuide ? (outfitImage ? 'third' : 'second') : false,
     lead: input.lead,
