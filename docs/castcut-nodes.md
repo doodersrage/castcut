@@ -104,8 +104,8 @@ through the render queue:
   and model files and refetches the ~8 MB `object_info` only when it moved.
 
 - **1.3.0: pose checks and the Face finish probe too.** The pose read behind Auto-review and the
-  pose checks runs DWPose on the CPU inside ComfyUI (~0.3 s a still, the same keypoints as the
-  node), and Face finish's "which face is hers" probe runs with the face checks.
+  pose checks runs DWPose on the CPU inside ComfyUI (the same keypoints as the node), and Face
+  finish's "which face is hers" probe runs with the face checks.
 - **1.3.0: delete unused uploads.** Settings → ComfyUI → Input folder offers _Delete N files_
   after a scan. It asks first, scans again, deletes only what that scan offers, and the pack
   keeps anything younger than a day or named by a queued job. Without 1.3.0 you get the command
@@ -151,6 +151,15 @@ through the render queue:
   that never ended) is flagged in the job's history, and Castcut reads it as "couldn't hear",
   never as the clip's words or as silence. A clip longer than 30 s is heard in 30 s windows;
   before, Whisper refused it. Needs a ComfyUI restart after updating.
+
+- **1.12.0: faster pose checks.** The pose read behind Auto-review and the pose checks runs on
+  the pack's own CPU sessions (4 threads) instead of DWPose's shared copy, which inside ComfyUI
+  could run on one CPU thread: about 0.22 s a still with one person (0.25 s with two), measured
+  outside ComfyUI on our pose test stills (one ComfyUI's log averaged about 4 s before). The
+  same people counts and pose verdicts on 395 test stills. It never shares the queued DWPose
+  node's model any more. Without onnxruntime it falls back to the old way, and `/castcut/health`
+  says so (`poseBackend`). The usage numbers now split waiting from working. Needs a ComfyUI
+  restart after updating.
 
 Without 1.2.0 (or when a route fails) everything works as before, through queued graphs. The
 queue position of a waiting still now comes from ComfyUI's jobs list rather than the whole
