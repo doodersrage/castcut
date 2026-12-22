@@ -17,6 +17,18 @@ import {
   type DaySlot,
 } from '../day/planner';
 import { loadDayBoard } from '../day/day-board-client';
+import {
+  isAppWrittenDayNote,
+  NEW_DAY_NOTE,
+  NEW_OUTFIT_DAY_NOTE,
+  STARTER_DAY_NOTE,
+  themeDayNote,
+} from '../day/app-notes';
+import {
+  shortSwitchUsed,
+  shortSwitchValues,
+  type SceneSwitches,
+} from '../day/short-scene-switches';
 import { clearLookPack, saveLookPack, type LookPack } from '../look/pack';
 import { bumpPlayCampaignStep, savePlayCampaignState } from './campaign';
 import {
@@ -38,6 +50,7 @@ import {
 import {
   DEFAULT_DAY_TOOL_CACHE,
   DEFAULT_MOODBOARD_TOOL_CACHE,
+  DEFAULT_SCENE_TOOL_CACHE,
   type DayToolCache,
   type MoodboardToolCache,
 } from './settings';
@@ -56,22 +69,6 @@ const STARTER_LOOK_BASE: Omit<LookPack, 'characterId' | 'savedAt'> = {
   instruction: 'natural candid framing, subject clear, environment readable',
 };
 
-/** The notes the app writes on a board itself (the starter's, a remix's): not the player's work. */
-const STARTER_DAY_NOTE =
-  'Starter day — Look & Outfit skipped. Queue stills (or use demo stills), then Cut film.';
-const NEW_OUTFIT_DAY_NOTE = 'Same short · new outfit — pick a new Outfit, then Continue to Short.';
-const NEW_DAY_NOTE = 'Same look · new short — queue fresh stills, then Cut film.';
-const themeDayNote = (label: string) => `${label} day — queue fresh stills, then Cut film.`;
-
-function isAppWrittenDayNote(notes: string): boolean {
-  return (
-    notes === STARTER_DAY_NOTE ||
-    notes === NEW_OUTFIT_DAY_NOTE ||
-    notes === NEW_DAY_NOTE ||
-    /^.+ day — queue fresh stills, then Cut film\.$/.test(notes)
-  );
-}
-
 /**
  * What a starter film would replace (the owner's choice A, 2026-12-11): the Short board's work —
  * its stills, the player's notes, its link to a short — and a mood board with something on it.
@@ -84,7 +81,7 @@ export type StarterReplaceList = {
   moments: number;
   /** Stills on the board: made, or rendering. */
   stills: number;
-  /** Notes the player wrote (not one the app wrote). */
+  /** Notes the player wrote (not one the app wrote) that the starter's own note would replace. */
   notes: boolean;
   /**
    * Moments that differ from a blank board's, on a board the app didn't write (a starter's or a
@@ -102,15 +99,24 @@ export function starterWouldReplace(input: {
   moodboard: Partial<MoodboardToolCache> | null | undefined;
   /** The linked short's name, when it is here. */
   shortName?: string | null;
+  /** Scene's settings: the notes you type on Short are there (day/short-scene-switches.ts). */
+  scene?: SceneSwitches | null;
 }): StarterReplaceList | null {
   const day = input.day ?? {};
   const stills = (Array.isArray(day.stills) ? day.stills : []).filter(
     still =>
       Boolean(still?.imageUrl?.trim()) || still?.status === 'queued' || still?.status === 'running'
   ).length;
-  const noteText = typeof day.notes === 'string' ? day.notes.trim() : '';
-  const appBoard = Boolean(noteText) && isAppWrittenDayNote(noteText);
-  const notes = Boolean(noteText) && !appBoard;
+  const boardNote = typeof day.notes === 'string' ? day.notes.trim() : '';
+  // The note in use: a note you typed is Scene's, while the board may still have the app's.
+  const noteInUse = input.scene ? shortSwitchValues(day, input.scene).notes : boardNote;
+  const appBoard = typeof noteInUse === 'string' && isAppWrittenDayNote(noteInUse);
+  // The starter writes the board's note only: one in use from Scene's settings stays.
+  const notes =
+    Boolean(boardNote) &&
+    !isAppWrittenDayNote(boardNote) &&
+    boardNote === noteInUse &&
+    !(input.scene && shortSwitchUsed('notes', input.scene) === boardNote);
   const link = day.shortLink;
   const short = link?.scriptId?.trim()
     ? { name: input.shortName?.trim() ? input.shortName.trim() : null }
@@ -156,6 +162,7 @@ export function starterWouldReplaceNow(): StarterReplaceList | null {
     day,
     moodboard: loadToolSettings('moodboard', DEFAULT_MOODBOARD_TOOL_CACHE),
     shortName,
+    scene: loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE),
   });
 }
 
@@ -290,6 +297,7 @@ export function startStarterPlayFilm(input?: {
     // through put the starter's moments into that short's script (report 2026-12-10).
     shortLink: undefined,
     notes: STARTER_DAY_NOTE,
+    lookNotesWaiting: undefined,
   };
   saveToolSettings('day', dayCache);
 
@@ -350,6 +358,8 @@ export function applyRemixDayFilmState(options?: {
     ...existing,
     stills: [],
     stillsCharacterId: undefined,
+    // The note below replaces a Look's notes still waiting for a pick (short-scene-switches.ts).
+    lookNotesWaiting: undefined,
   };
 
   if (kind === 'new-outfit') {
