@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { FieldLabel, TextArea, TextInput } from '@/components/ui/Field';
@@ -9,11 +9,14 @@ import {
   CHARACTER_HISTORY_MAX,
   CHARACTER_NEVER_MAX,
   CHARACTER_SAMPLE_LINE_CHARS,
-  CHARACTER_SAMPLE_LINES_MAX,
   CHARACTER_WANTS_MAX,
   castCharacterDraft,
+  cleanSampleLine,
   normalizeCastCharacterDraft,
   normalizeCastCharacterProfile,
+  sameCharacterPart,
+  sampleLineSlots,
+  shownSampleLines,
   type CastCharacterDraft,
   type CastCharacterProfile,
 } from '@/lib/cast/character-profile';
@@ -29,6 +32,9 @@ import { normalizeRoleplayContent, normalizeRoleplayTone } from '@/lib/story/rol
 import { loadSettingsCache } from '@/lib/settings/cache';
 
 type ProfileText = 'history' | 'wants' | 'never';
+
+/** What is typed and not saved yet, by field (a sample line by its number). */
+type Typed = Partial<Record<ProfileText | number, string>>;
 
 const TEXT_PARTS: Array<{ key: ProfileText; max: number; rows: number; placeholder: string }> = [
   {
@@ -48,12 +54,40 @@ function partText(draft: CastCharacterDraft, key: keyof CastCharacterDraft): str
 }
 
 /**
+ * Saves the typed parts over what the Cast has now. Writes nothing when they say the same.
+ * `arranged` is the sample lines by field after it: as typed, with the gaps the Cast doesn't keep.
+ */
+function saveTypedParts(
+  castId: string,
+  typed: Typed,
+  arranged: readonly string[]
+): { saved?: CharacterRecord; arranged: string[] } {
+  const fresh = getCharacter(castId);
+  const current = normalizeCastCharacterProfile(fresh?.characterProfile) ?? {};
+  const lines = shownSampleLines(arranged, current.sampleLines).map((line, index) =>
+    typed[index] === undefined ? line : cleanSampleLine(typed[index])
+  );
+  if (!fresh) return { arranged: lines };
+  const next: CastCharacterProfile = { ...current, sampleLines: lines };
+  for (const { key } of TEXT_PARTS) if (typed[key] !== undefined) next[key] = typed[key];
+  const tidy = normalizeCastCharacterProfile(next) ?? {};
+  const changed = (['sampleLines', 'history', 'wants', 'never'] as const).some(
+    key => !sameCharacterPart(tidy[key], current[key])
+  );
+  return { saved: changed ? saveCastCharacterProfile(castId, next) : undefined, arranged: lines };
+}
+
+/**
  * Cast → Bible → Who they are (Cast item 1), inside the Character bible card under the bible text
  * (owner, 2026-12-15: layout A, one card): sample lines, history, wants and what they would never
  * do or say, for the script, Short and Story writers. The personality is the bible text's own
  * (changed with Edit bible) and the manner is How they talk's: Suggest reads both, and fills the
  * personality only when it is empty. Never read by still or clip prompts. Each part saves when it
  * loses focus. Suggest fills empty parts only; anything written is replaced only after a yes.
+ *
+ * What is being typed is the user's before it is saved (2026-12-22): a field shows it as typed
+ * whatever the Cast gets meanwhile (Suggest, a sync), and it is saved before Suggest's answer is
+ * filled in, and when the section goes away with the caret still in a field.
  */
 export default function CastCharacterSection({
   character,
@@ -67,21 +101,53 @@ export default function CastCharacterSection({
   const [error, setError] = useState<string | null>(null);
   const draft = castCharacterDraft(character);
   const profile = normalizeCastCharacterProfile(character.characterProfile) ?? {};
-  const lines = Array.from(
-    { length: CHARACTER_SAMPLE_LINES_MAX },
-    (_, index) => profile.sampleLines?.[index] ?? ''
-  );
+  const [typed, setTyped] = useState<Typed>({});
+  const [arranged, setArranged] = useState(() => sampleLineSlots(profile.sampleLines));
+  const lines = shownSampleLines(arranged, profile.sampleLines);
+  // The same, for what runs outside a render: Suggest's answer and leaving the page.
+  const typedRef = useRef<Typed>({});
+  const arrangedRef = useRef(arranged);
+  const shownRef = useRef(true);
 
   const done = (saved: CharacterRecord | undefined) => {
     if (saved) onUpdated?.(saved);
   };
 
-  const saveProfile = (patch: CastCharacterProfile) => {
-    const fresh = getCharacter(character.id);
-    if (!fresh) return;
-    const current = normalizeCastCharacterProfile(fresh.characterProfile) ?? {};
-    done(saveCastCharacterProfile(character.id, { ...current, ...patch }));
+  const type = (key: ProfileText | number, value: string | undefined) => {
+    const next = { ...typedRef.current };
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+    typedRef.current = next;
+    setTyped(next);
   };
+
+  /** Saves what is typed and not saved yet; the record when that changed it. */
+  const saveTyped = () => {
+    const { saved, arranged: next } = saveTypedParts(
+      character.id,
+      typedRef.current,
+      arrangedRef.current
+    );
+    arrangedRef.current = next;
+    setArranged(next);
+    return saved;
+  };
+
+  const leave = (key: ProfileText | number) => {
+    if (typedRef.current[key] === undefined) return;
+    const saved = saveTyped();
+    type(key, undefined);
+    done(saved);
+  };
+
+  const castId = character.id;
+  useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+      saveTypedParts(castId, typedRef.current, arrangedRef.current);
+    };
+  }, [castId]);
 
   const suggest = async () => {
     setError(null);
@@ -110,7 +176,13 @@ export default function CastCharacterSection({
       const response = await fetch('/api/roleplay', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...body, action: 'character', characterDraft: current }),
+        body: JSON.stringify({
+          ...body,
+          action: 'character',
+          characterDraft: current,
+          // With no bible there is no personality to fill (Suggest never makes a bible).
+          askPersonality: Boolean(fresh.bio),
+        }),
       });
       const data = (await response.json()) as {
         character?: unknown;
@@ -119,15 +191,18 @@ export default function CastCharacterSection({
       };
       if (!response.ok) throw new Error(data.error ?? 'Could not suggest anything.');
       const suggestion = normalizeCastCharacterDraft(data.character);
+      if (!getCharacter(character.id)?.bio) delete suggestion.personality;
       if (data.provider !== 'llm' || Object.keys(suggestion).length === 0) {
         throw new Error(
           'The writer (LLM) gave no answer — it is off or busy. Nothing was changed; try Suggest again.'
         );
       }
       // Read again now (review: the Suggest race): only parts still empty are filled, and the
-      // question shows what the user has now.
+      // question shows what the user has now, the text still being typed included.
+      if (shownRef.current) saveTyped();
       const result = fillCastCharacterFromSuggestion(character.id, suggestion);
-      if (!result) return;
+      // Left meanwhile: the empty parts are filled, and nothing is asked on another page.
+      if (!result || !shownRef.current) return;
       done(result.character);
       const { wouldReplace, shown } = result;
       if (wouldReplace.length === 0) {
@@ -218,17 +293,13 @@ export default function CastCharacterSection({
           <FieldLabel>Sample lines</FieldLabel>
           {lines.map((line, index) => (
             <TextInput
-              key={`line-${index}:${line}`}
-              defaultValue={line}
+              key={index}
+              value={typed[index] ?? line}
               maxLength={CHARACTER_SAMPLE_LINE_CHARS}
               aria-label={`Sample line ${index + 1}`}
               data-testid={`cast-character-line-${index}`}
-              onBlur={event => {
-                if (event.target.value.trim() === line) return;
-                const next = [...lines];
-                next[index] = event.target.value;
-                saveProfile({ sampleLines: next });
-              }}
+              onChange={event => type(index, event.target.value)}
+              onBlur={() => leave(index)}
             />
           ))}
         </div>
@@ -239,17 +310,13 @@ export default function CastCharacterSection({
             </FieldLabel>
             <TextArea
               id={`cast-character-${part.key}`}
-              key={`${part.key}:${profile[part.key] ?? ''}`}
-              defaultValue={profile[part.key] ?? ''}
+              value={typed[part.key] ?? profile[part.key] ?? ''}
               rows={part.rows}
               maxLength={part.max}
               placeholder={part.placeholder}
               data-testid={`cast-character-${part.key}`}
-              onBlur={event => {
-                if (event.target.value.trim() !== (profile[part.key] ?? '')) {
-                  saveProfile({ [part.key]: event.target.value });
-                }
-              }}
+              onChange={event => type(part.key, event.target.value)}
+              onBlur={() => leave(part.key)}
             />
           </label>
         ))}

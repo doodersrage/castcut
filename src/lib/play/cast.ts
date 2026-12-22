@@ -618,10 +618,16 @@ export function fillCastCharacterFromSuggestion(
   const fresh = getCharacter(castId.trim());
   if (!fresh) return undefined;
   const now = castCharacterDraft(fresh);
-  const { filled, wouldReplace } = fillEmptyCharacterParts(now, suggestion);
+  // With no bible there is no personality to fill: Suggest never makes a bible of its own.
+  const { personality: _noBible, ...withoutPersonality } = suggestion;
+  void _noBible;
+  const { filled, wouldReplace } = fillEmptyCharacterParts(
+    now,
+    fresh.bio ? suggestion : withoutPersonality
+  );
   let saved: CharacterRecord | undefined = fresh;
-  if (filled.personality && !now.personality) {
-    const bio = fresh.bio ?? { name: fresh.name, look: '', personality: '' };
+  if (fresh.bio && filled.personality && !now.personality) {
+    const bio = fresh.bio;
     saved = saveCharacterBio(
       fresh.id,
       { ...bio, personality: filled.personality },

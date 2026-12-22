@@ -72,7 +72,7 @@ The personality is the bible text's own, shown once there and changed with **Edi
 talk is on **How they talk → For the writer**.
 
 Each part saves when you leave it. **Suggest** (on its own row, above the bible's buttons) asks the writer (LLM)
-for the four parts, and for a personality when the bible has none (it reads **How they talk → For the
+for the four parts, and for a personality when there is a bible without one (it never makes a bible; it reads **How they talk → For the
 writer** but never changes it). It fills only the parts that are still empty when its answer comes — what you type while it works is kept; when it has new words for a part you wrote, it lists yours and asks first
 (**Replace** / **Keep mine**). **Clear** deletes the sample lines, history, wants and would never, after
 naming them; the personality stays.

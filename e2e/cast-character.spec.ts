@@ -274,3 +274,233 @@ test('Who they are: in the bible card, under its text; the personality shows onc
     timeout: 30_000,
   });
 });
+
+/** The Cast store as saved in the browser. */
+async function storedCast(page: Page): Promise<string> {
+  return page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const request = indexedDB.open('comfy-prompt-studio-v1');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const get = db
+            .transaction('kv', 'readonly')
+            .objectStore('kv')
+            .get('comfy-prompt-characters-v1');
+          get.onsuccess = () => {
+            const raw = (get.result as { value?: unknown } | undefined)?.value;
+            const store = (typeof raw === 'string' ? JSON.parse(raw) : raw) as {
+              characters?: unknown;
+            };
+            db.close();
+            resolve(JSON.stringify(store?.characters ?? null));
+          };
+          get.onerror = () => reject(get.error);
+        };
+      })
+  );
+}
+
+/** Typed before hydration is wiped: a first save that holds says the page is live. */
+async function pageIsLive(page: Page) {
+  await expect(async () => {
+    await page.getByTestId('cast-character-wants').fill('Live.');
+    await page.getByTestId('cast-character-never').click();
+    await expect.poll(() => storedCast(page), { timeout: 2_000 }).toContain('"wants":"Live."');
+  }).toPass({ timeout: 30_000 });
+}
+
+// Real typing (2026-12-22): fill() sets a field in one go and hides a caret or a space that is lost.
+for (const [device, viewport] of [
+  ['desk', { width: 1440, height: 900 }],
+  ['phone', { width: 390, height: 844 }],
+] as const) {
+  test(`Who they are: every field takes real typing, key by key (${device})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openBible(page);
+    await pageIsLive(page);
+    for (const id of ['line-0', 'line-1', 'line-2', 'history', 'wants', 'never']) {
+      const field = page.getByTestId(`cast-character-${id}`);
+      await field.fill('');
+      await field.click();
+      await page.keyboard.type(`${id} went `);
+      await expect(field).toHaveValue(`${id} went `);
+      await page.keyboard.type('home');
+      for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowLeft');
+      await page.keyboard.type('back ');
+      await expect(field).toHaveValue(`${id} went back home`);
+      await page.keyboard.press('Tab');
+      await expect(field).toHaveValue(`${id} went back home`);
+    }
+    await expect
+      .poll(() => storedCast(page))
+      .toContain('"sampleLines":["line-0 went back home","line-1 went back home","line-2 went back home"]');
+  });
+}
+
+test('Who they are: a sample line stays in the field it was typed in', async ({ page }) => {
+  await openBible(page);
+  await pageIsLive(page);
+  const line = (index: number) => page.getByTestId(`cast-character-line-${index}`);
+  await line(1).click();
+  await page.keyboard.type('Second first.');
+  // Back to the empty line above: it is still empty, and keeps the focus and what is typed.
+  await line(0).click();
+  await expect(line(0)).toHaveValue('');
+  await expect(line(1)).toHaveValue('Second first.');
+  await page.keyboard.type('Then the first.');
+  await expect(line(0)).toHaveValue('Then the first.');
+  await line(2).click();
+  await expect(line(0)).toHaveValue('Then the first.');
+  await expect(line(1)).toHaveValue('Second first.');
+  await expect
+    .poll(() => storedCast(page))
+    .toContain('"sampleLines":["Then the first.","Second first."]');
+});
+
+test('Who they are: text still being typed when Suggest answers is kept, and asked about', async ({
+  page,
+}) => {
+  let release!: () => void;
+  const answered = new Promise<void>(resolve => (release = resolve));
+  await page.route('**/api/roleplay', async route => {
+    const body = route.request().postDataJSON() as { action?: string };
+    if (body.action !== 'character') return route.continue();
+    await answered;
+    await route.fulfill({
+      json: {
+        provider: 'llm',
+        character: { history: 'Raised by her aunt.', never: 'Leaves a friend behind.' },
+      },
+    });
+  });
+  await openBible(page);
+  await pageIsLive(page);
+  await page.getByTestId('cast-character-suggest').click();
+  await expect(page.getByTestId('cast-character-suggest')).toBeDisabled();
+  const history = page.getByTestId('cast-character-history');
+  await history.click();
+  await page.keyboard.type('Ran away to sea');
+  release();
+  await expect(page.getByTestId('cast-character-replace-list')).toContainText('Ran away to sea');
+  await page.getByTestId('confirm-dialog-cancel').click();
+  await expect(history).toHaveValue('Ran away to sea');
+  await expect(page.getByTestId('cast-character-never')).toHaveValue('Leaves a friend behind.');
+  await expect.poll(() => storedCast(page)).toContain('"history":"Ran away to sea"');
+});
+
+test('Who they are: Suggest leaves what is typed in the bible editor alone', async ({ page }) => {
+  await page.route('**/api/roleplay', async route => {
+    const body = route.request().postDataJSON() as { action?: string };
+    if (body.action !== 'character') return route.continue();
+    await route.fulfill({
+      json: { provider: 'llm', character: { personality: 'Warm and loud.', history: 'By the sea.' } },
+    });
+  });
+  await openBible(page, { bio: { name: 'Wren', look: 'an ink coat', personality: '' } });
+  await pageIsLive(page);
+  await page.getByTestId('cast-bible-edit').click();
+  const bible = page.getByTestId('cast-bible-section');
+  const look = bible.locator('label', { hasText: /^Look|look/i }).locator('textarea').first();
+  await look.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('a red coat');
+  await page.getByTestId('cast-character-suggest').click();
+  await expect(page.getByTestId('cast-character-history')).toHaveValue('By the sea.');
+  await expect(look).toHaveValue('a red coat');
+  // The field nobody touched shows what Suggest filled.
+  await expect(
+    bible.locator('label', { hasText: 'Personality' }).locator('textarea')
+  ).toHaveValue('Warm and loud.');
+});
+
+test('Who they are: text being typed while the bible is rewritten is kept', async ({ page }) => {
+  let release!: () => void;
+  const answered = new Promise<void>(resolve => (release = resolve));
+  await page.route('**/api/roleplay', async route => {
+    await answered;
+    await route.fulfill({
+      json: { provider: 'llm', bio: { name: 'Wren', look: 'a green coat', personality } },
+    });
+  });
+  await openBible(page);
+  await pageIsLive(page);
+  await page.getByTestId('cast-bible-edit').click();
+  await page.getByTestId('cast-bible-rewrite').click();
+  const history = page.getByTestId('cast-character-history');
+  await history.click();
+  await page.keyboard.type('Ran away');
+  release();
+  await expect(page.getByTestId('cast-bible-preview')).toContainText('a green coat');
+  await page.keyboard.type(' to sea');
+  await expect(history).toHaveValue('Ran away to sea');
+  await page.getByTestId('cast-character-never').click();
+  await expect.poll(() => storedCast(page)).toContain('"history":"Ran away to sea"');
+});
+
+test('Who they are: leaving the page with the caret in a field keeps what was typed', async ({
+  page,
+}) => {
+  await openBible(page);
+  await pageIsLive(page);
+  await page.getByTestId('cast-character-history').click();
+  await page.keyboard.type('Ran away to sea');
+  // In-app, with nothing clicked: the field never loses focus first.
+  await page.evaluate(() => {
+    const link = Array.from(document.querySelectorAll('a')).find(
+      a => new URL(a.href).pathname === '/gallery'
+    );
+    link!.click();
+  });
+  await page.waitForURL(/\/gallery/);
+  await expect.poll(() => storedCast(page)).toContain('"history":"Ran away to sea"');
+});
+
+test('Who they are: opening pages writes nothing to the Cast', async ({ page }) => {
+  await openBible(page);
+  // The seed as the app normalises it at the first load.
+  const profile = async () => {
+    const [cast] = JSON.parse(await storedCast(page)) as Array<{
+      characterProfile?: unknown;
+      bio?: unknown;
+    }>;
+    return { has: 'characterProfile' in cast!, bio: cast!.bio };
+  };
+  const seeded = { has: false, bio: { name: 'Wren', look: 'an ink coat', personality } };
+  expect(await profile()).toEqual(seeded);
+  for (const path of ['/characters/e2e-character', '/story', '/script', '/day', '/scene']) {
+    await gotoStable(page, path);
+    // Longer than Story's 900 ms session save.
+    await page.waitForTimeout(2_000);
+    expect(await profile(), path).toEqual(seeded);
+  }
+});
+
+test('Who they are: Suggest on a Cast with no bible makes none', async ({ page }) => {
+  let asked: { askPersonality?: boolean } | null = null;
+  await page.route('**/api/roleplay', async route => {
+    const body = route.request().postDataJSON() as { action?: string; askPersonality?: boolean };
+    if (body.action !== 'character') return route.continue();
+    asked = body;
+    await route.fulfill({
+      json: { provider: 'llm', character: { personality: 'Warm and loud.', history: 'By the sea.' } },
+    });
+  });
+  await openBible(page, { bio: undefined });
+  await pageIsLive(page);
+  await page.getByTestId('cast-character-suggest').click();
+  await expect(page.getByTestId('cast-character-history')).toHaveValue('By the sea.');
+  await expect(page.getByTestId('cast-character-status')).toHaveText(
+    'Suggested — the empty parts are filled in.'
+  );
+  expect(asked!.askPersonality).toBe(false);
+  await expect.poll(() => storedCast(page)).toContain('"history":"By the sea."');
+  expect(await storedCast(page)).not.toContain('"bio"');
+  await expect(page.getByTestId('cast-bible-preview')).toHaveCount(0);
+  // The checklist's Bible row stays open (its "written" is the row's done mark).
+  await page.reload();
+  const checklist = page.getByTestId('cast-checklist-bible');
+  await expect(checklist).toHaveAttribute('data-done', 'false', { timeout: 30_000 });
+  await expect(checklist).toContainText('look and personality');
+});

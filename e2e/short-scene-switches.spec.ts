@@ -87,7 +87,8 @@ type Stored = Record<'day' | 'scene', Record<string, unknown>>;
 
 /** Short's and Scene's settings as stored. */
 async function storedTools(page: Page): Promise<Stored> {
-  const json = await page.evaluate(
+  const read = () =>
+    page.evaluate(
     () =>
       new Promise<string>(resolve => {
         const request = indexedDB.open('comfy-prompt-studio-v1');
@@ -109,6 +110,12 @@ async function storedTools(page: Page): Promise<Stored> {
         };
       })
   );
+  // A read can land while the page navigates (a link's query being replaced): read again, once.
+  const json = await read().catch(async (error: Error) => {
+    if (!/Execution context was destroyed/.test(error.message)) throw error;
+    await page.waitForLoadState('domcontentloaded');
+    return read();
+  });
   const tools = JSON.parse(json || '{}') as Partial<Stored>;
   return { day: tools.day ?? {}, scene: tools.scene ?? {} };
 }

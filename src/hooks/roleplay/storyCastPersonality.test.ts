@@ -97,3 +97,22 @@ describe('useRoleplayBioFlow wires the question into both write paths', () => {
     assert.doesNotMatch(source, /bio: typedBio/);
   });
 });
+
+// 2026-12-22: phone Story still sent its own older copy. A guard on the wiring, as above.
+describe('desk and phone Story both send the Cast’s personality', () => {
+  it('each request body takes its bible through storyBioPlayedForSession', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    for (const file of [
+      'src/hooks/useRoleplayRequestBody.ts',
+      'src/hooks/mobile-play/useMobilePlayToolOrchestrationCore.ts',
+    ]) {
+      const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+      assert.match(
+        source,
+        /bio: storyBioPlayedForSession\(toolSettings\.activeSessionId, bio\)/,
+        file
+      );
+    }
+  });
+});

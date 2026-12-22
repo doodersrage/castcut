@@ -54,6 +54,7 @@ import {
   loadToolSettings,
   SETTINGS_CACHE_UPDATED_EVENT,
 } from '@/lib/settings/cache';
+import { storyBioPlayedForSession } from '@/lib/play/cast';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import {
   buildRoleplayRequestBody,
@@ -363,7 +364,8 @@ export function useMobilePlayToolOrchestrationCore() {
         hasReferenceImage,
         isolatedSubject:
           isolateSubject && hasReferenceImage && toolSettings.referenceIsolated === true,
-        bio,
+        // The Cast's personality, as desk Story sends it (useRoleplayRequestBody).
+        bio: storyBioPlayedForSession(toolSettings.activeSessionId, bio),
         story: toolSettings.story,
         rejectedScenes: mergeRoleplayRejectedScenes(toolSettings.rejectedScenes, scenes),
         wardrobeLabel: wardrobeFields.wardrobeLabel,
@@ -382,6 +384,7 @@ export function useMobilePlayToolOrchestrationCore() {
       personaId,
       shared,
       tone,
+      toolSettings.activeSessionId,
       toolSettings.allowGore,
       toolSettings.storyFacts,
       toolSettings.customGarmentDescription,

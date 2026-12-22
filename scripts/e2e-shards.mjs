@@ -31,6 +31,7 @@ export const SHARDS = {
     'one-main-action.spec.ts',
   ],
   2: [
+    'cast-character.spec.ts',
     'gallery-by-film-desk.spec.ts',
     'pose-guide-parity.spec.ts',
     'queue-recovery.spec.ts',
@@ -124,7 +125,6 @@ export const SHARDS = {
     'workflow-heal-auth.spec.ts',
   ],
   6: [
-    'cast-character.spec.ts',
     'cast-own-locations.spec.ts',
     'castcut-nodes.spec.ts',
     'clip-parity.spec.ts',
