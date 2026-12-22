@@ -44,7 +44,9 @@ import {
 import { bumpPlayCampaignStep } from '@/lib/play/campaign';
 import { dayMoodFlavor, ensureDaySlotsMatchMood } from '@/lib/day/planner';
 import { buildRoleplayQueueStillOptions } from '@/lib/story/roleplay-play-core';
-import { saveToolSettings } from '@/lib/settings/cache';
+import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
+import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
+import { keptOutfitNotesPatch } from '@/lib/day/short-scene-switches';
 import type {
   FittingRoomQueueCore,
   FittingRoomQueueInput,
@@ -391,11 +393,11 @@ export function useFittingRoomQueuePart2(
         ...daySettings,
         ...handed,
         slots: moodAligned.slots,
-        notes:
-          daySettings.notes?.trim() ||
-          input.toolSettings.notes?.trim() ||
-          lookPackNotes(nextPack) ||
-          daySettings.notes,
+        ...keptOutfitNotesPatch(
+          [input.toolSettings.notes, lookPackNotes(nextPack)],
+          daySettings,
+          loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
+        ),
       });
       // Story takes the clothing photo and shoes as before.
       void handOffOutfitPicks(input.toolSettings, { kitId: dayKit, day: false });
