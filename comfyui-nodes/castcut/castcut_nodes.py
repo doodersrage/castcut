@@ -25,14 +25,17 @@ from __future__ import annotations
 import json
 import math
 import os
+import threading
+import time
 from collections import deque
+from contextlib import contextmanager
 
 try:  # numpy ships with ComfyUI; the pose functions below don't need it.
     import numpy as np
 except ImportError:  # pragma: no cover - only without numpy
     np = None
 
-CASTCUT_VERSION = "1.11.0"
+CASTCUT_VERSION = "1.12.0"
 
 # Every node's object_info `description` ends with this marker, so the app can tell which version
 # is installed without running anything (src/lib/castcut-nodes-setup.ts parses it). Keep the
@@ -2140,6 +2143,40 @@ def object_info_fingerprint(node_names, file_lists):
     return digest.hexdigest()[:32]
 
 
+# Wait time vs work time for /castcut/health's usage (1.12.0). A route call runs in the default
+# executor; `timed_call` notes how long it waited for a thread, `waited` adds the time spent
+# waiting for an analyzer's lock, and `note_model_build` flags a call that loaded a model.
+_CALL = threading.local()
+
+
+def timed_call(stats, submitted, work, *args):
+    """Run `work(*args)`; leaves {"waitMs", "built"} in `stats` (also when it raises)."""
+    _CALL.active = True
+    _CALL.wait_ms = (time.perf_counter() - submitted) * 1000
+    _CALL.built = False
+    try:
+        return work(*args)
+    finally:
+        stats["waitMs"] = _CALL.wait_ms
+        stats["built"] = _CALL.built
+        _CALL.active = False
+
+
+@contextmanager
+def waited(lock):
+    """Hold `lock`; inside a timed call the time it took to get it counts as wait."""
+    started = time.perf_counter()
+    with lock:
+        if getattr(_CALL, "active", False):
+            _CALL.wait_ms += (time.perf_counter() - started) * 1000
+        yield
+
+
+def note_model_build():
+    if getattr(_CALL, "active", False):
+        _CALL.built = True
+
+
 class FaceAnalyzer:
     """InsightFace buffalo_l, loaded once per provider, as ComfyUI_FaceAnalysis loads it."""
 
@@ -2168,11 +2205,12 @@ class FaceAnalyzer:
             )
             model.prepare(ctx_id=0, det_size=(640, 640))
             self._models[provider] = model
+            note_model_build()
         return self._models[provider]
 
     def faces(self, rgb, provider="CPU"):
         """get_face: detector sizes 640 down to 320 until a face shows; [] when none."""
-        with self._lock:
+        with waited(self._lock):
             model = self._model(provider)
             for size in range(640, 256, -64):
                 model.det_model.input_size = (size, size)
@@ -2377,19 +2415,35 @@ def probe_faces(rgb, faces, embed, reference, padding_percent=0.3, count=2):
     return out
 
 
+POSE_DET_FILENAME = "yolox_l.onnx"
+POSE_POSE_FILENAME = "dw-ll_ucoco_384.onnx"
+# onnxruntime threads for a pose read: fast on the CPU without taking every core from the CPU
+# side of a render.
+POSE_ORT_THREADS = 4
+POSE_BACKEND_OWN = "onnxruntime-cpu"
+POSE_BACKEND_SHARED = "controlnet_aux"
+
+
 class PoseAnalyzer:
     """
-    comfyui_controlnet_aux's DWPose, built once with CPU onnxruntime sessions so a pose read does
-    not take GPU memory from a render in progress. Same models and defaults as the app's
-    pose-check graph (DWPreprocessor with its Python defaults: yolox_l.onnx,
-    dw-ll_ucoco_384.onnx, resolution 512).
+    comfyui_controlnet_aux's DWPose (its detector class and annotator call, so its keypoints) on
+    this pack's own CPU onnxruntime sessions, POSE_ORT_THREADS threads. A pose read never takes
+    GPU memory from a render and never shares controlnet_aux's cached model (the module global
+    that `DwposeDetector.from_pretrained` returns) with a queued DWPreprocessor. Same models and
+    defaults as the app's pose-check graph (DWPreprocessor with its Python defaults:
+    yolox_l.onnx, dw-ll_ucoco_384.onnx, resolution 512).
+
+    When onnxruntime won't import or its sessions can't be made, it falls back to controlnet_aux's
+    own model, as before 1.12.0. The log says so once, and /castcut/health shows the backend and
+    how many reads took the fallback.
     """
 
     def __init__(self):
-        import threading  # noqa: PLC0415
-
         self._model = None
         self._lock = threading.Lock()
+        self.backend = None
+        self.fallback_reason = None
+        self.fallback_reads = 0
 
     @staticmethod
     def _wrapper():
@@ -2407,30 +2461,84 @@ class PoseAnalyzer:
     def available(self):
         return self._wrapper() is not None
 
+    @staticmethod
+    def _own_detector(wrapper):
+        """A DwposeDetector on new CPU onnxruntime sessions; controlnet_aux's global is untouched."""
+        import sys  # noqa: PLC0415
+
+        import onnxruntime  # noqa: PLC0415
+
+        detector = wrapper.DwposeDetector
+        package = sys.modules[detector.__module__]
+        wholebody = sys.modules[f"{detector.__module__}.wholebody"]
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = POSE_ORT_THREADS
+        options.inter_op_num_threads = 1
+
+        def session(filename):
+            path = package.custom_hf_download(wrapper.DWPOSE_MODEL_NAME, filename)
+            return onnxruntime.InferenceSession(path, options, providers=["CPUExecutionProvider"])
+
+        # What Wholebody.__init__ sets, with our sessions (its inference functions take an
+        # onnxruntime session as they take an OpenCV net).
+        model = wholebody.Wholebody(None, None)
+        model.det, model.det_filename = session(POSE_DET_FILENAME), POSE_DET_FILENAME
+        model.pose, model.pose_filename = session(POSE_POSE_FILENAME), POSE_POSE_FILENAME
+        model.pose_input_size = wholebody.guess_onnx_input_shape_dtype(POSE_POSE_FILENAME)[0]
+        return detector(model)
+
+    @staticmethod
+    def _shared_detector(wrapper):
+        """Before 1.12.0: controlnet_aux's own cached model (shared with the queue's DWPose)."""
+        import sys  # noqa: PLC0415
+
+        import torch  # noqa: PLC0415
+
+        detector = wrapper.DwposeDetector
+        wholebody = sys.modules.get(f"{detector.__module__}.wholebody")
+        original = getattr(wholebody, "get_ort_providers", None)
+        if wholebody is not None and original is not None:
+            # Only while the sessions are made.
+            wholebody.get_ort_providers = lambda: ["CPUExecutionProvider"]
+        try:
+            return detector.from_pretrained(
+                wrapper.DWPOSE_MODEL_NAME,
+                wrapper.DWPOSE_MODEL_NAME,
+                det_filename=POSE_DET_FILENAME,
+                pose_filename=POSE_POSE_FILENAME,
+                torchscript_device=torch.device("cpu"),
+            )
+        finally:
+            if wholebody is not None and original is not None:
+                wholebody.get_ort_providers = original
+
     def _detector(self, wrapper):
         if self._model is None:
-            import sys  # noqa: PLC0415
-
-            import torch  # noqa: PLC0415
-
-            detector = wrapper.DwposeDetector
-            wholebody = sys.modules.get(f"{detector.__module__}.wholebody")
-            original = getattr(wholebody, "get_ort_providers", None)
-            if wholebody is not None and original is not None:
-                # Only while this copy's sessions are made; the queue's DWPose is untouched.
-                wholebody.get_ort_providers = lambda: ["CPUExecutionProvider"]
+            note_model_build()
             try:
-                self._model = detector.from_pretrained(
-                    wrapper.DWPOSE_MODEL_NAME,
-                    wrapper.DWPOSE_MODEL_NAME,
-                    det_filename="yolox_l.onnx",
-                    pose_filename="dw-ll_ucoco_384.onnx",
-                    torchscript_device=torch.device("cpu"),
+                self._model = self._own_detector(wrapper)
+                self.backend = POSE_BACKEND_OWN
+                print(f"[castcut] Pose reads: own onnxruntime CPU sessions, {POSE_ORT_THREADS} threads.")
+            except Exception as error:  # noqa: BLE001 - any failure takes the old path
+                self.fallback_reason = f"{type(error).__name__}: {error}"
+                print(
+                    f"[castcut] Pose reads: onnxruntime CPU sessions failed ({self.fallback_reason});"
+                    " using controlnet_aux's shared DWPose instead."
                 )
-            finally:
-                if wholebody is not None and original is not None:
-                    wholebody.get_ort_providers = original
+                self._model = self._shared_detector(wrapper)
+                self.backend = POSE_BACKEND_SHARED
+        if self.backend == POSE_BACKEND_SHARED:
+            self.fallback_reads += 1
         return self._model
+
+    def status(self):
+        """For /castcut/health: which backend reads poses, and how many reads took the fallback."""
+        return {
+            "backend": self.backend,
+            "threads": POSE_ORT_THREADS if self.backend == POSE_BACKEND_OWN else None,
+            "fallbackReads": self.fallback_reads,
+            "fallbackReason": self.fallback_reason,
+        }
 
     def openpose_json(self, rgb, hands=True, body=True, face=False, resolution=512):
         import torch  # noqa: PLC0415
@@ -2444,7 +2552,7 @@ class PoseAnalyzer:
         wrapper = self._wrapper()
         if wrapper is None:
             raise RuntimeError("DWPose (comfyui_controlnet_aux) is not installed.")
-        with self._lock:
+        with waited(self._lock):
             model = self._detector(wrapper)
             # The node's own call (no progress bar sent).
             dicts = []
@@ -2533,6 +2641,7 @@ class PersonReader:
 
             detector.bbox_model = CpuYolo()
             self._detectors[key] = detector
+            note_model_build()
         return self._detectors[key]
 
     def counts(self, rgb, models, threshold=0.5, dilation=0, crop_factor=1, drop_size=10):
@@ -2548,7 +2657,7 @@ class PersonReader:
         mappings = nodes.NODE_CLASS_MAPPINGS
         image = torch.from_numpy(rgb.astype(np.float32) / 255.0)[None]
         out = {}
-        with self._lock:
+        with waited(self._lock):
             for key, (model_name, segm) in models.items():
                 detector = self._detector(model_name, segm)
                 node = mappings["SegmDetectorSEGS" if segm else "BboxDetectorSEGS"]()
@@ -2566,7 +2675,7 @@ class PersonReader:
 
         mappings = nodes.NODE_CLASS_MAPPINGS
         image = torch.from_numpy(rgb.astype(np.float32) / 255.0)[None]
-        with self._lock:
+        with waited(self._lock):
             segm = self._segm_detector(model_name)
             segs = mappings["SegmDetectorSEGS"]().doit(
                 segm, image, threshold, dilation, crop_factor, drop_size, "all"
@@ -2595,19 +2704,37 @@ def _person_reader():
     return _PERSON_READER
 
 
-# What the routes answered since ComfyUI started, for /castcut/health: {key: {served, errors, ms}}.
+# What the routes answered since ComfyUI started, for /castcut/health: {key: {served, errors, ms,
+# ...}}. `ms` is every call's whole time (avgMs, as before 1.12.0); a served call that loaded no
+# model is also split into wait (for an executor thread and the analyzer's lock) and work. Calls
+# that loaded a model and errors are counted on their own.
 USAGE = {}
 _STARTED = None
 
 
-def record_usage(key, ok, elapsed_ms):
-    """Count one route call (an analyze op, or a route name)."""
-    entry = USAGE.setdefault(key, {"served": 0, "errors": 0, "ms": 0.0})
+def record_usage(key, ok, elapsed_ms, wait_ms=None, built=False):
+    """Count one route call (an analyze op, or a route name). `wait_ms` None: not split."""
+    entry = USAGE.setdefault(
+        key,
+        {"served": 0, "errors": 0, "ms": 0.0, "split": 0, "waitMs": 0.0, "workMs": 0.0,
+         "builds": 0, "buildMs": 0.0, "errorMs": 0.0},
+    )
+    elapsed = float(elapsed_ms)
     if ok:
         entry["served"] += 1
     else:
         entry["errors"] += 1
-    entry["ms"] += float(elapsed_ms)
+    entry["ms"] += elapsed
+    if not ok:
+        entry["errorMs"] += elapsed
+    elif built:
+        entry["builds"] += 1
+        entry["buildMs"] += elapsed
+    elif wait_ms is not None:
+        wait = min(max(0.0, float(wait_ms)), elapsed)
+        entry["split"] += 1
+        entry["waitMs"] += wait
+        entry["workMs"] += elapsed - wait
 
 
 class StageTimer:
@@ -2732,6 +2859,13 @@ def usage_payload():
                 "served": value["served"],
                 "errors": value["errors"],
                 "avgMs": round(value["ms"] / max(1, value["served"] + value["errors"]), 1),
+                # 1.12.0: served calls that loaded no model, split; the rest on their own.
+                "split": value["split"],
+                "avgWaitMs": round(value["waitMs"] / max(1, value["split"]), 1),
+                "avgWorkMs": round(value["workMs"] / max(1, value["split"]), 1),
+                "builds": value["builds"],
+                "avgBuildMs": round(value["buildMs"] / max(1, value["builds"]), 1),
+                "avgErrorMs": round(value["errorMs"] / max(1, value["errors"]), 1),
             }
             for key, value in sorted(USAGE.items())
         },
@@ -2824,6 +2958,8 @@ def health_payload(queue_counts):
             "face": bool(_ANALYZER and _ANALYZER._models),
             "pose": bool(_POSE_ANALYZER and _POSE_ANALYZER._model is not None),
         },
+        # 1.12.0: the pose reads' backend (None until the first read) and fallback reads.
+        "poseBackend": (_POSE_ANALYZER or PoseAnalyzer()).status(),
     }
     try:
         import torch  # noqa: PLC0415
@@ -2947,8 +3083,9 @@ def register_routes():
         loop = asyncio.get_running_loop()
         started = time.perf_counter()
         ok = False
+        stats = {}
         try:
-            result = await loop.run_in_executor(None, work, *args)
+            result = await loop.run_in_executor(None, timed_call, stats, started, work, *args)
             ok = not (isinstance(result, dict) and result.get("error"))
             return web.json_response(result)
         except (ValueError, FileNotFoundError) as error:
@@ -2957,7 +3094,13 @@ def register_routes():
             return web.json_response({"error": f"{type(error).__name__}: {error}"}, status=500)
         finally:
             if usage_key:
-                record_usage(usage_key, ok, (time.perf_counter() - started) * 1000)
+                record_usage(
+                    usage_key,
+                    ok,
+                    (time.perf_counter() - started) * 1000,
+                    wait_ms=stats.get("waitMs"),
+                    built=stats.get("built", False),
+                )
 
     async def read_json(request):
         try:
