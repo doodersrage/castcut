@@ -3566,6 +3566,23 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     }
   }
 
+  it('(iv) each take of the pair carries its own pose record; the second never replaces the first (settings-parity C9)', async () => {
+    const { sent } = await twoTakesRun(undefined, () => ({
+      adultGate: async () => pass,
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    const recordsOf = (id: string) =>
+      (
+        sent.find(take => take.promptId === id) as
+          | { poseQueued?: Array<{ takeId: string; replaces?: string | null }> }
+          | undefined
+      )?.poseQueued;
+    assert.deepEqual(recordsOf('job-1')?.map(entry => entry.takeId), ['job-1']);
+    assert.deepEqual(recordsOf('job-2')?.map(entry => entry.takeId), ['job-2']);
+    // As on the page: the pair's second take is the other half of a pick, not a redo.
+    assert.equal(recordsOf('job-2')?.[0]?.replaces ?? null, null);
+  });
+
   it('makes both takes, runs every check on both (the adult check too), keeps the better one; the other stays on the Shot', async () => {
     const gated: string[] = [];
     const checked: string[] = [];
@@ -4251,50 +4268,154 @@ describe('a single take on a server run, before its adult check (2026-12-14)', (
   });
 });
 
-describe('Check poses with Auto-review off on a server run (settings-parity B3, interim)', () => {
-  for (const [autoReview, checkPoses, said] of [
-    [false, true, true],
-    [true, true, false],
-    [false, false, false],
-  ] as const) {
-    it(`Auto-review ${autoReview ? 'on' : 'off'}, Check poses ${checkPoses ? 'on' : 'off'}: ${said ? 'said once' : 'nothing said'}`, async () => {
-      const original = globalThis.fetch;
-      const { bundle, deps } = await harness(tool => {
-        tool.run.items = [{ sceneId: 's1', include: true }];
-        (tool as Record<string, unknown>).autoReviewStills = autoReview;
-        (tool as Record<string, unknown>).redoPoseMisses = checkPoses;
-      });
-      globalThis.fetch = deps.fetchImpl;
-      try {
-        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
-        const { UI_LABELS, checksRowPath } = await import('@/lib/app/ui-labels');
-        const { noteParts } = await import('@/lib/app/setting-links');
-        const run = await runSceneRunOnServer(bundle as never, serverRunState(bundle as never)!, {
-          ...deps,
-          checkTake: async () => undefined,
-        } as never);
-        const line = `${UI_LABELS.checkPoses} doesn’t run on runs yet. To check poses on a run, turn on ${UI_LABELS.autoReviewStills} (${checksRowPath()}).`;
-        assert.equal(
-          line,
-          'Check poses doesn’t run on runs yet. To check poses on a run, turn on Auto-review stills (Quality → Advanced → Checks).'
-        );
-        // What it did renders the path as the Checks link (NoteText → noteParts).
-        assert.ok(noteParts(line).some(part => part.link === 'advanced-checks'));
-        const fs = await import('node:fs');
-        const controls = fs.readFileSync(
-          new URL('../../components/day-planner/SceneRunControls.tsx', import.meta.url),
-          'utf8'
-        );
-        assert.match(
-          controls,
-          /\(run\.planNotes \?\? \[\]\)\.map\(note => \([\s\S]*?<NoteText text=\{note\} \/>/
-        );
-        assert.equal((run?.planNotes ?? []).filter(entry => entry === line).length, said ? 1 : 0);
-      } finally {
-        globalThis.fetch = original;
+describe('Check poses with Auto-review off on a server run (settings-parity B3)', () => {
+  type Posed = import('./run-pose-check-server').ServerPoseCheck;
+  const run1 = (tool: ReturnType<typeof sceneTool>, settings: Record<string, unknown>) => {
+    tool.run.items = [{ sceneId: 's1', include: true }];
+    tool.run.auto = { keep: false, redo: 0, animate: false };
+    Object.assign(tool, settings);
+  };
+
+  for (const autoReviewStills of [false, true]) {
+    for (const redoPoseMisses of [false, true]) {
+      for (const preview of [false, true]) {
+        const checked = redoPoseMisses && !autoReviewStills && !preview;
+        it(`Auto-review ${autoReviewStills ? 'on' : 'off'}, Check poses ${redoPoseMisses ? 'on' : 'off'}${preview ? ', a Preview' : ''}: ${checked ? 'checked' : 'not checked'}`, async () => {
+          const original = globalThis.fetch;
+          const { bundle, deps } = await harness(tool => {
+            run1(tool, { autoReviewStills, redoPoseMisses });
+            if (preview) Object.assign(tool.run, { tier: 'preview' });
+          });
+          globalThis.fetch = deps.fetchImpl;
+          try {
+            const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+            let asked = 0;
+            const run = await runSceneRunOnServer(bundle as never, serverRunState(bundle as never)!, {
+              ...deps,
+              checkTake: async () => undefined,
+              reviewTake: async () => null,
+              checkPose: async (): Promise<Posed> => {
+                asked += 1;
+                return { checks: { pose: 0.9, poseMiss: false }, redo: null, ledger: {}, line: null };
+              },
+            } as never);
+            assert.equal(run?.state, 'done');
+            assert.equal(asked, checked ? 1 : 0);
+            // Set either way: nothing said about a missing switch.
+            assert.ok(!(run?.planNotes ?? []).some(note => note.includes('wasn’t in this run’s settings')));
+          } finally {
+            globalThis.fetch = original;
+          }
+        });
       }
-    });
+    }
   }
+
+  it('a redo it asks for is rendered once, told what to fix, and counted; its take recorded', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued, patches } = await harness(tool =>
+      run1(tool, { autoReviewStills: false, redoPoseMisses: true })
+    );
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { notePoseRedoTake } = await import('./pose-redo');
+      const state = serverRunState(bundle as never)!;
+      const seen: string[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        checkPose: async ({
+          promptId,
+          state: now,
+        }: {
+          promptId: string;
+          state: { poseRedo?: import('./pose-redo').PoseRedoLedger };
+        }): Promise<Posed> => {
+          seen.push(promptId);
+          // As checkPoseOnServer: the run's ledger with this take noted.
+          const ledger = notePoseRedoTake(now.poseRedo ?? {}, 's1', promptId);
+          return seen.length === 1
+            ? {
+                checks: { pose: 0.2, poseMiss: true },
+                redo: { reason: 'pose', nudge: 'POSE FIX: kneel on one knee.' },
+                ledger,
+                line: 'it missed the pose (20% match) — rendering it again',
+              }
+            : { checks: { pose: 0.8, poseMiss: false }, redo: null, ledger, line: null };
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      assert.equal(stills.length, 2, 'rendered again once');
+      assert.ok(!stills[0]!.includes('kneel on one knee'));
+      assert.ok(stills[1]!.includes('kneel on one knee'), 'the redo is told what was off');
+      assert.equal(run?.attempts?.s1, 2, 'the redo counted: two tries');
+      assert.ok(
+        run?.log.some(
+          entry =>
+            entry.event === 'redo' &&
+            entry.detail === 'Kitchen: it missed the pose (20% match) — rendering it again'
+        )
+      );
+      assert.deepEqual(state.poseRedo?.s1, { missedTake: seen[0], reason: 'pose', redoTake: seen[1] });
+      const takes = patches.flatMap(
+        patch => (patch as { takes?: Array<{ promptId: string; playChecks?: Record<string, unknown> }> }).takes ?? []
+      );
+      assert.equal(takes.find(take => take.promptId === seen[0])?.playChecks?.poseMiss, true);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a check that couldn’t run: unchecked with why, queued for the re-check — never a pass', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool =>
+      run1(tool, { autoReviewStills: false, redoPoseMisses: true })
+    );
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        checkPose: async (): Promise<Posed> => {
+          throw new Error('LLM busy: all slots taken');
+        },
+      } as never);
+      const [promptId, checks] = Object.entries(state.checks)[0]!;
+      assert.equal(checks.unchecked?.[0]?.check, 'pose');
+      assert.equal(checks.pose, undefined);
+      assert.deepEqual(state.recheck?.[promptId]?.kinds, ['pose']);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('the switch missing from the run’s settings: nothing checked, said once', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => run1(tool, { autoReviewStills: false }));
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      let asked = 0;
+      const run = await runSceneRunOnServer(bundle as never, serverRunState(bundle as never)!, {
+        ...deps,
+        checkTake: async () => undefined,
+        checkPose: async (): Promise<Posed> => {
+          asked += 1;
+          return { checks: {}, redo: null, ledger: {}, line: null };
+        },
+      } as never);
+      assert.equal(asked, 0);
+      const line = 'Check poses wasn’t in this run’s settings, so its poses weren’t checked. Start the run again from the page to use it.';
+      assert.equal((run?.planNotes ?? []).filter(entry => entry === line).length, 1);
+      assert.ok(!(run?.planNotes ?? []).some(note => note.includes('doesn’t run on runs yet')));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 
   it('the switch labels come from UI_LABELS', async () => {
     const fs = await import('node:fs');

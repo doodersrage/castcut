@@ -11,6 +11,7 @@ import sharp from 'sharp';
 import { closeStudioDb } from '../sqlite/studio-db';
 import { holdGalleryEntryOnServer, isGalleryEntryIdHidden, upsertGalleryEntries } from '../sqlite/gallery';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
+import { serverPassesEveryAsk } from '../adult/server-release-test-helper';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
@@ -75,18 +76,24 @@ describe('uploads held for the adult check', () => {
     assert.equal(await served('up-held', 'original'), 404);
     assert.equal(await served('up-held', 'thumb'), 404);
     // The browser's re-check passes it and syncs it: served.
-    upsertGalleryEntries('', [
-      {
-        id: 'up-held',
-        promptId: 'upload-up-held',
-        prompt: 'holiday',
-        comfyUrl: '',
-        status: 'completed',
-        queuedAt: 1,
-        images: [{ filename: 'holiday.png', subfolder: '', type: 'output' }],
-        adultCheck: { state: 'passed', reason: 'no people shown', at: 2 },
-      } as ComfyGalleryEntry,
-    ]);
+    // P3: the page's pass asks the server, whose own check passes it (stood in).
+    const undo = serverPassesEveryAsk();
+    try {
+      upsertGalleryEntries('', [
+        {
+          id: 'up-held',
+          promptId: 'upload-up-held',
+          prompt: 'holiday',
+          comfyUrl: '',
+          status: 'completed',
+          queuedAt: 1,
+          images: [{ filename: 'holiday.png', subfolder: '', type: 'output' }],
+          adultCheck: { state: 'passed', reason: 'no people shown', at: 2 },
+        } as ComfyGalleryEntry,
+      ]);
+    } finally {
+      undo();
+    }
     assert.equal(await served('up-held', 'original'), 200);
   });
 

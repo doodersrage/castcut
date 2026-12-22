@@ -37,10 +37,15 @@ export function isPlayLayer(path: string, owned: ReadonlySet<string> = NO_OWNED)
 const NO_OWNED: ReadonlySet<string> = new Set();
 
 /**
- * Castcut's composition root: the one place the app wires Play in (PlayFeatures registers Play's
- * hooks with the shared code). The classic Studio app's layout will not import it.
+ * Castcut's composition roots: the places the app wires Play in. The root layout (PlayFeatures
+ * registers Play's hooks with the shared code; the classic Studio app's layout will not import
+ * it), and the server's start-up wiring (instrumentation-play.ts registers Play's resume
+ * functions with lib/server/startup-resume-registry.ts).
  */
-export const PLAY_COMPOSITION_ROOTS: ReadonlySet<string> = new Set(['src/app/layout.tsx']);
+export const PLAY_COMPOSITION_ROOTS: ReadonlySet<string> = new Set([
+  'src/app/layout.tsx',
+  'src/instrumentation-play.ts',
+]);
 
 export type ImportEdge = { from: string; to: string; typeOnly: boolean };
 

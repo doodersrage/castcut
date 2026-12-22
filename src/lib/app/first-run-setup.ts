@@ -21,7 +21,11 @@ import {
   markOnboardingLlmHealthOk,
   markOnboardingSystemWorkflowsEnabled,
 } from './onboarding-hooks';
-import { nudityModelSummary, type NudityModelStatusView } from '../adult/nudity-model-status';
+import {
+  checkedSinceUpdateText,
+  nudityModelSummary,
+  type NudityModelStatusView,
+} from '../adult/nudity-model-status';
 
 export type HealProgress = {
   phase: 'health' | 'maps' | 'host' | 'done';
@@ -225,8 +229,11 @@ export async function runHealAndReady(options?: {
       llmOk ? 'LLM ok' : 'LLM not ready',
       heal.comfyOk || comfyOk ? 'ComfyUI ok' : 'ComfyUI unreachable',
       nudityModelSummary(pictureCheck),
+      checkedSinceUpdateText(pictureCheck),
       heal.message,
-    ].join(' · '),
+    ]
+      .filter(Boolean)
+      .join(' · '),
   };
 }
 

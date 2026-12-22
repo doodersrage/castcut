@@ -173,6 +173,12 @@ export type DayToolCache = {
   /** Cast character that owns {@link stills}; cleared when Cast changes. */
   stillsCharacterId?: string;
   notes?: string;
+  /**
+   * {@link notes} came from a Look after Short notes was chosen (day/short-scene-switches.ts):
+   * Short asks about them again. Cleared by a pick, by typing in Short notes, and by a note the app
+   * writes. Absent before 2026-12-22.
+   */
+  lookNotesWaiting?: boolean;
   /** Filter slot wardrobe kits by clothing type. */
   wardrobeCategoryFilter?: import('../wardrobe/catalog-ui').WardrobeCategoryFilter;
   /** Default on — isolate the Day plate on white before queueing stills. */

@@ -142,6 +142,11 @@ export function storyPeopleLine(people: StoryPerson[], man = false): string {
 const ROMANTIC_RE =
   /\b(?:kiss(?:es|ed|ing)?|date|dating|romantic|romance|lovers?|making love|make love|sex|sexual|naked|nude|undress(?:es|ed|ing)?|in bed together|seduc\w*|aroused|caress\w*|intimate|intimacy|straddl\w*|thrust\w*|oral)\b/i;
 
+/** True when the scene's words are romantic or sexual (a kiss, a date). */
+export function storySceneIsRomantic(sceneText: string | null | undefined): boolean {
+  return ROMANTIC_RE.test(sceneText ?? '');
+}
+
 /**
  * A family member of the lead named in a romantic or sexual scene (or any scene of an adult
  * Story): the family member's name, else null.
@@ -152,7 +157,7 @@ export function storyFamilyRomance(
   adultStory: boolean
 ): string | null {
   const text = sceneText ?? '';
-  if (!adultStory && !ROMANTIC_RE.test(text)) return null;
+  if (!adultStory && !storySceneIsRomantic(text)) return null;
   for (const person of people) {
     if (!person.family) continue;
     const escaped = person.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

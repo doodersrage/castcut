@@ -5178,8 +5178,9 @@ test('pick the best engine per pose: the switch saves and a moved still says why
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   // Off by hand: the preset reads as Custom until a preset is picked again.
   await expect(page.getByTestId('day-quality-preset-custom')).toBeVisible();
-  // Saved to Day's tool settings in IndexedDB (a reload would re-run this test's seed script,
-  // so read the stored copy instead).
+  // Saved to Scene's tool settings in IndexedDB, where runs read it (audit B2: Short's quality
+  // switches live in Scene's settings); a reload would re-run this test's seed script, so read
+  // the stored copy instead.
   await expect
     .poll(
       () =>
@@ -5194,7 +5195,7 @@ test('pick the best engine per pose: the switch saves and a moved still says why
                   .objectStore('kv')
                   .get('comfy-prompt-tool-settings-tools-v1');
                 get.onsuccess = () =>
-                  resolve(get.result?.value?.tools?.day?.bestEnginePerPose === false);
+                  resolve(get.result?.value?.tools?.scene?.bestEnginePerPose === false);
                 get.onerror = () => resolve(false);
               };
             })

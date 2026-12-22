@@ -64,6 +64,30 @@ export function ultralyticsModels(info: ComfyNodeInfo): string[] {
   return Array.isArray(options) ? options.map(String) : [];
 }
 
+/** The face or hand model missing from the models on offer (none listed: not known missing). */
+function duoModelMissing(models: string[]): string | null {
+  if (models.length === 0) return null;
+  return [DUO_FACE_MODEL, DUO_HAND_MODEL].find(model => !models.includes(model)) ?? null;
+}
+
+/** The optional part models on offer. */
+function duoParts(models: string[]) {
+  return {
+    penis: models.includes(DUO_PENIS_MODEL),
+    vagina: models.includes(DUO_VAGINA_MODEL),
+  };
+}
+
+/** The models the pack's duo-counts op is sent, as the count graph uses them. */
+function duoPackModels(parts: ReturnType<typeof duoParts>) {
+  return {
+    faces: { model: DUO_FACE_MODEL, segm: false },
+    hands: { model: DUO_HAND_MODEL, segm: false },
+    ...(parts.penis ? { penises: { model: DUO_PENIS_MODEL, segm: true } } : {}),
+    ...(parts.vagina ? { vaginas: { model: DUO_VAGINA_MODEL, segm: true } } : {}),
+  };
+}
+
 export async function countDuoStillInComfy(input: {
   imageUrl: string;
   comfyUrl?: string;
@@ -82,6 +106,28 @@ export async function countDuoStillInComfy(input: {
     if (check.state === 'unknown') throw new Error(comfyNodeAbsentReason(check, what, missing));
     return { available: false as const, reason: missing };
   };
+  // The pack counts in-process (no queue wait behind a render); the graph is the fallback. The
+  // pack needs only the model files on offer: the graph's own node lookups wait until it fails.
+  if (castcutCanAnalyze(await castcutRoutes(baseUrl), 'duo-counts')) {
+    const offered = foundComfyNode(await checkComfyNode(baseUrl, ['UltralyticsDetectorProvider']));
+    const models = offered ? ultralyticsModels(offered.info) : [];
+    // No model list, or the face or hand model missing: the lookups below say why.
+    if (offered && !duoModelMissing(models)) {
+      try {
+        const reply = await castcutDuoCounts(baseUrl, {
+          image: ref,
+          threshold: DUO_COUNT_THRESHOLD,
+          timeoutMs: input.timeoutMs,
+          models: duoPackModels(duoParts(models)),
+        });
+        const counts = reply ? readDuoCountReplies(duoCountOutputsFromPack(reply)) : null;
+        if (counts) return { available: true, counts };
+      } catch (error) {
+        console.warn('Castcut duo counts failed; counting with a graph:', error);
+      }
+      recordCastcutFallback('duo-counts');
+    }
+  }
   const detectorCheck = await checkComfyNode(baseUrl, DETECTOR_NODES);
   const detector = foundComfyNode(detectorCheck);
   if (!detector) {
@@ -105,36 +151,14 @@ export async function countDuoStillInComfy(input: {
     if (node === 'UltralyticsDetectorProvider') ultralytics = found.info;
   }
   const models = ultralytics ? ultralyticsModels(ultralytics) : [];
-  for (const model of [DUO_FACE_MODEL, DUO_HAND_MODEL]) {
-    if (models.length > 0 && !models.includes(model)) {
-      return { available: false, reason: `${model} missing from ComfyUI's models/ultralytics.` };
-    }
+  const missingModel = duoModelMissing(models);
+  if (missingModel) {
+    return {
+      available: false,
+      reason: `${missingModel} missing from ComfyUI's models/ultralytics.`,
+    };
   }
-  const parts = {
-    penis: models.includes(DUO_PENIS_MODEL),
-    vagina: models.includes(DUO_VAGINA_MODEL),
-  };
-  // The pack counts in-process (no queue wait behind a render); the graph is the fallback.
-  if (castcutCanAnalyze(await castcutRoutes(baseUrl), 'duo-counts')) {
-    try {
-      const reply = await castcutDuoCounts(baseUrl, {
-        image: ref,
-        threshold: DUO_COUNT_THRESHOLD,
-        timeoutMs: input.timeoutMs,
-        models: {
-          faces: { model: DUO_FACE_MODEL, segm: false },
-          hands: { model: DUO_HAND_MODEL, segm: false },
-          ...(parts.penis ? { penises: { model: DUO_PENIS_MODEL, segm: true } } : {}),
-          ...(parts.vagina ? { vaginas: { model: DUO_VAGINA_MODEL, segm: true } } : {}),
-        },
-      });
-      const counts = reply ? readDuoCountReplies(duoCountOutputsFromPack(reply)) : null;
-      if (counts) return { available: true, counts };
-    } catch (error) {
-      console.warn('Castcut duo counts failed; counting with a graph:', error);
-    }
-    recordCastcutFallback('duo-counts');
-  }
+  const parts = duoParts(models);
   const imageName = await stageComfyImageAsInput(baseUrl, ref, 'duo-count');
   const run = await runComfyUtilityGraph({
     baseUrl,

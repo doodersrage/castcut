@@ -87,6 +87,7 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     toolSettings,
     updateShared,
     updateToolSettings,
+    updateSwitchesByHand,
     output,
     setOutput,
     copied,
@@ -304,7 +305,12 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
   const advancedId = useId();
   const { softAdvance, cancelSoftAdvance } = usePlaySoftAdvance();
   const sampleShots = useMemo(() => welcomeSampleFilmShots(), []);
-  const quality = useDayQualityPreset({ shared, updateShared, toolSettings, updateToolSettings });
+  const quality = useDayQualityPreset({
+    shared,
+    updateShared,
+    toolSettings,
+    updateToolSettings: updateSwitchesByHand,
+  });
   // The Day's short (DayShort.tsx): Make the short in the action bar, Its short under the cards.
   const short = useDayShort({
     character,
@@ -980,6 +986,7 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     undoPlanLabel,
     updateShared,
     updateSlot,
+    updateSwitchesByHand,
     updateToolSettings,
     uploadCastPlate,
     voicingSlotId,

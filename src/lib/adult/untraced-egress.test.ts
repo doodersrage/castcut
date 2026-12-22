@@ -674,6 +674,7 @@ describe('files built in the page (a Gallery or Story ZIP, a LoRA dataset) ask a
       const who = as(mode);
       m.held.recordAdultHeldFile(who.userId, 'zip-w', { file: WITHHELD, promptId: 'p-w' }, 'withheld');
       m.owners.recordComfyFileOwner(CLEAR, who.userId, 'output');
+      comfyFiles[CLEAR.filename] = 'clear still';
       engineFiles[OLD_CLIP] = 'old clip bytes';
       await m.diffusersView.GET(req(OLD_URL, who.headers));
       const takeOf = (id: string) => `/api/gallery/media/${id}?variant=original`;
@@ -686,7 +687,9 @@ describe('files built in the page (a Gallery or Story ZIP, a LoRA dataset) ask a
       assert.equal(reason(WITHHELD_URL), 'withheld', 'by its file');
       assert.equal(reason(takeOf('zip-w')), 'withheld', 'by its take');
       assert.equal(reason(OLD_URL), 'waiting');
-      assert.equal(reason(CLEAR_URL), null);
+      // P3 item 5: a job's output waits once for the server's picture check (this ask started
+      // it); it goes once the check lets it go (below).
+      assert.equal(reason(CLEAR_URL), 'waiting-server', 'said as the server’s check');
       assert.equal(reason(takeOf('nothing-held')), null);
 
       // The server's own ZIP of the withheld take: left out, as the page leaves it out.
@@ -698,10 +701,12 @@ describe('files built in the page (a Gallery or Story ZIP, a LoRA dataset) ask a
       assert.equal(zip.status, 409);
       assert.equal((await bodyOf(zip)).adultHeldLeftOut, 1);
 
-      // Once the check lets the waiting one go, the page may pack it.
+      // Once the check lets the waiting ones go, the page may pack them.
       await checkPasses();
-      const later = await m.pageHeld.askServerHeld([OLD_URL], { fetcher: pageFetch(who) });
+      const later = await m.pageHeld.askServerHeld([OLD_URL, CLEAR_URL], { fetcher: pageFetch(who) });
       assert.equal(m.pageHeld.heldReasonOf(later, [OLD_URL]), null);
+      // P3 item 5: the job's output, too, once its check passed.
+      assert.equal(m.pageHeld.heldReasonOf(later, [CLEAR_URL]), null);
     });
 
     it(`${mode}: a kept copy held only for its picture check is said as waiting, not withheld`, async () => {
@@ -983,6 +988,14 @@ describe('single saves from the page ask the server too, and say why they are re
     m.held.recordAdultHeldFile(who.userId, 'single-w', { file: WITHHELD }, 'withheld');
     m.owners.recordComfyFileOwner(CLEAR, who.userId, 'output');
     comfyFiles[CLEAR.filename] = 'clear still';
+    // P3 item 5: a job's output gets the server's picture check before it first leaves. The clear
+    // picture here is the one that goes: its own check stands in as already passed for its bytes.
+    m.owners.writeComfyFileCheck(
+      m.check.adultFileKey(CLEAR)!,
+      m.seal.sha256Hex(new TextEncoder().encode('clear still')),
+      'clear',
+      'its own picture check passed'
+    );
     comfyFiles[COMFY_STILL] = 'untraced still';
     engineFiles[OLD_CLIP] = 'old clip bytes';
   }
@@ -1109,6 +1122,28 @@ describe('single saves from the page ask the server too, and say why they are re
           /^Error: This film can't leave the app: 1 shot was made in the page or comes from outside the app, so the picture check can't clear it\.$/
         );
         await refuseServerHeldFilmShots([{ url: viewOf(CLEAR), kind: 'still', title: 'Clear' } as never]);
+      });
+    });
+
+    it(`${mode}: a film recorded in the page — a job's output waits once for the server's picture check`, async () => {
+      const who = as(mode);
+      seed(who);
+      // P3 item 5: an output of a job the app queued, with no verdict yet for its bytes.
+      const JOB = { filename: 'ComfyUI_single_job_.png', subfolder: '', type: 'output' };
+      m.owners.recordComfyFileOwner(JOB, who.userId, 'output');
+      comfyFiles[JOB.filename] = 'job still';
+      const { refuseServerHeldFilmShots } = await import('../video/assemble');
+      await withPageFetch(who, async () => {
+        await assert.rejects(
+          () => refuseServerHeldFilmShots([{ url: viewOf(JOB), kind: 'still', title: 'Job' } as never]),
+          (error: Error) =>
+            /1 picture is waiting for the server’s picture check/.test(error.message) &&
+            !/couldn’t tell where/.test(error.message)
+        );
+      });
+      await checkPasses();
+      await withPageFetch(who, async () => {
+        await refuseServerHeldFilmShots([{ url: viewOf(JOB), kind: 'still', title: 'Job' } as never]);
       });
     });
 

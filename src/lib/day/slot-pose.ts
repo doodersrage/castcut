@@ -142,6 +142,33 @@ function stanceDirectiveForGuide(poseClass: string | null | undefined): string {
   return ` · ${stripNegatedClauses(directive).replace(/\s+/g, ' ').trim()}`;
 }
 
+/**
+ * On models with `seatedOralFallback` (Rapid AIO, Qwen 2.1), `buildRapidDuoRecipe` draws 69 and
+ * face-sitting as seated oral. Rewrite the guide text and pose spec to match so the map and words
+ * agree — shared by Day and Story.
+ */
+export function applySeatedOralFallback(input: {
+  adult: boolean;
+  model: string | null | undefined;
+  beatText: string | null | undefined;
+  guideText: string;
+  pose?: ScenePoseSpec;
+}): { applied: boolean; guideText: string; pose: ScenePoseSpec | undefined } {
+  const layout = parseIntimateLayout(input.beatText ?? '');
+  const applied =
+    input.adult &&
+    poseProfileForModel(input.model).seatedOralFallback &&
+    (layout === 'sixty_nine' || layout === 'facesit');
+  if (!applied) {
+    return { applied: false, guideText: input.guideText, pose: input.pose };
+  }
+  return {
+    applied: true,
+    guideText: input.guideText.replace(RAPID_ORAL_FALLBACK_RE, SEATED_ORAL_GUIDE_TEXT),
+    pose: { ...(input.pose?.people ? { people: input.pose.people } : {}), act: 'oral' },
+  };
+}
+
 export function planDaySlotPose(input: {
   slot: Pick<
     DaySlot,
@@ -205,13 +232,14 @@ export function planDaySlotPose(input: {
   // The guide text is reworded to match: "sitting on his face" reads as a sitting posture and
   // would override the act back to face-sitting. "Seated oral sex" makes the map seat her on
   // the edge with him kneeling between her knees, as the recipe says (oralReceiverSeated).
-  const rapidOralFallback =
-    isDayAdultMood(dayMood) &&
-    poseProfileForModel(input.model).seatedOralFallback &&
-    (parseIntimateLayout(beatOnly) === 'sixty_nine' || parseIntimateLayout(beatOnly) === 'facesit');
-  const guideText = rapidOralFallback
-    ? reinforced?.replace(RAPID_ORAL_FALLBACK_RE, SEATED_ORAL_GUIDE_TEXT)
-    : reinforced;
+  const oralFallback = applySeatedOralFallback({
+    adult: isDayAdultMood(dayMood),
+    model: input.model,
+    beatText: beatOnly,
+    guideText: reinforced,
+    pose: dayPoseSpecForBeat(beatOnly, dayMood),
+  });
+  const guideText = oralFallback.guideText;
   // Duo mix must draw exactly two figures — never inflate to a trio.
   const sceneText =
     headcount === 2
@@ -219,9 +247,7 @@ export function planDaySlotPose(input: {
       : guideText || undefined;
 
   const override = daySlotPoseOverride(input.slot.poseLayout);
-  const beatSpec: ScenePoseSpec | undefined = rapidOralFallback
-    ? { act: 'oral' }
-    : dayPoseSpecForBeat(beatOnly, dayMood);
+  const beatSpec: ScenePoseSpec | undefined = oralFallback.pose;
   const pose: ScenePoseSpec | undefined = override
     ? { ...(override.layout ? {} : beatSpec), ...override }
     : beatSpec;

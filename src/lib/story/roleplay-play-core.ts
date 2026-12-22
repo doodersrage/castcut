@@ -5,7 +5,9 @@ import { avoidedTokensRequestBody } from '../prompt/avoided-tokens';
 import { getCachedClothingLabel } from '../wardrobe/clothing-catalog-client';
 import { ISOLATE_QUEUE_BLOCKED_MESSAGE } from '../edit/isolate-subject';
 import { sharedLlmRequestBody } from '../llm/request-options';
-import { resolveAdultNudePlateQueueModel } from '../queue/tool-model';
+import { resolveAdultNudePlateQueueModel, resolveDayStillModel } from '../queue/tool-model';
+import { poseProfileForModel } from '../pose/pose-model-profile';
+import type { ComfyImageModel } from '../comfy-models/client';
 import {
   normalizeAvoidedRoleplayNames,
   resolveRoleplayLockedCharacterName,
@@ -246,6 +248,61 @@ export function resolveRoleplayWardrobeFields(input: {
   };
 }
 
+/**
+ * The engine an explicit/raunchy Story still renders on when the picked model hands adult or
+ * penetration beats off (Edit 2511 → Rapid AIO NSFW, non-Noct Qwen 2.1 penetration duos → Rapid
+ * AIO NSFW, Fibo 2.0 clothed-only → Rapid AIO NSFW). Undefined keeps the user's picked model.
+ */
+export function resolveStoryAdultQueueModel(
+  model: string | null | undefined,
+  options: {
+    adult: boolean;
+    omitGarment: boolean;
+    penetrationDuo: boolean;
+    /** Non-adult solo custom pose off the plate (Edit 2511 → Noct-Q / Turbo). */
+    customPoseOffPlate?: boolean;
+    /** Optional live ComfyUI inventory predicate; defaults to assuming the target is installed. */
+    installed?: (modelId: string) => boolean;
+  }
+): ComfyImageModel | undefined {
+  const picked = model?.trim() || '';
+  if (!picked) {
+    return undefined;
+  }
+  const installed = options.installed ?? (() => true);
+  const profile = poseProfileForModel(picked);
+  if (!options.adult) {
+    if (options.customPoseOffPlate && profile.customPoseEngines?.length) {
+      return resolveDayStillModel(picked, {
+        adultNude: false,
+        customPoseOffPlate: true,
+        installed,
+      });
+    }
+    return undefined;
+  }
+  const explicitHandOff = options.omitGarment || options.penetrationDuo;
+  if (explicitHandOff && profile.clothedOnly) {
+    return resolveAdultNudePlateQueueModel(picked, {
+      adultNude: true,
+      ...(options.installed ? { installed: options.installed } : {}),
+    });
+  }
+  const canHandOff =
+    (options.penetrationDuo && Boolean(profile.penetrationEngine)) ||
+    (explicitHandOff && Boolean(profile.adultEngine));
+  if (canHandOff) {
+    return resolveDayStillModel(picked, {
+      adultNude: explicitHandOff,
+      penetrationDuo: options.penetrationDuo,
+      installed,
+    });
+  }
+  return options.omitGarment
+    ? resolveAdultNudePlateQueueModel(picked, { adultNude: true, installed })
+    : undefined;
+}
+
 export function buildRoleplayQueueStillOptions(input: {
   photoMode: boolean;
   isolateSubject: boolean;
@@ -267,6 +324,12 @@ export function buildRoleplayQueueStillOptions(input: {
   poseGuideStyle?: import('../pose/guide-prompt').PoseGuideStylePreference | null;
   /** Drop Image 2 clothing packshot (intimate nude/sex beats). */
   omitGarment?: boolean;
+  /** Adult story rating — gates adultEngine / penetrationEngine / clothedOnly hand-offs. */
+  adult?: boolean;
+  /** Two-person penetration beat (hands off on 2.1 / Edit 2511 / Fibo 2.0). */
+  penetrationDuo?: boolean;
+  /** Non-adult solo custom pose off the plate (Edit 2511 → Noct-Q / Turbo). */
+  customPoseOffPlate?: boolean;
   /** Active Comfy model — gates ControlNet attach when a CN weight is mapped. */
   model?: string | null;
   /** FLUX.2 Klein: head crop of the Cast as the last reference (see klein-face-reference.ts). */
@@ -324,9 +387,12 @@ export function buildRoleplayQueueStillOptions(input: {
   const hasExtras =
     extraUrls.some((url, index) => index > 0 && Boolean(url)) ||
     extraFilenames.some((name, index) => index > 0 && Boolean(name.trim()));
-  const adultNudeQueueModel = input.omitGarment
-    ? resolveAdultNudePlateQueueModel(input.model ?? '', { adultNude: true })
-    : undefined;
+  const adultNudeQueueModel = resolveStoryAdultQueueModel(input.model, {
+    adult: input.adult ?? Boolean(input.omitGarment),
+    omitGarment: Boolean(input.omitGarment),
+    penetrationDuo: Boolean(input.penetrationDuo),
+    customPoseOffPlate: Boolean(input.customPoseOffPlate),
+  });
   return {
     inputImageFilename: filename || undefined,
     inputImageUrl: imageUrl || undefined,

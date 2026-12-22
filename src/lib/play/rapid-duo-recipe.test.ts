@@ -196,6 +196,19 @@ describe('Rapid duo recipe', () => {
     assert.match(clothed, /his penis penetrating her vaginal opening from behind/);
     assert.match(clothed, /outfit from the second image, pushed open/);
     assert.match(clothed, /third image \(pose map\)/);
+    // When no garment packshot is attached, keep the outfit wording from the Story brief so the
+    // still and its animated clip match (instead of generic "top pulled up … bottoms pulled down").
+    const namedOutfit = buildStoryRapidDuoRecipe({
+      model: 'qwen-rapid-aio-edit-nsfw',
+      blurb: 'She wraps her fingers around his neck during oral sex on the edge of the bed.',
+      omitGarment: false,
+      hasGarmentImage: false,
+      hasPoseGuide: true,
+      guideLayout: 'oral',
+      outfit: 'draped in blood-red silk gown slit to thigh',
+    })!;
+    assert.match(namedOutfit, /She wears draped in blood-red silk gown slit to thigh, pushed open/);
+    assert.doesNotMatch(namedOutfit, /bottoms pulled down/);
     assert.doesNotMatch(clothed, /completely nude/);
     const nude = buildStoryRapidDuoRecipe({
       model: 'qwen-rapid-aio-edit-nsfw',
@@ -354,7 +367,7 @@ describe('Rapid solo recipe', () => {
       beat: 'solo kneeling upright naked after dark — both hands on the base of a dildo, never invent a man',
       toy: true,
     })!;
-    assert.match(toy, /bright purple silicone dildo is pushed halfway inside her vagina/);
+    assert.match(toy, /bright purple silicone dildo, holding it steady as it pushes halfway inside her vagina/);
     // "penis-shaped … tip of the penis" drew a penis growing from her; the toy stays a toy.
     const penisWords = buildRapidSoloRecipe({
       beat: 'alone on her back with a realistic penis-shaped silicone dildo — the tip of the penis pushed into her vaginal opening, shaft entering her vagina',

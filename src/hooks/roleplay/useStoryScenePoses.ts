@@ -22,10 +22,12 @@ export function useStoryScenePoses(input: {
   adult: boolean;
   /** Adult story with People → Solo: one figure, whatever the scene's act. */
   solo?: boolean;
+  /** Clean or PG-13 (storyCompanionRating): "him" or a group draws a second figure. */
+  companions?: boolean;
   /** False when stills are queued without a pose guide (Story from bio, no photo). */
   enabled: boolean;
 }): ReadonlyMap<string, StoryScenePose> {
-  const { scenes, story, model, poseGuideStyle, adult, solo, enabled } = input;
+  const { scenes, story, model, poseGuideStyle, adult, solo, companions, enabled } = input;
   const library = usePoseLibrary();
   const weakLayouts = useWeakPoseLayouts();
   // A string, so a reel that re-renders with the same titles keeps the memo.
@@ -47,6 +49,7 @@ export function useStoryScenePoses(input: {
         model,
         adult,
         solo,
+        companions,
         stylePreference,
         weakLayouts,
         library,
@@ -58,6 +61,7 @@ export function useStoryScenePoses(input: {
     return poses;
   }, [
     adult,
+    companions,
     enabled,
     library,
     model,
