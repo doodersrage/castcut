@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.68.0] - 2026-12-22
+
+- Story stills: the second person, groups and the place (#542)
+
 ## [v4.67.0] - 2026-12-22
 
 - Cast relationships: "with the rest of the cast", lower-case like the title
