@@ -9,6 +9,8 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
 import {
+  keptOutfitNotesPatch,
+  lookNotesPatch,
   SHORT_SCENE_SWITCH_KEYS,
   SHORT_SWITCH_RUN_NOTE_PREFIX,
   shortSwitchAskLine,
@@ -19,6 +21,7 @@ import {
   shortSwitchRunNote,
   shortSwitchValues,
   splitShortSwitchPatch,
+  type DaySwitches,
   type SceneSwitches,
 } from './short-scene-switches';
 
@@ -43,6 +46,97 @@ const scene: SceneSwitches = {
 
 /** What a run reads: the stored Scene settings (bundle page.sceneTool → state.sceneTool). */
 const runReads = (stored: SceneSwitches) => stored;
+
+/** What `tools.day` holds after a save. */
+const saved = (board: DaySwitches, patch: object): DaySwitches => ({ ...board, ...patch });
+const LOOK = 'mood: overcast\nlighting: flat grey light';
+const TYPED: SceneSwitches = { notes: 'typed on Short', shortSwitchesChosen: ['notes'] };
+
+describe('A Look’s notes on Short', () => {
+  it('before Short notes was chosen: saved as before, asked about if Scene’s differ, no marker', () => {
+    const board = saved({ notes: 'older' }, lookNotesPatch(LOOK, { notes: 'older' }, {}));
+    assert.deepEqual(board, { notes: LOOK });
+    assert.deepEqual(shortSwitchAsks(board, {}), ['notes']);
+    assert.equal(shortSwitchValues(board, {}).notes, LOOK);
+  });
+
+  it('after: asked again; Short’s takes use the Look’s, runs Scene’s, and the run says so', () => {
+    const board = saved({ notes: '' }, lookNotesPatch(LOOK, { notes: '' }, TYPED));
+    assert.deepEqual(board, { notes: LOOK, lookNotesWaiting: true });
+    assert.deepEqual(shortSwitchAsks(board, TYPED), ['notes']);
+    assert.equal(shortSwitchValues(board, TYPED).notes, LOOK);
+    assert.equal(shortSwitchUsed('notes', runReads(TYPED)), 'typed on Short');
+    assert.match(shortSwitchRunNote(shortSwitchAsks(board, TYPED)), /^Used Scene's setting for Short notes\./);
+    // The same link opened again before a pick: still asked.
+    assert.deepEqual(saved(board, lookNotesPatch(LOOK, board, TYPED)), board);
+  });
+
+  it('after the pick, either way, a reload of the same link asks no more', () => {
+    for (const keep of ['short', 'scene'] as const) {
+      const asked = saved({ notes: '' }, lookNotesPatch(LOOK, { notes: '' }, TYPED));
+      const stored = { ...TYPED, ...shortSwitchPick(['notes'], keep, asked, TYPED) };
+      const picked = saved(asked, { lookNotesWaiting: undefined });
+      const again = saved(picked, lookNotesPatch(LOOK, picked, stored));
+      assert.deepEqual(shortSwitchAsks(again, stored), [], keep);
+      assert.equal(shortSwitchValues(again, stored).notes, keep === 'short' ? LOOK : TYPED.notes);
+    }
+  });
+
+  it('no marker for the notes in use, nor for the app’s own text, which clears one', () => {
+    assert.deepEqual(lookNotesPatch('typed on Short', { notes: '' }, TYPED), {
+      notes: 'typed on Short',
+    });
+    const app = 'Same look · new short — queue fresh stills, then Cut film.';
+    const board = saved({ notes: LOOK, lookNotesWaiting: true }, lookNotesPatch(app, {}, TYPED));
+    assert.equal(board.lookNotesWaiting, undefined);
+    assert.deepEqual(shortSwitchAsks(board, TYPED), []);
+  });
+
+  it('a Look with no notes saves none', () => {
+    assert.deepEqual(lookNotesPatch('', { notes: 'older' }, TYPED), {});
+    assert.deepEqual(lookNotesPatch(' \n', { notes: 'older' }, {}), {});
+  });
+});
+
+describe('Outfit’s Keep fills Short’s notes only when there are none', () => {
+  /** Keep, then its own link to Short (from=look) with the same Look. */
+  const keepThenOpen = (board: DaySwitches, stored: SceneSwitches, outfit?: string) => {
+    const kept = saved(board, keptOutfitNotesPatch([outfit, LOOK], board, stored));
+    return { kept, opened: saved(kept, lookNotesPatch(LOOK, kept, stored)) };
+  };
+
+  it('notes typed on Short: Keep leaves them, its link asks, Short’s takes use the Look’s', () => {
+    const { kept, opened } = keepThenOpen({ notes: '' }, TYPED);
+    assert.deepEqual(kept, { notes: '' });
+    assert.deepEqual(shortSwitchAsks(opened, TYPED), ['notes']);
+    assert.equal(shortSwitchValues(opened, TYPED).notes, LOOK);
+  });
+
+  it('notes not chosen: as before — Short’s own, else Outfit’s, else the Look’s', () => {
+    for (const stored of [{}, { notes: 'Scene notes text' }]) {
+      assert.deepEqual(keptOutfitNotesPatch(['outfit', LOOK], { notes: 'mine' }, stored), {});
+      assert.deepEqual(keptOutfitNotesPatch([' outfit ', LOOK], { notes: ' ' }, stored), {
+        notes: 'outfit',
+      });
+      assert.deepEqual(keptOutfitNotesPatch(['', LOOK], {}, stored), { notes: LOOK });
+      assert.deepEqual(keptOutfitNotesPatch([undefined, ''], {}, stored), {});
+    }
+  });
+
+  it('notes chosen and left empty: filled in the same order, and asked about', () => {
+    const empty: SceneSwitches = { notes: '', shortSwitchesChosen: ['notes'] };
+    for (const [outfit, expected] of [
+      ['outfit', 'outfit'],
+      [undefined, LOOK],
+    ] as const) {
+      const { kept, opened } = keepThenOpen({ notes: '' }, empty, outfit);
+      assert.deepEqual(kept, { notes: expected, lookNotesWaiting: true });
+      assert.deepEqual(shortSwitchAsks(kept, empty), ['notes']);
+      assert.deepEqual(shortSwitchAsks(opened, empty), ['notes']);
+      assert.equal(shortSwitchValues(opened, empty).notes, LOOK);
+    }
+  });
+});
 
 describe('Short’s switches follow Scene’s settings (audit B2)', () => {
   it('asks about each switch whose used values differ — whichever side set it', () => {
@@ -218,6 +312,15 @@ describe('Short’s switches follow Scene’s settings (audit B2)', () => {
       assert.deepEqual(withIt.shortSwitchesChosen, ['notes'], 'kept through a save and a load');
       assert.ok(!shortSwitchAsks(day, withIt).includes('notes'), 'asked no more');
       assert.equal(withIt.notes, scene.notes, 'Use Scene’s left the value');
+      // Short's marker for a Look's notes: absent, then kept through a save and a load.
+      saveToolSettings('day', { notes: 'older' }, { notify: false });
+      assert.equal('lookNotesWaiting' in loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE), false);
+      saveToolSettings('day', lookNotesPatch(LOOK, { notes: 'older' }, withIt), { notify: false });
+      const board = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+      assert.equal(board.lookNotesWaiting, true);
+      assert.ok(shortSwitchAsks(board, withIt).includes('notes'), 'asked again');
+      // Anything but true (a damaged save) is no marker.
+      assert.ok(!shortSwitchAsks({ ...board, lookNotesWaiting: 'yes' }, withIt).includes('notes'));
     } finally {
       Reflect.deleteProperty(globalThis, 'window');
       resetBrowserStorageCache();

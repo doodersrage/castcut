@@ -3,15 +3,21 @@
  * decision 2026-12-16). Short wrote them to `tools.day` while every run — Make the short too —
  * reads `tools.scene`, so a switch set on Short did nothing to its run.
  *
- * Now Short reads and writes these switches in `tools.scene`. Short's own copy (`tools.day`) is
- * never rewritten or deleted. Where both were set to different values, neither wins silently:
+ * Now Short reads and writes these switches in `tools.scene`. Only a change you make counts
+ * (updateSwitchesByHand): what the page saves by itself stays in Short's own copy (`tools.day`),
+ * whose switches a change or a pick never rewrites. Where both were set to different values, neither wins silently:
  * Short asks once per switch ("Keep Short's" / "Use Scene's"). Until you pick, Short's own takes
  * keep Short's value, runs keep Scene's, and a run started meanwhile says which switches it ran
  * with Scene's value. A pick writes `tools.scene` (the value, and that the switch was chosen).
  * A Shot's own setting still wins on its Shot (run-bundle.ts). Pure; client and server.
+ *
+ * Short's notes are also written by the app and by a Look. The app's own text (app-notes.ts) is
+ * never asked about. A Look's notes that arrive once Short notes was chosen wait in `tools.day`
+ * (`lookNotesWaiting`) and are asked about again.
  */
 
 import { DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
+import { isAppTextNote } from './app-notes';
 
 /** The switches (their menu labels: DayAdvancedDrawer, DayPlateSection). */
 export const SHORT_SCENE_SWITCHES = {
@@ -33,6 +39,8 @@ export type ShortSceneSwitch = keyof typeof SHORT_SCENE_SWITCHES;
 export const SHORT_SCENE_SWITCH_KEYS = Object.keys(SHORT_SCENE_SWITCHES) as ShortSceneSwitch[];
 
 type Switches = Partial<Record<ShortSceneSwitch, unknown>>;
+/** Short's own copy as far as this needs it: the switches, and a Look's notes waiting for a pick. */
+export type DaySwitches = Switches & { lookNotesWaiting?: unknown };
 /** Scene's settings as far as this needs them: the switches, and which were chosen on Short. */
 export type SceneSwitches = Switches & { shortSwitchesChosen?: unknown };
 
@@ -66,13 +74,16 @@ export function shortSwitchesChosen(scene: SceneSwitches | null | undefined): Sh
 
 /**
  * The switches Short asks about: the value each side would use differs (whichever side set it),
- * and it wasn't chosen on Short yet. The one list for the ask and for a run's note.
+ * and it wasn't chosen on Short yet. Notes: never the app's own text, and again after a pick when
+ * a Look brought notes since. The one list for the ask and for a run's note.
  */
 export function shortSwitchAsks(
-  day: Switches | null | undefined,
+  day: DaySwitches | null | undefined,
   scene: SceneSwitches | null | undefined
 ): ShortSceneSwitch[] {
   const chosen = new Set(shortSwitchesChosen(scene));
+  if (day?.lookNotesWaiting === true) chosen.delete('notes');
+  if (isAppTextNote(day?.notes)) chosen.add('notes');
   return SHORT_SCENE_SWITCH_KEYS.filter(
     key => !chosen.has(key) && shortSwitchUsed(key, day) !== shortSwitchUsed(key, scene)
   );
@@ -80,23 +91,70 @@ export function shortSwitchAsks(
 
 /**
  * The switches as Short shows and renders them: Scene's, except a switch still asked about,
- * which keeps Short's value on Short's own takes until you pick.
+ * which keeps Short's value on Short's own takes until you pick. The app's own note on Short is
+ * used while there is no other: notes not chosen, and none on Scene.
  */
 export function shortSwitchValues(
-  day: Switches | null | undefined,
+  day: DaySwitches | null | undefined,
   scene: SceneSwitches | null | undefined
 ): Switches {
-  const asked = new Set(shortSwitchAsks(day, scene));
+  const fromShort = new Set(shortSwitchAsks(day, scene));
+  if (
+    isAppTextNote(day?.notes) &&
+    !shortSwitchUsed('notes', scene) &&
+    !shortSwitchesChosen(scene).includes('notes')
+  ) {
+    fromShort.add('notes');
+  }
   return Object.fromEntries(
     SHORT_SCENE_SWITCH_KEYS.map(key => [
       key,
-      asked.has(key) ? shortSwitchUsed(key, day) : shortSwitchUsed(key, scene),
+      fromShort.has(key) ? shortSwitchUsed(key, day) : shortSwitchUsed(key, scene),
     ])
   ) as Switches;
 }
 
+/** What a save of notes brought by a Look writes to `tools.day` (never Scene's settings). */
+type LookNotesPatch = { notes?: string; lookNotesWaiting?: true | undefined };
+
 /**
- * A change Short makes, split: the switches go to Scene's settings (and count as chosen), the
+ * A Look's notes, saved on Short. Once Short notes was chosen, Short would no longer read them
+ * there, so they are marked to be asked about — unless they are the app's own text, the notes in
+ * use, or the notes already stored (the same link opened again after a pick). Nothing to save when
+ * the Look has no notes.
+ */
+export function lookNotesPatch(
+  notes: string,
+  day: DaySwitches | null | undefined,
+  scene: SceneSwitches | null | undefined
+): LookNotesPatch {
+  const text = notes.trim();
+  if (!text) return {};
+  if (isAppTextNote(text)) return { notes, lookNotesWaiting: undefined };
+  const waits =
+    shortSwitchesChosen(scene).includes('notes') &&
+    text !== shortSwitchValues(day, scene).notes &&
+    text !== shortSwitchUsed('notes', day);
+  return { notes, ...(waits ? { lookNotesWaiting: true as const } : {}) };
+}
+
+/**
+ * Outfit's Keep fills Short's notes when there are none in use: `offers` in order, Outfit's notes,
+ * then the Look's. Not when `tools.day` has none: a note typed on Short is in Scene's settings, and
+ * filling over it would store the Look's notes unasked, so that Keep's own link to Short would find
+ * nothing new to ask about.
+ */
+export function keptOutfitNotesPatch(
+  offers: readonly (string | undefined)[],
+  day: DaySwitches | null | undefined,
+  scene: SceneSwitches | null | undefined
+): LookNotesPatch {
+  const fill = offers.map(offer => offer?.trim()).find(Boolean);
+  return shortSwitchValues(day, scene).notes || !fill ? {} : lookNotesPatch(fill, day, scene);
+}
+
+/**
+ * A change you make on Short, split: the switches go to Scene's settings (and count as chosen), the
  * rest stays Short's. `scene` is null when no switch changed.
  */
 export function splitShortSwitchPatch<T extends Record<string, unknown>>(
