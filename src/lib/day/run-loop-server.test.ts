@@ -1751,6 +1751,48 @@ describe('Animate on a server run', () => {
     }
   });
 
+  it('Castcut pack calls that fail: one line in What it did, each kind once, the last take’s too (#606)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness();
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { collectCastcutFallbacks, recordCastcutFallback } = await import(
+        '../castcut/routes-server'
+      );
+      const state = serverRunState(bundle as never)!;
+      const failed = new Set<string>();
+      let checked = 0;
+      const run = await collectCastcutFallbacks(failed, () =>
+        runSceneRunOnServer(bundle as never, state, {
+          ...deps,
+          checkTake: async () => {
+            checked += 1;
+            recordCastcutFallback('face-distance');
+            recordCastcutFallback('face-distance');
+            if (checked === 2) recordCastcutFallback('pose');
+            return { outfitChecked: true, face: 0.8 };
+          },
+          packFallbacks: () => failed,
+        } as never)
+      );
+      assert.equal(run?.state, 'done');
+      assert.equal(checked, 2, 'two takes, both checked');
+      const said = (notes?: string[]) =>
+        (notes ?? []).filter(note => note.startsWith('Castcut nodes failed'));
+      assert.equal(said(run?.planNotes).length, 1, 'one line, not one per take');
+      assert.match(said(run?.planNotes)[0]!, /for: face match, pose\./);
+      // The page hears of it as it happens, and has the whole line at the end.
+      const sent = patches.map(
+        patch => said((patch as { run: { planNotes?: string[] } }).run.planNotes)[0]
+      );
+      assert.ok(sent.some(note => /for: face match\./.test(note ?? '')));
+      assert.match(sent.at(-1) ?? '', /for: face match, pose\./);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('Free VRAM after Max: a finished Max clip frees ComfyUI once, counted on the run’s record (audit B9)', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, patches } = await harness(tool => {

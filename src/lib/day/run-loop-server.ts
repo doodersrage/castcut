@@ -26,6 +26,7 @@ import {
 import type { RunFreeVram } from './run-free-vram';
 import { runCheckLlmNote } from './run-check-llm-server';
 import { runComfyNote } from './run-comfy-address-server';
+import { withRunPackFallbacks } from './run-pack-fallbacks';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -544,6 +545,11 @@ export type ServerRunDeps = ServerTakeDeps & {
    * (run-free-vram-server.ts), put on its record for What it did with each update.
    */
   freeVramCounts?: () => RunFreeVram | null;
+  /**
+   * The kinds of Castcut pack call that failed in this run so far, each done the slower way
+   * instead (castcut/routes-server.ts collectCastcutFallbacks): said in What it did (#606).
+   */
+  packFallbacks?: () => Iterable<string>;
   /** Where the run's state and patches are kept (sqlite/scene-run-patches.ts). */
   saveState: (state: ServerRunState) => void;
   appendPatch: (patch: RunPatch) => void;
@@ -921,10 +927,18 @@ export async function runSceneRunOnServer(
       ],
     });
   };
+  /** Castcut pack calls that failed: one line, each kind once however often it failed (#606). */
+  const notePackFallbacks = () => {
+    const latest = runOf();
+    if (!latest || !deps.packFallbacks) return;
+    const planNotes = withRunPackFallbacks(latest.planNotes ?? [], deps.packFallbacks());
+    if (planNotes) setRun({ ...latest, planNotes });
+  };
   const emit = (extra: Omit<RunPatch, 'run' | 'sceneBase'> = {}) => {
     const freeVram = deps.freeVramCounts?.();
     if (freeVram && runOf()) setRun({ ...runOf()!, freeVram });
     countMissingWorkflow(extra.takes);
+    notePackFallbacks();
     const run = runOf();
     if (!run) return;
     // The Scene with the shot the page had of it from the run: the page keeps its own edit since.

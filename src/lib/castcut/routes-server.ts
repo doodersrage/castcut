@@ -9,6 +9,7 @@
  * distances matched FaceEmbedDistance to 7e-8 and face boxes FaceBoundingBox exactly.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ComfyImageRef } from '@/lib/comfyui/comfy-utility-graph-server';
 import { inputNamePrefix } from '@/lib/comfyui/comfy-input-name';
 
@@ -256,8 +257,20 @@ export function castcutCanAnalyze(info: CastcutRoutesInfo | null, op: string): b
  */
 const fallbacks = new Map<string, number>();
 
+/** The kinds that fell back in the work being done now (a server run), beside the process's count. */
+const collecting = new AsyncLocalStorage<Set<string>>();
+
+/**
+ * Run `fn`, adding to `kinds` each kind of pack call that fails in its work — its own only, never
+ * another run's or a page's at the same time (#606).
+ */
+export function collectCastcutFallbacks<T>(kinds: Set<string>, fn: () => T): T {
+  return collecting.run(kinds, fn);
+}
+
 export function recordCastcutFallback(kind: string): void {
   fallbacks.set(kind, (fallbacks.get(kind) ?? 0) + 1);
+  collecting.getStore()?.add(kind);
 }
 
 export function castcutFallbackCounts(): Record<string, number> {
