@@ -895,6 +895,125 @@ class PoseOwnSessions(unittest.TestCase):
         self.assertEqual(health["poseBackend"]["fallbackReads"], 0)
 
 
+class FaceReferenceCache(unittest.TestCase):
+    """1.12.0: a reference on disk is embedded once per (provider, path, mtime, size), LRU of 32."""
+
+    def setUp(self):
+        from unittest import mock  # noqa: PLC0415
+
+        self.root = tempfile.mkdtemp()
+        patcher = mock.patch.object(
+            castcut, "_ref_path", lambda ref: os.path.join(self.root, ref["filename"])
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.analyzer = castcut.FaceAnalyzer()
+        self.embedded = []
+
+        def embedding(rgb, provider="CPU"):
+            self.embedded.append((int(rgb.sum()), provider))
+            return np.array([float(len(self.embedded)), 0.0])
+
+        self.analyzer.embedding = embedding
+
+    def tearDown(self):
+        import shutil  # noqa: PLC0415
+
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def _write(self, name, shade=0, size=8):
+        from PIL import Image  # noqa: PLC0415
+
+        path = os.path.join(self.root, name)
+        Image.new("RGB", (size, size), (shade, shade, shade)).save(path)
+        return {"filename": name, "type": "output"}
+
+    def test_hit_after_miss_and_per_provider(self):
+        ref = self._write("plate.png", 10)
+        first = self.analyzer.reference_embedding(ref, "CPU")
+        again = self.analyzer.reference_embedding(ref, "CPU")
+        self.assertIs(again, first)
+        self.assertEqual(len(self.embedded), 1)
+        self.analyzer.reference_embedding(ref, "CUDA")
+        self.assertEqual(len(self.embedded), 2)
+        self.assertEqual(self.analyzer.reference_cache(), {"size": 2, "hits": 1, "misses": 2})
+
+    def test_changed_file_is_embedded_again_and_replaces_its_entry(self):
+        ref = self._write("plate.png", 10)
+        self.analyzer.reference_embedding(ref)
+        stat = os.stat(os.path.join(self.root, "plate.png"))
+        self._write("plate.png", 200, size=16)  # new size
+        os.utime(os.path.join(self.root, "plate.png"), ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+        self.analyzer.reference_embedding(ref)
+        self.assertEqual(len(self.embedded), 2)
+        self.assertEqual(self.analyzer.reference_cache()["size"], 1)
+        # Same size, only the mtime moved: embedded again too.
+        os.utime(os.path.join(self.root, "plate.png"), ns=(stat.st_atime_ns, stat.st_mtime_ns + 2 * 10**9))
+        self.analyzer.reference_embedding(ref)
+        self.assertEqual(len(self.embedded), 3)
+
+    def test_base64_reference_is_never_cached(self):
+        ref = {"data": base64.b64encode(_png_bytes()).decode()}
+        self.analyzer.reference_embedding(ref)
+        self.analyzer.reference_embedding(ref)
+        self.assertEqual(len(self.embedded), 2)
+        self.assertEqual(self.analyzer.reference_cache(), {"size": 0, "hits": 0, "misses": 0})
+
+    def test_lru_keeps_the_32_most_recent(self):
+        refs = [self._write(f"p{index}.png", index) for index in range(castcut.FACE_REFERENCE_CACHE_SIZE + 1)]
+        for ref in refs[:-1]:
+            self.analyzer.reference_embedding(ref)
+        self.analyzer.reference_embedding(refs[0])  # p0 is now the most recent
+        self.analyzer.reference_embedding(refs[-1])  # evicts p1, the least recent
+        self.assertEqual(self.analyzer.reference_cache()["size"], castcut.FACE_REFERENCE_CACHE_SIZE)
+        count = len(self.embedded)
+        self.analyzer.reference_embedding(refs[0])
+        self.assertEqual(len(self.embedded), count)  # still kept
+        self.analyzer.reference_embedding(refs[1])
+        self.assertEqual(len(self.embedded), count + 1)  # was evicted
+
+    def test_face_distance_uses_the_cache_and_stubs_still_work(self):
+        ref = self._write("plate.png", 10)
+        image = self._write("still.png", 20)
+        body = {"op": "face-distance", "reference": ref, "images": [image]}
+        castcut.analyze_request(body, self.analyzer)
+        castcut.analyze_request(body, self.analyzer)
+        self.assertEqual(len(self.embedded), 3)  # reference once, the still twice
+        self.assertEqual(self.analyzer.reference_cache()["hits"], 1)
+
+        class Plain:  # an analyzer without the cache
+            def embedding(self, rgb, provider="CPU"):
+                return np.array([1.0, 0.0])
+
+        reply = castcut.analyze_request(body, Plain())
+        self.assertEqual(reply["distances"], [0.0])
+
+    def test_face_models_are_detection_and_recognition_only(self):
+        from unittest import mock  # noqa: PLC0415
+
+        made = []
+
+        class FaceAnalysis:
+            def __init__(self, **kwargs):
+                made.append(kwargs)
+
+            def prepare(self, ctx_id, det_size):
+                pass
+
+        app = types.ModuleType("insightface.app")
+        app.FaceAnalysis = FaceAnalysis
+        insightface = types.ModuleType("insightface")
+        insightface.app = app
+        folder_paths = types.ModuleType("folder_paths")
+        folder_paths.models_dir = "/models"
+        stubs = {"insightface": insightface, "insightface.app": app, "folder_paths": folder_paths}
+        with mock.patch.dict(sys.modules, stubs):
+            castcut.FaceAnalyzer()._model("CPU")
+        self.assertEqual(made[0]["allowed_modules"], ["detection", "recognition"])
+        self.assertEqual(made[0]["name"], "buffalo_l")
+        self.assertEqual(made[0]["providers"], ["CPUExecutionProvider"])
+
+
 class EditorWorkflowTests(unittest.TestCase):
     """1.5.0: "Open in ComfyUI" writes the still's graph where the editor can open it by URL."""
 

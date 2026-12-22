@@ -27,7 +27,7 @@ import math
 import os
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from contextlib import contextmanager
 
 try:  # numpy ships with ComfyUI; the pose functions below don't need it.
@@ -2177,14 +2177,26 @@ def note_model_build():
         _CALL.built = True
 
 
+# Reference embeddings kept (a plate is embedded once, not on every face call).
+FACE_REFERENCE_CACHE_SIZE = 32
+# The buffalo_l models a face read needs: the detector (its boxes and the 5 keypoints the
+# recognizer aligns with) and the recognizer. The landmark and gender/age models change neither.
+FACE_MODULES = ("detection", "recognition")
+
+
 class FaceAnalyzer:
-    """InsightFace buffalo_l, loaded once per provider, as ComfyUI_FaceAnalysis loads it."""
+    """
+    InsightFace buffalo_l (detection and recognition), loaded once per provider, as
+    ComfyUI_FaceAnalysis loads it. A reference picture on disk is embedded once per
+    (provider, path, mtime, size) and kept in a small LRU; a base64 reference never is.
+    """
 
     def __init__(self):
-        import threading  # noqa: PLC0415
-
         self._models = {}
         self._lock = threading.Lock()
+        self._references = OrderedDict()
+        self.reference_hits = 0
+        self.reference_misses = 0
 
     @staticmethod
     def available():
@@ -2201,7 +2213,10 @@ class FaceAnalyzer:
 
             root = os.path.join(folder_paths.models_dir, "insightface")
             model = FaceAnalysis(
-                name="buffalo_l", root=root, providers=[f"{provider}ExecutionProvider"]
+                name="buffalo_l",
+                root=root,
+                providers=[f"{provider}ExecutionProvider"],
+                allowed_modules=list(FACE_MODULES),
             )
             model.prepare(ctx_id=0, det_size=(640, 640))
             self._models[provider] = model
@@ -2222,6 +2237,47 @@ class FaceAnalyzer:
     def embedding(self, rgb, provider="CPU"):
         found = self.faces(rgb, provider)
         return found[0].normed_embedding if found else None
+
+    def reference_embedding(self, ref, provider="CPU"):
+        """`embedding` of a reference (None: no face), cached for a file on disk."""
+        if not isinstance(ref, dict) or ref.get("data"):
+            return self.embedding(_load_rgb(ref), provider)
+        path = _ref_path(ref)
+        before = os.stat(path)
+        key = (provider, path, before.st_mtime_ns, before.st_size)
+        with self._lock:
+            if key in self._references:
+                self._references.move_to_end(key)
+                self.reference_hits += 1
+                return self._references[key]
+            self.reference_misses += 1
+        # Outside the lock: faces() takes it.
+        embedding = self.embedding(_load_rgb(ref), provider)
+        after = os.stat(path)
+        if (after.st_mtime_ns, after.st_size) == key[2:]:  # unchanged while it was read
+            with self._lock:
+                for stale in [k for k in self._references if k[:2] == key[:2] and k != key]:
+                    del self._references[stale]
+                self._references[key] = embedding
+                self._references.move_to_end(key)
+                while len(self._references) > FACE_REFERENCE_CACHE_SIZE:
+                    self._references.popitem(last=False)
+        return embedding
+
+    def reference_cache(self):
+        with self._lock:
+            return {
+                "size": len(self._references),
+                "hits": self.reference_hits,
+                "misses": self.reference_misses,
+            }
+
+
+def _reference_embedding(analyzer, ref, provider):
+    cached = getattr(analyzer, "reference_embedding", None)
+    if cached is not None:
+        return cached(ref, provider)
+    return analyzer.embedding(_load_rgb(ref), provider)
 
 
 _ANALYZER = None
@@ -2267,7 +2323,7 @@ def analyze_request(body, analyzer, pose_analyzer=None, person_reader=None):
     if provider not in ("CPU", "CUDA"):
         raise ValueError("provider must be CPU or CUDA.")
     if op == "face-distance":
-        reference = analyzer.embedding(_load_rgb(body.get("reference")), provider)
+        reference = _reference_embedding(analyzer, body.get("reference"), provider)
         if reference is None:
             return {"op": op, "error": "no-face-in-reference"}
         distances = [
@@ -2287,7 +2343,7 @@ def analyze_request(body, analyzer, pose_analyzer=None, person_reader=None):
                 break
         return {"op": op, "results": results}
     if op == "face-probe":
-        reference = analyzer.embedding(_load_rgb(body.get("reference")), provider)
+        reference = _reference_embedding(analyzer, body.get("reference"), provider)
         if reference is None:
             return {"op": op, "error": "no-face-in-reference"}
         rgb = _load_rgb(body.get("image"))
@@ -2960,6 +3016,8 @@ def health_payload(queue_counts):
         },
         # 1.12.0: the pose reads' backend (None until the first read) and fallback reads.
         "poseBackend": (_POSE_ANALYZER or PoseAnalyzer()).status(),
+        # 1.12.0: reference embeddings kept, and how often a face call found its reference there.
+        "faceReferences": _ANALYZER.reference_cache() if _ANALYZER else {"size": 0, "hits": 0, "misses": 0},
     }
     try:
         import torch  # noqa: PLC0415
