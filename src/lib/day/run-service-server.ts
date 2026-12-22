@@ -31,6 +31,7 @@ import type { DayDressPlateEntry } from './dress-plate-cache';
 import { adoptResentAdultSetting, withServerAdultSetting, type RunBundle } from './run-bundle';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
+import { takeFaceMatchMemo } from './run-face-match-server';
 import { appendReviewLogLine, reviewLogPath } from '@/lib/checks/review-log-server';
 import type { ReviewCheckNote } from '@/lib/checks/review-set';
 import { installedModelCheckFrom, resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
@@ -384,6 +385,8 @@ async function renderOnServer(
   // saw that a take doesn't keep, by take, until its line is written.
   const reviewLog = reviewLogPath();
   const reviewNotes = new Map<string, ReviewCheckNote>();
+  // One face reading per take: the checks measure it, Auto-review reads the same outcome.
+  const faceMatch = takeFaceMatchMemo();
   // The run's own dressed plates (the page's shared store reaches it through the patches).
   const plates = new Map<string, DayDressPlateEntry>(
     ((state as { dressPlates?: DayDressPlateEntry[] }).dressPlates ?? []).map(plate => [
@@ -769,6 +772,7 @@ async function renderOnServer(
               shared: bundle.queue!.shared,
               comfyUrl,
               io,
+              faceMatch,
             })
           : undefined;
         // What the shots before it carry over and it doesn't (story-carry.ts): a note.
@@ -814,6 +818,7 @@ async function renderOnServer(
           locations: bundle.page?.locations ?? [],
           rerollsUsed: slotRerollsUsed(now.review?.ledger ?? {}, sceneId),
           realismRedone: now.review?.ledger[sceneId]?.realismRedone === true,
+          faceMatch,
         }),
       // Check poses (the run's Auto-review off), as the page checks its stills' poses.
       checkPose: ({ imageUrl, sceneId, promptId, report, state: now }) =>

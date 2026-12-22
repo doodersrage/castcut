@@ -104,6 +104,7 @@ export async function checkServerTake(input: {
   sameRoom?: typeof askSameRoom;
   outfitCheck?: typeof checkOutfitInStill;
   readMarks?: typeof readMarksInStill;
+  /** Also the run's face match (run-face-match-server.ts), shared with its Auto-review. */
   faceMatch?: typeof measureFaceMatchInComfy;
   leadFaceMatch?: typeof measureLeadFacesInComfy;
   /**
