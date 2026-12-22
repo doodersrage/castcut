@@ -10,7 +10,7 @@ import {
   sceneTextFromStoryPoseInput,
   type PoseGuideBuildOptions,
 } from '@/lib/day/pose-guide';
-import { mergePickedPose, pickedStillCamera } from '@/lib/day/slot-pose';
+import { applySeatedOralFallback, mergePickedPose, pickedStillCamera } from '@/lib/day/slot-pose';
 import { mergeAvoidedPoseLayouts, modelPlainPostureBase } from '@/lib/pose/guide-prompt';
 import {
   isRoleplayAdultContent,
@@ -69,7 +69,7 @@ export default function StoryBeatPosePreview({
   const soloStory = adult && roleplayCache?.intimateMix === 'solo';
   // Her picture behind the figure in the editor: the story's reference image.
   const backdropUrl = roleplayCache?.referenceImageUrl?.trim() || undefined;
-  const sceneText = useMemo(
+  const rawSceneText = useMemo(
     () =>
       sceneTextFromStoryPoseInput({
         title: beat.title,
@@ -80,13 +80,28 @@ export default function StoryBeatPosePreview({
       }),
     [adult, beat.blurb, beat.prompt, beat.title, quotedTitles]
   );
+  const playerPosed = Boolean(beat.poseLayout || beat.posePhoto);
+  const oralFallback = useMemo(() => {
+    const written = mergePickedPose(beat.poseLayout, beat.pose, beat.blurb);
+    if (playerPosed) {
+      return { applied: false, guideText: rawSceneText, pose: written };
+    }
+    return applySeatedOralFallback({
+      adult,
+      model,
+      beatText: beat.blurb,
+      guideText: rawSceneText,
+      pose: written,
+    });
+  }, [adult, beat.blurb, beat.pose, beat.poseLayout, model, playerPosed, rawSceneText]);
+  const sceneText = oralFallback.guideText;
   // Same options the queue passes to buildStoryPoseGuide.
   const options = useMemo((): PoseGuideBuildOptions => {
-    const pose = mergePickedPose(beat.poseLayout, beat.pose, beat.blurb);
+    const pose = oralFallback.pose;
     const composed = composedPoseForScene({
       pose,
       sceneText: beat.blurb,
-      playerPosed: Boolean(beat.poseLayout || beat.posePhoto),
+      playerPosed,
     });
     return {
       ...(pose ? { pose } : {}),
@@ -128,6 +143,8 @@ export default function StoryBeatPosePreview({
     beat.poseLook,
     beat.posePhoto,
     beat.poseVariant,
+    oralFallback.pose,
+    playerPosed,
   ]);
   // "From a photo": how many people this scene draws, read from the scene as if nothing were
   // picked (a solo story is one; a scene naming a second person is two; else the photo decides).

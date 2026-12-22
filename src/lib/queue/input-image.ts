@@ -1,5 +1,7 @@
 import type { ComfyImageModel } from '../comfy-models/client';
 import { uploadComfyInputImage } from '../comfyui/image-upload';
+import { isPageMadeInputName } from '../adult/page-made-names';
+import { takePageRead } from '../media/page-read-source';
 
 export type ResolveQueueInputImageOptions = {
   file?: File | null;
@@ -40,12 +42,15 @@ export async function resolveQueueInputImage(
   options: ResolveQueueInputImageOptions
 ): Promise<ResolvedQueueInputImage | undefined> {
   if (options.file) {
+    // A picture the page cut or made from one it read (a Day crop or plate): named after that
+    // read, so the server links it to it (page-read-source.ts).
+    const sourceUrl =
+      options.sourceUrl ||
+      (isPageMadeInputName(options.filename || options.file.name) ? takePageRead() : undefined);
     const uploaded = await uploadComfyInputImage({
       file: options.file,
       // A picked file's preview (blob:) says nothing of where it is from.
-      ...(options.sourceUrl && !/^(blob|data):/.test(options.sourceUrl)
-        ? { sourceUrl: options.sourceUrl }
-        : {}),
+      ...(sourceUrl && !/^(blob|data):/.test(sourceUrl) ? { sourceUrl } : {}),
       model: options.model,
       comfyUrl: options.comfyUrl,
       kind: options.kind,

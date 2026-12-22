@@ -1411,6 +1411,11 @@ export type ClipExtendJob = {
    */
   linesUnheard?: string[];
   /**
+   * 1-based part numbers that still had a hard cut after every retry (#532). Live answer only:
+   * never journaled (storedExtendJob).
+   */
+  partsHardCut?: number[];
+  /**
    * The clip's last frame couldn't be looked at (#417): what the parts were made for (one person,
    * or two when the lines name a partner) and why, in words. Said in the notice and a toast. Live
    * answer only: never journaled (storedExtendJob).
@@ -1422,6 +1427,13 @@ export type ClipExtendJob = {
    * a toast and the kept clip's Gallery notes. Live answer only: never journaled (storedExtendJob).
    */
   engineFallback?: string;
+  /**
+   * Parts kept from a redo made without the Cast's face picture (#443), after they said other words
+   * than their line: "Part 2 was made again without the face picture, so it says only its line."
+   * Said in the notice, a toast and the kept clip's Gallery notes. Live answer only: never
+   * journaled (storedExtendJob).
+   */
+  faceDropped?: string;
   /**
    * Why a part's start frame went on without its detail restored (#373): SeedVR2 not installed,
    * ComfyUI couldn't be checked for it, or the restore failed. Once per job, the first reason. Live

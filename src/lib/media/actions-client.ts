@@ -85,11 +85,16 @@ export async function requestSketch(input: {
   image: Blob;
   words: string;
   overStill: boolean;
+  /** The still drawn over: the server links the result to it (held while it is). */
+  stillUrl?: string | null;
 }): Promise<string> {
   const form = new FormData();
   form.set('image', input.image, 'sketch.png');
   form.set('words', input.words);
   if (input.overStill) form.set('overStill', 'true');
+  const still = input.stillUrl?.trim();
+  if (still && !still.startsWith('blob:') && !still.startsWith('data:'))
+    form.set('stillUrl', still);
   const response = await fetch('/api/still/sketch', {
     method: 'POST',
     credentials: 'same-origin',

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CardAction, StepButton, ToggleChip, MainButton, dangerRunner, type DangerDeps } from './buttons';
 import { Choice, choiceKey } from './Choice';
 import { placeReasonTip } from './ReasonTip';
-import { JumpRow } from './JumpRow';
+import { JumpLink, JumpRow } from './JumpRow';
 import { Tabs } from './Tabs';
 import { isInert, nextTabIndex, swallowInertClick, swallowInertKey } from './inert';
 
@@ -81,6 +81,12 @@ describe('clickables: one look per line', () => {
     const out = html(<JumpRow items={[{ id: 'marks', label: 'Marks' }]} />);
     assert.match(out, /<nav aria-label="Jump to"/);
     assert.match(out, /href="#marks" data-clickable="jump" class="ui-jump-link/);
+  });
+
+  it('JumpLink: supports onClick as a button when jumping switches tabs first', () => {
+    const out = html(<JumpLink onClick={noop}>Add a voice</JumpLink>);
+    assert.match(out, /<button type="button" data-clickable="jump" class="ui-jump-link/);
+    assert.doesNotMatch(out, /href=/);
   });
 });
 
