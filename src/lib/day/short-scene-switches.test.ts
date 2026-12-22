@@ -337,4 +337,9 @@ describe('Short notes while you type', () => {
     assert.deepEqual(shortSwitchAsks({ notes: 'rain ' }, { notes: 'rain' }), []);
     assert.equal(shortSwitchValues({}, {}).notes, '');
   });
+
+  it('a space around a note in use is no difference: a Look with the same text is not asked about', () => {
+    const chosen: SceneSwitches = { notes: `${LOOK} `, shortSwitchesChosen: ['notes'] };
+    assert.deepEqual(lookNotesPatch(LOOK, {}, chosen), { notes: LOOK });
+  });
 });

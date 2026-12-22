@@ -120,6 +120,14 @@ function notesAsTyped(settings: Switches | null | undefined): string {
   return typeof value === 'string' ? value : '';
 }
 
+/** The notes in use on Short, trimmed: to compare, not to show. */
+export function shortNotesInUse(
+  day: DaySwitches | null | undefined,
+  scene: SceneSwitches | null | undefined
+): string {
+  return String(shortSwitchValues(day, scene).notes ?? '').trim();
+}
+
 /** What a save of notes brought by a Look writes to `tools.day` (never Scene's settings). */
 type LookNotesPatch = { notes?: string; lookNotesWaiting?: true | undefined };
 
@@ -139,7 +147,7 @@ export function lookNotesPatch(
   if (isAppTextNote(text)) return { notes, lookNotesWaiting: undefined };
   const waits =
     shortSwitchesChosen(scene).includes('notes') &&
-    text !== shortSwitchValues(day, scene).notes &&
+    text !== shortNotesInUse(day, scene) &&
     text !== shortSwitchUsed('notes', day);
   return { notes, ...(waits ? { lookNotesWaiting: true as const } : {}) };
 }
@@ -156,7 +164,7 @@ export function keptOutfitNotesPatch(
   scene: SceneSwitches | null | undefined
 ): LookNotesPatch {
   const fill = offers.map(offer => offer?.trim()).find(Boolean);
-  return shortSwitchValues(day, scene).notes || !fill ? {} : lookNotesPatch(fill, day, scene);
+  return shortNotesInUse(day, scene) || !fill ? {} : lookNotesPatch(fill, day, scene);
 }
 
 /**

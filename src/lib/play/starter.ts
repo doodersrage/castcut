@@ -24,11 +24,7 @@ import {
   STARTER_DAY_NOTE,
   themeDayNote,
 } from '../day/app-notes';
-import {
-  shortSwitchUsed,
-  shortSwitchValues,
-  type SceneSwitches,
-} from '../day/short-scene-switches';
+import { shortSwitchUsed, shortNotesInUse, type SceneSwitches } from '../day/short-scene-switches';
 import { clearLookPack, saveLookPack, type LookPack } from '../look/pack';
 import { bumpPlayCampaignStep, savePlayCampaignState } from './campaign';
 import {
@@ -109,7 +105,7 @@ export function starterWouldReplace(input: {
   ).length;
   const boardNote = typeof day.notes === 'string' ? day.notes.trim() : '';
   // The note in use: a note you typed is Scene's, while the board may still have the app's.
-  const noteInUse = input.scene ? shortSwitchValues(day, input.scene).notes : boardNote;
+  const noteInUse = input.scene ? shortNotesInUse(day, input.scene) : boardNote;
   const appBoard = typeof noteInUse === 'string' && isAppWrittenDayNote(noteInUse);
   // The starter writes the board's note only: one in use from Scene's settings stays.
   const notes =
