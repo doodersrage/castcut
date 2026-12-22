@@ -1292,6 +1292,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         dayMood: next.dayMood,
         ...dayStillsCachePatch([], undefined),
         notes: next.notes,
+        lookNotesWaiting: undefined,
       });
       setFirstCutCelebrate(false);
       setFilmStatus(status);
@@ -1428,6 +1429,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       customGarmentDescription: undefined,
       ...dayStillsCachePatch([], undefined),
       notes: next.notes,
+      lookNotesWaiting: undefined,
     });
     updateShared({ lockedWardrobeId: undefined });
     setFirstCutCelebrate(false);
@@ -1468,6 +1470,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         dayMood: next.dayMood,
         ...dayStillsCachePatch([], undefined),
         notes: next.notes,
+        lookNotesWaiting: undefined,
       });
       setFirstCutCelebrate(false);
       setFilmStatus(
