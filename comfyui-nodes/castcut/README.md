@@ -48,8 +48,11 @@ asks `GET /castcut/info` and falls back to queued graphs when a route is missing
 | `GET /castcut/png-text` (1.4.0) | `?filename&subfolder&type&keys=prompt` — a PNG's text chunks (the graph it was made with) without sending the picture |
 | `POST /castcut/editor-workflow` (1.5.0) | `{name, workflow}` — stages an editor-format workflow as `example_workflows/castcut-<name>.json` (newest 20 kept) and answers `{source, template}`, so the app opens `?template=…&source=…` and ComfyUI loads it onto the canvas. `source: null` with `reason: single-file` (the pack is the loose `castcut_nodes.py`, which ComfyUI cannot serve templates for) or `restart` (the folder is new since ComfyUI started) |
 
-The analyzer is InsightFace buffalo_l loaded once per provider, with ComfyUI_FaceAnalysis'
-detection (sizes 640 → 320 until a face shows, largest first) and FaceEmbedDistance's cosine.
+The analyzer is InsightFace buffalo_l (from 1.12.0 its detection and recognition models only)
+loaded once per provider, with ComfyUI_FaceAnalysis' detection (sizes 640 → 320 until a face
+shows, largest first) and FaceEmbedDistance's cosine. From 1.12.0 a reference file's embedding
+is kept (the last 32, by provider, path, modification time and size; `faceReferences` in
+`/castcut/health`); a base64 reference is embedded each time.
 Paths are resolved inside ComfyUI's input / output / temp folders only. The pose copy is DWPose's
 own detector and annotator call (progress bar off); on installs where DWPose uses OpenCV, keypoints
 can differ by a few px, with the same verdicts on 395 test stills. From 1.12.0
