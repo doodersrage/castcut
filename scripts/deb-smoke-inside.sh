@@ -5,7 +5,7 @@
 #
 # 1. apt-get install the .deb on a bare image, so a dependency the package forgot fails.
 # 2. Every library the app and its bundled Node need resolves (ldd), before anything else is
-#    installed.
+#    installed; the picture check's onnxruntime-node (the hashed copy the server requires) loads.
 # 3. Xvfb, then the app as a plain user with an empty HOME; wait for 127.0.0.1:47832 (the
 #    container's own loopback); /api/health and / must answer 200.
 # 4. The app-data folder, desktop.log and server.log exist, with no fatal lines.
@@ -52,6 +52,27 @@ for file in "$BIN" /usr/bin/node; do
   missing="$(ldd "$file" | grep 'not found' || true)"
   [ -z "$missing" ] || fail "$file: missing libraries: $missing"
 done
+
+# v4.64.0: the server loads onnxruntime-node from Turbopack's hashed copy, which shipped without
+# libonnxruntime.so.1 beside its binding, so the picture check ran on the WebAssembly fallback.
+step "The picture check's onnxruntime-node loads (the copy the server requires)"
+SERVER_DIR="$(dpkg -L castcut | grep -E '/resources/server$' | head -n 1)"
+ORT_NAME="$(grep -rhoE 'onnxruntime-node-[0-9a-f]{16}' "$SERVER_DIR/.next/server/chunks" 2>/dev/null | head -n 1 || true)"
+if [ -z "$SERVER_DIR" ] || [ -z "$ORT_NAME" ]; then
+  fail "no server chunk names an onnxruntime-node copy (server: ${SERVER_DIR:-none})"
+else
+  ORT_DIR="$SERVER_DIR/.next/node_modules/$ORT_NAME"
+  echo "  $ORT_DIR"
+  for binding in "$ORT_DIR"/bin/napi-v6/linux/x64/onnxruntime_binding.node; do
+    missing="$(ldd "$binding" | grep 'not found' || true)"
+    [ -z "$missing" ] || fail "$binding: missing libraries: $missing"
+  done
+  if ! /usr/bin/node -e "const o = require(process.argv[1]); if (typeof o.InferenceSession !== 'function') throw new Error('no InferenceSession')" \
+    "$ORT_DIR" >"$OUT/onnxruntime-node.log" 2>&1; then
+    head -n 5 "$OUT/onnxruntime-node.log"
+    fail "onnxruntime-node ($ORT_NAME) does not load: the picture check would fall back to WebAssembly"
+  fi
+fi
 
 step "Display and probe tools"
 apt-get install -y -qq --no-install-recommends xvfb xauth curl x11-apps netpbm \

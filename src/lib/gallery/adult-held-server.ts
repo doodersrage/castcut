@@ -7,11 +7,21 @@
  */
 
 import { apiError } from '@/lib/api/response';
-import { adultHeldIndexForUser, reportAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
+import {
+  ADULT_UNCONFIRMED_RECORD,
+  adultHeldIndexForUser,
+  askHeldRecordRelease,
+  askUnconfirmedRelease,
+  reportAdultRegisterUnreadable,
+} from '@/lib/sqlite/adult-held';
 import { readGalleryEntryById } from '@/lib/sqlite/gallery';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { keptMediaOf } from '@/lib/adult/kept-media-address';
-import { heldForPictureCheckOnly, untracedWaitingMessage } from '@/lib/adult/untraced-waiting';
+import {
+  heldForPictureCheckOnly,
+  untracedWaitingMessage,
+  waitsForServerCheck,
+} from '@/lib/adult/untraced-waiting';
 import { isOwnUploadAddress } from '@/lib/adult/tool-output-check';
 import {
   refreshPictureCheckReady,
@@ -45,11 +55,36 @@ export { adultHeldShots, adultShotHeld, type AdultShotLike } from './adult-check
  */
 export function adultHeldIndexFor(userId: string | null | undefined): AdultHeldIndex {
   try {
-    return adultHeldIndexForUser(userId);
+    return askingIndex(adultHeldIndexForUser(userId), userId);
   } catch (error) {
     reportAdultRegisterUnreadable(error, 'a route sending media out');
     return adultHoldAllIndex();
   }
+}
+
+/**
+ * The index a route sending media out asks: an old page pass the server hasn't confirmed yet
+ * (adult-held.ts adultUnconfirmedPassRegisterFor) is put to the server's own check the first time
+ * a way out names it (P3: convert on use, adult-release-server.ts); it waits meanwhile.
+ */
+function askingIndex(index: AdultHeldIndex, userId?: string | null): AdultHeldIndex {
+  const marks = index.marks;
+  if (!marks || index.unreadable || index.size === 0) return index;
+  const noted = (ref: AdultMediaRef) => {
+    const found = marks(ref);
+    for (const mark of found) {
+      if (mark.id.startsWith(ADULT_UNCONFIRMED_RECORD)) askUnconfirmedRelease(mark.id);
+      else if (mark.state !== 'withheld') askHeldRecordRelease(userId, mark.id);
+    }
+    return found;
+  };
+  return {
+    ...index,
+    held: ref => (noted(ref), index.held(ref)),
+    heldBy: ref => (noted(ref), index.heldBy(ref)),
+    state: ref => (noted(ref), index.state(ref)),
+    marks: noted,
+  };
 }
 
 /** The refusal while the register can't be read (503: try again; nothing was let out). */
@@ -81,8 +116,20 @@ export function refuseAdultHeldShots(
       held.filter(({ shot }) => adultShotRefs(shot).some(ref => isOwnUploadAddress(ref.url)))
         .length +
       extra.filter(ref => index.size > 0 && index.held(ref) && isOwnUploadAddress(ref.url)).length;
+    // Job outputs and old page passes waiting once for the server's own check: said as that.
+    const serverOnly = (refs: readonly AdultMediaRef[]) => {
+      const holding = refs.filter(ref => index.held(ref));
+      return (
+        holding.length > 0 &&
+        !refs.some(ref => isOwnUploadAddress(ref.url)) &&
+        holding.every(ref => waitsForServerCheck(index, ref))
+      );
+    };
+    const server =
+      held.filter(({ shot }) => serverOnly(adultShotRefs(shot))).length +
+      extra.filter(ref => index.size > 0 && serverOnly([ref])).length;
     return apiError(
-      withPictureCheckState(untracedWaitingMessage(count, what, 'shot', uploaded)),
+      withPictureCheckState(untracedWaitingMessage(count, what, 'shot', uploaded, 0, server)),
       409,
       {
         untracedWaiting: count,
@@ -198,7 +245,15 @@ export function refuseHeldZipDownload(
           held,
           'ZIP',
           'take',
-          heldEntries.filter(entry => entry.urls.some(url => isOwnUploadAddress(url))).length
+          heldEntries.filter(entry => entry.urls.some(url => isOwnUploadAddress(url))).length,
+          0,
+          heldEntries.filter(
+            entry =>
+              !entry.urls.some(url => isOwnUploadAddress(url)) &&
+              refsOf(entry)
+                .filter(ref => index.held(ref))
+                .every(ref => waitsForServerCheck(index, ref))
+          ).length
         )} Make the ZIP again then.`
       ),
       409,
@@ -336,7 +391,21 @@ export async function refuseAdultHeldCloudUpload(
       await refreshPictureCheckReady();
       const imported = !kept.identity && isGalleryImportEntry(owner, kept.entryId) ? 1 : 0;
       return apiError(
-        withPictureCheckState(untracedWaitingMessage(1, 'picture', 'picture', 0, imported)),
+        // A copy of a job's output: the server's own check of it, said as that.
+        withPictureCheckState(
+          untracedWaitingMessage(
+            1,
+            'picture',
+            'picture',
+            0,
+            imported,
+            !imported &&
+              !kept.identity &&
+              waitsForServerCheck(adultHeldIndexFor(owner ?? null), { entryId: kept.entryId })
+              ? 1
+              : 0
+          )
+        ),
         409,
         { untracedWaiting: 1, ...(imported ? { importedWaiting: 1 } : {}) }
       );
@@ -360,8 +429,12 @@ export async function refuseAdultHeldCloudUpload(
       if (read === 'waiting') {
         await refreshPictureCheckReady();
         const uploaded = isOwnUploadAddress(url) ? 1 : 0;
+        const server =
+          !uploaded && waitsForServerCheck(adultHeldIndexFor(owner ?? null), { url }) ? 1 : 0;
         return apiError(
-          withPictureCheckState(untracedWaitingMessage(1, 'picture', 'picture', uploaded)),
+          withPictureCheckState(
+            untracedWaitingMessage(1, 'picture', 'picture', uploaded, 0, server)
+          ),
           409,
           { untracedWaiting: 1, ...(uploaded ? { uploadedWaiting: 1 } : {}) }
         );

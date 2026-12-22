@@ -21,7 +21,13 @@ import 'server-only';
 
 import { comfyReaderForOwner, untracedFileState } from '../comfyui/file-read-server';
 import { resolveComfyFileAccessFor } from '../comfyui/file-access-server';
-import { isOwnedEngineId } from '../engine/engine-file-owner-server';
+import {
+  engineFileUntraced,
+  isOwnedEngineId,
+  type OwnedEngineId,
+} from '../engine/engine-file-owner-server';
+import { comfyFileOwners } from '../sqlite/comfy-file-owners';
+import { queuedOutputNeedsLeaveCheck } from './tool-output-check';
 import {
   adultLegacyFilmKind,
   adultShotRefs,
@@ -355,8 +361,26 @@ export function keptFileCheck(input: {
     },
     ...(original && source && engineId ? { engine: engineId } : {}),
     ...(input.requeue ? { requeue: true } : {}),
+    // A copy of a job's output the app queued: it waits for the server's own check, said as that.
+    ...(original && source && sourceTraced(source, engineId) ? { traced: true } : {}),
   });
   return { state, file: checked, sha256 };
+}
+
+/** Is the file a kept copy was made from a job's output the app queued? Never throws. */
+function sourceTraced(source: FileRef, engineId: string | null): boolean {
+  try {
+    const file = {
+      filename: source.filename,
+      subfolder: source.subfolder ?? '',
+      type: source.type || 'output',
+    };
+    return engineId
+      ? !engineFileUntraced(engineId as OwnedEngineId, file)
+      : queuedOutputNeedsLeaveCheck(comfyFileOwners(file));
+  } catch {
+    return false;
+  }
 }
 
 /** The ids plates are kept under (media-client.ts persistOwnedPlateImage): no Gallery row. */
@@ -473,6 +497,9 @@ async function entryLeaving(
         const marked = heldVerdict(heldIndex, { url: address, promptId: row?.promptId });
         if (marked === 'adult') return 'adult';
         verdict = stricter(verdict, marked);
+      } else if (heldVerdict(heldIndex, { url: address, promptId: row?.promptId }) === 'adult') {
+        // Its file is held already: no check of it is started (it couldn't let it go).
+        return 'adult';
       }
       if (!(await untracedSource(owner, engineId, file, comfyUrl))) continue;
       if (check(index, file, engineId) || !isSource) continue;

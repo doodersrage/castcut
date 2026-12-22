@@ -1,6 +1,6 @@
 {
   "name": "castcut",
-  "version": "4.60.0",
+  "version": "4.64.1",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -96,6 +96,7 @@
     "dexie": "^4.4.4",
     "next": "^16.4.6",
     "nodemailer": "^10.6.0",
+    "onnxruntime-node": "1.30.0",
     "onnxruntime-web": "^1.21.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
@@ -131,6 +132,7 @@
     "ioredis": "^6.0.0"
   },
   "overrides": {
-    "sharp": "$sharp"
+    "sharp": "$sharp",
+    "css-what": "^8.1.0"
   }
 }

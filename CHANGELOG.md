@@ -9,6 +9,29 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.64.1] - 2026-12-22
+
+- The desktop installers ship onnxruntime's library beside every binding
+
+## [v4.64.0] - 2026-12-22
+
+- The picture check loads its model with no network requests
+- Collaboration status is asked again after a dropped request
+- Keep the picture check's rendering hook on globalThis
+
+## [v4.63.0] - 2026-12-21
+
+- Check poses: say how to use it when a run's settings don't have it
+- Check poses runs on server runs (settings-parity B3)
+
+## [v4.62.0] - 2026-12-21
+
+- A background picture check after updating, and clearer waiting counts on the way out
+
+## [v4.61.0] - 2026-12-21
+
+- Server runs record outfits and pose takes as page runs do (settings-parity C9)
+
 ## [v4.60.0] - 2026-12-21
 
 - Server runs stop when their account can no longer run them

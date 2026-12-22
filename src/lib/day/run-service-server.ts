@@ -5,6 +5,7 @@
  * a run whose working copy says "running"). The loop is run-loop-server.ts; its state and
  * patches are kept in the server store (sqlite/scene-run-patches.ts); the page applies them.
  */
+import { onPictureCheckPassRendering } from '@/lib/adult/background-picture-check-server';
 import { runCheckLlmOptions, runCheckLlmRefusal } from './run-check-llm-server';
 import { FACE_FINISH_NO_ONE, faceFinishSkipsPlace } from './finish-order';
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
@@ -30,6 +31,7 @@ import type { DayDressPlateEntry } from './dress-plate-cache';
 import { adoptResentAdultSetting, withServerAdultSetting, type RunBundle } from './run-bundle';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
+import { takeFaceMatchMemo } from './run-face-match-server';
 import { appendReviewLogLine, reviewLogPath } from '@/lib/checks/review-log-server';
 import type { ReviewCheckNote } from '@/lib/checks/review-set';
 import { installedModelCheckFrom, resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
@@ -37,6 +39,7 @@ import { resolveDayVacationFaceBreakPlate } from './vacation-face-crop';
 import { serverFacePlateOps } from './face-plate-ops-server';
 import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
+import { checkPoseOnServer, serverPoseCheckTools } from './run-pose-check-server';
 import { reviewServerTake } from './run-review-server';
 import { runLlmOptions, runServerAnimate } from './run-animate-server';
 import { freeVramAfterMaxSteps } from './run-free-vram-server';
@@ -66,6 +69,9 @@ import {
 } from '@/lib/adult/nudity-classifier-server';
 import { judgeStillBackdrop } from '@/lib/checks/still-backdrop';
 import { measureStillBackdropBytes } from '@/lib/checks/still-backdrop-server';
+import { comfyRefFromViewUrl } from '@/lib/storage/media-backup-refs';
+import { nudityReadReason } from '@/lib/adult/nudity-classifier';
+import { judgeGateResult, keepServerRunVerdict } from '@/lib/adult/server-verdict-server';
 import { askAdultAppearanceVision } from '@/lib/adult/adult-appearance-gate-server';
 import {
   parseLlmRequestOptions,
@@ -109,6 +115,8 @@ type Active = {
 const active = ((
   globalThis as { __castcutServerRuns?: Map<string, Active> }
 ).__castcutServerRuns ??= new Map<string, Active>());
+// The background picture check (P3) waits while a run renders here.
+onPictureCheckPassRendering(() => active.size > 0);
 const keyOf = (scope: string, runId: string) => `${scope}\u0000${runId}`;
 
 export { SERVER_RUN_FEATURES };
@@ -377,6 +385,8 @@ async function renderOnServer(
   // saw that a take doesn't keep, by take, until its line is written.
   const reviewLog = reviewLogPath();
   const reviewNotes = new Map<string, ReviewCheckNote>();
+  // One face reading per take: the checks measure it, Auto-review reads the same outcome.
+  const faceMatch = takeFaceMatchMemo();
   // The run's own dressed plates (the page's shared store reaches it through the patches).
   const plates = new Map<string, DayDressPlateEntry>(
     ((state as { dressPlates?: DayDressPlateEntry[] }).dressPlates ?? []).map(plate => [
@@ -469,6 +479,17 @@ async function renderOnServer(
           comfyImageUrl: imageUrl,
           comfyUrl,
         });
+        // The server's own verdict on these bytes (P3): this run knows the take's mood, so the
+        // bare-skin question is settled either way (asked on a clothed mood, allowed otherwise).
+        const judged = judgeGateResult(vision, { bare: clothed === true });
+        keepServerRunVerdict({
+          file: comfyRefFromViewUrl(imageUrl),
+          bytes,
+          kind: 'gate',
+          state: judged.state,
+          asked: ['age', 'bare'],
+          why: judged.why,
+        });
         return decideAdultGate({
           visionAvailable: vision.available,
           ...(vision.why ? { unavailableWhy: vision.why } : {}),
@@ -485,7 +506,19 @@ async function renderOnServer(
         ? {
             pictureCheck: async ({ imageUrl }: { imageUrl: string }) => {
               const blob = await io.loadBlob([imageUrl]);
-              return classifyPictureBytes(new Uint8Array(await blob.arrayBuffer()));
+              const bytes = new Uint8Array(await blob.arrayBuffer());
+              const read = await classifyPictureBytes(bytes);
+              // A clean read of the run's own take: the server's picture verdict (P3).
+              if (read.flag === 'clean') {
+                keepServerRunVerdict({
+                  file: comfyRefFromViewUrl(imageUrl),
+                  bytes,
+                  kind: 'picture',
+                  state: 'clear',
+                  why: nudityReadReason(read),
+                });
+              }
+              return read;
             },
           }
         : {}),
@@ -739,6 +772,7 @@ async function renderOnServer(
               shared: bundle.queue!.shared,
               comfyUrl,
               io,
+              faceMatch,
             })
           : undefined;
         // What the shots before it carry over and it doesn't (story-carry.ts): a note.
@@ -784,6 +818,18 @@ async function renderOnServer(
           locations: bundle.page?.locations ?? [],
           rerollsUsed: slotRerollsUsed(now.review?.ledger ?? {}, sceneId),
           realismRedone: now.review?.ledger[sceneId]?.realismRedone === true,
+          faceMatch,
+        }),
+      // Check poses (the run's Auto-review off), as the page checks its stills' poses.
+      checkPose: ({ imageUrl, sceneId, promptId, report, state: now }) =>
+        checkPoseOnServer({
+          imageUrl,
+          sceneId,
+          take: promptId,
+          report,
+          shared: bundle.queue!.shared,
+          ledger: now.poseRedo ?? {},
+          tools: serverPoseCheckTools({ io, comfyUrl }),
         }),
       // Each Scene re-read as saved before it renders or animates (3b): the shot as it is now,
       // the take you keep — from this scope's settings, once written after the run's bundle.

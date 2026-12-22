@@ -32,6 +32,10 @@ jobs:
         run: |
           python -m pip install --quiet numpy Pillow
           python -m unittest discover -s comfyui-nodes/castcut/tests
+      # The voice engine's own tests (addons/voice/tests): standard library only, with stand-ins for
+      # torch, qwen_tts and huggingface_hub, so nothing heavy is installed and no model is fetched.
+      - name: Voice engine tests
+        run: python -m unittest discover -s addons/voice/tests
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
