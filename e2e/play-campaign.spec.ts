@@ -4583,6 +4583,41 @@ test('mobile More menu is drawn and its links can be tapped', async ({ page }) =
   expect(hit).toBe(true);
 });
 
+test('mobile More menu opened while the page is still loading stays open (#613)', async ({
+  page,
+}) => {
+  await seedFirstFilmDone(page);
+  // A slow phone: the phone shell's own script lands after the sign-in answer. Found by its
+  // content, as the build names its files by hash.
+  let release!: () => void;
+  const released = new Promise<void>(resolve => (release = resolve));
+  let held = 0;
+  await page.route(/\/_next\/static\/chunks\/.+\.js/, async route => {
+    const response = await routeFetchRead(route);
+    const body = await response.text();
+    if (body.includes('mobile-studio-dock')) {
+      held += 1;
+      await released;
+    }
+    await route.fulfill({ response, body }).catch(() => undefined);
+  });
+  const session = page.waitForResponse(/\/api\/auth\/session/);
+  await page.goto('/m', { waitUntil: 'commit' });
+  const more = page.getByTestId('mobile-tab-more');
+  await more.click({ timeout: 30_000 });
+  const menu = page.getByTestId('mobile-more-menu');
+  await expect(menu).toBeVisible();
+  await session;
+  // The page takes the answer in while its shell is still the server's HTML.
+  await page.waitForTimeout(500);
+  expect(held).toBeGreaterThan(0);
+  release();
+  await waitForHydrated(more);
+  // The sign-in answer has reached the shell (its tabs are drawn), and the menu is still open.
+  await expect(page.getByTestId('mobile-tab-film')).toBeVisible();
+  await expect(menu).toBeVisible();
+});
+
 test('completed campaign offers Cast watch and cut-another Day CTAs', async ({ page }) => {
   await ensureFilmWorkspace(page);
   await page.addInitScript(() => {
