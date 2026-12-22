@@ -611,3 +611,16 @@ export function writeComfyFileCheck(
     )
     .run(fileKey, sha256, state, reason, now);
 }
+
+/**
+ * Is there any 'clear' check row under this key, whatever its content hash? (The per-entry
+ * marker the server writes when it confirms a Gallery picture: adult/server-verdict-server.ts.)
+ */
+export function comfyFileCheckCleared(fileKey: string): boolean {
+  const row = getStudioDb()
+    .prepare(
+      `SELECT 1 AS found FROM comfy_file_checks WHERE file_key = ? AND state = 'clear' LIMIT 1`
+    )
+    .get(fileKey) as { found?: number } | undefined;
+  return row?.found === 1;
+}

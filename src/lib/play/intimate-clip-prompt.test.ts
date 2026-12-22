@@ -42,10 +42,10 @@ describe('buildIntimateClipPrompt', () => {
     assert.match(motion('afterglow in tangled sheets'), /no thrusting/);
     assert.doesNotMatch(motion('half-undressed, skin and erotic heat'), /rhythmic motion of the hips/);
     assert.match(motion('lifted up while fucking'), /legs stay wrapped/);
-    // Scissors renders as missionary (Rapid can't draw it): the clip animates that, and the
-    // Scene line no longer asks for scissoring.
-    assert.equal(motion('scissoring on the floor'), motion('missionary on the floor'));
+    // Couple scissors renders as seated scissoring (rapid-duo-recipe.ts).
+    assert.match(motion('scissoring on the floor'), /sit facing each other with legs interlocked/);
     assert.doesNotMatch(buildIntimateClipPrompt('scissoring on the floor'), /scissor/i);
+    assert.match(motion('alone on the bed with a silicone dildo'), /hands move the toy slowly/);
     assert.match(motion('scissoring on the bed', { twoWomen: true }), /lying side by side/);
     // Two women: their recipes draw a hand, not hips from behind.
     for (const beat of ['spooning in bed', 'lying face-down on the bed mid-sex', 'against the wall from behind']) {

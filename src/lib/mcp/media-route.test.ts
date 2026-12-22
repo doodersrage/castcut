@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { adultFileKey } from '../gallery/adult-check';
+import { serverConfirmed } from '../adult/server-release-test-helper';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 mock.module('next/headers', { namedExports: { headers: async () => new Headers() } });
@@ -135,7 +137,29 @@ async function answerChecks(flag: ReadAnswer) {
     await new Promise(resolve => setTimeout(resolve, 5));
   }
   await m.untraced.untracedChecksIdle();
+  // P3: a page's 'passed' asks the server's own release step, which runs in the background.
+  const { adultReleasesIdle } = await import('../adult/adult-release-server');
+  await adultReleasesIdle();
+  await m.untraced.untracedChecksIdle();
   refresh();
+}
+
+/**
+ * P3: the server's own gate, stood in. It agrees with the picture check above: the pictures
+ * these tests read as adult (their ids say bad, kid, or gen-1) fail it, the rest pass.
+ */
+async function serverGateStandIn() {
+  const { setServerGateAskForTests } = await import('../adult/server-verdict-server');
+  setServerGateAskForTests(async ({ imageDataUrl }) => {
+    const bytes = Buffer.from(imageDataUrl.slice(imageDataUrl.indexOf(',') + 1), 'base64');
+    const bad = ['bad', 'kid', 'gen-1'].some(word => bytes.includes(word));
+    return bad
+      ? { available: true, reply: { answer: 'no', confidence: 90, people: 1, youngestAge: 15 } }
+      : {
+          available: true,
+          reply: { answer: 'yes', confidence: 95, people: 1, youngestAge: 30, bare: 'no' },
+        };
+  });
 }
 
 function resetStores() {
@@ -159,6 +183,7 @@ beforeEach(() => {
   process.env.PROMPT_SESSION_SECRET = 'a-test-secret-that-is-long-enough-0123456789';
   resetStores();
   checkWaits();
+  void serverGateStandIn();
   m.ready.setPictureCheckReadyForTests(true);
   // Nothing leaves the test: a stand-in ComfyUI with no files, and nothing else.
   globalThis.fetch = (async (input: string | URL | Request) => {
@@ -270,6 +295,23 @@ function keep(
     filename: name,
   });
   if (traced) m.owners.recordComfyFileOwner(file(name), who.userId ?? '', 'output');
+  refresh();
+}
+
+const keepEntry = keep;
+
+/**
+ * P3 item 5: a job's output gets the server's picture check before it first leaves. Tests about
+ * what an MCP ask does stand in that check as already passed for the kept picture's own bytes.
+ */
+function outputChecked(who: Who, id: string) {
+  m.owners.writeComfyFileCheck(
+    adultFileKey(file(`${id}.png`))!,
+    createHash('sha256').update(Buffer.concat([TINY_PNG, Buffer.from(id)])).digest('hex'),
+    'clear',
+    'its own picture check passed'
+  );
+  void who;
   refresh();
 }
 
@@ -489,9 +531,8 @@ describe('MCP pictures: the server checks every picture before MCP serves it', (
       keep(who, 'imp-bad', { adultCheck: { state: 'passed', at: 1 } }, false);
       assert.equal((await ask(who, 'imp-ok')).status, 409);
       await answerChecks('clean');
-      // Its ComfyUI file is checked first, then its kept copy: never served in between.
-      assert.equal((await ask(who, 'imp-ok')).status, 409);
-      await answerChecks('clean');
+      // Its ComfyUI file and its kept copy are checked together since P3 (both started on the
+      // first ask): served once both passed, never in between.
       assert.equal((await ask(who, 'imp-ok')).status, 200);
       assert.equal((await ask(who, 'imp-bad')).status, 409);
       await answerChecks('flagged');
@@ -610,14 +651,16 @@ describe('MCP pictures and the Gallery ZIP', () => {
       const first = await check('before the checks');
       // MCP waits for the server's own check even where the ZIP goes by the mark.
       assert.equal(first.served.get('p-passed'), 409);
-      assert.ok(first.inZip.has('p-passed'), 'the ZIP carries a passed picture');
+      // P3: the ZIP no longer goes by the page's mark either: it waits for the server's check.
+      assert.ok(!first.inZip.has('p-passed'), 'the ZIP waits for a passed picture too');
       assert.equal(first.served.get('p-old'), 409);
       assert.equal(first.served.get('p-untraced'), 409);
       assert.equal(first.served.get('p-withheld'), 404);
       assert.equal(first.served.get('p-child'), 404);
       await answerChecks('clean');
-      // An untraced file's kept copy is checked after its ComfyUI file: one more round.
-      assert.notEqual((await ask(who, 'p-untraced')).status, 200);
+      // An untraced file's kept copy and its ComfyUI file are checked together since P3: one
+      // round (answered above) lets both go.
+      await ask(who, 'p-untraced');
       await answerChecks('clean');
       const second = await check('after the checks passed');
       assert.equal(second.served.get('p-passed'), 200);
@@ -628,6 +671,11 @@ describe('MCP pictures and the Gallery ZIP', () => {
 });
 
 describe('MCP pictures: a withheld result holds the entry on every way out', () => {
+  // Its output's own check (P3 item 5) already passed: these tests are about the MCP ask.
+  const keep = (...args: Parameters<typeof keepEntry>) => {
+    keepEntry(...args);
+    outputChecked(args[0], args[1]);
+  };
   const json = (who: Who) => ({ ...who.headers, 'content-type': 'application/json' });
   const post = (url: string, who: Who, body: unknown) =>
     new Request(`http://castcut.test${url}`, {
@@ -738,7 +786,9 @@ describe('MCP pictures: a withheld result holds the entry on every way out', () 
       await answerChecks('fail');
       checkWaits();
       resetStores();
-      assert.equal(await inZip(who, 'r-1'), true, 'nothing was held before the answer');
+      // P3 item 5: its check never answered, so the ZIP waits for it (fail closed); nothing held.
+      assert.equal(await inZip(who, 'r-1'), false, 'waiting, not carried');
+      assert.equal(await backupHeld(who), 0, 'nothing was held before the answer');
       // Start-up: the kept intent starts its check again (even though one started lately).
       await m.egress.resumePictureCheckIntents(true);
       await answerChecks('flagged');
@@ -764,7 +814,9 @@ describe('MCP pictures: a withheld result holds the entry on every way out', () 
       db.exec('DROP TRIGGER no_picture_check_hold');
       checkWaits();
       resetStores();
-      assert.equal(await inZip(who, 'r-2'), true, 'not held yet');
+      // P3 item 5: the ZIP no longer carries it before its hold is written (its own check of
+      // the same bytes runs at the way out too).
+      assert.equal(await inZip(who, 'r-2'), false, 'not carried');
       await m.egress.resumePictureCheckIntents(true);
       assert.equal(await inZip(who, 'r-2'), false, 'the ZIP leaves it out');
       assert.equal(await backupHeld(who), 1, 'the backup leaves it out');
@@ -812,6 +864,8 @@ describe('MCP pictures: a withheld result holds the entry on every way out', () 
       const who = as(mode);
       keep(who, 'u-1');
       keep(who, 'u-ok', { adultCheck: { state: 'passed', at: 1 } });
+      // P3: its pass confirmed by the server's own check.
+      serverConfirmed(who.userId, 'u-ok');
       await withheldByAsk(who, 'u-1');
       // Its row written without a Gallery push (so the held list never heard of it).
       keep(who, 'u-kid', { adultCheck: { state: 'passed', at: 1 } });
@@ -875,7 +929,14 @@ describe('MCP pictures: a withheld result holds the entry on every way out', () 
       }
       db.exec('DROP TRIGGER no_picture_check_hold');
       assert.equal((await ask(who, 'w-1')).status, 404);
-      assert.equal(recorded(), true, 'written on the next ask');
+      // P3 item 5: its kept copy's own check, linked to the entry, holds it everywhere already
+      // (written without the blocked row), so no picture-check: record is needed on this path.
+      refresh();
+      assert.equal(
+        m.held.adultHeldIndexForUser(who.userId).held({ entryId: 'w-1' }),
+        true,
+        'held on the next ask'
+      );
       assert.equal(await inZip(who, 'w-1'), false);
     });
   }
@@ -909,6 +970,8 @@ describe('MCP pictures and search: made from a shared take that is held', () => 
       adultCheck: { state: 'passed', at: 1 },
     });
     keep(who, 'own-ok', { adultCheck: { state: 'passed', at: 1 } });
+    // P3: its pass confirmed by the server's own check.
+    serverConfirmed(who.userId, 'own-ok');
     const picture = await m.route.GET(
       new Request('http://127.0.0.1:47832/api/mcp/gallery/clip-of-shared/media', {
         headers: { authorization: `Bearer ${both.plaintext}` },
