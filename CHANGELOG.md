@@ -9,6 +9,33 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.65.0] - 2026-12-22
+
+- Castcut nodes docs: keep the 31-stills parity line (measured in the PR)
+- Castcut nodes: face reference cache gets its own lock; tests for no-face, changed-while-read and health; drop unmeasured parity line
+- Castcut nodes: pose fallback note logged once; docs say keypoints can differ by a few px under OpenCV
+- Castcut nodes 1.12.0: face reads cache reference embeddings, load two models
+- Read the hint's pack status from the page's ComfyUI; ask again after a failed read
+- Castcut nodes docs: measured pose-read time, 1.12.0 notes, health fields
+- Tidy Castcut nodes calls: timings gate, duo-counts order, outdated hint
+- Guard the run's face-match wiring to its checks and review
+- Castcut nodes 1.12.0: pose reads on their own CPU onnxruntime sessions
+- Read a take's face match once for its checks and Auto-review
+- Read both sides of a duo still from one face probe
+- Pin the voice model to a fixed revision
+- Update css-what, protobufjs and semver to patched versions
+- Use lap-a side-view wording and drop lotus position from On his lap fork
+- Use fingers instead of toy on All fours solo fork
+- Match standalone toy word in Story solo recipe and place hands on lap
+- Pass Story setting and Cast descriptor into Rapid recipes
+- Refine prone and side_lying Rapid recipe wording from A/B renders
+- Add missing existing layouts to Story adult continuation forks
+- Match gender-neutral vaginal opening wording in planner test
+- Remove negated woman/man wording from SOLO TOY LOCK
+- Use buildIntimateClipPrompt for explicit Story clips
+- Align Story non-explicit posing safeguards with Short/Day
+- Fix Story explicit and solo-toy posing and model hand-offs
+
 ## [v4.64.1] - 2026-12-22
 
 - The desktop installers ship onnxruntime's library beside every binding
