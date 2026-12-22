@@ -20,7 +20,7 @@ import {
 import { readMarksInStill } from '@/lib/cast/marks-check-server';
 import { DUO_STILL_MIN_FACE_MATCH, STILL_MIN_FACE_MATCH } from '@/lib/face/match';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
-import { measureLeadFaceInComfy } from '@/lib/face/finish-server';
+import { measureLeadFacesInComfy } from '@/lib/face/finish-server';
 import { measureFaceMatchInComfy } from '@/lib/face/match-server';
 import type { ReviewCheckNote } from '@/lib/checks/review-set';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -105,7 +105,7 @@ export async function checkServerTake(input: {
   outfitCheck?: typeof checkOutfitInStill;
   readMarks?: typeof readMarksInStill;
   faceMatch?: typeof measureFaceMatchInComfy;
-  leadFaceMatch?: typeof measureLeadFaceInComfy;
+  leadFaceMatch?: typeof measureLeadFacesInComfy;
   /**
    * The review-set harness (CASTCUT_REVIEW_LOG, review-log-server.ts): told what the checks saw
    * that the take doesn't keep. Set, an Auto-review day's outfit is also described by the outfit
@@ -188,14 +188,15 @@ export async function checkServerTake(input: {
     // hardware store, 2026-11-18) — and the check above only looks at her alone.
     const side = report.slot.poseLead;
     if (plateUrl && side) {
+      // Both sides from one probe: the other side, below, is read from the same reading.
+      const sides = await (input.leadFaceMatch ?? measureLeadFacesInComfy)({
+        imageUrl: input.imageUrl,
+        referenceUrl: plateUrl,
+        comfyUrl: input.comfyUrl,
+      }).catch(() => null);
       const measure = (at: 'left' | 'right') =>
-        (input.leadFaceMatch ?? measureLeadFaceInComfy)({
-          imageUrl: input.imageUrl,
-          referenceUrl: plateUrl,
-          side: at === 'left' ? 'leftmost' : 'rightmost',
-          comfyUrl: input.comfyUrl,
-        }).catch(() => null);
-      const measured = await measure(side);
+        sides ? sides[at === 'left' ? 'leftmost' : 'rightmost'] : null;
+      const measured = measure(side);
       if (!measured) record?.({ face: 'could-not-check' });
       if (measured) {
         checks.face = measured.similarity;
@@ -206,7 +207,7 @@ export async function checkServerTake(input: {
       // line — a note when the scene has its side (screen-sides.ts), not a face that doesn't match.
       if (measured && checks.faceMiss) {
         const across = side === 'left' ? 'right' : 'left';
-        const there = await measure(across);
+        const there = measure(across);
         if (there && there.similarity >= DUO_STILL_MIN_FACE_MATCH) {
           checks.face = there.similarity;
           checks.faceMiss = false;
