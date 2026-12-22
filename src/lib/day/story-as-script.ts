@@ -627,16 +627,18 @@ function clipOf(
 }
 
 /**
- * A Scene made from a Story still that didn't come over as its kept take — not taken (no Gallery
- * entry, withheld) or still waiting for the adult check. A run never renders it: its picture is
- * the Story still, to be checked and kept, never rendered over automatically (the owner's
- * default, 2026-12-11). Told by the shot it was made for (storyAsScript's `<scene>-story`,
- * `-face`, `-detail`). Once it has a kept take it is a shot like any other.
+ * A Scene made from a Story still that is still at the adult check: no kept take yet, and the
+ * still waits in its `checkingTakeIds`. A run doesn't render over it while it waits; if the check
+ * passes, the still becomes its kept take. A withheld still, one not in the Gallery, or a kept
+ * take let go is an unmade shot, which a run renders like any other (Story 1 report §2,
+ * 2026-12-10). Told by the shot it was made for (storyAsScript's `<scene>-story`, `-face`,
+ * `-detail`).
  */
 export function storySceneAwaitsCheck(
-  scene: Pick<SavedScene, 'keptTakeId' | 'fromScript'>
+  scene: Pick<SavedScene, 'keptTakeId' | 'fromScript' | 'checkingTakeIds'>
 ): boolean {
   if (scene.keptTakeId) return false;
+  if (!scene.checkingTakeIds?.length) return false;
   const link = scene.fromScript;
   if (!link?.sceneId || !link.shotId) return false;
   return ['story', 'face', 'detail'].some(kind => link.shotId === `${link.sceneId}-${kind}`);

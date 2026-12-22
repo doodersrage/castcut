@@ -805,7 +805,7 @@ export function runFromScript(input: {
       seen.add(made.id);
       items.push({
         sceneId: made.id,
-        // A Story still waiting for the check is never rendered over (storySceneAwaitsCheck).
+        // A Story still at the check isn't rendered over while it waits (storySceneAwaitsCheck).
         include: !storySceneAwaitsCheck(made) && !(skipKept && sceneKeptForRun(made, input.scenes)),
       });
     }
