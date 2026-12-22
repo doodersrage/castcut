@@ -34,6 +34,13 @@ import { parseScript } from '../script/parse';
 import { shortHash, stableJson } from './shot-hash';
 import { platePictureName } from './plate-picture-name';
 import {
+  normalizeStoryStills,
+  settleStoryStills,
+  STORY_STILL_PROMPT_PREFIX,
+  type StoryStill,
+  type StoryStillGalleryEntry,
+} from './story-stills';
+import {
   normalizeClipLineHash,
   normalizeTakeCutFrom,
   normalizeTakeMadeFrom,
@@ -253,6 +260,13 @@ export type SavedScene = {
    * card when the scene opens again, and is checked there.
    */
   checkingTakeIds?: string[];
+  /**
+   * Story stills this shot came from that couldn't come over as takes (no Gallery entry — Story
+   * brief item 1, the owner's option 1): shown to their owner beside the shot, each kept only
+   * through Check and keep, as a new Gallery entry that passes the adult check
+   * (story-stills.ts). Never a take: no film, cut, export or run reads them.
+   */
+  storyStills?: StoryStill[];
   /**
    * Takes still rendering when another scene was opened (their prompt ids, M5 run hand-off): the
    * job carries on in ComfyUI and lands here when it finishes ({@link resolveSceneChecks}) —
@@ -1362,6 +1376,7 @@ function sceneOfPendingEdit(scene: SavedScene, edit: ScenePendingEdit, now: numb
     continuesFrom: _continues,
     continuousTake: _continuous,
     checkingTakeIds: _checking,
+    storyStills: _stills,
     renderingTakeIds: _rendering,
     removedTakeIds: _removed,
     rev: _rev,
@@ -1526,6 +1541,7 @@ export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene 
     ...(scene.continuousTake === true ? { continuousTake: true } : {}),
     // A take that has landed isn't waited on again (an older copy's save listed it).
     ...checkingIdsField(notYetLanded(stringIds(scene.checkingTakeIds), takes)),
+    ...storyStillsField(scene.storyStills),
     ...renderingIdsField(notYetLanded(stringIds(scene.renderingTakeIds), takes)),
     ...removedTakesField(scene.removedTakeIds),
     ...revField(scene.rev),
@@ -1533,6 +1549,11 @@ export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene 
     createdAt,
     updatedAt: time(scene.updatedAt, createdAt),
   };
+}
+
+function storyStillsField(value: unknown): Pick<SavedScene, 'storyStills'> {
+  const storyStills = normalizeStoryStills(value);
+  return storyStills ? { storyStills } : {};
 }
 
 function pendingEditField(value: unknown, now: number): Pick<SavedScene, 'pendingEdit'> {
@@ -2467,7 +2488,7 @@ export function sceneFromServerRun(
   options: { from?: ScenePendingFrom; now?: number; handSide?: ScreenSide } = {}
 ): ServerSceneMerge {
   if (!page) return { scene: server, decision: 'none' };
-  const merged = shotFromServerRun(page, server, sentBase, options);
+  const merged = withPageStoryStills(shotFromServerRun(page, server, sentBase, options), page);
   const base = normalizeSceneRunBase(sentBase);
   if (!base?.own || base.sceneId !== server.id) return merged;
   // Its screen side (the user's rule, 2026-12-07): a side the run set is its own field and
@@ -2480,6 +2501,40 @@ export function sceneFromServerRun(
   const slot = slotWithScreenSide(withSideOf(merged.scene.slot, picked), options.handSide);
   if (sideFingerprint(slot) === sideFingerprint(merged.scene.slot)) return merged;
   return { ...merged, scene: { ...merged.scene, slot } };
+}
+
+/**
+ * The page's Story stills over a run's copy of the shot (story-stills.ts): they are the page's
+ * alone — Check and keep and its checks happen there, never in a run — so the run's patch keeps
+ * the page's list, and a take a check passed on the page (an entry Check and keep made) that the
+ * run's copy doesn't have yet, with it kept when the run's copy keeps none.
+ */
+function withPageStoryStills(merged: ServerSceneMerge, page: SavedScene): ServerSceneMerge {
+  const scene = merged.scene;
+  const { storyStills: _runs, ...rest } = scene;
+  const removed = new Set(scene.removedTakeIds ?? []);
+  const passed = page.takes.filter(
+    take =>
+      take.id.startsWith(STORY_STILL_PROMPT_PREFIX) &&
+      !removed.has(take.id) &&
+      !scene.takes.some(entry => entry.id === take.id)
+  );
+  const pageKept =
+    !scene.keptTakeId && page.keptTakeId?.startsWith(STORY_STILL_PROMPT_PREFIX)
+      ? page.keptTakeId
+      : undefined;
+  if (!passed.length && !pageKept && sameJson(scene.storyStills, page.storyStills)) return merged;
+  const takes = passed.length ? [...scene.takes, ...passed] : scene.takes;
+  const kept = pageKept && takes.some(take => take.id === pageKept) ? pageKept : undefined;
+  return {
+    ...merged,
+    scene: {
+      ...rest,
+      takes,
+      ...(kept ? { keptTakeId: kept, keptBy: { takeId: kept, by: 'hand' as const } } : {}),
+      ...(page.storyStills?.length ? { storyStills: page.storyStills } : {}),
+    },
+  };
 }
 
 /** {@link sceneFromServerRun} before its screen side is settled. */
@@ -2737,6 +2792,9 @@ export type SceneCheckGalleryEntry = {
   adultCheck?: { state?: string } | null;
 };
 
+/** What the gallery says of a take, with its id and sources: enough for Story stills too. */
+export type SceneStillCheckGalleryEntry = SceneCheckGalleryEntry & StoryStillGalleryEntry;
+
 /**
  * A scene's takes that were left at the adult check, settled from the gallery: a passed (or
  * unchecked) take with its picture is added to the scene, a withheld, failed or missing one is
@@ -2745,13 +2803,29 @@ export type SceneCheckGalleryEntry = {
  */
 export function resolveSceneChecks(
   scene: SavedScene,
-  gallery: ReadonlyArray<SceneCheckGalleryEntry>,
+  gallery: ReadonlyArray<SceneCheckGalleryEntry | SceneStillCheckGalleryEntry>,
   now = Date.now()
 ): SavedScene {
   return sceneRevised(
     scene,
-    settleCheckingTakes(settleRenderingTakes(scene, gallery, now), gallery, now)
+    settleStoryStills(
+      settleCheckingTakes(settleRenderingTakes(scene, gallery, now), gallery, now),
+      gallery as ReadonlyArray<StoryStillGalleryEntry>,
+      now
+    )
   );
+}
+
+/**
+ * Only the Story stills waiting on their check, settled (story-stills.ts) — for the open shot,
+ * whose other checks are its card's. The same object when nothing settled.
+ */
+export function resolveStoryStillChecks(
+  scene: SavedScene,
+  gallery: ReadonlyArray<SceneStillCheckGalleryEntry>,
+  now = Date.now()
+): SavedScene {
+  return sceneRevised(scene, settleStoryStills(scene, gallery, now));
 }
 
 /**

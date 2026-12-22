@@ -149,6 +149,8 @@ export type SceneScriptsProps = {
    * to it. `openId` null: no script open.
    */
   runPanel?: (openId: string | null, openScript: (id: string) => void) => import('react').ReactNode;
+  /** Story stills beside their shots (story-stills.ts): what each is, and Check and keep. */
+  storyStills?: import('@/hooks/day-planner/useStoryStills').StoryStillsView;
 };
 
 /**
@@ -171,6 +173,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     sendComfyUi,
     onStartRun,
     runPanel,
+    storyStills,
   } = props;
   // The store hands them over clean: only their per-Cast cap is applied here (M6 V7).
   const scripts = useMemo(
@@ -1280,6 +1283,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     restoreArchived,
     saveAsFile,
     runPanel,
+    storyStills,
     readAfterKeep,
     setReadAfterKeep,
     sendComfyUi,

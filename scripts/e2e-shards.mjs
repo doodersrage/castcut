@@ -147,6 +147,7 @@ export const SHARDS = {
     'storage-page.spec.ts',
     'story-cast-bleed.spec.ts',
     'story-to-script.spec.ts',
+    'story-stills.spec.ts',
     'ui-audit-fixes.spec.ts',
   ],
 };

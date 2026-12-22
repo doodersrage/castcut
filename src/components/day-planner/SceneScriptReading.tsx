@@ -40,6 +40,7 @@ import {
 
 import { NamesAndPlaces, Reading } from '@/components/day-planner/SceneScriptParts';
 import type { SceneScriptsState } from '@/components/day-planner/useSceneScriptsState';
+import { StoryStillsCountLine } from '@/components/day-planner/StoryStillsFold';
 
 /**
  * The open script, read scene by scene: its name, its scenes and their shots, the writer's tools
@@ -55,6 +56,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
     prepareRun,
     llmBody,
     runPanel,
+    storyStills,
     setOpenId,
     castName,
     castId,
@@ -228,6 +230,13 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
           </div>
           {/* Its run (Script brief item 6): the panel here, under its name — or where it is. */}
           {runPanel?.(open.id, setOpenId)}
+          {/* Story stills that didn't come over (Story brief item 1): how many, above the shots. */}
+          {storyStills ? (
+            <StoryStillsCountLine
+              scenes={scenes.filter(entry => entry.fromScript?.scriptId === open.id)}
+              view={storyStills}
+            />
+          ) : null}
           {/* Its story bible (Script brief item 1): what the writer reads for its scenes. */}
           <ScriptBiblePanel
             scriptId={open.id}
@@ -412,6 +421,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                 orphans
                 shots={orphans}
                 scenes={scenes}
+                {...(storyStills ? { storyStills } : {})}
                 onShots={kept => {
                   const keptIds = new Set(kept.map(shot => shot.id));
                   const gone = new Set(
@@ -559,6 +569,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                       shots={sceneShots}
                       scriptShots={open.shots ?? []}
                       scenes={scenes}
+                      {...(storyStills ? { storyStills } : {})}
                       onShots={next => {
                         const patch = setScriptShotsPatch(
                           cache,

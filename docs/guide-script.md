@@ -311,3 +311,22 @@ background (music, rain) is sound. What it can't do: tell the line's sound from 
 clip with only scene sound (waves, traffic) and no sigh or hum passes a sound-only line, and in a
 loud scene the check can't confirm the sound was made. Listen to those.
 
+## Story stills beside a shot
+
+A story taken to Script may have stills with no Gallery entry: removed from the Gallery, or never in
+it. Each stays a **Story still** beside its own shot, in the script's shot list and on the Shot page.
+Only you see them, and none of them is in a film, a cut or an export.
+
+- Above the shots, a line counts them, for example *2 Story stills here were removed from your
+  Gallery; 1 isn't in it.*
+- Each shot's Story stills are folded under a line such as *2 removed from your Gallery*. A shot
+  with no still of its own shows them open.
+- **Removed from your Gallery**: the picture's Gallery entry is gone and only its kept copy is
+  left. It doesn't say who removed it: a best-of-N run removes the takes it drops, too.
+- **Not in your Gallery**: the picture's file is in ComfyUI but has no Gallery entry. It may have
+  been removed, or never added.
+- **Picture missing**: the file can't be found.
+- **Check and keep** asks first. Then it adds the picture to the Gallery as a new entry, held for
+  the adult check, and the shot waits (*Being checked*). If the check passes, the picture becomes
+  a take of the shot, and its kept take when the shot has none. If the check withholds it, it isn't
+  kept, and the shot says so. The removed entry itself stays removed, on every device.

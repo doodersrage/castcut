@@ -293,6 +293,40 @@ export function holdGalleryEntryOnServer(owner: string, id: string, now = Date.n
   );
 }
 
+/** Is there a row for this entry id (any, held ones too)? Its prompt id when there is. */
+export function galleryEntryRowById(owner: string, id: string): { promptId: string } | null {
+  const row = getStudioDb()
+    .prepare('SELECT prompt_id FROM gallery_entries WHERE owner = ? AND id = ?')
+    .get(owner, id) as { prompt_id?: string | null } | undefined;
+  return row ? { promptId: row.prompt_id?.trim() ?? '' } : null;
+}
+
+/** A row with this prompt id (any, held ones too): its entry id and prompt id. */
+export function galleryEntryRowByPromptId(
+  owner: string,
+  promptId: string
+): { id: string; promptId: string } | null {
+  const id = promptId.trim();
+  if (!id) return null;
+  const row = getStudioDb()
+    .prepare('SELECT id FROM gallery_entries WHERE owner = ? AND prompt_id = ? LIMIT 1')
+    .get(owner, id) as { id?: string } | undefined;
+  return row?.id ? { id: row.id, promptId: id } : null;
+}
+
+/**
+ * Take back a hold stub (holdGalleryEntryOnServer) whose copy was never written: only a bare
+ * stub — no prompt id — is removed, never an entry the browser has sent.
+ */
+export function dropGalleryHoldStub(owner: string, id: string): void {
+  getStudioDb()
+    .prepare(
+      "DELETE FROM gallery_entries WHERE owner = ? AND id = ? AND (prompt_id IS NULL OR prompt_id = '')"
+    )
+    .run(owner, id);
+  noteGalleryRowsChanged();
+}
+
 export function countGalleryEntries(owner: string): number {
   const row = getStudioDb()
     .prepare('SELECT COUNT(*) AS count FROM gallery_entries WHERE owner = ?')
