@@ -8,6 +8,35 @@ import {
 } from '@/lib/adult/nudity-classifier-server';
 import { strictestNudityRead, type NudityRead } from '@/lib/adult/nudity-classifier';
 import { isPictureRef, readPictureRef } from '@/lib/adult/picture-ref-server';
+import { adultFileKey } from '@/lib/gallery/adult-check';
+import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
+import { canonicalServiceAddress } from '@/lib/server/url-safety';
+import { writePictureClear } from '@/lib/adult/server-verdict-server';
+import { nudityReadReason } from '@/lib/adult/nudity-classifier';
+
+/**
+ * A ComfyUI file on the server's own ComfyUI, by the key its picture check is kept under (P3: a
+ * clean read the server made itself is a picture-strength verdict); null for anything else.
+ */
+function pictureCheckKeyFor(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url, 'http://castcut.local');
+  } catch {
+    return null;
+  }
+  if (parsed.pathname !== '/api/comfyui/view') return null;
+  const named = parsed.searchParams.get('comfyUrl')?.trim();
+  if (named) {
+    const own = canonicalServiceAddress(getComfyUiBaseUrl());
+    if (!own || canonicalServiceAddress(named) !== own) return null;
+  }
+  return adultFileKey({
+    filename: parsed.searchParams.get('filename') ?? '',
+    subfolder: parsed.searchParams.get('subfolder') ?? '',
+    type: parsed.searchParams.get('type')?.trim() || 'output',
+  });
+}
 
 export const runtime = 'nodejs';
 
@@ -81,6 +110,16 @@ export async function POST(request: Request) {
       const read = await classifyPictureBytes(file.bytes);
       reads.push(read);
       firstSha ??= file.sha256;
+      // The server's own clean read of bytes it read itself: kept as the picture check's verdict
+      // (never for bytes the page sent, `image`).
+      const key = read.flag === 'clean' ? pictureCheckKeyFor(url) : null;
+      if (key) {
+        try {
+          writePictureClear(key, file.sha256, nudityReadReason(read));
+        } catch {
+          // read again on the next ask
+        }
+      }
       // One file flagged is enough: the take needs the gate.
       if (read.flag === 'adult') break;
     }

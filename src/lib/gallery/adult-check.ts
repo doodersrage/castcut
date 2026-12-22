@@ -5,6 +5,7 @@
  * server deletes its row and keeps none of its text). Pure — shared by client and server.
  */
 
+import { SERVER_CHECK_HOLD_WHY } from '../adult/untraced-waiting';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   adultCheckSignalReason,
@@ -801,11 +802,23 @@ export type AdultHeldRecord = {
    * its own Gallery rows when asked (adultLegacyFilmRegister); never stored.
    */
   r?: string;
+  /**
+   * The strength of verdict that lifts it (P3, 2026-12-20): 'p' — the server's own picture check
+   * (a clean classifier read) is enough, set only when the server itself knows the take wasn't
+   * adult-rated. Missing: gate strength (the vision age gate). A push can drop it (raise to gate),
+   * never set it. An older version drops it on its next write: read as gate, the stricter.
+   */
+  n?: 'p';
 };
 
 /** What may not leave, as the server keeps it (kv `adult-held`): keys only, nothing to show. */
 export type AdultHeldRegister = { v: 1; entries: Record<string, AdultHeldRecord> };
 
+/**
+ * Was the cap a push trimmed the oldest records to. Since P3 (2026-12-20) a push never drops a
+ * hold to make room — that would be a release by the page's word — so this is only a size the
+ * server notes in its log when a register grows past it.
+ */
 export const ADULT_HELD_REGISTER_MAX = 50_000;
 
 export function emptyAdultHeldRegister(): AdultHeldRegister {
@@ -826,6 +839,10 @@ export function normalizeAdultHeldRegister(raw: unknown): AdultHeldRegister {
       ...(typeof record.p === 'string' && record.p ? { p: record.p } : {}),
       ...(h ? { h } : {}),
       ...(typeof record.from === 'string' && record.from ? { from: record.from } : {}),
+      ...(record.n === 'p' ? { n: 'p' as const } : {}),
+      // The one stored reason: a job's output waiting once for the server's own picture check
+      // (said apart from a file the app couldn't trace). Older versions drop it; nothing else.
+      ...(record.r === SERVER_CHECK_HOLD_WHY ? { r: record.r } : {}),
       k: Array.isArray(record.k)
         ? record.k.filter((key): key is string => typeof key === 'string')
         : [],
@@ -841,20 +858,57 @@ function heldHash(entry: AdultMarked): { h?: string } {
   return h ? { h } : {};
 }
 
+/** A held record a push asked the server to lift (a `passed` mark, or none): the server decides. */
+export type AdultReleaseAsk = {
+  /** The register record's id (an entry id, or a server run's `clip:<file key>`). */
+  id: string;
+  /** The entry the push named (its files, as the push gave them, are looked up by the server). */
+  entryId: string;
+  /** The files the push named for it (names only: the server reads and hashes them itself). */
+  files: { filename?: string; subfolder?: string; type?: string }[];
+};
+
+/** How strong a hold a pushed entry's record needs ('p': picture strength — set by the server). */
+export type AdultHoldStrength = (entry: AdultMarked) => 'p' | undefined;
+
+/** A pending hold with only the picture check's reason (no gate asked for): `classify`. */
+function classifyOnly(check: GalleryAdultCheck | null | undefined): boolean {
+  return check?.state === 'pending' && check.classify === true && !check.sweep;
+}
+
 /**
- * The register after a gallery push: each pushed entry that may not leave (its own mark or a
- * source's) is recorded with its keys; each that may is taken off (a pending take that passed).
- * Entries not in the push stay as they were. The oldest records go past the cap.
+ * The register after a gallery push (P3, 2026-12-20: a page's push only tightens). Each pushed
+ * entry that may not leave (its own mark or a source's) is recorded with its keys, at the
+ * stricter of its old and new state. One that may leave by the page's word is never taken off
+ * here: when it is held, it is asked about (`asks`), and only the server's release step lifts it
+ * on its own verdict (adult-release-server.ts) — a server run's clip of the same job, and what
+ * was made from it (`from`), included. `strength`: the server's own view of how strong a new
+ * record must be (picture strength only when it knows the take wasn't adult-rated). Entries not
+ * in the push stay as they were. Nothing is ever dropped to make room.
  */
-export function nextAdultHeldRegister(
+export function nextAdultHeldRegisterWithAsks(
   previous: AdultHeldRegister,
   pushed: readonly (AdultMarked & {
     images?: readonly { filename?: string; subfolder?: string; type?: string }[];
     adultMediaKeys?: readonly string[];
   })[],
-  now = Date.now()
-): AdultHeldRegister {
+  now = Date.now(),
+  strength: AdultHoldStrength = () => undefined
+): { register: AdultHeldRegister; asks: AdultReleaseAsk[] } {
   const entries: Record<string, AdultHeldRecord> = { ...previous.entries };
+  const asks = new Map<string, AdultReleaseAsk>();
+  const ask = (id: string, entry: AdultMarked & Parameters<typeof adultMediaKeys>[0]) => {
+    if (!entry.id || asks.has(id)) return;
+    asks.set(id, {
+      id,
+      entryId: entry.id,
+      files: (entry.images ?? []).map(image => ({
+        filename: image.filename,
+        subfolder: image.subfolder,
+        type: image.type,
+      })),
+    });
+  };
   const pushedById = adultParentLookup(pushed);
   // What the server's own picture check withheld, and what it named as made from it, by entry.
   const pictureChecked = new Map<string, AdultHeldRecord>();
@@ -873,14 +927,19 @@ export function nextAdultHeldRegister(
         adultCheck: strictestAdultCheck(fresh?.adultCheck, { state: checked.s, at: checked.t }),
       };
     }
-    if (fresh) return fresh;
+    // Held on the server: a push saying otherwise doesn't let what was made from it go.
     const held = entries[id];
-    return held ? { id, adultCheck: { state: held.s, at: held.t } } : undefined;
+    if (held) {
+      return {
+        ...fresh,
+        id,
+        adultCheck: strictestAdultCheck(fresh?.adultCheck, { state: held.s, at: held.t }),
+      };
+    }
+    return fresh;
   };
   // A film's shots named only by address (no entry id): matched against what is held — after
-  // this push's other entries are applied (2026-12-09): matched against the register as it was,
-  // a film pushed with the clip that just passed was held again by that clip's old record, and
-  // released only by some later push.
+  // this push's other entries are applied (2026-12-09).
   let heldBefore = adultHeldIndex({ v: 1, entries });
   const heldShot = (entry: AdultMarked) => {
     for (const shot of (entry.cutRecipe?.shots ?? []) as readonly AdultShotLike[]) {
@@ -895,17 +954,26 @@ export function nextAdultHeldRegister(
     }
     return null;
   };
-  // A server run's clip held at landing (adultServerClipRecordId): once the Gallery files that
-  // job (its entry has the clip's job id), the Gallery's own verdict takes over — its gate's pass,
-  // or its picture read with no mark left — never a pass it only inherited from its still (the
-  // clip's own read stands, whatever its still's mark).
-  const releaseServerClips = (entry: AdultMarked & Parameters<typeof adultMediaKeys>[0]) => {
-    const check = entry.adultCheck;
-    if (!entry.promptId || (check && (check.state !== 'passed' || check.inherited))) return;
+  // A server run's clip held at landing (adultServerClipRecordId): a push of its job that says it
+  // may leave only asks — the server's release step reads the clip itself.
+  const askServerClips = (entry: AdultMarked & Parameters<typeof adultMediaKeys>[0]) => {
+    if (!entry.promptId) return;
     for (const key of adultMediaKeys(entry)) {
       const id = adultServerClipRecordId(key);
-      if (entries[id]?.p === entry.promptId) delete entries[id];
+      if (entries[id]?.p === entry.promptId) ask(id, entry);
     }
+  };
+  /** The stricter of the old record's state and the new one: a push never lowers a hold. */
+  const stricterState = (id: string, state: GalleryAdultCheckState): GalleryAdultCheckState => {
+    const old = entries[id]?.s;
+    return old && ADULT_STATE_RANK[old] > ADULT_STATE_RANK[state] ? old : state;
+  };
+  /** Picture strength stays only while both the old record and this push allow it. */
+  const strengthFor = (id: string, entry: AdultMarked): { n?: 'p' } => {
+    if (!classifyOnly(entry.adultCheck)) return {};
+    const old = entries[id];
+    if (old && old.n !== 'p') return {};
+    return strength(entry) === 'p' ? { n: 'p' } : {};
   };
   const hasShots = (entry: AdultMarked) => Boolean(entry.cutRecipe?.shots?.length);
   // Films last, against the register with the rest of this push applied.
@@ -919,11 +987,14 @@ export function nextAdultHeldRegister(
     }
     const shotHeld = heldShot(entry);
     if (shotHeld && adultEntryMayLeave(entry, parentOf)) {
+      const old = entries[entry.id];
       entries[entry.id] = {
         ...(entry.promptId ? { p: entry.promptId } : {}),
+        // The content hash the hold was first recorded with: a push never moves it.
         ...heldHash(entry),
-        k: adultMediaKeys(entry),
-        s: shotHeld.state,
+        ...(old?.h ? { h: old.h } : {}),
+        k: [...new Set([...(old?.k ?? []), ...adultMediaKeys(entry)])],
+        s: stricterState(entry.id, shotHeld.state),
         t: now,
       };
       continue;
@@ -932,31 +1003,38 @@ export function nextAdultHeldRegister(
     // whatever mark it carries — only the server can.
     if (entries[adultPictureCheckRecordId(entry.id)]) continue;
     if (adultEntryMayLeave(entry, parentOf)) {
-      delete entries[entry.id];
-      releaseServerClips(entry);
-      // What the server made from it follows (a master cut of a still that passed).
-      for (const [id, record] of Object.entries(entries)) {
-        if (record.from === entry.id) delete entries[id];
-      }
+      // The page's word only asks: the record (and what follows it) stays until the server lifts it.
+      if (entries[entry.id]) ask(entry.id, entry);
+      // Its clips the server held: asked about too, whatever pass it has (an inherited one
+      // included, so a clip held only while its still was isn't stuck); the server checks the
+      // clip's own frames before anything comes off.
+      askServerClips(entry);
       continue;
     }
     const state = effectiveAdultCheck(entry, parentOf)?.state ?? 'withheld';
+    const old = entries[entry.id];
     entries[entry.id] = {
-      ...(entry.promptId ? { p: entry.promptId } : {}),
+      ...(entry.promptId ? { p: entry.promptId } : old?.p ? { p: old.p } : {}),
       ...heldHash(entry),
-      k: adultMediaKeys(entry),
-      s: state === 'passed' ? 'withheld' : state,
+      ...(old?.h ? { h: old.h } : {}),
+      ...(old?.from ? { from: old.from } : {}),
+      ...strengthFor(entry.id, entry),
+      k: [...new Set([...(old?.k ?? []), ...adultMediaKeys(entry)])],
+      s: stricterState(entry.id, state === 'passed' ? 'withheld' : state),
       t: now,
     };
   }
-  const ids = Object.keys(entries);
-  if (ids.length > ADULT_HELD_REGISTER_MAX) {
-    ids
-      .sort((a, b) => entries[a]!.t - entries[b]!.t)
-      .slice(0, ids.length - ADULT_HELD_REGISTER_MAX)
-      .forEach(id => delete entries[id]);
-  }
-  return { v: 1, entries };
+  return { register: { v: 1, entries }, asks: [...asks.values()] };
+}
+
+/** nextAdultHeldRegisterWithAsks's register alone (the page's own copy, tests). */
+export function nextAdultHeldRegister(
+  previous: AdultHeldRegister,
+  pushed: Parameters<typeof nextAdultHeldRegisterWithAsks>[1],
+  now = Date.now(),
+  strength?: AdultHoldStrength
+): AdultHeldRegister {
+  return nextAdultHeldRegisterWithAsks(previous, pushed, now, strength).register;
 }
 
 /** One held take a reference names: whose register it is in, its mark, its content hash. */
@@ -1080,16 +1158,26 @@ export function adultHeldIndex(
     if (list) list.push(mark);
     else keys.set(key, [mark]);
   };
+  // A link's mark says why its source is held when it says nothing itself (its source may be in
+  // another of these registers: a kept copy's link, and the shared hold on the file it copies).
+  const whyOf = new Map<string, string>();
+  for (const item of registers) {
+    const register = isOwned(item) ? item.register : item;
+    for (const [id, record] of Object.entries(register.entries)) {
+      if (record.r && !whyOf.has(id)) whyOf.set(id, record.r);
+    }
+  }
   for (const item of registers) {
     const register = isOwned(item) ? item.register : item;
     const owner = isOwned(item) ? item.owner : undefined;
     for (const [id, record] of Object.entries(register.entries)) {
+      const why = record.r ?? (record.from ? whyOf.get(record.from) : undefined);
       const mark: AdultHeldMark = {
         id: record.from ?? id,
         state: record.s,
         ...(owner !== undefined ? { owner } : {}),
         ...(record.h ? { h: record.h } : {}),
-        ...(record.r ? { why: record.r } : {}),
+        ...(why ? { why } : {}),
       };
       add(`e:${id}`, mark);
       if (record.p) add(`p:${record.p}`, mark);

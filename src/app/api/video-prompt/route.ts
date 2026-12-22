@@ -113,6 +113,7 @@ async function handlePost(request: Request) {
       extraHints?: string;
       model?: string;
       preferTemplate?: boolean;
+      fromStill?: boolean;
       image?: string;
       mimeType?: string;
       llmTemperature?: number;
@@ -154,6 +155,7 @@ async function handlePost(request: Request) {
       style: body.style,
       model: body.model ? normalizeComfyModel(body.model) : undefined,
       preferTemplate: body.preferTemplate === true,
+      fromStill: body.fromStill === true,
     });
 
     return apiJson({ prompt: result.prompt, method: result.method });

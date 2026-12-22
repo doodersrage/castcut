@@ -100,6 +100,34 @@ describe('scene card pose (story-scene-pose)', () => {
     assert.equal(leaving?.bodies.length, 1);
   });
 
+  it('rewrites 69 and face-sitting to seated oral on Rapid AIO and Qwen 2.1 to match the recipe', () => {
+    for (const scene of [
+      { title: '69', blurb: 'Sixty-nine on the bed with a partner, mutual oral.' },
+      { title: 'Face-sit', blurb: 'She sits on his face on the bed, face-sitting.' },
+    ]) {
+      assert.equal(
+        resolveStoryScenePose({ ...base, model: 'qwen-rapid-aio-edit', adult: true, scene })
+          ?.poseId,
+        'oral'
+      );
+      assert.equal(
+        resolveStoryScenePose({ ...base, model: 'qwen-image-2.1-edit', adult: true, scene })
+          ?.poseId,
+        'oral'
+      );
+      // Edit 2511 draws 69 / face-sitting as written.
+      assert.notEqual(
+        resolveStoryScenePose({
+          ...base,
+          model: 'qwen-image-edit-2511-lightning-8',
+          adult: true,
+          scene,
+        })?.poseId,
+        'oral'
+      );
+    }
+  });
+
   it('is nothing when there is no scene to read', () => {
     assert.equal(resolveStoryScenePose({ ...base, scene: { title: '', blurb: '' } }), null);
   });

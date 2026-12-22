@@ -4,9 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildCollabShareUrl,
   collabDraftSignature,
+  createCollabStatusLoader,
   normalizeCollabProjectId,
   readCollabProjectIdFromSearch,
   shouldWarnRemoteDraft,
+  watchCollabStatus,
   type CollabDraftFields,
   type CollabDraftPayload,
   type CollabDraftSource,
@@ -25,18 +27,9 @@ type CollabPresenceBarProps = {
   onApplyRemoteDraft?: (payload: CollabDraftPayload) => void;
 };
 
-let statusRequest: Promise<CollabStatus> | null = null;
-
-/** Is collab on, and which rooms are open to this account? Asked once per page load. */
-function loadCollabStatus(): Promise<CollabStatus> {
-  if (!statusRequest) {
-    statusRequest = fetch('/api/collab/status', { cache: 'no-store' })
-      .then(response => response.json() as Promise<CollabStatus>)
-      .then(status => (status && typeof status === 'object' ? status : { enabled: false as const }))
-      .catch(() => ({ enabled: false as const }));
-  }
-  return statusRequest;
-}
+/** Is collab on, and which rooms are open to this account? Asked once per page load (again only
+ * while no answer has come). */
+const loadCollabStatus = createCollabStatusLoader();
 
 /**
  * Presence strip for shared projects — SSE /api/collab. Hidden when the server has collab off.
@@ -69,15 +62,7 @@ export default function CollabPresenceBar({
     selfPeerIdRef.current = selfPeerId;
   }, [selfPeerId]);
 
-  useEffect(() => {
-    let live = true;
-    void loadCollabStatus().then(next => {
-      if (live) setStatus(next);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
+  useEffect(() => watchCollabStatus(loadCollabStatus, setStatus), []);
 
   const enabled = status?.enabled === true && status.ok;
   const projects = useMemo(

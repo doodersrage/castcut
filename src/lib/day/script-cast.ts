@@ -6,6 +6,7 @@
  * silently. What is decided is kept on the script (`castMap`, `placeMap`). Pure.
  */
 import { placeRoomOfSetting } from '../cast/places';
+import type { CastRole, CastSourceScript } from '../character/role';
 import { locationForPlace, type LocationRecord } from '../location/records';
 
 export type ScriptCastMember = {
@@ -13,6 +14,9 @@ export type ScriptCastMember = {
   name: string;
   /** Their sex, when set: an episode's scenes are written with it (episode-writer.ts). */
   sex?: string;
+  /** Lead or supporting part, and the script a supporting part came from (character/role.ts). */
+  castRole?: CastRole;
+  sourceScript?: CastSourceScript;
 };
 
 /** A speaking part's Cast member: an id, or null for "not in the Cast" (a stranger, an extra). */

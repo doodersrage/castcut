@@ -141,19 +141,19 @@ describe('the server’s run watch (Phase 3, step 3): close the page, kill Comfy
   it('a server run’s lost take: sent again once its job is on the list; a failed send can be tried again', async () => {
     recordSubmittedGraph({ promptId: 'srv-1', comfyUrl: COMFY, graph: { '1': { class_type: 'Take', inputs: {} } } });
     // Not on the watch list: nothing to claim.
-    assert.equal(await requeueLostJob('srv-1', { runId: 'run-s', sceneId: 's1' }), null);
+    assert.equal(await requeueLostJob('srv-1', { runId: 'run-s', sceneId: 's1', scope: 'global' }), null);
     markJobSeen('srv-1', { runId: 'run-s', sceneId: 's1', comfyUrl: COMFY });
     // ComfyUI still starting: the send fails, the claim is let go.
     assert.equal(
-      await requeueLostJob('srv-1', { runId: 'run-s', sceneId: 's1' }, { submit: async () => null }),
+      await requeueLostJob('srv-1', { runId: 'run-s', sceneId: 's1', scope: 'global' }, { submit: async () => null }),
       null
     );
     const comfy = fakeComfy();
-    const next = await requeueLostJob('srv-1', { runId: 'run-s', sceneId: 's1' }, { submit: comfy.submit });
+    const next = await requeueLostJob('srv-1', { runId: 'run-s', sceneId: 's1', scope: 'global' }, { submit: comfy.submit });
     assert.equal(next, 'q1');
     assert.equal(comfy.submitted.length, 1);
     // Once only.
-    assert.equal(await requeueLostJob('srv-1', { runId: 'run-s', sceneId: 's1' }, { submit: comfy.submit }), null);
+    assert.equal(await requeueLostJob('srv-1', { runId: 'run-s', sceneId: 's1', scope: 'global' }, { submit: comfy.submit }), null);
     // Its status follows the new job.
     comfy.jobs.set('q1', 'completed');
     const status = await watchedPromptStatus('srv-1', undefined, comfy.status);
@@ -168,7 +168,7 @@ describe('the server’s run watch (Phase 3, step 3): close the page, kill Comfy
     markJobSeen('old-1', { runId: 'run-s', sceneId: 's1', comfyUrl }, now);
     const comfy = fakeComfy();
     assert.equal(
-      await requeueLostJob('old-1', { runId: 'run-s', sceneId: 's1' }, { submit: comfy.submit }),
+      await requeueLostJob('old-1', { runId: 'run-s', sceneId: 's1', scope: 'global' }, { submit: comfy.submit }),
       null
     );
     assert.equal(comfy.submitted.length, 0);
@@ -192,7 +192,7 @@ describe('the server’s run watch (Phase 3, step 3): close the page, kill Comfy
     const errors = console.error;
     console.error = () => {};
     try {
-      const next = await requeueLostJob('srv-3', { runId: 'run-s', sceneId: 's1' }, {
+      const next = await requeueLostJob('srv-3', { runId: 'run-s', sceneId: 's1', scope: 'global' }, {
         submit: async () => {
           sends += 1;
           return 'never';
@@ -209,7 +209,7 @@ describe('the server’s run watch (Phase 3, step 3): close the page, kill Comfy
     releaseJobRequeue('srv-3');
     // Recorded: sent under that id, its sources already kept when it reaches ComfyUI.
     let keptAtSend: boolean | null = null;
-    const next = await requeueLostJob('srv-3', { runId: 'run-s', sceneId: 's1' }, {
+    const next = await requeueLostJob('srv-3', { runId: 'run-s', sceneId: 's1', scope: 'global' }, {
       submit: async (_graph, _url, promptId) => {
         keptAtSend = kvKeyExists('global', `adult-job-sources:${promptId}`);
         return promptId;
@@ -243,7 +243,7 @@ describe('the server’s run watch (Phase 3, step 3): close the page, kill Comfy
       console.error = () => {};
       try {
         // A ComfyUI before v0.3.45: ignores the id sent.
-        const next = await requeueLostJob(lost, { runId: 'run-s', sceneId: 's1' }, {
+        const next = await requeueLostJob(lost, { runId: 'run-s', sceneId: 's1', scope: 'global' }, {
           submit: async () => answered,
         });
         assert.equal(next, answered);
@@ -264,7 +264,7 @@ describe('the server’s run watch (Phase 3, step 3): close the page, kill Comfy
       sent.push([String(input), init?.redirect]);
       return Response.json({ prompt_id: 'q-2' });
     }) as typeof fetch;
-    assert.equal(await requeueLostJob('srv-2', { runId: 'run-s', sceneId: 's1' }), 'q-2');
+    assert.equal(await requeueLostJob('srv-2', { runId: 'run-s', sceneId: 's1', scope: 'global' }), 'q-2');
     assert.deepEqual(sent, [[`${COMFY}/prompt`, 'manual']]);
   });
 });

@@ -94,7 +94,13 @@ import {
   type ClipLanded,
   withVoiceNote,
 } from '@/lib/day/animate-kept';
-import { loadSettingsCache } from '@/lib/settings/cache';
+import { loadSettingsCache, loadToolSettings } from '@/lib/settings/cache';
+import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
+import {
+  SHORT_SWITCH_RUN_NOTE_PREFIX,
+  shortSwitchAsks,
+  shortSwitchRunNote,
+} from '@/lib/day/short-scene-switches';
 
 /**
  * Whether the kept take's clip held its shot (/api/clip/drift); `{ unchecked: why }` when it
@@ -1017,8 +1023,26 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         }
         const now = Date.now();
         const { stopReason: _reason, ...rest } = runRef.current ?? run;
+        // Short still asks which value to keep for a switch (B2): the run uses Scene's — said.
+        const switchNote = shortSwitchRunNote(
+          shortSwitchAsks(
+            loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE),
+            loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
+          )
+        );
+        const planNotes = (rest.planNotes ?? []).filter(
+          note => !note.startsWith(SHORT_SWITCH_RUN_NOTE_PREFIX)
+        );
         const running = withRunLog(
-          { ...rest, onServer: true, state: 'running', startedAt: run.startedAt ?? now },
+          {
+            ...rest,
+            onServer: true,
+            state: 'running',
+            startedAt: run.startedAt ?? now,
+            ...(switchNote || planNotes.length !== (rest.planNotes ?? []).length
+              ? { planNotes: switchNote ? [...planNotes, switchNote] : planNotes }
+              : {}),
+          },
           { at: now, event: 'resumed', detail: 'on the server' }
         );
         let refused: string | null = notReady;
