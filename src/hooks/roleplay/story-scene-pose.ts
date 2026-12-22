@@ -13,7 +13,7 @@ import {
   sceneTextFromStoryPoseInput,
   type ScenePoseSpec,
 } from '@/lib/day/pose-guide';
-import { mergePickedPose } from '@/lib/day/slot-pose';
+import { applySeatedOralFallback, mergePickedPose } from '@/lib/day/slot-pose';
 import { composedPoseForScene } from '@/lib/pose/compose';
 import {
   isOpenPoseStyle,
@@ -60,19 +60,28 @@ export function resolveStoryScenePose(input: {
       sceneText: scene.blurb,
       playerPosed: false,
     });
-    const sceneText = sceneTextFromStoryPoseInput({
+    const rawSceneText = sceneTextFromStoryPoseInput({
       title: scene.title,
       blurb: scene.blurb,
       quotedTitles: input.storyTitles,
       allowIntimate: input.adult,
     });
-    if (!sceneText && !composed) {
+    if (!rawSceneText && !composed) {
       return null;
     }
+    const oralFallback = applySeatedOralFallback({
+      adult: input.adult,
+      model: input.model,
+      beatText: scene.blurb,
+      guideText: rawSceneText,
+      pose: writtenPose,
+    });
+    const sceneText = oralFallback.guideText;
+    const poseSpec = oralFallback.pose;
     const openPose = isOpenPoseStyle(input.stylePreference);
     const plainPostureBase = modelPlainPostureBase(input.model);
     const plan = resolveSceneGuidePlan(sceneText, input.storyIndex, {
-      ...(writtenPose ? { pose: writtenPose } : {}),
+      ...(poseSpec ? { pose: poseSpec } : {}),
       variant: 0,
       avoidLayouts: mergeAvoidedPoseLayouts(input.weakLayouts, input.model),
       ...(plainPostureBase ? { plainPostureBase } : {}),

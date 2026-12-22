@@ -137,6 +137,10 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
         if (job.engineFallback?.trim()) {
           pushAppToast({ text: job.engineFallback.trim(), tone: 'warning' });
         }
+        // Parts made again without the face picture after other words (#443): said, and in the
+        // kept clip's notes.
+        if (job.faceDropped?.trim())
+          pushAppToast({ text: job.faceDropped.trim(), tone: 'warning' });
         const queueNotes = extendGalleryQueueNotes(job);
         const kept = await keepClipInGallery({
           url: job.url!,

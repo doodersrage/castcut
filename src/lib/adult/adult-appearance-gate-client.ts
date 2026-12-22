@@ -90,6 +90,19 @@ export async function checkStillAdultAppearance(input: {
     // A kept copy of a held picture is not served (/api/gallery/media/[id]): the server reads
     // it itself for the question.
     const durable = isDurableGalleryMediaUrl(input.imageUrl);
+    // A still by reference too (P3): the server reads the file itself, so its verdict counts
+    // when the take's hold is lifted. Too large to read that way (400): sent as bytes, and the
+    // server then checks it again itself before the hold comes off.
+    const stillByReference =
+      !input.clip && !durable && input.imageUrl.startsWith('/api/comfyui/view?');
+    const bytesPayload = async () =>
+      prepareVisionScanImagePayload(
+        await resolveStillFileForVisionScan({
+          file: null,
+          urls: [input.imageUrl],
+          fallbackName: 'adult-check-still.png',
+        })
+      );
     const payload =
       input.clip && byReference
         ? {
@@ -98,31 +111,30 @@ export async function checkStillAdultAppearance(input: {
           }
         : durable
           ? { durableUrl: input.imageUrl }
-          : await prepareVisionScanImagePayload(
-              await resolveStillFileForVisionScan({
-                file: null,
-                urls: [input.imageUrl],
-                fallbackName: 'adult-check-still.png',
-              })
-            );
-    const response = await fetch('/api/adult-check', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        ...payload,
-        ...(input.clothed ? { clothed: true } : {}),
-        ...(input.anatomy && !input.clothed ? { anatomy: input.anatomy } : {}),
-        ...(input.anatomy && !input.clothed && input.imageUrl.startsWith('/api/comfyui/view?')
-          ? { comfyImageUrl: input.imageUrl }
-          : {}),
-        // The check runs on the server's own LLM: no provider, key or model is sent — only
-        // "the LLM off for this browser" (/api/adult-check ignores the rest anyway).
-        ...(input.shared && sharedLlmRequestBody(input.shared).llmEnabled === false
-          ? { llmEnabled: false }
-          : {}),
-      }),
-    });
+          : stillByReference
+            ? { pictureUrl: input.imageUrl }
+            : await bytesPayload();
+    const ask = (sent: object) =>
+      fetch('/api/adult-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          ...sent,
+          ...(input.clothed ? { clothed: true } : {}),
+          ...(input.anatomy && !input.clothed ? { anatomy: input.anatomy } : {}),
+          ...(input.anatomy && !input.clothed && input.imageUrl.startsWith('/api/comfyui/view?')
+            ? { comfyImageUrl: input.imageUrl }
+            : {}),
+          // The check runs on the server's own LLM: no provider, key or model is sent — only
+          // "the LLM off for this browser" (/api/adult-check ignores the rest anyway).
+          ...(input.shared && sharedLlmRequestBody(input.shared).llmEnabled === false
+            ? { llmEnabled: false }
+            : {}),
+        }),
+      });
+    let response = await ask(payload);
+    if (stillByReference && response.status === 400) response = await ask(await bytesPayload());
     const data = await parseVisionScanApiResponse<{
       available?: boolean;
       why?: string;

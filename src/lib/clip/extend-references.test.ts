@@ -5,6 +5,7 @@ import {
   extendClipGalleryChecks,
   extendDoneNoticeBody,
   extendLinesHeardWrongNote,
+  extendWithoutFaceNote,
   extendReferenceDropNote,
   extendReferenceMiss,
   extendReferenceReport,
@@ -312,6 +313,25 @@ describe('the talking parts not in the kept voice, said (#418)', () => {
     assert.equal(
       extendVoiceFallbackNote({ nodes: ['MiniMaxH3AddGuide'], files: [] }, { partner: true }),
       'The added parts speak in voices MiniMax-H3 made up, not their kept voices: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.'
+    );
+  });
+});
+
+describe('extendWithoutFaceNote (#443)', () => {
+  it('says which parts were made again without the face picture, and how many', () => {
+    assert.equal(extendWithoutFaceNote([]), '');
+    assert.equal(
+      extendWithoutFaceNote([{ part: 2, lineRight: true }]),
+      'Part 2 was made again without the face picture, so it says only its line. Check that the face still looks right.'
+    );
+    assert.equal(
+      extendWithoutFaceNote([
+        { part: 1, lineRight: true },
+        { part: 3, lineRight: true },
+        { part: 4, lineRight: true },
+        { part: 5, lineRight: false },
+      ]),
+      '3 parts (1, 3 and 4) were made again without the face picture, so they say only their lines. Part 5 was made again without the face picture. Check that the face still looks right.'
     );
   });
 });

@@ -146,3 +146,14 @@ export function isOwnUploadAddress(raw: string | null | undefined): boolean {
     return false;
   }
 }
+
+/**
+ * An output of a job the app queued (owner origin 'output'): it gets the server's own picture check
+ * before it first leaves the app, whatever mark the page gave it or didn't (P3 ruling 5, 2026-12-20:
+ * a take the page never marked was let out unread). Cached by content (comfy_file_checks), so it
+ * waits once; a clean read the page already asked for by reference (/api/adult-classify) or the
+ * gate's own pass counts. Read in the app as before. Never throws.
+ */
+export function queuedOutputNeedsLeaveCheck(rows: readonly { origin?: string | null }[]): boolean {
+  return rows.some(row => row.origin === 'output');
+}

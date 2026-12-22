@@ -99,13 +99,6 @@ const baseConfig = {
       './node_modules/@napi-rs/canvas-linux-x64-gnu/**',
       './node_modules/@napi-rs/canvas-linux-arm64-musl/**',
     ],
-    '/api/scene-runs/server/resume': [
-      ...ORT_WEB_FILES,
-      './node_modules/@napi-rs/canvas/**',
-      './node_modules/@napi-rs/canvas-linux-x64-musl/**',
-      './node_modules/@napi-rs/canvas-linux-x64-gnu/**',
-      './node_modules/@napi-rs/canvas-linux-arm64-musl/**',
-    ],
     '/api/castcut-nodes/file': ['./comfyui-nodes/castcut/castcut_nodes.py'],
     // The voice engine Castcut ships, copied into the data folder by Install (voice-engine-install.ts).
     '/api/voice-engine/install': [

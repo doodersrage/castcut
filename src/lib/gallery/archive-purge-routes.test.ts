@@ -5,11 +5,13 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
+import { adultFileKey } from './adult-check';
 
 /** The stand-in engine's files, by `subfolder/filename`. One not here can't be read. */
 let engineFiles: Record<string, string> = {};
@@ -185,6 +187,15 @@ function keepPicture(owner: string | null, entry: ComfyGalleryEntry, bytes: stri
     buffer: Buffer.from(bytes),
   });
   m.owners.recordComfyFileOwner(entry.images![0]!, owner ?? '', 'output');
+  // P3 item 5: a job's output gets the server's picture check before it first leaves. These
+  // tests are about what the ZIP carries: that check stands in as already passed for the kept
+  // copy's own bytes (checked as its source file).
+  m.owners.writeComfyFileCheck(
+    adultFileKey(entry.images![0]!)!,
+    createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
+    'clear',
+    'its own picture check passed'
+  );
 }
 
 const unreadable = (filename: string) => void delete engineFiles[`/${filename}`];

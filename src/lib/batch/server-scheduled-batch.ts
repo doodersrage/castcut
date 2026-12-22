@@ -124,21 +124,13 @@ export async function resolveServerScheduledBatchConfig(
   });
 }
 
+/** A step through the server's own route, on a loopback address (own-call.ts). */
 async function fetchJson<T>(path: string, body: unknown): Promise<T> {
-  const origin = process.env.PROMPT_API_URL?.trim() || 'http://127.0.0.1:47832';
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = process.env.PROMPT_API_TOKEN?.trim();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  const response = await fetch(`${origin}${path}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
+  const { postOwnRoute } = await import('../server/own-call');
+  const response = await postOwnRoute(path, body).catch((error: unknown) => {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Server batch call failed: ${detail}`);
   });
-  if (!response.ok) {
-    throw new Error(`Server batch call failed: ${path} HTTP ${response.status}`);
-  }
   return (await response.json()) as T;
 }
 

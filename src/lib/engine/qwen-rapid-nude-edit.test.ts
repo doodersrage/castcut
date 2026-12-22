@@ -51,14 +51,14 @@ describe('buildQwenRapidNudeEditLead', () => {
     assert.doesNotMatch(lead, /Edit instruction \(follow in order\)/i);
   });
 
-  it('describes penis-shaped dildo in the vaginal opening when soloToy is set', () => {
+  it('describes the silicone dildo in the vaginal opening when soloToy is set', () => {
     const lead = buildQwenRapidNudeEditLead('a dim bedroom', {
-      beatPose: 'on her back with a penis-shaped dildo in her vaginal opening',
+      beatPose: 'on her back with a silicone dildo in her vaginal opening',
       soloToy: true,
     });
     assert.match(lead, /vaginal opening/i);
-    assert.match(lead, /tip of the penis|penis-shaped/i);
-    assert.match(lead, /never hold the dildo upright against her belly/i);
+    assert.match(lead, /bright purple silicone dildo/i);
+    assert.doesNotMatch(lead, /\bpenis\b|\bman\b/i);
     assert.doesNotMatch(lead, /fingers on her vulva as the beat describes/i);
   });
 });

@@ -39,7 +39,10 @@ import {
   type ComfyFileRef,
 } from '@/lib/sqlite/comfy-file-owners';
 import { extractImagesFromOutputs } from './outputs';
-import { ownedFileNeedsPictureCheck } from '@/lib/adult/tool-output-check';
+import {
+  ownedFileNeedsPictureCheck,
+  queuedOutputNeedsLeaveCheck,
+} from '@/lib/adult/tool-output-check';
 import { noteComfyJobOutputs } from './file-owner-server';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
 
@@ -272,6 +275,11 @@ export type ComfyFileAccess = {
   allowed: boolean;
   /** No one could be traced to it: the administrator's, and its picture check applies. */
   untraced: boolean;
+  /**
+   * An output of a job the app queued: it gets the server's picture check before it first leaves
+   * the app (P3 ruling 5), cached by content; read in the app as before.
+   */
+  leaveCheck?: boolean;
   requester: ComfyRequester | null;
 };
 
@@ -350,7 +358,12 @@ export async function resolveComfyFileAccessFor(
       untraced = true;
     }
     const adminId = requester?.kind === 'user' ? installAdministratorId() : null;
-    return { allowed: comfyFileAllowed(requester, rows, adminId), untraced, requester };
+    return {
+      allowed: comfyFileAllowed(requester, rows, adminId),
+      untraced,
+      ...(!untraced && queuedOutputNeedsLeaveCheck(rows) ? { leaveCheck: true } : {}),
+      requester,
+    };
   } catch (error) {
     // No store to ask: sign-in off has one user; with sign-in on, only the administrator. Whose
     // it is can't be told, so it is treated as untraced: held and checked before it is shown.

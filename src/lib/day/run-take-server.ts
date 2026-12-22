@@ -195,6 +195,24 @@ export type ServerTakeReport = {
   /** The partner's face crop the take was sent (a ComfyUI input filename) and who; none alone. */
   partnerFace?: { filename: string; noun: 'man' | 'woman' };
   wardrobeLabel: (wardrobeId?: string) => string;
+  /**
+   * What the page's own steps would have recorded for this take (settings-parity C9), kept as
+   * plain data for the page to record when it files the take (run-patches-client.ts): the outfit
+   * worn (Cast home's wardrobe) and the pose × engine takes. None: nothing to record.
+   */
+  records?: ServerTakeRecords;
+};
+
+/** The arguments of the take's record steps, as the page's steps would have been called. */
+export type ServerTakeRecords = {
+  outfitWorn?: Array<
+    {
+      castId: string;
+      /** The Cast's name at Start: said if the Cast is gone by the time the page files it. */
+      castName?: string;
+    } & Parameters<DayTakeSteps['record']['castOutfitWorn']>[1]
+  >;
+  poseQueued?: Array<Parameters<DayTakeSteps['record']['poseTakeQueued']>[0]>;
 };
 
 const noop = () => undefined;
@@ -325,6 +343,7 @@ export async function runServerTake(
     apply(partial as Partial<SceneToolCache>);
   // The partner face this take was sent (day-take-run's partnerSentFace): the partner's face
   // finish and check hold the take against it.
+  const records: ServerTakeRecords = {};
   let sentPartnerFace: { filename: string; noun: 'man' | 'woman' } | undefined;
   const updateToolSettings = (partial: Partial<DayToolCache>) => {
     const patch = partial.slots
@@ -566,8 +585,21 @@ export async function runServerTake(
         // A pure reducer (the page's own): imported from its module, not the take's — a value
         // from a 'use client' module isn't the object on the server.
         poseGuideOutcome: recordPoseGuideOutcome,
-        poseTakeQueued: noop,
-        castOutfitWorn: noop as DayTakeSteps['record']['castOutfitWorn'],
+        // Kept for the page to record when it files the take (settings-parity C9): the same
+        // arguments the page's own steps get, plain data (the browser's stores aren't here).
+        poseTakeQueued: input => {
+          (records.poseQueued ??= []).push({ ...input });
+        },
+        castOutfitWorn: ((castId, input) => {
+          const id = castId?.trim();
+          if (!id) return;
+          const castName = bundle.cast.find(entry => entry.id === id)?.name?.trim();
+          (records.outfitWorn ??= []).push({
+            castId: id,
+            ...(castName ? { castName } : {}),
+            ...input,
+          });
+        }) as DayTakeSteps['record']['castOutfitWorn'],
         syncIdentity: noop,
         takeShadow: noop,
         draftFields: noop,
@@ -627,6 +659,7 @@ export async function runServerTake(
         : {}),
       ...(character ? { character } : {}),
       leadNoun,
+      ...(records.outfitWorn || records.poseQueued ? { records } : {}),
       plate: plate ? { filename: plate.filename, imageUrl: plate.imageUrl } : null,
       ...(plate ? { bodyPlate: plate } : {}),
       ...(sentPartnerFace ? { partnerFace: sentPartnerFace } : {}),

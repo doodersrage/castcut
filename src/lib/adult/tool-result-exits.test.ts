@@ -477,15 +477,15 @@ async function followsSource(
   holdSource(who, source, 'pending');
   assert.deepEqual(await exits(made, who), ALL_STAY, 'source waiting');
   holdSource(who, source, null);
-  if (options.selfChecked) {
-    // Its bytes came from the page: it waits for its own picture check, the source let go or not.
-    if (!checkAnswer) {
-      assert.deepEqual(await exits(made, who), ALL_STAY, 'source let go, own check not yet');
-    } else {
-      await exits(made, who);
-    }
-    await pictureCheckReads(() => false);
+  // Its bytes came from the page (selfChecked), or it is an app-queued job's output (P3 item 5):
+  // it waits once for its own picture check, the source let go or not.
+  void options.selfChecked;
+  if (!checkAnswer) {
+    assert.deepEqual(await exits(made, who), ALL_STAY, 'source let go, own check not yet');
+  } else {
+    await exits(made, who);
   }
+  await pictureCheckReads(() => false);
   assert.deepEqual(await exits(made, who), ALL_GO, 'source let go');
 }
 
@@ -947,8 +947,11 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       });
     }
 
-    it(`${mode}: an owned file no tool made goes as before`, async () => {
+    it(`${mode}: an owned file no tool made goes after the server's own picture check`, async () => {
       const who = as(mode);
+      // P3 item 5: a job's output waits once for the server's check, then goes.
+      await exits(view(STILL), who);
+      await pictureCheckReads(() => false);
       assert.deepEqual(await exits(view(STILL), who), ALL_GO);
     });
   });
@@ -1131,7 +1134,7 @@ async function uploadMask(who: Who, original: string) {
  * Every way out, review links too: a kept film whose cut holds this shot, asked as
  * api/review/[token] asks (the picture-check wait, then the held list).
  */
-async function allExits(url: string, who: Who) {
+async function allExits(url: string, who: Who): Promise<Record<string, boolean>> {
   const out = await exits(url, who);
   const film = { id: 'film-with-upload', cutRecipe: { shots: [{ url }] } };
   const review =
@@ -1500,6 +1503,9 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
         )
       );
       assert.equal(m.held.adultFileLinkedInAny([who.userId], fileOf(made)), false, 'no link');
+      // P3 item 5: its own picture check first (it is an app-queued job's output).
+      await allExits(made, who);
+      await pictureCheckReads(() => false);
       assert.deepEqual(await allExits(made, who), EVERY_GO, 'goes');
     });
 
@@ -1661,6 +1667,9 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
         assert.ok(readsBefore > 0, 'the first job read it, so its check started');
         const second = await generate(who, graph, name);
         assert.equal(viewReads.get(name) ?? 0, readsBefore, 'not downloaded again at queue time');
+        // P3 item 5: the output's own picture check first (it is an app-queued job's output).
+        await allExits(second, who);
+        await pictureCheckReads(verdict === 'withheld' ? carries(`gen-again-${verdict}`) : () => false);
         assert.deepEqual(
           await allExits(second, who),
           verdict === 'passed' ? EVERY_GO : EVERY_STAY,
@@ -1963,6 +1972,207 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       await pictureCheckReads(() => false);
       checkAnswer = null;
       assert.deepEqual(await allExits(made, who), EVERY_STAY, 'untraced: waits for its own check');
+    });
+  });
+
+  describe(`An app-queued job's unmarked output gets the server's picture check (${mode})`, () => {
+    it('waits once at every way out (held route, film, ZIP, backup, cloud, review link), then goes after a clean server check', async () => {
+      const who = as(mode);
+      const file = { filename: 'Castcut_00042_.png', subfolder: '', type: 'output' };
+      comfyFiles.set(file.filename, withText(png, 'made', 'unmarked-42'));
+      // Queued by the app for its user; its output recorded when it landed. The page never
+      // marked it (no adult check record at all).
+      m.owners.recordComfyJobOwner('job-unmarked-42', who.userId ?? '', { comfyUrl: COMFY });
+      m.owners.recordComfyJobOutputs('job-unmarked-42', [file]);
+      const url = view(file.filename);
+      // Every way out: the held route (the page's ask before its own ZIP, package or film), the
+      // film, the server ZIP, the media backup, a cloud send and a review link.
+      const first = await allExits(url, who);
+      assert.equal(first.page, true, 'the held route says it waits');
+      assert.equal(first.film, true, 'film waits');
+      assert.equal(first.zip, true, 'ZIP waits');
+      assert.equal(first.backup, true, 'backup leaves it out');
+      assert.equal(first.cloud, true, 'cloud send waits');
+      assert.equal(first.review, true, 'review link waits');
+      await pictureCheckReads(() => false);
+      const after = await allExits(url, who);
+      assert.deepEqual(after, EVERY_GO, 'all go after a clean server check');
+    });
+
+    it('its wait is said as the server’s picture check, never as a file the app couldn’t trace', async () => {
+      const who = as(mode);
+      const file = { filename: 'Castcut_00044_.png', subfolder: '', type: 'output' };
+      comfyFiles.set(file.filename, withText(png, 'made', 'unmarked-44'));
+      m.owners.recordComfyJobOwner('job-unmarked-44', who.userId ?? '', { comfyUrl: COMFY });
+      m.owners.recordComfyJobOutputs('job-unmarked-44', [file]);
+      const url = view(file.filename);
+      const said = async () => {
+        m.held.resetAdultHeldRegisterCache();
+        const refused = await m.egress.refuseUntracedWaitingShots([{ url }], { userId: who.userId }, 'film');
+        assert.equal(refused?.status, 409, 'the film waits');
+        return String(((await refused!.json()) as { error?: string }).error);
+      };
+      for (const message of [await said(), await said()]) {
+        assert.match(message, /1 picture is waiting for the server’s picture check/);
+        assert.doesNotMatch(message, /couldn’t tell where/);
+      }
+      // A file built in the page: the held answer says why as the server's check, too.
+      const headers: Record<string, string> = { 'content-type': 'application/json' };
+      if (who.cookie) headers.cookie = who.cookie;
+      const asked = await m.heldRoute.POST(
+        new Request('http://castcut.test/api/adult-check/held', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ urls: [url] }),
+        })
+      );
+      const answer = (await asked.json()) as { held?: { url: string; why?: string }[] };
+      assert.equal(answer.held?.[0]?.why, 'waiting for the server’s picture check');
+    });
+
+    it('a file no one could be traced to keeps the untraced wording', async () => {
+      const who = as(mode);
+      const file = { filename: 'found_00045_.png', subfolder: '', type: 'output' };
+      comfyFiles.set(file.filename, withText(png, 'found', 'untraced-45'));
+      const url = view(file.filename);
+      m.held.resetAdultHeldRegisterCache();
+      const refused = await m.egress.refuseUntracedWaitingShots([{ url }], { userId: who.userId }, 'film');
+      assert.equal(refused?.status, 409, 'the film waits');
+      const message = String(((await refused!.json()) as { error?: string }).error);
+      assert.match(message, /couldn’t tell where it came from/);
+      assert.doesNotMatch(message, /server’s picture check/);
+    });
+
+    /** A job's output the app queued, in the Gallery unmarked (the page never checked it). */
+    const madeUnmarked = async (who: Who, n: number, text: string, at: number) => {
+      const file = { filename: `Castcut_${n}_.png`, subfolder: '', type: 'output' };
+      comfyFiles.set(file.filename, withText(png, text, `bg-${n}`));
+      m.owners.recordComfyJobOwner(`job-bg-${n}`, who.userId ?? '', { comfyUrl: COMFY });
+      m.owners.recordComfyJobOutputs(`job-bg-${n}`, [file]);
+      const { upsertGalleryEntries } = await import('../sqlite/gallery');
+      upsertGalleryEntries(who.userId ?? '', [
+        {
+          id: `bg-${n}`,
+          promptId: `job-bg-${n}`,
+          prompt: 'a lighthouse',
+          status: 'completed',
+          queuedAt: at,
+          completedAt: at,
+          comfyUrl: COMFY,
+          images: [file],
+        } as never,
+      ]);
+      return view(file.filename);
+    };
+
+    it('the background picture check clears what waits, newest first; the next ZIP carries the clean one', async () => {
+      const who = as(mode);
+      const pass = await import('./background-picture-check-server');
+      pass.resetPictureCheckPassForTests();
+      const clean = await madeUnmarked(who, 51, 'made', 2000);
+      const flagged = await madeUnmarked(who, 52, 'flag-me', 3000);
+      const listed = await pass.listPictureCheckWaiting();
+      assert.deepEqual(
+        listed.map(item => item.entryId),
+        ['bg-52', 'bg-51'],
+        'newest first'
+      );
+      checkAnswer = carries('flag-me');
+      assert.equal(await pass.startBackgroundPictureCheckPass(), true);
+      await pass.pictureCheckPassGoing();
+      assert.deepEqual(pass.backgroundPictureCheckStatus(), { state: 'done', checked: 2, total: 2 });
+      assert.equal(
+        pass.backgroundPictureCheckSummary(),
+        'Pictures checked since the update: 2 of 2.'
+      );
+      m.held.resetAdultHeldRegisterCache();
+      m.seal.resetAdultSealCaches();
+      // No wait at its first way out: the background pass checked it already.
+      const goes = await exits(clean, who);
+      assert.equal(goes.zip, false, 'the ZIP carries the clean one');
+      assert.equal(goes.film, false, 'the film too');
+      // The flagged one: no verdict written, so it waits at its way out as before.
+      const stays = await exits(flagged, who);
+      assert.equal(stays.zip, true, 'the flagged one is still left out');
+    });
+
+    it('the background picture check waits while a run renders, then goes on', async () => {
+      const who = as(mode);
+      const pass = await import('./background-picture-check-server');
+      pass.resetPictureCheckPassForTests();
+      const url = await madeUnmarked(who, 53, 'made', 2000);
+      checkAnswer = () => false;
+      let rendering = true;
+      const deps = {
+        ...(await pass.serverPictureCheckPassDeps(await pass.listPictureCheckWaiting())),
+        isRendering: () => rendering,
+      };
+      const done = new Set<string>();
+      assert.equal(await pass.runPictureCheckPass(deps, done), 'waiting');
+      assert.equal(pass.backgroundPictureCheckStatus().checked, 0, 'nothing read while a run renders');
+      assert.equal(viewReads.get('Castcut_53_.png') ?? 0, 0, 'its file not even read');
+      rendering = false;
+      assert.equal(await pass.runPictureCheckPass(deps, done), 'done');
+      assert.equal(pass.backgroundPictureCheckStatus().checked, 1);
+      m.held.resetAdultHeldRegisterCache();
+      m.seal.resetAdultSealCaches();
+      assert.equal((await exits(url, who)).zip, false, 'then it goes');
+    });
+
+    it('the background picture check that can’t run leaves what waits held', async () => {
+      const who = as(mode);
+      const pass = await import('./background-picture-check-server');
+      pass.resetPictureCheckPassForTests();
+      const url = await madeUnmarked(who, 54, 'made', 2000);
+      const deps = {
+        ...(await pass.serverPictureCheckPassDeps(await pass.listPictureCheckWaiting())),
+        classify: async () => ({ flag: 'unknown' as const, why: 'no model' }),
+      };
+      assert.equal(await pass.runPictureCheckPass(deps), 'done');
+      m.held.resetAdultHeldRegisterCache();
+      m.seal.resetAdultSealCaches();
+      const first = await exits(url, who);
+      assert.equal(first.zip, true, 'still waits at the ZIP');
+      assert.equal(first.film, true, 'and the film');
+    });
+
+    it('its kept Gallery copy waits once too, then goes after a clean server check', async () => {
+      const who = as(mode);
+      const file = { filename: 'Castcut_00043_.png', subfolder: '', type: 'output' };
+      comfyFiles.set(file.filename, withText(png, 'made', 'unmarked-43'));
+      m.owners.recordComfyJobOwner('job-unmarked-43', who.userId ?? '', { comfyUrl: COMFY });
+      m.owners.recordComfyJobOutputs('job-unmarked-43', [file]);
+      const { upsertGalleryEntries } = await import('../sqlite/gallery');
+      upsertGalleryEntries(who.userId ?? '', [
+        {
+          id: 'unmarked-43',
+          promptId: 'job-unmarked-43',
+          prompt: 'a lighthouse',
+          status: 'completed',
+          queuedAt: 1,
+          comfyUrl: COMFY,
+          images: [file],
+        } as never,
+      ]);
+      const kept = await m.persist.POST(
+        new Request('http://castcut.test/api/gallery/media/persist', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(who.cookie ? { cookie: who.cookie } : {}),
+          },
+          body: JSON.stringify({ galleryEntryId: 'unmarked-43', ...file, comfyUrl: COMFY }),
+        })
+      );
+      assert.equal(kept.status, 200, await kept.clone().text());
+      const copy = '/api/gallery/media/unmarked-43?variant=original';
+      const first = await exits(copy, who, false);
+      assert.equal(first.zip, true, 'ZIP waits');
+      assert.equal(first.cloud, true, 'cloud send waits');
+      await pictureCheckReads(() => false);
+      const after = await exits(copy, who, false);
+      assert.equal(after.zip, false, 'ZIP goes');
+      assert.equal(after.cloud, false, 'cloud send goes');
     });
   });
 }
