@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SHORT_SCENE_SWITCH_KEYS } from '../src/lib/day/short-scene-switches';
+import { DEFAULT_SCENE_TOOL_CACHE } from '../src/lib/play/settings';
 import { openDayAdvanced } from './helpers/day';
 import { NORA, sample, SETTINGS } from './helpers/demo-install';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
@@ -115,11 +116,19 @@ async function storedTools(page: Page): Promise<Stored> {
 /** Scene's stored settings, as the run reads them. */
 const storedScene = async (page: Page) => (await storedTools(page)).scene;
 
-/** The twelve switches, and which were chosen (not all of Scene's settings: Short syncs `scenes`). */
-const switchesOf = (scene: Record<string, unknown>) =>
-  Object.fromEntries(
-    [...SHORT_SCENE_SWITCH_KEYS, 'shortSwitchesChosen'].map(key => [key, scene[key] ?? null])
-  );
+/**
+ * The twelve switches as a run reads them, and which were chosen (not all of Scene's settings:
+ * Short syncs `scenes`, and that save stores the defaults of switches never set, as before #424).
+ */
+const switchesOf = (scene: Record<string, unknown>) => {
+  const defaults = DEFAULT_SCENE_TOOL_CACHE as unknown as Record<string, unknown>;
+  return {
+    ...Object.fromEntries(
+      SHORT_SCENE_SWITCH_KEYS.map(key => [key, scene[key] ?? defaults[key] ?? null])
+    ),
+    shortSwitchesChosen: scene.shortSwitchesChosen ?? null,
+  };
+};
 
 for (const [where, path, viewport] of [
   ['desk', '/day', { width: 1440, height: 900 }],
