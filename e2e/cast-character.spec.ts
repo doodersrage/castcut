@@ -415,6 +415,7 @@ test('Who they are: Suggest leaves what is typed in the bible editor alone', asy
   ).toHaveValue('Warm and loud.');
 });
 
+// A guard, not a fail-first test: it holds without the 2026-12-22 fixes too.
 test('Who they are: text being typed while the bible is rewritten is kept', async ({ page }) => {
   let release!: () => void;
   const answered = new Promise<void>(resolve => (release = resolve));

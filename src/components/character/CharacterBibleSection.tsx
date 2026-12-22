@@ -369,51 +369,12 @@ export default function CharacterBibleSection({
               every picture comes from Appearance above).
             </p>
           ) : null}
-        </>
-      ) : (
-        <>
-          <div className="mb-3 flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              loading={rewriting}
-              loadingLabel="Rewriting bible"
-              data-testid="cast-bible-rewrite"
-              onClick={() => void rewriteBible()}
-            >
-              {bio ? 'Rewrite bible' : 'Write bible'}
-            </Button>
-            {bio ? (
-              <DangerAction
-                // Asks first when a personality would go, then acts with Undo (clearBible).
-                confirm={null}
-                busy={rewriting}
-                testId="cast-bible-clear"
-                onClick={() => void clearBible()}
-              >
-                Clear bible
-              </DangerAction>
-            ) : null}
-          </div>
-          <RoleplayBibleEditor
-            // Not keyed on the bible: a change while it is open (Suggest) would drop what is typed.
-            key={character.id}
-            initial={bio}
-            characterName={character.characterName || character.name}
-            accentClass={accentFocusClass(ACCENT)}
-            applyLabel={bio ? 'Update bible' : 'Save bible on Cast'}
-            // Typed in the editor, which shows the personality: the user's own edit.
-            onApply={nextBio => persistBio(nextBio, 'replace')}
-            disabled={rewriting}
+          {/* Who they are, in this card under the bible text (owner: layout A, 2026-12-15). */}
+          <CastCharacterSection
+            key={`who-${character.id}`}
+            character={character}
+            onUpdated={onUpdated}
           />
-        </>
-      )}
-      {/* Who they are, in this card under the bible text (owner: layout A, 2026-12-15). One place
-          for both, so the text being typed stays when the bible opens or closes for editing. */}
-      <CastCharacterSection key={character.id} character={character} onUpdated={onUpdated} />
-      {bio && !editorOpen ? (
-        <>
           <div
             className="mt-4 flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-4"
             data-testid="cast-bible-actions"
@@ -564,7 +525,50 @@ export default function CharacterBibleSection({
             ) : null}
           </div>
         </>
-      ) : null}
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              loading={rewriting}
+              loadingLabel="Rewriting bible"
+              data-testid="cast-bible-rewrite"
+              onClick={() => void rewriteBible()}
+            >
+              {bio ? 'Rewrite bible' : 'Write bible'}
+            </Button>
+            {bio ? (
+              <DangerAction
+                // Asks first when a personality would go, then acts with Undo (clearBible).
+                confirm={null}
+                busy={rewriting}
+                testId="cast-bible-clear"
+                onClick={() => void clearBible()}
+              >
+                Clear bible
+              </DangerAction>
+            ) : null}
+          </div>
+          <RoleplayBibleEditor
+            // Not keyed on the bible: a change while it is open (Suggest) would drop what is typed.
+            key={character.id}
+            initial={bio}
+            characterName={character.characterName || character.name}
+            accentClass={accentFocusClass(ACCENT)}
+            applyLabel={bio ? 'Update bible' : 'Save bible on Cast'}
+            // Typed in the editor, which shows the personality: the user's own edit.
+            onApply={nextBio => persistBio(nextBio, 'replace')}
+            disabled={rewriting}
+          />
+          <CastCharacterSection
+            key={`who-${character.id}`}
+            character={character}
+            onUpdated={onUpdated}
+          />
+        </>
+      )}
       {bio && editorOpen ? (
         <div className="mt-2">
           <Button
