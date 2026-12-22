@@ -1006,6 +1006,7 @@ function SoundMixControls({
         crossfadeSec: value.crossfadeSec,
         titleCard: value.titles === true || value.openingTitle === true,
         musicLevel: value.musicLevel,
+        musicKeys: value.sound?.musicKeys,
         voiceLevel: value.voiceLevel,
         muteMusic: value.sound?.mutedTracks?.includes('music'),
         muteLines: value.sound?.mutedTracks?.includes('clips'),
