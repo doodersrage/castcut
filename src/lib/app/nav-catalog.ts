@@ -1,6 +1,7 @@
 /** Shared nav catalog for AppNav + Command Palette. */
 
 import { APP_HAS_PLAY, appOffersRoute } from './profile';
+import { UI_LABELS } from './ui-labels';
 
 export type AppNavLink = {
   href: string;
@@ -37,7 +38,7 @@ const ALL_APP_NAV_GROUPS: AppNavGroup[] = [
       { href: '/fitting', label: 'Outfit', description: 'Try clothes on, keep the one you like' },
       {
         href: '/day',
-        label: 'Short',
+        label: UI_LABELS.shortPage,
         description: 'A short film: plan the moments, render the stills',
       },
       {
@@ -52,7 +53,7 @@ const ALL_APP_NAV_GROUPS: AppNavGroup[] = [
       },
       {
         href: '/scene',
-        label: 'Shot',
+        label: UI_LABELS.shotPage,
         description: 'One shot, exactly as you want it (optional)',
       },
       {
@@ -148,7 +149,7 @@ export const APP_NAV_GROUPS: AppNavGroup[] = ALL_APP_NAV_GROUPS.filter(
 
 export const APP_NAV_SETTINGS_LINK: AppNavLink = {
   href: '/settings',
-  label: 'Settings',
+  label: UI_LABELS.settings,
   description: 'Health & ComfyUI',
 };
 

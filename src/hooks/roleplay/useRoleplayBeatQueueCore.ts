@@ -38,9 +38,18 @@ import { storyCastLines, storyFamilyRomance, storyPeople } from '@/lib/story/cas
 import { upsertCharacterFromRoleplaySession } from '@/lib/play/cast';
 import {
   buildRoleplayQueueStillOptions,
+  resolveStoryAdultQueueModel,
   type RoleplayApiPayload,
 } from '@/lib/story/roleplay-play-core';
-import { buildStoryClothedDuoRecipe, buildStoryRapidDuoRecipe } from '@/lib/play/rapid-duo-recipe';
+import {
+  buildStoryClothedDuoRecipe,
+  buildStoryRapidDuoRecipe,
+  buildStoryRapidSoloRecipe,
+  dayWalkingDuoSkipsPoseGuide,
+  rapidAdultSkipsPoseGuide,
+} from '@/lib/play/rapid-duo-recipe';
+import { buildKleinSpoonRecipe, kleinSpoonRecipeApplies } from '@/lib/play/klein-duo-recipe';
+import { customPoseOffPlate } from '@/lib/pose/custom-pose-engine';
 import {
   loadSettingsCache,
   saveSharedSettings,
@@ -81,15 +90,29 @@ import {
   loadWardrobeGarmentThumbManifest,
   resolveWardrobeGarmentThumbQueueUrl,
 } from '@/lib/wardrobe/garment-thumbs';
-import { buildStoryPoseGuide, photoPoseForStill } from '@/lib/day/pose-guide';
+import {
+  buildStoryPoseGuide,
+  isPenetrationLayout,
+  parseIntimateLayout,
+  photoPoseForStill,
+} from '@/lib/day/pose-guide';
 import { customPoseFirstLine, customPoseWords } from '@/lib/pose/describe';
 import { groundSitRedoFor } from '@/lib/pose/ground-sit-redo';
-import { mergeAvoidedPoseLayouts, modelPlainPostureBase } from '@/lib/pose/guide-prompt';
+import {
+  KLEIN_MALE_PARTNER_GARMENTS,
+  mergeAvoidedPoseLayouts,
+  modelPlainPostureBase,
+} from '@/lib/pose/guide-prompt';
 import {
   KLEIN_FACE_REFERENCE_LINE,
   shouldAppendKleinFaceReference,
 } from '@/lib/engine/klein-face-reference';
-import { mergePickedPose, pickedStillCamera, storyPoseSceneText } from '@/lib/day/slot-pose';
+import {
+  applySeatedOralFallback,
+  mergePickedPose,
+  pickedStillCamera,
+  storyPoseSceneText,
+} from '@/lib/day/slot-pose';
 import { cameraChoiceLine } from '@/lib/pose/camera-shot';
 import { cuePoseLayouts, poseLayoutFromKey, weakPoseLayouts } from '@/lib/play/metrics';
 import { notePoseTakeQueued } from '@/lib/pose/outcome-stats';
@@ -118,6 +141,7 @@ import { PLAY_FACE_CROP_CANVAS } from '@/lib/plate/render-size';
 import type { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import type { MutableRefObject } from 'react';
 import { useLatestRef } from '@/hooks/useLatestRef';
+import { loadLocations } from '@/lib/location/records';
 
 /** The pose guide's forcePeople option, when Story's words settle the headcount. */
 const withForcedPeople = (people: 1 | 2 | undefined) => (people ? { forcePeople: people } : {});
@@ -438,34 +462,77 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const hasPoseGuide = Boolean(
         stillOpts?.inputImageFilenames?.[2]?.trim() || stillOpts?.inputImageUrls?.[2]
       );
+      const setting = castRef.current.setting?.trim() || undefined;
+      const descriptor =
+        getCharacter(castRef.current.activeCharacterId?.trim() || '')?.descriptor?.trim() ||
+        undefined;
       if (!adult) {
+        const queueModel = stillOpts?.queueModel ?? shared.model;
+        // Klein reads the overlapping clothed spoon map as a third person (use compact recipe).
+        if (
+          kleinSpoonRecipeApplies({
+            model: queueModel,
+            adultMood: false,
+            beat: beat.blurb,
+          })
+        ) {
+          const spoonRecipe = buildKleinSpoonRecipe({
+            setting,
+            partnerOutfit: KLEIN_MALE_PARTNER_GARMENTS,
+          });
+          return extra?.trim() ? `${spoonRecipe} ${extra.trim()}` : spoonRecipe;
+        }
         // A clothed two-person still on Rapid: the compact couple recipe holds the headcount.
         if (!clothed || (clothed.people ?? 0) < 2) {
           return null;
         }
         const recipe = buildStoryClothedDuoRecipe({
-          model: stillOpts?.queueModel ?? shared.model,
+          model: queueModel,
           title: beat.title,
           blurb: beat.blurb,
           fromDressedPlate: clothed.fromDressedPlate,
           hasGarmentImage,
           hasPoseGuide,
           lead: leadIsMan() ? 'man' : 'woman',
+          setting,
+          descriptor,
         });
         return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
       }
+      const queueModel = stillOpts?.queueModel ?? shared.model;
+      const isSoloBeat =
+        toolSettings.intimateMix === 'solo' ||
+        guideLayout === 'solo' ||
+        parseIntimateLayout(beat.blurb) === 'solo';
+      if (isSoloBeat) {
+        const soloRecipe = buildStoryRapidSoloRecipe({
+          model: queueModel,
+          title: beat.title,
+          blurb: beat.blurb,
+          hasGarmentImage,
+          hasPoseGuide,
+          setting,
+          descriptor,
+        });
+        if (soloRecipe) {
+          return extra?.trim() ? `${soloRecipe} ${extra.trim()}` : soloRecipe;
+        }
+      }
       const recipe = buildStoryRapidDuoRecipe({
-        model: stillOpts?.queueModel ?? shared.model,
+        model: queueModel,
         title: beat.title,
         blurb: beat.blurb,
         omitGarment: storyBeatOmitsGarmentPackshot(beat),
         hasGarmentImage,
         hasPoseGuide,
         guideLayout,
+        lead: leadIsMan() ? 'man' : 'woman',
+        setting,
+        descriptor,
       });
       return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
     },
-    [adult, shared.model]
+    [adult, shared.model, toolSettings.intimateMix]
   );
 
   // Story's clothed stills start from the full reference plate on every engine, so the dressed
@@ -484,8 +551,17 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       kleinFaceFilename?: string | null,
       /** The dressed plate: Image 1 wears the outfit, so no clothing image rides along. */
       dressPlate?: { filename: string; imageUrl?: string } | null
-    ) =>
-      buildRoleplayQueueStillOptions({
+    ) => {
+      const omitGarment = storyBeatOmitsGarmentPackshot(beat, adult);
+      const penetrationDuo =
+        adult &&
+        toolSettings.intimateMix !== 'solo' &&
+        isPenetrationLayout(parseIntimateLayout(beat?.blurb));
+      const customOffPlate =
+        !adult &&
+        Boolean(beat?.posePhoto?.people.length) &&
+        customPoseOffPlate(photoPoseForStill(beat?.posePhoto, 1)) !== null;
+      return buildRoleplayQueueStillOptions({
         photoMode: playAs === 'photo',
         isolateSubject,
         referenceIsolated: toolSettings.referenceIsolated === true,
@@ -514,10 +590,14 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         poseGuideFilename: poseGuide?.filename,
         poseGuideUrl: poseGuide?.imageUrl,
         poseGuideStyle: poseGuide?.prompt?.style,
-        omitGarment: storyBeatOmitsGarmentPackshot(beat, adult),
+        omitGarment,
+        adult,
+        penetrationDuo,
+        customPoseOffPlate: customOffPlate,
         model: shared.model,
         faceReferenceFilename: kleinFaceFilename,
-      }),
+      });
+    },
     [
       adult,
       isolateSubject,
@@ -530,6 +610,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       shared.model,
       toolSettings.customGarmentImageFilename,
       toolSettings.customGarmentImageUrl,
+      toolSettings.intimateMix,
       toolSettings.referenceIsolated,
       dressAsPlate,
       toolSettings.wardrobeId,
@@ -695,18 +776,59 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
             : null;
         // Checked against what the still is drawn from, not just the card (storyPoseSceneText).
         const poseText = storyPoseSceneText(beat.blurb, options?.stillText ?? beat.stillBrief);
+        const playerPosed = Boolean(beat.poseLayout || beat.posePhoto);
+        // Resolve the engine that will actually render this beat (Edit 2511 / Qwen 2.1 / Fibo 2.0
+        // hand explicit beats off to Rapid AIO NSFW) so skip/fallback rules match the renderer.
+        const effectiveModel =
+          resolveStoryAdultQueueModel(shared.model, {
+            adult,
+            omitGarment: storyBeatOmitsGarmentPackshot(beat, adult),
+            penetrationDuo:
+              adult &&
+              toolSettings.intimateMix !== 'solo' &&
+              isPenetrationLayout(parseIntimateLayout(poseText)),
+          }) ?? shared.model;
+        // Rapid AIO's spoon / prone / wall / scissors recipes are worded for no pose map — the
+        // map fought those words (Day skips it via rapidAdultSkipsPoseGuide).
+        // Non-adult clothed safeguards: Edit 2511 walking hand-in-hand & Klein clothed spoon.
+        if (
+          !playerPosed &&
+          (rapidAdultSkipsPoseGuide({
+            model: effectiveModel,
+            adultMood: adult,
+            beat: poseText,
+          }) ||
+            (!adult &&
+              (dayWalkingDuoSkipsPoseGuide(effectiveModel, poseText) ||
+                kleinSpoonRecipeApplies({
+                  model: effectiveModel,
+                  adultMood: false,
+                  beat: poseText,
+                }))))
+        ) {
+          return undefined;
+        }
         const storyCamera = pickedStillCamera(beat);
         const writtenPose = mergePickedPose(beat.poseLayout, beat.pose, poseText);
+        const oralFallback = playerPosed
+          ? { applied: false, guideText: poseText, pose: writtenPose }
+          : applySeatedOralFallback({
+              adult,
+              model: effectiveModel,
+              beatText: poseText,
+              guideText: poseText,
+              pose: writtenPose,
+            });
         // A pose that is none of the named layouts, described limb by limb by the writer and
         // composed into a skeleton — drawn exactly, like a pose from a photo.
         const composedPose = composedPoseForScene({
-          pose: writtenPose,
-          sceneText: poseText,
-          playerPosed: Boolean(beat.poseLayout || beat.posePhoto),
+          pose: oralFallback.pose,
+          sceneText: oralFallback.guideText,
+          playerPosed,
         });
         const poseBuild = await buildStoryPoseGuide({
           title: beat.title,
-          blurb: poseText,
+          blurb: oralFallback.guideText,
           prompt: beat.prompt,
           // A fork's blurb quotes the beat before it ("…the fallout of milk pitcher duel"):
           // those titles are labels, not this still's pose.
@@ -718,7 +840,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           stylePreference,
           // A pose picked on the beat card wins over the writer's; it's drawn even if Edit has
           // a poor record with it (weak layouts are only routed around when nothing was picked).
-          pose: writtenPose,
+          pose: oralFallback.pose,
           variant: (options?.variant ?? 0) + (beat.poseVariant ?? 0),
           ...(beat.poseLayout
             ? {}
@@ -747,15 +869,16 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           // People → Solo on an adult story: one figure, unless the player picked a pose.
           ...withForcedPeople(
             storyPoseForcePeople({
-              text: beat.blurb,
+              text: poseText || beat.blurb,
               adult,
               solo: toolSettings.intimateMix === 'solo',
-              playerPosed: Boolean(beat.poseLayout || beat.posePhoto),
+              playerPosed,
             })
           ),
         });
         const poseFile = poseBuild.file;
         const uploaded = await resolveQueueInputImage({
+          tool: 'roleplay',
           file: poseFile,
           filename: poseFile.name,
           model: shared.model,
@@ -869,6 +992,20 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       if (!data.prompt?.trim()) {
         throw new Error(data.error ?? 'Could not write a still.');
       }
+      const copied = data.metadata?.previousStillCopied;
+      if (copied === 'rewritten' || copied === 'again' || copied === 'kept') {
+        // The writer repeated the scene before it (live 2026-12-17): never silent.
+        pushSystemTrayMessage({
+          text:
+            copied === 'again'
+              ? `${beat.title}: the writer repeated the previous scene twice — rewrite this scene.`
+              : copied === 'kept'
+                ? `${beat.title}: the writer repeated the previous scene — rewrite this scene.`
+                : `${beat.title}: the writer repeated the previous scene, so it was written again.`,
+          tone: copied === 'rewritten' ? 'info' : 'warning',
+          ttlMs: 20_000,
+        });
+      }
       const queueStill = options?.queueStill ?? autoQueue;
       const poseGuide =
         queueStill && playAs === 'photo'
@@ -879,7 +1016,9 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         blurb: beat.blurb,
         title: beat.title,
         adult,
-        guideLayout: poseLayoutFromKey(poseGuide?.expect.poseKey),
+        guideLayout:
+          poseLayoutFromKey(poseGuide?.expect.poseKey) ??
+          (adult ? parseIntimateLayout(storyPoseSceneText(beat.blurb, data.prompt)) : null),
       });
       // Footwear picked beside the clothing: clothed stories only, and not a beat about the feet.
       const footwear =
@@ -905,6 +1044,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           setting: castRef.current.setting,
           undressed: adult,
           man: leadIsMan(),
+          locations: loadLocations(),
         }),
       ]
         .filter(Boolean)
@@ -1181,7 +1321,11 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
             blurb: latest.blurb,
             title: latest.title,
             adult,
-            guideLayout: poseLayoutFromKey(poseGuide?.expect.poseKey),
+            guideLayout:
+              poseLayoutFromKey(poseGuide?.expect.poseKey) ??
+              (adult
+                ? parseIntimateLayout(storyPoseSceneText(latest.blurb, latest.stillBrief))
+                : null),
           })
         );
         const dressPlate = await resolveDressPlateForBeat(latest);

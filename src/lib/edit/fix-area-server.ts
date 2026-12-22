@@ -7,6 +7,7 @@ import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
+import { assertGraphFilesReadable, type ComfyReader } from '@/lib/comfyui/graph-file-access-server';
 import {
   comfyBaseUrl,
   comfyRunErrorMessage,
@@ -28,6 +29,10 @@ import {
 import { buildFixAreaMasks, fillMaskedGrey, type FixAreaFeather } from '@/lib/edit/fix-area-mask';
 import { locateFaceInComfy } from '@/lib/face/locate-server';
 import { computeFaceBoxCropRect } from '@/lib/face/portrait-face-crop';
+import { COMFY_RUN_READ_MS } from '@/lib/comfyui/read-limits';
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import { linkAdultJobOutputs, recordAdultJobSources } from '@/lib/sqlite/adult-held';
+import { sha256Hex } from '@/lib/comfyui/comfy-input-upload-server';
 
 /** ComfyUI client id of fix jobs (the queue shows them as the app's). */
 export const FIX_AREA_CLIENT_ID = 'castcut-fix-area';
@@ -63,9 +68,18 @@ export async function resolveFaceReference(input: {
   baseUrl: string;
   graph: unknown;
   faceUrl?: string;
-}): Promise<{ name: string | null; note?: string }> {
+  /**
+   * The caller's face picture, read for the asker (the owner rule and the adult verdict) and
+   * staged from those bytes: never read straight from ComfyUI. Returns what it read, to link to.
+   */
+  readFace?: (ref: ComfyImageRef) => Promise<{ name: string; bytes: Uint8Array }>;
+}): Promise<{ name: string | null; note?: string; source?: { url: string; bytes: Uint8Array } }> {
   if (input.faceUrl) {
     const ref = parseComfyViewRef(input.faceUrl);
+    if (ref && input.readFace) {
+      const read = await input.readFace(ref);
+      return { name: read.name, source: { url: viewUrlOf(ref), bytes: read.bytes } };
+    }
     if (ref) return { name: await stageComfyImageAsInput(input.baseUrl, ref, 'fix-area-face') };
   }
   const found = findFixAreaIdentityImages(input.graph);
@@ -115,10 +129,10 @@ export async function resolveFaceReference(input: {
   }
   // A whole plate: cut the face out of it (the padded square the Cast face crop uses).
   const plate = await readInput(found.plate);
-  if (!plate) return { name: null, note: 'The Cast plate the still used is no longer in ComfyUI.' };
+  if (!plate) return { name: null, note: 'The plate the still used is no longer in ComfyUI.' };
   const located = await locate(found.plate, plate.info);
   if (!located?.available || !located.face) {
-    return { name: null, note: 'No face was found on the Cast plate the still used.' };
+    return { name: null, note: 'No face was found on the plate the still used.' };
   }
   const rect = computeFaceBoxCropRect(plate.info.width, plate.info.height, located.face);
   const crop = await sharp(Buffer.from(plate.data), {
@@ -151,6 +165,37 @@ async function fetchComfyBytes(baseUrl: string, ref: ComfyImageRef): Promise<Uin
   }
   return new Uint8Array(await response.arrayBuffer());
 }
+
+/**
+ * A picture the fix is made from, read for `reader` as /api/comfyui/view would serve it: the
+ * owner rule, then the adult verdict (a withheld picture is refused: ComfyFileRefused). Never
+ * straight from ComfyUI.
+ */
+async function readSourceFor(
+  reader: ComfyReader,
+  baseUrl: string,
+  ref: ComfyImageRef
+): Promise<Uint8Array> {
+  // At run time: the reader is server-only, and this module's job reads run in tests without it.
+  const { readComfyFileFor } = await import('@/lib/comfyui/file-read-server');
+  const loaded = await readComfyFileFor(reader, ref, { comfyUrl: baseUrl }, async () => {
+    const bytes = await fetchComfyBytes(baseUrl, ref);
+    return { bytes };
+  });
+  if (!loaded) throw new Error('Could not read the still from ComfyUI.');
+  return loaded.bytes;
+}
+
+const viewUrlOf = (ref: ComfyImageRef) =>
+  `/api/comfyui/view?${new URLSearchParams({
+    filename: ref.filename,
+    subfolder: ref.subfolder ?? '',
+    type: ref.type || 'output',
+  }).toString()}`;
+
+/** The adult list's owner for a reader: the signed-in user's, else the shared one (null). */
+const adultOwnerOf = (reader: ComfyReader): string | null =>
+  reader?.kind === 'user' ? reader.id : null;
 
 /** A `data:image/…;base64,` URL's bytes, or null. */
 export function decodeImageDataUrl(dataUrl: string): Buffer | null {
@@ -193,6 +238,12 @@ export async function queueFixAreaInComfy(input: {
   faceUrl?: string;
   /** The soft ramp's shape (the A/B harness; the default is what ships). */
   feather?: unknown;
+  /**
+   * Who asks (the route's comfyReaderOf). Every file the still's graph loads must be one they may
+   * open, as on /api/comfyui (graph-file-access-server.ts): checked before anything is read from
+   * the graph, and again on each graph built for ComfyUI. A refusal throws ComfyGraphFileRefused.
+   */
+  fileReader: ComfyReader;
 }): Promise<FixAreaQueueResult> {
   const stillRef = parseComfyViewRef(input.imageUrl);
   if (!stillRef) return { available: false, reason: 'This picture is not a ComfyUI image.' };
@@ -221,8 +272,18 @@ export async function queueFixAreaInComfy(input: {
       reason: 'ComfyUI kept no graph for this picture, so it cannot be re-rendered.',
     };
   }
+  // The graph's own files (its face crop, plate, pose guide…): the asker's to load, before the
+  // face path reads any of them or a fix is built on them. The page may send the graph itself.
+  const checkGraph = (candidate: unknown, ownStagedInputs: readonly string[] = []) =>
+    assertGraphFilesReadable(
+      input.fileReader,
+      candidate && typeof candidate === 'object' ? (candidate as Record<string, unknown>) : null,
+      { comfyUrl: baseUrl, ownStagedInputs }
+    );
+  await checkGraph(graph);
 
-  const stillBytes = await fetchComfyBytes(baseUrl, stillRef);
+  // The still as its asker may have it: a withheld one is refused here (ComfyFileRefused).
+  const stillBytes = await readSourceFor(input.fileReader, baseUrl, stillRef);
   const still = await sharp(Buffer.from(stillBytes))
     .removeAlpha()
     .raw()
@@ -252,11 +313,6 @@ export async function queueFixAreaInComfy(input: {
     denoise: input.denoise,
   });
   const fill = fillMaskedGrey(stillPixels, masks.hard, 3);
-  const face =
-    mode === 'face'
-      ? await resolveFaceReference({ baseUrl, graph, faceUrl: input.faceUrl })
-      : { name: null };
-
   const upload = async (bytes: Uint8Array, filename: string) => {
     const staged = await uploadComfyInputContent({
       baseUrl,
@@ -267,12 +323,49 @@ export async function queueFixAreaInComfy(input: {
     });
     return staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name;
   };
+  const face: { name: string | null; note?: string; source?: { url: string; bytes: Uint8Array } } =
+    mode === 'face'
+      ? await resolveFaceReference({
+          baseUrl,
+          graph,
+          faceUrl: input.faceUrl,
+          readFace: async ref => {
+            const bytes = await readSourceFor(input.fileReader, baseUrl, ref);
+            return { name: await upload(bytes, 'fix-area-face.png'), bytes };
+          },
+        })
+      : { name: null };
+  // Staged from the bytes read above (the still's own extension kept), not copied by ComfyUI.
+  const stillExt = /\.[A-Za-z0-9]{1,5}$/.exec(stillRef.filename)?.[0] ?? '.png';
   const [stillName, fillName, hardMaskName, softMaskName] = await Promise.all([
-    stageComfyImageAsInput(baseUrl, stillRef, 'fix-area-still'),
+    stillRef.type === 'input'
+      ? stageComfyImageAsInput(baseUrl, stillRef, 'fix-area-still')
+      : upload(stillBytes, `fix-area-still${stillExt}`),
     upload(await pngFromRaw(fill, width, height, 3), 'fix-area-fill.png'),
     upload(await pngFromRaw(masks.hard, width, height, 1), 'fix-area-mask-hard.png'),
     upload(await pngFromRaw(masks.soft, width, height, 1), 'fix-area-mask-soft.png'),
   ]);
+  // What the fix is made from: the still, and the face picture it was fixed with. Its staged
+  // copies (the still, the greyed-out still) and every candidate follow them: held while they are.
+  const owner = adultOwnerOf(input.fileReader);
+  const sources = [
+    { url: input.imageUrl, bytes: stillBytes },
+    ...(face.source ? [face.source] : []),
+  ];
+  const asInput = (name: string) => {
+    const slash = name.lastIndexOf('/');
+    return {
+      filename: slash >= 0 ? name.slice(slash + 1) : name,
+      subfolder: slash >= 0 ? name.slice(0, slash) : '',
+      type: 'input',
+    };
+  };
+  linkToolOutput(owner, sources, [
+    ...(stillRef.type === 'input' ? [] : [asInput(stillName)]),
+    asInput(fillName),
+    ...(face.source && face.name ? [asInput(face.name)] : []),
+  ]);
+  const jobSources = sources.map(each => ({ url: each.url, sha256: sha256Hex(each.bytes) }));
 
   const count = Math.min(4, Math.max(1, Math.round(input.candidates ?? FIX_AREA_CANDIDATES)));
   const seeds =
@@ -303,6 +396,14 @@ export async function queueFixAreaInComfy(input: {
           "This picture's graph has no sampler to re-render (a clip, an upload or a finishing pass).",
       };
     }
+    // The exact graph posted: the checked graph's files plus the ones this request staged.
+    await checkGraph(built.graph, [
+      stillName,
+      fillName,
+      hardMaskName,
+      softMaskName,
+      ...(face.name ? [face.name] : []),
+    ]);
     // Back to back at the front: the player is waiting on these.
     const queued = await fetch(`${baseUrl}/prompt`, {
       method: 'POST',
@@ -322,6 +423,9 @@ export async function queueFixAreaInComfy(input: {
     if (!promptId) throw new Error('Fix queue returned no prompt id.');
     await noteQueuedComfyJob(promptId, baseUrl);
     jobs.push({ promptId, seed });
+    // Its result is linked to the still when it lands (readFixAreaJob). Can't be recorded: the
+    // fix fails, and a result that lands anyway is checked itself (adult/tool-output-check.ts).
+    recordAdultJobSources(promptId, owner, jobSources);
   }
   const identityNote =
     mode !== 'face'
@@ -358,50 +462,55 @@ export async function readFixAreaJob(input: {
   const response = await fetch(`${baseUrl}/history/${encodeURIComponent(promptId)}`, {
     signal: AbortSignal.timeout(8000),
   });
-  if (response.ok) {
-    const payload = (await response.json()) as Record<string, ComfyHistoryEntry>;
-    const entry = payload[promptId];
-    if (entry) {
-      if (entry.status?.status_str === 'error') {
-        const detail = comfyRunErrorMessage(entry);
+  // A history or queue that didn't answer is not a gone job (#294): the route says 502 and the
+  // page asks again (fix-area-client.ts), never "missing".
+  if (!response.ok) throw new Error(`ComfyUI's history didn't answer (HTTP ${response.status}).`);
+  const payload = (await response.json()) as Record<string, ComfyHistoryEntry>;
+  const entry = payload[promptId];
+  if (entry) {
+    if (entry.status?.status_str === 'error') {
+      const detail = comfyRunErrorMessage(entry);
+      return {
+        status: 'error',
+        message: `The fix failed in ComfyUI${detail ? ` — ${detail}` : ''}.`,
+      };
+    }
+    for (const output of Object.values(entry.outputs ?? {})) {
+      const image = (output as { images?: ComfyImageRef[] }).images?.[0];
+      if (image?.filename) {
+        // Keep the history entry: a lost status reply after deleting it left a rendered take
+        // "missing" forever (user report 2026-10-05: both takes rendered, neither shown).
+        noteComfyJobOutputs(promptId, [image]);
+        // Linked to the still it fixed before its address is handed out (a job with no record —
+        // queued before the links — is checked itself: adult/tool-output-check.ts).
+        linkAdultJobOutputs(promptId, [image]);
         return {
-          status: 'error',
-          message: `The fix failed in ComfyUI${detail ? ` — ${detail}` : ''}.`,
+          status: 'done',
+          image: {
+            filename: image.filename,
+            subfolder: image.subfolder ?? '',
+            type: image.type ?? 'output',
+          },
         };
       }
-      for (const output of Object.values(entry.outputs ?? {})) {
-        const image = (output as { images?: ComfyImageRef[] }).images?.[0];
-        if (image?.filename) {
-          // Keep the history entry: a lost status reply after deleting it left a rendered take
-          // "missing" forever (user report 2026-10-05: both takes rendered, neither shown).
-          noteComfyJobOutputs(promptId, [image]);
-          return {
-            status: 'done',
-            image: {
-              filename: image.filename,
-              subfolder: image.subfolder ?? '',
-              type: image.type ?? 'output',
-            },
-          };
-        }
-      }
-      if (entry.status?.completed) {
-        return { status: 'error', message: 'The fix produced no image.' };
-      }
+    }
+    if (entry.status?.completed) {
+      return { status: 'error', message: 'The fix produced no image.' };
     }
   }
-  const queue = await fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(8000) });
-  if (queue.ok) {
-    const data = (await queue.json()) as {
-      queue_running?: unknown[][];
-      queue_pending?: unknown[][];
-    };
-    if ((data.queue_running ?? []).some(item => item?.[1] === promptId)) {
-      return { status: 'running' };
-    }
-    if ((data.queue_pending ?? []).some(item => item?.[1] === promptId)) {
-      return { status: 'pending' };
-    }
+  const queue = await fetch(`${baseUrl}/queue`, {
+    signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
+  });
+  if (!queue.ok) throw new Error(`ComfyUI's queue didn't answer (HTTP ${queue.status}).`);
+  const data = (await queue.json()) as {
+    queue_running?: unknown[][];
+    queue_pending?: unknown[][];
+  };
+  if ((data.queue_running ?? []).some(item => item?.[1] === promptId)) {
+    return { status: 'running' };
+  }
+  if ((data.queue_pending ?? []).some(item => item?.[1] === promptId)) {
+    return { status: 'pending' };
   }
   return { status: 'missing' };
 }

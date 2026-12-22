@@ -33,7 +33,8 @@ test('Cast → Places: pick a home design, own words, or off', async ({ page }) 
   });
   await gotoStable(page, '/characters/e2e-places');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-places').click();
   const section = page.getByTestId('cast-places-section');
   await expect(section).toBeVisible({ timeout: 30_000 });
   // Every Cast has a home without picking one.
@@ -48,6 +49,7 @@ test('Cast → Places: pick a home design, own words, or off', async ({ page }) 
   await page.getByTestId('cast-place-work-off').click();
   await expect(page.getByTestId('cast-place-work-note')).toContainText('Off');
   // The Voice section is there too.
+  await page.getByTestId('cast-bible-jump-voice').click();
   await expect(page.getByTestId('cast-voice-section')).toContainText('No voice kept yet');
 });
 
@@ -65,7 +67,8 @@ test('Cast → Places: a photo of their living room is kept, and removed', async
   });
   await gotoStable(page, '/characters/e2e-room');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-places').click();
   const living = page.getByTestId('cast-place-photo-home-living-room');
   await expect(living).toBeVisible({ timeout: 30_000 });
   await living.locator('input[type=file]').setInputFiles({
@@ -101,7 +104,8 @@ test('Cast → Voice: use my own recording', async ({ page }) => {
   });
   await gotoStable(page, '/characters/e2e-own-voice');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-voice').click();
   const section = page.getByTestId('cast-voice-section');
   await expect(section).toContainText('No voice kept yet', { timeout: 30_000 });
   await page.getByTestId('cast-voice-file').setInputFiles({
@@ -207,7 +211,8 @@ test('Cast → Voice: an accent is picked and kept', async ({ page }) => {
   );
   await gotoStable(page, '/characters/e2e-accent');
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-voice').click();
   const accent = page.getByTestId('cast-voice-accent');
   await expect(accent).toBeVisible({ timeout: 30_000 });
   await expect(accent).toHaveValue('');
@@ -215,7 +220,8 @@ test('Cast → Voice: an accent is picked and kept', async ({ page }) => {
   await expect(page.getByTestId('cast-voice-note')).toContainText('Scottish accent');
   await page.reload();
   await dismissBlockingOverlays(page);
-  await page.getByText('Bible', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Character bible' }).click();
+  await page.getByTestId('cast-bible-jump-voice').click();
   await expect(page.getByTestId('cast-voice-accent')).toHaveValue('Scottish', { timeout: 30_000 });
   await page.getByTestId('cast-voice-accent').selectOption('');
   await expect(page.getByTestId('cast-voice-note')).toContainText('No accent');

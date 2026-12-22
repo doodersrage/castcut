@@ -3,6 +3,7 @@ import {
   listSqliteStorageNamespaces,
   readNamespaceStorage,
   writeNamespaceStorage,
+  type NamespaceWriteResult,
 } from '../sqlite/namespace-storage';
 import type { StorageNamespace } from './namespaces';
 
@@ -19,11 +20,11 @@ export function readServerStorage<T>(namespace: StorageNamespace): T | null {
   return readNamespaceStorage<T>(namespace);
 }
 
-export function writeServerStorage<T>(namespace: StorageNamespace, data: T): void {
+export function writeServerStorage<T>(namespace: StorageNamespace, data: T): NamespaceWriteResult {
   if (!isServerStorageEnabled()) {
     throw new Error('Server storage is disabled. Set PROMPT_DATA_DIR.');
   }
-  writeNamespaceStorage(namespace, data);
+  return writeNamespaceStorage(namespace, data);
 }
 
 export function listServerStorageNamespaces(): StorageNamespace[] {

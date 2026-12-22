@@ -86,6 +86,22 @@ describe('Castcut node pack routes', () => {
     assert.equal(without.calls.length, 1);
   });
 
+  it('a ComfyUI that did not answer is asked again, never cached as "no pack" (#294)', async () => {
+    let calls = 0;
+    const slow = (async () => {
+      calls += 1;
+      throw new DOMException('The operation timed out.', 'TimeoutError');
+    }) as typeof fetch;
+    assert.equal(await castcutRoutes(BASE, slow), null);
+    const failing = fakeFetch({ '/castcut/info': () => [502, {}] });
+    assert.equal(await castcutRoutes(BASE, failing.impl), null);
+    const withPack = fakeFetch({ '/castcut/info': () => [200, INFO] });
+    assert.equal((await castcutRoutes(BASE, withPack.impl))?.version, '1.2.0');
+    assert.equal(calls, 1);
+    assert.equal(failing.calls.length, 1);
+    assert.equal(withPack.calls.length, 1);
+  });
+
   it('face distances: CPU, both pictures read in place, no face in the reference is null', async () => {
     const { impl, calls } = fakeFetch({
       '/castcut/analyze': body =>
@@ -458,6 +474,14 @@ describe('Castcut nodes 1.4.0', () => {
         { pose: 2 }
       ),
       'Since ComfyUI started: 42 answered without the queue — face match 30 (~520 ms), pose 12 (~412 ms); 1 failed; this app fell back to the queue 2 times.'
+    );
+    // Every analyze op the pack counts has a label, not its raw key.
+    assert.equal(
+      describeCastcutUsage(
+        { routes: { 'analyze:duo-counts': { served: 4, errors: 0, avgMs: 900 } } },
+        {}
+      ),
+      'Since ComfyUI started: 4 answered without the queue — two-person counts 4 (~900 ms).'
     );
   });
 });

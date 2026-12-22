@@ -15,11 +15,13 @@ import type { ComfyImageModel } from '../comfy-models/client';
 import { parseWorkflowJson } from '../comfyui/config';
 import type { ComfyUiQueueRequest } from '../comfyui/queue-take-server';
 import { resolveRuntimeForQueueAsync } from '../comfyui/runtime-for-model';
+import { queueRuntimeOptionsFor } from './queue-runtime-options';
 import { injectLoraTriggers } from '../lora/prompt-injection';
 import { MAX_INPUT_IMAGE_FILENAMES } from '../workflow/load-image-bindings';
 import type { ResolveQueueParamsOptions } from './params-settings';
 import { prepareQueuePrompts } from './prompt-prep';
 import { resolveModelForQueueTool } from './tool-model';
+import { engineIdForTool } from '../engine/play-tools';
 import { guardQueueQualityForVram, type VramSnapshot } from './vram-queue-guard';
 import { buildQueueSingleParams } from '@/hooks/prompt-result/queue-single-params';
 import type { SendComfyUiOptions } from '@/hooks/prompt-result/comfy-ui-types';
@@ -54,24 +56,22 @@ export async function buildServerQueueRequest(
   config: ServerQueueConfig,
   ctx: ServerQueueContext,
   sport?: AthleticSport | null
-): Promise<ComfyUiQueueRequest> {
+): Promise<ComfyUiQueueRequest & { vramDowngraded?: boolean }> {
   const { settings } = ctx;
   const shared = settings.shared;
+  // The queue engine, by the page's rule (engine/play-tools.ts): Short, Shot, Film, Outfit and
+  // Story render on ComfyUI whatever Settings → Engine says. This request is ComfyUI's only.
+  const engine = engineIdForTool(config.tool, shared.inferenceEngine);
+  if (engine !== 'comfyui') {
+    throw new Error(`The server queues to ComfyUI only; ${config.tool} renders on ${engine}.`);
+  }
   const effectiveTool = options?.queueTool ?? config.tool;
   const requestedModel = (options?.queueModel ?? config.model) as ComfyImageModel;
   const queueModel = resolveModelForQueueTool(requestedModel, effectiveTool);
 
+  // The same runtime asks as the page's (queue-runtime-options.ts), from this server's settings.
   const baseRuntime = await resolveRuntimeForQueueAsync(requestedModel, effectiveTool, {
-    ...(options?.sessionActiveLoraIds
-      ? { sessionActiveLoraIds: options.sessionActiveLoraIds }
-      : {}),
-    ...(options?.sessionLoraStrengthOverrides
-      ? { sessionLoraStrengthOverrides: options.sessionLoraStrengthOverrides }
-      : {}),
-    ...(options?.identityLock ? { skipFaceChangingLoras: true } : {}),
-    ...(typeof options?.kleinColorAnchorMax === 'number'
-      ? { kleinColorAnchorMax: options.kleinColorAnchorMax }
-      : {}),
+    ...queueRuntimeOptionsFor(options),
     settings,
     inventory: ctx.inventory ?? null,
   });
@@ -175,7 +175,11 @@ export async function buildServerQueueRequest(
     // they are applied over the resolved params; the server does the same.
     pluginDenoise: options?.queueParamsBase?.denoise,
     pluginCfg: options?.queueParamsBase?.cfg,
-    settings,
+    // The upscaler picked from this ComfyUI's own list, as the page picks from its cached one
+    // (settings-parity C7).
+    settings: ctx.inventory?.upscaleModels
+      ? { ...settings, upscaleModels: ctx.inventory.upscaleModels }
+      : settings,
   });
 
   return {
@@ -185,5 +189,8 @@ export async function buildServerQueueRequest(
     params,
     front: true,
     comfy: runtime,
+    // The VRAM guard lowered Max to Final: said on the take (dress-plate-server.ts), as the page
+    // says it.
+    ...(vramGuard.downgraded ? { vramDowngraded: true } : {}),
   };
 }

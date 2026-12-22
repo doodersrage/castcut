@@ -19,6 +19,8 @@ import {
 import { addServerNotice } from '../sqlite/server-notices';
 import { keepServerLines, readServerLinesKeptSince, READ_LINE_KEY_MAX } from '../sqlite/read-lines';
 import { narrationInputFrom } from './narration-input';
+import { comfyReaderForOwner } from '../comfyui/file-access-server';
+import { VOICE_INPUT_GONE, voiceInputReadableBy } from '../cast/voice-input-access-server';
 
 /** What /api/film/narration takes (narration route): one line's read. */
 export type LineReadInput = Parameters<typeof renderNarration>[0];
@@ -63,8 +65,13 @@ const jobs = ((
   globalThis as { __castcutLineReadJobs?: Map<string, Entry> }
 ).__castcutLineReadJobs ??= new Map<string, Entry>());
 
-/** One line at a time across every job. */
-let queue: Promise<void> = Promise.resolve();
+/**
+ * One line at a time across every job: on globalThis, so jobs resumed at start (from
+ * instrumentation, a module graph of its own) and jobs a route starts share it.
+ */
+const lineQueue = ((
+  globalThis as { __castcutLineReadQueue?: { chain: Promise<void> } }
+).__castcutLineReadQueue ??= { chain: Promise.resolve() });
 
 /**
  * One line's read, as the route gives it. CASTCUT_NARRATION_URL (tests only:
@@ -150,6 +157,18 @@ async function readOne(job: Entry, line: LineToRead): Promise<void> {
     return;
   }
   try {
+    // A voice sample is read aloud only for the job's owner if they may have it (the ComfyUI owner
+    // rule): another account's voice is not found, and the line is not read.
+    if (
+      line.input.voiceSample &&
+      !(await voiceInputReadableBy(
+        comfyReaderForOwner(job.owner ?? null),
+        line.input.voiceSample,
+        line.input.comfyUrl
+      ))
+    ) {
+      throw new Error(VOICE_INPUT_GONE);
+    }
     const got = await readLine(line.input);
     const kept: Record<string, string> = { [line.key]: got.url };
     if (line.secsKey && got.seconds) kept[line.secsKey] = String(got.seconds);
@@ -166,9 +185,9 @@ async function readOne(job: Entry, line: LineToRead): Promise<void> {
 
 function run(job: Entry): void {
   for (const line of job.lines.slice(job.done)) {
-    queue = queue.then(() => readOne(job, line));
+    lineQueue.chain = lineQueue.chain.then(() => readOne(job, line));
   }
-  queue = queue.then(() => {
+  lineQueue.chain = lineQueue.chain.then(() => {
     if (jobs.get(job.id) !== job) return;
     job.status = job.failed === job.total && job.total > 0 ? 'error' : 'completed';
     job.updatedAt = Date.now();
@@ -192,7 +211,7 @@ function run(job: Entry): void {
       href: '/cut',
     });
   });
-  job.settled = queue;
+  job.settled = lineQueue.chain;
 }
 
 /** Start reading `lines` for this owner. */
@@ -300,5 +319,5 @@ export function resumeLineReadJobs(): number {
 /** Test hook: forget every job held in memory (as a restart does). */
 export function resetLineReadJobsForTest(): void {
   jobs.clear();
-  queue = Promise.resolve();
+  lineQueue.chain = Promise.resolve();
 }

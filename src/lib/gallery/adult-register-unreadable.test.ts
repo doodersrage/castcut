@@ -19,6 +19,7 @@ import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { galleryEntriesForSync, type GalleryAdultCheckState } from './adult-check';
 import { closeStudioDb, getStudioDb } from '../sqlite/studio-db';
 import { upsertGalleryEntries } from '../sqlite/gallery';
+import { serverConfirmed } from '../adult/server-release-test-helper';
 import {
   AdultRegisterUnreadable,
   adultHeldIndexAllOwners,
@@ -126,6 +127,8 @@ beforeEach(() => {
   process.env.PROMPT_DATA_DIR = tempDir;
   // A clean take, pushed while the list reads: nothing is held. Then the list breaks.
   upsertGalleryEntries('', galleryEntriesForSync([entry('ok', 'passed')]));
+  // P3: its pass was confirmed by the server's own check.
+  serverConfirmed('', 'ok');
   putRow('global', HELD_KEY, CORRUPT);
   errors = [];
   console.error = (...args: unknown[]) => void errors.push(args.map(String).join(' '));
@@ -363,6 +366,7 @@ describe('every route that sends media out refuses, saying why', () => {
     const chunks: Uint8Array[] = [];
     for await (const chunk of mediaBackupTar({
       owner: '_global',
+      reader: { kind: 'local' },
       comfyUrl: 'http://127.0.0.1:1',
       comfyFiles: [okFile],
       fetchImpl: async () => new Response('never', { status: 200 }),

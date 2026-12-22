@@ -21,6 +21,7 @@ import {
   type ServerQueueSettings,
 } from '@/lib/queue/queue-request-server';
 import type { VramSnapshot } from '@/lib/queue/vram-queue-guard';
+import { VRAM_DOWNGRADE_NOTE } from '@/lib/queue/quality-profile';
 import { checkStillFootwearOnServer } from '@/lib/wardrobe/footwear-check-server';
 import type { DayDressPlateDeps, DressPlateStore } from './dress-plate-client';
 
@@ -74,11 +75,13 @@ export function serverDressPlateDeps(input: {
     visionShared: input.settings.shared,
     checkFootwear: (options, hook) => checkStillFootwearOnServer(options, io, hook),
     store: input.store,
+    // One user's renders, waits and checks are never handed to another user's run.
+    owner: input.userId ?? '',
     comfyUrl: input.comfyUrl,
     installed: installed ? modelId => installed.has(modelId) : null,
     resultUrl: wait.resultUrl,
     sendComfyUi: async (prompt, _sport, _historyId, options) => {
-      const body = await buildServerQueueRequest(
+      const { vramDowngraded, ...body } = await buildServerQueueRequest(
         prompt,
         options as Parameters<typeof buildServerQueueRequest>[1],
         input.config,
@@ -108,6 +111,16 @@ export function serverDressPlateDeps(input: {
       );
       // The page shows why in its status line; the server says it in the error (the run reports it).
       if (!queued.ok) throw new Error(queued.error?.trim() || 'ComfyUI did not take the job.');
+      // The take's notes: the VRAM guard's drop to Final first (audit B1), as the page says it.
+      const notes = [
+        ...(vramDowngraded ? [VRAM_DOWNGRADE_NOTE] : []),
+        ...(queued.queueNotes ?? []),
+      ];
+      if (notes.length) {
+        (options as { onQueueNotes?: (notes: string[]) => void } | undefined)?.onQueueNotes?.(
+          notes
+        );
+      }
       return queued.promptId || undefined;
     },
     waitForPromptIds: wait.waitForPromptIds,

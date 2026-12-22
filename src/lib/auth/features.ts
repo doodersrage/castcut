@@ -15,7 +15,7 @@ export const APP_FEATURES = [
   {
     id: 'roleplay',
     label: 'Story',
-    description: 'Optional story beats after a first film cut',
+    description: 'Optional Story scenes after a first film cut',
   },
   {
     id: 'play',
@@ -137,6 +137,10 @@ const API_FEATURE_MAP: Array<{ prefix: string; feature: AppFeatureId }> = [
   { prefix: '/api/compose', feature: 'llm-api' },
   { prefix: '/api/fix', feature: 'llm-api' },
   { prefix: '/api/compact', feature: 'llm-api' },
+  // Prompt recipes run lint/fix/compact/queue on the server (#134): llm-api, so a user blocked
+  // from those steps can't reach them through a recipe. A queue step also needs comfyui-api,
+  // checked in the route itself (app/api/recipes/run/route.ts).
+  { prefix: '/api/recipes', feature: 'llm-api' },
 
   // Spawns a local trainer process/command from request input — must never be reachable by an
   // unmapped (always-allowed) route. See requireAdmin() in the route itself for the second gate.
@@ -153,6 +157,9 @@ const API_FEATURE_MAP: Array<{ prefix: string; feature: AppFeatureId }> = [
   { prefix: '/api/scheduled-batch', feature: 'settings' },
   { prefix: '/api/maintenance', feature: 'settings' },
   { prefix: '/api/collab', feature: 'studio' },
+  // Scene runs (bundles, the server's rendering, leases): the Play loop's. Starting a run on the
+  // server also needs comfyui-api, checked in the route (app/api/scene-runs/server/route.ts).
+  { prefix: '/api/scene-runs', feature: 'play' },
 ];
 
 export function featureForPath(pathname: string): AppFeatureId | null {

@@ -8,11 +8,10 @@ import type { KeyedShot } from '@/lib/film/cut-plan';
 import type { ReactNode } from 'react';
 import RoleplayFilmCutActions from '@/components/RoleplayFilmCutActions';
 import RoleplayStoryReel from '@/components/RoleplayStoryReel';
+import type { StoryMainAction } from '@/lib/play/story-main-action';
 import { StoryBeatEditProvider } from '@/components/roleplay/StoryBeatEditContext';
 import type { StoryBeatEditActions } from '@/hooks/roleplay/useStoryBeatEdit';
-import { Button, ButtonLink } from '@/components/ui/Button';
-import { ToolActionRow, ToolSection } from '@/components/ui/ToolPageShell';
-import { remixDayFilmHref } from '@/lib/play/starter';
+import { ToolSection } from '@/components/ui/ToolPageShell';
 import type { RoleplayBeatOutput } from '@/lib/story/roleplay-film';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
 
@@ -24,20 +23,12 @@ export type RoleplayStorySectionProps = {
   story: RoleplayStoryBeat[];
   bioPresent?: boolean;
   scenesLoading?: boolean;
-  filmNeedsCast: boolean;
-  filmCharacterId: string | null | undefined;
   filmStatus: string | null | undefined;
   filmError?: string | null;
   filmGuideHref?: string | null;
-  firstCutCelebrate?: boolean;
-  onClearFirstCutCelebrate?: () => void;
   downloadAction: ReactNode;
-  onCutFilm: () => void;
-  onSaveToCast: () => void;
-  onShareCut?: () => void;
   onSavePoster?: () => void;
   posterBusy?: boolean;
-  canShareCut?: boolean;
   onQueue: (beat: RoleplayStoryBeat) => void;
   onRetry: (beat: RoleplayStoryBeat) => void;
   onRetryClip: (beat: RoleplayStoryBeat) => void;
@@ -63,13 +54,13 @@ export type RoleplayStorySectionProps = {
   beatEdit?: StoryBeatEditActions;
   onRollScenes?: () => void;
   dayOpening?: { count: number; use: () => void } | null;
+  /** Story's one solid button (story-main-action.ts). */
+  mainAction?: StoryMainAction | null;
+  /** Stage: under the picture once the ending is picked (StoryEndLine). */
+  endLine?: ReactNode;
   /** Cast home where bible rewrite/edit/clear live. */
   castBibleHref?: string;
   filmCutOptions?: import('@/components/FilmCutOptionsControls').FilmCutOptionsValue;
-  /** This Cast has an earlier Story to open with ("Previously on"). */
-  previouslyAvailable?: boolean;
-  /** The delivery check is probing the shots before the cut. */
-  cutChecking?: boolean;
   /** Desk Story: the newest scene large on a stage, earlier ones as a strip (RoleplayStoryReel). */
   stage?: boolean;
   /** The cut row sits in the beat composer instead (StoryCutActions there). */
@@ -87,20 +78,12 @@ export default function RoleplayStorySection({
   story,
   bioPresent = false,
   scenesLoading = false,
-  filmNeedsCast,
-  filmCharacterId,
   filmStatus,
   filmError,
   filmGuideHref,
-  firstCutCelebrate = false,
-  onClearFirstCutCelebrate,
   downloadAction,
-  onCutFilm,
-  onSaveToCast,
-  onShareCut,
   onSavePoster,
   posterBusy = false,
-  canShareCut = false,
   onQueue,
   onRetry,
   onRetryClip,
@@ -119,10 +102,10 @@ export default function RoleplayStorySection({
   castBibleHref,
   filmCutOptions,
   onFilmCutOptionsChange,
-  previouslyAvailable,
   stage = false,
-  cutChecking = false,
   cutInComposer = false,
+  mainAction = null,
+  endLine = null,
 }: RoleplayStorySectionProps) {
   // Desk stage: Cut film under the story, not above its pictures — or in the composer.
   const cutActions = cutInComposer ? null : (
@@ -131,22 +114,14 @@ export default function RoleplayStorySection({
       filmCutOptions={filmCutOptions}
       onFilmCutOptionsChange={onFilmCutOptionsChange}
       assemblingFilm={assemblingFilm}
-      cutChecking={cutChecking}
       busy={busy}
-      filmNeedsCast={filmNeedsCast}
-      filmCharacterId={filmCharacterId}
       filmStatus={filmStatus}
       filmError={filmError}
       filmGuideHref={filmGuideHref}
-      firstCutCelebrate={firstCutCelebrate}
-      previouslyAvailable={previouslyAvailable}
-      onCutFilm={onCutFilm}
-      onSaveToCast={onSaveToCast}
-      onShareCut={onShareCut}
       onSavePoster={onSavePoster}
       posterBusy={posterBusy}
-      canShareCut={canShareCut}
       downloadAction={downloadAction}
+      mainAction={mainAction}
     />
   );
   return (
@@ -169,83 +144,6 @@ export default function RoleplayStorySection({
         .
       </p>
 
-      {firstCutCelebrate ? (
-        <div
-          className="mb-3 rounded-[var(--radius-lg)] border border-[var(--tint-success-border)] bg-[var(--tint-success-bg)] px-4 py-3"
-          data-testid="story-first-cut-celebrate"
-        >
-          <p className="type-overline text-[var(--tint-success-text)]">First film</p>
-          <p className="type-heading mt-1 text-[var(--text-primary)]">You cut your first reel</p>
-          <p className="type-caption mt-1 text-[var(--text-muted)]">
-            {filmNeedsCast
-              ? 'Save the cut to Cast first — then tap Watch on Cast.'
-              : 'Tap Watch on Cast when you are ready — or share / cut another Story reel.'}
-          </p>
-          <ToolActionRow className="mt-3">
-            {filmNeedsCast && onSaveToCast ? (
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={busy || assemblingFilm}
-                onClick={onSaveToCast}
-                data-testid="story-save-film-cast"
-              >
-                Save film to Cast
-              </Button>
-            ) : null}
-            {filmCharacterId && !filmNeedsCast ? (
-              <ButtonLink
-                href={`/characters/${encodeURIComponent(filmCharacterId)}?media=films`}
-                size="sm"
-                variant="primary"
-                data-testid="story-first-cut-watch"
-                onClick={() => {
-                  onClearFirstCutCelebrate?.();
-                }}
-              >
-                Watch on Cast
-              </ButtonLink>
-            ) : null}
-            {onShareCut ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                data-testid="story-first-cut-share"
-                onClick={onShareCut}
-              >
-                Share cut
-              </Button>
-            ) : null}
-            {onSavePoster ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={posterBusy}
-                loadingLabel="Saving"
-                data-testid="story-first-cut-poster"
-                title="Save a poster frame from a finished still"
-                onClick={onSavePoster}
-              >
-                Save poster
-              </Button>
-            ) : null}
-            {filmCharacterId ? (
-              <ButtonLink
-                href={remixDayFilmHref(filmCharacterId)}
-                size="sm"
-                variant="secondary"
-                data-testid="story-first-cut-remix"
-                onClick={() => {
-                  onClearFirstCutCelebrate?.();
-                }}
-              >
-                Same look, new short
-              </ButtonLink>
-            ) : null}
-          </ToolActionRow>
-        </div>
-      ) : null}
-
       {stage ? null : cutActions}
       <StoryBeatEditProvider value={beatEdit ?? null}>
         <RoleplayStoryReel
@@ -267,8 +165,10 @@ export default function RoleplayStorySection({
           onCopy={onCopy}
           onRollScenes={onRollScenes}
           dayOpening={dayOpening}
+          mainAction={mainAction}
           fixAreaFor={fixAreaFor}
           layout={stage ? 'stage' : 'grid'}
+          endLine={stage ? endLine : null}
         />
       </StoryBeatEditProvider>
       {stage ? cutActions : null}
@@ -282,50 +182,40 @@ type StoryCutActionsProps = Pick<
   | 'filmCutOptions'
   | 'onFilmCutOptionsChange'
   | 'assemblingFilm'
-  | 'cutChecking'
   | 'busy'
-  | 'filmNeedsCast'
-  | 'filmCharacterId'
   | 'filmStatus'
   | 'filmError'
   | 'filmGuideHref'
-  | 'firstCutCelebrate'
-  | 'previouslyAvailable'
-  | 'onCutFilm'
-  | 'onSaveToCast'
-  | 'onShareCut'
   | 'onSavePoster'
   | 'posterBusy'
-  | 'canShareCut'
   | 'downloadAction'
+  | 'mainAction'
 > & {
-  /** "Take this to Script" (StoryTakeToScript), beside Open Cut. */
+  hideOpenCut?: boolean;
+  /** "Take this to Script" (StoryTakeToScript), in the cut row. */
   takeToScript?: ReactNode;
 };
 
-/** Cut film, Download, Share and Save poster for this Story (under the reel, or in the composer). */
+/**
+ * Open Cut, Download and Save poster for this Story, and the cut's readiness and links (under the
+ * reel). Desk Story draws Open Cut by its title and Download / Save poster in Story options, and
+ * keeps the rest here.
+ */
 export function StoryCutActions({
   story,
   filmCutOptions,
   onFilmCutOptionsChange,
   assemblingFilm,
-  cutChecking = false,
   busy,
-  filmNeedsCast,
-  filmCharacterId,
   filmStatus,
   filmError,
   filmGuideHref,
-  firstCutCelebrate = false,
-  previouslyAvailable,
-  onCutFilm,
-  onSaveToCast,
-  onShareCut,
   onSavePoster,
   posterBusy = false,
-  canShareCut = false,
   downloadAction,
   takeToScript,
+  mainAction = null,
+  hideOpenCut = false,
 }: StoryCutActionsProps) {
   return (
     <RoleplayFilmCutActions
@@ -339,31 +229,20 @@ export function StoryCutActions({
         ).map(shot => shot.key)
       )}
       assemblingFilm={assemblingFilm}
-      cutChecking={cutChecking}
       busy={busy}
       storyEmpty={story.length === 0}
-      filmNeedsCast={filmNeedsCast}
-      filmCharacterId={filmCharacterId}
       filmStatus={filmStatus}
       filmError={filmError}
       filmGuideHref={filmGuideHref}
-      hidePostCutLinks={firstCutCelebrate}
       filmCutOptions={filmCutOptions}
       onFilmCutOptionsChange={onFilmCutOptionsChange}
-      previouslyAvailable={previouslyAvailable}
-      onCutFilm={onCutFilm}
-      onSaveToCast={onSaveToCast}
-      onShareCut={onShareCut}
       onSavePoster={onSavePoster}
       posterBusy={posterBusy}
-      canShareCut={canShareCut && !firstCutCelebrate}
+      mainAction={mainAction}
+      hideOpenCut={hideOpenCut}
     >
-      {firstCutCelebrate ? null : (
-        <>
-          {takeToScript}
-          {downloadAction}
-        </>
-      )}
+      {takeToScript}
+      {downloadAction}
     </RoleplayFilmCutActions>
   );
 }

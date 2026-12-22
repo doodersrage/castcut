@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import ShortMomentScene, {
   ShortClipFailedBadge,
   ShortStaleTakeBadge,
@@ -14,10 +13,18 @@ import DayPlanUndo from '@/components/day-planner/DayPlanUndo';
 import { dayContinuityLocks } from '@/lib/day/continuity-locks';
 import CutReadinessNotes from '@/components/CutReadinessNotes';
 import ClipEngineNote from '@/components/ClipEngineNote';
-import { Button, ButtonLink } from '@/components/ui/Button';
 import DayIdeaRow from '@/components/day-planner/DayIdeaRow';
 import { activeDayEvent } from '@/lib/day/event';
-import { SegmentedControl, ToolActionRow, ToolSection } from '@/components/ui/ToolPageShell';
+import { ToolActionRow, ToolSection } from '@/components/ui/ToolPageShell';
+import {
+  Choice,
+  MainButton,
+  NavLink,
+  StepButton,
+  StepOrMain,
+  Tabs,
+} from '@/components/ui/clickables';
+import { animateAllReason, quickStillsReason } from '@/lib/day/short-action-reasons';
 import {
   isDayAdultMood,
   normalizeDayIntimateMix,
@@ -29,18 +36,23 @@ import DayAdvancedDrawer, {
   DayQualityStatusLines,
 } from '@/components/day-planner/DayAdvancedDrawer';
 import DayPartnerRow from '@/components/day-planner/DayPartnerRow';
+import ShortFollowNote from '@/components/day-planner/ShortFollowNote';
 import DayPlanBar, { DayMoodHints } from '@/components/day-planner/DayPlanBar';
 import DaySlotBoard from '@/components/day-planner/DaySlotBoard';
 import DayOutfitRow from '@/components/day-planner/DayOutfitRow';
 import ShortShotList from './ShortShotList';
+import ShortSetupLine from './ShortSetupLine';
 import { CUT_TIME_CHECKS } from '@/lib/film/delivery-check';
 
 import type { DayPlannerSectionsState } from '@/components/day-planner/useDayPlannerSectionsState';
+import { useLocations } from '@/components/location/useLocations';
 /**
  * Short's board: the idea, the plan, the moment cards and the short's panel (split out of
  * DayPlannerToolSections.tsx; no behaviour change).
  */
 export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
+  // Her own home or workplace among the Locations is read first (Cast item 4).
+  const locations = useLocations();
   const {
     activeSlotId,
     addSoundToSilentClips,
@@ -65,6 +77,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     bringBackSetAsideDay,
     busy,
     canAnimateAll,
+    mainAction,
     canRedoPlan,
     canUndoPlan,
     character,
@@ -79,7 +92,6 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     cutReadiness,
     dayLength,
     dayMood,
-    dayPhase,
     dayWeather,
     differingSlotIds,
     dismissHandoffNotice,
@@ -100,6 +112,9 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     identityBoost,
     intimateEnabled,
     intimateMix,
+    shortFollow,
+    answerShortFollow,
+    dismissShortFollow,
     keepPartnerAsCast,
     leadNoun,
     leaveDayEvent,
@@ -140,7 +155,6 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     setAutoReviewStills,
     setBestEnginePerPose,
     setBestOfTwoHardPoses,
-    setBoardView,
     setCheckMarks,
     setDayLength,
     setDayMood,
@@ -182,6 +196,17 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     widescreenFilm,
     writeDayFromIdea,
   } = s;
+  // The moments come first (2026-12-11): with moments, the setup folds into one line, kept beside
+  // the phase strip above (DayPlannerToolSections) — here only when the strip makes way for the
+  // first-cut card.
+  const { setup, setupParts } = s;
+  const animateAllWhyNot = animateAllReason({
+    stills: completedShotCount,
+    clips: completedClipCount,
+    firstCut: firstCutCelebrate,
+    assembling: assemblingFilm,
+    renderOffline,
+  });
   return (
     <>
       {/* No heading: the page title already says Day. */}
@@ -197,58 +222,63 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
             autoReview: autoReviewStills,
           }}
         />
-        {/* Where a Day starts: an idea (or a script) — first, as the page is read. */}
-        <DayIdeaRow
-          className="mb-3"
-          dayMood={dayMood}
-          busy={busy}
-          slotCount={slots.length}
-          onWrite={writeDayFromIdea}
-          event={activeDayEvent(toolSettings.dayEvent, slots)}
-          // One event is no longer offered for a new short (2026-11-22): a script scene does it (one
-          // room a scene, continuous takes). A saved one keeps its banner and Back to a whole short.
-          onLeaveEvent={leaveDayEvent}
-          onSwitchToWholeDay={() => void suggestDayScenes()}
-          castId={character?.id}
-          dialogue={shortDialogue}
-        />
-        {character?.id ? (
-          // One script path (2026-11-06): a script is imported on Script, where every scene and line is
-          // kept — not squeezed onto a Day's eight cards.
-          <Link
-            className="ui-text-link type-caption -mt-1 mb-3 inline-block"
-            href={`/script?character=${encodeURIComponent(character.id)}&script=import`}
-            data-testid="day-script-open"
-          >
-            Import a script… (on Script)
-          </Link>
-        ) : null}
-        {/* The plan decides the board — chosen once, so it sits above the cards. */}
-        <DayPlanBar
-          className="mb-2"
-          busy={busy}
-          dayLength={dayLength}
-          onDayLengthChange={setDayLength}
-          fromScript={shortMoments.moments.length > 0}
-          shortTime={shortTimeOf(slots)}
-          onShortTimeChange={part => updateToolSettings({ slots: slotsAtTime(slots, part) })}
-          dayMood={dayMood}
-          onDayMoodChange={setDayMood}
-          onIntimatePlayfulChange={setIntimatePlayful}
-          intimateEnabled={intimateEnabled}
-          people={people}
-          onPeopleChange={setPeople}
-          leadNoun={leadNoun}
-          dayWeather={dayWeather}
-          onDayWeatherChange={setDayWeather}
-          qualityPreset={quality.preset}
-          onQualityPresetChange={quality.setPreset}
-          qualitySummary={quality.summary}
-          advancedOpen={advancedOpen}
-          onAdvancedToggle={() => setAdvancedOpen(open => !open)}
-          advancedId={advancedId}
-        />
-        <div className="mb-3 space-y-1.5">
+        {firstCutCelebrate ? <ShortSetupLine disclosure={setup} parts={setupParts} /> : null}
+        <div {...setup.regionProps('plan')}>
+          {/* Where a Day starts: an idea (or a script) — first, as the page is read. */}
+          <DayIdeaRow
+            className="mb-3"
+            dayMood={dayMood}
+            busy={busy}
+            slotCount={slots.length}
+            onWrite={writeDayFromIdea}
+            event={activeDayEvent(toolSettings.dayEvent, slots)}
+            // One event is no longer offered for a new short (2026-11-22): a script scene does it (one
+            // room a scene, continuous takes). A saved one keeps its banner and Back to a whole short.
+            onLeaveEvent={leaveDayEvent}
+            onSwitchToWholeDay={() => void suggestDayScenes()}
+            castId={character?.id}
+            dialogue={shortDialogue}
+          />
+          {character?.id ? (
+            // One script path (2026-11-06): a script is imported on Script, where every scene and line is
+            // kept — not squeezed onto a Day's eight cards.
+            <p className="type-caption -mt-1 mb-3">
+              <NavLink
+                href={`/script?character=${encodeURIComponent(character.id)}&script=import`}
+                testId="day-script-open"
+              >
+                Import a script… (on Script)
+              </NavLink>
+            </p>
+          ) : null}
+          {/* The plan decides the board — chosen once, so it sits above the cards. */}
+          <DayPlanBar
+            className="mb-2"
+            busy={busy}
+            dayLength={dayLength}
+            onDayLengthChange={setDayLength}
+            fromScript={shortMoments.moments.length > 0}
+            shortTime={shortTimeOf(slots)}
+            onShortTimeChange={part => updateToolSettings({ slots: slotsAtTime(slots, part) })}
+            dayMood={dayMood}
+            onDayMoodChange={setDayMood}
+            onIntimatePlayfulChange={setIntimatePlayful}
+            intimateEnabled={intimateEnabled}
+            people={people}
+            onPeopleChange={setPeople}
+            leadNoun={leadNoun}
+            dayWeather={dayWeather}
+            onDayWeatherChange={setDayWeather}
+            qualityPreset={quality.preset}
+            onQualityPresetChange={quality.setPreset}
+            qualitySummary={quality.summary}
+            advancedOpen={advancedOpen}
+            onAdvancedToggle={() => setAdvancedOpen(open => !open)}
+            advancedId={advancedId}
+          />
+        </div>
+        {/* Hidden when nothing in it shows (the setup folded, no notices): no empty gap above the cards. */}
+        <div className="mb-3 space-y-1.5 [&:not(:has(>:not([hidden])))]:hidden">
           <DayPlanUndo
             canUndo={canUndoPlan}
             canRedo={canRedoPlan}
@@ -263,40 +293,49 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
             onBringBack={bringBackSetAsideDay}
             onDismiss={dismissSetAsideDay}
           />
-          <DayContinuityLocks
-            locks={dayContinuityLocks({
-              eventPlace: activeDayEvent(toolSettings.dayEvent, slots)?.place,
-              cast: character,
-              hasPlate,
-              faceFinish,
-              clothing: {
-                summary: clothingView.day.summary,
-                set: Boolean(shared.lockedWardrobeId?.trim() || hasCustomGarment),
-              },
-              differingSlots: differingSlotIds.length,
-              slots,
-              weather: dayWeather,
-              fromScript: shortMoments.moments.length > 0,
-            })}
-          />
-          <DayOutfitRow
-            character={character}
-            slots={slots}
-            busy={busy}
-            clothingSummary={clothingView.day.summary}
-            clothingThumbs={clothingView.day.thumbs}
-            differingSlotIds={differingSlotIds}
-            handoffKeptSlotIds={handoffKeptSlotIds}
-            onChooseLook={chooseDayLook}
-            onUseForEverySlot={applyDayOutfitEverywhere}
-            onUseHandoffEverywhere={applyHandoffOutfitEverywhere}
-            onDismissHandoff={dismissHandoffNotice}
-            renderClothingPicker={() => clothingPicker('day')}
-          />
+          <div {...setup.regionProps('held', 'space-y-1.5')}>
+            <DayContinuityLocks
+              locks={dayContinuityLocks({
+                eventPlace: activeDayEvent(toolSettings.dayEvent, slots)?.place,
+                cast: character,
+                locations,
+                hasPlate,
+                faceFinish,
+                clothing: {
+                  summary: clothingView.day.summary,
+                  set: Boolean(shared.lockedWardrobeId?.trim() || hasCustomGarment),
+                },
+                differingSlots: differingSlotIds.length,
+                slots,
+                weather: dayWeather,
+                fromScript: shortMoments.moments.length > 0,
+              })}
+            />
+            <DayOutfitRow
+              character={character}
+              slots={slots}
+              busy={busy}
+              clothingSummary={clothingView.day.summary}
+              clothingThumbs={clothingView.day.thumbs}
+              differingSlotIds={differingSlotIds}
+              handoffKeptSlotIds={handoffKeptSlotIds}
+              onChooseLook={chooseDayLook}
+              onUseForEverySlot={applyDayOutfitEverywhere}
+              onUseHandoffEverywhere={applyHandoffOutfitEverywhere}
+              onDismissHandoff={dismissHandoffNotice}
+              renderClothingPicker={() => clothingPicker('day')}
+            />
+          </div>
           <DayMoodHints
             dayMood={dayMood}
             intimateMix={intimateMix}
             intimateEnabled={intimateEnabled}
+            short
+          />
+          <ShortFollowNote
+            follow={shortFollow}
+            onAnswer={answerShortFollow}
+            onDismiss={dismissShortFollow}
           />
           <DayPartnerRow
             busy={busy}
@@ -328,87 +367,62 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
             twoTakesOrderStatus={twoTakesOrderStatus}
           />
         </div>
-        {advancedOpen ? (
-          <DayAdvancedDrawer
-            id={advancedId}
-            className="mb-3"
-            busy={busy}
-            renderQuality={quality.renderQuality}
-            onRenderQualityChange={quality.setRenderQuality}
-            posePriority={posePriority}
-            onPosePriorityChange={setPosePriority}
-            identityBoost={identityBoost}
-            onIdentityBoostChange={setIdentityBoost}
-            faceFinish={faceFinish}
-            onFaceFinishChange={setFaceFinish}
-            checkMarks={checkMarks}
-            onCheckMarksChange={setCheckMarks}
-            widescreenFilm={widescreenFilm}
-            onWidescreenFilmChange={setWidescreenFilm}
-            wideStills={wideStills}
-            onWideStillsChange={setWideStills}
-            autoReviewStills={autoReviewStills}
-            onAutoReviewStillsChange={setAutoReviewStills}
-            redoPoseMisses={redoPoseMisses}
-            onRedoPoseMissesChange={setRedoPoseMisses}
-            poseMissRedo={poseMissRedo}
-            onPoseMissRedoChange={setPoseMissRedo}
-            bestOfTwoHardPoses={bestOfTwoHardPoses}
-            onBestOfTwoHardPosesChange={setBestOfTwoHardPoses}
-            twoTakesIntimate={twoTakesIntimate}
-            onTwoTakesIntimateChange={setTwoTakesIntimate}
-            bestEnginePerPose={bestEnginePerPose}
-            onBestEnginePerPoseChange={setBestEnginePerPose}
-            slots={slots}
-            dayMood={dayMood}
-            intimateEnabled={intimateEnabled}
-            intimateMix={intimateMix}
-            allowCompanions={allowCompanions}
-            model={shared.model}
-            onSlotsChange={next => updateToolSettings({ slots: next })}
-            notes={toolSettings.notes ?? ''}
-            onNotesChange={next => updateToolSettings({ notes: next })}
-          />
-        ) : null}
-        {advancedOpen ? (
-          <div className="mb-3">
-            <ClipEngineNote
-              day
-              twoPersonAdultPossible={
-                isDayAdultMood(dayMood) && normalizeDayIntimateMix(intimateMix) !== 'solo'
-              }
+        <div {...setup.regionProps('advanced')}>
+          {advancedOpen ? (
+            <DayAdvancedDrawer
+              id={advancedId}
+              className="mb-3"
+              busy={busy}
+              renderQuality={quality.renderQuality}
+              onRenderQualityChange={quality.setRenderQuality}
+              posePriority={posePriority}
+              onPosePriorityChange={setPosePriority}
+              identityBoost={identityBoost}
+              onIdentityBoostChange={setIdentityBoost}
+              faceFinish={faceFinish}
+              onFaceFinishChange={setFaceFinish}
+              checkMarks={checkMarks}
+              onCheckMarksChange={setCheckMarks}
+              widescreenFilm={widescreenFilm}
+              onWidescreenFilmChange={setWidescreenFilm}
+              wideStills={wideStills}
+              onWideStillsChange={setWideStills}
+              autoReviewStills={autoReviewStills}
+              onAutoReviewStillsChange={setAutoReviewStills}
+              redoPoseMisses={redoPoseMisses}
+              onRedoPoseMissesChange={setRedoPoseMisses}
+              poseMissRedo={poseMissRedo}
+              onPoseMissRedoChange={setPoseMissRedo}
+              bestOfTwoHardPoses={bestOfTwoHardPoses}
+              onBestOfTwoHardPosesChange={setBestOfTwoHardPoses}
+              twoTakesIntimate={twoTakesIntimate}
+              onTwoTakesIntimateChange={setTwoTakesIntimate}
+              bestEnginePerPose={bestEnginePerPose}
+              onBestEnginePerPoseChange={setBestEnginePerPose}
+              slots={slots}
+              dayMood={dayMood}
+              intimateEnabled={intimateEnabled}
+              intimateMix={intimateMix}
+              allowCompanions={allowCompanions}
+              model={shared.model}
+              onSlotsChange={next => updateToolSettings({ slots: next })}
+              notes={toolSettings.notes ?? ''}
+              onNotesChange={next => updateToolSettings({ notes: next })}
             />
-          </div>
-        ) : null}
-        {shotRows.length ? (
-          <div
-            className="mb-2 flex items-center gap-2"
-            role="group"
-            aria-label="Board view"
-            data-testid="short-board-view"
-          >
-            <div className="ui-segmented">
-              {(
-                [
-                  ['cards', 'Cards'],
-                  ['list', 'Shot list'],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="ui-segmented-item"
-                  aria-pressed={boardView === value}
-                  data-active={boardView === value ? 'true' : 'false'}
-                  data-testid={`short-board-view-${value}`}
-                  onClick={() => setBoardView(value)}
-                >
-                  {label}
-                </button>
-              ))}
+          ) : null}
+          {advancedOpen ? (
+            <div className="mb-3">
+              <ClipEngineNote
+                day
+                twoPersonAdultPossible={
+                  isDayAdultMood(dayMood) && normalizeDayIntimateMix(intimateMix) !== 'solo'
+                }
+              />
             </div>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
+        {/* Beside the setup line above once the short has moments (ShortBoardView). */}
+        {firstCutCelebrate || !setup.folds ? <ShortBoardView s={s} className="mb-2" /> : null}
         {shotRows.length && boardView === 'list' ? (
           <ShortShotList rows={shotRows} castId={short.castId} />
         ) : (
@@ -473,6 +487,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
         <DayShortPanel
           short={short}
           busy={busy}
+          solidRunStart={mainAction === 'run-start'}
           leadName={character?.name}
           hasPlate={hasPlate}
           outfit={{
@@ -516,19 +531,18 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
                     />
                   </details>
                   {silentClipSlotIds.length > 0 ? (
-                    <Button
+                    <StepButton
                       size="sm"
-                      variant="ghost"
                       className="mt-1"
-                      disabled={assemblingFilm || Boolean(voicingSlotId)}
-                      data-testid="day-cut-add-sound"
+                      busy={assemblingFilm || Boolean(voicingSlotId)}
+                      testId="day-cut-add-sound"
                       title="WAN clips have no sound — give each one LTX-2.5's room sound (and its line, if it has one), picture unchanged"
                       onClick={() => void addSoundToSilentClips()}
                     >
                       {voicingSlotId
                         ? 'Adding sound…'
                         : `Give the ${silentClipSlotIds.length} silent clip${silentClipSlotIds.length === 1 ? '' : 's'} sound`}
-                    </Button>
+                    </StepButton>
                   ) : null}
                 </div>
               ) : (
@@ -568,48 +582,46 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
                   Animate needs a few ComfyUI files (listed in Reel). Cut film works without them.
                 </p>
               ) : null}
-              {/* Offline or no Cast: said here, beside the buttons it holds back (a missing plate is
-                    said once, by the card at the top). */}
-              {renderOffline || (shownQueueBlockReason && !character) ? (
-                <p
-                  className="type-caption text-[var(--tint-warning-text,var(--accent-text))]"
-                  data-testid="day-queue-block-reason"
-                >
-                  {shownQueueBlockReason}
-                </p>
-              ) : null}
             </div>
             <ToolActionRow className="w-full sm:w-auto sm:shrink-0">
-              <Button
+              <StepButton
                 size="sm"
-                variant="secondary"
-                disabled={busy}
-                data-testid="day-suggest"
+                busy={busy}
+                testId="day-suggest"
                 title="Fill the setting and beat of every moment — edit them before rendering"
                 onClick={() => suggestDayScenes()}
               >
                 Suggest moments
-              </Button>
-              <Button
-                size="sm"
-                variant={dayPhase === 'animate' && canAnimateAll ? 'secondary' : 'primary'}
-                // Not while the short renders here: its run queues these moments itself.
-                disabled={busy || queueBlocked || short.runHere}
-                data-testid="day-queue-all"
-                onClick={() => void queueAll()}
-              >
-                {busy
-                  ? 'Queueing…'
-                  : completedShotCount > 0
-                    ? 'Quick stills for the rest'
-                    : 'Quick stills'}
-              </Button>
+              </StepButton>
+              {/* Can't apply (offline, no Cast or plate, the short's own run here): greyed with
+                  the reason on hover, focus or tap (clickable rule line 9). */}
+              {
+                <StepOrMain
+                  main={mainAction === 'quick-stills'}
+                  size="sm"
+                  busy={busy}
+                  disabledReason={quickStillsReason({
+                    renderOffline,
+                    queueBlockReason: shownQueueBlockReason,
+                    runHere: short.runHere,
+                  })}
+                  testId="day-queue-all"
+                  onClick={() => void queueAll()}
+                >
+                  {busy
+                    ? 'Queueing…'
+                    : completedShotCount > 0
+                      ? 'Quick stills for the rest'
+                      : 'Quick stills'}
+                </StepOrMain>
+              }
               {canAnimateAll && animateAllOffersDraft ? (
                 <div
                   data-testid="day-animate-all-size"
                   title="MiniMax-H3 clips: Draft renders at 768, about twice as fast — Full (1024) for the clips you keep"
                 >
-                  <SegmentedControl
+                  <Choice
+                    size="sm"
                     aria-label="Animate all size"
                     value={animateAllDraft ? 'draft' : 'full'}
                     onChange={value => setAnimateAllDraft(value === 'draft')}
@@ -624,22 +636,26 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
                   />
                 </div>
               ) : null}
-              {canAnimateAll ? (
-                <Button
+              {/* Never hidden (line 9): with nothing to animate it says why. */}
+              {
+                <StepOrMain
+                  main={mainAction === 'animate-all'}
                   size="sm"
-                  variant={dayPhase === 'animate' && !animateFilesMissing ? 'primary' : 'secondary'}
-                  disabled={busy || renderOffline}
-                  data-testid="day-animate-all"
+                  busy={busy}
+                  disabledReason={animateAllWhyNot}
+                  testId="day-animate-all"
                   title={
-                    animateFilesMissing
-                      ? 'ComfyUI is missing files clips need — see the note in Reel'
-                      : 'Animate every finished still into a clip — clips preferred, Cut works from stills alone'
+                    animateAllWhyNot
+                      ? undefined
+                      : animateFilesMissing
+                        ? 'ComfyUI is missing files clips need — see the note in Reel'
+                        : 'Animate every finished still into a clip — clips preferred, Cut works from stills alone'
                   }
                   onClick={() => void animateAllClips()}
                 >
                   Animate all
-                </Button>
-              ) : null}
+                </StepOrMain>
+              }
               {slots.some(slot => slot.line?.trim()) ? (
                 <DayDubControl
                   language={slots.find(slot => slot.lineLanguage)?.lineLanguage}
@@ -648,44 +664,67 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
                 />
               ) : null}
               {flaggedRetryCount > 0 ? (
-                <Button
+                <StepButton
                   size="sm"
-                  variant="secondary"
-                  disabled={busy || queueBlocked}
-                  data-testid="day-retry-flagged"
+                  busy={busy}
+                  disabledReason={
+                    renderOffline
+                      ? 'ComfyUI is offline. Retry waits until it’s back.'
+                      : shownQueueBlockReason || null
+                  }
+                  testId="day-retry-flagged"
                   title="Requeue every still and clip Auto-review flagged"
                   onClick={() => void retryFlagged()}
                 >
                   Retry {flaggedRetryCount} flagged
-                </Button>
+                </StepButton>
               ) : null}
               {showDemoEscape ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  data-testid="day-demo-stills"
-                  onClick={seedDemoStills}
-                >
+                <StepButton size="sm" busy={busy} testId="day-demo-stills" onClick={seedDemoStills}>
                   Demo stills
-                </Button>
+                </StepButton>
               ) : null}
               {completedShotCount > 0 && !firstCutCelebrate ? (
-                <ButtonLink
-                  href={cutHref}
-                  size="sm"
-                  variant={
-                    completedShotCount >= slotTotal || dayPhase === 'cut' ? 'primary' : 'secondary'
-                  }
-                  data-testid="day-cut-coach-cut"
-                >
-                  Open Cut →
-                </ButtonLink>
+                mainAction === 'open-cut' ? (
+                  <MainButton href={cutHref} size="sm" testId="day-cut-coach-cut">
+                    Open Cut →
+                  </MainButton>
+                ) : (
+                  <NavLink href={cutHref} className="self-center" testId="day-cut-coach-cut">
+                    Open Cut
+                  </NavLink>
+                )
               ) : null}
             </ToolActionRow>
           </div>
         </div>
       </ToolSection>
     </>
+  );
+}
+
+/** Cards or the script's shot list — a Short with a script only (2026-11-12). */
+export function ShortBoardView({
+  s,
+  className = '',
+}: {
+  s: Pick<DayPlannerSectionsState, 'shotRows' | 'boardView' | 'setBoardView'>;
+  className?: string;
+}) {
+  const { shotRows, boardView, setBoardView } = s;
+  if (!shotRows.length) return null;
+  return (
+    <Tabs
+      className={className}
+      size="sm"
+      aria-label="Board view"
+      testId="short-board-view"
+      value={boardView}
+      onChange={setBoardView}
+      options={[
+        { value: 'cards', label: 'Cards', testId: 'short-board-view-cards' },
+        { value: 'list', label: 'Shot list', testId: 'short-board-view-list' },
+      ]}
+    />
   );
 }

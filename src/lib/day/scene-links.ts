@@ -46,6 +46,16 @@ import {
 import { scriptsCacheOf } from './scene-script-store';
 import { applySceneScriptsPatch, loadSceneScriptStore } from './scene-script-store-client';
 import type { DaySlotId } from './planner';
+import {
+  shortFollowAskCount,
+  shortFollowAskFields,
+  shortFollowLine,
+  shortFollowPlan,
+  shortFollowScenes,
+  type ShortFollowField,
+  type ShortFollowPlan,
+} from './short-mood-follow';
+import type { SceneToolCache } from './scenes';
 
 /** The Scene page's path beside this one (the phone app keeps to /m). */
 export function scenePagePath(pathname?: string | null): '/scene' | '/m/scene' {
@@ -186,6 +196,106 @@ export function keepCardTakeOnShort(input: {
   const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
   const patch = shortKeptTakeCachePatch({ cache, slotId, takeId, link });
   if (patch) saveToolSettings('scene', { ...cache, ...patch });
+}
+
+/** What a Short's change did to its Shots (short-mood-follow.ts), for the Short page to say. */
+export type ShortFollowResult = {
+  plan: ShortFollowPlan;
+  /** Shots with their own value and no record: the question to ask once (0: none). */
+  askCount: number;
+  /** The fields that question is about. */
+  askFields: ShortFollowField[];
+  /** The three-group line (null: no Shot of the Short was reached). */
+  line: string | null;
+};
+
+const MOOD_WORKING_FIELDS = [
+  'dayMood',
+  'intimatePlayful',
+  'intimateMix',
+  'allowCompanions',
+  'dayWeather',
+  'partnerCharacterId',
+  'moodByHand',
+] as const;
+
+/**
+ * The Short page's change of its Mood, Mix, Weather or Partner (`before` → `after`, its own
+ * fields), followed by its Shots (mood plan step 3b): written into Scene's settings, the open
+ * Shot's working copy with it. `answer` is the answer to the once-only question about Shots with
+ * their own value and no record (none: they stay as they are, and the result asks). Only the
+ * Short page's setters call it; never a sync. Null for a board with no short of this Cast.
+ */
+export function followShortMood(input: {
+  link: DayShortLink | undefined;
+  castId: string | undefined;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  answer?: 'follow' | 'keep';
+  /** With `answer`: the plan the question came from (its Shots counted as they were then). */
+  plan?: ShortFollowPlan;
+  now?: number;
+}): ShortFollowResult | null {
+  const { link } = input;
+  if (!link?.scriptId || !link.castId || link.castId !== input.castId) return null;
+  const now = input.now ?? Date.now();
+  const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+  const settled = settleWorking(cache, now);
+  const scenes = normalizeSavedScenes(settled.scenes ?? cache.scenes ?? [], now);
+  const script = scriptsCacheOf(loadSceneScriptStore()).scripts?.find(
+    entry => entry.id === link.scriptId
+  );
+  const plan =
+    input.plan ??
+    shortFollowPlan({
+      scenes,
+      link: { castId: link.castId, scriptId: link.scriptId },
+      before: input.before,
+      after: input.after,
+      ...(script ? { script } : {}),
+    });
+  if (!plan.fields.length) return null;
+  const changed = shortFollowScenes({
+    scenes,
+    plan,
+    after: input.after,
+    ...(input.answer ? { answer: input.answer } : {}),
+    now,
+  });
+  const askCount = input.answer ? 0 : shortFollowAskCount(plan);
+  const followed = new Set([
+    ...Object.keys(plan.follow),
+    ...(input.answer === 'follow' ? Object.keys(plan.ask) : []),
+  ]);
+  const handSet = new Set([
+    ...plan.handSet,
+    ...(input.answer === 'keep' ? Object.keys(plan.ask) : []),
+  ]);
+  const noRecord = input.answer ? 0 : Object.keys(plan.ask).filter(id => !followed.has(id)).length;
+  const result: ShortFollowResult = {
+    plan,
+    askCount,
+    askFields: askCount ? shortFollowAskFields(plan) : [],
+    line: shortFollowLine({
+      followed: followed.size,
+      handSet: [...handSet].filter(id => !followed.has(id)).length,
+      noRecord,
+      scriptPeople: plan.scriptPeople.length,
+    }),
+  };
+  if (!changed.length) return result;
+  const saved = changed.reduce((all, scene) => upsertScene(all, scene), scenes);
+  // The open Shot shows the mood it now has: its page's working copy too, or it would write the
+  // old mood back.
+  const open = changed.find(scene => scene.id === cache.activeSceneId);
+  const working: Partial<SceneToolCache> = open
+    ? {
+        ...Object.fromEntries(MOOD_WORKING_FIELDS.map(field => [field, open[field]])),
+        workingBase: sceneWorkingBaseOf(open),
+      }
+    : {};
+  saveToolSettings('scene', { ...cache, scenes: saved, ...(settled.working ?? {}), ...working });
+  return result;
 }
 
 /**

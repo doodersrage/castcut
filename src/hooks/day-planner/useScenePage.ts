@@ -68,15 +68,14 @@ import {
 } from '@/lib/day/scene-run';
 import type { SavedScript } from '@/lib/day/scene-scripts';
 import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
-import {
-  scriptShotCompanions,
-  type PlannedShot,
-  type ShotSceneDraft,
-} from '@/lib/day/script-shots';
+import { newShotMood, shortMoodOfScript } from '@/lib/day/new-shot-mood';
+import { type PlannedShot, type ShotSceneDraft } from '@/lib/day/script-shots';
 import { galleryEntryPrimaryViewUrl, loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import { daySlotsForScene } from '@/lib/day/scenes';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { unkeptTakeRemoveLoss } from '@/lib/day/shot-loss';
 import { addToTrash, sceneTakeTrashItem, takeFromTrash } from '@/lib/gallery/trash';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
@@ -225,11 +224,12 @@ export function useScenePage(
       setNote('A take is rendering — start a new shot when it lands.');
       return;
     }
-    // A new scene starts from the page's mood, people and outfit (the shot itself empty).
+    // A new shot starts at the default mood (audit A5: never the open Shot's — its Mix, Playful,
+    // Weather and Companions went into unrelated Shots), dressed as the page is (the shot empty).
     const scene = createScene({
       castId,
       name: nextSceneName(scenes, castId),
-      mood: cache as Record<string, unknown>,
+      mood: newShotMood(),
       // Dressed as the page is now, on the same plate.
       outfit: cache as Record<string, unknown>,
     });
@@ -290,7 +290,7 @@ export function useScenePage(
 
   /**
    * A new scene from a planned script shot (M3 S4 "Make it a Scene"): the shot filled in from the
-   * script, the page's mood and outfit as New scene has them, opened. `also` adds to the same
+   * script, its script's mood (newShotMood) and the page's outfit, opened. `also` adds to the same
    * write (the script's shot linked to the scene). Null when a take is rendering.
    */
   const makeSceneFrom = useCallback(
@@ -310,16 +310,15 @@ export function useScenePage(
         return null;
       }
       const { partnerCharacterId, partnerInFrame, othersInFrame, mood, ...shot } = input;
+      // Its script's mood (its Short's, when it is one), never the open Shot's (audit A5).
       const scene = createScene({
         castId,
         ...shot,
-        mood: {
-          ...(cache as Record<string, unknown>),
-          ...(mood ? { dayMood: mood } : {}),
-          // The script's second person, else nobody named (an invented stranger).
-          partnerCharacterId: partnerCharacterId ?? '',
-          ...scriptShotCompanions(partnerCharacterId, partnerInFrame, othersInFrame),
-        },
+        mood: newShotMood({
+          scriptMood: mood,
+          short: shortMoodOfScript(loadDayForScenes(), castId, shot.fromScript?.scriptId),
+          people: { partnerCharacterId, partnerInFrame, othersInFrame },
+        }),
         outfit: cache as Record<string, unknown>,
       });
       // The script's part (its shot made) goes to the script store; the rest with the scene.
@@ -349,23 +348,23 @@ export function useScenePage(
       const now = Date.now();
       const settled = settleWorking(cache, now, { from: pageFrom });
       const saved = settled.scenes ?? cache.scenes ?? [];
+      // The script's mood (its Short's, when it is one), never the open Shot's (audit A5).
+      const short = shortMoodOfScript(loadDayForScenes(), castId, script.id);
       const created = made.map(({ shot, draft }, index) =>
         createScene({
           castId,
           name: draft.name,
           slot: draft.slot,
           fromScript: { scriptId: script.id, sceneId: shot.sceneId, shotId: shot.id },
-          mood: {
-            ...(cache as Record<string, unknown>),
-            // A short's mood (Sport, Vacation…) over the page's own.
-            ...(script.mood ? { dayMood: script.mood } : {}),
-            partnerCharacterId: draft.partnerCharacterId ?? '',
-            ...scriptShotCompanions(
-              draft.partnerCharacterId,
-              draft.partnerInFrame,
-              draft.othersInFrame
-            ),
-          },
+          mood: newShotMood({
+            scriptMood: script.mood,
+            short,
+            people: {
+              partnerCharacterId: draft.partnerCharacterId,
+              partnerInFrame: draft.partnerInFrame,
+              othersInFrame: draft.othersInFrame,
+            },
+          }),
           outfit: cache as Record<string, unknown>,
           // Distinct times keep their order (and ids) apart.
           now: now + index,
@@ -701,13 +700,16 @@ export function useScenePage(
     []
   );
 
+  const restoreTakeRef = useRef<(trashId: string) => boolean>(() => false);
   const removeTake = useCallback(
     async (takeId: string) => {
       if (!active) return;
-      // The kept take is what Cut and Make it move use: ask first (R7). Others go at once —
-      // they stay in the Gallery.
-      if (takeId === active.keptTakeId) {
-        const index = active.takes.findIndex(take => take.id === takeId);
+      const index = active.takes.findIndex(take => take.id === takeId);
+      const take = active.takes[index];
+      if (!take) return;
+      const wasKept = take.id === active.keptTakeId;
+      // The kept take is what Cut and Make it move use: ask first (R7). Others act with Undo.
+      if (wasKept) {
         const ok = await confirmAction({
           title: `Remove the kept take (take ${index + 1})?`,
           body: [
@@ -721,22 +723,37 @@ export function useScenePage(
           testId: 'scene-remove-kept-confirm',
         });
         if (!ok) return;
+        addToTrash([
+          sceneTakeTrashItem({
+            take,
+            sceneId: active.id,
+            sceneName: active.name,
+            index,
+            wasKept: true,
+            castId: active.castId,
+          }),
+        ]);
+        write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
+        return;
       }
-      const index = active.takes.findIndex(take => take.id === takeId);
-      const take = active.takes[index];
-      if (!take) return;
-      // Into the trash first (M10 T2): Recently deleted, under the takes, puts it back.
-      addToTrash([
-        sceneTakeTrashItem({
-          take,
-          sceneId: active.id,
-          sceneName: active.name,
-          index,
-          wasKept: take.id === active.keptTakeId,
-          castId: active.castId,
-        }),
-      ]);
-      write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
+      const trashItem = sceneTakeTrashItem({
+        take,
+        sceneId: active.id,
+        sceneName: active.name,
+        index,
+        wasKept: false,
+        castId: active.castId,
+      });
+      void loseWithUndo({
+        act: () => {
+          addToTrash([trashItem]);
+          write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
+        },
+        undo: () => {
+          restoreTakeRef.current(trashItem.id);
+        },
+        ...unkeptTakeRemoveLoss(index + 1),
+      });
     },
     [active, cutNoteFor, scenes, write]
   );
@@ -760,6 +777,9 @@ export function useScenePage(
     },
     [scenes, write]
   );
+  useEffect(() => {
+    restoreTakeRef.current = restoreTake;
+  }, [restoreTake]);
 
   /** Make it move starts from the kept take: put it on the card first. */
   const keptOnCard = useCallback((): boolean => {

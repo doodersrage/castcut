@@ -100,6 +100,20 @@ export function interruptComfyUiQueue(
   return postComfyQueueAction('/api/comfyui/interrupt', body);
 }
 
+/**
+ * Stops the job picked on the Queue page (#369) on that ComfyUI only, and only while it is the
+ * one running there (POST /api/comfyui/interrupt `runningPromptId`).
+ */
+export function stopRunningComfyJob(
+  comfyUrl: string,
+  promptId: string
+): Promise<ComfyQueueActionResult> {
+  return postComfyQueueAction('/api/comfyui/interrupt', {
+    comfyUrl: comfyUrl.trim(),
+    runningPromptId: promptId.trim(),
+  });
+}
+
 /** Cancels one job via interrupt + queue delete + history prune. */
 export function cancelComfyUiJob(input: {
   promptId: string;

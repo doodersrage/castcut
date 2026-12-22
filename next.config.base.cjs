@@ -99,13 +99,6 @@ const baseConfig = {
       './node_modules/@napi-rs/canvas-linux-x64-gnu/**',
       './node_modules/@napi-rs/canvas-linux-arm64-musl/**',
     ],
-    '/api/scene-runs/server/resume': [
-      ...ORT_WEB_FILES,
-      './node_modules/@napi-rs/canvas/**',
-      './node_modules/@napi-rs/canvas-linux-x64-musl/**',
-      './node_modules/@napi-rs/canvas-linux-x64-gnu/**',
-      './node_modules/@napi-rs/canvas-linux-arm64-musl/**',
-    ],
     '/api/castcut-nodes/file': ['./comfyui-nodes/castcut/castcut_nodes.py'],
     // The voice engine Castcut ships, copied into the data folder by Install (voice-engine-install.ts).
     '/api/voice-engine/install': [
@@ -147,6 +140,12 @@ const baseConfig = {
     imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
   },
   experimental: {
+    // Turbopack merges shared chunks smaller than minChunkSize (default 50000 bytes of source)
+    // into each route's own chunks, so the same module was copied into many routes (one shared
+    // module in up to 18 chunks). 35000 keeps more of them shared: every client chunk together
+    // (size-limit.json) 3.51 -> 3.37 MB gzip; a page loads ~9-15 more files and ~0.6 % more bytes;
+    // first-load JS unchanged (130 KB). Measured 2026-12-11; 20000 was worse on both counts.
+    turbopackChunking: { minChunkSize: 35000 },
     optimizePackageImports: ['@tanstack/react-virtual', '@xyflow/react', 'dexie'],
     serverActions: {
       bodySizeLimit: '80mb',

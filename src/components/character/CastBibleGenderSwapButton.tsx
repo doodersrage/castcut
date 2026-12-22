@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import { probeImageUrlDimensions } from '@/lib/storage/browser-image-dimensions';
-import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import { resolveCastPlatePrepareModelFetched } from '@/lib/cast/plate-prepare';
 import {
   buildCastBibleGenderSwapNegative,
   buildCastBibleGenderSwapPrompt,
@@ -53,7 +53,7 @@ export default function CastBibleGenderSwapButton({
         {
           inputImageUrl: pictureUrl,
           identityLock: false,
-          queueModel: resolveCastPlatePrepareModel(loadSettingsCache().shared.model),
+          queueModel: await resolveCastPlatePrepareModelFetched(loadSettingsCache().shared.model),
           queueTool: 'fitting',
           turboEditStrength: 'balanced',
           preserveInputAspect: true,

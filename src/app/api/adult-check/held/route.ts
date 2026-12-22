@@ -1,3 +1,15 @@
+import { untracedWaitingAddresses } from '@/lib/adult/untraced-egress-server';
+import {
+  heldForPictureCheckOnly,
+  UNTRACED_UNREAD_WHY,
+  SERVER_CHECK_WAITING_WHY,
+  UNTRACED_WAITING_WHY,
+  waitsForServerCheck,
+} from '@/lib/adult/untraced-waiting';
+import {
+  pictureCheckNotReady,
+  refreshPictureCheckReady,
+} from '@/lib/adult/picture-check-ready-server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
@@ -14,10 +26,14 @@ export const runtime = 'nodejs';
 const MAX_URLS = ADULT_HELD_ASK_MAX;
 
 /**
- * POST `{ urls }` → `{ held: [{ url, why? }] }`: which of these addresses the server's list says
- * may not leave the app, for this user — its own marks and the holds it works out (a film it can't
- * check from its clips, an unreadable record). A page building a file in the browser (a Cut
- * package) asks before it packs anything; the answer names addresses the page sent, nothing else.
+ * POST `{ urls }` → `{ held: [{ url, why? }], pictureCheckNotReady? }`: which of these addresses
+ * the server's list says may not leave the app, for this user — its own marks and the holds it
+ * works out (a film it can't check from its clips, an unreadable record). A page building a file
+ * in the browser (a Cut package, a Gallery or Story ZIP, a LoRA dataset) asks before it packs
+ * anything; the answer names addresses the page sent, nothing else. `why` is UNTRACED_WAITING_WHY
+ * (SERVER_CHECK_WAITING_WHY for a job's output or an old page pass waiting once for the server)
+ * for one that only waits for its picture check, so the page says it as a ZIP does;
+ * `pictureCheckNotReady` when one waits and that check can't run here yet.
  */
 export async function POST(request: Request) {
   let userId: string | null = null;
@@ -42,12 +58,50 @@ export async function POST(request: Request) {
       adultRegisterUnreadable: true,
     });
   }
-  const held = urls.flatMap(url => {
+  const held: { url: string; why?: string }[] = urls.flatMap(url => {
     if (!index.held({ url })) return [];
+    if (heldForPictureCheckOnly(index, { url })) {
+      // A job's output or an old page pass waiting once for the server's own check: said as that.
+      return [
+        {
+          url,
+          why: waitsForServerCheck(index, { url })
+            ? SERVER_CHECK_WAITING_WHY
+            : UNTRACED_WAITING_WHY,
+        },
+      ];
+    }
     const [why] = [...adultComputedHoldCounts(index, [{ url }]).keys()];
     return [{ url, ...(why ? { why } : {}) }];
   });
-  return apiJson({ held });
+  // One no one could be traced to waits for its picture check before it may leave
+  // (untraced-egress-server.ts): read here once, which starts its check if it hasn't run.
+  const asked = new Set(held.map(item => item.url));
+  const waiting = await untracedWaitingAddresses(
+    urls.filter(url => !asked.has(url)),
+    { userId }
+  );
+  // Read again after the reads above: a job's output is held from its first read.
+  const after = waiting.size > 0 ? adultHeldIndexFor(userId) : index;
+  for (const [url, verdict] of waiting) {
+    const why =
+      verdict === 'waiting'
+        ? waitsForServerCheck(after, { url })
+          ? SERVER_CHECK_WAITING_WHY
+          : UNTRACED_WAITING_WHY
+        : verdict === 'unread'
+          ? UNTRACED_UNREAD_WHY
+          : undefined;
+    held.push({ url, ...(why ? { why } : {}) });
+  }
+  const waits = held.some(
+    item => item.why === UNTRACED_WAITING_WHY || item.why === SERVER_CHECK_WAITING_WHY
+  );
+  if (waits) await refreshPictureCheckReady();
+  return apiJson({
+    held,
+    ...(waits && pictureCheckNotReady() ? { pictureCheckNotReady: true } : {}),
+  });
 }
 
 export function GET() {

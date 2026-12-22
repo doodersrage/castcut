@@ -1,5 +1,6 @@
 'use client';
 
+import { shotPeople } from '@/lib/day/shot-mood-line';
 import { normalizeDayClipVideoSettings } from '@/lib/day/clip-engine';
 import { DEFAULT_VIDEO_TOOL_CACHE, loadToolSettings } from '@/lib/settings/cache';
 import { loadLocations } from '@/lib/location/records';
@@ -48,7 +49,7 @@ import {
 import { SAME_SHOT_MAX_DIFF } from '@/lib/search/image-similarity';
 import { pictureGreyDifference } from '@/lib/search/image-similarity-client';
 import { buildDayEndPoseEditPrompt, DAY_END_POSE_EDIT_NEGATIVE } from '@/lib/day/end-pose';
-import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import { resolveCastPlatePrepareModelFetched } from '@/lib/cast/plate-prepare';
 import { poseMissRedoInEffect } from '@/lib/day/pose-redo';
 import { normalizeDayThread } from '@/lib/day/thread';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
@@ -91,7 +92,7 @@ import {
   type ComfyGalleryEntry,
 } from '@/lib/gallery/comfyui-gallery';
 
-import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
+import { useNsfwGeneratorStatus } from '@/hooks/useNsfwGeneratorEnabled';
 
 import {
   dayMoodReplacesKeepOutfit,
@@ -127,7 +128,13 @@ import {
 import { resolveDayPlate, resolveDayQueueIdentityPlate } from '@/lib/day/plate';
 
 import { dayOutfitBlock } from '@/lib/day/auto-kit';
-import { plateGalleryEntries, RUN_BUNDLE_VERSION, type RunBundle } from '@/lib/day/run-bundle';
+import {
+  pageAdultBundleSetting,
+  plateGalleryEntries,
+  runBundleSceneOf,
+  RUN_BUNDLE_VERSION,
+  type RunBundle,
+} from '@/lib/day/run-bundle';
 import { captureRunQueueSettings } from '@/lib/day/run-bundle-client';
 
 import { setLearnedHardLayoutsSource } from '@/lib/day/best-of-two';
@@ -190,6 +197,7 @@ import {
   rerollBeatKey,
   rerollProneLayouts,
   weakPoseLayouts,
+  cuePoseLayouts,
 } from '@/lib/play/metrics';
 import { getReformatTargetModel } from '@/lib/edit/reformat-target';
 
@@ -206,7 +214,9 @@ import {
   sceneScriptRooms,
   sceneSlotOf,
   sceneSlotsPatch,
+  withMoodByHand,
 } from '@/lib/day/scenes';
+import { followShortMood } from '@/lib/day/scene-links';
 
 const TOOL_ID = 'day' as const;
 
@@ -221,7 +231,13 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   const router = useRouter();
   const workspaceMode = useWorkspaceMode();
   const leanChrome = isLeanWorkspaceMode(workspaceMode);
-  const intimateEnabled = useNsfwGeneratorEnabled();
+  // Adult as this install's server says it (PROMPT_NSFW_GENERATOR_ENABLED). Without the public
+  // flag built in it is read from /api/health and is false until that answers: a take asked for
+  // meanwhile says it is still checking, never "turn Adult on" (day-take-run.ts).
+  const adultStatus = useNsfwGeneratorStatus();
+  const intimateEnabled = adultStatus.enabled;
+  const adultReady = adultStatus.ready;
+  const adultChecked = adultStatus.checked;
   const {
     mounted,
     shared,
@@ -288,6 +304,70 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     },
     [sceneMode, storeToolSettings]
   );
+  /**
+   * A mood change you made with the mood bar's setters (Mood, Playful, People, Mix, Companions,
+   * Weather, Partner): on the Shot page with a Shot open, the fields it changes are recorded as
+   * set by hand on that Shot (mood plan step 3a, withMoodByHand). The Short page's change, and
+   * any change the page makes itself, records nothing.
+   */
+  const updateMoodByHand = (partial: Parameters<typeof storeToolSettings>[0]) => {
+    updateToolSettings(
+      sceneMode
+        ? (withMoodByHand(
+            storedToolSettings as Partial<SceneToolCache>,
+            partial as Partial<SceneToolCache>
+          ) as typeof partial)
+        : partial
+    );
+    if (!sceneMode) followOnShots(partial);
+  };
+  /**
+   * The Short page's change of its Mood, Mix, Weather or Partner, followed by its Shots (mood plan
+   * step 3b, short-mood-follow.ts): only from these setters, never on a sync. Shots with their own
+   * value and no record wait for the question (`shortFollow.askCount`), answered once.
+   */
+  const [shortFollow, setShortFollow] = useState<{
+    before: Record<string, unknown>;
+    after: Record<string, unknown>;
+    askCount: number;
+    askFields: import('@/lib/day/short-mood-follow').ShortFollowField[];
+    plan: import('@/lib/day/short-mood-follow').ShortFollowPlan;
+    line: string | null;
+  } | null>(null);
+  const followOnShots = (partial: Parameters<typeof storeToolSettings>[0]) => {
+    const before = storedToolSettings as Record<string, unknown>;
+    const after = { ...before, ...(partial as Record<string, unknown>) };
+    const result = followShortMood({
+      link: storedToolSettings.shortLink,
+      castId: shared.activeCharacterId,
+      before,
+      after,
+    });
+    if (result) {
+      setShortFollow({
+        before,
+        after,
+        askCount: result.askCount,
+        askFields: result.askFields,
+        plan: result.plan,
+        line: result.line,
+      });
+    }
+  };
+  const answerShortFollow = (answer: 'follow' | 'keep') => {
+    if (!shortFollow) return;
+    const result = followShortMood({
+      link: storedToolSettings.shortLink,
+      castId: shared.activeCharacterId,
+      before: shortFollow.before,
+      after: shortFollow.after,
+      answer,
+      plan: shortFollow.plan,
+    });
+    setShortFollow(
+      result ? { ...shortFollow, askCount: 0, askFields: [], line: result.line } : null
+    );
+  };
   useEngineWarmUp({ mounted, model: shared.model });
 
   const [output, setOutput] = useState('');
@@ -420,6 +500,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         )?.fromScript,
         character,
         leadNoun,
+        locations: loadLocations(),
         render: async (place, filename) => {
           const { renderEmptyPlace } = await import('@/lib/location/picture-client');
           return renderEmptyPlace(place, filename);
@@ -951,18 +1032,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       const ids = new Set(run.items.map(item => item.sceneId));
       const scenes = (sceneCacheRef.current.scenes ?? [])
         .filter(scene => ids.has(scene.id))
-        .map(scene => ({
-          id: scene.id,
-          slot: scene.slot,
-          ...(scene.dayMood !== undefined ? { dayMood: scene.dayMood } : {}),
-          ...(scene.intimateMix !== undefined ? { intimateMix: scene.intimateMix } : {}),
-          ...(scene.allowCompanions !== undefined
-            ? { allowCompanions: scene.allowCompanions }
-            : {}),
-          ...(scene.partnerCharacterId ? { partnerCharacterId: scene.partnerCharacterId } : {}),
-          ...(scene.outfit ? { outfit: scene.outfit as Record<string, string> } : {}),
-          ...(scene.fromScript ? { fromScript: scene.fromScript } : {}),
-        }));
+        .map(runBundleSceneOf);
       const castIds = new Set(
         [
           run.castId,
@@ -983,7 +1053,13 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           ...(shared.modelCheckpointMap ? { modelCheckpointMap: shared.modelCheckpointMap } : {}),
           dayMood: toolSettings.dayMood,
           intimateMix: toolSettings.intimateMix,
-          intimateEnabled,
+          // Adult not known yet (health not answered, or unreadable): sent as not known, and the
+          // server decides by its own setting, never this page's false (withServerAdultSetting).
+          ...pageAdultBundleSetting({
+            enabled: intimateEnabled,
+            ready: adultReady,
+            checked: adultChecked,
+          }),
           allowCompanions: toolSettings.allowCompanions === true,
           bestEnginePerPose: toolSettings.bestEnginePerPose === true,
           ...(toolSettings.partnerCharacterId
@@ -1009,6 +1085,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         ),
         metrics: {
           weakLayouts: [...weakPoseLayouts()],
+          cueLayouts: [...cuePoseLayouts()],
           poseReport: blendedPoseEngineReport(),
         },
         // Read at Start from this browser's stores, as the run's takes' queue reads them.
@@ -1036,6 +1113,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       clothingGender,
       hasPlate,
       intimateEnabled,
+      adultReady,
+      adultChecked,
       plate?.source,
       shared.lockedWardrobeId,
       shared.model,
@@ -1080,7 +1159,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       actions.resetStatuses();
       const { requeueComfyJob } = await import('@/lib/comfyui/requeue');
       const queued = await requeueComfyJob({
-        ...placeShotJob(slot, { character, leadNoun }),
+        ...placeShotJob(slot, { character, leadNoun, locations: loadLocations() }),
         tool: 'scene',
         workflowFinal: true,
       }).catch(() => null);
@@ -1139,7 +1218,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         {
           inputImageUrl: imageUrl,
           identityLock: false,
-          queueModel: resolveCastPlatePrepareModel(shared.model),
+          queueModel: await resolveCastPlatePrepareModelFetched(shared.model),
           queueTool: 'fitting',
           turboEditStrength: 'balanced',
           preserveInputAspect: true,
@@ -1221,7 +1300,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         {
           inputImageUrl: imageUrl,
           identityLock: false,
-          queueModel: resolveCastPlatePrepareModel(shared.model),
+          queueModel: await resolveCastPlatePrepareModelFetched(shared.model),
           queueTool: 'fitting',
           turboEditStrength: 'balanced',
           preserveInputAspect: true,
@@ -1277,6 +1356,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           setBusy,
           sceneMode,
           intimateEnabled,
+          adultStatus: { ready: adultReady, checked: adultChecked },
           updateToolSettings,
           storeToolSettings,
           setDressPlateStatus,
@@ -1341,6 +1421,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       toolSettings.posePriority,
       toolSettings.twoTakesIntimate,
       intimateEnabled,
+      adultReady,
+      adultChecked,
       shared.lockedLocation,
       shared.model,
       sharedRef,
@@ -1560,7 +1642,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         )
       : baseSlots;
     const kitsChanged = redressed.some((slot, index) => slot !== baseSlots[index]);
-    updateToolSettings({
+    updateMoodByHand({
       dayMood: mood,
       // Intimate ↔ Intimate · Playful: the toggle is part of the mood ('raunchy' flavor is
       // written back as Intimate + Playful on).
@@ -1581,6 +1663,10 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   return {
     variant,
     sceneMode,
+    /** The Short's last change as its Shots took it, and the once-only question (Short page). */
+    shortFollow: sceneMode ? null : shortFollow,
+    answerShortFollow,
+    dismissShortFollow: () => setShortFollow(null),
     /** Clip jobs (Copy moves, Sharpen…) are owned per page, so a reload hands each its own. */
     clipJobFeature: sceneMode ? 'scene' : 'day',
     router,
@@ -1633,7 +1719,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     platePreviewUrl,
     setIsolateSubject,
     allowCompanions: toolSettings.allowCompanions === true,
-    setAllowCompanions: (next: boolean) => updateToolSettings({ allowCompanions: next }),
+    setAllowCompanions: (next: boolean) => updateMoodByHand({ allowCompanions: next }),
     dayLength: normalizeDayLength(toolSettings.dayLength ?? slots.length),
     setDayLength: (next: number) => {
       const length = normalizeDayLength(next);
@@ -1685,6 +1771,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     intimatePlayful: normalizeDayMood(toolSettings.dayMood) === 'raunchy',
     setIntimatePlayful: (next: boolean) => applyDayMood(next ? 'raunchy' : 'intimate'),
     intimateEnabled,
+    /** Whether `intimateEnabled` is this install's answer yet (useNsfwGeneratorStatus). */
+    adultReady,
     partnerCharacterId:
       toolSettings.partnerCharacterId && toolSettings.partnerCharacterId !== character?.id
         ? toolSettings.partnerCharacterId
@@ -1701,7 +1789,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     leadNoun,
     setPartnerCharacterId: (next: string) => {
       partnerStandInRef.current = null;
-      updateToolSettings({
+      updateMoodByHand({
         partnerCharacterId: next.trim() || undefined,
         partnerStandIn: undefined,
         partnerSentFace: undefined,
@@ -1716,7 +1804,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         : undefined,
     dayWeather: normalizeDayWeather(toolSettings.dayWeather) ?? '',
     setDayWeather: (next: string) =>
-      updateToolSettings({ dayWeather: normalizeDayWeather(next) ?? undefined }),
+      updateMoodByHand({ dayWeather: normalizeDayWeather(next) ?? undefined }),
     newPartnerStandIn: () => {
       partnerStandInRef.current = null;
       updateToolSettings({ partnerStandIn: undefined });
@@ -1746,7 +1834,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       });
       upsertCharacter(record);
       partnerStandInRef.current = null;
-      updateToolSettings({
+      updateMoodByHand({
         partnerCharacterId: record.id,
         partnerStandIn: undefined,
         partnerSentFace: undefined,
@@ -1756,12 +1844,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     // People (Solo / Mixed / Duo) — one control for every mood. Clothed moods: Solo = no
     // companion, Mixed = some stills with a friend / partner, Duo = every still. Adult moods: the
     // Solo / Mixed / Duo mix. Both settings move together so switching mood keeps the choice.
-    people: ((): import('@/lib/day/planner').DayIntimateMix => {
-      const mix = normalizeDayIntimateMix(toolSettings.intimateMix);
-      if (isDayAdultMood(toolSettings.dayMood) && intimateEnabled) return mix;
-      if (toolSettings.allowCompanions !== true) return 'solo';
-      return mix === 'solo' ? 'mixed' : mix;
-    })(),
+    // One rule with the run list's rows (shot-mood-line.ts).
+    people: shotPeople(toolSettings, intimateEnabled),
     setPeople: (next: import('@/lib/day/planner').DayIntimateMix) => {
       const mix = normalizeDayIntimateMix(next);
       const rawMood =
@@ -1780,7 +1864,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
             keepSettings: sceneMode,
           })
         : alignDaySlotsToPeople(slots, { dayMood: rawMood, people: mix, keepSettings: sceneMode });
-      updateToolSettings({
+      updateMoodByHand({
         intimateMix: mix,
         allowCompanions,
         ...(aligned.changed ? { slots: aligned.slots } : {}),
@@ -1802,7 +1886,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         allowCompanions: toolSettings.allowCompanions === true,
         keepSettings: sceneMode,
       });
-      updateToolSettings({
+      updateMoodByHand({
         intimateMix: mix,
         ...(aligned.changed ? { slots: aligned.slots } : {}),
       });

@@ -21,7 +21,9 @@
  */
 
 import { adultFileKey } from '@/lib/gallery/adult-check';
+import { canonicalServiceAddress } from '@/lib/server/url-safety';
 import { getSchemaMeta, getStudioDb, setSchemaMeta } from './studio-db';
+import { deleteKv, readKv, writeKv } from './kv';
 
 export const COMFY_OWNER_SHARED = '';
 export const COMFY_OWNER_ADMIN = '@admin';
@@ -50,8 +52,30 @@ export type ComfyFileCheck = {
 };
 
 const BACKFILL_META_KEY = 'comfy-owner-backfill';
-/** sqlite/adult-held.ts's kv key (not imported: that module reads this one's neighbours). */
-const ADULT_HELD_REGISTER_KEY = 'adult-held-register';
+/**
+ * sqlite/adult-held.ts's kv key. The adult check's keys here are not imported (that module reads
+ * this one's neighbours): a test checks they match the writers' own.
+ */
+export const ADULT_HELD_REGISTER_KEY = 'adult-held-register';
+/**
+ * Records the adult check writes about files, never what a user saved (sqlite/adult-held.ts's
+ * links, gallery/adult-seal-server.ts's seals and rollout): not read by the one pass. A link
+ * names what a result was made from — the address it was read from — never who owns that file.
+ */
+export const ADULT_CHECK_RECORD_KEYS: ReadonlySet<string> = new Set([
+  'adult-derived-links',
+  'adult-job-sources',
+  'adult-own-check',
+  'adult-seals',
+  'adult-hash-rollout',
+  'comfy-input-sha',
+]);
+
+/** One of those keys, or a row of one kept per job or file (`adult-job-sources:<prompt id>`). */
+export function isAdultCheckRecordKey(key: string): boolean {
+  const colon = key.indexOf(':');
+  return ADULT_CHECK_RECORD_KEYS.has(colon >= 0 ? key.slice(0, colon) : key);
+}
 const FILE_KEY = /^f:[0-9a-f]{16}$/;
 
 const ownerOf = (owner: string | null | undefined) => owner?.trim() ?? '';
@@ -240,6 +264,7 @@ export function ensureComfyOwnerBackfill(now = Date.now()): void {
         json?: unknown;
       }>) {
         if (typeof row.scope !== 'string') continue;
+        if (typeof row.key === 'string' && isAdultCheckRecordKey(row.key)) continue;
         const owner = ownerOfKvScope(row.scope);
         if (owner === null) continue;
         if (typeof row.json !== 'string') {
@@ -407,6 +432,23 @@ export function comfyFileOwners(file: ComfyFileRef): ComfyFileOwnerRow[] {
 }
 
 /**
+ * Every file's owners on record, by file key (the Storage page's scan: one read, not one per
+ * file). Read only.
+ */
+export function allComfyFileOwners(): Map<string, string[]> {
+  ensureComfyOwnerBackfill();
+  const out = new Map<string, string[]>();
+  for (const row of getStudioDb()
+    .prepare('SELECT file_key, owner FROM comfy_owned_files')
+    .iterate() as Iterable<{ file_key: string; owner: string }>) {
+    const list = out.get(row.file_key);
+    if (list) list.push(row.owner);
+    else out.set(row.file_key, [row.owner]);
+  }
+  return out;
+}
+
+/**
  * An owner's jobs whose outputs the app hasn't learned yet (queued in the last `withinMs`,
  * newest first): an output opened before its job's status was read is looked up there.
  */
@@ -429,6 +471,73 @@ export function unlandedComfyJobs(
   return rows.map(row => ({ promptId: row.prompt_id, comfyUrl: row.comfy_url }));
 }
 
+/** How long a job counts as in flight for the reader (see comfyJobsInFlight). */
+export const COMFY_JOB_IN_FLIGHT_MS = 6 * 3600_000;
+
+/**
+ * Jobs the app queued — anyone's, or a server run's (run_watch_jobs) — not landed yet, queued in
+ * the last `withinMs`: their outputs can be on disk before the app records whose they are. The
+ * reader (file-access-server.ts) looks them up before it calls a file untraced, and while one is
+ * in flight a file it can't trace is no one's to open yet.
+ */
+export function comfyJobsInFlight(
+  options: {
+    withinMs?: number;
+    limit?: number;
+    now?: number;
+    /** Only jobs on this ComfyUI (or on none recorded): a file there can't be another's. */
+    comfyUrl?: string;
+  } = {}
+): Array<{ promptId: string; comfyUrl: string | null }> {
+  ensureComfyOwnerBackfill();
+  const now = options.now ?? Date.now();
+  const since = now - (options.withinMs ?? COMFY_JOB_IN_FLIGHT_MS);
+  const limit = options.limit ?? 24;
+  const db = getStudioDb();
+  const owned = db
+    .prepare(
+      `SELECT prompt_id, comfy_url FROM comfy_owned_jobs
+       WHERE landed_at IS NULL AND origin = 'queued' AND at >= ?
+       ORDER BY at DESC LIMIT ?`
+    )
+    .all(since, limit) as Array<{ prompt_id: string; comfy_url: string | null }>;
+  const watched = db
+    .prepare(
+      `SELECT prompt_id, comfy_url FROM run_watch_jobs
+       WHERE seen_at >= ? AND landed_at IS NULL AND cancelled_at IS NULL AND requeued_at IS NULL
+       ORDER BY seen_at DESC LIMIT ?`
+    )
+    .all(since, limit) as Array<{ prompt_id: string; comfy_url: string | null }>;
+  const byId = new Map<string, string | null>();
+  for (const row of [...owned, ...watched]) {
+    if (!byId.has(row.prompt_id) || (!byId.get(row.prompt_id) && row.comfy_url)) {
+      byId.set(row.prompt_id, row.comfy_url);
+    }
+  }
+  // Addresses compared as the app compares them (localhost = 127.0.0.1, any case); one that
+  // can't be read either way is kept — in flight, never dropped.
+  const host = options.comfyUrl?.trim() ? canonicalServiceAddress(options.comfyUrl) : '';
+  return [...byId]
+    .filter(([, comfyUrl]) => {
+      if (host === '' || !comfyUrl) return true;
+      const own = canonicalServiceAddress(comfyUrl);
+      return host === null || own === null || own === host;
+    })
+    .map(([promptId, comfyUrl]) => ({ promptId, comfyUrl }));
+}
+
+/**
+ * A job ComfyUI has finished with — done with no picture, failed or cancelled — settled: no longer
+ * in flight for the reader (comfyJobsInFlight). A job with pictures settles as they are recorded.
+ */
+export function settleComfyJob(promptId: string, now = Date.now()): void {
+  const id = promptId.trim();
+  if (!id) return;
+  getStudioDb()
+    .prepare('UPDATE comfy_owned_jobs SET landed_at = ? WHERE prompt_id = ? AND landed_at IS NULL')
+    .run(now, id);
+}
+
 /* ------------------------------ the picture check of a file ------------------------------ */
 
 /** What the picture check (and gate) said about these bytes under this name; null: never read. */
@@ -446,6 +555,48 @@ export function readComfyFileCheck(
   return { state: row.state, reason: row.reason ?? null, at: Number(row.at) || 0 };
 }
 
+/** kv (scope `global`): the content hash of the bytes the app last wrote to a ComfyUI input. */
+export const COMFY_INPUT_SHA_KEY = 'comfy-input-sha';
+const INPUT_SHA_SCOPE = 'global';
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/**
+ * Note the content hash of the bytes the app just wrote to a ComfyUI file (null: they aren't
+ * known, as for a mask ComfyUI makes). Throws when it can't be written; the caller goes on, since
+ * an unknown hash only means the file is read again.
+ */
+export function noteComfyInputSha(fileKey: string, sha256: string | null): void {
+  const key = `${COMFY_INPUT_SHA_KEY}:${fileKey}`;
+  const sha = sha256?.trim().toLowerCase() ?? '';
+  if (SHA256_HEX.test(sha)) writeKv(INPUT_SHA_SCOPE, key, sha);
+  else deleteKv(INPUT_SHA_SCOPE, key);
+}
+
+/**
+ * Before anything writes to a ComfyUI file: its noted hash is no longer known (the file is read
+ * again until new bytes are noted). Throws when it can't be dropped: the caller doesn't write.
+ */
+export function forgetComfyInputSha(file: ComfyFileRef): void {
+  const key = adultFileKey(file);
+  if (key) deleteKv(INPUT_SHA_SCOPE, `${COMFY_INPUT_SHA_KEY}:${key}`);
+}
+
+/**
+ * The picture check's verdict (clear or withheld, not pending) for the bytes the app last wrote
+ * to this file, with their hash; null when they aren't known or have no verdict yet. A file
+ * written outside the app keeps the hash of what the app wrote.
+ */
+export function readComfyInputVerdict(
+  fileKey: string,
+  checkKey: string
+): { sha256: string; state: 'clear' | 'withheld' } | null {
+  const sha = readKv<string>(INPUT_SHA_SCOPE, `${COMFY_INPUT_SHA_KEY}:${fileKey}`);
+  if (typeof sha !== 'string' || !SHA256_HEX.test(sha)) return null;
+  const check = readComfyFileCheck(checkKey, sha);
+  if (check?.state !== 'clear' && check?.state !== 'withheld') return null;
+  return { sha256: sha, state: check.state };
+}
+
 export function writeComfyFileCheck(
   fileKey: string,
   sha256: string,
@@ -459,4 +610,17 @@ export function writeComfyFileCheck(
        VALUES (?, ?, ?, ?, ?)`
     )
     .run(fileKey, sha256, state, reason, now);
+}
+
+/**
+ * Is there any 'clear' check row under this key, whatever its content hash? (The per-entry
+ * marker the server writes when it confirms a Gallery picture: adult/server-verdict-server.ts.)
+ */
+export function comfyFileCheckCleared(fileKey: string): boolean {
+  const row = getStudioDb()
+    .prepare(
+      `SELECT 1 AS found FROM comfy_file_checks WHERE file_key = ? AND state = 'clear' LIMIT 1`
+    )
+    .get(fileKey) as { found?: number } | undefined;
+  return row?.found === 1;
 }

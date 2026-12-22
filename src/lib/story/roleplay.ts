@@ -95,7 +95,30 @@ export type RoleplayScene = {
   pose?: ScenePoseSpec;
   /** The writer's suggested spoken line (spoken-line.ts) — offered, never used until picked. */
   suggestedLine?: string;
+  /**
+   * The story job the writer gave this card (Story brief item 5): escalate, complicate, a quiet
+   * beat or a turn. Mid-story hands only; unset on openings, endings, built-in cards and scenes
+   * played before it existed.
+   */
+  direction?: RoleplaySceneDirection;
 };
+
+/** The four jobs a mid-story hand's cards do, one each (Story brief item 5). */
+export const ROLEPLAY_SCENE_DIRECTIONS = ['escalate', 'complicate', 'quiet', 'turn'] as const;
+export type RoleplaySceneDirection = (typeof ROLEPLAY_SCENE_DIRECTIONS)[number];
+
+export function parseRoleplaySceneDirection(value: unknown): RoleplaySceneDirection | undefined {
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!text) return undefined;
+  if ((ROLEPLAY_SCENE_DIRECTIONS as readonly string[]).includes(text)) {
+    return text as RoleplaySceneDirection;
+  }
+  if (text.startsWith('quiet')) return 'quiet';
+  if (text.startsWith('escalat')) return 'escalate';
+  if (text.startsWith('complicat')) return 'complicate';
+  if (text.startsWith('turn') || text.startsWith('head for')) return 'turn';
+  return undefined;
+}
 
 export type RoleplayStillStatus = 'writing' | 'queued' | 'running' | 'completed' | 'error';
 
@@ -225,6 +248,16 @@ export type RoleplayStoryBeat = RoleplayScene & {
 const STILL_BRIEF_MAX = 360;
 
 /**
+ * Lines the queue adds to a clean or PG-13 still that say how to draw it, not what happens: the
+ * two-figure line ("TWO PEOPLE in this photo: she and the man from the scene — …") and the
+ * story's place leading a scene that names none ("The place: …." on its own line, or "Replace
+ * the scene with the place: … — " before the scene). Neither is an all-caps label, so the brief
+ * skips them by name: two different duo beats of one story share the whole two-figure line.
+ */
+const STORY_QUEUE_ONLY_LINE_RE = /^(?:TWO PEOPLE in this photo:|The place:)/;
+const STORY_PLACE_LEAD_RE = /\b(Replace the scene with\s+)the place:.*?\s[—–]\s+/i;
+
+/**
  * Continuity brief from a still prompt: the scene writer's description before any lock / cue
  * lines the queue appended (those start with an ALL-CAPS label or "Image N"), capped short.
  */
@@ -235,12 +268,15 @@ export function roleplayStillBrief(prompt: string | null | undefined): string {
     .filter(Boolean);
   const description: string[] = [];
   for (const line of lines) {
+    if (STORY_QUEUE_ONLY_LINE_RE.test(line)) {
+      continue;
+    }
     if (
       /^(?:[A-Z][A-Z0-9 /&-]{2,}:|Image \d|Match (?:Image|the beat)|Final still must)/.test(line)
     ) {
       break;
     }
-    description.push(line);
+    description.push(line.replace(STORY_PLACE_LEAD_RE, '$1'));
   }
   // Reinforcers also append locks inline (`… HEADCOUNT LOCK: …`) — stop at the first label.
   const text = (
@@ -265,7 +301,12 @@ export function roleplayStillBrief(prompt: string | null | undefined): string {
  */
 export function formatRoleplayContinuityCue(
   story: RoleplayStoryBeat[] | undefined,
-  current?: { id?: string; title?: string } | null
+  current?: { id?: string; title?: string } | null,
+  /**
+   * The writer handed the previous still back word for word: say what continues (outfit, place,
+   * light) without quoting any still.
+   */
+  options?: { withoutPreviousText?: boolean }
 ): string {
   const previous = [...(story ?? [])]
     .reverse()
@@ -281,19 +322,23 @@ export function formatRoleplayContinuityCue(
   // The previous still may say nothing about clothes (a fallback prompt, a close-up): then the
   // writer invented a new outfit (a floral dress → sequins → a blazer in three beats, live
   // 2026-10-05). Name the last outfit any earlier still described.
-  const outfitSource = storyPromptNamesClothes(previous.stillBrief)
-    ? null
-    : [...(story ?? [])]
-        .reverse()
-        .find(
-          beat =>
-            beat !== previous &&
-            beat.stillBrief?.trim() &&
-            !(current?.id && beat.id === current.id) &&
-            storyPromptNamesClothes(beat.stillBrief)
-        );
+  const withoutText = options?.withoutPreviousText === true;
+  // The retry also skips an earlier still's text: it carries that still's place (live 2026-12-17:
+  // 2 of 3 retries moved her to the place that earlier still named).
+  const outfitSource =
+    withoutText || storyPromptNamesClothes(previous.stillBrief)
+      ? null
+      : [...(story ?? [])]
+          .reverse()
+          .find(
+            beat =>
+              beat !== previous &&
+              beat.stillBrief?.trim() &&
+              !(current?.id && beat.id === current.id) &&
+              storyPromptNamesClothes(beat.stillBrief)
+          );
   return [
-    `Previous still (continuity): ${previous.stillBrief.trim()}`,
+    withoutText ? '' : `Previous still (continuity): ${previous.stillBrief.trim()}`,
     outfitSource?.stillBrief
       ? `Outfit so far (from an earlier still — keep it): ${outfitSource.stillBrief.trim()}`
       : '',
@@ -301,6 +346,47 @@ export function formatRoleplayContinuityCue(
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+/**
+ * The still writer, shown the previous still for continuity, sometimes hands it back word for word
+ * (live 2026-12-17: 2 of 9 scenes in one story copied the scene before them; with the real
+ * writer 5/8 replies on those beats). True when the reply's scene shares at least
+ * STORY_STILL_COPY_OVERLAP of its words with the previous still — the copies there shared
+ * 0.97–1.00. On made-up test stories (3 stories × 2 writes, 24 neighbour pairs, 2026-12-18):
+ * 19 pairs under 0.70, 3 partial restatements at 0.75–0.77, and 2 copies at 0.84–0.85.
+ */
+export const STORY_STILL_COPY_OVERLAP = 0.8;
+
+/**
+ * Ratings whose copied still is written again. The rewrite drops the previous still's text, and
+ * with it the outfit that text named. On clean and PG-13 the queue dresses her whatever the text
+ * says (the outfit picture as Image 1, else withStoryEverydayWardrobe), so the rewrite is limited
+ * to those. Other ratings keep the reply, and the page asks the player to rewrite the scene.
+ */
+export function storyStillCopyRetries(content: RoleplayContentId | null | undefined): boolean {
+  return content === 'clean' || content === 'pg13';
+}
+
+export function storyStillCopiesPrevious(
+  prompt: string,
+  story: RoleplayStoryBeat[] | undefined,
+  current?: { id?: string; title?: string } | null
+): boolean {
+  const previous = [...(story ?? [])]
+    .reverse()
+    .find(
+      beat =>
+        beat.stillBrief?.trim() &&
+        !(current?.id && beat.id === current.id) &&
+        !(current?.title && beat.title === current.title)
+    );
+  if (!previous?.stillBrief) return false;
+  // Brief against brief: the stored one has no lock, two-figure or place line, so neither may this.
+  const words = roleplaySceneContentTokens(roleplayStillBrief(prompt));
+  const before = roleplaySceneContentTokens(previous.stillBrief);
+  if (words.size < 8 || before.size < 8) return false;
+  return roleplaySceneTokenOverlap(words, before) >= STORY_STILL_COPY_OVERLAP;
 }
 
 export const MAX_ROLEPLAY_STILL_TAKES = 8;
@@ -1033,10 +1119,15 @@ export function storyBeatOmitsGarmentPackshot(
   }
   const haystack = [beat?.title, beat?.blurb, beat?.prompt].filter(Boolean).join(' · ');
   const layout = parseIntimateLayout(haystack);
-  if (!layout || KEEP_GARMENT_INTIMATE_LAYOUTS.has(layout)) {
+  if (layout && KEEP_GARMENT_INTIMATE_LAYOUTS.has(layout)) {
     return false;
   }
-  return intimateTextDefaultsToNude(haystack);
+  if (intimateTextDefaultsToNude(haystack)) {
+    return true;
+  }
+  // Adult beats that explicitly say nude/naked without wardrobe words (e.g. solo shower/window,
+  // threesome, morning-after) drop the garment packshot too — otherwise Image 2 dresses them.
+  return /\b(?:nude|naked)\b/i.test(haystack) && !intimateTextMentionsWardrobe(haystack);
 }
 
 /** Cap IP-Adapter when Image 3 intimate layouts need body freedom (face stays). */
@@ -1513,7 +1604,12 @@ export function normalizeRoleplayPlayAs(value: string | null | undefined): Rolep
 }
 
 export function lastRoleplayStillImage(
-  story: RoleplayStoryBeat[] | null | undefined
+  story: RoleplayStoryBeat[] | null | undefined,
+  /**
+   * Is this still held (waiting for its picture check, withheld, or made from one that is)? Such a
+   * still is never offered as the Cast's photo ("Use last still"): its upload would carry no hold.
+   */
+  isHeld?: (url: string) => boolean
 ): { url: string; title: string } | null {
   for (let index = (story ?? []).length - 1; index >= 0; index -= 1) {
     const beat = story?.[index];
@@ -1524,6 +1620,8 @@ export function lastRoleplayStillImage(
     if (!url) {
       continue;
     }
+    // The last still is held: none is offered (an older one is not the "last still").
+    if (isHeld?.(url)) return null;
     return { url, title: beat.title.trim() || 'Still' };
   }
   return null;
@@ -1690,12 +1788,12 @@ export function formatRoleplayStoryMarkdown(input: {
     lines.push('## Character', '', formatRoleplayBio(input.bio), '');
   }
   if (input.story.length === 0) {
-    lines.push('_No beats yet._', '');
+    lines.push('_No scenes yet._', '');
     return lines.join('\n').trim() + '\n';
   }
   lines.push('## Story', '');
   input.story.forEach((beat, index) => {
-    lines.push(`### ${index + 1}. ${beat.title.trim() || 'Beat'}`, '');
+    lines.push(`### ${index + 1}. ${beat.title.trim() || 'Scene'}`, '');
     if (beat.blurb.trim()) {
       lines.push(beat.blurb.trim(), '');
     }
@@ -1866,6 +1964,22 @@ export function applyRoleplayCharacterName(
   return { ...bio, name };
 }
 
+/**
+ * Whether a writer's bio answer holds every field parseRoleplayBio needs — else it hands back
+ * its fallback (the built-in bible), which must not pass for the writer's own.
+ */
+export function roleplayBioAnswerComplete(payload: unknown): boolean {
+  const record =
+    payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? (payload as Record<string, unknown>)
+      : null;
+  return Boolean(
+    readString(record?.name) &&
+    (readString(record?.look) || readString(record?.appearance)) &&
+    (readString(record?.personality) || readString(record?.bio))
+  );
+}
+
 export function parseRoleplayBio(
   payload: unknown,
   fallback?: RoleplayBio,
@@ -1984,6 +2098,7 @@ export function parseRoleplayScenes(payload: unknown): RoleplayScene[] {
     }
     const pose = normalizeScenePoseSpec(record.pose);
     const suggestedLine = parseSpokenLine(readString(record.line));
+    const direction = parseRoleplaySceneDirection(record.direction);
     scenes.push({
       id: slugId(title, index),
       title,
@@ -1991,6 +2106,7 @@ export function parseRoleplayScenes(payload: unknown): RoleplayScene[] {
       ...(suggestedLine ? { suggestedLine } : {}),
       ...(record.kind === 'ending' || record.kind === 'plot' ? { kind: record.kind } : {}),
       ...(pose ? { pose } : {}),
+      ...(direction ? { direction } : {}),
     });
   }
   return scenes.slice(0, 6);
@@ -2031,7 +2147,7 @@ function clipRoleplayWords(value: string, maxWords: number): string {
 }
 
 export function clipRoleplayTitle(value: string, maxWords = 6): string {
-  return clipRoleplayWords(value.replace(/[:—–|/]+/g, ' '), maxWords) || 'Next beat';
+  return clipRoleplayWords(value.replace(/[:—–|/]+/g, ' '), maxWords) || 'Next scene';
 }
 
 export function roleplaySceneTitleKey(title: string): string {
@@ -2251,8 +2367,15 @@ export function formatRoleplayAvoidedScenes(
   return `Already offered or played (do not repeat or paraphrase):\n${lines.join('\n')}`;
 }
 
-export function formatRoleplayStoryDigest(story: RoleplayStoryBeat[] | undefined): string {
-  const recent = (story ?? []).slice(-8);
+export function formatRoleplayStoryDigest(
+  story: RoleplayStoryBeat[] | undefined,
+  /**
+   * The scene writer sees every scene (at most MAX_ROLEPLAY_STORY_BEATS), so its cards keep to the
+   * story's facts (owner, Story item 5); the still writer keeps the last 8.
+   */
+  options?: { whole?: boolean }
+): string {
+  const recent = options?.whole ? (story ?? []) : (story ?? []).slice(-8);
   const variety =
     'Four options must look like four different photographs: change the action, the place or time of day, and the pose. Do not offer the same tableau with a new verb.';
   const phase = roleplayStoryPhase(story);
@@ -2297,8 +2420,10 @@ export function formatRoleplayStoryDigest(story: RoleplayStoryBeat[] | undefined
     `Story so far:\n${lines.join('\n')}`,
     `Last chosen beat (continue from here): ${lastPlot.title} — ${lastPlot.blurb}`,
     played,
-    'Follow from that pick, but move the story: new room, later hour, new arrival, wardrobe change, or opposite tactic. Not four angles on the same still.',
-    variety,
+    options?.whole
+      ? 'Follow from that pick. The four options are four different things that could happen next, not four angles on the same still.'
+      : 'Follow from that pick, but move the story: new room, later hour, new arrival, wardrobe change, or opposite tactic. Not four angles on the same still.',
+    options?.whole ? '' : variety,
   ]
     .filter(Boolean)
     .join('\n');
@@ -2315,10 +2440,12 @@ const ROLEPLAY_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
     blurb: (name, last) =>
       `${name} leaves "${last.title}" for an adjoining space, still carrying the problem: ${clipRoleplayWords(last.blurb, 14)}`,
   },
+  // Story moves, not a new hour or outfit (owner, Story item 5: "Hours later" and "Wardrobe
+  // change" broke the cards' no-time, no-clothes rule by design).
   {
-    titlePrefix: 'Hours later',
+    titlePrefix: 'Something goes wrong',
     blurb: (name, last) =>
-      `Later the same day, ${name} is somewhere else dealing with the fallout of ${last.title.toLowerCase()}.`,
+      `Something goes wrong for ${name} because of ${last.title.toLowerCase()}, and it has to be dealt with now.`,
   },
   {
     titlePrefix: 'Uninvited guest',
@@ -2326,9 +2453,9 @@ const ROLEPLAY_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
       `A new person walks in on ${name} after ${last.title.toLowerCase()} and changes the power dynamic.`,
   },
   {
-    titlePrefix: 'Wardrobe change',
+    titlePrefix: 'A moment alone',
     blurb: (name, last) =>
-      `${name} changes clothes or gear after ${last.title.toLowerCase()} — new silhouette, same trouble.`,
+      `${name} gets a moment alone after ${last.title.toLowerCase()} and decides what to do about it.`,
   },
   {
     titlePrefix: 'Night shift',
@@ -2372,7 +2499,7 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
   {
     titlePrefix: 'Oral interruption',
     blurb: (name, _last) =>
-      `A distinct adult partner kneeling for oral sex on ${name} — head between thighs, nude bodies, close framing.`,
+      `A distinct adult partner kneeling for oral sex on ${name} on the edge of the bed — head between thighs, nude bodies, close framing.`,
   },
   {
     titlePrefix: 'From behind',
@@ -2402,7 +2529,57 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
   {
     titlePrefix: 'Public risk',
     blurb: (name, _last) =>
-      `${name} having quick standing sex with a distinct adult partner in a half-hidden public spot — clothes open, risk of being seen.`,
+      `${name} having quick standing sex with a distinct adult partner against a wall in a half-hidden public spot — clothes open, risk of being seen.`,
+  },
+  {
+    titlePrefix: 'Slow spooning',
+    blurb: (name, _last) =>
+      `${name} spooning on her side in bed with a distinct adult partner curled close behind her — nude, hips moving slow under soft lamp light.`,
+  },
+  {
+    titlePrefix: 'Face down',
+    blurb: (name, _last) =>
+      `${name} lying face-down flat on her stomach on the bed with a distinct adult partner over her back — prone bone, nude, cheeks flushed on the pillow.`,
+  },
+  {
+    titlePrefix: 'Pinned deep',
+    blurb: (name, _last) =>
+      `${name} in a mating press on the bed with a distinct adult partner — nude, legs folded back toward her shoulders, close framing.`,
+  },
+  {
+    titlePrefix: 'Reverse ride',
+    blurb: (name, _last) =>
+      `${name} in reverse cowgirl straddling a distinct adult partner — nude, facing away while riding, hands on thighs, warm bedroom light.`,
+  },
+  {
+    titlePrefix: 'On his lap',
+    blurb: (name, _last) =>
+      `${name} sitting on a distinct adult partner's lap on the couch — nude, facing him chest to chest, arms resting around his shoulders.`,
+  },
+  {
+    titlePrefix: 'Held aloft',
+    blurb: (name, _last) =>
+      `${name} lifted up by a distinct adult partner mid-sex — nude, legs wrapped around his waist, chest to chest.`,
+  },
+  {
+    titlePrefix: 'Both kneeling',
+    blurb: (name, _last) =>
+      `${name} kneeling upright on the bed face to face with a distinct adult partner — nude, hips close, slow grinding rhythm.`,
+  },
+  {
+    titlePrefix: 'Interlocked',
+    blurb: (name, _last) =>
+      `${name} scissoring on the bed with a distinct adult partner — nude, seated facing each other with legs interlocked, soft evening light.`,
+  },
+  {
+    titlePrefix: 'Both at once',
+    blurb: (name, _last) =>
+      `${name} and a distinct adult partner in sixty-nine on the bed — nude, tangled sheets, close warm light.`,
+  },
+  {
+    titlePrefix: 'Take control',
+    blurb: (name, _last) =>
+      `${name} face-sitting a distinct adult partner on the bed — nude, sitting above his face with knees planted on either side.`,
   },
   // One person. With People set to Solo these are the whole pool: the template set had no solo
   // scene to continue with, and a Solo story was offered partner sex.
@@ -2435,6 +2612,16 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
     titlePrefix: 'Window light',
     blurb: (name, _last) =>
       `${name} alone and nude at a sunlit window — stretching, bare back and hips, curtains half drawn, unhurried.`,
+  },
+  {
+    titlePrefix: 'On her side',
+    blurb: (name, _last) =>
+      `${name} alone, lying on her side nude in rumpled sheets — top knee drawn forward, one hand between her thighs, solo.`,
+  },
+  {
+    titlePrefix: 'All fours solo',
+    blurb: (name, _last) =>
+      `${name} alone on all fours naked on the bed — hips raised, looking back over her shoulder, one hand reaching back between her thighs, solo.`,
   },
 ];
 
@@ -2642,11 +2829,17 @@ function uniqueRoleplayTitle(title: string, used: Set<string>): string {
 /** A beat played from one of the built-in fork cards ("Hours later", "Opposite play next"). */
 function isBuiltInForkBeat(beat: RoleplayStoryBeat): boolean {
   const title = beat.title.trim().toLowerCase();
-  return [...ROLEPLAY_CONTINUATION_FORKS, ...ROLEPLAY_ENDING_FORKS].some(fork => {
-    const prefix = fork.titlePrefix.toLowerCase();
+  return [
+    ...[...ROLEPLAY_CONTINUATION_FORKS, ...ROLEPLAY_ENDING_FORKS].map(fork => fork.titlePrefix),
+    ...RETIRED_ROLEPLAY_FORK_TITLES,
+  ].some(titlePrefix => {
+    const prefix = titlePrefix.toLowerCase();
     return title === prefix || title.startsWith(`${prefix} `);
   });
 }
+
+/** Built-in cards no longer offered, still in saved stories (Story item 5, 2026-12-11). */
+const RETIRED_ROLEPLAY_FORK_TITLES = ['Hours later', 'Wardrobe change'];
 
 /**
  * The beat a built-in card refers back to: the last one with a story of its own. A card built on
@@ -2933,6 +3126,176 @@ export function roleplayStoryPhase(story: RoleplayStoryBeat[] | undefined): Role
   return 'mid';
 }
 
+/**
+ * The last two mid-story hands before the endings (Story brief item 5): their "turn" card heads
+ * for the end, so the endings don't arrive out of nowhere.
+ */
+export function roleplayStoryNearEnd(story: RoleplayStoryBeat[] | undefined): boolean {
+  return roleplayNearEndAt(roleplayStoryPhase(story), roleplayPlotBeatCount(story));
+}
+
+/** The same rule from a phase and plot-scene count (the Story page has those, not the story). */
+export function roleplayNearEndAt(phase: RoleplayStoryPhase, plot: number): boolean {
+  return phase === 'mid' && plot >= MAX_ROLEPLAY_PLOT_BEATS - 2;
+}
+
+/**
+ * Where the story is, for the scene writer (Story brief item 5): it was never told the scene
+ * number, the planned length or that the endings were coming.
+ */
+export function formatRoleplayStoryPosition(story: RoleplayStoryBeat[] | undefined): string {
+  const phase = roleplayStoryPhase(story);
+  const total = MAX_ROLEPLAY_PLOT_BEATS;
+  if (phase === 'complete') return '';
+  if (phase === 'finale') {
+    return `Where the story is: all ${total} scenes are played. These are the endings.`;
+  }
+  const scene = roleplayPlotBeatCount(story) + 1;
+  if (phase === 'open') {
+    return `Where the story is: the opening — scene 1 of ${total}. After scene ${total}, four endings close the story.`;
+  }
+  const left = total - scene;
+  return left > 0
+    ? `Where the story is: scene ${scene} of ${total}. ${left} more after this one, then the endings.`
+    : `Where the story is: scene ${total} of ${total}, the last one before the endings.`;
+}
+
+/**
+ * The story's facts section (owner, Story item 5): who is who and whose, where things are, and
+ * the story's main open question. Written once when a scene is picked and given to every roll
+ * after it. `throughAt` is the `at` of the scene it was written through: after a take-back the
+ * story no longer ends there, and the facts are not used (the next pick writes them again).
+ */
+export type RoleplayStoryFacts = { text: string; throughAt: number };
+
+export const ROLEPLAY_STORY_FACTS_MAX = 700;
+
+export function normalizeRoleplayStoryFacts(value: unknown): RoleplayStoryFacts | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as Record<string, unknown>;
+  const text =
+    typeof record.text === 'string' ? record.text.trim().slice(0, ROLEPLAY_STORY_FACTS_MAX) : '';
+  const throughAt =
+    typeof record.throughAt === 'number' && Number.isFinite(record.throughAt)
+      ? record.throughAt
+      : NaN;
+  return text && Number.isFinite(throughAt) ? { text, throughAt } : undefined;
+}
+
+/** The facts text when it was written through the story's last scene; '' otherwise. */
+export function roleplayStoryFactsFor(
+  facts: RoleplayStoryFacts | undefined,
+  story: RoleplayStoryBeat[] | undefined
+): string {
+  const last = (story ?? []).at(-1);
+  return facts && last && facts.throughAt === last.at ? facts.text : '';
+}
+
+/** The facts writer's answer as the section's text ('' when it gave none). */
+export function formatRoleplayStoryFactsAnswer(value: unknown): string {
+  if (!value || typeof value !== 'object') return '';
+  const record = value as Record<string, unknown>;
+  const field = (key: string) =>
+    typeof record[key] === 'string' ? (record[key] as string).replace(/\s+/g, ' ').trim() : '';
+  const lines = [
+    field('who') ? `Who: ${field('who')}` : '',
+    field('where') ? `Where: ${field('where')}` : '',
+    field('question') ? `Open question: ${field('question')}` : '',
+  ].filter(Boolean);
+  return lines.join('\n').slice(0, ROLEPLAY_STORY_FACTS_MAX);
+}
+
+/**
+ * Cards keep to what the story already established (owner, Story item 5): cards had called the
+ * client's brother "her brother".
+ */
+export const ROLEPLAY_STORY_FACTS_RULE =
+  '- Keep to the facts of the story so far: who each person is, how people are related (whose brother, whose client) and where things are. Name people the way the story does ("the accountant\'s brother", not "her brother" when he is not hers).';
+
+/** The writer's rule for a mid-story hand: one card for each direction (Story brief item 5). */
+export function formatRoleplayDirectionRules(
+  story: RoleplayStoryBeat[] | undefined,
+  options?: { hasFacts?: boolean }
+): string {
+  if (roleplayStoryPhase(story) !== 'mid') return '';
+  const nearEnd = roleplayStoryNearEnd(story);
+  const question = options?.hasFacts
+    ? 'the open question in the story facts'
+    : "the story's main question";
+  const turn = nearEnd
+    ? `turn (head for the end: a move toward resolving ${question} — no new person, object or mystery)`
+    : 'turn (a surprise that changes where the story is going)';
+  return [
+    '- The four options do four different jobs for the story. Give each a "direction", exactly one of each: ' +
+      'escalate (raise the stakes of what is already happening), ' +
+      'complicate (a new problem or person gets in the way), ' +
+      'quiet (a breather: a small, human moment that shows who they are), ' +
+      `${turn}.`,
+    '- Each option is a different thing that could happen next: the player picks one of four alternatives. Never write later steps of one sequence (one card finds a key, another opens the door it unlocks), and no option may depend on another being picked first.',
+    '- The options differ in what happens, not only in where or when. Do not mention clothes or the time of day in a title or blurb.',
+    '- Never reuse a title from the story so far. Vary the surprise: no hidden doors, secret passages, hidden keys, safes or mysterious strangers unless the story already set them up.',
+    ...(nearEnd
+      ? [
+          `- The ending is close. At least one option moves toward resolving ${question}, and no option starts a new thread that the ending could not close.`,
+        ]
+      : []),
+  ].join('\n');
+}
+
+/**
+ * Word checks for a mid-story card (owner, Story item 5): no time-of-day or clothes notes, and no
+ * stock surprise the story didn't set up. A word the story itself uses ("the night train") is
+ * fine. The writer gets one more try naming them; a card that still has one is kept, not dropped.
+ */
+const ROLEPLAY_CARD_WORD_RULES: Array<{ pattern: RegExp; what: string; fix: string }> = [
+  {
+    pattern:
+      /\b(dawn|dusk|midnight|morning|evening|night|nightfall|noon|afternoon|sunrise|sunset|twilight|daybreak|o'clock|hours later|late[- ]night|overnight|tonight)\b/i,
+    what: 'the time of day',
+    fix: 'leave the time of day out',
+  },
+  {
+    pattern:
+      /\b(coat|raincoat|jacket|oilskin|dress|dressed|well-dressed|shirt|apron|boots?|hat|scarf|gloves?|sweater|jumper|cloak|outfit|uniform|trousers|skirt|heels|pyjamas|robe|slippers|wears?|wearing|changes? into)\b/i,
+    what: 'clothes',
+    fix: 'leave clothes out',
+  },
+  {
+    pattern:
+      /\b(hidden (?:door|passage|room|key|compartment|safe)|secret (?:door|passage|room|compartment)|trap ?door|(?:a|the|hidden|wall|old|locked) safe(?! (?:place|distance|spot|haven|bet|harbour))|mysterious (?:stranger|figure|woman|man|van|key|old woman|old man)|stranger|lone figure|shadowy figure)\b/i,
+    what: 'a stock surprise',
+    fix: 'use a surprise that grows out of this story',
+  },
+];
+
+export function roleplaySceneWordIssues(
+  scene: Pick<RoleplayScene, 'title' | 'blurb'>,
+  story: RoleplayStoryBeat[] | undefined
+): string[] {
+  const told = (story ?? [])
+    .map(beat => `${beat.title} ${beat.blurb}`)
+    .join(' ')
+    .toLowerCase();
+  const text = `${scene.title}. ${scene.blurb}`;
+  return ROLEPLAY_CARD_WORD_RULES.flatMap(rule => {
+    const match = text.match(rule.pattern)?.[0];
+    if (!match || told.includes(match.toLowerCase())) return [];
+    return [`"${scene.title}" mentions ${rule.what} ("${match}"): ${rule.fix}.`];
+  });
+}
+
+/** What is wrong with a mid-story hand's directions ('' when each card has its own). */
+export function roleplayDirectionIssue(
+  scenes: Array<Pick<RoleplayScene, 'direction'>>,
+  story: RoleplayStoryBeat[] | undefined
+): string {
+  if (roleplayStoryPhase(story) !== 'mid' || scenes.length < 2) return '';
+  const given = scenes.map(scene => scene.direction).filter(Boolean);
+  const unique = new Set(given);
+  if (given.length === scenes.length && unique.size === given.length) return '';
+  return 'Each option needs its own direction: one escalate, one complicate, one quiet, one turn.';
+}
+
 export function formatRoleplayStoryProgress(story: RoleplayStoryBeat[] | undefined): {
   phase: RoleplayStoryPhase;
   heading: string;
@@ -2974,7 +3337,7 @@ export function formatRoleplayStoryProgress(story: RoleplayStoryBeat[] | undefin
       ...counts,
       phase,
       heading: 'What happens next?',
-      hint: `Tap a beat to start the plot. ${MAX_ROLEPLAY_PLOT_BEATS} scenes, then an ending.`,
+      hint: `Tap a scene to start the plot. ${MAX_ROLEPLAY_PLOT_BEATS} scenes, then an ending.`,
       rollLabel: 'Roll four scenes',
       rerollLabel: 'Reroll four scenes',
     };
@@ -3005,7 +3368,7 @@ export function roleplayQueueBlockReason(input: {
     return 'Set a character bible on Cast before rolling scenes.';
   }
   if (input.playAsPhoto && !input.hasPlate) {
-    return 'Add a look plate on Cast (From photo) before queuing stills.';
+    return 'Add a plate on Cast (From photo) before queuing stills.';
   }
   if (input.playAsPhoto && input.isolateSubject && input.isolatePending) {
     return 'Waiting for the plate’s cut-out to finish.';
@@ -3154,8 +3517,11 @@ export function appendRoleplayStoryBeat(
       : scene.kind === 'plot' || extras?.kind === 'plot'
         ? 'plot'
         : undefined;
+  // A card's direction is not saved with the played scene yet: that is its own later release
+  // (owner, Story item 5 Q4), so this one changes no saved data.
+  const { direction: _direction, ...played } = scene;
   const next: RoleplayStoryBeat = {
-    ...scene,
+    ...played,
     at: Date.now(),
     ...extras,
     ...(kind ? { kind } : {}),
@@ -3269,24 +3635,19 @@ export function roleplayUndoSceneQuestion(title: string | undefined): {
   title: string;
   body: string;
   confirmLabel: string;
+  tone: 'danger';
 } {
   return {
     title: `Undo the last scene${title?.trim() ? ` (“${title.trim()}”)` : ''}?`,
     body: 'It leaves the reel so you can pick a different one. Its still and clip stay in the Gallery.',
     confirmLabel: 'Undo scene',
+    tone: 'danger',
   };
 }
 
-/** What starting over loses and keeps — shared by the in-page dialog and the browser confirm. */
+/** What starting over loses and keeps — shown by the in-page start-over dialog. */
 export function roleplayRestartNotice(beatCount: number): string {
   return `This clears ${beatCount} scene${beatCount === 1 ? '' : 's'} from the reel. Stills and clips stay in the Gallery.`;
-}
-
-export function confirmRoleplayRestart(beatCount: number): boolean {
-  if (beatCount <= 0 || typeof window === 'undefined') {
-    return true;
-  }
-  return window.confirm(`Restart the story? ${roleplayRestartNotice(beatCount)}`);
 }
 
 /** "Silly · PG-13 · rooftop bar" — the Story settings line when the controls are folded. */

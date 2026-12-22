@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { shotNeighbours, shotScriptOrder } from './shot-neighbours';
+import { nextShotOf, shotNeighbours, shotScriptOrder } from './shot-neighbours';
 import type { SavedScene } from './scenes';
 
 /** The shots either side while a take is chosen (Scene brief item 1, 2026-12-03). */
@@ -57,6 +57,31 @@ describe('the shots either side of a shot', () => {
   it("another Cast's Scenes of the same script id are not neighbours", () => {
     const other = { ...shot('x', 'int-kitchen-morning', 'k9', 2.5), castId: 'mateo' } as SavedScene;
     assert.deepEqual(shotScriptOrder(b, [...scenes, other], [script])?.map(scene => scene.id), ['a', 'b', 'c']);
+  });
+});
+
+describe('the next shot (Next shot, the ] key)', () => {
+  const a = shot('a', 'int-kitchen-morning', 'k1', 3);
+  const b = shot('b', 'int-kitchen-morning', 'k2', 2);
+  const c = shot('c', 'int-bar-night', 'b1', 1);
+  const loose1 = { ...shot('l1', '', '', 4), fromScript: undefined } as SavedScene;
+  const loose2 = { ...shot('l2', '', '', 5), fromScript: undefined } as SavedScene;
+  const scenes = [c, loose2, b, a, loose1];
+
+  it("a script's shot: the next in its script's order; none after the last", () => {
+    assert.equal(nextShotOf(a, scenes, [script])?.id, 'b');
+    assert.equal(nextShotOf(b, scenes, [script])?.id, 'c');
+    assert.equal(nextShotOf(c, scenes, [script]), undefined);
+  });
+
+  it('a loose shot (or one whose script is gone): the next made', () => {
+    assert.equal(nextShotOf(loose1, scenes, [script])?.id, 'l2');
+    assert.equal(nextShotOf(loose2, scenes, [script]), undefined);
+    assert.equal(nextShotOf(c, scenes, [])?.id, 'b');
+  });
+
+  it('no shot open: none', () => {
+    assert.equal(nextShotOf(undefined, scenes, [script]), undefined);
   });
 });
 

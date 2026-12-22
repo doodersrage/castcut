@@ -2,6 +2,7 @@ import type { MutableRefObject } from 'react';
 import type { AthleticSport } from '@/lib/scene/athletic-sport-profiles';
 import type { ComfyImageModel } from '@/lib/comfy-models/client';
 import type { WorkflowParamValues } from '@/lib/comfyui/config';
+import type { QueuePictureRole } from '@/lib/workflow/picture-roles';
 import type { ComfyUiJobTrackerState } from '@/lib/comfyui/job-status';
 import type { PromptResultActionsConfig, WorkflowPreviewResult } from '@/hooks/prompt-result/types';
 
@@ -16,6 +17,17 @@ export type ComfyUiDeps = {
 };
 
 export type SendComfyUiOptions = {
+  /**
+   * "Pick the best engine per pose" off for this take (its own tool settings — a Scene or Short
+   * run's, not the Day tool's): no still leaves the picked engine. Read the same way by the page
+   * queue and a server run's (resolveRuntimeForQueue keepPickedEngine). Unset: the browser's flag.
+   */
+  keepPickedEngine?: boolean;
+  /**
+   * Told what the queue changed in the graph that the take should say (ComfyQueueResult
+   * queueNotes: a picture past the edit encoder's inputs), once the job is queued.
+   */
+  onQueueNotes?: (notes: string[]) => void;
   explicitNegative?: string;
   inputImage?: File | null;
   inputImageFilename?: string;
@@ -24,6 +36,11 @@ export type SendComfyUiOptions = {
   inputImages?: Array<File | null | undefined>;
   inputImageUrls?: Array<string | undefined>;
   inputImageFilenames?: string[];
+  /**
+   * What each picture is, positional like the pictures (index 0 is Image 1): the queue's notes
+   * name it ("The room photo was left out…"). Unset slots say "Image N".
+   */
+  inputImageRoles?: Array<QueuePictureRole | undefined>;
   maskImage?: File | null;
   maskImageFilename?: string;
   maskImageUrl?: string;

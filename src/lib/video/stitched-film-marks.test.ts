@@ -17,6 +17,22 @@ import type { GalleryAdultCheckState } from '../gallery/adult-check';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
+// The stitch is page code: what it leaves running after it returns (a saved-state write) reads
+// the page's storage. An in-memory one, so it never fails after a test has ended.
+if (!(globalThis as { localStorage?: unknown }).localStorage) {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, String(value)),
+    removeItem: (key: string) => void store.delete(key),
+    clear: () => store.clear(),
+    key: (index: number) => [...store.keys()][index] ?? null,
+    get length() {
+      return store.size;
+    },
+  };
+}
+
 let gallery: ComfyGalleryEntry[] = [];
 const added: ComfyGalleryEntry[] = [];
 
@@ -256,6 +272,10 @@ describe('the server holds a stitched film whose later clip is held', () => {
     const later = clip('b', 2, 'passed');
     const film = await stitched([first, later]);
     upsertGalleryEntries('', adult.galleryEntriesForSync([first, later, film]));
+    // P3: the clips' passes were confirmed by the server's own check.
+    const { serverConfirmed } = await import('../adult/server-release-test-helper');
+    serverConfirmed('', first.id, later.id, film.id);
+    heldIndex.resetAdultHeldRegisterCache();
     assert.equal(heldIndex.adultHeldIndexForUser(null).held({ entryId: film.id }), false);
     upsertGalleryEntries('', adult.galleryEntriesForSync([{ ...later, adultCheck: { state: 'withheld', at: 9 } }]));
     heldIndex.resetAdultHeldRegisterCache();

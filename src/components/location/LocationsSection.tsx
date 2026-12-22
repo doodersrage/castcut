@@ -5,7 +5,10 @@ import { storyboardHtml } from '@/lib/print/print-sheets';
 import { openPrintSheet } from '@/lib/print/print-sheets-client';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { castUndoLoss } from '@/lib/character/cast-loss';
 import { SelectInput, TextArea, TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
@@ -13,12 +16,15 @@ import {
   LOCATION_LOOK_MAX,
   LOCATION_NAME_MAX,
   deleteLocation,
+  loadLocations,
   newLocationId,
+  restoreLocationPhoto,
   saveLocation,
   type LocationRecord,
 } from '@/lib/location/records';
+import { pushAppToast } from '@/lib/app/toast';
 import { renderEmptyPlace } from '@/lib/location/picture-client';
-import { useLocations } from './useLocations';
+import { useLocations, useSharedLocations } from './useLocations';
 
 type Draft = Partial<Pick<LocationRecord, 'name' | 'look' | 'setting'>> & { aliases?: string };
 
@@ -39,7 +45,8 @@ export default function LocationsSection({
    */
   emptyPhoto?: (input: { photo: string; file: File }) => Promise<{ photo: string; note?: string }>;
 }) {
-  const locations = useLocations();
+  // A Cast member's own home and workplace are hers, not on this list (Cast item 4).
+  const locations = useSharedLocations(useLocations());
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [newName, setNewName] = useState('');
   const [refused, setRefused] = useState<{ id: string; usedBy: string[] } | null>(null);
@@ -67,7 +74,37 @@ export default function LocationsSection({
   const setPhoto = async (location: LocationRecord, file: File | null) => {
     setPhotoError(null);
     if (!file) {
-      saveLocation({ ...location, photo: undefined });
+      const previousPhoto = location.photo;
+      if (!previousPhoto) return;
+      const id = location.id;
+      const name = location.name;
+      void loseWithUndo({
+        act: () => {
+          // The location as stored now: edits made meanwhile stay.
+          const current = loadLocations().find(entry => entry.id === id) ?? location;
+          saveLocation({ ...current, photo: undefined });
+        },
+        undo: () => {
+          const outcome = restoreLocationPhoto(id, previousPhoto);
+          if (outcome === 'gone' || outcome === 'replaced') {
+            pushAppToast({
+              text:
+                outcome === 'gone'
+                  ? `Couldn't put the picture back: ${name} was deleted since.`
+                  : `Couldn't put the old picture back: ${name} has a new picture since.`,
+              tone: 'danger',
+            });
+          }
+        },
+        ...castUndoLoss({
+          text: `Removed picture for ${location.name}`,
+          what: 'Remove',
+          lost: `the picture for ${location.name}`,
+          kept: 'The file stays in ComfyUI input.',
+          confirmLabel: 'Remove picture',
+          testId: 'location-photo-remove-question',
+        }),
+      });
       return;
     }
     setPhotoBusy(location.id);
@@ -217,14 +254,15 @@ export default function LocationsSection({
                   <option value="INT">Inside</option>
                   <option value="EXT">Outdoors</option>
                 </SelectInput>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-testid="location-delete"
+                <DangerAction
+                  // Asks via confirmAction in remove (refuses if any shot uses this location).
+                  confirm={null}
+                  className="ml-auto"
+                  testId="location-delete"
                   onClick={() => void remove(location)}
                 >
                   Delete
-                </Button>
+                </DangerAction>
               </div>
               <TextArea
                 rows={2}
@@ -257,14 +295,14 @@ export default function LocationsSection({
                       url={`/api/comfyui/view?${new URLSearchParams({ filename: location.photo, type: 'input' }).toString()}`}
                       testId="location-photo-arrival"
                     />
-                    <button
-                      type="button"
-                      className="ui-chip"
-                      data-testid="location-photo-remove"
+                    <DangerAction
+                      // Acts with Undo via loseWithUndo in setPhoto.
+                      confirm={null}
+                      testId="location-photo-remove"
                       onClick={() => void setPhoto(location, null)}
                     >
                       Remove picture
-                    </button>
+                    </DangerAction>
                     <button
                       type="button"
                       className="ui-chip"

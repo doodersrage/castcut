@@ -21,8 +21,8 @@
  * - LLM switched off, or no vision model: nothing can look — those checks wait (kept for the
  *   next start) and the run says so.
  */
-import { normalizeRunBundle } from './run-bundle';
-import { readRunBundle } from '@/lib/sqlite/scene-run-bundles';
+import { runCheckLlmOptions } from './run-check-llm-server';
+import { readServerRunBundle } from './run-comfy-address-server';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
@@ -30,11 +30,7 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { askSameRoom } from '@/lib/still/room-server';
 import { clipDrift } from '@/lib/clip/drift-server';
 import { isLlmBusy } from '@/lib/llm/backpressure';
-import {
-  parseLlmRequestOptions,
-  resolveRequestLlmEnabled,
-  sharedLlmRequestBody,
-} from '@/lib/llm/request-options';
+import { resolveRequestLlmEnabled } from '@/lib/llm/request-options';
 import { resolveVisionModel } from '@/lib/vision/model-auto';
 import { llmFailureReason, type LlmFallbackReason } from '@/lib/llm/fallback-tally';
 import { checkStillRealismAndPlace } from '@/lib/pose/gesture-vision-client';
@@ -51,6 +47,11 @@ import {
 } from '@/lib/gallery/play-checks';
 import { slotRerollsUsed } from '@/lib/play/slot-quality';
 import { readServerMarks } from './run-checks-server';
+import {
+  checkPoseOnServer,
+  serverPoseCheckTools,
+  type ServerPoseCheck,
+} from './run-pose-check-server';
 import { reviewServerTake, serverReviewChecks, type ServerTakeReview } from './run-review-server';
 import { roomReferenceFor } from './room-reference';
 import type { RunPatch, ServerRunState } from './run-loop-server';
@@ -96,6 +97,16 @@ export type RecheckChecks = {
     report: ServerTakeReport;
     state: ServerRunState;
   }) => Promise<ServerTakeReview | null>;
+  /**
+   * Check poses as the run asked it (Auto-review off: run-pose-check-server.ts) — its pose,
+   * gesture and realism; never a redo. Unset: such takes go through `review`, as before.
+   */
+  pose?: (input: {
+    imageUrl: string;
+    sceneId: string;
+    report: ServerTakeReport;
+    state: ServerRunState;
+  }) => Promise<ServerPoseCheck>;
   realism: (input: { imageUrl: string }) => Promise<{
     realism: { rating: number; computerMade: boolean } | null;
     unchecked?: { realism?: LlmFallbackReason };
@@ -201,6 +212,42 @@ export async function recheckTake(input: {
   const reviewKinds = STILL_KINDS.filter(kind => kinds.has(kind));
   if (reviewKinds.length && !report) {
     for (const kind of reviewKinds) fail(kind, 'other', noReport);
+  } else if (
+    report &&
+    checks.pose &&
+    report.toolSettings?.autoReviewStills !== true &&
+    !kinds.has('review') &&
+    kinds.has('pose')
+  ) {
+    // Check poses again (the run's Auto-review off): the take's checks, never a redo.
+    const posed = await checks
+      .pose({ imageUrl: entry.imageUrl, sceneId: entry.sceneId, report, state })
+      .catch(notRun);
+    if (checkNotRun(posed)) {
+      for (const kind of reviewKinds) fail(kind, posed.unchecked, posed.detail);
+    } else {
+      const again = new Map(
+        (posed.checks.unchecked ?? []).map(item => [item.check, item] as const)
+      );
+      const { unchecked: _again, ...found } = posed.checks;
+      Object.assign(out.fields, found);
+      for (const kind of reviewKinds) {
+        const still = again.get(kind);
+        if (still) {
+          fail(kind, still.reason, still.detail);
+          continue;
+        }
+        if (kind === 'pose' && typeof found.pose !== 'number' && !found.poseUnjudged) {
+          fail('pose', 'other', 'the pose couldn’t be read again');
+          continue;
+        }
+        if (kind === 'realism' && found.realismMiss === undefined) {
+          fail('realism', 'unreadable');
+          continue;
+        }
+        out.answered.add(kind);
+      }
+    }
   } else if (report && (kinds.has('review') || kinds.has('pose'))) {
     // Auto-review again (its pose, realism and place with it): the take's checks, never a redo.
     const reviewed = await checks
@@ -528,7 +575,10 @@ export function recheckDue(saved: unknown): boolean {
   return Object.keys(normalizeRunRecheckQueue(raw?.recheck)).length > 0;
 }
 
-const scheduled = new Map<string, Promise<void>>();
+/** On globalThis: start-up (instrumentation) and the routes see the same re-checks. */
+const scheduled = ((
+  globalThis as { __castcutRunRechecks?: Map<string, Promise<void>> }
+).__castcutRunRechecks ??= new Map<string, Promise<void>>());
 
 /**
  * Run a run's re-check in the background, one at a time per run: a pass, and while it waits,
@@ -577,12 +627,12 @@ export function serverRecheckDeps(input: {
   isRendering: () => boolean;
 }): RunRecheckDeps {
   const { scope, runId, appOrigin } = input;
-  const bundle = normalizeRunBundle(readRunBundle(scope, runId));
+  const bundle = readServerRunBundle(scope, runId);
   const shared = bundle?.queue?.shared;
   const comfyUrl = bundle?.queue?.comfyUi.apiUrl?.trim() || getComfyUiBaseUrl().replace(/\/+$/, '');
   const userId = scope.startsWith('user:') ? scope.slice('user:'.length) : null;
   const io = serverPictureIo({ comfyUrl, appOrigin, userId });
-  const llm = parseLlmRequestOptions(shared ? sharedLlmRequestBody(shared) : {});
+  const llm = runCheckLlmOptions(shared);
   const missing = (): CheckNotRun => ({
     unchecked: 'other',
     detail: 'the run’s settings are gone',
@@ -614,6 +664,18 @@ export function serverRecheckDeps(input: {
           locations: bundle?.page?.locations ?? [],
           rerollsUsed: slotRerollsUsed(state.review?.ledger ?? {}, sceneId),
           realismRedone: true,
+        });
+      },
+      pose: async ({ imageUrl, sceneId, report, state }) => {
+        if (!shared) throw new Error('the run’s settings are gone');
+        return checkPoseOnServer({
+          imageUrl,
+          sceneId,
+          take: '',
+          report,
+          shared,
+          ledger: state.poseRedo ?? {},
+          tools: serverPoseCheckTools({ io, comfyUrl }),
         });
       },
       realism: ({ imageUrl }) =>

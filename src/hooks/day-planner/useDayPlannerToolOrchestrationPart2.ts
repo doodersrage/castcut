@@ -1,6 +1,12 @@
 'use client';
 
 import { type ClipCameraMove } from '@/lib/video/camera-move';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import {
+  letGoSetAsideQuestion,
+  NEWER_SET_ASIDE_NOTICE,
+  setAsideUndoTarget,
+} from '@/lib/day/short-loss-questions';
 import { inSpokenLanguage, normalizeDubLanguage, requestDubLines } from '@/lib/day/dub';
 import { holdJobCompletionEmail } from '@/lib/server/job-completion-email';
 import { pronounceForCast } from '@/lib/cast/speech';
@@ -42,6 +48,7 @@ import { bringBackSetAsideDayPatch, dayEpisodeSnapshot } from '@/lib/day/episode
 import { dayPosterSubtitle, loadPlaySeriesStore, nextDayFilmTitleCard } from '@/lib/play/series';
 import { runDayAnimate } from '@/hooks/day-planner/day-animate-run';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { pushAppToast } from '@/lib/app/toast';
 import {
   assembleAndStampFilm,
   downloadFilmBlob,
@@ -429,7 +436,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
          */
         holdShot?: boolean;
       }
-    ) => {
+    ): Promise<{ voiceReadNote?: string } | undefined> => {
       const manageBusy = options?.manageBusy !== false;
       const still = stillsRef.current.find(entry => entry.slotId === slot.id);
       const imageUrl = still?.status === 'completed' ? still.imageUrl?.trim() : '';
@@ -446,39 +453,46 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       setActiveSlotId(slot.id);
       actions.resetStatuses();
       try {
-        const { promptId, endImageFilename, endPoseNote, dialogue, clipChain, clipLine } =
-          await runDayAnimate({
-            slot,
-            still: still!,
-            imageUrl,
-            stills: stillsRef.current,
-            slots,
-            toolSettings,
-            shared,
-            character: character ?? undefined,
-            lookup: id => getCharacter(id),
-            ...(options ? { options } : {}),
-            steps: {
-              galleryEntry: id => loadComfyGallery().find(entry => entry.promptId === id),
-              clipEngine: resolveDayClipEngine,
-              videoTool: () => loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE),
-              nodeTypes: () => fetchComfyObjectInfoNodeTypesCached(),
-              uploadInput: input => resolveQueueInputImageFilename(input),
-              framing: talkingStillFraming,
-              framedStill: async url => {
-                const file = await framedTalkingStill(url);
-                return file ? { inputImage: file } : null;
-              },
-              stillBody: talkingStillBody,
-              lineDeliveries: requestLineDeliveries,
-              readLine: readLineForClip,
-              ensureVoiceClip: castId => ensureCastVoiceClip(castId),
-              wideStill: wideStillUrl,
-              sendComfyUi: (prompt, queueOptions) =>
-                actions.sendComfyUi(prompt, undefined, undefined, queueOptions),
-              syncIdentity: syncSharedIdentityToCast,
+        const {
+          promptId,
+          endImageFilename,
+          endPoseNote,
+          dialogue,
+          clipChain,
+          clipLine,
+          voiceReadNote,
+        } = await runDayAnimate({
+          slot,
+          still: still!,
+          imageUrl,
+          stills: stillsRef.current,
+          slots,
+          toolSettings,
+          shared,
+          character: character ?? undefined,
+          lookup: id => getCharacter(id),
+          ...(options ? { options } : {}),
+          steps: {
+            galleryEntry: id => loadComfyGallery().find(entry => entry.promptId === id),
+            clipEngine: resolveDayClipEngine,
+            videoTool: () => loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE),
+            nodeTypes: () => fetchComfyObjectInfoNodeTypesCached(),
+            uploadInput: input => resolveQueueInputImageFilename(input),
+            framing: talkingStillFraming,
+            framedStill: async url => {
+              const file = await framedTalkingStill(url);
+              return file ? { inputImage: file } : null;
             },
-          });
+            stillBody: talkingStillBody,
+            lineDeliveries: requestLineDeliveries,
+            readLine: readLineForClip,
+            ensureVoiceClip: castId => ensureCastVoiceClip(castId),
+            wideStill: wideStillUrl,
+            sendComfyUi: (prompt, queueOptions) =>
+              actions.sendComfyUi(prompt, undefined, undefined, queueOptions),
+            syncIdentity: syncSharedIdentityToCast,
+          },
+        });
         // The card moved on to another take while this clip was being queued (a quick still, Make
         // the short): the clip is the old take's — it stays in the Gallery, not on the new still.
         const nowStill = stillsRef.current.find(entry => entry.slotId === slot.id);
@@ -508,9 +522,14 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           setFilmStatus(
             `Queued ${slot.label.toLowerCase()} clip${
               endImageFilename ? ' (ending on its end pose)' : ''
-            } — motion reel prefers clips when ready.${endPoseNote}`
+            } — motion reel prefers clips when ready.${endPoseNote}${
+              // Its line not read in the kept voice: said, never silent (issue #281).
+              voiceReadNote ? ` ${voiceReadNote}.` : ''
+            }`
           );
         }
+        // A run's What it did says it too (useSceneRun → animate-kept.ts).
+        return voiceReadNote ? { voiceReadNote } : undefined;
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not queue that clip.');
         const nextStills = upsertDaySlotStill(stillsRef.current, {
@@ -1071,10 +1090,34 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     stillsRef.current = patch.stills ?? [];
     updateToolSettings(patch);
   }, [stillsRef, toolSettings, updateToolSettings]);
-  const dismissSetAsideDay = useCallback(
-    () => updateToolSettings({ setAsideDay: undefined }),
-    [updateToolSettings]
-  );
+  // The set-aside short as it is now, for an Undo that runs after later renders.
+  const setAsideDayRef = useRef(toolSettings.setAsideDay);
+  useEffect(() => {
+    setAsideDayRef.current = toolSettings.setAsideDay;
+  }, [toolSettings.setAsideDay]);
+  // "Keep this one" lets go of the short set aside: at once, with Undo (the delete rule).
+  const dismissSetAsideDay = useCallback(() => {
+    const aside = toolSettings.setAsideDay;
+    if (!aside) return;
+    const stills = aside.stills?.filter(still => still.status === 'completed').length ?? 0;
+    void loseWithUndo({
+      act: () => {
+        setAsideDayRef.current = undefined;
+        updateToolSettings({ setAsideDay: undefined });
+      },
+      undo: () => {
+        // Another short set aside since takes its place: don't overwrite it.
+        if (setAsideUndoTarget(setAsideDayRef.current, aside) === 'newer') {
+          pushAppToast({ text: NEWER_SET_ASIDE_NOTICE });
+          return;
+        }
+        setAsideDayRef.current = aside;
+        updateToolSettings({ setAsideDay: aside });
+      },
+      text: 'Let go of the short you had',
+      ask: letGoSetAsideQuestion(stills),
+    });
+  }, [toolSettings.setAsideDay, updateToolSettings]);
 
   /** Save a poster frame from a finished still, matching the cut's aspect. */
   const saveFilmPoster = useCallback(async () => {

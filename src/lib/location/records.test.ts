@@ -12,6 +12,7 @@ import {
   normalizeLocations,
   placeKey,
   replaceLocations,
+  restoreLocationPhoto,
   saveLocation,
   shotPlacePhoto,
   withLocation,
@@ -204,5 +205,34 @@ describe('a photo added beside a Setting', () => {
     // "The room shown in Image N" prompts: not an outdoor place.
     assert.equal(shotPlacePhoto('loc-2', [beach], home, { indoorsOnly: true }), null);
     assert.deepEqual(shotPlacePhoto('loc-2', [beach], home)?.filename, 'beach.png');
+  });
+});
+
+describe('restoreLocationPhoto (Remove picture Undo)', () => {
+  let restore: () => void = () => {};
+  beforeEach(() => {
+    restore = installWindow();
+    resetBrowserStorageCache();
+  });
+  afterEach(() => restore());
+
+  it('puts the picture back and keeps a name or look edited since', () => {
+    saveLocation({ ...cafe, photo: 'cafe.png' });
+    saveLocation({ ...loadLocations()[0]!, photo: undefined });
+    saveLocation({ ...loadLocations()[0]!, name: 'The new café', look: 'all white now' });
+    assert.equal(restoreLocationPhoto(cafe.id, 'cafe.png'), 'restored');
+    const back = loadLocations()[0]!;
+    assert.equal(back.photo, 'cafe.png');
+    assert.equal(back.name, 'The new café');
+    assert.equal(back.look, 'all white now');
+  });
+
+  it('keeps a new picture added since, and does not bring a deleted location back', () => {
+    saveLocation({ ...cafe, photo: 'new.png' });
+    assert.equal(restoreLocationPhoto(cafe.id, 'old.png'), 'replaced');
+    assert.equal(loadLocations()[0]!.photo, 'new.png');
+    deleteLocation(cafe.id, []);
+    assert.equal(restoreLocationPhoto(cafe.id, 'old.png'), 'gone');
+    assert.equal(loadLocations().length, 0);
   });
 });

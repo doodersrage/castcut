@@ -5,7 +5,18 @@ import RenderRealismHints from '@/components/RenderRealismHints';
 import AnatomyGuardHints from '@/components/AnatomyGuardHints';
 import { useState, useSyncExternalStore } from 'react';
 import { ChipButton } from '@/components/ui/Field';
-import { clearPoseLibrary, poseLibraryCount, subscribePoseLibrary } from '@/lib/pose/library';
+import { DangerAction } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { countOf } from '@/lib/app/loss-question';
+import { pushAppToast } from '@/lib/app/toast';
+import {
+  clearPoseLibrary,
+  poseLibraryCount,
+  poseLibrarySnapshot,
+  replacePoseLibrary,
+  subscribePoseLibrary,
+  type PoseLibraryEntry,
+} from '@/lib/pose/library';
 import { POSE_IMPORT_GROUPS, POSE_IMPORT_LAYOUTS } from '@/lib/pose/import-layouts';
 import { poseLayoutLabel } from '@/lib/pose/layout-labels';
 import VramAutoThresholdNote from '@/components/settings/VramAutoThresholdNote';
@@ -124,9 +135,43 @@ function PoseLibraryControl() {
           stills or imported from photos (needs DWPose in ComfyUI).
         </span>
         {count > 0 ? (
-          <ChipButton active={false} onClick={() => clearPoseLibrary()}>
+          <DangerAction
+            // Acts with Undo via loseWithUndo.
+            confirm={null}
+            onClick={() => {
+              const raw = poseLibrarySnapshot();
+              const label = countOf(count, 'pose');
+              void loseWithUndo({
+                act: () => clearPoseLibrary(),
+                undo: () => {
+                  let saved: PoseLibraryEntry[] | null = null;
+                  try {
+                    const parsed = JSON.parse(raw) as unknown;
+                    if (Array.isArray(parsed)) saved = parsed as PoseLibraryEntry[];
+                  } catch {
+                    saved = null;
+                  }
+                  if (saved && replacePoseLibrary(saved)) {
+                    setStatus(`Put back ${label}.`);
+                    return;
+                  }
+                  // No silent fallback: say the library stays cleared.
+                  const message = `Couldn't put the pose library back (${label}): the saved copy couldn't be read or written. The library stays cleared.`;
+                  setStatus(message);
+                  pushAppToast({ text: message, tone: 'danger' });
+                },
+                text: `Cleared pose library (${label})`,
+                ask: {
+                  what: 'Clear',
+                  lost: [`the pose library (${label})`],
+                  confirmLabel: 'Clear library',
+                  testId: 'pose-library-clear-question',
+                },
+              });
+            }}
+          >
             Clear
-          </ChipButton>
+          </DangerAction>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -554,8 +599,8 @@ export default function SettingsPromptQualityPanel({
               Free VRAM after Best jobs
             </span>
             <span className="block text-xs text-[var(--text-muted)]">
-              Calls ComfyUI&apos;s unload/free-memory endpoint once a Best-quality gallery job
-              finishes, so the next job on that host starts with a clean slate.
+              Asks ComfyUI to unload its models once a Best-quality gallery job finishes and nothing
+              else is running or waiting there. With sign-in on, this works for administrators only.
             </span>
           </span>
         </label>

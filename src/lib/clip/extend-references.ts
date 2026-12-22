@@ -1,5 +1,6 @@
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 import { extendKeyframeChecks, renumberH3Pictures, type ClipExtendJob } from './extend';
+import { getModelsPath } from '../app/ui-labels';
 
 /**
  * Why one of the Cast's pictures wasn't sent to H3's reference model for a longer clip's parts:
@@ -161,27 +162,135 @@ export function extendReferenceDropNote(job: ExtendReferenceReport): string {
     : `The longer clip’s parts were made without some of the Cast’s pictures — ${dropsSaid(lines)}. They may not look like the Cast: make it again.`;
 }
 
+/** What a ComfyUI lacks of MiniMax-H3's reference model: its nodes, and its model files. */
+export type H3ReferenceGaps = { nodes: string[]; files: string[] };
+
+/**
+ * The longer clip's talking parts spoke on H3's plain model, not in the kept voice, for want of its
+ * reference model (#418): what's missing and what to do. The nodes come with ComfyUI (update it);
+ * the files download under Settings → ComfyUI → Models → Get models (ui-labels.ts). '' with
+ * nothing missing.
+ */
+export function extendVoiceFallbackNote(
+  gaps: H3ReferenceGaps,
+  { partner = false }: { partner?: boolean } = {}
+): string {
+  const nodes = gaps.nodes.map(node => node.trim()).filter(Boolean);
+  const files = gaps.files.map(file => file.trim()).filter(Boolean);
+  if (!nodes.length && !files.length) return '';
+  // Both people speak: both voices made up (#426 review).
+  const said = partner
+    ? 'The added parts speak in voices MiniMax-H3 made up, not their kept voices'
+    : 'The added parts speak in a voice MiniMax-H3 made up, not the kept voice';
+  const nodesSaid = `MiniMax-H3’s voice-reference node${nodes.length === 1 ? '' : 's'} (${nodes.join(', ')})`;
+  const filesSaid = `reference model files (${files.join(', ')})`;
+  if (nodes.length && files.length) {
+    return `${said}: this ComfyUI doesn’t have ${nodesSaid} or its ${filesSaid}. Update ComfyUI and get the files under ${getModelsPath()}, then make it longer again.`;
+  }
+  if (nodes.length) {
+    return `${said}: this ComfyUI doesn’t have ${nodesSaid}. Update ComfyUI, then make it longer again.`;
+  }
+  return `${said}: this ComfyUI doesn’t have MiniMax-H3’s ${filesSaid}. Get them under ${getModelsPath()}, then make it longer again.`;
+}
+
 /**
  * The body of the "Your longer clip is ready" notice: the dropped pictures (it reaches someone whose
  * page was closed), or one quiet line when this ComfyUI has no H3 reference model; '' otherwise.
  */
 export function extendDoneNoticeBody(
-  job: ExtendReferenceReport & { referenceModelMissing?: boolean }
+  job: ExtendReferenceReport & { referenceModelMissing?: boolean; voiceFallback?: string }
 ): string {
+  // The kept voice not used (#418) first: it's what the user hears.
+  const voice = job.voiceFallback?.trim() ?? '';
   const dropped = extendReferenceDropNote(job);
-  if (dropped) return dropped;
-  return job.referenceModelMissing === true
-    ? 'Made without the Cast’s pictures: this ComfyUI has no MiniMax-H3 reference model.'
-    : '';
+  const pictures =
+    dropped ||
+    (job.referenceModelMissing === true
+      ? 'Made without the Cast’s pictures: this ComfyUI has no MiniMax-H3 reference model.'
+      : '');
+  return [voice, pictures].filter(Boolean).join(' ');
+}
+
+function partsSaid(parts: readonly number[]): string {
+  return parts.length > 1
+    ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+    : String(parts[0] ?? '');
+}
+
+/**
+ * The parts kept from a redo made without the face picture (#443), in words: "Part 2 was made
+ * again without the face picture, so it says only its line." A part that still says other words is
+ * said without the "so" (its words are in linesHeardWrong). '' when none.
+ */
+export function extendWithoutFaceNote(
+  parts: ReadonlyArray<{ part: number; lineRight: boolean }>
+): string {
+  if (!parts.length) return '';
+  const right = parts.filter(part => part.lineRight).map(part => part.part);
+  const wrong = parts.filter(part => !part.lineRight).map(part => part.part);
+  const said: string[] = [];
+  if (right.length === 1) {
+    said.push(
+      `Part ${right[0]} was made again without the face picture, so it says only its line.`
+    );
+  } else if (right.length) {
+    said.push(
+      `${right.length} parts (${partsSaid(right)}) were made again without the face picture, so they say only their lines.`
+    );
+  }
+  if (wrong.length === 1) {
+    said.push(`Part ${wrong[0]} was made again without the face picture.`);
+  } else if (wrong.length) {
+    said.push(
+      `${wrong.length} parts (${partsSaid(wrong)}) were made again without the face picture.`
+    );
+  }
+  return `${said.join(' ')} Check that the face still looks right.`;
+}
+
+/** A linesHeardWrong entry for a part said in the other person's voice: "part N: …" (#531 review). */
+export const EXTEND_OTHER_VOICE = 'in the other person’s voice';
+
+const OTHER_VOICE_LINE = new RegExp(`^part (\\d+): ${EXTEND_OTHER_VOICE}$`);
+
+/** The part number of a linesHeardWrong entry said in the other person's voice; '' otherwise. */
+function otherVoicePart(line: string): string {
+  return OTHER_VOICE_LINE.exec(line)?.[1] ?? '';
 }
 
 /**
  * The longer clip's notes for its Gallery entry: its keyframe checks (extendKeyframeChecks) and the
  * Cast's pictures its parts were made without (`referenceMiss`). Undefined when there is nothing.
  */
+/**
+ * Parts still heard saying something other than their line after every try (#240), said:
+ * "Part 2 still says something else: “…”. Check it before you use the clip." Parts that couldn't
+ * be heard at all (`unheard`, "part 3: couldn’t be heard — why") are said the same way: "Part 3
+ * couldn’t be heard — why." Empty when none.
+ */
+export function extendLinesHeardWrongNote(
+  lines: readonly string[] | undefined,
+  unheard?: readonly string[]
+): string {
+  const said = (lines ?? []).map(line => line.trim()).filter(Boolean);
+  const notHeard = (unheard ?? []).map(line => line.trim()).filter(Boolean);
+  if (!said.length && !notHeard.length) return '';
+  const what = [
+    ...said.map(line =>
+      otherVoicePart(line)
+        ? `Part ${otherVoicePart(line)} may be in the other person’s voice.`
+        : line.replace(/^part (\d+):/, 'Part $1 still says something else:')
+    ),
+    ...notHeard.map(line => `${line.replace(/^part (\d+):/, 'Part $1')}.`),
+  ];
+  return `${what.join(' ')} Check it before you use the clip.`;
+}
+
 export function extendClipGalleryChecks(
   job: Pick<
     ClipExtendJob,
+    | 'linesHeardWrong'
+    | 'linesUnheard'
     | 'keyframeMisses'
     | 'keyframeUnchecked'
     | 'keyframeUncheckedReason'
@@ -192,6 +301,62 @@ export function extendClipGalleryChecks(
 ): Omit<GalleryPlayChecks, 'at'> | undefined {
   const keyframe = extendKeyframeChecks(job, at);
   const referenceMiss = extendReferenceMiss(job);
-  if (!referenceMiss) return keyframe;
-  return { ...keyframe, referenceMiss };
+  // A part that never said its line: the clip needs a look (Gallery's clipSpeechMiss, as a talking
+  // clip heard wrong as it landed), never passed (#240).
+  const listed = (job.linesHeardWrong ?? []).map(line => line.trim()).filter(Boolean);
+  const heard = listed.filter(line => !otherVoicePart(line));
+  // Said in the other person's voice (#531 review): that, not its words.
+  const voice = listed.flatMap(line =>
+    otherVoicePart(line) ? [`part ${otherVoicePart(line)} may be in the other person’s voice`] : []
+  );
+  // A part that couldn't be heard: the same (#240) — "couldn’t be heard in part 3 — why".
+  const notHeard = (job.linesUnheard ?? [])
+    .map(line =>
+      line.trim().replace(/^part (\d+): couldn’t be heard/, 'couldn’t be heard in part $1')
+    )
+    .filter(Boolean);
+  const clipSpeechMiss =
+    [heard.length ? `may say something else (${heard.join('; ')})` : '', ...voice, ...notHeard]
+      .filter(Boolean)
+      .join('; ') || undefined;
+  if (!referenceMiss && !clipSpeechMiss) return keyframe;
+  return {
+    ...keyframe,
+    ...(referenceMiss ? { referenceMiss } : {}),
+    ...(clipSpeechMiss ? { clipSpeechMiss } : {}),
+  };
+}
+
+/** Notice/note line for parts that still had a hard cut on every try (#532); empty when none. */
+export function extendPartsHardCutNote(parts: readonly number[] | undefined): string {
+  const unique = [...new Set((parts ?? []).filter(n => Number.isInteger(n) && n > 0))].sort(
+    (a, b) => a - b
+  );
+  if (!unique.length) return '';
+  return unique.length === 1
+    ? `Part ${unique[0]} still has a hard cut.`
+    : `Parts ${unique.join(', ')} still have a hard cut.`;
+}
+
+/**
+ * The longer clip's Gallery notes (its entry's queueNotes, What it did): the engine its parts fell
+ * back to when the first clip's graph was missing (#389), the kept voice its talking parts
+ * don't speak in, for want of H3's reference model (#418), and any part that cut on every try (#532).
+ * Undefined when there is none.
+ */
+export function extendGalleryQueueNotes(job: {
+  engineFallback?: string;
+  voiceFallback?: string;
+  faceDropped?: string;
+  partsHardCut?: readonly number[];
+}): string[] | undefined {
+  const lines = [
+    job.engineFallback,
+    job.voiceFallback,
+    job.faceDropped,
+    extendPartsHardCutNote(job.partsHardCut),
+  ]
+    .map(line => line?.trim() ?? '')
+    .filter(Boolean);
+  return lines.length ? lines : undefined;
 }

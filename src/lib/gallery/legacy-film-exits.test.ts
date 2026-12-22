@@ -11,8 +11,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { servicesAbsent } from '../server/absent-services-test-helper';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+servicesAbsent();
 
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
@@ -29,6 +31,7 @@ import { upsertGalleryEntries, writeGalleryDeletedIds } from '../sqlite/gallery'
 import { adultHeldIndexForUser, resetAdultHeldRegisterCache } from '../sqlite/adult-held';
 import { adultBackupGallery, adultHeldFilmRefusal } from './adult-held-server';
 import { adultFileVerdict } from './adult-seal-server';
+import { serverConfirmed } from '../adult/server-release-test-helper';
 
 const media = (id: string) => `/api/gallery/media/${id}?variant=original`;
 
@@ -194,6 +197,8 @@ describe('every exit, on the server, from its own rows', () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-legacy-film-'));
     process.env.PROMPT_DATA_DIR = tempDir;
     upsertGalleryEntries('', GALLERY);
+    // P3: the passes in this Gallery were confirmed by the server's own check.
+    serverConfirmed('', 'a', 'b', 'old-passed');
   });
   afterEach(() => {
     closeStudioDb();
@@ -333,6 +338,7 @@ describe('every exit, on the server, from its own rows', () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
     fs.mkdirSync(tempDir, { recursive: true });
     upsertGalleryEntries('owner-1', GALLERY);
+    serverConfirmed('owner-1', 'a', 'b', 'old-passed');
     for (const id of ['old-stitch', 'good']) {
       const dir = path.join(tempDir, 'gallery-media', '_global', id);
       fs.mkdirSync(dir, { recursive: true });
@@ -362,6 +368,8 @@ describe('matching, fail closed, the admin notice, page-built files, unmarked cl
     resetAdultHeldRegisterCache();
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-legacy-film2-'));
     process.env.PROMPT_DATA_DIR = tempDir;
+    // P3: the passes these tests file were confirmed by the server's own check.
+    serverConfirmed('', 'a', 'b', 'old-passed');
   });
   afterEach(() => {
     closeStudioDb();
@@ -483,7 +491,7 @@ describe('matching, fail closed, the admin notice, page-built files, unmarked cl
       serverLeftOut: body.adultHeldLeftOut,
       serverMessage: body.message,
     });
-    assert.match(note, /1 withheld picture left out/);
+    assert.match(note, /1 withheld item left out/);
     assert.match(note, /1 film: its clips are no longer in the Gallery; cut it again to send it out\./);
   });
 
@@ -506,6 +514,8 @@ describe('round 2: every address asked about; a run clip held later holds its fi
     resetAdultHeldRegisterCache();
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-legacy-film3-'));
     process.env.PROMPT_DATA_DIR = tempDir;
+    // P3: the passes these tests file were confirmed by the server's own check.
+    serverConfirmed('', 'a', 'b', 'old-passed');
   });
   afterEach(() => {
     closeStudioDb();

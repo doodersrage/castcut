@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { measureReviewedSet } from '../checks/reviewed-sets';
 import {
+  POSE_TRUST_NOTE,
+  TEST_FILM_POSE_READ_WARN_MS,
   acceptedFolderName,
+  checkTrustLines,
   compareTestFilm,
   isTestFilmRunFolder,
+  slowPoseReadNotes,
   testFilmRunFolderName,
   parseEbur128,
   parseSignalStats,
@@ -120,6 +127,47 @@ describe('compareTestFilm', () => {
     assert.match(html, /The film: not measured: loudness: no sound to measure/);
   });
 
+  it('a shot check the runner cut anyway past is a look and a note, even with no accepted run', () => {
+    const now = measures();
+    now.film = {
+      ...now.film,
+      cutPast: ['4B GARDEN PATH · Action — cuts to another shot at 3.0 s — re-roll or trim it'],
+    };
+    const report = compareTestFilm(now, null);
+    assert.equal(report.looks, 1);
+    assert.ok(
+      report.notes.includes(
+        'The runner pressed "Cut anyway" past a shot check: 4B GARDEN PATH · Action — cuts to another shot at 3.0 s — re-roll or trim it'
+      )
+    );
+    assert.match(testFilmReportHtml(report, '.'), /<strong>1<\/strong> to look at/);
+    // Old measures without the field still compare as before.
+    assert.equal(compareTestFilm(measures(), null).looks, 0);
+  });
+
+  it('a pose read over 2 s is a look and a note, whatever the accepted run took (#121)', () => {
+    assert.equal(TEST_FILM_POSE_READ_WARN_MS, 2000);
+    const now = measures();
+    now.shots[0]!.poseReadMs = 2450;
+    now.shots[1]!.poseReadMs = 2000; // at the budget: fine
+    const then = measures();
+    then.shots[0]!.poseReadMs = 2600; // the accepted run was slow too: still a look
+    const report = compareTestFilm(now, then);
+    assert.equal(report.looks, 1);
+    assert.ok(
+      report.notes.includes(
+        'a~1: the pose read took 2.5 s, over the 2.0 s per take budget (#121).'
+      )
+    );
+    assert.equal(report.shots[0]!.poseReadMs, 2450);
+    const html = testFilmReportHtml(report, '.');
+    assert.match(html, /<small class="flag">pose read 2\.5 s<\/small>/);
+    assert.match(html, /<small>pose read 2\.0 s<\/small>/);
+    // Under the budget, or not measured: nothing to look at.
+    assert.deepEqual(slowPoseReadNotes([{ shotId: 'x', poseReadMs: 900 }, { shotId: 'y' }]), []);
+    assert.equal(compareTestFilm(measures(), null).looks, 0);
+  });
+
   it('never compares the sign-in-on pass with the sign-in-off baseline', () => {
     const report = compareTestFilm(measures({ pass: 'signin-on' }), measures());
     assert.equal(report.acceptedAt, null);
@@ -217,7 +265,7 @@ describe('testFilmReportHtml', () => {
 
 describe('the run folders', () => {
   it('have their own prefix, and the accepted ones sit beside them', () => {
-    const name = testFilmRunFolderName(new Date('2026-12-10T21:00:00Z'), 'signin-on');
+    const name = testFilmRunFolderName(new Date(2026, 11, 10, 21), 'signin-on');
     assert.equal(name, 'testfilm-2026-12-10-signin-on');
     assert.ok(isTestFilmRunFolder(name));
     assert.ok(isTestFilmRunFolder('testfilm-2026-12-10-signin-off-2'));
@@ -225,5 +273,59 @@ describe('the run folders', () => {
     assert.ok(!isTestFilmRunFolder('testfilm-accepted-signin-on'));
     assert.ok(!isTestFilmRunFolder('testfilm-2026-12-10-signin-maybe'));
     assert.equal(acceptedFolderName('signin-off'), 'testfilm-accepted-signin-off');
+  });
+});
+
+describe('how far to trust each check (App-wide 5, PR 4)', () => {
+  const row = (rule: string, right: number, wrong: number) =>
+    ({ rule, found: right + wrong, right, wrong, precision: null }) as never;
+  const set = (name: string, rows: unknown[], extra: Record<string, unknown> = {}) =>
+    ({
+      name,
+      measure: { rows, takes: 0, misses: [], rejected: 0, rejectedUnchecked: 0, rejectedNoFinding: 0 },
+      ...extra,
+    }) as never;
+
+  it('says "not measured yet" with no reviewed set, and each set that decided any on its own', () => {
+    const none = checkTrustLines([]);
+    assert.deepEqual(
+      none.map(entry => entry.line),
+      ['not measured yet', 'not measured yet', 'not measured yet', 'not measured yet', 'not measured yet']
+    );
+    const lines = checkTrustLines(
+      [set('a', [row('outfit-miss', 9, 4)]), set('b', [row('outfit-miss', 1, 1), row('face-miss', 0, 0)])],
+      { pose: 'advice only' }
+    );
+    assert.equal(
+      lines.find(entry => entry.check === 'outfit')?.line,
+      '9 of 13 flags right on a (flags right only); 1 of 2 flags right on b (flags right only)'
+    );
+    assert.equal(lines.find(entry => entry.check === 'face')?.line, 'not measured yet');
+    assert.equal(lines.find(entry => entry.check === 'pose')?.line, 'not measured yet — advice only');
+  });
+
+  it('a set that could not be read is said, never "not measured yet"', () => {
+    const lines = checkTrustLines([], {}, ['pose']);
+    for (const entry of lines) assert.equal(entry.line, 'could not read set pose');
+  });
+
+  it('on the pose set (every take judged): flags right, wrong takes caught, right takes flagged', () => {
+    const DIR = join(import.meta.dirname, '..', '..', '..', 'docs', 'consistency');
+    const read = <T,>(name: string): T => JSON.parse(readFileSync(join(DIR, name), 'utf8')) as T;
+    const sets = [
+      {
+        name: 'pose',
+        everyTakeJudged: true,
+        measure: measureReviewedSet(read('pose-set.json'), read('pose-labels.json')),
+      },
+    ];
+    const pose = checkTrustLines(sets, { pose: POSE_TRUST_NOTE }).find(entry => entry.check === 'pose');
+    assert.match(
+      pose?.line ?? '',
+      /^4 of 17 flags right, 4 of 145 wrong takes caught, 13 of 836 right takes flagged, on pose — the pose skeleton check as of 2026-12-10 \(main 3f3e21b0\)/
+    );
+    assert.match(pose?.line ?? '', /17 of 61 flags right, 17 of 84 wrong stills caught, 44 of 293 right stills flagged/);
+    const html = testFilmReportHtml(compareTestFilm(measures(), null), '.', [pose!]);
+    assert.match(html, /How far to trust each check/);
   });
 });

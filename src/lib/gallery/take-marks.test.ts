@@ -5,6 +5,8 @@ import { capGalleryEntriesForLocalStorage, isGalleryCapKeeper, type GalleryCapEn
 import { partitionGalleryForArchivePurge, type GalleryProtectableEntry } from './protected-ids';
 import {
   changeGalleryTake,
+  galleryEntryIsFilmTake,
+  galleryRatingTeaches,
   galleryLightboxNoteTarget,
   galleryTakeChangeMessage,
   galleryTakeMarksOf,
@@ -218,5 +220,34 @@ describe('which note the lightbox edits', () => {
     assert.equal(galleryLightboxNoteTarget(entry('plain', 1), marks), 'entry');
     assert.equal(galleryLightboxNoteTarget(entry('plain', 1), new Map()), 'entry');
     assert.equal(galleryLightboxNoteTarget(entry('kept', 1), null), 'none');
+  });
+});
+
+describe('a film take’s rating teaches nothing unless the setting says so (Gallery item 5, PR 2)', () => {
+  it('a plain picture teaches; a take does not, unless filmTakeRatingsTeach is on', () => {
+    registerGalleryTakeSource(source({ 'p-take': { stars: 4 } }));
+    assert.equal(galleryRatingTeaches(entry('plain', 1), {}), true);
+    assert.equal(galleryRatingTeaches(entry('take', 1), {}), false);
+    assert.equal(galleryRatingTeaches(entry('take', 1), { filmTakeRatingsTeach: false }), false);
+    assert.equal(galleryRatingTeaches(entry('take', 1), { filmTakeRatingsTeach: true }), true);
+    assert.equal(galleryEntryIsFilmTake(entry('take', 1)), true);
+    assert.equal(galleryEntryIsFilmTake(entry('plain', 1)), false);
+  });
+
+  it('no take source (Studio without Play): every rating teaches, as before', () => {
+    assert.equal(galleryRatingTeaches(entry('take', 1), {}), true);
+    assert.equal(galleryEntryIsFilmTake(entry('take', 1)), false);
+  });
+
+  it('Shots that would not read: nothing is taught (a take can’t be told apart)', () => {
+    registerGalleryTakeSource({
+      marks: () => {
+        throw new Error('bad data');
+      },
+      rate: () => ({ written: 0 }),
+    });
+    assert.equal(galleryRatingTeaches(entry('plain', 1), {}), false);
+    assert.equal(galleryRatingTeaches(entry('plain', 1), { filmTakeRatingsTeach: true }), true);
+    assert.equal(galleryEntryIsFilmTake(entry('plain', 1)), true);
   });
 });

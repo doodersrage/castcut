@@ -17,8 +17,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { servicesAbsent } from '../server/absent-services-test-helper';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+servicesAbsent();
 
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import {
@@ -37,6 +39,9 @@ import { upsertGalleryEntries } from '../sqlite/gallery';
 import { adultHeldIndexForUser, resetAdultHeldRegisterCache } from '../sqlite/adult-held';
 import { serverClipAdultMark, type ServerClipAdultVerdict } from './run-clip-adult';
 import { applyServerClipTake } from './run-patches-client';
+import { serverConfirmed, serverPassesEveryAsk } from '../adult/server-release-test-helper';
+
+let undoServerPass: () => void = () => {};
 import type { RunPatchTake } from './run-loop-server';
 
 let setNudityClassifierForTests: typeof import('../adult/nudity-classifier-server').setNudityClassifierForTests;
@@ -228,6 +233,8 @@ describe('a server clip filed in the Gallery keeps the server’s adult verdict'
   const previousDataDir = process.env.PROMPT_DATA_DIR;
   let tempDir = '';
   beforeEach(() => {
+    // P3: a page's pass asks the server, whose own check passes it here (stood in).
+    undoServerPass = serverPassesEveryAsk();
     closeStudioDb();
     resetAdultHeldRegisterCache();
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-server-clip-gallery-'));
@@ -236,6 +243,7 @@ describe('a server clip filed in the Gallery keeps the server’s adult verdict'
     standIn();
   });
   afterEach(() => {
+    undoServerPass();
     setNudityClassifierForTests(null);
     closeStudioDb();
     resetAdultHeldRegisterCache();
@@ -297,6 +305,12 @@ describe('a server clip filed in the Gallery keeps the server’s adult verdict'
     page.file(take);
     assert.equal(isGalleryEntryHidden(page.byPrompt('job-flag-ok.mp4')), false);
     page.push();
+    // P3: its pass came back through the page, so its first way out waits for the server's
+    // release step, which reads the clip and finds the run's own gate verdict for those bytes
+    // (stood in here: the test has no ComfyUI to read from).
+    assert.equal(held('flag-ok.mp4'), 'pending');
+    serverConfirmed('', page.byPrompt('job-flag-ok.mp4')!.id);
+    resetAdultHeldRegisterCache();
     assert.equal(held('flag-ok.mp4'), null);
   });
 
@@ -322,6 +336,8 @@ describe('a server clip filed in the Gallery keeps the server’s adult verdict'
     const plain = still('st', { state: 'passed', at: 1 });
     const page = new Page([plain]);
     page.push();
+    // P3: the still's pass was confirmed by the server's own check.
+    serverConfirmed('', 'st');
     const take = await run(plain, 'ok.mp4');
     assert.equal(take.adultCheck, undefined);
     page.file(take);
@@ -344,6 +360,10 @@ describe('a server clip filed in the Gallery keeps the server’s adult verdict'
     page.mark('st', { state: 'passed', at: 20 });
     assert.equal(page.byPrompt('job-early.mp4')!.adultCheck?.state, 'passed');
     page.push();
+    // P3: the push asks about the still, which the server lifts (stood in); the clip's own hold
+    // is asked about on the next push, once its still no longer holds it, and the server checks
+    // the clip itself before it comes off.
+    page.push();
     assert.equal(held('early.mp4'), null, 'released: nothing stuck');
   });
 });
@@ -354,6 +374,8 @@ describe('egress by the clip’s Gallery entry: held while its still is, release
   const plain = still('st');
   const clipId = 'entry-job-run-clip.mp4';
   beforeEach(async () => {
+    // P3: a page's pass asks the server, whose own check passes it here (stood in).
+    undoServerPass = serverPassesEveryAsk();
     closeStudioDb();
     resetAdultHeldRegisterCache();
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-server-clip-entry-egress-'));
@@ -385,6 +407,7 @@ describe('egress by the clip’s Gallery entry: held while its still is, release
     });
   });
   afterEach(() => {
+    undoServerPass();
     setNudityClassifierForTests(null);
     closeStudioDb();
     resetAdultHeldRegisterCache();

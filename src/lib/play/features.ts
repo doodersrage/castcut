@@ -32,9 +32,16 @@ import { dayPartnerReferenceHealth } from './reference-health';
 import { registerFaceCheckReference } from '../face/check-reference';
 import { comfyInputViewUrl } from '../face/match-client';
 import { registerCharacterLookSwitcher, registerCharacterStorePreparer } from '../character/hooks';
+import { registerCastStorySessionHook } from '../character/cast-remove';
 import { migrateCharactersFromLegacy } from './cast';
 import { switchCastPlate } from '../cast/plate-switch';
-import { roleplaySessionsForCharacterSync } from '../story/roleplay-library';
+import {
+  deleteRoleplayLibrarySession,
+  getRoleplayLibrarySession,
+  roleplaySessionsForCharacterSync,
+  upsertRoleplayLibrarySession,
+  type RoleplayLibrarySession,
+} from '../story/roleplay-library';
 import { listSavedIdentityBundles } from '../settings/cache';
 import { registerNavClickFollower, registerNavHrefResolver } from '../app/nav-links';
 import { followCurrentPlayLoopHref } from './loop-nav-click';
@@ -43,6 +50,10 @@ import { registerGalleryReferenceSource } from '../gallery/reference-sources';
 import { playGalleryReferences } from './gallery-references';
 import { registerGalleryTakeSource } from '../gallery/take-marks';
 import { playGalleryTakeSource } from '../day/gallery-take-marks';
+import { registerGalleryTakeShotSource } from '../gallery/stacks';
+import { playGalleryTakeShots } from '../day/gallery-take-shots';
+import { registerGalleryFilmSource } from '../gallery/film-tree';
+import { playGalleryFilmSource } from '../day/gallery-film-source';
 import { registerQueueJobDescriber } from '../queue/job-context';
 import { registerCharacterNormalizer, registerStickyCharacterFields } from '../character/os';
 import { normalizeCharacterLookPacks } from './cast';
@@ -56,11 +67,12 @@ import { openDirector } from '../director/open-event';
 import { registerCommandActions } from '../app/command-actions';
 import { PLAY_APP_COMMAND_ACTIONS } from './command-actions';
 import { registerServerJobsSource } from '../app/server-jobs-poll';
-import { countJobSummaries } from './job-status';
+import { countJobSummaries, listJobSummaries } from './job-status';
 
 registerCastChangeScrubber(scrubPlayToolCachesOnCastChange);
-// The server's long jobs in the jobs chip and tray (App-wide item 2): GET /api/jobs, counted.
-registerServerJobsSource({ url: '/api/jobs', count: countJobSummaries });
+// The server's long jobs in the jobs chip, the tray and the Queue page (App-wide item 2):
+// GET /api/jobs, counted and listed.
+registerServerJobsSource({ url: '/api/jobs', count: countJobSummaries, list: listJobSummaries });
 // Command palette: New Cast member, Open Story / Outfit / Day, Cut the film (pages add more).
 registerCommandActions(PLAY_APP_COMMAND_ACTIONS);
 registerStudioExtrasSection('play', PLAY_STUDIO_EXTRAS_SECTION);
@@ -150,6 +162,12 @@ registerGalleryReferenceSource(playGalleryReferences);
 // A Scene take's stars, Keep and Approve (Gallery item 5): a kept, approved or 4★+ take stays
 // through the cap and Archive & purge, and a rating given in the Gallery is written to the take.
 registerGalleryTakeSource(playGalleryTakeSource);
+
+// Which Shot each take is on (Gallery item 4): a Shot's takes, and versions made from them, stack
+// together in the Gallery, the kept take on top.
+registerGalleryTakeShotSource(playGalleryTakeShots);
+// The Shots and scripts for the Gallery's By film view (Gallery item 2): film → scene → Shot → takes.
+registerGalleryFilmSource(playGalleryFilmSource);
 
 // Nav: Film / Day / Outfit / Story links carry the active Cast, and a click follows the Cast
 // active now.
@@ -256,4 +274,17 @@ registerGalleryStillTool({
       characterId: entry.characterId,
       tool: entry.tool,
     }),
+});
+
+// Cast removal (K1/K2/K3): also snapshot, delete, and restore the Cast's linked Story session.
+registerCastStorySessionHook({
+  get: id => getRoleplayLibrarySession(id),
+  remove: id => deleteRoleplayLibrarySession(id),
+  restore: (session, now) => {
+    const entry = session as RoleplayLibrarySession;
+    upsertRoleplayLibrarySession({
+      ...entry,
+      updatedAt: Math.max(now, entry.updatedAt + 1),
+    });
+  },
 });

@@ -1,3 +1,4 @@
+import { QWEN_EDIT_ENCODER_IMAGE_SLOTS } from '../workflow/load-image-bindings';
 import { castcutObjectInfoFingerprint } from '../castcut/routes-server';
 import { getComfyUiBaseUrl } from './client';
 import { readComboOptionList } from './combo';
@@ -179,7 +180,34 @@ export type ComfyObjectInfoPayload = {
   nodeTypes: Set<string>;
   supportsNeuralUpscaleTileSize: boolean;
   webpSaveAdapters: WebpSaveAdapter[];
+  /**
+   * How many `imageN` picture inputs each edit text encoder declares on this ComfyUI
+   * (QWEN_EDIT_ENCODER_IMAGE_SLOTS' classes, when installed): the queue links no more than that.
+   */
+  editEncoderImageSlots?: Record<string, number>;
 };
+
+/** The `imageN` inputs each known edit encoder declares in an /object_info answer. */
+export function readEditEncoderImageSlots(
+  objectInfo: Record<string, unknown>
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const nodeType of Object.keys(QWEN_EDIT_ENCODER_IMAGE_SLOTS)) {
+    const input = (objectInfo[nodeType] as { input?: Record<string, unknown> } | undefined)?.input;
+    if (!input) continue;
+    let slots = 0;
+    for (const group of [input.required, input.optional]) {
+      if (!group || typeof group !== 'object') continue;
+      for (const name of Object.keys(group)) {
+        const match = /^image(\d+)$/.exec(name);
+        if (match) slots = Math.max(slots, Number(match[1]));
+      }
+    }
+    // A node that answers with no picture inputs at all is not the encoder this is about.
+    if (slots > 0) out[nodeType] = slots;
+  }
+  return out;
+}
 
 const SERVER_OBJECT_INFO_TTL_MS = 5 * 60 * 1000;
 const OBJECT_INFO_FETCH_TIMEOUT_MS = 8_000;
@@ -243,6 +271,9 @@ function cloneObjectInfoPayload(payload: ComfyObjectInfoPayload): ComfyObjectInf
     nodeTypes: new Set(payload.nodeTypes),
     supportsNeuralUpscaleTileSize: payload.supportsNeuralUpscaleTileSize,
     webpSaveAdapters: payload.webpSaveAdapters.map(adapter => ({ ...adapter })),
+    ...(payload.editEncoderImageSlots
+      ? { editEncoderImageSlots: { ...payload.editEncoderImageSlots } }
+      : {}),
   };
 }
 
@@ -265,6 +296,11 @@ export async function fetchComfyObjectInfoPayload(
         return cloneObjectInfoPayload(cached.payload);
       }
     }
+  } else {
+    // A forced read drops the stored inventory first, as the page's cache does
+    // (object-info-cache.ts): one that fails must not leave the old lists in use for five more
+    // minutes (an e2e spec's stand-in inventory checked the next spec's models, 2026-12-14).
+    serverObjectInfoCache.delete(baseUrl);
   }
   const fingerprintPromise = castcutObjectInfoFingerprint(baseUrl).catch(() => null);
 
@@ -312,6 +348,7 @@ export async function fetchComfyObjectInfoPayload(
       'tile_size'
     ),
     webpSaveAdapters: discoverWebpSaveAdapters(objectInfo),
+    editEncoderImageSlots: readEditEncoderImageSlots(objectInfo),
   };
   serverObjectInfoCache.set(baseUrl, {
     fetchedAt: Date.now(),

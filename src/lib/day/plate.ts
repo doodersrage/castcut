@@ -8,6 +8,7 @@ import { resolveFittingPlateFromCharacter, type FittingPlate } from '@/lib/fitti
 import { resolveCastFaceForPlate } from '@/lib/look/outfit-plate';
 import { isCastPlateReferenceName } from '@/lib/checks/reference-check';
 import { keeperStandInEntry } from '@/lib/fitting/keeper-stand-in';
+import { platePictureName } from './plate-picture-name';
 
 export type DayPlateSource = 'keeper' | 'cast';
 
@@ -231,24 +232,6 @@ export function castFaceDuplicatesBodyPlate(
   return false;
 }
 
-/** The file a plate reference names: a bare filename, or the `filename=` / last segment of a URL. */
-function platePictureName(ref: string | undefined): string {
-  const value = ref?.trim() ?? '';
-  if (!value) return '';
-  if (/^(?:https?:|data:|blob:|\/)/i.test(value) || value.includes('?')) {
-    if (/^(?:data|blob):/i.test(value)) return value.toLowerCase();
-    try {
-      const url = new URL(value, 'http://local');
-      const named = url.searchParams.get('filename')?.trim();
-      const leaf = named || url.pathname.split('/').pop() || '';
-      return decodeURIComponent(leaf).toLowerCase();
-    } catch {
-      return value.toLowerCase();
-    }
-  }
-  return (value.split(/[/\\]/).pop() ?? '').toLowerCase();
-}
-
 /**
  * True when two plates are the same picture — by file, URL, or the original an isolated
  * (cut-out) copy was made from. The queue cuts Image 1 out on white, so its name differs
@@ -350,6 +333,31 @@ export type DayPlateIsolateCache = {
   plateOriginalFilename?: string;
 };
 
+function pictureNames(...values: Array<string | undefined | null>): Set<string> {
+  return new Set(values.map(value => platePictureName(value ?? undefined)).filter(Boolean));
+}
+
+/**
+ * True only when the cache's plate picture is a cut-out: there is one, and it is neither the
+ * plate's original picture nor the original it names (#264). Isolate off saves the original as
+ * the plate and keeps the cut-out key, so a matching key alone once sent the photo, background
+ * and all, as cut out. Any doubt reads as not cut out: pending, and the cut-out is made again.
+ */
+function cacheHoldsCutout(base: DayPlate, cache: DayPlateIsolateCache): boolean {
+  const shown = pictureNames(cache.plateImageFilename, cache.plateImageUrl);
+  if (!shown.size) return false;
+  const originals = pictureNames(
+    base.originalFilename,
+    base.filename,
+    base.originalUrl,
+    base.imageUrl,
+    cache.plateOriginalFilename,
+    cache.plateOriginalUrl
+  );
+  for (const name of shown) if (originals.has(name)) return false;
+  return true;
+}
+
 /**
  * Plate shown / queued for Day — applies isolate-on-white override when it matches
  * the current source plate, or falls back to the Cast original when isolate is off.
@@ -381,7 +389,8 @@ export function resolveDayPlateForIsolate(input: {
   if (
     input.cache.referenceIsolated === true &&
     overrideKey === sourceKey &&
-    (overrideUrl || overrideFilename)
+    (overrideUrl || overrideFilename) &&
+    cacheHoldsCutout(base, input.cache)
   ) {
     return {
       ...base,
@@ -424,6 +433,6 @@ export function dayPlateIsolatePending(input: {
   return !(
     input.cache.referenceIsolated === true &&
     (input.cache.plateIsolateSourceKey?.trim() || '') === sourceKey &&
-    Boolean(input.cache.plateImageUrl?.trim() || input.cache.plateImageFilename?.trim())
+    cacheHoldsCutout(input.basePlate, input.cache)
   );
 }

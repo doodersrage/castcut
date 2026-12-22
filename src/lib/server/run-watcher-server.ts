@@ -7,6 +7,7 @@
  * answer follows the watch (watchedPromptStatus) — the new job's status for one queued again, the
  * kept result for one ComfyUI has forgotten.
  */
+import { randomUUID } from 'node:crypto';
 import { buildComfyPromptPostBody, getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import {
   COMFY_PROMPT_LOST_MESSAGE,
@@ -24,10 +25,13 @@ import {
   readRunWatchState,
   requeuedJobOf,
 } from '@/lib/sqlite/run-watch-jobs';
-import { readSceneRuns } from '@/lib/sqlite/scene-runs';
+import { isConfiguredComfyUiAddress } from '@/lib/server/engine-addresses';
+import { readSceneRun, readSceneRuns, writeSceneRun } from '@/lib/sqlite/scene-runs';
+import { runOwnerRefusal } from '@/lib/auth/run-owner-server';
 import { getStudioDb } from '@/lib/sqlite/studio-db';
 import { comfyJobOwners } from '@/lib/sqlite/comfy-file-owners';
 import { noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
+import { comfyReaderForOwner } from '@/lib/comfyui/file-access-server';
 import { readSubmittedGraph, recordSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { runTakesOut, watchRunTakes, type WatchedJob } from './run-watcher';
@@ -37,21 +41,27 @@ const WATCH_RUNS_UPDATED_WITHIN_MS = 3 * 24 * 60 * 60_000;
 
 export type RunWatchDeps = {
   status?: (promptId: string, comfyUrl?: string) => Promise<ComfyPromptStatus>;
-  /** Send a graph to ComfyUI; the new prompt id, or null. */
-  submit?: (graph: Record<string, unknown>, comfyUrl: string) => Promise<string | null>;
+  /** Send a graph to ComfyUI under `promptId`; the prompt id ComfyUI answers with, or null. */
+  submit?: (
+    graph: Record<string, unknown>,
+    comfyUrl: string,
+    promptId: string
+  ) => Promise<string | null>;
   now?: () => number;
 };
 
 async function submitGraph(
   graph: Record<string, unknown>,
-  comfyUrl: string
+  comfyUrl: string,
+  promptId: string
 ): Promise<string | null> {
   const response = await fetch(`${comfyUrl.replace(/\/+$/, '')}/prompt`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(
-      buildComfyPromptPostBody({ prompt: graph, clientId: 'castcut-run-watch' })
+      buildComfyPromptPostBody({ prompt: graph, clientId: 'castcut-run-watch', promptId })
     ),
+    redirect: 'manual',
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) return null;
@@ -73,29 +83,108 @@ function jobOf(status: ComfyPromptStatus): WatchedJob | null {
 /**
  * A job ComfyUI lost (a restart, a cleared queue) queued again from the graph it was sent — once
  * per job (claimJobRequeue). Its new id is recorded, so watchedPromptStatus follows it: a take
- * waited for by its first id lands where it was waited for. The new id, or null.
+ * waited for by its first id lands where it was waited for. The new id, or null. A job sent to a
+ * ComfyUI this server isn't configured with now stays lost: it isn't sent there or anywhere else.
  */
 export async function requeueLostJob(
   promptId: string,
-  owner: { runId: string; sceneId: string },
+  /** The run it is for, and the run's scope ("user:<id>", or "global"): whose account it is. */
+  owner: { runId: string; sceneId: string; scope: string },
   deps: Pick<RunWatchDeps, 'submit' | 'now'> = {}
 ): Promise<string | null> {
   const now = deps.now?.() ?? Date.now();
   const graph = readSubmittedGraph(promptId);
-  if (!graph || !claimJobRequeue(promptId, now)) return null;
+  if (!graph) return null;
+  if (graph.comfyUrl && !isConfiguredComfyUiAddress(graph.comfyUrl)) return null;
+  if (!claimJobRequeue(promptId, now)) return null;
+  // The run's account may no longer have ComfyUI work done for it (auth/run-owner-server.ts): the
+  // claim is kept, so the job is never sent again, and the run says why.
+  const refusal = runOwnerRefusal(owner.scope);
+  if (refusal) {
+    notSentAgain(promptId, owner, refusal, now);
+    return null;
+  }
   const comfyUrl = graph.comfyUrl || getComfyUiBaseUrl();
-  const next = await (deps.submit ?? submitGraph)(graph.graph, comfyUrl).catch(() => null);
+  const owners = comfyJobOwners(promptId);
+  // What the job again is made from, from the graph sent (graph-job-sources-server.ts), kept
+  // before it is sent under the id it is sent with. Not kept: it isn't sent.
+  const sentId = randomUUID();
+  const first = owners[0] ?? null;
+  let recorded = false;
+  let recordAgain: (id: string) => Promise<void> = async () => {};
+  try {
+    const { prepareGraphJobSources, recordGraphJobSources } =
+      await import('@/lib/comfyui/graph-job-sources-server');
+    const prepared = await prepareGraphJobSources(graph.graph, {
+      comfyUrl,
+      reader: comfyReaderForOwner(first),
+    });
+    await recordGraphJobSources(sentId, prepared, first);
+    recorded = prepared.sources.length > 0 || prepared.ownCheck;
+    recordAgain = id => recordGraphJobSources(id, prepared, first);
+  } catch (error) {
+    releaseJobRequeue(promptId);
+    console.error(
+      `[run-watch] ${owner.runId}: ${promptId} not queued again: its sources could not be recorded:`,
+      error
+    );
+    return null;
+  }
+  const next = await (deps.submit ?? submitGraph)(graph.graph, comfyUrl, sentId).catch(() => null);
   if (!next) {
     releaseJobRequeue(promptId);
     return null;
   }
   markJobRequeuedAs(promptId, next);
+  // ComfyUI ran it under another id (a build before v0.3.45 ignores `prompt_id`): its sources are
+  // kept again under that id. Not kept: it isn't recorded as the owners' and its outputs get the
+  // picture check.
+  let sourcesKept = !recorded || next === sentId;
+  if (!sourcesKept) {
+    try {
+      await recordAgain(next);
+      sourcesKept = true;
+    } catch (error) {
+      console.error(
+        `[run-watch] ${owner.runId}: ComfyUI ran ${promptId} again as ${next}, not ${sentId}, and its sources could not be recorded under it; its result waits for the picture check:`,
+        error
+      );
+    }
+  }
   // The job again is the same owners' (the owner rule: comfy-file-owners.ts).
-  for (const who of comfyJobOwners(promptId)) await noteQueuedComfyJob(next, comfyUrl, who);
+  if (sourcesKept) for (const who of owners) await noteQueuedComfyJob(next, comfyUrl, who);
   recordSubmittedGraph({ promptId: next, comfyUrl, model: graph.model, graph: graph.graph, now });
   markJobSeen(next, { runId: owner.runId, sceneId: owner.sceneId, comfyUrl }, now);
   console.info(`[run-watch] ${owner.runId}: ${promptId} was lost — queued again as ${next}`);
   return next;
+}
+
+/** RUN_LOG_MAX (day/scene-run.ts, Play's): the newest log lines a run keeps. */
+const RUN_LOG_KEPT = 200;
+
+/** A lost job not sent again for its account: said once in the server's log and in What it did. */
+function notSentAgain(
+  promptId: string,
+  owner: { runId: string; sceneId: string; scope: string },
+  why: string,
+  now: number
+) {
+  const detail = `ComfyUI lost ${promptId}; not queued again: ${why}.`;
+  console.warn(`[run-watch] ${owner.runId} (${owner.scope}): ${detail}`);
+  try {
+    const run = readSceneRun(owner.scope, owner.runId) as
+      (Record<string, unknown> & { log?: unknown; updatedAt: number }) | null;
+    if (!run) return;
+    const log = Array.isArray(run.log) ? run.log : [];
+    const at = Math.max(now, run.updatedAt + 1);
+    writeSceneRun(owner.scope, {
+      ...run,
+      log: [...log, { at, sceneId: owner.sceneId, event: 'failed', detail }].slice(-RUN_LOG_KEPT),
+      updatedAt: at,
+    });
+  } catch (error) {
+    console.error(`[run-watch] ${owner.runId}: could not note the job not sent again:`, error);
+  }
 }
 
 export type RunWatchTick = { watched: number; landed: number; requeued: number };
@@ -110,9 +199,13 @@ export async function tickRunWatcher(deps: RunWatchDeps = {}): Promise<RunWatchT
   const scopes = (
     getStudioDb().prepare('SELECT DISTINCT scope FROM scene_runs').all() as Array<{ scope: string }>
   ).map(row => row.scope);
-  const runs = scopes
-    .flatMap(scope => readSceneRuns(scope))
-    .filter(run => run.state === 'handed' && now - run.updatedAt < WATCH_RUNS_UPDATED_WITHIN_MS);
+  // Each run with its scope: whose account a job queued again is for.
+  const watched = scopes
+    .flatMap(scope => readSceneRuns(scope).map(run => ({ scope, run })))
+    .filter(
+      ({ run }) => run.state === 'handed' && now - run.updatedAt < WATCH_RUNS_UPDATED_WITHIN_MS
+    );
+  const runs = watched.map(({ run }) => run);
   const takes = runs.flatMap(run => runTakesOut(run));
   if (!takes.length) return tick;
   const state = readRunWatchState(takes.map(take => take.promptId));
@@ -142,14 +235,17 @@ export async function tickRunWatcher(deps: RunWatchDeps = {}): Promise<RunWatchT
     ...[...jobs].filter(([, job]) => job.state !== 'unknown').map(([id]) => id),
   ]);
   for (const id of state.cancelled) seen.delete(id);
-  const actions = watchRunTakes({
-    runs,
-    // A job ComfyUI didn't answer about is waited for.
-    job: id => jobs.get(id) ?? { state: 'queued' },
-    requeued: state.requeued,
-    landed: state.landed,
-    seen,
-  });
+  // Run by run, so each re-queue knows its run's scope.
+  const actions = watched.flatMap(({ scope, run }) =>
+    watchRunTakes({
+      runs: [run],
+      // A job ComfyUI didn't answer about is waited for.
+      job: id => jobs.get(id) ?? { state: 'queued' },
+      requeued: state.requeued,
+      landed: state.landed,
+      seen,
+    }).map(action => ({ ...action, scope }))
+  );
   for (const action of actions) {
     if (action.kind === 'land') {
       markJobLanded(action.promptId, statuses.get(action.promptId), now);

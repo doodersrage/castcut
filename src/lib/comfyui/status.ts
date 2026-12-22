@@ -7,6 +7,8 @@ import { extractComfyExecutionTiming } from './render-duration';
 import { renderStagesOf, type ComfyJobTimings, type RenderStages } from './stage-timing';
 import { interpretComfyJobDetail, parseComfyJobList } from './jobs';
 import { noteComfyJobOutputs } from './file-owner-server';
+import { COMFY_RUN_READ_MS } from './read-limits';
+import { castcutRoutes } from '@/lib/castcut/routes-server';
 
 export type ComfyPromptStatus = {
   promptId: string;
@@ -101,7 +103,7 @@ async function resolveQueueContext(
   }
   try {
     const response = await fetch(`${comfyUrl}/queue`, {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
     });
     if (!response.ok) {
       return null;
@@ -162,7 +164,9 @@ export const COMFY_PROMPT_LOST_MESSAGE =
 /** Ids ComfyUI is running or holding, or null when the queue can't be read. */
 async function fetchQueuedPromptIds(comfyUrl: string): Promise<Set<string> | null> {
   try {
-    const response = await fetch(`${comfyUrl}/queue`, { signal: AbortSignal.timeout(5000) });
+    const response = await fetch(`${comfyUrl}/queue`, {
+      signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
+    });
     if (!response.ok) return null;
     const payload = (await response.json()) as ComfyQueueResponse;
     return new Set(
@@ -222,6 +226,9 @@ export async function getComfyUiPromptStatus(
 
 /** A finished job's stages from the Castcut node pack (1.9.0+); null without it. */
 async function fetchRenderStages(comfyUrl: string, promptId: string): Promise<RenderStages | null> {
+  // Only asked of a pack that lists the route (its info is cached): a ComfyUI without it would
+  // answer 404 for every finished job.
+  if (!(await castcutRoutes(comfyUrl))?.routes.includes('timings')) return null;
   const timings = await fetchJson(
     `${comfyUrl}/castcut/timings?prompt_id=${encodeURIComponent(promptId)}`,
     2000

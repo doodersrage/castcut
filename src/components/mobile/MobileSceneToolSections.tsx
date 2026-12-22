@@ -1,7 +1,11 @@
 'use client';
 
+import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
+import { DangerAction } from '@/components/ui/clickables';
+import { shotDeletePromptText } from '@/lib/day/shot-loss';
 import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
-import { shotNeighbours } from '@/lib/day/shot-neighbours';
+import { nextShotOf, shotNeighbours } from '@/lib/day/shot-neighbours';
+import { shotClipRendering, shotMainAction, shotShouldMove } from '@/lib/day/shot-main-action';
 import { useSceneScripts } from '@/hooks/day-planner/useSceneScripts';
 import type { ScriptsCache } from '@/lib/day/scene-scripts';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode, useMemo } from 'react';
@@ -190,6 +194,13 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
   const { queueBlocked, renderOffline, quality, mediaBusy } = views;
   const [sheet, setSheet] = useState<Sheet>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // A note's Checks link (NoteText, ?advanced=checks): the mood sheet and its drawer open at Checks.
+  useAdvancedChecksLink(
+    useCallback(() => {
+      setSheet('mood');
+      setAdvancedOpen(true);
+    }, [])
+  );
   // Location records (M8): the Location picker, and the place a Setting photo is kept on.
   const locations = useLocations();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -208,6 +219,20 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
     () => shotNeighbours(active ?? undefined, castScenes, scripts),
     [active, castScenes, scripts]
   );
+  // The one solid button (owner's item 4), picked as on the desk (shot-main-action.ts).
+  const nextShot = useMemo(
+    () => nextShotOf(active ?? undefined, castScenes, scripts),
+    [active, castScenes, scripts]
+  );
+  const mainAction = shotMainAction({
+    hasShot: Boolean(active),
+    busy: busy || inFlight || page.continuing || mediaBusy || shotClipRendering(page.still),
+    kept: Boolean(kept),
+    clipDone: Boolean(kept?.clipUrl?.trim()),
+    shouldMove: shotShouldMove(active?.slot),
+    hasNextShot: Boolean(nextShot),
+  });
+  const solid = (action: typeof mainAction) => (mainAction === action ? 'primary' : 'secondary');
   const picked = dayPickerMood(normalizeDayMood(dayMood));
   const moodLabel =
     dayThemeOf(dayMood)?.label ??
@@ -286,7 +311,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
             <div className="flex-1" />
           )}
           <Button
-            variant={castScenes.length ? 'secondary' : 'primary'}
+            variant={solid('new-shot')}
             className="!min-h-11 shrink-0"
             disabled={!character || rendering}
             data-testid="scene-new"
@@ -331,16 +356,17 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
                 }}
               />
               {confirmDelete ? null : (
-                <Button
-                  variant="ghost"
-                  className="!min-h-11 shrink-0"
-                  disabled={inFlight}
-                  data-testid="scene-delete"
+                <DangerAction
+                  // Opens the inline counted confirmation with cut note (scene-delete-confirm).
+                  confirm={null}
+                  className="shrink-0"
+                  busy={inFlight}
+                  testId="scene-delete"
                   title="Delete this shot (its takes stay in the Gallery)"
                   onClick={() => setConfirmDelete(true)}
                 >
                   Delete
-                </Button>
+                </DangerAction>
               )}
             </div>
             {confirmDelete ? (
@@ -349,22 +375,26 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
                 data-testid="scene-delete-confirm"
               >
                 <span className="type-caption min-w-0 flex-1">
-                  Delete {active.name}? Its takes stay in the Gallery.
+                  {shotDeletePromptText({
+                    name: active.name,
+                    takeCount: active.takes.length,
+                    hasKeptTake: Boolean(active.keptTakeId),
+                  })}
                   {page.cutNoteFor(active) ? (
                     <span data-testid="scene-delete-cut-note"> {page.cutNoteFor(active)}</span>
                   ) : null}
                 </span>
-                <Button
-                  variant="secondary"
-                  className="!min-h-11"
-                  data-testid="scene-delete-yes"
+                <DangerAction
+                  // Second step of the inline two-step confirmation above.
+                  confirm={null}
+                  testId="scene-delete-yes"
                   onClick={() => {
                     setConfirmDelete(false);
                     deleteScene(active.id);
                   }}
                 >
                   Delete
-                </Button>
+                </DangerAction>
                 <Button
                   variant="ghost"
                   className="!min-h-11"
@@ -478,7 +508,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
             )}
             <div className="grid grid-cols-3 gap-2">
               <Button
-                variant="secondary"
+                variant={solid('animate')}
                 className="!min-h-11 justify-center px-1"
                 disabled={!kept || busy || renderOffline || mediaBusy}
                 data-testid="scene-animate"
@@ -546,7 +576,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
               </Button>
               <ButtonLink
                 href="/m/cut?from=scenes"
-                variant="ghost"
+                variant={mainAction === 'cut' ? 'primary' : 'ghost'}
                 className="!min-h-11 justify-center"
                 data-testid="scene-open-cut"
               >
@@ -571,10 +601,21 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
 
       {active ? (
         // In reach while the page scrolls: above the Film dock (its height is published).
+        // At the page's end it stops pinning and rides up into the page, while a notice stays
+        // where the pinned bar left room for it — and covered Edit shot and Queue (#445). Room
+        // below it for itself, the notices (--system-tray-height: 0 with none) and their 12 px
+        // gap (SystemTray), less what the page already leaves for the notices
+        // (--tray-page-room, globals.css): it stops clear of the notice.
         <div
           ref={actionBarRef}
           className="sticky z-20 -mx-4 flex gap-2 border-t border-[var(--border-subtle)] ui-phone-bar px-4 py-2"
-          style={{ bottom: 'calc(var(--bottom-dock-height, 0px) + 0px)' }}
+          style={{
+            bottom: 'calc(var(--bottom-dock-height, 0px) + 0px)',
+            marginBottom:
+              'calc(var(--page-action-bar-height, 0px) + var(--system-tray-height, 0px) - var(--tray-page-room, 0px) + 0.75rem)',
+          }}
+          // Focus and scrollIntoView stop above it (globals.css), as on the desk Shot page.
+          data-sticky-bottom
           data-testid="scene-action-bar"
         >
           <Button
@@ -586,7 +627,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
             Edit shot
           </Button>
           <Button
-            variant="primary"
+            variant={solid('take')}
             className="!min-h-11 flex-1 justify-center"
             disabled={busy || queueBlocked || inFlight}
             data-testid="scene-queue-take"
@@ -595,6 +636,18 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
           >
             {queueLabel}
           </Button>
+          {nextShot ? (
+            <Button
+              variant={solid('next-shot')}
+              className="!min-h-11 shrink-0"
+              disabled={rendering}
+              data-testid="scene-next-shot"
+              title={`Open the next shot: ${nextShot.name}`}
+              onClick={() => openScene(nextShot.id)}
+            >
+              Next shot
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

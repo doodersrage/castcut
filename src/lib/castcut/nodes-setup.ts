@@ -7,7 +7,7 @@
 import { CASTCUT_NODE_TYPES } from './nodes';
 
 /** The pack this app ships (comfyui-nodes/castcut/castcut_nodes.py `CASTCUT_VERSION`). */
-export const CASTCUT_NODES_BUNDLED_VERSION = '1.10.0';
+export const CASTCUT_NODES_BUNDLED_VERSION = '1.12.0';
 export const CASTCUT_NODES_FILE_NAME = 'castcut_nodes.py';
 /** The app serves its bundled copy here (src/app/api/castcut-nodes/file/route.ts). */
 export const CASTCUT_NODES_FILE_ROUTE = '/api/castcut-nodes/file';
@@ -389,6 +389,7 @@ const USAGE_LABELS: Record<string, string> = {
   'analyze:face-probe': 'Face finish probe',
   'analyze:pose': 'pose',
   'analyze:person-poses': 'two-person pose',
+  'analyze:duo-counts': 'two-person counts',
   stage: 'still copies',
   'png-text': 'graph reads',
   'input-delete': 'input clean-ups',

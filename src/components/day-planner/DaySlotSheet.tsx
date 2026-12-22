@@ -1,8 +1,10 @@
 'use client';
 
+import { RENDER_OFFLINE_QUEUE } from '@/lib/day/short-action-reasons';
 import { useEffect, type ReactNode } from 'react';
 import DaySlotEditor, { type DaySlotEditorProps } from '@/components/day-planner/DaySlotEditor';
-import { Button } from '@/components/ui/Button';
+import { CardAction, MainButton, NavLink, StepButton } from '@/components/ui/clickables';
+import { scenePagePath } from '@/lib/day/scene-links';
 import SideSheet from '@/components/ui/SideSheet';
 import UiIcon from '@/components/ui/UiIcon';
 import { daySlotProgressState, type DaySlotId } from '@/lib/day/planner';
@@ -38,7 +40,7 @@ export default function DaySlotSheet({
   footerExtra,
   ...editor
 }: DaySlotSheetProps) {
-  const { slot, slots, stills, busy, queueBlocked } = editor;
+  const { slot, slots, stills, busy, queueBlocked, queueBlockReason } = editor;
   const still = stills.find(entry => entry.slotId === slot.id);
   const done = daySlotProgressState(still) === 'done';
   const index = slots.findIndex(entry => entry.id === slot.id);
@@ -78,76 +80,63 @@ export default function DaySlotSheet({
       headerActions={
         slots.length > 1 ? (
           <>
-            <button
-              type="button"
-              className="ui-btn-ghost ui-btn-sm flex h-8 w-8 items-center justify-center !px-0"
-              aria-label={previous ? `Previous moment: ${previous.label}` : 'Previous moment'}
-              disabled={!previous}
-              data-testid="day-slot-sheet-prev"
+            <CardAction
+              label={previous ? `Previous moment: ${previous.label}` : 'Previous moment'}
+              icon={<UiIcon name="chevronLeft" size={16} />}
+              disabledReason={previous ? null : 'This is the first moment.'}
+              testId="day-slot-sheet-prev"
               onClick={() => previous && onSelectSlot(previous.id)}
-            >
-              <UiIcon name="chevronLeft" size={16} />
-            </button>
-            <button
-              type="button"
-              className="ui-btn-ghost ui-btn-sm flex h-8 w-8 items-center justify-center !px-0"
-              aria-label={next ? `Next moment: ${next.label}` : 'Next moment'}
-              disabled={!next}
-              data-testid="day-slot-sheet-next"
+            />
+            <CardAction
+              label={next ? `Next moment: ${next.label}` : 'Next moment'}
+              icon={<UiIcon name="chevronRight" size={16} />}
+              disabledReason={next ? null : 'This is the last moment.'}
+              testId="day-slot-sheet-next"
               onClick={() => next && onSelectSlot(next.id)}
-            >
-              <UiIcon name="chevronRight" size={16} />
-            </button>
+            />
           </>
         ) : null
       }
       footer={
         <div className="flex flex-wrap gap-2">
-          <Button
+          <MainButton
             size="sm"
-            variant="primary"
-            disabled={busy || queueBlocked}
-            data-testid="day-slot-queue"
+            busy={busy}
+            disabledReason={queueBlocked ? (queueBlockReason ?? RENDER_OFFLINE_QUEUE) : null}
+            testId="day-slot-queue"
             title="Queue this moment only"
             onClick={onQueueSlot}
           >
             {done ? `Requeue ${label}` : `Queue ${label}`}
-          </Button>
+          </MainButton>
           {done ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              data-testid="day-animate-active"
-              onClick={onAnimateSlot}
-            >
+            <StepButton size="sm" busy={busy} testId="day-animate-active" onClick={onAnimateSlot}>
               Animate {label}
-            </Button>
+            </StepButton>
           ) : null}
           {done && onAddCloseUps ? (
-            <Button
+            <StepButton
               size="sm"
-              variant="ghost"
-              disabled={busy}
-              data-testid="day-slot-close-ups"
+              busy={busy}
+              testId="day-slot-close-ups"
               title="Two more shots of this moment for the film — a face close-up and a detail (hands, what is held) — cut in for a beat right after it. Two Edit 2511 passes, about a minute."
               onClick={onAddCloseUps}
             >
               {still?.angles?.some(angle => angle.for === still.imageUrl)
                 ? 'Redo close-ups'
                 : 'Add close-ups'}
-            </Button>
+            </StepButton>
           ) : null}
           {onOpenAsScene ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              data-testid="day-slot-open-as-scene"
+            <NavLink
+              href={scenePagePath()}
+              className="self-center"
+              testId="day-slot-open-as-scene"
               title="This moment's shot on the Shot page — the same shot as here: its takes and kept take, an edit in either place shows in both"
-              onClick={onOpenAsScene}
+              go={onOpenAsScene}
             >
               Open as Shot
-            </Button>
+            </NavLink>
           ) : null}
           {footerExtra}
         </div>

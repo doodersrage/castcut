@@ -1,0 +1,1216 @@
+{
+  "exempt": [
+    "src/components/AppNav.tsx",
+    "src/components/PlayKioskShell.tsx",
+    "src/components/mobile/MobileStudioShell.tsx"
+  ],
+  "strict": [
+    "src/components/ClipExtendSheet.tsx",
+    "src/components/NarrationField.tsx",
+    "src/components/SpokenLineField.tsx",
+    "src/components/day-planner/AutopilotPanel.tsx",
+    "src/components/day-planner/DayAdvancedDrawer.tsx",
+    "src/components/day-planner/DayAnimateSheet.tsx",
+    "src/components/day-planner/DayBeatOwnership.tsx",
+    "src/components/day-planner/DayBoardSection.tsx",
+    "src/components/day-planner/DayClothingPicker.tsx",
+    "src/components/day-planner/DayContinuityLocks.tsx",
+    "src/components/day-planner/DayDubControl.tsx",
+    "src/components/day-planner/DayEndPoseControl.tsx",
+    "src/components/day-planner/DayIdeaRow.tsx",
+    "src/components/day-planner/DayOutfitRow.tsx",
+    "src/components/day-planner/DayPartnerPicker.tsx",
+    "src/components/day-planner/DayPartnerRow.tsx",
+    "src/components/day-planner/DayPlanBar.tsx",
+    "src/components/day-planner/DayPlanUndo.tsx",
+    "src/components/day-planner/DayPlannerToolSections.tsx",
+    "src/components/day-planner/DayPlateSection.tsx",
+    "src/components/day-planner/DayPlayPhaseStrip.tsx",
+    "src/components/day-planner/DayPosePackPicker.tsx",
+    "src/components/day-planner/DayReelSection.tsx",
+    "src/components/day-planner/DayRemixMenu.tsx",
+    "src/components/day-planner/DaySameSeedRedo.tsx",
+    "src/components/day-planner/DaySeriesPanel.tsx",
+    "src/components/day-planner/DaySetAsideBanner.tsx",
+    "src/components/day-planner/DaySetupChip.tsx",
+    "src/components/day-planner/DaySetupSheet.tsx",
+    "src/components/day-planner/DaySheetsMenu.tsx",
+    "src/components/day-planner/DayShort.tsx",
+    "src/components/day-planner/DaySlotBoard.tsx",
+    "src/components/day-planner/DaySlotEditor.tsx",
+    "src/components/day-planner/DaySlotEnginePicker.tsx",
+    "src/components/day-planner/DaySlotLookPicker.tsx",
+    "src/components/day-planner/DaySlotPosePreview.tsx",
+    "src/components/day-planner/DaySlotSheet.tsx",
+    "src/components/day-planner/DayStatusStrip.tsx",
+    "src/components/day-planner/EpisodeWriterSheet.tsx",
+    "src/components/day-planner/GivenVoicesList.tsx",
+    "src/components/day-planner/SettingPhotoField.tsx",
+    "src/components/day-planner/ShortMomentScene.tsx",
+    "src/components/day-planner/ShortRun.tsx",
+    "src/components/day-planner/ShortSetupLine.tsx",
+    "src/components/day-planner/ShortShotList.tsx",
+    "src/components/day-planner/SketchSheet.tsx",
+    "src/components/day-planner/SlotMediaSheet.tsx",
+    "src/components/mobile/MobileDayToolSections.tsx"
+  ],
+  "files": {
+    "src/app/forbidden/page.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/ActiveJobsChip.tsx": {
+      "retired": 1,
+      "raw": 1
+    },
+    "src/components/AppStatusLine.tsx": {
+      "retired": 2,
+      "raw": 2,
+      "design-class": 1
+    },
+    "src/components/BackgroundPresetControls.tsx": {
+      "retired": 1
+    },
+    "src/components/CastcutNodesHint.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/CharacterCastRoster.tsx": {
+      "raw": 1
+    },
+    "src/components/CharacterEpisodeCut.tsx": {
+      "no-reason": 1
+    },
+    "src/components/CharacterFilmStudio.tsx": {
+      "no-reason": 5
+    },
+    "src/components/CharacterLoraFlywheel.tsx": {
+      "no-reason": 4
+    },
+    "src/components/CharacterPresetControls.tsx": {
+      "retired": 1
+    },
+    "src/components/CollabPresenceBar.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "retired": 1
+    },
+    "src/components/ComfyNewInstallNotice.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/ConnectionHealthChip.tsx": {
+      "raw": 1
+    },
+    "src/components/DiffusersCheckpointSelector.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/EngineHealth.tsx": {
+      "raw": 3,
+      "design-class": 3
+    },
+    "src/components/FilmCutOptionsControls.tsx": {
+      "no-reason": 7,
+      "retired": 3
+    },
+    "src/components/FilmCutShotList.tsx": {
+      "fake": 1,
+      "no-reason": 2
+    },
+    "src/components/FilmReviewPage.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "no-reason": 1
+    },
+    "src/components/FilmWatchPlayer.tsx": {
+      "no-reason": 2
+    },
+    "src/components/FirstQueueSetupModal.tsx": {
+      "raw": 2,
+      "design-class": 1
+    },
+    "src/components/FirstRunGoalChooser.tsx": {
+      "raw": 1
+    },
+    "src/components/GalleryComparePanel.tsx": {
+      "retired": 1,
+      "no-reason": 1,
+      "raw": 10,
+      "design-class": 10
+    },
+    "src/components/HomeDashboard.tsx": {
+      "raw": 6,
+      "retired": 4
+    },
+    "src/components/IdentityLockSessionControl.tsx": {
+      "retired": 2
+    },
+    "src/components/InpaintMaskEditor.tsx": {
+      "no-reason": 1
+    },
+    "src/components/InventorySyncNotice.tsx": {
+      "raw": 4,
+      "design-class": 4
+    },
+    "src/components/LlmOfflineBanner.tsx": {
+      "raw": 3,
+      "design-class": 3
+    },
+    "src/components/LoraStackSessionPicker.tsx": {
+      "fake": 1,
+      "raw": 3,
+      "design-class": 3,
+      "no-reason": 1
+    },
+    "src/components/MediaScaffoldReadyPanel.tsx": {
+      "raw": 1
+    },
+    "src/components/MobileStickyQueueBar.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "no-reason": 1
+    },
+    "src/components/MobileStudioOfferBanner.tsx": {
+      "retired": 1,
+      "raw": 1
+    },
+    "src/components/ModelRecommenderHints.tsx": {
+      "retired": 1,
+      "no-reason": 1
+    },
+    "src/components/ModelSamplerHints.tsx": {
+      "retired": 1
+    },
+    "src/components/ModelSelector.tsx": {
+      "raw": 3,
+      "design-class": 2,
+      "fake": 2
+    },
+    "src/components/NotificationBell.tsx": {
+      "retired": 2,
+      "raw": 1
+    },
+    "src/components/OnboardingChecklist.tsx": {
+      "raw": 3
+    },
+    "src/components/OpenInComfyButton.tsx": {
+      "no-reason": 1
+    },
+    "src/components/PlayContinueChip.tsx": {
+      "raw": 1
+    },
+    "src/components/PromptResultPanel.tsx": {
+      "no-reason": 1
+    },
+    "src/components/QueueOrchestrationPanel.tsx": {
+      "no-reason": 2
+    },
+    "src/components/RegionalPromptBuilderPanel.tsx": {
+      "retired": 1,
+      "no-reason": 3
+    },
+    "src/components/RenderOfflineBanner.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/ReportBugLink.tsx": {
+      "raw": 1
+    },
+    "src/components/RoleplayBibleEditor.tsx": {
+      "no-reason": 2
+    },
+    "src/components/RoleplayFilmCutActions.tsx": {
+      "no-reason": 2
+    },
+    "src/components/RoleplayStoryReel.tsx": {
+      "no-reason": 1
+    },
+    "src/components/SceneStarterPresetChips.tsx": {
+      "raw": 1
+    },
+    "src/components/SettingsAdvancedPanel.tsx": {
+      "no-reason": 2
+    },
+    "src/components/SetupReadinessBanner.tsx": {
+      "raw": 3
+    },
+    "src/components/StillReferenceTray.tsx": {
+      "raw": 1
+    },
+    "src/components/StorageHealthChip.tsx": {
+      "raw": 2,
+      "retired": 1,
+      "no-reason": 1
+    },
+    "src/components/StorageSyncConflictModal.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "no-reason": 1
+    },
+    "src/components/SystemTray.tsx": {
+      "retired": 1
+    },
+    "src/components/TagAssistToolbar.tsx": {
+      "retired": 3
+    },
+    "src/components/TaskRequirementsCard.tsx": {
+      "raw": 1,
+      "no-reason": 1
+    },
+    "src/components/ToolEngineToggle.tsx": {
+      "raw": 1
+    },
+    "src/components/VideoPromptTool.tsx": {
+      "raw": 2
+    },
+    "src/components/VisionScanButton.tsx": {
+      "no-reason": 1
+    },
+    "src/components/WorkflowHealthPanel.tsx": {
+      "retired": 5,
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/WorkspaceWelcome.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/app-nav/AppNavSidebarContent.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/app-nav/AppNavSidebarFooter.tsx": {
+      "raw": 4
+    },
+    "src/components/app-nav/AppNavSidebarGroups.tsx": {
+      "raw": 1
+    },
+    "src/components/app-nav/AppNavSidebarLink.tsx": {
+      "raw": 1
+    },
+    "src/components/auth/LoginForm.tsx": {
+      "raw": 2,
+      "design-class": 2,
+      "no-reason": 1
+    },
+    "src/components/cast/CastPersonaPartChips.tsx": {
+      "retired": 1,
+      "no-reason": 1
+    },
+    "src/components/character/CastExpressionSheetButton.tsx": {
+      "no-reason": 1
+    },
+    "src/components/character/CastLikenessSection.tsx": {
+      "no-reason": 2,
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/character/CastLookGenerateControl.tsx": {
+      "no-reason": 2
+    },
+    "src/components/character/CastMoodBoard.tsx": {
+      "no-reason": 1,
+      "retired": 2
+    },
+    "src/components/character/CastPlatePrepareControl.tsx": {
+      "no-reason": 1
+    },
+    "src/components/character/CastReferenceSheetSection.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/character/CastSpeechSection.tsx": {
+      "no-reason": 2
+    },
+    "src/components/character/CastVoiceChoices.tsx": {
+      "no-reason": 3
+    },
+    "src/components/character/CastWardrobeSection.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "no-reason": 1
+    },
+    "src/components/character/CharacterAppearanceSection.tsx": {
+      "no-reason": 1
+    },
+    "src/components/character/CharacterBibleSection.tsx": {
+      "no-reason": 3
+    },
+    "src/components/character/CharacterLookPlateSection.tsx": {
+      "no-reason": 2,
+      "retired": 1,
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/character/CharacterMediaTile.tsx": {
+      "raw": 1,
+      "retired": 4
+    },
+    "src/components/character/FilmReviewShare.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/character/OutfitRunwayButton.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/character/OutfitTurnViewer.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/character/PlateStanceNudge.tsx": {
+      "raw": 1,
+      "retired": 1
+    },
+    "src/components/character/sections/CharacterToolHintsGenerateSection.tsx": {
+      "no-reason": 1
+    },
+    "src/components/comfy-workflow/sections/ComfyWorkflowImportedListSection.tsx": {
+      "retired": 2
+    },
+    "src/components/comfy-workflow/sections/ComfyWorkflowLibraryPacksSection.tsx": {
+      "design-class": 1,
+      "no-reason": 3,
+      "retired": 1
+    },
+    "src/components/comfy-workflow/sections/ComfyWorkflowLibraryToolbarSection.tsx": {
+      "design-class": 1
+    },
+    "src/components/comfy-workflow/sections/ComfyWorkflowServerListSection.tsx": {
+      "retired": 1
+    },
+    "src/components/command-palette/CommandPalettePanel.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/command-palette/CommandPaletteResults.tsx": {
+      "retired": 1
+    },
+    "src/components/compose/sections/ComposeToolFormSection.tsx": {
+      "raw": 1,
+      "no-reason": 2
+    },
+    "src/components/compose/sections/ComposeToolIdentityMaskSection.tsx": {
+      "raw": 1,
+      "no-reason": 1
+    },
+    "src/components/compose/sections/ComposeToolImagesSection.tsx": {
+      "retired": 1,
+      "no-reason": 2
+    },
+    "src/components/compose/sections/ComposeToolModeSection.tsx": {
+      "raw": 1
+    },
+    "src/components/cut/CutActionButton.tsx": {
+      "no-reason": 1
+    },
+    "src/components/cut/CutAddScenes.tsx": {
+      "no-reason": 1
+    },
+    "src/components/cut/CutColourScript.tsx": {
+      "retired": 1
+    },
+    "src/components/cut/CutContinuity.tsx": {
+      "retired": 2,
+      "no-reason": 3
+    },
+    "src/components/cut/CutEffects.tsx": {
+      "no-reason": 4,
+      "retired": 1
+    },
+    "src/components/cut/CutExport.tsx": {
+      "no-reason": 1
+    },
+    "src/components/cut/CutFoley.tsx": {
+      "no-reason": 3,
+      "retired": 1
+    },
+    "src/components/cut/CutGeneratePanel.tsx": {
+      "no-reason": 2,
+      "retired": 1
+    },
+    "src/components/cut/CutLutControl.tsx": {
+      "no-reason": 2
+    },
+    "src/components/cut/CutMarkers.tsx": {
+      "no-reason": 2,
+      "retired": 1
+    },
+    "src/components/cut/CutMissingMedia.tsx": {
+      "no-reason": 3,
+      "retired": 1
+    },
+    "src/components/cut/CutMonitor.tsx": {
+      "raw": 3,
+      "no-reason": 6
+    },
+    "src/components/cut/CutOptionParts.tsx": {
+      "raw": 2,
+      "no-reason": 2,
+      "design-class": 2
+    },
+    "src/components/cut/CutOverlayControls.tsx": {
+      "no-reason": 4
+    },
+    "src/components/cut/CutPackage.tsx": {
+      "no-reason": 2
+    },
+    "src/components/cut/CutPartRender.tsx": {
+      "no-reason": 6,
+      "retired": 2
+    },
+    "src/components/cut/CutRenderQueue.tsx": {
+      "no-reason": 3,
+      "raw": 2
+    },
+    "src/components/cut/CutReviewNotes.tsx": {
+      "retired": 1
+    },
+    "src/components/cut/CutRoom.tsx": {
+      "no-reason": 5,
+      "retired": 4,
+      "raw": 7,
+      "design-class": 3
+    },
+    "src/components/cut/CutRoomTone.tsx": {
+      "no-reason": 1
+    },
+    "src/components/cut/CutShotColour.tsx": {
+      "retired": 4,
+      "no-reason": 4
+    },
+    "src/components/cut/CutShotPin.tsx": {
+      "retired": 6,
+      "no-reason": 6
+    },
+    "src/components/cut/CutSoundControls.tsx": {
+      "retired": 1,
+      "no-reason": 3
+    },
+    "src/components/cut/CutSubtitles.tsx": {
+      "no-reason": 8,
+      "retired": 2
+    },
+    "src/components/cut/CutTempMusic.tsx": {
+      "no-reason": 1
+    },
+    "src/components/cut/CutTimeline.tsx": {
+      "retired": 2,
+      "fake": 4
+    },
+    "src/components/cut/CutTracks.tsx": {
+      "no-reason": 2
+    },
+    "src/components/cut/CutTranscript.tsx": {
+      "no-reason": 1
+    },
+    "src/components/cut/CutVersions.tsx": {
+      "no-reason": 2
+    },
+    "src/components/cut/FilmLoudness.tsx": {
+      "no-reason": 1
+    },
+    "src/components/day-planner/SceneRunControls.tsx": {
+      "no-reason": 3
+    },
+    "src/components/day-planner/SceneRunPanel.tsx": {
+      "no-reason": 4
+    },
+    "src/components/day-planner/SceneScriptAndRun.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/day-planner/SceneScriptParts.tsx": {
+      "no-reason": 1
+    },
+    "src/components/day-planner/SceneScriptReading.tsx": {
+      "no-reason": 1
+    },
+    "src/components/day-planner/SceneScriptShots.tsx": {
+      "design-class": 1,
+      "no-reason": 4
+    },
+    "src/components/day-planner/SceneScripts.tsx": {
+      "no-reason": 1
+    },
+    "src/components/day-planner/SceneShootFromMasters.tsx": {
+      "no-reason": 2
+    },
+    "src/components/day-planner/SceneTakeProvenance.tsx": {
+      "no-reason": 1
+    },
+    "src/components/day-planner/SceneTakes.tsx": {
+      "raw": 8,
+      "design-class": 5,
+      "no-reason": 1,
+      "retired": 1
+    },
+    "src/components/day-planner/SceneToolSections.tsx": {
+      "no-reason": 8,
+      "design-class": 2,
+      "raw": 1
+    },
+    "src/components/day-planner/ScriptCostPanel.tsx": {
+      "no-reason": 1
+    },
+    "src/components/day-planner/ScriptReadPanel.tsx": {
+      "no-reason": 1
+    },
+    "src/components/day-planner/ScriptSceneEditor.tsx": {
+      "no-reason": 2
+    },
+    "src/components/day-planner/ScriptWardrobePanel.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/fitting/FittingActionRow.tsx": {
+      "no-reason": 4
+    },
+    "src/components/fitting/FittingCompareSection.tsx": {
+      "no-reason": 5
+    },
+    "src/components/fitting/FittingWardrobeKitSection.tsx": {
+      "no-reason": 1
+    },
+    "src/components/fitting/OutfitKitShelf.tsx": {
+      "no-reason": 3
+    },
+    "src/components/fitting/OutfitPoseSection.tsx": {
+      "design-class": 4,
+      "raw": 3,
+      "no-reason": 1
+    },
+    "src/components/fitting/OutfitQualityControls.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/fitting/OutfitTurnButton.tsx": {
+      "no-reason": 1
+    },
+    "src/components/fitting/TwoPeopleOutfits.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/fix-area/FixAreaBrushCanvas.tsx": {
+      "no-reason": 1
+    },
+    "src/components/gallery/GalleryByFilmSection.tsx": {
+      "raw": 3
+    },
+    "src/components/gallery/GalleryCapCleanupWizard.tsx": {
+      "raw": 8,
+      "design-class": 8,
+      "no-reason": 2
+    },
+    "src/components/gallery/GalleryCardBodyBlock.tsx": {
+      "retired": 2,
+      "raw": 4,
+      "fake": 1,
+      "design-class": 2
+    },
+    "src/components/gallery/GalleryCardHeroMedia.tsx": {
+      "no-reason": 1
+    },
+    "src/components/gallery/GalleryCardPlaceholderStates.tsx": {
+      "retired": 1,
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/gallery/GalleryCardTopChrome.tsx": {
+      "raw": 1,
+      "no-reason": 1,
+      "fake": 1
+    },
+    "src/components/gallery/GalleryCastFilter.tsx": {
+      "raw": 2
+    },
+    "src/components/gallery/GalleryClipCompare.tsx": {
+      "design-class": 2,
+      "raw": 1,
+      "no-reason": 5
+    },
+    "src/components/gallery/GalleryDerivedKindChips.tsx": {
+      "retired": 1
+    },
+    "src/components/gallery/GalleryDuplicateClustersPanel.tsx": {
+      "raw": 4,
+      "design-class": 4
+    },
+    "src/components/gallery/GalleryExperimentBlock.tsx": {
+      "retired": 1
+    },
+    "src/components/gallery/GalleryFilmParts.tsx": {
+      "raw": 2
+    },
+    "src/components/gallery/GalleryFiltersActiveChips.tsx": {
+      "retired": 1,
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/gallery/GalleryFiltersAdvancedPanel.tsx": {
+      "raw": 4,
+      "design-class": 4,
+      "no-reason": 1
+    },
+    "src/components/gallery/GalleryFiltersPrimaryRow.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/gallery/GalleryFiltersSavedViews.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/gallery/GalleryLineageBlock.tsx": {
+      "retired": 1
+    },
+    "src/components/gallery/GalleryLookFilter.tsx": {
+      "raw": 2
+    },
+    "src/components/gallery/GalleryPaginator.tsx": {
+      "no-reason": 2
+    },
+    "src/components/gallery/GalleryPanelBulkSection.tsx": {
+      "raw": 2,
+      "design-class": 2,
+      "retired": 1
+    },
+    "src/components/gallery/GalleryPanelCapSection.tsx": {
+      "raw": 1,
+      "retired": 1
+    },
+    "src/components/gallery/GalleryPanelChrome.tsx": {
+      "raw": 5,
+      "design-class": 5,
+      "retired": 3
+    },
+    "src/components/gallery/GalleryPoseDialog.tsx": {
+      "no-reason": 2,
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/gallery/GalleryRedoNeedsLook.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/gallery/GalleryReviewTouchBar.tsx": {
+      "raw": 4,
+      "design-class": 4
+    },
+    "src/components/gallery/GallerySelectionBar.tsx": {
+      "raw": 4,
+      "design-class": 4,
+      "no-reason": 2
+    },
+    "src/components/gallery/GallerySelectionBarBulkMenus.tsx": {
+      "raw": 1,
+      "no-reason": 1
+    },
+    "src/components/gallery/GallerySelectionBarMenus.tsx": {
+      "raw": 3,
+      "design-class": 2,
+      "no-reason": 2
+    },
+    "src/components/gallery/GalleryStatsBar.tsx": {
+      "raw": 1
+    },
+    "src/components/gallery/GalleryTakeActions.tsx": {
+      "raw": 3,
+      "design-class": 3
+    },
+    "src/components/gallery/GalleryUploadButton.tsx": {
+      "raw": 1
+    },
+    "src/components/gallery/GalleryUsedInBadge.tsx": {
+      "raw": 1
+    },
+    "src/components/gallery/GalleryVisionInbox.tsx": {
+      "raw": 4,
+      "design-class": 4,
+      "no-reason": 1
+    },
+    "src/components/gallery/GalleryVisionReviewButton.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "retired": 1
+    },
+    "src/components/gallery/GalleryWhereUsed.tsx": {
+      "raw": 1
+    },
+    "src/components/gallery/GalleryWorkflowModal.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/gallery/filters/GalleryFiltersSearchGroup.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/gallery/galleryCardStatus.tsx": {
+      "raw": 1
+    },
+    "src/components/inpaint/InpaintInputSection.tsx": {
+      "no-reason": 2
+    },
+    "src/components/location/LocationsSection.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "no-reason": 3
+    },
+    "src/components/mobile/MobileCaptureTool.tsx": {
+      "raw": 3,
+      "design-class": 3
+    },
+    "src/components/mobile/MobileFittingToolSections.tsx": {
+      "design-class": 6,
+      "raw": 4,
+      "no-reason": 4
+    },
+    "src/components/mobile/MobileGalleryByFilm.tsx": {
+      "raw": 15
+    },
+    "src/components/mobile/MobileGalleryTool.tsx": {
+      "design-class": 1,
+      "no-reason": 2,
+      "raw": 1
+    },
+    "src/components/mobile/MobilePlayToolSections.tsx": {
+      "raw": 3,
+      "design-class": 2,
+      "no-reason": 3,
+      "retired": 1
+    },
+    "src/components/mobile/MobileQueueTool.tsx": {
+      "raw": 3,
+      "design-class": 1
+    },
+    "src/components/mobile/MobileSceneToolSections.tsx": {
+      "no-reason": 8,
+      "design-class": 2,
+      "raw": 1
+    },
+    "src/components/play/CastFirstPlatePanel.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/play/ClipBackgroundHost.tsx": {
+      "no-reason": 1
+    },
+    "src/components/play/ClipRemoveHost.tsx": {
+      "no-reason": 1
+    },
+    "src/components/play/ClipRestyleHost.tsx": {
+      "no-reason": 1
+    },
+    "src/components/play/MotionBrushHost.tsx": {
+      "no-reason": 3
+    },
+    "src/components/play/PlayCampaignActionsSection.tsx": {
+      "no-reason": 1
+    },
+    "src/components/play/PlayCampaignCharacterSection.tsx": {
+      "retired": 1,
+      "no-reason": 2
+    },
+    "src/components/play/PlayCampaignShareLookPackSection.tsx": {
+      "no-reason": 2
+    },
+    "src/components/play/PlayCampaignStepsSection.tsx": {
+      "raw": 1,
+      "no-reason": 1
+    },
+    "src/components/play/PlayChecksReadinessRows.tsx": {
+      "raw": 5,
+      "design-class": 5,
+      "no-reason": 1
+    },
+    "src/components/play/PlayGalleryEmptyPanel.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/play/PlayStudioFilmContext.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/play/ReadyToCutBanner.tsx": {
+      "raw": 2,
+      "design-class": 2
+    },
+    "src/components/pose/MyPosesStrip.tsx": {
+      "no-reason": 2
+    },
+    "src/components/pose/PoseJointEditor.tsx": {
+      "design-class": 4,
+      "raw": 2,
+      "no-reason": 5,
+      "retired": 1
+    },
+    "src/components/pose/PoseJointEditor3D.tsx": {
+      "design-class": 6,
+      "raw": 3,
+      "no-reason": 3
+    },
+    "src/components/pose/PosePickers.tsx": {
+      "fake": 2
+    },
+    "src/components/pose/PosePreview.tsx": {
+      "raw": 1,
+      "retired": 3
+    },
+    "src/components/production/FilmDirector.tsx": {
+      "raw": 5
+    },
+    "src/components/profile/ProfileBackupPanel.tsx": {
+      "raw": 1
+    },
+    "src/components/profile/ProfileNotificationsPanel.tsx": {
+      "raw": 1
+    },
+    "src/components/profile/ProfilePanel.tsx": {
+      "raw": 1,
+      "retired": 1
+    },
+    "src/components/profile/ProfileSecurityPanel.tsx": {
+      "retired": 1
+    },
+    "src/components/prompt-result/EnhancedPromptResultActions.tsx": {
+      "retired": 4
+    },
+    "src/components/prompt-result/EnhancedPromptResultBatchList.tsx": {
+      "retired": 1
+    },
+    "src/components/prompt-result/EnhancedPromptResultPreviewSection.tsx": {
+      "retired": 1,
+      "raw": 2
+    },
+    "src/components/queue/QueueJobTitle.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/queue/QueueToolSections.tsx": {
+      "no-reason": 1
+    },
+    "src/components/refine/RefineInputSection.tsx": {
+      "no-reason": 2
+    },
+    "src/components/roleplay/RoleplayBeatOutputSection.tsx": {
+      "no-reason": 1
+    },
+    "src/components/roleplay/RoleplayToolSections.tsx": {
+      "no-reason": 3
+    },
+    "src/components/roleplay/StoryBeatTextEditor.tsx": {
+      "no-reason": 1
+    },
+    "src/components/roleplay/StoryOptions.tsx": {
+      "no-reason": 1
+    },
+    "src/components/roleplay/StoryOutlineSheet.tsx": {
+      "no-reason": 4,
+      "retired": 2
+    },
+    "src/components/roleplay/StoryOwnScene.tsx": {
+      "no-reason": 1
+    },
+    "src/components/roleplay/sections/RoleplayCastToneSettingSection.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/roleplay/sections/RoleplayStillFrame.tsx": {
+      "no-reason": 2
+    },
+    "src/components/roleplay/sections/RoleplayStoryBeatCard.tsx": {
+      "no-reason": 1
+    },
+    "src/components/scene-tool/HistoryHintSeedPanel.tsx": {
+      "no-reason": 1,
+      "raw": 2,
+      "design-class": 1
+    },
+    "src/components/scene-tool/SceneToolSections.tsx": {
+      "no-reason": 1
+    },
+    "src/components/settings/AppUpdateStatus.tsx": {
+      "raw": 1
+    },
+    "src/components/settings/ChangedSettingsPanel.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/settings/ComfyClusterSettingsPanel.tsx": {
+      "no-reason": 4,
+      "raw": 1
+    },
+    "src/components/settings/LoraFaceCheckSection.tsx": {
+      "raw": 3,
+      "design-class": 2
+    },
+    "src/components/settings/LoraLibraryEntryRow.tsx": {
+      "retired": 3,
+      "no-reason": 2,
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/settings/LoraLibraryManager.tsx": {
+      "raw": 3,
+      "design-class": 3,
+      "no-reason": 2,
+      "retired": 1
+    },
+    "src/components/settings/LoraLibrarySettingsPanel.tsx": {
+      "raw": 2,
+      "design-class": 2,
+      "no-reason": 1
+    },
+    "src/components/settings/LoraSearchDownloadPanel.tsx": {
+      "no-reason": 2
+    },
+    "src/components/settings/ModelShootoutPanel.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "no-reason": 1
+    },
+    "src/components/settings/NegativeLearnerPanel.tsx": {
+      "retired": 4
+    },
+    "src/components/settings/PromptRecipesPanel.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "no-reason": 1
+    },
+    "src/components/settings/QueueExportSettingsPanel.tsx": {
+      "no-reason": 1
+    },
+    "src/components/settings/SettingsPromptQualityPanel.tsx": {
+      "raw": 3,
+      "design-class": 1
+    },
+    "src/components/settings/SettingsSubNav.tsx": {
+      "raw": 1
+    },
+    "src/components/settings/StorageClearPanel.tsx": {
+      "no-reason": 3,
+      "raw": 2
+    },
+    "src/components/settings/StoragePanel.tsx": {
+      "no-reason": 1
+    },
+    "src/components/settings/UsersSettingsPanel.tsx": {
+      "raw": 1
+    },
+    "src/components/settings/VisionModelDownload.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/settings/WildcardListsEditor.tsx": {
+      "retired": 1,
+      "no-reason": 1
+    },
+    "src/components/settings/comfy-model-assets/ComfyModelAssetsDownloadQueue.tsx": {
+      "no-reason": 2
+    },
+    "src/components/settings/comfy-model-assets/ComfyModelAssetsFiltersBar.tsx": {
+      "no-reason": 1
+    },
+    "src/components/settings/comfy-model-assets/ComfyModelAssetsRowList.tsx": {
+      "no-reason": 2
+    },
+    "src/components/settings/lora-train/LoraTrainPanelValidation.tsx": {
+      "retired": 1
+    },
+    "src/components/settings/models-manager/ModelDownloadsView.tsx": {
+      "no-reason": 2
+    },
+    "src/components/settings/models-manager/ModelFilesView.tsx": {
+      "retired": 1,
+      "no-reason": 3,
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/settings/panels/AvoidedTokensPanel.tsx": {
+      "no-reason": 4,
+      "retired": 1
+    },
+    "src/components/settings/panels/DiffusersEngineInstall.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/settings/panels/FeaturePicker.tsx": {
+      "retired": 2,
+      "no-reason": 2
+    },
+    "src/components/settings/panels/LlmModelDefaultsPanel.tsx": {
+      "retired": 1,
+      "no-reason": 1
+    },
+    "src/components/settings/panels/LlmProviderPanel.tsx": {
+      "raw": 2,
+      "no-reason": 1
+    },
+    "src/components/settings/panels/LocalLlmPanel.tsx": {
+      "raw": 1,
+      "no-reason": 1
+    },
+    "src/components/settings/panels/ModelWorkflowMapTable.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "no-reason": 1
+    },
+    "src/components/settings/panels/SettingsCastcutNodesPanel.tsx": {
+      "raw": 4,
+      "design-class": 4,
+      "no-reason": 2
+    },
+    "src/components/settings/panels/SettingsComfySetupPanel.tsx": {
+      "no-reason": 2
+    },
+    "src/components/settings/panels/SettingsInferenceEnginePanel.tsx": {
+      "raw": 1
+    },
+    "src/components/settings/panels/SettingsIpAdapterPanel.tsx": {
+      "raw": 2,
+      "design-class": 2,
+      "no-reason": 1
+    },
+    "src/components/settings/panels/SettingsLoaderMapsPanel.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "no-reason": 2,
+      "retired": 1
+    },
+    "src/components/settings/panels/SettingsWorkflowMapPanel.tsx": {
+      "retired": 1,
+      "no-reason": 1
+    },
+    "src/components/settings/panels/SettingsWorkflowPatchingPanel.tsx": {
+      "no-reason": 1
+    },
+    "src/components/settings/panels/UsersAdminGroupsPanel.tsx": {
+      "retired": 2
+    },
+    "src/components/settings/panels/UsersAdminSharedProjectsPanel.tsx": {
+      "no-reason": 1
+    },
+    "src/components/settings/panels/UsersAdminUserFormPanel.tsx": {
+      "no-reason": 1
+    },
+    "src/components/settings/panels/UsersAdminUserListPanel.tsx": {
+      "retired": 2
+    },
+    "src/components/settings/panels/sections/SettingsComfyConnectionActionsFooter.tsx": {
+      "no-reason": 1,
+      "retired": 3
+    },
+    "src/components/settings/panels/sections/SettingsComfyConnectionBasicsSection.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/settings/panels/sections/SettingsComfyConnectionCustomTokensSection.tsx": {
+      "raw": 2,
+      "design-class": 2,
+      "retired": 1
+    },
+    "src/components/settings/panels/sections/SettingsComfyConnectionFallbackWorkflowSection.tsx": {
+      "design-class": 1,
+      "retired": 1,
+      "no-reason": 1
+    },
+    "src/components/settings/panels/sections/SettingsComfyConnectionQueueAutomationSection.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/settings/tabs/SettingsAutomationTab.tsx": {
+      "raw": 2,
+      "no-reason": 1,
+      "retired": 2
+    },
+    "src/components/settings/tabs/SettingsDataTab.tsx": {
+      "retired": 2,
+      "raw": 1
+    },
+    "src/components/settings/tabs/overview/SettingsOverviewAboutSection.tsx": {
+      "raw": 3
+    },
+    "src/components/settings/tabs/overview/SettingsOverviewHealthSection.tsx": {
+      "raw": 1
+    },
+    "src/components/settings/tabs/overview/SettingsOverviewSetupSection.tsx": {
+      "design-class": 1,
+      "raw": 2,
+      "retired": 1
+    },
+    "src/components/shared-tool-controls/SharedModelSurface.tsx": {
+      "raw": 1
+    },
+    "src/components/shared-tool-controls/SharedPrimaryControls.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/shared-tool-controls/SharedQualitySamplingSection.tsx": {
+      "raw": 1
+    },
+    "src/components/system-tray/AssetTrayRow.tsx": {
+      "retired": 1
+    },
+    "src/components/system-tray/GalleryTrayRow.tsx": {
+      "retired": 1,
+      "no-reason": 1
+    },
+    "src/components/system-tray/ServerJobsSection.tsx": {
+      "raw": 1
+    },
+    "src/components/system-tray/SystemTrayActivityCard.tsx": {
+      "no-reason": 1,
+      "raw": 3
+    },
+    "src/components/system-tray/TrayNotice.tsx": {
+      "retired": 3,
+      "raw": 2
+    },
+    "src/components/trash/TrashRecentlyDeleted.tsx": {
+      "no-reason": 1
+    },
+    "src/components/video/CameraMovePicker.tsx": {
+      "no-reason": 1
+    },
+    "src/components/video/VideoPromptFormPanel.tsx": {
+      "no-reason": 1
+    },
+    "src/components/video/VideoPromptInitImageSection.tsx": {
+      "no-reason": 1
+    },
+    "src/components/wardrobe/ClothingEditorSheet.tsx": {
+      "no-reason": 1
+    },
+    "src/components/wardrobe/ClothingPicker.tsx": {
+      "no-reason": 6
+    },
+    "src/components/wardrobe/ClothingSheet.tsx": {
+      "raw": 1,
+      "design-class": 1,
+      "no-reason": 1
+    },
+    "src/components/wardrobe/ClothingTile.tsx": {
+      "no-reason": 2,
+      "retired": 1
+    },
+    "src/components/wardrobe/DressPlateNotice.tsx": {
+      "raw": 1,
+      "design-class": 1
+    },
+    "src/components/wardrobe/FootwearEditorSheet.tsx": {
+      "no-reason": 5
+    },
+    "src/components/wardrobe/FootwearField.tsx": {
+      "no-reason": 2
+    },
+    "src/components/wardrobe/WardrobeKitBrowser.tsx": {
+      "no-reason": 2
+    },
+    "src/components/wardrobe/WardrobeKitPicker.tsx": {
+      "no-reason": 3
+    },
+    "src/components/wardrobe/WardrobePackButtons.tsx": {
+      "no-reason": 2
+    }
+  }
+}

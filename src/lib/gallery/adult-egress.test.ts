@@ -11,8 +11,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { servicesAbsent } from '../server/absent-services-test-helper';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+servicesAbsent();
 
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
@@ -35,6 +37,7 @@ import {
 } from './adult-check';
 import { closeStudioDb } from '../sqlite/studio-db';
 import { upsertGalleryEntries } from '../sqlite/gallery';
+import { serverConfirmed, withServerPass } from '../adult/server-release-test-helper';
 import {
   adultHeldIndexForUser,
   adultPendingCountForUser,
@@ -247,6 +250,8 @@ describe('the server', () => {
     process.env.PROMPT_DATA_DIR = tempDir;
     // The page's push: held entries as stubs, the rest whole.
     upsertGalleryEntries('', galleryEntriesForSync(GALLERY));
+    // P3: the passes in this Gallery were confirmed by the server's own check.
+    serverConfirmed('', 'ok');
   });
   afterEach(() => {
     closeStudioDb();
@@ -274,7 +279,8 @@ describe('the server', () => {
       assert.equal(index.held({ url: view('clip-of-gone', 'mp4') }), true);
       assert.equal(index.held({ entryId: 'ok' }), false);
       assert.equal(index.held({ url: view('ok') }), false);
-      upsertGalleryEntries('', [{ ...pending, adultCheck: { state: 'passed', at: 3 } }]);
+      // P3: the pass asks the server, whose own check passes it (stood in).
+      withServerPass(() => upsertGalleryEntries('', [{ ...pending, adultCheck: { state: 'passed', at: 3 } }]));
       assert.equal(adultHeldIndexForUser(null).held({ entryId: 'wait' }), false);
       assert.equal(adultHeldIndexForUser('user-1').held({ entryId: 'gone' }), true, 'shared list');
     });
@@ -284,7 +290,8 @@ describe('the server', () => {
       assert.ok(waiting > 0);
       assert.equal(adultPendingCountForUser(null), waiting);
       assert.equal(adultPendingCountForUser('user-1'), waiting, 'the shared list counts too');
-      upsertGalleryEntries('', [{ ...pending, adultCheck: { state: 'passed', at: 3 } }]);
+      // P3: the pass asks the server, whose own check passes it (stood in).
+      withServerPass(() => upsertGalleryEntries('', [{ ...pending, adultCheck: { state: 'passed', at: 3 } }]));
       assert.equal(adultPendingCountForUser(null), waiting - 1);
     });
     it('a master cut of a held master is held as it is, until the master passes', () => {
@@ -292,7 +299,8 @@ describe('the server', () => {
       assert.equal(recordAdultHeldDerived(null, { url: view('wait') }, [cut]), 'pending');
       assert.equal(adultHeldIndexForUser(null).held({ url: `/api/comfyui/view?filename=${cut.filename}&type=output` }), true);
       assert.equal(recordAdultHeldDerived(null, { url: view('ok') }, [{ ...cut, filename: 'b.png' }]), null);
-      upsertGalleryEntries('', [{ ...pending, adultCheck: { state: 'passed', at: 3 } }]);
+      // P3: the pass asks the server, whose own check passes it (stood in).
+      withServerPass(() => upsertGalleryEntries('', [{ ...pending, adultCheck: { state: 'passed', at: 3 } }]));
       assert.equal(adultHeldIndexForUser(null).held({ url: `/api/comfyui/view?filename=${cut.filename}&type=output` }), false);
     });
     it('the register logic is the same on the page (pure)', () => {
@@ -416,6 +424,7 @@ describe('the server', () => {
     const chunks: Uint8Array[] = [];
     for await (const chunk of mediaBackupTar({
       owner: '_global',
+      reader: { kind: 'local' },
       comfyUrl: 'http://127.0.0.1:1',
       comfyFiles: [{ filename: 'gone.png', subfolder: '', type: 'output' }],
       fetchImpl: async () => new Response('never', { status: 200 }),
@@ -524,8 +533,13 @@ describe('the server', () => {
     });
   });
 
-  it('Runway extend: an app route on a Runway host is never sent to Runway by address', async () => {
+  it('Runway extend: an app route on a Runway host is never sent to Runway by address', async t => {
     const { queueRunwayImage } = await import('../cloud/runway-client');
+    const { setHostLookupForTests } = await import('../server/url-safety-server');
+    setHostLookupForTests(async () => {
+      throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
+    });
+    t.after(() => setHostLookupForTests(null));
     await withFetchLog(async fetched => {
       await queueRunwayImage({
         prompt: 'continue the clip',

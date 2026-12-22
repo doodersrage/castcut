@@ -365,6 +365,8 @@ export async function requeueUpscaleFromGalleryEntry(
     let inputImageFilename: string | undefined;
     try {
       inputImageFilename = await resolveQueueInputImageFilename({
+        // The engine it's queued on (the take's tool, play-tools.ts) gets the picture.
+        tool: entry.tool,
         imageUrl: outputUrl,
         model,
       });
@@ -443,7 +445,8 @@ export async function requeueUpscaleFromGalleryEntry(
           : `Queueing Lanczos upscale${imageCount > 1 ? ` ${imageIndex + 1}/${imageCount}` : ''}…`
     );
 
-    const queued = await getEngineAdapter().postPrompt({
+    const adapter = getEngineAdapter(entry.tool);
+    const queued = await adapter.postPrompt({
       prompt: entry.prompt.trim() || 'upscale',
       negativePrompt: entry.negativePrompt,
       model,
@@ -466,6 +469,8 @@ export async function requeueUpscaleFromGalleryEntry(
       prompt: entry.prompt.trim() || 'upscale',
       negativePrompt: entry.negativePrompt,
       tool: entry.tool,
+      // The engine it was sent to (a Short take's Refine is ComfyUI's): polled there.
+      engineId: queued.engineId ?? adapter.id,
       model: entry.model,
       comfyUrl: queued.engineUrl ?? entry.comfyUrl ?? 'http://127.0.0.1:8188',
       clientId: queued.clientId,
@@ -581,6 +586,8 @@ export async function requeueMoireCleanFromGalleryEntry(
   let inputImageFilename: string | undefined;
   try {
     inputImageFilename = await resolveQueueInputImageFilename({
+      // The engine it's queued on (the take's tool, play-tools.ts) gets the picture.
+      tool: entry.tool,
       imageUrl: outputUrl,
       model,
     });
@@ -614,7 +621,8 @@ export async function requeueMoireCleanFromGalleryEntry(
       : 'Queueing moiré clean (Final: soft blur only)…'
   );
 
-  const queued = await getEngineAdapter().postPrompt({
+  const adapter = getEngineAdapter(entry.tool);
+  const queued = await adapter.postPrompt({
     prompt: entry.prompt.trim() || 'moire clean',
     negativePrompt: entry.negativePrompt,
     model,
@@ -637,6 +645,8 @@ export async function requeueMoireCleanFromGalleryEntry(
     prompt: entry.prompt.trim() || 'moire clean',
     negativePrompt: entry.negativePrompt,
     tool: entry.tool,
+    // The engine it was sent to (a Short take's Refine is ComfyUI's): polled there.
+    engineId: queued.engineId ?? adapter.id,
     model: entry.model,
     comfyUrl: queued.engineUrl ?? entry.comfyUrl ?? 'http://127.0.0.1:8188',
     clientId: queued.clientId,
@@ -732,6 +742,8 @@ export async function requeueRefineFromGalleryEntry(
   let inputImageFilename: string | undefined;
   try {
     inputImageFilename = await resolveQueueInputImageFilename({
+      // The engine it's queued on (the take's tool, play-tools.ts) gets the picture.
+      tool: entry.tool,
       imageUrl: outputUrl,
       model,
     });
@@ -808,7 +820,8 @@ export async function requeueRefineFromGalleryEntry(
       })()
     : appendPortraitRefineNegative(entry.negativePrompt, entry.prompt);
 
-  const queued = await getEngineAdapter().postPrompt({
+  const adapter = getEngineAdapter(entry.tool);
+  const queued = await adapter.postPrompt({
     prompt: refinePrompt,
     negativePrompt: refineNegative,
     model,
@@ -831,6 +844,8 @@ export async function requeueRefineFromGalleryEntry(
     prompt: refinePrompt,
     negativePrompt: refineNegative,
     tool: 'refine',
+    // The engine it was sent to (a Short take's Refine is ComfyUI's): polled there.
+    engineId: queued.engineId ?? adapter.id,
     model,
     comfyUrl: queued.engineUrl ?? entry.comfyUrl ?? 'http://127.0.0.1:8188',
     clientId: queued.clientId,
@@ -967,6 +982,8 @@ export async function requeueFaceDetailFromGalleryEntry(
   let inputImageFilename: string | undefined;
   try {
     inputImageFilename = await resolveQueueInputImageFilename({
+      // The engine it's queued on (the take's tool, play-tools.ts) gets the picture.
+      tool: entry.tool,
       imageUrl: outputUrl,
       model,
     });
@@ -1006,7 +1023,8 @@ export async function requeueFaceDetailFromGalleryEntry(
     workflowFileId ? `Queueing library face-detail workflow…` : 'Queueing auto FaceDetailer graph…'
   );
 
-  const queued = await getEngineAdapter().postPrompt({
+  const adapter = getEngineAdapter(entry.tool);
+  const queued = await adapter.postPrompt({
     prompt: entry.prompt.trim() || 'face detail',
     negativePrompt: entry.negativePrompt,
     model,
@@ -1029,6 +1047,8 @@ export async function requeueFaceDetailFromGalleryEntry(
     prompt: entry.prompt.trim() || 'face detail',
     negativePrompt: entry.negativePrompt,
     tool: entry.tool,
+    // The engine it was sent to (a Short take's Refine is ComfyUI's): polled there.
+    engineId: queued.engineId ?? adapter.id,
     model: entry.model,
     comfyUrl: queued.engineUrl ?? entry.comfyUrl ?? 'http://127.0.0.1:8188',
     clientId: queued.clientId,
@@ -1657,7 +1677,7 @@ export async function requeueComfyJob(input: RequeueComfyJobInput): Promise<Requ
         }
     : comfyRuntime;
 
-  const queued = await getEngineAdapter().postPrompt({
+  const queued = await getEngineAdapter(input.tool).postPrompt({
     prompt: input.prompt.trim(),
     negativePrompt,
     model,

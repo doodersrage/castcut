@@ -9,6 +9,7 @@
  *
  * Not yet on the server (the take says so and the run pauses there): an event's later moments.
  */
+import type { SendComfyUiOptions } from '@/hooks/prompt-result/comfy-ui-types';
 import { testSeedRandom } from '../comfyui/test-seed';
 import type { StillPoseExpectation } from './still-review';
 import type { DayPlate } from './plate';
@@ -19,6 +20,11 @@ import type { ComfyPromptStatus } from '@/lib/comfyui/status';
 import { normalizeIsolateSubject } from '@/lib/edit/isolate-subject';
 import { serverFacePlateOps } from '@/lib/day/face-plate-ops-server';
 import { checkReferenceOnServer } from '@/lib/checks/reference-check-server';
+import {
+  stillReferenceNote,
+  type StillReferenceCheck,
+  type StillReferencesInput,
+} from '@/lib/checks/reference-note';
 import { renderEmptyPlace } from '@/lib/location/picture-client';
 import { serverEmptyPlaceSteps } from '@/lib/location/picture-server';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
@@ -91,6 +97,8 @@ export function runTakeState(page: RunBundlePage): RunTakeState {
 
 export type ServerTakeDeps = {
   comfyUrl: string;
+  /** A run's voice clip cut and words step (tests); the Cast → Voice ones otherwise (B11). */
+  voiceClip?: import('./run-voice-clip-server').RunVoiceClipSteps;
   /** Where the app's own picture paths are fetched from (the server's own origin). */
   appOrigin?: string;
   /** Whose kept pictures (/api/gallery/media/…) a run reads: its user; null with sign-in off. */
@@ -109,7 +117,31 @@ export type ServerTakeDeps = {
   queue?: Parameters<typeof serverDressPlateDeps>[0]['queue'];
   /** Tests replace the picture steps (face crops, uploads) wholesale. */
   steps?: Partial<DayTakeSteps>;
+  /** Each send the take makes, as runDayTake hands it over (tests compare it with the page's). */
+  onSend?: (prompt: string, options: SendComfyUiOptions | undefined) => void;
+  /** One reference picture's check for the card's note (default: checkReferenceOnServer). */
+  referenceCheck?: StillReferenceCheck;
+  /**
+   * Tests only: the pictures the note's checks are asked of, as the take hands them over. A
+   * stand-in take never has a face crop or a clothing image to check (its 1×1 plate has no
+   * face to crop, and its dress plate takes the garment).
+   */
+  referenceInput?: (input: StillReferencesInput) => StillReferencesInput;
 };
+
+/**
+ * The take's `checkStillReferences` step on a server run (settings-parity C3): the page's note
+ * (reference-note.ts) from the server's own check of each picture.
+ */
+export function serverStillReferences(
+  deps: Pick<ServerTakeDeps, 'referenceCheck' | 'referenceInput'>
+): DayTakeSteps['checkStillReferences'] {
+  return input =>
+    stillReferenceNote(
+      deps.referenceInput ? deps.referenceInput(input) : input,
+      deps.referenceCheck ?? checkReferenceOnServer
+    );
+}
 
 export type ServerTakeResult = {
   /** Why the take was not queued (the page's error line), or null. */
@@ -139,6 +171,11 @@ export type TakeReviewHints = {
 export type ServerTakeReport = {
   /** The still's prompt as queued (its gallery entry's). */
   prompt?: string;
+  /**
+   * What the queue changed in the take's graph (a picture past the edit encoder's inputs, sent as
+   * a reference latent only or left out): its line in What it did.
+   */
+  queueNotes?: string[];
   /** People the drawn pose guide had (none drawn: unknown). */
   drawnPeople?: number;
   /** What the drawn pose guide asked for (Auto-review reads the still's pose against it). */
@@ -158,6 +195,24 @@ export type ServerTakeReport = {
   /** The partner's face crop the take was sent (a ComfyUI input filename) and who; none alone. */
   partnerFace?: { filename: string; noun: 'man' | 'woman' };
   wardrobeLabel: (wardrobeId?: string) => string;
+  /**
+   * What the page's own steps would have recorded for this take (settings-parity C9), kept as
+   * plain data for the page to record when it files the take (run-patches-client.ts): the outfit
+   * worn (Cast home's wardrobe) and the pose × engine takes. None: nothing to record.
+   */
+  records?: ServerTakeRecords;
+};
+
+/** The arguments of the take's record steps, as the page's steps would have been called. */
+export type ServerTakeRecords = {
+  outfitWorn?: Array<
+    {
+      castId: string;
+      /** The Cast's name at Start: said if the Cast is gone by the time the page files it. */
+      castName?: string;
+    } & Parameters<DayTakeSteps['record']['castOutfitWorn']>[1]
+  >;
+  poseQueued?: Array<Parameters<DayTakeSteps['record']['poseTakeQueued']>[0]>;
 };
 
 const noop = () => undefined;
@@ -169,7 +224,12 @@ export async function runServerTake(
   sceneId: string,
   deps: ServerTakeDeps,
   options?: DayTakeOptions,
-  hints?: TakeReviewHints
+  hints?: TakeReviewHints,
+  /**
+   * `oneTake`: a redo — one take, Two takes or not (the owner's rule, 2026-12-14: a redo is a
+   * single take, ranked with the Shot's takes). Unset: as the settings say.
+   */
+  run?: { oneTake?: boolean }
 ): Promise<ServerTakeResult> {
   const { queue, page } = bundle;
   if (!queue || !page) {
@@ -283,6 +343,7 @@ export async function runServerTake(
     apply(partial as Partial<SceneToolCache>);
   // The partner face this take was sent (day-take-run's partnerSentFace): the partner's face
   // finish and check hold the take against it.
+  const records: ServerTakeRecords = {};
   let sentPartnerFace: { filename: string; noun: 'man' | 'woman' } | undefined;
   const updateToolSettings = (partial: Partial<DayToolCache>) => {
     const patch = partial.slots
@@ -329,15 +390,30 @@ export async function runServerTake(
   const weakLayouts = () => new Set(bundle.metrics.weakLayouts);
   const oneRoom = state.sceneTool.run?.auto?.oneRoom === true;
   let lastPrompt: string | undefined;
+  /** What the queue changed in the take's graph (ComfyQueueResult.queueNotes), for What it did. */
+  let queueNotes: string[] = [];
   const poseGuideExpectRef: DayTakeContext['poseGuideExpectRef'] = { current: {} };
 
   const ctx: DayTakeContext = {
-    toolSettings,
+    toolSettings: run?.oneTake ? { ...toolSettings, twoTakesIntimate: false } : toolSettings,
     shared,
     sceneCacheRef: scenesRef as DayTakeContext['sceneCacheRef'],
     actions: {
       sendComfyUi: (async (prompt: string, ...rest: unknown[]) => {
+        deps.onSend?.(prompt, rest[2] as SendComfyUiOptions | undefined);
         lastPrompt = prompt;
+        queueNotes = [];
+        const options = rest[2] as { onQueueNotes?: (notes: string[]) => void } | undefined;
+        if (options) {
+          const told = options.onQueueNotes;
+          rest[2] = {
+            ...options,
+            onQueueNotes: (notes: string[]) => {
+              queueNotes = [...new Set([...queueNotes, ...notes])];
+              told?.(notes);
+            },
+          };
+        }
         return (plateDeps.sendComfyUi as (...args: unknown[]) => Promise<unknown>)(prompt, ...rest);
       }) as DayTakeContext['actions']['sendComfyUi'],
       finalizePrompt: async (prompt: string, hints?: string) =>
@@ -406,6 +482,7 @@ export async function runServerTake(
           ?.fromScript,
         character,
         leadNoun,
+        locations: page.locations,
         render: (place, filename) =>
           renderEmptyPlace(
             place,
@@ -450,7 +527,9 @@ export async function runServerTake(
         ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
         ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
         ...(deps.queue ? { queue: deps.queue } : {}),
-      }).queue!(placeShotJob(slot, { character, leadNoun })).catch(() => null);
+      }).queue!(placeShotJob(slot, { character, leadNoun, locations: page.locations })).catch(
+        () => null
+      );
       const id = queued?.ok && queued.promptId ? queued.promptId.trim() : '';
       const nextStills = upsertDaySlotStill(stillsRef.current, placeShotStill(slot, id));
       stillsRef.current = nextStills;
@@ -475,6 +554,8 @@ export async function runServerTake(
       getCharacter: ((id: string) => getCharacter(id)) as DayTakeSteps['getCharacter'],
       locations: () => page.locations,
       poseLibrary: () => page.poseLibrary,
+      // The partner's Outfit Keep, from the bundle's keepers (settings-parity audit B10).
+      plateGallery: () => page.gallery,
       upload: (file, model) => io.upload(file, model),
       imageSize: async url => {
         if (!url?.trim()) return null;
@@ -486,11 +567,15 @@ export async function runServerTake(
           return null;
         }
       },
-      checkStillReferences: async () => undefined,
+      // The card's reference note from the server's own check, as the page builds it from its
+      // route (settings-parity C3).
+      checkStillReferences: serverStillReferences(deps),
       nodeTypes: async () => null,
       metrics: {
         weakLayouts,
-        cueLayouts: (() => new Set<string>()) as DayTakeSteps['metrics']['cueLayouts'],
+        // The pose cue the page's play record asks for (settings-parity C1), as sent at Start.
+        cueLayouts: (() =>
+          new Set(bundle.metrics.cueLayouts ?? [])) as DayTakeSteps['metrics']['cueLayouts'],
       },
       notify: {
         toast: (() => null) as unknown as DayTakeSteps['notify']['toast'],
@@ -500,8 +585,21 @@ export async function runServerTake(
         // A pure reducer (the page's own): imported from its module, not the take's — a value
         // from a 'use client' module isn't the object on the server.
         poseGuideOutcome: recordPoseGuideOutcome,
-        poseTakeQueued: noop,
-        castOutfitWorn: noop as DayTakeSteps['record']['castOutfitWorn'],
+        // Kept for the page to record when it files the take (settings-parity C9): the same
+        // arguments the page's own steps get, plain data (the browser's stores aren't here).
+        poseTakeQueued: input => {
+          (records.poseQueued ??= []).push({ ...input });
+        },
+        castOutfitWorn: ((castId, input) => {
+          const id = castId?.trim();
+          if (!id) return;
+          const castName = bundle.cast.find(entry => entry.id === id)?.name?.trim();
+          (records.outfitWorn ??= []).push({
+            castId: id,
+            ...(castName ? { castName } : {}),
+            ...input,
+          });
+        }) as DayTakeSteps['record']['castOutfitWorn'],
         syncIdentity: noop,
         takeShadow: noop,
         draftFields: noop,
@@ -541,6 +639,7 @@ export async function runServerTake(
     error,
     report: {
       ...(lastPrompt ? { prompt: lastPrompt } : {}),
+      ...(queueNotes.length > 0 ? { queueNotes } : {}),
       ...(poseGuideExpectRef.current?.[after.id]
         ? {
             drawnPeople: poseGuideExpectRef.current[after.id]!.keypoints.length,
@@ -560,6 +659,7 @@ export async function runServerTake(
         : {}),
       ...(character ? { character } : {}),
       leadNoun,
+      ...(records.outfitWorn || records.poseQueued ? { records } : {}),
       plate: plate ? { filename: plate.filename, imageUrl: plate.imageUrl } : null,
       ...(plate ? { bodyPlate: plate } : {}),
       ...(sentPartnerFace ? { partnerFace: sentPartnerFace } : {}),

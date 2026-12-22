@@ -37,7 +37,7 @@ export const STILL_MIN_FACE_MATCH = 0.4;
 export const STILL_FACE_MATCH_WARN_BELOW = 0.55;
 
 /**
- * Her face in a shot of two, on her side (face/finish-server.ts measureLeadFaceInComfy): smaller
+ * Her face in a shot of two, on her side (face/finish-server.ts measureLeadFacesInComfy): smaller
  * in frame, so lower than a still of her alone. Measured on the flagship (2026-11-18, her Cast
  * picture against 16 stills of the two of them): someone else drawn in her place 0.23–0.25 (the
  * hardware store, 3 stills); her 0.37–0.70 (13) — 0.4 would have redone six good ones.

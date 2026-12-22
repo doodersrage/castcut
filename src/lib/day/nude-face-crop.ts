@@ -95,6 +95,7 @@ export async function resolveDayNudeIdentityPlateWithFaceCrop(input: {
         ? await input.ops.upload(file, input.model ?? undefined, comfyUrl)
         : (
             await resolveQueueInputImage({
+              tool: 'day',
               file,
               filename: file.name,
               model: input.model ?? undefined,

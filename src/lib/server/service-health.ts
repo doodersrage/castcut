@@ -1,9 +1,11 @@
 import { networkErrorReason } from './friendly-error';
+import { isCollabEnabled } from '../storage/collab-config';
 import { resolveServerTextModel } from '../llm/text-model-auto';
 import { getComfyUiBaseUrl } from '../comfyui/client';
 import { configuredComfyUiPoolExtras } from './engine-addresses';
 import type { ComfyUiRuntimeConfig } from '../comfyui/config';
 import { parseComfyUiPool, setComfyUiPoolStatsCache } from '../comfyui/pool';
+import { isServerStorageEnabled, readServerStorage } from '../storage/server-storage';
 import { parseComfyUiSystemStats } from '../comfyui/system-stats';
 import {
   countComfyExtensionPacks,
@@ -72,10 +74,12 @@ export type DiffusersHealth = {
 };
 
 export type CollabHealth = {
+  /** COLLAB_ENABLED (off by default). Missing from servers before 2026-12-10. */
+  enabled?: boolean;
   redisConfigured: boolean;
   redisConnected: boolean;
   filePersistence: boolean;
-  backend: 'redis' | 'sqlite' | 'file' | 'memory';
+  backend: 'redis' | 'sqlite' | 'file' | 'memory' | 'off';
 };
 
 type ComfyQueuePayload = {
@@ -339,6 +343,20 @@ export async function checkDiffusersHealth(engineUrlHint?: string): Promise<Diff
   }
 }
 
+/** The pool members saved in Settings (the server's settings copy); none without server storage. */
+export function loadPersistedComfyPoolUrls(): string[] {
+  if (!isServerStorageEnabled()) {
+    return [];
+  }
+  const cache = readServerStorage<{ shared?: { comfyPoolUrls?: string[] } }>('settings-cache');
+  return Array.isArray(cache?.shared?.comfyPoolUrls) ? cache.shared.comfyPoolUrls : [];
+}
+
+/** Every configured pool member (COMFYUI_POOL and Settings), as the health check reads them. */
+export function configuredComfyPoolMembers(): string[] {
+  return parseComfyUiPool(configuredComfyUiPoolExtras(loadPersistedComfyPoolUrls()));
+}
+
 export async function checkComfyUiPoolHealth(
   extraUrls?: readonly string[]
 ): Promise<ComfyUiPoolHealth> {
@@ -372,6 +390,8 @@ export async function checkComfyUiPoolHealth(
 }
 
 export async function checkCollabHealth(): Promise<CollabHealth> {
+  // Read before the import's await: the setting as it is when asked.
+  const enabled = isCollabEnabled();
   const { getCollabBackendStatus } = await import('../storage/collab-store');
-  return getCollabBackendStatus();
+  return getCollabBackendStatus(enabled);
 }

@@ -65,7 +65,8 @@ description: Run Castcut's Playwright e2e specs safely — on their own server a
     `COMFYUI_POOL` members) is not a stand-in's (loopback on 27941–27944) and accepts a TCP
     connection within 1 s. The check only connects. It sends nothing. CI is not checked.
 
-  Leave `COMFYUI_API_URL` and `COMFYUI_POOL` unset for a run, so the config uses the stand-in.
+  Leave `COMFYUI_API_URL` and `COMFYUI_POOL` unset for a run, so the config uses the stand-in (only under
+  Playwright; a hand-started server needs a dead address).
   Still give the LLM a dead port (`LLM_API_BASE_URL=http://127.0.0.1:1/v1`): process env wins over
   `.env.local`, and the guard does not cover the LLM. On 2026-11-13 a run without dead ports sent
   cut-out jobs to the ComfyUI an overnight render was using, and "adult writing" hung on the real
@@ -87,7 +88,10 @@ description: Run Castcut's Playwright e2e specs safely — on their own server a
   once, only on a connection reset (`ECONNRESET`, `socket hang up`), never on a timeout or an HTTP
   error. Each retry prints `[e2e-retry] GET /api/... after ECONNRESET`, and the run ends with
   `e2e read retries: N` (`e2e/helpers/read-retry-reporter.ts`). A count that rises from run to run
-  is worth a look. **Writes are never retried**: the helper only sends GET and HEAD. Reads inside
+  is worth a look. **Writes are never retried.** A test write goes through `apiPost` / `apiPut` /
+  `apiDelete`: when no helper request finished in the last 2 s, it first sends one retried read
+  (`GET /manifest.json`), so the write goes out on a connection that was just used (if the read
+  hit a reset, the one its retry used); the write itself is sent exactly once. Reads inside
   `expect.poll` need it less (the poll tries again), one-off reads after a wait need it.
   `E2E_READ_RETRY=off` turns the retry off, to see the resets.
 - **Connection log:** `E2E_CONNECTION_LOG=<file>` plus `NODE_OPTIONS="--import <repo>/e2e/helpers/connection-log.mjs"`
@@ -103,8 +107,10 @@ description: Run Castcut's Playwright e2e specs safely — on their own server a
   In CI it is on by default while #75 is open, and switchable without a code change: set the
   repository variable `E2E_CONNECTION_LOG` to `0` to turn it off (delete the variable, or set
   anything else, to turn it back on). A run started by hand (Actions → CI → Run workflow) with
-  **connection_log** ticked has it on even while the variable is `0`. The report is printed at the end
-  of the e2e job and the log uploaded as the `e2e-connection-log` artifact.
+  **connection_log** ticked has it on even while the variable is `0`. CI's e2e tests run on
+  eight machines (jobs `e2e-shard-1` … `e2e-shard-6`, the full suite split in
+  `scripts/e2e-shards.mjs`, and `e2e-shard-signin` and `e2e-shard-signin-token`); each
+  prints its own report at its end and uploads its log as `e2e-connection-log-shard-N`.
   With `E2E_PAGE_LOG=1` as well (off in CI), the test workers add each page's navigation start
   and commit, page and context closes, and the browser's failed requests (`net::ERR_ABORTED`)
   to the same file (`e2e/helpers/page-event-log.mjs`), and the report lines each browser reset

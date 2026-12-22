@@ -230,12 +230,12 @@ export default function SettingsComfySetupPanel({
     >
       <div className="space-y-3">
         {error ? (
-          <p className="text-sm text-[var(--warning)]" role="alert">
+          <p className="text-sm text-[var(--tint-warning-text)]" role="alert">
             {error}
           </p>
         ) : null}
         {report && !report.reachable ? (
-          <p className="text-sm text-[var(--warning)]">
+          <p className="text-sm text-[var(--tint-warning-text)]">
             ComfyUI is not answering at {report.url}. Start it (or fix the URL under Connection),
             then Check again.
           </p>
@@ -283,8 +283,8 @@ export default function SettingsComfySetupPanel({
           <>
             <Step n={1} title="Bring your pictures">
               <p className="type-caption text-[var(--text-secondary)]">
-                Cast plates, clothing and shoe photos, face crops and the renders your Cast uses
-                live in ComfyUI’s folders.{' '}
+                plates, clothing and shoe photos, face crops and the renders your Cast uses live in
+                ComfyUI’s folders.{' '}
                 {report.kept.files > 0
                   ? `The app keeps its own copy of ${report.kept.files.toLocaleString()} of them (${formatBytes(report.kept.bytes)}).`
                   : 'The app holds no copies yet — it keeps them as you upload and use pictures.'}
@@ -344,7 +344,7 @@ export default function SettingsComfySetupPanel({
                   : ''}
               </p>
               {!downloadsOk && report.downloads.suggestedRoot ? (
-                <p className="text-sm text-[var(--warning)]">
+                <p className="text-sm text-[var(--tint-warning-text)]">
                   Those are different folders — a model downloaded now would land where this ComfyUI
                   never looks.
                 </p>
@@ -389,7 +389,7 @@ export default function SettingsComfySetupPanel({
                       <p className="text-sm text-[var(--text-primary)]">
                         {pack.label}{' '}
                         <span
-                          className={`type-caption ${pack.state === 'loaded' ? 'text-[var(--text-muted)]' : 'text-[var(--warning)]'}`}
+                          className={`type-caption ${pack.state === 'loaded' ? 'text-[var(--text-muted)]' : 'text-[var(--tint-warning-text)]'}`}
                         >
                           — {PACK_STATE_WORDS[pack.state]}
                         </span>

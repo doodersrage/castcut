@@ -52,6 +52,11 @@ const baseURL = process.env.PROMPT_API_URL ?? 'http://127.0.0.1:47832';
 // `start` script's 47832. Webpack, as `npm run dev` is: Turbopack won't build a worktree whose
 // node_modules is a link to the main checkout's.
 const productionServer = Boolean(process.env.CI || process.env.E2E_PROD);
+// E2E_REUSE_BUILD=1 (ci.yml): start the build the CI step before this one made, instead of making the
+// same one again. Only for a step whose settings are the same as that step's: NEXT_PUBLIC_* values
+// are fixed when the app is built. No build there: make it.
+const reuseBuild =
+  process.env.E2E_REUSE_BUILD === '1' && existsSync(resolve(__dirname, '.next/BUILD_ID'));
 const localStart = `npx next build --webpack && npx next start -p ${new URL(baseURL).port || '47832'}`;
 const authStorage = resolve(__dirname, 'e2e/.auth/user.json');
 
@@ -65,7 +70,13 @@ export default defineConfig({
   globalTeardown: './e2e/global-teardown.ts',
   // Playwright's usual reporter, plus the count of test reads sent again after a dropped
   // connection (e2e/helpers/read-retry.ts, #75): "e2e read retries: N" at the end of each run.
-  reporter: [[process.env.CI ? 'dot' : 'list'], ['./e2e/helpers/read-retry-reporter.ts']],
+  // In CI, each spec file's time as well ("e2e spec time: …", e2e/helpers/spec-time-reporter.ts):
+  // the numbers the e2e shards are balanced by (scripts/e2e-shards.mjs).
+  reporter: [
+    [process.env.CI ? 'dot' : 'list'],
+    ['./e2e/helpers/read-retry-reporter.ts'],
+    ...(process.env.CI ? [['./e2e/helpers/spec-time-reporter.ts'] as [string]] : []),
+  ],
   use: {
     baseURL,
     extraHTTPHeaders: e2eApiHeaders(),
@@ -75,7 +86,9 @@ export default defineConfig({
   webServer: {
     // Production server avoids Fast Refresh aborting in-flight navigations under CI.
     command: process.env.CI
-      ? 'npm run build && npm run start'
+      ? reuseBuild
+        ? 'npm run start'
+        : 'npm run build && npm run start'
       : productionServer
         ? localStart
         : 'npm run dev',
@@ -113,6 +126,9 @@ export default defineConfig({
       // build has NEXT_PUBLIC_PLAYWRIGHT=1 (nudity-classifier.ts pictureCheckWordsOnly).
       CASTCUT_NUDITY_CLASSIFIER: process.env.CASTCUT_NUDITY_CLASSIFIER ?? 'off',
       CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY: process.env.CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY ?? '1',
+      // Collab is off by default (COLLAB_ENABLED, 2026-12-10); the test server turns it on for
+      // e2e/collab.spec.ts. The off-by-default refusals are unit tests (collab-access.test.ts).
+      COLLAB_ENABLED: process.env.COLLAB_ENABLED ?? '1',
     },
   },
 });

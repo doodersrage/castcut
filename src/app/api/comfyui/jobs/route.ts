@@ -62,7 +62,11 @@ export async function GET(request: Request) {
     if (!response.ok) {
       return apiError(`ComfyUI jobs failed: HTTP ${response.status}`, 502);
     }
-    const jobs = parseComfyJobList(await response.json());
+    // The owner rule, as for one job above and /api/comfyui/history: only the asker's jobs (and,
+    // for the administrator, those no one could be traced to). Another account's ids, states and
+    // times are not listed.
+    const mayHave = comfyJobFilterFor(request);
+    const jobs = parseComfyJobList(await response.json()).filter(job => mayHave(job.id));
     return apiJson({ ok: true, jobs, comfyUrl: baseUrl });
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'ComfyUI jobs failed.', 502);

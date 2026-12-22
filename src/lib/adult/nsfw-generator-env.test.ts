@@ -70,3 +70,12 @@ describe('nsfw-generator-env', () => {
     });
   });
 });
+
+describe('the client flag is built into the page', () => {
+  it('is read as the literal process.env.NEXT_PUBLIC_… (Next does not inline a computed key)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(new URL('./nsfw-generator-env.ts', import.meta.url), 'utf8');
+    assert.match(source, /process\.env\.NEXT_PUBLIC_PROMPT_NSFW_GENERATOR_ENABLED\b/);
+    assert.doesNotMatch(source, /process\.env\[NSFW_GENERATOR_ENV_CLIENT\]/);
+  });
+});

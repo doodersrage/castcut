@@ -14,6 +14,8 @@ import {
 import { comfyUiJobProgressPercent, comfyUiJobStatusLabel } from '@/lib/comfyui/job-status';
 import { formatComfyHostLabel } from '@/lib/queue/status-notes';
 import { filmsUsingEntry } from '@/lib/gallery/used-in';
+import GalleryWhereUsed from '@/components/gallery/GalleryWhereUsed';
+import GalleryQueueNotes from '@/components/gallery/GalleryQueueNotes';
 import { galleryEntryViewUrls } from '@/lib/gallery/comfyui-gallery';
 import { galleryNeedsLookReasons } from '@/lib/gallery/needs-look';
 import { galleryDerivedKindLabel } from '@/lib/gallery/derived-kind';
@@ -38,7 +40,6 @@ import {
   type ComfyGalleryFilter,
 } from '@/lib/gallery/comfyui-gallery';
 import type { LightboxOwnAction } from '@/lib/gallery/lightbox-state';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { hasLocalStoredWorkflow } from '@/lib/gallery/comfyui-gallery';
 import { replayOutcomeLabel } from '@/lib/gallery/provenance';
 import {
@@ -365,6 +366,16 @@ export function buildGalleryLightboxSlideChrome({
           .map(film => `“${film.title}”`)
           .join(', ') || undefined,
       needsLook: galleryNeedsLookReasons(entry).join('; ') || undefined,
+      // Every place it's used, with links (Gallery item 3).
+      whereUsed: compact => <GalleryWhereUsed entry={entry} compact={compact} />,
+      // What the queue changed in its job's graph (#336); nothing when it changed nothing.
+      ...(entry.queueNotes?.length
+        ? {
+            queueNotes: (compact: boolean) => (
+              <GalleryQueueNotes notes={entry.queueNotes} compact={compact} />
+            ),
+          }
+        : {}),
     },
     onCopyPrompt: entry.prompt
       ? () => {
@@ -406,11 +417,12 @@ export function buildGalleryLightboxSlideChrome({
       }
     },
     onRemove: async () => {
+      const { confirmGalleryRemove } = await import('@/components/gallery/galleryRemoveCheck');
+      // A used file is named with every place it's used in (Gallery item 3).
       if (
-        !(await confirmAction({
+        !(await confirmGalleryRemove([entry], {
           title: 'Remove this from the Gallery?',
           confirmLabel: 'Remove',
-          tone: 'danger',
         }))
       ) {
         return;

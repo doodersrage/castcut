@@ -1,10 +1,14 @@
 import type { ComfyImageModel } from '../comfy-models/client';
 import { uploadComfyInputImage } from '../comfyui/image-upload';
+import { isPageMadeInputName } from '../adult/page-made-names';
+import { takePageRead } from '../media/page-read-source';
 
 export type ResolveQueueInputImageOptions = {
   file?: File | null;
   filename?: string;
   imageUrl?: string;
+  /** The address `file` was read from (uploadComfyInputImage's `sourceUrl`). */
+  sourceUrl?: string;
   model?: ComfyImageModel | string;
   comfyUrl?: string;
   kind?: 'image' | 'mask';
@@ -13,6 +17,8 @@ export type ResolveQueueInputImageOptions = {
     subfolder?: string;
     type?: string;
   };
+  /** The page tool it's for (uploadComfyInputImage's `tool`). */
+  tool?: string;
 };
 
 export type ResolvedQueueInputImage = {
@@ -36,12 +42,20 @@ export async function resolveQueueInputImage(
   options: ResolveQueueInputImageOptions
 ): Promise<ResolvedQueueInputImage | undefined> {
   if (options.file) {
+    // A picture the page cut or made from one it read (a Day crop or plate): named after that
+    // read, so the server links it to it (page-read-source.ts).
+    const sourceUrl =
+      options.sourceUrl ||
+      (isPageMadeInputName(options.filename || options.file.name) ? takePageRead() : undefined);
     const uploaded = await uploadComfyInputImage({
       file: options.file,
+      // A picked file's preview (blob:) says nothing of where it is from.
+      ...(sourceUrl && !/^(blob|data):/.test(sourceUrl) ? { sourceUrl } : {}),
       model: options.model,
       comfyUrl: options.comfyUrl,
       kind: options.kind,
       originalRef: options.originalRef,
+      tool: options.tool,
     });
     return {
       filename: uploaded.name,
@@ -68,6 +82,7 @@ export async function resolveQueueInputImage(
       kind: options.kind,
       originalRef: options.originalRef,
       sourceUrl: options.imageUrl,
+      tool: options.tool,
     });
     return {
       filename: uploaded.name,

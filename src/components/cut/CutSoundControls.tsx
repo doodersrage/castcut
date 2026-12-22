@@ -240,7 +240,7 @@ export default function CutSoundControls({
             .finally(() => setBusy(false));
         }}
       />
-      {error ? <p className="type-caption text-[var(--danger)]">{error}</p> : null}
+      {error ? <p className="type-caption text-[var(--tint-danger-text)]">{error}</p> : null}
     </div>
   );
 }

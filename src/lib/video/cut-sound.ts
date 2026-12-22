@@ -305,6 +305,25 @@ export const MUSIC_CUE_FADE_IN_SEC = 1.5;
 export const MUSIC_CUE_LUFS = -24;
 
 /**
+ * The music ducked under the lines (an ffmpeg graph fragment): `[bed]` compressed by `[side]`,
+ * out as `[out]`. Both are padded to the film's end before this.
+ *
+ * The two go through amerge first, then are split back (#497). sidechaincompress ends its output
+ * the moment either input ends and drops what it holds of the other — and the music (a WAV, read
+ * in a blink) often reached its end while the lines (decoded clips through a long chain) were
+ * still on their way. On a busy machine the film's sound then stopped up to 0.23 s early (once
+ * 5.8 s early). amerge waits for both and ends at the shorter, so after it the two arrive in step
+ * and none of either is dropped. The samples are the same as before (the split is a copy).
+ */
+export function duckUnderLinesFilter(bed: string, side: string, out: string): string {
+  return (
+    `[${bed}][${side}]amerge=inputs=2,asplit=2[${out}_m0][${out}_m1];` +
+    `[${out}_m0]pan=stereo|c0=c0|c1=c1[${out}_bed];[${out}_m1]pan=stereo|c0=c2|c1=c3[${out}_side];` +
+    `[${out}_bed][${out}_side]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[${out}]`
+  );
+}
+
+/**
  * The effects in an ffmpeg graph (the encode): each from its input, at its level, delayed to its
  * time; mixed into `[fx]` (or `[label]`: music cues are `cue`), padded or cut to the film's end.
  * A music cue fades in. Null when there are none.

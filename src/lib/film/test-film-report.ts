@@ -5,7 +5,10 @@
  * (past its limit, or an answer that changed), or nothing to compare (no accepted run yet, or no
  * value on one side). Nothing here stops a release.
  */
+import type { ContinuityRule } from '../checks/findings';
+import type { ReviewedSetMeasure } from '../checks/reviewed-sets';
 import type { TestFilmPass, TestFilmRender } from './test-film';
+import { localDateStamp } from '../app/local-date';
 
 /** A check's answer on a still: passed, missed (with what it saw), or never looked at. */
 export type TestFilmAnswer =
@@ -30,6 +33,11 @@ export type TestFilmShotMeasures = {
   /** The clip's length (seconds), when the shot has one. */
   clipSeconds?: number;
   /**
+   * How long the app took to read the body pose on the still (POST /api/pose-detect, DWPose on
+   * the CPU in the Castcut node pack), in milliseconds. Over TEST_FILM_POSE_READ_WARN_MS is a look.
+   */
+  poseReadMs?: number;
+  /**
    * The stills' run flagged its take (why); the test film kept it anyway so the shot has a clip.
    * Shown as "kept by the runner, flagged", never as a pass.
    */
@@ -45,6 +53,11 @@ export type TestFilmFilmMeasures = {
   truePeak?: number;
   /** Measures that could not be taken, and why. */
   missing?: string[];
+  /**
+   * Shot checks Cut listed that the runner pressed "Cut anyway" past (one line each): the film
+   * was cut so it could be measured, and each one is a look in the report, never a silent pass.
+   */
+  cutPast?: string[];
 };
 
 export type TestFilmMeasures = {
@@ -72,6 +85,25 @@ export const TEST_FILM_LIMITS = {
 
 export type TestFilmLimits = { [K in keyof typeof TEST_FILM_LIMITS]: number };
 
+/**
+ * The pose read's budget per take (#121, pose plan phase 6: DWPose on the CPU, under 2 s a take).
+ * Not against the accepted run: any read over it is a look, whatever the accepted run took.
+ */
+export const TEST_FILM_POSE_READ_WARN_MS = 2000;
+
+/** A line for each shot whose pose read took longer than the budget. */
+export function slowPoseReadNotes(
+  shots: ReadonlyArray<Pick<TestFilmShotMeasures, 'shotId' | 'poseReadMs'>>,
+  warnMs: number = TEST_FILM_POSE_READ_WARN_MS
+): string[] {
+  return shots
+    .filter(shot => typeof shot.poseReadMs === 'number' && shot.poseReadMs > warnMs)
+    .map(
+      shot =>
+        `${shot.shotId}: the pose read took ${(shot.poseReadMs! / 1000).toFixed(1)} s, over the ${(warnMs / 1000).toFixed(1)} s per take budget (#121).`
+    );
+}
+
 export type TestFilmCellState = 'same' | 'look' | 'none';
 
 export type TestFilmCell = { state: TestFilmCellState; now: string; accepted: string };
@@ -94,6 +126,8 @@ export type TestFilmShotRow = {
   /** Its take was flagged by the run and kept by the runner (why). */
   flagged?: string;
   missing?: string[];
+  /** This run's pose read on the still (ms); not compared with the accepted run. */
+  poseReadMs?: number;
   cells: Record<TestFilmShotColumn, TestFilmCell>;
 };
 
@@ -200,6 +234,7 @@ export function compareTestFilm(
       ...(then?.still ? { acceptedStill: then.still } : {}),
       ...(shot.flagged ? { flagged: shot.flagged } : {}),
       ...(shot.missing?.length ? { missing: shot.missing } : {}),
+      ...(typeof shot.poseReadMs === 'number' ? { poseReadMs: shot.poseReadMs } : {}),
       cells: {
         face: numberCell(shot.face, then?.face, limits.face, 3, hasShot),
         outfit: answerCell(shot.outfit, then?.outfit, hasShot),
@@ -219,12 +254,19 @@ export function compareTestFilm(
     now.shots.reduce((sum, shot) => sum + (shot.missing?.length ?? 0), 0) +
     (now.film.missing?.length ?? 0);
   if (gaps) notes.push(`${gaps} measures could not be taken (listed with their shot or film).`);
+  const cutPast = now.film.cutPast ?? [];
+  for (const line of cutPast)
+    notes.push(`The runner pressed "Cut anyway" past a shot check: ${line}`);
+  const slowPoseReads = slowPoseReadNotes(now.shots);
+  notes.push(...slowPoseReads);
   const film = {
     seconds: numberCell(now.film.seconds, base?.film.seconds, limits.filmSeconds, 2, has),
     lufs: numberCell(now.film.lufs, base?.film.lufs, limits.lufs, 1, has),
     truePeak: numberCell(now.film.truePeak, base?.film.truePeak, limits.truePeak, 1, has),
   };
   const looks =
+    cutPast.length +
+    slowPoseReads.length +
     Object.values(film).filter(cell => cell.state === 'look').length +
     shots.reduce(
       (sum, row) => sum + Object.values(row.cells).filter(cell => cell.state === 'look').length,
@@ -320,7 +362,67 @@ function cellHtml(cell: TestFilmCell): string {
  * The report as a page: the film's numbers, then a row per shot with this run's still beside the
  * accepted one's. `acceptedPrefix`: the accepted run folder, relative to this report's folder.
  */
-export function testFilmReportHtml(comparison: TestFilmComparison, acceptedPrefix: string): string {
+/**
+ * A reviewed set as the report reads it (docs/consistency, measured by measureReviewedSet).
+ * `everyTakeJudged`: its labels judge every take right or wrong (the pose set), so its misses
+ * caught and right takes flagged can be said too; otherwise only its flags right.
+ */
+export type TrustSet = { name: string; measure: ReviewedSetMeasure; everyTakeJudged?: boolean };
+
+/** The checks the report shows, and the rule each one's flags are measured as. */
+export const TRUST_CHECKS: ReadonlyArray<{ check: string; rule: ContinuityRule }> = [
+  { check: 'face', rule: 'face-miss' },
+  { check: 'outfit', rule: 'outfit-miss' },
+  { check: 'place', rule: 'place-miss' },
+  { check: 'room', rule: 'room-miss' },
+  // Not a column: the pose check runs on every take, and is advice only.
+  { check: 'pose', rule: 'pose-miss' },
+];
+
+/**
+ * How far to trust each check (App-wide item 5, PR 4), set by set (the sets measured the check at
+ * different times, so they aren't summed): its flags right of those decided; on a set that judges
+ * every take, also the wrong takes it caught and the right takes it flagged. "not measured yet"
+ * when no set decided any; a set that couldn't be read is said, never read as "not measured".
+ * From measureReviewedSet, as the reviewed-sets test reads them; `notes` adds a check's caveat.
+ */
+export function checkTrustLines(
+  sets: readonly TrustSet[],
+  notes: Partial<Record<string, string>> = {},
+  unreadable: readonly string[] = []
+): Array<{ check: string; line: string }> {
+  return TRUST_CHECKS.map(({ check, rule }) => {
+    const parts: string[] = [];
+    for (const set of sets) {
+      const row = set.measure.rows.find(entry => entry.rule === rule);
+      if (!row || row.right + row.wrong === 0) continue;
+      const flags = `${row.right} of ${row.right + row.wrong} flags right`;
+      const { takes, rejected } = set.measure;
+      parts.push(
+        set.everyTakeJudged
+          ? `${flags}, ${row.right} of ${rejected} wrong takes caught, ${row.wrong} of ${takes - rejected} right takes flagged, on ${set.name}`
+          : `${flags} on ${set.name} (flags right only)`
+      );
+    }
+    for (const name of unreadable) parts.push(`could not read set ${name}`);
+    const note = notes[check] ? ` — ${notes[check]}` : '';
+    return { check, line: `${parts.length ? parts.join('; ') : 'not measured yet'}${note}` };
+  });
+}
+
+/**
+ * The pose set's caveat, said with its numbers: a dated record of the skeleton check, and the
+ * whole check's held-out result (2026-11-30, castcut-pose-gold2/final-report.txt) that made the
+ * pose check advice only.
+ */
+export const POSE_TRUST_NOTE =
+  'the pose skeleton check as of 2026-12-10 (main 3f3e21b0), without its vision questions, on the pose gold set (measure only). The whole check with its questions, on 377 held-out stills on 2026-11-30: 17 of 61 flags right, 17 of 84 wrong stills caught, 44 of 293 right stills flagged. Advice only.';
+
+export function testFilmReportHtml(
+  comparison: TestFilmComparison,
+  acceptedPrefix: string,
+  trust: ReadonlyArray<{ check: string; line: string }> = []
+): string {
   const head = TEST_FILM_SHOT_COLUMNS.map(column => `<th>${column}</th>`).join('');
   const rows = comparison.shots
     .map(row => {
@@ -333,7 +435,11 @@ export function testFilmReportHtml(comparison: TestFilmComparison, acceptedPrefi
       const missing = (row.missing ?? [])
         .map(line => `<br><small class="flag">not measured: ${escape(line)}</small>`)
         .join('');
-      return `<tr><th>${escape(row.shotId)}<br><small>${row.render}</small>${flagged}${missing}</th><td class="pics">${img(row.still)}${img(accepted)}</td>${TEST_FILM_SHOT_COLUMNS.map(column => cellHtml(row.cells[column])).join('')}</tr>`;
+      const poseRead =
+        typeof row.poseReadMs === 'number'
+          ? `<br><small${row.poseReadMs > TEST_FILM_POSE_READ_WARN_MS ? ' class="flag"' : ''}>pose read ${(row.poseReadMs / 1000).toFixed(1)} s</small>`
+          : '';
+      return `<tr><th>${escape(row.shotId)}<br><small>${row.render}</small>${poseRead}${flagged}${missing}</th><td class="pics">${img(row.still)}${img(accepted)}</td>${TEST_FILM_SHOT_COLUMNS.map(column => cellHtml(row.cells[column])).join('')}</tr>`;
     })
     .join('\n');
   const film = (['seconds', 'lufs', 'truePeak'] as const)
@@ -358,6 +464,13 @@ td.pics img{width:160px;margin-right:4px}small.flag{color:#a14b00}small{color:#5
 <h1>Test film · ${comparison.pass}</h1>
 <p>Measured ${escape(comparison.measuredAt)} · accepted run ${escape(comparison.acceptedAt ?? 'none yet')} · <strong>${comparison.looks}</strong> to look at. A report, not a pass or fail: it never blocks a release.</p>
 ${notes ? `<ul>${notes}</ul>` : ''}
+${
+  trust.length
+    ? `<h2>How far to trust each check</h2><p>From the reviewed sets in docs/consistency, labelled by eye.</p><ul>${trust
+        .map(entry => `<li><strong>${escape(entry.check)}</strong>: ${escape(entry.line)}</li>`)
+        .join('')}</ul>`
+    : ''
+}
 <h2>The film</h2><table>${film}</table>
 <h2>Shots</h2><p>Each still: this run, then the accepted run.</p>
 <table><tr><th>shot</th><th>stills</th>${head}</tr>
@@ -372,7 +485,7 @@ ${rows}
  * testfilm-accepted-<pass>, so test film output never mixes with other real-render runs.
  */
 export function testFilmRunFolderName(date: Date, pass: TestFilmPass): string {
-  return `testfilm-${date.toISOString().slice(0, 10)}-${pass}`;
+  return `testfilm-${localDateStamp(date)}-${pass}`;
 }
 
 /** A pass's run folder name (a suffix after the pass is allowed: a second run that day). */

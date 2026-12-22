@@ -354,7 +354,7 @@ describe('Rapid solo recipe', () => {
       beat: 'solo kneeling upright naked after dark — both hands on the base of a dildo, never invent a man',
       toy: true,
     })!;
-    assert.match(toy, /bright purple silicone dildo is pushed halfway inside her vagina/);
+    assert.match(toy, /bright purple silicone dildo, holding it steady as it pushes halfway inside her vagina/);
     // "penis-shaped … tip of the penis" drew a penis growing from her; the toy stays a toy.
     const penisWords = buildRapidSoloRecipe({
       beat: 'alone on her back with a realistic penis-shaped silicone dildo — the tip of the penis pushed into her vaginal opening, shaft entering her vagina',

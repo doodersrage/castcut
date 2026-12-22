@@ -27,7 +27,7 @@ export async function writeDayEventPlan(options: {
 }): Promise<DayEventPlan> {
   const event = options.event.trim().slice(0, DAY_EVENT_MAX_LENGTH);
   if (!event) throw new Error('Say what the event is first.');
-  if (options.count < 2) throw new Error('An event needs at least two slots.');
+  if (options.count < 2) throw new Error('An event needs at least two moments.');
   if (!resolveRequestLlmEnabled(options.llm)) {
     throw new Error('One event needs the LLM. Turn it on under Settings → LLM.');
   }

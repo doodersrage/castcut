@@ -3,7 +3,9 @@ import { describe, it } from 'node:test';
 
 import {
   convertVideoWorkflowToH3,
+  h3PictureTag,
   H3_FILES,
+  H3_PICTURE_LABEL,
   h3FrameCount,
   H3_LONG_TALK_TAIL,
   H3_PART_FRAMES,
@@ -20,9 +22,11 @@ import {
   withH3References,
   withH3VoiceAnchor,
   H3_GUIDE_NODE,
+  h3PartVoiceAnchor,
   h3Dialogue,
   withH3Dialogue,
   H3_DRAFT_LONG_SIDE,
+  h3PicturesWithoutFace,
 } from './h3-renderer';
 import { clipEngineForShot, dayClipVideoModel } from '../video/ltx25-renderer';
 
@@ -257,7 +261,7 @@ describe('withH3References', () => {
     assert.deepEqual(h3.inputs!.audio_vae, ['5', 0]);
     assert.equal(
       h3.inputs!.prompt,
-      '<Picture 1> is the first frame. <Picture 2> is her whole body. She has long blonde hair and an orange bikini. Action: she smiles.'
+      '<Picture 1>: first frame reference. <Picture 2>: person reference. She has long blonde hair and an orange bikini. Action: she smiles.'
     );
     assert.equal(h3.inputs!.first_frame, undefined);
   });
@@ -278,7 +282,7 @@ describe('withH3References', () => {
     assert.equal(h3.inputs!['ref_video_audios.ref_video_audio_1'], undefined);
     assert.equal(
       h3.inputs!.prompt,
-      '<Video 1> is the moment before this shot. <Video 2> shows how they really look. <Picture 1> is the first frame. Action: she smiles.'
+      '<Video 1> is the moment before this shot. <Video 2> shows how they really look. <Picture 1>: first frame reference. Action: she smiles.'
     );
   });
 
@@ -376,7 +380,7 @@ describe('a talking part keeps her voice (M11 T16)', () => {
     const ref = nodes.find(node => node.class_type === H3_REF_NODE)!.inputs!;
     assert.match(
       String(ref.prompt),
-      /^<Picture 1> is her face\. <Video 1> with its sound <Audio 1> is \(S1\), speaking: \(S1\) speaks in exactly that voice/
+      /^<Picture 1>: face reference\. <Video 1> with its sound <Audio 1> is \(S1\), speaking: \(S1\) speaks in exactly that voice/
     );
     assert.match(String(ref.prompt), /Short red hair\. .*\(S1\), on-screen, says <d>\[English\] Hi\.<\/d>/);
     assert.deepEqual(ref['ref_videos.ref_video_1'], ['h3voiceparts', 0]);
@@ -394,6 +398,81 @@ describe('a talking part keeps her voice (M11 T16)', () => {
     assert.equal(nodes.find(node => node.class_type === 'UNETLoader')!.inputs!.unet_name, H3_REF_FILES.transformer);
     // Not an H3 first/last-frame graph: nothing to anchor.
     assert.equal(withH3VoiceAnchor(wanClipGraph(), { voiceClip: 'v.mp4' }), null);
+  });
+
+  /** A Make longer talking part saying `line`, anchored as extend-server anchors one. */
+  const anchoredPart = (line: string, voice: { voiceClip?: string; voiceAudio?: string }) => {
+    const { workflow } = convertVideoWorkflowToH3(wanClipGraph(), { speech: true });
+    const part = patchH3ReplayGraph(workflow, {
+      lastFrame: 'start.png',
+      prompt: h3PartPrompt('She sits at the bar.', { beat: 'She looks away.', line, place: 'dim bar' }),
+      seed: 1,
+      prefix: 'x',
+    })!;
+    // As extend-server builds a one-speaker part's anchor.
+    const graph = withH3VoiceAnchor(
+      part.graph,
+      h3PartVoiceAnchor(line, { ...voice, clipWords: 'Hi, I am the voice sample.' }, {
+        pictures: [{ image: 'face.png', shows: 'her face' }],
+        look: 'Short red hair.',
+        who: 'She',
+      })
+    )!;
+    const ref = Object.values(graph).find(node => node.class_type === H3_REF_NODE)!.inputs!;
+    return { graph, ref, prompt: String(ref.prompt) };
+  };
+
+  it('a part whose line is only sounds goes with no voice clip or sample (#302)', () => {
+    for (const line of ['Haaah...', 'Mmm...', 'Uh...', '(laughs)', 'Mm-hmm.']) {
+      for (const voice of [{ voiceClip: 'voice.mp4' }, { voiceAudio: 'sample.wav' }]) {
+        const { graph, ref, prompt } = anchoredPart(line, voice);
+        const types = Object.values(graph).map(node => node.class_type);
+        assert.ok(!types.includes('LoadVideo') && !types.includes('LoadAudio'), line);
+        assert.ok(!('h3voice' in graph), line);
+        assert.ok(!Object.keys(ref).some(key => /^ref_(?:audios|videos|video_audios)\./.test(key)), line);
+        assert.doesNotMatch(prompt, /Audio 1|Video 1|voice sample|in exactly that voice/, line);
+        // Still the reference model, her picture and look sent, the sound on the timeline.
+        assert.equal(ref['ref_images.ref_image_1'] !== undefined, true, line);
+        assert.match(prompt, /^<Picture 1>: face reference\. Short red hair\./, line);
+        assert.match(prompt, /\(S1\), on-screen, says <d>\[English\] /, line);
+        assert.ok(types.includes(H3_GUIDE_NODE), line);
+      }
+    }
+  });
+
+  it('a spoken part, or a sound with a word in it, keeps its voice as before', () => {
+    for (const line of ['Hi there.', 'Mmm, okay.']) {
+      const clip = anchoredPart(line, { voiceClip: 'voice.mp4' });
+      assert.deepEqual(clip.ref['ref_videos.ref_video_1'], ['h3voiceparts', 0], line);
+      assert.match(clip.prompt, /<Video 1> with its sound <Audio 1> is \(S1\), speaking/, line);
+      const sample = anchoredPart(line, { voiceAudio: 'sample.wav' });
+      assert.deepEqual(sample.ref['ref_audios.ref_audio_1'], ['h3voice', 0], line);
+      assert.equal(sample.graph.h3voice!.inputs!.audio, 'sample.wav', line);
+    }
+  });
+
+  it('builds the part’s anchor from its own line: sounds only, no voice (#302)', () => {
+    const rest = { pictures: [{ image: 'face.png', shows: 'her face' }], look: 'Short red hair.', who: 'He' as const };
+    const voice = { voiceClip: 'voice.mp4', clipWords: 'Hi.' };
+    assert.deepEqual(h3PartVoiceAnchor('Haaah...', voice, rest), { noVoice: true, ...rest });
+    assert.deepEqual(h3PartVoiceAnchor(' (laughs) ', { voiceAudio: 'sample.wav' }, rest), { noVoice: true, ...rest });
+    assert.deepEqual(h3PartVoiceAnchor('Hi there.', voice, rest), { ...voice, ...rest });
+    assert.deepEqual(h3PartVoiceAnchor(undefined, voice, rest), { ...voice, ...rest });
+  });
+
+  it('the shared anchor itself is unchanged: a sound-only prompt still gets the voice it is given', () => {
+    const { workflow } = convertVideoWorkflowToH3(wanClipGraph(), { speech: true });
+    const part = patchH3ReplayGraph(workflow, {
+      lastFrame: 'start.png',
+      prompt: 'She says, "Haaah..."',
+      seed: 1,
+      prefix: 'x',
+    })!;
+    // A reading of the line (config.ts) and a voice clip both still go: only the part's caller decides.
+    assert.equal(withH3VoiceAnchor(part.graph, { voiceAudio: 'read.wav', readLine: true })!.h3voice!.inputs!.audio, 'read.wav');
+    assert.equal(withH3VoiceAnchor(part.graph, { voiceClip: 'voice.mp4' })!.h3voice!.inputs!.file, 'voice.mp4');
+    // And with no voice at all, nothing to anchor, as before.
+    assert.equal(withH3VoiceAnchor(part.graph, {}), null);
   });
 });
 
@@ -470,5 +549,71 @@ describe('a draft clip (the Animate sheet\'s Draft size)', () => {
     assert.ok(draft.every(expression => expression.includes('* 768 /')), draft.join(' | '));
     const full = sizes(convertVideoWorkflowToH3(wanClipGraph(), {}));
     assert.ok(full.every(expression => expression.includes('* 1024 /')), full.join(' | '));
+  });
+});
+
+describe("Cast pictures in H3's prompt (#240, owner's choice B)", () => {
+  const plate = { shows: 'her face, hair and build, not her clothes' };
+  // The old wording, kept only as a fixture: H3 spoke it aloud before the line.
+  const OLD_SENTENCE = '<Picture 2> is her face, hair and build, not her clothes.';
+  it('labels each picture by its role, never with the old sentence', () => {
+    assert.equal(h3PictureTag(plate, 2), '<Picture 2>: look reference.');
+    assert.notEqual(h3PictureTag(plate, 2), OLD_SENTENCE);
+    assert.equal(H3_PICTURE_LABEL(4, 'face'), '<Picture 4>: face reference.');
+    assert.equal(h3PictureTag({ shows: 'her face' }, 3), '<Picture 3>: face reference.');
+    assert.equal(
+      h3PictureTag({ shows: 'the first frame: the shot as it is now' }, 1),
+      '<Picture 1>: first frame reference.'
+    );
+    assert.equal(
+      h3PictureTag({ shows: 'her face, hair, build and the clothes she is wearing' }, 2),
+      '<Picture 2>: outfit reference.'
+    );
+  });
+  it('a part on the reference model labels its pictures and still sends them; no old sentence', () => {
+    const saved = process.env.CASTCUT_H3_PICTURE_TAGS;
+    // The removed switch does nothing now.
+    process.env.CASTCUT_H3_PICTURE_TAGS = 'sentences';
+    try {
+      const graph = withH3References(
+        {
+          '1': { class_type: 'UNETLoader', inputs: { unet_name: 'x' } },
+          '6': { class_type: 'LoadImage', inputs: { image: 'a.png' } },
+          '10': {
+            class_type: 'MiniMaxH3ImageToVideo',
+            inputs: { prompt: 'Action: she smiles.', first_frame: ['6', 0], width: 1, height: 1, length: 25 },
+          },
+        },
+        {
+          pictures: [
+            { image: 'start.png', shows: 'the first frame' },
+            { image: 'plate.png', shows: plate.shows },
+          ],
+        }
+      )!;
+      const prompt = String(graph['10']!.inputs!.prompt);
+      assert.equal(
+        prompt,
+        '<Picture 1>: first frame reference. <Picture 2>: look reference. Action: she smiles.'
+      );
+      assert.ok(!prompt.includes(OLD_SENTENCE));
+      assert.doesNotMatch(prompt, /<Picture \d+> is /);
+      assert.ok(Object.keys(graph['10']!.inputs!).includes('ref_images.ref_image_2'));
+    } finally {
+      if (saved === undefined) delete process.env.CASTCUT_H3_PICTURE_TAGS;
+      else process.env.CASTCUT_H3_PICTURE_TAGS = saved;
+    }
+  });
+});
+
+describe('h3PicturesWithoutFace (#443)', () => {
+  it('leaves out the face picture only; null when there is none or nothing would be left', () => {
+    const face = { image: 'f.png', shows: 'her face' };
+    const look = { image: 'l.png', shows: 'her hair and build, not her clothes' };
+    const outfit = { image: 'o.png', shows: 'her outfit, hair and build' };
+    assert.deepEqual(h3PicturesWithoutFace([face, look, outfit]), [look, outfit]);
+    assert.equal(h3PicturesWithoutFace([face]), null, 'a face-only Cast keeps its redo');
+    assert.equal(h3PicturesWithoutFace([look, outfit]), null);
+    assert.equal(h3PicturesWithoutFace([]), null);
   });
 });

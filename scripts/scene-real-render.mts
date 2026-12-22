@@ -75,7 +75,15 @@ import {
   testFilmAnswers,
   testFilmReportHtml,
   type TestFilmMeasures,
+  checkTrustLines,
+  POSE_TRUST_NOTE,
+  type TrustSet,
 } from '../src/lib/film/test-film-report';
+import {
+  measureReviewedSet,
+  type ReviewedLabels,
+  type ReviewedTake,
+} from '../src/lib/checks/reviewed-sets';
 import {
   measureColour,
   measureLoudness,
@@ -140,6 +148,31 @@ async function go(page: Page, path: string) {
     await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded', timeout: 180_000 });
   });
   await dismiss(page);
+}
+
+/**
+ * The phone view's Story tab (`mobile-tab-story`), wherever this width puts it: on the bar from
+ * 640 px, under More (`mobile-tab-more` opens `mobile-more-menu`) on a phone. Opens More when
+ * Story is in it. Null when no Story tab shows within the time (Story waits for the first film).
+ */
+async function phoneStoryTab(page: Page, timeout = 30_000): Promise<Locator | null> {
+  const onBar = page.locator(
+    '[data-testid="mobile-studio-dock"] ul [data-testid="mobile-tab-story"]'
+  );
+  const menu = page.getByTestId('mobile-more-menu');
+  const inMenu = menu.getByTestId('mobile-tab-story');
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await onBar.isVisible()) return onBar;
+    // The menu's items are in the page while it is closed: open it to reach Story.
+    if ((await inMenu.count()) > 0) {
+      if (!(await menu.isVisible())) await page.getByTestId('mobile-tab-more').click();
+      await inMenu.waitFor({ state: 'visible', timeout: 5_000 });
+      return inMenu;
+    }
+    await page.waitForTimeout(500);
+  }
+  return null;
 }
 
 /** The tools settings as the app holds them (IndexedDB). */
@@ -250,6 +283,8 @@ async function setEngine(page: Page, label: string) {
 
 /** One step of a phase: logged, and a failure noted (with a screenshot) without stopping it. */
 const problems: string[] = [];
+/** Shot checks Cut listed that the runner pressed "Cut anyway" past (cut2): one line each. */
+const cutPastChecks: string[] = [];
 async function attempt(page: Page, what: string, work: () => Promise<unknown>) {
   try {
     await work();
@@ -1146,6 +1181,17 @@ function apiToken() {
   );
 }
 
+/**
+ * The app's API token as a Bearer header, when there is one. With PROMPT_API_TOKEN set, the proxy
+ * turns away a request that is neither same-origin nor carries the token: `page.request` and Node's
+ * fetch send no Sec-Fetch-Site, so each call to the app from here sends this (with the profile's
+ * sign-in cookie, which `page.request` shares, for the user).
+ */
+function appAuth(): Record<string, string> {
+  const token = apiToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function v3Stored(page: Page) {
   const takes = JSON.parse(readFileSync(join(OUT, 'v3-takes.json'), 'utf8')) as V3Take[];
   await page.goto(`${BASE}/api/catalog`, { waitUntil: 'domcontentloaded' });
@@ -1435,12 +1481,42 @@ async function ensurePlate(page: Page, castId: string) {
 /**
  * The idle rule: the test film starts only on an idle ComfyUI (nothing running or waiting), so
  * it never queues behind, or ahead of, someone else's work. Checked once, before the first render.
+ * A timed-out read (ComfyUI slow for a moment, e.g. during its asset scans) is tried again after
+ * 30 s, up to 3 times, and each retry is a problem in the report. A read that never answers
+ * still fails the step: "couldn't read" is never taken as idle.
  */
+const IDLE_READ_RETRIES = 3;
+const IDLE_READ_WAIT_MS = 30_000;
 async function comfyIdle(page: Page) {
-  const response = await page.request.get(`${BASE}/api/comfyui/engine-state`, {
-    headers: apiToken() ? { Authorization: `Bearer ${apiToken()}` } : {},
-  });
-  if (!response.ok()) throw new Error(`ComfyUI's queue could not be read (${response.status()})`);
+  let response: Awaited<ReturnType<Page['request']['get']>> | undefined;
+  for (let attempt = 0; ; attempt++) {
+    let failure: string;
+    let timedOut: boolean;
+    try {
+      response = await page.request.get(`${BASE}/api/comfyui/engine-state`, {
+        headers: appAuth(),
+      });
+      if (response.ok()) break;
+      const body = await response.text().catch(() => '');
+      timedOut = response.status() === 502 && /timeout|timed out/i.test(body);
+      failure = `${response.status()}${body ? ` ${body.slice(0, 120)}` : ''}`;
+    } catch (cause) {
+      // The request itself didn't come back in time (Playwright's own timeout). A dropped or reset
+      // connection to the app is not retried: it fails the step at once.
+      failure = cause instanceof Error ? (cause.message.split('\n')[0] ?? '') : String(cause);
+      timedOut = /timeout|timed out/i.test(failure);
+    }
+    if (!timedOut || attempt >= IDLE_READ_RETRIES) {
+      throw new Error(
+        `ComfyUI's queue could not be read (${failure})${attempt ? ` after ${attempt} retr${attempt === 1 ? 'y' : 'ies'}` : ''}`
+      );
+    }
+    problems.push(
+      `comfyui idle: reading ComfyUI's queue timed out (${failure}); retry ${attempt + 1} of ${IDLE_READ_RETRIES} in ${IDLE_READ_WAIT_MS / 1000} s`
+    );
+    log('ComfyUI queue read timed out:', failure, `— retry ${attempt + 1} in 30 s`);
+    await page.waitForTimeout(IDLE_READ_WAIT_MS);
+  }
   const state = (await response.json()) as { running?: unknown[]; pending?: unknown[] };
   const running = state.running?.length ?? 0;
   const waiting = state.pending?.length ?? 0;
@@ -1450,6 +1526,36 @@ async function comfyIdle(page: Page) {
     );
   }
   log('ComfyUI idle');
+}
+
+/**
+ * How far to trust each check, from the reviewed sets in docs/consistency (App-wide 5, PR 4):
+ * measured as the reviewed-sets test does. A set that can't be read is left out and said.
+ */
+function reviewedTrust() {
+  const dir = join(import.meta.dirname, '..', 'docs', 'consistency');
+  const sets: TrustSet[] = [];
+  const unreadable: string[] = [];
+  // The pose set judges every take; t5 and v3 label the findings and the rejected takes only.
+  for (const name of ['t5', 'v3', 'pose']) {
+    try {
+      const takes = JSON.parse(
+        readFileSync(join(dir, `${name}-set.json`), 'utf8')
+      ) as ReviewedTake[];
+      const labels = JSON.parse(
+        readFileSync(join(dir, `${name}-labels.json`), 'utf8')
+      ) as ReviewedLabels;
+      sets.push({
+        name,
+        measure: measureReviewedSet(takes, labels),
+        ...(name === 'pose' ? { everyTakeJudged: true } : {}),
+      });
+    } catch (cause) {
+      unreadable.push(name);
+      problems.push(`tfreport: reviewed set ${name} not read (${String(cause).slice(0, 80)})`);
+    }
+  }
+  return checkTrustLines(sets, { pose: POSE_TRUST_NOTE }, unreadable);
 }
 
 /**
@@ -1620,6 +1726,8 @@ type TestFilmSummary = {
   shotDifferences: string[];
   /** Shots whose take the stills' run flagged (why), kept anyway by the keep step. */
   flagged: Record<string, string>;
+  /** Shot checks Cut listed that the runner cut anyway past (one line each). */
+  cutPast?: string[];
   shots: Array<{
     shotId: string;
     render: string;
@@ -2034,6 +2142,7 @@ const phases: Record<string, Phase> = {
     const serverScenes = async () => {
       const response = await fetch(`${base}/api/storage?namespace=settings-cache`, {
         method: 'PUT',
+        headers: appAuth(),
       });
       const body = (await response.json()) as {
         data?: {
@@ -2425,7 +2534,7 @@ const phases: Record<string, Phase> = {
   },
 
   /**
-   * The Film bars with Scene in them: the phone dock (/m, six tabs + More) at 360/390/430, and
+   * The Film bars with Scene in them: the phone dock (/m, five tabs + More) at 360/390/430, and
    * the Play kiosk's dock (phones, 768) and header tab row (1024, 1280). Story is shown (first
    * film done), the widest case.
    */
@@ -2515,10 +2624,14 @@ const phases: Record<string, Phase> = {
         });
         await go(page, '/m/scene');
         await page.locator('nav[aria-label="Film"]').waitFor({ timeout: 120_000 });
-        await page
-          .getByTestId('mobile-tab-story')
-          .waitFor({ timeout: 30_000 })
-          .catch(() => log('no Story tab'));
+        // On a phone Story is under More (five tabs + More since #266): reached through the menu,
+        // which is closed again before the bar is measured.
+        const story = await phoneStoryTab(page);
+        if (!story) log('no Story tab');
+        else log(`[phone Story ${width}]`, (await story.isVisible()) ? 'reached' : 'not visible');
+        if (await page.getByTestId('mobile-more-menu').isVisible()) {
+          await page.getByTestId('mobile-tab-more').tap();
+        }
         await page.waitForTimeout(1500);
         report(`[phone dock ${width}]`, await measure(page, 'nav[aria-label="Film"]'));
         await page.screenshot({ path: join(SHOTS, `dock-phone-${width}.png`) });
@@ -3008,6 +3121,11 @@ const phases: Record<string, Phase> = {
       const until = Date.now() + 60 * 60_000;
       while ((await pending()).length && Date.now() < until) await page.waitForTimeout(10_000);
     }
+    // Nothing rendered (no Scene has a take): the phase fails, not passes on none (test film
+    // run 1, 2026-12-11: "every rendered Scene has a kept take" passed with 0 Scenes).
+    if (!(await v2Scenes(page)).some(scene => scene.takes.length)) {
+      throw new Error('no Scene has a take: nothing rendered');
+    }
     const left = await pending();
     await attempt(page, 'every rendered Scene has a kept take', async () => {
       if (left.length) throw new Error(left.map(scene => scene.name).join(', '));
@@ -3065,6 +3183,17 @@ const phases: Record<string, Phase> = {
           'shot checks:',
           (await page.getByTestId('cut-problems').textContent())?.trim().slice(0, 300)
         );
+        // Cut past them so the film is still measured, but never silently: each one is a problem
+        // and goes in the test film's report (film.cutPast).
+        const lines = (
+          await page
+            .locator('[data-testid^="cut-problem-"]')
+            .evaluateAll(list => list.map(el => el.textContent?.replace(/\s+/g, ' ').trim() ?? ''))
+        ).filter(Boolean);
+        for (const line of lines.length ? lines : ['a shot check (its text could not be read)']) {
+          cutPastChecks.push(line);
+          problems.push(`cut: cut anyway past a shot check — ${line}`);
+        }
         await page.getByTestId('cut-problems-cut-anyway').click();
       }
       if (
@@ -4427,8 +4556,31 @@ const phases: Record<string, Phase> = {
     // SRV_PREPARE_ONLY=1: stop at the prepared run (nothing rendered).
     if (process.env.SRV_PREPARE_ONLY === '1') return;
     const started = Date.now();
+    // Why an earlier Start didn't go, if one didn't: only a new reason counts below.
+    const reasonBefore =
+      ((await toolSettings(page).catch(() => ({}))) as { scene?: { run?: V2Run } }).scene?.run
+        ?.stopReason ?? '';
     await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
-    const run = await waitForRun(page, entry => entry.state === 'running', 5);
+    // Start sends the run once the plate's cut-out is ready (2 min at most): never leave the page
+    // before then, or nothing is sent (a run sent before it failed every shot, 2026-12-11).
+    if (
+      await page
+        .getByTestId('scene-run-waiting-cutout')
+        .waitFor({ timeout: 3_000 })
+        .then(() => true)
+        .catch(() => false)
+    ) {
+      log("Start is waiting for the plate's cut-out");
+    }
+    const run = await waitForRun(
+      page,
+      entry =>
+        entry.state === 'running' ||
+        (entry.stopReason !== reasonBefore &&
+          /cut-out (isn.t ready|didn.t finish)/.test(entry.stopReason ?? '')),
+      5
+    );
+    if (run.state !== 'running') throw new Error(`the run didn't start: ${run.stopReason}`);
     const runId = (run as { id?: string }).id ?? '';
     if (!runId) throw new Error('no run id');
     log('server run', runId, 'started — leaving the page');
@@ -4441,18 +4593,28 @@ const phases: Record<string, Phase> = {
       };
     };
     const patches = async (): Promise<Patch[]> => {
-      const response = await page.request.get(`${BASE}/api/scene-runs/server?runId=${runId}`);
-      return response.ok()
-        ? (((await response.json()) as { patches?: Patch[] }).patches ?? [])
-        : [];
+      const response = await page.request.get(`${BASE}/api/scene-runs/server?runId=${runId}`, {
+        headers: appAuth(),
+      });
+      if (!response.ok()) {
+        // Said, not taken as "no news": a run the runner can't read would otherwise sit until
+        // SRV_MINUTES (a 401 here once hid a finished run for its whole wait).
+        const said = `run state not read (HTTP ${response.status()})`;
+        if (said !== unread) log(said);
+        unread = said;
+        return [];
+      }
+      unread = '';
+      return ((await response.json()) as { patches?: Patch[] }).patches ?? [];
     };
+    let unread = '';
     let rebooted = process.env.SRV_REBOOT === '0';
     const seenQueued = new Map<string, string>();
     let last = '';
     let latest: V2Run | undefined;
     const until = Date.now() + Number(process.env.SRV_MINUTES ?? 90) * 60_000;
     for (;;) {
-      if (Date.now() > until) throw new Error(`server run not done in time (${last})`);
+      if (Date.now() > until) throw new Error(`server run not done in time (${unread || last})`);
       const rows = await patches();
       latest = rows.at(-1)?.patch.run ?? latest;
       // Every queued event seen (the run's own log keeps only the latest entries).
@@ -4599,8 +4761,11 @@ const phases: Record<string, Phase> = {
           status: still.status,
         });
         if (still.imageUrl) {
-          const bytes = await page.request.get(new URL(still.imageUrl, BASE).href);
-          writeFileSync(join(OUT, `pair-${results.length}.png`), await bytes.body());
+          const bytes = await page.request.get(new URL(still.imageUrl, BASE).href, {
+            headers: appAuth(),
+          });
+          if (!bytes.ok()) log(`pair still not read (HTTP ${bytes.status()})`);
+          else writeFileSync(join(OUT, `pair-${results.length}.png`), await bytes.body());
         }
         await shot(page, `pair-${results.length}`);
       });
@@ -6047,37 +6212,128 @@ const phases: Record<string, Phase> = {
       await stage('plates', async () => {
         for (const castId of castIds) await ensurePlate(page, castId);
       });
+      // One Cast member's file, from its page's Export (in the action row's More, a closed
+      // <details>): whether it carries the plate, and the page's note when it doesn't.
+      /** Gallery entries the adult check hasn't answered yet (pending, or held as unchecked). */
+      async function heldForAdultCheck(): Promise<number | null> {
+        return (
+          page
+            .evaluate(
+              () =>
+                new Promise<number>((resolve, reject) => {
+                  const request = indexedDB.open('comfy-prompt-studio-v1');
+                  request.onerror = () => reject(request.error);
+                  request.onsuccess = () => {
+                    const all = request.result
+                      .transaction('galleryEntries', 'readonly')
+                      .objectStore('galleryEntries')
+                      .getAll();
+                    all.onerror = () => reject(all.error);
+                    all.onsuccess = () => {
+                      request.result.close();
+                      const rows = all.result as Array<{
+                        adultCheck?: { state?: string; cause?: string };
+                      }>;
+                      resolve(
+                        rows.filter(
+                          row =>
+                            row.adultCheck?.state === 'pending' ||
+                            row.adultCheck?.state === 'unchecked' ||
+                            (row.adultCheck?.state === 'withheld' &&
+                              row.adultCheck.cause === 'unchecked')
+                        ).length
+                      );
+                    };
+                  };
+                })
+            )
+            // Unreadable is said as such, never counted as "still waiting".
+            .catch(() => null)
+        );
+      }
+      async function exportCast(castId: string, reload = true) {
+        if (reload) await go(page, `/characters/${castId}`);
+        const more = page.locator('details', { has: page.getByTestId('cast-export') }).first();
+        await more.waitFor({ state: 'attached', timeout: 120_000 });
+        if ((await more.getAttribute('open')) === null)
+          await more.locator('summary').first().click();
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 120_000 }),
+          page.getByTestId('cast-export').first().click({ timeout: 60_000 }),
+        ]);
+        mkdirSync(join(OUT, 'cast'), { recursive: true });
+        const file = join(OUT, 'cast', download.suggestedFilename());
+        await download.saveAs(file);
+        const saved = JSON.parse(readFileSync(file, 'utf8')) as {
+          picture?: { dataUrl?: string };
+        };
+        if (saved.picture?.dataUrl?.startsWith('data:image/')) return { withPlate: true, note: '' };
+        const note = (
+          await page
+            .getByText(/^Exported/)
+            .first()
+            .textContent()
+            .catch(() => '')
+        )?.trim();
+        return { withPlate: false, note: note ?? '' };
+      }
       // The Cast as this pass made them, plates and all: TESTFILM_CASTS for the next pass and runs.
       await stage('export cast', async () => {
         for (const castId of castIds) {
-          await go(page, `/characters/${castId}`);
-          // Export Cast file sits in the action row's More (a closed <details>).
-          const more = page.locator('details', { has: page.getByTestId('cast-export') }).first();
-          await more.waitFor({ state: 'attached', timeout: 120_000 });
-          if ((await more.getAttribute('open')) === null)
-            await more.locator('summary').first().click();
-          const [download] = await Promise.all([
-            page.waitForEvent('download', { timeout: 120_000 }),
-            page.getByTestId('cast-export').first().click({ timeout: 60_000 }),
-          ]);
-          mkdirSync(join(OUT, 'cast'), { recursive: true });
-          const file = join(OUT, 'cast', download.suggestedFilename());
-          await download.saveAs(file);
           // The export leaves out a picture it can't read, or one the adult check holds, and only
-          // says so in a note: without its plate the next pass would render a new face.
-          const saved = JSON.parse(readFileSync(file, 'utf8')) as {
-            picture?: { dataUrl?: string };
-          };
-          if (!saved.picture?.dataUrl?.startsWith('data:image/')) {
-            const note = (
-              await page
-                .getByText(/^Exported/)
-                .first()
-                .textContent()
-                .catch(() => '')
-            )?.trim();
-            problems.push(`testfilm: ${castId} exported without its plate (${note || 'no note'})`);
+          // says so in a note: without its plate the next pass would render a new face. A plate
+          // just rendered is held until the check passes it. Wait for the check itself, on this
+          // page: reloading it (every 15 s, until 2026-12-12) kept the app's own re-check of held
+          // pictures from ever running, and run 3 gave up 32 s before the plate passed.
+          const first = await exportCast(castId);
+          if (first.withPlate) continue;
+          if (!/adult check/i.test(first.note)) {
+            problems.push(
+              `testfilm: ${castId} exported without its plate (${first.note || 'no note'})`
+            );
+            continue;
           }
+          // The wait relies on the app's own re-check of held pictures (GalleryAdultRecheck)
+          // running in this open page; a Playwright build (NEXT_PUBLIC_PLAYWRIGHT=1) doesn't mount
+          // it, so there the wait runs out and says so.
+          const asked = Number(process.env.TESTFILM_ADULT_WAIT_MIN);
+          const waitMinutes = Number.isFinite(asked) && asked > 0 ? asked : 20;
+          log(
+            castId,
+            `plate held for the adult check: waiting for it (at most ${waitMinutes} min)`
+          );
+          const started = Date.now();
+          const until = started + waitMinutes * 60_000;
+          let held = await heldForAdultCheck();
+          let lastTry = Date.now();
+          let again = first;
+          while (Date.now() < until) {
+            await page.waitForTimeout(10_000);
+            const now = await heldForAdultCheck();
+            // Export again on this page when fewer pictures wait, and at least once a minute:
+            // never only when the whole Gallery's count reaches 0.
+            const fewer = now !== null && (held === null || now < held);
+            held = now;
+            if (!fewer && Date.now() - lastTry < 60_000) continue;
+            lastTry = Date.now();
+            again = await exportCast(castId, false);
+            if (again.withPlate) break;
+          }
+          // The check answered but this page still says held: once more on a fresh page.
+          if (!again.withPlate && held === 0) again = await exportCast(castId);
+          const waited = Math.round((Date.now() - started) / 1000);
+          if (again.withPlate) {
+            log(castId, `adult check done after ${waited} s: exported with its plate`);
+            continue;
+          }
+          const note = again.note || 'no note';
+          problems.push(
+            held === null
+              ? `testfilm: ${castId} exported without its plate: gave up after ${waited} s; could not read the Gallery's adult checks (${note})`
+              : held > 0
+                ? `testfilm: ${castId} exported without its plate: gave up after ${waited} s waiting for the adult check (${held} picture(s) in the Gallery still waiting) (${note})`
+                : `testfilm: ${castId} exported without its plate: the adult check answered and still holds it (${note})`
+          );
         }
         log('Cast files with plates →', join(OUT, 'cast'));
       });
@@ -6183,7 +6439,15 @@ const phases: Record<string, Phase> = {
         summary.clipEngine = TESTFILM_CLIP_ENGINE;
         await phases.epanimate!(ctx, page);
       });
-      await stage('cut', () => phases.cut2!(ctx, page));
+      try {
+        await stage('cut', () => phases.cut2!(ctx, page));
+      } finally {
+        // Kept even when the cut step fails or the pass stops after it.
+        if (cutPastChecks.length) {
+          summary.cutPast = [...cutPastChecks];
+          save();
+        }
+      }
 
       const scenes = await sceneOf();
       type Take = { id: string; imageUrl?: string; clipUrl?: string; chainFrom?: unknown };
@@ -6232,7 +6496,7 @@ const phases: Record<string, Phase> = {
     const run = JSON.parse(readFileSync(join(OUT, 'testfilm.json'), 'utf8')) as TestFilmSummary;
     const fetchTo = async (url: string, file: string) => {
       const response = await page.request.get(new URL(url, BASE).toString(), {
-        headers: apiToken() ? { Authorization: `Bearer ${apiToken()}` } : {},
+        headers: appAuth(),
         timeout: 300_000,
       });
       if (!response.ok()) throw new Error(`${response.status()} for ${url.slice(0, 120)}`);
@@ -6266,7 +6530,7 @@ const phases: Record<string, Phase> = {
       pass: run.pass,
       measuredAt: new Date().toISOString(),
       seed: run.seed,
-      film: {},
+      film: run.cutPast?.length ? { cutPast: run.cutPast } : {},
       shots: [],
     };
     for (const shot of run.shots) {
@@ -6297,6 +6561,28 @@ const phases: Record<string, Phase> = {
           row.still = relative(OUT, file);
           take(measureColour(file), colour => (row.colour = colour));
         }
+        // The pose read the app runs on every take (DWPose on the CPU, #121), timed end to end.
+        const started = performance.now();
+        await page.request
+          .post(new URL('/api/pose-detect', BASE).toString(), {
+            headers: appAuth(),
+            data: { imageUrl: shot.imageUrl },
+            timeout: 120_000,
+          })
+          .then(async response => {
+            const ms = Math.round(performance.now() - started);
+            const body = (await response.json().catch(() => null)) as {
+              available?: boolean;
+              reason?: string;
+            } | null;
+            if (!response.ok()) missing.push(`pose read: ${response.status()}`);
+            else if (body?.available !== true)
+              missing.push(`pose read: ${body?.reason ?? 'not available'}`);
+            else row.poseReadMs = ms;
+          })
+          .catch((cause: unknown) =>
+            missing.push(`pose read: ${cause instanceof Error ? cause.message : String(cause)}`)
+          );
       } else if (shot.takeId) missing.push('still: the take has no picture');
       if (shot.clipUrl) {
         const file = await fetchTo(shot.clipUrl, join(OUT, 'clips', `${shot.shotId}.mp4`)).catch(
@@ -6354,7 +6640,7 @@ const phases: Record<string, Phase> = {
     writeFileSync(join(OUT, 'comparison.json'), `${JSON.stringify(comparison, null, 2)}\n`);
     writeFileSync(
       join(OUT, 'report.html'),
-      testFilmReportHtml(comparison, relative(OUT, acceptedDir) || '.')
+      testFilmReportHtml(comparison, relative(OUT, acceptedDir) || '.', reviewedTrust())
     );
     log(
       'test film report:',
@@ -6444,6 +6730,8 @@ async function main() {
         problems.push(`${name}: ${error}`);
         log('✗ phase', name, error);
         await shot(page, `phase-failed`);
+        // A failed phase exits non-zero, so a wrapper (or CI) sees it without reading the log.
+        process.exitCode = 1;
       }
       record({
         phase: name,

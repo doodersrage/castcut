@@ -13,6 +13,7 @@ import { locateFaceInComfy } from '@/lib/face/locate-server';
 import { orientedImageSize } from '@/lib/media/image-size-server';
 import { loadPictureOnServer } from '@/lib/media/picture-io-server';
 import type { DayFacePlateOps } from './vacation-face-crop';
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
 
 type Fetch = typeof fetch;
 
@@ -25,13 +26,18 @@ export function serverFacePlateOps(
 ): DayFacePlateOps {
   const base = () =>
     getComfyUiBaseUrl(stripEmptyComfyUiRuntime({ apiUrl: options.comfyUrl })).replace(/\/+$/, '');
+  /** The pictures read since the last upload: what the next crop is cut from. */
+  let readSince: { url: string; bytes: Uint8Array }[] = [];
   return {
     loadBlob: async urls => {
       for (const url of urls) {
         const blob = await loadPictureOnServer(url, options).catch(() => null);
-        if (blob && blob.size > 0) return blob;
+        if (blob && blob.size > 0) {
+          readSince.push({ url, bytes: new Uint8Array(await blob.arrayBuffer()) });
+          return blob;
+        }
       }
-      throw new Error('Could not load the picture for the face plate.');
+      throw new Error('Could not load the picture for the face crop.');
     },
     locate: async blob => {
       const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -65,6 +71,15 @@ export function serverFacePlateOps(
         keepCopy: true,
         ...(options.fetchImpl ? { fetchImpl: options.fetchImpl as never } : {}),
       });
+      // The crop follows the picture it was cut from (held while that is). Nothing read for it
+      // (a picture the run already had): unlinked, and checked itself before it leaves.
+      const sources = readSince;
+      readSince = [];
+      if (sources.length > 0) {
+        linkToolOutput(options.userId ?? null, sources, [
+          { filename: uploaded.name, subfolder: uploaded.subfolder, type: uploaded.type },
+        ]);
+      }
       return uploaded.name;
     },
   };

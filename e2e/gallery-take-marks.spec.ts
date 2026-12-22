@@ -131,6 +131,10 @@ test('desk Gallery cards: a take shows its Shot marks, and Reject and Keep write
   const keptCard = page.locator(`[data-gallery-entry="${KEPT}-entry"]`);
   const otherCard = page.locator(`[data-gallery-entry="${OTHER}-entry"]`);
   await expect(keptCard.getByTestId('gallery-card-take-kept')).toBeVisible({ timeout: 20_000 });
+  // Both takes are on one Shot, so they share a stack with the kept take on top (Gallery item 4).
+  // Open it: each take's card keeps its own marks inside the stack.
+  await expect(otherCard).toHaveCount(0);
+  await page.getByTestId('gallery-stack-badge').click();
   await expect(otherCard.getByTestId('gallery-card-looks-wrong')).toBeVisible();
   await expect(otherCard.getByTestId('gallery-card-take-note')).toHaveAttribute('title', RUN_NOTE);
 

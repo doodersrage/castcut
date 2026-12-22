@@ -245,6 +245,32 @@ describe("workflow-graph-enrich", () => {
     assert.equal(node.inputs.tile_size, 512);
   });
 
+  it("uses the queue's own Upscale tile size, sent with the job (#496)", () => {
+    const tileOf = (neuralUpscaleTileSize?: number) => {
+      const result = enrichWorkflowGraph({
+        workflow: {
+          "7": { class_type: "VAEDecode", inputs: { samples: ["6", 0], vae: ["1", 2] } },
+          "8": { class_type: "SaveImage", inputs: { images: ["7", 0], filename_prefix: "Castcut" } },
+        },
+        tokens: TOKENS,
+        qualityProfile: "max",
+        upscaleModelFilename: "4x-UltraSharp.pth",
+        enrichSampling: false,
+        supportsNeuralUpscaleTileSize: true,
+        ...(neuralUpscaleTileSize !== undefined ? { neuralUpscaleTileSize } : {}),
+      });
+      const node = Object.values(result.workflow).find(
+        entry => (entry as { class_type?: string }).class_type === "ImageUpscaleWithModel"
+      ) as { inputs: Record<string, unknown> } | undefined;
+      return node?.inputs.tile_size;
+    };
+    assert.equal(tileOf(256), 256);
+    // 0 = no tiling: the input is left out.
+    assert.equal(tileOf(0), undefined);
+    // Not sent: the default.
+    assert.equal(tileOf(), 512);
+  });
+
   it("omits tile_size unless ComfyUI declares the input", () => {
     const workflow = {
       "7": {

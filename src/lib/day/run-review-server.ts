@@ -9,7 +9,7 @@ import sharp from 'sharp';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { FaceMatchNoFaceError, measureFaceMatchInComfy } from '@/lib/face/match-server';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
-import { parseLlmRequestOptions, sharedLlmRequestBody } from '@/lib/llm/request-options';
+import { runCheckLlmOptions } from './run-check-llm-server';
 import type { LocationRecord } from '@/lib/location/records';
 import { withLocation } from '@/lib/location/records';
 import type { PictureIo } from '@/lib/media/picture-io';
@@ -100,8 +100,14 @@ export async function faceComparePairOnServer(input: {
 }
 
 /** Auto-review's checks on the server: the functions behind the page's routes. */
-export function serverReviewChecks(input: { io: Io; comfyUrl: string }): StillReviewChecks {
+export function serverReviewChecks(input: {
+  io: Io;
+  comfyUrl: string;
+  /** The run's face match (run-face-match-server.ts): the reading its checks got for the take. */
+  measureFace?: typeof measureFaceMatchInComfy;
+}): StillReviewChecks {
   const { io, comfyUrl } = input;
+  const measureFace = input.measureFace ?? measureFaceMatchInComfy;
   return {
     detectPose: imageUrl => detectPoseInComfyStill({ imageUrl, comfyUrl }),
     askGesture: async options => {
@@ -112,12 +118,12 @@ export function serverReviewChecks(input: { io: Io; comfyUrl: string }): StillRe
         ...(options.realism ? { realism: true } : {}),
         ...(options.place ? { place: options.place } : {}),
         ...(options.place && options.moment ? { moment: options.moment } : {}),
-        llm: parseLlmRequestOptions(sharedLlmRequestBody(options.shared ?? {})),
+        llm: runCheckLlmOptions(options.shared ?? {}),
       });
     },
     faceMatch: async ({ referenceUrl, imageUrl }) => {
       try {
-        return await measureFaceMatchInComfy({ referenceUrl, imageUrl, comfyUrl });
+        return await measureFace({ referenceUrl, imageUrl, comfyUrl });
       } catch (error) {
         // No face to read (the route's 422): skipped, as on the page.
         if (error instanceof FaceMatchNoFaceError) return null;
@@ -131,7 +137,7 @@ export function serverReviewChecks(input: { io: Io; comfyUrl: string }): StillRe
         imageDataUrl: imageUrl.startsWith('data:') ? imageUrl : await dataUrlOf(io, imageUrl),
         ...(outfitImageUrl ? { outfitImageDataUrl: await dataUrlOf(io, outfitImageUrl) } : {}),
         context,
-        llm: parseLlmRequestOptions(sharedLlmRequestBody(shared)),
+        llm: runCheckLlmOptions(shared),
       }),
   };
 }
@@ -212,6 +218,8 @@ export async function reviewServerTake(input: {
   locations: readonly LocationRecord[];
   rerollsUsed: number;
   realismRedone: boolean;
+  /** The run's face match (run-face-match-server.ts), shared with its checks of the take. */
+  faceMatch?: typeof measureFaceMatchInComfy;
   /** Tests replace the checks. */
   checks?: StillReviewChecks;
 }): Promise<ServerTakeReview | null> {
@@ -219,7 +227,12 @@ export async function reviewServerTake(input: {
   const reviewInput = serverReviewInput(input);
   const review = await reviewStill(
     reviewInput,
-    input.checks ?? serverReviewChecks({ io: input.io, comfyUrl: input.comfyUrl })
+    input.checks ??
+      serverReviewChecks({
+        io: input.io,
+        comfyUrl: input.comfyUrl,
+        ...(input.faceMatch ? { measureFace: input.faceMatch } : {}),
+      })
   );
   return {
     review,

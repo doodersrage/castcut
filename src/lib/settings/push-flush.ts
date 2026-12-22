@@ -16,6 +16,8 @@ const KEEPALIVE_BODY_LIMIT = 60_000;
 let dirty = false;
 /** A fresh profile's copy has no maps until the first sync — never flush it over the server's. */
 let syncedWithServer = false;
+/** Pushes held back until this page has pulled, each kept once (pushAfterServerPull). */
+let afterServerPull: Array<() => void> = [];
 let listenersAttached = false;
 let readSettings: (() => unknown) | null = null;
 
@@ -88,13 +90,49 @@ export const SETTINGS_SYNCED_WITH_SERVER_EVENT = 'settings-synced-with-server';
 export function markSettingsSyncedWithServer(): void {
   if (syncedWithServer) return;
   syncedWithServer = true;
+  // Pushes held back until this page had pulled (#402) go now.
+  const waiting = afterServerPull;
+  afterServerPull = [];
+  for (const run of waiting) {
+    try {
+      run();
+    } catch {
+      // one waiting push failing must not stop the others
+    }
+  }
   // Readers that hid "you haven't set this up" until the server copy arrived recheck now.
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     window.dispatchEvent(new Event(SETTINGS_SYNCED_WITH_SERVER_EVENT));
   }
 }
 
-/** Whether this page has pulled the server's settings — pushes of settings wait for it. */
+/**
+ * "Reset local data" put this page's copies back to defaults: until the next pull from the server,
+ * nothing is pushed (the debounced push, the page-exit flush and this file's flush all wait for
+ * the flag), so the reset never reaches the server's copy.
+ */
+export function markSettingsNotSyncedWithServer(): void {
+  syncedWithServer = false;
+  dirty = false;
+}
+
+/**
+ * Whether this page has pulled the server's copy once — every push of durable data waits for it
+ * (settings, studio-extras, the Gallery and its deletion list: #402). Before that pull, or when it
+ * failed, this browser's copies may be stale or a fresh profile's defaults.
+ */
 export function isSettingsSyncedWithServer(): boolean {
   return syncedWithServer;
+}
+
+/**
+ * Run `push` once this page has pulled from the server (now, if it has). A push held back before
+ * the pull (a render finishing, a Gallery deletion) is sent then, from the pulled-and-merged copy.
+ */
+export function pushAfterServerPull(push: () => void): void {
+  if (syncedWithServer) {
+    push();
+    return;
+  }
+  if (!afterServerPull.includes(push)) afterServerPull.push(push);
 }

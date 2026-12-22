@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { editStoredTools, seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { closeDaySheets, openDaySlotSheet } from './helpers/day';
+import { clickShortOptionUntilAt, closeDaySheets, openDaySlotSheet } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
@@ -52,15 +52,6 @@ test.beforeEach(async ({ page }) => {
 async function prepare(page: Page): Promise<void> {
   await isolateServerStorage(page);
   await ensureAuthenticated(page);
-}
-
-/** Click until the page moves there (a click before hydration is lost). */
-async function clickUntilAt(page: Page, target: Locator, url: RegExp): Promise<void> {
-  await expect(async () => {
-    if (url.test(page.url())) return;
-    await target.click({ timeout: 10_000 });
-    await expect(page).toHaveURL(url, { timeout: 10_000 });
-  }).toPass({ timeout: 90_000 });
 }
 
 type StoredScene = {
@@ -123,7 +114,7 @@ async function makeShort(page: Page): Promise<string> {
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), /\/script\?.*script=/);
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 60_000 });
   await expect.poll(async () => morningOf(await storedTool(page))?.id ?? '', { timeout: 30_000 }).not.toBe('');
   return morningOf(await storedTool(page))!.id;
@@ -202,7 +193,7 @@ test('a line written on Shot and on its Short card at once: both kept, shown, an
   await dismissBlockingOverlays(page);
   const badge = page.getByTestId('short-two-versions-morning').first();
   await expect(badge).toBeVisible({ timeout: 60_000 });
-  await expect(badge).toHaveText('Two versions — choose on Shot');
+  await expect(badge).toHaveText(/^Two versions — choose on Shot/);
   await expect(badge).toHaveAttribute('href', new RegExp(`scene=${sceneId}`));
   await badge.scrollIntoViewIfNeeded();
   await shot(page, 'short-badge');

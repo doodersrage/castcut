@@ -18,6 +18,7 @@ describe('gallery-url-state', () => {
         minRating: 4,
         favoritesOnly: true,
         atRiskOnly: true,
+        unusedOnly: true,
         query: 'portrait',
       },
       sort: 'rating-desc',
@@ -31,6 +32,7 @@ describe('gallery-url-state', () => {
     assert.equal(parsed.filter.minRating, 4);
     assert.equal(parsed.filter.favoritesOnly, true);
     assert.equal(parsed.filter.atRiskOnly, true);
+    assert.equal(parsed.filter.unusedOnly, true);
     assert.equal(parsed.filter.query, 'portrait');
     assert.equal(parsed.sort, 'rating-desc');
     assert.equal(parsed.projectFilterId, 'proj-1');

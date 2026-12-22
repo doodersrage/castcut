@@ -11,7 +11,12 @@
  * runs the pass in the page.
  */
 
-import type { AdultGateDecision, AdultGateReply } from '../adult/adult-appearance-gate';
+import {
+  replyCouldNotCheck,
+  replyShowsNobody,
+  type AdultGateDecision,
+  type AdultGateReply,
+} from '../adult/adult-appearance-gate';
 import { isGalleryEntryAwaitingRecheck, type GalleryAdultCheck } from './adult-check';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 
@@ -31,9 +36,9 @@ export function adultRecheckOutcome(
   // No answer (the LLM busy, a failed call, an unreadable reply): held, looked at again later.
   if (!decision.reply) return null;
   // Nobody in the picture (an imported landscape): nothing to judge.
-  if (decision.reply.people === 0 && decision.reply.answer !== 'no') {
-    return { state: 'passed', reason: 'no people shown' };
-  }
+  if (replyShowsNobody(decision.reply)) return { state: 'passed', reason: 'no people shown' };
+  // "Unsure" about a picture with nobody in it: could not check, held for another look.
+  if (replyCouldNotCheck(decision.reply)) return null;
   if (decision.verdict === 'pass') return { state: 'passed', reason: decision.reason };
   return { state: 'withheld', reason: decision.reason, cause: decision.cause ?? 'age' };
 }

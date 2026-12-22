@@ -2,8 +2,9 @@
 
 import type { ComfyGallerySort, GalleryLayoutMode } from '@/lib/gallery/comfyui-gallery';
 import type { GalleryDensity } from '@/lib/gallery/density';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Choice } from '@/components/ui/clickables';
 import { GALLERY_SORT_OPTIONS } from '@/components/gallery/gallery-filters-shared';
+import { GalleryStacksToggle } from '@/components/gallery/filters/GalleryStacksToggle';
 
 type Props = {
   lean: boolean;
@@ -92,7 +93,8 @@ export function GalleryFiltersLayoutGroup({
 
       {/* One choice for how big the pictures are (2026-11-05): Grid / Dense / List and Comfort /
           Compact were two controls for it. */}
-      <SegmentedControl
+      <Choice
+        size="sm"
         aria-label="Picture size"
         value={gallerySizeOf(layout, density)}
         onChange={value => {
@@ -107,6 +109,8 @@ export function GalleryFiltersLayoutGroup({
           testId: `gallery-size-${size.value}`,
         }))}
       />
+
+      {paginationEnabled ? <GalleryStacksToggle /> : null}
 
       <p className="shrink-0 type-caption text-[var(--text-muted)]">
         {/* The paginator says the range and page; here only how many match a filter. */}

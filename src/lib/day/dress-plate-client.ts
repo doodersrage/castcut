@@ -76,6 +76,14 @@ export type DayDressPlateDeps = {
   store?: DressPlateStore;
   resultUrl?: (entry: Parameters<typeof galleryEntryPrimaryViewUrl>[0]) => string | null;
   comfyUrl?: string;
+  /**
+   * Whose plates these are on the server (the run's user; '' with sign-in off). One process
+   * renders every user's runs: a render in flight, a job still waiting, a failure's cool-down and
+   * a file seen in ComfyUI are shared only with the same owner, never handed to another user's
+   * run (2026-12-20: bob's run joined alice's render, got her plate and was refused it). The page
+   * has one user: absent there.
+   */
+  owner?: string;
 };
 
 /** Where dressed plates are kept and looked up (dress-plate-store.ts on the page). */
@@ -94,6 +102,9 @@ const PAGE_DRESS_PLATE_STORE: DressPlateStore = {
 };
 
 const ioOf = (deps: DayDressPlateDeps) => deps.io ?? PAGE_PICTURE_IO;
+/** A plate request's key in this module's shared maps: per owner (DayDressPlateDeps.owner). */
+const heldKey = (deps: Pick<DayDressPlateDeps, 'owner'> | null, key: string) =>
+  `${deps?.owner ?? ''}\u0000${key}`;
 const storeOf = (deps: DayDressPlateDeps) => deps.store ?? PAGE_DRESS_PLATE_STORE;
 const resultUrlOf = (
   deps: DayDressPlateDeps,
@@ -280,11 +291,11 @@ async function renderDayDressPlate(
     deps.installed !== undefined ? deps.installed : await fetchInstalledModelCheck();
   const plateModel = dressPlateEngine(request.model, installed);
   const onKlein = plateModel === KLEIN_ENGINE;
-  const pending = pendingJobs.get(key);
+  const pending = pendingJobs.get(heldKey(deps, key));
   if (pending) {
     return finishDressPlateJob(request, deps, key, pending.promptId, RECHECK_WAIT_MS, plateModel);
   }
-  const failed = failedAt.get(key);
+  const failed = failedAt.get(heldKey(deps, key));
   if (failed && Date.now() - failed < FAILURE_COOLDOWN_MS) {
     throw new Error('the last attempt failed a moment ago');
   }
@@ -348,7 +359,7 @@ async function renderDayDressPlate(
   if (!id) {
     throw new Error('The dress plate could not be queued.');
   }
-  pendingJobs.set(key, { promptId: id, gaveUpAt: null });
+  pendingJobs.set(heldKey(deps, key), { promptId: id, gaveUpAt: null });
   return finishDressPlateJob(request, deps, key, id, FIRST_WAIT_MS, plateModel);
 }
 
@@ -366,13 +377,13 @@ async function finishDressPlateJob(
   const [entry] = await wait([promptId], { timeoutMs, pollMs: 2_500 });
   if (!entry || (entry.status !== 'completed' && entry.status !== 'error')) {
     // Still queued or rendering: keep the job so the next still picks it up.
-    pendingJobs.set(key, { promptId, gaveUpAt: Date.now() });
+    pendingJobs.set(heldKey(deps, key), { promptId, gaveUpAt: Date.now() });
     throw new Error('it is still waiting in the ComfyUI queue');
   }
-  pendingJobs.delete(key);
+  pendingJobs.delete(heldKey(deps, key));
   const resultUrl = entry.status === 'completed' ? resultUrlOf(deps, entry) : '';
   if (!resultUrl) {
-    failedAt.set(key, Date.now());
+    failedAt.set(heldKey(deps, key), Date.now());
     throw new Error('The dress plate did not render.');
   }
   const feet = await fixDressPlateFeet(request, deps, resultUrl);
@@ -384,11 +395,11 @@ async function finishDressPlateJob(
   );
   const filename = uploaded?.filename?.trim();
   if (!filename) {
-    failedAt.set(key, Date.now());
+    failedAt.set(heldKey(deps, key), Date.now());
     throw new Error('The dress plate upload did not return a filename.');
   }
-  failedAt.delete(key);
-  verified.add(`${key}::${filename}`);
+  failedAt.delete(heldKey(deps, key));
+  verified.add(`${heldKey(deps, key)}::${filename}`);
   return {
     key,
     filename,
@@ -423,7 +434,7 @@ async function recheckStoredPlateFeet(
   // sees the shoes wrong passes it again (else each check the LLM couldn't answer re-rendered).
   const feet = await fixDressPlateFeet(request, deps, url, !cached.shoesUnchecked);
   // Couldn't check: not asked again for a while; the plate stays unchecked, with why.
-  if (!feet.checked) shoeCheckSkippedAt.set(cached.key, Date.now());
+  if (!feet.checked) shoeCheckSkippedAt.set(heldKey(deps, cached.key), Date.now());
   const marked: DayDressPlateEntry = { ...cached, ...shoeMark(feet) };
   // A check that ran clears the plate's earlier "couldn't check".
   if (feet.checked) delete marked.shoesUnchecked;
@@ -437,7 +448,7 @@ async function recheckStoredPlateFeet(
     );
     const filename = uploaded?.filename?.trim();
     if (!filename) return marked;
-    verified.add(`${cached.key}::${filename}`);
+    verified.add(`${heldKey(deps, cached.key)}::${filename}`);
     return {
       key: cached.key,
       filename,
@@ -461,32 +472,33 @@ export async function ensureDayDressPlate(
   deps: DayDressPlateDeps
 ): Promise<{ entry: DayDressPlateEntry; fresh: boolean }> {
   const key = dayDressPlateRequestKey(request);
+  const held = heldKey(deps, key);
   const cached = storeOf(deps).find(key);
   if (cached) {
-    const mark = `${key}::${cached.filename}`;
+    const mark = `${held}::${cached.filename}`;
     if (verified.has(mark) || (await ioOf(deps).inputExists(cached.filename))) {
       verified.add(mark);
       if (
         (cached.shoesChecked ?? 0) >= FOOTWEAR_CHECK_VERSION ||
         !plateWantsShoes(request) ||
-        Date.now() - (shoeCheckSkippedAt.get(key) ?? 0) < FAILURE_COOLDOWN_MS ||
+        Date.now() - (shoeCheckSkippedAt.get(held) ?? 0) < FAILURE_COOLDOWN_MS ||
         (!deps.visionShared && !deps.checkFootwear)
       ) {
         return { entry: cached, fresh: false };
       }
-      const checking = inFlight.get(key);
+      const checking = inFlight.get(held);
       if (checking) return { entry: await checking, fresh: false };
       const job = recheckStoredPlateFeet(request, deps, cached)
         .then(entry => {
           storeOf(deps).save(entry);
           return entry;
         })
-        .finally(() => inFlight.delete(key));
-      inFlight.set(key, job);
+        .finally(() => inFlight.delete(held));
+      inFlight.set(held, job);
       return { entry: await job, fresh: false };
     }
   }
-  const running = inFlight.get(key);
+  const running = inFlight.get(held);
   if (running) {
     return { entry: await running, fresh: false };
   }
@@ -495,8 +507,8 @@ export async function ensureDayDressPlate(
       storeOf(deps).save(entry);
       return entry;
     })
-    .finally(() => inFlight.delete(key));
-  inFlight.set(key, job);
+    .finally(() => inFlight.delete(held));
+  inFlight.set(held, job);
   return { entry: await job, fresh: true };
 }
 
@@ -516,6 +528,7 @@ export async function registerDressPlateFromImage(
     const blob = await loadImageBlobFromUrls([url]);
     const name = `day-dress-plate-${Date.now()}.png`;
     const uploaded = await resolveQueueInputImage({
+      tool: 'day',
       file: new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
       filename: name,
       model: request.model,
@@ -529,7 +542,7 @@ export async function registerDressPlateFromImage(
       at: Date.now(),
       engine: request.model,
     };
-    verified.add(`${key}::${filename}`);
+    verified.add(`${heldKey(null, key)}::${filename}`);
     saveDressPlate(entry);
     return entry;
   } catch (error) {

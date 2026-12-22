@@ -9,6 +9,784 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.65.0] - 2026-12-22
+
+- Castcut nodes docs: keep the 31-stills parity line (measured in the PR)
+- Castcut nodes: face reference cache gets its own lock; tests for no-face, changed-while-read and health; drop unmeasured parity line
+- Castcut nodes: pose fallback note logged once; docs say keypoints can differ by a few px under OpenCV
+- Castcut nodes 1.12.0: face reads cache reference embeddings, load two models
+- Read the hint's pack status from the page's ComfyUI; ask again after a failed read
+- Castcut nodes docs: measured pose-read time, 1.12.0 notes, health fields
+- Tidy Castcut nodes calls: timings gate, duo-counts order, outdated hint
+- Guard the run's face-match wiring to its checks and review
+- Castcut nodes 1.12.0: pose reads on their own CPU onnxruntime sessions
+- Read a take's face match once for its checks and Auto-review
+- Read both sides of a duo still from one face probe
+- Pin the voice model to a fixed revision
+- Update css-what, protobufjs and semver to patched versions
+- Use lap-a side-view wording and drop lotus position from On his lap fork
+- Use fingers instead of toy on All fours solo fork
+- Match standalone toy word in Story solo recipe and place hands on lap
+- Pass Story setting and Cast descriptor into Rapid recipes
+- Refine prone and side_lying Rapid recipe wording from A/B renders
+- Add missing existing layouts to Story adult continuation forks
+- Match gender-neutral vaginal opening wording in planner test
+- Remove negated woman/man wording from SOLO TOY LOCK
+- Use buildIntimateClipPrompt for explicit Story clips
+- Align Story non-explicit posing safeguards with Short/Day
+- Fix Story explicit and solo-toy posing and model hand-offs
+
+## [v4.64.1] - 2026-12-22
+
+- The desktop installers ship onnxruntime's library beside every binding
+
+## [v4.64.0] - 2026-12-22
+
+- The picture check loads its model with no network requests
+- Collaboration status is asked again after a dropped request
+- Keep the picture check's rendering hook on globalThis
+
+## [v4.63.0] - 2026-12-21
+
+- Check poses: say how to use it when a run's settings don't have it
+- Check poses runs on server runs (settings-parity B3)
+
+## [v4.62.0] - 2026-12-21
+
+- A background picture check after updating, and clearer waiting counts on the way out
+
+## [v4.61.0] - 2026-12-21
+
+- Server runs record outfits and pose takes as page runs do (settings-parity C9)
+
+## [v4.60.0] - 2026-12-21
+
+- Server runs stop when their account can no longer run them
+
+## [v4.59.0] - 2026-12-20
+
+- Docs: say runs, as the glossary does
+- Resume the server's own work after a restart with sign-in on (#186)
+
+## [v4.58.0] - 2026-12-20
+
+- docs(outfit): only voiced talking parts of a longer clip are shown the dressed plate
+- fix(scene): keep the job that rendered a take's clip for Make it 30 s
+- docs(outfit): say plainly what older takes' longer clips get
+- fix(scene): keep a take's dressed plate so H3 Make it 30 s shows her clothes
+
+## [v4.57.0] - 2026-12-20
+
+- The own-recording Make longer test skips without ffmpeg, like the other clip tests (the release job has none)
+- Cite the final #443 run in the face-free redo comments
+- Make longer: comments no longer quote the earlier prompt's numbers (#443 review)
+- Make longer: a face-only Cast keeps its redo as before (#443 review)
+- Make longer: a redo after other words goes without the face picture (#443)
+- Make longer in a recorded voice: the comments say what was measured (#443)
+- Make longer in a recorded voice: the first clip's form of prompt (#443)
+
+## [v4.56.0] - 2026-12-20
+
+- Model copy: fix the time of the copy's own folder too
+- Ship the picture check model with the app (our own conversion)
+
+## [v4.55.0] - 2026-12-20
+
+- Clickables: add disabledReason to DirectorSheet and FixAreaDialog (UI2 item 3)
+- Clickables: make ClipExtendSheet strict (UI2 item 3)
+- Make longer: note parts that still have a hard cut after every retry (#532)
+
+## [v4.54.0] - 2026-12-20
+
+- Uploads, imports and cloud sends get the picture check before they leave
+- test(e2e): fake ComfyUI HEAD answers names specs never uploaded
+- test(e2e): match fake-comfyui HEAD /view against savedAs name (#471)
+- Make longer: include kept partner voice when only partner speaks (#529)
+- tests: fake ComfyUI HEAD /view returns 404 when missing and Content-Length when present (#471)
+- fix: MCP media route exports only route handlers
+- ci(release): promote :latest and X.Y only after upgrade check passes (#469)
+- Script writer: instruct model not to copy speaker names from worked examples (#448)
+- Make it 30 s: never fall back to another node when saveNode is empty (#478)
+- Tight lines: omit multi-pause spans when transcription cannot run (#508)
+- Storage push: keep stored studio-extras keys omitted by a partial push (#563)
+- test(adult): widen own-saves timing bound to avoid CI flakiness (#559)
+- Gallery vision review: return 200 unavailable for optional LLM refusals (#499)
+- ComfyUI upload: reuse content-addressed input when HEAD omits Content-Length (#471)
+- Short: DayTemplatesMenu uses shared loseWithUndo helper (D0)
+- Clickables: NarrationField, SpokenLineField, and StillReferenceTray actions (UI2 item 3)
+
+## [v4.53.0] - 2026-12-19
+
+- e2e: a jump lands its section below the stuck jump row at every width
+- e2e: Cast bible spec scrolls past the tabs, waits for the saved fold state
+- Settings: wildcard-list Undo re-adds only that list; pose-library Undo says when it can't restore
+- e2e: Cast bible sections, jump links, remembered state and the sticky row
+- Cast bible: the sticky jump row and jump stops measured from the Cast tabs
+- Cast bible: an empty section says "None yet" everywhere; Places keeps "Off"
+- Each heading once: a ToolSection inside a same-titled CollapsibleSection leaves its title out
+- Cast bible: one-line collapsible summaries and sticky section nav (UI2 item 4)
+- Clickables: final SegmentedControl conversions to Tabs and Choice (UI2 item 3)
+- Settings/Profile: Undo notices, T11 Undo, user delete body, and API key revoke confirm (UI2 item 2)
+
+## [v4.52.0] - 2026-12-19
+
+- Every picture is checked by the server before MCP serves it; the first request for one not yet checked answers 409 with Retry-After.
+- MCP pictures: refuse one whose own file is held by name; refusal tests by job, file and bytes
+- MCP run control: starting needs Play and the ComfyUI API; start tests; plainer approval wording
+- MCP gallery search: an entry whose own file is held is left out
+- MCP actions: run control only for now
+- MCP pictures: keep the intent to hold in the server's store
+- MCP pictures: hold at the verdict; no Gallery save lifts the hold
+- MCP pictures: a withheld result holds the entry on every way out
+- MCP pictures: leave other exits as they were; parents in the shared rows
+- MCP pictures: passed only; an older picture is checked when first asked for
+- MCP tokens panel: load it on its own, once
+- MCP gallery search: format
+- MCP gallery search: use the shared exit rule; docs on PROMPT_API_TOKEN
+- MCP: passed-only Gallery media endpoint and tool (Phase 3)
+- MCP: Phase 2 confirmed write actions (queue still, run control, re-check)
+- MCP: read-only /api/mcp/* endpoints, stdio server, and docs
+- MCP: scoped revocable tokens, default-deny gate, and UI
+
+## [v4.51.0] - 2026-12-19
+
+- Tool results follow the picture they were made from
+- Shot: LoRA stack and beat Undo re-insert into the current list; restoreDirection refuses when full
+- Queue: Clear held Undo merges the cleared jobs into the current list
+- Queue: Undo notices and DangerAction for Clear held and snapshot delete (UI2 item 2)
+- Shot: counted delete/discard, unkept take Undo, Director and LoRA stack Undo (UI2 item 2)
+
+## [v4.50.0] - 2026-12-19
+
+- chore: raise size-limit ceiling from 3500 KB to 3550 KB
+- Story still writer: write again when it copies the previous still (#543)
+- Test that export saves fail closed when the ask can't load
+- Export check code is bundled once; size limit back to 3,500 KB
+- Prompt-word check: more common words, a two-person test (#554)
+- Make longer: a part saying words from its own prompt is heard wrong (#554)
+- docs: kept-seed reason that holds once runs record pose stats; status vs What it did
+- docs: what a run does differently from the page, checked against v4.48.0
+- Gallery: both Delete group questions count with the delete's own match (review)
+- Story start-over Undo refuses when the cleared story had no id (review)
+- Cast undo restore tests: read story as optional
+- Outfit: My poses full message drops the retry hint
+- Story: start-over Undo also checks the stored session
+- Gallery: Delete group counts with the delete's own matcher
+- Cast: remove-one Undo re-inserts into the current list; Clear bible Undo only on success and names the Story reel
+- Cut: a thin scrollbar on the panel Tabs row too
+- Cut: version delete question names the version without a shot count
+- Outfit: Undo refuses with a message when the saved list is full
+- Story: start-over Undo restores only into the story that was cleared
+- Script: re-import Undo note says it lasts until the script changes again or the page reloads
+- Clickables: Gallery Grid/By film to Tabs and phone views to TabLinks (UI2 item 3)
+- Clickables: convert jump rows to JumpRow and JumpLink (UI2 item 3)
+- fix(css): wrap .cast-tabs .ui-tabs on phones
+- Clickables: Cast section and media Tabs (UI2 item 3)
+- Clickables: Cut room Tabs and timeline drag-mode Choice (UI2 item 3)
+- Clickables: Gallery mode Tabs and size/stacks/type Choice pickers (UI2 item 3)
+- Clickables: Settings Models tabs, Theme Choice, and PoolQueueCount CardAction (UI2 item 3)
+- Story: danger start-over choices with Undo, danger undo-scene, drop confirmRoleplayRestart (UI2 item 2)
+- Gallery: Trash-cap warning, counted purge/group deletes, and saved-view Undo (UI2 item 2)
+- test(e2e): match cast-remove-question testId on Cast picker confirm dialog
+- Outfit: Undo notices for removing saved garments, shoes, and My poses (UI2 item 2)
+- Cast: counted remove with Story Undo, Undo notices, and danger placement (UI2 item 2)
+- Script: counted delete, danger re-import, and Undo for planned shots (UI2 item 2)
+- Cut: counted version delete and Undo notice for Take out (UI2 item 2)
+
+## [v4.49.0] - 2026-12-18
+
+- Size limit 3,510 KB until the shared export code is bundled once (#565)
+- Exports built in the page ask the server first
+
+## [v4.48.0] - 2026-12-18
+
+- Server runs use the configured ComfyUI, and free its memory only when it is idle
+
+## [v4.47.0] - 2026-12-18
+
+- Tests that make clips with ffmpeg skip where it isn't installed
+- Keep a record of where made pictures came from; clearer backup and ZIP reports
+- test: unit tests never reach a real service
+- Make longer: rank and say a part in the other person's voice (#531 review)
+- Make longer: keep a part's best try, and list the ones that went unsaid (#443)
+
+## [v4.46.0] - 2026-12-17
+
+- Archive & purge: an e2e spec for the download, the question and the removal
+- Make longer: the kept clip's Gallery notes say the made-up voice too (#426 review)
+- Archive & purge waits for the whole ZIP and asks before removing
+- Browser tests: a run that starts under the click no longer times the test out
+- Archive & purge keeps takes that aren't fully in the ZIP
+- Leftover slot and beat words: a Short card is a moment, Story's choices are scenes
+- Locations: her own home and workplace are hers, not listed or matched (Cast item 4, PR 1b, no data)
+- test: golden Intimate take: refused with Adult off, page and server alike with Adult on
+- An invented friend comes from the take's own draws: page and server alike
+- Runs spell out the pose cue the page's play record asks for (settings-parity C1)
+- Runs: the redo line says when no model of the run's was loaded to unload (#435 review)
+- Runs: unload first; Retry at lower quality only when the unload freed nothing; the take says Best → Good (#435 round 2)
+- Runs: Retry at lower quality decides a still's one retry, as the page decides it (#435 review)
+- Runs: Auto-retry on out of memory off means no retry (audit B8)
+- Make longer: the guide node only where a graph pins frames; name both gaps (#426 review)
+- Make longer: check H3's reference model before a talking part uses it (#418)
+- Story: Scene picker in the play guide; glossary's "Not yet" list goes (#416 review)
+- Story: its choices are scenes, not beats (glossary name)
+- Short: the empty kit note says moment (#408 review)
+- Short: a card is a moment, not a slot (glossary name)
+
+## [v4.45.0] - 2026-12-17
+
+- Cut "no speech" count: counts only from the server, Cut's precedence, the reviewer's wording (#514 review)
+- Cut: a read-only count of the clips Tight lines keeps as "no speech"
+- Preview the mix follows the export's join plan; say when a clip's sound can't be checked (#491)
+- Tight lines: a failed speech-span request keeps nothing (#505)
+- Cut film test: the sound's length to one audio frame again (#497 fixed by #503)
+- Cut film: a missing shot's line is heard only when its voice-over says those words (#504 review)
+- Cut film: the #504 review — a missing clip's line goes in both, stills checked first
+- Ducking graph test: every sample through when the lines arrive late (#497)
+- Film encode: the music ducking no longer ends the sound early on a busy machine (#497)
+- docs: the kept-seed design kept for later (settings-parity C2)
+- CI: drop the Microsoft apt source before installing browser deps
+- test: type the A6b fixture's spoken line as the slot holds it
+- Cut: every finished-cut line ends "Made with {profile}." (#481 review)
+- Cut film test: the sound's length within 0.25 s (busy-machine encode, #497)
+- Upscale tile size reaches the graph: sent with the job's runtime (#496)
+- Cut: press the export profile in use, and say it after a cut (#481)
+- File and folder names use the local date, not the UTC one (#480)
+- docs: say "run", as the glossary does (check:docs-words)
+- Cut preview and timeline follow the export's join plan (#477)
+- Script notes: finding or handling something isn't "only atmosphere" (#479)
+- Face finish skips a shot of the empty place on the page too, and says so
+- e2e: the kept cut is compared with its schema stamp, after the import's version saves
+- A paused server run says changes made while paused apply when it starts again (settings-parity C8)
+- docs: what a Scene run does differently from the page (settings-parity C2, C4, C5, C6)
+- Runs pick the upscaler from their own ComfyUI's list, as the page does (settings-parity C7)
+- Runs' reference note: a take test through the run's own step (#487 review)
+- Runs note a still's mismatched references as the page does (settings-parity C3)
+- test: a run's take of a Shot that isn't the open one sends the golden requests
+- Server Gallery words: a row that can't be read closes the lookup (#484 review)
+- Run clips read a hand-made kept take's words from the server Gallery (settings-parity A6b)
+- Run: "Choose the keepers" is a StepButton, busy while the page works
+- Cut film: Leave out says the exact loss, new joins counted; unknown sound stays unknown
+- Cut: a restored short takes over the cut only when the cut is empty
+- Short follow: one-Shot button and "not known who set it" wording; e2e in a shard
+- e2e: put short-intimate-note.spec.ts in a shard
+- Short: its Shots follow the Short's mood (mood plan step 3b)
+- Cut: a package restored with no Cast picked makes its lead the Cast
+- Cut film: a missing shot renders its planned length from its still
+- Still notice wording: Relink first (#472 review)
+- What next: a Cast with no shots isn't told every shot has a kept take
+- Cut preview: a still that won't load holds black for its planned length
+- Script run: Choose the keepers once a run that never keeps is over
+- Cut preview: a clip that won't load plays as its still, the rest carries on
+- Docs: a red upgrade or deb-smoke job means the release is not done (#108)
+- Short note: Intimate itself only, not Intimate · Playful
+- Short: say the Intimate mood applies to every moment
+- Image upgrade: clear the runner's Docker Hub login before the build (#108)
+- Deb smoke: ubuntu:24.04 from the public ECR mirror in CI (#108)
+- Image upgrade: build the branch image with plain docker build (#108)
+- Review-set harness for #111: every check's state, outfit words, engine, seed, blind sheet
+- Undo names Recently deleted and counts errors apart (#446 review)
+- Release: image-to-image upgrade check on made-up data (#108)
+- Release: .deb smoke test in a clean ubuntu:24.04 container (#108)
+- Gallery Undo says when Trash couldn't bring every render back (#446)
+- Server runs say when a written line delivery goes unused (#281)
+- Phone Shot bar: room for the notice's height too; a tall-tray test (#456 review)
+- Server storage: the replaced line uses the app's names (#457 review)
+- Server storage: say what a pull-first start replaced (#411 part 2)
+- Settings: the reset confirm names what goes back and what stays (#453 review)
+- Phone Shot bar: a notice never covers it at the page's end (#445)
+- CI: the node pack tests need Pillow too (#376)
+- Check poses note: the reviewer's wording, the Checks path as a link in What it did; switch labels tested (#455 review)
+- Runs say once that Check poses doesn't run on them yet (Auto-review off); switch names from UI_LABELS (settings-parity B3 interim)
+- Short pilot: a typed → sits outside the underline; Short options looks like Advanced (#403 review)
+- e2e: the episode tests start without a leftover writer job (#399)
+- Rapid AIO adult duo: the room photo goes as Image 4 without the "Image 4" words (#322)
+- Settings: Reset to server defaults keeps the LoRA library, stacks, tokens and profiles
+- Runs: a two-person still's partner wears their Outfit Keep, read from the bundle's keepers (settings-parity B10)
+- Runs: the system pack pick reads the run's edit source and Video init image, not empty browser stores (settings-parity B6)
+- Hearing: the loop-length comment cites the test, not a measurement (#376 review)
+- Hearing: a clip over 30 s is heard in 30 s windows (#376)
+- Hearing: Whisper on the CPU in float32; a garbled answer is flagged, never silence (#376)
+- Voice clip words: blank is known (heard, says nothing); the page's refusal shown on screen, tested (#442 review)
+- Clickables: a greyed chip that is on keeps its on colours on hover (#440 review)
+- Release builds must not carry the e2e flag
+- Runs cut a Cast voice clip for themselves, in memory, never the sample; words unknown make no talking clip (settings-parity B11)
+- e2e: the test server never asks GitHub for the newest release (#438)
+- e2e: the episode tests start without a leftover writer job (#399)
+- Clickables: DangerAction is red, a greyed control keeps its look on hover
+- WIP B11: the run cuts a voice clip for itself, in memory
+- Missing workflow: named from Recently deleted (frozen in the run bundle at Start), never by id; the bundle keeps the library's workflow files (#437 review round 2)
+- Lint: baseline the Queue pool count's toggle so main passes check:clickables
+- WIP B11: the words-unknown rule and the animate step's refusal
+- Runs and page: a missing user workflow is said on the take and counted in What it did; run clip tests (#437 review)
+- Gallery redos record the engine they were sent to; their pictures upload there (#436 review)
+- Play tools on ComfyUI: the Gallery records and polls on the tool's engine; Refine too; the decided notes (#436 review)
+- Runs: a custom workflow is read from the run's own settings and files (audit B5)
+- Film, Short, Outfit and Story render on ComfyUI on the page as on the server: one rule (audit B12)
+- Run checks: the run's first look at a clip (drift) asks through the helper too (#433 review)
+- Run checks with a hosted LLM picked ask the server's LLM (audit B7)
+- Sync retry: keep what the page wrote since the first failed try (#432 review)
+- Sync: retry a failed startup pull, backing off (#411 part 1)
+- Locations read first by every reader: take labels, the lock, Story, the Cast page (#431 review)
+- Locations: an owner, kind, rooms and room photos, read first (Cast item 4, no data)
+- Diffusers: a page gone during the add-on start-up queues nothing (#356)
+- Collab: the stream's presence beat handles an unreadable room (#358)
+- Places parity: pin today's output of every place path (Cast item 4, tests only)
+- Make it 30 s: a last frame the vision model couldn't look at is said, with why (#417)
+- Cast list: show the second of two writes in the same millisecond
+- Make it 30 s: plain reasons, and the fallback line says only the added parts are LTX-2.5 (#420 review)
+- Make it 30 s: keyframeUncheckedLine keeps its own comment (#421 review)
+- Make it 30 s: a voice clip's own words heard outside the line are wrong (#275)
+- Make it 30 s e2e: the LTX-2.5 fallback is said (#389)
+- Free VRAM after Max on runs: one resolved host; "not the configured ComfyUI" (#415 review 2)
+- Cast: Character bible status lines; the tabs wrap on a phone (#407 review)
+- Free VRAM after Max on runs: only an idle ComfyUI, only for whole-queue accounts; counted (#415 review)
+- Make it 30 s: every note numbers the parts one way, the first new part as part 1 (#392)
+- Make it 30 s: a missing first-clip graph says it used LTX-2.5; an unreadable history fails with why (#389)
+- Script: a scene with no heading is "Scene N", not "Beat N"
+- VRAM guard on runs: read through checkComfyUiHealth; say the drop on the take (#414 review)
+- Short pilot review: Open Outfit is a link, Render is a picker, no sticky hover on phones (#403 review)
+- Short plan bar: − and + wrap together
+- Short plan bar: the Stills count wraps, so − / + stay on screen on a phone
+- e2e: the phone Playful toggle is a switch too (aria-checked)
+- e2e (Short pilot): Playful is a switch (aria-checked); pickers checked in the open setup; the greyed tap is forced
+- e2e: Back to the beat asks first now; the Animate sheet test answers it (#399)
+- Tray: focus back into an open modal through a listener, not a clickable div (#399)
+- Tray off an open sheet's footer; command palette portalled above it (#399 review)
+- System tray above open sheets, so a notice's Undo can be clicked (#399)
+- Short: your saved pose pack wins a tie with a built-in, so Remove pack shows; end-pose Undo by its keys (#399)
+- Clickable rule, Short pilot: every Short control on its rule line; Short is strict
+- Short loss steps: say when Undo puts nothing back; set-aside guard as a tested helper (#399)
+- Short loss steps: review changes (#399)
+- Short: steps that lose work ask first, or act with Undo
+- H3 voice note: settled wording; no note for a sound-only line; conversation parsed as config.ts does (#413 review)
+- Plate and look: review changes (#409)
+- Runs: Free VRAM after Max frees ComfyUI after a Max take or clip (audit B9)
+- Runs: the VRAM guard reads the run's card (audit B1)
+- Sync: a page has pulled only once its deletion-list pull succeeded (#410 review)
+- Sync: tests for a page whose deletion-list pull failed (#410 review)
+- Runs: another start keeps the earlier start's still prompts (audit A6)
+- Talking clips: say when the kept voice was dropped for want of H3's reference nodes (#393)
+- Plate and look: the glossary names on screen
+- Cast: the Bible tab is the Character bible (glossary name)
+- Sync: a page pushes nothing until it has pulled (#402)
+- Sync: tests for pushes made before a page has pulled (#402)
+- Interrupt pool: an old ComfyUI's untargeted stop is the admin's; breakdown in the strip's flow; own legend (#406 review)
+- Interrupt queue with several ComfyUIs: stop the job where it renders; pick when two render (Fixes #369)
+- e2e: find the template's × by its name, so the run on main fails at the missing notice (#404)
+- e2e: Back to the beat asks first now; the Animate sheet test answers it (#399)
+- Tray: focus back into an open modal through a listener, not a clickable div (#399)
+- Tray off an open sheet's footer; command palette portalled above it (#399 review)
+- System tray above open sheets, so a notice's Undo can be clicked (#399)
+- Short: your saved pose pack wins a tie with a built-in, so Remove pack shows; end-pose Undo by its keys (#399)
+- Short templates: Undo stamps the template after its deletion, so sync keeps it (#404 review)
+- Short templates: × deletes with an Undo that names the template (asks with notices off)
+- Extend restore note: one skipped join is "That start frame", "the join" (#380 review)
+- Short loss steps: say when Undo puts nothing back; set-aside guard as a tested helper (#399)
+- Short loss steps: review changes (#399)
+- Film: Plan the short is outlined while the first plate is made (#398 review)
+- Short: steps that lose work ask first, or act with Undo
+- Extend restore note: the owner's next steps, with Get models as a link (#380)
+- Film: one solid main action (UI brief item 4, Film page)
+- Extend restore note: size first, count the joins, own keys only (#380 review)
+- Extend: say when a start frame between parts isn't restored, and why (#373)
+
+## [v4.44.0] - 2026-12-16
+
+- Delivery label: only when ComfyUI has H3's reference model (#388 review)
+- Gallery: the server doesn't bring back an entry it has deleted
+- Clickables: Escape closes a reason tip however it opened; failure fallback uses the app's wording (#397)
+- Clickable rule piece 1: review changes (#397)
+- Reset fix: list the two device keys; check the pull-first mark clears (#400 review)
+- Unit tests: each run's temp folders go in one folder, removed when the run ends
+- Interrupt queue: the owner's wording — progress lost, what a run does, what carries on (refs #368)
+- Clickable rule, piece 1: one shared look per rule line, and a drift check
+- Reset local data: the next start takes the server's copy first
+- Print: a picture made in the page (data:, blob:) is held, not trusted (#395 review)
+- Wardrobe e2e: two kitchen Shots, so Day 1 keeps its kit by today's rule
+- Script: a read-only Wardrobe panel; scripts keep a stored wardrobe plan through
+- Glossary: settle the owner-accepted names; Play checks is Checks (App-wide 6)
+- Reset local data clears only this browser
+- CI: every browser-storage key is listed with its class
+- Day clips: the line's delivery as a label in the H3 prompt when the voice engine is off (#281)
+- Cast page wording guard: the whole Cast page, any case (#385 review)
+- Cast line pronoun: the picked sex first; non-binary is "their" (#384 review)
+- Cast: the Clear description dialog says Character bible
+- Cast line: the lead's own pronoun for the relationship
+- Scene run: a pair with a failed take and a withheld one pauses there (#382 review)
+- Scene run: a take or cut stopped in ComfyUI is never rendered again at once (2026-12-15)
+- Starter film resets the mood to Everyday (#379 review)
+- Starter film keeps the board's switches (#365 follow-up)
+
+## [v4.43.0] - 2026-12-16
+
+- Voice-read notes: owner's wording B (#281)
+- Hearing: tests for transcribeInComfy and a Make longer part with a stuck Whisper; chant pinned (#376 review)
+- Hearing: a Whisper stuck on one word is 'couldn't hear', not the clip's words (#376)
+- Keep the closing fade; raise only the sigh, never over its own line (#328)
+- review(#311): decide the sound-only part in its Make longer caller, not the shared anchor
+- fix(clip): no voice recording for a sound-only line in a one-speaker Make longer part (#302)
+- Raise a sound-only line that shares its clip with a spoken line (#307)
+
+## [v4.42.0] - 2026-12-15
+
+- Cast description: narrower fixed-look rule; Clear only with a picture (#374 review)
+- Cast: Clear description for one no trait made; rewrites take only a traits-built look as fixed
+- Voice read: pass the engine's own reason through once, wrap only bare errors (#366 review)
+- Voice read: say the engine failed when it ran and failed, not 'not running' (#366)
+- Extend: the SeedVR2 restore check reads ComfyUI with a time limit (#367)
+- Cast bible: no repeated built-in bible, no copy left in Short after Clear, last mood-board pin unpins
+- Queue: Interrupt queue asks first, naming what runs
+- Fix an area, pool, Phantom: an unanswered read is never "missing" or idle (#294 review)
+- Starter film: edited moments ask too; plainer wording; one question at a time
+- Talking clips: the voice note's comment says whose voice as voiceOf picks it (#281 review)
+- Talking clips: a voice read that fails or returns nothing is said, not dropped (#281)
+- ComfyUI reads: run paths wait 15 s; a read that fails is "couldn't check" (#294)
+- Starter film: ask before it replaces a Short or a mood board
+- e2e: route.fetch reads in page.route handlers retry once on a reset (#75)
+
+## [v4.41.0] - 2026-12-15
+
+- Shots: record which mood fields were set by hand on the Shot page (mood step 3a)
+
+## [v4.40.0] - 2026-12-15
+
+- Gallery notes: wrap long tokens; phone Checks link and held-picture e2e
+- Collab stream: clean up when the page is gone or the room can't be read
+- Gallery: show a picture's queue notes in the lightbox and on the phone (#336)
+- Stop the last two page waits when the page goes (#142)
+- Collab: a page re-rendering isn't a local draft edit (#350)
+- Unit tests: say so when tests are collected by walking folders, not from git
+- Unit tests: run every test file in the repository, and fail on one left out
+- Tests record the owners the app now records; a review link asks the held list first
+- Review links: a held film is refused before the kept-copy check, as before; Luma extend test records its job
+- Refuse a film that can't be read before sharing it; keep a review link's answer a minute
+- test: files no one could be traced to, on each way out of the app
+- Holds on files no one could be traced to reach what was made from them
+- Files no one could be traced to wait for their picture check before they leave
+
+## [v4.39.0] - 2026-12-15
+
+- test: Gallery copies of Diffusers outputs use Diffusers' own file names
+- Engine files: Luma extend, same-name files and Gallery copies
+- Engine files are served to the account that made them
+- Voice files: plain names only; a server Short run's voices too
+- Voice files: used only by the account that made them
+
+## [v4.38.0] - 2026-12-15
+
+- object-info cache: say what the any-address read is used for
+- Cast edits: count Qwen-Image 2.1 Turbo as installed when it is
+- Move the object-info fix to its own PR (#349); the notices guard is only a guard
+- ComfyUI: a failed forced refresh no longer keeps the old model lists
+- Retry last failed: a retry that throws says so
+- Retry last failed: say when a held press expired; overlapping presses retry once
+- Retry last failed: a press before the tray listens is kept, not lost
+- Shot page: an adult Shot's row says "still checking" until Adult's answer is in
+- e2e(short): the moments-first layout test leaves the files check unanswered
+- Shot page: an adult Shot with Adult off says it won't render; one People rule
+- Shot page: each Shot's own mood in the run list, none with no Shot open
+- e2e(short): the moments-first layout test reads no server notices
+- ci: balance the e2e shards by measured spec times; a failed forced inventory read keeps nothing stale
+- ci: split the e2e job across four parallel shards
+
+## [v4.37.0] - 2026-12-15
+
+- Header status e2e: send the tray notice again until the tray listens
+- A new Shot's Mood is its script's alone, not its Short's (review)
+- New Shots take their mood from the script or Short, never the open Shot
+- File reader: compare ComfyUI addresses as the app does; settle only jobs recorded there
+- File reader: only jobs on the same ComfyUI count as rendering; gone ones settle
+- Scene runs: a take the run stopped waiting for isn't settled
+- Scene runs: settle failed jobs for the file reader; withheld card state
+- Scene runs: every take is held and filed only after its checks
+- Status: a held press is dropped on a new page; the panel tests can't skip
+- Status: the jobs panel opens only where it can show (one rule)
+- Compact status: the Queue when the jobs panel has nothing to show
+- Film header at phone width: the compact form, no ▾ (owner C); names
+- Phone view: Desk stays on screen while the status is the dot alone
+- Status line: phone problems in words, names never one word and "…"
+- e2e: the Film header at 390 in all 12 states, checked up and down too
+- Status line: whole pieces drop in the owner's order, never a word cut (#286 1B 2B 3B)
+- Status line: owner's 4C at 1024 and 3A in Studio and the phone view (WIP, not pushed)
+- Header status: Castcut's server not answering stays whole beside a render
+- Header status e2e: a problem is whole when its text fits its box (scrollWidth rounds up)
+- Header status e2e: nothing in the header overlaps, a problem shows whole (1280, 1440; 1024 pending)
+- Header status e2e: ask for the app's offline notice (e2e builds hide it unless a test does)
+- Header status: a count is never cut at 1024 and 1280; offline opens the Queue's offline notice
+- Header status: keep where the film is (Film item 3) under the name, beside the line
+- Header status: full width at 1440 (xl), shorter phone words when the server doesn't answer
+- Header status: the tab row stays still while the line's words change
+- Header status: tighter phone padding so "2 waiting" shows whole beside Continue and More
+- Header status: review changes
+- Header status: one spoken line at every width; phone parts drop whole
+- Header: one status line (ComfyUI, what runs, how many wait) that opens the Queue
+
+## [v4.36.0] - 2026-12-14
+
+- test: a pair's take that can't be let go is said in What it did
+- Two takes on Scene runs: hold, redo line and take limit details
+- Scene runs make and check both takes (Two takes)
+
+## [v4.35.0] - 2026-12-14
+
+- fix(notes): the Checks link never goes dead, keeps the page's params, and spares a run in this tab
+- feat(notes): a note's setting paths are links that open the setting
+- fix(notes): build setting paths from the labels the menus show
+- fix(queue): Fibo per-pose note checks the still as Fibo does; plainer wording; hooks test runs
+- fix(queue): Fibo's per-pose note says what turning the switch off does; roles capped and kept through a reorder
+- fix(queue): notes name the picture by what it is, in the owner's words, with the next step
+- test(queue): a handed-off still that Diffusers turns down: notes are the hand-off once, then ComfyUI's limit
+- fix(queue): #321 review — no-sampler reason first, page leg of the parity test through the page's own runtime path
+- fix(queue): #321 review — test from the stored setting, real reason in the Rapid note
+- fix(queue): a take's own "Pick the best engine per pose" reaches the queue on page and server
+
+## [v4.34.0] - 2026-12-14
+
+- Scene runs make one take per still for now (Two takes)
+- LLM: a hosted provider uses only its own settings
+- fix(queue): Diffusers left-out notes, ComfyUI fallback recaps, pictures named by number
+- fix(queue): edit encoder notes reach every route, say where the limit came from, in plain words
+- fix(recipes): a queue step also needs comfyui-api (#134)
+- fix(recipes): queue step runs on the server (#134)
+- test film: time the pose read per take, look past 2 s (#121)
+- e2e: the sign-in set's remaining writes go through apiPost (#75)
+- Eight more routes stop their work when the page goes away (#142)
+- search: skip hidden Gallery entries
+- fix(adult-check): one background try at a time; an answer handed out once
+- fix(server-run): a withheld still is filed with its prompt and model (#326)
+- fix(adult-check): the server retries a vision check that couldn't run (#276)
+- e2e: a write after a pause goes out on a fresh connection (#75, option A)
+- test(e2e): read the run's Gallery entries from IndexedDB (#318)
+- fix(server-run): a failed still is filed with its prompt and model (#318)
+- fix(cut-queue): show the sound-only raise note on finished queued renders (#313)
+- test(e2e): 2.1 room-photo check accepts the pack's cfg-1 encode (image_5)
+- fix(queue): read the edit encoder's picture limit from ComfyUI; say what the cap took off
+- fix(queue): send an edit encoder only the picture inputs it declares (#317)
+- Storage clear: test that the operator token alone may not clear (owner: admin only)
+- Settings → Storage: clear rebuildable caches (App-wide 3, PR 2)
+- e2e: the Storage spec's second account gets a random throwaway sign-in
+- Settings → Storage: a read-only page of where the disk went
+
+## [v4.33.0] - 2026-12-13
+
+- e2e(play): reset from the static manifest, not /api/health
+- e2e(play): the first-film funnel's "not saved" reset holds (main flake)
+- Short: stills first — Quick stills for the rest stays solid until every shot has a still
+- fix(sound-line): cap the raise at +10 dB; guide says the monitor is a close preview
+- fix(cut): say when the server has no ffmpeg to raise sound-only lines
+- e2e(play): the first-film funnel checks Cut counts its kept film (#289)
+- fix(film): a step card with no picture shows its icon, not an empty grey box (#295)
+- fix(cut): monitor raise matches the film's gain; say when it can't raise
+- chore(lint): public-env check treats a parameter defaulting to process.env as an alias; header names what it misses (#297 review)
+- fix(env): read NEXT_PUBLIC_ variables literally so Next builds them into the page (#297)
+- Sound-only lines sit just under the spoken lines, in the film and Cut's monitor
+- fix(cut): a film Cut keeps on the Cast counts as Save to Cast (#289)
+- ci(release): latest=false flavor, X.Y tag per minor line, verify counts as a try
+- ci(release): make the macOS .dmg with hdiutil; desktop-only reruns; :latest only for the newest tag
+- Story: remove "Same look, new short"
+- Short row: title reads "Script: <name> · the board and its shots stay in step"
+- Jobs chip: test two presses before the tray loads (opens once, from the last press)
+- Jobs chip: a press before the tray has loaded opens the panel, not nothing
+- e2e: at the end of a story, check Story options is closed before the end line
+- Story: Escape closes the menu from its button; matching end-line actions
+- Story: Story options as a compact menu; an end line instead of opening it
+- Short row A: phone menu text at the content edge; play-campaign waits on the title
+- Short row A: a title line, one split Render button, and "Short options"
+- Story: keep the picture's size with Story options open; one Start over
+- Story: slim the pinned panel; Story options; picture whole above it
+
+## [v4.32.1] - 2026-12-13
+
+- fix(sound-line): a sigh heard as "Uh..." is a sigh; "Ugh." is not
+- Story: remove the unreachable Save to Cast, Open on Cast and Open in Gallery
+- Test: a sound-only clip made longer replays as the plain H3 graph, no voice (#280)
+- H3 sound-only lines: second voice measured, 0 of 12 leaked (#280)
+- H3: a line made only of sounds goes with no voice recording (#280, owner's choice A)
+- Adult Short: raise-only live update, a 'checking' line while Start waits, the e2e in CI
+- Duo still count throws on an unanswered node lookup; "couldn't check …: why"
+- ComfyUI node lookups: never cache a timeout as "no node" (#294, part 1)
+- Adult Short: never refused because the page hadn't read Adult yet
+- docs: retake the Short, Film and phone screenshots from main
+- Two or more "ha"s are a laugh, not a sigh
+- Story: remove the dead Share cut button
+- A hum heard as "Um", a sigh heard as "Ha!" are the line's sound
+- Test film runner: retry only timeouts, not a dropped connection to the app
+- Test film runner: retry a timed-out ComfyUI idle read up to 3 times, 30 s apart
+- Sound line review: say why on the flag; room tone only under -30 dB
+- Story: remove its dead first-cut card and its own cut path
+- A sound-only line is heard by its level, then by Whisper (owner "B")
+- Silence is not said for any sound line; "Huh?" is a spoken line
+- A sound line heard as its sound is right (#114)
+- Delete rule review: "as it is now" wording, Undo key leaves text fields alone
+- Delete rule, first page: Cut's render queue asks before deleting files
+- Test film: the export waits for the adult check; "Cut anyway" is recorded
+- Avoided tokens: closing the import question no longer replaces your list
+- one-main-action spec: don't let the files check decide Short's pick
+- One main action on Short (desk and phone), plus browser tests for busy states
+- e2e: steps row — count the cards by their ids; read the film line beside the page
+- Film steps row: narrow the step id for the Steps section's click handler
+- Film steps row: re-read the film's script once the browser's store has loaded
+- Film: the steps are a list on the phone (Film item 3, PR 3)
+- Film: the steps row's cards say what they made (Film item 3, PR 2)
+- Film steps row: keep the Short's readers typed for the new step ids
+- wip: PR 2 cards (to be squashed)
+- Film: the steps row follows the film — step machine (Film item 3, PR 1)
+
+## [v4.32.0] - 2026-12-12
+
+- Server file reads, job controls and Collab follow the access rule
+- H3: short picture labels (owner's choice B); a clip or part not heard is never passed (#240)
+- A take that has landed is never marked rendering again
+- Face check: read Cast pictures where they are; a match that didn't run says "face not checked"
+- docs: retake the README screenshots with the caption colours (#260)
+- H3: no picture descriptions in the prompt; a line never said, or a clip not heard, is never passed
+- One main action per screen: Cut; retake README pictures
+- Short: the moments come first — fold the setup into one line
+- scene-real-render dock phase: reach Story through More on a phone
+- Phone nav: five tabs with icons + More; tablets keep all seven
+- A plate at Day's shared address isn't taken for the same picture by its address alone
+- One main action per screen: Shot, Story, Outfit
+- A plate is cut out only when its picture isn't the original; a Shot on the same picture keeps the real cut-out (#264)
+- Test: a Shot with no plate records the page's cut-out on its next save, without a clash
+- A Shot with no plate of its own keeps the page's plate; the runner fails when nothing rendered
+- e2e: Story next-hand test's stand-in answers the facts request
+- fix(css): warning text uses the real warning colour
+- fix(css): two tokens to 4.5:1 now that type-* utilities take effect
+- By film: one data hook and shared tile components for phone and desk
+- Cut: the monitor's default height keeps a floor of about 220 px
+- fix(ui): error captions use --tint-danger-text, the colour that exists
+- Contrast: darker greys, solid notices in dark, keyboard phase strip, CI check
+- Cut: one Sound lane by default, a divider for the monitor's height, ~300 px monitor at 1440x900
+- fix(css): put the .type-* classes in @layer components so utilities win
+- Take the size limit from main (the raise is its own PR, #259)
+- Size budget: 3520 → 3560 KB
+- Build: keep more small shared chunks shared (bundle size back under limit)
+- Cut: fit the filmstrip and its first lanes on a 1440x900 screen
+- By film (desk): read the filtered list with stacks not applied
+- e2e: the phone stacks test counts tiles, not the Not used anywhere toggle
+- Cut: picked-shot actions as one toolbar, greyed actions say why
+- Cut: monitor on a dark surround, full-width scrub bar with shot marks
+- Cut: tabs on one row, a shorter timeline, and a Filmstrip | List toggle
+- Bars at the bottom: measured room for focus and notices; Story's picture fits above its picker
+- Size budget: 3500 → 3520 KB for the By film desk view
+- Story: the hand says so when the story facts couldn't be updated
+- Gallery stacks: compare-clips e2e shows its two Shot takes in Flat
+- Story: a facts section kept with the story, written once per pick
+- Story: word checks, an extra try for short hands, two built-in cards replaced
+- Story: directions stay in the writer's instructions, no card label; five rules
+- Start on a Scene run: the stopped-cut-out message says where Cut out background is (Setup on Scene or Script)
+- Start on a Scene run: a cut-out that stopped says to turn Cut out background off and on
+- Start on a Scene run: failing tests — a cut-out that stopped says what works, not "Start tries again"
+- Start on a Scene run: a run cancelled, paused or replaced while Start waits for the cut-out is not sent
+- Story: the card label uses the shared near-the-end rule
+- Cut-out source: the subfolder rule for ComfyUI views only; another engine's picture gets no ComfyUI fallback
+- Start on a Scene run waits for the plate's cut-out (2 min), else sends nothing
+- Start on a Scene run: failing tests — it sends the run while the plate's cut-out is pending
+- Make it 30 s: polls see the live job; each part's hearing is logged (#240)
+- Cut-out source: test that a gone subfolder file fails closed, never loading the root's picture
+- Cut-out source: never a same-named file at the root for a file in a subfolder
+- Test runner: save a pair still only when its download worked
+- Test runner: send the API token on its own calls to the app
+- Gallery By film, part 3: the desk view
+- Gallery By film, part 2: the phone view
+- Story → script, the pure part (Story brief item 1, PR 1)
+- Gallery stacks: take-marks e2e opens the Shot's stack before checking the other take; a closed stack's top keeps its Kept mark
+- Gallery By film, part 1: the film tree, the take index and scriptsOfFilm
+- CI compares the golden take requests, page against server (#180)
+- Piece cache test: recut a shot's line, not its picture (fails under ffmpeg 9.1)
+- CI: reserve the test server's port so outgoing connections can't take it (#109)
+- Story: each card in a mid-story hand gets its own direction (work in progress)
+- Compare clips: keys work wherever focus is in the Compare dialog
+- Refs #215: e2e — Animate the kept takes after a run the server rendered makes the clips
+- Refs #215: the run bundle carries its start; the server resumes only the same start
+- Film: "Guide me through the steps" setting (Film brief item 5)
+- Film page What next: the shared hook is Play-owned
+- Show both people's dressed plates before a two-person run (Outfit brief item 6)
+- Item 5 PR 4: the pose gold set as a reviewed set; the test film report says how far to trust each check
+- Film page: "What next" replaces "Waiting for you" (Film item 2)
+- Recipes: page/server parity test; CLI and docs name the token
+- docs: fix the clip wording in the expression sheet note
+- Prompt recipes run lint, fix and compact on the server
+- #222: count a clip re-rendered at the same url by its new job; name the Shots that came up short
+- docs: say no render uses the expression sheet yet
+- Test runner: epanimate counts the clips it made from the Shots, not log lines
+- Test film: wait for the page to poll the run's takes before moving on
+- Gallery: at Film level, experiment tools are hidden unless 'Show experiment tools' is on
+- e2e: a removed render waits for the where-used check's question before it goes
+- Gallery stacks: files hidden in a closed stack leave the selection whatever hid them; a parent loop stacks as one
+- Gallery where-used: an incomplete answer lists nothing as unused; films left out; no silent removal when the check fails; sign-in route test (review of #225)
+- Gallery stacks: keep the Stacks/Flat key in localStorage (list it with the raw keys)
+- Compare clips: keys work on open, touch-sized take buttons on the phone
+- Phone Gallery: Not used anywhere says what it shows, then that it may be behind
+- #217: the note names both shots in full and promises nothing
+- Animate the previews: say when a continuous take's preview starts on its own still
+- #215: save another start's state at Start, before anything is fetched
+- stopIfPageGone throws #150's RequestAbandonedError; a test for narration's ffmpeg step
+- #215: another start keeps the earlier one's re-check; a re-check pass never writes back an old run
+- Docs: Gallery guide (where a file is used) and the features list
+- Gallery: compare clips in sync (Gallery item 6)
+- Gallery stacks: docs (features, Film guide, phone, glossary) and e2e fixes (Manage for select-all, phone tiles)
+- Gallery: where a file is used — Not used anywhere, where it's used, and a warning before removing a used file (Gallery item 3)
+- Gallery: stacks — a Shot's takes and a picture's versions in one stack each (Gallery item 4)
+- Animate the kept takes / the previews after a server run: start the new run, not the old one
+- Abandoned requests stop their ffmpeg runs and remove their temp files (#142, part 3)
+- Test film doc: the real-render skill as a path, not a link (mkdocs --strict)
+- e2e: open the jobs panel from the phone badge when only a download is going
+- Test film report: measures, comparison with the accepted run, and the release doc
+- Queue page: "On the server" with what ended in the last day (job status PR 4)
+- Test film: fixed script, shot list and made-up Cast, a testfilm phase and a login step
+- Film: one name per page — Cut, Phone view, Film Director
+- Jobs panel: "On the server" lists the server's live jobs (job status PR 3)
+- Use the glossary's chosen names in the app's text (App-wide 6, rows 3, 5, 7, 9)
+- Gallery: rating a film take starts none of the prompt tools' steps, unless a setting lets it
+- Film dock: seven tabs stay on one row once Story unlocks
+- Gallery take marks: Keep is by hand, a handed run counts as busy, unreadable Shots are said
+- Gallery: a film take's Kept, Rejected, note and Looks wrong on its card and lightbox; Keep, Reject and the note write its Shot
+- Jobs chip and tray: one shared poller counts the server's jobs
+- Scene run: keep checking ComfyUI's models until Fibo 2.0 is there, and say when they can't be read
+- A Short run plans covered moments around the cuts kept too (#112)
+- Only new cuts follow #112's rule; plan around the cuts kept
+- Shots already cut keep their cut under #112's rule (owner: leave them)
+- e2e: the partner's close line first, so it fails without #112's rule
+- The partner's close line is cut as their close-up (#112)
+- A clip with no line is no longer sent someone's quoted line (#114) (#195)
+- Add a test-only seed setting for every server render path
+- Gallery: a film take kept, approved or rated 4★+ stays; Gallery ratings reach the take
+- Pose: remove the unreachable legacy guide drawing (#121)
+- Pose: snapshot the guided prompts and drawn guide per engine (#121)
+- Add a glossary of the chosen names and fix the docs to use them
+- A partner's line cuts the partner's voice clip, not the lead's (issue #114)
+- Docs re-run deploys the build's own upload; ffmpeg digest in one place (#109)
+- CI keeps its downloads between runs; Docs deploys stop clashing (#109)
+- Docs: LM Studio needs Serve on Local Network for Docker or another machine
+- e2e: the two local-only failures are dev-server timing; run local e2e on a build
+- Golden take requests: a test seed for the take's own draws
+- Prompt recipes run in the page, and a failed step says so
+- Storage chip: first render matches the server's (no hydration mismatch)
+- e2e: Heal & ready waits for the button to hydrate before clicking (#166)
+- A film is released in the same Gallery push as its clip
+- Film assemble job uses the data folder it started with
+- e2e jobs-status: the second account's password made at run time
+- Story hand note: no silent path left; a failed next hand clears and says the scene was kept
+- Story: every hand says its built-in cards, not just a re-roll
+- e2e: golden take recording waits for the still, not only the dress plate
+- Story card count: test six written with three dropped; reason names turned-down scenes too
+- Longer clips say which Cast pictures they were made without
+- Story rolls count built-in cards from the hand, not from what the writer wrote
+- GET /api/jobs: the server's long jobs as fixed-shape summaries
+- Test: abandoned-call slot check waits instead of timing wall clock
+- ComfyUI routes use #146's request-abort helper; request-abandoned.ts goes
+- Scene run: a second Start while one is on its way is ignored
+- Trainer address hint names the real Settings section
+- Test: an abandoned adult check leaves the picture held
+- Three more inline LLM routes stop when the caller goes away
+- Review fixes: interrupt only where ComfyUI honours prompt_id; keep scene-master holds
+- stopsWithPage: background work inside a wrapped route must use detachedFromPage
+- Abandoned requests stop their ComfyUI work (#142, part 2)
+- Abandoned requests release the LLM: inline LLM routes stop when the page goes away
+- Heard check: filler words, a long hum and a short lead-in on a partner line no longer count as wrong words
+
 ## [v4.31.0] - 2026-12-10
 
 - Read jobs through one access rule; Queue lists match the Gallery

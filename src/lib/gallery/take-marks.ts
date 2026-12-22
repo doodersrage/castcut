@@ -112,7 +112,7 @@ export function changeGalleryTake(
 
 /** Said once when the Shots would not read: takes then show as plain pictures. */
 export const GALLERY_TAKE_MARKS_UNREADABLE =
-  "Shot marks couldn't be read — takes show as plain pictures, and no note can be set in the lightbox.";
+  "Shot marks couldn't be read — takes show as plain pictures, and no note can be set in the lightbox. Until they read again, ratings don't teach the prompt tools or start Refine or upscales, and a Compare winner isn't rated.";
 
 /**
  * Which note the lightbox edits for `entry`: the take's (`take`), the entry's own review note
@@ -200,4 +200,28 @@ export function rateGalleryTakes(
   } catch (error) {
     return { failed: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/**
+ * Does a rating of `entry` teach the prompt tools and start the rating steps (Gallery item 5,
+ * PR 2)? Yes for every picture that is no film take. For a film take only with
+ * `filmTakeRatingsTeach` on (off by default): rating a take then sets its stars (on the entry and
+ * on its Shot) and starts none of the prompt tools' steps. The pose keeper stats and Play's
+ * kept-pose learning (useComfyUiGallery's setReviewRating) still count its 4–5★, as before. While the Shots would not read, a take can't be told from a plain
+ * picture, so nothing is taught.
+ */
+export function galleryRatingTeaches(
+  entry: { id: string; promptId?: string | null },
+  settings: { filmTakeRatingsTeach?: boolean }
+): boolean {
+  if (settings.filmTakeRatingsTeach === true) return true;
+  const marks = readGalleryTakeMarks();
+  if (marks === null) return false;
+  return !galleryTakeMarksOf(entry, marks);
+}
+
+/** Is `entry` a film take now? (Unreadable Shots: treated as one, as above.) */
+export function galleryEntryIsFilmTake(entry: { id: string; promptId?: string | null }): boolean {
+  const marks = readGalleryTakeMarks();
+  return marks === null || Boolean(galleryTakeMarksOf(entry, marks));
 }

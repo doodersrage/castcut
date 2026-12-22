@@ -4,8 +4,18 @@
  * the edge runtime, and an early `return` for edge didn't stop webpack following these imports to
  * Node builtins (node:crypto from the generated session secret, 2026-10-14).
  */
+/**
+ * How long after start the work the server was doing is picked up again: 30 s, so the app is up
+ * and answering first. CASTCUT_STARTUP_RESUME_DELAY_MS changes it (0–600000; the restart e2e).
+ */
+function startupResumeDelayMs(): number {
+  const raw = process.env.CASTCUT_STARTUP_RESUME_DELAY_MS?.trim();
+  const value = raw ? Number(raw) : NaN;
+  return Number.isFinite(value) ? Math.min(600_000, Math.max(0, Math.floor(value))) : 30_000;
+}
+
 export async function registerNode(
-  startServerScheduledBatchLoop: () => void,
+  startServerScheduledBatchLoop: (onError?: (error: unknown) => void) => void,
   postInstrumentationRoute: (path: string, body?: unknown) => Promise<void>
 ) {
   const {
@@ -36,7 +46,12 @@ export async function registerNode(
     assertSecureExposureOrThrow();
   }
 
-  startServerScheduledBatchLoop();
+  // The first failed tick this start is said to the administrator (a notice naming why).
+  startServerScheduledBatchLoop(error => {
+    void import('@/lib/server/own-call-notice-server')
+      .then(({ noticeOwnRouteFailed }) => noticeOwnRouteFailed('scheduled-batch', error))
+      .catch(() => undefined);
+  });
 
   // Keep the app's own copies of the ComfyUI pictures saved data names (Cast plates, clothing),
   // so a switch to another ComfyUI install does not lose them. Once, a minute after start.
@@ -51,6 +66,18 @@ export async function registerNode(
     })().catch(error => console.warn('[comfy-inputs] backfill failed', error));
   }, 60_000);
   inputStoreTimer.unref?.();
+
+  // Pictures MCP clients asked for whose picture check a restart cut short: started again, and
+  // any whose answer came already settled (a withheld one holds its Gallery entry). Once, soon.
+  const pictureIntentTimer = setTimeout(() => {
+    void (async () => {
+      const { isServerStorageEnabled } = await import('@/lib/storage/server-storage');
+      if (!isServerStorageEnabled()) return;
+      const { resumePictureCheckIntents } = await import('@/lib/adult/untraced-egress-server');
+      await resumePictureCheckIntents(true);
+    })().catch(error => console.warn('[file-owner] picture check intents not resumed', error));
+  }, 30_000);
+  pictureIntentTimer.unref?.();
 
   // Adult marks tied to each picture's content (adult-seal.ts): marks from before have no hash —
   // once per data folder, in the background, resumable; a notice and a log line say the counts.
@@ -89,51 +116,31 @@ export async function registerNode(
     runWatchTimer.unref?.();
   }
 
-  // Cut's render queue (cut-render-queue-server.ts): what was waiting, or rendering when the
-  // server stopped, renders again without waiting for a Cut page to open.
+  // Work the server was doing when it stopped (#171): Scene runs, Cut's renders, the episode
+  // writer and the rest, resumed in this process by the functions registered with the registry
+  // (Play's: instrumentation-play.ts, loaded before this). No call over HTTP, so sign-in has
+  // nothing to refuse. One that fails, or none registered, is logged and said in a danger notice.
   if (process.env.PROMPT_DATA_DIR?.trim()) {
-    const rendersTimer = setTimeout(() => {
-      // Through its route: the queue is Play's, and this file is shared.
-      void postInstrumentationRoute('/api/cut/renders/resume').catch(error =>
-        console.warn('[cut-renders] resume failed', error)
-      );
-    }, 30_000);
-    rendersTimer.unref?.();
-  }
-
-  // The episode writer (writer-job-server.ts): a screenplay being written when the server stopped
-  // carries on from its last scene, without waiting for its page to open.
-  if (process.env.PROMPT_DATA_DIR?.trim()) {
-    const writerTimer = setTimeout(() => {
-      void postInstrumentationRoute('/api/script-episode/writer/resume').catch(error =>
-        console.warn('[writer] resume failed', error)
-      );
-      // The episode autopilot's steps before the run (autopilot-job-server.ts): from the next one.
-      void postInstrumentationRoute('/api/script-episode/autopilot/resume').catch(error =>
-        console.warn('[autopilot] resume failed', error)
-      );
-      // Cut's lines being read (line-read-job-server.ts): carried on from the next line.
-      void postInstrumentationRoute('/api/film/read-lines/job/resume').catch(error =>
-        console.warn('[read-lines] resume failed', error)
-      );
-      // A run's lines read ahead of its cut (cut-ready-server.ts): planned again, or waited for.
-      void postInstrumentationRoute('/api/film/ready-to-cut/resume').catch(error =>
-        console.warn('[cut-ready] resume failed', error)
-      );
-    }, 30_000);
-    writerTimer.unref?.();
-  }
-
-  // Scene runs the server was rendering when it stopped (FINISHING_PLAN Phase 3): picked up
-  // again once the app is up — each waits for the take it had in flight, never queues a second.
-  if (process.env.PROMPT_DATA_DIR?.trim() && process.env.CASTCUT_SERVER_RUNS !== 'off') {
     const resumeTimer = setTimeout(() => {
-      // Through its route: the runner is Play's, and this file is shared.
-      void postInstrumentationRoute('/api/scene-runs/server/resume').catch(error =>
-        console.warn('[server-run] resume failed', error)
-      );
-    }, 30_000);
+      void (async () => {
+        const { runStartupResumes } = await import('@/lib/server/startup-resume-registry');
+        const { noticeOwnCallFailed } = await import('@/lib/server/own-call-notice-server');
+        await runStartupResumes({ notice: noticeOwnCallFailed });
+      })().catch(error => console.warn('[startup] resume failed', error));
+    }, startupResumeDelayMs());
     resumeTimer.unref?.();
+  }
+
+  // The background picture check over what waits for its first server verdict since P3 (adult/
+  // background-picture-check-server.ts): low priority, after the runs are picked up; it waits
+  // while a run renders or the LLM is busy. Through its route, as the runs are.
+  if (process.env.PROMPT_DATA_DIR?.trim()) {
+    const picturePassTimer = setTimeout(() => {
+      void postInstrumentationRoute('/api/adult-check/picture-pass').catch(error =>
+        console.warn('[picture-check-pass] start failed', error)
+      );
+    }, 120_000);
+    picturePassTimer.unref?.();
   }
 
   // The built-in LLM's hooks (llm-local.ts): LLM calls find it, start it on demand.
@@ -146,6 +153,9 @@ export async function registerNode(
     const timer = setInterval(() => {
       void postInstrumentationRoute('/api/maintenance/run').catch(error => {
         console.error('[server-user-maintenance]', error);
+        void import('@/lib/server/own-call-notice-server')
+          .then(({ noticeOwnRouteFailed }) => noticeOwnRouteFailed('maintenance', error))
+          .catch(() => undefined);
       });
     }, maintenanceMs);
     timer.unref?.();

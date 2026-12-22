@@ -93,7 +93,7 @@ says: …") in anyone's, as Cut reads lines (`spokeInClipsBefore`).
 `ready`, `cut`, `error`), `castId`, `scriptId`, `label`, `step`, `linesJobId`, `coverage`,
 `estimate`, times; read through `normalizeCutReadyMark`. Rows go a week after their last change,
 the mark with them. The run's bundle gains the optional `lineCast` (`normalizeRunLineCast`). A
-read-ahead stopped by a restart carries on (`/api/film/ready-to-cut/resume`).
+read-ahead stopped by a restart carries on (resumed at start: `src/instrumentation-play.ts`).
 
 ## Why starting the run needs the page
 
@@ -116,7 +116,7 @@ path for plates, making Cast) can move to the server too.
 | "Is this still wide already" (`imageAspect`)             | `new Image()`                           | sharp metadata                                                                 |
 | Widening stills to 16:9 (`widenStillForFilm`)            | The page's ComfyUI queue                | A server graph path, as the server run renders takes; the graph builder shared |
 | Text cards (unmade-shot cards, scene cards)              | Canvas text (`cut-text-card.ts`)        | sharp SVG or ffmpeg `drawtext`. **Fonts render differently: a visible change** |
-| Making Cast plates (autopilot)                           | The page's ComfyUI queue                | The same server graph path as widening                                         |
+| Making plates (autopilot)                           | The page's ComfyUI queue                | The same server graph path as widening                                         |
 
 ## "Then the cut": the design kept for later (option A)
 

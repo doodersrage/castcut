@@ -10,6 +10,8 @@ import { CLIP_FAILED_REASON_MAX, clipFailedText } from './animate-kept';
 import {
   STALE_PARTS,
   keptStaleOfYours,
+  keptStaleStays,
+  keptAsYours,
   keptStillStale,
   madeBeforeText,
   type StalePart,
@@ -18,6 +20,7 @@ import { parseScript } from '../script/parse';
 import { normalizeFallbackTally, type LlmFallbackTally } from '../llm/fallback-tally';
 import { episodeAnimates, normalizeEpisodeRunAuto, type EpisodeRunAuto } from './episode-run';
 import { normalizeRunOutOfMemory, type RunOutOfMemory } from './run-oom';
+import { normalizeRunFreeVram, type RunFreeVram } from './run-free-vram';
 import {
   isFinalEngineChoice,
   isRunTier,
@@ -27,6 +30,7 @@ import {
 } from './run-tier';
 import { SCENE_LIMIT_PER_CAST, scenesForCast, type SavedScene } from './scenes';
 import { storySceneAwaitsCheck } from './story-as-script';
+import { isDayAdultMood } from './planner';
 import type { SavedScript } from './scene-scripts';
 import { shotsForScene, type PlannedShot } from './script-shots';
 
@@ -153,6 +157,11 @@ export type SceneRun = {
   auto?: EpisodeRunAuto;
   /** Takes rendered per Scene so far (an episode run's redos count here). */
   attempts?: Record<string, number>;
+  /**
+   * Two takes (the owner's rule, 2026-12-14): per Scene, the second takes its first takes made —
+   * each counts against the take limit. Missing (a run saved before): none.
+   */
+  pairTakes?: Record<string, number>;
   /** Scenes kept with a take that still failed its checks: what it missed (for review). */
   flagged?: Record<string, string>;
   /**
@@ -186,6 +195,12 @@ export type SceneRun = {
    * none.
    */
   outOfMemory?: RunOutOfMemory;
+  /**
+   * Settings → Free VRAM after Max on a server run (audit B9): how often it freed ComfyUI after a
+   * Max take or clip, and how often it skipped and why (run-free-vram.ts) — said in What it did.
+   * Absent before 2026-12-16 and when the setting never came up.
+   */
+  freeVram?: RunFreeVram;
   /**
    * Shots where the run kept a take but yours is kept (Scene revision design, step 4, the user's
    * rule 2026-12-07): you kept another by hand during the run — yours wins — or rejected or took
@@ -299,7 +314,7 @@ export function withRunStaleKept(
   /** The Cast's Scenes: a kept cut whose master take changed counts (take-made-from.ts). */
   scenes?: readonly SavedScene[]
 ): SceneRun {
-  const stale = keptStaleOfYours(scene, scenes);
+  const stale = keptStaleStays(scene, scenes);
   if (!stale || !scene.keptTakeId) return run;
   const fresh = newTakeId && newTakeId !== scene.keptTakeId ? newTakeId : undefined;
   const entry = normalizeRunStaleKept({
@@ -324,7 +339,8 @@ export type RunStaleKeptEntry = { sceneId: string; sceneName: string; line: stri
  */
 export function runStaleKeptEntries(
   run: Pick<SceneRun, 'staleKept'> | null | undefined,
-  scenes: readonly Pick<SavedScene, 'id' | 'name' | 'takes' | 'keptTakeId'>[]
+  scenes: readonly (Pick<SavedScene, 'id' | 'name' | 'takes' | 'keptTakeId'> &
+    Partial<Pick<SavedScene, 'keptBy'>>)[]
 ): RunStaleKeptEntry[] {
   const entries: RunStaleKeptEntry[] = [];
   for (const [sceneId, raw] of Object.entries(run?.staleKept ?? {})) {
@@ -336,8 +352,10 @@ export function runStaleKeptEntries(
           take => take.id === entry.newTakeId || take.promptId === entry.newTakeId
         )
       : -1;
+    // A take a run kept stays kept too (mood plan step 3b): said as the kept take, not yours.
+    const whose = keptAsYours(scene) ? 'your kept take' : 'the kept take';
     const what = entry.still?.length
-      ? `your kept take was ${madeBeforeText(entry.still)}`
+      ? `${whose} was ${madeBeforeText(entry.still)}`
       : 'your kept take’s clip was made before the line changed';
     const then =
       at >= 0
@@ -654,6 +672,19 @@ export function runRecheckDoneLine(run: Pick<SceneRun, 'recheck'> | null | undef
   return [head, waits].filter(Boolean).join(' ');
 }
 
+/**
+ * Said next to Resume on a paused server run, always (settings-parity C8): Resume picks up the
+ * run as the server saved it, so Shot and setting changes made while paused aren't read until
+ * the run is started again.
+ */
+export const RUN_PAUSED_CHANGES_LINE =
+  'Changes made while paused apply when you start the run again.';
+
+/** {@link RUN_PAUSED_CHANGES_LINE} for a paused server run; empty otherwise. */
+export function runPausedChangesLine(run: Pick<SceneRun, 'state' | 'onServer'>): string {
+  return run.state === 'paused' && run.onServer === true ? RUN_PAUSED_CHANGES_LINE : '';
+}
+
 export const RUN_DEFAULT_MAX_TAKES = 8;
 export const RUN_DEFAULT_MAX_MINUTES = 30;
 /**
@@ -804,6 +835,8 @@ export type RunQueueEntry = {
   name: string;
   engine: string;
   estimateSec: number;
+  /** Two takes of this shot (an intimate still with Two takes on): the estimate counts both. */
+  takes?: 2;
   /** Seconds from the run's start to this take landing. */
   endsAtSec: number;
 };
@@ -816,13 +849,16 @@ export type RunQueueEntry = {
 export function runQueue(
   run: SceneRun,
   scenes: readonly SavedScene[],
-  typicalSec: number
+  typicalSec: number,
+  /** Takes each shot renders (runTakesPerShot); unset: one. */
+  takesOf?: (scene: SavedScene) => number
 ): { queued: RunQueueEntry[]; left: RunQueueEntry[]; gone: string[]; totalSec: number } {
   const byId = new Map(scenes.map(scene => [scene.id, scene]));
   const queued: RunQueueEntry[] = [];
   const left: RunQueueEntry[] = [];
   const gone: string[] = [];
   let at = 0;
+  let takesQueued = 0;
   for (const item of run.items) {
     if (!item.include) continue;
     const scene = byId.get(item.sceneId);
@@ -839,22 +875,47 @@ export function runQueue(
       continue;
     // A covered moment's shot cut from its wide: the cut and its detail pass, not a render.
     const cut = runMasterCuts(run)[scene.id];
-    const estimateSec = cut ? MASTER_CUT_SECONDS_GUESS : Math.max(5, Math.round(typicalSec));
+    const takes = cut ? 1 : (takesOf?.(scene) ?? 1);
+    const estimateSec = cut
+      ? MASTER_CUT_SECONDS_GUESS
+      : Math.max(5, Math.round(typicalSec)) * (takes === 2 ? 2 : 1);
     const entry: RunQueueEntry = {
       sceneId: scene.id,
       name: scene.name,
       engine: cut ? 'cut from its wide + detail pass' : (scene.slot.engine ?? 'Short’s engine'),
       estimateSec,
+      ...(takes === 2 ? { takes: 2 as const } : {}),
       endsAtSec: at + estimateSec,
     };
-    if (queued.length < run.maxTakes && entry.endsAtSec <= run.maxMinutes * 60) {
+    // A shot with Two takes counts as two against the take limit (the owner's rule, 2026-12-14).
+    if (takesQueued + takes <= run.maxTakes && entry.endsAtSec <= run.maxMinutes * 60) {
       queued.push(entry);
       at = entry.endsAtSec;
+      takesQueued += takes;
     } else {
       left.push(entry);
     }
   }
   return { queued, left, gone, totalSec: at };
+}
+
+/**
+ * How many takes a run renders of each shot: two for an intimate still with Two takes on (both
+ * made and checked — the owner's rule, 2026-12-14: the estimate counts both), else one. The
+ * shot's own mood, as a run's take reads it: the Shot is opened over the working copy
+ * (openScenePatch), so a Shot with no mood renders Everyday whatever Shot was open before
+ * (settings-parity audit A4 — the estimate used to count it as the open Shot's mood).
+ */
+export function runTakesPerShot(input: {
+  twoTakesIntimate?: boolean;
+  intimateEnabled?: boolean;
+}): (scene: Pick<SavedScene, 'dayMood'>) => 1 | 2 {
+  return scene =>
+    input.twoTakesIntimate === true &&
+    input.intimateEnabled === true &&
+    isDayAdultMood(scene.dayMood)
+      ? 2
+      : 1;
 }
 
 export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
@@ -928,6 +989,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
     ...countsField('attempts', run.attempts, value =>
       typeof value === 'number' && value > 0 ? Math.min(99, Math.round(value)) : null
     ),
+    ...countsField('pairTakes', run.pairTakes, value =>
+      typeof value === 'number' && value > 0 ? Math.min(99, Math.round(value)) : null
+    ),
     ...countsField('flagged', run.flagged, value =>
       typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : null
     ),
@@ -951,6 +1015,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
       : {}),
     ...(normalizeRunOutOfMemory(run.outOfMemory)
       ? { outOfMemory: normalizeRunOutOfMemory(run.outOfMemory)! }
+      : {}),
+    ...(normalizeRunFreeVram(run.freeVram)
+      ? { freeVram: normalizeRunFreeVram(run.freeVram)! }
       : {}),
     ...countsField('keptByHand', run.keptByHand, value =>
       typeof value === 'string' && value.trim() ? value.trim().slice(0, 160) : null
@@ -989,7 +1056,14 @@ function masterCutsField(value: unknown): { masterCuts?: Record<string, MasterCu
 }
 
 function countsField<
-  K extends 'attempts' | 'flagged' | 'keptByHand' | 'staleKept' | 'versionWaiting' | 'clipFailed',
+  K extends
+    | 'attempts'
+    | 'pairTakes'
+    | 'flagged'
+    | 'keptByHand'
+    | 'staleKept'
+    | 'versionWaiting'
+    | 'clipFailed',
 >(
   key: K,
   raw: unknown,
@@ -1030,7 +1104,7 @@ export function withRunLog(run: SceneRun, entry: SceneRunLogEntry): SceneRun {
  * redos count too: a Scene's attempts, where there are more than its one settled take.
  */
 export function runTakesTaken(
-  run: Pick<SceneRun, 'outcomes' | 'handOff'> & Partial<Pick<SceneRun, 'attempts'>>
+  run: Pick<SceneRun, 'outcomes' | 'handOff'> & Partial<Pick<SceneRun, 'attempts' | 'pairTakes'>>
 ): number {
   const outcomes = run.outcomes ?? {};
   const settled = Object.entries(outcomes).filter(([, outcome]) => outcome !== 'skipped');
@@ -1039,7 +1113,17 @@ export function runTakesTaken(
       sum + Math.max(0, tries - (outcomes[sceneId] && outcomes[sceneId] !== 'skipped' ? 1 : 0)),
     0
   );
-  return settled.length + redos + runTakesHanded(run).length;
+  // A pair's second take counts as a take of its own (Two takes).
+  const seconds = Object.values(run.pairTakes ?? {}).reduce((sum, count) => sum + count, 0);
+  return settled.length + redos + seconds + runTakesHanded(run).length;
+}
+
+/** A pair queued for this Scene (Two takes): its second take counted against the take limit. */
+export function withRunPairTake(run: SceneRun, sceneId: string): SceneRun {
+  return {
+    ...run,
+    pairTakes: { ...(run.pairTakes ?? {}), [sceneId]: (run.pairTakes?.[sceneId] ?? 0) + 1 },
+  };
 }
 
 /**
@@ -1526,6 +1610,26 @@ export function keptTakesWithoutClip(run: SceneRun, scenes: readonly SavedScene[
     const scene = byId.get(item.sceneId);
     return Boolean(scene && !scene.slot.placeOnly && keptClipNeeded(scene, scenes));
   }).length;
+}
+
+/**
+ * The run's shots with a take to choose from and none kept, in run order: a run that never keeps
+ * ("you choose") ends with these (V5 walkthrough, 2026-12-16: the finished run had no way on to
+ * them). A shot left out of the run, gone, or with only rejected takes isn't one.
+ */
+export function runShotsToChoose(run: SceneRun, scenes: readonly SavedScene[]): string[] {
+  const byId = new Map(scenes.map(scene => [scene.id, scene]));
+  return run.items
+    .filter(item => {
+      const scene = byId.get(item.sceneId);
+      return Boolean(
+        item.include &&
+        scene &&
+        !scene.keptTakeId &&
+        scene.takes.some(take => take.review !== 'rejected')
+      );
+    })
+    .map(item => item.sceneId);
 }
 
 /**
