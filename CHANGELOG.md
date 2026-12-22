@@ -9,6 +9,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.64.0] - 2026-12-22
+
+- The picture check loads its model with no network requests
+- Collaboration status is asked again after a dropped request
+- Keep the picture check's rendering hook on globalThis
+
 ## [v4.63.0] - 2026-12-21
 
 - Check poses: say how to use it when a run's settings don't have it
