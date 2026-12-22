@@ -161,8 +161,8 @@ through the render queue:
   says so (`poseBackend`). The usage numbers now split waiting from working. Face checks load
   only the two face models they use (detection and recognition, not the landmark and age
   models) and keep the last 32 reference pictures' faces, so a plate is read once rather than on
-  every check; a reference sent as data, not a file, is still read each time. Needs a ComfyUI
-  restart after updating.
+  every check; a reference sent as data, not a file, is still read each time. The same boxes and
+  distances on 31 test stills. Needs a ComfyUI restart after updating.
 
 Without 1.2.0 (or when a route fails) everything works as before, through queued graphs. The
 queue position of a waiting still now comes from ComfyUI's jobs list rather than the whole
