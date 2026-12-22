@@ -68,6 +68,7 @@ export const SHARDS = {
     'automation.spec.ts',
     'cast-looks.spec.ts',
     'cast-reference-status.spec.ts',
+    'cast-relationships.spec.ts',
     'collab.spec.ts',
     'cut-room.spec.ts',
     'day-camera.spec.ts',

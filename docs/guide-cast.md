@@ -51,10 +51,15 @@ uses these pictures yet: stills start from the plate, and clips from the still.
 | **Props** | Her phone, bag, car, dog — described once, the same every time | Character bible → Props |
 | **Voice** | How she sounds in talking clips | Character bible → Voice |
 | **Places** | Her home and workplace, the same rooms in every still | Character bible → Places |
+| **People in their life** | Who the rest of the Cast are to her (sister, partner, rival…), with an optional one-line note; set on either page, both show it | Character bible → People in their life |
 
 !!! tip "Marks need the plate"
     A tattoo or pair of glasses in words alone rarely shows. Put it on the plate
     (**Edit plate**) and it carries into every still.
+
+Removing a Cast member removes their relationships from the rest of the Cast too. The
+question counts them first (*… and 2 relationships with the rest of the cast?*), and **Undo**
+puts them back with the Cast member.
 
 ## Photos you upload
 
