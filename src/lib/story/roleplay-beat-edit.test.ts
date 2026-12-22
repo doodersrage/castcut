@@ -9,13 +9,13 @@ import {
   storyBeforeBeat,
 } from '../../hooks/roleplay/story-beat-edit';
 import {
-  confirmRoleplayRestart,
   editRoleplayStoryBeatPatch,
   normalizeRoleplaySceneText,
   patchRoleplayStoryBeat,
   roleplayRestartNotice,
   roleplayStillQueueResultPatch,
   roleplayStillTakes,
+  roleplayUndoSceneQuestion,
   type RoleplayStoryBeat,
 } from './roleplay';
 import { normalizeRoleplayLibrarySnapshot } from './roleplay-library';
@@ -178,8 +178,8 @@ describe('starting the story over', () => {
       'This clears 1 scene from the reel. Stills and clips stay in the Gallery.'
     );
     assert.match(roleplayRestartNotice(3), /3 scenes .* Stills and clips stay in the Gallery\.$/);
-    // Nothing to lose (and no window in a test): no question asked.
-    assert.equal(confirmRoleplayRestart(0), true);
+    // S5: undo last scene uses danger tone.
+    assert.equal(roleplayUndoSceneQuestion('Rooftop').tone, 'danger');
   });
 
   it('a new bible for the same Cast lead keeps the name', () => {

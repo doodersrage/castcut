@@ -6,10 +6,12 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { adultFileKey } from '../gallery/adult-check';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 let requestHeaders = new Headers();
@@ -291,6 +293,21 @@ function keep(who: Who, id: string, names: string[], traced = false) {
   });
 }
 
+/**
+ * P3 item 5: an app-queued job's output gets its own picture check before it first leaves. For
+ * tests about something else, a stand-in row: its own check already passed for these bytes (the
+ * kept copy's, or the ComfyUI file's where there is no kept copy).
+ */
+function outputChecked(filename: string, bytes = `bytes of ${filename}`) {
+  m.owners.writeComfyFileCheck(
+    adultFileKey(file(filename))!,
+    createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
+    'clear',
+    'its own picture check passed'
+  );
+  refresh();
+}
+
 /** A ComfyUI still the app knows the maker of, held as the Gallery's own check holds a take. */
 function hold(who: Who, filename: string, state: 'pending' | 'withheld' | null) {
   m.held.recordAdultHeldFile(who.userId, `entry-${filename}`, { file: file(filename) }, state);
@@ -381,6 +398,9 @@ describe('a Gallery copy kept before copies were linked to their source', () => 
       const who = as(mode);
       keep(who, 'old-1', ['old_1.png', 'old_2.png']);
       keep(who, 'made-1', ['made_1.png'], true);
+      // P3 item 5: the traced take's own picture check already passed (a stand-in); this test is
+      // about the untraced one.
+      outputChecked('made_1.png');
       const started = await startBackup(who);
       assert.equal(started.untracedWaitingLeftOut, 1);
       assert.equal(started.adultHeldLeftOut, undefined);
@@ -463,6 +483,9 @@ describe('a Gallery copy kept before copies were linked to their source', () => 
       const who = as(mode);
       keep(who, 'old-1', ['old_1.png']);
       keep(who, 'made-1', ['made_1.png'], true);
+      // P3 item 5: the traced take's own picture check already passed (a stand-in); this test is
+      // about the untraced one.
+      outputChecked('made_1.png');
       const asked = [
         { id: 'old-1', names: ['old_1.png'] },
         { id: 'made-1', names: ['made_1.png'] },
@@ -492,6 +515,9 @@ describe('a Gallery copy kept before copies were linked to their source', () => 
       const who = as(mode);
       keep(who, 'held-1', ['held_1.png'], true);
       keep(who, 'made-1', ['made_1.png'], true);
+      // P3 item 5: the take that goes had its own picture check already (a stand-in). None for the
+      // withheld one: nothing is checked for it (asserted below).
+      outputChecked('made_1.png');
       hold(who, 'held_1.png', 'withheld');
       const made = await zip(who, [
         { id: 'held-1', names: ['held_1.png'] },
@@ -499,6 +525,8 @@ describe('a Gallery copy kept before copies were linked to their source', () => 
       ]);
       assert.deepEqual(made.status.leftOutIds, ['held-1']);
       assert.deepEqual(made.job.purgeEntryIds, ['made-1']);
+      // P3 item 5: no picture check was started for the withheld take.
+      assert.equal(waitingReads.length, 0);
       assert.match(String(made.status.message), /^Ready — 1 entries \(1 image\)\./);
       const went = await m.archiveDownload.GET(
         req(`/api/gallery/archive/${made.jobId}/download`, who.headers),
@@ -520,6 +548,9 @@ describe('a Gallery copy kept before copies were linked to their source', () => 
       const who = as(mode);
       keep(who, 'old-1', ['old_1.png']);
       keep(who, 'made-1', ['made_1.png'], true);
+      // P3 item 5: the traced take's own picture check already passed (a stand-in); this test is
+      // about the untraced one.
+      outputChecked('made_1.png');
       const made = await zip(
         who,
         [
@@ -563,6 +594,9 @@ describe('what a backup left out, said in the app', () => {
       comfyFiles['waits_1.png'] = 'waits';
       comfyFiles['known_1.png'] = 'known';
       m.owners.recordComfyFileOwner(file('known_1.png'), who.userId ?? '', 'output');
+      // P3 item 5: the known output's own picture check already passed (a stand-in); this test is
+      // about the file no one could be traced to.
+      outputChecked('known_1.png', 'known');
       const files = { comfyFiles: [file('waits_1.png'), file('known_1.png')] };
       for (const round of ['not held yet', 'held by its first read']) {
         const started = await startBackup(who, files);
@@ -1057,6 +1091,9 @@ describe('files kept past the images an entry lists', () => {
     it(`${mode}: one is checked as itself before a backup carries the take`, async () => {
       const who = as(mode);
       keep(who, 'made-1', ['made_1.png'], true);
+      // P3 item 5: the take's listed output had its own picture check already (a stand-in); this
+      // test is about the extra kept file.
+      outputChecked('made_1.png');
       const has = async () => {
         const started = await startBackup(who);
         const { names } = await readBackup(who, started.url);
@@ -1078,7 +1115,11 @@ describe('files kept past the images an entry lists', () => {
       const asked = [{ id: 'made-1', names: ['made_1.png', 'made_2.png'] }];
       const first = await zip(who, asked);
       assert.equal(first.status.status, 'error');
-      assert.match(String(first.status.error), /^1 take left out — still waiting/);
+      // A job's take: its wait is said as the server's own picture check (P3), still left out.
+      assert.match(
+        String(first.status.error),
+        /^1 picture is waiting for the server’s picture check, so it was left out/
+      );
       assert.deepEqual(first.job.purgeEntryIds, []);
       await checkPasses();
       const second = await zip(who, asked);
@@ -1089,6 +1130,9 @@ describe('files kept past the images an entry lists', () => {
     it(`${mode}: only a small copy of one is checked too`, async () => {
       const who = as(mode);
       keep(who, 'made-1', ['made_1.png'], true);
+      // P3 item 5: the listed output's own check already passed (a stand-in), so what waits is the
+      // small copy alone.
+      outputChecked('made_1.png');
       m.media.persistGalleryThumbFile({
         userId: who.userId,
         entryId: 'made-1',
@@ -1106,6 +1150,8 @@ describe('Archive & purge removes only takes whose pictures are all in the ZIP',
       const who = as(mode);
       keep(who, 'half-1', ['half_1.png'], true);
       keep(who, 'made-1', ['made_1.png'], true);
+      // P3 item 5: the kept outputs' own picture checks already passed (stand-ins).
+      for (const name of ['half_1.png', 'made_1.png']) outputChecked(name);
       m.owners.recordComfyFileOwner(file('gone_1.png'), who.userId ?? '', 'output');
       const { status, job } = await zip(who, [
         { id: 'half-1', names: ['half_1.png', 'gone_1.png'] },
@@ -1126,6 +1172,9 @@ describe('Archive & purge removes only takes whose pictures are all in the ZIP',
       const who = as(mode);
       keep(who, 'two-1', ['two_1.png', 'two_2.png'], true);
       keep(who, 'made-1', ['made_1.png'], true);
+      // P3 item 5: every kept output's own picture check already passed (stand-ins), so two-1
+      // stays only for the picture the page didn't name.
+      for (const name of ['two_1.png', 'two_2.png', 'made_1.png']) outputChecked(name);
       const { status } = await zip(who, [
         { id: 'two-1', names: ['two_1.png'] },
         { id: 'made-1', names: ['made_1.png'] },
@@ -1145,9 +1194,15 @@ describe('Archive & purge removes only takes whose pictures are all in the ZIP',
         contentType: 'image/png',
         filename: 'same.png',
       });
-      const { jobId, status, params } = await zip(who, [
-        { id: 'same-1', names: ['same.png', 'same.png'] },
-      ]);
+      const asked = [{ id: 'same-1', names: ['same.png', 'same.png'] }];
+      // P3 item 5: both are an app-queued job's outputs: the first ZIP waits for their own picture
+      // checks and leaves the take in the Gallery…
+      const first = await zip(who, asked);
+      assert.equal(first.status.purgeIds, undefined);
+      assert.deepEqual(first.job.purgeEntryIds, []);
+      await checkPasses();
+      // …and once both have passed, both go.
+      const { jobId, status, params } = await zip(who, asked);
       assert.deepEqual(status.purgeIds, ['same-1']);
       refresh();
       const went = await m.archiveDownload.GET(
@@ -1162,6 +1217,9 @@ describe('Archive & purge removes only takes whose pictures are all in the ZIP',
     it(`${mode}: a take with no job id stays, and is said`, async () => {
       const who = as(mode);
       keep(who, 'made-1', ['made_1.png'], true);
+      // P3 item 5: the traced take's own picture check already passed (a stand-in); this test is
+      // about the take with no job id.
+      outputChecked('made_1.png');
       const started = await m.archive.POST(
         req('/api/gallery/archive', who.headers, {
           entries: [
@@ -1192,6 +1250,8 @@ describe('Archive & purge removes only takes whose pictures are all in the ZIP',
       const who = as(mode);
       keep(who, 'late-1', ['late_1.png'], true);
       keep(who, 'made-1', ['made_1.png'], true);
+      // P3 item 5: the take that goes had its own picture check already (a stand-in).
+      outputChecked('made_1.png');
       const entries = ['late-1', 'made-1'].map(id => ({
         id,
         promptId: `job-${id}`,
@@ -1220,9 +1280,12 @@ describe('Archive & purge removes only takes whose pictures are all in the ZIP',
 
 describe('kept pictures no Gallery entry is left of', () => {
   for (const mode of MODES) {
-    it(`${mode}: a backup carries them, and says how many when it starts and in its own counts`, async () => {
+    it(`${mode}: a backup carries them once their picture check passed, and says how many when it starts and in its own counts`, async () => {
       const who = as(mode);
       keep(who, 'made-1', ['made_1.png'], true);
+      // P3 item 5: the take's own picture check already passed (a stand-in); this test is about
+      // the plates.
+      outputChecked('made_1.png');
       for (const index of [0, 1]) {
         m.media.persistGalleryOriginalFile({
           userId: who.userId,
@@ -1232,6 +1295,13 @@ describe('kept pictures no Gallery entry is left of', () => {
           contentType: 'image/png',
         });
       }
+      // A plate kept from pixels has no row to say what it was made from: its own bytes wait
+      // for the picture check first (2026-12-18), then it goes.
+      const waiting = await startBackup(who);
+      assert.equal(waiting.untracedWaitingLeftOut, 1);
+      const first = await readBackup(who, waiting.url);
+      assert.equal(inBackup(first.names, 'gallery-media/cast-plate-1/'), false);
+      await checkPasses();
       const started = (await startBackup(who)) as { url: string; message?: string };
       assert.equal(
         started.message,
@@ -1311,5 +1381,20 @@ describe('what is said of media waiting for its picture check', () => {
       '2 items were left out when this backup was made, because the picture check hadn’t passed them. To include them, make a new backup on that install.'
     );
     assert.equal(said.untracedLeftOutThenMessage(0) + said.keptWithoutEntryMessage(0), '');
+  });
+
+  it('uploaded and imported pictures are each said apart', async () => {
+    const said = await import('./untraced-waiting');
+    const film = said.untracedWaitingMessage(4, 'film', 'shot', 1, 2);
+    assert.match(film, /1 shot is waiting for the picture check \(the app couldn’t tell where it came from\), and /);
+    assert.match(film, /1 uploaded picture is waiting for the picture check, and 2 imported pictures are waiting/);
+    assert.match(
+      said.untracedWaitingMessage(1, 'picture', 'picture', 0, 1),
+      /: 1 imported picture is waiting for the picture check\. It can leave once it passes\./
+    );
+    const zip = said.untracedLeftOutMessage(3, 'take', 1, 1);
+    assert.match(zip, /^1 take left out — still waiting/);
+    assert.match(zip, /1 uploaded picture left out — waiting for the picture check\./);
+    assert.match(zip, /1 imported picture left out — waiting for the picture check\./);
   });
 });

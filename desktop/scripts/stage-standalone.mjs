@@ -1,6 +1,11 @@
 import { cp, lstat, mkdir, readdir, readFile, readlink, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  COMMITTED_DIR,
+  MODEL_FOLDER,
+  fetchPictureCheckModel,
+} from '../../scripts/fetch-picture-check-model.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dest = path.join(repoRoot, 'desktop', 'src-tauri', 'resources', 'server');
@@ -15,81 +20,118 @@ async function mustExist(filePath, hint) {
   }
 }
 
-async function vendorOnnxRuntimeNativeLibs() {
-  // Next standalone tracing often copies onnxruntime_binding.node but omits sibling
-  // libonnxruntime.so.* files. linuxdeploy then fails AppImage bundling with
-  // "Could not find dependency: libonnxruntime.so.1".
-  // Only vendor the CPU runtime + napi binding — CUDA/TensorRT provider .so files
-  // pull libcublas and break AppImage packaging on CI runners without CUDA.
-  const platforms = [
-    [
-      'linux',
-      'x64',
-      ['onnxruntime_binding.node', 'libonnxruntime.so.1', 'libonnxruntime_providers_shared.so'],
-    ],
-    [
-      'linux',
-      'arm64',
-      ['onnxruntime_binding.node', 'libonnxruntime.so.1', 'libonnxruntime_providers_shared.so'],
-    ],
-    ['darwin', 'arm64', ['onnxruntime_binding.node', 'libonnxruntime.1.24.3.dylib']],
-    ['darwin', 'x64', ['onnxruntime_binding.node', 'libonnxruntime.1.24.3.dylib']],
-    ['win32', 'x64', ['onnxruntime_binding.node', 'onnxruntime.dll']],
-  ];
-  let copied = 0;
-  for (const [os, arch, files] of platforms) {
-    const srcDir = path.join(
-      repoRoot,
-      'node_modules',
-      'onnxruntime-node',
-      'bin',
-      'napi-v6',
-      os,
-      arch
-    );
-    const destDir = path.join(dest, 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6', os, arch);
-    try {
-      await stat(srcDir);
-    } catch {
-      continue;
+/** The native files each onnxruntime-node platform folder needs besides its binding: the runtime it
+ * links (Linux RUNPATH $ORIGIN/, macOS @loader_path, Windows the binding's own folder). CPU only:
+ * CUDA/TensorRT provider files pull libcublas and break AppImage packaging on CI runners. */
+export const ONNX_NATIVE_FILES = [
+  // [platform, arch, the runtime library the binding links, optional extra files]
+  ['linux', 'x64', 'libonnxruntime.so.1', ['libonnxruntime_providers_shared.so']],
+  ['linux', 'arm64', 'libonnxruntime.so.1', ['libonnxruntime_providers_shared.so']],
+  // 1.30.0's binding links @rpath/libonnxruntime.1.dylib (the list named 1.24.3's file before).
+  ['darwin', 'arm64', 'libonnxruntime.1.dylib', []],
+  ['darwin', 'x64', 'libonnxruntime.1.dylib', []],
+  ['win32', 'x64', 'onnxruntime.dll', []],
+];
+
+/** Every file vendored for a platform folder ([] for one not listed). */
+function nativeFiles(os, arch) {
+  const row = ONNX_NATIVE_FILES.find(([o, a]) => o === os && a === arch);
+  return row ? ['onnxruntime_binding.node', row[2], ...row[3]] : [];
+}
+
+const GPU_PROVIDERS = [
+  'libonnxruntime_providers_cuda.so',
+  'libonnxruntime_providers_tensorrt.so',
+  'onnxruntime_providers_cuda.dll',
+  'onnxruntime_providers_tensorrt.dll',
+];
+
+/** Every folder under `dir` holding an onnxruntime_binding.node, with its platform and arch. */
+async function bindingFolders(dir) {
+  const out = [];
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...(await bindingFolders(full)));
+    else if (entry.name === 'onnxruntime_binding.node') {
+      const parts = dir.split(path.sep);
+      out.push({ dir, os: parts.at(-2), arch: parts.at(-1) });
     }
-    await mkdir(destDir, { recursive: true });
+  }
+  return out;
+}
+
+/**
+ * onnxruntime-node's native runtime beside every binding in the staged server. Next's trace
+ * copies onnxruntime_binding.node but not the library it links, and the server loads the package
+ * from Turbopack's hashed copy (.next/node_modules/onnxruntime-node-<hash>), not from
+ * node_modules/onnxruntime-node. With only the latter filled, the v4.64.0 AppImage failed in
+ * linuxdeploy ("Could not find dependency: libonnxruntime.so.1") and the .deb, .dmg and .exe
+ * read pictures on the WebAssembly fallback ("libonnxruntime.so.1: cannot open shared object
+ * file"). So every folder holding a binding gets the runtime it links, and node_modules/
+ * onnxruntime-node gets this machine's platform (each installer is built on its own OS; the other
+ * platforms' libraries were dead weight, and the macOS one would now add 44 MB to the others).
+ */
+export async function vendorOnnxRuntimeNativeLibs(
+  serverDir,
+  sourceNodeModules,
+  { platform = process.platform, arch: hostArch = process.arch } = {}
+) {
+  const sourceBin = path.join(sourceNodeModules, 'onnxruntime-node', 'bin', 'napi-v6');
+  const mainBin = path.join(serverDir, 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6');
+  const targets = [];
+  if (nativeFiles(platform, hostArch).length) {
+    try {
+      await stat(path.join(sourceBin, platform, hostArch));
+      targets.push({ dir: path.join(mainBin, platform, hostArch), os: platform, arch: hostArch });
+    } catch {
+      // not shipped by this onnxruntime-node
+    }
+  }
+  for (const found of await bindingFolders(serverDir)) {
+    if (!targets.some(t => t.dir === found.dir)) targets.push(found);
+  }
+  let copied = 0;
+  for (const { dir, os, arch } of targets) {
+    const files = nativeFiles(os, arch);
+    if (files.length) await mkdir(dir, { recursive: true });
     for (const file of files) {
-      const from = path.join(srcDir, file);
+      const from = path.join(sourceBin, os, arch, file);
       try {
         await stat(from);
       } catch {
         continue;
       }
-      await cp(from, path.join(destDir, file), { force: true });
+      await cp(from, path.join(dir, file), { force: true });
       copied += 1;
     }
+    for (const file of GPU_PROVIDERS) await rm(path.join(dir, file), { force: true });
   }
   if (copied > 0) {
-    console.log(`Vendored ${copied} onnxruntime-node CPU native file(s) into staged server`);
+    console.log(
+      `Vendored ${copied} onnxruntime-node CPU native file(s) into ${targets.length} folder(s) of the staged server`
+    );
   }
+}
 
-  // Drop optional GPU provider plugins if standalone tracing pulled them in.
-  const gpuProviders = [
-    'libonnxruntime_providers_cuda.so',
-    'libonnxruntime_providers_tensorrt.so',
-    'onnxruntime_providers_cuda.dll',
-    'onnxruntime_providers_tensorrt.dll',
-  ];
-  for (const [os, arch] of [
-    ['linux', 'x64'],
-    ['linux', 'arm64'],
-    ['win32', 'x64'],
-  ]) {
-    const dir = path.join(dest, 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6', os, arch);
-    for (const file of gpuProviders) {
-      try {
-        await rm(path.join(dir, file), { force: true });
-      } catch {
-        // ignore
-      }
+/** Bindings in the staged server whose runtime library is not beside them ([] when all are). */
+export async function onnxBindingsMissingRuntime(serverDir) {
+  const missing = [];
+  for (const { dir, os, arch } of await bindingFolders(serverDir)) {
+    const runtime = ONNX_NATIVE_FILES.find(([o, a]) => o === os && a === arch)?.[2];
+    if (!runtime) continue;
+    try {
+      await stat(path.join(dir, runtime));
+    } catch {
+      missing.push(path.relative(serverDir, path.join(dir, runtime)));
     }
   }
+  return missing;
 }
 
 async function dropMuslNativePackages() {
@@ -201,6 +243,36 @@ export async function materializeHashedExternals(serverDir, fallbackNodeModules)
   return made;
 }
 
+/**
+ * The picture check's model, shipped with the app: copied from models/picture-check (the weights
+ * put there by `npm run model:fetch`) into the staged server's picture-check-model/, every file
+ * checked against its pin. A missing or wrong file fails the staging — an installer without the
+ * model would hold every take for the adult check until reinstalled. lib.rs points the server at
+ * it (CASTCUT_NUDITY_BUNDLED_MODEL_DIR).
+ */
+export async function stagePictureCheckModel(serverDir, options = {}) {
+  const committedDir = options.committedDir ?? COMMITTED_DIR;
+  const weightsDir = path.join(committedDir, ...MODEL_FOLDER, 'onnx');
+  const target = path.join(serverDir, 'picture-check-model');
+  await rm(target, { recursive: true, force: true });
+  try {
+    const result = await fetchPictureCheckModel({
+      ...options,
+      committedDir,
+      dest: target,
+      from: weightsDir,
+      log: () => {},
+    });
+    console.log(`Staged the picture check model at ${path.relative(repoRoot, result.modelDir)}`);
+    return result;
+  } catch (error) {
+    await rm(target, { recursive: true, force: true });
+    throw new Error(
+      `The picture check model can't be staged (run npm run model:fetch first): ${error instanceof Error ? error.message : error}`
+    );
+  }
+}
+
 async function main() {
   const standalone = path.join(repoRoot, '.next', 'standalone');
   const staticDir = path.join(repoRoot, '.next', 'static');
@@ -213,9 +285,16 @@ async function main() {
   await mkdir(path.join(dest, '.next'), { recursive: true });
   await cp(staticDir, path.join(dest, '.next', 'static'), { recursive: true });
   await cp(publicDir, path.join(dest, 'public'), { recursive: true });
-  await vendorOnnxRuntimeNativeLibs();
   await dropMuslNativePackages();
   await materializeHashedExternals(dest, path.join(repoRoot, 'node_modules'));
+  // After the hashed copies are real folders: they are the copies the server loads.
+  await vendorOnnxRuntimeNativeLibs(dest, path.join(repoRoot, 'node_modules'));
+  const missing = await onnxBindingsMissingRuntime(dest);
+  if (missing.length > 0)
+    throw new Error(
+      `onnxruntime-node's runtime is missing beside its binding: ${missing.join(', ')}`
+    );
+  await stagePictureCheckModel(dest);
   console.log(`Staged standalone server at ${path.relative(repoRoot, dest)}`);
 }
 

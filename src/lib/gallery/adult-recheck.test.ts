@@ -187,9 +187,33 @@ describe('the Gallery re-check of held pictures', () => {
         verdict: 'withhold',
         reason: 'the vision model was unsure',
         cause: 'age',
-        reply: { answer: 'unsure', confidence: 40, people: 0 },
+        reply: { answer: 'yes', confidence: 90, people: 0 },
       }),
       { state: 'passed', reason: 'no people shown' }
+    );
+  });
+
+  it('a "nobody" said without the confidence a pass needs is held for another look', () => {
+    assert.equal(
+      adultRecheckOutcome({
+        verdict: 'withhold',
+        reason: 'the vision model was unsure',
+        cause: 'age',
+        reply: { answer: 'yes', confidence: 40, people: 0 },
+      }),
+      null
+    );
+  });
+
+  it('"unsure" about a picture with nobody in it is "could not check": held for another look', () => {
+    assert.equal(
+      adultRecheckOutcome({
+        verdict: 'withhold',
+        reason: 'the vision model was unsure',
+        cause: 'age',
+        reply: { answer: 'unsure', confidence: 40, people: 0 },
+      }),
+      null
     );
   });
 });

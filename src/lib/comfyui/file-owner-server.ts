@@ -13,6 +13,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isOperatorToken } from '@/lib/auth/server-admin-server';
 import { isAuthEnabled } from '@/lib/auth/store';
+import { linkAdultJobOutputs } from '@/lib/sqlite/adult-held';
 import {
   COMFY_OWNER_ADMIN,
   COMFY_OWNER_SHARED,
@@ -121,12 +122,23 @@ export function ensureComfyJobOwner(
   }
 }
 
-/** A job's outputs, now known: recorded under the job's owners (none: they stay untraced). */
+/**
+ * A job's outputs, now known: first linked to what the job was made from (kept when it was queued:
+ * graph-job-sources-server.ts; marked for their own picture check when it loaded what the app
+ * can't follow), then recorded under the job's owners (none: they stay untraced). Outputs whose
+ * link can't be written are not recorded as the owners': they stay untraced and are checked.
+ */
 export function noteComfyJobOutputs(
   promptId: string | null | undefined,
   files: readonly ComfyFileRef[] | null | undefined
 ): void {
   if (!promptId?.trim() || !files?.length) return;
+  try {
+    linkAdultJobOutputs(promptId, files);
+  } catch (error) {
+    console.error("[file-owner] a job's outputs could not be linked to its sources:", error);
+    return;
+  }
   try {
     recordComfyJobOutputs(promptId, files);
   } catch (error) {

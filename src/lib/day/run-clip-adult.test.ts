@@ -30,6 +30,7 @@ import { closeStudioDb } from '../sqlite/studio-db';
 import { upsertGalleryEntries } from '../sqlite/gallery';
 import { adultHeldIndexForUser, readAdultHeldRegister, resetAdultHeldRegisterCache } from '../sqlite/adult-held';
 import { serverClipAdultCheck } from './run-clip-adult';
+import { serverConfirmed, serverPassesEveryAsk } from '../adult/server-release-test-helper';
 
 // Server-only modules: imported after the mock above (before()).
 let setNudityClassifierForTests: typeof import('../adult/nudity-classifier-server').setNudityClassifierForTests;
@@ -183,6 +184,8 @@ describe('the server: a server run clip on the register', () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-server-clip-'));
     process.env.PROMPT_DATA_DIR = tempDir;
     upsertGalleryEntries('', galleryEntriesForSync([passedStill, plainStill, heldStill]));
+    // P3: the passed still's pass was confirmed by the server's own check.
+    serverConfirmed('', 'still-ok');
     scoreBy = () => 0.01;
     standIn();
   });
@@ -298,7 +301,13 @@ describe('the server: a server run clip on the register', () => {
     assert.equal(held('later.mp4'), null);
     upsertGalleryEntries('', galleryEntriesForSync([{ ...plainStill, adultCheck: { state: 'withheld', at: 5 } }]));
     assert.equal(held('later.mp4'), 'withheld');
-    upsertGalleryEntries('', [{ ...plainStill, adultCheck: { state: 'passed', at: 6 } }]);
+    // P3: the pass asks the server, whose own check passes it (stood in).
+    const undo = serverPassesEveryAsk();
+    try {
+      upsertGalleryEntries('', [{ ...plainStill, adultCheck: { state: 'passed', at: 6 } }]);
+    } finally {
+      undo();
+    }
     assert.equal(held('later.mp4'), null);
     upsertGalleryEntries('', galleryEntriesForSync([{ ...plainStill, adultCheck: { state: 'pending', at: 7 } }]));
     assert.equal(held('later.mp4'), 'pending', 'held again: followed again');
@@ -321,7 +330,13 @@ describe('the server: a server run clip on the register', () => {
     });
     upsertGalleryEntries('', [filed]);
     assert.equal(held('filed.mp4'), 'pending', 'a pass inherited from its still is not its own');
-    upsertGalleryEntries('', [{ ...filed, adultCheck: { state: 'passed', at: 9 } }]);
+    // P3: its own pass asks the server, whose own check passes it (stood in).
+    const undo = serverPassesEveryAsk();
+    try {
+      upsertGalleryEntries('', [{ ...filed, adultCheck: { state: 'passed', at: 9 } }]);
+    } finally {
+      undo();
+    }
     assert.equal(held('filed.mp4'), null);
   });
 
@@ -357,6 +372,8 @@ describe('egress routes: a server run clip whose still is held, and a film whose
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-server-clip-egress-'));
     process.env.PROMPT_DATA_DIR = tempDir;
     upsertGalleryEntries('', galleryEntriesForSync([plainStill, entry('ok', 'passed')]));
+    // P3: the passed still's pass was confirmed by the server's own check.
+    serverConfirmed('', 'ok');
     scoreBy = () => 0.01;
     standIn();
     // The run's clip, read clean, linked to its still; then the still is held (as the page's
@@ -583,9 +600,15 @@ describe('egress routes: a server run clip whose still is held, and a film whose
       assert.equal((await project.POST(post('/api/cut/export-project', { shots }))).status, 409);
     });
 
-    it('the shot passes again: the film may leave again', () => {
+    it('the shot passes again (the server’s own check): the film may leave again', () => {
       holdStill();
-      upsertGalleryEntries('', [{ ...plainStill, adultCheck: { state: 'passed', at: 9 } }]);
+      // P3: the pass asks the server, whose own check passes it (stood in).
+      const undo = serverPassesEveryAsk();
+      try {
+        upsertGalleryEntries('', [{ ...plainStill, adultCheck: { state: 'passed', at: 9 } }]);
+      } finally {
+        undo();
+      }
       assert.equal(adultHeldIndexForUser(null).held({ entryId: 'film-1' }), false);
     });
   });

@@ -194,7 +194,7 @@ describe("queue-prompt-prep Rapid AIO / Lightning", () => {
       anatomyMode: "standard",
       tool: "day",
     });
-    assert.match(result.positive ?? "", /vaginal opening|tip of the penis|penis-shaped/i);
+    assert.match(result.positive ?? "", /vaginal opening|silicone dildo|tip of the dildo/i);
     assert.match(result.negative ?? "", /dildo upright against belly|tip pointing at chest|male partner|man in frame|penis attached to man/i);
   });
 

@@ -36,6 +36,7 @@ type Mods = {
   held: typeof import('../sqlite/adult-held');
   heldServer: typeof import('../gallery/adult-held-server');
   seal: typeof import('../gallery/adult-seal-server');
+  untraced: typeof import('./untraced-file-check-server');
 };
 // The tools' clips are made with ffmpeg. Like the film tests, these skip without it, except where
 // CI says ffmpeg must be there (CASTCUT_REQUIRE_FFMPEG=1). The release job has no ffmpeg.
@@ -86,6 +87,7 @@ before(async () => {
     held: await import('../sqlite/adult-held'),
     heldServer: await import('../gallery/adult-held-server'),
     seal: await import('../gallery/adult-seal-server'),
+    untraced: await import('./untraced-file-check-server'),
   };
   mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-tool-media-'));
   const at = (name: string) => path.join(mediaDir, name);
@@ -245,9 +247,19 @@ beforeEach(() => {
   graphs.clear();
   globalThis.fetch = comfy as typeof fetch;
   reset();
+  // The picture check passes what it reads, with no model.
+  m.untraced.setUntracedCheckDepsForTests({
+    classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+    ask: async () => ({ reply: 'FAIL', ok: false }) as never,
+    askClip: async () => null,
+    passes: () => true,
+    log: () => undefined,
+  });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await m.untraced.untracedChecksIdle();
+  m.untraced.setUntracedCheckDepsForTests(null);
   globalThis.fetch = realFetch;
   reset();
   for (const key of ENV_KEYS) {
@@ -508,6 +520,9 @@ for (const [mode, who] of [
           );
         saves = tool.saves;
         const made = await tool.run(who);
+        // The copies a tool stages in ComfyUI's input folder are own uploads: their outputs also
+        // wait for that copy's picture check (graph-job-sources-server), which passes them here.
+        await m.untraced.untracedChecksIdle();
         const name = new URL(made, COMFY).searchParams.get('filename');
         assert.ok(name && comfyFiles.has(name) && name !== tool.from, made);
         const held = (state: 'pending' | 'withheld' | null) => {

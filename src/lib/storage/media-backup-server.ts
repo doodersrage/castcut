@@ -17,11 +17,18 @@ import { type ComfyFileRef } from './media-backup-refs';
 import { noteComfyUpload } from '../comfyui/file-owner-server';
 import type { AdultHeldIndex } from '../gallery/adult-check';
 import { mayBeUntracedAddress } from '../adult/untraced-egress-server';
-import { heldForPictureCheckOnly, untracedLeftOutThenMessage } from '../adult/untraced-waiting';
+import { isOwnUploadAddress } from '../adult/tool-output-check';
+import {
+  heldForPictureCheckOnly,
+  untracedLeftOutThenMessage,
+  waitsForServerCheck,
+} from '../adult/untraced-waiting';
 import { keptGalleryFileIndexes } from '../gallery/media-store';
 import { galleryEntryIdsFor } from '../sqlite/gallery';
+import { forgetComfyInputSha } from '../sqlite/comfy-file-owners';
 import {
   identityLockLeaving,
+  isGalleryImportEntry,
   keptCopyLeaving,
   type LeavingVerdict,
 } from '../adult/kept-copy-server';
@@ -203,9 +210,28 @@ export async function mediaBackupLeavesOut(input: {
   heldIndex: AdultHeldIndex;
   reader: ComfyReader;
   fetchImpl?: FetchLike;
-}): Promise<{ held: number; waiting: number; comfyFiles: number; withoutEntry: number }> {
+}): Promise<{
+  held: number;
+  waiting: number;
+  /** Of `waiting`, the account's own uploads (said apart: tool-output-check.ts). */
+  uploaded: number;
+  /** Of `waiting`, the account's own Gallery imports (said apart). */
+  imported: number;
+  /** Of `waiting`, a take's kept copy or a job's output waiting once for the server's check. */
+  server: number;
+  comfyFiles: number;
+  withoutEntry: number;
+}> {
   const { heldIndex, owner, comfyUrl } = input;
-  const left = { held: 0, waiting: 0, comfyFiles: 0, withoutEntry: 0 };
+  const left = {
+    held: 0,
+    waiting: 0,
+    uploaded: 0,
+    imported: 0,
+    server: 0,
+    comfyFiles: 0,
+    withoutEntry: 0,
+  };
   const withoutEntry = withoutEntryCounter(owner);
   const count = (verdict: LeavingVerdict | null) => {
     if (verdict === 'adult') left.held += 1;
@@ -220,6 +246,14 @@ export async function mediaBackupLeavesOut(input: {
     if ((judged += 1) % 20 === 0) await new Promise(resolve => setImmediate(resolve));
     const verdict = await keptCopyLeaving({ owner, entryId, index: heldIndex, comfyUrl });
     count(verdict);
+    if (verdict === 'waiting') {
+      // A copy of a job's output waits for the server's own check of it, said as that.
+      if (isGalleryImportEntry(owner, entryId)) left.imported += 1;
+      else {
+        const { adultHeldIndexFor } = await import('../gallery/adult-held-server');
+        if (waitsForServerCheck(adultHeldIndexFor(owner || null), { entryId })) left.server += 1;
+      }
+    }
     if (verdict === 'go') left.withoutEntry += withoutEntry(entryId);
   }
   if (!asked) count(identityLockLeaving(owner, heldIndex));
@@ -231,7 +265,10 @@ export async function mediaBackupLeavesOut(input: {
     if (held && !heldForPictureCheckOnly(heldIndex, address)) count('adult');
     else if (held || mayBeUntracedAddress(address.url)) {
       const read = await readBackupComfyFile(input.reader, ref, base, input.fetchImpl ?? fetch);
-      count(held && read.verdict === 'go' ? 'waiting' : read.verdict);
+      const verdict = held && read.verdict === 'go' ? 'waiting' : read.verdict;
+      count(verdict);
+      if (verdict === 'waiting' && isOwnUploadAddress(address.url)) left.uploaded += 1;
+      else if (verdict === 'waiting' && waitsForServerCheck(heldIndex, address)) left.server += 1;
     }
   }
   /** Of those, the ComfyUI files. */
@@ -374,8 +411,7 @@ export async function* mediaBackupTar(input: {
           ...(waitingLeftOut
             ? {
                 untracedWaitingLeftOut: waitingLeftOut,
-                untracedWaitingNote:
-                  'Left out until the picture check passes: the app couldn’t tell where they came from.',
+                untracedWaitingNote: 'Left out until the picture check passes.',
               }
             : {}),
           ...(withoutEntryKept ? { withoutGalleryEntry: withoutEntryKept } : {}),
@@ -573,6 +609,9 @@ async function comfyUpload(
   ref: ComfyFileRef,
   bytes: Uint8Array
 ): Promise<void> {
+  // The name's noted content hash (comfy-file-owners.ts) is dropped before it is written: the file
+  // is read again at queue time. Not dropped (throws): not written.
+  forgetComfyInputSha(ref);
   const form = new FormData();
   form.set('image', new Blob([bytes as BlobPart]), ref.filename);
   form.set('type', ref.type);

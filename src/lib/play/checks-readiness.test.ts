@@ -195,6 +195,21 @@ describe('Play checks: the picture check row', () => {
     assert.equal(row({ state: 'downloaded' }, { lastError: 'bad onnx' }).ready, false);
   });
 
+  it('on WebAssembly: says the runtime in use and why', () => {
+    const r = buildPlayChecksReadiness({
+      ...base,
+      pictureCheck: {
+        enabled: true,
+        loaded: true,
+        backend: 'onnxruntime-web',
+        backendWhy: 'onnxruntime-node could not start: no glibc',
+        model: { state: 'bundled' },
+      },
+    }).pictureCheck!;
+    assert.equal(r.ready, true);
+    assert.match(r.detail, /onnxruntime-web — onnxruntime-node could not start: no glibc/);
+  });
+
   it('switched off is not ready and says only the words decide', () => {
     const r = buildPlayChecksReadiness({
       ...base,

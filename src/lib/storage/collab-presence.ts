@@ -158,3 +158,74 @@ export function mergeCollabDraftFields(
 ): CollabDraftFields {
   return { ...base, ...patch };
 }
+
+/**
+ * Asks GET /api/collab/status once and keeps the answer for the page's life — `{ enabled: false }`
+ * included. A request that got no answer (the browser's network changed, the server restarting)
+ * or whose body wasn't JSON (a proxy's error page) is not an answer: it is forgotten, the promise
+ * rejects, and the next call asks again. A JSON answer that isn't an object counts as collab off.
+ */
+export function createCollabStatusLoader(
+  fetchStatus: () => Promise<Response> = () => fetch('/api/collab/status', { cache: 'no-store' })
+): () => Promise<CollabStatus> {
+  let request: Promise<CollabStatus> | null = null;
+  return () => {
+    if (!request) {
+      const asked: Promise<CollabStatus> = fetchStatus()
+        .then(response => response.json() as Promise<CollabStatus>)
+        .then(status =>
+          status && typeof status === 'object' ? status : { enabled: false as const }
+        )
+        .catch(error => {
+          if (request === asked) request = null;
+          throw error;
+        });
+      request = asked;
+    }
+    return request;
+  };
+}
+
+/** Wait before asking for the collab status again: 1 s, doubling, at most 30 s. */
+export function collabStatusRetryDelay(attempt: number): number {
+  return Math.min(30_000, 1_000 * 2 ** attempt);
+}
+
+type CollabStatusTimers = {
+  setTimeout: (run: () => void, ms: number) => unknown;
+  clearTimeout: (handle: unknown) => void;
+};
+
+/**
+ * Loads the collab status and hands it to `onStatus`, asking again with backoff
+ * (collabStatusRetryDelay) while no answer comes. Returns a stop function: after it, nothing more
+ * is asked and `onStatus` is not called.
+ */
+export function watchCollabStatus(
+  load: () => Promise<CollabStatus>,
+  onStatus: (status: CollabStatus) => void,
+  timers: CollabStatusTimers = {
+    setTimeout: (run, ms) => globalThis.setTimeout(run, ms),
+    clearTimeout: handle => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
+  }
+): () => void {
+  let live = true;
+  let retry: unknown;
+  const ask = (attempt: number) => {
+    retry = undefined;
+    load().then(
+      status => {
+        if (live) onStatus(status);
+      },
+      () => {
+        if (live)
+          retry = timers.setTimeout(() => ask(attempt + 1), collabStatusRetryDelay(attempt));
+      }
+    );
+  };
+  ask(0);
+  return () => {
+    live = false;
+    if (retry !== undefined) timers.clearTimeout(retry);
+  };
+}

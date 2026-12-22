@@ -256,6 +256,7 @@ export function useFittingRoomToolOrchestrationCore() {
 
         if (!shouldIsolate) {
           const originalDurable = await persistOwnedPlateImage({
+            madeFrom: imageUrl,
             mediaId: sessionPlateMediaId('fitting'),
             file: sourceFile,
             filename: originalFilename,
@@ -282,6 +283,7 @@ export function useFittingRoomToolOrchestrationCore() {
               throw new Error('Cut-out upload did not return a filename.');
             }
             const cutoutDurable = await persistOwnedPlateImage({
+              madeFrom: imageUrl,
               mediaId: sessionPlateMediaId('fitting'),
               file: cutout,
               filename: cutoutFilename,
@@ -308,6 +310,7 @@ export function useFittingRoomToolOrchestrationCore() {
                 : ISOLATE_QUEUE_BLOCKED_MESSAGE
             );
             const originalDurable = await persistOwnedPlateImage({
+              madeFrom: imageUrl,
               mediaId: sessionPlateMediaId('fitting'),
               file: sourceFile,
               filename: originalFilename,

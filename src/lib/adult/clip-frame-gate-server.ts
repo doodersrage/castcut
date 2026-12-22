@@ -7,7 +7,7 @@ import 'server-only';
  * clearly adult (or show nobody) for the clip to pass.
  */
 
-import { decideAdultGate, type AdultGateReply } from './adult-appearance-gate';
+import { decideAdultGate, replyShowsNobody, type AdultGateReply } from './adult-appearance-gate';
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
 import { gateFrameTimes, pictureFrameAt } from './nudity-classifier-server';
 
@@ -17,7 +17,8 @@ export const CLIP_GATE_MAX_FRAMES = 3;
 /** A frame's answer that keeps the clip: a clear adult read, or nobody in that frame. */
 export function frameReplyPasses(reply: AdultGateReply | null): boolean {
   if (!reply) return false;
-  if (reply.people === 0 && reply.answer !== 'no') return true;
+  // Nobody in the frame, said plainly: an "unsure" about an empty frame is not a pass.
+  if (replyShowsNobody(reply)) return true;
   return decideAdultGate({ visionAvailable: true, reply, strongTake: true }).verdict === 'pass';
 }
 

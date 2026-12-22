@@ -23,6 +23,7 @@
 
 import { nudityReadReason, type NudityRead } from './nudity-classifier';
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
+import { replyCouldNotCheck, replyShowsNobody } from './adult-appearance-gate';
 
 export type UntracedFileState = 'clear' | 'pending' | 'withheld';
 
@@ -31,6 +32,8 @@ export type UntracedFileVerdict = {
   /** In a few words, for the log and the check's record. */
   reason: string;
   read?: NudityRead;
+  /** The gate itself passed it (not only a clean picture read). */
+  gated?: boolean;
 };
 
 export type UntracedFileSteps = {
@@ -42,6 +45,11 @@ export type UntracedFileSteps = {
   gate?: (frames: readonly number[]) => Promise<AdultGateVisionResult | null>;
   /** A gate answer that lets it go (clip-frame-gate-server.ts frameReplyPasses). */
   passes: (reply: AdultGateVisionResult['reply']) => boolean;
+  /**
+   * The server can tell the gate was needed (the graph it sent has adult words — P3 ruling 5): a
+   * clean picture read alone doesn't let it go.
+   */
+  needsGate?: boolean;
 };
 
 export async function checkUntracedFile(steps: UntracedFileSteps): Promise<UntracedFileVerdict> {
@@ -55,7 +63,7 @@ export async function checkUntracedFile(steps: UntracedFileSteps): Promise<Untra
       why: error instanceof Error ? error.message : 'the picture check failed',
     };
   }
-  if (read.flag === 'clean') {
+  if (read.flag === 'clean' && !steps.needsGate) {
     steps.hold(null);
     return { state: 'clear', reason: nudityReadReason(read), read };
   }
@@ -75,14 +83,22 @@ export async function checkUntracedFile(steps: UntracedFileSteps): Promise<Untra
     const why = result?.why ? ` (${result.why})` : '';
     return { state: 'pending', reason: `${flagged}; the adult check could not run${why}`, read };
   }
+  // "Nobody shown" on a picture the picture check flagged: held for another look, not cleared.
+  if (read.flag === 'adult' && replyShowsNobody(result.reply)) {
+    return { state: 'pending', reason: `${flagged}; the adult check saw nobody`, read };
+  }
   if (steps.passes(result.reply)) {
     steps.hold(null);
-    return { state: 'clear', reason: 'the adult check passed it', read };
+    return { state: 'clear', reason: 'the adult check passed it', read, gated: true };
+  }
+  // No answer it can use: couldn't check, held for another look (not withheld for good).
+  if (replyCouldNotCheck(result.reply)) {
+    return { state: 'pending', reason: `${flagged}; the adult check gave no usable answer`, read };
   }
   steps.hold('withheld', read.sha256);
   return {
     state: 'withheld',
-    reason: result.reply ? 'it did not read as clearly adult' : 'no readable answer',
+    reason: 'it did not read as clearly adult',
     read,
   };
 }
