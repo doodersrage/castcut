@@ -322,6 +322,11 @@ export type SceneToolCache = DayToolCache &
     /** A prepared or running run of takes (day/scene-run.ts, M5 W3 / W4). */
     run?: import('./scene-run').SceneRun;
     /**
+     * Short's quality switches chosen on Short since they moved here (short-scene-switches.ts,
+     * settings-parity B2): a switch named here is no longer asked about. Absent before 2026-12-16.
+     */
+    shortSwitchesChosen?: string[];
+    /**
      * The jobs the Scene page queued (newest last, at most {@link SCENE_JOB_LOG_LIMIT}): the Queue
      * page labels them "Scene" by id — a scene still is queued like a Day still, and its prompt
      * text says "Day". Kept after a take is dropped or its scene deleted.

@@ -1,5 +1,6 @@
 'use client';
 
+import { ShortSceneSwitchesAsk } from './ShortSceneSwitchesAsk';
 import ShortMomentScene, {
   ShortClipFailedBadge,
   ShortStaleTakeBadge,
@@ -190,6 +191,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     twoTakesOrderStatus,
     undoPlan,
     undoPlanLabel,
+    updateSwitchesByHand,
     updateToolSettings,
     voicingSlotId,
     wideStills,
@@ -367,6 +369,13 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
             twoTakesOrderStatus={twoTakesOrderStatus}
           />
         </div>
+        <ShortSceneSwitchesAsk
+          asks={s.vm.shortSwitches.asks}
+          day={s.vm.shortSwitches.day}
+          scene={s.vm.shortSwitches.scene}
+          busy={busy}
+          onPick={s.vm.shortSwitches.pick}
+        />
         <div {...setup.regionProps('advanced')}>
           {advancedOpen ? (
             <DayAdvancedDrawer
@@ -407,7 +416,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
               model={shared.model}
               onSlotsChange={next => updateToolSettings({ slots: next })}
               notes={toolSettings.notes ?? ''}
-              onNotesChange={next => updateToolSettings({ notes: next })}
+              onNotesChange={next => updateSwitchesByHand({ notes: next })}
             />
           ) : null}
           {advancedOpen ? (
