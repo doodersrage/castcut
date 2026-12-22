@@ -43,10 +43,20 @@ export function useDayPlateIsolate(input: {
   basePlate: DayPlate | null;
   toolSettings: DayPlateIsolateCacheFields;
   updateToolSettings: (patch: Partial<DayToolCache>) => void;
+  /** The user's own change of the switch (Core's updateSwitchesByHand). */
+  updateSwitchesByHand: (patch: Partial<DayToolCache>) => void;
   setError: (message: string | null) => void;
 }) {
-  const { mounted, model, characterId, basePlate, toolSettings, updateToolSettings, setError } =
-    input;
+  const {
+    mounted,
+    model,
+    characterId,
+    basePlate,
+    toolSettings,
+    updateToolSettings,
+    updateSwitchesByHand,
+    setError,
+  } = input;
   const [isolateStatus, setIsolateStatus] = useState<string | null>(null);
   const [isolateBusy, setIsolateBusy] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -249,8 +259,9 @@ export function useDayPlateIsolate(input: {
           return;
         }
 
+        // Not the switch itself: this also runs by itself when Short opens, and setIsolateSubject
+        // saved a click before it called this.
         updateToolSettings({
-          isolateSubject: shouldIsolate,
           referenceIsolated: isolated,
           plateIsolateSourceKey: sourceKey,
           plateIsolateFailedKey: failed ? sourceKey : undefined,
@@ -304,7 +315,7 @@ export function useDayPlateIsolate(input: {
           basePlate?.originalFilename?.trim() ||
           basePlate?.filename?.trim() ||
           '';
-        updateToolSettings({
+        updateSwitchesByHand({
           isolateSubject: false,
           referenceIsolated: false,
           plateImageUrl: originalUrl || undefined,
@@ -318,7 +329,7 @@ export function useDayPlateIsolate(input: {
         setIsolateStatus(null);
         return;
       }
-      updateToolSettings({ isolateSubject: true });
+      updateSwitchesByHand({ isolateSubject: true });
       if (!basePlate) {
         return;
       }
@@ -333,7 +344,7 @@ export function useDayPlateIsolate(input: {
       setError,
       toolSettings.plateOriginalFilename,
       toolSettings.plateOriginalUrl,
-      updateToolSettings,
+      updateSwitchesByHand,
     ]
   );
 
