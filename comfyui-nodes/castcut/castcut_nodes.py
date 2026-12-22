@@ -2193,7 +2193,8 @@ class FaceAnalyzer:
 
     def __init__(self):
         self._models = {}
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # the models and faces(), held through inference
+        self._cache_lock = threading.Lock()  # the reference cache only, never held during inference
         self._references = OrderedDict()
         self.reference_hits = 0
         self.reference_misses = 0
@@ -2245,17 +2246,17 @@ class FaceAnalyzer:
         path = _ref_path(ref)
         before = os.stat(path)
         key = (provider, path, before.st_mtime_ns, before.st_size)
-        with self._lock:
+        with self._cache_lock:
             if key in self._references:
                 self._references.move_to_end(key)
                 self.reference_hits += 1
                 return self._references[key]
             self.reference_misses += 1
-        # Outside the lock: faces() takes it.
+        # Outside the cache lock: faces() takes the model lock.
         embedding = self.embedding(_load_rgb(ref), provider)
         after = os.stat(path)
         if (after.st_mtime_ns, after.st_size) == key[2:]:  # unchanged while it was read
-            with self._lock:
+            with self._cache_lock:
                 for stale in [k for k in self._references if k[:2] == key[:2] and k != key]:
                     del self._references[stale]
                 self._references[key] = embedding
@@ -2265,7 +2266,7 @@ class FaceAnalyzer:
         return embedding
 
     def reference_cache(self):
-        with self._lock:
+        with self._cache_lock:
             return {
                 "size": len(self._references),
                 "hits": self.reference_hits,

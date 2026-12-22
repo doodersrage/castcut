@@ -15,6 +15,7 @@ import math
 import os
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from contextlib import redirect_stdout
@@ -987,6 +988,80 @@ class FaceReferenceCache(unittest.TestCase):
 
         reply = castcut.analyze_request(body, Plain())
         self.assertEqual(reply["distances"], [0.0])
+
+    def test_no_face_reference_is_kept_until_the_file_changes(self):
+        ref = self._write("plate.png", 10)
+        path = os.path.join(self.root, "plate.png")
+        calls = []
+
+        def no_face(rgb, provider="CPU"):
+            calls.append(provider)
+            return None
+
+        self.analyzer.embedding = no_face
+        self.assertIsNone(self.analyzer.reference_embedding(ref))
+        self.assertIsNone(self.analyzer.reference_embedding(ref))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.analyzer.reference_cache()["hits"], 1)
+        stat = os.stat(path)
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))  # the plate was fixed
+        self.assertIsNone(self.analyzer.reference_embedding(ref))
+        self.assertEqual(len(calls), 2)
+
+    def test_file_changed_while_read_is_not_kept(self):
+        ref = self._write("plate.png", 10)
+        path = os.path.join(self.root, "plate.png")
+        calls = []
+
+        def touching(rgb, provider="CPU"):
+            calls.append(provider)
+            stat = os.stat(path)
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9 * len(calls)))
+            return np.array([1.0, 0.0])
+
+        self.analyzer.embedding = touching
+        self.analyzer.reference_embedding(ref)
+        self.assertEqual(self.analyzer.reference_cache()["size"], 0)
+        self.analyzer.reference_embedding(ref)
+        self.assertEqual(len(calls), 2)  # the next call missed too
+        self.assertEqual(self.analyzer.reference_cache()["hits"], 0)
+
+    def test_health_reports_face_references(self):
+        ref = self._write("plate.png", 10)
+        self.analyzer.reference_embedding(ref)
+        self.analyzer.reference_embedding(ref)
+        previous = castcut._ANALYZER
+        castcut._ANALYZER = self.analyzer
+        try:
+            health = castcut.health_payload({"running": 0, "pending": 0})
+        finally:
+            castcut._ANALYZER = previous
+        self.assertEqual(health["faceReferences"], {"size": 1, "hits": 1, "misses": 1})
+        castcut._ANALYZER = None
+        try:
+            empty = castcut.health_payload({"running": 0, "pending": 0})
+        finally:
+            castcut._ANALYZER = previous
+        self.assertEqual(empty["faceReferences"], {"size": 0, "hits": 0, "misses": 0})
+
+    def test_cache_stats_do_not_wait_for_a_face_read(self):
+        ref = self._write("plate.png", 10)
+        self.analyzer.reference_embedding(ref)
+        done = threading.Event()
+        result = {}
+
+        def read_stats():
+            result["stats"] = self.analyzer.reference_cache()
+            result["hit"] = self.analyzer.reference_embedding(ref)
+            done.set()
+
+        with self.analyzer._lock:  # a face read is running
+            worker = threading.Thread(target=read_stats)
+            worker.start()
+            self.assertTrue(done.wait(5))
+        worker.join()
+        self.assertEqual(result["stats"]["size"], 1)
+        self.assertIsNotNone(result["hit"])
 
     def test_face_models_are_detection_and_recognition_only(self):
         from unittest import mock  # noqa: PLC0415
