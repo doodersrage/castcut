@@ -12,6 +12,14 @@ const STILL_INPUT_SENTENCE_RE =
   /\bImage\s*[1-4]\b|<image\s*\d>|\bopen\s*pose\b|\bskeletons?\b|\bkey\s*points?\b|\bpose[-\s](?:guide|map|diagram|control)\b|\bschematic\b|\bmannequin\b/i;
 
 /**
+ * Story's own headcount lines for the still ("TWO PEOPLE in this photo: she and the man from the
+ * scene — … — are both fully in frame, together." — story/two-people.ts; the group's
+ * different-faces line — pose/scene-group.ts). The start frame already shows who is there.
+ */
+const STORY_STILL_PEOPLE_LINE_RE =
+  /^TWO PEOPLE in this photo: she\b[^\n]*\bare both fully in frame, together\.[ \t]*(?:\n|$)|\bEvery person in the picture has a different face, hair and build; never copies of one person[.,]/gm;
+
+/**
  * Sentences that only steer how the still is made: the pose map's own wording ("POSE FIRST: she
  * is standing, her left arm raised overhead") and the edit model's must-change line. A clip starts
  * from the finished still, which already shows that pose. Live 2026-12-17: a Story clip got
@@ -39,7 +47,7 @@ const REFERENCE_EDIT_CLAUSE_RE =
 
 /** The still prompt with its edit-input / pose-map lines taken out (whitespace tidied). */
 export function stripStillPromptForClip(text: string | null | undefined): string {
-  const raw = String(text ?? '');
+  const raw = String(text ?? '').replace(STORY_STILL_PEOPLE_LINE_RE, ' ');
   if (!raw.trim()) return '';
   const sentences = raw
     .split(/\n+|(?<=[.!?])\s+/)
