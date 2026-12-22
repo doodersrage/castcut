@@ -176,7 +176,10 @@ export function storyClothedCoupleFits(input: {
   return (input.people ?? 0) >= 2 && !(input.companions && sceneNamesGroup(input.scene));
 }
 
-/** Tray line when the pose map did not reach ComfyUI: the still is queued from its words. */
+/**
+ * Tray line when the pose map did not reach ComfyUI. It promises nothing about the next render:
+ * Qwen-Image 2.1 works from the words even when the map was sent.
+ */
 export function storyPoseMapFailedLine(title: string | null | undefined): string {
-  return `${title?.trim() || 'This scene'}: the pose map couldn't be sent, so this picture follows the words only. Render it again to use the pose.`;
+  return `${title?.trim() || 'This scene'}: the pose map couldn't be sent. If the pose looks wrong, render it again.`;
 }

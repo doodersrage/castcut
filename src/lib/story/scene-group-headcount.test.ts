@@ -82,7 +82,10 @@ describe('Story groups and headcounts (review 2026-12-22)', () => {
   });
 
   it('a failed pose-map upload keeps the planned headcount and is said in the tray', () => {
-    assert.match(storyPoseMapFailedLine('Pier at dusk'), /^Pier at dusk: the pose map couldn't/);
+    assert.equal(
+      storyPoseMapFailedLine('Pier at dusk'),
+      "Pier at dusk: the pose map couldn't be sent. If the pose looks wrong, render it again."
+    );
     const hook = readFileSync(
       new URL('../../hooks/roleplay/useRoleplayBeatQueueCore.ts', import.meta.url),
       'utf8'
