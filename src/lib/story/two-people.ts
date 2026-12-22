@@ -9,6 +9,7 @@
  */
 import { pickCompanionLook } from '../day/clothed-lead';
 import { sceneNamesGroup } from '../pose/scene-group';
+import { storySceneIsRomantic } from './cast-lines';
 import { storyCompanionRating } from './scene-people';
 
 /** A small seeded random, so one story keeps the same partner look from beat to beat. */
@@ -27,9 +28,24 @@ function seededRandom(key: string): () => number {
 
 type SecondPerson = { who: string; gender: 'man' | 'woman' | 'any' | null };
 
-/** Who the scene's second person is: a man ("him"), a child (no look), a woman, or anyone. */
+const CHILD_RE = /\b(?:kids?|child|children|boy|girl|toddler|baby)\b/i;
+
+/** "He"/"him", or a word for a grown partner: whoever the child words are about, they are not him or her. */
+const GROWN_PERSON_RE =
+  /\b(?:he|him|his|man|guy|gentleman|husband|boyfriend|fianc[eé]e?|woman|lady|wife|girlfriend|partner|lover|date)\b/i;
+
+/**
+ * Child words next to a grown person or a romance: "a baby-blue dress … kiss him", "the birthday
+ * girl kisses him", "a baby on her hip … smiles at him". Who the second person is can't be told
+ * from the words, and it must never come out as "the child" in such a scene: no line then.
+ */
+function childWordsUnclear(scene: string): boolean {
+  return CHILD_RE.test(scene) && (GROWN_PERSON_RE.test(scene) || storySceneIsRomantic(scene));
+}
+
+/** Who the scene's second person is: a child (no look), a man ("him"), a woman, or anyone. */
 function secondPersonIn(scene: string): SecondPerson {
-  if (/\b(?:kids?|child|children|boy|girl|toddler|baby)\b/i.test(scene)) {
+  if (CHILD_RE.test(scene)) {
     return { who: 'the child from the scene', gender: null };
   }
   if (
@@ -77,6 +93,7 @@ export function storyTwoPeopleLine(
   const scene = options.scene?.trim() || trimmed;
   // "Two boys crowd around her": the group's own different-faces line speaks for them.
   if (sceneNamesGroup(scene)) return '';
+  if (childWordsUnclear(scene)) return '';
   if (!/\b(?:she|her)\b/i.test(scene) && /\b(?:he|his|himself)\b/i.test(scene)) return '';
   const { who, gender } = secondPersonIn(scene);
   const look = gender ? pickCompanionLook(gender, true, seededRandom(options.seedKey)) : '';

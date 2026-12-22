@@ -19,9 +19,20 @@ const GROUP_RE = new RegExp(
 /** "a crowd", "the crowd gathers": a group without its noun. */
 const CROWD_RE = /\b(?:a|the)\s+(?:[a-z’'-]+\s+)?crowd\b(?!\s+of\b)/i;
 
+/**
+ * A group that isn't there: "no other people around", "without her friends", "the crowd gone",
+ * "a photo of three children", "remembers her friends", "waiting for her friends", "texts her
+ * friends". Up to the next comma or stop. "A photo with her friends" is a group.
+ */
+const ABSENT_GROUP_RE = new RegExp(
+  '\\b(?:no|without|(?:photos?|photographs?|pictures?|paintings?|drawings?|portraits?|posters?|videos?|memor(?:y|ies)|dreams?) (?:of|showing)|remember(?:s|ing)?|imagin(?:es|ing)|dream(?:s|ing) (?:of|about)|think(?:s|ing) (?:of|about)|miss(?:es|ing)|wait(?:s|ing) (?:for|on)|look(?:s|ing) for|search(?:es|ing) for|text(?:s|ing)|call(?:s|ing)|messag(?:es|ing)|writ(?:es|ing) to)\\b[^.,;!?]*' +
+    `|\\b(?:the|a|her|his|their)\\s+(?:[a-z’'-]+\\s+)?(?:crowd|${GROUP_NOUNS})\\s+(?:(?:is|are|has|have|had|all|long|already|now)\\s+){0,3}(?:gone|left|dispersed|departed|thinned)\\b`,
+  'gi'
+);
+
 /** True when the scene names a group of people beyond the posed figures. */
 export function sceneNamesGroup(text: string | null | undefined): boolean {
-  const scene = String(text ?? '');
+  const scene = String(text ?? '').replace(ABSENT_GROUP_RE, ' ');
   if (!scene.trim()) return false;
   return GROUP_RE.test(scene) || CROWD_RE.test(scene);
 }

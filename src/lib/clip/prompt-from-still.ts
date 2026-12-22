@@ -17,7 +17,7 @@ const STILL_INPUT_SENTENCE_RE =
  * different-faces line — pose/scene-group.ts). The start frame already shows who is there.
  */
 const STORY_STILL_PEOPLE_LINE_RE =
-  /^TWO PEOPLE in this photo: she\b[^\n]*\bare both fully in frame, together\.[ \t]*(?:\n|$)|\bEvery person in the picture has a different face, hair and build; never copies of one person\./gm;
+  /^TWO PEOPLE in this photo: she\b[^\n]*\bare both fully in frame, together\.[ \t]*(?:\n|$)|\bEvery person in the picture has a different face, hair and build; never copies of one person[.,]/gm;
 
 /** Comma clauses that only tell an edit model what to do with its reference photo. */
 const REFERENCE_EDIT_CLAUSE_RE =
