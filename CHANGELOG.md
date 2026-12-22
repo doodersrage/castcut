@@ -9,6 +9,15 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.69.0] - 2026-12-22
+
+- e2e: drop the In this film placeholder check (no search box with 4 Cast)
+- Cast leads: supporting label wraps, film search says people, guide wording
+- e2e: force the click on the greyed In this film tab
+- Tabs: keep the space before a tab's count
+- Cast grid: the Leads / Supporting / In this film row is the shared Tabs
+- Cast: leads and supporting parts (Cast brief item 5)
+
 ## [v4.68.0] - 2026-12-22
 
 - Story stills: the second person, groups and the place (#542)
