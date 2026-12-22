@@ -76,4 +76,16 @@ describe('Story people wording (review round 3, 2026-12-22)', () => {
       assert.doesNotMatch(clip, /\s,|\.\s*,/);
     }
   });
+
+  it('a whole stored two-person still leaves only its scene (with the rules of #541)', () => {
+    const clip = stripStillPromptForClip(
+      [
+        line('She turns to face him on the pier.'),
+        'POSE FIRST: she is standing, her left arm raised overhead.',
+        `Replace the scene with a stone pier: she turns to face him. ${POSE_GUIDE_BACKGROUND_GROUP_LINE}`,
+      ].join('\n')
+    );
+    assert.match(clip, /she turns to face him/);
+    assert.doesNotMatch(clip, /TWO PEOPLE|POSE FIRST|Replace the scene|different face/);
+  });
 });
