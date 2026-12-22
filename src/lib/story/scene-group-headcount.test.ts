@@ -9,6 +9,7 @@ import {
   storyPoseForcePeople,
   storyPoseMapFailedLine,
 } from './scene-people';
+import { withRoleplayPoseGuidePrompt } from '@/lib/story/roleplay';
 import { storyTwoPeopleLine } from './two-people';
 
 const GROUP = 'She waves to two boys in red caps beside the bicycle rack.';
@@ -98,5 +99,25 @@ describe('Story groups and headcounts (review 2026-12-22)', () => {
     assert.match(hook, /people \?\? \(wordsOnly \? lastExpect/);
     // No filename and a thrown upload both say so.
     assert.equal(count('text: storyPoseMapFailedLine(beat.title)'), 2);
+  });
+
+  it('a re-queue keeps the two-people line though its stored prompt holds the pose lock', () => {
+    const scene = 'She stands at a market stall, handing a paper bag of apples to him.';
+    const options = { rating: 'pg13', seedKey: 'story', outfitFromImage1: true };
+    const first = storyTwoPeopleLine(scene, 2, options);
+    const stored = withRoleplayPoseGuidePrompt(scene, true, undefined, 'qwen-image-2.1-turbo', {
+      headcount: 2,
+    } as Parameters<typeof withRoleplayPoseGuidePrompt>[4]);
+    assert.match(stored, /\bpeople\b/);
+    assert.match(first, /^TWO PEOPLE/);
+    assert.equal(storyTwoPeopleLine(stored, 2, { ...options, scene }), first);
+    // A group still gets none, and a prompt that has the line gets no second one.
+    assert.equal(storyTwoPeopleLine(stored, 2, { ...options, scene: GROUP }), '');
+    assert.equal(storyTwoPeopleLine(`${first}\n${stored}`, 2, { ...options, scene }), '');
+    const hook = readFileSync(
+      new URL('../../hooks/roleplay/useRoleplayBeatQueueCore.ts', import.meta.url),
+      'utf8'
+    );
+    assert.match(hook, /scene: latest\.stillBrief\?\.trim\(\) \|\| roleplayStillBrief\(promptSource\)/);
   });
 });

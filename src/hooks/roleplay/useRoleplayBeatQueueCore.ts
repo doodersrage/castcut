@@ -1394,6 +1394,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
               rating: content,
               seedKey: storyRef.current[0]?.id ?? 'story',
               outfitFromImage1: Boolean(dressPlate && dressAsPlate),
+              // Not the stored prompt: its pose lock says "people" and reads as a group.
+              scene: latest.stillBrief?.trim() || roleplayStillBrief(promptSource) || latest.blurb,
             }
           ),
           wordsOnlyLine || (poseGuide?.poseFirstLine ?? ''),

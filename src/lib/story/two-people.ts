@@ -63,15 +63,22 @@ export function storyTwoPeopleLine(
     seedKey: string;
     /** Image 1 is the dressed plate: name it as her outfit. Else it may be the undressed Cast plate. */
     outfitFromImage1: boolean;
+    /**
+     * The scene's own words, to read who is in it. A re-queue passes them: its stored prompt also
+     * holds the pose lock ("Pose the people to match…", "two separate people"), which read as a
+     * group, so the re-rendered still lost this line (stand-in run 2026-12-22). Left out: the prompt.
+     */
+    scene?: string | null;
   }
 ): string {
   if (!storyCompanionRating(options.rating)) return '';
   const trimmed = prompt.trim();
   if (headcount !== 2 || !trimmed || /\bTWO PEOPLE\b/.test(trimmed)) return '';
+  const scene = options.scene?.trim() || trimmed;
   // "Two boys crowd around her": the group's own different-faces line speaks for them.
-  if (sceneNamesGroup(trimmed)) return '';
-  if (!/\b(?:she|her)\b/i.test(trimmed) && /\b(?:he|his|himself)\b/i.test(trimmed)) return '';
-  const { who, gender } = secondPersonIn(trimmed);
+  if (sceneNamesGroup(scene)) return '';
+  if (!/\b(?:she|her)\b/i.test(scene) && /\b(?:he|his|himself)\b/i.test(scene)) return '';
+  const { who, gender } = secondPersonIn(scene);
   const look = gender ? pickCompanionLook(gender, true, seededRandom(options.seedKey)) : '';
   const own = gender === 'man' ? 'his own' : gender === 'woman' ? 'her own' : 'their own';
   const she = options.outfitFromImage1 ? 'she (in her outfit from Image 1, unchanged)' : 'she';
