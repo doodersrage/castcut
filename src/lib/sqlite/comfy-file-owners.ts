@@ -23,6 +23,7 @@
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { canonicalServiceAddress } from '@/lib/server/url-safety';
 import { getSchemaMeta, getStudioDb, setSchemaMeta } from './studio-db';
+import { deleteKv, readKv, writeKv } from './kv';
 
 export const COMFY_OWNER_SHARED = '';
 export const COMFY_OWNER_ADMIN = '@admin';
@@ -63,9 +64,18 @@ export const ADULT_HELD_REGISTER_KEY = 'adult-held-register';
  */
 export const ADULT_CHECK_RECORD_KEYS: ReadonlySet<string> = new Set([
   'adult-derived-links',
+  'adult-job-sources',
+  'adult-own-check',
   'adult-seals',
   'adult-hash-rollout',
+  'comfy-input-sha',
 ]);
+
+/** One of those keys, or a row of one kept per job or file (`adult-job-sources:<prompt id>`). */
+export function isAdultCheckRecordKey(key: string): boolean {
+  const colon = key.indexOf(':');
+  return ADULT_CHECK_RECORD_KEYS.has(colon >= 0 ? key.slice(0, colon) : key);
+}
 const FILE_KEY = /^f:[0-9a-f]{16}$/;
 
 const ownerOf = (owner: string | null | undefined) => owner?.trim() ?? '';
@@ -254,7 +264,7 @@ export function ensureComfyOwnerBackfill(now = Date.now()): void {
         json?: unknown;
       }>) {
         if (typeof row.scope !== 'string') continue;
-        if (typeof row.key === 'string' && ADULT_CHECK_RECORD_KEYS.has(row.key)) continue;
+        if (typeof row.key === 'string' && isAdultCheckRecordKey(row.key)) continue;
         const owner = ownerOfKvScope(row.scope);
         if (owner === null) continue;
         if (typeof row.json !== 'string') {
@@ -545,6 +555,48 @@ export function readComfyFileCheck(
   return { state: row.state, reason: row.reason ?? null, at: Number(row.at) || 0 };
 }
 
+/** kv (scope `global`): the content hash of the bytes the app last wrote to a ComfyUI input. */
+export const COMFY_INPUT_SHA_KEY = 'comfy-input-sha';
+const INPUT_SHA_SCOPE = 'global';
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/**
+ * Note the content hash of the bytes the app just wrote to a ComfyUI file (null: they aren't
+ * known, as for a mask ComfyUI makes). Throws when it can't be written; the caller goes on, since
+ * an unknown hash only means the file is read again.
+ */
+export function noteComfyInputSha(fileKey: string, sha256: string | null): void {
+  const key = `${COMFY_INPUT_SHA_KEY}:${fileKey}`;
+  const sha = sha256?.trim().toLowerCase() ?? '';
+  if (SHA256_HEX.test(sha)) writeKv(INPUT_SHA_SCOPE, key, sha);
+  else deleteKv(INPUT_SHA_SCOPE, key);
+}
+
+/**
+ * Before anything writes to a ComfyUI file: its noted hash is no longer known (the file is read
+ * again until new bytes are noted). Throws when it can't be dropped: the caller doesn't write.
+ */
+export function forgetComfyInputSha(file: ComfyFileRef): void {
+  const key = adultFileKey(file);
+  if (key) deleteKv(INPUT_SHA_SCOPE, `${COMFY_INPUT_SHA_KEY}:${key}`);
+}
+
+/**
+ * The picture check's verdict (clear or withheld, not pending) for the bytes the app last wrote
+ * to this file, with their hash; null when they aren't known or have no verdict yet. A file
+ * written outside the app keeps the hash of what the app wrote.
+ */
+export function readComfyInputVerdict(
+  fileKey: string,
+  checkKey: string
+): { sha256: string; state: 'clear' | 'withheld' } | null {
+  const sha = readKv<string>(INPUT_SHA_SCOPE, `${COMFY_INPUT_SHA_KEY}:${fileKey}`);
+  if (typeof sha !== 'string' || !SHA256_HEX.test(sha)) return null;
+  const check = readComfyFileCheck(checkKey, sha);
+  if (check?.state !== 'clear' && check?.state !== 'withheld') return null;
+  return { sha256: sha, state: check.state };
+}
+
 export function writeComfyFileCheck(
   fileKey: string,
   sha256: string,
@@ -558,4 +610,17 @@ export function writeComfyFileCheck(
        VALUES (?, ?, ?, ?, ?)`
     )
     .run(fileKey, sha256, state, reason, now);
+}
+
+/**
+ * Is there any 'clear' check row under this key, whatever its content hash? (The per-entry
+ * marker the server writes when it confirms a Gallery picture: adult/server-verdict-server.ts.)
+ */
+export function comfyFileCheckCleared(fileKey: string): boolean {
+  const row = getStudioDb()
+    .prepare(
+      `SELECT 1 AS found FROM comfy_file_checks WHERE file_key = ? AND state = 'clear' LIMIT 1`
+    )
+    .get(fileKey) as { found?: number } | undefined;
+  return row?.found === 1;
 }

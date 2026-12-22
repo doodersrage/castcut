@@ -4,6 +4,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 import type { CutVersion } from '@/lib/film/cut-room';
 
 export default function CutVersions({
@@ -80,16 +81,15 @@ export default function CutVersions({
               >
                 Open
               </Button>
-              <Button
-                variant="quiet"
-                type="button"
-                className="text-xs"
+              <DangerAction
+                // Asks via confirmLoss(cutVersionDeleteQuestion) in useCutRoom.deleteVersion.
+                confirm={null}
                 aria-label={`Delete ${version.name}`}
-                data-testid={`cut-version-delete-${version.name}`}
+                testId={`cut-version-delete-${version.name}`}
                 onClick={() => onDelete(version.id)}
               >
                 Delete
-              </Button>
+              </DangerAction>
             </li>
           ))}
         </ul>

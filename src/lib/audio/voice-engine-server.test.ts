@@ -54,7 +54,10 @@ describe('the voice engine', () => {
     const sent: Array<{ url: string; body?: unknown }> = [];
     const fake = (async (url: string, init?: RequestInit) => {
       const href = String(url);
-      if (href.startsWith(`${COMFY}/view`)) return new Response(new Uint8Array([1, 2, 3]));
+      if (href.startsWith(`${COMFY}/view`)) {
+        if (init?.method === 'HEAD') return new Response(null, { status: 404 });
+        return new Response(new Uint8Array([1, 2, 3]));
+      }
       if (href === `${ENGINE}/speak`) {
         sent.push({ url: href, body: JSON.parse(String(init?.body)) });
         return new Response(new Uint8Array([9, 9, 9, 9]), {

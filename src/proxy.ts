@@ -13,6 +13,8 @@ import { findUserById, listGroups } from '@/lib/auth/store';
 import { checkUserRateLimit } from '@/lib/user/quotas';
 import { logApiUsage } from '@/lib/server/api-usage-log';
 import { authorizeAppRequest } from '@/lib/auth/access';
+import { isMcpApiPath, isMcpTokenString } from '@/lib/auth/mcp-scopes';
+import { authorizeMcpRequest, logMcpDenied, mcpJsonResponse } from '@/lib/auth/mcp-tokens-server';
 import { phoneViewRedirect, VIEW_COOKIE } from '@/lib/app/phone-view';
 
 function timingSafeEqualString(left: string, right: string): boolean {
@@ -99,10 +101,14 @@ export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const clientKey = rateLimitClientKey(request);
   const isApiRoute = path.startsWith('/api/');
+  const isMcpRoute = isMcpApiPath(path);
+  const providedToken = extractToken(request);
+  const isMcpToken = isMcpTokenString(providedToken);
+  const omitWildcardCors = isMcpRoute || isMcpToken;
 
   if (isApiRoute) {
-    const session = readSessionFromRequest(request);
-    const apiKeyUserId = resolveUserIdFromApiKey(extractToken(request));
+    const session = isMcpToken ? null : readSessionFromRequest(request);
+    const apiKeyUserId = isMcpToken ? null : resolveUserIdFromApiKey(providedToken);
     const user =
       session && !apiKeyUserId
         ? findUserById(session.userId)
@@ -133,12 +139,47 @@ export function proxy(request: NextRequest) {
         { error: 'Rate limit exceeded. Try again later.' },
         {
           status: 429,
-          headers: {
-            'Retry-After': String(limit.retryAfterSec),
-            'Access-Control-Allow-Origin': '*',
-          },
+          headers: omitWildcardCors
+            ? {
+                'Retry-After': String(limit.retryAfterSec),
+                'Cache-Control': 'private, no-store',
+                Vary: 'Cookie, Authorization, X-Prompt-Api-Token',
+              }
+            : {
+                'Retry-After': String(limit.retryAfterSec),
+                'Access-Control-Allow-Origin': '*',
+              },
         }
       );
+    }
+
+    if (isMcpToken) {
+      const mcpResult = authorizeMcpRequest({
+        token: providedToken,
+        method: request.method,
+        pathname: path,
+      });
+      logApiUsage({
+        at: started,
+        method: request.method,
+        path,
+        status: mcpResult.ok ? 200 : mcpResult.status,
+        durationMs: Date.now() - started,
+        clientKey,
+      });
+      if (!mcpResult.ok) {
+        if (mcpResult.status === 403 && mcpResult.token) {
+          logMcpDenied({
+            token: mcpResult.token,
+            method: request.method,
+            pathname: path,
+            reason: mcpResult.error,
+            clientKey,
+          });
+        }
+        return mcpJsonResponse({ error: mcpResult.error }, { status: mcpResult.status });
+      }
+      return NextResponse.next();
     }
 
     const expected = process.env.PROMPT_API_TOKEN?.trim();
@@ -162,16 +203,29 @@ export function proxy(request: NextRequest) {
             },
             {
               status: 401,
-              headers: {
-                'Access-Control-Allow-Origin': '*',
-                'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-                'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Prompt-Api-Token',
-              },
+              headers: omitWildcardCors
+                ? {
+                    'Cache-Control': 'private, no-store',
+                    Vary: 'Cookie, Authorization, X-Prompt-Api-Token',
+                  }
+                : {
+                    'Access-Control-Allow-Origin': '*',
+                    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+                    'Access-Control-Allow-Headers':
+                      'Content-Type, Authorization, X-Prompt-Api-Token',
+                  },
             }
           );
         }
       }
     }
+  }
+
+  if (!isApiRoute && isMcpToken) {
+    return mcpJsonResponse(
+      { error: 'This endpoint is not allowed for MCP tokens.' },
+      { status: 403 }
+    );
   }
 
   if (!hasValidServiceToken(request)) {
@@ -190,7 +244,12 @@ export function proxy(request: NextRequest) {
           { error: authResult.error },
           {
             status: authResult.status,
-            headers: { 'Access-Control-Allow-Origin': '*' },
+            headers: omitWildcardCors
+              ? {
+                  'Cache-Control': 'private, no-store',
+                  Vary: 'Cookie, Authorization, X-Prompt-Api-Token',
+                }
+              : { 'Access-Control-Allow-Origin': '*' },
           }
         );
       }

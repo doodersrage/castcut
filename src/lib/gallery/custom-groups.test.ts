@@ -5,6 +5,7 @@ import { filterComfyGalleryEntries } from './comfyui-gallery';
 import {
   GALLERY_CUSTOM_GROUP_MAX_LENGTH,
   GALLERY_UNGROUPED_FILTER,
+  countGalleryCustomGroupEntries,
   deleteGalleryCustomGroupEntries,
   galleryEntryMatchesCustomGroup,
   normalizeGalleryCustomGroupName,
@@ -100,5 +101,33 @@ describe('gallery custom groups', () => {
     assert.equal(deleted.changed, 2);
     assert.equal(deleted.entries[0]?.customGroup, undefined);
     assert.equal(deleted.entries[2]?.customGroup, 'Look B');
+  });
+});
+
+describe('Delete group count (#530 review)', () => {
+  it('counts what the delete clears, whatever the case or spacing', () => {
+    const entries = [
+      { customGroup: 'Look A' },
+      { customGroup: 'look a' },
+      { customGroup: '  Look   A ' },
+      { customGroup: 'LOOK A' },
+      { customGroup: 'Look B' },
+      {},
+    ];
+    for (const name of ['Look A', 'look a', ' LOOK  A ']) {
+      assert.equal(countGalleryCustomGroupEntries(entries, name), 4);
+      assert.equal(
+        countGalleryCustomGroupEntries(entries, name),
+        deleteGalleryCustomGroupEntries(entries, name).changed
+      );
+    }
+    assert.equal(countGalleryCustomGroupEntries(entries, 'Look C'), 0);
+    assert.equal(countGalleryCustomGroupEntries(entries, '   '), 0);
+  });
+
+  it('changes nothing: it only counts', () => {
+    const entries = [{ customGroup: 'Look A' }];
+    countGalleryCustomGroupEntries(entries, 'look a');
+    assert.equal(entries[0]?.customGroup, 'Look A');
   });
 });

@@ -74,11 +74,22 @@ describe('a dress plate made on the server (Phase 3)', () => {
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input instanceof Request ? input.url : input));
       if (url.pathname === '/prompt' && init?.method === 'POST') {
-        prompts.push(JSON.parse(String(init.body)));
-        return Response.json({ prompt_id: `job-${prompts.length}`, number: 1, node_errors: {} });
+        const body = JSON.parse(String(init.body)) as { prompt_id?: string };
+        prompts.push(body);
+        // ComfyUI runs the job under the id sent.
+        return Response.json({
+          prompt_id: body.prompt_id ?? `job-${prompts.length}`,
+          number: 1,
+          node_errors: {},
+        });
       }
       if (url.pathname === '/view') {
-        if (init?.method === 'HEAD') return new Response(null, { status: 200 });
+        if (init?.method === 'HEAD') {
+          const name = url.searchParams.get('filename') ?? '';
+          return name === 'cast-plate.png' || uploads.includes(name)
+            ? new Response(null, { status: 200 })
+            : new Response(null, { status: 404 });
+        }
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {
@@ -141,7 +152,7 @@ describe('a dress plate made on the server (Phase 3)', () => {
       const first = await ensureDayDressPlate(request, deps);
       assert.equal(first.fresh, true);
       assert.equal(prompts.length, 1, 'one try-on queued');
-      assert.deepEqual(asked, ['job-1']);
+      assert.deepEqual(asked, [(prompts[0] as { prompt_id?: string }).prompt_id]);
       assert.match(JSON.stringify(prompts[0]), /black dress/);
       assert.equal(uploads.length, 1, 'the finished plate put in ComfyUI’s input folder');
       assert.equal(first.entry.filename, uploads[0]);
@@ -150,6 +161,110 @@ describe('a dress plate made on the server (Phase 3)', () => {
       const again = await ensureDayDressPlate(request, deps);
       assert.equal(again.fresh, false);
       assert.equal(prompts.length, 1, 'nothing queued again: the kept plate is still in ComfyUI');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe('dress plates of two users’ runs on one server', () => {
+  it('a render in flight is shared with the same user’s run only, never another user’s', async () => {
+    const png = await sharp({ create: { width: 64, height: 96, channels: 3, background: '#7a8' } })
+      .png()
+      .toBuffer();
+    const prompts: Array<{ prompt_id?: string }> = [];
+    const uploads: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      if (url.pathname === '/prompt' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { prompt_id?: string };
+        prompts.push(body);
+        return Response.json({
+          prompt_id: body.prompt_id ?? `job-${prompts.length}`,
+          number: 1,
+          node_errors: {},
+        });
+      }
+      if (url.pathname === '/view') {
+        if (init?.method === 'HEAD') {
+          const name = url.searchParams.get('filename') ?? '';
+          return name === 'cast-plate.png' || uploads.includes(name)
+            ? new Response(null, { status: 200 })
+            : new Response(null, { status: 404 });
+        }
+        return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
+      }
+      if (url.pathname === '/upload/image' && init?.method === 'POST') {
+        const image = (init.body as FormData).get('image') as File;
+        uploads.push(image.name);
+        return Response.json({ name: image.name, subfolder: '', type: 'input' });
+      }
+      if (url.pathname.startsWith('/object_info')) return Response.json(OBJECT_INFO);
+      return Response.json({});
+    }) as typeof fetch;
+    const original = globalThis.fetch;
+    globalThis.fetch = fetchImpl;
+    try {
+      const { loadSettingsCache } = await import('../settings/cache');
+      const { loadComfyUiSettings } = await import('../comfyui/settings');
+      const { ensureDayDressPlate } = await import('./dress-plate-client');
+      const { serverDressPlateDeps } = await import('./dress-plate-server');
+      const shared = { ...loadSettingsCache().shared, selectedWorkflowFileId: 'e2e-wf' };
+      type Entry = import('./dress-plate-cache').DayDressPlateEntry;
+      /** A run's plate deps: its own store, rendering as `userId`. */
+      const runOf = (userId: string) => {
+        const kept = new Map<string, Entry>();
+        return serverDressPlateDeps({
+          settings: {
+            shared,
+            comfyUi: { ...loadComfyUiSettings(), apiUrl: COMFY },
+            workflowFiles: [
+              { id: 'e2e-wf', name: 'e2e', json: WORKFLOW, createdAt: Date.now() } as never,
+            ],
+          },
+          config: { model: 'qwen-image-edit-2511', tool: 'day' },
+          comfyUrl: COMFY,
+          userId,
+          store: {
+            all: () => [...kept.values()],
+            find: key => kept.get(key) ?? null,
+            save: entry => void kept.set(entry.key, entry),
+          },
+          fetchImpl,
+          status: async promptId => ({
+            promptId,
+            status: 'completed',
+            comfyUrl: COMFY,
+            images: [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+          }),
+          sleep: async () => undefined,
+        });
+      };
+      // The same plate request from each run (same Cast plate, same outfit).
+      const request = {
+        model: 'qwen-image-edit-2511',
+        plate: { filename: 'cast-plate.png' },
+        clothingKey: 'kit:dress-shared-02',
+        clothingLabel: 'green dress',
+        footwear: '',
+        subject: 'she' as const,
+      };
+
+      const [alice, bob] = await Promise.all([
+        ensureDayDressPlate(request, runOf('alice')),
+        ensureDayDressPlate(request, runOf('bob')),
+      ]);
+      assert.equal(prompts.length, 2, 'each user’s run queued its own try-on');
+      assert.equal(alice.fresh, true);
+      assert.equal(bob.fresh, true, 'bob’s run rendered its plate, not alice’s');
+
+      // Two runs of one user still share one render.
+      const [first, second] = await Promise.all([
+        ensureDayDressPlate({ ...request, clothingKey: 'kit:dress-shared-03' }, runOf('carol')),
+        ensureDayDressPlate({ ...request, clothingKey: 'kit:dress-shared-03' }, runOf('carol')),
+      ]);
+      assert.equal(prompts.length, 3, 'one try-on for both of carol’s runs');
+      assert.equal(first.entry.filename, second.entry.filename);
     } finally {
       globalThis.fetch = original;
     }
@@ -166,10 +281,22 @@ describe('a partner stand-in made on the server (Phase 3)', () => {
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input instanceof Request ? input.url : input));
       if (url.pathname === '/prompt' && init?.method === 'POST') {
-        prompts.push(JSON.parse(String(init.body)));
-        return Response.json({ prompt_id: 'stand-in-1', number: 1, node_errors: {} });
+        const body = JSON.parse(String(init.body)) as { prompt_id?: string };
+        prompts.push(body);
+        // ComfyUI runs the job under the id sent.
+        return Response.json({
+          prompt_id: body.prompt_id ?? 'stand-in-1',
+          number: 1,
+          node_errors: {},
+        });
       }
       if (url.pathname === '/view') {
+        if (init?.method === 'HEAD') {
+          const name = url.searchParams.get('filename') ?? '';
+          return name === 'lead-face.png' || uploads.some(u => u.name === name)
+            ? new Response(null, { status: 200 })
+            : new Response(null, { status: 404 });
+        }
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {

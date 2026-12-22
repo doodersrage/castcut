@@ -43,3 +43,17 @@ export function ownPathUrl(raw: string, pageOrigin?: string | null): URL | null 
     return null;
   }
 }
+
+/**
+ * This server at a loopback address: its own calls (own-call.ts) go to a loopback address.
+ * serverOwnOrigin() when that is loopback, else 127.0.0.1 on the port it listens on.
+ */
+export function serverLoopbackOrigin(): string {
+  const own = serverOwnOrigin();
+  const host = new URL(own).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (host === 'localhost' || host === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) {
+    return own;
+  }
+  const port = Number(process.env.PORT?.trim());
+  return `http://127.0.0.1:${Number.isInteger(port) && port > 0 && port < 65536 ? port : 47832}`;
+}

@@ -65,8 +65,13 @@ const jobs = ((
   globalThis as { __castcutLineReadJobs?: Map<string, Entry> }
 ).__castcutLineReadJobs ??= new Map<string, Entry>());
 
-/** One line at a time across every job. */
-let queue: Promise<void> = Promise.resolve();
+/**
+ * One line at a time across every job: on globalThis, so jobs resumed at start (from
+ * instrumentation, a module graph of its own) and jobs a route starts share it.
+ */
+const lineQueue = ((
+  globalThis as { __castcutLineReadQueue?: { chain: Promise<void> } }
+).__castcutLineReadQueue ??= { chain: Promise.resolve() });
 
 /**
  * One line's read, as the route gives it. CASTCUT_NARRATION_URL (tests only:
@@ -180,9 +185,9 @@ async function readOne(job: Entry, line: LineToRead): Promise<void> {
 
 function run(job: Entry): void {
   for (const line of job.lines.slice(job.done)) {
-    queue = queue.then(() => readOne(job, line));
+    lineQueue.chain = lineQueue.chain.then(() => readOne(job, line));
   }
-  queue = queue.then(() => {
+  lineQueue.chain = lineQueue.chain.then(() => {
     if (jobs.get(job.id) !== job) return;
     job.status = job.failed === job.total && job.total > 0 ? 'error' : 'completed';
     job.updatedAt = Date.now();
@@ -206,7 +211,7 @@ function run(job: Entry): void {
       href: '/cut',
     });
   });
-  job.settled = queue;
+  job.settled = lineQueue.chain;
 }
 
 /** Start reading `lines` for this owner. */
@@ -314,5 +319,5 @@ export function resumeLineReadJobs(): number {
 /** Test hook: forget every job held in memory (as a restart does). */
 export function resetLineReadJobsForTest(): void {
   jobs.clear();
-  queue = Promise.resolve();
+  lineQueue.chain = Promise.resolve();
 }

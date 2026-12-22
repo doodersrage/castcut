@@ -248,6 +248,16 @@ export type RoleplayStoryBeat = RoleplayScene & {
 const STILL_BRIEF_MAX = 360;
 
 /**
+ * Lines the queue adds to a clean or PG-13 still that say how to draw it, not what happens: the
+ * two-figure line ("TWO PEOPLE in this photo: she and the man from the scene — …") and the
+ * story's place leading a scene that names none ("The place: …." on its own line, or "Replace
+ * the scene with the place: … — " before the scene). Neither is an all-caps label, so the brief
+ * skips them by name: two different duo beats of one story share the whole two-figure line.
+ */
+const STORY_QUEUE_ONLY_LINE_RE = /^(?:TWO PEOPLE in this photo:|The place:)/;
+const STORY_PLACE_LEAD_RE = /\b(Replace the scene with\s+)the place:.*?\s[—–]\s+/i;
+
+/**
  * Continuity brief from a still prompt: the scene writer's description before any lock / cue
  * lines the queue appended (those start with an ALL-CAPS label or "Image N"), capped short.
  */
@@ -258,12 +268,15 @@ export function roleplayStillBrief(prompt: string | null | undefined): string {
     .filter(Boolean);
   const description: string[] = [];
   for (const line of lines) {
+    if (STORY_QUEUE_ONLY_LINE_RE.test(line)) {
+      continue;
+    }
     if (
       /^(?:[A-Z][A-Z0-9 /&-]{2,}:|Image \d|Match (?:Image|the beat)|Final still must)/.test(line)
     ) {
       break;
     }
-    description.push(line);
+    description.push(line.replace(STORY_PLACE_LEAD_RE, '$1'));
   }
   // Reinforcers also append locks inline (`… HEADCOUNT LOCK: …`) — stop at the first label.
   const text = (
@@ -288,7 +301,12 @@ export function roleplayStillBrief(prompt: string | null | undefined): string {
  */
 export function formatRoleplayContinuityCue(
   story: RoleplayStoryBeat[] | undefined,
-  current?: { id?: string; title?: string } | null
+  current?: { id?: string; title?: string } | null,
+  /**
+   * The writer handed the previous still back word for word: say what continues (outfit, place,
+   * light) without quoting any still.
+   */
+  options?: { withoutPreviousText?: boolean }
 ): string {
   const previous = [...(story ?? [])]
     .reverse()
@@ -304,19 +322,23 @@ export function formatRoleplayContinuityCue(
   // The previous still may say nothing about clothes (a fallback prompt, a close-up): then the
   // writer invented a new outfit (a floral dress → sequins → a blazer in three beats, live
   // 2026-10-05). Name the last outfit any earlier still described.
-  const outfitSource = storyPromptNamesClothes(previous.stillBrief)
-    ? null
-    : [...(story ?? [])]
-        .reverse()
-        .find(
-          beat =>
-            beat !== previous &&
-            beat.stillBrief?.trim() &&
-            !(current?.id && beat.id === current.id) &&
-            storyPromptNamesClothes(beat.stillBrief)
-        );
+  const withoutText = options?.withoutPreviousText === true;
+  // The retry also skips an earlier still's text: it carries that still's place (live 2026-12-17:
+  // 2 of 3 retries moved her to the place that earlier still named).
+  const outfitSource =
+    withoutText || storyPromptNamesClothes(previous.stillBrief)
+      ? null
+      : [...(story ?? [])]
+          .reverse()
+          .find(
+            beat =>
+              beat !== previous &&
+              beat.stillBrief?.trim() &&
+              !(current?.id && beat.id === current.id) &&
+              storyPromptNamesClothes(beat.stillBrief)
+          );
   return [
-    `Previous still (continuity): ${previous.stillBrief.trim()}`,
+    withoutText ? '' : `Previous still (continuity): ${previous.stillBrief.trim()}`,
     outfitSource?.stillBrief
       ? `Outfit so far (from an earlier still — keep it): ${outfitSource.stillBrief.trim()}`
       : '',
@@ -324,6 +346,47 @@ export function formatRoleplayContinuityCue(
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+/**
+ * The still writer, shown the previous still for continuity, sometimes hands it back word for word
+ * (live 2026-12-17: 2 of 9 scenes in one story copied the scene before them; with the real
+ * writer 5/8 replies on those beats). True when the reply's scene shares at least
+ * STORY_STILL_COPY_OVERLAP of its words with the previous still — the copies there shared
+ * 0.97–1.00. On made-up test stories (3 stories × 2 writes, 24 neighbour pairs, 2026-12-18):
+ * 19 pairs under 0.70, 3 partial restatements at 0.75–0.77, and 2 copies at 0.84–0.85.
+ */
+export const STORY_STILL_COPY_OVERLAP = 0.8;
+
+/**
+ * Ratings whose copied still is written again. The rewrite drops the previous still's text, and
+ * with it the outfit that text named. On clean and PG-13 the queue dresses her whatever the text
+ * says (the outfit picture as Image 1, else withStoryEverydayWardrobe), so the rewrite is limited
+ * to those. Other ratings keep the reply, and the page asks the player to rewrite the scene.
+ */
+export function storyStillCopyRetries(content: RoleplayContentId | null | undefined): boolean {
+  return content === 'clean' || content === 'pg13';
+}
+
+export function storyStillCopiesPrevious(
+  prompt: string,
+  story: RoleplayStoryBeat[] | undefined,
+  current?: { id?: string; title?: string } | null
+): boolean {
+  const previous = [...(story ?? [])]
+    .reverse()
+    .find(
+      beat =>
+        beat.stillBrief?.trim() &&
+        !(current?.id && beat.id === current.id) &&
+        !(current?.title && beat.title === current.title)
+    );
+  if (!previous?.stillBrief) return false;
+  // Brief against brief: the stored one has no lock, two-figure or place line, so neither may this.
+  const words = roleplaySceneContentTokens(roleplayStillBrief(prompt));
+  const before = roleplaySceneContentTokens(previous.stillBrief);
+  if (words.size < 8 || before.size < 8) return false;
+  return roleplaySceneTokenOverlap(words, before) >= STORY_STILL_COPY_OVERLAP;
 }
 
 export const MAX_ROLEPLAY_STILL_TAKES = 8;
@@ -1056,10 +1119,15 @@ export function storyBeatOmitsGarmentPackshot(
   }
   const haystack = [beat?.title, beat?.blurb, beat?.prompt].filter(Boolean).join(' · ');
   const layout = parseIntimateLayout(haystack);
-  if (!layout || KEEP_GARMENT_INTIMATE_LAYOUTS.has(layout)) {
+  if (layout && KEEP_GARMENT_INTIMATE_LAYOUTS.has(layout)) {
     return false;
   }
-  return intimateTextDefaultsToNude(haystack);
+  if (intimateTextDefaultsToNude(haystack)) {
+    return true;
+  }
+  // Adult beats that explicitly say nude/naked without wardrobe words (e.g. solo shower/window,
+  // threesome, morning-after) drop the garment packshot too — otherwise Image 2 dresses them.
+  return /\b(?:nude|naked)\b/i.test(haystack) && !intimateTextMentionsWardrobe(haystack);
 }
 
 /** Cap IP-Adapter when Image 3 intimate layouts need body freedom (face stays). */
@@ -1536,7 +1604,12 @@ export function normalizeRoleplayPlayAs(value: string | null | undefined): Rolep
 }
 
 export function lastRoleplayStillImage(
-  story: RoleplayStoryBeat[] | null | undefined
+  story: RoleplayStoryBeat[] | null | undefined,
+  /**
+   * Is this still held (waiting for its picture check, withheld, or made from one that is)? Such a
+   * still is never offered as the Cast's photo ("Use last still"): its upload would carry no hold.
+   */
+  isHeld?: (url: string) => boolean
 ): { url: string; title: string } | null {
   for (let index = (story ?? []).length - 1; index >= 0; index -= 1) {
     const beat = story?.[index];
@@ -1547,6 +1620,8 @@ export function lastRoleplayStillImage(
     if (!url) {
       continue;
     }
+    // The last still is held: none is offered (an older one is not the "last still").
+    if (isHeld?.(url)) return null;
     return { url, title: beat.title.trim() || 'Still' };
   }
   return null;
@@ -2424,7 +2499,7 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
   {
     titlePrefix: 'Oral interruption',
     blurb: (name, _last) =>
-      `A distinct adult partner kneeling for oral sex on ${name} — head between thighs, nude bodies, close framing.`,
+      `A distinct adult partner kneeling for oral sex on ${name} on the edge of the bed — head between thighs, nude bodies, close framing.`,
   },
   {
     titlePrefix: 'From behind',
@@ -2454,7 +2529,57 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
   {
     titlePrefix: 'Public risk',
     blurb: (name, _last) =>
-      `${name} having quick standing sex with a distinct adult partner in a half-hidden public spot — clothes open, risk of being seen.`,
+      `${name} having quick standing sex with a distinct adult partner against a wall in a half-hidden public spot — clothes open, risk of being seen.`,
+  },
+  {
+    titlePrefix: 'Slow spooning',
+    blurb: (name, _last) =>
+      `${name} spooning on her side in bed with a distinct adult partner curled close behind her — nude, hips moving slow under soft lamp light.`,
+  },
+  {
+    titlePrefix: 'Face down',
+    blurb: (name, _last) =>
+      `${name} lying face-down flat on her stomach on the bed with a distinct adult partner over her back — prone bone, nude, cheeks flushed on the pillow.`,
+  },
+  {
+    titlePrefix: 'Pinned deep',
+    blurb: (name, _last) =>
+      `${name} in a mating press on the bed with a distinct adult partner — nude, legs folded back toward her shoulders, close framing.`,
+  },
+  {
+    titlePrefix: 'Reverse ride',
+    blurb: (name, _last) =>
+      `${name} in reverse cowgirl straddling a distinct adult partner — nude, facing away while riding, hands on thighs, warm bedroom light.`,
+  },
+  {
+    titlePrefix: 'On his lap',
+    blurb: (name, _last) =>
+      `${name} sitting on a distinct adult partner's lap on the couch — nude, facing him chest to chest, arms resting around his shoulders.`,
+  },
+  {
+    titlePrefix: 'Held aloft',
+    blurb: (name, _last) =>
+      `${name} lifted up by a distinct adult partner mid-sex — nude, legs wrapped around his waist, chest to chest.`,
+  },
+  {
+    titlePrefix: 'Both kneeling',
+    blurb: (name, _last) =>
+      `${name} kneeling upright on the bed face to face with a distinct adult partner — nude, hips close, slow grinding rhythm.`,
+  },
+  {
+    titlePrefix: 'Interlocked',
+    blurb: (name, _last) =>
+      `${name} scissoring on the bed with a distinct adult partner — nude, seated facing each other with legs interlocked, soft evening light.`,
+  },
+  {
+    titlePrefix: 'Both at once',
+    blurb: (name, _last) =>
+      `${name} and a distinct adult partner in sixty-nine on the bed — nude, tangled sheets, close warm light.`,
+  },
+  {
+    titlePrefix: 'Take control',
+    blurb: (name, _last) =>
+      `${name} face-sitting a distinct adult partner on the bed — nude, sitting above his face with knees planted on either side.`,
   },
   // One person. With People set to Solo these are the whole pool: the template set had no solo
   // scene to continue with, and a Solo story was offered partner sex.
@@ -2487,6 +2612,16 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
     titlePrefix: 'Window light',
     blurb: (name, _last) =>
       `${name} alone and nude at a sunlit window — stretching, bare back and hips, curtains half drawn, unhurried.`,
+  },
+  {
+    titlePrefix: 'On her side',
+    blurb: (name, _last) =>
+      `${name} alone, lying on her side nude in rumpled sheets — top knee drawn forward, one hand between her thighs, solo.`,
+  },
+  {
+    titlePrefix: 'All fours solo',
+    blurb: (name, _last) =>
+      `${name} alone on all fours naked on the bed — hips raised, looking back over her shoulder, one hand reaching back between her thighs, solo.`,
   },
 ];
 
@@ -3500,24 +3635,19 @@ export function roleplayUndoSceneQuestion(title: string | undefined): {
   title: string;
   body: string;
   confirmLabel: string;
+  tone: 'danger';
 } {
   return {
     title: `Undo the last scene${title?.trim() ? ` (“${title.trim()}”)` : ''}?`,
     body: 'It leaves the reel so you can pick a different one. Its still and clip stay in the Gallery.',
     confirmLabel: 'Undo scene',
+    tone: 'danger',
   };
 }
 
-/** What starting over loses and keeps — shared by the in-page dialog and the browser confirm. */
+/** What starting over loses and keeps — shown by the in-page start-over dialog. */
 export function roleplayRestartNotice(beatCount: number): string {
   return `This clears ${beatCount} scene${beatCount === 1 ? '' : 's'} from the reel. Stills and clips stay in the Gallery.`;
-}
-
-export function confirmRoleplayRestart(beatCount: number): boolean {
-  if (beatCount <= 0 || typeof window === 'undefined') {
-    return true;
-  }
-  return window.confirm(`Restart the story? ${roleplayRestartNotice(beatCount)}`);
 }
 
 /** "Silly · PG-13 · rooftop bar" — the Story settings line when the controls are folded. */

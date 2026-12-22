@@ -447,11 +447,12 @@ export function dayAsShort(input: {
       const withClips = before.takes.map(take => {
         const day = scene.takes.find(entry => entry.id === take.id);
         if (!day?.clipUrl || day.clipUrl === take.clipUrl) return take;
-        const { clipPromptId: _id, chainFrom: _chain, ...rest } = take;
+        const { clipPromptId: _id, clipRenderPromptId: _render, chainFrom: _chain, ...rest } = take;
         return {
           ...rest,
           clipUrl: day.clipUrl,
           ...(day.clipPromptId ? { clipPromptId: day.clipPromptId } : {}),
+          ...(day.clipRenderPromptId ? { clipRenderPromptId: day.clipRenderPromptId } : {}),
           ...(day.chainFrom ? { chainFrom: day.chainFrom } : {}),
         };
       });

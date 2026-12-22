@@ -62,6 +62,28 @@ export function removeBeat(direction: Direction, index: number): Direction {
   return { ...direction, beats: direction.beats.filter((_, i) => i !== index) };
 }
 
+/**
+ * Undo for removing one beat: puts `beat` back at `index` in the direction as it is now (never
+ * before the start), so other edits made since stay. "present" when a beat with its id is there
+ * already; "full" when the direction has DIRECTOR_MAX_BEATS (nothing is pushed out).
+ */
+export function restoreBeat(
+  direction: Direction,
+  beat: DirectorBeat,
+  index: number
+): { direction: Direction; outcome: 'restored' | 'present' | 'full' } {
+  if (direction.beats.some(item => item.id === beat.id)) return { direction, outcome: 'present' };
+  if (direction.beats.length >= DIRECTOR_MAX_BEATS) return { direction, outcome: 'full' };
+  const at = Math.max(1, Math.min(index, direction.beats.length));
+  return {
+    direction: {
+      ...direction,
+      beats: [...direction.beats.slice(0, at), beat, ...direction.beats.slice(at)],
+    },
+    outcome: 'restored',
+  };
+}
+
 /** Swap a beat with the one before (-1) or after (+1); the start stays first. */
 export function shiftBeat(direction: Direction, index: number, by: -1 | 1): Direction {
   const to = index + by;

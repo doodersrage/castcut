@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ISOLATE_QUEUE_BLOCKED_MESSAGE } from '../edit/isolate-subject';
-import { buildRoleplayQueueStillOptions, buildRoleplayRequestBody } from './roleplay-play-core';
+import {
+  buildRoleplayQueueStillOptions,
+  buildRoleplayRequestBody,
+  resolveStoryAdultQueueModel,
+} from './roleplay-play-core';
 import { DEFAULT_SHARED_SETTINGS } from '../settings/cache';
 
 describe('roleplay-play-core', () => {
@@ -172,5 +176,81 @@ describe('roleplay-play-core', () => {
       faceReferenceFilename: 'face.png',
     });
     assert.deepEqual(options?.inputImageFilenames, ['', '', 'guide.png', 'face.png']);
+  });
+
+  it('hands explicit adult Story beats off to Rapid AIO NSFW for Edit 2511, Qwen 2.1, and Fibo 2.0', () => {
+    // Edit 2511: nude and half-clothed penetration beats hand off; clothed non-sex stays put.
+    assert.equal(
+      resolveStoryAdultQueueModel('qwen-image-edit-2511-lightning-8', {
+        adult: true,
+        omitGarment: true,
+        penetrationDuo: false,
+      }),
+      'qwen-rapid-aio-edit-nsfw'
+    );
+    assert.equal(
+      resolveStoryAdultQueueModel('qwen-image-edit-2511-lightning-8', {
+        adult: true,
+        omitGarment: false,
+        penetrationDuo: true,
+      }),
+      'qwen-rapid-aio-edit-nsfw'
+    );
+    assert.equal(
+      resolveStoryAdultQueueModel('qwen-image-edit-2511-lightning-8', {
+        adult: true,
+        omitGarment: false,
+        penetrationDuo: false,
+      }),
+      undefined
+    );
+
+    // Qwen 2.1 (non-Noct): penetration duos hand off so Story builds the Rapid recipe.
+    assert.equal(
+      resolveStoryAdultQueueModel('qwen-image-2.1-edit-turbo-8', {
+        adult: true,
+        omitGarment: true,
+        penetrationDuo: true,
+      }),
+      'qwen-rapid-aio-edit-nsfw'
+    );
+    // Noct-Q renders penetration duos itself.
+    assert.equal(
+      resolveStoryAdultQueueModel('qwen-image-2.1-edit-noct', {
+        adult: true,
+        omitGarment: false,
+        penetrationDuo: true,
+      }),
+      undefined
+    );
+
+    // Fibo 2.0: clothed-only hands off both nude and penetration duo beats.
+    assert.equal(
+      resolveStoryAdultQueueModel('fibo-2-edit-turbo', {
+        adult: true,
+        omitGarment: false,
+        penetrationDuo: true,
+      }),
+      'qwen-rapid-aio-edit-nsfw'
+    );
+    assert.equal(
+      resolveStoryAdultQueueModel('fibo-2-edit-turbo', {
+        adult: false,
+        omitGarment: false,
+        penetrationDuo: true,
+      }),
+      undefined
+    );
+
+    // Non-adult off-plate custom pose on Edit 2511 hands off to Noct-Q.
+    assert.equal(
+      resolveStoryAdultQueueModel('qwen-image-edit-2511-lightning-8', {
+        adult: false,
+        omitGarment: false,
+        penetrationDuo: false,
+        customPoseOffPlate: true,
+      }),
+      'qwen-image-2.1-edit-noct'
+    );
   });
 });

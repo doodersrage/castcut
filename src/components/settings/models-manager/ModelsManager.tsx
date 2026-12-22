@@ -4,7 +4,7 @@ import { UI_LABELS } from '@/lib/app/ui-labels';
 import { useEffect, useState } from 'react';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { wantsGetModels } from '@/lib/app/setting-links';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { Tabs } from '@/components/ui/clickables';
 import { useComfyModelAssets } from '@/components/settings/comfy-model-assets/useComfyModelAssets';
 import ModelDownloadsView from './ModelDownloadsView';
 import ModelFilesView from './ModelFilesView';
@@ -28,7 +28,7 @@ export default function ModelsManager({
   const active = vm.activeQueueCount;
   return (
     <div className="space-y-3">
-      <SegmentedControl<Tab>
+      <Tabs<Tab>
         aria-label="Models view"
         value={tab}
         onChange={setTab}

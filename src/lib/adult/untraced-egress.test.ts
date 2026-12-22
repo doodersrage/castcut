@@ -44,6 +44,9 @@ type Mods = {
   heldRoute: typeof import('../../app/api/adult-check/held/route');
   filmReview: typeof import('../../app/api/film/review/route');
   persist: typeof import('../../app/api/gallery/media/persist/route');
+  archive: typeof import('../../app/api/gallery/archive/route');
+  comfyView: typeof import('../../app/api/comfyui/view/route');
+  pageHeld: typeof import('../gallery/page-export-held');
 };
 let m: Mods;
 
@@ -74,6 +77,9 @@ before(async () => {
     heldRoute: await import('../../app/api/adult-check/held/route'),
     filmReview: await import('../../app/api/film/review/route'),
     persist: await import('../../app/api/gallery/media/persist/route'),
+    archive: await import('../../app/api/gallery/archive/route'),
+    comfyView: await import('../../app/api/comfyui/view/route'),
+    pageHeld: await import('../gallery/page-export-held'),
   };
 });
 
@@ -649,4 +655,670 @@ describe('reviewer follow-ups', () => {
       `untraced:${otherKey}`,
     ]);
   });
+});
+
+describe('files built in the page (a Gallery or Story ZIP, a LoRA dataset) ask as the server ZIP does', () => {
+  /** The page's ask, answered by the real route as this user (page-export-held.ts). */
+  const pageFetch = (who: { headers: Record<string, string> }) =>
+    (async (input: string | URL | Request, init?: RequestInit) =>
+      m.heldRoute.POST(
+        req(String(input), who.headers, JSON.parse(String(init?.body ?? '{}')))
+      )) as typeof fetch;
+  const WITHHELD = { filename: 'ComfyUI_withheld_.png', subfolder: '', type: 'output' };
+  const WITHHELD_URL = `/api/comfyui/view?filename=${WITHHELD.filename}&subfolder=&type=output`;
+  const CLEAR = { filename: 'ComfyUI_clear_.png', subfolder: '', type: 'output' };
+  const CLEAR_URL = `/api/comfyui/view?filename=${CLEAR.filename}&subfolder=&type=output`;
+
+  for (const mode of MODES) {
+    it(`${mode}: withheld (by its file or its take), waiting, and clear — the same takes the server ZIP leaves out`, async () => {
+      const who = as(mode);
+      m.held.recordAdultHeldFile(who.userId, 'zip-w', { file: WITHHELD, promptId: 'p-w' }, 'withheld');
+      m.owners.recordComfyFileOwner(CLEAR, who.userId, 'output');
+      comfyFiles[CLEAR.filename] = 'clear still';
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      await m.diffusersView.GET(req(OLD_URL, who.headers));
+      const takeOf = (id: string) => `/api/gallery/media/${id}?variant=original`;
+
+      const answer = await m.pageHeld.askServerHeld(
+        [WITHHELD_URL, takeOf('zip-w'), OLD_URL, CLEAR_URL, takeOf('nothing-held')],
+        { fetcher: pageFetch(who) }
+      );
+      const reason = (url: string) => m.pageHeld.heldReasonOf(answer, [url]);
+      assert.equal(reason(WITHHELD_URL), 'withheld', 'by its file');
+      assert.equal(reason(takeOf('zip-w')), 'withheld', 'by its take');
+      assert.equal(reason(OLD_URL), 'waiting');
+      // P3 item 5: a job's output waits once for the server's picture check (this ask started
+      // it); it goes once the check lets it go (below).
+      assert.equal(reason(CLEAR_URL), 'waiting-server', 'said as the server’s check');
+      assert.equal(reason(takeOf('nothing-held')), null);
+
+      // The server's own ZIP of the withheld take: left out, as the page leaves it out.
+      const zip = await m.archive.POST(
+        req('/api/gallery/archive', who.headers, {
+          entries: [{ id: 'zip-w', promptId: 'p-w', images: [WITHHELD] }],
+        })
+      );
+      assert.equal(zip.status, 409);
+      assert.equal((await bodyOf(zip)).adultHeldLeftOut, 1);
+
+      // Once the check lets the waiting ones go, the page may pack them.
+      await checkPasses();
+      const later = await m.pageHeld.askServerHeld([OLD_URL, CLEAR_URL], { fetcher: pageFetch(who) });
+      assert.equal(m.pageHeld.heldReasonOf(later, [OLD_URL]), null);
+      // P3 item 5: the job's output, too, once its check passed.
+      assert.equal(m.pageHeld.heldReasonOf(later, [CLEAR_URL]), null);
+    });
+
+    it(`${mode}: a kept copy held only for its picture check is said as waiting, not withheld`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      const kept = await m.persist.POST(
+        req('/api/gallery/media/persist', who.headers, {
+          galleryEntryId: 'kept-page',
+          engineId: 'diffusers',
+          filename: OLD_CLIP,
+          subfolder: '',
+          type: 'output',
+        })
+      );
+      assert.equal(kept.status, 200, JSON.stringify(await bodyOf(kept)));
+      const url = '/api/gallery/media/kept-page?variant=original';
+      const answer = await m.pageHeld.askServerHeld([url], { fetcher: pageFetch(who) });
+      assert.equal(m.pageHeld.heldReasonOf(answer, [url]), 'waiting');
+      const tally = new m.pageHeld.LeftOutTally();
+      tally.add('waiting');
+      assert.match(tally.message({ waitingNoun: 'take' }), /^1 take left out — still waiting/);
+    });
+
+    it(`${mode}: the check can't run here yet — the page is told, and says so`, async () => {
+      const who = as(mode);
+      m.ready.setPictureCheckReadyForTests(false);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      await m.diffusersView.GET(req(OLD_URL, who.headers));
+      const answer = await m.pageHeld.askServerHeld([OLD_URL], { fetcher: pageFetch(who) });
+      assert.equal(answer.checkNotReady, true);
+    });
+  }
+
+  it('sign-in on, signed out: no answer, so the page builds nothing', async () => {
+    signIn();
+    await assert.rejects(
+      () => m.pageHeld.askServerHeld([CLEAR_URL], { fetcher: pageFetch({ headers: {} }) }),
+      /This ZIP can't leave the app/
+    );
+  });
+
+  it("sign-in on: one account's picture isn't another's to pack — the reader refuses it", async () => {
+    const cookie = signIn();
+    m.owners.recordComfyFileOwner(CLEAR, 'alice', 'output');
+    comfyFiles[CLEAR.filename] = 'alice still';
+    const mine = await m.comfyView.GET(req(CLEAR_URL, { cookie: cookie.alice! }));
+    assert.equal(mine.status, 200);
+    const theirs = await m.comfyView.GET(req(CLEAR_URL, { cookie: cookie.bob! }));
+    assert.equal(theirs.status, 404);
+  });
+});
+
+/**
+ * The page's network: its held ask goes to the real route as this user; the media it fetches
+ * (relative addresses) are recorded and answered; the server's own reads go to the stand-ins.
+ */
+function pageNetwork(who: { headers: Record<string, string> }) {
+  const serverFetch = globalThis.fetch;
+  const fetched: string[] = [];
+  const page = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url === '/api/adult-check/held') {
+      return m.heldRoute.POST(req(url, who.headers, JSON.parse(String(init?.body ?? '{}'))));
+    }
+    if (url.startsWith('/')) {
+      fetched.push(url);
+      return new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      });
+    }
+    return serverFetch(input, init);
+  }) as typeof fetch;
+  return { page, fetched };
+}
+
+function domStubs(): () => void {
+  const realCreate = URL.createObjectURL;
+  const realRevoke = URL.revokeObjectURL;
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: { createElement: () => ({ click: () => {}, href: '', download: '' }) },
+  });
+  URL.createObjectURL = () => {
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { setTimeout: () => 0 },
+    });
+    return 'blob:zip';
+  };
+  URL.revokeObjectURL = () => {};
+  return () => {
+    delete (globalThis as { document?: unknown }).document;
+    delete (globalThis as { window?: unknown }).window;
+    URL.createObjectURL = realCreate;
+    URL.revokeObjectURL = realRevoke;
+  };
+}
+
+
+describe('the exports themselves, with the addresses they build, answered by the server', () => {
+  type Entry = import('../gallery/comfyui-gallery-entry').ComfyGalleryEntry;
+  const comfyTake = {
+    id: 'take-comfy',
+    promptId: 'p-comfy',
+    prompt: 'a courier',
+    comfyUrl: COMFY,
+    status: 'completed',
+    queuedAt: 1,
+    images: [{ filename: COMFY_STILL, subfolder: '', type: 'output' }],
+  } as Entry;
+  const diffusersTake = {
+    id: 'take-diffusers',
+    promptId: 'p-diffusers',
+    prompt: 'a courier',
+    comfyUrl: DIFFUSERS,
+    engineId: 'diffusers',
+    status: 'completed',
+    queuedAt: 1,
+    images: [{ filename: OLD_CLIP, subfolder: '', type: 'output' }],
+  } as Entry;
+
+  for (const mode of MODES) {
+    it(`${mode}: Gallery ZIP — untraced ComfyUI and Diffusers takes wait, never fetched`, async () => {
+      const who = as(mode);
+      comfyFiles[COMFY_STILL] = 'untraced still';
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      const net = pageNetwork(who);
+      const undo = domStubs();
+      try {
+        const { downloadGalleryZipBundle } = await import('../gallery/zip-export');
+        const result = await downloadGalleryZipBundle([comfyTake, diffusersTake], {
+          fetcher: net.page,
+        });
+        assert.deepEqual(net.fetched, []);
+        assert.equal(result.leftOut, 2);
+        assert.match(result.message, /^2 takes left out — still waiting for the picture check/);
+      } finally {
+        undo();
+      }
+    });
+
+    it(`${mode}: Gallery ZIP — a take the server can't read just now is left out, though the page could fetch it`, async () => {
+      const who = as(mode);
+      // No one traced to it, and ComfyUI doesn't answer the server for it (gone or busy): the
+      // page's own fetch would still get bytes.
+      delete comfyFiles[COMFY_STILL];
+      const net = pageNetwork(who);
+      const undo = domStubs();
+      try {
+        const { downloadGalleryZipBundle } = await import('../gallery/zip-export');
+        const result = await downloadGalleryZipBundle([comfyTake], { fetcher: net.page });
+        assert.deepEqual(net.fetched, [], 'never fetched by the page');
+        assert.equal(result.leftOut, 1);
+        assert.equal(
+          result.message,
+          "1 take left out — it couldn't be checked just now. Try again in a minute."
+        );
+      } finally {
+        undo();
+      }
+    });
+
+    it(`${mode}: Gallery ZIP — a take from its kept copy goes though its engine file can't be read just now`, async () => {
+      const who = as(mode);
+      // Kept on the server, and its check passed; then ComfyUI stops answering for the file. The
+      // server's ZIP packs the kept copy without reading the engine file: the page does too.
+      comfyFiles[COMFY_STILL] = 'untraced still';
+      const persisted = await m.persist.POST(
+        req('/api/gallery/media/persist', who.headers, {
+          galleryEntryId: 'take-kept',
+          filename: COMFY_STILL,
+          subfolder: '',
+          type: 'output',
+        })
+      );
+      assert.equal(persisted.status, 200, JSON.stringify(await bodyOf(persisted)));
+      await checkPasses();
+      delete comfyFiles[COMFY_STILL];
+      const kept = {
+        ...comfyTake,
+        id: 'take-kept',
+        promptId: 'p-take-kept',
+        durableOriginalPath: 'gallery-media/x/take-kept/original-0.png',
+      } as Entry;
+      const net = pageNetwork(who);
+      const undo = domStubs();
+      try {
+        const { downloadGalleryZipBundle } = await import('../gallery/zip-export');
+        const result = await downloadGalleryZipBundle([kept, comfyTake], { fetcher: net.page });
+        assert.deepEqual(
+          net.fetched.map(url => url.split('?')[0]),
+          ['/api/gallery/media/take-kept'],
+          'the kept copy only'
+        );
+        // The take with no kept copy is still left out: nothing the server could read.
+        assert.equal(result.leftOut, 1);
+        assert.equal(
+          result.message,
+          "1 take left out — it couldn't be checked just now. Try again in a minute."
+        );
+      } finally {
+        undo();
+      }
+    });
+
+    it(`${mode}: Story bundle — a still and a clip at the Gallery's own addresses wait`, async () => {
+      const who = as(mode);
+      comfyFiles[COMFY_STILL] = 'untraced still';
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      const net = pageNetwork(who);
+      const undo = domStubs();
+      try {
+        const gallery = await import('../gallery/comfyui-gallery');
+        const { downloadRoleplayStoryBundle } = await import('../story/roleplay-export');
+        const stillUrl = gallery.galleryEntryLightboxUrls(comfyTake)[0]!;
+        const clipUrl = gallery.galleryEntryPrimaryViewUrl(diffusersTake)!;
+        const result = await downloadRoleplayStoryBundle({
+          story: [
+            {
+              id: 'b1',
+              title: 'One',
+              blurb: 'x',
+              at: 0,
+              stillStatus: 'completed',
+              imageUrl: stillUrl,
+              clipStatus: 'completed',
+              clipUrl,
+            },
+          ],
+          fetcher: net.page,
+        });
+        assert.deepEqual(net.fetched, []);
+        assert.equal(result.adultHeldLeftOut, 2);
+        assert.match(result.message, /^2 items left out — still waiting for the picture check/);
+      } finally {
+        undo();
+      }
+    });
+
+    it(`${mode}: LoRA dataset — an untraced ComfyUI still waits, never fetched or captioned`, async () => {
+      const who = as(mode);
+      comfyFiles[COMFY_STILL] = 'untraced still';
+      const net = pageNetwork(who);
+      const undo = domStubs();
+      globalThis.fetch = net.page;
+      try {
+        const { downloadLoraDatasetZip } = await import('../gallery/lora-dataset-export');
+        const result = await downloadLoraDatasetZip([comfyTake], { captionMode: 'vision' });
+        assert.deepEqual(net.fetched, []);
+        assert.equal(result.count, 0);
+        assert.match(result.leftOutMessage ?? '', /^1 picture left out — still waiting/);
+      } finally {
+        undo();
+      }
+    });
+  }
+});
+
+describe('single saves from the page ask the server too, and say why they are refused', () => {
+  type Entry = import('../gallery/comfyui-gallery-entry').ComfyGalleryEntry;
+  const WITHHELD = { filename: 'ComfyUI_single_withheld_.png', subfolder: '', type: 'output' };
+  const CLEAR = { filename: 'ComfyUI_single_clear_.png', subfolder: '', type: 'output' };
+  const viewOf = (file: { filename: string }) =>
+    `/api/comfyui/view?filename=${file.filename}&subfolder=&type=output`;
+  const take = (id: string, file: { filename: string; subfolder: string; type: string }) =>
+    ({
+      id,
+      promptId: `p-${id}`,
+      prompt: 'a courier',
+      comfyUrl: COMFY,
+      status: 'completed',
+      queuedAt: 1,
+      images: [file],
+    }) as Entry;
+
+  /** The fixture's held, waiting and clear pictures for `who`. */
+  function seed(who: Who) {
+    m.held.recordAdultHeldFile(who.userId, 'single-w', { file: WITHHELD }, 'withheld');
+    m.owners.recordComfyFileOwner(CLEAR, who.userId, 'output');
+    comfyFiles[CLEAR.filename] = 'clear still';
+    // P3 item 5: a job's output gets the server's picture check before it first leaves. The clear
+    // picture here is the one that goes: its own check stands in as already passed for its bytes.
+    m.owners.writeComfyFileCheck(
+      m.check.adultFileKey(CLEAR)!,
+      m.seal.sha256Hex(new TextEncoder().encode('clear still')),
+      'clear',
+      'its own picture check passed'
+    );
+    comfyFiles[COMFY_STILL] = 'untraced still';
+    engineFiles[OLD_CLIP] = 'old clip bytes';
+  }
+
+  /** Run with the page's network as the global fetch (helpers that take no fetcher). */
+  async function withPageFetch<T>(who: Who, run: (fetched: string[]) => Promise<T>): Promise<T> {
+    const net = pageNetwork(who);
+    const serverFetch = globalThis.fetch;
+    globalThis.fetch = net.page;
+    try {
+      return await run(net.fetched);
+    } finally {
+      globalThis.fetch = serverFetch;
+    }
+  }
+
+  for (const mode of MODES) {
+    it(`${mode}: Gallery single download — held refused with its reason, never fetched; clear saved`, async () => {
+      const who = as(mode);
+      seed(who);
+      const undo = domStubs();
+      try {
+        const { downloadGalleryImage } = await import('../gallery/comfyui-gallery-export');
+        const net = pageNetwork(who);
+        await assert.rejects(
+          () => downloadGalleryImage(take('single-w', WITHHELD), 0, { fetcher: net.page }),
+          /^Error: 1 withheld picture left out — the adult check hasn't passed it\.$/
+        );
+        await assert.rejects(
+          () => downloadGalleryImage(take('single-u', { filename: COMFY_STILL, subfolder: '', type: 'output' }), 0, { fetcher: net.page }),
+          /^Error: 1 picture left out — still waiting for the picture check/
+        );
+        assert.deepEqual(net.fetched, []);
+        await downloadGalleryImage(take('single-c', CLEAR), 0, { fetcher: net.page });
+        assert.deepEqual((net.fetched as string[]).map(url => url.split('&comfyUrl')[0]), [viewOf(CLEAR)]);
+      } finally {
+        undo();
+      }
+    });
+
+    it(`${mode}: Gallery Download images — held and waiting left out and counted, the clear one saved`, async () => {
+      const who = as(mode);
+      seed(who);
+      const undo = domStubs();
+      try {
+        const { downloadGalleryImagesSequential } = await import('../gallery/comfyui-gallery-export');
+        const net = pageNetwork(who);
+        const result = await downloadGalleryImagesSequential(
+          [
+            take('seq-w', WITHHELD),
+            take('seq-u', { filename: COMFY_STILL, subfolder: '', type: 'output' }),
+            take('seq-c', CLEAR),
+          ],
+          { fetcher: net.page, pauseMs: 0 }
+        );
+        assert.equal(result.downloaded, 1);
+        assert.equal(result.leftOut, 2);
+        assert.match(result.message, /^1 withheld picture left out — the adult check hasn't passed it\. 1 take left out — still waiting/);
+        assert.equal(net.fetched.length, 1);
+        assert.match(net.fetched[0]!, /ComfyUI_single_clear_/);
+      } finally {
+        undo();
+      }
+    });
+
+    it(`${mode}: Story single download — a waiting clip is refused with its reason`, async () => {
+      const who = as(mode);
+      seed(who);
+      const undo = domStubs();
+      try {
+        const { downloadRoleplayUrl } = await import('../story/roleplay-export');
+        const net = pageNetwork(who);
+        await assert.rejects(
+          () => downloadRoleplayUrl(OLD_URL, 'clip.mp4', { fetcher: net.page }),
+          /^Error: 1 picture left out — still waiting for the picture check/
+        );
+        assert.deepEqual(net.fetched, []);
+      } finally {
+        undo();
+      }
+    });
+
+    it(`${mode}: poster (Story, Day) — made from a withheld still: refused before it is drawn`, async () => {
+      const who = as(mode);
+      seed(who);
+      const undo = domStubs();
+      try {
+        const { exportFilmPoster } = await import('../film/poster');
+        await withPageFetch(who, async fetched => {
+          await assert.rejects(
+            () => exportFilmPoster({ imageUrl: viewOf(WITHHELD), characterName: 'Nora' }),
+            /^Error: 1 withheld picture left out/
+          );
+          assert.deepEqual(fetched, []);
+        });
+      } finally {
+        undo();
+      }
+    });
+
+    it(`${mode}: a film recorded in the page — refused as the film route refuses`, async () => {
+      const who = as(mode);
+      seed(who);
+      const { refuseServerHeldFilmShots } = await import('../video/assemble');
+      await withPageFetch(who, async () => {
+        await assert.rejects(
+          () => refuseServerHeldFilmShots([{ url: OLD_URL, kind: 'clip', title: 'Old clip' } as never]),
+          /^Error: This film can't leave the app yet: 1 shot is waiting for the picture check/
+        );
+        await assert.rejects(
+          () =>
+            refuseServerHeldFilmShots([
+              { url: viewOf(WITHHELD), kind: 'still', title: 'Held still' } as never,
+              { url: viewOf(CLEAR), kind: 'still', title: 'Clear still' } as never,
+            ]),
+          /1 shot \(Held still\) is withheld or not passed by the adult check/
+        );
+        await assert.rejects(
+          () =>
+            refuseServerHeldFilmShots([
+              { url: 'blob:http://castcut.local/1', kind: 'clip', title: 'Stitched' } as never,
+              { url: viewOf(CLEAR), kind: 'still', title: 'Clear still' } as never,
+            ]),
+          /^Error: This film can't leave the app: 1 shot was made in the page or comes from outside the app, so the picture check can't clear it\.$/
+        );
+        await refuseServerHeldFilmShots([{ url: viewOf(CLEAR), kind: 'still', title: 'Clear' } as never]);
+      });
+    });
+
+    it(`${mode}: a film recorded in the page — a job's output waits once for the server's picture check`, async () => {
+      const who = as(mode);
+      seed(who);
+      // P3 item 5: an output of a job the app queued, with no verdict yet for its bytes.
+      const JOB = { filename: 'ComfyUI_single_job_.png', subfolder: '', type: 'output' };
+      m.owners.recordComfyFileOwner(JOB, who.userId, 'output');
+      comfyFiles[JOB.filename] = 'job still';
+      const { refuseServerHeldFilmShots } = await import('../video/assemble');
+      await withPageFetch(who, async () => {
+        await assert.rejects(
+          () => refuseServerHeldFilmShots([{ url: viewOf(JOB), kind: 'still', title: 'Job' } as never]),
+          (error: Error) =>
+            /1 picture is waiting for the server’s picture check/.test(error.message) &&
+            !/couldn’t tell where/.test(error.message)
+        );
+      });
+      await checkPasses();
+      await withPageFetch(who, async () => {
+        await refuseServerHeldFilmShots([{ url: viewOf(JOB), kind: 'still', title: 'Job' } as never]);
+      });
+    });
+
+    it(`${mode}: Cut frame — from a withheld still framed in the page, or a waiting one: refused, said why`, async () => {
+      const who = as(mode);
+      seed(who);
+      comfyFiles[COMFY_STILL] = 'untraced still';
+      const { cutFrameSources, refuseHeldCutFrame } = await import('../film/cut-frame-sources');
+      const net = pageNetwork(who);
+      const options = { fetcher: net.page, pageHeld: () => false };
+      // Framing cropped it in the page: the frame is asked about by its address from before.
+      const [held] = cutFrameSources([{ url: viewOf(WITHHELD) }], [{ url: 'blob:http://castcut.local/crop' }]);
+      await assert.rejects(
+        () => refuseHeldCutFrame(held!, null, options),
+        /^Error: 1 withheld picture left out — the adult check hasn't passed it\.$/
+      );
+      const [waits] = cutFrameSources([{ url: COMFY_URL }], [{ url: COMFY_URL }]);
+      await assert.rejects(
+        () => refuseHeldCutFrame(waits!, null, options),
+        /^Error: 1 picture left out — still waiting for the picture check/
+      );
+      const [clear] = cutFrameSources([{ url: viewOf(CLEAR) }], [{ url: 'blob:http://castcut.local/c' }]);
+      await refuseHeldCutFrame(clear!, null, options);
+      assert.deepEqual(net.fetched, []);
+    });
+
+    it(`${mode}: a poster or film from a file the app ships (a sample, a wardrobe thumb) goes, as on the server`, async () => {
+      const who = as(mode);
+      seed(who);
+      const { refuseHeldPageSave } = await import('../gallery/page-export-held');
+      const { refuseServerHeldFilmShots } = await import('../video/assemble');
+      const net = pageNetwork(who);
+      const options = { fetcher: net.page, pageHeld: () => false, what: 'poster' };
+      // The app's own files: no one made them, so no list or check names them (the server's routes
+      // let them go). Story's poster from a wardrobe thumb; Short's first cut from the samples.
+      await refuseHeldPageSave(['/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp'], options);
+      await refuseHeldPageSave(['/samples/day-night.webp'], options);
+      await withPageFetch(who, () =>
+        refuseServerHeldFilmShots([
+          { url: '/samples/day-sample-reel.mp4', kind: 'clip', title: 'Sample' } as never,
+          { url: viewOf(CLEAR), kind: 'still', title: 'Clear' } as never,
+        ])
+      );
+      // Not the app's own: still refused — from outside, made in the page, or the image route
+      // wrapping an engine file.
+      for (const url of [
+        'https://elsewhere.example/still.png',
+        'blob:http://castcut.local/still',
+        `/_next/image?url=${encodeURIComponent(viewOf(WITHHELD))}&w=640&q=75`,
+        '/samples/../api/comfyui/view?x=1',
+      ]) {
+        await assert.rejects(
+          () => refuseHeldPageSave([url], options),
+          /left out/,
+          url
+        );
+      }
+      await assert.rejects(
+        () =>
+          withPageFetch(who, () =>
+            refuseServerHeldFilmShots([
+              { url: '/samples/day-sample-reel.mp4', kind: 'clip', title: 'Sample' } as never,
+              { url: viewOf(WITHHELD), kind: 'still', title: 'Held' } as never,
+            ])
+          ),
+        /Held/
+      );
+      assert.deepEqual(net.fetched, []);
+    });
+
+    it(`${mode}: wardrobe pack — a held photo and one waiting for its check stay out, counted`, async () => {
+      const who = as(mode);
+      seed(who);
+      const upload = { filename: 'garment-clear.png', subfolder: '', type: 'input' };
+      m.owners.recordComfyFileOwner(upload, who.userId, 'upload');
+      comfyFiles[upload.filename] = 'garment bytes';
+      // An own upload goes once its picture check has passed it (tool-output-check.ts).
+      const { adultFileKey } = await import('../gallery/adult-check');
+      const { sha256Hex } = await import('../gallery/adult-seal-server');
+      m.owners.writeComfyFileCheck(
+        adultFileKey(upload)!,
+        sha256Hex(new TextEncoder().encode('garment bytes')),
+        'clear',
+        'passed'
+      );
+      comfyFiles['garment-untraced.png'] = 'garment from elsewhere';
+      const undo = domStubs();
+      try {
+        const { exportWardrobePack } = await import('../wardrobe/pack-client');
+        await withPageFetch(who, async fetched => {
+          const result = await exportWardrobePack('clothing', {
+            saved: [
+              { label: 'Held', text: 'a coat', imageFilename: 'garment-held.png', imageUrl: viewOf(WITHHELD) },
+              { label: 'Waiting', text: 'a hat', imageFilename: 'garment-untraced.png' },
+              { label: 'Clear', text: 'a scarf', imageFilename: upload.filename },
+            ],
+          });
+          assert.equal(result.exported, 1);
+          assert.equal(result.leftOut, 2);
+          assert.match(
+            result.message,
+            /^1 withheld picture left out — the adult check hasn't passed it\. 1 picture left out — still waiting for the picture check/
+          );
+          assert.equal(fetched.length, 1);
+          assert.match(fetched[0]!, /garment-clear\.png/);
+        });
+      } finally {
+        undo();
+      }
+    });
+
+    it(`${mode}: a take held only by its entry's record (no file keys) is left out of the page ZIP`, async () => {
+      const who = as(mode);
+      seed(who);
+      m.held.recordAdultHeldPush(who.userId, [
+        { id: 'entry-only', promptId: 'p-entry-only', images: [], adultCheck: { state: 'withheld', at: 1 } } as never,
+      ]);
+      m.held.resetAdultHeldRegisterCache();
+      const record = m.held.readAdultHeldRegister(who.userId).entries['entry-only'];
+      assert.deepEqual(record?.k, [], 'held by its entry and job only');
+      const undo = domStubs();
+      try {
+        const { downloadGalleryZipBundle } = await import('../gallery/zip-export');
+        const net = pageNetwork(who);
+        const kept = {
+          ...take('entry-only', CLEAR),
+          durableOriginalPath: 'gallery-media/x/entry-only/original-0.png',
+        } as Entry;
+        // Its own file is clear: only the entry's record holds it.
+        const own = await m.pageHeld.askServerHeld([viewOf(CLEAR)], { fetcher: net.page });
+        assert.equal(own.held.size, 0);
+        const result = await downloadGalleryZipBundle([kept], { fetcher: net.page });
+        assert.deepEqual(net.fetched, []);
+        assert.equal(result.leftOut, 1);
+        assert.match(result.message, /^1 withheld picture left out/);
+      } finally {
+        undo();
+      }
+    });
+
+    it(`${mode}: a Cut package with a kept copy waiting for its check: refused, said as waiting`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      const kept = await m.persist.POST(
+        req('/api/gallery/media/persist', who.headers, {
+          galleryEntryId: 'kept-cut',
+          engineId: 'diffusers',
+          filename: OLD_CLIP,
+          subfolder: '',
+          type: 'output',
+        })
+      );
+      assert.equal(kept.status, 200);
+      const { buildCutPackage } = await import('../film/cut-package-client');
+      const net = pageNetwork(who);
+      const cut = {
+        sources: ['scenes'],
+        extras: [
+          { key: 'x:1', kind: 'media', title: 'Kept', url: '/api/gallery/media/kept-cut?variant=original', shotKind: 'clip' },
+        ],
+        options: { crossfadeSec: 0 },
+      };
+      await assert.rejects(
+        buildCutPackage({
+          cut: cut as never,
+          name: 'Pack',
+          full: true,
+          heldIndex: { size: 0, held: () => false, heldBy: () => null, state: () => null },
+          fetcher: net.page,
+        }),
+        (error: Error) =>
+          /can't leave the app: 1 shot/.test(error.message) &&
+          /1 shot: waiting for the picture check \(the app couldn’t tell where it came from\)\./.test(error.message)
+      );
+      assert.deepEqual(net.fetched, []);
+    });
+  }
 });

@@ -380,6 +380,50 @@ describe('the missed checks run again after a server run (run-recheck-server.ts)
     assert.equal((saved as { gateRedo?: unknown }).gateRedo, undefined);
   });
 
+  it('Check poses (the run’s Auto-review off): its pose read again, never Auto-review, never a redo', async () => {
+    const { beginRunRecheck, runRecheckPass } = await import('./run-recheck-server');
+    const posed: string[] = [];
+    const h = harness({
+      pose: async ({ imageUrl }: { imageUrl: string }) => {
+        posed.push(imageUrl);
+        return {
+          checks: { pose: 0.3, poseMiss: true, realismMiss: '' },
+          redo: { reason: 'pose', nudge: 'POSE FIX' },
+          ledger: {},
+          line: 'it missed the pose (30% match) — rendering it again',
+        };
+      },
+    });
+    const start = h.saved();
+    start.checks['job-1'] = {
+      face: 0.9,
+      unchecked: [
+        { check: 'pose', reason: 'busy', at: 1 },
+        { check: 'realism', reason: 'busy', at: 1 },
+      ],
+      at: 1,
+    } as never;
+    delete (start.checks as Record<string, unknown>)['job-2'];
+    const checkPoses = {
+      ...report,
+      toolSettings: { dayMood: 'everyday', autoReviewStills: false, poseMissRedo: true },
+    };
+    start.recheck = {
+      'job-1': { sceneId: 's1', imageUrl: '/one.png', kinds: ['pose', 'realism'], report: checkPoses },
+    } as never;
+    (h.deps as unknown as { writeState: (s: unknown) => void }).writeState(start);
+    beginRunRecheck(h.deps);
+    assert.equal(await runRecheckPass(h.deps), 'done');
+    assert.deepEqual(posed, ['/one.png']);
+    assert.ok(!h.calls.includes('review'), 'not Auto-review: the run had it off');
+    const saved = h.saved();
+    const checks = saved.checks['job-1'] as Record<string, unknown>;
+    assert.equal(checks.poseMiss, true);
+    assert.equal(checks.pose, 0.3);
+    assert.equal(checks.unchecked, undefined, 'both read again');
+    assert.equal(saved.sceneTool.scenes[0]!.takes.length, 2, 'nothing rendered');
+  });
+
   it('another start under the run’s id while a pass checks: nothing goes back to the old run (#215)', async () => {
     const { beginRunRecheck, runRecheckPass } = await import('./run-recheck-server');
     const restarted = {

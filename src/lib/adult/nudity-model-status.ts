@@ -5,13 +5,24 @@
 
 export type NudityModelStatusView = {
   state: 'off' | 'bundled' | 'downloaded' | 'fetching' | 'missing' | 'mismatch';
+  /** Which copy is read: the one that ships with the app (repaired only by reinstalling). */
+  source?: 'bundled' | 'data';
   files?: string[];
   lastError?: string;
   replaced?: string[];
   downloadMb?: number;
   /** Takes held waiting for the adult check; null when it can't be counted. */
   pending?: number | null;
+  /** The background picture check since the update (P3): entries checked of those waiting. */
+  checkedSinceUpdate?: { checked: number; total: number } | null;
 };
+
+/** "Pictures checked since the update: N of M." ('' when nothing waited). */
+export function checkedSinceUpdateText(status: NudityModelStatusView | null): string {
+  const pass = status?.checkedSinceUpdate;
+  if (!pass || pass.total <= 0) return '';
+  return `Pictures checked since the update: ${pass.checked} of ${pass.total}.`;
+}
 
 export type NudityModelRow = {
   /** ok: green; off: grey (switched off on purpose); error: red. */
@@ -26,6 +37,11 @@ function pendingText(pending: number | null | undefined): string {
   return ` · ${pending} ${pending === 1 ? 'take' : 'takes'} waiting for the adult check`;
 }
 
+function passText(status: NudityModelStatusView): string {
+  const text = checkedSinceUpdateText(status);
+  return text ? ` · ${text}` : '';
+}
+
 /** The Heal & ready row for the picture check's model. */
 export function nudityModelRow(status: NudityModelStatusView | null): NudityModelRow {
   if (!status) {
@@ -35,35 +51,50 @@ export function nudityModelRow(status: NudityModelStatusView | null): NudityMode
     };
   }
   const size = status.downloadMb ? ` (~${status.downloadMb} MB)` : '';
+  // The copy that ships with the app, missing a file or failing the check: never downloaded or
+  // re-fetched (that would write the data folder, which is not read), so no button — reinstall.
+  if (status.source === 'bundled' && (status.state === 'missing' || status.state === 'mismatch')) {
+    const what =
+      status.state === 'mismatch'
+        ? `${(status.files ?? []).join(', ') || 'a model file'} failed the model integrity check`
+        : `${(status.files ?? []).join(', ') || 'a model file'} missing`;
+    return {
+      tone: 'error',
+      detail: `ships with the app: ${what} — every take is held for the adult check — reinstall the app${pendingText(status.pending)}${passText(status)}`,
+    };
+  }
   switch (status.state) {
     case 'off':
       return {
         tone: 'off',
-        detail: `off on this server (CASTCUT_NUDITY_CLASSIFIER=off) — every take goes to the adult check${pendingText(status.pending)}`,
+        detail: `off on this server (CASTCUT_NUDITY_CLASSIFIER=off) — every take goes to the adult check${pendingText(status.pending)}${passText(status)}`,
       };
     case 'bundled':
       return {
         tone: 'ok',
-        detail: `ships with the app · model integrity check passed${pendingText(status.pending)}`,
+        detail: `ships with the app · model integrity check passed${pendingText(status.pending)}${passText(status)}`,
       };
     case 'downloaded':
       return {
         tone: 'ok',
-        detail: `downloaded · model integrity check passed${pendingText(status.pending)}`,
+        detail: `downloaded · model integrity check passed${pendingText(status.pending)}${passText(status)}`,
       };
     case 'fetching':
-      return { tone: 'error', detail: `downloading${size}…${pendingText(status.pending)}` };
+      return {
+        tone: 'error',
+        detail: `downloading${size}…${pendingText(status.pending)}${passText(status)}`,
+      };
     case 'mismatch':
       return {
         tone: 'error',
-        detail: `model doesn't match: ${(status.files ?? []).join(', ') || 'a model file'} failed the model integrity check — every take is held for the adult check${pendingText(status.pending)}`,
+        detail: `model doesn't match: ${(status.files ?? []).join(', ') || 'a model file'} failed the model integrity check — every take is held for the adult check${pendingText(status.pending)}${passText(status)}`,
         action: { label: 'Re-fetch the model', replaceMismatched: true },
       };
     case 'missing':
     default:
       return {
         tone: 'error',
-        detail: `not downloaded${size}${status.lastError ? ` — last try failed: ${status.lastError}` : ''} — every take goes to the adult check until it is${pendingText(status.pending)}`,
+        detail: `not downloaded${size}${status.lastError ? ` — last try failed: ${status.lastError}` : ''} — every take goes to the adult check until it is${pendingText(status.pending)}${passText(status)}`,
         action: { label: 'Fetch the model', replaceMismatched: false },
       };
   }
@@ -81,8 +112,12 @@ export function nudityModelSummary(status: NudityModelStatusView | null): string
     case 'fetching':
       return 'picture check model downloading';
     case 'mismatch':
-      return "picture check model doesn't match (re-fetch below)";
+      return status.source === 'bundled'
+        ? "picture check model doesn't match (reinstall the app)"
+        : "picture check model doesn't match (re-fetch below)";
     default:
-      return 'picture check model not downloaded (fetch below)';
+      return status.source === 'bundled'
+        ? 'picture check model incomplete (reinstall the app)'
+        : 'picture check model not downloaded (fetch below)';
   }
 }
