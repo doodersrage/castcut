@@ -191,6 +191,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     twoTakesOrderStatus,
     undoPlan,
     undoPlanLabel,
+    updateSwitchesByHand,
     updateToolSettings,
     voicingSlotId,
     wideStills,
@@ -415,7 +416,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
               model={shared.model}
               onSlotsChange={next => updateToolSettings({ slots: next })}
               notes={toolSettings.notes ?? ''}
-              onNotesChange={next => updateToolSettings({ notes: next })}
+              onNotesChange={next => updateSwitchesByHand({ notes: next })}
             />
           ) : null}
           {advancedOpen ? (

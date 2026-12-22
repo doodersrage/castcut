@@ -38,6 +38,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useRouter } from 'next/navigation';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
 import {
+  lookNotesPatch,
   shortSwitchAsks,
   shortSwitchPick,
   shortSwitchValues,
@@ -265,7 +266,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   // Short's quality switches live in Scene's settings, which every run reads (settings-parity
   // B2, short-scene-switches.ts): Short reads and writes them there; one Short and Scene set
   // differently is asked about once, and keeps Short's value on Short's own takes until picked.
-  // Short's own copy is never rewritten. (On Scene this second copy is read, never written.)
+  // Only your own changes are written there (updateSwitchesByHand). (On Scene this second copy is
+  // read, never written.)
   const sceneStore = useCachedSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
   /**
    * Short's switch writes to Scene's settings, stored at once and announced, so every copy of
@@ -335,27 +337,45 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         sceneMode && partial.slots
           ? { ...partial, slots: sceneSlotsPatch(partial.slots, sceneSlotsRef.current) }
           : partial;
-      if (!sceneMode) {
-        // Short: its quality switches go to Scene's settings (B2), the rest stays Short's.
-        const split = splitShortSwitchPatch(
-          patch as Record<string, unknown>,
-          loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
-        );
-        if (split.scene) {
-          updateSceneSwitches(split.scene as Partial<SceneToolCache>);
-          if (Object.keys(split.day).length) {
-            storeToolSettings(migrateDayMoodFields(split.day as typeof patch));
-          }
-          return;
-        }
-      }
       storeToolSettings(migrateDayMoodFields(patch));
     },
-    [sceneMode, storeToolSettings, updateSceneSwitches]
+    [sceneMode, storeToolSettings]
   );
-  /** Short's one-time ask (B2): keep Short's value or use Scene's, for these switches. */
+  /** Notes were chosen: a Look's notes wait for a pick no more (the one field a pick clears). */
+  const lookNotesWaiting = storedToolSettings.lookNotesWaiting === true;
+  const lookNotesPicked = useCallback(
+    (keys: readonly string[]) => {
+      if (lookNotesWaiting && keys.includes('notes')) {
+        updateToolSettings({ lookNotesWaiting: undefined });
+      }
+    },
+    [lookNotesWaiting, updateToolSettings]
+  );
+  /**
+   * A quality switch or note you changed yourself, from its own control (B2): on Short the switches
+   * go to Scene's settings and count as chosen, the rest stays Short's. On Scene it is a plain save.
+   * Anything the page saves by itself uses updateToolSettings, which never writes Scene's settings
+   * from Short.
+   */
+  const updateSwitchesByHand = useCallback(
+    (partial: Parameters<typeof storeToolSettings>[0]) => {
+      if (sceneMode) {
+        updateToolSettings(partial);
+        return;
+      }
+      const split = splitShortSwitchPatch(
+        partial as Record<string, unknown>,
+        loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
+      );
+      if (split.scene) updateSceneSwitches(split.scene as Partial<SceneToolCache>);
+      if (Object.keys(split.day).length) updateToolSettings(split.day as typeof partial);
+      lookNotesPicked(Object.keys(partial));
+    },
+    [lookNotesPicked, sceneMode, updateSceneSwitches, updateToolSettings]
+  );
+  /** Short's ask (B2): keep Short's value or use Scene's, for these switches. */
   const pickShortSwitches = useCallback(
-    (keys: readonly ShortSceneSwitch[], keep: 'short' | 'scene') =>
+    (keys: readonly ShortSceneSwitch[], keep: 'short' | 'scene') => {
       updateSceneSwitches(
         shortSwitchPick(
           keys,
@@ -363,8 +383,10 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           storedToolSettings,
           loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
         ) as Partial<SceneToolCache>
-      ),
-    [storedToolSettings, updateSceneSwitches]
+      );
+      lookNotesPicked(keys);
+    },
+    [lookNotesPicked, storedToolSettings, updateSceneSwitches]
   );
   /**
    * A mood change you made with the mood bar's setters (Mood, Playful, People, Mix, Companions,
@@ -603,6 +625,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     basePlate,
     toolSettings,
     updateToolSettings,
+    updateSwitchesByHand,
     setError,
   });
   // Display Keep when present. Everyday queues Keep as Image 1; Sport uses Cast so
@@ -825,7 +848,16 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         updateToolSettings({
           slots: moodAligned.slots,
           outfitHandoffKept: handed.outfitHandoffKept,
-          notes: notes || toolSettings.notes,
+          // A Look with no notes leaves the notes alone: the ones read here can be Scene's.
+          ...(sceneMode
+            ? notes
+              ? { notes }
+              : {}
+            : lookNotesPatch(
+                notes,
+                storedToolSettings,
+                loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
+              )),
         });
         scheduleAfterCommit(() =>
           setFilmStatus(
@@ -842,6 +874,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     sceneMode,
     shared.activeCharacterId,
     shared.lockedWardrobeId,
+    storedToolSettings,
     toolSettings,
     updateShared,
     updateToolSettings,
@@ -1755,6 +1788,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     toolSettings,
     updateShared,
     updateToolSettings,
+    updateSwitchesByHand,
     output,
     setOutput,
     copied,
@@ -1807,24 +1841,24 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       });
     },
     posePriority: toolSettings.posePriority !== false,
-    setPosePriority: (next: boolean) => updateToolSettings({ posePriority: next }),
+    setPosePriority: (next: boolean) => updateSwitchesByHand({ posePriority: next }),
     identityBoost: toolSettings.identityBoost === true,
-    setIdentityBoost: (next: boolean) => updateToolSettings({ identityBoost: next }),
+    setIdentityBoost: (next: boolean) => updateSwitchesByHand({ identityBoost: next }),
     faceFinish: toolSettings.faceFinish === true,
-    setFaceFinish: (next: boolean) => updateToolSettings({ faceFinish: next }),
+    setFaceFinish: (next: boolean) => updateSwitchesByHand({ faceFinish: next }),
     autoReviewStills: toolSettings.autoReviewStills === true,
-    setAutoReviewStills: (next: boolean) => updateToolSettings({ autoReviewStills: next }),
+    setAutoReviewStills: (next: boolean) => updateSwitchesByHand({ autoReviewStills: next }),
     redoPoseMisses: toolSettings.redoPoseMisses === true,
-    setRedoPoseMisses: (next: boolean) => updateToolSettings({ redoPoseMisses: next }),
+    setRedoPoseMisses: (next: boolean) => updateSwitchesByHand({ redoPoseMisses: next }),
     // Advisory by default (FINISHING_PLAN Phase 4): a pose miss is redone only when opted in.
     poseMissRedo: poseMissRedoInEffect(toolSettings.poseMissRedo),
     setPoseMissRedo: (next: boolean) => updateToolSettings({ poseMissRedo: next }),
     bestOfTwoHardPoses: toolSettings.bestOfTwoHardPoses === true,
-    setBestOfTwoHardPoses: (next: boolean) => updateToolSettings({ bestOfTwoHardPoses: next }),
+    setBestOfTwoHardPoses: (next: boolean) => updateSwitchesByHand({ bestOfTwoHardPoses: next }),
     twoTakesIntimate: toolSettings.twoTakesIntimate === true,
-    setTwoTakesIntimate: (next: boolean) => updateToolSettings({ twoTakesIntimate: next }),
+    setTwoTakesIntimate: (next: boolean) => updateSwitchesByHand({ twoTakesIntimate: next }),
     bestEnginePerPose: toolSettings.bestEnginePerPose === true,
-    setBestEnginePerPose: (next: boolean) => updateToolSettings({ bestEnginePerPose: next }),
+    setBestEnginePerPose: (next: boolean) => updateSwitchesByHand({ bestEnginePerPose: next }),
     // A theme (Date night, Cosplay…) stays as its own id; it renders as Everyday.
     dayMood: (dayThemeOf(toolSettings.dayMood)?.id ??
       normalizeDayMood(

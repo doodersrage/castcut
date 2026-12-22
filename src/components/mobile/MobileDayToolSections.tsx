@@ -141,6 +141,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
     toolSettings,
     updateShared,
     updateToolSettings,
+    updateSwitchesByHand,
     error,
     setError,
     filmGuideHref,
@@ -345,7 +346,12 @@ export default function MobileDayToolSections(vm: ViewModel) {
   const advancedId = useId();
   const { softAdvance, cancelSoftAdvance } = usePlaySoftAdvance({ mobile: true });
   const sampleShots = useMemo(() => welcomeSampleFilmShots(), []);
-  const quality = useDayQualityPreset({ shared, updateShared, toolSettings, updateToolSettings });
+  const quality = useDayQualityPreset({
+    shared,
+    updateShared,
+    toolSettings,
+    updateToolSettings: updateSwitchesByHand,
+  });
   // The Day's short (DayShort.tsx): Make the short by Queue day, Its short above them.
   const short = useDayShort({
     character,
@@ -1096,7 +1102,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
               model={shared.model}
               onSlotsChange={next => updateToolSettings({ slots: next })}
               notes={toolSettings.notes ?? ''}
-              onNotesChange={next => updateToolSettings({ notes: next })}
+              onNotesChange={next => updateSwitchesByHand({ notes: next })}
             />
           ) : null}
         </div>
