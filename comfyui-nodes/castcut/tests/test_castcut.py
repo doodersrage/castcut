@@ -575,7 +575,9 @@ class RouteHelperTests14(unittest.TestCase):
         castcut.record_usage("analyze:pose", False, 100)
         castcut.record_usage("stage", True, 4)
         routes = castcut.usage_payload()["routes"]
-        self.assertEqual(routes["analyze:pose"], {"served": 2, "errors": 1, "avgMs": 300.0})
+        pose = routes["analyze:pose"]
+        self.assertEqual({k: pose[k] for k in ("served", "errors", "avgMs")},
+                         {"served": 2, "errors": 1, "avgMs": 300.0})
         self.assertEqual(list(routes), ["analyze:pose", "stage"])
 
     def test_png_text_reads_chunks_not_pixels(self):
@@ -671,6 +673,226 @@ class RouteHelperTests14(unittest.TestCase):
                     {"op": "duo-counts", "image": image, "models": models}, None, Pose(), Reader()
                 )
 
+
+
+class UsageSplit(unittest.TestCase):
+    """1.12.0: usage splits wait (executor thread, analyzer lock) from work; builds and errors apart."""
+
+    def setUp(self):
+        castcut.USAGE.clear()
+
+    def test_wait_work_builds_and_errors_are_apart(self):
+        castcut.record_usage("analyze:pose", True, 300, wait_ms=100)
+        castcut.record_usage("analyze:pose", True, 500, wait_ms=0)
+        castcut.record_usage("analyze:pose", True, 2000, wait_ms=10, built=True)
+        castcut.record_usage("analyze:pose", False, 40, wait_ms=5)
+        castcut.record_usage("analyze:pose", True, 50, wait_ms=80)  # wait never above the whole
+        pose = castcut.usage_payload()["routes"]["analyze:pose"]
+        self.assertEqual(pose["served"], 4)
+        self.assertEqual(pose["errors"], 1)
+        self.assertEqual(pose["avgMs"], round((300 + 500 + 2000 + 40 + 50) / 5, 1))
+        self.assertEqual(pose["split"], 3)
+        self.assertEqual(pose["avgWaitMs"], round((100 + 0 + 50) / 3, 1))
+        self.assertEqual(pose["avgWorkMs"], round((200 + 500 + 0) / 3, 1))
+        self.assertEqual(pose["builds"], 1)
+        self.assertEqual(pose["avgBuildMs"], 2000.0)
+        self.assertEqual(pose["avgErrorMs"], 40.0)
+
+    def test_timed_call_counts_lock_wait_and_model_builds(self):
+        import threading  # noqa: PLC0415
+        import time  # noqa: PLC0415
+
+        lock = threading.Lock()
+        stats = {}
+
+        def work():
+            with castcut.waited(lock):
+                castcut.note_model_build()
+                return "done"
+
+        lock.acquire()
+        result = []
+        worker = threading.Thread(
+            target=lambda: result.append(castcut.timed_call(stats, time.perf_counter(), work))
+        )
+        worker.start()
+        time.sleep(0.08)
+        lock.release()
+        worker.join(5)
+        self.assertEqual(result, ["done"])
+        self.assertGreaterEqual(stats["waitMs"], 60)
+        self.assertTrue(stats["built"])
+        # Outside a timed call the helpers only lock.
+        with castcut.waited(lock):
+            castcut.note_model_build()
+        self.assertFalse(lock.locked())
+
+    def test_timed_call_keeps_its_stats_when_work_raises(self):
+        import time  # noqa: PLC0415
+
+        stats = {}
+
+        def boom():
+            raise ValueError("bad")
+
+        with self.assertRaises(ValueError):
+            castcut.timed_call(stats, time.perf_counter(), boom)
+        self.assertIn("waitMs", stats)
+        self.assertFalse(stats["built"])
+
+
+class PoseOwnSessions(unittest.TestCase):
+    """
+    1.12.0: pose reads build their own CPU onnxruntime sessions; they never call
+    DwposeDetector.from_pretrained, whose module-global model the queued DWPreprocessor shares.
+    """
+
+    def _stubs(self, session_fails=False):
+        calls = {"from_pretrained": 0, "sessions": []}
+        shared = object()
+
+        package = types.ModuleType("aux_stub.dwpose")
+        wholebody = types.ModuleType("aux_stub.dwpose.wholebody")
+
+        class Wholebody:
+            def __init__(self, det_model_path=None, pose_model_path=None):
+                self.det_filename = det_model_path
+                self.pose_filename = pose_model_path
+                self.det = self.pose = None
+
+        wholebody.Wholebody = Wholebody
+        wholebody.guess_onnx_input_shape_dtype = lambda name: (
+            ((288, 384) if "384" in name else (192, 256)),
+            np.float32,
+        )
+        wholebody.get_ort_providers = lambda: ["CUDAExecutionProvider", "CPUExecutionProvider"]
+
+        class DwposeDetector:
+            def __init__(self, estimation):
+                self.dw_pose_estimation = estimation
+
+            @classmethod
+            def from_pretrained(cls, *args, **kwargs):
+                calls["from_pretrained"] += 1
+                return cls(package.global_cached_dwpose)
+
+            def __call__(self, image, **kwargs):
+                return image, {"people": [], "canvas_width": 4, "canvas_height": 4}
+
+        DwposeDetector.__module__ = "aux_stub.dwpose"
+        package.DwposeDetector = DwposeDetector
+        package.global_cached_dwpose = shared
+        package.custom_hf_download = lambda repo, filename: f"/ckpts/{repo}/{filename}"
+
+        wrapper = types.ModuleType("aux_stub_wrapper")
+        wrapper.DwposeDetector = DwposeDetector
+        wrapper.DWPOSE_MODEL_NAME = "yzd-v/DWPose"
+
+        def common_annotator_call(run, tensor, **kwargs):
+            run(np.zeros((4, 4, 3), dtype=np.uint8))
+
+        wrapper.common_annotator_call = common_annotator_call
+
+        class DWPreprocessor:
+            pass
+
+        DWPreprocessor.__module__ = "aux_stub_wrapper"
+        nodes = types.ModuleType("nodes")
+        nodes.NODE_CLASS_MAPPINGS = {"DWPreprocessor": DWPreprocessor}
+
+        ort = types.ModuleType("onnxruntime")
+
+        class SessionOptions:
+            intra_op_num_threads = 0
+            inter_op_num_threads = 0
+
+        class InferenceSession:
+            def __init__(self, path, options=None, providers=None):
+                if session_fails:
+                    raise RuntimeError("no session")
+                calls["sessions"].append((path, options, providers))
+
+        ort.SessionOptions = SessionOptions
+        ort.InferenceSession = InferenceSession
+
+        torch = types.ModuleType("torch")
+        torch.device = lambda name: name
+
+        modules = {
+            "nodes": nodes,
+            "onnxruntime": ort,
+            "torch": torch,
+            "aux_stub_wrapper": wrapper,
+            "aux_stub.dwpose": package,
+            "aux_stub.dwpose.wholebody": wholebody,
+        }
+        return calls, shared, package, wholebody, modules
+
+    def test_own_cpu_sessions_not_the_shared_model(self):
+        from unittest import mock  # noqa: PLC0415
+
+        calls, shared, package, wholebody, modules = self._stubs()
+        providers_before = wholebody.get_ort_providers
+        with mock.patch.dict(sys.modules, modules):
+            analyzer = castcut.PoseAnalyzer()
+            with redirect_stdout(io.StringIO()):
+                analyzer.openpose_json_tensor(object())
+                analyzer.openpose_json_tensor(object())
+        self.assertEqual(calls["from_pretrained"], 0)
+        self.assertIs(package.global_cached_dwpose, shared)
+        self.assertIs(wholebody.get_ort_providers, providers_before)
+        self.assertEqual(
+            [path for path, _, _ in calls["sessions"]],
+            ["/ckpts/yzd-v/DWPose/yolox_l.onnx", "/ckpts/yzd-v/DWPose/dw-ll_ucoco_384.onnx"],
+        )
+        for _, options, providers in calls["sessions"]:
+            self.assertEqual(providers, ["CPUExecutionProvider"])
+            self.assertEqual(options.intra_op_num_threads, castcut.POSE_ORT_THREADS)
+        model = analyzer._model.dw_pose_estimation
+        self.assertIsNot(model, shared)
+        self.assertEqual(model.det_filename, "yolox_l.onnx")
+        self.assertEqual(model.pose_filename, "dw-ll_ucoco_384.onnx")
+        self.assertEqual(model.pose_input_size, (288, 384))
+        self.assertEqual(
+            analyzer.status(),
+            {"backend": "onnxruntime-cpu", "threads": castcut.POSE_ORT_THREADS,
+             "fallbackReads": 0, "fallbackReason": None},
+        )
+
+    def test_falls_back_to_the_shared_model_and_says_so(self):
+        from unittest import mock  # noqa: PLC0415
+
+        calls, shared, _package, _wholebody, modules = self._stubs(session_fails=True)
+        log = io.StringIO()
+        with mock.patch.dict(sys.modules, modules):
+            analyzer = castcut.PoseAnalyzer()
+            with redirect_stdout(log):
+                analyzer.openpose_json_tensor(object())
+                analyzer.openpose_json_tensor(object())
+            previous = castcut._POSE_ANALYZER
+            castcut._POSE_ANALYZER = analyzer
+            try:
+                health = castcut.health_payload({"running": 0, "pending": 0})
+            finally:
+                castcut._POSE_ANALYZER = previous
+        self.assertEqual(calls["from_pretrained"], 1)
+        self.assertIs(analyzer._model.dw_pose_estimation, shared)
+        self.assertIn("onnxruntime CPU sessions failed (RuntimeError: no session)", log.getvalue())
+        self.assertEqual(
+            health["poseBackend"],
+            {"backend": "controlnet_aux", "threads": None, "fallbackReads": 2,
+             "fallbackReason": "RuntimeError: no session"},
+        )
+
+    def test_health_before_any_pose_read(self):
+        previous = castcut._POSE_ANALYZER
+        castcut._POSE_ANALYZER = None
+        try:
+            health = castcut.health_payload({"running": 0, "pending": 0})
+        finally:
+            castcut._POSE_ANALYZER = previous
+        self.assertEqual(health["poseBackend"]["backend"], None)
+        self.assertEqual(health["poseBackend"]["fallbackReads"], 0)
 
 
 class EditorWorkflowTests(unittest.TestCase):
