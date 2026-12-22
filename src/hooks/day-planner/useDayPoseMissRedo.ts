@@ -5,41 +5,18 @@ import { activeDayEvent } from '@/lib/day/event';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DayPlannerToolOrchestrationCore } from '@/hooks/day-planner/useDayPlannerToolOrchestrationCore';
 import { loadComfyGallery, recordGalleryPlayChecks } from '@/lib/gallery/comfyui-gallery';
-import { uncheckedEntry } from '@/lib/gallery/play-checks';
-import type { LlmFallbackReason } from '@/lib/llm/fallback-tally';
-import { isIntimateDuoStillPrompt } from '@/lib/still/clip-prompt';
-import { isDayHardPose } from '@/lib/day/best-of-two';
 import { dayTwoTakesJudged, dayTwoTakesPending } from '@/lib/day/two-takes';
+import { checkTakePose, poseCheckActive, poseCheckSkip } from '@/lib/day/pose-check';
 import {
   notePoseRedoTake,
-  poseCheckMissed,
-  poseRedoDecision,
   poseRedoMark,
   poseRedoTakeId,
   type PoseRedoLedger,
   type PoseRedoReason,
 } from '@/lib/day/pose-redo';
-import { groundSitLineFor, groundSitRedoFor, judgeWordsOnlyRedo } from '@/lib/pose/ground-sit-redo';
+import { groundSitLineFor } from '@/lib/pose/ground-sit-redo';
 import { detectStillPose } from '@/lib/pose/detect-client';
-import {
-  buildPoseMissView,
-  gestureMissWords,
-  poseLimbFixNudge,
-  promptGivesHandsAJob,
-  type PoseMissView,
-} from '@/lib/pose/coaching';
-import { gestureFixNudge } from '@/lib/pose/gesture';
-import type { RealismVerdict } from '@/lib/still/realism';
-import {
-  DEFAULT_MIN_POSE_MATCH,
-  POSE_MISMATCH_NUDGE,
-  limbMissWords,
-  posturePairWords,
-  poseAllowsEitherSeat,
-  scorePoseMatch,
-  guidePostureContradictsWords,
-  isCustomPoseKey,
-} from '@/lib/pose/score';
+import type { PoseMissView } from '@/lib/pose/coaching';
 import { comfyViewUrlForStill } from '@/lib/comfyui/still-comfy-url';
 
 /**
@@ -85,7 +62,7 @@ export function useDayPoseMissRedo(
   const { poseGuideExpectRef, rerollNudgeRef, slots, stills, wordsOnlyRedoRef } = ctx;
   const { leadNoun, shared } = ctx;
   const dayEventActive = Boolean(activeDayEvent(ctx.toolSettings.dayEvent, slots));
-  const active = redoPoseMisses && !autoReviewStills;
+  const active = poseCheckActive({ redoPoseMisses, autoReviewStills });
 
   const [ledger, setLedger] = useState<PoseRedoLedger>({});
   const [missViews, setMissViews] = useState<Record<string, PoseMissView>>({});
@@ -195,12 +172,18 @@ export function useDayPoseMissRedo(
     // takes was judged by the player: nothing to redo.
     const stillPrompt =
       loadComfyGallery().find(entry => entry.promptId === still.promptId)?.prompt ?? '';
+    // The empty place (placeOnly): no pose to check — settled as it lands. (pose-check.ts: the
+    // same gate a server run's Check poses goes through.)
     if (
-      // The empty place (placeOnly): no pose to check — settled as it lands.
-      target.placeOnly ||
-      isIntimateDuoStillPrompt(stillPrompt) ||
-      dayTwoTakesJudged(still) ||
-      (expectation && bestOfTwoHardPoses && isDayHardPose(expectation.poseKey))
+      poseCheckSkip({
+        redoPoseMisses,
+        autoReviewStills,
+        placeOnly: target.placeOnly,
+        stillPrompt,
+        twoTakesJudged: dayTwoTakesJudged(still),
+        bestOfTwoHardPoses,
+        expectation,
+      })
     ) {
       checks?.onSettled(target.id, take);
       setTick(value => value + 1);
@@ -235,37 +218,50 @@ export function useDayPoseMissRedo(
       await queueSlot(target);
     };
 
-    // No guide queued with this still: no pose to check — only how real it looks.
-    if (!expectation) {
-      void (async () => {
-        try {
-          setStatus(`Checking ${target.label}…`);
-          const { checkStillRealismAndPlace } = await import('@/lib/pose/gesture-vision-client');
-          const looked = await checkStillRealismAndPlace({ imageUrl, shared });
-          const realism = looked.realism;
-          // Kept on the take: a run must not keep a computer-made take as passing — nor one it
-          // couldn't rate as one that passed (unchecked, with why).
-          if (realism) {
-            recordGalleryPlayChecks(still.promptId, {
-              realismMiss: realism.computerMade
-                ? `looked computer-made (${realism.rating}/10)`
-                : '',
-            });
-          } else if (looked.unchecked?.realism) {
-            recordGalleryPlayChecks(still.promptId, {
-              unchecked: [uncheckedEntry('realism', looked.unchecked.realism)],
-            });
-          }
-          const decision = poseRedoDecision({
-            enabled: redoPoseMisses,
-            autoReview: autoReviewStills,
-            slotId: target.id,
-            take,
-            poseScore: null,
-            realismMiss: realism?.computerMade === true,
-            ledger: ledgerRef.current,
-          });
-          if (!decision.redo) {
+    // The check itself is shared with server runs (pose-check.ts): a still with no guide queued
+    // with it is rated for how real it looks alone.
+    void (async () => {
+      try {
+        const { checkStillPoseVision, checkStillRealismAndPlace } =
+          await import('@/lib/pose/gesture-vision-client');
+        const outcome = await checkTakePose({
+          imageUrl,
+          checkUrl,
+          expectation,
+          sceneHints: target.sceneHints,
+          stillPrompt,
+          lead: leadNoun,
+          shared,
+          slotId: target.id,
+          take,
+          ledger: ledgerRef.current,
+          redoPoseMisses,
+          poseMissRedo,
+          autoReviewStills,
+          tools: {
+            detectPose: detectStillPose,
+            poseVision: checkStillPoseVision,
+            realism: checkStillRealismAndPlace,
+          },
+          onStatus: setStatus,
+          label: target.label,
+        });
+        if (outcome.kind === 'off') {
+          poseCheckOffRef.current = outcome.reason;
+          checks?.onChecksOff();
+          setStatus(`Pose check off: ${outcome.reason}`);
+          return;
+        }
+        recordGalleryPlayChecks(still.promptId, outcome.checks);
+        if (outcome.kind === 'unjudged') {
+          setStatus(
+            `${target.label}: pose not judged — the pose drawing disagrees with the scene.`
+          );
+          return;
+        }
+        const { decision, gestureMissed, missView, realism, redo, score } = outcome;
+        if (!expectation) {
+          if (!redo) {
             setStatus(null);
             return;
           }
@@ -274,129 +270,9 @@ export function useDayPoseMissRedo(
             '',
             `Redoing ${target.label}: it looked computer-made (${realism?.rating}/10).`
           );
-        } catch (error) {
-          setStatus(
-            `${target.label} check skipped (${error instanceof Error ? error.message : 'error'}).`
-          );
-        } finally {
-          if (!redone) checks?.onSettled(target.id, take);
-          inFlightRef.current = null;
-          runningRef.current = false;
-          setTick(value => value + 1);
-        }
-      })();
-      return;
-    }
-
-    void (async () => {
-      try {
-        setStatus(`Checking ${target.label} pose…`);
-        const detected = await detectStillPose(checkUrl);
-        if (!detected.available) {
-          poseCheckOffRef.current = detected.reason;
-          checks?.onChecksOff();
-          setStatus(`Pose check off: ${detected.reason}`);
           return;
         }
-        let match = scorePoseMatch({
-          guide: expectation.keypoints,
-          guideAspect: expectation.aspect,
-          detected: detected.pose,
-          customPose: isCustomPoseKey(expectation.poseKey) && !expectation.wordsOnly,
-          plannedPosture: expectation.plannedPosture,
-          eitherSeat: poseAllowsEitherSeat(
-            expectation.poseKey,
-            expectation.beat ?? target.sceneHints
-          ),
-        });
-        // A words-only ground-sit redo: on her feet first, its limbs on a looser bar.
-        if (expectation.wordsOnly) match = judgeWordsOnlyRedo(match);
-        // Posture unread or the beat has an action: one vision call checks both, and rates how
-        // real the still looks.
-        let realism: RealismVerdict | null = null;
-        let visionUnchecked: { pose?: LlmFallbackReason; realism?: LlmFallbackReason } | undefined;
-        if (match.score >= DEFAULT_MIN_POSE_MATCH) {
-          setStatus(`Checking ${target.label} gesture…`);
-          const { checkStillPoseVision } = await import('@/lib/pose/gesture-vision-client');
-          ({
-            match,
-            realism,
-            unchecked: visionUnchecked,
-          } = await checkStillPoseVision({
-            imageUrl,
-            beat: expectation.beat ?? target.sceneHints,
-            poseKey: expectation.poseKey,
-            lead: leadNoun,
-            guide: expectation.keypoints,
-            guideAspect: expectation.aspect,
-            detected: detected.pose,
-            match,
-            realism: true,
-            shared,
-          }));
-        }
-        // A pose map that contradicts the scene's own posture cannot judge the still (the words
-        // drew it): no pose redo against it.
-        if (guidePostureContradictsWords(match, expectation.beat ?? target.sceneHints)) {
-          recordGalleryPlayChecks(still.promptId, {
-            poseUnjudged: 'the pose drawing disagrees with the scene',
-          });
-          setStatus(
-            `${target.label}: pose not judged — the pose drawing disagrees with the scene.`
-          );
-          return;
-        }
-        const gestureMissed = gestureMissWords(match);
-        const decision = poseRedoDecision({
-          enabled: redoPoseMisses,
-          redoPose: poseMissRedo,
-          autoReview: autoReviewStills,
-          slotId: target.id,
-          take,
-          poseScore: match.score,
-          minPoseMatch: DEFAULT_MIN_POSE_MATCH,
-          realismMiss: realism?.computerMade === true,
-          ledger: ledgerRef.current,
-        });
-        const pct = Math.round(match.score * 100);
-        recordGalleryPlayChecks(still.promptId, {
-          pose: match.score,
-          poseMiss: poseCheckMissed(match.score),
-          poseUnjudged: '',
-          ...(realism
-            ? {
-                realismMiss: realism.computerMade
-                  ? `looked computer-made (${realism.rating}/10)`
-                  : '',
-              }
-            : {}),
-          // What its vision call couldn't answer (the LLM busy, off, no vision model): unchecked.
-          ...(visionUnchecked?.pose || visionUnchecked?.realism
-            ? {
-                unchecked: [
-                  ...(visionUnchecked.pose ? [uncheckedEntry('pose', visionUnchecked.pose)] : []),
-                  ...(visionUnchecked.realism
-                    ? [uncheckedEntry('realism', visionUnchecked.realism)]
-                    : []),
-                ],
-              }
-            : {}),
-        });
-        const { width, height } = detected.pose.canvas;
-        const missView =
-          match.score < DEFAULT_MIN_POSE_MATCH
-            ? buildPoseMissView({
-                imageUrl,
-                score: match.score,
-                guide: expectation.keypoints,
-                guideAspect: expectation.aspect,
-                still: match.assignment.map(index => detected.pose.people[index]),
-                stillAspect: width > 0 && height > 0 ? width / height : expectation.aspect,
-                posture: posturePairWords(match),
-                limbs: limbMissWords(match),
-                gesture: gestureMissed,
-              })
-            : null;
+        const pct = Math.round((score ?? 0) * 100);
         setMissViews(previous => {
           if (!missView && !previous[target.id]) return previous;
           const next = { ...previous };
@@ -404,7 +280,7 @@ export function useDayPoseMissRedo(
           else delete next[target.id];
           return next;
         });
-        if (!decision.redo) {
+        if (!decision.redo || !redo) {
           setStatus(
             !missView
               ? expectation.wordsOnly
@@ -413,13 +289,13 @@ export function useDayPoseMissRedo(
                     leadNoun
                   )
                 : `${target.label} pose matched (${pct}%).`
-              : decision.skip === 'advisory'
+              : !decision.redo && decision.skip === 'advisory'
                 ? `${target.label} may have missed the pose (${pct}%${gestureMissed ? `, missed: ${gestureMissed}` : ''}) — flagged for a look, not redone.`
                 : `${target.label} missed the pose again (${pct}%${gestureMissed ? `, missed: ${gestureMissed}` : ''}) — redone once already; retry it or pick another pose.`
           );
           return;
         }
-        if (decision.reason === 'realism') {
+        if (redo.reason === 'realism') {
           await redoFor(
             'realism',
             '',
@@ -430,14 +306,10 @@ export function useDayPoseMissRedo(
         // She sat on the ground for a crouch / off-balance guide: the map is what sat her down
         // (every Qwen-Image 2.1 engine, with or without stronger pose control), so the redo goes
         // out without it, in crouch words that keep her on her feet (ground-sit-redo.ts).
-        const groundSit = groundSitRedoFor(match, {
-          body: expectation.keypoints[0],
-          aspect: expectation.aspect,
-        });
-        if (groundSit && !dayEventActive) {
-          wordsOnlyRedoRef.current[target.id] = { words: groundSit.words, expectation };
-        }
-        if (groundSit) {
+        if (redo.reason === 'ground-sit') {
+          if (redo.wordsOnly && !dayEventActive) {
+            wordsOnlyRedoRef.current[target.id] = redo.wordsOnly;
+          }
           await redoFor(
             'ground-sit',
             '',
@@ -452,24 +324,14 @@ export function useDayPoseMissRedo(
         // the gesture it dropped, with the layout's cue.
         await redoFor(
           'pose',
-          [
-            POSE_MISMATCH_NUDGE,
-            missView
-              ? poseLimbFixNudge(missView.misses, 3, {
-                  handsInWords: promptGivesHandsAJob(stillPrompt),
-                })
-              : '',
-            gestureFixNudge(gestureMissed, expectation.poseKey, leadNoun),
-          ]
-            .filter(Boolean)
-            .join(' '),
+          redo.nudge,
           gestureMissed
             ? `Redoing ${target.label} for the gesture (missed: ${gestureMissed}).`
             : `Redoing ${target.label} for the pose (${pct}% match).`
         );
       } catch (error) {
         setStatus(
-          `${target.label} pose check skipped (${error instanceof Error ? error.message : 'error'}).`
+          `${target.label} ${expectation ? 'pose ' : ''}check skipped (${error instanceof Error ? error.message : 'error'}).`
         );
       } finally {
         if (!redone) checks?.onSettled(target.id, take);

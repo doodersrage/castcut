@@ -1,6 +1,6 @@
 'use client';
 
-import { storyPoseForcePeople } from '@/lib/story/scene-people';
+import { storyCompanionRating, storyPoseForcePeople } from '@/lib/story/scene-people';
 import { composedPoseForScene } from '@/lib/pose/compose';
 import { useMemo } from 'react';
 import PosePreview, { type PosePicks } from '@/components/pose/PosePreview';
@@ -10,7 +10,7 @@ import {
   sceneTextFromStoryPoseInput,
   type PoseGuideBuildOptions,
 } from '@/lib/day/pose-guide';
-import { mergePickedPose, pickedStillCamera } from '@/lib/day/slot-pose';
+import { applySeatedOralFallback, mergePickedPose, pickedStillCamera } from '@/lib/day/slot-pose';
 import { mergeAvoidedPoseLayouts, modelPlainPostureBase } from '@/lib/pose/guide-prompt';
 import {
   isRoleplayAdultContent,
@@ -58,14 +58,18 @@ export default function StoryBeatPosePreview({
   // story's "leans against a brick wall" previewed as the two-person wall layout while the
   // still (and the scene card's figure) drew a lean.
   const roleplayCache = loadSettingsCache().tools.roleplay;
-  const adult = isRoleplayAdultContent(
-    resolveRoleplayToneAndContent(roleplayCache?.tone, roleplayCache?.content).content
-  );
+  const content = resolveRoleplayToneAndContent(
+    roleplayCache?.tone,
+    roleplayCache?.content
+  ).content;
+  const adult = isRoleplayAdultContent(content);
+  // Clean and PG-13: "him" or a group draws a second figure, as the queue does.
+  const companions = storyCompanionRating(content);
   // People → Solo on an adult story draws one figure, as the queue does.
   const soloStory = adult && roleplayCache?.intimateMix === 'solo';
   // Her picture behind the figure in the editor: the story's reference image.
   const backdropUrl = roleplayCache?.referenceImageUrl?.trim() || undefined;
-  const sceneText = useMemo(
+  const rawSceneText = useMemo(
     () =>
       sceneTextFromStoryPoseInput({
         title: beat.title,
@@ -76,13 +80,28 @@ export default function StoryBeatPosePreview({
       }),
     [adult, beat.blurb, beat.prompt, beat.title, quotedTitles]
   );
+  const playerPosed = Boolean(beat.poseLayout || beat.posePhoto);
+  const oralFallback = useMemo(() => {
+    const written = mergePickedPose(beat.poseLayout, beat.pose, beat.blurb);
+    if (playerPosed) {
+      return { applied: false, guideText: rawSceneText, pose: written };
+    }
+    return applySeatedOralFallback({
+      adult,
+      model,
+      beatText: beat.blurb,
+      guideText: rawSceneText,
+      pose: written,
+    });
+  }, [adult, beat.blurb, beat.pose, beat.poseLayout, model, playerPosed, rawSceneText]);
+  const sceneText = oralFallback.guideText;
   // Same options the queue passes to buildStoryPoseGuide.
   const options = useMemo((): PoseGuideBuildOptions => {
-    const pose = mergePickedPose(beat.poseLayout, beat.pose, beat.blurb);
+    const pose = oralFallback.pose;
     const composed = composedPoseForScene({
       pose,
       sceneText: beat.blurb,
-      playerPosed: Boolean(beat.poseLayout || beat.posePhoto),
+      playerPosed,
     });
     return {
       ...(pose ? { pose } : {}),
@@ -105,6 +124,8 @@ export default function StoryBeatPosePreview({
           adult,
           solo: soloStory,
           playerPosed: Boolean(beat.poseLayout || beat.posePhoto),
+          companions,
+          cardPeople: pose?.people,
         });
         return people ? { forcePeople: people } : {};
       })(),
@@ -112,6 +133,7 @@ export default function StoryBeatPosePreview({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the beat's pose fields only; the beat object changes on every reel save
   }, [
     adult,
+    companions,
     soloStory,
     model,
     beat.blurb,
@@ -122,6 +144,8 @@ export default function StoryBeatPosePreview({
     beat.poseLook,
     beat.posePhoto,
     beat.poseVariant,
+    oralFallback.pose,
+    playerPosed,
   ]);
   // "From a photo": how many people this scene draws, read from the scene as if nothing were
   // picked (a solo story is one; a scene naming a second person is two; else the photo decides).
@@ -130,6 +154,8 @@ export default function StoryBeatPosePreview({
     adult,
     solo: soloStory,
     playerPosed: false,
+    companions,
+    cardPeople: beat.pose?.people,
   });
   const picked = storyBeatHasPosePicks(beat);
   return (

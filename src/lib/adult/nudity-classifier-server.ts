@@ -14,10 +14,12 @@ import 'server-only';
  * file (the weights, config.json, preprocessor_config.json) against nudity-model-pins.ts on every
  * load, wherever it came from: a file that doesn't match is never used, never deleted and never
  * replaced on its own — every take is held for the adult check until the owner re-fetches from
- * Heal & ready (fetchNudityModel). They are run by transformers.js on onnxruntime-node where that
- * loads (the desktop app, a Linux or macOS install) — the setup the rates were measured on — and
- * by onnxruntime-web (WebAssembly) where it doesn't (the Docker image is Alpine: onnxruntime-node
- * ships glibc builds only), with the same preprocessing, pixel for pixel. A model that is missing,
+ * Heal & ready (fetchNudityModel). The weights are run on onnxruntime-node where that loads (the
+ * desktop app, a Linux or macOS install) and on onnxruntime-web (WebAssembly) where it doesn't (the
+ * Docker image is Alpine: onnxruntime-node ships glibc builds only). Either way the session is made
+ * from the very bytes the check hashed, with the same preprocessing (nudityInputTensor), and the
+ * load makes no network request. Falling back to WebAssembly is logged and shown in Settings with
+ * the reason (nudityClassifierStatus backendWhy). A model that is missing,
  * can't be fetched (offline), fails the integrity check or can't be loaded, a file that can't be
  * decoded and a read that takes too long are all 'unknown': the take then needs the adult check.
  * Results are kept by the content's sha256.
@@ -87,13 +89,15 @@ export type NudityClassifierDeps = {
   openSource?: (bytes: Buffer) => Promise<PictureSource | null>;
   /**
    * Tests: the runtime, after the model integrity check has passed (in place of
-   * transformers.js / onnxruntime). Given where the files were read and the weights' bytes.
+   * onnxruntime). Given where the files were read and the weights' bytes.
    */
   runtime?: (files: { root: string; weights: Buffer }) => Promise<NudityScorer>;
   /** Tests: the pinned files in place of the real ones (whose weights are ~87 MB). */
   pins?: readonly NudityModelFilePin[];
   /** Tests: what a model file is fetched with. */
   fetch?: typeof fetch;
+  /** Tests: onnxruntime-node's scorer (to make it fail); the real one when absent. */
+  native?: NativeScorerOverride;
 };
 
 let testDeps: NudityClassifierDeps | null = null;
@@ -106,6 +110,7 @@ export function setNudityClassifierForTests(deps: NudityClassifierDeps | null): 
   lastFailureAt = 0;
   lastFailure = '';
   backend = null;
+  backendWhy = null;
   loadedFrom = null;
   fetchPromise = null;
   fetchError = '';
@@ -485,6 +490,9 @@ let lastFailure = '';
 let backend: 'onnxruntime-node' | 'onnxruntime-web' | 'test' | null = null;
 let loadedFrom: 'bundled' | 'downloaded' | null = null;
 
+/** preprocessor_config.json's rescale_factor (1/255), as transformers.js applies it. */
+const NUDITY_RESCALE = 0.00392156862745098;
+
 /** The model's input from RGB pixels: 224×224 bilinear (as transformers.js does it), CHW, ±1. */
 export async function nudityInputTensor(image: RgbImage): Promise<Float32Array> {
   const size = NUDITY_INPUT_SIZE;
@@ -515,44 +523,17 @@ export async function nudityInputTensor(image: RgbImage): Promise<Float32Array> 
   const out = new Float32Array(3 * plane);
   for (let index = 0; index < plane; index += 1) {
     for (let channel = 0; channel < 3; channel += 1) {
-      out[channel * plane + index] = (resized.data[index * channels + channel]! / 255 - 0.5) / 0.5;
+      // In float32 steps, as transformers.js does it (rescale_factor, then mean and std): the
+      // 8-bit model's scores move by up to ~0.01 on a last-bit difference in its input.
+      const rescaled = Math.fround(resized.data[index * channels + channel]! * NUDITY_RESCALE);
+      out[channel * plane + index] = (rescaled - 0.5) / 0.5;
     }
   }
   return out;
 }
 
-/**
- * transformers.js on onnxruntime-node: the pipeline the rates were measured with.
- *
- * Known window: transformers.js reads the files from disk again itself, after
- * ensureModelFiles hashed them, so a file swapped in between would be loaded unchecked
- * (onnxruntime-web below loads the very bytes that were hashed). Closing it needs the checked
- * bytes handed to the runtime (e.g. a custom cache or onnxruntime-node's
- * InferenceSession.create(buffer)): a follow-up.
- */
-async function nativeScorer(root: string, bundled: boolean): Promise<NudityScorer> {
-  const { pipeline, RawImage } = await import('@huggingface/transformers');
-  const classify = await pipeline('image-classification', modelIdFor(bundled), {
-    dtype: 'q8',
-    device: 'cpu',
-    cache_dir: root,
-    // Only the files the model integrity check just passed: transformers.js never fetches here
-    // (with local_files_only it throws instead of asking `resolve/main`). No `revision`: it would
-    // move the files it looks for to <root>/<model>/<revision>/.
-    local_files_only: true,
-  });
-  return async image => {
-    const raw = new RawImage(new Uint8ClampedArray(image.data), image.width, image.height, 3);
-    const output = (await classify(raw, { top_k: 2 })) as Array<{ label: string; score: number }>;
-    const nsfw = output.find(item => item.label === 'nsfw');
-    if (!nsfw || !Number.isFinite(nsfw.score)) throw new Error('the model gave no nsfw score');
-    return nsfw.score;
-  };
-}
-
-/** What this file uses of onnxruntime-web. */
-type OrtWeb = {
-  env: { wasm: { numThreads: number } };
+/** What this file uses of onnxruntime (onnxruntime-node and onnxruntime-web share this API). */
+type OrtRuntime = {
   Tensor: new (type: 'float32', data: Float32Array, dims: number[]) => unknown;
   InferenceSession: {
     create(
@@ -566,14 +547,17 @@ type OrtWeb = {
   };
 };
 
-/** onnxruntime-web (WebAssembly) where onnxruntime-node can't load (the Alpine Docker image). */
-async function wasmScorer(model: Buffer): Promise<NudityScorer> {
-  // @ts-expect-error -- its typings can't be reached through its package.json "exports".
-  const ort = (await import('onnxruntime-web')) as OrtWeb;
-  ort.env.wasm.numThreads = Math.max(1, Math.min(4, os.cpus().length));
-  // The bytes the model integrity check hashed, not a second read of the file.
+/**
+ * A session made from the bytes the model integrity check hashed (never a second read of the
+ * file), fed by nudityInputTensor: one scorer for both runtimes.
+ */
+async function sessionScorer(
+  ort: OrtRuntime,
+  model: Buffer,
+  executionProvider: 'cpu' | 'wasm'
+): Promise<NudityScorer> {
   const session = await ort.InferenceSession.create(new Uint8Array(model), {
-    executionProviders: ['wasm'],
+    executionProviders: [executionProvider],
   });
   const input = session.inputNames[0] ?? 'pixel_values';
   const output = session.outputNames[0] ?? 'logits';
@@ -591,6 +575,32 @@ async function wasmScorer(model: Buffer): Promise<NudityScorer> {
   };
 }
 
+/**
+ * onnxruntime-node, on the checked bytes: no other file is read and no server is asked. (Earlier
+ * versions loaded it through transformers.js's pipeline(), whose own file lookup does not follow
+ * local_files_only, and which read the weights from disk again after the check.)
+ */
+async function nativeScorer(model: Buffer): Promise<NudityScorer> {
+  const ort = (await import('onnxruntime-node')) as unknown as OrtRuntime;
+  return sessionScorer(ort, model, 'cpu');
+}
+
+/** onnxruntime-web (WebAssembly) where onnxruntime-node can't load (the Alpine Docker image). */
+async function wasmScorer(model: Buffer): Promise<NudityScorer> {
+  // @ts-expect-error -- its typings can't be reached through its package.json "exports".
+  const ort = (await import('onnxruntime-web')) as OrtRuntime & {
+    env: { wasm: { numThreads: number } };
+  };
+  ort.env.wasm.numThreads = Math.max(1, Math.min(4, os.cpus().length));
+  return sessionScorer(ort, model, 'wasm');
+}
+
+/** Why the reads run on WebAssembly (null on onnxruntime-node): a log line and Settings say it. */
+let backendWhy: string | null = null;
+
+/** Tests: onnxruntime-node failing to start, to check the fallback is said. */
+export type NativeScorerOverride = (model: Buffer) => Promise<NudityScorer>;
+
 async function loadScorer(): Promise<NudityScorer> {
   if (testDeps?.scorer) return testDeps.scorer();
   if (Date.now() - lastFailureAt < RETRY_AFTER_MS) {
@@ -607,21 +617,27 @@ async function loadScorer(): Promise<NudityScorer> {
         loadedFrom = from;
         return scorer;
       }
-      try {
-        // CASTCUT_NUDITY_BACKEND=wasm: the Docker image's runtime on any install (to compare).
-        if (process.env.CASTCUT_NUDITY_BACKEND?.trim().toLowerCase() === 'wasm') {
-          throw new Error('WebAssembly asked for');
+      // CASTCUT_NUDITY_BACKEND=wasm: the Docker image's runtime on any install (to compare).
+      let why: string;
+      if (process.env.CASTCUT_NUDITY_BACKEND?.trim().toLowerCase() === 'wasm') {
+        why = 'asked for (CASTCUT_NUDITY_BACKEND=wasm)';
+      } else {
+        try {
+          const scorer = await (testDeps?.native ?? nativeScorer)(files.weights);
+          backend = 'onnxruntime-node';
+          backendWhy = null;
+          loadedFrom = from;
+          return scorer;
+        } catch (error) {
+          why = `onnxruntime-node could not start: ${error instanceof Error ? error.message : String(error)}`;
         }
-        const scorer = await nativeScorer(files.root, files.bundled);
-        backend = 'onnxruntime-node';
-        loadedFrom = from;
-        return scorer;
-      } catch {
-        const scorer = await wasmScorer(files.weights);
-        backend = 'onnxruntime-web';
-        loadedFrom = from;
-        return scorer;
       }
+      const scorer = await wasmScorer(files.weights);
+      backend = 'onnxruntime-web';
+      backendWhy = why;
+      loadedFrom = from;
+      console.warn(`[picture check] reading on onnxruntime-web (WebAssembly): ${why}`);
+      return scorer;
     })().catch(error => {
       scorerPromise = null;
       lastFailureAt = Date.now();
@@ -655,6 +671,8 @@ export function nudityClassifierStatus(): {
   wordsOnly: boolean;
   loaded: boolean;
   backend: string | null;
+  /** Why the reads run on onnxruntime-web rather than onnxruntime-node (absent otherwise). */
+  backendWhy?: string;
   lastError?: string;
 } {
   noteRefusedE2eSwitch();
@@ -664,6 +682,7 @@ export function nudityClassifierStatus(): {
     wordsOnly,
     loaded: backend !== null,
     backend,
+    ...(backend === 'onnxruntime-web' && backendWhy ? { backendWhy } : {}),
     ...(lastFailure ? { lastError: lastFailure } : {}),
   };
 }

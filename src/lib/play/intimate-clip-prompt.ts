@@ -203,8 +203,8 @@ function layoutMotion(layout: IntimateLayout | null, beat = ''): string {
       // Drawn as seated oral (Rapid cannot draw a 69 or face-sitting): animate what is there.
       return 'slow, steady motion of the head at the hips; the other body stays still.';
     case 'scissors':
-      // Rendered as missionary (rapid-duo-recipe.ts: Rapid can't draw scissoring).
-      return layoutMotion('missionary', beat);
+      // Rendered as seated scissoring for a couple (rapid-duo-recipe.ts).
+      return 'both sit facing each other with legs interlocked, rocking their hips together in a small, steady rhythm.';
     case 'lift':
       return 'he holds her up and thrusts slowly; her legs stay wrapped around his waist.';
     case 'kneeling':
@@ -214,7 +214,11 @@ function layoutMotion(layout: IntimateLayout | null, beat = ''): string {
     case 'undress':
       return 'hands move slowly over clothes and skin, fabric shifting — nobody turns away.';
     case 'solo':
-      return 'her fingers move slowly and steadily between her thighs; her body stays in place.';
+      return /\b(?:dildo|vibrator|wand\s+vibrator|magic\s*wand|rabbit\s+vibe|sex\s+toy|toy\s+play)\b/i.test(
+        beat
+      )
+        ? 'her hands move the toy slowly and steadily in place; her body stays in place.'
+        : 'her fingers move slowly and steadily between her thighs; her body stays in place.';
     case 'generic':
     default:
       return 'slow, small, steady rhythmic motion of the hips; bodies stay in place.';

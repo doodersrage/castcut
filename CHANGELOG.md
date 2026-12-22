@@ -9,6 +9,117 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.69.0] - 2026-12-22
+
+- e2e: drop the In this film placeholder check (no search box with 4 Cast)
+- Cast leads: supporting label wraps, film search says people, guide wording
+- e2e: force the click on the greyed In this film tab
+- Tabs: keep the space before a tab's count
+- Cast grid: the Leads / Supporting / In this film row is the shared Tabs
+- Cast: leads and supporting parts (Cast brief item 5)
+
+## [v4.68.0] - 2026-12-22
+
+- Story stills: the second person, groups and the place (#542)
+
+## [v4.67.0] - 2026-12-22
+
+- Cast relationships: "with the rest of the cast", lower-case like the title
+- Cast relationships: drop the unused delete-notice helpers
+- e2e cast-relationships: open People in their life from the jump row
+- Cast relationships: a pasted line break in the note reads as a space
+- Cast relationships: the note wraps and grows, so a whole note shows on a phone
+- Cast relationships: the section description's refined wording
+- e2e: open the Cast page's More row by its own test id
+- Cast relationships: a one-line note per pair, and deletes remove links
+
+## [v4.66.0] - 2026-12-22
+
+- Story clips: one continuous shot from the still, arms moving (#541)
+- CI: really split the unit tests: call the runner, not npm test
+- CI: every e2e test once, on more machines, and older runs of a pull request stopped
+
+## [v4.65.0] - 2026-12-22
+
+- Castcut nodes docs: keep the 31-stills parity line (measured in the PR)
+- Castcut nodes: face reference cache gets its own lock; tests for no-face, changed-while-read and health; drop unmeasured parity line
+- Castcut nodes: pose fallback note logged once; docs say keypoints can differ by a few px under OpenCV
+- Castcut nodes 1.12.0: face reads cache reference embeddings, load two models
+- Read the hint's pack status from the page's ComfyUI; ask again after a failed read
+- Castcut nodes docs: measured pose-read time, 1.12.0 notes, health fields
+- Tidy Castcut nodes calls: timings gate, duo-counts order, outdated hint
+- Guard the run's face-match wiring to its checks and review
+- Castcut nodes 1.12.0: pose reads on their own CPU onnxruntime sessions
+- Read a take's face match once for its checks and Auto-review
+- Read both sides of a duo still from one face probe
+- Pin the voice model to a fixed revision
+- Update css-what, protobufjs and semver to patched versions
+- Use lap-a side-view wording and drop lotus position from On his lap fork
+- Use fingers instead of toy on All fours solo fork
+- Match standalone toy word in Story solo recipe and place hands on lap
+- Pass Story setting and Cast descriptor into Rapid recipes
+- Refine prone and side_lying Rapid recipe wording from A/B renders
+- Add missing existing layouts to Story adult continuation forks
+- Match gender-neutral vaginal opening wording in planner test
+- Remove negated woman/man wording from SOLO TOY LOCK
+- Use buildIntimateClipPrompt for explicit Story clips
+- Align Story non-explicit posing safeguards with Short/Day
+- Fix Story explicit and solo-toy posing and model hand-offs
+
+## [v4.64.1] - 2026-12-22
+
+- The desktop installers ship onnxruntime's library beside every binding
+
+## [v4.64.0] - 2026-12-22
+
+- The picture check loads its model with no network requests
+- Collaboration status is asked again after a dropped request
+- Keep the picture check's rendering hook on globalThis
+
+## [v4.63.0] - 2026-12-21
+
+- Check poses: say how to use it when a run's settings don't have it
+- Check poses runs on server runs (settings-parity B3)
+
+## [v4.62.0] - 2026-12-21
+
+- A background picture check after updating, and clearer waiting counts on the way out
+
+## [v4.61.0] - 2026-12-21
+
+- Server runs record outfits and pose takes as page runs do (settings-parity C9)
+
+## [v4.60.0] - 2026-12-21
+
+- Server runs stop when their account can no longer run them
+
+## [v4.59.0] - 2026-12-20
+
+- Docs: say runs, as the glossary does
+- Resume the server's own work after a restart with sign-in on (#186)
+
+## [v4.58.0] - 2026-12-20
+
+- docs(outfit): only voiced talking parts of a longer clip are shown the dressed plate
+- fix(scene): keep the job that rendered a take's clip for Make it 30 s
+- docs(outfit): say plainly what older takes' longer clips get
+- fix(scene): keep a take's dressed plate so H3 Make it 30 s shows her clothes
+
+## [v4.57.0] - 2026-12-20
+
+- The own-recording Make longer test skips without ffmpeg, like the other clip tests (the release job has none)
+- Cite the final #443 run in the face-free redo comments
+- Make longer: comments no longer quote the earlier prompt's numbers (#443 review)
+- Make longer: a face-only Cast keeps its redo as before (#443 review)
+- Make longer: a redo after other words goes without the face picture (#443)
+- Make longer in a recorded voice: the comments say what was measured (#443)
+- Make longer in a recorded voice: the first clip's form of prompt (#443)
+
+## [v4.56.0] - 2026-12-20
+
+- Model copy: fix the time of the copy's own folder too
+- Ship the picture check model with the app (our own conversion)
+
 ## [v4.55.0] - 2026-12-20
 
 - Clickables: add disabledReason to DirectorSheet and FixAreaDialog (UI2 item 3)
