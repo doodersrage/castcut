@@ -9,6 +9,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.66.0] - 2026-12-22
+
+- Story clips: one continuous shot from the still, arms moving (#541)
+- CI: really split the unit tests: call the runner, not npm test
+- CI: every e2e test once, on more machines, and older runs of a pull request stopped
+
 ## [v4.65.0] - 2026-12-22
 
 - Castcut nodes docs: keep the 31-stills parity line (measured in the PR)

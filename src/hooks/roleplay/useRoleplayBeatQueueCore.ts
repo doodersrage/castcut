@@ -72,6 +72,7 @@ import {
   storyBeatOmitsGarmentPackshot,
   storyIdentityLockStrengthForBeat,
   storyIntimateSnofsStrengthOverrides,
+  storyLastOutfitPhrase,
   storyStillPromptSource,
   storyStillRetryQueueParamsBase,
   roleplayStillBrief,
@@ -474,7 +475,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const hasPoseGuide = Boolean(
         stillOpts?.inputImageFilenames?.[2]?.trim() || stillOpts?.inputImageUrls?.[2]
       );
-      const setting = castRef.current.setting?.trim() || undefined;
+      const setting =
+        castRef.current.setting?.trim() || beat.stillBrief?.trim().slice(0, 160) || undefined;
       const descriptor =
         getCharacter(castRef.current.activeCharacterId?.trim() || '')?.descriptor?.trim() ||
         undefined;
@@ -530,6 +532,14 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           return extra?.trim() ? `${soloRecipe} ${extra.trim()}` : soloRecipe;
         }
       }
+      const outfit = !hasGarmentImage
+        ? storyLastOutfitPhrase([beat]) ||
+          storyLastOutfitPhrase(
+            beat.prompt ? [{ ...beat, stillBrief: roleplayStillBrief(beat.prompt) }] : undefined
+          ) ||
+          storyLastOutfitPhrase(storyRef.current) ||
+          undefined
+        : undefined;
       const recipe = buildStoryRapidDuoRecipe({
         model: queueModel,
         title: beat.title,
@@ -541,6 +551,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         lead: leadIsMan() ? 'man' : 'woman',
         setting,
         descriptor,
+        outfit,
       });
       return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
     },
@@ -1166,7 +1177,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         });
         const fromDressPlate = Boolean(dressPlate) && dressAsPlate && !nudeFace;
         const rapidRecipe = storyRapidDuoRecipeFor(
-          beat,
+          { ...beat, ...(stillBrief ? { stillBrief } : {}) },
           stillOpts,
           [poseGuide?.poseFirstLine, poseGuide?.cueLine].filter(Boolean).join(' ') || undefined,
           {
