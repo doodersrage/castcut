@@ -55,7 +55,8 @@ import {
   roleplayClipTakes,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
-import { reinforceIntimateStillPrompt } from '@/lib/adult/intimate-prompt-clarify';
+import { buildIntimateClipPrompt } from '@/lib/play/intimate-clip-prompt';
+import { parseIntimateLayout } from '@/lib/day/pose-guide';
 import {
   looksLikeVideoUrl,
   nextRoleplayMotionKind,
@@ -230,35 +231,41 @@ export function useRoleplayBeatQueuePart2(
         setError(null);
       }
       // The still prompt talks to the edit model (Image 1 / Image 3 pose map) — not the clip's.
-      // The intimate locks only on an adult-rated Story: on every clip they gave a solo beach walk
-      // "Two adults… show the sex act" (user report 2026-11-05: "the video was weird").
+      // Explicit adult beats use Short/Day's buildIntimateClipPrompt (locked camera, calm faces,
+      // pose-specific motion) instead of /api/video-prompt + still-image locks, which invented
+      // camera drifts and injected contradictory Image 1 / FOREGROUND / wall-partner boilerplate.
       const adultStory = isRoleplayAdultContent(normalizeRoleplayContent(toolSettings.content));
-      const reinforce = (text: string) =>
-        adultStory ? reinforceIntimateStillPrompt(text) : text.trim();
-      let prompt = reinforce(stripStillPromptForClip(latest.prompt) || latest.blurb || '');
-      try {
-        const response = await fetch('/api/video-prompt', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            subject: latest.title,
-            motion: prompt,
-            model: videoModel,
-            durationSec: 4,
-          }),
-        });
-        const data = (await response.json()) as { prompt?: string };
-        if (data.prompt?.trim()) {
-          prompt = reinforce(data.prompt.trim());
-        }
-      } catch {
-        /* use beat prompt */
-      }
-      // A clip from an adult still names the same ages as the still (adult-age-safeguard.ts);
-      // the queue adds the generic sentence to any other adult clip.
+      const clipBeat =
+        latest.blurb?.trim() || stripStillPromptForClip(latest.prompt) || latest.title || '';
+      const intimateLayout = adultStory ? parseIntimateLayout(clipBeat) : null;
       const stillAgeLine = adultAgeLineIn(parentEntry?.prompt);
-      if (stillAgeLine) {
-        prompt = withAdultAgeLine(neutralizeYouthWords(prompt), stillAgeLine);
+      let prompt = '';
+      if (adultStory && intimateLayout) {
+        prompt = buildIntimateClipPrompt(clipBeat, 4, { ageLine: stillAgeLine });
+      } else {
+        prompt = (stripStillPromptForClip(latest.prompt) || latest.blurb || '').trim();
+        try {
+          const response = await fetch('/api/video-prompt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              subject: latest.title,
+              motion: prompt,
+              model: videoModel,
+              durationSec: 4,
+            }),
+          });
+          const data = (await response.json()) as { prompt?: string };
+          if (data.prompt?.trim()) {
+            prompt = data.prompt.trim();
+          }
+        } catch {
+          /* use beat prompt */
+        }
+        // A clip from an adult still names the same ages as the still (adult-age-safeguard.ts).
+        if (stillAgeLine) {
+          prompt = withAdultAgeLine(neutralizeYouthWords(prompt), stillAgeLine);
+        }
       }
 
       // A spoken line makes a talking clip (LTX-2.5 speaks the quoted words, lip-synced).
@@ -276,9 +283,15 @@ export function useRoleplayBeatQueuePart2(
 
       // LTX-2.5 converts image-to-video clips only, and drifts off two-person sex acts — those
       // (and text-to-video / extend) stay on WAN.
-      const adultDuo = [latest.prompt, parentEntry?.prompt].some(text =>
-        (text ?? '').includes(RAPID_DUO_RECIPE_MARK)
-      );
+      const adultDuo =
+        [latest.prompt, parentEntry?.prompt].some(text =>
+          (text ?? '').includes(RAPID_DUO_RECIPE_MARK)
+        ) ||
+        (adultStory &&
+          Boolean(intimateLayout) &&
+          intimateLayout !== 'solo' &&
+          intimateLayout !== 'undress' &&
+          intimateLayout !== 'afterglow');
       const speaking = Boolean(spokenLine) && queueClipMode === 'i2v' && !adultDuo;
       // A reply on a two-person still: a one-shot conversation.
       const replyLine = normalizeSpokenLine(latest.replyLine);
