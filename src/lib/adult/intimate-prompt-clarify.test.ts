@@ -339,6 +339,24 @@ describe('a one-person scene gets no two-person locks', () => {
     assert.doesNotMatch(out, /Two adults|partner|sex act|Cross-person/i);
   });
 
+  it('a solo candle-pillar beat mentioning collarbone and wet lips stays one person', () => {
+    // Live 2026-12-22 (Castcut_16802 / 16804): bare "collarbone" triggered the whole duo clarify block.
+    const solo =
+      'Malinda leans back against a velvet-draped pillar, holding a lit candle near her collarbone. ' +
+      'The firelight highlights her wet lips as she looks toward the camera.';
+    const out = reinforceIntimateStillPrompt(solo);
+    assert.doesNotMatch(out, /Two adults|partner|sex act|Cross-person|Mouths stay apart/i);
+  });
+
+  it('does not add "Mouths stay apart" when lips are on an ear and collarbone is elsewhere', () => {
+    // Live 2026-12-22 (Castcut_16798): "lips brushing your ear" + "collarbone catching the light".
+    const duo =
+      'Malinda guides your hips onto the silk bench, lips brushing your ear as her thighs press into your waist, ' +
+      'her collarbone catching the candlelight.';
+    const out = reinforceIntimateStillPrompt(duo);
+    assert.doesNotMatch(out, /Mouths stay apart/i);
+  });
+
   describe('the wall stance', () => {
     const WARNING =
       'DUO VISIBLE: partner head and torso share the frame mid-contact with Cast — never omit or crop the partner; never a solo nude pin-up with one leg against the wall and nobody else in frame.';

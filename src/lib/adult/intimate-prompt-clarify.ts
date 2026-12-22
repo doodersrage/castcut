@@ -739,7 +739,10 @@ export function intimateTextImpliesAct(text: string | null | undefined): boolean
   }
   return (
     INTIMATE_ACT_CUE.test(sample) ||
-    /\b(sex|fuck|nude\s+sex|vagina|penis|collarbone|throat|elevator)\b/i.test(sample)
+    /\b(sex|fuck|nude\s+sex|vagina|penis|throat|elevator)\b/i.test(sample) ||
+    /\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b.{0,32}\bcollarbone\b|\bcollarbone\b.{0,32}\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b/i.test(
+      sample
+    )
   );
 }
 
@@ -1496,8 +1499,9 @@ export function reinforceIntimateStillPrompt(
       }
     }
     if (
-      /\bcollarbone\b/i.test(next) &&
-      /\b(mouth|lick|neck|lips)\b/i.test(next) &&
+      /\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b.{0,48}\b(collarbone|nape)\b|\b(collarbone|nape)\b.{0,48}\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b/i.test(
+        next
+      ) &&
       !/no mouth-to-mouth|never a mouth-to-mouth/i.test(next)
     ) {
       next = `${next} Mouths stay apart — partner lips on the back of her neck/collarbone only, never a mouth-to-mouth or face-to-face kiss.`;

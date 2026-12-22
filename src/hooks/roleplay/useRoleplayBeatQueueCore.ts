@@ -514,10 +514,18 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
       }
       const queueModel = stillOpts?.queueModel ?? shared.model;
+      const beatLayout = parseIntimateLayout(beat.blurb);
+      const beatHasPartner =
+        /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+you\b|\byour\s+(?:ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone)\b/i.test(
+          beat.blurb ?? ''
+        ) ||
+        (!leadIsMan() &&
+          /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+him\b|\bhis\s+(?:ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone)\b/i.test(
+            beat.blurb ?? ''
+          ));
       const isSoloBeat =
-        toolSettings.intimateMix === 'solo' ||
-        guideLayout === 'solo' ||
-        parseIntimateLayout(beat.blurb) === 'solo';
+        beatLayout === 'solo' ||
+        (!beatHasPartner && (toolSettings.intimateMix === 'solo' || guideLayout === 'solo'));
       if (isSoloBeat) {
         const soloRecipe = buildStoryRapidSoloRecipe({
           model: queueModel,
