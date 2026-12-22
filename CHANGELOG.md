@@ -9,6 +9,17 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.67.0] - 2026-12-22
+
+- Cast relationships: "with the rest of the cast", lower-case like the title
+- Cast relationships: drop the unused delete-notice helpers
+- e2e cast-relationships: open People in their life from the jump row
+- Cast relationships: a pasted line break in the note reads as a space
+- Cast relationships: the note wraps and grows, so a whole note shows on a phone
+- Cast relationships: the section description's refined wording
+- e2e: open the Cast page's More row by its own test id
+- Cast relationships: a one-line note per pair, and deletes remove links
+
 ## [v4.66.0] - 2026-12-22
 
 - Story clips: one continuous shot from the still, arms moving (#541)
