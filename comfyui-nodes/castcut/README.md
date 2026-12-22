@@ -51,7 +51,8 @@ asks `GET /castcut/info` and falls back to queued graphs when a route is missing
 The analyzer is InsightFace buffalo_l loaded once per provider, with ComfyUI_FaceAnalysis'
 detection (sizes 640 → 320 until a face shows, largest first) and FaceEmbedDistance's cosine.
 Paths are resolved inside ComfyUI's input / output / temp folders only. The pose copy is DWPose's
-own detector and annotator call (progress bar off), so its keypoints are the node's. From 1.12.0
+own detector and annotator call (progress bar off); on installs where DWPose uses OpenCV, keypoints
+can differ by a few px, with the same verdicts on 395 test stills. From 1.12.0
 it runs on the pack's own CPU onnxruntime sessions (4 threads), so it never takes GPU memory from
 a render and never shares the queued DWPreprocessor's model; without onnxruntime it falls back to
 controlnet_aux's own model, and `/castcut/health` says which (`poseBackend`). About 0.22 s a

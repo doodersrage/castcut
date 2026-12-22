@@ -2520,11 +2520,13 @@ class PoseAnalyzer:
                 self.backend = POSE_BACKEND_OWN
                 print(f"[castcut] Pose reads: own onnxruntime CPU sessions, {POSE_ORT_THREADS} threads.")
             except Exception as error:  # noqa: BLE001 - any failure takes the old path
-                self.fallback_reason = f"{type(error).__name__}: {error}"
-                print(
-                    f"[castcut] Pose reads: onnxruntime CPU sessions failed ({self.fallback_reason});"
-                    " using controlnet_aux's shared DWPose instead."
-                )
+                reason = f"{type(error).__name__}: {error}"
+                if reason != self.fallback_reason:  # once, even if the fallback below fails too and we retry
+                    print(
+                        f"[castcut] Pose reads: onnxruntime CPU sessions failed ({reason});"
+                        " using controlnet_aux's shared DWPose instead."
+                    )
+                self.fallback_reason = reason
                 self._model = self._shared_detector(wrapper)
                 self.backend = POSE_BACKEND_SHARED
         if self.backend == POSE_BACKEND_SHARED:
