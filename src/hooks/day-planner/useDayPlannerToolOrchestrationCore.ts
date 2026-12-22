@@ -267,17 +267,23 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   // B2, short-scene-switches.ts): Short reads and writes them there; one Short and Scene set
   // differently is asked about once, and keeps Short's value on Short's own takes until picked.
   // Only your own changes are written there (updateSwitchesByHand). (On Scene this second copy is
-  // read, never written.)
+  // never written.)
   const sceneStore = useCachedSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+  const updateSceneCopy = sceneStore.updateToolSettings;
   /**
    * Short's switch writes to Scene's settings, stored at once and announced, so every copy of
    * Scene's settings on this page re-reads them — the Short's run (ShortRun) captures its bundle
-   * from its own copy, which must not be stale.
+   * from its own copy, which must not be stale. This page's own copy changes in the same call:
+   * re-read later, Short notes showed the old text for a moment and the caret jumped to the end.
    */
-  const updateSceneSwitches = useCallback((patch: Partial<SceneToolCache>) => {
-    saveToolSettings('scene', patch as SceneToolCache, { notify: false });
-    notifySettingsCacheUpdated();
-  }, []);
+  const updateSceneSwitches = useCallback(
+    (patch: Partial<SceneToolCache>) => {
+      saveToolSettings('scene', patch as SceneToolCache, { notify: false });
+      notifySettingsCacheUpdated();
+      updateSceneCopy(patch);
+    },
+    [updateSceneCopy]
+  );
   const sceneSwitches = !sceneMode && sceneStore.mounted ? sceneStore.toolSettings : null;
   const shortSwitchAskKeys = useMemo(
     () => (sceneSwitches ? shortSwitchAsks(storedToolSettings, sceneSwitches) : []),

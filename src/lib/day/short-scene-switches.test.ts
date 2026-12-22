@@ -327,3 +327,14 @@ describe('Short’s switches follow Scene’s settings (audit B2)', () => {
     }
   });
 });
+
+describe('Short notes while you type', () => {
+  it('are shown as stored, a space at the end too; the ask still compares them trimmed', () => {
+    const chosen: SceneSwitches = { notes: 'rain ', shortSwitchesChosen: ['notes'] };
+    assert.equal(shortSwitchValues({}, chosen).notes, 'rain ');
+    // Still asked about: Short's own, as stored.
+    assert.equal(shortSwitchValues({ notes: 'dusk ' }, { notes: 'rain' }).notes, 'dusk ');
+    assert.deepEqual(shortSwitchAsks({ notes: 'rain ' }, { notes: 'rain' }), []);
+    assert.equal(shortSwitchValues({}, {}).notes, '');
+  });
+});

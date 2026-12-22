@@ -107,11 +107,17 @@ export function shortSwitchValues(
     fromShort.add('notes');
   }
   return Object.fromEntries(
-    SHORT_SCENE_SWITCH_KEYS.map(key => [
-      key,
-      fromShort.has(key) ? shortSwitchUsed(key, day) : shortSwitchUsed(key, scene),
-    ])
+    SHORT_SCENE_SWITCH_KEYS.map(key => {
+      const side = fromShort.has(key) ? day : scene;
+      return [key, key === 'notes' ? notesAsTyped(side) : shortSwitchUsed(key, side)];
+    })
   ) as Switches;
+}
+
+/** The notes as stored: the field shows them while you type, so a space at the end stays. */
+function notesAsTyped(settings: Switches | null | undefined): string {
+  const value = settings?.notes ?? (DEFAULT_SCENE_TOOL_CACHE as Switches).notes;
+  return typeof value === 'string' ? value : '';
 }
 
 /** What a save of notes brought by a Look writes to `tools.day` (never Scene's settings). */

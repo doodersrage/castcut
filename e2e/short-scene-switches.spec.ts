@@ -312,6 +312,24 @@ for (const [where, base, viewport] of SIZES) {
     ]);
   });
 
+  test(`${where}: Short notes keep what you type, key by key, at the end and in the middle`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await openShort(page, `${base}/day`, { day: {}, scene: {} });
+    await openDayAdvanced(page);
+    const notes = page.getByTestId('day-notes').first();
+    await notes.click();
+    // Real key presses: fill() sets the whole text at once and can't show a lost space or caret.
+    await page.keyboard.type('rain today');
+    await expect(notes).toHaveValue('rain today');
+    await page.keyboard.press('Home');
+    await page.keyboard.type('heavy ');
+    await expect(notes).toHaveValue('heavy rain today');
+    expect(await notes.evaluate(node => (node as HTMLTextAreaElement).selectionStart)).toBe(6);
+    await expect.poll(async () => (await storedScene(page)).notes).toBe('heavy rain today');
+  });
+
   test(`${where}: a Look's notes after Short notes was chosen ask again; a pick, and typing, end it`, async ({
     page,
   }) => {
