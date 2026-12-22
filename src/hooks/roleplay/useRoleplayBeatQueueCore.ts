@@ -463,7 +463,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const hasPoseGuide = Boolean(
         stillOpts?.inputImageFilenames?.[2]?.trim() || stillOpts?.inputImageUrls?.[2]
       );
-      const setting = castRef.current.setting?.trim() || undefined;
+      const setting =
+        castRef.current.setting?.trim() || beat.stillBrief?.trim().slice(0, 160) || undefined;
       const descriptor =
         getCharacter(castRef.current.activeCharacterId?.trim() || '')?.descriptor?.trim() ||
         undefined;
