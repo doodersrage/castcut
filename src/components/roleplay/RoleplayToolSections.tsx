@@ -51,6 +51,7 @@ import {
   roleplayMoodSummary,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
+import { storyCompanionRating } from '@/lib/story/scene-people';
 import { isLeanWorkspaceMode } from '@/lib/app/workspace-mode';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { storyMainAction, storyRenderBusy } from '@/lib/play/story-main-action';
@@ -124,6 +125,7 @@ export default function RoleplayToolSections({
     poseGuideStyle: shared.poseGuideStyle,
     adult: isRoleplayAdultContent(content),
     solo: toolSettings.intimateMix === 'solo',
+    companions: storyCompanionRating(content),
     enabled: playAsResolved === 'photo',
   });
   const castHomeHref = activeCharacterId

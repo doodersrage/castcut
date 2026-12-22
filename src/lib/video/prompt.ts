@@ -25,6 +25,11 @@ export type VideoPromptRequest = {
   model?: string;
   /** Force template composition even when LLM is enabled. */
   preferTemplate?: boolean;
+  /**
+   * The clip starts on a still (image-to-video): write one continuous shot that moves on from
+   * that frame, not a description of a new picture.
+   */
+  fromStill?: boolean;
 };
 
 function isWanCfg1DistilledModel(model?: string): boolean {
@@ -64,7 +69,30 @@ export function buildVideoPrompt(request: VideoPromptRequest): string {
   return parts.filter(Boolean).join(' ');
 }
 
-function buildVideoLlmSystemPrompt(model?: string): string {
+/**
+ * Writer rules for a clip that starts on a still. Live 2026-12-17 (Story, MiniMax-H3): the
+ * writer joined two poses with "then cuts to…" and H3 cut to a new picture mid-clip; and most of
+ * each prompt described looks (freckles, clothes) plus "stands steady… anatomy consistent, props
+ * steady", leaving one small action for 4 s, so arms and fingers stayed locked in the still's pose.
+ */
+export const FROM_STILL_WRITER_RULES = [
+  'The clip starts on the given still as its first frame: same place, same people, same clothes. Write ONE continuous shot in that place.',
+  'Never write a cut, a "then cuts to", a second setting, or a different starting pose — the first frame already shows how everyone stands.',
+  'Spend most of the words on movement: what the arms, hands, head and body do across the clip, in order, with natural follow-through (a hand lifts, fingers close, she shifts her weight, looks over).',
+  'Keep looks to a few words; do not describe freckles, skin or outfit details at length.',
+  'Do not call the person still, steady, frozen or holding a pose; only the camera may be steady.',
+  'Keep the framing of the first frame: never zoom, push in, or cut to a close-up of a face or hands.',
+];
+
+/**
+ * Camera for a clip from a still. "Gentle movement" read as a push-in: Story's H3 clips zoomed
+ * from the full figure to a face or hands mid-clip (live 2026-12-17), as Day's did before its
+ * locked-off template (buildStillClipPrompt, A/B 2026-10-04).
+ */
+export const FROM_STILL_CAMERA =
+  'Camera: locked-off tripod shot, framing stays as the first frame — no zoom, push-in, orbit or close-up';
+
+export function buildVideoLlmSystemPrompt(model?: string, fromStill = false): string {
   const def = model ? getComfyModelDefinition(model) : null;
   const label = def?.label ?? 'video diffusion';
   const distilled = isWanCfg1DistilledModel(model);
@@ -77,10 +105,13 @@ function buildVideoLlmSystemPrompt(model?: string): string {
         : 'Optimize for Phr00t Rapid AIO (CFG-1, short steps): one subject, one continuous motion, simple camera language, minimal competing details.'
       : 'Emphasize subject action, camera language, motion continuity, and lighting.',
     'Avoid flicker, morphing faces, identity drift, and abrupt cuts.',
-    'Keep anatomy stable across frames: consistent limb count, coherent hands/fingers, no duplicate subjects, no suddenly appearing or disappearing props.',
+    fromStill
+      ? 'Consistent limb count and coherent hands/fingers, no duplicate subjects, no suddenly appearing or disappearing props.'
+      : 'Keep anatomy stable across frames: consistent limb count, coherent hands/fingers, no duplicate subjects, no suddenly appearing or disappearing props.',
     distilled
       ? 'Do not write multi-subject or highly intricate choreography — CFG-1 drafts collapse under clutter.'
       : '',
+    ...(fromStill ? FROM_STILL_WRITER_RULES : []),
     'Return only the prompt text — no markdown, titles, or commentary.',
     distilled
       ? 'Keep the prompt under ~55 words.'
@@ -97,7 +128,9 @@ function buildVideoLlmUserPrompt(request: VideoPromptRequest): string {
     motion ? `Motion: ${motion}` : '',
     request.camera?.trim()
       ? `Camera: ${request.camera.trim()}`
-      : 'Camera: stable cinematic framing with gentle movement',
+      : request.fromStill
+        ? FROM_STILL_CAMERA
+        : 'Camera: stable cinematic framing with gentle movement',
     request.style?.trim() ? `Look/style: ${request.style.trim()}` : '',
     typeof request.durationSec === 'number' && request.durationSec > 0
       ? `Duration target: ${request.durationSec}s`
@@ -122,7 +155,10 @@ export async function generateVideoPrompt(request: VideoPromptRequest): Promise<
   try {
     const content = await chatCompletion({
       messages: [
-        { role: 'system', content: buildVideoLlmSystemPrompt(request.model) },
+        {
+          role: 'system',
+          content: buildVideoLlmSystemPrompt(request.model, request.fromStill === true),
+        },
         { role: 'user', content: buildVideoLlmUserPrompt(request) },
       ],
       maxTokens: 320,
