@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.64.1] - 2026-12-22
+
+- The desktop installers ship onnxruntime's library beside every binding
+
 ## [v4.64.0] - 2026-12-22
 
 - The picture check loads its model with no network requests
