@@ -34,6 +34,16 @@ function clean(value: unknown, max: number): string {
   return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max).trim() : '';
 }
 
+/**
+ * One sample line, tidied. The quotes a writer puts round a whole line go; any other quote mark is
+ * the line's own (She said "no" / "Yes," she said, "no") and stays.
+ */
+export function cleanSampleLine(raw: unknown): string {
+  const line = clean(raw, CHARACTER_SAMPLE_LINE_CHARS);
+  const wrapped = /^(?:"([^"“”]*)"|“([^"“”]*)”)$/.exec(line);
+  return wrapped ? (wrapped[1] ?? wrapped[2] ?? '').trim() : line;
+}
+
 /** Trimmed, capped, empty parts dropped; undefined when nothing is left (or not an object). */
 export function normalizeCastCharacterProfile(raw: unknown): CastCharacterProfile | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
@@ -41,7 +51,7 @@ export function normalizeCastCharacterProfile(raw: unknown): CastCharacterProfil
   const sampleLines = [
     ...new Set(
       (Array.isArray(record.sampleLines) ? record.sampleLines : [])
-        .map(line => clean(line, CHARACTER_SAMPLE_LINE_CHARS).replace(/^["“]+|["”]+$/g, ''))
+        .map(cleanSampleLine)
         .filter(Boolean)
     ),
   ].slice(0, CHARACTER_SAMPLE_LINES_MAX);
@@ -146,6 +156,27 @@ export function fillEmptyCharacterParts(
     }
   }
   return { filled, wouldReplace };
+}
+
+/** Sample lines as the page shows them: one per field, '' for an empty one. */
+export function sampleLineSlots(lines: readonly string[] | undefined): string[] {
+  return Array.from({ length: CHARACTER_SAMPLE_LINES_MAX }, (_, index) => lines?.[index] ?? '');
+}
+
+/**
+ * The page's sample-line fields. The Cast stores the lines without gaps, so a line typed in the
+ * second field with the first one empty would move up under the caret. While `arranged` (as last
+ * typed here) still says what is stored, the fields stay as they were; else the stored lines show.
+ */
+export function shownSampleLines(
+  arranged: readonly string[],
+  stored: readonly string[] | undefined
+): string[] {
+  const same = sameCharacterPart(
+    normalizeCastCharacterProfile({ sampleLines: arranged })?.sampleLines,
+    stored ? [...stored] : undefined
+  );
+  return same ? sampleLineSlots(arranged) : sampleLineSlots(stored);
 }
 
 export function withReplaced(

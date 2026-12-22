@@ -32,6 +32,24 @@ export default function RoleplayBibleEditor({
   const [paste, setPaste] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  // The bible changed while the editor is open (Suggest filled the personality, a sync): the
+  // fields still as they were opened follow it; what was typed stays.
+  const [shown, setShown] = useState(initial);
+  if (
+    shown?.name !== initial?.name ||
+    shown?.look !== initial?.look ||
+    shown?.personality !== initial?.personality ||
+    shown?.catchphrase !== initial?.catchphrase
+  ) {
+    setShown(initial);
+    if (name === (shown?.name ?? characterName ?? '')) {
+      setName(initial?.name ?? characterName ?? '');
+    }
+    if (look === (shown?.look ?? '')) setLook(initial?.look ?? '');
+    if (personality === (shown?.personality ?? '')) setPersonality(initial?.personality ?? '');
+    if (catchphrase === (shown?.catchphrase ?? '')) setCatchphrase(initial?.catchphrase ?? '');
+  }
+
   const applyFromFields = () => {
     const bio = parseRoleplayBioFromText(
       [

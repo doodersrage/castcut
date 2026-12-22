@@ -536,13 +536,18 @@ ${storyPhotographableLine(storySetup(options))}`,
  * No LLM answer: nothing is suggested (`provider: 'none'`), never a made-up template.
  */
 export async function generateCastCharacter(
-  options: RoleplaySharedOptions & { characterDraft?: CastCharacterDraft }
+  options: RoleplaySharedOptions & {
+    characterDraft?: CastCharacterDraft;
+    /** False for a Cast with no bible: a personality has nowhere to go, so none is asked for. */
+    askPersonality?: boolean;
+  }
 ): Promise<{ character: CastCharacterDraft; provider: 'llm' | 'none' }> {
   const { tone, content } = resolveRoleplayToneAndContent(options.tone, options.content);
   const name = resolveRoleplayLockedCharacterName(options.characterName) || 'this person';
   const persona = options.personaId?.trim()
     ? resolveRoleplayPersonaPrompt(options.personaId, options.customPersona)
     : '';
+  const askPersonality = options.askPersonality !== false;
   const draft = normalizeCastCharacterDraft(options.characterDraft);
   const known = [
     draft.personality ? `Personality: ${draft.personality}` : '',
@@ -559,9 +564,8 @@ export async function generateCastCharacter(
     system: `You write a character sheet for a film's script writer: who this person is, not how they look.
 ${toneLine(tone)}
 ${uncensoredAdultLine(content)}
-Return ONLY JSON: {"personality":"","sampleLines":["",""],"history":"","wants":"","never":""}
-- personality: two or three short sentences — temperament, what they care about, habits, how they treat people.
-- sampleLines: two short things they might say, each under 15 words, in their own voice.
+Return ONLY JSON: {${askPersonality ? '"personality":"",' : ''}"sampleLines":["",""],"history":"","wants":"","never":""}
+${askPersonality ? '- personality: two or three short sentences — temperament, what they care about, habits, how they treat people.\n' : ''}- sampleLines: two short things they might say, each under 15 words, in their own voice.
 - history: two or three sentences of their past that shape them now.
 - wants: what they want, in one sentence.
 - never: what they would never do or say, in one sentence.
@@ -580,6 +584,7 @@ Return ONLY JSON: {"personality":"","sampleLines":["",""],"history":"","wants":"
   if (!raw) return { character: {}, provider: 'none' };
   const { manner: _manner, ...character } = normalizeCastCharacterDraft(extractJsonValue(raw));
   void _manner;
+  if (!askPersonality) delete character.personality;
   return Object.keys(character).length
     ? { character, provider: 'llm' }
     : { character: {}, provider: 'none' };

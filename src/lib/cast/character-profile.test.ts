@@ -17,9 +17,11 @@ import { buildCastFile, parseCastFile } from './transfer';
 import {
   castCharacterSheetNotes,
   fillEmptyCharacterParts,
+  cleanSampleLine,
   normalizeCastCharacterProfile,
   normalizeCharacterProfileField,
   personalityLoss,
+  shownSampleLines,
   withReplaced,
 } from './character-profile';
 import {
@@ -94,6 +96,33 @@ describe('Character profile: reading what is stored', () => {
     assert.equal(cleaned?.wants, undefined);
     assert.equal(cleaned?.never, 'never lies');
     assert.equal('extra' in (cleaned ?? {}), false);
+  });
+
+  it('takes the quotes off a line only when one pair wraps the whole of it', () => {
+    for (const [typed, kept] of [
+      ['"Not now."', 'Not now.'],
+      ['“Not now.”', 'Not now.'],
+      ['She said "no"', 'She said "no"'],
+      ['She said “no”', 'She said “no”'],
+      ['"No" is all she said', '"No" is all she said'],
+      ['"Yes," she said, "no"', '"Yes," she said, "no"'],
+      ['“Yes,” she said, “no”', '“Yes,” she said, “no”'],
+      ['"', '"'],
+      ['""', ''],
+    ] as const) {
+      assert.equal(cleanSampleLine(typed), kept, typed);
+      assert.deepEqual(
+        normalizeCastCharacterProfile({ sampleLines: [typed] })?.sampleLines,
+        kept ? [kept] : undefined
+      );
+    }
+  });
+
+  it('shows a line in the field it was typed in, until the Cast holds other lines', () => {
+    assert.deepEqual(shownSampleLines(['', 'Second.', ''], ['Second.']), ['', 'Second.', '']);
+    assert.deepEqual(shownSampleLines(['', 'Second.', ''], ['New.', 'Two.']), ['New.', 'Two.', '']);
+    assert.deepEqual(shownSampleLines(['', 'Second.', ''], undefined), ['', '', '']);
+    assert.deepEqual(shownSampleLines(['', '', ''], ['New.']), ['New.', '', '']);
   });
 
   it('a Cast record with no Character loads unchanged; an empty one loses the key', () => {
@@ -259,6 +288,17 @@ describe('Suggest saves against the record as it is when the answer arrives (the
       assert.equal(saved.speech?.manner, undefined);
       assert.deepEqual(result.wouldReplace, ['personality', 'wants']);
       assert.equal(result.shown.personality, 'Typed meanwhile.');
+    });
+  });
+
+  it('a Cast with no bible gets none: no personality, the other parts fill', () => {
+    withMockLocalStorage(() => {
+      seed({ descriptor: 'tall' });
+      const result = fillCastCharacterFromSuggestion('cast-wren', suggestion)!;
+      assert.deepEqual(result.wouldReplace, []);
+      const saved = getCharacter('cast-wren')!;
+      assert.equal(saved.bio, undefined);
+      assert.deepEqual(saved.characterProfile, { history: 'Their history.', wants: 'Their wants.' });
     });
   });
 

@@ -70,6 +70,8 @@ type RoleplayRequestBody = {
   leadPeople?: unknown;
   /** Cast → Character, Suggest: what the Cast already has (capped by generateCastCharacter). */
   characterDraft?: unknown;
+  /** false: the Cast has no bible, so Suggest asks for no personality. */
+  askPersonality?: unknown;
 };
 
 /** The Cast lead's Sex trait, only one of the three Cast values. */
@@ -185,6 +187,7 @@ async function handlePost(request: Request) {
       const result = await generateCastCharacter({
         ...common,
         characterDraft: normalizeCastCharacterDraft(body.characterDraft),
+        askPersonality: body.askPersonality !== false,
       });
       return apiJson(result);
     }
