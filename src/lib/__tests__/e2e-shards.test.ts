@@ -40,8 +40,10 @@ describe('e2e shards (CI splits the full suite across machines)', () => {
   it('runs every unit-test shard', () => {
     const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const listed = ci.match(/shard: \[([\d, ]+)\]/)?.[1].split(',').map(Number) ?? [];
-    const of = Number(ci.match(/--test-shard=\$\{\{ matrix\.shard \}\}\/(\d+)/)?.[1]);
+    const of = Number(ci.match(/run: node scripts\/run-unit-tests\.mjs --test-shard=\$\{\{ matrix\.shard \}\}\/(\d+)/)?.[1]);
+    // `npm test -- --test-shard=…` gives the option to that script's last command: no split.
     assert.ok(of > 0);
+    assert.match(ci, /run: npm run compose:validate\n/);
     assert.deepEqual(
       listed,
       Array.from({ length: of }, (_, i) => i + 1)

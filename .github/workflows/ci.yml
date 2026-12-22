@@ -61,6 +61,8 @@ jobs:
       - run: npm run check:private-names
       # Old names in the docs (docs/glossary.md; the list is src/lib/app/retired-words.ts).
       - run: npm run check:docs-words
+      # The other half of `npm test`, whose unit tests run in the shards below.
+      - run: npm run compose:validate
       - run: npm run build
       - run: npm run size
 
@@ -124,7 +126,8 @@ jobs:
       - run: npm run test:models
         if: steps.test-models.outputs.cache-hit != 'true'
       - name: Unit tests, this shard's files
-        run: npm test -- --test-shard=${{ matrix.shard }}/2
+        # The runner itself, not `npm test -- …`: npm hands the option to that script's last command.
+        run: node scripts/run-unit-tests.mjs --test-shard=${{ matrix.shard }}/2
         env:
           CASTCUT_REQUIRE_FFMPEG: '1'
       # Saved only when the download worked: a run that skipped must not store an empty folder
