@@ -4,7 +4,7 @@ LTX-2.5's audio-only reading needs a 20 GB transformer and a 14.6 GB text encode
 beside an LLM it streams weights every step, 45-105 s a line (2026-11-07). This model is ~4 GB and
 stays loaded. Standard library HTTP only; one line at a time (one GPU).
 
-  GET  /health  -> {"ok": true, "model": ..., "loaded": bool, "device": ...}
+  GET  /health  -> {"ok": true, "model": ..., "revision": ..., "loaded": bool, "device": ...}
   POST /speak   {"text", "ref_audio": base64 wav/flac, "ref_text"?, "instruct"?, "seed"?,
                  "language"?}
                 -> audio/wav (24 kHz mono), X-Voice-Seconds: generation time
@@ -25,7 +25,14 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-MODEL_ID = os.environ.get("VOICE_ENGINE_MODEL", "Qwen/Qwen3-TTS-12Hz-1.7B-Base")
+DEFAULT_MODEL_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+# The default model is loaded from this fixed Hub commit, never from whatever `main` is now. It's
+# the snapshot existing installs already have, so their voices don't change.
+DEFAULT_REVISION = "fd4b254389122332181a7c3db7f27e918eec64e3"
+# Another model (a repo id or a folder) loads as named; VOICE_ENGINE_REVISION pins it too.
+MODEL_OVERRIDE = os.environ.get("VOICE_ENGINE_MODEL", "").strip()
+MODEL_ID = MODEL_OVERRIDE or DEFAULT_MODEL_ID
+REVISION = (os.environ.get("VOICE_ENGINE_REVISION", "").strip() or None) if MODEL_OVERRIDE else DEFAULT_REVISION
 MAX_TEXT = 600
 MAX_INSTRUCT = 200
 MAX_BODY = 20 * 1024 * 1024
@@ -69,6 +76,26 @@ def watch_idle(exit_when_idle):
                 os._exit(0)
 
 
+def model_source():
+    """Where to load the model from: MODEL_ID itself, or with a revision its snapshot folder.
+
+    qwen-tts 0.1.1's from_pretrained drops `revision` for the speech tokenizer's config and the
+    generation config, so a revision is pinned by downloading that commit's snapshot and loading
+    the whole model (and its processor) from the folder. No fallback to `main`: if the pinned
+    snapshot can't be fetched, the line fails with this error.
+    """
+    if not REVISION:
+        return MODEL_ID
+    from huggingface_hub import snapshot_download
+
+    try:
+        return snapshot_download(MODEL_ID, revision=REVISION)
+    except Exception as error:
+        raise RuntimeError(
+            f"couldn't fetch voice model {MODEL_ID} at revision {REVISION}: {type(error).__name__}: {error}"
+        ) from error
+
+
 def load_model():
     global _model, _device
     if _model is not None:
@@ -76,9 +103,11 @@ def load_model():
     import torch
     from qwen_tts import Qwen3TTSModel
 
+    source = model_source()
     _device = "cuda:0" if torch.cuda.is_available() else "cpu"
     dtype = torch.bfloat16 if _device.startswith("cuda") else torch.float32
-    _model = Qwen3TTSModel.from_pretrained(MODEL_ID, device_map=_device, dtype=dtype)
+    _model = Qwen3TTSModel.from_pretrained(source, device_map=_device, dtype=dtype)
+    print(f"voice engine: model loaded from {source}", flush=True)
     return _model
 
 
@@ -159,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.rstrip("/") == "/health":
-            self._json(200, {"ok": True, "model": MODEL_ID, "loaded": _model is not None, "device": _device})
+            self._json(200, {"ok": True, "model": MODEL_ID, "revision": REVISION, "loaded": _model is not None, "device": _device})
         else:
             self._json(404, {"error": "not found"})
 
@@ -212,7 +241,7 @@ def main():
     if IDLE_SECONDS > 0:
         threading.Thread(target=watch_idle, args=(args.exit_when_idle,), daemon=True).start()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"voice engine on http://{args.host}:{args.port} ({MODEL_ID})", flush=True)
+    print(f"voice engine on http://{args.host}:{args.port} ({MODEL_ID} @ {REVISION or 'as named'})", flush=True)
     server.serve_forever()
 
 

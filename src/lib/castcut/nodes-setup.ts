@@ -389,6 +389,7 @@ const USAGE_LABELS: Record<string, string> = {
   'analyze:face-probe': 'Face finish probe',
   'analyze:pose': 'pose',
   'analyze:person-poses': 'two-person pose',
+  'analyze:duo-counts': 'two-person counts',
   stage: 'still copies',
   'png-text': 'graph reads',
   'input-delete': 'input clean-ups',

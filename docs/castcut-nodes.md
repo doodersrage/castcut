@@ -104,7 +104,7 @@ through the render queue:
   and model files and refetches the ~8 MB `object_info` only when it moved.
 
 - **1.3.0: pose checks and the Face finish probe too.** The pose read behind Auto-review and the
-  pose checks runs DWPose on the CPU inside ComfyUI (the same keypoints as the node), and Face
+  pose checks runs DWPose on the CPU inside ComfyUI (DWPose's own detector and annotator call; on installs where DWPose uses OpenCV, keypoints can differ by a few px, with the same verdicts on 395 test stills), and Face
   finish's "which face is hers" probe runs with the face checks.
 - **1.3.0: delete unused uploads.** Settings → ComfyUI → Input folder offers _Delete N files_
   after a scan. It asks first, scans again, deletes only what that scan offers, and the pack
