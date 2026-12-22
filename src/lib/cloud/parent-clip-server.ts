@@ -38,7 +38,23 @@ export async function readParentClip(
     return { bytes: fetched.buffer, contentType: fetched.contentType };
   } catch (error) {
     await refreshPictureCheckReady();
-    throw parentClipWaitingError(error) ?? error;
+    throw parentClipWaitingError(error, await waitsForServerCheckOf(url, userId)) ?? error;
+  }
+}
+
+/**
+ * The clip waits once for the server's own picture check (a kept copy of a take, a job's output,
+ * an old page pass), not as a file the app couldn't trace. Never throws (no).
+ */
+async function waitsForServerCheckOf(url: string, userId?: string | null): Promise<boolean> {
+  try {
+    const [{ adultHeldIndexFor }, { waitsForServerCheck }] = await Promise.all([
+      import('@/lib/gallery/adult-held-server'),
+      import('@/lib/adult/untraced-waiting'),
+    ]);
+    return waitsForServerCheck(adultHeldIndexFor(userId ?? null), { url });
+  } catch {
+    return false;
   }
 }
 
@@ -46,12 +62,19 @@ export async function readParentClip(
 export const PARENT_CLIP_WAITING =
   "This clip can't go to a cloud engine yet: it is waiting for the picture check (the app couldn’t tell where it came from). It can go once the check passes.";
 
-/** A read refused because the clip waits for its picture check, as an Error saying so; else null. */
-export function parentClipWaitingError(error: unknown): Error | null {
+/** Why a parent clip waits once for the server's own picture check (a take's, a job's output). */
+export const PARENT_CLIP_SERVER_WAITING =
+  "This clip can't go to a cloud engine yet: 1 picture is waiting for the server’s picture check. It can go once the check passes.";
+
+/**
+ * A read refused because the clip waits for its picture check, as an Error saying so; else null.
+ * `server`: it waits for the server's own check, said as that.
+ */
+export function parentClipWaitingError(error: unknown, server = false): Error | null {
   return error instanceof Error &&
     error.name === 'ComfyFileRefused' &&
     (error as { reason?: string }).reason === 'waiting'
-    ? new Error(withPictureCheckState(PARENT_CLIP_WAITING))
+    ? new Error(withPictureCheckState(server ? PARENT_CLIP_SERVER_WAITING : PARENT_CLIP_WAITING))
     : null;
 }
 

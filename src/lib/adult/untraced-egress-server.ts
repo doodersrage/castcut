@@ -21,7 +21,11 @@ import {
   type AdultShotLike,
 } from '@/lib/gallery/adult-check';
 import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
-import { isOwnUploadAddress, ownedFileNeedsPictureCheck } from './tool-output-check';
+import {
+  isOwnUploadAddress,
+  ownedFileNeedsPictureCheck,
+  queuedOutputNeedsLeaveCheck,
+} from './tool-output-check';
 import { readGalleryEntryById } from '@/lib/sqlite/gallery';
 import {
   holdPictureCheckedEntry,
@@ -39,7 +43,11 @@ import {
   refreshPictureCheckReady,
   withPictureCheckState,
 } from './picture-check-ready-server';
-import { UNTRACED_RETRY_AFTER_MS, untracedWaitingMessage } from './untraced-waiting';
+import {
+  UNTRACED_RETRY_AFTER_MS,
+  untracedWaitingMessage,
+  waitsForServerCheck,
+} from './untraced-waiting';
 import { untracedCheckKey } from './untraced-file-check-server';
 
 const ENGINE_VIEW = /^\/api\/(fal|replicate|runway|luma|diffusers|grok|gemini|openai)\/view\/?$/;
@@ -72,8 +80,8 @@ export function mayBeUntracedAddress(raw: string | null | undefined): boolean {
       const rows = comfyFileOwners(file);
       if (rows.length === 0 || rows.every(row => row.origin === 'untraced')) return true;
       // An own upload, a tool's result with no link to its source, or a Phantom shot
-      // (tool-output-check.ts).
-      return ownedFileNeedsPictureCheck(file, rows);
+      // (tool-output-check.ts); an app-queued job's output until its check let it go (P3).
+      return ownedFileNeedsPictureCheck(file, rows) || queuedOutputNeedsLeaveCheck(rows);
     }
   } catch {
     // The owner tables can't be read: read it (below), where the check fails closed.
@@ -162,7 +170,13 @@ export async function untracedAddressLeaving(
 async function judgeShots(
   refs: readonly (AdultShotLike | AdultMediaRef)[],
   who: Asker
-): Promise<{ waiting: number; uploaded: number; imported: number; stays: string[] }> {
+): Promise<{
+  waiting: number;
+  uploaded: number;
+  imported: number;
+  server: number;
+  stays: string[];
+}> {
   const asked = new Map<string, { url: string; entryId: string; title: string }>();
   for (const ref of refs) {
     const shot = ref as AdultShotLike;
@@ -175,7 +189,7 @@ async function judgeShots(
       }
     }
   }
-  const found = { waiting: 0, uploaded: 0, imported: 0, stays: [] as string[] };
+  const found = { waiting: 0, uploaded: 0, imported: 0, server: 0, stays: [] as string[] };
   const { isGalleryImportEntry } = await import('./kept-copy-server');
   for (const { url, entryId, title } of asked.values()) {
     const verdict = await leavingVerdict(url, entryId, who);
@@ -183,6 +197,7 @@ async function judgeShots(
       found.waiting += 1;
       if (!entryId && isOwnUploadAddress(url)) found.uploaded += 1;
       else if (entryId && isGalleryImportEntry(who.userId ?? null, entryId)) found.imported += 1;
+      else if (waitsForServerCheckNow(url, entryId, who)) found.server += 1;
     }
     if (verdict !== 'adult') continue;
     const held = adultHeldIndexFor(who.userId ?? null).held({ url, entryId });
@@ -190,6 +205,21 @@ async function judgeShots(
     if (!held) found.stays.push(title);
   }
   return found;
+}
+
+/**
+ * A shot that waits as a job's output, an old page pass or a kept copy of a take — the server's own
+ * picture check, said as that — not as a file the app couldn't trace. Never throws (no).
+ */
+function waitsForServerCheckNow(url: string, entryId: string, who: Asker): boolean {
+  try {
+    const index = adultHeldIndexFor(who.userId ?? null);
+    const refs = [...(url ? [{ url }] : []), ...(entryId ? [{ entryId }] : [])];
+    const holding = refs.filter(ref => index.held(ref));
+    return holding.length > 0 && holding.every(ref => waitsForServerCheck(index, ref));
+  } catch {
+    return false;
+  }
 }
 
 /** How many of these shots (and extra media) wait for the picture check before they may leave. */
@@ -209,11 +239,13 @@ export async function refuseUntracedWaitingShots(
   who: Asker,
   what = 'film'
 ): Promise<Response | null> {
-  const { waiting, uploaded, imported, stays } = await judgeShots(refs, who);
+  const { waiting, uploaded, imported, server, stays } = await judgeShots(refs, who);
   if (waiting > 0) {
     await refreshPictureCheckReady();
     return apiError(
-      withPictureCheckState(untracedWaitingMessage(waiting, what, 'shot', uploaded, imported)),
+      withPictureCheckState(
+        untracedWaitingMessage(waiting, what, 'shot', uploaded, imported, server)
+      ),
       409,
       {
         untracedWaiting: waiting,
@@ -333,6 +365,17 @@ export async function keptPictureLeaving(input: {
     await resumePictureCheckIntents(false);
     const index = adultHeldIndexFor(input.userId);
     if (index.unreadable) return 'adult';
+    const selfCheck = {
+      owner: input.userId,
+      entryId: input.entryId,
+      index: input.index ?? 0,
+      source: null,
+      engineId: null,
+      link: false,
+    };
+    // Started with the kept copy's own checks (an app-queued job's output has one too since P3),
+    // so a picture waits for them together, once.
+    if (input.unmarked) keptFileCheck(selfCheck);
     const verdict = await keptCopyLeaving({
       owner: input.userId,
       entryId: input.entryId,
@@ -342,14 +385,7 @@ export async function keptPictureLeaving(input: {
     if (verdict !== 'go' || !input.unmarked) return verdict;
     // Not linked to the entry (recordAdultKeptCopy): while it waits, or once it passes, an ask
     // from outside changes nothing in how a ZIP, a backup or the Gallery judge it.
-    const checked = keptFileCheck({
-      owner: input.userId,
-      entryId: input.entryId,
-      index: input.index ?? 0,
-      source: null,
-      engineId: null,
-      link: false,
-    });
+    const checked = keptFileCheck(selfCheck);
     const state = checked?.state;
     if (state === 'clear') return verdict;
     if (state === 'pending' && checked) {

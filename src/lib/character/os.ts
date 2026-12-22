@@ -252,8 +252,11 @@ export type CastRelationKind =
   | 'parent'
   | 'child';
 
-/** What another Cast is to this one (cast-relationships.ts). */
-export type CastRelationship = { castId: string; kind: CastRelationKind };
+/**
+ * What another Cast is to this one (cast-relationships.ts), and an optional one-line note about
+ * the pair ("grew up next door; not speaking since the wedding"). Both sides keep the same note.
+ */
+export type CastRelationship = { castId: string; kind: CastRelationKind; note?: string };
 
 /** An outfit a Day still was queued in (cast-wardrobe.ts). */
 export type CastWornOutfit = {
@@ -1798,19 +1801,92 @@ export function setCharacterTrigger(
   return getCharacter(characterId);
 }
 
+/**
+ * How many of the rest of the Cast are linked to `castId`, on either side (cast-relationships.ts):
+ * removing them removes those links, and the delete confirmation says so first.
+ */
+export function castRelationshipCount(
+  castId: string,
+  cast: readonly Pick<CharacterRecord, 'id' | 'relationships'>[]
+): number {
+  const id = castId.trim();
+  const linkIds = (member: Pick<CharacterRecord, 'relationships'> | undefined) =>
+    (Array.isArray(member?.relationships) ? member.relationships : []).map(link =>
+      typeof link?.castId === 'string' ? link.castId.trim() : ''
+    );
+  const own = new Set(linkIds(cast.find(member => member.id === id)));
+  return cast.filter(
+    member => member.id !== id && (own.has(member.id) || linkIds(member).includes(id))
+  ).length;
+}
+
 export function removeCharacter(id: string): CharacterRecord[] {
   const key = id.trim();
   if (!key) {
     return loadCharacters();
   }
   const store = readStore();
+  // Their links on the rest of the Cast go with them (Cast brief item 2): a sister who was
+  // removed isn't still named to the writers. Those records get a fresh time so the change syncs.
+  const now = Date.now();
   writeStore({
     ...store,
-    characters: store.characters.filter(entry => entry.id !== key),
+    characters: store.characters
+      .filter(entry => entry.id !== key)
+      .map(entry => {
+        const links = Array.isArray(entry.relationships) ? entry.relationships : undefined;
+        if (!links?.some(link => link?.castId === key)) return entry;
+        const kept = links.filter(link => link?.castId !== key);
+        return { ...entry, relationships: kept.length ? kept : undefined, updatedAt: now };
+      }),
     removedIds: uniqueIds([...(store.removedIds ?? []), key]) ?? [key],
-    removedAt: { ...(store.removedAt ?? {}), [key]: Date.now() },
+    removedAt: { ...(store.removedAt ?? {}), [key]: now },
   });
   return loadCharacters();
+}
+
+/**
+ * The rest of the Cast's links to `castId`: what removeCharacter takes off them, kept by a Cast
+ * removal's snapshot so its Undo can put them back (restoreCastLinksTo).
+ */
+export function castLinksTo(castId: string): Array<{ id: string; links: CastRelationship[] }> {
+  const key = castId.trim();
+  if (!key) return [];
+  return loadCharacters().flatMap(entry => {
+    if (entry.id === key || !Array.isArray(entry.relationships)) return [];
+    const links = entry.relationships.filter(link => link?.castId === key);
+    return links.length ? [{ id: entry.id, links: structuredClone(links) }] : [];
+  });
+}
+
+/**
+ * A Cast removal's Undo for its links (castLinksTo): each member still here gets its links to
+ * `castId` back, unless it has one to them again already. Those records get a fresh time so the
+ * change syncs.
+ */
+export function restoreCastLinksTo(
+  castId: string,
+  saved: ReadonlyArray<{ id: string; links: readonly CastRelationship[] }>,
+  now = Date.now()
+): void {
+  const key = castId.trim();
+  if (!key || !saved.length) return;
+  const byId = new Map(saved.map(entry => [entry.id, entry.links]));
+  const store = readStore();
+  let changed = false;
+  const characters = store.characters.map(entry => {
+    const links = byId.get(entry.id);
+    if (!links?.length) return entry;
+    const current = Array.isArray(entry.relationships) ? entry.relationships : [];
+    if (current.some(link => link?.castId === key)) return entry;
+    changed = true;
+    return {
+      ...entry,
+      relationships: [...current, ...links.map(link => ({ ...link }))],
+      updatedAt: Math.max(now, entry.updatedAt + 1),
+    };
+  });
+  if (changed) writeStore({ ...store, characters });
 }
 
 /** Drop a Cast record, remember the id so Roleplay migrate does not bring it back, and clear the session lock. */

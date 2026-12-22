@@ -5,6 +5,7 @@
  * a run whose working copy says "running"). The loop is run-loop-server.ts; its state and
  * patches are kept in the server store (sqlite/scene-run-patches.ts); the page applies them.
  */
+import { onPictureCheckPassRendering } from '@/lib/adult/background-picture-check-server';
 import { runCheckLlmOptions, runCheckLlmRefusal } from './run-check-llm-server';
 import { FACE_FINISH_NO_ONE, faceFinishSkipsPlace } from './finish-order';
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
@@ -30,6 +31,7 @@ import type { DayDressPlateEntry } from './dress-plate-cache';
 import { adoptResentAdultSetting, withServerAdultSetting, type RunBundle } from './run-bundle';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
+import { takeFaceMatchMemo } from './run-face-match-server';
 import { appendReviewLogLine, reviewLogPath } from '@/lib/checks/review-log-server';
 import type { ReviewCheckNote } from '@/lib/checks/review-set';
 import { installedModelCheckFrom, resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
@@ -37,6 +39,7 @@ import { resolveDayVacationFaceBreakPlate } from './vacation-face-crop';
 import { serverFacePlateOps } from './face-plate-ops-server';
 import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
+import { checkPoseOnServer, serverPoseCheckTools } from './run-pose-check-server';
 import { reviewServerTake } from './run-review-server';
 import { runLlmOptions, runServerAnimate } from './run-animate-server';
 import { freeVramAfterMaxSteps } from './run-free-vram-server';
@@ -66,6 +69,9 @@ import {
 } from '@/lib/adult/nudity-classifier-server';
 import { judgeStillBackdrop } from '@/lib/checks/still-backdrop';
 import { measureStillBackdropBytes } from '@/lib/checks/still-backdrop-server';
+import { comfyRefFromViewUrl } from '@/lib/storage/media-backup-refs';
+import { nudityReadReason } from '@/lib/adult/nudity-classifier';
+import { judgeGateResult, keepServerRunVerdict } from '@/lib/adult/server-verdict-server';
 import { askAdultAppearanceVision } from '@/lib/adult/adult-appearance-gate-server';
 import {
   parseLlmRequestOptions,
@@ -79,10 +85,11 @@ import {
   type RunPatch,
   type ServerRunState,
 } from './run-loop-server';
-import type { SceneRun } from './scene-run';
+import { withRunLog, type SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
 import { serverClipLanded, serverStillHold, serverTakeHold } from './run-clip-adult-server';
 import { ensureComfyJobOwner, runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
+import { ownerOfRunScope, runOwnerRefusal, SERVER_RUN_FEATURES } from '@/lib/auth/run-owner-server';
 import {
   beginRunRecheck,
   recheckDue,
@@ -101,11 +108,27 @@ type Active = {
   /** The bundle it renders from (its Adult setting can be updated: adoptResentAdultSetting). */
   bundle: RunBundle;
 };
-const active = new Map<string, Active>();
-/** A run's scope ("user:<id>", or "global" with sign-in off) as the owner of its ComfyUI work. */
-const ownerOfRunScope = (scope: string) =>
-  scope.startsWith('user:') ? scope.slice('user:'.length) : '';
+/**
+ * The runs this process renders, on globalThis: start-up resumes them from instrumentation
+ * (instrumentation-play.ts), a module graph of its own, and the routes must see the same runs.
+ */
+const active = ((
+  globalThis as { __castcutServerRuns?: Map<string, Active> }
+).__castcutServerRuns ??= new Map<string, Active>());
+// The background picture check (P3) waits while a run renders here.
+onPictureCheckPassRendering(() => active.size > 0);
 const keyOf = (scope: string, runId: string) => `${scope}\u0000${runId}`;
+
+export { SERVER_RUN_FEATURES };
+
+/**
+ * Why the run's account may no longer have it rendered (auth/run-owner-server.ts), said as the
+ * run's stop reason; null when it may. With sign-in off: always null.
+ */
+export function serverRunOwnerRefusal(scope: string): string | null {
+  const why = runOwnerRefusal(scope);
+  return why ? `Stopped: ${why}.` : null;
+}
 
 export type StartServerRun =
   { ok: true; started: boolean } | { ok: false; error: string; status: number };
@@ -267,6 +290,13 @@ export function resumeServerRuns(appOrigin: string): number {
         }
         continue;
       }
+      // Its account may no longer render it (gone, disabled, a feature taken away): stopped with
+      // the reason, and nothing queued for it.
+      const refusal = serverRunOwnerRefusal(row.scope);
+      if (refusal) {
+        stopRunNotResumed(row.scope, row.run_id, refusal);
+        continue;
+      }
       if (startServerRun(row.scope, row.run_id, appOrigin).ok) resumed += 1;
     } catch {
       // A row that can't be read is left for the page.
@@ -275,12 +305,36 @@ export function resumeServerRuns(appOrigin: string): number {
   return resumed;
 }
 
+/** A saved "running" run not picked up at start: paused, the reason in What it did and the log. */
+function stopRunNotResumed(scope: string, runId: string, why: string) {
+  console.warn(`[server-run] ${runId} (${scope}) not resumed: ${why}`);
+  const saved = readRunState(scope, runId) as {
+    sceneTool?: { run?: SceneRun };
+  } | null;
+  const run = saved?.sceneTool?.run;
+  if (!saved?.sceneTool || !run) return;
+  const at = Date.now();
+  const paused = withRunLog(
+    { ...run, state: 'paused', stopReason: why },
+    { at, event: 'paused', detail: why }
+  );
+  writeRunState(scope, runId, { ...saved, sceneTool: { ...saved.sceneTool, run: paused } });
+  appendRunPatch(scope, runId, { run: paused });
+  writeSceneRun(scope, paused);
+}
+
 /**
  * A run over (done or cancelled): what is still unchecked on its takes queued, and run again in the
  * background while no run renders and the LLM is free (run-recheck-server.ts). Also at start, for
  * a re-check a restart cut short.
  */
 function recheckAfterRun(scope: string, runId: string, appOrigin: string) {
+  // Its account may no longer render: its checks aren't run again for it.
+  const refusal = serverRunOwnerRefusal(scope);
+  if (refusal) {
+    console.warn(`[run-recheck] ${runId} (${scope}) not queued: ${refusal}`);
+    return;
+  }
   try {
     const store = {
       readState: () => readRunState(scope, runId),
@@ -331,6 +385,8 @@ async function renderOnServer(
   // saw that a take doesn't keep, by take, until its line is written.
   const reviewLog = reviewLogPath();
   const reviewNotes = new Map<string, ReviewCheckNote>();
+  // One face reading per take: the checks measure it, Auto-review reads the same outcome.
+  const faceMatch = takeFaceMatchMemo();
   // The run's own dressed plates (the page's shared store reaches it through the patches).
   const plates = new Map<string, DayDressPlateEntry>(
     ((state as { dressPlates?: DayDressPlateEntry[] }).dressPlates ?? []).map(plate => [
@@ -357,6 +413,15 @@ async function renderOnServer(
   // never lowered on a full card on runs. Only the run's own address is read.
   const readVram = () => readComfyVramOnServer(comfyUrl);
   let leaseLost = false;
+  // Before each step: its account may still render it (serverRunOwnerRefusal). Once refused, it
+  // stays refused, said once in the server's log.
+  let ownerRefused: string | null = null;
+  const ownerStop = () => {
+    if (ownerRefused) return ownerRefused;
+    ownerRefused = serverRunOwnerRefusal(scope);
+    if (ownerRefused) console.warn(`[server-run] ${runId} (${scope}) stopped: ${ownerRefused}`);
+    return ownerRefused;
+  };
   const renew = setInterval(() => {
     const claim = claimRunLease(scope, runId, SERVER_RUN_HOLDER);
     if (!claim?.held) leaseLost = true;
@@ -379,7 +444,7 @@ async function renderOnServer(
       queue: freeAfterMax.queue,
       freeVramCounts: freeAfterMax.counts,
       readVram,
-      requeueLost: (promptId, sceneId) => requeueLostJob(promptId, { runId, sceneId }),
+      requeueLost: (promptId, sceneId) => requeueLostJob(promptId, { runId, sceneId, scope }),
       // Kept for the job watcher: what it re-queues needs the job on its list; a landed job's
       // status answers for it once ComfyUI forgets it.
       onJob: (event, promptId, sceneId, status) =>
@@ -414,6 +479,17 @@ async function renderOnServer(
           comfyImageUrl: imageUrl,
           comfyUrl,
         });
+        // The server's own verdict on these bytes (P3): this run knows the take's mood, so the
+        // bare-skin question is settled either way (asked on a clothed mood, allowed otherwise).
+        const judged = judgeGateResult(vision, { bare: clothed === true });
+        keepServerRunVerdict({
+          file: comfyRefFromViewUrl(imageUrl),
+          bytes,
+          kind: 'gate',
+          state: judged.state,
+          asked: ['age', 'bare'],
+          why: judged.why,
+        });
         return decideAdultGate({
           visionAvailable: vision.available,
           ...(vision.why ? { unavailableWhy: vision.why } : {}),
@@ -430,7 +506,19 @@ async function renderOnServer(
         ? {
             pictureCheck: async ({ imageUrl }: { imageUrl: string }) => {
               const blob = await io.loadBlob([imageUrl]);
-              return classifyPictureBytes(new Uint8Array(await blob.arrayBuffer()));
+              const bytes = new Uint8Array(await blob.arrayBuffer());
+              const read = await classifyPictureBytes(bytes);
+              // A clean read of the run's own take: the server's picture verdict (P3).
+              if (read.flag === 'clean') {
+                keepServerRunVerdict({
+                  file: comfyRefFromViewUrl(imageUrl),
+                  bytes,
+                  kind: 'picture',
+                  state: 'clear',
+                  why: nudityReadReason(read),
+                });
+              }
+              return read;
             },
           }
         : {}),
@@ -684,6 +772,7 @@ async function renderOnServer(
               shared: bundle.queue!.shared,
               comfyUrl,
               io,
+              faceMatch,
             })
           : undefined;
         // What the shots before it carry over and it doesn't (story-carry.ts): a note.
@@ -729,6 +818,18 @@ async function renderOnServer(
           locations: bundle.page?.locations ?? [],
           rerollsUsed: slotRerollsUsed(now.review?.ledger ?? {}, sceneId),
           realismRedone: now.review?.ledger[sceneId]?.realismRedone === true,
+          faceMatch,
+        }),
+      // Check poses (the run's Auto-review off), as the page checks its stills' poses.
+      checkPose: ({ imageUrl, sceneId, promptId, report, state: now }) =>
+        checkPoseOnServer({
+          imageUrl,
+          sceneId,
+          take: promptId,
+          report,
+          shared: bundle.queue!.shared,
+          ledger: now.poseRedo ?? {},
+          tools: serverPoseCheckTools({ io, comfyUrl }),
         }),
       // Each Scene re-read as saved before it renders or animates (3b): the shot as it is now,
       // the take you keep — from this scope's settings, once written after the run's bundle.
@@ -742,7 +843,8 @@ async function renderOnServer(
       },
       // ComfyUI ran out of memory on a take: the LLM unloaded before it is tried once more.
       freeLlmForOom: () => freeRunLoadedLlm(),
-      shouldStop: () => entry.stop ?? (leaseLost ? 'Another device took the run over.' : null),
+      shouldStop: () =>
+        entry.stop ?? ownerStop() ?? (leaseLost ? 'Another device took the run over.' : null),
     });
   } catch (error) {
     console.error('[server-run] stopped:', error);

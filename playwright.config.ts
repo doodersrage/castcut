@@ -52,6 +52,11 @@ const baseURL = process.env.PROMPT_API_URL ?? 'http://127.0.0.1:47832';
 // `start` script's 47832. Webpack, as `npm run dev` is: Turbopack won't build a worktree whose
 // node_modules is a link to the main checkout's.
 const productionServer = Boolean(process.env.CI || process.env.E2E_PROD);
+// E2E_REUSE_BUILD=1 (ci.yml): start the build the CI step before this one made, instead of making the
+// same one again. Only for a step whose settings are the same as that step's: NEXT_PUBLIC_* values
+// are fixed when the app is built. No build there: make it.
+const reuseBuild =
+  process.env.E2E_REUSE_BUILD === '1' && existsSync(resolve(__dirname, '.next/BUILD_ID'));
 const localStart = `npx next build --webpack && npx next start -p ${new URL(baseURL).port || '47832'}`;
 const authStorage = resolve(__dirname, 'e2e/.auth/user.json');
 
@@ -81,7 +86,9 @@ export default defineConfig({
   webServer: {
     // Production server avoids Fast Refresh aborting in-flight navigations under CI.
     command: process.env.CI
-      ? 'npm run build && npm run start'
+      ? reuseBuild
+        ? 'npm run start'
+        : 'npm run build && npm run start'
       : productionServer
         ? localStart
         : 'npm run dev',
