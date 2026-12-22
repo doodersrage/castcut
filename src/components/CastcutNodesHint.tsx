@@ -6,19 +6,28 @@ import { CASTCUT_NODE_TYPES } from '@/lib/castcut/nodes';
 import { describeCastcutNodesStatus, type CastcutNodesStatus } from '@/lib/castcut/nodes-setup';
 import { settingsComfyUiSectionHref } from '@/lib/settings/comfyui-nav';
 
-/** The pack's status as Settings reads it, asked once in a while for every hint on the page. */
+/**
+ * The pack's status as Settings reads it, for the ComfyUI the page's node list came from (the
+ * object_info cache's address); asked once in a while for every hint on the page. A failed read
+ * is asked again next time.
+ */
 const STATUS_TTL_MS = 5 * 60 * 1000;
-let statusRead: { at: number; read: Promise<CastcutNodesStatus | null> } | null = null;
+const statusReads = new Map<string, { at: number; read: Promise<CastcutNodesStatus | null> }>();
 
-function readPackStatus(): Promise<CastcutNodesStatus | null> {
-  if (statusRead && Date.now() - statusRead.at < STATUS_TTL_MS) return statusRead.read;
-  const read = fetch('/api/comfyui/castcut-nodes', { cache: 'no-store' })
+function readPackStatus(comfyUrl: string): Promise<CastcutNodesStatus | null> {
+  const known = statusReads.get(comfyUrl);
+  if (known && Date.now() - known.at < STATUS_TTL_MS) return known.read;
+  const query = comfyUrl ? `?comfyUrl=${encodeURIComponent(comfyUrl)}` : '';
+  const read = fetch(`/api/comfyui/castcut-nodes${query}`, { cache: 'no-store' })
     .then(async response =>
       response.ok ? ((await response.json()) as { status?: CastcutNodesStatus | null }) : null
     )
     .then(report => report?.status ?? null)
     .catch(() => null);
-  statusRead = { at: Date.now(), read };
+  statusReads.set(comfyUrl, { at: Date.now(), read });
+  void read.then(status => {
+    if (!status && statusReads.get(comfyUrl)?.read === read) statusReads.delete(comfyUrl);
+  });
   return read;
 }
 
@@ -54,8 +63,10 @@ export default function CastcutNodesHint({
           setHint({ kind: 'missing' });
           return;
         }
-        // The pack is there: its version, as Settings reads it.
-        const status = await readPackStatus();
+        // The pack is there: its version, as Settings reads it, from the same ComfyUI.
+        const { resolveSelectedWorkflowRuntime } = await import('@/lib/comfyui/runtime');
+        const comfyUrl = resolveSelectedWorkflowRuntime()?.apiUrl?.trim() ?? '';
+        const status = await readPackStatus(comfyUrl);
         if (!cancelled && status?.state === 'outdated') setHint({ kind: 'outdated', status });
       } catch {
         // no hint without object_info
