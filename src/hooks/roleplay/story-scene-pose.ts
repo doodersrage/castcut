@@ -97,6 +97,7 @@ export function resolveStoryScenePose(input: {
           solo: Boolean(input.solo),
           playerPosed: false,
           companions: input.companions === true,
+          cardPeople: poseSpec?.people,
         });
         return people ? { forcePeople: people } : {};
       })(),

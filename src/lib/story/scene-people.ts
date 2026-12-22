@@ -150,9 +150,33 @@ export function storyPoseForcePeople(input: {
   playerPosed: boolean;
   /** The rating gets the companion lines (storyCompanionRating). Left out: it doesn't. */
   companions?: boolean;
+  /** The headcount on the scene writer's pose card, when it gave one. */
+  cardPeople?: number;
 }): 1 | 2 | undefined {
   if (input.playerPosed) return undefined;
   if (input.adult && input.solo) return 1;
-  if (storySceneNamesSecondPerson(input.text)) return 2;
-  return input.companions === true && storySceneNamesCompanion(input.text) ? 2 : undefined;
+  const companions = input.companions === true;
+  const group = companions && sceneNamesGroup(input.text);
+  if (!group && storySceneNamesSecondPerson(input.text)) return 2;
+  if (!companions || !(group || storySceneNamesCompanion(input.text))) return undefined;
+  // "Him" or a group is a minimum of two, never a cap: her and two boys (card: 3) stay three.
+  const planned = input.cardPeople ?? countPoseGuidePeople(input.text, { sexVocabulary: false });
+  return planned >= 2 ? undefined : 2;
+}
+
+/**
+ * Whether a clothed still may use Rapid's couple recipe ("A woman and a man together…"). Not on
+ * clean and PG-13 when the scene names a group: "three kids chase her" is no couple.
+ */
+export function storyClothedCoupleFits(input: {
+  people?: number;
+  scene: string | null | undefined;
+  companions: boolean;
+}): boolean {
+  return (input.people ?? 0) >= 2 && !(input.companions && sceneNamesGroup(input.scene));
+}
+
+/** Tray line when the pose map did not reach ComfyUI: the still is queued from its words. */
+export function storyPoseMapFailedLine(title: string | null | undefined): string {
+  return `${title?.trim() || 'This scene'}: the pose map couldn't be sent, so this picture follows the words only. Render it again to use the pose.`;
 }

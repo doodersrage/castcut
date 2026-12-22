@@ -125,6 +125,7 @@ export default function StoryBeatPosePreview({
           solo: soloStory,
           playerPosed: Boolean(beat.poseLayout || beat.posePhoto),
           companions,
+          cardPeople: pose?.people,
         });
         return people ? { forcePeople: people } : {};
       })(),
@@ -154,6 +155,7 @@ export default function StoryBeatPosePreview({
     solo: soloStory,
     playerPosed: false,
     companions,
+    cardPeople: beat.pose?.people,
   });
   const picked = storyBeatHasPosePicks(beat);
   return (
