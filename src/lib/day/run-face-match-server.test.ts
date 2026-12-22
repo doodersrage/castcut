@@ -4,6 +4,7 @@
  * same plate — the review reads the outcome the checks got, each with its own handling of it.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, it, mock } from 'node:test';
 import type { FaceMatchResult } from '../face/match';
 import type { StillReviewChecks } from './still-review';
@@ -287,4 +288,53 @@ describe('Auto-review’s record: the page’s run and the server’s run agree'
       assert.deepEqual(withoutTimes(onServer), withoutTimes(page));
     });
   }
+});
+
+describe('run-service-server wires one reading per take to both paths', () => {
+  /** The argument object of each `name({ … })` call in `text`, braces matched. */
+  const callArguments = (text: string, name: string) =>
+    [...text.matchAll(new RegExp(`\\b${name}\\(\\{`, 'g'))].map(match => {
+      let depth = 0;
+      const start = match.index! + match[0].length - 1;
+      for (let at = start; at < text.length; at += 1) {
+        if (text[at] === '{') depth += 1;
+        if (text[at] === '}') depth -= 1;
+        if (depth === 0) return text.slice(start, at + 1);
+      }
+      return text.slice(start);
+    });
+
+  /** What is wrong with the wiring in `text`, or [] when right. */
+  const wiringProblems = (text: string) => {
+    const problems: string[] = [];
+    const made = [...text.matchAll(/takeFaceMatchMemo\(/g)];
+    if (made.length !== 1) problems.push(`takeFaceMatchMemo() made ${made.length} times`);
+    if (!/const faceMatch = takeFaceMatchMemo\(\);/.test(text)) {
+      problems.push('the run’s memo is not `const faceMatch = takeFaceMatchMemo();`');
+    }
+    for (const name of ['checkServerTake', 'reviewServerTake']) {
+      const calls = callArguments(text, name);
+      if (calls.length !== 1) problems.push(`${name} called ${calls.length} times`);
+      for (const call of calls) {
+        // The shorthand `faceMatch,` (or its last line `faceMatch` before the brace).
+        if (!/\bfaceMatch\s*(,|\})/.test(call)) problems.push(`${name} is not given faceMatch`);
+      }
+    }
+    return problems;
+  };
+
+  it('one takeFaceMatchMemo() per run, the same faceMatch given to the checks and the review', () => {
+    const text = fs.readFileSync(new URL('./run-service-server.ts', import.meta.url), 'utf8');
+    assert.deepEqual(wiringProblems(text), []);
+    // The guard itself: either path without it is caught.
+    const lines = text.split('\n');
+    const given = lines
+      .map((line, index) => (line.trim() === 'faceMatch,' ? index : -1))
+      .filter(index => index >= 0);
+    assert.equal(given.length, 2, 'two `faceMatch,` lines: the checks and the review');
+    for (const index of given) {
+      const without = lines.filter((_, at) => at !== index).join('\n');
+      assert.notDeepEqual(wiringProblems(without), [], `line ${index + 1} removed`);
+    }
+  });
 });
