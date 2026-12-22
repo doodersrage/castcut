@@ -49,6 +49,7 @@ import { registerGalleryKeeperHook } from '../gallery/judgment-hooks';
 import { registerGalleryReferenceSource } from '../gallery/reference-sources';
 import { playGalleryReferences } from './gallery-references';
 import { registerGalleryTakeSource } from '../gallery/take-marks';
+import { shortSwitchValues } from '../day/short-scene-switches';
 import { playGalleryTakeSource } from '../day/gallery-take-marks';
 import { registerGalleryTakeShotSource } from '../gallery/stacks';
 import { playGalleryTakeShots } from '../day/gallery-take-shots';
@@ -187,10 +188,11 @@ registerCharacterStorePreparer(() =>
 registerCharacterLookSwitcher((characterId, lookId) => switchCastPlate(characterId, lookId));
 
 // "Pick the best engine per pose" off: every still stays on the picked engine (no Rapid hand-off).
-registerAppFlag(
-  'render.keepPickedEngine',
-  () => loadSettingsCache().tools.day?.bestEnginePerPose !== true
-);
+// As Short shows it: the switch lives in Scene's settings, and unset is on (its default).
+registerAppFlag('render.keepPickedEngine', () => {
+  const { day, scene } = loadSettingsCache().tools;
+  return shortSwitchValues(day, scene).bestEnginePerPose !== true;
+});
 
 // Workflow health checks Day's partner pictures too.
 registerReferenceHealthItems(dayPartnerReferenceHealth);
