@@ -212,6 +212,10 @@ test.describe('an imported Cast whose bible has the original’s name', () => {
               ...castRecord(IMPORT, 'Wren', 'ink coat, short hair', now),
               name: 'Wren (imported)',
               characterName: 'Wren (imported)',
+              ipAdapter: {
+                imageFilename: 'e2e-face.png',
+                imageUrl: '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp',
+              },
             },
             castRecord(WREN, 'Wren', 'ink coat, short hair', now - 1000),
           ],
@@ -250,6 +254,48 @@ test.describe('an imported Cast whose bible has the original’s name', () => {
     await section.getByRole('button', { name: 'Update bible' }).click();
     await expect(page.getByTestId('cast-bible-preview')).toContainText('early for once');
     await page.waitForTimeout(1_500);
+    expect(await castNames(page)).toEqual(both);
+  });
+
+  // The name it keeps is said, after each way the bible is saved from Cast (2026-12-22).
+  test('Update bible, Rewrite and Describe say the Cast kept its name', async ({ page }) => {
+    const kept =
+      ' “Wren” is another Cast’s name, so this Cast is still called “Wren (imported)”.';
+    await page.route('**/api/roleplay', route =>
+      route.fulfill({
+        json: { provider: 'llm', bio: { name: 'Wren', look: 'grey coat', personality: 'calm' } },
+      })
+    );
+    await page.route('**/api/vision-scan', route =>
+      route.fulfill({ json: { prompt: 'green slip dress' } })
+    );
+    await gotoStable(page, `/characters/${IMPORT}`);
+    await dismissBlockingOverlays(page);
+    await page.getByRole('tab', { name: 'Character bible' }).click();
+    await page.getByTestId('cast-bible-jump-bible').click();
+    const status = page.getByTestId('cast-bible-status');
+
+    await page.getByTestId('cast-bible-edit').click();
+    const section = page.getByTestId('cast-bible-section');
+    await section.getByLabel('Personality').fill('calm, and early for once');
+    await section.getByRole('button', { name: 'Update bible' }).click();
+    await expect(status).toHaveText(
+      `Character bible saved on Cast — Story will continue from this.${kept}`
+    );
+
+    await page.getByTestId('cast-bible-describe-photo').click();
+    await expect(status).toHaveText(
+      `Look described from the photo — Story uses it from now on.${kept}`
+    );
+
+    // A personality like the rewrite's own, so nothing of the user’s would be replaced.
+    await page.getByTestId('cast-bible-edit').click();
+    await section.getByLabel('Personality').fill('calm');
+    await section.getByRole('button', { name: 'Update bible' }).click();
+    await page.getByTestId('cast-bible-rewrite').click();
+    await expect(status).toHaveText(
+      `Character bible rewritten on Cast — Story will continue from this.${kept}`
+    );
     expect(await castNames(page)).toEqual(both);
   });
 });
