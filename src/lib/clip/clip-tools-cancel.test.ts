@@ -86,15 +86,19 @@ const media = new Uint8Array(8);
 
 const tools: {
   tool: ClipJobTool;
-  /** The run that writes a file, then the reads that go on without an answer when they fail. */
-  write: string;
-  reads: string[];
+  /** The runs to hang: each one that writes a file, then the reads after it. */
+  runs: string[];
   start: (job: ClipJobContext) => Promise<string | { url: string }>;
 }[] = [
   {
     tool: 'lip-sync',
-    write: 'voice.bin',
-    reads: ['voice.wav -f null', 'voice-2.wav -f null', 'still.bin -f null'],
+    runs: [
+      'voice.bin',
+      'voice.wav -f null',
+      'voice-2.bin',
+      'voice-2.wav -f null',
+      'still.bin -f null',
+    ],
     start: async job =>
       (await import('../audio/lip-sync-server')).lipSyncStill({
         audio: media,
@@ -106,8 +110,7 @@ const tools: {
   },
   {
     tool: 'dance',
-    write: 'music.bin',
-    reads: ['music.wav -f null', 'still.bin -f null'],
+    runs: ['music.bin', 'music.wav -f null', 'still.bin -f null'],
     start: async job =>
       (await import('../audio/music-dance-server')).danceToMusic({
         music: media,
@@ -119,8 +122,7 @@ const tools: {
   },
   {
     tool: 'moves',
-    write: 'drive.bin',
-    reads: ['drive.mp4 -f null'],
+    runs: ['drive.bin', 'drive.mp4 -f null'],
     start: async job =>
       (await import('../video/motion-transfer-server')).transferMotion({
         video: media,
@@ -131,7 +133,7 @@ const tools: {
   },
 ];
 
-for (const { tool, write, reads, start } of tools) {
+for (const { tool, runs, start } of tools) {
   const begin = async (hangIf: string) => {
     process.env.FAKE_FFMPEG_HANG_IF = hangIf;
     const job = startClipJob(tool, start, { describeError: describeClipJobError });
@@ -141,7 +143,7 @@ for (const { tool, write, reads, start } of tools) {
   };
 
   describe(tool, () => {
-    for (const hangIf of [write, ...reads]) {
+    for (const hangIf of runs) {
       it(`Cancel ends a hung ffmpeg and keeps nothing (${hangIf})`, async () => {
         const { id, pid } = await begin(hangIf);
         cancelClipJob(id);
@@ -151,7 +153,8 @@ for (const { tool, write, reads, start } of tools) {
       });
 
       it(`stuck: the job fails and says why (${hangIf})`, async () => {
-        ENCODE_LIMITS.quietMs = 300;
+        // The healthy runs before the hung one get this long too, on a busy machine as well.
+        ENCODE_LIMITS.quietMs = 2_000;
         const { id, pid } = await begin(hangIf);
         await until('the job over', () => getClipJob(id)?.status !== 'running');
         const { status, error } = getClipJob(id)!;
