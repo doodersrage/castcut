@@ -79,7 +79,17 @@ export function CollapsibleSection({
         }
       }}
     >
-      <summary className="list-none marker:content-none [&::-webkit-details-marker]:hidden">
+      <summary
+        className="list-none marker:content-none [&::-webkit-details-marker]:hidden"
+        onClick={event => {
+          // Saved on the press too: the browser fires `toggle` only after it has drawn the change,
+          // and a reload before then lost the state just chosen (#561).
+          const details = event.currentTarget.parentElement;
+          if (storageId && details instanceof HTMLDetailsElement) {
+            saveCollapsibleOpen(storageId, !details.open);
+          }
+        }}
+      >
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 space-y-1.5">
             <p className="type-heading">{title}</p>

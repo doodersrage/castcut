@@ -243,6 +243,9 @@ test('phone Shot page: ?advanced=checks opens the mood sheet at Checks', async (
   await expect(page).toHaveURL(new RegExp(`/m/scene\\?character=${SHOT_CAST}$`));
 });
 
+/** Past any notice the shared test server has sent the /queue page by then. */
+const NOTICE_SEQ = 1_000_000;
+
 /**
  * A Make longer notice (#380) whose detail wasn't restored for want of SeedVR2: the server's
  * notice, said in the tray and kept in Alerts, has its Get models path as the link that opens it.
@@ -258,22 +261,27 @@ test('a finished Make longer notice links Get models, in the tray and in Alerts'
     window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) =>
       delay === 6500 ? 0 : plain(handler, delay, ...rest)) as typeof window.setTimeout;
   });
-  let served = false;
+  // Only the page under test is told, and by the server's rule (what came after `after`). The
+  // /queue page the sign-in step opened is still up, and on a slow machine it first asks about now:
+  // a one-time answer went to that page, and /day never got it (#583).
   await page.route(/\/api\/notices(?:\?.*)?$/, route => {
-    const notices = served
-      ? []
-      : [
-          {
-            seq: 1,
-            key: `extend:e2e-restore-${Date.now()}`,
-            at: Date.now(),
-            title: 'Your longer clip is ready',
-            body,
-            tone: 'success',
-          },
-        ];
-    served = true;
-    return route.fulfill({ json: { seq: 1, notices } });
+    const request = route.request();
+    const onDay = new URL(request.frame().url()).pathname === '/day';
+    const after = Number(new URL(request.url()).searchParams.get('after') ?? 0);
+    const notices =
+      onDay && after < NOTICE_SEQ
+        ? [
+            {
+              seq: NOTICE_SEQ,
+              key: 'extend:e2e-restore',
+              at: Date.now(),
+              title: 'Your longer clip is ready',
+              body,
+              tone: 'success',
+            },
+          ]
+        : [];
+    return route.fulfill({ json: { seq: onDay ? NOTICE_SEQ : after, notices } });
   });
   await gotoStable(page, '/day');
   await dismissBlockingOverlays(page);
