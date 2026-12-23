@@ -65,7 +65,7 @@ finished file back — its size, length, frame rate, sound and loudness — agai
 | **Smooth motion**      | Clips made slower than the film (16 fps) get the frames in between drawn (RIFE), so motion is smooth; clips at the film's 24 fps are left as they are                                                                                                  |
 | **Sharpen**            | A light sharpen over the finished film                                                                                                                                                                                                                 |
 | **Follow faces**       | Vertical / square cuts: each wide shot's crop follows the face instead of the centre (on by default)                                                                                                                                                   |
-| **LUT**                | A colour grade from a `.cube` file (Resolve, Premiere, a LUT pack), after the Colour setting. Kept with the cut; the film applies it exactly, the monitor closely (its nearest colour matrix)                                                                    |
+| **LUT**                | A colour grade from a `.cube` file (Resolve, Premiere, a LUT pack), after the Colour setting. Kept with the cut; the film applies it exactly, the monitor closely (its nearest colour matrix)                                                          |
 | **Colour**             | As shot · Natural · Warm · Cool · Filmic · Vivid · Faded · Black & white — with a strength slider                                                                                                                                                      |
 | **Match shots** _(on)_ | Each shot's colour and exposure moved toward its own scene's (a script scene's shots grade as one; a night scene stays night), else the film's                                                                                                         |
 | **Polish**             | Crossfade · Slow zoom on stills · Title & captions                                                                                                                                                                                                     |
@@ -255,12 +255,12 @@ Each clip has a **speed** (0.25×–4×, slow motion is smooth), **reverse**, an
 
 ## Sound
 
-| Sound          | Where it comes from                                                     |
-| -------------- | ----------------------------------------------------------------------- |
-| **Lines**      | Talking clips — the Cast's voice                                        |
+| Sound          | Where it comes from                                                       |
+| -------------- | ------------------------------------------------------------------------- |
+| **Lines**      | Talking clips — the Cast's voice                                          |
 | **Narration**  | Each moment's (or Story scene's) Narration, recorded when the film is cut |
-| **Room sound** | Under talking clips, and **Add sound** on silent ones                   |
-| **Music**      | Your track or **Score this film**                                       |
+| **Room sound** | Under talking clips, and **Add sound** on silent ones                     |
+| **Music**      | Your track or **Score this film**                                         |
 
 **Tracks**, under the timeline: **M** mutes a track — clip sound (talking clips' lines with it),
 narration, music, ambience or effects — silent in the monitor and the mix preview, and left out
@@ -515,11 +515,15 @@ An 8B model translated well in testing; a 3B one changed the meaning of some lin
 
 On the **Cast page → Film & media → Films**, under each film:
 
-| Button                   | What it does                                                            |
-| ------------------------ | ----------------------------------------------------------------------- |
-| **Re-cut**               | The same film at another shape (vertical, square, widescreen) or size   |
-| **Export for an editor** | A zip with FCPXML (Resolve, Final Cut), an EDL, subtitles and the clips |
-| **Share for review**     | A read-only link that expires — anyone can watch it without an account  |
+| Button                   | What it does                                                             |
+| ------------------------ | ------------------------------------------------------------------------ |
+| **Re-cut**               | The film's shots at another shape (vertical, square, widescreen) or size |
+| **Export for an editor** | A zip with FCPXML (Resolve, Final Cut), an EDL, subtitles and the clips  |
+| **Share for review**     | A read-only link that expires — anyone can watch it without an account   |
+
+Re-cut keeps the shots, their trims, framing and levels, and the music. It leaves out some of the
+edit, such as subtitles, narration, clip speed and overlays, and says so before it starts. To keep
+them, choose **Open Cut** there and cut the film again.
 
 !!! note
 These need a film cut in **2.6 or later** (it keeps the recipe). For an older film, cut
