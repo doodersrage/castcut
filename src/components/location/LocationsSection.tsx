@@ -16,12 +16,14 @@ import {
   LOCATION_LOOK_MAX,
   LOCATION_NAME_MAX,
   deleteLocation,
+  keepLocationPhoto,
   loadLocations,
   newLocationId,
   restoreLocationPhoto,
   saveLocation,
   type LocationRecord,
 } from '@/lib/location/records';
+import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { pushAppToast } from '@/lib/app/toast';
 import { renderEmptyPlace } from '@/lib/location/picture-client';
 import { useLocations, useSharedLocations } from './useLocations';
@@ -54,13 +56,27 @@ export default function LocationsSection({
   const [photoError, setPhotoError] = useState<{ id: string; message: string } | null>(null);
   // "Make its picture" (M8 T3): the empty place rendered from its words, kept as its photo.
   const [rendering, setRendering] = useState<{ id: string; status: string } | null>(null);
+  // A notice, not a line under the place: its card went with it. Shown with notices off too.
+  const sayGone = ({ name }: LocationRecord) =>
+    pushSystemTrayMessage({
+      text: `The picture wasn't kept: ${name} was deleted meanwhile.`,
+      tone: 'danger',
+      always: true,
+    });
   const makePicture = async (location: LocationRecord) => {
     setPhotoError(null);
     setRendering({ id: location.id, status: 'Rendering its picture…' });
     try {
       const photo = await renderEmptyPlace(location, `location-${location.id}.png`);
       setRendering({ id: location.id, status: 'Keeping it…' });
-      saveLocation({ ...location, photo });
+      const outcome = keepLocationPhoto(location.id, photo, location);
+      if (outcome === 'gone') sayGone(location);
+      if (outcome === 'replaced') {
+        setPhotoError({
+          id: location.id,
+          message: "The new picture wasn't kept: this place got another one meanwhile.",
+        });
+      }
     } catch (error) {
       setPhotoError({
         id: location.id,
@@ -80,9 +96,9 @@ export default function LocationsSection({
       const name = location.name;
       void loseWithUndo({
         act: () => {
-          // The location as stored now: edits made meanwhile stay.
-          const current = loadLocations().find(entry => entry.id === id) ?? location;
-          saveLocation({ ...current, photo: undefined });
+          // The location as stored now: edits made meanwhile stay, and a deleted one stays deleted.
+          const current = loadLocations().find(entry => entry.id === id);
+          if (current) saveLocation({ ...current, photo: undefined });
         },
         undo: () => {
           const outcome = restoreLocationPhoto(id, previousPhoto);
@@ -114,8 +130,8 @@ export default function LocationsSection({
       const kept = emptyPhoto
         ? await emptyPhoto({ photo: uploaded.name, file })
         : { photo: uploaded.name };
-      saveLocation({ ...location, photo: kept.photo });
-      if (kept.note) setPhotoError({ id: location.id, message: kept.note });
+      if (keepLocationPhoto(location.id, kept.photo) === 'gone') sayGone(location);
+      else if (kept.note) setPhotoError({ id: location.id, message: kept.note });
     } catch (error) {
       setPhotoError({
         id: location.id,
