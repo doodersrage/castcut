@@ -181,6 +181,26 @@ for (const { name, renders, others } of PATHS) {
       assert.deepEqual(now.navFavorites, FAVORITES);
     });
 
+    it('a Cast removal without a time does not remove a Cast the server has', async () => {
+      const { extras } = await modules();
+      // With an unsent pose, so that it merges; and without, as nothing else is held.
+      for (const held of [{}, { myPoses: [await entryFor('myPoses', 'kept-here')] }]) {
+        await earlierPage({ characters: [], characterRemovedIds: ['cast-wren'], ...held }, renders);
+        assert.deepEqual(extras.collectStudioExtras().characterRemovedIds, ['cast-wren'], 'held');
+        serverHolds({ characters: [cast('cast-wren')] });
+        const sent = await start();
+        const now = extras.collectStudioExtras();
+        assert.deepEqual(ids(now, 'characters'), ['cast-wren']);
+        if (sent) {
+          assert.deepEqual(ids(sent, 'characters'), ['cast-wren']);
+          assert.deepEqual(sent.characterRemovedIds ?? [], []);
+        }
+        assert.deepEqual(ids(now, 'myPoses'), ids(held, 'myPoses'));
+        window.localStorage.clear();
+        await nextPage();
+      }
+    });
+
     it("an empty browser takes the server's copy, and a second start changes nothing", async () => {
       const { extras } = await modules();
       await earlierPage({}, renders);

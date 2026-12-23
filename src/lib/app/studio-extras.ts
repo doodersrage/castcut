@@ -737,9 +737,20 @@ export function extrasForEmptyStartup(
   local: StudioExtrasPayload,
   server: StudioExtrasPayload
 ): { apply: StudioExtrasPayload; ownRecords: boolean } {
-  if (localStudioExtrasLooksEmpty(local) && !holdsUnsyncedRecords(local))
+  const own = localStudioExtrasLooksEmpty(local) ? withoutUntimedCastRemovals(local) : local;
+  if (localStudioExtrasLooksEmpty(own) && !holdsUnsyncedRecords(own))
     return { apply: server, ownRecords: false };
-  return { apply: withMergedRecordLists(server, local), ownRecords: true };
+  return { apply: withMergedRecordLists(server, own), ownRecords: true };
+}
+
+/**
+ * A Cast removal from before removals had a time wins over any edit in a merge. A browser without
+ * a Cast doesn't bring one: it would remove a Cast the server still has.
+ */
+function withoutUntimedCastRemovals(extras: StudioExtrasPayload): StudioExtrasPayload {
+  const times = extras.characterRemovedAt ?? {};
+  const timed = extras.characterRemovedIds?.filter(id => Number.isFinite(times[id]));
+  return timed ? { ...extras, characterRemovedIds: timed } : extras;
 }
 
 /**
