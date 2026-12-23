@@ -4,9 +4,11 @@
  * (api/scene-runs/bundle) and at every read of a stored one (readServerRunBundle), so a bundle
  * stored with an address the server no longer uses still runs. Nothing stored is rewritten.
  */
+import { resolveIdentityLockApiUrl } from '@/lib/character/identity-lock-host';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { isConfiguredComfyUiAddress } from '@/lib/server/engine-addresses';
 import { readRunBundle } from '@/lib/sqlite/scene-run-bundles';
+import { readSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
 import { normalizeRunBundle, type RunBundle } from './run-bundle';
 
 /** Said once in What it did when the run's jobs go to another ComfyUI than its settings name. */
@@ -52,6 +54,30 @@ export function withConfiguredRunComfy(bundle: RunBundle): RunBundle {
     },
   };
   return moved ? withComfyNote(next) : next;
+}
+
+/**
+ * The one ComfyUI a run uploads to, sends its jobs to and waits on (#558): the one its identity
+ * picture is pinned to (its takes are sent there), else its settings' own, else the server's.
+ * Resolved once per start: with a pool, asking again can name another member.
+ */
+export function runComfyUrl(bundle: RunBundle | null): string {
+  const { queue } = bundle ?? {};
+  const named =
+    (queue && resolveIdentityLockApiUrl(queue.shared)) ||
+    textOf(queue?.comfyUi.apiUrl) ||
+    undefined;
+  return getComfyUiBaseUrl({ apiUrl: named }).replace(/\/+$/, '');
+}
+
+/**
+ * The ComfyUI a run's job was sent to, as it was recorded when it was sent: a run picked up again
+ * after a restart may render on another pool member than the take it had in flight (#558). `runUrl`
+ * when nothing was recorded, or the server isn't set up with that address now.
+ */
+export function runJobComfyUrl(promptId: string, runUrl: string): string {
+  const sent = readSubmittedGraph(promptId)?.comfyUrl;
+  return sent && isConfiguredComfyUiAddress(sent) ? sent : runUrl;
 }
 
 type NotedRun = { planNotes?: unknown };

@@ -832,8 +832,8 @@ export async function runSceneRunOnServer(
   const sendTake = deps.queue ?? queueTakeToComfyUi;
   deps = {
     ...deps,
-    queue: async (body, prompt) => {
-      const result = await sendTake(body, prompt);
+    queue: async (body, prompt, access) => {
+      const result = await sendTake(body, prompt, access);
       const id = (result as { promptId?: string } | null)?.promptId;
       const profile = (body as { comfy?: { queueQualityProfile?: string } } | null)?.comfy
         ?.queueQualityProfile;

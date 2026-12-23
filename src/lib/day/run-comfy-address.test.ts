@@ -414,3 +414,193 @@ describe('the ComfyUI a server run uses', () => {
     ]);
   });
 });
+
+/**
+ * #558: two stand-in ComfyUIs, each knowing only the pictures uploaded to it and the jobs posted to
+ * it. A run uploads, posts and waits on one of them.
+ */
+describe('a run stays on one ComfyUI (#558)', () => {
+  type Host = { inputs: Set<string>; jobs: Set<string>; posted: string[]; refuse?: () => Response };
+  let hosts: Record<string, Host>;
+  /** Every step, as "step host". */
+  let steps: string[];
+
+  beforeEach(async () => {
+    process.env.COMFYUI_POOL = `${COMFY},${SECOND}`;
+    const { resetComfyUiPoolStatsCacheForTests } = await import('../comfyui/pool');
+    resetComfyUiPoolStatsCacheForTests();
+    const host = (): Host => ({ inputs: new Set(), jobs: new Set(), posted: [] });
+    hosts = { [COMFY]: host(), [SECOND]: host() };
+    steps = [];
+    let uploads = 0;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const at = hosts[url.origin];
+      if (!at) {
+        return url.pathname === '/icon.svg'
+          ? new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } })
+          : new Response(null, { status: 404 });
+      }
+      if (url.pathname === '/prompt' && init?.method === 'POST') {
+        steps.push(`post ${url.origin}`);
+        if (at.refuse) return at.refuse();
+        const body = JSON.parse(String(init.body)) as { prompt_id: string };
+        at.jobs.add(body.prompt_id);
+        at.posted.push(body.prompt_id);
+        return Response.json({ prompt_id: body.prompt_id });
+      }
+      if (url.pathname === '/upload/image') {
+        const file = (init?.body as FormData).get('image') as File;
+        const name = file?.name || `up-${(uploads += 1)}.png`;
+        at.inputs.add(name);
+        steps.push(`upload ${url.origin}`);
+        return Response.json({ name, subfolder: '', type: 'input' });
+      }
+      const job = /^\/history\/([^/]+)$/.exec(url.pathname)?.[1];
+      if (job) {
+        steps.push(`wait ${url.origin}`);
+        return Response.json(
+          at.jobs.has(job)
+            ? {
+                [job]: {
+                  status: { status_str: 'success', completed: true },
+                  outputs: {
+                    '9': { images: [{ filename: `${job}.png`, subfolder: '', type: 'output' }] },
+                  },
+                },
+              }
+            : {}
+        );
+      }
+      if (url.pathname === '/queue') {
+        return Response.json({ queue_running: [], queue_pending: [] });
+      }
+      if (url.pathname === '/view') {
+        const name = url.searchParams.get('filename') ?? '';
+        const there =
+          url.searchParams.get('type') === 'input'
+            ? at.inputs.has(name)
+            : at.jobs.has(name.replace(/\.png$/, ''));
+        return there
+          ? new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } })
+          : new Response(null, { status: 404 });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+  });
+
+  const hostsOf = (step: string) => [
+    ...new Set(steps.filter(line => line.startsWith(`${step} `)).map(line => line.split(' ')[1])),
+  ];
+
+  /** The jobs posted, everywhere: a run of one Shot posts its dressed plate, then its take. */
+  const posted = () => steps.filter(line => line.startsWith('post ')).length;
+  const pinnedToSecond = () =>
+    bundleWith(COMFY, { shared: { ipAdapterImageFilename: 'face.png', ipAdapterComfyUrl: SECOND } });
+
+  it('its own: every step goes there, and each job once', async () => {
+    m.bundles.writeRunBundle('global', 'run-1', bundleWith(COMFY));
+    await runToEnd('global');
+    assert.deepEqual(
+      { upload: hostsOf('upload'), post: hostsOf('post'), wait: hostsOf('wait'), posted: posted() },
+      { upload: [COMFY], post: [COMFY], wait: [COMFY], posted: 2 }
+    );
+  });
+
+  it('its identity picture pinned to the other one: every step goes there, and each job once', async () => {
+    m.bundles.writeRunBundle('global', 'run-1', pinnedToSecond());
+    hosts[SECOND]!.inputs.add('face.png');
+    await runToEnd('global');
+    assert.deepEqual(
+      { upload: hostsOf('upload'), post: hostsOf('post'), wait: hostsOf('wait'), posted: posted() },
+      { upload: [SECOND], post: [SECOND], wait: [SECOND], posted: 2 }
+    );
+    // Its re-check reads the takes there too.
+    const { comfyUrl } = m.recheck.serverRecheckDeps({
+      scope: 'global',
+      runId: 'run-1',
+      appOrigin: APP,
+      isRendering: () => false,
+    });
+    assert.equal(comfyUrl, SECOND);
+  });
+
+  for (const [how, down] of [
+    ['answers 502', () => new Response('Bad Gateway', { status: 502 })],
+    [
+      'refuses the connection',
+      () => {
+        throw new TypeError('fetch failed: connect ECONNREFUSED');
+      },
+    ],
+  ] as const) {
+    it(`its ComfyUI ${how} when a job is sent: the job goes to no other`, async () => {
+      m.bundles.writeRunBundle('global', 'run-1', bundleWith(COMFY));
+      const own = hosts[COMFY]!;
+      own.refuse = () => {
+        delete own.refuse;
+        return down();
+      };
+      await runToEnd('global');
+      assert.deepEqual(
+        { post: hostsOf('post'), wait: hostsOf('wait'), posted: posted() },
+        { post: [COMFY], wait: [COMFY], posted: 2 }
+      );
+    });
+  }
+
+  it('a saved loopback address the queue reads as the server’s default: one pool member for every step', async () => {
+    const pool = ['http://comfy-a.test:8188', 'http://comfy-b.test:8188'];
+    for (const url of pool) hosts[url] = { inputs: new Set(), jobs: new Set(), posted: [] };
+    process.env.COMFYUI_API_URL = pool[0];
+    process.env.COMFYUI_POOL = pool.join(',');
+    m.addresses.saveEngineAddress('comfyui', COMFY);
+    m.bundles.writeRunBundle('global', 'run-1', bundleWith(COMFY));
+    await runToEnd('global');
+    const [post] = hostsOf('post');
+    assert.ok(post && pool.includes(post), post);
+    assert.deepEqual(
+      { upload: hostsOf('upload'), post: hostsOf('post'), wait: hostsOf('wait'), posted: posted() },
+      { upload: [post], post: [post], wait: [post], posted: 2 }
+    );
+  });
+
+  it('an empty room’s picture isn’t sent to another when its ComfyUI is down', async () => {
+    const { serverEmptyPlaceSteps } = await import('../location/picture-server');
+    const { LOCATION_PICTURE_MODEL, locationPictureGraph } = await import('../location/picture');
+    hosts[COMFY]!.refuse = () => new Response('Bad Gateway', { status: 502 });
+    const queued = await serverEmptyPlaceSteps({ comfyUrl: COMFY }).queue!({
+      prompt: 'an empty kitchen',
+      negativePrompt: '',
+      model: LOCATION_PICTURE_MODEL,
+      workflowJson: JSON.stringify(locationPictureGraph({ name: 'Kitchen', look: '', setting: 'INT' }, 1)),
+    } as never);
+    assert.equal(queued.ok, false);
+    assert.deepEqual(hostsOf('post'), [COMFY]);
+  });
+
+  it('picked up after a restart on another pool member: its take in flight is waited for where it was sent', async () => {
+    // No address of its own: the pool's next member at each start.
+    m.bundles.writeRunBundle('global', 'run-1', bundleWith(''));
+    assert.deepEqual(m.service.startServerRun('global', 'run-1', APP), { ok: true, started: true });
+    let inFlight: unknown = null;
+    await until(() => {
+      const state = m.patches.readRunState('global', 'run-1') as {
+        sceneTool?: { run?: { log?: { event: string }[] } };
+      } | null;
+      if (!state?.sceneTool?.run?.log?.some(line => line.event === 'queued')) return false;
+      inFlight = structuredClone(state);
+      return true;
+    }, 'the take was never queued');
+    await until(() => !m.service.serverRunActive('global', 'run-1'), 'the run never ended');
+    const [first] = hostsOf('post');
+    // The server stopped with the take in flight: what it had saved then, started again.
+    steps = [];
+    m.patches.writeRunState('global', 'run-1', inFlight as never);
+    // The next start's pick is the other member.
+    const { getComfyUiBaseUrl } = await import('../comfyui/client');
+    while (getComfyUiBaseUrl() !== first);
+    await runToEnd('global');
+    assert.deepEqual({ wait: hostsOf('wait'), posted: posted() }, { wait: [first], posted: 0 });
+  });
+});
