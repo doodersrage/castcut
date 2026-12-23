@@ -47,6 +47,10 @@ mock.module('../app/db', {
     },
   },
 });
+// No pushes to a server that isn't there: their retry would keep the test process running.
+mock.module('../storage/auto-storage-sync', {
+  namedExports: { scheduleAutoPushStorage: () => undefined },
+});
 let idle: (() => void) | null = null;
 Object.defineProperty(globalThis, 'window', {
   configurable: true,
