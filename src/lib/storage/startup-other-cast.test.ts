@@ -45,7 +45,7 @@ async function start({ here, hereAt, there, thereAt, fresh, meanwhile }: Start) 
   const cache = await import('../settings/cache');
   const { removeBrowserKey, writeBrowserValue } = await import('./browser-storage');
   const sync = await import('./auto-storage-sync');
-  const { markSettingsNotSyncedWithServer } = await import('../settings/push-flush');
+  const { clearSettingsPushPending, markSettingsNotSyncedWithServer } = await import('../settings/push-flush');
   markSettingsNotSyncedWithServer();
   removeBrowserKey('comfy-session-lora-prefs-v1');
   window.localStorage.clear();
@@ -61,11 +61,14 @@ async function start({ here, hereAt, there, thereAt, fresh, meanwhile }: Start) 
   };
   setGalleryCache(fresh ? [] : [picture]);
   server.store.delete('comfy-gallery');
-  writeBrowserValue('comfy-prompt-tool-settings-v1', {
-    shared: { ...cache.DEFAULT_SHARED_SETTINGS, ...here },
-    updatedAt: hereAt,
-  });
-  writeBrowserValue('comfy-prompt-tool-settings-tools-v1', { tools: {}, updatedAt: hereAt });
+  writeBrowserValue('comfy-prompt-tool-settings-v1', null);
+  cache.invalidateSettingsCache();
+  // Saved as the app saves: the LoRA picks also go to a key of their own, laid over every read.
+  cache.saveSettingsCache(
+    { shared: { ...cache.DEFAULT_SHARED_SETTINGS, ...here }, tools: {}, updatedAt: hereAt },
+    { keepTime: true }
+  );
+  clearSettingsPushPending();
   cache.invalidateSettingsCache();
   server.store.set('settings-cache', { shared: there, tools: {}, updatedAt: thereAt });
   const answer = globalThis.fetch;
@@ -79,12 +82,16 @@ async function start({ here, hereAt, there, thereAt, fresh, meanwhile }: Start) 
   }) as typeof fetch;
   await sync.autoPullStorageIfEmpty();
   globalThis.fetch = answer;
+  const { resolveSharedEffectiveSessionLoraIds } = await import('../comfyui/settings');
+  const loras = () => resolveSharedEffectiveSessionLoraIds(MODEL) ?? [];
+  const lorasAtOnce = loras();
   await settleSync();
   sync.flushAutoPushStorage();
   await settleSync();
 
   const { resolveQueueParams } = await import('../queue/params-settings');
-  const { resolveSharedEffectiveSessionLoraIds } = await import('../comfyui/settings');
+  // As a reload reads them.
+  cache.invalidateSettingsCache();
   const shared = cache.loadSettingsCache().shared;
   const sent = resolveQueueParams({ model: MODEL }) as { ipAdapterImageFilename?: string };
   return {
@@ -93,8 +100,9 @@ async function start({ here, hereAt, there, thereAt, fresh, meanwhile }: Start) 
     still: {
       cast: shared.activeCharacterId,
       face: sent.ipAdapterImageFilename,
-      loras: resolveSharedEffectiveSessionLoraIds(MODEL) ?? [],
+      loras: loras(),
     },
+    lorasAtOnce,
     there: (server.store.get('settings-cache') as { shared: Partial<SharedToolSettings> }).shared,
   };
 }
@@ -128,10 +136,30 @@ describe('a start never gives a Cast another Cast’s face or LoRAs (#738)', () 
 
   it('the server’s newer Cast has no face: this browser’s Cast does not lend its own', async () => {
     const result = await start({ here: aldous, hereAt: OLDER, there: briony, thereAt: NEWER });
-    assert.equal(result.still.cast, 'briony');
-    assert.equal(result.still.face, undefined);
-    assert.equal(result.shared.lockedWardrobeId, undefined);
-    assert.equal(result.shared.activeCharacterDescriptor, undefined);
+    assert.deepEqual(result.lorasAtOnce, []);
+    assert.deepEqual(result.still, { cast: 'briony', face: undefined, loras: [] });
+    assert.doesNotMatch(JSON.stringify(result.shared), ofAldous);
+    assert.doesNotMatch(JSON.stringify(result.there), ofAldous);
+  });
+
+  it('the server’s newer Cast has a LoRA of its own: this browser’s stay out, for every model', async () => {
+    const result = await start({
+      here: {
+        ...aldous,
+        sessionActiveLoraIdsByModel: { [MODEL]: ['aldous-lora'], 'flux-dev': ['aldous-flux'] },
+      },
+      hereAt: OLDER,
+      there: {
+        ...briony,
+        sessionActiveLoraIds: ['briony-lora'],
+        sessionActiveLoraIdsByModel: { [MODEL]: ['briony-lora'] },
+      },
+      thereAt: NEWER,
+    });
+    assert.deepEqual(result.lorasAtOnce, ['briony-lora']);
+    assert.deepEqual(result.still.loras, ['briony-lora']);
+    assert.doesNotMatch(JSON.stringify(result.shared), ofAldous);
+    assert.doesNotMatch(JSON.stringify(result.there), ofAldous);
   });
 
   it('a Cast picked in a fresh browser while the start waits', async () => {
