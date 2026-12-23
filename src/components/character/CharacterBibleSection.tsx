@@ -94,6 +94,8 @@ export default function CharacterBibleSection({
   const [editorOpen, setEditorOpen] = useState(!character.bio);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Lines of a pasted bible that found no field, said until the next save (#650). */
+  const [leftOut, setLeftOut] = useState<string[]>([]);
   const [rewriting, setRewriting] = useState(false);
   const [describing, setDescribing] = useState(false);
   const [pictureError, setPictureError] = useState<string | null>(null);
@@ -507,6 +509,7 @@ export default function CharacterBibleSection({
             accentClass={accentFocusClass(ACCENT)}
             applyLabel={bio ? 'Update bible' : 'Save bible on Cast'}
             onApply={persistBio}
+            onLeftOut={setLeftOut}
             disabled={rewriting}
           />
         </>
@@ -537,6 +540,20 @@ export default function CharacterBibleSection({
         <p className="type-caption mt-2 text-[var(--text-muted)]" data-testid="cast-bible-status">
           {status}
         </p>
+      ) : null}
+      {leftOut.length > 0 ? (
+        <div
+          className="type-caption mt-2 break-words text-[var(--tint-warning-text)]"
+          data-testid="cast-bible-left-out"
+          role="status"
+        >
+          <p>Left out of the bible. Add it with Edit bible if you want it:</p>
+          <ul className="list-disc pl-4">
+            {leftOut.map((line, index) => (
+              <li key={`${index}-${line}`}>{line}</li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {lightbox ? (
         <ImageLightbox

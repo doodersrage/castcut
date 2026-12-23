@@ -276,3 +276,29 @@ test('Update bible keeps every line of the fields that were not edited (#646)', 
   await page.getByTestId('cast-bible-jump-bible').click();
   await expect.poll(text).toBe(expected);
 });
+
+test('a pasted bible says which lines it left out, until the next save (#650)', async ({ page }) => {
+  await gotoStable(page, `/characters/${FRIEND}`);
+  await openBible(page);
+  await page.getByTestId('cast-bible-jump-bible').click();
+  await page.getByTestId('cast-bible-edit').click();
+  const bible = page.getByTestId('cast-bible-section');
+  await bible.getByText('Or paste a whole bible…').click();
+  await bible
+    .getByLabel('Paste a bible')
+    .fill(
+      'Here is the bible:\n\n- **Name:** Bible Friend\n- Age: 32\n- **Look:** a red coat\n- **Personality:** dry'
+    );
+  await bible.getByRole('button', { name: 'Use pasted bible' }).click();
+  const text = () => page.getByTestId('cast-bible-preview').evaluate(el => el.textContent);
+  await expect.poll(text).toBe('Bible Friend\na red coat\ndry\n- Age: 32');
+  const leftOut = page.getByTestId('cast-bible-left-out');
+  await expect(leftOut).toContainText('Left out of the bible.');
+  await expect(leftOut.getByRole('listitem')).toHaveText(['Here is the bible:']);
+  // The catchphrase box takes more than one line, and the next save clears the note.
+  await page.getByTestId('cast-bible-edit').click();
+  await bible.getByLabel('Catchphrase (optional)').fill('notes first,\nthen tea');
+  await bible.getByRole('button', { name: 'Update bible' }).click();
+  await expect.poll(text).toContain('Catchphrase: notes first,\nthen tea');
+  await expect(leftOut).toHaveCount(0);
+});
