@@ -721,4 +721,30 @@ describe('a run stays on one ComfyUI (#558)', () => {
       { upload: [SECOND], post: [SECOND], wait: [SECOND], posted: 2 }
     );
   });
+
+  for (const how of ['picked for it', 'its own', 'its identity picture’s'] as const) {
+    it(`a loopback pool member beside a server on another address, ${how}: every step goes there (#633)`, async () => {
+      const lan = 'http://comfy-a.test:8188';
+      hosts[lan] = { inputs: new Set(['face.png']), jobs: new Set(), posted: [] };
+      hosts[SECOND]!.inputs.add('face.png');
+      process.env.COMFYUI_API_URL = lan;
+      process.env.COMFYUI_POOL = `${lan},${SECOND}`;
+      const bundle =
+        how === 'picked for it'
+          ? bundleWith('')
+          : how === 'its own'
+            ? bundleWith(SECOND)
+            : bundleWith(lan, {
+                shared: { ipAdapterImageFilename: 'face.png', ipAdapterComfyUrl: SECOND },
+              });
+      m.bundles.writeRunBundle('global', 'run-1', bundle);
+      await nextInTurn(SECOND);
+      await runToEnd('global');
+      assert.deepEqual(
+        { upload: hostsOf('upload'), post: hostsOf('post'), wait: hostsOf('wait'), posted: posted() },
+        { upload: [SECOND], post: [SECOND], wait: [SECOND], posted: 2 }
+      );
+      assert.deepEqual(filed().map(take => take.comfyUrl), [SECOND]);
+    });
+  }
 });

@@ -49,6 +49,7 @@ import {
   getDefaultPoolBusyThreshold,
   markComfyUiPoolEndpointUnhealthy,
   parseComfyUiPool,
+  parseEnvComfyUiPool,
   resolveComfyUiUrlWithPoolDetailed,
   type ComfyUiPoolRoutingMeta,
 } from './pool';
@@ -59,6 +60,7 @@ import {
 } from '../queue/oom-retry';
 import {
   getComfyUiAllowedHosts,
+  isAddressInList,
   isComfyClientUrlAllowed,
   normalizeSafeHttpUrl,
 } from '../server/url-safety';
@@ -344,11 +346,17 @@ function isLoopbackComfyUrl(raw: string): boolean {
  * A browser-side 127.0.0.1 / localhost ComfyUI address is the built-in default (gallery entries,
  * old settings). When the server has its own non-loopback COMFYUI_API_URL — the Docker case,
  * where the container's loopback has no ComfyUI — it is read as that instead of the browser's
- * loopback.
+ * loopback. Not one listed in COMFYUI_POOL: the server has a ComfyUI there, and asking for it
+ * gives it, not whichever member's turn it is (#633).
  */
 export function isServerDefaultComfyUrl(raw: string): boolean {
   const envUrl = process.env.COMFYUI_API_URL?.trim();
-  return Boolean(envUrl) && isLoopbackComfyUrl(raw) && !isLoopbackComfyUrl(envUrl!);
+  return (
+    Boolean(envUrl) &&
+    isLoopbackComfyUrl(raw) &&
+    !isLoopbackComfyUrl(envUrl!) &&
+    !isAddressInList(raw, parseEnvComfyUiPool())
+  );
 }
 
 function dropLoopbackClientUrl<T extends { apiUrl?: string }>(runtime: T): T {
