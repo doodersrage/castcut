@@ -127,18 +127,28 @@ describe('the server’s copy of a Short, read before the app writes', () => {
 
   it('an error while the scripts are merged in counts as not read, and is tried again', async () => {
     const m = await load();
-    const answer = json({ scripts: [], removedAt: {} });
-    // Read by the page, then thrown on.
-    Object.defineProperty(answer, 'status', { get: () => { throw new Error('broken'); } });
-    scriptsAnswer = async () => answer;
-    m.subscribeShortServerRead(() => {});
-    m.noteStartupPull(true);
-    await turns();
-    assert.equal(m.shortServerRead(), false);
-    scriptsAnswer = async () => json({ scripts: [], removedAt: {} });
-    mock.timers.tick(m.SHORT_READ_RETRY_MS);
-    await turns();
-    assert.equal(m.shortServerRead(), true);
+    const { SCENE_SCRIPTS_CHANGED_EVENT } = await import('./scene-script-store');
+    const script = {
+      id: 'merge-throws',
+      castId: 'mara',
+      name: 'Short',
+      source: 'INT. KITCHEN - DAY\n\nnew\n',
+      createdAt: 1,
+      updatedAt: 20,
+    };
+    scriptsAnswer = async () => json({ scripts: [script], removedAt: {} });
+    let broken = true;
+    const listener = () => {
+      if (broken) throw new Error('broken');
+    };
+    window.addEventListener(SCENE_SCRIPTS_CHANGED_EVENT, listener);
+    try {
+      assert.equal(await m.syncSceneScriptsWithServer(), false);
+      broken = false;
+      assert.equal(await m.syncSceneScriptsWithServer(), true);
+    } finally {
+      window.removeEventListener(SCENE_SCRIPTS_CHANGED_EVENT, listener);
+    }
   });
 
   it('server storage off: nothing to wait for; a 503 from one that has storage is a failure', async () => {
