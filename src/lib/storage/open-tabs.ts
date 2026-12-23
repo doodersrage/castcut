@@ -14,6 +14,11 @@ export const ASK_EVERY_MS = 5_000;
 export const UNANSWERED_MAX = 2;
 /** A page opened this soon after one closed is that tab reloading: a notice put away stays so. */
 export const RELOAD_MS = 15_000;
+/** How long a tab that said it was going may take to be back, before it counts as closed. */
+export const CLOSED_AFTER_MS = 5_000;
+
+/** `open`: another tab is open. `closed`: one was, so this tab's lists may be old until a reload. */
+export type OtherTabState = 'open' | 'closed' | null;
 
 type OpenTabMessage = { type: 'ask' | 'here' | 'bye'; id: string };
 
@@ -27,6 +32,11 @@ const seen = new Set<string>();
 /** When pages said they were going. */
 let left: number[] = [];
 let putAway = false;
+/** Another tab was open since this page loaded: it may have saved what this one hasn't read. */
+let metAnother = false;
+let closedPutAway = false;
+/** Set while the last other tab, which said it was going, may only be reloading. */
+let going: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 
 const changed = () => listeners.forEach(listener => listener());
@@ -36,7 +46,14 @@ const say = (type: OpenTabMessage['type']) =>
 function hear({ data }: MessageEvent<OpenTabMessage>): void {
   if (!data?.id || data.id === id) return;
   if (data.type === 'bye') {
-    if (others.delete(data.id)) left.push(Date.now());
+    if (others.delete(data.id)) {
+      left.push(Date.now());
+      clearTimeout(going);
+      going = setTimeout(() => {
+        going = undefined;
+        changed();
+      }, CLOSED_AFTER_MS);
+    }
     changed();
     return;
   }
@@ -45,7 +62,9 @@ function hear({ data }: MessageEvent<OpenTabMessage>): void {
     left = left.filter(at => Date.now() - at < RELOAD_MS);
     if (left.length) left.shift();
     else putAway = false;
+    closedPutAway = false;
   }
+  metAnother = true;
   others.set(data.id, 0);
   if (data.type === 'ask') say('here');
   changed();
@@ -94,10 +113,14 @@ export function subscribeOpenTabs(listener: () => void): () => void {
   return () => void listeners.delete(listener);
 }
 
-export const otherTabNoticeShown = (): boolean => others.size > 0 && !putAway;
+export function otherTabState(): OtherTabState {
+  if (others.size > 0 || going) return putAway ? null : 'open';
+  return metAnother && !closedPutAway ? 'closed' : null;
+}
 
-/** Until another tab opens. */
+/** Until another tab opens. Put away as `open`, it still says once that the other tab closed. */
 export function putOtherTabNoticeAway(): void {
-  putAway = true;
+  if (otherTabState() === 'closed') closedPutAway = true;
+  else putAway = true;
   changed();
 }

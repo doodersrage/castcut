@@ -56,8 +56,11 @@ class Tab {
   crash(): void {
     this.answers = false;
   }
+  get state() {
+    return this.lib.otherTabState();
+  }
   get shown(): boolean {
-    return this.lib.otherTabNoticeShown();
+    return this.state === 'open';
   }
 }
 
@@ -85,7 +88,7 @@ describe('open in another tab (#723)', () => {
     Tab.open = [];
     Tab.current = undefined;
     globalThis.BroadcastChannel = Channel as never;
-    mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
+    mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_000_000 });
   });
   afterEach(() => {
     mock.timers.reset();
@@ -110,13 +113,14 @@ describe('open in another tab (#723)', () => {
     assert.deepEqual([one.shown, two.shown], [true, true]);
   });
 
-  it('goes at once when the other tab closes, and only with the last one', () => {
+  it('goes when the other tabs have closed, and only with the last one', () => {
     const one = new Tab();
     const two = new Tab();
     const three = new Tab();
     two.close();
     assert.deepEqual([one.shown, three.shown], [true, true]);
     three.close();
+    pass(5_000);
     assert.equal(one.shown, false);
   });
 
@@ -168,10 +172,64 @@ describe('open in another tab (#723)', () => {
   it('a page kept by the browser’s Back button counts again when it is back', () => {
     const one = new Tab();
     const two = new Tab();
-    two.fire('pagehide');
-    assert.equal(one.shown, false);
+    two.close();
+    pass(5_000);
+    assert.equal(one.state, 'closed');
+    two.answers = true;
     two.fire('pageshow', { persisted: true });
     assert.deepEqual([one.shown, two.shown], [true, true]);
+  });
+
+  it('the last tab says to reload once the other is closed, or has crashed', () => {
+    for (const end of ['close', 'crash'] as const) {
+      const one = new Tab();
+      const two = new Tab();
+      two[end]();
+      pass(15_000);
+      assert.equal(one.state, 'closed', end);
+      pass(600_000);
+      assert.equal(one.state, 'closed', end);
+      one.in(() => one.lib.putOtherTabNoticeAway());
+      assert.equal(one.state, null, end);
+      one.close();
+    }
+  });
+
+  it('says so though the notice was put away while both were open, and once', () => {
+    const one = new Tab();
+    const two = new Tab();
+    one.in(() => one.lib.putOtherTabNoticeAway());
+    two.close();
+    pass(5_000);
+    assert.equal(one.state, 'closed');
+    one.in(() => one.lib.putOtherTabNoticeAway());
+    pass(600_000);
+    assert.equal(one.state, null);
+    // Another one, which may save too: said again.
+    new Tab().close();
+    pass(5_000);
+    assert.equal(one.state, 'closed');
+  });
+
+  it('a tab opened or reloaded after the other closed never says so', () => {
+    const one = new Tab();
+    const two = new Tab();
+    two.close();
+    one.close();
+    const reloaded = new Tab();
+    pass(600_000);
+    assert.equal(reloaded.state, null);
+  });
+
+  it('the other tab reloading is not taken for closed', () => {
+    const one = new Tab();
+    const two = new Tab();
+    two.close();
+    pass(4_000);
+    assert.equal(one.state, 'open');
+    new Tab();
+    pass(60_000);
+    assert.equal(one.state, 'open');
   });
 
   it('tells the other tab a random id and nothing else', () => {
@@ -184,6 +242,6 @@ describe('open in another tab (#723)', () => {
 
   it('a browser without tab messages: no notice, no error', () => {
     globalThis.BroadcastChannel = undefined as never;
-    assert.equal(new Tab().shown, false);
+    assert.equal(new Tab().state, null);
   });
 });
