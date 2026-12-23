@@ -494,6 +494,23 @@ function castOfStorySession(sessionId: string): CharacterRecord | undefined {
   return owners.find(cast => !cast.id.startsWith('char-rp-')) ?? owners[0];
 }
 
+/** Said of a Cast nobody has described yet, so that its story can open. */
+const STAND_IN_PERSONALITY = 'to be discovered';
+
+/**
+ * A Cast with no bible takes the one its own story already holds. Never a stand-in one, and never
+ * one written for another name.
+ */
+function storyBibleFills(cast: CharacterRecord, bio: RoleplayBio | undefined): boolean {
+  const name = bio?.name?.trim().toLowerCase();
+  return (
+    !cast.bio &&
+    isRoleplayBioComplete(bio) &&
+    bio?.personality.trim() !== STAND_IN_PERSONALITY &&
+    [cast.name, cast.characterName].some(own => own?.trim().toLowerCase() === name)
+  );
+}
+
 /** What a Story save writes onto the session's Cast. Its looks and pictures stay the Cast's own. */
 const STORY_CAST_FIELDS = [
   'bio',
@@ -525,7 +542,7 @@ export function noteStoryOpened(draft: RoleplayToolCache | null): void {
  * Story's own save (the autosave, and the draft it leaves for another Cast's). The session always
  * goes to the library. Its Cast gets only what changed since Story opened it: opening a page is
  * not an edit, and the draft can hold stand-in text, a look pack's setting, or an older bible than
- * the Cast's (#643). A story with no Cast yet is saved with one, as before.
+ * the Cast's (#643). The one gap it fills is a missing bible (storyBibleFills). A story with no Cast yet is saved with one, as before.
  */
 export function saveOpenStory(
   draft: RoleplayToolCache
@@ -545,7 +562,9 @@ export function saveOpenStory(
   const opened = openedStory?.snapshot;
   const edited = openedStory
     ? STORY_CAST_FIELDS.filter(
-        field => JSON.stringify(session.snapshot[field]) !== JSON.stringify(opened?.[field])
+        field =>
+          JSON.stringify(session.snapshot[field]) !== JSON.stringify(opened?.[field]) ||
+          (field === 'bio' && storyBibleFills(cast, session.snapshot.bio))
       )
     : [];
   // Story turns to From photo by itself for a Cast with a plate.
@@ -693,7 +712,7 @@ export function synthesizeRoleplaySessionFromCharacter(
   const bio = {
     name,
     look,
-    personality: character.bio?.personality?.trim() || 'to be discovered',
+    personality: character.bio?.personality?.trim() || STAND_IN_PERSONALITY,
     ...(character.bio?.catchphrase?.trim()
       ? { catchphrase: character.bio.catchphrase.trim() }
       : {}),

@@ -460,6 +460,37 @@ describe('what a person changes in Story still reaches the Cast', () => {
     assert.deepEqual(record(result.after, 'b').bio, bio);
   });
 
+  it('a bible this Cast’s own story already holds fills an empty one, and nothing else', async () => {
+    const plain = cast('a', 'Aldous', false);
+    const bio = { name: 'Aldous', look: 'a grey shawl', personality: 'quick to laugh' };
+    for (const page of ['desk', 'phone'] as const) {
+      const result = await openStory({
+        page,
+        casts: [plain],
+        active: 'a',
+        draft: { ...draftOf(plain), bio, setting: 'a night train' },
+        search: '?character=a',
+      });
+      assert.deepEqual(record(result.after, 'a').bio, bio);
+      assert.equal(record(result.after, 'a').setting, undefined);
+      assert.equal(record(result.after, 'a').name, 'Aldous');
+    }
+  });
+
+  it('a bible written for another name does not', async () => {
+    const plain = cast('a', 'Aldous', false);
+    const result = await openStory({
+      casts: [plain],
+      active: 'a',
+      draft: {
+        ...draftOf(plain),
+        bio: { name: 'Briony', look: 'a grey shawl', personality: 'quick to laugh' },
+      },
+      search: '?character=a',
+    });
+    assert.deepEqual(result.after, result.before);
+  });
+
   it('an edit just before the active Cast changes stays with the Cast it was made on', async () => {
     const result = await linkTo(cast('b', 'Briony', true), story => {
       story.edit({ setting: 'a night train' });

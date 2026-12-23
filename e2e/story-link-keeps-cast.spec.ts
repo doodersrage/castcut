@@ -17,6 +17,7 @@ import { apiPost, apiPut } from './helpers/read-retry';
 const CHARACTERS_KEY = 'comfy-prompt-characters-v1';
 const TOOLS_KEY = 'comfy-prompt-tool-settings-tools-v1';
 const SETTINGS_KEY = 'comfy-prompt-tool-settings-v1';
+const HISTORY_KEY = 'comfy-prompt-tool-history-v1';
 /** Turns the startup sync on, as in a normal build (AutoStorageSyncInit). */
 const STARTUP_SYNC_KEY = 'castcut-e2e-startup-sync';
 
@@ -193,7 +194,12 @@ async function setUp(
   const storyDraft = {
     activeSessionId: sessionOf(active.id),
     characterName: active.name,
-    ...(active.bio ? { bio: active.bio } : {}),
+    // As Story fills it in for a Cast with no bible.
+    bio: active.bio ?? {
+      name: active.name,
+      look: active.descriptor,
+      personality: 'to be discovered',
+    },
     tone: 'cozy',
     content: 'pg13',
     playAs: 'text',
@@ -213,12 +219,31 @@ async function setUp(
   });
   await page.addInitScript(key => window.localStorage.setItem(key, '1'), STARTUP_SYNC_KEY);
   if (options.onServerOnly) return { active, linked, before };
+  // A browser that has been used: with no pictures and no prompts it counts as a new device, and
+  // takes the server's active Cast over the link's. The entry stays out of the shared test server.
+  await page.route('**/api/storage', async route => {
+    const request = route.request();
+    const sent = request.method() === 'POST' ? (request.postDataJSON() as { namespace?: string }) : null;
+    if (sent?.namespace === 'prompt-history') await route.fulfill({ json: { ok: true } });
+    else await route.fallback();
+  });
   await seedSettingsCacheOnNextLoad(
     page,
     {
       shared: { activeCharacterId: active.id },
       characters: { version: 1, migratedFromBundles: true, characters, removedIds: [] },
       tools,
+      kv: {
+        [HISTORY_KEY]: [
+          {
+            id: `history-${run}`,
+            tool: 'generate',
+            model: 'qwen-image-2512',
+            prompt: 'a harbour at dusk',
+            timestamp: Date.now() - 60_000,
+          },
+        ],
+      },
     },
     { once: true }
   );
