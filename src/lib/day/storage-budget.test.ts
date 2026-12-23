@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CUT_VERSIONS_LIMIT } from '../film/cut-room';
 import { RUN_LOG_MAX, RUN_MAX_ITEMS } from './scene-run';
 import { SCRIPT_SOURCE_MAX, SCRIPTS_PER_CAST } from './scene-scripts';
 import {
@@ -10,7 +9,7 @@ import {
   SCENE_LIMIT_PER_CAST,
   SCENE_TAKE_LIMIT,
 } from './scenes';
-import { jsonBytes, largeProjectAtCaps, STORAGE_BUDGETS } from './storage-budget';
+import { CUT_VERSIONS_SAMPLE, jsonBytes, largeProjectAtCaps, STORAGE_BUDGETS } from './storage-budget';
 
 // M6 V6 (docs/performance/storage-budgets.md): a project at every record cap stays in budget.
 // Raising a cap, or a record growing, shows up here before it shows up as a slow page.
@@ -25,7 +24,7 @@ describe('storage budgets at the record caps', () => {
     assert.ok(scripts.every(script => script.source.length <= SCRIPT_SOURCE_MAX));
     assert.equal(scene.run?.log.length, RUN_LOG_MAX);
     assert.equal(scene.jobLog.length, SCENE_JOB_LOG_LIMIT);
-    assert.equal(settings.tools.cut.versions.length, CUT_VERSIONS_LIMIT);
+    assert.equal(settings.tools.cut.versions.length, CUT_VERSIONS_SAMPLE);
   });
 
   it('keeps the synced settings, each Scene, the run log and each script in budget', () => {

@@ -41,6 +41,7 @@ export const SHARDS = {
     'cast-layout.spec.ts',
     'clickables-colours.spec.ts',
     'cut-layout.spec.ts',
+    'cut-versions-kept.spec.ts',
     'day-layout.spec.ts',
     'fast-final-offer.spec.ts',
     'gallery-lightbox.spec.ts',

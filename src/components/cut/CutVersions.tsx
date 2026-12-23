@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { DangerAction } from '@/components/ui/clickables';
-import type { CutVersion } from '@/lib/film/cut-room';
+import { CUT_VERSION_NAME_MAX, nextCutVersionName, type CutVersion } from '@/lib/film/cut-room';
 
 export default function CutVersions({
   versions,
@@ -16,7 +16,8 @@ export default function CutVersions({
 }: {
   versions: CutVersion[];
   disabled?: boolean;
-  onSave: (name: string) => void;
+  /** Returns the name it was saved under: a used one is numbered. */
+  onSave: (name: string) => string;
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
@@ -27,8 +28,8 @@ export default function CutVersions({
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="text"
-          maxLength={60}
-          placeholder={`Version ${versions.length + 1}`}
+          maxLength={CUT_VERSION_NAME_MAX}
+          placeholder={nextCutVersionName(versions)}
           aria-label="Name for this version"
           className="min-w-[10rem] flex-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2 py-1 text-sm text-[var(--text-primary)]"
           value={name}
@@ -41,10 +42,9 @@ export default function CutVersions({
           disabled={disabled}
           data-testid="cut-version-save"
           onClick={() => {
-            const label = name.trim() || `Version ${versions.length + 1}`;
-            onSave(label);
+            const saved = onSave(name);
             setName('');
-            setNote(`Saved “${label}”.`);
+            setNote(`Saved “${saved}”.`);
           }}
         >
           Save this version
@@ -56,7 +56,13 @@ export default function CutVersions({
         </p>
       ) : null}
       {versions.length > 0 ? (
-        <ul className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+        // Any number of versions: past about eight the list scrolls (its buttons are tab stops, so
+        // the keyboard brings each into view).
+        <ul
+          className="max-h-80 overflow-y-auto divide-y divide-[var(--border-subtle)] rounded-[var(--radius-md)] border border-[var(--border-subtle)]"
+          aria-label="Saved versions"
+          data-testid="cut-versions-list"
+        >
           {versions.map(version => (
             <li
               key={version.id}

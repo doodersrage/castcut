@@ -160,8 +160,8 @@ export type CutToolCache = {
   /** Saved versions of the edit — switch between, say, a long cut and a 30 s Reels cut. */
   versions?: CutVersion[];
   /**
-   * Versions deleted (or replaced by one of the same name), by id: another device's copy does
-   * not bring them back (M4 F1, storage/tool-record-merge.ts).
+   * Versions deleted, by id: another device's copy does not bring them back (M4 F1,
+   * storage/tool-record-merge.ts). Before #763, also those a save replaced or pushed out.
    */
   removedVersionAt?: Record<string, number>;
   /**
@@ -185,23 +185,60 @@ export type CutVersion = {
   options?: FilmCutOptionsValue;
 };
 
-export const CUT_VERSIONS_LIMIT = 12;
+export const CUT_VERSION_NAME_MAX = 60;
 
-/** The versions with `next` saved (a name already there is replaced); newest first, at most 12. */
-export function saveCutVersion(versions: CutVersion[] | undefined, next: CutVersion): CutVersion[] {
-  const name = next.name.trim().slice(0, 60) || 'Version';
-  const rest = (versions ?? []).filter(entry => entry.name !== name);
-  return [{ ...next, name }, ...rest].slice(0, CUT_VERSIONS_LIMIT);
+const versionNames = (versions: readonly CutVersion[] | undefined) =>
+  new Set((versions ?? []).map(entry => entry.name));
+
+/** `name` as the next version is called: one already used gets a number ("Long cut 2"). */
+function freeCutVersionName(versions: readonly CutVersion[] | undefined, name: string): string {
+  const base = name.trim().slice(0, CUT_VERSION_NAME_MAX).trimEnd() || 'Version';
+  const used = versionNames(versions);
+  let free = base;
+  for (let n = 2; used.has(free); n += 1) {
+    const number = ` ${n}`;
+    free = `${base.slice(0, CUT_VERSION_NAME_MAX - number.length).trimEnd()}${number}`;
+  }
+  return free;
 }
 
-/** Versions that went (deleted, replaced or over the limit) marked removed, so a merge keeps them gone. */
-function withRemovedVersions(
+/** The name a version saved without one gets: "Version N", past any N already used. */
+export function nextCutVersionName(versions: readonly CutVersion[] | undefined): string {
+  const used = versionNames(versions);
+  let n = (versions?.length ?? 0) + 1;
+  while (used.has(`Version ${n}`)) n += 1;
+  return `Version ${n}`;
+}
+
+/**
+ * The versions with `next` saved, newest first. Every one is kept: there is no most, and a name
+ * already used is numbered instead of replacing the version that has it (#763).
+ */
+export function saveCutVersion(versions: CutVersion[] | undefined, next: CutVersion): CutVersion[] {
+  return [{ ...next, name: freeCutVersionName(versions, next.name) }, ...(versions ?? [])];
+}
+
+/** Save versions (in order) as a patch. Only a delete marks a version removed. */
+export function saveCutVersionsPatch(
+  cache: Pick<CutToolCache, 'versions'>,
+  next: readonly CutVersion[]
+): { versions: CutVersion[] } {
+  return {
+    versions: next.reduce<CutVersion[]>(
+      (list, version) => saveCutVersion(list, version),
+      cache.versions ?? []
+    ),
+  };
+}
+
+/** The patch without version `id`, marked removed so another device's copy doesn't bring it back. */
+export function deleteCutVersionPatch(
   cache: Pick<CutToolCache, 'versions' | 'removedVersionAt'>,
-  versions: CutVersion[],
-  now: number
+  id: string,
+  now = Date.now()
 ): Pick<CutToolCache, 'versions' | 'removedVersionAt'> {
-  const kept = new Set(versions.map(entry => entry.id));
-  const gone = (cache.versions ?? []).filter(entry => !kept.has(entry.id));
+  const versions = (cache.versions ?? []).filter(entry => entry.id !== id);
+  const gone = (cache.versions ?? []).filter(entry => entry.id === id);
   if (!gone.length) return { versions };
   return {
     versions,
@@ -210,31 +247,6 @@ function withRemovedVersions(
       ...Object.fromEntries(gone.map(entry => [entry.id, Math.max(now, entry.savedAt + 1)])),
     },
   };
-}
-
-/** Save versions (in order) as a patch: those replaced or pushed over the limit are marked removed. */
-export function saveCutVersionsPatch(
-  cache: Pick<CutToolCache, 'versions' | 'removedVersionAt'>,
-  next: readonly CutVersion[],
-  now = Date.now()
-): Pick<CutToolCache, 'versions' | 'removedVersionAt'> {
-  const versions = next.reduce<CutVersion[]>(
-    (list, version) => saveCutVersion(list, version),
-    cache.versions ?? []
-  );
-  return withRemovedVersions(cache, versions, now);
-}
-
-export function deleteCutVersionPatch(
-  cache: Pick<CutToolCache, 'versions' | 'removedVersionAt'>,
-  id: string,
-  now = Date.now()
-): Pick<CutToolCache, 'versions' | 'removedVersionAt'> {
-  return withRemovedVersions(
-    cache,
-    (cache.versions ?? []).filter(entry => entry.id !== id),
-    now
-  );
 }
 
 /**

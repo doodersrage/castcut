@@ -13,21 +13,27 @@ const version = (id: string, name: string, savedAt: number): CutVersion => ({ id
 const edit = (label: string) => ({ options: { label }, extras: [{ key: `x:${label}` }] });
 
 describe('Cut persistence across devices (M4 F1)', () => {
-  it('keeps both devices’ versions, and a deleted or replaced version stays gone', () => {
+  it('keeps both devices’ versions, same-named ones too, and a deleted version stays gone', () => {
     let desk: Record<string, unknown> = { versions: [version('a', 'Long cut', 1)] };
-    desk = { ...desk, ...saveCutVersionsPatch(desk, [version('b', 'Long cut', 5)], 6) };
-    // Same name replaced: the old one is marked removed.
-    assert.deepEqual(desk.removedVersionAt, { a: 6 });
+    desk = { ...desk, ...saveCutVersionsPatch(desk, [version('b', 'Long cut', 5)]) };
+    // A used name is numbered and replaces nothing (#763): no delete mark.
+    assert.equal(desk.removedVersionAt, undefined);
     const phone = { versions: [version('a', 'Long cut', 1), version('c', 'Reel', 3)] };
     const merged = withMergedToolRecords({ cut: desk }, { cut: phone }).cut as {
       versions: CutVersion[];
     };
     assert.deepEqual(
-      merged.versions.map(entry => entry.id),
-      ['b', 'c']
+      merged.versions.map(entry => [entry.id, entry.name]),
+      [
+        ['b', 'Long cut 2'],
+        ['a', 'Long cut'],
+        ['c', 'Reel'],
+      ]
     );
     const deleted = deleteCutVersionPatch({ versions: merged.versions }, 'c', 9);
-    assert.deepEqual(deleted, { versions: [merged.versions[0]], removedVersionAt: { c: 9 } });
+    assert.deepEqual(deleted, {
+      versions: merged.versions.slice(0, 2),
+      removedVersionAt: { c: 9 } });
   });
 
   it('a later edit built on the stored one replaces it; nothing is kept twice', () => {

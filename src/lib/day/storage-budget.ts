@@ -1,12 +1,12 @@
 /**
  * Storage budgets (M6 V6) and a project built at the record caps to hold them to: one Cast with
- * 12 feature-length scripts and their shots, 60 Scenes of 24 takes, a full run and job log, and 12
- * Cut versions — through the app's own constructors and normalisers, so the caps apply. Used by
- * scripts/storage-report.mts and guarded by storage-budget.test.ts. Why each budget is where it
- * is: docs/performance/storage-budgets.md.
+ * 12 feature-length scripts and their shots, 60 Scenes of 24 takes, a full run and job log, and a
+ * sample of 12 Cut versions (they have no cap) — through the app's own constructors and
+ * normalisers, so the caps apply. Used by scripts/storage-report.mts and guarded by
+ * storage-budget.test.ts. Why each budget is where it is: docs/performance/storage-budgets.md.
  */
 import { parseScript } from '../script/parse';
-import { CUT_VERSIONS_LIMIT, saveCutVersion, type CutVersion } from '../film/cut-room';
+import { saveCutVersion, type CutVersion } from '../film/cut-room';
 import { createScript, normalizeSavedScripts, SCRIPTS_PER_CAST } from './scene-scripts';
 import { draftShots } from './script-shots';
 import {
@@ -18,6 +18,9 @@ import {
   type SceneJob,
 } from './scenes';
 import { normalizeSceneRun, RUN_LOG_MAX, runFromScript, withRunLog } from './scene-run';
+
+/** Cut versions in the sample project: a fixed number, as Cut keeps every one (#763). */
+export const CUT_VERSIONS_SAMPLE = 12;
 
 /** Bytes as JSON — what a sync push or a stored value costs. */
 export const jsonBytes = (value: unknown) =>
@@ -138,7 +141,7 @@ export function largeProjectAtCaps() {
     ),
   };
   let versions: CutVersion[] = [];
-  for (let i = 0; i < CUT_VERSIONS_LIMIT + 4; i += 1)
+  for (let i = 0; i < CUT_VERSIONS_SAMPLE; i += 1)
     versions = saveCutVersion(versions, {
       id: `v${i}`,
       name: `Cut ${i + 1}`,

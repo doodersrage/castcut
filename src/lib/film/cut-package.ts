@@ -5,7 +5,7 @@
  * file that is already there isn't stored twice; a URL that still answers is kept as it is.
  * The format is versioned: a newer major version is refused, never half-read. Pure.
  */
-import type { CutToolCache, CutVersion } from './cut-room';
+import { CUT_VERSION_NAME_MAX, type CutToolCache, type CutVersion } from './cut-room';
 import { parseCastFile } from '../cast/transfer';
 import { parseShortPackage, type ShortPackage } from './short-package';
 
@@ -141,7 +141,7 @@ export function packageAsVersion(
 ): CutVersion {
   return {
     id: `pkg${now.toString(36)}`,
-    name: `Imported · ${manifest.name}`.slice(0, 60),
+    name: `Imported · ${manifest.name}`.slice(0, CUT_VERSION_NAME_MAX),
     savedAt: now,
     ...(cut.sources ? { sources: cut.sources } : {}),
     ...(cut.extras ? { extras: cut.extras } : {}),
@@ -158,6 +158,18 @@ export function packageVersions(
   return (versions ?? []).map((version, index) => ({
     ...version,
     id: `pkg${now.toString(36)}v${index}`,
-    name: `${manifest.name} · ${version.name}`.slice(0, 60),
+    name: `${manifest.name} · ${version.name}`.slice(0, CUT_VERSION_NAME_MAX),
   }));
+}
+
+/** What importing a package saves, in saving order: its own versions, then its cut (the newest). */
+export function packageImportVersions(
+  manifest: CutPackageManifest,
+  cut: CutPackageManifest['cut'],
+  now = Date.now()
+): CutVersion[] {
+  return [
+    ...packageVersions(manifest, cut.versions, now).reverse(),
+    packageAsVersion(manifest, cut, now),
+  ];
 }
