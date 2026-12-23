@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { EmptyState } from '@/components/ui/ViewState';
 import { Button } from '@/components/ui/Button';
+import { SERVER_STORAGE_SECTION_ID } from '@/lib/app/setting-links';
 import { UI_LABELS } from '@/lib/app/ui-labels';
 import type { StorageNamespace } from '@/lib/storage/namespaces';
 import { syncNamespaceToServer, pullNamespaceFromServer } from '@/lib/storage/sync';
@@ -283,7 +284,7 @@ export default function SettingsAdvancedPanel() {
         )}
       </ToolSection>
 
-      <ToolSection title={UI_LABELS.serverStorageSection}>
+      <ToolSection id={SERVER_STORAGE_SECTION_ID} title={UI_LABELS.serverStorageSection}>
         <div className="mb-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)]/50 p-3 text-xs text-[var(--text-muted)]">
           <p className="font-medium text-[var(--text-secondary)]">Enablement checklist</p>
           <ul className="mt-1 list-disc space-y-1 pl-4">

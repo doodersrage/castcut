@@ -139,19 +139,19 @@ describe('a note’s setting paths', () => {
     );
   });
 
-  it('the size notice’s path opens Settings’ Advanced tab, where the section is (#771)', async () => {
+  it('the size notice’s path opens the section, also from another Settings tab (#771)', async () => {
     const { saveSizeCornerText } = await import('./save-size-notice');
     const text = saveSizeCornerText('settings-cache', 68 * 1024 * 1024, 'near');
     const html = await renderNote(text);
     assert.ok(
       html.includes(
-        `<a class="ui-text-link" data-testid="note-link-server-storage" href="/settings?tab=advanced">${serverStoragePath()}</a>.`
+        `<a class="ui-text-link" data-testid="note-link-server-storage" href="/settings?tab=advanced&amp;focus=settings-server-storage">${serverStoragePath()}</a>.`
       ),
       html
     );
     assert.match(
       readFileSync(join(ROOT, 'src/components/SettingsAdvancedPanel.tsx'), 'utf8'),
-      /<ToolSection title=\{UI_LABELS\.serverStorageSection\}>[\s\S]*<SyncStatusLine \/>[\s\S]*\{status \?/
+      /<ToolSection id=\{SERVER_STORAGE_SECTION_ID\} title=\{UI_LABELS\.serverStorageSection\}>[\s\S]*<SyncStatusLine \/>[\s\S]*\{status \?/
     );
   });
 

@@ -54,9 +54,12 @@ export function castcutNodesHref(): string {
   return settingsComfyUiSectionHref('castcut-nodes');
 }
 
-/** Settings → Advanced, the tab with Server storage. */
+/** The id of Settings → Advanced → Server storage (SettingsAdvancedPanel). */
+export const SERVER_STORAGE_SECTION_ID = 'settings-server-storage';
+
+/** Settings → Advanced → Server storage. With `focus=`, so it also works from another Settings tab. */
 export function serverStorageHref(): string {
-  return settingsTabHref('advanced');
+  return `${settingsTabHref('advanced')}&focus=${SERVER_STORAGE_SECTION_ID}`;
 }
 
 export function wantsAdvancedChecks(search: string): boolean {

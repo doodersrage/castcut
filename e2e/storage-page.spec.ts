@@ -621,23 +621,38 @@ test('a save a proxy refuses as too big says so, and the notice goes once one ge
   await gotoStable(page, '/settings?tab=data');
   await dismissBlockingOverlays(page);
   await pulled;
-  await page.getByText(/^Gallery preview, reliability, the active character descriptor/).click();
   const text = page.getByPlaceholder('e.g. athletic woman, mid-20s, short copper hair, green eyes');
-  await expect(text).toBeVisible({ timeout: 45_000 });
+  const showText = () =>
+    expect(async () => {
+      if (!(await text.isVisible())) {
+        await page
+          .getByText(/^Gallery preview, reliability, the active character descriptor/)
+          .click({ timeout: 5_000 });
+      }
+      await expect(text).toBeVisible({ timeout: 5_000 });
+    }).toPass({ timeout: 45_000 });
+  await showText();
   const notice = page.getByTestId('tray-notice').filter({ hasText: 'A proxy in front of the server' });
   await expect(notice).toHaveCount(0);
 
   await text.fill(long);
   await expect(notice).toBeVisible({ timeout: 45_000 });
   expect(refused).toBe(1);
-  await expect(notice.getByTestId('note-link-server-storage')).toHaveAttribute(
-    'href',
-    '/settings?tab=advanced'
-  );
   const download = page.waitForEvent('download');
   await notice.getByRole('button', { name: 'Export backup' }).click();
   expect((await download).suggestedFilename()).toMatch(/backup/);
   await expect(notice).toBeVisible();
+
+  // The notice's path opens the section from another Settings tab, and the line there says it too.
+  await notice.getByTestId('note-link-server-storage').click();
+  await expect(page.locator('#settings-server-storage')).toBeInViewport({ timeout: 30_000 });
+  await expect(page.getByTestId('sync-status-line')).toContainText('A proxy in front of the server');
+  await page
+    .getByRole('navigation', { name: /Settings sections/i })
+    .locator('button.ui-settings-tab')
+    .filter({ hasText: /^Data/ })
+    .click();
+  await showText();
 
   await text.fill('');
   await expect(notice).toHaveCount(0, { timeout: 45_000 });
