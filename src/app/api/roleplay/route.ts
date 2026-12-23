@@ -1,4 +1,5 @@
 import {
+  generateCastCharacter,
   generateRoleplayBio,
   generateRoleplayPrompt,
   generateRoleplayScenes,
@@ -24,10 +25,11 @@ import {
 import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/response';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
+import { normalizeCastCharacterDraft } from '@/lib/cast/character-profile';
 
 export const runtime = 'nodejs';
 
-type RoleplayAction = 'bio' | 'scenes' | 'prompt' | 'facts';
+type RoleplayAction = 'bio' | 'scenes' | 'prompt' | 'facts' | 'character';
 
 type RoleplayRequestBody = {
   action?: RoleplayAction;
@@ -66,6 +68,10 @@ type RoleplayRequestBody = {
   leadSex?: unknown;
   leadDescriptor?: unknown;
   leadPeople?: unknown;
+  /** Cast → Character, Suggest: what the Cast already has (capped by generateCastCharacter). */
+  characterDraft?: unknown;
+  /** false: the Cast has no bible, so Suggest asks for no personality. */
+  askPersonality?: unknown;
 };
 
 /** The Cast lead's Sex trait, only one of the three Cast values. */
@@ -74,7 +80,13 @@ function parseLeadSex(value: unknown): 'woman' | 'man' | 'nonbinary' | undefined
 }
 
 function parseAction(value: unknown): RoleplayAction {
-  if (value === 'bio' || value === 'scenes' || value === 'prompt' || value === 'facts') {
+  if (
+    value === 'bio' ||
+    value === 'scenes' ||
+    value === 'prompt' ||
+    value === 'facts' ||
+    value === 'character'
+  ) {
     return value;
   }
   return 'prompt';
@@ -168,6 +180,15 @@ async function handlePost(request: Request) {
 
     if (action === 'bio') {
       const result = await generateRoleplayBio(common);
+      return apiJson(result);
+    }
+
+    if (action === 'character') {
+      const result = await generateCastCharacter({
+        ...common,
+        characterDraft: normalizeCastCharacterDraft(body.characterDraft),
+        askPersonality: body.askPersonality !== false,
+      });
       return apiJson(result);
     }
 

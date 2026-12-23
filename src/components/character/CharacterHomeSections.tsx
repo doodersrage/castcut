@@ -11,6 +11,7 @@ import { lookPlateDrifted } from '@/lib/character/look-plate-guard';
 import CastBibleTab from '@/components/character/CastBibleTab';
 import CastLikenessSection from '@/components/character/CastLikenessSection';
 import CastReferenceSheetSection from '@/components/character/CastReferenceSheetSection';
+import { castCharacterSheetNotes } from '@/lib/cast/character-profile';
 import CastWardrobeSection from '@/components/character/CastWardrobeSection';
 import CharacterFilmStudio from '@/components/CharacterFilmStudio';
 import CharacterLoraFlywheel from '@/components/CharacterLoraFlywheel';
@@ -169,6 +170,11 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
                         >,
                       })),
                     ],
+                    // Who they are (Cast → Bible → Character), as plain text.
+                    textSection: {
+                      heading: 'Who they are',
+                      notes: castCharacterSheetNotes(character),
+                    },
                   })
                 )
               }

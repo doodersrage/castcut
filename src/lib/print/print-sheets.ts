@@ -70,6 +70,8 @@ export function storyboardHtml(input: {
   origin: string;
   /** Frame shape (the film's): wide 16:9, vertical 9:16, square. */
   shape?: 'wide' | 'vertical' | 'square';
+  /** Plain text after the frames (a Cast's Character); left out when every text is empty. */
+  textSection?: { heading: string; notes: Array<[string, string | undefined]> };
 }): string {
   const ratio =
     input.shape === 'vertical' ? '9 / 16' : input.shape === 'square' ? '1 / 1' : '16 / 9';
@@ -85,7 +87,18 @@ export function storyboardHtml(input: {
     dl { margin: 4px 0 0; font-size: 9pt; }
     dt { color: #666; font-size: 8pt; text-transform: uppercase; letter-spacing: .04em; margin-top: 3px; }
     dd { margin: 0; }
+    .text { margin-top: 18px; break-inside: avoid; }
+    .text h2 { font-size: 13pt; margin: 0 0 4px; }
+    .text dd { white-space: pre-wrap; font-size: 10pt; }
   `;
+  const textNotes = (input.textSection?.notes ?? [])
+    .filter(([, text]) => text?.trim())
+    .map(([label, text]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(text!.trim())}</dd>`)
+    .join('');
+  const textSection =
+    input.textSection && textNotes
+      ? `<section class="text"><h2>${escapeHtml(input.textSection.heading)}</h2><dl>${textNotes}</dl></section>`
+      : '';
   const frames = input.frames
     .map(frame => {
       const src = frame.held ? '' : absoluteUrl(frame.image, input.origin);
@@ -111,7 +124,7 @@ export function storyboardHtml(input: {
     css,
     `<header><h1>${escapeHtml(input.title)} — storyboard</h1><div class="meta">${escapeHtml(
       input.subtitle ?? ''
-    )}<br>${input.frames.length} frame${input.frames.length === 1 ? '' : 's'}</div></header><section class="grid">${frames}</section>`
+    )}<br>${input.frames.length} frame${input.frames.length === 1 ? '' : 's'}</div></header><section class="grid">${frames}</section>${textSection}`
   );
 }
 

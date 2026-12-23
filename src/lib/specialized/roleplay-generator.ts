@@ -78,6 +78,7 @@ import { getDetailLimits } from '../prompt/detail-level';
 import { SCENE_POSE_ACT_IDS, SCENE_POSE_BODY_IDS, SCENE_POSE_LAYOUT_IDS } from '../day/pose-guide';
 import type { SharedGenerationOptions, ToolGenerateResult } from './types';
 import { requestGone } from '@/lib/server/request-abort';
+import { normalizeCastCharacterDraft, type CastCharacterDraft } from '../cast/character-profile';
 
 export type RoleplaySharedOptions = SharedGenerationOptions & {
   personaId?: string;
@@ -525,6 +526,68 @@ ${storyPhotographableLine(storySetup(options))}`,
     bio,
     provider: 'llm',
   };
+}
+
+/**
+ * Suggest on Cast → Bible → Who they are (Cast item 1): who this person is, for the writers. One
+ * call; the page fills only the parts still empty when it answers (play/cast.ts
+ * fillCastCharacterFromSuggestion). The manner is read as context, never asked for or returned:
+ * it is How they talk's own field (review, 2026-12-15).
+ * No LLM answer: nothing is suggested (`provider: 'none'`), never a made-up template.
+ */
+export async function generateCastCharacter(
+  options: RoleplaySharedOptions & {
+    characterDraft?: CastCharacterDraft;
+    /** False for a Cast with no bible: a personality has nowhere to go, so none is asked for. */
+    askPersonality?: boolean;
+  }
+): Promise<{ character: CastCharacterDraft; provider: 'llm' | 'none' }> {
+  const { tone, content } = resolveRoleplayToneAndContent(options.tone, options.content);
+  const name = resolveRoleplayLockedCharacterName(options.characterName) || 'this person';
+  const persona = options.personaId?.trim()
+    ? resolveRoleplayPersonaPrompt(options.personaId, options.customPersona)
+    : '';
+  const askPersonality = options.askPersonality !== false;
+  const draft = normalizeCastCharacterDraft(options.characterDraft);
+  const known = [
+    draft.personality ? `Personality: ${draft.personality}` : '',
+    draft.manner ? `How they talk: ${draft.manner}` : '',
+    draft.sampleLines?.length ? `Sample lines: ${draft.sampleLines.join(' / ')}` : '',
+    draft.history ? `History: ${draft.history}` : '',
+    draft.wants ? `Wants: ${draft.wants}` : '',
+    draft.never ? `Would never: ${draft.never}` : '',
+  ].filter(Boolean);
+  const raw = await llmJson({
+    llm: options.llm,
+    maxTokens: 520,
+    temperature: options.llm?.temperature ?? roleplayToneTemperature(tone),
+    system: `You write a character sheet for a film's script writer: who this person is, not how they look.
+${toneLine(tone)}
+${uncensoredAdultLine(content)}
+Return ONLY JSON: {${askPersonality ? '"personality":"",' : ''}"sampleLines":["",""],"history":"","wants":"","never":""}
+${askPersonality ? '- personality: two or three short sentences — temperament, what they care about, habits, how they treat people.\n' : ''}- sampleLines: two short things they might say, each under 15 words, in their own voice.
+- history: two or three sentences of their past that shape them now.
+- wants: what they want, in one sentence.
+- never: what they would never do or say, in one sentence.
+- Agree with what is already known about them; never contradict it. Nothing about their face, body or clothes.`,
+    user: [
+      `Name: ${name}`,
+      persona ? `Part: ${persona}` : '',
+      options.extraHints?.trim() ? `Notes: ${options.extraHints.trim()}` : '',
+      options.leadPeople ? `People in their life: ${options.leadPeople}` : '',
+      known.length ? `Already known (keep to it):\n${known.join('\n')}` : '',
+      'Write the character sheet JSON now.',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+  });
+  if (!raw) return { character: {}, provider: 'none' };
+  const { manner: _manner, ...character } = normalizeCastCharacterDraft(extractJsonValue(raw));
+  void _manner;
+  if (!askPersonality) delete character.personality;
+  return Object.keys(character).length
+    ? { character, provider: 'llm' }
+    : { character: {}, provider: 'none' };
 }
 
 /**

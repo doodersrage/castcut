@@ -2,6 +2,7 @@
 
 import { UI_LABELS } from '@/lib/app/ui-labels';
 import CastMoodBoard from '@/components/character/CastMoodBoard';
+import CastCharacterSection from '@/components/character/CastCharacterSection';
 import { FILM_STYLES, normalizeFilmStyle } from '@/lib/character/film-style';
 import dynamic from 'next/dynamic';
 import { castBibleWriterAppearance, clearCharacterBio } from '@/lib/play/cast';
@@ -21,7 +22,9 @@ import {
   upsertCharacter,
   type CharacterRecord,
 } from '@/lib/character/os';
-import { saveCharacterBio } from '@/lib/play/cast';
+import { castNameKeptNote, saveCharacterBio } from '@/lib/play/cast';
+import { personalityLoss } from '@/lib/cast/character-profile';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import { FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
 import { buildRoleplayRequestBody, type RoleplayApiPayload } from '@/lib/story/roleplay-play-core';
@@ -108,9 +111,13 @@ export default function CharacterBibleSection({
   }
   const bio = savedBio ?? character.bio;
 
-  const persistBio = (nextBio: RoleplayBio) => {
+  /**
+   * `replace`: the personality is the user's own edit, or they said yes to replacing theirs.
+   * Otherwise a personality the Cast has is kept (owner, Cast Q1).
+   */
+  const persistBio = (nextBio: RoleplayBio, personality: 'replace' | 'keep' = 'keep') => {
     setError(null);
-    const saved = saveCharacterBio(character.id, nextBio);
+    const saved = saveCharacterBio(character.id, nextBio, { personality });
     if (!saved?.bio) {
       setError('Could not save the bible on Cast — try again.');
       return;
@@ -119,7 +126,9 @@ export default function CharacterBibleSection({
     setSavedBio(saved.bio);
     onUpdated?.(saved);
     setEditorOpen(false);
-    setStatus(`${UI_LABELS.castBibleTab} saved on Cast — Story will continue from this.`);
+    setStatus(
+      `${UI_LABELS.castBibleTab} saved on Cast — Story will continue from this.${castNameKeptNote(character.id)}`
+    );
   };
 
   const castPicture = castReferenceImage(character);
@@ -149,7 +158,9 @@ export default function CharacterBibleSection({
         shared: loadSettingsCache().shared,
       });
       persistBio({ ...bio, look: look.replace(/\.\s*$/, '') });
-      setStatus('Look described from the photo — Story uses it from now on.');
+      setStatus(
+        `Look described from the photo — Story uses it from now on.${castNameKeptNote(character.id)}`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not read the photo.');
     } finally {
@@ -157,9 +168,31 @@ export default function CharacterBibleSection({
     }
   };
 
-  const clearBible = () => {
+  const clearBible = async () => {
     const previousBio = bio ? structuredClone(bio) : undefined;
     if (!previousBio) return;
+    // A personality is never lost without asking (Cast Q1): the question quotes it first, and
+    // Undo still puts the whole bible back.
+    const lost = personalityLoss(getCharacter(character.id)?.bio?.personality, '');
+    if (
+      lost &&
+      !(await confirmAction({
+        title: 'Clear the bible?',
+        body: (
+          <div className="space-y-2">
+            <p>This also deletes the personality:</p>
+            <p className="italic" data-testid="cast-bible-clear-personality">
+              “{lost}”
+            </p>
+          </div>
+        ),
+        confirmLabel: 'Clear bible',
+        tone: 'danger',
+        testId: 'cast-bible-clear-confirm',
+      }))
+    ) {
+      return;
+    }
     const storySnapshot = snapshotStoryBioForCast(character.id);
     const castId = character.id;
     const reel = storySnapshot.activeCache;
@@ -169,7 +202,7 @@ export default function CharacterBibleSection({
         setError(null);
         setStatus(null);
         cleared = false;
-        const record = clearCharacterBio(castId);
+        const record = clearCharacterBio(castId, { personalityLost: Boolean(lost) });
         if (!record) {
           setError('Could not clear the bible — try again.');
           return;
@@ -185,7 +218,8 @@ export default function CharacterBibleSection({
       // Nothing was cleared (the error shows): no Undo notice.
       succeeded: () => cleared,
       undo: () => {
-        const saved = saveCharacterBio(castId, previousBio);
+        // Putting back what was there, the personality included: the user's own.
+        const saved = saveCharacterBio(castId, previousBio, { personality: 'replace' });
         restoreStoryBioForCast(storySnapshot);
         if (saved?.bio) {
           setSavedBio(saved.bio);
@@ -250,8 +284,32 @@ export default function CharacterBibleSection({
           'The writer (LLM) gave no bible — it is off, busy, or its answer was incomplete. The bible was not changed; try Rewrite again.'
         );
       }
-      persistBio(data.bio);
-      setStatus(`${UI_LABELS.castBibleTab} rewritten on Cast — Story will continue from this.`);
+      const lost = personalityLoss(
+        getCharacter(character.id)?.bio?.personality,
+        data.bio.personality
+      );
+      const replace =
+        !lost ||
+        (await confirmAction({
+          title: 'Replace the personality?',
+          body: (
+            <div className="space-y-2">
+              <p>The rewrite has a new personality. Yours:</p>
+              <p className="italic" data-testid="cast-bible-rewrite-personality">
+                “{lost}”
+              </p>
+              <p>Keep yours to take only the rest of the rewrite.</p>
+            </div>
+          ),
+          confirmLabel: 'Replace',
+          cancelLabel: 'Keep mine',
+          tone: 'danger',
+          testId: 'cast-bible-rewrite-confirm',
+        }));
+      persistBio(data.bio, replace ? 'replace' : 'keep');
+      setStatus(
+        `${UI_LABELS.castBibleTab} rewritten on Cast — Story will continue from this.${castNameKeptNote(character.id)}`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not rewrite the bible.');
     } finally {
@@ -317,7 +375,16 @@ export default function CharacterBibleSection({
               every picture comes from Appearance above).
             </p>
           ) : null}
-          <div className="mt-3 flex flex-wrap gap-2">
+          {/* Who they are, in this card under the bible text (owner: layout A, 2026-12-15). */}
+          <CastCharacterSection
+            key={`who-${character.id}`}
+            character={character}
+            onUpdated={onUpdated}
+          />
+          <div
+            className="mt-4 flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-4"
+            data-testid="cast-bible-actions"
+          >
             <Button
               type="button"
               variant="primary"
@@ -358,11 +425,11 @@ export default function CharacterBibleSection({
               Edit bible
             </Button>
             <DangerAction
-              // Acts with Undo via loseWithUndo in clearBible.
+              // Asks first when a personality would go, then acts with Undo (clearBible).
               confirm={null}
               busy={rewriting}
               testId="cast-bible-clear"
-              onClick={clearBible}
+              onClick={() => void clearBible()}
             >
               Clear bible
             </DangerAction>
@@ -480,28 +547,31 @@ export default function CharacterBibleSection({
             </Button>
             {bio ? (
               <DangerAction
-                // Acts with Undo via loseWithUndo in clearBible.
+                // Asks first when a personality would go, then acts with Undo (clearBible).
                 confirm={null}
                 busy={rewriting}
                 testId="cast-bible-clear"
-                onClick={clearBible}
+                onClick={() => void clearBible()}
               >
                 Clear bible
               </DangerAction>
             ) : null}
           </div>
           <RoleplayBibleEditor
-            key={
-              bio
-                ? `${bio.name}-${bio.look}-${bio.personality}-${bio.catchphrase ?? ''}`
-                : `new-${character.id}`
-            }
+            // Not keyed on the bible: a change while it is open (Suggest) would drop what is typed.
+            key={character.id}
             initial={bio}
             characterName={character.characterName || character.name}
             accentClass={accentFocusClass(ACCENT)}
             applyLabel={bio ? 'Update bible' : 'Save bible on Cast'}
-            onApply={persistBio}
+            // Typed in the editor, which shows the personality: the user's own edit.
+            onApply={nextBio => persistBio(nextBio, 'replace')}
             disabled={rewriting}
+          />
+          <CastCharacterSection
+            key={`who-${character.id}`}
+            character={character}
+            onUpdated={onUpdated}
           />
         </>
       )}

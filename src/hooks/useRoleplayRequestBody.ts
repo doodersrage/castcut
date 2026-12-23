@@ -1,5 +1,6 @@
 'use client';
 
+import { storyBioPlayedForSession } from '@/lib/play/cast';
 import { storyHintsWithLook } from '@/lib/story/cast-lines';
 import { withCastPlace } from '@/lib/cast/places';
 import { leadIsMan } from '@/hooks/roleplay/useRoleplayBeatQueueCore';
@@ -90,7 +91,8 @@ export function useRoleplayRequestBody({
           playAsResolved === 'photo' &&
           hasReferenceImage &&
           toolSettings.referenceIsolated === true,
-        bio,
+        // The Cast's personality, when a sync kept it over Story's older copy (one home).
+        bio: storyBioPlayedForSession(toolSettings.activeSessionId, bio),
         story: toolSettings.story,
         rejectedScenes: mergeRoleplayRejectedScenes(rejectedScenesMemory, scenesRef.current),
         wardrobeLabel: wardrobe.wardrobeLabel,
@@ -104,6 +106,7 @@ export function useRoleplayRequestBody({
     [
       bio,
       content,
+      toolSettings.activeSessionId,
       hasReferenceImage,
       personaId,
       playAsResolved,

@@ -58,6 +58,7 @@ import { playGalleryFilmSource } from '../day/gallery-film-source';
 import { registerQueueJobDescriber } from '../queue/job-context';
 import { registerCharacterNormalizer, registerStickyCharacterFields } from '../character/os';
 import { normalizeCharacterLookPacks } from './cast';
+import { normalizeCharacterProfileField } from '../cast/character-profile';
 import { PLAY_QUEUE_JOB_DESCRIBER } from './queue-jobs';
 import { PLAY_POSE_TARGET_GROUPS } from './pose-targets';
 import { loadLocalObservability } from '../server/local-observability';
@@ -81,8 +82,10 @@ registerStudioExtrasSection('play', PLAY_STUDIO_EXTRAS_SECTION);
 registerGlobalSearchSource('production', searchProduction);
 // Cast records: Look packs are tidied with the rest of the record.
 registerCharacterNormalizer(normalizeCharacterLookPacks);
-// A save from a screen that doesn't know them keeps the film cut and Look packs.
-registerStickyCharacterFields('filmCut', 'lookPacks');
+// The Character's own parts (Cast item 1): capped and tidied; an empty one ({} from Clear) goes.
+registerCharacterNormalizer(normalizeCharacterProfileField);
+// A save from a screen that doesn't know them keeps the film cut, Look packs and the Character.
+registerStickyCharacterFields('filmCut', 'lookPacks', 'characterProfile');
 
 // Lightning Day face-break → auto Edit face-restore (deduped inside; loaded on first use).
 registerJobCompletedHook(entry => {

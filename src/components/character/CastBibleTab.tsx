@@ -24,6 +24,9 @@ import CharacterAppearanceSection from '@/components/character/CharacterAppearan
 import CharacterBibleSection from '@/components/character/CharacterBibleSection';
 import CharacterPersonaSection from '@/components/character/CharacterPersonaSection';
 
+/** CastCharacterSection's anchor, inside the Character bible section. */
+const WHO_THEY_ARE_ID = 'cast-bible-character';
+
 type StickyOffsets = { top: number; scrollMargin: number };
 
 /**
@@ -174,12 +177,23 @@ export default function CastBibleTab({
       >
         <JumpRow
           testId="cast-bible-jump"
-          onJump={id => onJumpSection(id as CastBibleSectionId)}
-          items={sections.map(section => ({
-            id: section.id,
-            label: section.jumpLabel,
-            testId: section.jumpTestId,
-          }))}
+          // Who they are sits inside the Character bible card (owner: layout A): its jump opens
+          // that section and lands on the part.
+          onJump={id =>
+            onJumpSection((id === WHO_THEY_ARE_ID ? 'cast-bible-bible' : id) as CastBibleSectionId)
+          }
+          items={sections.flatMap(section => [
+            ...(section.id === 'cast-bible-bible'
+              ? [
+                  {
+                    id: WHO_THEY_ARE_ID,
+                    label: 'Who they are',
+                    testId: 'cast-bible-jump-character',
+                  },
+                ]
+              : []),
+            { id: section.id, label: section.jumpLabel, testId: section.jumpTestId },
+          ])}
         />
       </div>
       {sections.map(section => (

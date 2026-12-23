@@ -1075,23 +1075,30 @@ async function seedStoryMidFlow(
   id: string,
   /** Extra Story settings for one test (a photo story, a first scene with a still prompt). */
   roleplay: Record<string, unknown> = {},
-  firstBeat: Record<string, unknown> = {}
+  firstBeat: Record<string, unknown> = {},
+  /** Extra fields on the Cast record itself (a bible the Cast already has). */
+  cast: Record<string, unknown> = {}
 ) {
   const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
-  await page.addInitScript(castId => {
-    window.localStorage.setItem(
-      'comfy-prompt-characters-v1',
-      JSON.stringify({
-        version: 1,
-        characters: [{ id: castId, name: 'Story Mid', version: 1, updatedAt: Date.now() }],
-        removedIds: [],
-      })
-    );
-    window.localStorage.setItem(
-      'comfy-play-metrics-v1',
-      JSON.stringify({ version: 1, firstFilmCutAt: Date.now() })
-    );
-  }, id);
+  await page.addInitScript(
+    ({ castId, castExtra }) => {
+      window.localStorage.setItem(
+        'comfy-prompt-characters-v1',
+        JSON.stringify({
+          version: 1,
+          characters: [
+            { id: castId, name: 'Story Mid', version: 1, updatedAt: Date.now(), ...castExtra },
+          ],
+          removedIds: [],
+        })
+      );
+      window.localStorage.setItem(
+        'comfy-play-metrics-v1',
+        JSON.stringify({ version: 1, firstFilmCutAt: Date.now() })
+      );
+    },
+    { castId: id, castExtra: cast }
+  );
   await seedSettingsCacheOnNextLoad(page, {
     shared: { activeCharacterId: id },
     // The Cast goes into IndexedDB as well as the localStorage mirror above: with the mirror
@@ -1099,7 +1106,7 @@ async function seedStoryMidFlow(
     // Story page then says "No Cast lead").
     characters: {
       version: 1,
-      characters: [{ id, name: 'Story Mid', version: 1, updatedAt: Date.now() }],
+      characters: [{ id, name: 'Story Mid', version: 1, updatedAt: Date.now(), ...cast }],
       removedIds: [],
     },
     tools: {
@@ -1275,7 +1282,12 @@ test('story mid-flow: start the story over after changing its settings', async (
 });
 
 test('story mid-flow: start over with a new bible for the same Cast lead', async ({ page }) => {
-  await seedStoryMidFlow(page, 'e2e-story-newbible');
+  // The Cast has the session's bible already. Without it the Cast's personality came only from
+  // Story's session → Cast sync after load, and on a fast machine Start over beat it: nothing was
+  // lost, so rightly no question (19 of 20 locally, 2026-12-16).
+  await seedStoryMidFlow(page, 'e2e-story-newbible', {}, {}, {
+    bio: { name: 'Story Mid', look: 'green raincoat', personality: 'curious' },
+  });
   let bioRequest: { characterName?: string; tone?: string } | null = null;
   await page.route('**/api/roleplay', async route => {
     const body = route.request().postDataJSON() as {
@@ -1317,6 +1329,10 @@ test('story mid-flow: start over with a new bible for the same Cast lead', async
   // The bible is written for the same lead (the name is kept) with the current settings…
   await expect.poll(() => bioRequest?.characterName).toBe('Story Mid');
   expect(bioRequest?.tone).toBeTruthy();
+  // The new bible's personality would replace the Cast's: Story asks first (Cast item 1), naming
+  // it. Keep mine: the story plays the new bible with the Cast's personality.
+  await expect(page.getByTestId('story-cast-personality-lost')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('confirm-dialog-cancel').click();
   // …and the story opens again from it: the old scenes are gone, the first look is back.
   await expect(page.getByText('First look').first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('The letter')).toHaveCount(0);
