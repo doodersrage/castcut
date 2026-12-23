@@ -10,6 +10,7 @@ import {
   type BackupCompareRow,
   type BackupSummary,
 } from '@/lib/storage/backup-preview';
+import { whenBrowserStorageReady } from '@/lib/storage/browser-storage';
 import type { StudioBackup } from '@/lib/storage/studio-backup';
 
 type Pending = {
@@ -43,6 +44,9 @@ export default function BackupRestoreFlow({
 
   const readFile = async (file: File) => {
     try {
+      // What is here loads just after the page appears. Read before that, the seasons here look
+      // like none, and a restore would put the file's list in their place.
+      await whenBrowserStorageReady();
       const { exportStudioBackup, parseStudioBackupFile } =
         await import('@/lib/storage/studio-backup');
       const backup = parseStudioBackupFile(await file.text());

@@ -144,8 +144,8 @@ test('a season in the export, restored into a browser with another season: both 
       pageMain(page).getByRole('button', { name: 'Export backup' }).click({ timeout: 5_000 }),
     ]);
     exported = readFileSync((await download.path())!, 'utf8');
+    expect(exported).toContain('Season from the file');
   }).toPass({ timeout: 30_000 });
-  expect(exported).toContain('Season from the file');
 
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   try {
