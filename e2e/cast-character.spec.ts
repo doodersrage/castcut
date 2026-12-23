@@ -390,6 +390,40 @@ test('Who they are: text still being typed when Suggest answers is kept, and ask
   await expect.poll(() => storedCast(page)).toContain('"history":"Ran away to sea"');
 });
 
+test('Who they are: Replace takes Suggest’s words over text still being typed, for good', async ({
+  page,
+}) => {
+  let release!: () => void;
+  const answered = new Promise<void>(resolve => (release = resolve));
+  await page.route('**/api/roleplay', async route => {
+    const body = route.request().postDataJSON() as { action?: string };
+    if (body.action !== 'character') return route.continue();
+    await answered;
+    await route.fulfill({
+      json: {
+        provider: 'llm',
+        character: { history: 'Raised by her aunt.', never: 'Leaves a friend behind.' },
+      },
+    });
+  });
+  await openBible(page);
+  await pageIsLive(page);
+  await page.getByTestId('cast-character-suggest').click();
+  await expect(page.getByTestId('cast-character-suggest')).toBeDisabled();
+  const history = page.getByTestId('cast-character-history');
+  await history.click();
+  await page.keyboard.type('Ran away to sea');
+  release();
+  await expect(page.getByTestId('cast-character-replace-list')).toContainText('Ran away to sea');
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(history).toHaveValue('Raised by her aunt.');
+  // Leaving the field again doesn't bring the typed text back.
+  await history.click();
+  await page.getByTestId('cast-character-never').click();
+  await expect(history).toHaveValue('Raised by her aunt.');
+  await expect.poll(() => storedCast(page)).toContain('"history":"Raised by her aunt."');
+});
+
 test('Who they are: Suggest leaves what is typed in the bible editor alone', async ({ page }) => {
   await page.route('**/api/roleplay', async route => {
     const body = route.request().postDataJSON() as { action?: string };
