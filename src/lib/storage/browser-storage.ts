@@ -294,16 +294,22 @@ function readLegacyLocalStorageValue(key: string): unknown | undefined {
   }
 }
 
-function writeLegacyLocalStorageValue(key: string, value: unknown): void {
+/** Null once written, else why not (quota, privacy mode). */
+function writeLegacyLocalStorageValue(key: string, value: unknown): string | null {
   if (typeof window === 'undefined') {
-    return;
+    return null;
   }
 
   try {
     window.localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
-  } catch {
-    // ignore quota / privacy mode
+    return null;
+  } catch (error) {
+    return saveErrorText(error);
   }
+}
+
+function saveErrorText(error: unknown): string {
+  return (error instanceof Error && error.message) || 'Browser storage write failed';
 }
 
 function removeLegacyLocalStorageValue(key: string): void {
@@ -345,6 +351,9 @@ export function resetBrowserStorageCache(): void {
   // A fresh page, as far as the journal and the flush listeners go (tests only).
   inFlightKeys.clear();
   failedKeys.clear();
+  galleryRefused = false;
+  galleryCopyWritten = undefined;
+  lastError = null;
   journalKey = null;
   journalWritten = false;
   flushListenersAttached = false;
@@ -581,6 +590,22 @@ const inFlightKeys = new Map<string, number>();
 let lastPersist = 0;
 /** Keys whose last IndexedDB write failed (quota, say): journaled too, until a write lands. */
 const failedKeys = new Set<string>();
+/**
+ * The Gallery's table refused this page's last change. The copy then written under the old key
+ * doesn't save it: a load ignores that copy while the table has entries.
+ */
+let galleryRefused = false;
+/** That copy, once it is in IndexedDB: not written again with every other save. */
+let galleryCopyWritten: unknown;
+
+export function noteGallerySave(refused: boolean): void {
+  galleryRefused = refused;
+}
+
+export function isGallerySaveRefused(): boolean {
+  return galleryRefused;
+}
+
 let journalKey: string | null = null;
 let journalWritten = false;
 
@@ -703,16 +728,22 @@ function replayUnsavedJournals(): void {
   }
 }
 
-async function persistBrowserKey(key: string): Promise<boolean> {
+const GALLERY_NOT_SAVED = 'The gallery could not be saved';
+
+/**
+ * Null once the key is saved, else why it isn't. A localStorage copy counts where a load relies on
+ * it: without IndexedDB, and for the sidecars whose copy wins over IndexedDB's
+ * (reconcileCriticalSidecarPrefs). Any other copy is a spare: IndexedDB has the save.
+ */
+async function persistBrowserKey(key: string): Promise<string | null> {
   const db = appDb;
   if (!db) {
     const value = cache.get(key);
     if (value === undefined) {
       removeLegacyLocalStorageValue(key);
-      return true;
+      return null;
     }
-    writeLegacyLocalStorageValue(key, value);
-    return true;
+    return writeLegacyLocalStorageValue(key, value);
   }
 
   try {
@@ -721,20 +752,31 @@ async function persistBrowserKey(key: string): Promise<boolean> {
       if (!usesIndexedDbOnly(key)) {
         removeLegacyLocalStorageValue(key);
       }
-      return true;
+      return null;
     }
 
+    const unsavedGallery = key === COMFYUI_GALLERY_KEY && galleryRefused;
+    if (unsavedGallery && cache.get(key) === galleryCopyWritten) {
+      return GALLERY_NOT_SAVED;
+    }
     await db.kv.put({ key, value: cache.get(key) });
-    if (!usesIndexedDbOnly(key)) {
+    if (unsavedGallery) {
+      galleryCopyWritten = cache.get(key);
+      return GALLERY_NOT_SAVED;
+    }
+    const critical = CRITICAL_LOCALSTORAGE_MIRROR_KEYS.has(key);
+    if (critical || !usesIndexedDbOnly(key)) {
       const value = cache.get(key);
       if (value !== undefined) {
-        writeLegacyLocalStorageValue(key, value);
+        const copyError = writeLegacyLocalStorageValue(key, value);
+        // Only an older copy left there would win on the next load.
+        if (critical && copyError && readLegacyLocalStorageValue(key) !== undefined) {
+          return copyError;
+        }
       }
     }
-    return true;
+    return null;
   } catch (error) {
-    lastError = error instanceof Error ? error.message : 'Browser storage write failed';
-    notifyBrowserStorageHealth();
     const value = cache.get(key);
     if (
       value !== undefined &&
@@ -742,7 +784,7 @@ async function persistBrowserKey(key: string): Promise<boolean> {
     ) {
       writeLegacyLocalStorageValue(key, value);
     }
-    return false;
+    return saveErrorText(error);
   }
 }
 
@@ -758,21 +800,26 @@ async function persistDirtyBrowserKeys(): Promise<void> {
   for (const key of keys) {
     inFlightKeys.set(key, persist);
   }
-  const saved = await Promise.all(keys.map(key => persistBrowserKey(key)));
+  const errors = await Promise.all(keys.map(key => persistBrowserKey(key)));
   keys.forEach((key, index) => {
     if (inFlightKeys.get(key) !== persist) {
       return;
     }
     inFlightKeys.delete(key);
-    if (saved[index]) {
-      failedKeys.delete(key);
-    } else {
+    const error = errors[index];
+    if (error) {
       failedKeys.add(key);
+      lastError = error;
+    } else {
+      failedKeys.delete(key);
     }
   });
   clearOwnUnsavedJournal();
-  lastSavedAt = Date.now();
-  if (!lastError) {
+  if (errors.includes(null)) {
+    lastSavedAt = Date.now();
+  }
+  // Saving works again once every refused key has landed.
+  if (failedKeys.size === 0) {
     lastError = null;
   }
   notifyBrowserStorageHealth();
@@ -990,7 +1037,9 @@ export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise
 
   await Promise.all(
     keys.map(async key => {
-      if (dirtyKeys.has(key)) {
+      // This page's own change isn't stored yet, or was refused: another tab's message must not
+      // drop it.
+      if (dirtyKeys.has(key) || inFlightKeys.has(key) || failedKeys.has(key)) {
         return;
       }
 
