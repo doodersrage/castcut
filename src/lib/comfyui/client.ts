@@ -810,6 +810,8 @@ export async function queuePromptToComfyUi(
      * or the server job's recorded owner: currentComfyReader).
      */
     fileReader?: ComfyReader;
+    /** False: a ComfyUI that is down fails the job; it isn't sent to another pool member. */
+    failover?: boolean;
   }
 ): Promise<ComfyQueueResult> {
   const config = await resolveComfyUiConfigForQueue(runtime);
@@ -818,6 +820,8 @@ export async function queuePromptToComfyUi(
   const runPreflight = options?.preflight !== false;
   const preferDiffusers = options?.preferDiffusers === true;
   const allowComfyFallback = options?.allowComfyFallback !== false;
+  const failoverUrl: typeof resolveDeadHostFailoverUrl = (...args) =>
+    options?.failover === false ? undefined : resolveDeadHostFailoverUrl(...args);
 
   try {
     const objectInfo =
@@ -1337,7 +1341,7 @@ export async function queuePromptToComfyUi(
       try {
         workflowResponse = await postPrompt(routedUrl);
       } catch (error) {
-        const alt = resolveDeadHostFailoverUrl(routedUrl, runtime, error);
+        const alt = failoverUrl(routedUrl, runtime, error);
         if (!alt) {
           throw error;
         }
@@ -1347,7 +1351,7 @@ export async function queuePromptToComfyUi(
       }
 
       if (!workflowResponse.ok && isDeadHostHttpStatus(workflowResponse.status)) {
-        const alt = resolveDeadHostFailoverUrl(
+        const alt = failoverUrl(
           routedUrl,
           runtime,
           workflowResponse.statusText,
@@ -1444,7 +1448,7 @@ export async function queuePromptToComfyUi(
     try {
       workflowResponse = await postPrompt(routedUrl);
     } catch (error) {
-      const alt = resolveDeadHostFailoverUrl(routedUrl, runtime, error);
+      const alt = failoverUrl(routedUrl, runtime, error);
       if (!alt) {
         throw error;
       }
@@ -1454,7 +1458,7 @@ export async function queuePromptToComfyUi(
     }
 
     if (!workflowResponse.ok && isDeadHostHttpStatus(workflowResponse.status)) {
-      const alt = resolveDeadHostFailoverUrl(
+      const alt = failoverUrl(
         routedUrl,
         runtime,
         workflowResponse.statusText,

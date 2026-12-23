@@ -143,12 +143,16 @@ export async function registerNode(
 
   // The background picture check over what waits for its first server verdict since P3 (adult/
   // background-picture-check-server.ts): low priority, after the runs are picked up; it waits
-  // while a run renders or the LLM is busy. Through its route, as the runs are.
+  // while a run renders or the LLM is busy. In this process, as the runs are (#171); one that fails
+  // is said to the administrator.
   if (process.env.PROMPT_DATA_DIR?.trim()) {
     const picturePassTimer = setTimeout(() => {
-      void postInstrumentationRoute('/api/adult-check/picture-pass').catch(error =>
-        console.warn('[picture-check-pass] start failed', error)
-      );
+      void (async () => {
+        const { startPictureCheckPassAtStartup } =
+          await import('@/lib/adult/background-picture-check-server');
+        const { noticeOwnCallFailed } = await import('@/lib/server/own-call-notice-server');
+        await startPictureCheckPassAtStartup(noticeOwnCallFailed);
+      })().catch(error => console.warn('[picture-check-pass] start failed', error));
     }, 120_000);
     picturePassTimer.unref?.();
   }
