@@ -13,6 +13,11 @@ import { isolateServerStorage } from './helpers/storage';
 
 const now = Date.now();
 const LEAD = 'e2e-bible-lead';
+const FRIEND = 'e2e-bible-friend';
+const FRIEND_BIBLE = {
+  look: 'ink-stained coat\n\ngold-rim glasses',
+  personality: 'First line.\n\nSecond paragraph.\nThird line.',
+};
 const CHARACTERS = {
   version: 1,
   characters: [
@@ -25,7 +30,13 @@ const CHARACTERS = {
       marks: [{ id: 'm1', what: 'thin scar', where: 'face' }],
     },
     // A second Cast member, so "People in their life" is shown too.
-    { id: 'e2e-bible-friend', name: 'Bible Friend', version: 1, updatedAt: now - 1000 },
+    {
+      id: FRIEND,
+      name: 'Bible Friend',
+      version: 1,
+      updatedAt: now - 1000,
+      bio: { name: 'Bible Friend', ...FRIEND_BIBLE, catchphrase: 'notes first' },
+    },
   ],
   removedIds: [],
 };
@@ -246,3 +257,21 @@ for (const size of [
       .toBe('ok');
   });
 }
+
+test('Update bible keeps every line of the fields that were not edited (#646)', async ({ page }) => {
+  await gotoStable(page, `/characters/${FRIEND}`);
+  await openBible(page);
+  await page.getByTestId('cast-bible-jump-bible').click();
+  await page.getByTestId('cast-bible-edit').click();
+  const bible = page.getByTestId('cast-bible-section');
+  await bible.getByLabel('Catchphrase (optional)').fill('tea first');
+  await bible.getByRole('button', { name: 'Update bible' }).click();
+  const expected = `Bible Friend\n${FRIEND_BIBLE.look}\n${FRIEND_BIBLE.personality}\nCatchphrase: tea first`;
+  const text = () => page.getByTestId('cast-bible-preview').evaluate(el => el.textContent);
+  await expect.poll(text).toBe(expected);
+  // And still after a reload: it is what was saved, not only what the page shows.
+  await page.reload();
+  await openBible(page);
+  await page.getByTestId('cast-bible-jump-bible').click();
+  await expect.poll(text).toBe(expected);
+});

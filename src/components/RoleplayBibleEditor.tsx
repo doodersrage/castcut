@@ -7,6 +7,7 @@ import { TextArea, TextInput } from '@/components/ui/Field';
 import {
   isRoleplayBioComplete,
   parseRoleplayBioFromText,
+  roleplayBioFromFields,
   type RoleplayBio,
 } from '@/lib/story/roleplay';
 
@@ -33,18 +34,12 @@ export default function RoleplayBibleEditor({
   const [error, setError] = useState<string | null>(null);
 
   const applyFromFields = () => {
-    const bio = parseRoleplayBioFromText(
-      [
-        `Name: ${name}`,
-        `Look: ${look}`,
-        `Personality: ${personality}`,
-        catchphrase ? `Catchphrase: ${catchphrase}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n'),
+    const bio = roleplayBioFromFields(
+      { name, look, personality, catchphrase },
+      initial,
       characterName
     );
-    if (!bio || !isRoleplayBioComplete(bio)) {
+    if (!bio) {
       setError('Need a name, look, and personality.');
       return;
     }
@@ -110,14 +105,25 @@ export default function RoleplayBibleEditor({
         </label>
         <label className="block space-y-1.5 text-sm sm:col-span-2">
           <span className="type-caption text-[var(--text-muted)]">Catchphrase (optional)</span>
-          <TextInput
-            value={catchphrase}
-            disabled={disabled}
-            maxLength={160}
-            placeholder="A line they keep saying"
-            onChange={event => setCatchphrase(event.target.value)}
-            className={accentClass}
-          />
+          {/* A one-line box would join the lines of a catchphrase that has more than one. */}
+          {initial?.catchphrase?.includes('\n') ? (
+            <TextArea
+              value={catchphrase}
+              disabled={disabled}
+              rows={2}
+              onChange={event => setCatchphrase(event.target.value)}
+              className={accentClass}
+            />
+          ) : (
+            <TextInput
+              value={catchphrase}
+              disabled={disabled}
+              maxLength={160}
+              placeholder="A line they keep saying"
+              onChange={event => setCatchphrase(event.target.value)}
+              className={accentClass}
+            />
+          )}
         </label>
       </div>
       <Button type="button" variant="secondary" disabled={disabled} onClick={applyFromFields}>
