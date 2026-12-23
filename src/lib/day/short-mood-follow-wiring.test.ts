@@ -13,9 +13,22 @@ const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), '
 describe('who makes a Short’s Shots follow (3b)', () => {
   it('the mood setters, on the Short page only', () => {
     const hook = read('src/hooks/day-planner/useDayPlannerToolOrchestrationCore.ts');
-    assert.match(hook, /if \(!sceneMode\) followOnShots\(partial\);/);
+    assert.match(hook, /if \(sceneMode\) return;\n    noteShortMoodPicked\([^;]*partial\);\n    followOnShots\(partial\);/);
     assert.equal(hook.match(/followOnShots\(/g)?.length, 1, 'called once');
     assert.match(hook, /shortFollow: sceneMode \? null : shortFollow/);
+  });
+
+  it('a pick is noted by the hand controls only: the mood bar, a template, a themed new short', () => {
+    const noted = (file: string) => read(file).match(/noteShortMoodPicked\(/g)?.length ?? 0;
+    assert.equal(noted('src/hooks/day-planner/useDayPlannerToolOrchestrationCore.ts'), 1);
+    assert.equal(noted('src/hooks/day-planner/useDayPlannerToolOrchestrationPart2.ts'), 2);
+    assert.equal(noted('src/components/day-planner/DayPlannerToolSections.tsx'), 1);
+    for (const file of [
+      'src/lib/day/scene-links.ts',
+      'src/lib/day/short-write-through.ts',
+      'src/components/day-planner/useDayShortSync.ts',
+    ])
+      assert.equal(noted(file), 0, file);
   });
 
   it('no sync path calls it', () => {

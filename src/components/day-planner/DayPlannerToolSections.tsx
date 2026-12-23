@@ -10,6 +10,7 @@ import { DayReelSection } from '@/components/day-planner/DayReelSection';
 
 import DayTemplatesMenu from '@/components/day-planner/DayTemplatesMenu';
 import { applyDayTemplate } from '@/lib/day/day-templates';
+import { noteShortMoodPicked } from '@/lib/day/short-mood-pick';
 import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
 import DayAnimateSheet from '@/components/day-planner/DayAnimateSheet';
 import { dayAnimateOptions, dayAnimateSettingsPatch } from '@/lib/day/clip-length';
@@ -193,14 +194,13 @@ export default function DayPlannerToolSections(props: Props) {
               dayMood={toolSettings.dayMood}
               moodLabel={dayThemeOf(dayMoodFlavor(toolSettings))?.label}
               disabled={busy}
-              onUse={template =>
-                updateToolSettings({
-                  slots: applyDayTemplate(slots, template),
-                  ...(template.dayMood
-                    ? { dayMood: template.dayMood as typeof toolSettings.dayMood }
-                    : {}),
-                })
-              }
+              onUse={template => {
+                const mood = template.dayMood
+                  ? { dayMood: template.dayMood as typeof toolSettings.dayMood }
+                  : {};
+                noteShortMoodPicked(character?.id, toolSettings, mood);
+                updateToolSettings({ slots: applyDayTemplate(slots, template), ...mood });
+              }}
             />
             <DaySheetsMenu
               character={character}

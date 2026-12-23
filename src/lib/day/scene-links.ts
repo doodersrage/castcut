@@ -27,10 +27,14 @@ import {
 import {
   dayAsShort,
   dayShortFingerprint,
+  shortLinkMood,
   shortKeptTakeCachePatch,
   shortScenesUnedited,
   shortScriptWithCard,
+  syncedSlotOf,
 } from './day-as-short';
+import { shortMoodOf, shortMoodPicked, shortMoodTaken } from './short-mood-pick';
+import { shortCardsOfRemovedScenes } from './short-cards';
 import { shortShotScenes } from './short-render';
 import { loadCharacters } from '../character/os';
 import { loadLocations } from '../location/records';
@@ -41,6 +45,7 @@ import {
   addScriptPatch,
   setScriptCastPatch,
   setScriptShotsPatch,
+  type SavedScript,
   type ScriptsCache,
 } from './scene-scripts';
 import { scriptsCacheOf } from './scene-script-store';
@@ -182,6 +187,23 @@ export function normalizeDayShortLink(raw: unknown): DayShortLink | undefined {
     syncedAt:
       typeof link.syncedAt === 'number' && Number.isFinite(link.syncedAt) ? link.syncedAt : 0,
   };
+}
+
+/**
+ * The link after a card's line was written on both sides (Short's Write its dialogue): the board
+ * with `slots` is in step. Its mood isn't written here, so the link keeps the one it had: one
+ * picked meanwhile is still to go in.
+ */
+export function shortLinkAfterLine(
+  link: DayShortLink,
+  day: DayToolCache,
+  slots: NonNullable<DayToolCache['slots']>,
+  syncedAt: number
+): DayShortLink {
+  // A link that doesn't say: the board's as it is, not "none", which would look like a change.
+  const mood = (shortLinkMood(link) ?? shortMoodOf(day)) as DayToolCache['dayMood'];
+  const board = { ...day, slots, dayMood: mood, intimatePlayful: undefined };
+  return { ...link, fingerprint: dayShortFingerprint(board), syncedAt };
 }
 
 /** The take just chosen on a card, kept on its short's Scene too (shortKeptTakeCachePatch). */
@@ -352,7 +374,10 @@ export function saveDayAsShort(input: {
   const saved = settled.scenes ?? cache.scenes ?? [];
   let scenes = normalizeSavedScenes(saved);
   let scriptId: string;
-  const boardChanged = fingerprint !== input.link?.fingerprint;
+  // A mood picked by hand is still to go in, also when it is the one the link says (picked away
+  // and back, while the script has another).
+  const moodPicked = shortMoodPicked(castId, input.day);
+  const boardChanged = moodPicked || fingerprint !== input.link?.fingerprint;
   if (linked && !boardChanged) {
     // As it is: nothing new on the board.
     scriptId = linked.id;
@@ -365,6 +390,7 @@ export function saveDayAsShort(input: {
     const { inStep, ...rest } = input;
     const short = dayAsShort({
       ...rest,
+      day: linked ? withoutRemovedScenes(input.day, linked, scenes, castId) : input.day,
       ...(linked
         ? {
             existing: {
@@ -374,6 +400,8 @@ export function saveDayAsShort(input: {
             cardBase: inStep ?? null,
             // Changed on Script since the board last went in (Short's "edited since").
             scriptEditedSince: linked.updatedAt > (input.link?.syncedAt ?? 0),
+            moodBefore: shortLinkMood(input.link),
+            moodPicked,
           }
         : {}),
     });
@@ -393,6 +421,7 @@ export function saveDayAsShort(input: {
       short.scenes.reduce<SavedScene[]>((all, scene) => upsertScene(all, scene), [...scenes])
     );
     scriptId = short.script.id;
+    shortMoodTaken(castId, input.day);
   }
   let script = scripts.scripts?.find(entry => entry.id === scriptId);
   if (!script) return { error: 'The script could not be kept — try again.' };
@@ -559,4 +588,36 @@ export function startShortAnimate(input: {
   const run = animateChosenRun(runFromScript({ script, scenes, skipKept: true }), input.sceneIds);
   saveToolSettings('scene', { ...cache, run });
   return { runId: run.id };
+}
+
+/**
+ * The board without the cards whose scene was removed on Script, unless the card was edited since:
+ * written with them, the board put the removed scenes back. Short empties the cards themselves.
+ */
+function withoutRemovedScenes(
+  day: DayToolCache,
+  script: SavedScript,
+  scenes: readonly SavedScene[],
+  castId: string
+): DayToolCache {
+  const gone = shortCardsOfRemovedScenes({ day, script, scenes, castId })?.cleared.filter(
+    slotId => {
+      const tied = scenes.find(
+        scene => scene.fromScript?.scriptId === script.id && scene.fromDaySlot === slotId
+      );
+      const card = tied
+        ? sceneFromDaySlot({ day, slotId, castId, name: tied.name, id: tied.id })?.slot
+        : undefined;
+      return card && JSON.stringify(card) === JSON.stringify(syncedSlotOf(tied));
+    }
+  );
+  if (!gone?.length) return day;
+  const ids = new Set<string>(gone);
+  return {
+    ...day,
+    slots: (day.slots ?? []).map(slot =>
+      ids.has(slot.id) ? { id: slot.id } : slot
+    ) as DayToolCache['slots'],
+    stills: (day.stills ?? []).filter(still => !ids.has(still.slotId)),
+  };
 }

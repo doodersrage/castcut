@@ -26,6 +26,7 @@ import {
 import { isLtx25Model, normalizeSpokenLine, talkingClipPrompt } from '@/lib/video/ltx25-renderer';
 import { ensureCastVoiceClip } from '@/lib/cast/voice';
 import { swapDayForCast } from '@/lib/day/cast-park';
+import { noteShortMoodPicked } from '@/lib/day/short-mood-pick';
 import { loadDayBoard, shortBoardOf } from '@/lib/day/day-board-client';
 import { swapSceneForCast, type SceneToolCache } from '@/lib/day/scenes';
 import { useFootwearPhoto } from '@/hooks/useFootwearPhoto';
@@ -1282,6 +1283,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       applyRemixDayFilmState(applyOptions);
       dayThemeRef.current = dayThemeById(applyOptions.themeId)?.label;
       const next = loadDayBoard();
+      if (applyOptions.themeId) noteShortMoodPicked(character?.id, next, { dayMood: next.dayMood });
       stillsRef.current = [];
       updateToolSettings({
         // A new Day is a whole day again (One event ends with its Day).
@@ -1460,6 +1462,10 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       applyRemixDayFilmState(theme ? { kind: 'theme', themeId: theme.id } : undefined);
       dayThemeRef.current = theme?.label;
       const next = loadDayBoard();
+      if (theme)
+        noteShortMoodPicked(loadSettingsCache().shared.activeCharacterId, next, {
+          dayMood: next.dayMood,
+        });
       stillsRef.current = [];
       updateToolSettings({
         // A new Day is a whole day again (One event ends with its Day).

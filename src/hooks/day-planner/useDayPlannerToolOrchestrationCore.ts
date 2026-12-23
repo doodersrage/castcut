@@ -230,6 +230,7 @@ import {
   withMoodByHand,
 } from '@/lib/day/scenes';
 import { followShortMood } from '@/lib/day/scene-links';
+import { noteShortMoodPicked } from '@/lib/day/short-mood-pick';
 
 const TOOL_ID = 'day' as const;
 
@@ -409,7 +410,9 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           ) as typeof partial)
         : partial
     );
-    if (!sceneMode) followOnShots(partial);
+    if (sceneMode) return;
+    noteShortMoodPicked(shared.activeCharacterId, storedToolSettings, partial);
+    followOnShots(partial);
   };
   /**
    * The Short page's change of its Mood, Mix, Weather or Partner, followed by its Shots (mood plan

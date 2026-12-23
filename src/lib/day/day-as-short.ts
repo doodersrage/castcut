@@ -35,6 +35,7 @@ import {
   type SceneToolCache,
 } from './scenes';
 import { createScript, type SavedScript } from './scene-scripts';
+import { shortMoodOf } from './short-mood-pick';
 import { sceneShowsOthers, type PlannedShot } from './script-shots';
 import type { ScriptScene } from '../script/parse';
 import type { DaySlotId } from './planner';
@@ -145,8 +146,42 @@ export function dayShortFingerprint(day: DayToolCache): string {
   // the short must take — with the short as the record (4b), one it didn't take came back as the
   // old pose when Short opened again (CI: the 3D pose editor's saved pose reverted to the preset).
   return JSON.stringify(momentsOf(day).map(slot => [slot, stills.get(slot.id) ?? ''])).concat(
-    String(day.dayMood ?? '')
+    // As the page has it: Intimate with Playful on is stored as two fields, and read from there
+    // it looked like another mood than the one the page had written.
+    shortMoodOf(day)
   );
+}
+
+/**
+ * The mood a board had when its short last took it: its link's fingerprint ends with it ('' for a
+ * board without one). Undefined for a link that doesn't say.
+ */
+export function shortLinkMood(link: { fingerprint?: string } | undefined): string | undefined {
+  const print = link?.fingerprint ?? '';
+  return print.startsWith('[') ? print.slice(print.lastIndexOf(']') + 1) : undefined;
+}
+
+/**
+ * Whether the board's mood goes into its script: only one changed since the script last took it.
+ * It went in on every save, so an older board (another browser's), saved for one edited card, put
+ * its old mood over a newer one. Changed in the script since too, to something else: the script's
+ * stays, as a card's field does. One picked by hand (short-mood-pick.ts) always goes in.
+ */
+function boardMoodGoesIn(input: {
+  mood: string | undefined;
+  before: string | undefined;
+  script: Pick<SavedScript, 'mood'>;
+  scriptEditedSince: boolean;
+  picked: boolean;
+}): boolean {
+  if (!input.mood) return false;
+  if (input.picked) return true;
+  if (input.before === undefined) return false;
+  // As the page shows it: no mood is Everyday.
+  const shown = (mood: string | undefined) => mood || 'everyday';
+  const before = shown(input.before);
+  if (shown(input.mood) === before) return false;
+  return !(input.scriptEditedSince && input.script.mood && shown(input.script.mood) !== before);
 }
 
 export type DayAsShort = {
@@ -187,6 +222,13 @@ export function dayAsShort(input: {
    * Unknown (false): the script's text isn't taken for an edit, and the card's goes in.
    */
   scriptEditedSince?: boolean;
+  /**
+   * The mood the board had when it last went in (shortLinkMood): it is written only when changed
+   * since. Unknown (undefined): the script keeps its own.
+   */
+  moodBefore?: string;
+  /** The board's mood was picked by hand and isn't in the script yet (short-mood-pick.ts). */
+  moodPicked?: boolean;
 }): DayAsShort | null {
   const castId = input.castId.trim();
   // In the board's order (Step 5f): a new moment's scene goes after the card before it there.
@@ -341,7 +383,7 @@ export function dayAsShort(input: {
       .join('\n')
       .trimEnd() + '\n';
   // The Day's mood (Sport, Vacation, a theme…) goes with it: Scenes made later wear it too.
-  const mood = typeof input.day.dayMood === 'string' ? input.day.dayMood : undefined;
+  const mood = shortMoodOf(input.day) || undefined;
   const fresh = createScript({ castId, source, name: title, now, mood });
   if (!fresh) return null;
   const prior = input.existing?.script.castId === castId ? input.existing : undefined;
@@ -349,7 +391,15 @@ export function dayAsShort(input: {
     ? {
         ...prior.script,
         source: fresh.source,
-        ...(mood ? { mood } : {}),
+        ...(boardMoodGoesIn({
+          mood,
+          before: input.moodBefore,
+          script: prior.script,
+          scriptEditedSince: input.scriptEditedSince === true,
+          picked: input.moodPicked === true,
+        })
+          ? { mood }
+          : {}),
         updatedAt: now,
       }
     : fresh;

@@ -6,7 +6,6 @@ import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '@/lib/play/settings
 import { loadSettingsCache, loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { loadDayBoard } from '@/lib/day/day-board-client';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
-import { dayShortFingerprint } from '@/lib/day/day-as-short';
 import { dayMoodTone, episodeSceneTail } from '@/lib/day/episode-writer';
 import { SCENE_EDITOR_DEFAULT, checkWrittenScene } from '@/lib/day/scene-check';
 import { episodeCastAbout } from '@/lib/day/episode-cast';
@@ -15,7 +14,7 @@ import { normalizeSavedScenes, sceneWorkingBaseOf, upsertScene } from '@/lib/day
 import { addScriptPatch } from '@/lib/day/scene-scripts';
 import { scriptsCacheOf } from '@/lib/day/scene-script-store';
 import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
-import { saveDayAsShort } from '@/lib/day/scene-links';
+import { saveDayAsShort, shortLinkAfterLine } from '@/lib/day/scene-links';
 import { normalizeDaySlots } from '@/lib/day/planner';
 import {
   momentDialogueOutline,
@@ -208,16 +207,12 @@ export function useShortDialogue(input: {
           ...(open ? { slots: [open.slot], workingBase: sceneWorkingBaseOf(open) } : {}),
         });
         // The card says her first line; the link moves with it, so the board doesn't write the
-        // scene back over itself.
+        // scene back over itself. A mood picked meanwhile isn't in the script: still to go in.
         day = loadDayBoard();
         const slots = normalizeDaySlots(day.slots, day.dayLength).map(entry =>
           entry.id === slotId ? { ...entry, line: result.line } : entry
         );
-        link = {
-          ...link,
-          fingerprint: dayShortFingerprint({ ...day, slots }),
-          syncedAt: result.script.updatedAt,
-        };
+        link = shortLinkAfterLine(link, day, slots, result.script.updatedAt);
         updateDay({ slots, shortLink: link });
         day = { ...day, slots, shortLink: link };
         before = episodeSceneTail(text);
