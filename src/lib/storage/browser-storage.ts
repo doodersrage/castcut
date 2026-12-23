@@ -107,6 +107,7 @@ export const RAW_LOCALSTORAGE_KEYS = new Set([
   'castcut-reference-checks-v1',
   'castcut.comfyInventoryFingerprint.v1',
   'castcut-run-lock-v1',
+  'castcut-gallery-copies-waiting-v1',
   'comfy-gallery-manage-v1',
   'comfy-gallery-session-v1',
   'gallery-stacks-v1',
