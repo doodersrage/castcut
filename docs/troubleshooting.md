@@ -28,7 +28,8 @@ Common failures, where to click, and what to check in Settings or `.env.local`. 
 ??? question "Sharpen & smooth, or another clip step, never finishes"
     ffmpeg 9.1 can hang on some clips. Use ffmpeg 9.0.x, or the Docker image, until a fixed ffmpeg
     release is out. `ffmpeg -version` shows which one you have. **Cancel** ends
-    Sharpen & smooth, Make more realistic and Make a sound. Castcut also ends these, and a film,
+    Sharpen & smooth, Make more realistic, Make a sound, Lip-sync, Dance to music and Copy moves
+    (except when it carries a clip on). Castcut also ends these, and a film,
     once ffmpeg has made no progress for 20 minutes.
 
 ??? question "Suggest moments / Suggest a line does nothing"
