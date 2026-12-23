@@ -67,6 +67,7 @@ import {
   type VideoContinuePath,
 } from '@/lib/video/clip-mode';
 import { registerContinueStitch } from '@/lib/video/continue-stitch';
+import { storyCastRefusal } from '@/lib/story/story-cast-room';
 import type {
   RoleplayBeatQueueCore,
   UseRoleplayBeatQueueOptions,
@@ -109,6 +110,11 @@ export function useRoleplayBeatQueuePart2(
         retry?: boolean;
       }
     ) => {
+      const refusal = storyCastRefusal({ ...toolSettings, story: storyRef.current });
+      if (refusal) {
+        setError(refusal);
+        return;
+      }
       const latest =
         storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
       const retry = motionOptions?.retry === true;
@@ -485,8 +491,7 @@ export function useRoleplayBeatQueuePart2(
       setError,
       shared.model,
       storyRef,
-      toolSettings.content,
-      toolSettings.setting,
+      toolSettings,
       updateToolSettings,
       castRef,
     ]

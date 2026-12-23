@@ -6,6 +6,7 @@ import {
   type UseRoleplayBeatQueueOptions,
 } from '@/hooks/roleplay/useRoleplayBeatQueueCore';
 import { makeFilmAngles } from '@/lib/film/angles-client';
+import { storyCastRefusal } from '@/lib/story/story-cast-room';
 import {
   lastCompletedRoleplayStillUrl,
   patchRoleplayStoryBeat,
@@ -17,13 +18,18 @@ import {
  * two Edit 2511 passes, kept on the scene and cut in right after its shot (roleplayWatchPlaylist).
  */
 export function useStoryCloseUps(options: UseRoleplayBeatQueueOptions) {
-  const { actions, setError, shared, storyRef, updateToolSettings } = options;
+  const { actions, setError, shared, storyRef, toolSettings, updateToolSettings } = options;
   const [closeUpsBeatId, setCloseUpsBeatId] = useState<string | null>(null);
 
   const addStoryCloseUps = useCallback(
     async (beat: RoleplayStoryBeat) => {
       const imageUrl = lastCompletedRoleplayStillUrl(beat) || beat.imageUrl?.trim() || '';
       if (!imageUrl || closeUpsBeatId) return;
+      const refusal = storyCastRefusal({ ...toolSettings, story: storyRef.current });
+      if (refusal) {
+        setError(refusal);
+        return;
+      }
       setCloseUpsBeatId(beat.id);
       try {
         const angles = await makeFilmAngles({
@@ -51,7 +57,15 @@ export function useStoryCloseUps(options: UseRoleplayBeatQueueOptions) {
         setCloseUpsBeatId(null);
       }
     },
-    [actions.sendComfyUi, closeUpsBeatId, setError, shared, storyRef, updateToolSettings]
+    [
+      actions.sendComfyUi,
+      closeUpsBeatId,
+      setError,
+      shared,
+      storyRef,
+      toolSettings,
+      updateToolSettings,
+    ]
   );
 
   return { addStoryCloseUps, closeUpsBeatId };

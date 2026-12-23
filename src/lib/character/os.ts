@@ -1358,10 +1358,15 @@ export function castHasRoom(adding = 1): boolean {
   return loadCharacters().length + adding <= MAX_CHARACTERS;
 }
 
-/** Why a new Cast was refused, naming who. */
+/** Why new Casts were refused: who, and how many must go first (sync can bring more than 48). */
 export function castFullMessage(...names: string[]): string {
   const who = names.map(name => `“${name}”`).join(', ');
-  return `The Cast is full (${MAX_CHARACTERS}), so ${who} ${names.length === 1 ? 'wasn’t' : 'weren’t'} added. Remove someone from the Cast, then try again.`;
+  const added = `${who} ${names.length === 1 ? 'wasn’t' : 'weren’t'} added`;
+  const here = loadCharacters().length;
+  if (here === MAX_CHARACTERS && names.length === 1) {
+    return `The Cast is full (${MAX_CHARACTERS}), so ${added}. Remove someone from the Cast, then try again.`;
+  }
+  return `The Cast holds ${MAX_CHARACTERS} and has ${here}, so ${added}. Remove ${here + names.length - MAX_CHARACTERS} from the Cast, then try again.`;
 }
 
 // Story saves itself again and again: a Cast it can't add is said once, not on every save.

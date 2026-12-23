@@ -9,6 +9,8 @@ import {
   activeLook,
   applyCharacterRecord,
   characterFromShared,
+  castFullMessage,
+  castHasRoom,
   getCharacter,
   upsertCharacter,
 } from '@/lib/character/os';
@@ -837,6 +839,9 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
       });
     if (existing) {
       base.id = existing.id;
+    } else if (!castHasRoom()) {
+      setError(castFullMessage(base.name));
+      return;
     }
     base.lockedWardrobeId = wardrobeId;
     const look = activeLook(base);
@@ -845,12 +850,9 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
     );
     base.activeLookId = look.id;
     upsertCharacter(base);
-    const saved = getCharacter(base.id);
-    // The Cast is full (its notice says so).
-    if (!saved) return;
     saveSharedSettings({
       ...loadSettingsCache().shared,
-      ...applyCharacterRecord(saved),
+      ...applyCharacterRecord(getCharacter(base.id) ?? base),
     });
     setSaveStatus(`Saved kit on ${base.name}.`);
   }, [character?.hints, character?.name, character?.notes, shared, setError, setSaveStatus]);

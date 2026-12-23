@@ -232,6 +232,8 @@ export function mergeMigratedCharacters(input: {
   existing: CharacterRecord[];
   bundles?: CharacterIdentityBundle[];
   roleplaySessions?: RoleplayLibrarySession[];
+  /** Casts that were removed: their sessions take no room from one that is waiting (#626). */
+  removedIds?: readonly string[];
 }): CharacterRecord[] {
   const merged = new Map<string, CharacterRecord>();
   for (const character of input.existing) {
@@ -258,7 +260,7 @@ export function mergeMigratedCharacters(input: {
   for (const session of newestFirst) {
     if (merged.size >= MAX_CHARACTERS) break;
     const converted = characterFromRoleplaySession(session);
-    if (!converted || merged.has(converted.id)) {
+    if (!converted || merged.has(converted.id) || input.removedIds?.includes(converted.id)) {
       continue;
     }
     // A Cast already owns this session: session "cast-<id>" is owned by Cast "<id>" or by the
@@ -288,6 +290,7 @@ export function migrateCharactersFromLegacy(input: {
       existing: store.characters,
       bundles: firstImport ? input.bundles : [],
       roleplaySessions: input.roleplaySessions,
+      removedIds: store.removedIds,
     }),
     store.removedIds
   );

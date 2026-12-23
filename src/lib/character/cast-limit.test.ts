@@ -81,6 +81,16 @@ describe('the 49th Cast is refused, and nobody is dropped (#626)', () => {
       ]);
     }));
 
+  it('above 48, the notice says how many have to go', () =>
+    withMockLocalStorage(() => {
+      applySyncedCast({ characters: people(60) });
+      upsertCharacter({ ...june, id: 'june-61' });
+      assert.equal(ids().length, 60);
+      assert.deepEqual(said(), [
+        'The Cast holds 48 and has 60, so “June” wasn’t added. Remove 13 from the Cast, then try again.',
+      ]);
+    }));
+
   it('a Cast that is here is saved as before when the Cast is full', () =>
     withMockLocalStorage(() => {
       saveCharacters(people(MAX_CHARACTERS));
@@ -144,7 +154,10 @@ describe('every way to add a Cast, when the Cast is full', () => {
       );
       await assert.rejects(
         restoreShortPackage({ script: { id: 's', castId: 'june' }, cast, scenes: [] } as never),
-        (error: Error) => error.message === castFullMessage('June', 'Ida')
+        {
+          message:
+            'The Cast holds 48 and has 47, so “June”, “Ida” weren’t added. Remove 1 from the Cast, then try again.',
+        }
       );
       assert.deepEqual(ids(), full);
     }));
@@ -182,5 +195,23 @@ describe('every way to add a Cast, when the Cast is full', () => {
       assert.deepEqual(visit().sort(), full);
       forgetCharacterRecord('cast-3');
       assert.ok(visit().includes('char-rp-roleplay-1'));
+    }));
+
+  it('the session of a removed Cast does not take the free place of a waiting Story', () =>
+    withMockLocalStorage(() => {
+      const session = (id: string, name: string, updatedAt: number) => ({
+        id,
+        title: name,
+        createdAt: 1,
+        updatedAt,
+        snapshot: { ...DEFAULT_ROLEPLAY_TOOL_CACHE, characterName: name },
+      });
+      const merged = mergeMigratedCharacters({
+        existing: people(MAX_CHARACTERS - 1),
+        roleplaySessions: [session('gone', 'Ida', 9), session('waiting', 'June', 5)] as never,
+        removedIds: ['char-rp-gone'],
+      }).map(entry => entry.id);
+      assert.ok(merged.includes('char-rp-waiting'));
+      assert.ok(!merged.includes('char-rp-gone'));
     }));
 });
