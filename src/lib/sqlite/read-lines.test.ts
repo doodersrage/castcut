@@ -5,7 +5,12 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { closeStudioDb, migrateSchema, STUDIO_DB_VERSION, studioDbVersion } from './studio-db';
-import { keepServerLines, pruneServerLines, readServerLines } from './read-lines';
+import {
+  keepServerLines,
+  pruneServerLines,
+  readServerLines,
+  serverNoSpeechCount,
+} from './read-lines';
 import { POST, PUT } from '../../app/api/film/read-lines/route';
 
 describe('lines read aloud, kept on the server (stage 1, narration lines)', () => {
@@ -63,6 +68,25 @@ describe('lines read aloud, kept on the server (stage 1, narration lines)', () =
       mid: '/2.wav',
       new: '/3.wav',
     });
+  });
+
+  it('never drops a speech span for the lines read since, nor counts it (#511)', () => {
+    keepServerLines('ann', { 'line-span-v4:/old.mp4': 'none' }, 1000);
+    for (const [i, key] of ['a', 'b', 'c'].entries()) {
+      keepServerLines('ann', { [key]: `/${key}.wav` }, 2000 + i);
+    }
+    keepServerLines('ann', { 'line-span-v4:/new.mp4': 'none' }, 3000);
+    pruneServerLines('ann', 2);
+    assert.deepEqual(
+      readServerLines('ann', ['line-span-v4:/old.mp4', 'line-span-v4:/new.mp4', 'a', 'b', 'c']),
+      {
+        'line-span-v4:/old.mp4': 'none',
+        'line-span-v4:/new.mp4': 'none',
+        b: '/b.wav',
+        c: '/c.wav',
+      }
+    );
+    assert.deepEqual(serverNoSpeechCount('ann'), { available: true, noSpeech: 2, rows: 2 });
   });
 
   it('a database from before (schema 8) gets the table, its rows kept', () => {
