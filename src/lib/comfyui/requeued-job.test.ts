@@ -131,9 +131,9 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
   });
 
   it('landed, then forgotten by ComfyUI too: answered from what the run kept', async () => {
-    const again = await lostAndQueuedAgain('take-2');
+    await lostAndQueuedAgain('take-2');
+    // As a run records it: under the id it waits for.
     m.jobs.markJobLanded('take-2', await m.watcher.watchedPromptStatus('take-2'));
-    m.jobs.markJobLanded(again, await m.watcher.watchedPromptStatus(again));
     comfy.clear();
     assert.equal((await statusOf('take-2')).status, 'completed');
   });
@@ -216,5 +216,38 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     assert.equal(entry('take-5')?.adultCheck?.state, 'pending');
     assert.equal(entry('take-5')?.durableOriginalPath, undefined);
     assert.equal(copied.length, 1);
+  });
+
+  it('an entry already on “Job not found” is picked up by the app’s next look at lost jobs', async t => {
+    await lostAndQueuedAgain('take-6');
+    const { installSyncTestBrowser } = await import('../storage/sync-test-browser');
+    const page = installSyncTestBrowser();
+    t.after(() => page.restore());
+    globalThis.fetch = answer as typeof fetch;
+    const gallery = await import('../gallery/comfyui-gallery');
+    const client = await import('../gallery/comfyui-gallery-client');
+    const { recoverStalledGalleryJobs } = await import('../gallery/stalled-recovery');
+    client.registerComfyGalleryJob({ promptId: 'take-6', prompt: 'x', tool: 'day', comfyUrl: COMFY });
+    gallery.updateComfyGalleryByPromptId('take-6', {
+      status: 'error',
+      statusMessage: 'Job not found — ComfyUI no longer has it',
+    });
+    const entry = () => gallery.loadComfyGallery().find(item => item.promptId === 'take-6');
+    const { found } = await recoverStalledGalleryJobs({
+      ready: async () => {},
+      gallery: () => gallery.loadComfyGallery().filter(item => item.promptId === 'take-6'),
+      fetchStatus: item =>
+        client.fetchComfyJobStatus(item.promptId, item.comfyUrl) as Promise<{
+          status: string;
+          images?: unknown[];
+        } | null>,
+      markRunning: id => void gallery.updateComfyGalleryByPromptId(id, { status: 'running' }),
+      poll: (id, comfyUrl) => void client.pollComfyGalleryJob(id, undefined, { comfyUrl }),
+    });
+    assert.equal(found, 1);
+    const until = Date.now() + 10_000;
+    while (Date.now() < until && entry()?.status !== 'completed')
+      await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(entry()?.images?.[0]?.filename, 'take-6_again.png');
   });
 });

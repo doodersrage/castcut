@@ -276,7 +276,8 @@ export async function watchedPromptStatus(
   const url = next ? readSubmittedGraph(next)?.comfyUrl : undefined;
   const status = await ask(asked, url ? { apiUrl: url } : runtime);
   if (status.status === 'error' && status.statusMessage === COMFY_PROMPT_LOST_MESSAGE) {
-    const kept = landedJobStatus(asked) as ComfyPromptStatus | null;
+    // A run records a take's landing under the id it waited for, the first one.
+    const kept = (landedJobStatus(asked) ?? landedJobStatus(promptId)) as ComfyPromptStatus | null;
     if (kept?.status === 'completed') return { ...kept, promptId };
   }
   return next ? { ...status, promptId } : status;
