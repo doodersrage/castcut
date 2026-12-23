@@ -35,6 +35,7 @@ test('a database that fails to open: it is said, and an edit replaces nothing', 
     name,
     slot: { id: 'evening', label: 'Evening', location: 'small kitchen', line: `${name} line.` },
     dayMood: 'everyday',
+    takes: [],
     createdAt: at,
     updatedAt: at,
   });
@@ -52,6 +53,7 @@ test('a database that fails to open: it is said, and an edit replaces nothing', 
           isolateSubject: false,
           scenes: [shot('shot-a', 'Kitchen', 1), shot('shot-b', 'Harbour', 2)],
           activeSceneId: 'shot-a',
+          openByCast: { [CAST]: 'shot-a' },
         },
       },
     },
@@ -67,10 +69,10 @@ test('a database that fails to open: it is said, and an edit replaces nothing', 
   await page.evaluate(flag => sessionStorage.setItem(flag, '1'), FAILS);
   await gotoStable(page, '/settings?tab=data');
   const tray = page.getByTestId('system-tray');
-  await expect(tray.getByText('couldn’t read the work saved in this browser')).toBeVisible({
-    timeout: 60_000,
-  });
-  await expect(tray.getByText('Castcut hasn’t deleted anything.')).toBeVisible();
+  // The first wording, or the second when the page loaded twice.
+  const unread = /Castcut (couldn’t|still can’t) read the work saved in this browser/;
+  await expect(tray.getByText(unread)).toBeVisible({ timeout: 60_000 });
+  await expect(tray.getByText('Castcut hasn’t deleted anything')).toBeVisible();
   await expect(tray.getByRole('button', { name: 'Reload' })).toBeVisible();
 
   // An edit there: the settings it is built from are empty.
@@ -84,7 +86,7 @@ test('a database that fails to open: it is said, and an edit replaces nothing', 
   await page.evaluate(flag => sessionStorage.removeItem(flag), FAILS);
   await tray.getByRole('button', { name: 'Reload' }).click();
   await expect(toggle).toBeChecked({ timeout: 60_000 });
-  await expect(page.getByText('couldn’t read the work saved in this browser')).toHaveCount(0);
+  await expect(page.getByText(unread)).toHaveCount(0);
   await gotoStable(page, `/scene?character=${CAST}`);
   await expect(line).toHaveValue('Kitchen line.', { timeout: 60_000 });
   const shots = await page.evaluate(

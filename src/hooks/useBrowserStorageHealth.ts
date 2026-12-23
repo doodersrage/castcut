@@ -20,7 +20,8 @@ function getSnapshot(): BrowserStorageHealth {
     next.lastError !== lastSnapshot.lastError ||
     next.dirtyCount !== lastSnapshot.dirtyCount ||
     next.unread !== lastSnapshot.unread ||
-    next.editsLeftOut !== lastSnapshot.editsLeftOut
+    next.editsLeftOut !== lastSnapshot.editsLeftOut ||
+    next.editsOlder !== lastSnapshot.editsOlder
   ) {
     lastSnapshot = next;
   }

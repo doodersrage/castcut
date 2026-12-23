@@ -2,7 +2,7 @@ import { appDb } from '../app/db';
 import { COMFYUI_GALLERY_KEY } from '../gallery/comfyui-gallery-storage-meta';
 import { mergeSessionLoraIdsByModel } from '../model/lora-map';
 import { DURABLE_BROWSER_SYNC_KEYS } from './durable-sync-keys';
-import { sameShape, withEarlyEdit } from './early-edits';
+import { sameShape, withEarlyEdit, type EditAge, type OlderPart } from './early-edits';
 import { noteHeldEdit } from './held-edits';
 import { isLocalResetPullFirst } from './reset-pull-first';
 import { getSyncStatus } from './sync-status';
@@ -36,6 +36,8 @@ export type BrowserStorageHealth = {
   refusedSaves: number;
   /** Unsaved edits not put onto what is stored, as that isn't the list or record it should be. */
   editsLeftOut: number;
+  /** Unsaved edits of something changed again since, later: that stays. */
+  editsOlder: number;
 };
 
 /**
@@ -50,6 +52,7 @@ export const BROWSER_STORAGE_HEALTH_SERVER_SNAPSHOT: BrowserStorageHealth = Obje
   unread: false,
   refusedSaves: 0,
   editsLeftOut: 0,
+  editsOlder: 0,
 });
 
 function notifyBrowserStorageHealth(): void {
@@ -68,6 +71,7 @@ export function getBrowserStorageHealth(): BrowserStorageHealth {
     unread: isSavedWorkUnread(),
     refusedSaves,
     editsLeftOut,
+    editsOlder,
   };
 }
 
@@ -450,6 +454,7 @@ export function maySave(key: string): boolean {
 }
 let refusedSaves = 0;
 let editsLeftOut = 0;
+let editsOlder = 0;
 
 /**
  * Keys saved before the saved work had loaded, each with what could be read of it then. The value
@@ -503,24 +508,40 @@ function liftEarlyEdits(): () => void {
   earlyEdits.clear();
   return () => {
     const leftOut: UnsavedWrite[] = [];
+    const older: OlderEdit[] = [];
     for (const { key, base, value, at } of edits) {
       if (!sameShape(cache.get(key), value)) {
         editsLeftOut += 1;
         leftOut.push({ key, value, early: { base }, said: true });
         continue;
       }
-      if (value === undefined) {
-        // Removed.
-        cache.delete(key);
-      } else {
-        cache.set(key, withEarlyEdit(base, value, cache.get(key)));
-      }
+      addEarlyEdit({ key, base, value, at: at ?? Date.now() }, older);
       dirtyKeys.add(key);
       if (at !== undefined) localWriteAt.set(key, at);
       mirrorToLocalStorageIfAllowed(key);
     }
     keepLeftOut(leftOut, Date.now());
+    keepOlder(older, Date.now());
   };
+}
+
+/** Puts one early edit onto what is stored; what is stored later than it stays, and is noted. */
+function addEarlyEdit(
+  edit: { key: string; base: unknown; value: unknown; at: number },
+  older: OlderEdit[],
+  storedLater = false
+): void {
+  const { key, base, value, at } = edit;
+  const stored = cache.get(key);
+  const age: EditAge = { at, storedLater, older: [] };
+  if (value !== undefined) {
+    cache.set(key, withEarlyEdit(base, value, stored, age));
+  } else if (stored !== undefined && (storedLater || readStorageUpdatedAt(stored) > at)) {
+    age.older.push({ path: [], removed: true });
+  } else {
+    cache.delete(key);
+  }
+  if (age.older.length > 0) older.push({ key, parts: age.older });
 }
 
 export function resetBrowserStorageCache(): void {
@@ -532,6 +553,7 @@ export function resetBrowserStorageCache(): void {
   earlyEdits.clear();
   refusedSaves = 0;
   editsLeftOut = 0;
+  editsOlder = 0;
   dirtyKeys.clear();
   localWriteAt.clear();
   // No Dexie (SSR / unit tests): there is nothing to hydrate — treat as ready so
@@ -830,6 +852,11 @@ type UnsavedWrite = {
 };
 type UnsavedJournal = { at: number; writes: UnsavedWrite[] };
 
+/** The parts of an early edit that stayed out, as what is stored was changed after it. */
+type OlderEdit = { key: string; parts: OlderPart[] };
+/** Kept as they are, never tried again: what is stored stays the later one. */
+const OLDER_EDITS_PREFIX = `${EARLY_EDITS_PREFIX}older-`;
+
 const newJournalId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const ownJournalKeys = () =>
   journalId ? [`${UNSAVED_JOURNAL_PREFIX}${journalId}`, `${EARLY_EDITS_PREFIX}${journalId}`] : [];
@@ -845,6 +872,20 @@ function keepLeftOut(writes: UnsavedWrite[], at: number): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Says that parts of early edits stayed out, and keeps them in this browser. */
+function keepOlder(edits: OlderEdit[], at: number): void {
+  if (edits.length === 0) return;
+  editsOlder += edits.length;
+  try {
+    window.localStorage.setItem(
+      `${OLDER_EDITS_PREFIX}${newJournalId()}`,
+      JSON.stringify({ at, edits })
+    );
+  } catch {
+    // No room: what is stored is the later one either way.
   }
 }
 
@@ -922,6 +963,7 @@ function readUnsavedJournals(): Array<{ key: string; journal: UnsavedJournal }> 
       if (
         !key ||
         !(key.startsWith(UNSAVED_JOURNAL_PREFIX) || key.startsWith(EARLY_EDITS_PREFIX)) ||
+        key.startsWith(OLDER_EDITS_PREFIX) ||
         own.includes(key)
       ) {
         continue;
@@ -940,25 +982,28 @@ function readUnsavedJournals(): Array<{ key: string; journal: UnsavedJournal }> 
   } catch {
     return [];
   }
-  return found.sort((a, b) => a.journal.at - b.journal.at);
+  // Whole values first: an early edit is only a change, and goes onto them.
+  const early = (key: string) => Number(key.startsWith(EARLY_EDITS_PREFIX));
+  return found.sort((a, b) => early(a.key) - early(b.key) || a.journal.at - b.journal.at);
 }
 
 /**
  * Replays journals left by pages that closed before their writes landed, oldest first, after the
  * IndexedDB hydrate. This page's own edits since load win, and so does a stored value stamped later
- * than the edit (another tab saved the key since).
+ * than the edit (another tab saved the key since). Early edits go in one after another, each onto
+ * the result of the one before; what one leaves out is kept, and said.
  */
 function replayUnsavedJournals(): void {
+  const own = new Set([...dirtyKeys, ...localWriteAt.keys()]);
   for (const { key: storageKey, journal } of readUnsavedJournals()) {
     const leftOut: UnsavedWrite[] = [];
+    const older: OlderEdit[] = [];
     for (const write of journal.writes) {
-      if (
-        typeof write?.key !== 'string' ||
-        dirtyKeys.has(write.key) ||
-        localWriteAt.has(write.key)
-      ) {
-        continue;
-      }
+      if (typeof write?.key !== 'string') continue;
+      const { key } = write;
+      // Replaced or removed on this page: nothing is left of what the edit was made on.
+      if (own.has(key) && (!write.early || replacedKeys.has(key) || !cache.has(key))) continue;
+      if (!write.early && dirtyKeys.has(key)) continue;
       // The edit's own stamp when it has one (the journal is written later, as the page hides).
       const editedAt = readStorageUpdatedAt(write.value) || journal.at;
       if (!write.early && readStorageUpdatedAt(cache.get(write.key)) > editedAt) {
@@ -970,20 +1015,17 @@ function replayUnsavedJournals(): void {
         if (!write.said) editsLeftOut += 1;
         continue;
       }
-      if (write.removed) {
-        cache.delete(write.key);
-      } else if (write.value !== undefined) {
-        cache.set(
-          write.key,
-          write.early
-            ? withEarlyEdit(write.early.base, write.value, cache.get(write.key))
-            : write.value
-        );
-        mirrorToLocalStorageIfAllowed(write.key);
+      if (!write.removed && write.value === undefined) continue;
+      if (write.early) {
+        const value = write.removed ? undefined : write.value;
+        addEarlyEdit({ key, base: write.early.base, value, at: journal.at }, older, own.has(key));
+      } else if (write.removed) {
+        cache.delete(key);
       } else {
-        continue;
+        cache.set(key, write.value);
       }
-      dirtyKeys.add(write.key);
+      if (cache.has(key)) mirrorToLocalStorageIfAllowed(key);
+      dirtyKeys.add(key);
     }
     try {
       // No room for the new one: the old one stays, and is tried again.
@@ -991,6 +1033,7 @@ function replayUnsavedJournals(): void {
     } catch {
       /* ignore */
     }
+    keepOlder(older, journal.at);
   }
 }
 

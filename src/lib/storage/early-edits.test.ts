@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { sameShape, withEarlyEdit } from './early-edits';
+import { sameShape, withEarlyEdit, type EditAge } from './early-edits';
 
 const a = { id: 'a', name: 'Ann', updatedAt: 1 };
 const b = { id: 'b', name: 'Ben', updatedAt: 1 };
@@ -73,6 +73,62 @@ describe('a save made before the saved work had loaded, put onto it (#722)', () 
     ];
     assert.deepEqual(withEarlyEdit([], [{ name: 'y', n: 3 }], twice), [{ name: 'y', n: 3 }, ...twice]);
     assert.deepEqual(withEarlyEdit(undefined, [{ q: 3 }], [{ q: 1 }]), [{ q: 3 }, { q: 1 }]);
+  });
+  it('a default nobody changed is not written beside the edit', () => {
+    const defaults = { url: '', secret: '', on: false };
+    assert.deepEqual(withEarlyEdit(defaults, { ...defaults, on: true }, { url: 'http://x' }), {
+      url: 'http://x',
+      on: true,
+    });
+  });
+  describe('what is stored was changed after the edit', () => {
+    const at = (time: number): EditAge => ({ at: time, older: [] });
+    it('a field both changed stays as stored and is noted; the others go in', () => {
+      const age = at(5);
+      const base = { name: 'Ann', look: 'old', updatedAt: 1 };
+      const edited = { name: 'Anna', look: 'coat', age: 30, updatedAt: 5 };
+      const stored = { name: 'Annie', look: 'old', updatedAt: 9 };
+      assert.deepEqual(withEarlyEdit(base, edited, stored, age), {
+        name: 'Annie',
+        look: 'coat',
+        age: 30,
+        updatedAt: 10,
+      });
+      assert.deepEqual(age.older, [{ path: ['name'], value: 'Anna' }]);
+    });
+    it('the edit later: it wins, and nothing is noted', () => {
+      const age = at(9);
+      assert.deepEqual(withEarlyEdit({ n: 'a' }, { n: 'b' }, { n: 'c', updatedAt: 5 }, age), {
+        n: 'b',
+        updatedAt: 5,
+      });
+      assert.deepEqual(age.older, []);
+    });
+    it('each item of a list by its own time', () => {
+      const age = at(5);
+      const list = (x: string, y: string, xAt: number, yAt: number) => [
+        { id: 'x', name: x, updatedAt: xAt },
+        { id: 'y', name: y, updatedAt: yAt },
+      ];
+      assert.deepEqual(
+        withEarlyEdit(list('x', 'y', 1, 1), list('x5', 'y5', 5, 5), list('x9', 'y', 9, 1), age),
+        list('x9', 'y5', 9, 5)
+      );
+      assert.deepEqual(age.older, [{ path: ['x', 'name'], value: 'x5' }]);
+    });
+    it('taken off here, changed there since: it stays, and is noted', () => {
+      const age = at(5);
+      const changed = [{ ...a, name: 'new', updatedAt: 9 }, b];
+      assert.deepEqual(withEarlyEdit([a, b], [], changed, age), [changed[0]]);
+      assert.deepEqual(age.older, [{ path: [a.id], removed: true }]);
+    });
+    it('a record the edit couldn’t see: the later one, and the other is noted', () => {
+      const age = at(5);
+      const mine = { id: 'n', name: 'mine', updatedAt: 5 };
+      const later = { id: 'n', name: 'later', updatedAt: 9 };
+      assert.deepEqual(withEarlyEdit(undefined, [mine], [later], age), [later]);
+      assert.deepEqual(age.older, [{ path: ['n'], value: mine }]);
+    });
   });
   it('plain values', () => {
     assert.deepEqual(withEarlyEdit(['x'], ['y'], ['x', 'z']), ['y', 'z']);

@@ -132,6 +132,22 @@ it('an unsaved copy that doesn’t fit what is stored is said', async () => {
   assert.doesNotMatch(notice.LEFT_OUT_TEXT, /clear|reset|backup|restore/i);
 });
 
+it('an early edit of something changed again later is said, once', async () => {
+  const { storage, notice } = await open('work');
+  stop();
+  rows = [{ key: 'some-record', value: { note: 'later', updatedAt: 9 } }];
+  window.localStorage.setItem(
+    `${storage.EARLY_EDITS_PREFIX}x`,
+    JSON.stringify({ at: 5, writes: [{ key: 'some-record', value: { note: 'early' }, early: {} }] })
+  );
+  assert.deepEqual((await open('work')).texts(), [notice.OLDER_EDIT_TEXT]);
+  stop();
+  assert.deepEqual((await open('work')).texts(), []);
+  rows = [];
+  assert.match(notice.OLDER_EDIT_TEXT, /Castcut hasn’t deleted anything/);
+  assert.doesNotMatch(notice.OLDER_EDIT_TEXT, /clear|reset|backup|restore/i);
+});
+
 it('takes long: said, and gone once it has loaded', async () => {
   const { notice, texts } = await open('wait');
   assert.deepEqual(texts(), []);

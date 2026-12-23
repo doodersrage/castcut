@@ -527,6 +527,67 @@ describe('saved work that isn’t loaded, or couldn’t be read', async () => {
     assert.deepEqual(everything().jobs.sort(), ['running', 'second', 'third']);
   });
 
+  /** A tab whose saved work didn't load in time: `edit` is made there, and it closes. */
+  const slowTab = (edit: () => void) => {
+    page('kept');
+    waits = new Promise(() => {});
+    void storage.initBrowserStorage();
+    edit();
+    server.dispatch('pagehide');
+    waits = null;
+  };
+  const nextLoad = async () => {
+    page('kept');
+    await storage.initBrowserStorage();
+    await storage.flushBrowserStorageNow();
+  };
+  const keptOlder = () =>
+    Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i)!)
+      .filter(name => name.startsWith(`${storage.EARLY_EDITS_PREFIX}older-`))
+      .map(name => JSON.parse(window.localStorage.getItem(name)!) as { edits: unknown[] });
+
+  for (const count of [2, 3]) {
+    it(`${count} tabs closed before they had loaded, an edit in each: all are added`, async () => {
+      const added = ['s3', 's4', 's5'].slice(0, count);
+      const cast = ['n1', 'n2', 'n3'].slice(0, count);
+      for (let tab = 0; tab < count; tab += 1) {
+        slowTab(() => {
+          void scripts.applySceneScriptsPatch({ scripts: [script(added[tab]!)] } as never);
+          os.upsertCharacter({ id: cast[tab]!, name: cast[tab]!, version: 1 } as never);
+        });
+      }
+      await nextLoad();
+      assert.deepEqual(everything(), {
+        ...SEEDED,
+        scripts: ['s1', 's2', ...added],
+        cast: ['a', 'b', ...cast],
+      });
+      assert.equal(storage.getBrowserStorageHealth().editsOlder, 0);
+      // None of them again: one taken off stays off.
+      kv.set(SCRIPTS, { ...stored<object>(SCRIPTS), scripts: [script('s1')] });
+      await nextLoad();
+      assert.deepEqual(everything().scripts, ['s1']);
+    });
+  }
+
+  it('changed again later: that stays, the rest of the early edit goes in, and it is said once', async () => {
+    const NOTE = 'made-up-record';
+    kv.set(NOTE, { name: 'first', updatedAt: 1 });
+    slowTab(() => storage.writeBrowserValue(NOTE, { name: 'early', look: 'coat' }));
+    const later = Date.now() + 1000;
+    kv.set(NOTE, { name: 'later', updatedAt: later });
+    await nextLoad();
+    assert.deepEqual(kv.get(NOTE), { name: 'later', look: 'coat', updatedAt: later + 1 });
+    assert.equal(storage.getBrowserStorageHealth().editsOlder, 1);
+    assert.deepEqual(keptOlder().map(kept => kept.edits), [
+      [{ key: NOTE, parts: [{ path: ['name'], value: 'early' }] }],
+    ]);
+    await nextLoad();
+    assert.equal(storage.getBrowserStorageHealth().editsOlder, 0);
+    assert.equal(keptOlder().length, 1);
+    assert.equal((kv.get(NOTE) as { name: string }).name, 'later');
+  });
+
   it('an older version opened in between leaves the early edit out, and this one adds it', async () => {
     page('kept');
     waits = new Promise(() => {});

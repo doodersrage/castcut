@@ -21,6 +21,9 @@ export const SLOW_WORK_TEXT =
   'Your saved work is taking unusually long to load. Castcut hasn’t deleted anything. Changes you make now are saved once it has loaded. If this stays, reload the page.';
 export const LEFT_OUT_TEXT =
   'Some changes that weren’t saved yet couldn’t be added to your saved work: what is stored for them doesn’t look as expected. Castcut hasn’t deleted anything, and keeps those changes to try again.';
+/** An early edit and a later change of the same thing: the later one stays. */
+export const OLDER_EDIT_TEXT =
+  'Some changes made while Castcut was still loading weren’t added to your saved work: the same things were changed again later, and the later changes stay. Castcut hasn’t deleted anything, and keeps the earlier ones in this browser’s storage. If something isn’t as you want it, change it again.';
 
 /** How long loading may take before the page says so. */
 export const SLOW_WORK_MS = 15_000;
@@ -49,6 +52,7 @@ export function startUnreadWorkNotice(): () => void {
   let refusedThen = 0;
   let unreadShown = false;
   let saidLeftOut = 0;
+  let saidOlder = 0;
 
   const show = (text: string) => {
     if (noticeId) dismissSystemTrayMessage(noticeId);
@@ -72,11 +76,15 @@ export function startUnreadWorkNotice(): () => void {
     shownAt = Date.now();
   };
   const check = () => {
-    const { ready, unread, refusedSaves, editsLeftOut } = getBrowserStorageHealth();
+    const { ready, unread, refusedSaves, editsLeftOut, editsOlder } = getBrowserStorageHealth();
     if (!ready) return;
     if (editsLeftOut > saidLeftOut) {
       saidLeftOut = editsLeftOut;
       pushSystemTrayMessage({ text: LEFT_OUT_TEXT, tone: 'danger', ttlMs: 0, always: true });
+    }
+    if (editsOlder > saidOlder) {
+      saidOlder = editsOlder;
+      pushSystemTrayMessage({ text: OLDER_EDIT_TEXT, tone: 'danger', ttlMs: 0, always: true });
     }
     if (!unread) {
       unreadBefore(false);
