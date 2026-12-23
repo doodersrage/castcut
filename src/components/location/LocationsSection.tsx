@@ -97,8 +97,9 @@ export default function LocationsSection({
       void loseWithUndo({
         act: () => {
           // The location as stored now: edits made meanwhile stay, and a deleted one stays deleted.
+          // So does a picture that arrived while this asked: only the one it named goes.
           const current = loadLocations().find(entry => entry.id === id);
-          if (current) saveLocation({ ...current, photo: undefined });
+          if (current?.photo === previousPhoto) saveLocation({ ...current, photo: undefined });
         },
         undo: () => {
           const outcome = restoreLocationPhoto(id, previousPhoto);

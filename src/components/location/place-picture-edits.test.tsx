@@ -213,6 +213,21 @@ it('Remove picture, with notices off: a place deleted while it asks stays delete
   assert.deepEqual(loadLocations(), []);
 });
 
+it('Remove picture, with notices off: takes the picture it asked about, not one since', async () => {
+  for (const [since, left] of [
+    ['old.png', undefined],
+    ['new.png', 'new.png'],
+  ]) {
+    saveLocation({ ...stored()!, photo: 'old.png' });
+    press(locationsPage(), 'location-photo-remove');
+    await settle();
+    saveLocation({ ...stored()!, photo: since });
+    finish('yes');
+    await settle();
+    assert.equal(stored()?.photo, left);
+  }
+});
+
 describe('a picture changed by hand meanwhile', () => {
   const again = async () => {
     saveLocation({ ...stored()!, photo: 'old.png' });
