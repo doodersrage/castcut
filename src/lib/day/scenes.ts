@@ -2530,6 +2530,19 @@ function shotFromServerRun(
 }
 
 /**
+ * A Scene with a deletion on record and not saved since, as the merge decides it
+ * (tool-record-merge.ts): one saved again after its deletion stands. Pure.
+ */
+export function sceneIsDeleted(
+  cache: Pick<SceneToolCache, 'scenes' | 'removedSceneAt'>,
+  id: string
+): boolean {
+  const at = cache.removedSceneAt?.[id];
+  const saved = cache.scenes?.find(scene => scene.id === id);
+  return at !== undefined && (!saved || saved.updatedAt <= at);
+}
+
+/**
  * A server run's Scene applied on the page (useScenePage.applyServerPatch): `scenes` with it
  * merged ({@link sceneFromServerRun}), and — when it is the open one — the card's new fields.
  * The card always takes the run's takes and stills; it takes the Scene's shot (and its base
@@ -2552,6 +2565,10 @@ export function serverScenePatch(
   runKept?: string;
 } {
   const page = scenes.find(scene => scene.id === server.id);
+  // Deleted here while its take rendered: the run's later copy doesn't put it back (#790).
+  if (!page && cache.removedSceneAt?.[server.id] !== undefined) {
+    return { scenes: [...scenes], working: null, decision: 'none' };
+  }
   // A side you swapped for its script scene (Short's card, scriptSides `set`) stands.
   const sideKey = screenSideKey(page?.fromScript ?? server.fromScript);
   const swapped = sideKey ? sceneScriptSides(cache.scriptSides)[sideKey] : undefined;
@@ -2650,11 +2667,7 @@ export function runSceneFromSaved(
   now = Date.now()
 ): { scene: SavedScene | null; versionWaiting: boolean } {
   const mine = (saved.scenes ?? []).find(scene => scene.id === run.id);
-  const removedAt = saved.removedSceneAt?.[run.id];
-  // Saved again after its deletion: it stands, as in the merge (tool-record-merge.ts).
-  if (!mine || (removedAt !== undefined && mine.updatedAt <= removedAt)) {
-    return { scene: null, versionWaiting: false };
-  }
+  if (!mine || sceneIsDeleted(saved, run.id)) return { scene: null, versionWaiting: false };
   const versionWaiting = Boolean(mine.pendingEdit);
   const removed = new Set(mine.removedTakeIds ?? []);
   const holds = (id: string) => removed.has(id) || mine.takes.some(take => take.id === id);
