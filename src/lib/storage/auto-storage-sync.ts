@@ -677,6 +677,16 @@ export function replacedOnLoad(
 }
 
 export async function autoPushStorageDebounced(): Promise<void> {
+  // This push sends what a waiting retry would, and schedules its own if it fails.
+  cancelAutoPushRetry();
+  try {
+    await pushStorage();
+  } finally {
+    notePushEnded();
+  }
+}
+
+async function pushStorage(): Promise<void> {
   const health = await fetch('/api/health')
     .then(response => (response.ok ? response.json() : null))
     .catch(() => null);
@@ -715,8 +725,6 @@ export async function autoPushStorageDebounced(): Promise<void> {
   // A failed push waited for the next edit; with nothing edited the server stayed behind.
   if (results.includes(false)) {
     scheduleAutoPushRetry();
-  } else {
-    cancelAutoPushRetry();
   }
 }
 
@@ -755,7 +763,7 @@ function scheduleAutoPushRetry(): void {
   }, PUSH_RETRY_MS);
 }
 
-/** Everything is on the server: nothing left to try again. */
+/** Drop the waiting retry: a push that starts now sends what it would have. */
 function cancelAutoPushRetry(): void {
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;

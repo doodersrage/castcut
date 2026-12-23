@@ -16,11 +16,19 @@ let health: () => Response = () => healthy();
 let asked = 0;
 const healthy = () => Response.json({ storage: { enabled: true } });
 const refused = () => Response.json({ error: 'Too many requests.' }, { status: 429 });
+/** While set, a history send waits for it: an older push that is slow to finish. */
+let historyHeld: Promise<void> | null = null;
+let refuseSends = false;
 const baseFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-  if (!String(input).startsWith('/api/health')) return baseFetch(input, init);
-  asked += 1;
-  return health();
+  if (String(input).startsWith('/api/health')) {
+    asked += 1;
+    return health();
+  }
+  const { namespace } = init?.body ? JSON.parse(String(init.body)) : {};
+  if (refuseSends && namespace) return refused();
+  if (historyHeld && namespace === 'prompt-history') await historyHeld;
+  return baseFetch(input, init);
 }) as typeof fetch;
 
 after(() => server.restore());
@@ -43,6 +51,7 @@ describe('automatic saving when the health check is refused (#636)', async () =>
   const { markSettingsNotSyncedWithServer, markSettingsSyncedWithServer } =
     await import('../settings/push-flush');
   const { getSyncStatus } = await import('./sync-status');
+  const { savePromptHistoryStore } = await import('../prompt/history');
 
   const setPlace = (place: string) => {
     const now = loadSettingsCache();
@@ -56,6 +65,8 @@ describe('automatic saving when the health check is refused (#636)', async () =>
   beforeEach(async () => {
     mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
     health = healthy;
+    historyHeld = null;
+    refuseSends = false;
     markSettingsSyncedWithServer();
     // Everything this page has is on the server to start with.
     await sync.autoPushStorageDebounced();
@@ -135,5 +146,58 @@ describe('automatic saving when the health check is refused (#636)', async () =>
     setPlace('kept here');
     await pass(180);
     assert.equal(asked, 1);
+  });
+
+  for (const what of ['health check', 'sends'] as const) {
+    it(`an older push finishing keeps a newer one’s retry (${what} refused)`, async () => {
+      let finishOlder = () => {};
+      historyHeld = new Promise(resolve => (finishOlder = resolve));
+      savePromptHistoryStore([
+        { id: `slow-${what}`, prompt: 'x', createdAt: 1 },
+      ] as unknown as Parameters<typeof savePromptHistoryStore>[0]);
+      setPlace(`older, ${what}`);
+      await pass(7);
+      assert.deepEqual(sentPlaces(), [`older, ${what}`]);
+
+      if (what === 'sends') refuseSends = true;
+      else health = refused;
+      setPlace(`newer, ${what}`);
+      await pass(7);
+      health = healthy;
+      refuseSends = false;
+      finishOlder();
+      await settle();
+      assert.equal(getSyncStatus().pending, true, 'the newer change is still waiting');
+
+      await pass(70);
+      assert.deepEqual(sentPlaces(), [`older, ${what}`, `newer, ${what}`]);
+      assert.equal(getSyncStatus().pending, false);
+    });
+  }
+
+  it('“Sync storage now” while a retry waits: sent once, and no longer said to be waiting', async () => {
+    health = refused;
+    setPlace('synced by hand');
+    await pass(7);
+    assert.equal(getSyncStatus().pending, true);
+    health = healthy;
+    await sync.autoPushStorageDebounced();
+    await settle();
+    assert.equal(getSyncStatus().pending, false);
+    await pass(180);
+    assert.deepEqual(sentPlaces(), ['synced by hand']);
+  });
+
+  it('the same with a server that keeps no storage: no longer waiting, and not asked again', async () => {
+    health = refused;
+    setPlace('kept in this browser');
+    await pass(7);
+    health = () => Response.json({ storage: { enabled: false } });
+    await sync.autoPushStorageDebounced();
+    await settle();
+    assert.equal(getSyncStatus().pending, false);
+    const before = asked;
+    await pass(180);
+    assert.equal(asked, before);
   });
 });
