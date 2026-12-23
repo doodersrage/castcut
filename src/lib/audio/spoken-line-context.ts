@@ -6,6 +6,7 @@
  */
 
 import { castVoiceOf } from '../cast/voice';
+import { castCharacterDraft } from '../cast/character-profile';
 import { getCharacter } from '../character/os';
 import { sharedLlmRequestBody } from '../llm/request-options';
 import { loadSettingsCache } from '../settings/cache';
@@ -30,11 +31,16 @@ export function suggestLineForActiveCast(
   // model built lines around it ("Your coffee's too hot" at a beach bar).
   const bio = options?.story ? (cache.tools.roleplay?.bio ?? cast?.bio) : cast?.bio;
   const personality = bio?.personality?.trim() ?? '';
+  // Their Character (Cast item 1): how they talk, and two lines marked as how they sound.
+  const character = cast ? castCharacterDraft(cast) : {};
+  const sampleLines = character.sampleLines?.slice(0, 2);
   return requestSpokenLine(
     {
       ...input,
       name: cast?.name || bio?.name,
       personality: personality || undefined,
+      ...(character.manner ? { manner: character.manner } : {}),
+      ...(sampleLines?.length ? { sampleLines } : {}),
       lead: cast?.traits?.sex === 'man' ? 'man' : 'woman',
     },
     sharedLlmRequestBody(cache.shared)

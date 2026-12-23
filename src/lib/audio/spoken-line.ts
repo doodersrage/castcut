@@ -9,6 +9,15 @@ import { normalizeSpokenLine } from '../video/ltx25-renderer';
 /** About 5 s of speech. */
 export const SPOKEN_LINE_MAX_WORDS = 14;
 
+/**
+ * Suggest a line's caps on the Cast's manner and sample lines: the request's and the route's one
+ * copy. The same sizes as the Cast stores (character-profile.ts CHARACTER_MANNER_MAX,
+ * CHARACTER_SAMPLE_LINE_CHARS); this file is shared, so it can't import the Cast's.
+ */
+export const SPOKEN_LINE_MANNER_MAX = 120;
+export const SPOKEN_LINE_SAMPLE_LINES = 2;
+export const SPOKEN_LINE_SAMPLE_CHARS = 120;
+
 export type SpokenLineRequest = {
   /** What happens (Day beat / Story scene blurb). */
   scene: string;
@@ -19,6 +28,12 @@ export type SpokenLineRequest = {
   name?: string;
   /** Personality / catchphrase from the bible, when there is one. */
   personality?: string;
+  /**
+   * How they talk (a manner in a few words) and up to two lines in their voice — marked as how
+   * they sound, never words to reuse (Cast → Bible → Character).
+   */
+  manner?: string;
+  sampleLines?: string[];
   /** 'man' writes him; else her. */
   lead?: 'woman' | 'man';
   /** How hot the scene is (Day mood / Story rating) — see {@link spokenLineHeat}. */
@@ -193,6 +208,15 @@ export function buildSpokenLineMessages(input: SpokenLineRequest) {
     input.when?.trim() ? `When: ${input.when.trim()}` : '',
     input.personality?.trim()
       ? `Personality (tone only, not the topic): ${input.personality.trim().slice(0, 300)}`
+      : '',
+    input.manner?.trim()
+      ? `How they talk: ${input.manner.trim().slice(0, SPOKEN_LINE_MANNER_MAX)}`
+      : '',
+    input.sampleLines?.length
+      ? `How they sound — don’t reuse these words: ${input.sampleLines
+          .slice(0, SPOKEN_LINE_SAMPLE_LINES)
+          .map(line => `“${line.trim().slice(0, SPOKEN_LINE_SAMPLE_CHARS)}”`)
+          .join(' / ')}`
       : '',
     said.length ? `Said so far, in order: ${said.map(line => `"${line}"`).join(' / ')}` : '',
     input.avoid?.length ? `Do not repeat: ${input.avoid.slice(0, 6).join(' | ')}` : '',

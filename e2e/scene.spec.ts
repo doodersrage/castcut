@@ -1632,9 +1632,23 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
   // Its story bible, drafted from the outline, to read and edit before the scenes are written.
   const bibleBox = sheet.getByTestId('episode-bible');
   await bibleBox.locator('summary').click();
-  await expect(sheet.getByTestId('episode-bible-people')).toHaveValue('NORA — dry, few words.');
+  // The Cast's own line stays first and whole; the draft adds people who are not Cast (Cast item 1).
+  await expect(sheet.getByTestId('episode-bible-people')).toHaveValue(
+    'Scene Cast — a woman in her thirties with short dark hair\nNORA — dry, few words.'
+  );
+  await expect(sheet.getByTestId('episode-bible-shortened')).toHaveCount(0);
   await expect(sheet.getByTestId('episode-bible-open')).toHaveValue('Who sent the letter?');
-  await sheet.getByTestId('episode-bible-people').fill('NORA — dry, few words. Never says sorry.');
+  // The note under it sends people here to shorten the text: typed key by key, in the middle too.
+  const people = sheet.getByTestId('episode-bible-people');
+  await people.fill('');
+  await people.click();
+  await page.keyboard.type('NORA — dry, words. ');
+  await expect(people).toHaveValue('NORA — dry, words. ');
+  for (let i = 0; i < 7; i += 1) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('few ');
+  await page.keyboard.press('End');
+  await page.keyboard.type('Never says sorry.');
+  await expect(people).toHaveValue('NORA — dry, few words. Never says sorry.');
   // A scene changed in the outline is the one written.
   await sheet.getByLabel('Scene 3 heading').fill('INT. CAFE - DAY');
 

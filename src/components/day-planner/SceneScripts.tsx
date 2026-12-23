@@ -8,7 +8,8 @@ import UploadButton from '@/components/ui/UploadButton';
 import { readScriptArchive } from '@/lib/day/scene-scripts';
 import { useSceneScripts } from '@/hooks/day-planner/useSceneScripts';
 import { getCharacter } from '@/lib/character/os';
-import { episodeCastAbout } from '@/lib/day/episode-cast';
+import { episodeCastAbout, episodeCastRelation } from '@/lib/day/episode-cast';
+import { castCharacterDraft } from '@/lib/cast/character-profile';
 
 import { Reading } from '@/components/day-planner/SceneScriptParts';
 import {
@@ -154,11 +155,17 @@ export default function SceneScripts(props: SceneScriptsProps) {
           lead={castName ?? 'the lead'}
           // Who each is (looks, what they are to the lead, how they talk) and the film's places.
           cast={cast.map(member => {
-            const about = episodeCastAbout(getCharacter(member.id), getCharacter(castId));
+            const record = getCharacter(member.id);
+            const about = episodeCastAbout(record, getCharacter(castId));
+            // The story bible's start (Cast item 1): what they are to the lead, their Character.
+            const relation = episodeCastRelation(record, getCharacter(castId));
+            const character = record ? castCharacterDraft(record) : {};
             return {
               name: member.name,
               ...(member.sex ? { sex: member.sex } : {}),
               ...(about ? { about } : {}),
+              ...(relation ? { relation } : {}),
+              ...(Object.keys(character).length ? { character } : {}),
             };
           })}
           places={locations.map(location => location.name)}

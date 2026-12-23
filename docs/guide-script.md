@@ -23,7 +23,9 @@ every step below — see [Make an episode](guide-episode.md).
   outline** gives a title, a logline and each scene's heading and what happens: change any of
   them, or take one out. **Write the screenplay** writes the scenes one at a time, each told how
   the one before ended (on a local 8B model, a few seconds to a quarter of a minute a scene) and
-  given the script's **story bible** (below).
+  given the script's **story bible** (below). The writer's cast list names the lead and the first
+  seven in Who's who order, each with their description, what they are to the lead, how they talk,
+  a short form of their personality and what they want.
   **Stop after this scene** keeps what's written and **Carry on writing** goes on from there; a
   scene the model fails twice stops it there, saying so. **Put it in the script box** — then it
   reads like any script, and **Keep this script**. Changing a scene in the outline writes it, and
@@ -111,8 +113,20 @@ people, the threads it left open, and what happened in it in one line.
 
 **Story bible.** Every script the writer writes keeps a short bible: **the people** (who each is to
 the others, what they want, how they talk), **what has happened** (a line for each scene) and
-**what is unresolved**. It is drafted from the outline (with the LLM off, the people come from the
-Cast's own lines), shown under the outline to read and change before the scenes are written, and
+**what is unresolved**. The people start from the Cast: each Who's who member's **Who they are**
+(Cast → Character bible → Who they are: personality, how they talk, wants, would never, history — not the
+sample lines, which only **Suggest a line** reads), the lead first. They share 1,200
+characters, built once when the script starts: the lead about 450, everyone else an equal share of
+the rest (at least 60 each). When it doesn't all fit, each person's history goes first, then
+would never, then wants, each whole (nothing is cut mid-word); personality and how they talk last; past that, the people
+furthest down keep their name and what they are to the lead. Nobody is left out, only the script's
+copy is shortened, and the sheet says whose (*To fit, this script's Story bible holds less about …*);
+the Cast is never changed. The writer's draft then adds lines only for people who are not Cast (a
+series' next episode starts from the episode before's people, as before), each whole; anyone who
+doesn't fit is named under the bible (*The writer suggested 2 more people, but the Story bible had
+no room: …*), and shortening "The people" makes room for them. With the
+LLM off, the Cast's lines are the people. The bible is shown under the outline to read and change
+before the scenes are written, and
 grown after each scene — what it made true is added, the open threads updated. Every scene is
 written with it, so a fact stated early (a job, a name, a sum of money) stays true and the threads
 get paid off. A scene has room for about 2,400 characters of it (some 600 tokens, sized for a

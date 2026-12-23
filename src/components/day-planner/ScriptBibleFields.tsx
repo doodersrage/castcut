@@ -5,8 +5,12 @@ import { FieldLabel } from '@/components/ui/Field';
 import {
   BIBLE_HAPPENED_ITEM_MAX,
   BIBLE_OPEN_MAX,
+  BIBLE_PEOPLE_LABEL,
+  BIBLE_PEOPLE_LABEL_HINT,
   BIBLE_PEOPLE_MAX,
   BIBLE_PROMPT_MAX,
+  SCRIPT_BIBLE_TITLE,
+  SCRIPT_BIBLE_TITLE_HINT,
   scriptBibleForPrompt,
   type ScriptBible,
 } from '@/lib/day/script-bible';
@@ -40,10 +44,12 @@ export default function ScriptBibleFields({
   return (
     <details className="space-y-2" data-testid={testId} open={startOpen || undefined}>
       <summary className="type-caption cursor-pointer font-medium">
-        Story bible — what the writer reads before every scene
+        {SCRIPT_BIBLE_TITLE} — {SCRIPT_BIBLE_TITLE_HINT}
       </summary>
       <div className="space-y-1">
-        <FieldLabel htmlFor={`${id}-people`}>The people — who they are, how they talk</FieldLabel>
+        <FieldLabel htmlFor={`${id}-people`}>
+          {BIBLE_PEOPLE_LABEL} — {BIBLE_PEOPLE_LABEL_HINT}
+        </FieldLabel>
         <textarea
           id={`${id}-people`}
           className={`${AREA} h-24`}
