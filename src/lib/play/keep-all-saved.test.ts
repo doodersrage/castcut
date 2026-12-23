@@ -30,9 +30,12 @@ import { DEFAULT_DIRECTOR_CAMERA, type Direction } from '../director/types';
 import {
   loadMyPosePacks,
   MY_POSE_PACKS_STORAGE_KEY,
+  posePackUpdateChoice,
   removeMyPosePack,
   savedPackMessage,
   saveMyPosePack,
+  updatedPackMessage,
+  updateMyPosePack,
 } from '../pose/my-pose-packs';
 import {
   loadMyPoses,
@@ -631,6 +634,135 @@ describe('saved already: what it says (#765)', () => {
         'These poses are already in My packs as “Long”.'
       );
       assert.equal(savedPackMessage(first, false, 12), 'Saved “Long” (12 poses) to My packs.');
+    });
+  });
+});
+
+describe('Update a pose pack (#765)', () => {
+  const posed = (...layouts: string[]) =>
+    layouts.map(
+      (poseLayout, index) => ({ id: `m${index}`, label: `Moment ${index}`, poseLayout }) as DaySlot
+    );
+  const poses = (entry: { entries: Array<{ layout?: string }> }) =>
+    entry.entries.map(pose => pose.layout);
+  const named = (name: string) => loadMyPosePacks().find(pack => pack.name === name)!;
+  const marks = () => loadRecordTombstones().myPosePacks ?? {};
+  const savePacks = () => {
+    saveMyPosePack(posed('walk'), 'Gym day');
+    tick();
+    saveMyPosePack(posed('wave'), 'Beach');
+    tick();
+  };
+
+  it('replaces its poses, keeps its id, name and place, and leaves the others alone', () => {
+    inBrowser(() => {
+      savePacks();
+      const [beach, gym] = structuredClone(loadMyPosePacks());
+      assert.ok(updateMyPosePack(gym!.id, posed('sit', 'walk')));
+      resetBrowserStorageCache();
+      const after = loadMyPosePacks();
+      assert.deepEqual(after[0], beach);
+      assert.deepEqual([after[1]!.id, after[1]!.name], [gym!.id, 'Gym day']);
+      assert.deepEqual(poses(after[1]!), ['sit', 'walk']);
+      assert.deepEqual(marks(), {});
+    });
+  });
+
+  it('reaches the server and another device, and so does its Undo', () => {
+    const first = inBrowser(() => {
+      savePacks();
+      return wire(collectStudioExtras());
+    });
+    const { updated, undone } = inBrowser(() => {
+      mergeServerRecordListsIntoLocal(first);
+      tick();
+      tick();
+      tick();
+      const undo = updateMyPosePack(named('Gym day').id, posed('sit'))!;
+      const updated = wire(mergeStudioExtrasPush(wire(collectStudioExtras()), first));
+      tick();
+      assert.equal(undo(), true);
+      assert.deepEqual(poses(named('Gym day')), ['walk']);
+      const undone = wire(mergeStudioExtrasPush(wire(collectStudioExtras()), updated));
+      return { updated, undone };
+    });
+    inBrowser(() => {
+      mergeServerRecordListsIntoLocal(first);
+      mergeServerRecordListsIntoLocal(updated as StudioExtrasPayload);
+      assert.deepEqual(poses(named('Gym day')), ['sit']);
+      mergeServerRecordListsIntoLocal(undone as StudioExtrasPayload);
+      assert.deepEqual(poses(named('Gym day')), ['walk']);
+      assert.equal(loadMyPosePacks().length, 2);
+    });
+  });
+
+  it('Undo leaves a pack that was removed or updated again since', () => {
+    inBrowser(() => {
+      savePacks();
+      const { id } = named('Gym day');
+      const undoFirst = updateMyPosePack(id, posed('sit'))!;
+      tick();
+      const undoSecond = updateMyPosePack(id, posed('squat'))!;
+      tick();
+      assert.equal(undoFirst(), false);
+      assert.deepEqual(poses(named('Gym day')), ['squat']);
+      // Newest first, both go back.
+      assert.equal(undoSecond(), true);
+      assert.equal(undoFirst(), true);
+      assert.deepEqual(poses(named('Gym day')), ['walk']);
+      const undo = updateMyPosePack(id, posed('sit'))!;
+      removeMyPosePack(id);
+      assert.equal(undo(), false);
+      assert.deepEqual(
+        loadMyPosePacks().map(pack => pack.name),
+        ['Beach']
+      );
+    });
+  });
+
+  it('nothing to change: no write and no Undo', () => {
+    inBrowser(storage => {
+      savePacks();
+      const file = storage.get(MY_POSE_PACKS_STORAGE_KEY);
+      const { id } = named('Gym day');
+      assert.equal(updateMyPosePack(id, posed('walk')), null);
+      assert.equal(updateMyPosePack(id, [{ id: 'morning', label: 'Morning' } as DaySlot]), null);
+      assert.equal(updateMyPosePack('gone', posed('sit')), null);
+      assert.equal(storage.get(MY_POSE_PACKS_STORAGE_KEY), file);
+    });
+  });
+
+  it('of a short with more poses than a pack keeps: says so, and what was compared', () => {
+    inBrowser(() => {
+      const long = (last: string) => posed(...Array.from({ length: 13 }, () => 'walk'), last);
+      const { id } = saveMyPosePack(long('walk'), 'Long');
+      assert.equal(updateMyPosePack(id, long('sit')), null);
+      assert.equal(
+        updatedPackMessage('Long', false, 14),
+        '“Long” already has the first 12 poses. A pack keeps only the first 12 of this short’s 14 poses, so only those were compared.'
+      );
+      assert.equal(
+        updatedPackMessage('Long', true, 14),
+        'Updated “Long”. A pack keeps only the first 12 of this short’s 14 poses.'
+      );
+      assert.equal(updatedPackMessage('Long', false, 12), '“Long” already has these poses.');
+      assert.equal(updatedPackMessage('Long', true, 12), 'Updated “Long”.');
+    });
+  });
+
+  it('is offered only for a name in use, and says which pack; not for two of one name', () => {
+    inBrowser(() => {
+      savePacks();
+      const packs = loadMyPosePacks();
+      for (const free of ['', '  ', 'Gym', 'Gym day 2', 'Fitness']) {
+        assert.equal(posePackUpdateChoice(packs, free), null, free);
+      }
+      const choice = posePackUpdateChoice(packs, ' gym DAY ')!;
+      assert.equal(choice.pack.id, named('Gym day').id);
+      assert.equal(choice.label, 'Update “Gym day”');
+      assert.equal(choice.disabledReason, null);
+      const twins = [...packs, { ...choice.pack, id: 'other', name: 'GYM day' }];
+      assert.match(posePackUpdateChoice(twins, 'Gym day')!.disabledReason!, /^2 of your packs/);
     });
   });
 });

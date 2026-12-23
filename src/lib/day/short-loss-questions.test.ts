@@ -13,6 +13,7 @@ import {
   newOutlineQuestion,
   removePosePackQuestion,
   takeOutSceneQuestion,
+  updatePosePackQuestion,
 } from './short-loss-questions';
 
 const title = (input: Parameters<typeof lossQuestion>[0] | null) =>
@@ -23,6 +24,13 @@ describe('Short: the question before a step that loses work names what and how m
     const q = removePosePackQuestion('Beach day');
     assert.equal(title(q), 'Delete the pose pack “Beach day” from My packs?');
     assert.equal(lossQuestion(q).body, 'The moments keep their poses.');
+  });
+
+  it('Update pack names the pack whose poses go', () => {
+    assert.equal(
+      title(updatePosePackQuestion('Beach day')),
+      'Replace the poses in “Beach day” with this short’s poses?'
+    );
   });
 
   it('Forget them counts the edits; nothing to forget asks nothing', () => {

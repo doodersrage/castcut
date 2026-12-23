@@ -102,6 +102,58 @@ export function savedPackMessage(pack: PosePack, already: boolean, posed: number
     : `These poses are already in My packs as “${pack.name}”.`;
 }
 
+/** Put `to` in pack `id` in place of `from`; false when it is gone or holds something else. */
+function swapEntries(id: string, from: PosePack['entries'], to: PosePack['entries']): boolean {
+  const packs = loadMyPosePacks();
+  const pack = packs.find(entry => entry.id === id);
+  if (!pack || !sameContent(pack.entries, from)) return false;
+  writeAll(packs.map(entry => (entry === pack ? { ...pack, entries: to } : entry)));
+  return true;
+}
+
+/**
+ * Replace the poses of pack `id` with the Day's; its id, name and place in the list stay.
+ * Returns its Undo, or null when there was nothing to change. The Undo returns false, and changes
+ * nothing, when the pack has been removed or updated again since.
+ */
+export function updateMyPosePack(id: string, slots: readonly DaySlot[]): (() => boolean) | null {
+  const before = loadMyPosePacks().find(entry => entry.id === id)?.entries;
+  const after = posePackFromSlots(slots, '', id)?.entries;
+  if (!before || !after || sameContent(before, after)) return null;
+  return swapEntries(id, before, after) ? () => swapEntries(id, after, before) : null;
+}
+
+/**
+ * The Update button beside Save, for the name typed: null while no pack has it. With several
+ * packs of that name (saved on two devices) none can be meant for sure, so it waits and says why.
+ */
+export function posePackUpdateChoice(
+  packs: readonly PosePack[],
+  name: string
+): { pack: PosePack; label: string; disabledReason: string | null } | null {
+  const key = name.trim().toLowerCase();
+  const named = key ? packs.filter(entry => entry.name.toLowerCase() === key) : [];
+  const pack = named[0];
+  if (!pack) return null;
+  return {
+    pack,
+    label: `Update “${pack.name}”`,
+    disabledReason:
+      named.length > 1
+        ? `${named.length} of your packs have this name. Save under a new name, or remove one first.`
+        : null,
+  };
+}
+
+/** What Update says: `changed` when the pack took other poses, `posed` as the short has. */
+export function updatedPackMessage(name: string, changed: boolean, posed: number): string {
+  const note = cutOffNote(posed);
+  if (changed) return `Updated “${name}”.${note && `${note}.`}`;
+  return note
+    ? `“${name}” already has the first ${POSE_PACK_ENTRIES_MAX} poses.${note}, so only those were compared.`
+    : `“${name}” already has these poses.`;
+}
+
 export function removeMyPosePack(id: string): void {
   writeAll(loadMyPosePacks().filter(pack => pack.id !== id));
 }
