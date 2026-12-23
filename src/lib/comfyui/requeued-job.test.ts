@@ -43,6 +43,10 @@ const comfy = new Map<string, string>();
 const deleted = new Set<string>();
 /** When a job finished, and when a file was last changed, if not then (null: ComfyUI doesn't say). */
 const FINISHED = Date.UTC(2026, 9, 1, 12, 0, 0);
+/** How long a job ran: it started within a second, not on one. */
+const RUN_MS = 89_400;
+/** Jobs ComfyUI doesn't give a start for. */
+const noStart = new Set<string>();
 const DAY_MS = 24 * 60 * 60 * 1000;
 const finished = new Map<string, number | null>();
 const changedAt = new Map<string, number | null>();
@@ -103,7 +107,7 @@ async function answer(input: string | URL | Request, init?: RequestInit): Promis
   const end = finished.has(id) ? finished.get(id) : FINISHED;
   const messages = end
     ? [
-        ['execution_start', { timestamp: end - 90_000 }],
+        ...(noStart.has(id) ? [] : [['execution_start', { timestamp: end - RUN_MS }]]),
         ['execution_success', { timestamp: end }],
       ]
     : [];
@@ -130,6 +134,7 @@ beforeEach(() => {
   deleted.clear();
   copied.length = 0;
   finished.clear();
+  noStart.clear();
   changedAt.clear();
   requests.length = 0;
   globalThis.fetch = answer as typeof fetch;
@@ -367,14 +372,41 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     await lostAndQueuedAgain('take-9');
     changedAt.set('take-9_again.png', FINISHED + 60_000);
     asItWas(await lookAgainAt('take-9', t));
+    // Changed before it started: put there from a backup or another folder.
+    for (const [id, changed] of [
+      ['take-19', FINISHED - 365 * DAY_MS],
+      ['take-20', FINISHED - 91_000],
+    ] as const) {
+      await lostAndQueuedAgain(id);
+      changedAt.set(`${id}_again.png`, changed);
+      asItWas(await lookAgainAt(id, t));
+    }
     // ComfyUI doesn't say when the file was changed.
     await lostAndQueuedAgain('take-10');
     changedAt.set('take-10_again.png', null);
     asItWas(await lookAgainAt('take-10', t));
-    // Or when the job finished.
+    // Or when the job started.
+    noStart.add(await lostAndQueuedAgain('take-21'));
+    asItWas(await lookAgainAt('take-21', t));
+    // Or when it finished.
     const again = await lostAndQueuedAgain('take-11');
     finished.set(again, null);
     asItWas(await lookAgainAt('take-11', t));
+  });
+
+  it('its file changed in the second the job started, or the one it finished: its own', async t => {
+    // A file's time is given in whole seconds: 600 ms into a second reads as before the start.
+    for (const [id, changed] of [
+      ['take-22', FINISHED - 90_000],
+      ['take-23', FINISHED],
+    ] as const) {
+      await lostAndQueuedAgain(id);
+      changedAt.set(`${id}_again.png`, changed);
+      const looked = await lookAgainAt(id, t);
+      assert.equal(looked.found, 1);
+      await looked.until(() => looked.entry()?.status === 'completed');
+      assert.equal(looked.entry()?.images?.[0]?.filename, `${id}_again.png`);
+    }
   });
 
   it('the same once ComfyUI has forgotten the job: the finish the run kept is what counts', async t => {
@@ -484,13 +516,12 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     const old = await landed('take-18');
     assert.deepEqual(old.announced, []);
     assert.equal(old.entry.completedAt, FINISHED);
-    assert.equal(old.entry.renderDurationMs, 90_000);
-    // One email for what landed, once it is quiet: the old one isn't in it.
+    assert.equal(old.entry.renderDurationMs, RUN_MS);
+    // One email for what landed, once it is quiet: the old one isn't in it. (An earlier test's
+    // may come first, with no prompt in it.)
+    const named = () => emails.map(email => email.lastPrompt).filter(Boolean);
     const end = Date.now() + 12_000;
-    while (Date.now() < end && !emails.length) await new Promise(r => setTimeout(r, 100));
-    assert.deepEqual(
-      emails.map(email => email.lastPrompt),
-      ['take-17']
-    );
+    while (Date.now() < end && !named().length) await new Promise(r => setTimeout(r, 100));
+    assert.deepEqual(named(), ['take-17']);
   });
 });
