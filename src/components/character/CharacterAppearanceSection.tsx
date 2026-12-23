@@ -312,9 +312,9 @@ export default function CharacterAppearanceSection({
           </p>
         ) : null}
         <p className="type-caption">
-          Each picture adds words of its own (place, pose, marks), and a few leave these out. An
-          Outfit try-on goes by the plate. Story writes most of its pictures from the Character
-          bible.
+          Each picture adds words of its own, such as the place, pose and marks, and a few leave
+          these out. An Outfit try-on goes by the plate. Story writes most of its pictures from the
+          Character bible.
         </p>
       </div>
       {clearable ? (

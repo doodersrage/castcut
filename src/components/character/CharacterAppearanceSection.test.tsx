@@ -48,6 +48,9 @@ describe('Appearance as a sentence', () => {
     assert.match(at(html, 'cast-trait-eyeColor'), /^<button[^>]*aria-label="Eye colour: green eyes"/);
     assert.equal(inside(html, 'cast-trait-height', '</button>'), '+ Height');
     assert.doesNotMatch(at(html, 'cast-trait-height').slice(0, 400), /^<button[^>]*aria-pressed/);
+    // Closing a picker finds the word or the chip by this.
+    assert.match(at(html, 'cast-trait-eyeColor'), /^<button[^>]*data-trait-opener="eyeColor"/);
+    assert.match(at(html, 'cast-trait-height'), /^<button[^>]*data-trait-opener="height"/);
     assert.doesNotMatch(html, /cast-appearance-picker/);
     // Opening it changes nothing.
     assert.doesNotMatch(html, /cast-appearance-after-save/);

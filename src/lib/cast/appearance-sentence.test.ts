@@ -58,6 +58,8 @@ describe('the appearance sentence', () => {
       read({ sex: 'man', ethnicity: 'latina-latino', facialHair: 'short-beard', faceShape: 'oval' }),
       'A Latino man with an oval face and a short beard.'
     );
+    // Smooth means none: not "smooth body hair".
+    assert.equal(read({ bodyHair: 'smooth' }), 'A person with a hairless body.');
     assert.deepEqual(appearanceSentence({}, true), []);
   });
 

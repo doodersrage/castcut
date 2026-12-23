@@ -96,7 +96,7 @@ with green eyes and long auburn hair.*
 
 Under the sentence is the description Short stills and new plates are told, word for word. With
 unsaved changes, a second line shows what it will be after you save. Each picture adds words of its
-own (place, pose, marks), an Outfit try-on goes by the plate, and Story writes most of its pictures
+own, such as the place, pose and marks; an Outfit try-on goes by the plate, and Story writes most of its pictures
 from the Character bible.
 
 ## Photos you upload

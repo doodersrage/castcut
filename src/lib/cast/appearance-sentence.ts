@@ -174,6 +174,8 @@ function plainLabel(option: TraitOption): string {
     .trim();
 }
 
+const BODY_HAIR: Record<string, string> = { smooth: 'hairless body', hairy: 'hairy body' };
+
 const HAIR_WORN: Record<string, string> = {
   afro: 'in an afro',
   braids: 'in braids',
@@ -269,7 +271,11 @@ export function appearanceSentence(draft: CharacterTraits, intimate: boolean): S
     ...word('bust', label => `${label} bust`, 'a '),
     ...word('hips', label => `${label} hips`),
     ...word('muscleTone', label => `${label} muscles`),
-    ...word('bodyHair', label => (label === 'hairy' ? 'hairy body' : `${label} body hair`)),
+    ...word(
+      'bodyHair',
+      (label, value) => BODY_HAIR[value] ?? `${label} body hair`,
+      BODY_HAIR[draft.bodyHair ?? ''] ? 'a ' : ''
+    ),
     ...word('pubicHair', label => `${label} pubic hair`),
   ];
   if (!ancestry && !person && !age && !body.length && !features.length) return [];
