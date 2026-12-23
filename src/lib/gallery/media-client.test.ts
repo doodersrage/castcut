@@ -4,8 +4,8 @@ import {
   cacheBustIdentityMediaUrl,
   durableGalleryOriginalUrl,
   durableGalleryThumbUrl,
-  ownedPlateUrlIs,
-  storyPlateMediaId,
+  isLateStoryPlateUrl,
+  newLateStoryPlateMediaId,
   castPlateMediaId,
   IDENTITY_MEDIA_URL,
   isDurableGalleryMediaUrl,
@@ -111,39 +111,25 @@ describe('durable media URLs with a batch index', () => {
   });
 });
 
-describe('a Story photo’s own file (#741)', () => {
-  it('has a safe name that no other story’s has', () => {
-    const ids = [
-      'cast-char-1f2e',
-      '1f2e',
-      'cast-a',
-      'cast-A',
-      'cast-a.b',
-      'cast-a_b',
-      'cast-a b',
-      'cast-a/../b',
-      'cast-z',
-      'cast-z122z',
-      'cast-z46z',
-      'cast-é',
-      'cast-😀',
-    ];
-    const names = ids.map(id => storyPlateMediaId(id));
-    for (const name of names) assert.match(name ?? '', /^session-plate-story-[a-z0-9-]+$/);
-    assert.equal(new Set(names).size, ids.length);
-    assert.equal(names[0], 'session-plate-story-cast-char-1f2e');
+describe('a Story photo that came late has its own file (#741)', () => {
+  it('a safe name, another one each time, also on a page without randomUUID', () => {
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!;
+    const names = [newLateStoryPlateMediaId(), newLateStoryPlateMediaId()];
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {} });
+    try {
+      names.push(newLateStoryPlateMediaId(), newLateStoryPlateMediaId());
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', own);
+    }
+    for (const name of names) assert.match(name, /^session-plate-story-late-[a-z0-9-]{8,60}$/);
+    assert.equal(new Set(names).size, 4);
   });
 
-  it('no name for no story, or for an id too long for a file name', () => {
-    assert.equal(storyPlateMediaId('  '), null);
-    assert.equal(storyPlateMediaId('x'.repeat(200)), null);
-  });
-
-  it('is told from the shared file, and from another story’s', () => {
-    const url = '/api/gallery/media/session-plate-story-cast-a?variant=original&v=3';
-    assert.equal(ownedPlateUrlIs(url, 'session-plate-story-cast-a'), true);
-    assert.equal(ownedPlateUrlIs(url, 'session-plate-story-cast-'), false);
-    assert.equal(ownedPlateUrlIs(url, 'session-plate-story'), false);
-    assert.equal(ownedPlateUrlIs(undefined, 'session-plate-story'), false);
+  it('is known by its address, and the other plates are not', () => {
+    const at = (id: string) => `/api/gallery/media/${id}?variant=original&v=3`;
+    assert.equal(isLateStoryPlateUrl(at(newLateStoryPlateMediaId())), true);
+    for (const id of ['session-plate-story', 'session-plate-story-1f2e', 'cast-plate-late-1'])
+      assert.equal(isLateStoryPlateUrl(at(id)), false);
+    assert.equal(isLateStoryPlateUrl(undefined), false);
   });
 });

@@ -7,10 +7,10 @@
 import { getCharacter } from '../character/os';
 import { roleplayLookPlateFieldsFromCharacter } from '../fitting/room';
 import {
-  ownedPlateUrlIs,
+  isLateStoryPlateUrl,
+  newLateStoryPlateMediaId,
   persistOwnedPlateImage,
   sessionPlateMediaId,
-  storyPlateMediaId,
 } from '../gallery/media-client';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '../play/settings';
 import { loadSettingsCache, loadToolSettings } from '../settings/cache';
@@ -146,8 +146,7 @@ export async function finishStoryPhoto(input: {
   if (sessionId && saved()) {
     if (pickedMeanwhile(run, saved()!.snapshot)) return 'superseded';
     // Not the shared file: that is what the open story shows.
-    const mediaId = storyPlateMediaId(sessionId);
-    const url = (mediaId && (await keep(mediaId))) || input.viewUrl;
+    const url = (await keep(newLateStoryPlateMediaId())) || input.viewUrl;
     await settled();
     if (isOpen()) return putInOpen(url);
     const session = saved();
@@ -182,7 +181,6 @@ export async function finishStoryPhoto(input: {
  */
 export function savedStoryHasLatePhoto(characterId: string): boolean {
   const sessionId = roleplayLibraryIdForCharacter(characterId);
-  const mediaId = sessionId && storyPlateMediaId(sessionId);
-  if (!mediaId) return false;
-  return ownedPlateUrlIs(getRoleplayLibrarySession(sessionId)?.snapshot.referenceImageUrl, mediaId);
+  if (!sessionId) return false;
+  return isLateStoryPlateUrl(getRoleplayLibrarySession(sessionId)?.snapshot.referenceImageUrl);
 }

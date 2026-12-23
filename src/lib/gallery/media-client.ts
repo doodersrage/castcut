@@ -283,21 +283,24 @@ export function sessionPlateMediaId(slot: 'fitting' | 'day' | 'story'): string {
   return `session-plate-${slot}`;
 }
 
+const LATE_STORY_PLATE = `${sessionPlateMediaId('story')}-late-`;
+
 /**
- * A Story photo finished while another story is open: a file per story, since the session plate is
- * what the open one shows. Null for an id too long for a file name.
+ * A Story photo finished while another story is open: a file of its own each time, since the
+ * session plate is what the open one shows, and a branched story keeps the address it was given.
+ * The name says it came late (isLateStoryPlateUrl); the story finds it by its stored address.
  */
-export function storyPlateMediaId(sessionId: string): string | null {
-  // Letters, digits and dashes only, with no two ids alike: anything else, and capitals (some
-  // disks don't tell them apart), is written as its code between two z's, and so is z itself.
-  const safe = sessionId.trim().replace(/[^a-y0-9-]/gu, char => `z${char.codePointAt(0)}z`);
-  const id = `${sessionPlateMediaId('story')}-${safe}`;
-  return safe && OWNED_PLATE_ID.test(id) ? id : null;
+export function newLateStoryPlateMediaId(): string {
+  // No randomUUID on a page served over plain http.
+  const random =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  return `${LATE_STORY_PLATE}${random}`;
 }
 
-/** Is this the address of that owned plate file? */
-export function ownedPlateUrlIs(url: string | undefined, mediaId: string): boolean {
-  return url?.split('?')[0]?.split('/').pop() === mediaId;
+export function isLateStoryPlateUrl(url: string | undefined): boolean {
+  return Boolean(url?.split('?')[0]?.split('/').pop()?.startsWith(LATE_STORY_PLATE));
 }
 
 function cacheBustOwnedPlateUrl(url: string): string {

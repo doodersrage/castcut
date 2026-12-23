@@ -75,6 +75,15 @@ type UseRoleplayReferenceImageOptions = {
   openStoryRef: RefObject<OpenStory>;
 };
 
+type PhotoRun = StoryPhotoRun & { superseded?: boolean };
+
+/** The photos being made for this story are not wanted any more. */
+function supersede(runs: PhotoRun[], story: OpenStory): void {
+  for (const run of runs) {
+    if (sameStory(run.story, story)) run.superseded = true;
+  }
+}
+
 export function useRoleplayReferenceImage({
   mounted,
   story,
@@ -89,7 +98,7 @@ export function useRoleplayReferenceImage({
   const [scanning, setScanning] = useState(false);
   const [isolateStatus, setIsolateStatus] = useState<string | null>(null);
   /** The photos being made: a newer one replaces another for the same story only. */
-  const runsRef = useRef<(StoryPhotoRun & { superseded?: boolean })[]>([]);
+  const runsRef = useRef<PhotoRun[]>([]);
   const autoIsolateAttemptedRef = useRef<OpenStory | false>(false);
 
   const playAs = normalizeRoleplayPlayAs(toolSettings.playAs);
@@ -139,13 +148,8 @@ export function useRoleplayReferenceImage({
         throw new Error('Choose a photo or a gallery still first.');
       }
       const shouldIsolate = input.isolate ?? isolateSubject;
-      const run: (typeof runsRef.current)[number] = startStoryPhoto(
-        openStoryRef.current,
-        toolSettings
-      );
-      for (const other of runsRef.current) {
-        if (sameStory(other.story, run.story)) other.superseded = true;
-      }
+      const run: PhotoRun = startStoryPhoto(openStoryRef.current, toolSettings);
+      supersede(runsRef.current, run.story);
       runsRef.current.push(run);
       const superseded = () => run.superseded === true;
       const isLatest = () => runsRef.current.at(-1) === run;
@@ -328,7 +332,10 @@ export function useRoleplayReferenceImage({
   );
 
   const clearReference = useCallback(() => {
+    // One still being made for this story must not bring a photo back.
+    supersede(runsRef.current, openStoryRef.current);
     clearReferencePreview();
+    setIsolateStatus(null);
     updateToolSettings({
       playAs: 'text',
       referenceImageUrl: '',
@@ -337,7 +344,7 @@ export function useRoleplayReferenceImage({
       referenceOriginalFilename: '',
       referenceIsolated: false,
     });
-  }, [clearReferencePreview, updateToolSettings]);
+  }, [clearReferencePreview, openStoryRef, updateToolSettings]);
 
   const applyGalleryHandoff = useCallback(
     (handoff: {

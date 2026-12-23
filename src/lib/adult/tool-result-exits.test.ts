@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
-import { storyPlateMediaId } from '../gallery/media-client';
+import { newLateStoryPlateMediaId } from '../gallery/media-client';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
@@ -1054,8 +1054,8 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
     });
 
     // A Story photo finished on the page, and one finished while another story is open (#741).
-    for (const id of ['session-plate-story', storyPlateMediaId('cast-char-1')!]) {
-      it(`${mode}: ${id} is held, shown and let go the same way`, async () => {
+    for (const id of ['session-plate-story', newLateStoryPlateMediaId()]) {
+      it(`${mode}: ${id.replace(/late-.*/, 'late-…')} is held, shown and let go the same way`, async () => {
         const who = as(mode);
         const url = `/api/gallery/media/${id}?variant=original`;
         const { GET } = await import('../../app/api/gallery/media/[id]/route');

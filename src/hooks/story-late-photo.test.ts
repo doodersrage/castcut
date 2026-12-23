@@ -27,7 +27,11 @@ type Story = {
   switchTo: (id: string) => Promise<void>;
   /** Desk: a photo the person picks. */
   pick: (url: string) => void;
+  /** Desk: Clear. */
+  clear: () => void;
   forget: (sessionId: string) => void;
+  /** Branch from the first scene, saved under its own id; the story open stays open. */
+  branch: (sessionId: string) => void;
   close: () => void;
   settle: () => Promise<void>;
   cutouts: Cutout[];
@@ -167,8 +171,12 @@ before(async () => {
   const { DEFAULT_ROLEPLAY_TOOL_CACHE } = await import('@/lib/play/settings');
   const { getCharacter, applyCharacterRecord, saveCharacters } =
     await import('@/lib/character/os');
-  const { deleteRoleplayLibrarySession, getRoleplayLibrarySession } =
-    await import('@/lib/story/roleplay-library');
+  const {
+    branchRoleplayStory,
+    deleteRoleplayLibrarySession,
+    getRoleplayLibrarySession,
+    persistRoleplayLibraryFromCache,
+  } = await import('@/lib/story/roleplay-library');
   const { loadSettingsCache, loadToolSettings, saveSharedSettings, saveToolSettings } =
     await import('@/lib/settings/cache');
   const { resetBrowserStorageCache } = await import('@/lib/storage/browser-storage');
@@ -276,7 +284,18 @@ before(async () => {
           await settle();
         },
         pick: url => void now.reference!.applyReference({ imageUrl: url, filename: 'picked.png' }),
+        clear: () => now.reference!.clearReference(),
         forget: deleteRoleplayLibrarySession,
+        branch: sessionId => {
+          const story = [{ id: 'one', at: 1, kind: 'plot' as const, title: 'One', blurb: 'One.' }];
+          const cache = { ...now.settings.toolSettings, story };
+          const branched = branchRoleplayStory(cache, 0)!;
+          persistRoleplayLibraryFromCache({
+            ...cache,
+            ...branched.next,
+            activeSessionId: sessionId,
+          });
+        },
         close,
         settle,
         cutouts,
@@ -356,11 +375,13 @@ for (const page of ['desk', 'phone'] as const) {
           assert.deepEqual(photoOf(story.stored()), opened);
           assert.notEqual(story.saved('cast-b')?.snapshot.referenceImageFilename, CUT);
           // Its own file: the shared one is what the open story shows.
+          const [file] = story.kept;
+          assert.match(file!.mediaId, /^session-plate-story-late-./);
           assert.deepEqual(story.kept, [
-            { mediaId: 'session-plate-story-cast-a', name: CUT, madeFrom: '/photos/holiday.png' },
+            { mediaId: file!.mediaId, name: CUT, madeFrom: '/photos/holiday.png' },
           ]);
           const own = story.saved('cast-a')!.snapshot;
-          assert.match(own.referenceImageUrl ?? '', /\/session-plate-story-cast-a\?/);
+          assert.ok(own.referenceImageUrl?.includes(`/${file!.mediaId}?`));
           assert.equal(own.referenceImageFilename, CUT);
           assert.equal(own.referenceOriginalUrl, '/photos/holiday.png');
           assert.equal(own.referenceIsolated, true);
@@ -400,6 +421,38 @@ for (const page of ['desk', 'phone'] as const) {
         });
       });
     }
+
+    it('a second late one for the same story: a branch of it keeps the first one’s picture', async () => {
+      await openStory({ page, casts: [aldous, briony], draft: uncut(aldous) }, async story => {
+        const late = async (photo: string) => {
+          await story.switchTo('b');
+          story.cutouts.at(-1)!.finish();
+          await story.settle();
+          const own = story.saved('cast-a')!.snapshot;
+          assert.equal(own.referenceImageFilename, `up-cut-${photo}`);
+          assert.ok(own.referenceImageUrl?.includes(`/${story.kept.at(-1)!.mediaId}?`));
+          await story.switchTo('a');
+          assert.equal(photoOf(story.stored()).filename, `up-cut-${photo}`);
+        };
+        await late('holiday.png');
+        const first = photoOf(story.stored());
+        story.branch('branch-of-a');
+        story.edit({
+          referenceImageUrl: '/photos/second.png',
+          referenceImageFilename: 'second.png',
+          referenceOriginalUrl: '/photos/second.png',
+          referenceOriginalFilename: 'second.png',
+          referenceIsolated: false,
+        });
+        await story.settle();
+        assert.equal(story.cutouts.length, 2);
+        await late('second.png');
+        // The branch has the first one's address, and nothing was written there again.
+        assert.deepEqual(photoOf(story.saved('branch-of-a')!.snapshot), first);
+        assert.equal(new Set(story.kept.map(file => file.mediaId)).size, 2);
+        assert.notEqual(photoOf(story.stored()).url, first.url);
+      });
+    });
 
     it('does not replace a photo picked for that story meanwhile', async () => {
       await openStory({ page, casts: [aldous, briony], draft: uncut(aldous) }, async story => {
@@ -513,6 +566,30 @@ describe('desk Story: a photo the person picked', () => {
         story.saved('cast-a')!.snapshot.referenceImageFilename,
         'up-cut-picked.png'
       );
+    });
+  });
+
+  it('Clear while it is cut out: it stays cleared, also in a story that played from text', async () => {
+    const draft = { activeSessionId: 'cast-a', characterName: 'Aldous', playAs: 'text' as const };
+    const cast = { ...aldous, playAs: 'text' as const };
+    await openStory({ page: 'desk', casts: [cast, briony], draft }, async story => {
+      const cleared = async () => {
+        await story.settle();
+        assert.equal(photoOf(story.stored()).filename, undefined);
+        assert.equal(story.stored().playAs, 'text');
+        assert.equal(story.preview(), '');
+      };
+      story.pick('/photos/picked.png');
+      await story.settle();
+      story.clear();
+      story.cutouts[0]!.finish();
+      await cleared();
+      // One picked after that is used.
+      story.pick('/photos/picked.png');
+      await story.settle();
+      story.cutouts[1]!.finish();
+      await story.settle();
+      assert.equal(photoOf(story.stored()).filename, 'up-cut-picked.png');
     });
   });
 

@@ -44,6 +44,7 @@ import {
   COMFYUI_GALLERY_UPDATED_EVENT,
   clearCharacterLookPlate,
   tryAttachPendingOutfitPlate,
+  withoutPendingPlateOf,
 } from '@/lib/look/outfit-plate';
 import {
   loadSavedFittingGarments,
@@ -53,7 +54,8 @@ import {
 } from '@/lib/fitting/saved-garments';
 import { resolvePlayLoopEntryCharacterId } from '@/lib/play/campaign';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
-import { loadSettingsCache, saveSharedSettings } from '@/lib/settings/cache';
+import { DEFAULT_FITTING_TOOL_CACHE } from '@/lib/play/settings';
+import { loadSettingsCache, loadToolSettings, saveSharedSettings } from '@/lib/settings/cache';
 import { scanStillWithVision } from '@/lib/vision/still-scan-client';
 import { resolveStillFileForVisionScan } from '@/lib/vision/scan-still';
 
@@ -116,8 +118,11 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
       previewPlateFilename: undefined,
       previewPlateUrl: undefined,
       previewPlateSourceKey: undefined,
-      pendingOutfitPlatePromptId: undefined,
-      pendingOutfitPlateCharacterId: undefined,
+      // As stored: a job can have been queued from another page.
+      ...withoutPendingPlateOf(
+        loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE),
+        shared.activeCharacterId?.trim() || ''
+      ),
       // Stop Cast auto-reseed; Look Extract can queue a fresh plate.
       suppressAutoPlateSeed: true,
     });

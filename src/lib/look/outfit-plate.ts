@@ -3,6 +3,7 @@ import { castMarksPlateLine } from '../cast/marks';
 import { castFaceQueueParamsBase, syncSharedIdentityToCast } from '@/lib/character/identity';
 import {
   activeLook,
+  castSyncSnapshot,
   createLookId,
   getCharacter,
   loadCharacters,
@@ -400,7 +401,7 @@ export function clearCharacterBodyPlate(characterId?: string | null): boolean {
   const hasBodyPlate = Boolean(look.reference || character.reference);
   if (!hasBodyPlate) {
     const previous = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
-    if (!fittingHasSessionPlate(previous) && !previous.pendingOutfitPlatePromptId?.trim()) {
+    if (!fittingHasSessionPlate(previous) && !hasPendingPlateOf(previous, id)) {
       return false;
     }
     saveToolSettings('fitting', {
@@ -410,9 +411,7 @@ export function clearCharacterBodyPlate(characterId?: string | null): boolean {
       referenceOriginalUrl: undefined,
       referenceOriginalFilename: undefined,
       referenceIsolated: false,
-      pendingOutfitPlatePromptId: undefined,
-      pendingOutfitPlateCharacterId: undefined,
-      pendingOutfitPlateLookId: undefined,
+      ...withoutPendingPlateOf(previous, id),
       suppressAutoPlateSeed: true,
     });
     return true;
@@ -436,9 +435,7 @@ export function clearCharacterBodyPlate(characterId?: string | null): boolean {
     referenceOriginalUrl: undefined,
     referenceOriginalFilename: undefined,
     referenceIsolated: false,
-    pendingOutfitPlatePromptId: undefined,
-    pendingOutfitPlateCharacterId: undefined,
-    pendingOutfitPlateLookId: undefined,
+    ...withoutPendingPlateOf(previous, id),
     suppressAutoPlateSeed: true,
   });
   return true;
@@ -476,8 +473,7 @@ export function clearCharacterLookPlate(characterId?: string | null): boolean {
     )
   );
   const previous = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
-  const hasFitting =
-    fittingHasSessionPlate(previous) || Boolean(previous.pendingOutfitPlatePromptId?.trim());
+  const hasFitting = fittingHasSessionPlate(previous) || hasPendingPlateOf(previous, id);
 
   if (!hasReference && !hasFace && !hasFitting) {
     return false;
@@ -505,9 +501,7 @@ export function clearCharacterLookPlate(characterId?: string | null): boolean {
     referenceOriginalUrl: undefined,
     referenceOriginalFilename: undefined,
     referenceIsolated: false,
-    pendingOutfitPlatePromptId: undefined,
-    pendingOutfitPlateCharacterId: undefined,
-    pendingOutfitPlateLookId: undefined,
+    ...withoutPendingPlateOf(previous, id),
     suppressAutoPlateSeed: true,
   });
   return true;
@@ -532,8 +526,17 @@ function resolveTileImageUrl(source: { imageUrl?: string; filename?: string }): 
   );
 }
 
-/** This Cast's plate job goes (a new plate is here); another Cast's is still on its way (#741). */
-function withoutPendingPlateOf(
+/** A plate job is waiting that isn't another Cast's: this Cast's, or one with no owner. */
+function hasPendingPlateOf(fitting: FittingToolCache, characterId: string): boolean {
+  const owner = fitting.pendingOutfitPlateCharacterId?.trim();
+  return Boolean(fitting.pendingOutfitPlatePromptId?.trim()) && (!owner || owner === characterId);
+}
+
+/**
+ * This Cast's plate job goes (a new plate is here, or theirs was cleared); another Cast's is still
+ * on its way (#741).
+ */
+export function withoutPendingPlateOf(
   fitting: FittingToolCache,
   characterId: string
 ): Pick<
@@ -811,9 +814,7 @@ export async function ensureOutfitPlateAfterLook(input: {
       referenceImageFilename: undefined,
       referenceOriginalUrl: undefined,
       referenceOriginalFilename: undefined,
-      pendingOutfitPlatePromptId: undefined,
-      pendingOutfitPlateCharacterId: undefined,
-      pendingOutfitPlateLookId: undefined,
+      ...withoutPendingPlateOf(fitting, characterId),
       // Block Fitting auto-seed from a stale Cast plate until the queued still attaches.
       suppressAutoPlateSeed: true,
     };
@@ -827,7 +828,7 @@ export async function ensureOutfitPlateAfterLook(input: {
   if (
     !forceNewPlate &&
     fittingHasSessionPlate(fitting) &&
-    !fitting.pendingOutfitPlatePromptId?.trim()
+    !hasPendingPlateOf(fitting, characterId)
   ) {
     return 'skipped';
   }
@@ -1139,8 +1140,11 @@ export function tryAttachPendingOutfitPlate(characterId?: string): boolean {
   // A job saved before 2.1.1 has no owner: its Gallery entry names the Cast it was queued for.
   const owner = fitting.pendingOutfitPlateCharacterId?.trim() || still.characterId || '';
   if (owner ? !getCharacter(owner) : activeId) {
-    if (loadCharacters().length === 0) {
-      // The Cast list has not loaded yet: the next Gallery update tries again.
+    if (
+      owner ? !castSyncSnapshot().characterRemovedIds.includes(owner) : !loadCharacters().length
+    ) {
+      // Not removed, only not here yet (the Cast list syncs apart from the settings): the next
+      // Gallery update tries again.
       return false;
     }
     // No Cast to give it to, and never the active one (#741). Cleared first, so it is said once.
