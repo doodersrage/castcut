@@ -36,6 +36,31 @@ scene · **← →** step through the scenes.
 | **Start the story over** | Clears the reel — keep the bible or write a new one |
 | **Retry N flagged** | Redoes every failed still and every pose or face miss |
 
+## Take this to Script
+
+**Take this to Script**, beside **Open Cut →** (on a phone, under it), makes the story a script you
+can work on in [Script](guide-script.md). Nothing is rendered again.
+
+- Each Story scene becomes a script scene: a heading read from where it happens (the place in the
+  still's description, else the story's setting), the scene's text as its action, her line and the
+  other person's reply, and the narration the film says over it, as her voice-over (V.O.).
+- Each scene's still becomes the kept take of its shot, with its clip; its other finished takes
+  come along too. Face and detail close-ups become shots of their own.
+- Who's who is filled in for you: she is the Cast; the other person in a scene isn't in the Cast
+  (Story invents them).
+- The rating carries over as the script's mood: PG-13 is Everyday, Suggestive stays Suggestive,
+  and Sultry, Explicit or Raunchy is Intimate (Raunchy with Playful). An adult story needs adult
+  content on.
+- A picture still at the adult check joins its shot if the check passes. A picture withheld by the
+  check, or not in the Gallery, is left out, and the page says which ones.
+- The story itself is left as it is. From then on the button reads **Open its script →**, and
+  taking it again never makes a second script. Scenes you play after that aren't added to the
+  script by themselves: the page says *N scenes aren't in its script yet*. Starting the story over,
+  a new story or a branch leaves the script where it is.
+- While a still or clip is still rendering, it waits: take it to Script when that's done.
+- A story whose Cast isn't saved yet asks you to save it to Cast first.
+- The story's tone isn't passed on yet: Script writes for the new script without it.
+
 **Edit scene** also has **Narration** — a voice-over line for the film (*Suggest a narration*
 writes one). A written narration is used even with Narrate off.
 

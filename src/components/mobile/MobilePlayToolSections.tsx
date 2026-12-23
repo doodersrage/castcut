@@ -11,6 +11,7 @@ import { pushAppToast } from '@/lib/app/toast';
 import { storyStartOverUndo } from '@/lib/story/start-over-undo';
 import { storedStorySessionId } from '@/lib/story/roleplay-library';
 import StoryStartOverDialog from '@/components/roleplay/StoryStartOverDialog';
+import StoryTakeToScript from '@/components/roleplay/StoryTakeToScript';
 import { storyBeatAwaitsRewrite } from '@/hooks/roleplay/story-beat-edit';
 import { useStoryScenePoses } from '@/hooks/roleplay/useStoryScenePoses';
 import { useStoryStartOver } from '@/hooks/roleplay/useStoryStartOver';
@@ -153,9 +154,10 @@ export default function MobilePlayToolSections({ description: _description, ...v
     clearStory: () => {
       const previousStory = structuredClone(storyRef.current);
       const previousRejected = structuredClone(toolSettings.rejectedScenes ?? []);
+      const previousScriptLink = toolSettings.scriptLink;
       // The story cleared: Undo puts it back only while this session is still the open one.
       const clearedOn = sessionRef.current;
-      updateToolSettings({ story: [], rejectedScenes: [] });
+      updateToolSettings({ story: [], rejectedScenes: [], scriptLink: undefined });
       setScenes([]);
       if (previousStory.length > 0) {
         undoNotice({
@@ -164,7 +166,11 @@ export default function MobilePlayToolSections({ description: _description, ...v
             clearedOn,
             openSessions: () => [sessionRef.current, storedStorySessionId()],
             restore: () =>
-              updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
+              updateToolSettings({
+                story: previousStory,
+                rejectedScenes: previousRejected,
+                scriptLink: previousScriptLink,
+              }),
             refuse: text => pushAppToast({ text, tone: 'danger' }),
           }),
         });
@@ -693,6 +699,16 @@ export default function MobilePlayToolSections({ description: _description, ...v
         >
           Open Cut →
         </ButtonLink>
+        {(toolSettings.story?.length ?? 0) > 0 ? (
+          <StoryTakeToScript
+            toolSettings={toolSettings}
+            updateToolSettings={updateToolSettings}
+            castId={castId}
+            adultEnabled={adultEnabled}
+            busy={bioLoading}
+            block
+          />
+        ) : null}
         {filmStatus ? <p className="type-caption text-[var(--text-muted)]">{filmStatus}</p> : null}
       </div>
 

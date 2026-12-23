@@ -103,9 +103,13 @@ describe('Cast bible: stays the bible', () => {
         ...DEFAULT_ROLEPLAY_TOOL_CACHE,
         activeSessionId: `cast-${cast.id}`,
         bio: bible,
+        scriptLink: { castId: cast.id, scriptId: 'script-1', beats: ['b1@1'], takenAt: 1 },
       });
       clearStorySessionBioForCast(cast.id);
-      assert.equal(loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).bio, undefined);
+      const after = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+      assert.equal(after.bio, undefined);
+      // The story is gone, so its link to a script goes with it.
+      assert.equal(after.scriptLink, undefined);
     });
   });
 
