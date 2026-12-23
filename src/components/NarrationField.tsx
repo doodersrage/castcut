@@ -57,6 +57,7 @@ export default function NarrationField({
         rows={2}
         maxLength={140}
         data-testid={testId}
+        data-unsaved-text={draft !== value || undefined}
         value={draft}
         className="min-h-[3.5rem] max-w-full [field-sizing:content]"
         placeholder="Voice-over for the film, e.g. Some mornings the city feels like it was made for me."

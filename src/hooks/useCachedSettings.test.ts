@@ -276,6 +276,7 @@ describe('useCachedSettings: a change from another tab', () => {
     for (let n = 0; n < 5; n += 1) await tabMessage();
     await settle();
     assert.equal(render().toolSettings, before);
+    assert.equal(timers.filter(timer => timer.at === now + 400).length, 1, 'one timer waits');
     await pass(400);
     const after = render().toolSettings;
     assert.notEqual(after, before, 'refreshed');
@@ -384,6 +385,21 @@ describe('useCachedSettings: a change from another tab', () => {
       await pass(400);
       assert.deepEqual(names(render().toolSettings), ['long', 'two']);
     });
+
+  it('a field React controls holds it while it says its text is unsaved', async () => {
+    let unsaved: string | null = 'true';
+    await heldDelete({
+      type: 'text',
+      value: 'Hello th',
+      defaultValue: 'Hello th',
+      getAttribute: (name: string) => (name === 'data-unsaved-text' ? unsaved : null),
+    });
+    await pass(3000);
+    assert.deepEqual(names(render().toolSettings), ['long', 'two', 'one']);
+    unsaved = null;
+    await pass(500);
+    assert.deepEqual(names(render().toolSettings), ['long', 'two']);
+  });
 
   it('a half-typed number holds it', async () => {
     const number = { type: 'number', value: '', defaultValue: '', validity: { badInput: true } };

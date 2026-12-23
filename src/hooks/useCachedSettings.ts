@@ -25,10 +25,15 @@ import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 /** Skip cache→React reloads briefly after local edits so typing is not clobbered. */
 const LOCAL_EDIT_REFRESH_GUARD_MS = 500;
 
-/** Text typed in the focused field and not saved yet: a `defaultValue` field saves when left. */
+/**
+ * Text typed in the focused field and not saved yet. A `defaultValue` field saves when left; one
+ * React controls always has `value` as its default, so its component says it (`data-unsaved-text`).
+ */
 function focusedTextUnsaved(): boolean {
-  const field = typeof document === 'undefined' ? null : document.activeElement;
-  const { type, value, defaultValue, validity } = (field ?? {}) as Partial<HTMLInputElement>;
+  const active = typeof document === 'undefined' ? null : document.activeElement;
+  const field = (active ?? {}) as Partial<HTMLInputElement>;
+  if (field.getAttribute?.('data-unsaved-text')) return true;
+  const { type, value, defaultValue, validity } = field;
   // Text fields only: a checkbox's value is "on". A half-typed number's is "" (badInput).
   if (!/^(text|textarea|number|search|url|email|tel)$/.test(type ?? '')) return false;
   return value !== defaultValue || validity?.badInput === true;

@@ -29,6 +29,8 @@ export default function StoryBeatTextEditor({
 }) {
   const [title, setTitle] = useState(beat.title);
   const [blurb, setBlurb] = useState(beat.blurb);
+  // Both fields: they are saved together, and rebuilt together.
+  const unsaved = title !== beat.title || blurb !== beat.blurb || undefined;
   const next = normalizeRoleplaySceneText({ title, blurb }, beat.title);
   return (
     <form
@@ -47,6 +49,7 @@ export default function StoryBeatTextEditor({
         maxLength={MAX_ROLEPLAY_SCENE_TITLE}
         aria-label="Scene title"
         data-testid="story-beat-edit-title"
+        data-unsaved-text={unsaved}
         onChange={event => setTitle(event.target.value)}
       />
       <TextArea
@@ -56,6 +59,7 @@ export default function StoryBeatTextEditor({
         maxLength={MAX_ROLEPLAY_SCENE_BLURB}
         aria-label="What happens in this scene"
         data-testid="story-beat-edit-text"
+        data-unsaved-text={unsaved}
         onChange={event => setBlurb(event.target.value)}
       />
       <div className="flex flex-wrap items-center gap-2">
