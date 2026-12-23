@@ -179,6 +179,8 @@ type FilmCutOptionsControlsProps = {
    * them, so the preview plays the whole mix. Cut film reuses the recordings.
    */
   narrationToRecord?: { lines: number; record: () => Promise<void> };
+  /** Shots the film reads a voice-over over (their keys): Preview the mix says it leaves it out. */
+  narratedKeys?: ReadonlySet<string>;
   /**
    * false: options only — the page shows the preview and the shot list itself (Cut). The shots
    * still feed Score this film and the mix preview.
@@ -201,6 +203,7 @@ export default function FilmCutOptionsControls({
   narrationToRecord,
   withShotPanels = true,
   tightLinesExtra,
+  narratedKeys,
 }: FilmCutOptionsControlsProps) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -655,6 +658,7 @@ export default function FilmCutOptionsControls({
           </p>
         ) : null}
         <SoundMixControls
+          narratedKeys={narratedKeys}
           value={value}
           onChange={onChange}
           disabled={disabled || uploadBusy}
@@ -963,12 +967,14 @@ function SoundMixControls({
   hasLines,
   testIdPrefix,
   shots,
+  narratedKeys,
 }: {
   value: FilmCutOptionsValue;
   onChange: (next: FilmCutOptionsValue) => void;
   disabled: boolean;
   hasBed: boolean;
   hasLines: boolean;
+  narratedKeys?: ReadonlySet<string>;
   testIdPrefix: string;
   /** The cut's shots (before edits) — Preview the mix plays their lines with the music. */
   shots?: KeyedShot[];
@@ -988,9 +994,10 @@ function SoundMixControls({
     setPreviewState('loading');
     setPreviewNote(null);
     try {
-      const [{ playMixPreview }, { clipSoundTracks }] = await Promise.all([
+      const [{ playMixPreview }, { clipSoundTracks }, { mixLeftOutNote }] = await Promise.all([
         import('@/lib/film/mix-preview'),
         import('@/lib/film/clip-sound-client'),
+        import('@/lib/film/clip-sound-notice'),
       ]);
       const mixShots = applyCutShotEdits(shots ?? [], value.shotEdits);
       // Which clips have a sound track, as the Cut monitor has it (#491): the same join plan.
@@ -1021,7 +1028,13 @@ function SoundMixControls({
         [
           `${Math.round(preview.totalSec)} s · ${preview.lines} line${preview.lines === 1 ? '' : 's'}`,
           ...preview.notes,
-        ].join(' · ')
+          mixLeftOutNote({
+            sound: value.sound,
+            narrated: mixShots.some(shot => narratedKeys?.has(shot.key.replace(/~\d+$/, ''))),
+          }),
+        ]
+          .filter(Boolean)
+          .join(' · ')
       );
     } catch (error) {
       setPreviewState('idle');

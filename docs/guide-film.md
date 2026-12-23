@@ -263,9 +263,12 @@ Each clip has a **speed** (0.25×–4×, slow motion is smooth), **reverse**, an
 | **Music**      | Your track or **Score this film**                                       |
 
 **Tracks**, under the timeline: **M** mutes a track — clip sound (talking clips' lines with it),
-narration, music, ambience or effects — silent in the monitor and the mix preview, and left out
-of the film (the status says which). **S** solos one in the monitor only; it is never saved or
-encoded.
+narration, music, ambience or effects — silent in the monitor and left out of the film (the status
+says which). **S** solos one in the monitor only; it is never saved or encoded.
+
+**Preview the mix** (Options → Sound) plays the music and the clips' own sound, without the ones you
+muted. The film's other sounds aren't in it, and it names them: _Not in this preview: narration,
+effects_.
 
 **Effects**, under the tracks: a door slam, a phone buzz. **+ Sound at 0:12** places an audio file
 where the playhead is; each sound has its start (**at**, seconds into the film), its level and

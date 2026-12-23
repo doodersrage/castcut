@@ -323,7 +323,7 @@ import { REALISM_MISS_REASON } from '@/lib/still/realism';
 import {
   holdForNarration,
   holdForSpokenLine,
-  storyNarrationLine,
+  storyVoiceOver,
   storyPreviouslyOnShots,
 } from '@/lib/story/film';
 import { resolveStoryFilmCast, storyFilmName } from '@/lib/story/film-cast';
@@ -2920,6 +2920,34 @@ export function useCutRoom() {
     }
     return out;
   }, [beats, previewShots, savedScenes, slots]);
+  /** The shots Cut film reads a voice-over over, as it picks them (recorded yet or not). */
+  const narratedKeys = useMemo(() => {
+    const beatByKey = new Map(beats.map(beat => [`${beat.id}@${beat.at}`, beat]));
+    const read = new Set(
+      options.readLines === true ? spokenLinesOf(previewShots).map(({ shot }) => shot.key) : []
+    );
+    const keys = previewShots.filter(shot => {
+      const { source, key } = splitCutRoomKey(shot.key.replace(/~\d+$/, ''));
+      const beat = source === 'day' ? undefined : beatByKey.get(key);
+      const slot = source === 'day' ? slots.find(entry => entry.id === key) : undefined;
+      return (
+        Boolean(slot?.narration?.trim()) ||
+        Boolean(beat && storyVoiceOver(beat, options.narrate === true)) ||
+        read.has(shot.key) ||
+        (options.audioDescription === true &&
+          Boolean(describedLineOf(shot, shotBeatText[shot.key])))
+      );
+    });
+    return new Set(keys.map(shot => shot.key.replace(/~\d+$/, '')));
+  }, [
+    beats,
+    options.audioDescription,
+    options.narrate,
+    options.readLines,
+    previewShots,
+    shotBeatText,
+    slots,
+  ]);
 
   const renders = useCutRenders();
   const refreshRenders = renders.refresh;
@@ -3106,13 +3134,7 @@ export function useCutRoom() {
           const { source, key } = splitCutRoomKey(shot.key);
           if (source === 'day') return '';
           const beat = beatByKey.get(key);
-          return !beat
-            ? ''
-            : narrateAll
-              ? storyNarrationLine(beat)
-              : beat.line?.trim()
-                ? ''
-                : (beat.narration?.trim() ?? '');
+          return beat ? storyVoiceOver(beat, narrateAll) : '';
         };
         const narrationKeyOf = (line: string) => narrationKeyOfLine(line, storyMan);
         await readOnServer(
@@ -4345,6 +4367,7 @@ export function useCutRoom() {
     bySource,
     shots,
     previewShots,
+    narratedKeys,
     pinStates,
     shotStates,
     shotBeatText,

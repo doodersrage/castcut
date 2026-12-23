@@ -302,10 +302,11 @@ test('Preview the mix plays the talking clip with the music settings', async ({ 
       removedIds: [],
     },
     tools: {
+      cut: { options: { sound: { ambienceUrl: '/e2e-media/rain.wav' } } },
       day: {
         stillsCharacterId: castId,
         slots: [
-          { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
+          { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee', narration: 'The day began slowly.' },
           { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'waves', line: 'Hi!' },
           { id: 'evening', label: 'Evening', location: 'bar', sceneHints: 'laughs' },
           { id: 'night', label: 'Night', location: 'bedroom', sceneHints: 'reads' },
@@ -340,6 +341,10 @@ test('Preview the mix plays the talking clip with the music settings', async ({ 
   await expect(coach.getByTestId('cut-mix-preview-note')).toContainText('1 line', {
     timeout: 20_000,
   });
+  // The film has these too; the mix doesn't play them, and says so.
+  await expect(coach.getByTestId('cut-mix-preview-note')).toContainText(
+    'Not in this preview: narration, ambience'
+  );
   await expect(preview).toContainText('Stop');
   await preview.click();
   await expect(preview).toContainText('Preview the mix');

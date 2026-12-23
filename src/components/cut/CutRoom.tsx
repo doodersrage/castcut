@@ -1265,6 +1265,7 @@ export default function CutRoom() {
                           disabled={busy}
                           testIdPrefix="cut"
                           shots={vm.previewShots}
+                          narratedKeys={vm.narratedKeys}
                           withShotPanels={false}
                           storyExtras={vm.sources.includes('story')}
                           previouslyAvailable
