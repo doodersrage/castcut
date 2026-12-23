@@ -28,15 +28,6 @@ const TOAST_MS = 15_000;
 /** The app's fixed headers cover this much of the page's top. */
 const HEADER_PX = 80;
 
-/** The tray needs crypto.randomUUID, which a plain http network address doesn't have. */
-function sayInTray(input: Parameters<typeof pushSystemTrayMessage>[0]): string | null {
-  try {
-    return pushSystemTrayMessage(input);
-  } catch {
-    return null;
-  }
-}
-
 /** What the tray has already said, across the shells this notice is shown in. */
 let told: OtherTabState = null;
 
@@ -61,7 +52,7 @@ function useToldInView(
       if (!box || told === state || document.visibilityState !== 'visible') return;
       told = state;
       if (box.bottom > HEADER_PX) return;
-      toast = sayInTray({
+      toast = pushSystemTrayMessage({
         text: words.current,
         tone: 'warning',
         ttlMs: TOAST_MS,
@@ -86,6 +77,7 @@ export default function OtherTabNotice() {
   const state = useSyncExternalStore(subscribeOpenTabs, otherTabState, () => null);
   const notice = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
+  const notSaved = useRef<string | null>(null);
   const held = useSyncExternalStore(subscribePageHold, pageIsHeld, () => false);
   const title = state === 'open' ? OPEN_TITLE : CLOSED_TITLE;
   const text = state === 'open' ? OPEN_TEXT : held ? HELD_TEXT : CLOSED_TEXT;
@@ -93,12 +85,14 @@ export default function OtherTabNotice() {
   if (!state) return null;
 
   const reload = async () => {
+    if (notSaved.current) dismissSystemTrayMessage(notSaved.current);
+    notSaved.current = null;
     setSaving(true);
     const outcome = await reloadOnceSaved();
     if (outcome === 'reloaded') return;
     setSaving(false);
     if (outcome === 'held') return;
-    sayInTray({
+    notSaved.current = pushSystemTrayMessage({
       text: SAVE_STILL_FAILED_TEXT,
       tone: 'danger',
       ttlMs: 0,

@@ -88,8 +88,7 @@ function askWhileOnScreen(): void {
 
 function start(): void {
   if (channel || typeof BroadcastChannel === 'undefined') return;
-  // Not crypto.randomUUID: like Web Locks, missing on a plain http network address.
-  id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  id = crypto.randomUUID();
   channel = new BroadcastChannel(CHANNEL);
   channel.addEventListener('message', hear);
   document.addEventListener('visibilitychange', askWhileOnScreen);
