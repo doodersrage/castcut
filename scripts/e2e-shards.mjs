@@ -121,6 +121,7 @@ export const SHARDS = {
     'stale-takes.spec.ts',
     'sw-cache-accounts.spec.ts',
     'talking-places.spec.ts',
+    'unsaved-edits.spec.ts',
     'workflow-heal-auth.spec.ts',
   ],
   6: [
