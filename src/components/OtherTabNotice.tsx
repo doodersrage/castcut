@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Button } from '@/components/ui/Button';
 import { SAVE_STILL_FAILED_TEXT } from '@/lib/app/save-failed-notice';
 import { dismissSystemTrayMessage, pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { pageIsHeld, subscribePageHold } from '@/lib/app/page-hold';
@@ -114,25 +115,24 @@ export default function OtherTabNotice() {
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {state === 'closed' && !held ? (
-          <button
-            type="button"
-            className="ui-btn-secondary px-3 py-1.5 text-xs"
+          <Button
+            className="px-3 py-1.5 text-xs"
             data-testid="other-tab-notice-reload"
             disabled={saving}
             onClick={() => void reload()}
           >
             Reload
-          </button>
+          </Button>
         ) : null}
-        <button
-          type="button"
-          className="ui-btn-ghost px-3 py-1.5 text-xs"
+        <Button
+          variant="ghost"
+          className="px-3 py-1.5 text-xs"
           data-testid="other-tab-notice-dismiss"
           aria-label="Dismiss the other tab notice"
           onClick={putOtherTabNoticeAway}
         >
           Dismiss
-        </button>
+        </Button>
       </div>
     </div>
   );

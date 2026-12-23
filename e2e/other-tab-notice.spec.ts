@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
+import { ensureFilmWorkspace } from './helpers/gallery';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
@@ -8,21 +9,12 @@ import { isolateServerStorage } from './helpers/storage';
 
 const notice = (page: Page) => page.getByTestId('other-tab-notice');
 
-/** Film view has its own fixed header; the desk pages have the sidebar. */
-async function useFilmView(page: Page): Promise<void> {
-  const baseURL = test.info().project.use.baseURL!;
-  await page
-    .context()
-    .addCookies([{ name: 'comfy-workspace-mode-v1', value: 'play', url: new URL(baseURL).origin }]);
-  await page.addInitScript(() => {
-    localStorage.setItem('comfy-workspace-mode-v1', 'play');
-    localStorage.setItem('comfy-workspace-mode-chosen-v1', '1');
-  });
-}
-
-async function open(page: Page, path: string): Promise<Page> {
+/** `film`: in Film view, with its own fixed header; the desk pages have the sidebar. */
+async function open(page: Page, path: string, film = false): Promise<Page> {
   await isolateServerStorage(page);
   await ensureAuthenticated(page);
+  // After signing in, which puts Studio back.
+  if (film) await ensureFilmWorkspace(page);
   await gotoStable(page, path);
   await dismissBlockingOverlays(page);
   return page;
@@ -121,11 +113,10 @@ for (const { view, film, pages } of [
 ]) {
 test(`it takes its own room, with nothing under it: ${view}`, async ({ page }) => {
   test.setTimeout(180_000);
-  if (film) await useFilmView(page);
   const other = await anotherTab(page, '/gallery');
   for (const { path, size } of pages) {
     await page.setViewportSize(size);
-    await open(page, path);
+    await open(page, path, film);
     await expect(notice(page)).toBeVisible({ timeout: 30_000 });
     await expect(notice(page)).toBeInViewport({ ratio: 1 });
     if (film) await expect(page.getByTestId('play-kiosk-dock')).toBeAttached();
