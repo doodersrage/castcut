@@ -15,9 +15,9 @@ import type { CharacterTraits } from '@/lib/character/appearance';
 
 /**
  * A Cast's traits as one sentence. A set trait is a word to click, one the first plate fixed is
- * plain text, and one not set yet is a "+ Trait" chip after the sentence (as is one a shaved head
- * leaves unused). Each opens that trait's
- * picker (AppearanceTraitPicker), one at a time.
+ * plain text, and one not set yet is a "+ Trait" chip after the sentence. Each opens that trait's
+ * picker (AppearanceTraitPicker), one at a time. A set trait the sentence leaves out is a chip
+ * that says so; when it can't apply, the chip gives the reason and opens nothing.
  */
 export default function AppearanceSentence({
   draft,
@@ -38,11 +38,12 @@ export default function AppearanceSentence({
   const changeable = new Set(changeableTraits(draft, rules));
   const unset = unsetTraits(draft, rules);
   const chips = [
-    ...unusedTraits(draft).map(key => ({
+    ...unusedTraits(draft).map(({ key, unavailable }) => ({
       key,
+      unavailable,
       name: `${TRAIT_FIELDS[key].label}: ${traitValueLabel(draft, key)} (not used)`,
     })),
-    ...unset.map(key => ({ key, name: `+ ${TRAIT_FIELDS[key].label}` })),
+    ...unset.map(key => ({ key, unavailable: undefined, name: `+ ${TRAIT_FIELDS[key].label}` })),
   ];
   const opens = (key: TraitKey) => ({
     testId: `cast-trait-${key}`,
@@ -91,14 +92,16 @@ export default function AppearanceSentence({
           className="flex flex-wrap gap-2 pointer-coarse:gap-y-4"
           data-testid="cast-appearance-unset"
         >
-          {chips.map(({ key, name }) => (
+          {chips.map(({ key, name, unavailable }) => (
             <ToggleChip
               key={key}
               selected={openTrait === key}
               onChange={() => onToggle(key)}
               // It opens a picker (aria-expanded); it isn't a value that is on or off.
               aria-pressed={undefined}
-              {...opens(key)}
+              {...(unavailable
+                ? { testId: `cast-trait-${key}`, disabledReason: unavailable }
+                : opens(key))}
             >
               {name}
             </ToggleChip>

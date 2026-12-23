@@ -4212,7 +4212,6 @@ html[data-theme='light'] {
    specificity. Inside @layer components these lost: DangerAction showed the ghost's blue, and a
    greyed control took the normal hover. */
 
-/* Line 6: delete or lose work. A small text action in red (the card action's shape). */
 /* Line 4 inside a sentence (CardAction on="text"): the text's own size, with room for the hover fill
    that the margin takes back, so the words and commas keep their normal gaps. On a touch screen
    each word is 44 px both ways and nothing overlaps. */
@@ -4233,6 +4232,8 @@ html[data-theme='light'] {
     padding: 0;
   }
 }
+
+/* Line 6: delete or lose work. A small text action in red (the card action's shape). */
 .ui-btn-ghost.ui-danger-action {
   color: var(--tint-danger-text);
 }

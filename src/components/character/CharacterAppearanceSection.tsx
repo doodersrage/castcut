@@ -321,9 +321,9 @@ export default function CharacterAppearanceSection({
           </p>
         ) : null}
         <p className="type-caption">
-          Each still adds words of its own, such as the place, pose and marks, and a few leave these
-          out. An Outfit try-on goes by the plate. Story writes most of its stills from the
-          Character bible.
+          Each still adds words of its own, such as the place, pose and marks, and a few shorten
+          these or leave them out. An Outfit try-on goes by the plate. Story writes most of its
+          stills from the Character bible.
         </p>
       </div>
       {clearable ? (

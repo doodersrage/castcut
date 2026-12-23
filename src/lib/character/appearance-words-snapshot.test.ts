@@ -1,7 +1,8 @@
 /**
  * The words a Cast's traits put into prompts, held word for word: the description every still
  * reads (with and without a picture), its hints and stored traits, the first plate's sentences,
- * the plate edit for a changed trait and the nude-still words. Made-up trait sets. A change here
+ * the plate edit for a changed trait and the nude-still words. Also the description as the Cast
+ * store keeps it, after its own clean-up. Made-up trait sets. A change here
  * changes the pictures of Casts people already have.
  *
  * The sets and their words are in appearance-words-snapshot.json, written from the code before
@@ -18,6 +19,7 @@ import {
   physicalDescriptionFromTraits,
   plateTraitDetails,
   plateTraitEdit,
+  sanitizeCharacterAppearanceDescriptor,
   type CharacterTraits,
 } from './appearance';
 
@@ -47,19 +49,25 @@ type Description = ReturnType<typeof physicalDescriptionFromTraits>;
 const line = ({ descriptor, hints, traits }: Description): string =>
   [descriptor ?? '', hints ?? '', JSON.stringify(traits ?? null)].join(' | ');
 
+/** What the store's clean-up makes of the description, only where that changes it. */
+function stored(key: string, { descriptor = '' }: Description): Record<string, string> {
+  const kept = sanitizeCharacterAppearanceDescriptor(descriptor);
+  return kept === descriptor ? {} : { [key]: kept };
+}
+
 function wordsFor(traits: CharacterTraits, index: number): Record<string, string> {
   // Every trait changed at once, from a Cast with none set.
   const { changes, ...flags } = plateTraitEdit(undefined, traits);
+  const picture = physicalDescriptionFromTraits(traits, { hasPicture: true });
+  // Rolled for the most part when a single trait is set: the fuller sets cover it.
+  const noPicture =
+    Object.keys(traits).length > 2
+      ? withRolls(index, () => physicalDescriptionFromTraits(traits, { hasPicture: false }))
+      : null;
   return {
-    picture: line(physicalDescriptionFromTraits(traits, { hasPicture: true })),
-    // Rolled for the most part when a single trait is set: the fuller sets cover it.
-    ...(Object.keys(traits).length > 2
-      ? {
-          noPicture: withRolls(index, () =>
-            line(physicalDescriptionFromTraits(traits, { hasPicture: false }))
-          ),
-        }
-      : {}),
+    picture: line(picture),
+    ...stored('pictureStored', picture),
+    ...(noPicture ? { noPicture: line(noPicture), ...stored('noPictureStored', noPicture) } : {}),
     plate: plateTraitDetails(traits),
     edit: `${changes.join(' ')} ${JSON.stringify(flags)}`,
     nude: adultBodyPhrase(traits),

@@ -77,16 +77,58 @@ describe('the appearance sentence', () => {
     assert.equal(read({ hairColor: 'custom' }), 'A person with custom-coloured hair.');
   });
 
-  it('shows each set trait that applies once, or offers it as unset: none is lost', () => {
+  it('shows every set trait once, as a word or a chip: only the Intimate one can be hidden', () => {
     assert.deepEqual(Object.keys(TRAIT_FIELDS).sort(), [...CHARACTER_TRAIT_KEYS].sort());
-    for (const traits of SETS) {
-      const words = shown(traits);
-      assert.equal(new Set(words).size, words.length, JSON.stringify(traits));
-      assert.deepEqual(
-        [...words, ...unusedTraits(traits), ...unsetTraits(traits, open)].sort(),
-        changeableTraits(traits, open).sort(),
-        JSON.stringify(traits)
-      );
+    const misfits: CharacterTraits[] = [
+      { sex: 'woman', facialHair: 'full-beard', bust: 'full' },
+      { sex: 'man', facialHair: 'goatee', bust: 'full' },
+      { hairColor: 'bald', hairLength: 'long', hairStyle: 'curly' },
+      { hairColor: 'bald', hairLength: 'bald' },
+      { hairLength: 'bald', hairColor: 'red', hairStyle: 'curly', pubicHair: 'natural' },
+    ];
+    for (const traits of [...SETS, ...misfits]) {
+      const chips = unusedTraits(traits).map(unused => unused.key);
+      for (const intimate of [true, false]) {
+        const set = (Object.keys(TRAIT_FIELDS) as TraitKey[]).filter(
+          key => traits[key] && (intimate || key !== 'pubicHair')
+        );
+        // The first plate's lock is no input to either: a locked trait stays in view.
+        assert.deepEqual(
+          [...shown(traits, intimate), ...chips].sort(),
+          set.sort(),
+          JSON.stringify(traits)
+        );
+      }
+      for (const key of unsetTraits(traits, open)) assert.ok(!traits[key]);
+    }
+  });
+
+  it('says why a set trait is not used, and that a save removes it only when one does', () => {
+    const why = (traits: CharacterTraits) =>
+      unusedTraits(traits).map(({ key, unavailable }) => [key, unavailable]);
+    assert.deepEqual(why({ sex: 'woman', facialHair: 'full-beard' }), [
+      ['facialHair', 'Not for a woman. Saving removes it.'],
+    ]);
+    assert.deepEqual(why({ sex: 'man', bust: 'full' }), [
+      ['bust', 'Not for a man. Saving removes it.'],
+    ]);
+    const bald = 'Bald — no hair length or style';
+    const baldTraits: CharacterTraits = { hairColor: 'bald', hairLength: 'long', hairStyle: 'curly' };
+    assert.deepEqual(why(baldTraits), [
+      ['hairLength', bald],
+      ['hairStyle', bald],
+    ]);
+    for (const traits of [
+      { sex: 'woman', facialHair: 'full-beard' },
+      { sex: 'man', bust: 'full' },
+      baldTraits,
+    ] as CharacterTraits[]) {
+      for (const hasPicture of [true, false]) {
+        const kept = physicalDescriptionFromTraits(traits, { hasPicture }).traits ?? {};
+        for (const { key, unavailable } of unusedTraits(traits)) {
+          assert.equal(/Saving removes it/.test(unavailable!), !(key in kept), key);
+        }
+      }
     }
   });
 
@@ -97,13 +139,13 @@ describe('the appearance sentence', () => {
       physicalDescriptionFromTraits(shaved, { hasPicture: true }).descriptor!,
       /^a person with a shaved head$/
     );
-    assert.deepEqual(unusedTraits(shaved), ['hairColor', 'hairStyle']);
+    assert.deepEqual(unusedTraits(shaved), [{ key: 'hairColor' }, { key: 'hairStyle' }]);
     assert.equal(traitValueLabel(shaved, 'hairColor'), 'Red');
     assert.deepEqual(unusedTraits({ hairLength: 'bald' }), []);
     assert.deepEqual(unusedTraits({ hairLength: 'long', hairColor: 'red' }), []);
   });
 
-  it('leaves out what does not apply: bald hair, a beard, a bust, the Intimate-only trait', () => {
+  it('does not say or offer what does not apply: bald hair, a beard, a bust, the Intimate-only trait', () => {
     const bald: CharacterTraits = { hairColor: 'bald', hairLength: 'long', hairStyle: 'curly' };
     assert.equal(read(bald), 'A person with a bald head.');
     assert.ok(!changeableTraits(bald, open).includes('hairLength'));
