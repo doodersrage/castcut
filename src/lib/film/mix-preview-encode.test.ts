@@ -141,6 +141,7 @@ class Source implements Out {
 /** Plays what the mix schedules into one channel of samples. */
 class PlayedContext {
   sampleRate = RATE;
+  currentTime = 0;
   destination: Out = { connect: to => to };
   sources: Source[] = [];
   createGain(): Out {
@@ -224,7 +225,7 @@ async function filmAndMix(input: {
   });
   const context = new PlayedContext();
   scheduleMix(context as unknown as BaseAudioContext, {
-    at: 0,
+    startInSec: 0,
     totalSec: plan.totalSec,
     bed: input.bed ? bufferOf([samplesOf(input.bed)]) : null,
     lines: plan.lines.map(line => ({
@@ -263,6 +264,40 @@ function sameLevel(
   assert.ok(Math.max(...seen.film) > 0.05, `the film has the ${hz} Hz tone`);
   return seen;
 }
+
+/** A context whose clock runs on while a line's sound is made, as a real one's does. */
+class RunningContext extends PlayedContext {
+  createBuffer(channels: number, length: number, sampleRate: number) {
+    this.currentTime += 0.5;
+    return super.createBuffer(channels, length, sampleRate);
+  }
+}
+
+describe('#509: the mix starts together, however long its sounds take to make', () => {
+  it('slowed and reversed lines are made before the start time is read', () => {
+    const context = new RunningContext();
+    context.currentTime = 7;
+    const second = () => bufferOf([new Float32Array(RATE)]);
+    const line = (startSec: number, more: object) => ({
+      line: { shot: 0, startSec, fromSec: 0, durSec: 1, sourceSec: 1, rate: 1, gain: 1, ...more },
+      buffer: second(),
+    });
+    scheduleMix(context as unknown as BaseAudioContext, {
+      startInSec: 0.1,
+      totalSec: 4,
+      bed: second(),
+      lines: [
+        line(0, { rate: 0.5, sourceSec: 0.5 }),
+        line(1, { reverse: true }),
+        line(2, {}),
+      ],
+    });
+    // Two sounds made, 0.5 s each, then everything from one start 0.1 s ahead of the clock.
+    assert.equal(context.currentTime, 8);
+    const starts = context.sources.map(source => Math.round(source.when * 1000) / 1000);
+    assert.deepEqual(starts, [8.1, 8.1, 9.1, 10.1]);
+  });
+});
 
 const tone = (hz: number, level = 0.3) => `${level}*sin(2*PI*${hz}*t)`;
 

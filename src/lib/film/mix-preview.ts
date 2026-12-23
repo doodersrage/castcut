@@ -252,11 +252,15 @@ function connectWithKeys(
   from.connect(keyed).connect(context.destination);
 }
 
-/** Every sound of the mix, scheduled from `at` on `context`. */
+/**
+ * Every sound of the mix, scheduled to begin `startInSec` from now on `context`. A reversed, sped-up
+ * or slowed line's sound is made first (a third of a second for a long clip at 0.25×) and the clock
+ * read after it, so every sound still starts on time, together with the music.
+ */
 export function scheduleMix(
   context: BaseAudioContext,
   input: {
-    at: number;
+    startInSec: number;
     totalSec: number;
     bed: AudioBuffer | null;
     lines: ReadonlyArray<{ line: MixLine; buffer: AudioBuffer }>;
@@ -265,7 +269,13 @@ export function scheduleMix(
     musicKeys?: readonly CutLevelKey[];
   }
 ): AudioScheduledSourceNode[] {
-  const { at, bed } = input;
+  const { bed } = input;
+  const lines = input.lines.flatMap(({ line, buffer }) => {
+    if (!line.reverse && line.rate === 1) return [{ line, buffer, paced: false }];
+    const paced = pacedLineBuffer(context, buffer, line);
+    return paced ? [{ line, buffer: paced, paced: true }] : [];
+  });
+  const at = context.currentTime + input.startInSec;
   const sources: AudioScheduledSourceNode[] = [];
   const music = normalizeMusicLevel(input.musicLevel);
   if (bed) {
@@ -283,7 +293,7 @@ export function scheduleMix(
     source.start(at, 0, Math.min(bed.duration, input.totalSec));
     sources.push(source);
   }
-  for (const { line, buffer } of input.lines) {
+  for (const { line, buffer, paced } of lines) {
     const gain = context.createGain();
     const begin = at + line.startSec;
     gain.gain.setValueAtTime(line.fadeIn ? 0 : line.gain, begin);
@@ -306,15 +316,9 @@ export function scheduleMix(
     const source = context.createBufferSource();
     source.connect(gain);
     connectWithKeys(context, gain, line.levelKeys, begin);
-    if (line.reverse || line.rate !== 1) {
-      const paced = pacedLineBuffer(context, buffer, line);
-      if (!paced) continue;
-      source.buffer = paced;
-      source.start(begin, 0, line.durSec);
-    } else {
-      source.buffer = buffer;
-      source.start(begin, line.fromSec, line.sourceSec);
-    }
+    source.buffer = buffer;
+    if (paced) source.start(begin, 0, line.durSec);
+    else source.start(begin, line.fromSec, line.sourceSec);
     sources.push(source);
   }
   return sources;
@@ -394,7 +398,7 @@ export async function playMixPreview(input: {
     throw new Error([nothing, mixUnplayedSoundNote(unplayed)].filter(Boolean).join(' '));
   }
   const sources = scheduleMix(context, {
-    at: context.currentTime + 0.1,
+    startInSec: 0.1,
     totalSec: plan.totalSec,
     bed,
     lines: heard,
