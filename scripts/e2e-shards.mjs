@@ -147,6 +147,7 @@ export const SHARDS = {
     'starter-ask-first.spec.ts',
     'startup-resume-signin.spec.ts',
     'sticky-bars.spec.ts',
+    'startup-old-copy.spec.ts',
     'storage-page.spec.ts',
     'story-cast-bleed.spec.ts',
     'ui-audit-fixes.spec.ts',

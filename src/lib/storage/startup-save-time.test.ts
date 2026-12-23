@@ -19,7 +19,13 @@ const started = Date.now();
 const day = (hint: string) => ({ slots: [{ id: 'morning', label: 'Morning', sceneHints: hint }] });
 
 /** This browser with settings saved at `at`, then a start against the server's copy. */
-async function start(local: Partial<SettingsCache>, at: number, remote: object) {
+async function start(
+  local: Partial<SettingsCache>,
+  at: number,
+  remote: object,
+  /** Runs while the start waits for the server, after its settings came in. */
+  meanwhile?: () => Promise<void>
+) {
   const { setGalleryCache } = await import('../gallery/db-store');
   const cache = await import('../settings/cache');
   const { removeBrowserKey, writeBrowserValue } = await import('./browser-storage');
@@ -51,7 +57,20 @@ async function start(local: Partial<SettingsCache>, at: number, remote: object) 
   });
   cache.invalidateSettingsCache();
   server.store.set('settings-cache', remote);
+  const answer = globalThis.fetch;
+  let pulled = false;
+  if (meanwhile)
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (pulled && String(input).includes('namespace=studio-extras')) {
+        pulled = false;
+        await meanwhile();
+      }
+      if (init?.method === 'PUT' && String(input).includes('namespace=settings-cache'))
+        pulled = true;
+      return answer(input, init);
+    }) as typeof fetch;
   await sync.autoPullStorageIfEmpty();
+  globalThis.fetch = answer;
   await settleSync();
   sync.flushAutoPushStorage();
   await settleSync();
@@ -82,6 +101,26 @@ describe('a save the start makes by itself is not an edit (#716)', () => {
       updatedAt: started - 2 * HOUR,
     });
     assert.deepEqual([result.here, result.there], ['newer', 'newer']);
+  });
+
+  it('an edit made while the start waits for the server is kept', async () => {
+    let edited = false;
+    const result = await start(
+      { tools: { day: day('older') } as never },
+      started - 2 * HOUR,
+      {
+        shared: { sessionActiveLoraIds: ['from-server'] },
+        tools: { day: day('newer') },
+        updatedAt: started - HOUR,
+      },
+      async () => {
+        const { saveToolSettings } = await import('../settings/cache');
+        saveToolSettings('day', day('edited') as never);
+        edited = true;
+      }
+    );
+    assert.ok(edited, 'the edit was made during the start');
+    assert.deepEqual([result.here, result.there], ['edited', 'edited']);
   });
 
   it('a stored shape brought up to date does not make the settings newer', async () => {
