@@ -96,6 +96,11 @@ export function galleryToolHrefForEntry(entry: { tool?: string; characterId?: st
   return `${href}${href.includes('?') ? '&' : '?'}character=${encodeURIComponent(castId)}`;
 }
 
+/** The name of the page a tool's settings belong to; undefined for one with no page of its own. */
+export function toolPageName(tool: string): string | undefined {
+  return tool === 'cut' ? 'Cut' : TOOL_LABEL[tool];
+}
+
 export function galleryToolLabel(tool?: string): string {
   const key = tool?.trim();
   if (!key) {
