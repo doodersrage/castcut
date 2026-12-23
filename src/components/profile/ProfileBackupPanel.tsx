@@ -12,8 +12,12 @@ export default function ProfileBackupPanel() {
   const [status, setStatus] = useState<string | null>(null);
 
   function exportBackup() {
-    downloadStudioBackup();
-    setStatus('Backup downloaded.');
+    try {
+      downloadStudioBackup();
+      setStatus('Backup downloaded.');
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not make a backup.');
+    }
   }
 
   return (

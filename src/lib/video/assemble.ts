@@ -4,6 +4,7 @@
  * Shared: Gallery's stitch, Video continue, and Play's film cuts (character-film-assemble.ts).
  */
 
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import type { SubtitleStyle } from './subtitle-style';
 import type { FilmChapter, FilmRange } from './film-finish';
 import type { StoredLut } from './cut-lut';
@@ -707,6 +708,7 @@ export async function assembleFilmBlob(
   if (shots.length === 0) {
     throw new Error('Include at least one shot in the cut.');
   }
+  assertRenderCanBeKept();
   // A shot the adult check hasn't passed never goes into a film — here as on the server (which
   // refuses it too), and for the browser recorder, which the server never sees (adult-check.ts).
   await refuseHeldFilmShots(shots);

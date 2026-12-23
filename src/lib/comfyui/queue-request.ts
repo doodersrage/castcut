@@ -9,6 +9,7 @@ import { parseEngineId } from '../engine/capabilities';
 import { rememberQueueNotes } from '../queue/queue-notes';
 import { registerAppComfyJob } from './comfy-model-turn';
 import { loadComfyUiSettings } from './settings';
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import { assertRenderBackendReachable } from '../engine/render-backend-status';
 import {
   createComfyUiClientId,
@@ -102,6 +103,7 @@ export async function readQueueResponseJson(response: Response): Promise<Record<
 export async function postComfyUiPrompt(
   body: Record<string, unknown>
 ): Promise<ComfyUiQueueRequestResult> {
+  assertRenderCanBeKept();
   // Known offline: say so plainly instead of queueing into nothing.
   await assertRenderBackendReachable();
   const settings = loadComfyUiSettings();

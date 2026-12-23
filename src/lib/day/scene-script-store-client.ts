@@ -4,7 +4,12 @@
  * touched; a page's first read pulls the server's, merges them in and sends back what the server
  * lacks (so a change made offline, or with the server down, goes once it is back).
  */
-import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import {
+  isSavedWorkUnread,
+  readBrowserValue,
+  whenBrowserStorageReady,
+  writeBrowserValue,
+} from '../storage/browser-storage';
 import type { SettingsCache } from '../settings/cache';
 import { normalizeSavedScript, type SavedScript, type ScriptsCache } from './scene-scripts';
 import {
@@ -43,6 +48,8 @@ const changed = (before: SceneScriptStore, after: SceneScriptStore) => {
 };
 
 async function send(changes: ReturnType<typeof sceneScriptChanges>): Promise<boolean> {
+  // Built without the scripts saved here: not over the server's (#722).
+  if (isSavedWorkUnread()) return false;
   let ok = true;
   for (const script of changes.put) {
     try {
@@ -93,6 +100,8 @@ export function applySceneScriptsPatch(patch: ScriptsCache): void {
 export function adoptLegacySceneScripts(legacy: ScriptsCache | undefined): boolean {
   const scripts = legacy?.scripts ?? [];
   const removed = legacy?.removedScriptAt ?? {};
+  // They couldn't be saved in their own store: the settings keep them (a backup just restored).
+  if (isSavedWorkUnread()) return false;
   if (!scripts.length && !Object.keys(removed).length) return false;
   const before = loadSceneScriptStore();
   const after = mergeSceneScriptStores(
@@ -183,6 +192,9 @@ let synced: Promise<void> | null = null;
  */
 export function syncSceneScriptsWithServer(): Promise<void> {
   synced ??= (async () => {
+    // The merge needs this browser's own scripts.
+    await whenBrowserStorageReady();
+    if (isSavedWorkUnread()) return;
     let server: SceneScriptStore;
     try {
       const response = await fetch('/api/scene-scripts');

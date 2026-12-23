@@ -1,5 +1,6 @@
 import type { StorageNamespace } from './namespaces';
 import { SYNC_STORAGE_NAMESPACES } from './namespaces';
+import { isSavedWorkUnread } from './browser-storage';
 import { noteSyncPull, noteSyncPush } from './sync-status';
 import { galleryEntriesForSync } from '../gallery/adult-check';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
@@ -99,6 +100,8 @@ export async function syncNamespaceToServer<T>(
   rawData: T,
   now: () => number = Date.now
 ): Promise<boolean> {
+  // What this page holds is not the saved work: never over the server's copy (#722).
+  if (isSavedWorkUnread()) return false;
   const data = syncPayload(namespace, rawData);
   const fingerprint = storageFingerprint(namespace, data);
   if (serverFingerprints.get(namespace) === fingerprint) {

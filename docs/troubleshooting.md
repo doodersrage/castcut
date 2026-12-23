@@ -253,6 +253,7 @@ Full walkthrough: [Film guide](play-guide.md).
 | --- | --- |
 | Settings lost after refresh | IndexedDB quota — Settings → **Data** tab; export backup |
 | Gallery out of sync | Browser storage health; export gallery snapshot |
+| “Castcut couldn’t read the work saved in this browser” | Nothing was deleted: the browser didn't open its database. Reload the page; if it stays, close the other Castcut tabs, restart the browser and open it again. Nothing is saved from that page meanwhile, and no new render starts |
 | Move to new machine | Settings → Overview → **Export backup**; restore on new install |
 
 Studio backup v5 includes characters, campaigns, tool settings, and gallery pointers — see [operator — new machine](operator.md#new-machine).

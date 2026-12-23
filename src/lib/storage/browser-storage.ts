@@ -2,6 +2,7 @@ import { appDb } from '../app/db';
 import { COMFYUI_GALLERY_KEY } from '../gallery/comfyui-gallery-storage-meta';
 import { mergeSessionLoraIdsByModel } from '../model/lora-map';
 import { DURABLE_BROWSER_SYNC_KEYS } from './durable-sync-keys';
+import { sameShape, withEarlyEdit } from './early-edits';
 import { noteHeldEdit } from './held-edits';
 import { isLocalResetPullFirst } from './reset-pull-first';
 import { getSyncStatus } from './sync-status';
@@ -9,6 +10,10 @@ import { getSyncStatus } from './sync-status';
 const cache = new Map<string, unknown>();
 const dirtyKeys = new Set<string>();
 let ready = false;
+/** Everything saved here was read: not so when a read failed, though `ready` is set then too. */
+let savedWorkRead = false;
+/** The Gallery's own table couldn't be read (gallery/db-store.ts). */
+let galleryUnread = false;
 let readyPromise: Promise<void> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let flushListenersAttached = false;
@@ -25,6 +30,12 @@ export type BrowserStorageHealth = {
   lastSavedAt: number | null;
   lastError: string | null;
   dirtyCount: number;
+  /** The saved work couldn't be read: nothing can be saved until the page is loaded again. */
+  unread: boolean;
+  /** Saves asked of the page since. */
+  refusedSaves: number;
+  /** Unsaved edits not put onto what is stored, as that isn't the list or record it should be. */
+  editsLeftOut: number;
 };
 
 /**
@@ -36,6 +47,9 @@ export const BROWSER_STORAGE_HEALTH_SERVER_SNAPSHOT: BrowserStorageHealth = Obje
   lastSavedAt: null,
   lastError: null,
   dirtyCount: 0,
+  unread: false,
+  refusedSaves: 0,
+  editsLeftOut: 0,
 });
 
 function notifyBrowserStorageHealth(): void {
@@ -51,6 +65,9 @@ export function getBrowserStorageHealth(): BrowserStorageHealth {
     lastSavedAt,
     lastError,
     dirtyCount: dirtyKeys.size,
+    unread: isSavedWorkUnread(),
+    refusedSaves,
+    editsLeftOut,
   };
 }
 
@@ -268,7 +285,8 @@ function mirrorToLocalStorageIfAllowed(key: string): void {
     }
     return;
   }
-  if (usesIndexedDbOnly(key)) {
+  // An early save waits for what is stored (its journal keeps it if the page goes away).
+  if (usesIndexedDbOnly(key) || earlyEdits.has(key)) {
     return;
   }
   const value = cache.get(key);
@@ -332,8 +350,132 @@ export function whenBrowserStorageReady(): Promise<void> {
   return initBrowserStorage();
 }
 
+/**
+ * Whether what is saved here was read whole. Until then, and for this visit when a read failed, an
+ * empty answer means "not known", not "none": nothing may be removed for being unused (#697), and
+ * nothing written over it, here or on the server (#722).
+ */
+export function isSavedWorkLoaded(): boolean {
+  return typeof window === 'undefined' || !appDb || (savedWorkRead && !galleryUnread);
+}
+
+/** A read failed: this page can't save until it is loaded again. */
+export function isSavedWorkUnread(): boolean {
+  return ready && !isSavedWorkLoaded();
+}
+
+/** No IndexedDB in this browser: nothing is stored there that a save could replace. */
+const isNoIndexedDb = (error: unknown) => {
+  // Dexie says the database is closed, with the reason inside.
+  const { name, inner } = (error ?? {}) as { name?: unknown; inner?: { name?: unknown } };
+  return name === 'MissingAPIError' || inner?.name === 'MissingAPIError';
+};
+
+/** The Gallery's table couldn't be read: the same as for the rest of the saved work. */
+export function noteGalleryUnread(error: unknown): void {
+  if (isNoIndexedDb(error) || galleryUnread) {
+    return;
+  }
+  galleryUnread = true;
+  notifyBrowserStorageHealth();
+}
+
+/** Keys the first, quick read has read: an edit of one is built on what is stored. */
+const quickKeys = new Set<string>();
+/** Keys replaced on purpose (withDeliberateSaves). */
+const replacedKeys = new Set<string>();
+const isKnownKey = (key: string) => quickKeys.has(key) || replacedKeys.has(key);
+let deliberate = 0;
+
+/**
+ * "Reset local data", restoring a backup, taking the server's copy: these replace what is stored
+ * whether or not it could be read, and are a way out when it can't be.
+ */
+export function withDeliberateSaves<T>(fn: () => T): T {
+  deliberate += 1;
+  try {
+    return fn();
+  } finally {
+    deliberate -= 1;
+  }
+}
+
+/** Whether a save of `key` now reaches the browser's storage. Refused ones are counted and said. */
+export function maySave(key: string): boolean {
+  if (deliberate > 0) {
+    replacedKeys.add(key);
+    earlyEdits.delete(key);
+  }
+  if (!isSavedWorkUnread() || replacedKeys.has(key)) {
+    return true;
+  }
+  refusedSaves += 1;
+  notifyBrowserStorageHealth();
+  return false;
+}
+let refusedSaves = 0;
+let editsLeftOut = 0;
+
+/**
+ * Keys saved before the saved work had loaded, each with what could be read of it then. The value
+ * is the cache's: one per key, however many saves.
+ */
+const earlyEdits = new Map<string, { base: unknown }>();
+/** What a store's loader answers when nothing can be read, if that isn't empty (its defaults). */
+const emptyViews = new Map<string, () => unknown>();
+
+export function registerEmptyView(key: string, view: () => unknown): void {
+  emptyViews.set(key, view);
+}
+
+function noteEarlyEdit(key: string): void {
+  if (!appDb || savedWorkRead || isKnownKey(key) || earlyEdits.has(key)) {
+    return;
+  }
+  // From localStorage again: the copy handed out may have been changed in place.
+  const readable = !usesIndexedDbOnly(key) || CRITICAL_LOCALSTORAGE_MIRROR_KEYS.has(key);
+  const mirror = readable ? readLegacyLocalStorageValue(key) : undefined;
+  earlyEdits.set(key, { base: mirror ?? emptyViews.get(key)?.() });
+}
+
+/** The early saves out of the way of the stored values; the answer puts them onto those. */
+function liftEarlyEdits(): () => void {
+  const edits = [...earlyEdits].map(([key, { base }]) => {
+    const edit = { key, base, value: cache.get(key), at: localWriteAt.get(key) };
+    cache.delete(key);
+    dirtyKeys.delete(key);
+    localWriteAt.delete(key);
+    return edit;
+  });
+  earlyEdits.clear();
+  return () => {
+    for (const { key, base, value, at } of edits) {
+      if (!sameShape(cache.get(key), value)) {
+        editsLeftOut += 1;
+        continue;
+      }
+      if (value === undefined) {
+        // Removed.
+        cache.delete(key);
+      } else {
+        cache.set(key, withEarlyEdit(base, value, cache.get(key)));
+      }
+      dirtyKeys.add(key);
+      if (at !== undefined) localWriteAt.set(key, at);
+      mirrorToLocalStorageIfAllowed(key);
+    }
+  };
+}
+
 export function resetBrowserStorageCache(): void {
   cache.clear();
+  savedWorkRead = false;
+  galleryUnread = false;
+  quickKeys.clear();
+  replacedKeys.clear();
+  earlyEdits.clear();
+  refusedSaves = 0;
+  editsLeftOut = 0;
   dirtyKeys.clear();
   localWriteAt.clear();
   // No Dexie (SSR / unit tests): there is nothing to hydrate — treat as ready so
@@ -478,6 +620,12 @@ export function writeBrowserValue(key: string, value: unknown): void {
   if (skipForPreservedLocalWrite(key)) {
     return;
   }
+  // Refused: on this page only, until it is loaded again.
+  if (!maySave(key)) {
+    cache.set(key, value);
+    return;
+  }
+  noteEarlyEdit(key);
   noteLocalWrite(key);
   localWrites.set(key, (localWrites.get(key) ?? 0) + 1);
   cache.set(key, value);
@@ -499,11 +647,16 @@ export function removeBrowserKey(key: string): void {
   if (skipForPreservedLocalWrite(key)) {
     return;
   }
+  if (!maySave(key)) {
+    cache.delete(key);
+    return;
+  }
+  noteEarlyEdit(key);
   noteLocalWrite(key);
   localWrites.set(key, (localWrites.get(key) ?? 0) + 1);
   cache.delete(key);
   dirtyKeys.add(key);
-  if (!usesIndexedDbOnly(key)) {
+  if (!earlyEdits.has(key) && !usesIndexedDbOnly(key)) {
     removeLegacyLocalStorageValue(key);
   }
   schedulePersistDirtyKeys();
@@ -605,7 +758,13 @@ let journalWritten = false;
 
 type UnsavedJournal = {
   at: number;
-  writes: Array<{ key: string; value?: unknown; removed?: true }>;
+  writes: Array<{
+    key: string;
+    value?: unknown;
+    removed?: true;
+    /** Saved before the saved work had loaded: what could be seen of it then. */
+    early?: { base?: unknown };
+  }>;
 };
 
 function journalUnsavedWrites(): void {
@@ -616,7 +775,12 @@ function journalUnsavedWrites(): void {
   const writes: UnsavedJournal['writes'] = [];
   let size = 0;
   for (const key of keys) {
-    const write = cache.has(key) ? { key, value: cache.get(key) } : { key, removed: true as const };
+    const early = earlyEdits.get(key);
+    const write = {
+      key,
+      ...(cache.has(key) ? { value: cache.get(key) } : { removed: true as const }),
+      ...(early ? { early } : {}),
+    };
     let json: string;
     try {
       json = JSON.stringify(write);
@@ -645,6 +809,8 @@ function clearOwnUnsavedJournal(): void {
   if (
     !journalWritten ||
     !journalKey ||
+    // An edit made while the saved work loaded, and then it couldn't be read: only the journal has it.
+    isSavedWorkUnread() ||
     dirtyKeys.size > 0 ||
     inFlightKeys.size > 0 ||
     failedKeys.size > 0
@@ -691,6 +857,7 @@ function readUnsavedJournals(): Array<{ key: string; journal: UnsavedJournal }> 
  */
 function replayUnsavedJournals(): void {
   for (const { key: storageKey, journal } of readUnsavedJournals()) {
+    const leftOut: UnsavedJournal['writes'] = [];
     for (const write of journal.writes) {
       if (
         typeof write?.key !== 'string' ||
@@ -701,13 +868,24 @@ function replayUnsavedJournals(): void {
       }
       // The edit's own stamp when it has one (the journal is written later, as the page hides).
       const editedAt = readStorageUpdatedAt(write.value) || journal.at;
-      if (readStorageUpdatedAt(cache.get(write.key)) > editedAt) {
+      if (!write.early && readStorageUpdatedAt(cache.get(write.key)) > editedAt) {
+        continue;
+      }
+      if (!write.removed && !sameShape(cache.get(write.key), write.value)) {
+        // Kept to be merged, not to replace a list that is whole again by then.
+        leftOut.push({ ...write, early: write.early ?? {} });
+        editsLeftOut += 1;
         continue;
       }
       if (write.removed) {
         cache.delete(write.key);
       } else if (write.value !== undefined) {
-        cache.set(write.key, write.value);
+        cache.set(
+          write.key,
+          write.early
+            ? withEarlyEdit(write.early.base, write.value, cache.get(write.key))
+            : write.value
+        );
         mirrorToLocalStorageIfAllowed(write.key);
       } else {
         continue;
@@ -715,7 +893,14 @@ function replayUnsavedJournals(): void {
       dirtyKeys.add(write.key);
     }
     try {
-      window.localStorage.removeItem(storageKey);
+      if (leftOut.length > 0) {
+        window.localStorage.setItem(
+          storageKey,
+          JSON.stringify({ at: journal.at, writes: leftOut } satisfies UnsavedJournal)
+        );
+      } else {
+        window.localStorage.removeItem(storageKey);
+      }
     } catch {
       /* ignore */
     }
@@ -784,8 +969,13 @@ async function persistBrowserKey(key: string): Promise<string | null> {
 
 async function persistDirtyBrowserKeys(): Promise<void> {
   // A key whose last write failed goes again with the next flush.
-  const keys = [...new Set([...dirtyKeys, ...failedKeys])];
-  dirtyKeys.clear();
+  // Before the saved work has been read, a value written would replace it (#722).
+  const keys = [...new Set([...dirtyKeys, ...failedKeys])].filter(
+    key => !appDb || savedWorkRead || isKnownKey(key)
+  );
+  for (const key of keys) {
+    dirtyKeys.delete(key);
+  }
   if (keys.length === 0) {
     return;
   }
@@ -847,11 +1037,7 @@ function reconcileCriticalSidecarPrefs(): void {
   }
 }
 
-async function migrateIdbOnlyKeysFromLocalStorage(): Promise<void> {
-  if (typeof window === 'undefined' || !appDb) {
-    return;
-  }
-
+function migrateIdbOnlyKeysFromLocalStorage(): void {
   for (const key of IDB_ONLY_KEYS) {
     const legacy = readLegacyLocalStorageValue(key);
     if (legacy === undefined) {
@@ -862,8 +1048,6 @@ async function migrateIdbOnlyKeysFromLocalStorage(): Promise<void> {
       removeLegacyLocalStorageValue(key);
     }
   }
-
-  await persistDirtyBrowserKeys();
 }
 
 /**
@@ -949,26 +1133,32 @@ export async function initBrowserStorage(): Promise<void> {
             if (record) {
               adoptStorageValue(record.key, record.value);
             }
+            if (!earlyEdits.has(key)) {
+              quickKeys.add(key);
+            }
           } catch {
-            // ignore per-key failures; full hydrate follows
+            // The full read below has this key too.
           }
         })
       );
 
-      await migrateIdbOnlyKeysFromLocalStorage();
-
       const records = await db.kv.toArray();
+      // Nothing waits from here until the flag is set, so no save comes in between.
+      const putBackEarlyEdits = liftEarlyEdits();
+      migrateIdbOnlyKeysFromLocalStorage();
       for (const record of records) {
-        if ((HOT_KV_KEYS as readonly string[]).includes(record.key)) {
-          continue;
+        if (!isKnownKey(record.key) && !isRawLocalStorageKey(record.key)) {
+          adoptStorageValue(record.key, record.value);
         }
-        if (isRawLocalStorageKey(record.key)) {
-          await restoreRawLocalStorageKey(db, record);
-          continue;
-        }
-        adoptStorageValue(record.key, record.value);
       }
       replayUnsavedJournals();
+      putBackEarlyEdits();
+      savedWorkRead = true;
+      for (const record of records) {
+        if (isRawLocalStorageKey(record.key)) {
+          await restoreRawLocalStorageKey(db, record);
+        }
+      }
       await migrateLocalStorageToBrowserDb();
       reconcileCriticalSidecarPrefs();
       await persistDirtyBrowserKeys();
@@ -981,8 +1171,22 @@ export async function initBrowserStorage(): Promise<void> {
         }
         removeLegacyLocalStorageValue(key);
       }
-    } catch {
-      // IndexedDB unavailable — cache continues to use legacy localStorage reads.
+    } catch (error) {
+      if (isNoIndexedDb(error)) {
+        // localStorage is all there is: reads and writes go there.
+        savedWorkRead = true;
+        earlyEdits.clear();
+        await persistDirtyBrowserKeys();
+      } else if (!savedWorkRead) {
+        // These saves can't be put onto what is stored: on this page only, and said.
+        quickKeys.clear();
+        for (const key of [...dirtyKeys]) {
+          if (replacedKeys.has(key)) continue;
+          dirtyKeys.delete(key);
+          refusedSaves += 1;
+        }
+        earlyEdits.clear();
+      }
     }
 
     ready = true;
@@ -1035,7 +1239,8 @@ const lastReload = new Map<string, number>();
  * later one counts, whichever ends first.
  */
 export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise<void> {
-  if (typeof window === 'undefined' || keys.length === 0) {
+  // Once a read has failed, only a page load ends that: no part of it is read here.
+  if (typeof window === 'undefined' || keys.length === 0 || isSavedWorkUnread()) {
     return;
   }
 

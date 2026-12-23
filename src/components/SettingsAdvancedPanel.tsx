@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { EmptyState } from '@/components/ui/ViewState';
 import { Button } from '@/components/ui/Button';
+import { withDeliberateSaves } from '@/lib/storage/browser-storage';
 import { syncNamespaceToServer, pullNamespaceFromServer } from '@/lib/storage/sync';
 import { SyncStatusLine } from '@/components/SyncStatusLine';
 import ObservabilityDashboard from '@/components/ObservabilityDashboard';
@@ -209,20 +210,28 @@ export default function SettingsAdvancedPanel() {
         ? deletedPayload.ids
         : [];
     if (serverDeleted.length > 0) {
-      saveGalleryDeletedIds(mergeGalleryDeletedIds(loadGalleryDeletedIds(), serverDeleted));
+      withDeliberateSaves(() =>
+        saveGalleryDeletedIds(mergeGalleryDeletedIds(loadGalleryDeletedIds(), serverDeleted))
+      );
     }
     if (settings) {
       // This browser's credentials stay (settings/secret-fields.ts).
-      saveSettingsCache(settingsWithLocalSecrets(settings, loadSettingsCache()));
+      withDeliberateSaves(() =>
+        saveSettingsCache(settingsWithLocalSecrets(settings, loadSettingsCache()))
+      );
     }
     if (history) {
-      savePromptHistoryStore(history as import('@/lib/prompt/history').PromptHistoryEntry[]);
+      withDeliberateSaves(() =>
+        savePromptHistoryStore(history as import('@/lib/prompt/history').PromptHistoryEntry[])
+      );
     }
     if (gallery) {
-      await saveComfyGalleryAsync(filterOutDeletedGalleryEntries(gallery));
+      await withDeliberateSaves(() =>
+        saveComfyGalleryAsync(filterOutDeletedGalleryEntries(gallery))
+      );
     }
     if (extras) {
-      applyStudioExtras(extras);
+      withDeliberateSaves(() => applyStudioExtras(extras));
     }
     setStatus(
       settings || history || gallery || extras

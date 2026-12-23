@@ -8,6 +8,8 @@
  * the new clip in place next time it is open. Failures keep their request, for Retry.
  */
 
+import { assertRenderCanBeKept } from '../storage/unread-work';
+import { isSavedWorkUnread } from '../storage/browser-storage';
 import { keepClipInGallery, keepStillInGallery } from './gallery-keep';
 import {
   cancelClipJob,
@@ -271,6 +273,7 @@ export async function runClipJob(input: {
   source?: string;
   label: string;
 }): Promise<KeptClip> {
+  assertRenderCanBeKept();
   const job = await startClipJob(input.tool, input.body, deps.fetch);
   const entry: TrackedClipJob = {
     jobId: job.id,
@@ -298,6 +301,8 @@ export async function runClipJob(input: {
 
 /** After a reload: carry on watching every job still running. */
 export function resumeClipJobs(): void {
+  // A page that couldn't read its saved work can't file the clip: left to another tab, or a reload.
+  if (isSavedWorkUnread()) return;
   for (const entry of loadTrackedClipJobs()) {
     if (entry.state === 'running') {
       void withJobLock(entry.jobId, false, () => drive(entry.jobId)).catch(() => undefined);

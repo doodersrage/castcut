@@ -69,6 +69,7 @@ function serverCopy(campaign: unknown = SERVER_CAMPAIGN) {
 /** The next page in the same browser: what it kept in memory is gone, localStorage stays. */
 async function nextPage() {
   const { storage, status } = await modules();
+  await storage.flushBrowserStorageNow();
   const { markSettingsNotSyncedWithServer } = await import('../settings/push-flush');
   storage.resetBrowserStorageCache();
   status.resetSyncStatus();

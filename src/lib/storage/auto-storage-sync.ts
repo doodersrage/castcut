@@ -15,7 +15,11 @@ import {
   syncNamespaceToServer,
   withStoragePullMemo,
 } from './sync';
-import { withLocalWritesPreserved } from './browser-storage';
+import {
+  isSavedWorkUnread,
+  withDeliberateSaves,
+  withLocalWritesPreserved,
+} from './browser-storage';
 import {
   clearLocalResetPullFirst,
   isLocalResetPullFirst,
@@ -251,7 +255,7 @@ export async function applyStorageMerge(
           : [];
       const localIds = loadGalleryDeletedIds();
       if (choice === 'server' && serverIds.length > 0) {
-        saveGalleryDeletedIds(serverIds);
+        withDeliberateSaves(() => saveGalleryDeletedIds(serverIds));
         synced.push(namespace);
         continue;
       }
@@ -271,7 +275,7 @@ export async function applyStorageMerge(
       const server = await loadStudioExtrasFromServer();
       const local = collectStudioExtras();
       if (choice === 'server' && server) {
-        applyStudioExtras(server);
+        withDeliberateSaves(() => applyStudioExtras(server));
         synced.push(namespace);
         continue;
       }
@@ -308,12 +312,14 @@ export async function applyStorageMerge(
     if (choice === 'server' && server) {
       if (namespace === 'settings-cache') {
         // Keep this browser's credentials (settings/secret-fields.ts).
-        saveSettingsCache(settingsWithLocalSecrets(server as SettingsCache, loadSettingsCache()));
+        withDeliberateSaves(() =>
+          saveSettingsCache(settingsWithLocalSecrets(server as SettingsCache, loadSettingsCache()))
+        );
       } else if (namespace === 'prompt-history') {
-        savePromptHistoryStore(server as PromptHistoryEntry[]);
+        withDeliberateSaves(() => savePromptHistoryStore(server as PromptHistoryEntry[]));
       } else if (server) {
         const cleaned = filterOutDeletedGalleryEntries(server as ComfyGalleryEntry[]);
-        await saveComfyGalleryAsync(cleaned);
+        await withDeliberateSaves(() => saveComfyGalleryAsync(cleaned));
       }
       synced.push(namespace);
       continue;
@@ -379,6 +385,10 @@ export async function applyStorageMerge(
  * Avoids blocking the UI with the conflict modal on every visit.
  */
 export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
+  // The saved work here couldn't be read: nothing to send, and the server's copy may be the older
+  // one. The page has not pulled either, so nothing else it holds is pushed (#722).
+  await initAppDb();
+  if (isSavedWorkUnread()) return { synced: [], conflicts: [], skipped: true };
   // The inner sync marks settings as synced only after a successful pull. Its steps pull the
   // same namespaces more than once; they share one download.
   try {

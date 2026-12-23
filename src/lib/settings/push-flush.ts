@@ -8,6 +8,7 @@
  * debounced push clears the mark when it lands.
  */
 
+import { isSavedWorkUnread } from '../storage/browser-storage';
 import { settingsWithoutSecrets } from './secret-fields';
 
 /** keepalive request bodies are capped (~64 KB); larger settings fall back to the next sync. */
@@ -22,7 +23,7 @@ let listenersAttached = false;
 let readSettings: (() => unknown) | null = null;
 
 function flush(): void {
-  if (!dirty || !readSettings || !syncedWithServer) {
+  if (!dirty || !readSettings || !syncedWithServer || isSavedWorkUnread()) {
     return;
   }
   dirty = false;
