@@ -311,7 +311,7 @@ export default function SystemTray() {
         className={`pointer-events-none fixed right-4 flex w-[min(24rem,calc(100vw-2rem))] flex-col ui-tray-stack md:transition-[bottom] md:duration-200 ${
           // Phones: every notice at once ("+N") scrolls in its own box, so it leaves the page room.
           showAllNotices && !expanded
-            ? 'max-md:max-h-[40dvh] max-md:overflow-y-auto max-md:overscroll-contain max-md:[&>*]:shrink-0 '
+            ? 'max-md:max-h-[40dvh] max-md:overflow-y-auto max-md:[&>*]:shrink-0 '
             : ''
         }${
           modalOpen

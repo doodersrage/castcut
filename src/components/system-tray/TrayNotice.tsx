@@ -95,8 +95,9 @@ export function TrayNotice({
       <div className="flex items-start gap-3">
         {/* A setting path the notice names ("Settings → … → Get models") is a link (NoteText). */}
         {/* Phones: about six lines, then the text scrolls (the half line shows there is more). A
-            long one ran past the middle of the screen, over the controls there (#751). */}
-        <p className="type-caption min-w-0 flex-1 leading-relaxed max-md:max-h-32 max-md:overflow-y-auto max-md:overscroll-contain">
+            long one ran past the middle of the screen, over the controls there (#751). No
+            overscroll-contain, here or on the list: a swipe on the text then moved nothing else. */}
+        <p className="type-caption min-w-0 flex-1 leading-relaxed max-md:max-h-32 max-md:overflow-y-auto">
           <NoteText text={text} />
         </p>
         <div className="flex shrink-0 items-center gap-2">

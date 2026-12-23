@@ -361,10 +361,12 @@ test.describe('long notices on a phone', () => {
         'main button:not([disabled]):not([aria-disabled="true"]):visible, main a[href]:visible'
       )
       .last();
-    await last.evaluate(el =>
-      el.addEventListener(
+    // On window, not on the control: React may replace that, and the tap would run its real action.
+    await page.evaluate(() =>
+      window.addEventListener(
         'click',
         event => {
+          if (!(event.target as Element | null)?.closest?.('main button, main a')) return;
           event.preventDefault();
           event.stopImmediatePropagation();
           document.documentElement.dataset.e2eTapped = '1';
@@ -386,5 +388,27 @@ test.describe('long notices on a phone', () => {
       await dismiss.scrollIntoViewIfNeeded();
       await dismiss.tap({ trial: true, timeout: 15_000 });
     }
+
+    // A finger on a notice's text (at the text's own end) moves the list too.
+    const listTop = () => tray.evaluate(el => el.scrollTop);
+    await tray.evaluate(el => {
+      el.scrollTop = 0;
+      for (const text of el.querySelectorAll('p')) text.scrollTop = text.scrollHeight;
+    });
+    expect(await listTop()).toBe(0);
+    const words = (await notices.first().locator('p').boundingBox())!;
+    const x = words.x + 20;
+    const y = words.y + words.height - 8;
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 12; step += 1) {
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x, y: y - step * 7 }],
+      });
+      await page.waitForTimeout(16);
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(listTop).toBeGreaterThan(20);
   });
 });
