@@ -630,8 +630,13 @@ const kinds: Kind[] = [
 ];
 
 const out: Record<string, { value?: unknown; error?: string }> = {};
+/** Lists this release doesn't name: from before they existed, or their key has changed. */
+const unnamed: string[] = [];
 for (const kind of kinds) {
-  if (!files.some(name => new RegExp(`['"]${kind.key}['"]`).test(sourceOf(name)))) continue;
+  if (!files.some(name => new RegExp(`['"]${kind.key}['"]`).test(sourceOf(name)))) {
+    unnamed.push(kind.key);
+    continue;
+  }
   const file = find(...kind.by);
   if (!file) {
     out[kind.key] = { error: `not found: ${kind.by.join(', ')}` };
@@ -678,4 +683,4 @@ for (const kind of kinds) {
     out[kind.key] = { error: String((error as Error)?.message ?? error).slice(0, 300) };
   }
 }
-process.stdout.write(JSON.stringify({ savedAt: START, keys: out }), () => process.exit(0));
+process.stdout.write(JSON.stringify({ savedAt: START, keys: out, unnamed }), () => process.exit(0));

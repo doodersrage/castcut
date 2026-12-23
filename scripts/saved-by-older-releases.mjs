@@ -2,13 +2,17 @@
 /**
  * Writes src/lib/__fixtures__/saved-by-older-releases.json (#736): made-up lists, saved with the
  * released code of every version, each different shape once with the first and the last release
- * that stored it. Run it after a release that changed how a list is stored:
+ * that stored it. Run it for each new release (docs/releasing.md):
  *
  *   node scripts/saved-by-older-releases.mjs            every release, about 10 seconds each
  *   node scripts/saved-by-older-releases.mjs v4.71.0    only these, added to the file
  *
  * Each release's source goes into a folder of its own in the home folder, with this checkout's
  * packages, and is removed again. Nothing is installed or sent, and no app data is read.
+ *
+ * It names each list a release doesn't know: one from before the list existed, or a list whose key
+ * has changed, which then needs its new key in save-as-release.mts. After any error the file is
+ * left as it was.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -23,6 +27,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { format, resolveConfig } from 'prettier';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const file = join(root, 'src/lib/__fixtures__/saved-by-older-releases.json');
@@ -83,10 +88,17 @@ for (const release of only.length ? only : releases) {
       }
     }
     console.log(release);
+    if (out.unnamed.length) console.log(`  doesn't name: ${out.unnamed.join(', ')}`);
   } finally {
     // The link first: only it, never the packages it points at.
     rmSync(join(tree, 'node_modules'), { force: true });
     rmSync(tree, { recursive: true, force: true });
   }
 }
-writeFileSync(file, `${JSON.stringify({ savedAt, keys }, null, 1)}\n`);
+if (process.exitCode) console.error('Nothing written, because of the errors above.');
+else {
+  // Formatted as the repository is, so a new release changes only its own lines.
+  const config = await resolveConfig(file);
+  const text = JSON.stringify({ savedAt, keys }, null, 1);
+  writeFileSync(file, await format(text, { ...config, parser: 'json' }));
+}
