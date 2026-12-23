@@ -541,6 +541,10 @@ describe('saved work that isn’t loaded, or couldn’t be read', async () => {
     await storage.initBrowserStorage();
     await storage.flushBrowserStorageNow();
   };
+  const earlyJournals = () =>
+    Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i)!)
+      .filter(name => name.startsWith(storage.EARLY_EDITS_PREFIX))
+      .map(name => [name, window.localStorage.getItem(name)!] as const);
   const keptOlder = () =>
     Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i)!)
       .filter(name => name.startsWith(`${storage.EARLY_EDITS_PREFIX}older-`))
@@ -586,6 +590,32 @@ describe('saved work that isn’t loaded, or couldn’t be read', async () => {
     assert.equal(storage.getBrowserStorageHealth().editsOlder, 0);
     assert.equal(keptOlder().length, 1);
     assert.equal((kv.get(NOTE) as { name: string }).name, 'later');
+  });
+
+  it('a Cast changed in a slow tab, then deleted in another: it stays deleted, and that is said once', async () => {
+    slowTab(() => {
+      os.upsertCharacter(cast('a', { hints: 'early' }));
+      os.upsertCharacter(cast('new'));
+    });
+    // The other tab, open all along: it had loaded, and never saw the slow one's edit.
+    const waiting = earlyJournals();
+    assert.equal(waiting.length, 1);
+    for (const [name] of waiting) window.localStorage.removeItem(name);
+    page('kept');
+    await storage.initBrowserStorage();
+    os.removeCharacter('a');
+    await storage.flushBrowserStorageNow();
+    assert.deepEqual(everything().cast, ['b']);
+    for (const [name, value] of waiting) window.localStorage.setItem(name, value);
+
+    await nextLoad();
+    assert.deepEqual(everything().cast, ['b', 'new']);
+    assert.equal(storage.getBrowserStorageHealth().editsOlder, 1);
+    assert.equal(keptOlder().length, 1);
+    assert.match(JSON.stringify(keptOlder()), /"hints":"early"/);
+    await nextLoad();
+    assert.deepEqual(everything().cast, ['b', 'new']);
+    assert.equal(storage.getBrowserStorageHealth().editsOlder, 0);
   });
 
   it('an older version opened in between leaves the early edit out, and this one adds it', async () => {

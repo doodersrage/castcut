@@ -23,7 +23,7 @@ export const LEFT_OUT_TEXT =
   'Some changes that weren’t saved yet couldn’t be added to your saved work: what is stored for them doesn’t look as expected. Castcut hasn’t deleted anything, and keeps those changes to try again.';
 /** An early edit and a later change of the same thing: the later one stays. */
 export const OLDER_EDIT_TEXT =
-  'Some changes made while Castcut was still loading weren’t added to your saved work: the same things were changed again later, and the later changes stay. Castcut hasn’t deleted anything, and keeps the earlier ones in this browser’s storage. If something isn’t as you want it, change it again.';
+  'Some changes made while Castcut was still loading weren’t added to your saved work: the same things may have been changed again later, so what is stored stays. Castcut hasn’t deleted anything, and keeps the earlier ones in this browser’s storage. If something isn’t as you want it, change it again.';
 
 /** How long loading may take before the page says so. */
 export const SLOW_WORK_MS = 15_000;

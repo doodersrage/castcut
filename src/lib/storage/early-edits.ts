@@ -33,7 +33,7 @@ const isEmpty = (value: unknown) =>
   (Array.isArray(value) && value.length === 0) ||
   (isRecord(value) && Object.keys(value).length === 0);
 
-/** A part of an edit that wasn't added: what is stored for it was changed later. */
+/** A part of an edit that wasn't added: what is stored for it was changed or deleted later. */
 export type OlderPart = { path: string[]; value?: unknown; removed?: true };
 /** When the edit was made, and where to put the parts of it that are older than what is stored. */
 export type EditAge = {
@@ -88,10 +88,13 @@ function withListEdits(
       const key = keyOf(item);
       return now.has(key) ? mergeItem(before.get(key), now.get(key), item, inside(age, key)) : item;
     });
-  // New in the edit, or changed there and gone from the stored list since.
+  // New in the edit. Seen before it and gone from the stored list: deleted since, and stays so.
   const added = edited.filter(item => {
     const key = keyOf(item);
-    return !have.has(key) && !(before.has(key) && same(before.get(key), item));
+    if (have.has(key)) return false;
+    if (!before.has(key)) return true;
+    if (age && !same(before.get(key), item)) noteOlder(inside(age, key)!, { value: item });
+    return false;
   });
   // Lists take a new item first or last: where it stands in the edited one.
   return added.length > 0 && edited[0] === added[0] ? [...added, ...kept] : [...kept, ...added];

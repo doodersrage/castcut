@@ -36,7 +36,7 @@ export type BrowserStorageHealth = {
   refusedSaves: number;
   /** Unsaved edits not put onto what is stored, as that isn't the list or record it should be. */
   editsLeftOut: number;
-  /** Unsaved edits of something changed again since, later: that stays. */
+  /** Unsaved edits of something changed or deleted again since, later: that stays. */
   editsOlder: number;
 };
 

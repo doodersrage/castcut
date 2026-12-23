@@ -122,6 +122,13 @@ describe('a save made before the saved work had loaded, put onto it (#722)', () 
       assert.deepEqual(withEarlyEdit([a, b], [], changed, age), [changed[0]]);
       assert.deepEqual(age.older, [{ path: [a.id], removed: true }]);
     });
+    it('changed here, deleted there since: it stays deleted, and is noted', () => {
+      const age = at(5);
+      const mine = { ...a, name: 'Anna' };
+      assert.deepEqual(withEarlyEdit([a, b], [mine, b, c], [b], age), [b, c]);
+      assert.deepEqual(age.older, [{ path: [a.id], value: mine }]);
+      assert.deepEqual(withEarlyEdit([a, b], [mine, b], [b]), [b]);
+    });
     it('a record the edit couldn’t see: the later one, and the other is noted', () => {
       const age = at(5);
       const mine = { id: 'n', name: 'mine', updatedAt: 5 };
