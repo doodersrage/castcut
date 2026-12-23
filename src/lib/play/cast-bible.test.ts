@@ -49,6 +49,20 @@ function bareCast(): CharacterRecord {
 }
 
 describe('Cast bible: stays the bible', () => {
+  it('a field handed back as stored is saved exactly as stored; an edited one keeps its lines (#646)', () => {
+    withMockLocalStorage(() => {
+      const stored = {
+        name: 'Wren',
+        look: ' ink coat\n\ngold glasses\n',
+        personality: 'First line.\n\nSecond paragraph.\n',
+        catchphrase: 'late\nagain ',
+      };
+      upsertCharacter({ ...bareCast(), bio: stored });
+      const other = saveCharacterBio('cast-bare', { ...stored, look: 'a red coat\n\na hat\n' });
+      assert.deepEqual(other?.bio, { ...stored, look: 'a red coat\n\na hat' });
+    });
+  });
+
   it('saving a bible does not copy its look into a Cast description Short reads', () => {
     withMockLocalStorage(() => {
       const cast = bareCast();

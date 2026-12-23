@@ -9,6 +9,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.70.3] - 2026-12-23
+
+- e2e: set the pack file again if the page was not ready
+- A look pack imported with no Cast picked goes onto the Cast made for it
+- Start the background picture check inside the server, and say when it fails
+- Keep the name line with the bible's code, outside the shared core
+- Say when a Cast keeps its name because another Cast has the bible's
+- Runs: upload, send and wait on one ComfyUI (#558)
+- Sync: test that a held page sends nothing before a pull succeeds (#411)
+
 ## [v4.70.2] - 2026-12-23
 
 - Import: say what a taken name does now

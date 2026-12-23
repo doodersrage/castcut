@@ -12,7 +12,15 @@ const writeBrowserValue = mock.fn((key: string, value: unknown) => {
 const removeBrowserKey = mock.fn((key: string) => {
   storageState.delete(key);
 });
-mock.module("../storage/browser-storage", { namedExports: { readBrowserValue, writeBrowserValue, removeBrowserKey } });
+mock.module("../storage/browser-storage", {
+  namedExports: {
+    readBrowserValue,
+    writeBrowserValue,
+    removeBrowserKey,
+    isGallerySaveRefused: () => false,
+    noteGallerySave: () => {},
+  },
+});
 
 let activeUserId: string | null = null;
 const getActiveUserId = mock.fn((): string | null => activeUserId);
