@@ -2078,6 +2078,63 @@ test('portable look pack share hash is accepted on /play', async ({ page }) => {
   });
 });
 
+// #628: the pack went onto the oldest Cast in the list, not the one just made for it.
+for (const from of ['share link', 'file'] as const) {
+  test(`a look pack from a ${from}, with no Cast picked, goes onto the new Cast`, async ({
+    page,
+  }) => {
+    const portable = {
+      version: 1,
+      kind: 'prompt-studio-look-pack',
+      name: 'E2E new Cast pack',
+      pack: { version: 1, source: 'saved', locationNotes: 'hash rooftop', savedAt: 1 },
+    };
+    const now = Date.now();
+    await page.addInitScript(at => {
+      // The first film is cut: Look packs show on Film.
+      window.localStorage.setItem(
+        'comfy-play-metrics-v1',
+        JSON.stringify({ version: 1, firstFilmCutAt: at })
+      );
+    }, now);
+    await seedSettingsCacheOnNextLoad(
+      page,
+      {
+        shared: { activeCharacterId: '' },
+        characters: {
+          version: 1,
+          characters: [
+            { id: 'e2e-pack-newer', name: 'Newer', version: 1, updatedAt: now },
+            { id: 'e2e-pack-oldest', name: 'Oldest', version: 1, updatedAt: now - 1000 },
+          ],
+          removedIds: [],
+        },
+      },
+      { once: true }
+    );
+    if (from === 'share link') {
+      const token = Buffer.from(JSON.stringify(portable), 'utf8').toString('base64url');
+      await gotoStable(page, `/play#lookpack=${token}`);
+      await dismissBlockingOverlays(page);
+    } else {
+      page.once('dialog', dialog => void dialog.accept('E2E new Cast pack'));
+      await gotoStable(page, '/play');
+      await dismissBlockingOverlays(page);
+      await expect(page.getByTestId('play-campaign-look-packs')).toBeAttached({ timeout: 30_000 });
+      await page.getByTestId('play-look-pack-import').setInputFiles({
+        name: 'pack.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(portable)),
+      });
+    }
+    await expect(page.getByText(/Created Cast "E2E new Cast pack"/)).toBeVisible({
+      timeout: 30_000,
+    });
+    // The new Cast is the one picked, with its pack: neither Cast that was there.
+    await expect(page).toHaveURL(/character=(?!e2e-pack-)[^&]+&lookPack=/);
+  });
+}
+
 test('play campaign resume restores lookPack query from saved campaign', async ({ page }) => {
   await page.addInitScript(() => {
     const pack = {
