@@ -85,6 +85,7 @@ export const SHARDS = {
     'gallery-where-used.spec.ts',
     'guide-me.spec.ts',
     'jobs-status-poller.spec.ts',
+    'keep-all-saved.spec.ts',
     'jobs-status-tray.spec.ts',
     'jobs-status.spec.ts',
     'note-setting-links.spec.ts',
