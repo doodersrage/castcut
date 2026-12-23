@@ -1335,6 +1335,23 @@ function sameCharacterIgnoringTime(a: CharacterRecord, b: CharacterRecord): bool
   return strip(a) === strip(b);
 }
 
+/**
+ * Another Cast has this name. Story's own Casts ("char-rp-…") may share one: two sessions can play
+ * characters of the same name.
+ */
+function nameIsTaken(name: string, id: string, existing: CharacterRecord[]): boolean {
+  if (id.startsWith('char-rp-')) return false;
+  const key = slugCharacterName(name);
+  return existing.some(entry => entry.id !== id && slugCharacterName(entry.name) === key);
+}
+
+/**
+ * Save one Cast; every other Cast stays. It used to keep one Cast per name by removing the other,
+ * so a bible saved under a name in use (an import, "Wren (imported)" with the bible's "Wren", saved
+ * from Cast or just opened in Story) deleted the Cast that had it, looks and plates included
+ * (2026-12-22). A Cast now keeps its own name when the new one is taken. Only the copy an older
+ * version made of this same Cast ("char-rp-cast-<id>") is still folded into it.
+ */
 export function upsertCharacter(record: CharacterRecord): CharacterRecord[] {
   const name = readName(record.name);
   if (!name) {
@@ -1343,9 +1360,14 @@ export function upsertCharacter(record: CharacterRecord): CharacterRecord[] {
   const id = record.id?.trim() || newCharacterId();
   const existing = loadCharacters();
   const prev = existing.find(entry => entry.id === id);
+  const keepsName =
+    prev !== undefined &&
+    slugCharacterName(prev.name) !== slugCharacterName(name) &&
+    nameIsTaken(name, id, existing);
   const drafted: CharacterRecord = {
     ...record,
     name,
+    ...(keepsName ? { name: prev.name, characterName: prev.characterName } : {}),
     version: 1,
     id,
     updatedAt: Date.now(),
@@ -1359,21 +1381,13 @@ export function upsertCharacter(record: CharacterRecord): CharacterRecord[] {
   if (prev && sameCharacterIgnoringTime(prev, nextRecord)) {
     return existing;
   }
-  const incomingIsRoleplay = nextRecord.id.startsWith('char-rp-');
-  const without = existing.filter(entry => {
-    if (entry.id === nextRecord.id) {
-      return false;
-    }
-    if (slugCharacterName(entry.name) !== slugCharacterName(name)) {
-      return true;
-    }
-    // Distinct Roleplay sessions can share a display name without eating each other.
-    if (incomingIsRoleplay && entry.id.startsWith('char-rp-')) {
-      return true;
-    }
-    return false;
-  });
-  return saveCharacters([nextRecord, ...without]);
+  const ownOldCopy = `char-rp-${roleplaySessionIdForCast(id)}`;
+  const others = existing.filter(
+    entry =>
+      entry.id !== id &&
+      !(entry.id === ownOldCopy && slugCharacterName(entry.name) === slugCharacterName(name))
+  );
+  return saveCharacters([nextRecord, ...others]);
 }
 
 /**

@@ -339,6 +339,28 @@ describe('a one-person scene gets no two-person locks', () => {
     assert.doesNotMatch(out, /Two adults|partner|sex act|Cross-person/i);
   });
 
+  it('a collarbone in one sentence and lips in the next stay one person', () => {
+    const out = reinforceIntimateStillPrompt(
+      'Mara stands by the window, light on her collarbone. Her lips part.'
+    );
+    assert.doesNotMatch(out, /Two adults|partner|sex act|Cross-person|Mouths stay apart/i);
+  });
+
+  it('a second person keeps the two-person line, with no mouths line for unrelated mentions', () => {
+    const out = reinforceIntimateStillPrompt(
+      'Mara leads you to the bench, her lips near your ear as she leans in, and the lamplight falls across her collarbone.'
+    );
+    assert.match(out, /Two adults/i);
+    assert.doesNotMatch(out, /Mouths stay apart/i);
+  });
+
+  it('a second person near a collarbone counts with no mouth named', () => {
+    const out = reinforceIntimateStillPrompt(
+      'His fingers trace her collarbone as he stands behind her.'
+    );
+    assert.match(out, /Two adults/i);
+  });
+
   describe('the wall stance', () => {
     const WARNING =
       'DUO VISIBLE: partner head and torso share the frame mid-contact with Cast — never omit or crop the partner; never a solo nude pin-up with one leg against the wall and nobody else in frame.';
