@@ -657,4 +657,68 @@ describe('a run stays on one ComfyUI (#558)', () => {
       }
     });
   }
+
+  /** The pool members that answer a health read; the others refuse the connection. */
+  const poolAnswers = (up: string[]) => {
+    asked = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      asked.push(`GET ${url.origin}${url.pathname}`);
+      if (!up.includes(url.origin)) throw new TypeError('fetch failed: connect ECONNREFUSED');
+      return url.pathname === '/system_stats'
+        ? Response.json({ devices: [{ vram_free: 8e9, vram_total: 24e9 }] })
+        : Response.json({ queue_running: [], queue_pending: [] });
+    }) as typeof fetch;
+  };
+  /** The pool's next turn is `url`. In step with the resolve that follows: nothing awaited. */
+  const nextInTurn = async (url: string) => {
+    const { pickComfyUiFromPool, parseComfyUiPool } = await import('../comfyui/pool');
+    const pool = parseComfyUiPool();
+    const last = pool[(pool.indexOf(url) + pool.length - 1) % pool.length];
+    while (pickComfyUiFromPool() !== last);
+  };
+
+  it('no address of its own: a start asks the pool first, and leaves out a member that is down (#633)', async () => {
+    for (const [down, up] of [
+      [COMFY, SECOND],
+      [SECOND, COMFY],
+    ] as const) {
+      const { resetComfyUiPoolStatsCacheForTests } = await import('../comfyui/pool');
+      resetComfyUiPoolStatsCacheForTests();
+      poolAnswers([up]);
+      await nextInTurn(down);
+      assert.equal(await m.address.runComfyUrlAtStart(bundleWith('') as never), up, `${down} is down`);
+    }
+  });
+
+  it('a start that has its address, or one ComfyUI, doesn’t ask (#633)', async () => {
+    poolAnswers([COMFY, SECOND]);
+    assert.equal(await m.address.runComfyUrlAtStart(bundleWith(SECOND) as never), SECOND);
+    assert.equal(await m.address.runComfyUrlAtStart(pinnedToSecond() as never), SECOND);
+    delete process.env.COMFYUI_POOL;
+    assert.equal(await m.address.runComfyUrlAtStart(bundleWith('') as never), COMFY);
+    assert.deepEqual(asked, []);
+    // A pool of one has nothing to choose, down or not.
+    process.env.COMFYUI_POOL = COMFY;
+    poolAnswers([]);
+    assert.equal(await m.address.runComfyUrlAtStart(bundleWith('') as never), COMFY);
+  });
+
+  it('a run started with no address renders on the member that is up (#633)', async () => {
+    m.bundles.writeRunBundle('global', 'run-1', bundleWith(''));
+    const members = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.origin === COMFY) throw new TypeError('fetch failed: connect ECONNREFUSED');
+      return url.pathname === '/system_stats'
+        ? Response.json({ devices: [{ vram_free: 8e9, vram_total: 24e9 }] })
+        : members(input, init);
+    }) as typeof fetch;
+    await nextInTurn(COMFY);
+    await runToEnd('global');
+    assert.deepEqual(
+      { upload: hostsOf('upload'), post: hostsOf('post'), wait: hostsOf('wait'), posted: posted() },
+      { upload: [SECOND], post: [SECOND], wait: [SECOND], posted: 2 }
+    );
+  });
 });
