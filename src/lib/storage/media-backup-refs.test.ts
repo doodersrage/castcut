@@ -45,4 +45,29 @@ describe('media-backup-refs', () => {
       'output:cast:ref.png',
     ]);
   });
+
+  it('skips what features add to the file (Short’s seasons), not a `parts` further in', () => {
+    const refs = collectComfyFileRefs({
+      parts: {
+        playSeries: {
+          version: 1,
+          series: [
+            {
+              episodes: [
+                {
+                  filename: 'film-1.mp4',
+                  posterUrl: '/api/comfyui/view?filename=still.png&type=output',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      extras: { parts: [{ filename: 'kept.png' }] },
+    });
+    assert.deepEqual(
+      refs.map(ref => ref.filename),
+      ['kept.png']
+    );
+  });
 });

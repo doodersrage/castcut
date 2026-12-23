@@ -34,7 +34,8 @@ export default function BackupRestoreFlow({
   label?: string;
   className?: string;
   testId?: string;
-  onRestored: (message: string) => void;
+  /** `notes`: what the restore could not add. They are in `message` too. */
+  onRestored: (message: string, notes: string[]) => void;
   onError?: (message: string) => void;
 }) {
   const [pending, setPending] = useState<Pending | null>(null);
@@ -73,7 +74,8 @@ export default function BackupRestoreFlow({
             ? 'Backup restored — a copy of what was here downloaded first. Reload to finish.'
             : 'Backup restored. Reload to finish.',
           ...notes,
-        ].join(' ')
+        ].join(' '),
+        notes
       );
     } catch (error) {
       onError?.(error instanceof Error ? error.message : 'Could not restore that backup.');

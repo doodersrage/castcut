@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
-import { gotoStable } from './helpers/navigation';
+import { gotoStable, pageMain } from './helpers/navigation';
 import { putAppKv, replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
@@ -85,6 +85,146 @@ test('restore shows what a backup holds beside what is here, before it overwrite
       : [];
   });
   expect(names).toContain('Here Ada');
+});
+
+const SEASON_CAST = 'e2e-backup-cast';
+
+const backupSeason = (id: string, title: string, createdAt: number) => ({
+  id,
+  characterId: SEASON_CAST,
+  title,
+  createdAt,
+  updatedAt: createdAt,
+  episodes: [{ id: `${id}-1`, cutAt: createdAt, filename: `${id}.mp4`, places: ['park'] }],
+});
+
+/** A browser with this Cast and these seasons, from its first load on (a reload seeds nothing). */
+async function seedSeasons(page: Page, series: Array<ReturnType<typeof backupSeason>>) {
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: SEASON_CAST },
+      characters: {
+        version: 1,
+        characters: [{ id: SEASON_CAST, name: 'Backup Lead', version: 1, updatedAt: 1 }],
+        removedIds: [],
+      },
+      kv: { 'play-series-v1': { version: 1, series } },
+    },
+    { once: true }
+  );
+}
+
+/** Picks the file and restores it. A pick made while the page hydrates is dropped: pick again. */
+async function restoreFile(page: Page, testId: string, text: string) {
+  const confirm = page.getByTestId(`${testId}-confirm-no-copy`);
+  await expect(async () => {
+    await page.getByTestId(`${testId}-file`).setInputFiles({
+      name: 'castcut-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(text),
+    });
+    await expect(confirm).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
+  await confirm.click();
+}
+
+// #675: the export left Short's seasons out, and nothing said so.
+test('a season in the export, restored into a browser with another season: both stay', async ({
+  page,
+  browser,
+}) => {
+  await seedSeasons(page, [backupSeason('e2e-season-file', 'Season from the file', 1000)]);
+  await gotoStable(page, '/settings?tab=data');
+  await dismissBlockingOverlays(page);
+  let exported = '';
+  await expect(async () => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 5_000 }),
+      pageMain(page).getByRole('button', { name: 'Export backup' }).click({ timeout: 5_000 }),
+    ]);
+    exported = readFileSync((await download.path())!, 'utf8');
+  }).toPass({ timeout: 30_000 });
+  expect(exported).toContain('Season from the file');
+
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const other = await context.newPage();
+    await isolateServerStorage(other);
+    await ensureAuthenticated(other);
+    await seedSeasons(other, [backupSeason('e2e-season-here', 'Season made here', 2000)]);
+    await gotoStable(other, '/settings?tab=data');
+    await dismissBlockingOverlays(other);
+    await restoreFile(other, 'settings-backup-restore', exported);
+    await expect(other.getByText('Backup restored. Reload to finish.').first()).toBeVisible();
+    await other.reload();
+    await gotoStable(other, `/characters/${SEASON_CAST}?media=films`);
+    const seasons = other.getByTestId('cast-season');
+    await expect(seasons).toHaveCount(2, { timeout: 30_000 });
+    await expect(seasons.nth(0)).toContainText('Season from the file');
+    await expect(seasons.nth(1)).toContainText('Season made here');
+  } finally {
+    await context.close();
+  }
+});
+
+test('Profile: a restore with a note waits for you to reload, one without reloads itself', async ({
+  page,
+}) => {
+  // Profile has its backup buttons only for a signed-in user.
+  await page.route('**/api/auth/session', route =>
+    route.fulfill({
+      json: {
+        authEnabled: true,
+        user: {
+          id: 'e2e-user',
+          username: 'e2e-user',
+          role: 'admin',
+          enabled: true,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        allowedFeatures: 'all',
+      },
+    })
+  );
+  const file = (series: Array<ReturnType<typeof backupSeason>>) =>
+    JSON.stringify({
+      version: 5,
+      exportedAt: '2026-10-01T09:00:00.000Z',
+      history: [],
+      locationBlocklist: [],
+      settings: { version: 1, shared: {}, tools: {} },
+      parts: { playSeries: { version: 1, series } },
+    });
+  const mark = () =>
+    page.evaluate(() => void ((window as unknown as { e2eSamePage?: boolean }).e2eSamePage = true));
+  const samePage = () =>
+    page.evaluate(() => (window as unknown as { e2eSamePage?: boolean }).e2eSamePage === true);
+
+  await gotoStable(page, '/profile');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('profile-backup-restore')).toBeVisible({ timeout: 30_000 });
+
+  // As many seasons as Short keeps: all fit, nothing to say, and the page reloads by itself.
+  await mark();
+  await restoreFile(
+    page,
+    'profile-backup-restore',
+    file(Array.from({ length: 24 }, (_, i) => backupSeason(`s${i}`, `Season ${i}`, 1000 + i)))
+  );
+  await expect.poll(() => samePage().catch(() => true), { timeout: 20_000 }).toBe(false);
+  await expect(page.getByTestId('profile-backup-restore')).toBeVisible({ timeout: 30_000 });
+
+  // One more doesn't fit: the note stays up, and so does the page.
+  await mark();
+  await restoreFile(page, 'profile-backup-restore', file([backupSeason('more', 'More', 5000)]));
+  const said = page.getByText(/1 season from the file wasn’t added/);
+  await expect(said).toContainText('Backup restored. Reload to finish.');
+  // Longer than the 0.6 s it reloads after.
+  await page.waitForTimeout(2_000);
+  await expect(said).toBeVisible();
+  expect(await samePage()).toBe(true);
 });
 
 test('an episode shows what went into it, and its Day opens again without losing the one there', async ({

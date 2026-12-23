@@ -36,7 +36,12 @@ export default function ProfileBackupPanel() {
         </Button>
         <BackupRestoreFlow
           testId="profile-backup-restore"
-          onRestored={message => {
+          onRestored={(message, notes) => {
+            // A note says what wasn't added: leave it up, and the reload to the person.
+            if (notes.length > 0) {
+              setStatus(message);
+              return;
+            }
             setStatus(`${message.replace(/ Reload to finish\.$/, '')} Reloading…`);
             window.setTimeout(() => window.location.reload(), 600);
           }}
