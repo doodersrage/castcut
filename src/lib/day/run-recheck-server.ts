@@ -22,11 +22,10 @@
  *   next start) and the run says so.
  */
 import { runCheckLlmOptions } from './run-check-llm-server';
-import { readServerRunBundle } from './run-comfy-address-server';
+import { readServerRunBundle, runComfyUrl } from './run-comfy-address-server';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
-import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { askSameRoom } from '@/lib/still/room-server';
 import { clipDrift } from '@/lib/clip/drift-server';
 import { isLlmBusy } from '@/lib/llm/backpressure';
@@ -629,7 +628,7 @@ export function serverRecheckDeps(input: {
   const { scope, runId, appOrigin } = input;
   const bundle = readServerRunBundle(scope, runId);
   const shared = bundle?.queue?.shared;
-  const comfyUrl = bundle?.queue?.comfyUi.apiUrl?.trim() || getComfyUiBaseUrl().replace(/\/+$/, '');
+  const comfyUrl = runComfyUrl(bundle);
   const userId = scope.startsWith('user:') ? scope.slice('user:'.length) : null;
   const io = serverPictureIo({ comfyUrl, appOrigin, userId });
   const llm = runCheckLlmOptions(shared);

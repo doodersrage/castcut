@@ -18,7 +18,6 @@ import { useCachedSettings } from '@/hooks/useCachedSettings';
 import {
   applyCharacterRecord,
   applyCharacterRecordFresh,
-  characterFromShared,
   createBlankCharacter,
   getCharacter,
   upsertCharacter,
@@ -37,6 +36,7 @@ import {
   saveLookPack,
   type LookPack,
 } from '@/lib/look/pack';
+import { newCastForLookPack } from '@/lib/look/pack-new-cast';
 import { markOnboardingFirstPlayCampaign } from '@/lib/play/onboarding';
 import {
   clearPlayCampaignState,
@@ -284,37 +284,22 @@ export function usePlayCampaignWizardOrchestration({
     clearLookPackShareHash();
     scheduleAfterCommit(() => {
       if (!character) {
-        const defaultName =
-          portable.name?.trim() || portable.pack.characterId?.trim() || 'Imported look';
-        const name = defaultName;
-        const createdList = upsertCharacter(
-          characterFromShared(loadSettingsCache().shared, { name })
-        );
-        const record = createdList.at(-1) ?? getCharacter(createdList[0]?.id ?? '');
-        if (!record) {
+        const made = newCastForLookPack(portable);
+        if (!made) {
           saveLookPack(portable.pack);
           setStatus('Look pack staged — could not create a Cast character.');
           return;
         }
-        const withPack = addCharacterLookPack(record.id, portable.name || 'Imported look', {
-          ...portable.pack,
-          characterId: record.id,
-          source: 'saved',
-        });
-        const entry = withPack ? lookPacksOf(withPack)[0] : undefined;
+        const { character: record, lookPackId } = made;
         persistCharacter(record.id);
         saveLookPack({
           ...portable.pack,
           characterId: record.id,
           source: 'saved',
         });
-        if (entry) {
-          replacePlay(
-            `/play?character=${encodeURIComponent(record.id)}&lookPack=${encodeURIComponent(entry.id)}`
-          );
-        } else {
-          replacePlay(`/play?character=${encodeURIComponent(record.id)}`);
-        }
+        replacePlay(
+          `/play?character=${encodeURIComponent(record.id)}${lookPackId ? `&lookPack=${encodeURIComponent(lookPackId)}` : ''}`
+        );
         setStatus(`Created Cast "${record.name}" from share link.`);
         return;
       }
