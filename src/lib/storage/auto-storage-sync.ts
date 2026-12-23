@@ -66,6 +66,7 @@ import {
   mergeArraysById,
   mergeSettingsCache,
   mergeStartupServerSettings,
+  sameActiveCast,
   suggestMergeChoice,
   type MergeChoice,
   type StorageNamespaceConflict,
@@ -333,6 +334,7 @@ export async function applyStorageMerge(
           merged.shared = { ...merged.shared, useSystemWorkflows: true };
         }
         if (
+          sameActiveCast(merged.shared, localShared) &&
           localShared?.sessionActiveLoraIdsByModel &&
           Object.keys(localShared.sessionActiveLoraIdsByModel).length > 0 &&
           !localSessionStackLooksEmpty(localShared as Record<string, unknown>)
