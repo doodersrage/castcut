@@ -273,7 +273,8 @@ export function mergeStartupServerSettings<
       // the server's scenes from another device used to be dropped here, then pushed over.
       tools: withMergedToolRecords(
         { ...(server.tools ?? {}), ...(latest.tools ?? {}) },
-        server.tools
+        server.tools,
+        latestShared
       ),
     },
     server
@@ -337,7 +338,11 @@ export function mergeSettingsCache<
       ...(winner.shared ?? {}),
       ...sharedMaps,
     },
-    tools: withMergedToolRecords({ ...(loser.tools ?? {}), ...(winner.tools ?? {}) }, loser.tools),
+    tools: withMergedToolRecords(
+      { ...(loser.tools ?? {}), ...(winner.tools ?? {}) },
+      loser.tools,
+      winner.shared
+    ),
     ...(installedPlugins ? { installedPlugins } : {}),
   } as T;
 }

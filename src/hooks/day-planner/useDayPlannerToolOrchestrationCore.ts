@@ -257,6 +257,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     toolSettings: storedToolSettings,
     updateShared,
     updateToolSettings: storeToolSettings,
+    rereadToolSettings,
   } = useCachedSettings(
     // Scene's settings are a Day's working fields plus its saved scenes (SceneToolCache extends
     // DayToolCache), so the engine below reads and writes them the same way.
@@ -1793,6 +1794,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     shared,
     toolSettings,
     updateShared,
+    rereadToolSettings,
     updateToolSettings,
     updateSwitchesByHand,
     output,

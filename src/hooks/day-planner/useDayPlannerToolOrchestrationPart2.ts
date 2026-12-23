@@ -141,6 +141,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     toolSettings,
     updateShared,
     updateToolSettings,
+    rereadToolSettings,
     setError,
     setFilmGuideHref,
     activeSlotId,
@@ -191,7 +192,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       const swapped = sceneMode
         ? swapSceneForCast(toolSettings as SceneToolCache, nextId)
         : // A Short parked as its short has it, with its link (cast-park.ts, 2026-11-13).
-          swapDayForCast(shortBoardOf(toolSettings), owner, nextId);
+          swapDayForCast(shortBoardOf(toolSettings), owner || prevId || '', nextId);
       stillsRef.current = swapped.stills ?? [];
       updateToolSettings({
         ...swapped,
@@ -232,11 +233,18 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         ((plateOwner && plateOwner !== nextId) || (!plateOwner && Boolean(nextId)));
       if (stillsMismatch || plateMismatch) {
         clearStills();
+      } else if (!sceneMode && prevId !== undefined) {
+        // A plan with no stills: the stored board has changed Casts (cast-park.ts), and this page
+        // still showed the last Cast's, so its next edit was saved over the new one's (#690).
+        // After the Cast change is saved, which is queued the same way. If the page already has
+        // the new board, it is the same one.
+        scheduleAfterCommit(rereadToolSettings);
       }
     }
   }, [
     assembledFilmRef,
     mounted,
+    rereadToolSettings,
     sceneMode,
     setFilmStatus,
     shared.activeCharacterId,
