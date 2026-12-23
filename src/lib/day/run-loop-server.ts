@@ -955,7 +955,7 @@ export async function runSceneRunOnServer(
     // A Scene deleted while its take rendered isn't sent: a page that hasn't heard of the deletion
     // would save it again (#790). The take and the run's record still go.
     const { scene: changed, ...others } = change;
-    const extra = changed && deletedSince(changed.id) ? others : change;
+    const extra: typeof change = changed && deletedSince(changed.id) ? others : change;
     const freeVram = deps.freeVramCounts?.();
     if (freeVram && runOf()) setRun({ ...runOf()!, freeVram });
     countMissingWorkflow(extra.takes);
