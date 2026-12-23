@@ -22,7 +22,7 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
   }
   // Withheld since the link was made (a shot of it, or the film): the link stops playing it —
   // its cut's shots read now, so a shot held after the film was cut stops it too.
-  const refused = adultHeldFilmRefusal(review.ownerId, review.entryId, 'review link');
+  const refused = await adultHeldFilmRefusal(review.ownerId, review.entryId, 'review link');
   if (refused) {
     // The adult check record can't be read (503): said as it is — the link may play again.
     if (refused.status === 503) return refused;

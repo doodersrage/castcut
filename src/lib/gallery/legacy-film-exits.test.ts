@@ -300,7 +300,7 @@ describe('every exit, on the server, from its own rows', () => {
     const made = await POST(post('/api/film/review', { entryId: 'old-stitch' }));
     assert.equal(made.status, 409);
     assert.match(((await made.json()) as { error: string }).error, said(R.stitchClipsGone));
-    assert.equal(adultHeldFilmRefusal(null, 'good', 'review link'), null);
+    assert.equal(await adultHeldFilmRefusal(null, 'good', 'review link'), null);
     const { createFilmReview } = await import('../film/review-store');
     const review = createFilmReview({ entryId: 'old-assembled', ownerId: null, title: 'F' });
     const context = { params: Promise.resolve({ token: review.token }) };
@@ -587,7 +587,7 @@ describe('round 2: every address asked about; a run clip held later holds its fi
     recordAdultHeldClip(null, { file: runClipFile, promptId: 'run-clip-9' }, 'pending');
     resetAdultHeldRegisterCache();
     assert.equal(adultHeldIndexForUser(null).held({ entryId: 'cut-film' }), true);
-    const refusal = adultHeldFilmRefusal(null, 'cut-film', 'review link');
+    const refusal = await adultHeldFilmRefusal(null, 'cut-film', 'review link');
     assert.equal(refusal?.status, 409);
     const { POST } = await import('../../app/api/film/review/route');
     const made = await POST(

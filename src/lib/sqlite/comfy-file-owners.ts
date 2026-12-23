@@ -424,7 +424,11 @@ export type ComfyFileOwnerRow = { owner: string; origin: ComfyOwnerOrigin };
 /** Who a file belongs to, as recorded (empty: untraced). */
 export function comfyFileOwners(file: ComfyFileRef): ComfyFileOwnerRow[] {
   const key = adultFileKey(file);
-  if (!key) return [];
+  return key ? comfyFileOwnersByKey(key) : [];
+}
+
+/** comfyFileOwners, for a file known by its key only. */
+export function comfyFileOwnersByKey(key: string): ComfyFileOwnerRow[] {
   ensureComfyOwnerBackfill();
   return getStudioDb()
     .prepare('SELECT owner, origin FROM comfy_owned_files WHERE file_key = ?')
@@ -620,6 +624,16 @@ export function comfyFileCheckCleared(fileKey: string): boolean {
   const row = getStudioDb()
     .prepare(
       `SELECT 1 AS found FROM comfy_file_checks WHERE file_key = ? AND state = 'clear' LIMIT 1`
+    )
+    .get(fileKey) as { found?: number } | undefined;
+  return row?.found === 1;
+}
+
+/** Was a check asked for under this key that hasn't cleared (still waiting, or withheld)? */
+export function comfyFileCheckOpen(fileKey: string): boolean {
+  const row = getStudioDb()
+    .prepare(
+      `SELECT 1 AS found FROM comfy_file_checks WHERE file_key = ? AND state <> 'clear' LIMIT 1`
     )
     .get(fileKey) as { found?: number } | undefined;
   return row?.found === 1;

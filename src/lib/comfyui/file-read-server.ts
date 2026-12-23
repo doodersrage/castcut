@@ -232,6 +232,12 @@ export function untracedFileState(input: {
   requeue?: boolean;
   /** A job's output checked on its way out (ensureUntracedFileCheck `traced`). */
   traced?: boolean;
+  /** Checked as this file, known by its key only (ensureUntracedFileCheck `fileKey`). */
+  fileKey?: string;
+  /** Only the gate lets it go (ensureUntracedFileCheck `needsGate`). */
+  needsGate?: boolean;
+  /** A kept picture: whose it is (ensureUntracedFileCheck `keptBy`). */
+  keptBy?: string;
 }): 'clear' | 'pending' | 'withheld' | 'unheld' | null {
   if (!pictureCheckApplies(input.file.filename, input.contentType)) return null;
   try {
@@ -244,6 +250,9 @@ export function untracedFileState(input: {
       ...(input.engine ? { engine: input.engine } : {}),
       ...(input.requeue ? { requeue: true } : {}),
       ...(input.traced ? { traced: true } : {}),
+      ...(input.fileKey ? { fileKey: input.fileKey } : {}),
+      ...(input.needsGate ? { needsGate: true } : {}),
+      ...(input.keptBy !== undefined ? { keptBy: input.keptBy } : {}),
     });
   } catch (error) {
     if (!(error instanceof UntracedHoldFailed)) {

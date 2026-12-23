@@ -13,6 +13,7 @@ import {
   type ComfyReader,
 } from '../comfyui/file-read-server';
 import { lastModifiedMs } from '../gallery/adult-seal-server';
+import { engineFileType } from './engine-view-type';
 import {
   assertEngineFileOwned,
   engineFileUntraced,
@@ -23,7 +24,7 @@ import {
 
 export type FetchedEngineBuffer = { buffer: Buffer; contentType: string };
 
-export async function fetchEngineOutputBuffer(input: {
+export async function fetchEngineOutputBuffer(asked: {
   engineId?: string;
   engineUrl?: string;
   promptId?: string;
@@ -40,7 +41,8 @@ export async function fetchEngineOutputBuffer(input: {
   /** Read to leave the app: a file no one could be traced to goes only once its check let it go. */
   leaving?: boolean;
 }): Promise<FetchedEngineBuffer | null> {
-  const engineId = input.engineId?.trim() || 'comfyui';
+  const engineId = asked.engineId?.trim() || 'comfyui';
+  const input = { ...asked, type: engineFileType(engineId, asked.type) };
   // Another engine's file: the owner rule its view route gives (engine-file-owner-server.ts),
   // before anything is read or a provider asked. A refusal throws ComfyFileRefused. The file names
   // its job; the prompt id here comes from a Gallery entry, not from the file, so it is judged by

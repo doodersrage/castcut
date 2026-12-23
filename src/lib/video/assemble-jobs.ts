@@ -366,11 +366,15 @@ export async function startFilmAssembleJob(
   }
   // Checked again as it starts: a queued render's shot may have been withheld since it was lined
   // up (adult-held-server.ts).
-  const { adultHeldIndexFor, adultHeldShots } = await import('../gallery/adult-held-server');
-  const heldIndex = adultHeldIndexFor(input.userId);
+  const { adultHeldIndexForShots, adultHeldShots } = await import('../gallery/adult-held-server');
+  const heldIndex = await adultHeldIndexForShots(input.userId, input.shots);
   if (heldIndex.unreadable) {
     const { adultRegisterUnreadableMessage } = await import('../gallery/adult-check');
     throw new Error(adultRegisterUnreadableMessage());
+  }
+  if (heldIndex.unread) {
+    const { adultUnreadShotMessage } = await import('../gallery/adult-check');
+    throw new Error(adultUnreadShotMessage());
   }
   const held = adultHeldShots(input.shots, heldIndex);
   if (held.length > 0) {
