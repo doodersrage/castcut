@@ -94,15 +94,17 @@ describe('Appearance as a sentence', () => {
     assert.equal(inside(html, 'cast-trait-hairColor', '</button>'), 'Hair colour: Red (not used)');
   });
 
-  it('shows a set trait that cannot apply as a chip with the reason, also once locked', () => {
+  it('names a set trait that cannot apply in plain text with the reason, also once locked', () => {
     const traits: CharacterTraits = { sex: 'man', bust: 'full' };
     for (const plateTraits of [undefined, traits]) {
       const html = section({ ...PICTURE, traits, plateTraits });
-      assert.equal(inside(html, 'cast-trait-bust', '</button>'), 'Bust: Full (not used)');
-      assert.match(at(html, 'cast-trait-bust'), /^<button[^>]*aria-disabled="true"/);
-      assert.doesNotMatch(at(html, 'cast-trait-bust'), /^<button[^>]*aria-expanded/);
-      assert.match(html, /role="tooltip"[^>]*>Not for a man\. Saving removes it\.</);
+      assert.equal(
+        inside(html, 'cast-appearance-not-used', '</p>'),
+        'Not used: full bust (not for a man; removed at the next save).'
+      );
+      assert.doesNotMatch(html, /cast-trait-bust/);
     }
+    assert.doesNotMatch(section({ ...PICTURE, traits: TRAITS }), /cast-appearance-not-used/);
   });
 
   it('claims nothing for Outfit: a try-on leaves the description out', () => {

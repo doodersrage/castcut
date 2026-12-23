@@ -89,8 +89,8 @@ with green eyes and long auburn hair._
   (**+ Height**). One picker is open at a time; **Done** or Esc closes it.
 - A hair colour or style that a shaved head hides leaves the sentence and shows as a chip:
   **Hair colour: Red (not used)**. Pick another hair length to use it again.
-- A set trait that can't apply, such as facial hair on a woman, also shows as a **(not used)** chip,
-  which says why and whether saving removes it.
+- A set trait that can't apply, such as facial hair on a woman, is named in a **Not used** line under
+  the chips, with the reason and whether the next save removes it.
 - **Not set** leaves the trait to the picture. A Cast with no picture yet gets whatever isn't set
   picked once at random when you save.
 - Nothing changes until **Save appearance**. For a Cast with a plate, saving a new hair, facial

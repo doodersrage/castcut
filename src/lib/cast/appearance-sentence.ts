@@ -163,29 +163,13 @@ export function changeableTraits(draft: CharacterTraits, rules: TraitRules): Tra
   );
 }
 
-/** A set trait the sentence leaves out; `unavailable` says why its picker can't open. */
-export type UnusedTrait = { key: TraitKey; unavailable?: string };
-
 /**
- * Set, but not said: shown as chips instead of words, so no set trait is hidden (also when the
- * first plate has locked it). A shaved head leaves the hair colour and style unused; they stay
- * stored and can still be changed. The others don't apply to this draft. A save removes a beard or
- * bust that doesn't fit the sex (physicalDescriptionFromTraits) and keeps the hair traits.
+ * Set, but not said while the head is shaved: the hair colour and style. They stay set (another
+ * hair length brings them back), so they are shown as chips instead of words.
  */
-export function unusedTraits(draft: CharacterTraits): UnusedTrait[] {
-  return ORDERED_KEYS.flatMap((key): UnusedTrait[] => {
-    // The Intimate-only trait is not shown at all while Intimate is off.
-    if (!optionOf(draft, key) || key === 'pubicHair') return [];
-    if (!traitApplies(key, draft, true)) {
-      const unavailable =
-        key === 'facialHair' || key === 'bust'
-          ? `Not for a ${draft.sex}. Saving removes it.`
-          : 'Bald — no hair length or style';
-      return [{ key, unavailable }];
-    }
-    const shaved = draft.hairLength === 'bald' && draft.hairColor !== 'bald';
-    return shaved && (key === 'hairColor' || key === 'hairStyle') ? [{ key }] : [];
-  });
+export function unusedTraits(draft: CharacterTraits): TraitKey[] {
+  if (draft.hairLength !== 'bald' || draft.hairColor === 'bald') return [];
+  return (['hairColor', 'hairStyle'] as const).filter(key => optionOf(draft, key));
 }
 
 /** A set trait's value by its label, for the chip of one that is not used. */
@@ -274,9 +258,43 @@ function hairParts(draft: CharacterTraits): SentencePart[][] {
 }
 
 /**
+ * Set traits that can't apply to this draft, as words and the reason, for the "Not used" line: no
+ * set trait is hidden, also when the first plate has locked it. A save removes a beard or bust that
+ * doesn't fit the sex (physicalDescriptionFromTraits) and keeps the hair traits. The Intimate-only
+ * trait is not here: it is not shown at all while Intimate is off.
+ */
+export function traitsThatCannotApply(
+  draft: CharacterTraits
+): Array<{ keys: TraitKey[]; words: string; reason: string }> {
+  const out: Array<{ keys: TraitKey[]; words: string; reason: string }> = [];
+  const { hairLength, hairStyle } = draft;
+  if (draft.hairColor === 'bald') {
+    const shaved = hairLength === 'bald';
+    if (shaved) out.push({ keys: ['hairLength'], words: 'shaved head', reason: 'bald' });
+    for (const parts of hairParts({ hairStyle, ...(shaved ? {} : { hairLength }) })) {
+      out.push({
+        keys: parts.flatMap(part => part.key ?? []),
+        words: parts.map(part => part.text).join(''),
+        reason: 'bald',
+      });
+    }
+  }
+  for (const key of ['facialHair', 'bust'] as const) {
+    const option = optionOf(draft, key);
+    if (!option || traitApplies(key, draft, true)) continue;
+    out.push({
+      keys: [key],
+      words: key === 'bust' ? `${plainLabel(option)} bust` : plainLabel(option),
+      reason: `not for a ${draft.sex}; removed at the next save`,
+    });
+  }
+  return out;
+}
+
+/**
  * The set traits as one sentence: "An East Asian woman in her 30s, tall, athletic build, with
  * green eyes and long auburn hair." Parts with a key are that trait's words. Traits that don't
- * apply are left out, as is anything not set. Empty when nothing is set.
+ * apply are left out (traitsThatCannotApply), as is anything not set. Empty when nothing is set.
  */
 export function appearanceSentence(draft: CharacterTraits, intimate: boolean): SentencePart[] {
   const word = (key: TraitKey, text: (label: string, value: string) => string, article = '') => {

@@ -150,7 +150,7 @@ export default function AppearanceTraitPicker({
       {trait === 'hairColor' && value === 'bald' ? (
         <p className="type-caption">Bald — no hair length or style.</p>
       ) : null}
-      {unusedTraits(draft).some(unused => unused.key === trait) ? (
+      {unusedTraits(draft).includes(trait) ? (
         <p className="type-caption" data-testid="cast-appearance-picker-unused">
           Not used with a shaved head. Pick another hair length to use it.
         </p>

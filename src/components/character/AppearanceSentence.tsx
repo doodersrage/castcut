@@ -5,6 +5,7 @@ import {
   appearanceSentence,
   changeableTraits,
   TRAIT_FIELDS,
+  traitsThatCannotApply,
   traitValueLabel,
   unsetTraits,
   unusedTraits,
@@ -16,8 +17,8 @@ import type { CharacterTraits } from '@/lib/character/appearance';
 /**
  * A Cast's traits as one sentence. A set trait is a word to click, one the first plate fixed is
  * plain text, and one not set yet is a "+ Trait" chip after the sentence. Each opens that trait's
- * picker (AppearanceTraitPicker), one at a time. A set trait the sentence leaves out is a chip
- * that says so; when it can't apply, the chip gives the reason and opens nothing.
+ * picker (AppearanceTraitPicker), one at a time. A set trait a shaved head leaves unused is a chip
+ * too; one that can't apply is named in the line under the chips, with the reason.
  */
 export default function AppearanceSentence({
   draft,
@@ -38,13 +39,13 @@ export default function AppearanceSentence({
   const changeable = new Set(changeableTraits(draft, rules));
   const unset = unsetTraits(draft, rules);
   const chips = [
-    ...unusedTraits(draft).map(({ key, unavailable }) => ({
+    ...unusedTraits(draft).map(key => ({
       key,
-      unavailable,
       name: `${TRAIT_FIELDS[key].label}: ${traitValueLabel(draft, key)} (not used)`,
     })),
-    ...unset.map(key => ({ key, unavailable: undefined, name: `+ ${TRAIT_FIELDS[key].label}` })),
+    ...unset.map(key => ({ key, name: `+ ${TRAIT_FIELDS[key].label}` })),
   ];
+  const notUsed = traitsThatCannotApply(draft);
   const opens = (key: TraitKey) => ({
     testId: `cast-trait-${key}`,
     'data-trait-opener': key,
@@ -92,21 +93,24 @@ export default function AppearanceSentence({
           className="flex flex-wrap gap-2 pointer-coarse:gap-y-4"
           data-testid="cast-appearance-unset"
         >
-          {chips.map(({ key, name, unavailable }) => (
+          {chips.map(({ key, name }) => (
             <ToggleChip
               key={key}
               selected={openTrait === key}
               onChange={() => onToggle(key)}
               // It opens a picker (aria-expanded); it isn't a value that is on or off.
               aria-pressed={undefined}
-              {...(unavailable
-                ? { testId: `cast-trait-${key}`, disabledReason: unavailable }
-                : opens(key))}
+              {...opens(key)}
             >
               {name}
             </ToggleChip>
           ))}
         </div>
+      ) : null}
+      {notUsed.length ? (
+        <p className="text-sm text-[var(--text-primary)]" data-testid="cast-appearance-not-used">
+          Not used: {notUsed.map(({ words, reason }) => `${words} (${reason})`).join(', ')}.
+        </p>
       ) : null}
     </div>
   );

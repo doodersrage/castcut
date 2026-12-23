@@ -15,6 +15,7 @@ import {
   pickTrait,
   TRAIT_FIELDS,
   TRAIT_SWATCHES,
+  traitsThatCannotApply,
   traitValueLabel,
   unsetTraits,
   unusedTraits,
@@ -77,7 +78,7 @@ describe('the appearance sentence', () => {
     assert.equal(read({ hairColor: 'custom' }), 'A person with custom-coloured hair.');
   });
 
-  it('shows every set trait once, as a word or a chip: only the Intimate one can be hidden', () => {
+  it('shows every set trait once, as a word, a chip or in the Not used line: only the Intimate one can be hidden', () => {
     assert.deepEqual(Object.keys(TRAIT_FIELDS).sort(), [...CHARACTER_TRAIT_KEYS].sort());
     const misfits: CharacterTraits[] = [
       { sex: 'woman', facialHair: 'full-beard', bust: 'full' },
@@ -87,14 +88,17 @@ describe('the appearance sentence', () => {
       { hairLength: 'bald', hairColor: 'red', hairStyle: 'curly', pubicHair: 'natural' },
     ];
     for (const traits of [...SETS, ...misfits]) {
-      const chips = unusedTraits(traits).map(unused => unused.key);
+      const rest = [
+        ...unusedTraits(traits),
+        ...traitsThatCannotApply(traits).flatMap(({ keys }) => keys),
+      ];
       for (const intimate of [true, false]) {
         const set = (Object.keys(TRAIT_FIELDS) as TraitKey[]).filter(
           key => traits[key] && (intimate || key !== 'pubicHair')
         );
         // The first plate's lock is no input to either: a locked trait stays in view.
         assert.deepEqual(
-          [...shown(traits, intimate), ...chips].sort(),
+          [...shown(traits, intimate), ...rest].sort(),
           set.sort(),
           JSON.stringify(traits)
         );
@@ -103,30 +107,28 @@ describe('the appearance sentence', () => {
     }
   });
 
-  it('says why a set trait is not used, and that a save removes it only when one does', () => {
-    const why = (traits: CharacterTraits) =>
-      unusedTraits(traits).map(({ key, unavailable }) => [key, unavailable]);
-    assert.deepEqual(why({ sex: 'woman', facialHair: 'full-beard' }), [
-      ['facialHair', 'Not for a woman. Saving removes it.'],
-    ]);
-    assert.deepEqual(why({ sex: 'man', bust: 'full' }), [
-      ['bust', 'Not for a man. Saving removes it.'],
-    ]);
-    const bald = 'Bald — no hair length or style';
-    const baldTraits: CharacterTraits = { hairColor: 'bald', hairLength: 'long', hairStyle: 'curly' };
-    assert.deepEqual(why(baldTraits), [
-      ['hairLength', bald],
-      ['hairStyle', bald],
-    ]);
-    for (const traits of [
-      { sex: 'woman', facialHair: 'full-beard' },
-      { sex: 'man', bust: 'full' },
-      baldTraits,
-    ] as CharacterTraits[]) {
+  it('says why a set trait cannot apply, and that a save removes it only when one does', () => {
+    const line = (traits: CharacterTraits) =>
+      traitsThatCannotApply(traits).map(({ words, reason }) => `${words} (${reason})`);
+    const cases: Array<[CharacterTraits, string[]]> = [
+      [
+        { sex: 'woman', facialHair: 'full-beard' },
+        ['full beard (not for a woman; removed at the next save)'],
+      ],
+      [{ sex: 'man', bust: 'full' }, ['full bust (not for a man; removed at the next save)']],
+      [{ hairColor: 'bald', hairLength: 'long', hairStyle: 'wavy' }, ['long wavy hair (bald)']],
+      [
+        { hairColor: 'bald', hairLength: 'bald', hairStyle: 'braids' },
+        ['shaved head (bald)', 'hair in braids (bald)'],
+      ],
+      [{ sex: 'man', facialHair: 'full-beard', hairLength: 'bald', hairColor: 'red' }, []],
+    ];
+    for (const [traits, expected] of cases) {
+      assert.deepEqual(line(traits), expected);
       for (const hasPicture of [true, false]) {
         const kept = physicalDescriptionFromTraits(traits, { hasPicture }).traits ?? {};
-        for (const { key, unavailable } of unusedTraits(traits)) {
-          assert.equal(/Saving removes it/.test(unavailable!), !(key in kept), key);
+        for (const { keys, reason } of traitsThatCannotApply(traits)) {
+          for (const key of keys) assert.equal(reason.includes('removed'), !(key in kept), key);
         }
       }
     }
@@ -139,7 +141,7 @@ describe('the appearance sentence', () => {
       physicalDescriptionFromTraits(shaved, { hasPicture: true }).descriptor!,
       /^a person with a shaved head$/
     );
-    assert.deepEqual(unusedTraits(shaved), [{ key: 'hairColor' }, { key: 'hairStyle' }]);
+    assert.deepEqual(unusedTraits(shaved), ['hairColor', 'hairStyle']);
     assert.equal(traitValueLabel(shaved, 'hairColor'), 'Red');
     assert.deepEqual(unusedTraits({ hairLength: 'bald' }), []);
     assert.deepEqual(unusedTraits({ hairLength: 'long', hairColor: 'red' }), []);
