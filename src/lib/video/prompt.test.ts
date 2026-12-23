@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildVideoPrompt, generateVideoPrompt, parseVideoInitScan } from "./prompt";
+import {
+  buildVideoLlmSystemPrompt,
+  buildVideoPrompt,
+  generateVideoPrompt,
+  parseVideoInitScan,
+} from "./prompt";
 
 describe("video prompt", () => {
   it("composes a template prompt", () => {
@@ -38,5 +43,16 @@ describe("video prompt", () => {
     );
     assert.match(scanned.subject, /cyclist/i);
     assert.match(scanned.motion, /Wheels spin|dollies/i);
+  });
+  it("a clip from a still asks for one continuous shot with moving arms (live 2026-12-17)", () => {
+    const fromStill = buildVideoLlmSystemPrompt("minimax-h3", true);
+    assert.match(fromStill, /first frame/);
+    assert.match(fromStill, /Never write a cut/);
+    assert.match(fromStill, /arms, hands, head and body/);
+    assert.doesNotMatch(fromStill, /Keep anatomy stable/);
+    assert.match(fromStill, /never zoom, push in/);
+    const plain = buildVideoLlmSystemPrompt("minimax-h3");
+    assert.doesNotMatch(plain, /first frame/);
+    assert.match(plain, /Keep anatomy stable/);
   });
 });

@@ -22,8 +22,11 @@ import {
   cutIsEmpty,
   cutKeyAliases,
   cutSavedBeforeThisRelease,
+  cutPlayedSceneIds,
   cutScriptShots,
+  storyShotsPlayedAsScenes,
 } from '@/lib/film/cut-scripts';
+import { storyScriptLinkFor } from '@/lib/story/script-link';
 import type { FilmChapter, FilmRange } from '@/lib/video/film-finish';
 import { formatCutTimecode } from '@/lib/film/cut-preview';
 import { cutMarkerChapters } from '@/lib/film/cut-markers';
@@ -514,6 +517,27 @@ export function useCutRoom() {
     listed: listedScenes,
   } = selection;
   const scenesScriptId = scenesScript?.id ?? '';
+  // A Story taken to Script (Story brief item 1; the owner's answer B, 2026-12-11): its link.
+  const storyLink = useMemo(
+    () => storyScriptLinkFor(story.toolSettings.scriptLink, beats),
+    [beats, story.toolSettings.scriptLink]
+  );
+  // Its shots whose Scene the cut plays, read as those Scenes (once, in the script's order); the
+  // rest play on as Story, after the scripts. The Scenes are cutSceneSelection's list, as
+  // scriptShots below plays them, while Scripts and shots is on (as picked, or by default).
+  const storyAsScenes = useMemo(() => {
+    if (legacy || !storyLink) return new Map<string, string>();
+    const picked = cut.toolSettings.sources?.map(source =>
+      source === 'script' || (source === 'day' && shortScriptId) ? 'scenes' : source
+    );
+    return storyShotsPlayedAsScenes({
+      link: storyLink,
+      played: cutPlayedSceneIds({
+        listed: listedScenes,
+        scenesOn: !picked?.length || picked.includes('scenes'),
+      }),
+    });
+  }, [cut.toolSettings.sources, legacy, listedScenes, shortScriptId, storyLink]);
   // The Gallery as it is now: a clip's checks (where it cuts away, a line said twice, talking when
   // it should not) shape its shot, and they land after the page opens — read once at mount, the
   // flagship's 5E played its words though marked quiet (2026-11-16).
@@ -658,12 +682,16 @@ export function useCutRoom() {
       // A cut from before plays v4.4.0's keys, as its edits were stored.
       legacy
         ? new Map<string, string>()
-        : cutKeyAliases({
-            scripts: storedScripts.filter(script => script.castId === sceneCastId),
-            scenes: savedScenes,
-            ...(shortScriptId ? { board: { scriptId: shortScriptId, stills: dayStills } } : {}),
-          }),
-    [dayStills, legacy, savedScenes, sceneCastId, shortScriptId, storedScripts]
+        : new Map([
+            ...cutKeyAliases({
+              scripts: storedScripts.filter(script => script.castId === sceneCastId),
+              scenes: savedScenes,
+              ...(shortScriptId ? { board: { scriptId: shortScriptId, stills: dayStills } } : {}),
+            }),
+            // A Story shot its script plays: its edits (order, trims, pins) go with its Scene.
+            ...storyAsScenes,
+          ]),
+    [dayStills, legacy, savedScenes, sceneCastId, shortScriptId, storedScripts, storyAsScenes]
   );
   const aliased = useMemo(
     () =>
@@ -821,10 +849,17 @@ export function useCutRoom() {
   const bySource = useMemo(() => {
     if (legacy) {
       // As v4.4.0: Short's board, Story, the Scenes and the animatic, each its own source.
+      // A Story's script made since (Story brief item 1) wasn't in it: its Scenes stay out, the
+      // Story plays as it did (#65: plays what v4.4.0 played).
+      const sceneOf = new Map(savedScenes.map(scene => [scene.id, scene]));
       return cutRoomSourceShots({
         day: { slots, stills: dayStills },
         story: beats,
-        scenes: sceneShots,
+        scenes: storyLink
+          ? sceneShots.filter(
+              shot => sceneOf.get(shot.key)?.fromScript?.scriptId !== storyLink.scriptId
+            )
+          : sceneShots,
         script: legacyAnimatic,
       });
     }
@@ -832,8 +867,24 @@ export function useCutRoom() {
       day: shortScriptId ? null : { slots, stills: dayStills },
       story: beats,
     });
-    return { ...own, scenes: scriptShots, script: [] };
-  }, [beats, dayStills, legacy, legacyAnimatic, sceneShots, scriptShots, shortScriptId, slots]);
+    // A Story shot its script plays is that Scene now: in once (storyAsScenes).
+    const story = storyAsScenes.size
+      ? own.story.filter(shot => !storyAsScenes.has(shot.key))
+      : own.story;
+    return { ...own, story, scenes: scriptShots, script: [] };
+  }, [
+    beats,
+    dayStills,
+    legacy,
+    legacyAnimatic,
+    savedScenes,
+    sceneShots,
+    scriptShots,
+    shortScriptId,
+    slots,
+    storyAsScenes,
+    storyLink,
+  ]);
   // Picks as earlier releases stored them: the animatic, and Short on a board with a short,
   // are its script now — Scripts and shots (a cut from before: as v4.4.0 read them).
   const sources = useMemo(() => {
@@ -870,7 +921,7 @@ export function useCutRoom() {
   const pinned = useMemo(() => {
     const picked = cut.toolSettings.sources;
     return pinnedCutShots({
-      shots: cutRoomShots(bySource, sources, added),
+      shots: cutRoomShots(bySource, sources, added, storyAsScenes.size > 0),
       edits: options.shotEdits,
       isSourceGone: sourceKey => {
         const { source, key } = splitCutRoomKey(sourceKey);
@@ -891,6 +942,7 @@ export function useCutRoom() {
     savedScenes,
     sceneCastId,
     sources,
+    storyAsScenes,
   ]);
   const shots = pinned.shots;
   const pinStates = pinned.states;
@@ -2766,9 +2818,18 @@ export function useCutRoom() {
         updateCut({ sources: ['scenes'], scripts: [shortScriptId], loose: false });
         return;
       }
+      // A Story taken to Script (this Cast's): its script, and its scenes played since as Story.
+      if (
+        source === 'story' &&
+        storyLink?.castId === sceneCastId &&
+        storedScripts.some(script => script.id === storyLink.scriptId)
+      ) {
+        updateCut({ sources: ['scenes', 'story'], scripts: [storyLink.scriptId], loose: false });
+        return;
+      }
       if (bySource[source].length > 0) updateCut({ sources: [source] });
     },
-    [bySource, shortScriptId, updateCut]
+    [bySource, sceneCastId, shortScriptId, storedScripts, storyLink, updateCut]
   );
   // A script's animatic, picked from its storyboard (M9 T4): the script alone — its made shots
   // and its unfinished ones' cards, before its shots have loaded too.

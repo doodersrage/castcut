@@ -9,6 +9,25 @@ film** and **⋯** (try on outfits, open Short, details, remove) are under it. *
 **New character** and **Import** sit in the header, and the last card is **+ New character**.
 Past four people, search by name and sort by name or recently changed.
 
+## Leads and supporting parts
+
+A part made a Cast member from a script's **Who's who** (**Make … Cast**, see the
+[Script guide](guide-script.md)) is a **supporting** part. It keeps the script it came from. Everyone
+else in the Cast is a **lead**, including every Cast member made before supporting parts existed,
+so nobody leaves your Cast.
+
+- Tabs above the grid pick who it shows. The **Leads** tab on the Cast page shows the leads, and
+  opens first. **Supporting** shows the supporting parts, each card saying the script it came from
+  (*Supporting · from Cafe*; a long script name wraps to a second line). **In this film** shows the
+  people in the film of the Cast on Film: the lead, the Cast members its scripts' Who's who gives
+  parts to, and the supporting parts made from its scripts. With no Cast open on Film it is greyed
+  (*Open a film on the Film page first.*). Each tab shows how many people it holds
+  (*Supporting · 2*), and so does the search (*Search 3 leads*, *Search 2 people in this film*).
+- **⋯ → Make a lead** on a supporting card makes them a lead. They keep the script they came from.
+- The Cast pickers (Outfit, Short, Story, Film and the rest) list the leads first, then the
+  supporting parts of the film you are on. A Who's who picker lists the leads, then that script's
+  supporting parts, marked *(supporting)*. The person picked now is always listed.
+
 A Cast's page starts with their profile: the plate large (with none, the frame is **Add a plate**),
 a line of facts (*no plate · 1 look · 0 films*), their looks to switch between, their voice
 (**Add a voice** / **Change** opens Character bible → Voice), what's next (*2 of 7 done · Next: Plate ready*,
@@ -51,10 +70,15 @@ uses these pictures yet: stills start from the plate, and clips from the still.
 | **Props** | Her phone, bag, car, dog — described once, the same every time | Character bible → Props |
 | **Voice** | How she sounds in talking clips | Character bible → Voice |
 | **Places** | Her home and workplace, the same rooms in every still | Character bible → Places |
+| **People in their life** | Who the rest of the Cast are to her (sister, partner, rival…), with an optional one-line note; set on either page, both show it | Character bible → People in their life |
 
 !!! tip "Marks need the plate"
     A tattoo or pair of glasses in words alone rarely shows. Put it on the plate
     (**Edit plate**) and it carries into every still.
+
+Removing a Cast member removes their relationships from the rest of the Cast too. The
+question counts them first (*… and 2 relationships with the rest of the cast?*), and **Undo**
+puts them back with the Cast member.
 
 ## Photos you upload
 

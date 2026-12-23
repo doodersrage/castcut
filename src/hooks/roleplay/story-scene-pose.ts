@@ -47,6 +47,8 @@ export function resolveStoryScenePose(input: {
   adult: boolean;
   /** Adult story with People → Solo: one figure, whatever the scene's act. */
   solo?: boolean;
+  /** Clean or PG-13 (storyCompanionRating): "him" or a group draws a second figure. */
+  companions?: boolean;
   stylePreference?: PoseGuideStylePreference | null;
   /** Play-metrics layouts with a poor record (the model's own are added here). */
   weakLayouts?: ReadonlySet<string>;
@@ -94,6 +96,8 @@ export function resolveStoryScenePose(input: {
           adult: input.adult,
           solo: Boolean(input.solo),
           playerPosed: false,
+          companions: input.companions === true,
+          cardPeople: poseSpec?.people,
         });
         return people ? { forcePeople: people } : {};
       })(),

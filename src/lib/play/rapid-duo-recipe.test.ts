@@ -196,6 +196,19 @@ describe('Rapid duo recipe', () => {
     assert.match(clothed, /his penis penetrating her vaginal opening from behind/);
     assert.match(clothed, /outfit from the second image, pushed open/);
     assert.match(clothed, /third image \(pose map\)/);
+    // When no garment packshot is attached, keep the outfit wording from the Story brief so the
+    // still and its animated clip match (instead of generic "top pulled up … bottoms pulled down").
+    const namedOutfit = buildStoryRapidDuoRecipe({
+      model: 'qwen-rapid-aio-edit-nsfw',
+      blurb: 'She wraps her fingers around his neck during oral sex on the edge of the bed.',
+      omitGarment: false,
+      hasGarmentImage: false,
+      hasPoseGuide: true,
+      guideLayout: 'oral',
+      outfit: 'draped in blood-red silk gown slit to thigh',
+    })!;
+    assert.match(namedOutfit, /She wears draped in blood-red silk gown slit to thigh, pushed open/);
+    assert.doesNotMatch(namedOutfit, /bottoms pulled down/);
     assert.doesNotMatch(clothed, /completely nude/);
     const nude = buildStoryRapidDuoRecipe({
       model: 'qwen-rapid-aio-edit-nsfw',

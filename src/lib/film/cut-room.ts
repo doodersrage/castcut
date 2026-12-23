@@ -411,10 +411,21 @@ export function toggledCutSources(current: CutSource[], source: CutSource): CutS
 export function cutRoomShots(
   bySource: Record<CutSource, KeyedShot[]>,
   sources: CutSource[],
-  added: KeyedShot[] = []
+  added: KeyedShot[] = [],
+  /**
+   * A Story taken to Script (Story brief item 1, the owner's answer B): its scenes played since
+   * follow its script, so Story plays after the scripts and shots.
+   */
+  storyLast = false
 ): KeyedShot[] {
+  const order = storyLast
+    ? [
+        ...CUT_SOURCES.filter(entry => entry.id !== 'story'),
+        ...CUT_SOURCES.filter(entry => entry.id === 'story'),
+      ]
+    : CUT_SOURCES;
   return [
-    ...CUT_SOURCES.filter(entry => sources.includes(entry.id)).flatMap(entry => bySource[entry.id]),
+    ...order.filter(entry => sources.includes(entry.id)).flatMap(entry => bySource[entry.id]),
     ...added,
   ];
 }

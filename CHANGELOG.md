@@ -9,6 +9,36 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.69.0] - 2026-12-22
+
+- e2e: drop the In this film placeholder check (no search box with 4 Cast)
+- Cast leads: supporting label wraps, film search says people, guide wording
+- e2e: force the click on the greyed In this film tab
+- Tabs: keep the space before a tab's count
+- Cast grid: the Leads / Supporting / In this film row is the shared Tabs
+- Cast: leads and supporting parts (Cast brief item 5)
+
+## [v4.68.0] - 2026-12-22
+
+- Story stills: the second person, groups and the place (#542)
+
+## [v4.67.0] - 2026-12-22
+
+- Cast relationships: "with the rest of the cast", lower-case like the title
+- Cast relationships: drop the unused delete-notice helpers
+- e2e cast-relationships: open People in their life from the jump row
+- Cast relationships: a pasted line break in the note reads as a space
+- Cast relationships: the note wraps and grows, so a whole note shows on a phone
+- Cast relationships: the section description's refined wording
+- e2e: open the Cast page's More row by its own test id
+- Cast relationships: a one-line note per pair, and deletes remove links
+
+## [v4.66.0] - 2026-12-22
+
+- Story clips: one continuous shot from the still, arms moving (#541)
+- CI: really split the unit tests: call the runner, not npm test
+- CI: every e2e test once, on more machines, and older runs of a pull request stopped
+
 ## [v4.65.0] - 2026-12-22
 
 - Castcut nodes docs: keep the 31-stills parity line (measured in the PR)

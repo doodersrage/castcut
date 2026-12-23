@@ -101,6 +101,19 @@ export type StoryAsScriptRefusal =
   /** The script written did not read back as one scene per Story scene (a bug: say so). */
   | { refused: 'unreadable' };
 
+/**
+ * The Scene a taken Story scene became (index in the taken scenes; a close-up's with its kind).
+ * Cut reads it back from the Story's link (cut-scripts.ts storyShotsPlayedAsScenes): an id
+ * scheme both keep, never changed.
+ */
+export function storyBeatSceneId(
+  scriptId: string,
+  index: number,
+  kind?: 'face' | 'detail'
+): string {
+  return `scene-${scriptId}-${index + 1}${kind ? `-${kind}` : ''}`;
+}
+
 /** A Story scene's key, as Cut keys its shot (`story:<beat>@<at>`). */
 export function storyBeatKey(beat: Pick<RoleplayStoryBeat, 'id' | 'at'>): string {
   return `${beat.id}@${beat.at}`;
@@ -468,7 +481,7 @@ export function storyAsScript(input: {
 
     const sceneId = parsedScene.id;
     const shotId = `${sceneId}-story`;
-    const id = `scene-${script.id}-${index + 1}`;
+    const id = storyBeatSceneId(script.id, index);
     const scene = createScene({
       castId,
       name: title,
@@ -526,7 +539,7 @@ export function storyAsScript(input: {
         continue;
       }
       const angleShotId = `${sceneId}-${angle.kind}`;
-      const angleSceneId = `${id}-${angle.kind}`;
+      const angleSceneId = storyBeatSceneId(script.id, index, angle.kind);
       const angleScene = createScene({
         castId,
         name: `${title} · ${angle.kind === 'face' ? 'close-up' : 'detail'}`,
@@ -611,4 +624,22 @@ function clipOf(
   }
   const clipPromptId = beat.clipPromptId?.trim();
   return { clipUrl, ...(clipPromptId ? { clipPromptId } : {}) };
+}
+
+/**
+ * A Scene made from a Story still that is still at the adult check: no kept take yet, and the
+ * still waits in its `checkingTakeIds`. A run doesn't render over it while it waits; if the check
+ * passes, the still becomes its kept take. A withheld still, one not in the Gallery, or a kept
+ * take let go is an unmade shot, which a run renders like any other (Story 1 report §2,
+ * 2026-12-10). Told by the shot it was made for (storyAsScript's `<scene>-story`, `-face`,
+ * `-detail`).
+ */
+export function storySceneAwaitsCheck(
+  scene: Pick<SavedScene, 'keptTakeId' | 'fromScript' | 'checkingTakeIds'>
+): boolean {
+  if (scene.keptTakeId) return false;
+  if (!scene.checkingTakeIds?.length) return false;
+  const link = scene.fromScript;
+  if (!link?.sceneId || !link.shotId) return false;
+  return ['story', 'face', 'detail'].some(kind => link.shotId === `${link.sceneId}-${kind}`);
 }

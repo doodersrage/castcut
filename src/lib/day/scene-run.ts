@@ -29,6 +29,7 @@ import {
   type RunTier,
 } from './run-tier';
 import { SCENE_LIMIT_PER_CAST, scenesForCast, type SavedScene } from './scenes';
+import { storySceneAwaitsCheck } from './story-as-script';
 import { isDayAdultMood } from './planner';
 import type { SavedScript } from './scene-scripts';
 import { shotsForScene, type PlannedShot } from './script-shots';
@@ -804,7 +805,8 @@ export function runFromScript(input: {
       seen.add(made.id);
       items.push({
         sceneId: made.id,
-        include: !(skipKept && sceneKeptForRun(made, input.scenes)),
+        // A Story still at the check isn't rendered over while it waits (storySceneAwaitsCheck).
+        include: !storySceneAwaitsCheck(made) && !(skipKept && sceneKeptForRun(made, input.scenes)),
       });
     }
   }
@@ -864,6 +866,7 @@ export function runQueue(
       gone.push(item.sceneId);
       continue;
     }
+    if (storySceneAwaitsCheck(scene)) continue;
     if (
       run.skipKept &&
       sceneKeptForRun(scene, [...byId.values()]) &&
@@ -1227,7 +1230,8 @@ export function nextRunStep(
     for (const sceneId of run.handOff.sceneIds) {
       if (run.handOff.handed[sceneId] || run.outcomes?.[sceneId]) continue;
       const scene = byId.get(sceneId);
-      if (!scene || (run.skipKept && sceneKeptForRun(scene, scenes))) continue;
+      if (!scene || storySceneAwaitsCheck(scene)) continue;
+      if (run.skipKept && sceneKeptForRun(scene, scenes)) continue;
       return { kind: 'scene', sceneId };
     }
     return { kind: 'done', reason: 'finished' };
@@ -1254,7 +1258,7 @@ export function nextRunStep(
   for (const item of run.items) {
     if (!item.include || run.outcomes?.[item.sceneId]) continue;
     const scene = byId.get(item.sceneId);
-    if (!scene) continue;
+    if (!scene || storySceneAwaitsCheck(scene)) continue;
     if (run.skipKept && sceneKeptForRun(scene, scenes)) {
       const animates = animatesKept ? animatesKept(scene) : keptTakeNeedsClip(run, scene, scenes);
       if (keptClipNeeded(scene, scenes) && animates) return { kind: 'animate', sceneId: scene.id };
@@ -1347,7 +1351,7 @@ export function runProgress(
   const open = run.items.filter(item => {
     if (!item.include || run.outcomes?.[item.sceneId]) return false;
     const scene = byId.get(item.sceneId);
-    if (!scene) return false;
+    if (!scene || storySceneAwaitsCheck(scene)) return false;
     return (
       !(run.skipKept && sceneKeptForRun(scene, [...byId.values()])) ||
       keptTakeNeedsClip(run, scene, [...byId.values()]) ||

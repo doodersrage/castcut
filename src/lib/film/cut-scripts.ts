@@ -15,6 +15,7 @@ import type { CutExtra, CutSource } from './cut-room';
 import { keptTakeOf, scriptScenesInOrder, type SavedScene } from '../day/scenes';
 import type { PlannedShot } from '../day/script-shots';
 import type { StoryboardRow } from '../day/storyboard';
+import { storyBeatSceneId } from '../day/story-as-script';
 
 /** Which scripts a cut plays (in this order), and whether loose shots follow them. */
 export type CutScriptsChoice = { scripts: string[]; loose: boolean };
@@ -410,4 +411,42 @@ export function aliasedCutEdits(
     ...(extras ? { extras } : {}),
     dropped,
   };
+}
+
+/**
+ * A Story taken to Script, in a cut (Story brief item 1; the owner's answer B, 2026-12-11): each
+ * Story shot whose Scene the cut plays (its script picked, or loose) is that Scene from then on —
+ * its Story shot left out, its edits read under the Scene's key — so it plays once. Every other
+ * Story shot plays on as Story, after the scripts: scenes played since, and a scene whose still
+ * wasn't taken (no kept take, nothing for the script to play). A kept shot never leaves the film.
+ * Returns `story:<beat>@<at>[#face|#detail]` → `scenes:<Scene id>`, for the Scenes that play.
+ */
+export function storyShotsPlayedAsScenes(input: {
+  link: { scriptId: string; beats: readonly string[] } | undefined;
+  /** The Scenes the cut plays: its scripts' kept ones and the loose ones. */
+  played: ReadonlySet<string>;
+}): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!input.link) return out;
+  const { scriptId, beats } = input.link;
+  beats.forEach((key, index) => {
+    for (const kind of [undefined, 'face', 'detail'] as const) {
+      const id = storyBeatSceneId(scriptId, index, kind);
+      if (input.played.has(id)) out.set(`story:${key}${kind ? `#${kind}` : ''}`, `scenes:${id}`);
+    }
+  });
+  return out;
+}
+
+/**
+ * The Scenes a cut plays from its scripts: those cutSceneSelection lists (a picked script's kept
+ * Scenes, those added to a one-script cut, and the loose ones) — none while Scripts and shots is
+ * off. Read from that one list, so the two never disagree.
+ */
+export function cutPlayedSceneIds(input: {
+  /** cutSceneSelection's `listed`: the Scenes' shots the cut plays, keyed by Scene id. */
+  listed: readonly { key: string }[];
+  scenesOn: boolean;
+}): Set<string> {
+  return input.scenesOn ? new Set(input.listed.map(shot => shot.key)) : new Set();
 }
