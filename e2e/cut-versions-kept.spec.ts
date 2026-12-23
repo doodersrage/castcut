@@ -39,7 +39,10 @@ async function useSharedServer(page: Page, store: Map<string, unknown>): Promise
     const namespace = new URL(request.url()).searchParams.get('namespace') ?? '';
     return route.fulfill({ json: { namespace, data: store.get(namespace) ?? null } });
   });
-  // The startup sync is off in e2e builds until this is set (AutoStorageSyncInit).
+}
+
+/** The startup sync is off in e2e builds until this is set (AutoStorageSyncInit). */
+async function turnOnStartupSync(page: Page): Promise<void> {
   await page.addInitScript(() => window.localStorage.setItem('castcut-e2e-startup-sync', '1'));
 }
 
@@ -87,6 +90,8 @@ test('14 saved versions, a reel and a used name are all kept: after a reload, in
     // The reload below keeps what the test saved.
     { once: true }
   );
+  // Only now: a sync before the seed would send the server this browser's empty settings.
+  await turnOnStartupSync(page);
   await gotoStable(page, '/cut');
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('cut-film').first()).toContainText('2 shots', { timeout: 30_000 });
@@ -111,12 +116,13 @@ test('14 saved versions, a reel and a used name are all kept: after a reload, in
     'Full cut',
     ...Array.from({ length: 14 }, (_, i) => `Version ${14 - i}`),
   ];
+  // By name, not by count: a second browser may add its own "Edit from another device".
   const allThere = async (target: Page) => {
-    await expect(rows(target)).toHaveCount(names.length, { timeout: 15_000 });
     for (const name of names) {
-      await expect(target.getByTestId(`cut-version-${name}`)).toHaveCount(1);
+      await expect(target.getByTestId(`cut-version-${name}`)).toHaveCount(1, { timeout: 15_000 });
     }
   };
+  await expect(rows(page)).toHaveCount(names.length);
   await allThere(page);
 
   // The list scrolls, and Tab brings the last version into view.
@@ -130,8 +136,8 @@ test('14 saved versions, a reel and a used name are all kept: after a reload, in
 
   // The server has them all, and nothing is marked deleted.
   await expect
-    .poll(() => onServer()?.versions?.map(entry => entry.name).sort(), { timeout: 45_000 })
-    .toEqual([...names].sort());
+    .poll(() => onServer()?.versions?.map(entry => entry.name) ?? [], { timeout: 45_000 })
+    .toEqual(expect.arrayContaining(names));
   expect(onServer()?.removedVersionAt).toBeUndefined();
 
   await openVersions(page);
@@ -143,6 +149,7 @@ test('14 saved versions, a reel and a used name are all kept: after a reload, in
   try {
     const second = await other.newPage();
     await useSharedServer(second, store);
+    await turnOnStartupSync(second);
     await ensureAuthenticated(second);
     await expect(async () => {
       await openVersions(second);
@@ -151,6 +158,6 @@ test('14 saved versions, a reel and a used name are all kept: after a reload, in
   } finally {
     await other.close();
   }
-  expect(onServer()?.versions).toHaveLength(names.length);
+  expect(onServer()?.versions?.map(entry => entry.name)).toEqual(expect.arrayContaining(names));
   expect(onServer()?.removedVersionAt).toBeUndefined();
 });
