@@ -6,7 +6,13 @@ import {
 } from '@/lib/day/pose-guide';
 import { normalizeSpokenLine, normalizeSpokenLineTone } from '../video/ltx25-renderer';
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
-import { getCharacter, type CharacterRecord } from '../character/os';
+import {
+  castHasPicture,
+  getCharacter,
+  loadCharacters,
+  roleplaySessionIdForCast,
+  type CharacterRecord,
+} from '../character/os';
 import { castBibleLook } from '../play/cast';
 import { upsertCharacterFromRoleplaySession } from '../play/cast';
 import { withRoleplayLookPlateFromCast } from '../fitting/room';
@@ -30,6 +36,7 @@ import {
   parseRoleplayBio,
   parseRoleplayScenes,
   normalizeRoleplayStoryFacts,
+  patchRoleplayStoryBeat,
   ROLEPLAY_INTRO_SCENE_ID,
   type RoleplayBio,
   type RoleplayStoryBeat,
@@ -482,6 +489,159 @@ export function persistRoleplayLibraryFromCache(
   };
 }
 
+/** The Cast a Story session belongs to: its own record before a copy an older version made. */
+export function castOfStorySession(sessionId: string): CharacterRecord | undefined {
+  const owners = loadCharacters().filter(cast => roleplaySessionIdForCast(cast.id) === sessionId);
+  return owners.find(cast => !cast.id.startsWith('char-rp-')) ?? owners[0];
+}
+
+/** Said of a Cast nobody has described yet, so that its story can open. */
+const STAND_IN_PERSONALITY = 'to be discovered';
+
+/**
+ * A Cast with no bible takes the one its own story already holds. Never a stand-in one, and never
+ * one written for another name.
+ */
+function storyBibleFills(cast: CharacterRecord, bio: RoleplayBio | undefined): boolean {
+  const name = bio?.name?.trim().toLowerCase();
+  return (
+    !cast.bio &&
+    isRoleplayBioComplete(bio) &&
+    bio?.personality.trim() !== STAND_IN_PERSONALITY &&
+    [cast.name, cast.characterName].some(own => own?.trim().toLowerCase() === name)
+  );
+}
+
+/** What a Story save writes onto the session's Cast. Its looks and pictures stay the Cast's own. */
+const STORY_CAST_FIELDS = [
+  'bio',
+  'characterName',
+  'personaId',
+  'customPersona',
+  'setting',
+  'tone',
+  'content',
+  'playAs',
+] as const;
+
+/** Story's draft as the page opened it, or last saved it: null until the page has opened one. */
+let openedStory: { sessionId: string | undefined; snapshot: RoleplayToolCache | null } | null =
+  null;
+
+/**
+ * Story opened this draft (a link, a visit, a Cast switch): what is in it so far is not an edit.
+ * Null: no draft is open, so a save keeps the Cast as it is.
+ */
+export function noteStoryOpened(draft: RoleplayToolCache | null): void {
+  openedStory = draft && {
+    sessionId: draft.activeSessionId?.trim() || undefined,
+    snapshot: normalizeRoleplayLibrarySnapshot(draft),
+  };
+}
+
+/**
+ * Story's own save (the autosave, and the draft it leaves for another Cast's). The session always
+ * goes to the library. Its Cast gets only what changed since Story opened it: opening a page is
+ * not an edit, and the draft can hold stand-in text, a look pack's setting, or an older bible than
+ * the Cast's (#643). The one gap it fills is a missing bible (storyBibleFills). A story with no Cast yet is saved with one, as before.
+ */
+export function saveOpenStory(
+  draft: RoleplayToolCache
+): { session: RoleplayLibrarySession; cast: CharacterRecord | undefined } | null {
+  const snapshot = snapshotRoleplaySession(draft);
+  if (!snapshot) {
+    return null;
+  }
+  const session = upsertRoleplayLibrarySession(snapshot);
+  const cast = castOfStorySession(session.id);
+  // Another session than the one opened: the person picked it in the story library.
+  if (!cast || (openedStory && openedStory.sessionId !== session.id)) {
+    const saved = upsertCharacterFromRoleplaySession(session);
+    noteStoryOpened(session.snapshot);
+    return { session, cast: saved };
+  }
+  const opened = openedStory?.snapshot;
+  const edited = openedStory
+    ? STORY_CAST_FIELDS.filter(
+        field =>
+          JSON.stringify(session.snapshot[field]) !== JSON.stringify(opened?.[field]) ||
+          (field === 'bio' && storyBibleFills(cast, session.snapshot.bio))
+      )
+    : [];
+  // Story turns to From photo by itself for a Cast with a plate.
+  const castEdits = edited.filter(
+    field => !(field === 'playAs' && session.snapshot.playAs === 'photo' && castHasPicture(cast))
+  );
+  if (castEdits.length === 0) {
+    return { session, cast };
+  }
+  const kept = Object.fromEntries(
+    STORY_CAST_FIELDS.filter(field => !castEdits.includes(field)).map(field => [field, cast[field]])
+  );
+  const renamed = castEdits.includes('bio') || castEdits.includes('characterName');
+  const saved = upsertCharacterFromRoleplaySession({
+    ...session,
+    title: renamed ? session.title : cast.name,
+    snapshot: { ...session.snapshot, ...kept },
+  });
+  noteStoryOpened(session.snapshot);
+  return { session, cast: saved };
+}
+
+/** Whether the page has opened its story yet (a link's Cast can still be loading). */
+export function storyIsOpen(): boolean {
+  return openedStory !== null;
+}
+
+/**
+ * The Cast a Story still or clip is made of: the session's own record, as it is. Sending a job is
+ * not an edit: this used to save the whole draft over the record, so an older bible in the draft
+ * replaced the one written on the Cast page (#742). Only a story with no Cast yet gets one made.
+ * A photo picked in Story stands in for a face the Cast doesn't have, for this job only.
+ */
+export function castForStoryQueue(draft: RoleplayToolCache): CharacterRecord | undefined {
+  const session = snapshotRoleplaySession(draft);
+  if (!session) {
+    return undefined;
+  }
+  const cast = castOfStorySession(session.id);
+  if (!cast) {
+    return upsertCharacterFromRoleplaySession(session);
+  }
+  const photo = draft.referenceImageFilename?.trim();
+  const owner = draft.referenceCharacterId?.trim();
+  if (!photo || (owner && owner !== cast.id) || castHasPicture(cast)) {
+    return cast;
+  }
+  return {
+    ...cast,
+    ipAdapter: { ...cast.ipAdapter, imageFilename: photo, imageUrl: draft.referenceImageUrl },
+  };
+}
+
+/** A job sent for a scene, when Story has moved on to another one: noted on the scene's own story. */
+export function patchStoredStoryBeat(
+  sessionId: string,
+  match: Pick<RoleplayStoryBeat, 'id' | 'at'>,
+  patchOf: (beat: RoleplayStoryBeat) => Partial<RoleplayStoryBeat>
+): void {
+  const session = getRoleplayLibrarySession(sessionId);
+  const beat = session?.snapshot.story?.find(
+    entry => entry.id === match.id && entry.at === match.at
+  );
+  if (!session || !beat) {
+    return;
+  }
+  upsertRoleplayLibrarySession({
+    ...session,
+    updatedAt: Date.now(),
+    snapshot: {
+      ...session.snapshot,
+      story: patchRoleplayStoryBeat(session.snapshot.story, beat, patchOf(beat)),
+    },
+  });
+}
+
 export function deleteRoleplayLibrarySession(id: string): void {
   const key = id.trim();
   if (!key) {
@@ -607,7 +767,7 @@ export function synthesizeRoleplaySessionFromCharacter(
   const bio = {
     name,
     look,
-    personality: character.bio?.personality?.trim() || 'to be discovered',
+    personality: character.bio?.personality?.trim() || STAND_IN_PERSONALITY,
     ...(character.bio?.catchphrase?.trim()
       ? { catchphrase: character.bio.catchphrase.trim() }
       : {}),

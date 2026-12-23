@@ -41,6 +41,7 @@ import {
   loadSettingsCache,
   loadToolSettings,
 } from '@/lib/settings/cache';
+import { castOfStorySession, storyIsOpen } from '@/lib/story/roleplay-library';
 import { storyClipEngineFor, storyClipWriterModel } from '@/lib/story/clip-engine';
 import {
   beginRoleplayClipRetryPatch,
@@ -78,6 +79,7 @@ export function useRoleplayBeatQueuePart2(
 ) {
   const {
     storyRef,
+    sessionRef,
     toolSettings,
     updateToolSettings,
     shared,
@@ -88,7 +90,7 @@ export function useRoleplayBeatQueuePart2(
     autoQueue,
     setError,
   } = options;
-  const { roleplayCharacterQueueFields, castRef } = core;
+  const { roleplayCharacterQueueFields, noteOnScene } = core;
 
   const autoClipQueuedRef = useRef(new Set<string>());
   const queueBeatMotionRef = useRef<
@@ -112,6 +114,13 @@ export function useRoleplayBeatQueuePart2(
       const latest =
         storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
       const retry = motionOptions?.retry === true;
+      // Whose clip this is, as it starts: the writer takes a while, and Story can be on another
+      // Cast by the time the clip is sent (#742).
+      const sentFrom = sessionRef.current;
+      const castId =
+        (sentFrom && castOfStorySession(sentFrom)?.id) ||
+        loadSettingsCache().shared.activeCharacterId;
+      const manLead = leadIsMan();
       const stillUrl = lastCompletedRoleplayStillUrl(latest) || latest.imageUrl?.trim() || '';
       const source =
         retry || !motionOptions?.source
@@ -190,21 +199,9 @@ export function useRoleplayBeatQueuePart2(
           inputImageUrl = undefined;
         } catch (err) {
           setError(err instanceof Error ? err.message : 'Could not read the last frame.');
-          updateToolSettings({
-            story: patchRoleplayStoryBeat(
-              storyRef.current,
-              latest,
-              roleplayClipQueueResultPatch(
-                storyRef.current.find(
-                  entry => entry.id === latest.id && entry.at === latest.at
-                ) ?? {
-                  ...latest,
-                  ...startPatch,
-                },
-                undefined
-              )
-            ),
-          });
+          noteOnScene(sentFrom, { ...latest, ...startPatch }, after =>
+            roleplayClipQueueResultPatch(after, undefined)
+          );
           return;
         }
       }
@@ -309,25 +306,25 @@ export function useRoleplayBeatQueuePart2(
       const conversation = speaking && Boolean(replyLine) && stillPromptPeople(stillText) >= 2;
       if (speaking) {
         // Talking: she stays put facing the camera; an adult still's age sentence stays.
-        const lead = leadIsMan() ? 'man' : 'woman';
+        const lead = manLead ? 'man' : 'woman';
         prompt = conversation
           ? conversationClipPrompt({
-              line: pronounceForCast(spokenLine, castRef.current.activeCharacterId),
-              reply: replyLine && pronounceForCast(replyLine, castRef.current.activeCharacterId),
+              line: pronounceForCast(spokenLine, castId),
+              reply: replyLine && pronounceForCast(replyLine, castId),
               tone: latest.lineTone,
               lead,
               partner: conversationPartnerNoun(stillText, lead),
             })
           : talkingClipPrompt({
-              line: pronounceForCast(spokenLine, castRef.current.activeCharacterId),
-              speaker: leadIsMan() ? 'He' : 'She',
+              line: pronounceForCast(spokenLine, castId),
+              speaker: manLead ? 'He' : 'She',
               tone: latest.lineTone,
             });
         // The Cast's accent (Cast → Voice).
         prompt = withAccent(
           prompt,
-          castAccent(castRef.current.activeCharacterId),
-          conversation ? (lead === 'man' ? 'The man' : 'The woman') : leadIsMan() ? 'He' : 'She'
+          castAccent(castId),
+          conversation ? (lead === 'man' ? 'The man' : 'The woman') : manLead ? 'He' : 'She'
         );
         if (stillAgeLine) prompt = withAdultAgeLine(prompt, stillAgeLine);
       }
@@ -381,8 +378,8 @@ export function useRoleplayBeatQueuePart2(
           framing !== 'close' &&
           (stillBody?.posture ?? (stillWordsSeated(stillText) ? 'seated' : null)) === 'seated';
         prompt = talkingClipPrompt({
-          line: pronounceForCast(spokenLine, castRef.current.activeCharacterId),
-          speaker: leadIsMan() ? 'He' : 'She',
+          line: pronounceForCast(spokenLine, castId),
+          speaker: manLead ? 'He' : 'She',
           tone: latest.lineTone,
           framing,
           seated,
@@ -390,18 +387,14 @@ export function useRoleplayBeatQueuePart2(
           heldGesture: stillHeldGesture(stillText),
           ...(stillBody ? { limbs: stillBody.limbs } : {}),
         });
-        prompt = withAccent(
-          prompt,
-          castAccent(castRef.current.activeCharacterId),
-          leadIsMan() ? 'He' : 'She'
-        );
+        prompt = withAccent(prompt, castAccent(castId), manLead ? 'He' : 'She');
         if (stillAgeLine) prompt = withAdultAgeLine(prompt, stillAgeLine);
       }
 
       let promptId: string | undefined;
       try {
         if (speaking && !conversation) {
-          await ensureCastVoiceClip(loadSettingsCache().shared.activeCharacterId).catch(() => null);
+          await ensureCastVoiceClip(castId).catch(() => null);
         }
         promptId = await actions.sendComfyUi(prompt, undefined, undefined, {
           queueTool: 'video',
@@ -428,9 +421,7 @@ export function useRoleplayBeatQueuePart2(
                   videoFps: 16,
                   videoSpeech: 'on',
                   // A kept voice would pull both speakers toward hers — not in a conversation.
-                  ...(conversation
-                    ? {}
-                    : castVoiceSampleFor(loadSettingsCache().shared.activeCharacterId)),
+                  ...(conversation ? {} : castVoiceSampleFor(castId)),
                   // Not cropped chest-up: render larger so the small face holds.
                   ...(talkingCropped ? {} : { videoLongSide: LTX25_TALKING_FULL_FRAME_LONG_SIDE }),
                   // The Story's setting as room sound under the voice (ROOM_SOUND_UNDER_TALKING).
@@ -463,19 +454,9 @@ export function useRoleplayBeatQueuePart2(
         setError(continueClipPathRanMessage(continuePath));
       }
 
-      const after = storyRef.current.find(
-        entry => entry.id === latest.id && entry.at === latest.at
-      ) ?? {
-        ...latest,
-        ...startPatch,
-      };
-      updateToolSettings({
-        story: patchRoleplayStoryBeat(
-          storyRef.current,
-          latest,
-          roleplayClipQueueResultPatch(after, promptId)
-        ),
-      });
+      noteOnScene(sentFrom, { ...latest, ...startPatch }, after =>
+        roleplayClipQueueResultPatch(after, promptId)
+      );
     },
     [
       actions,
@@ -488,7 +469,8 @@ export function useRoleplayBeatQueuePart2(
       toolSettings.content,
       toolSettings.setting,
       updateToolSettings,
-      castRef,
+      noteOnScene,
+      sessionRef,
     ]
   );
 
@@ -503,6 +485,11 @@ export function useRoleplayBeatQueuePart2(
     if (beatOutput !== 'clip' || !autoQueue || renderOffline) {
       return;
     }
+    // This render's story is not the one on screen any more, or a link's story is still to come:
+    // the scene keeps waiting, and its clip is made the next time its own story is open.
+    if (!storyIsOpen() || sessionRef.current !== toolSettings.activeSessionId) {
+      return;
+    }
     for (const beat of toolSettings.story ?? []) {
       const key = `${beat.id}:${beat.at}:${beat.imageUrl ?? ''}`;
       if (autoClipQueuedRef.current.has(key) || !shouldAutoQueueRoleplayClip(beat)) {
@@ -511,7 +498,7 @@ export function useRoleplayBeatQueuePart2(
       autoClipQueuedRef.current.add(key);
       void queueBeatMotion(beat);
     }
-  }, [autoQueue, beatOutput, queueBeatMotion, renderOffline, toolSettings.story]);
+  }, [autoQueue, beatOutput, queueBeatMotion, renderOffline, sessionRef, toolSettings]);
 
   return {
     queueBeatMotion,
