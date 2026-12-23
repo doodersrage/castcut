@@ -11,7 +11,6 @@ import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl, type ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
 import { requireComfyModels, runHeavyComfyGraph } from '../server/heavy-graph-server';
@@ -29,26 +28,19 @@ import { parseComfyUiSystemStats } from '../comfyui/system-stats';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { throwIfCancelled, type ClipJobContext } from './clip-jobs-server';
 import { ffmpegFailureMessage } from './clip-jobs';
+import { EncodeEndedError, runEncode } from '../server/encode-run-server';
 
-function run(bin: string, args: string[], signal?: AbortSignal): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], signal });
-    let stderr = '';
-    child.stderr.on('data', chunk => {
-      stderr += String(chunk);
-    });
-    child.on('error', reject);
-    child.on('close', code => {
-      if (code === 0) return resolve(stderr);
-      if (!signal?.aborted) console.error('[clip] ffmpeg failed:', stderr.trim().slice(-4000));
-      // The short reason for people; the whole log rides along for callers that parse it.
-      reject(Object.assign(new Error(ffmpegFailureMessage(stderr, code)), { stderr }));
-    });
-  });
+async function run(bin: string, args: string[], signal?: AbortSignal): Promise<string> {
+  const { code, stderr } = await runEncode(bin, args, signal);
+  if (code === 0) return stderr;
+  console.error('[clip] ffmpeg failed:', stderr.trim().slice(-4000));
+  // The short reason for people; the whole log rides along for callers that parse it.
+  throw Object.assign(new Error(ffmpegFailureMessage(stderr, code)), { stderr });
 }
 
-/** A failed run's full ffmpeg log (stream lines included), for parsing. */
+/** A failed run's full ffmpeg log (stream lines included), for parsing. A run ended here has none. */
 function ffmpegLog(error: unknown): string {
+  if (error instanceof EncodeEndedError) throw error;
   const stderr = (error as { stderr?: unknown } | null)?.stderr;
   return typeof stderr === 'string'
     ? stderr
