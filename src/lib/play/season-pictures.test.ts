@@ -11,8 +11,11 @@ import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import {
   collectGalleryProtectedEntryIds,
   collectGalleryReferencedEntryIds,
+  galleryEntryIsReferenced,
+  galleryReferenceTokens,
   partitionGalleryForArchivePurge,
 } from '../gallery/protected-ids';
+import { galleryUsageIndex } from '../gallery/usage';
 import {
   galleryNotUsedEntries,
   galleryRemovePlanFrom,
@@ -20,6 +23,9 @@ import {
 } from '../gallery/usage-client';
 import { cancelScheduledAutoPush } from '../storage/auto-storage-sync';
 import { resetBrowserStorageCache } from '../storage/browser-storage';
+import { reopenEpisodeDayPatch } from '../day/episode-snapshot';
+import { productionReferenceValues } from './gallery-references';
+import { playGalleryUseRecords } from './gallery-usage';
 import { savePlaySeriesStore } from './series';
 
 const entry = (id: string, at: number, extra: Partial<ComfyGalleryEntry> = {}) =>
@@ -155,5 +161,47 @@ describe('a Short’s season uses its pictures (#691)', () => {
       ],
     ]);
     assert.deepEqual(ids(galleryNotUsedEntries(entries, answer)), ['loose']);
+  });
+});
+
+describe('the short kept aside by "Open this short again" (#691)', () => {
+  // As the Cast page opens an episode: the short on the board is put aside, not dropped.
+  const day = reopenEpisodeDayPatch({
+    day: {
+      slots: [],
+      stills: [
+        {
+          slotId: 'morning',
+          promptId: 'job-still',
+          status: 'completed',
+          imageUrl: '/api/gallery/media/still',
+          clipPromptId: 'job-clip',
+          clipUrl: '/api/gallery/media/clip',
+          clipStatus: 'completed',
+        },
+      ],
+    },
+    castId: 'wren',
+    activeCastId: 'wren',
+    snapshot: { slots: [], stills: [] },
+    label: 'Wren · Season 1, episode 1',
+    now: 1,
+  });
+
+  it('its pictures and clips stay through the clean-ups', () => {
+    const tokens = galleryReferenceTokens(productionReferenceValues({ day }));
+    assert.deepEqual(
+      entries.filter(item => galleryEntryIsReferenced(item, tokens)).map(item => item.id),
+      ['still', 'clip']
+    );
+  });
+
+  it('removing one by hand names it', () => {
+    const records = playGalleryUseRecords({ settings: { tools: { day } }, extras: null });
+    const uses = galleryUsageIndex(entries, records);
+    assert.deepEqual([...uses.keys()].sort(), ['clip', 'still']);
+    assert.deepEqual(uses.get('still'), [
+      { kind: 'reference', label: 'The short kept aside', href: '/day?character=wren' },
+    ]);
   });
 });
