@@ -136,7 +136,7 @@ export default function SceneShootFromMasters({
     }
     // Kept as the run's (the user's answer 2026-12-08): a cut is made again when its master
     // changes, until you keep one by hand.
-    const { gone, beside } = page.keepNewTakes(made, 'run');
+    const { gone, beside, unread } = page.keepNewTakes(made, 'run');
     setBusy(null);
     setNoDetail(heldBack);
     const namesOf = (ids: string[]) =>
@@ -144,7 +144,7 @@ export default function SceneShootFromMasters({
         .filter(target => ids.includes(target.scene.id))
         .map(target => target.scene.name.split(' ')[0]);
     const heldNames = namesOf(heldBack);
-    const kept = made.length - gone.length - beside.length;
+    const kept = unread ? 0 : made.length - gone.length - beside.length;
     setNote(
       `${kept} shot${kept === 1 ? '' : 's'} cut from their masters and kept` +
         (beside.length
@@ -152,6 +152,9 @@ export default function SceneShootFromMasters({
           : '') +
         (gone.length
           ? ` · ${gone.length} cut but deleted meanwhile, and not brought back (${namesOf(gone).join(', ')}): the picture is in ComfyUI’s output folder`
+          : '') +
+        (unread && made.length
+          ? ` · ${made.length} cut but not added, because your Shots couldn’t be read just then: the pictures are in ComfyUI’s output folder`
           : '') +
         (heldNames.length
           ? ` · ${heldNames.length} not cut: their master has no detail-pass settings (${heldNames.join(', ')}) — a plain cut is softer`

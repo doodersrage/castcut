@@ -160,6 +160,8 @@ before(async () => {
 });
 
 const CAST = 'mara';
+/** The Cast the page is on. */
+let castNow = CAST;
 const SLOT = { id: 'evening', label: 'Stairs', location: 'stairwell' } as DaySlot;
 const take = (id: string, extra: Partial<SceneTake> = {}): SceneTake => ({
   id,
@@ -240,7 +242,7 @@ function openPage() {
       toolSettings: cache,
       updateToolSettings: settings.updateToolSettings,
       stillsRef,
-      character: { id: CAST },
+      character: { id: castNow },
       stills: cache.stills ?? [],
       slots: cache.slots?.length ? cache.slots : [SLOT],
       shared: settings.shared,
@@ -280,6 +282,7 @@ const noteOf = (root: Page) =>
 
 beforeEach(() => {
   installWindow();
+  castNow = CAST;
   cuts = [];
   answer = null;
   undo = null;
@@ -378,6 +381,20 @@ describe('Shoot from the masters adds its cuts to the Shots as they are when the
     assert.ok(ids.some(isCut));
   });
 
+  it('the settings can’t be read as the cuts land: the note doesn’t call the Shots deleted', async () => {
+    const root = await opened();
+    const land = await shoot(root);
+    const { SETTINGS_CACHE_KEY: key } = modules.cache;
+    const settings = modules.storage.readBrowserValue<unknown>(key);
+    modules.storage.removeBrowserKey(key);
+    await land();
+    assert.match(noteOf(root), /^0 shots .* · 2 cut but not added, because your Shots couldn’t be/);
+    assert.doesNotMatch(noteOf(root), /deleted/);
+    assert.equal(modules.cache.loadSettingsCache().tools.scene?.scenes, undefined, 'not written');
+    modules.storage.writeBrowserValue(key, settings);
+    assert.deepEqual(takeIds(storedShot('close')), ['c1', 'c2']);
+  });
+
   it('the page left during the cuts: they are still added to the stored Shots', async () => {
     const root = await opened();
     const land = await shoot(root);
@@ -417,14 +434,15 @@ describe('a save on the stored Shots and this page’s other saves', () => {
     update({ jobLog: [] });
     let seen = '';
     queueMicrotask(() => {
-      page.renameScene('wide', 'Between · Establishing');
+      // Runs after the first save lets its list go, and before the rename below is stored.
       queueMicrotask(() => {
-        page.keepNewTakes(MADE(from), 'run');
         queueMicrotask(() => {
           page.keepNewTakes([{ ...MADE(from)[0]!, sceneId: 'other' }], 'run');
           seen = 'ran';
         });
+        page.keepNewTakes(MADE(from), 'run');
       });
+      page.renameScene('wide', 'Between · Establishing');
     });
     page.renameScene('other', 'Outer');
     await root.settle();
@@ -500,6 +518,49 @@ describe('effects left over from the render before such a save', () => {
     const { renders } = root;
     await root.settle();
     assert.equal(root.renders, renders, 'and it rests');
+  });
+
+  /** What a run on the server sends for a Shot: one more take. */
+  const runPatch = () => {
+    const other = storedShot('other')!;
+    return { scene: { ...other, takes: [...other.takes, take('run-1')] } };
+  };
+  const assertBoth = () => {
+    assert.ok(isCut(storedShot('close')!.keptTakeId), 'the cut is there');
+    assert.ok(takeIds(storedShot('other')).includes('run-1'), 'and the run’s take');
+  };
+
+  it('a run’s patch before the next render builds on the save', async () => {
+    const root = await opened();
+    root.out.page.keepNewTakes(MADE(storedShot('close')!), 'run');
+    root.out.page.applyServerPatch(runPatch());
+    await root.settle();
+    assertBoth();
+  });
+
+  it('and still does after the effects of the render before it', async () => {
+    const root = await opened();
+    root.out.page.renameScene('wide', 'Renamed · Establishing');
+    root.render();
+    root.out.page.keepNewTakes(MADE(storedShot('close')!), 'run');
+    root.effects();
+    root.out.page.applyServerPatch(runPatch());
+    await root.settle();
+    assertBoth();
+    assert.equal(storedShot('wide')!.name, 'Renamed · Establishing');
+  });
+
+  it('the Cast changed just before: its Shot opens, the last edit and the cut are kept', async () => {
+    const root = await opened([...shots(), shot('hers', 'Her shot', { castId: 'nia' })]);
+    root.out.update({ slots: [{ ...SLOT, sceneHints: 'edited on the card' }] });
+    castNow = 'nia';
+    root.render();
+    root.out.page.keepNewTakes(MADE(storedShot('close')!), 'run');
+    root.effects();
+    await root.settle();
+    assert.equal(root.out.page.active?.id, 'hers');
+    assert.ok(isCut(storedShot('close')!.keptTakeId));
+    assert.equal(storedShot('close')!.slot.sceneHints, 'edited on the card');
   });
 
   it('a check that settles right after the save is filed too', async () => {

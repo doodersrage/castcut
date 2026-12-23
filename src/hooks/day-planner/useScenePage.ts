@@ -110,11 +110,16 @@ export function useScenePage(
   const stillPromptId = still?.promptId;
   const [note, setNote] = useState<string | null>(null);
 
+  // Saves on the stored Scenes (writeStored), counted, so an effect left over from a render before
+  // one doesn't put its older list back: it runs again with the render that has the save.
+  const [storedWrites, setStoredWrites] = useState(0);
+  const storedWritesRef = useRef(0);
+
   // The Scenes as last written, for server patches applied one after another (applyServerPatch).
   const serverScenesRef = useRef(scenes);
   useEffect(() => {
-    serverScenesRef.current = scenes;
-  }, [scenes]);
+    if (storedWrites === storedWritesRef.current) serverScenesRef.current = scenes;
+  }, [scenes, storedWrites]);
   // The run's record as last written, the same way (its keptByHand carried patch to patch).
   const serverRunRef = useRef(cache.run);
   useEffect(() => {
@@ -139,17 +144,14 @@ export function useScenePage(
 
   /**
    * The Scenes as they are now, for work that waited (a cut, a question): this page's last save
-   * when it isn't stored yet, else the store. Change them by id, and save with writeStored.
+   * when it isn't stored yet, else the store. Change them by id, and save with writeStored. Null
+   * when the store has no list to read (settings not loaded): that says nothing of any Shot.
    */
-  const storedScenes = useCallback(
-    (): SavedScene[] =>
-      unsavedScenesRef.current ?? normalizeSavedScenes(loadSettingsCache().tools.scene?.scenes),
-    []
-  );
-  // Counted, so an effect left over from a render before such a save doesn't write its older
-  // list back over it: it runs again with the render that has the save.
-  const [storedWrites, setStoredWrites] = useState(0);
-  const storedWritesRef = useRef(0);
+  const storedScenes = useCallback((): SavedScene[] | null => {
+    if (unsavedScenesRef.current) return unsavedScenesRef.current;
+    const list = loadSettingsCache().tools.scene?.scenes;
+    return Array.isArray(list) ? normalizeSavedScenes(list) : null;
+  }, []);
   const writeStored = useCallback(
     (next: SavedScene[]) => {
       storedWritesRef.current += 1;
@@ -633,7 +635,8 @@ export function useScenePage(
    * Shoot from the masters keeps its cuts as the run's (`run`, the user's answer 2026-12-08), so a
    * run may cut them again when the master changes; you keep by hand. Added to the Shots as they
    * are now: a Shot deleted meanwhile stays deleted (`gone`), and a take you kept by hand since
-   * `from` stays kept, the new one beside it (`beside`).
+   * `from` stays kept, the new one beside it (`beside`). `unread`: the Shots couldn't be read, and
+   * nothing was added.
    */
   const keepNewTakes = useCallback(
     (
@@ -645,8 +648,9 @@ export function useScenePage(
         from: Pick<SavedScene, 'keptTakeId' | 'keptBy'>;
       }>,
       by: SceneKeeper = 'hand'
-    ): { gone: string[]; beside: string[] } => {
+    ): { gone: string[]; beside: string[]; unread?: true } => {
       const stored = storedScenes();
+      if (!stored) return { gone: [], beside: [], unread: true };
       let next = stored;
       const gone: string[] = [];
       const beside: string[] = [];
@@ -764,7 +768,7 @@ export function useScenePage(
       let trashId = '';
       // From the Shot as it is when it goes: after the question, edits and takes may have come in.
       const act = () => {
-        const stored = storedScenes();
+        const stored = storedScenes() ?? [];
         const scene = stored.find(entry => entry.id === sceneId);
         const at = scene ? scene.takes.findIndex(entry => entry.id === removeId) : -1;
         if (!scene || at < 0) return;
@@ -813,7 +817,7 @@ export function useScenePage(
   const restoreTake = useCallback(
     (trashId: string): string | null => {
       const item = takeFromTrash(trashId);
-      const stored = storedScenes();
+      const stored = storedScenes() ?? [];
       const scene = item?.sceneId ? stored.find(entry => entry.id === item.sceneId) : undefined;
       const restored =
         item && scene
