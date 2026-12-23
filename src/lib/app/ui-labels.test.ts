@@ -60,7 +60,10 @@ describe('a note’s directions are the menus’ own labels', () => {
       UI_LABELS.castcutNodesSection
     );
     assert.equal(castcutNodesPath(), 'Settings → ComfyUI → Castcut nodes');
-    assert.ok(notes.packFallbacks.endsWith(`Check the nodes in ${castcutNodesPath()}.`));
+    // Built here, not in directionNotes: the helpers ship with the shared code, and this note is Play's.
+    const { withRunPackFallbacks } = await import('../day/run-pack-fallbacks');
+    const packFallbacks = withRunPackFallbacks([], new Map(), new Map([['pose', 1]]))![0]!;
+    assert.ok(packFallbacks.endsWith(`Check the nodes in ${castcutNodesPath()}.`));
     // The checks list (once "Play checks"): its Settings tab, its heading, the palette's entry.
     assert.ok(notes.codeformer.includes(`needs the ReActor node pack: ${checksSectionPath()})`));
     assert.equal(SETTINGS_TABS.find(tab => tab.id === 'overview')?.label, UI_LABELS.settingsOverviewTab);

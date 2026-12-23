@@ -71,8 +71,11 @@ describe('renaming a menu label renames the note’s directions with it', () => 
       noteParts(notes.extendRestore).filter(part => part.link),
       [{ text: 'Settings X → ComfyUI X → Models X → Get models X', link: 'get-models' }]
     );
+    // Built here, not in directionNotes: the helpers ship with the shared code, and this note is Play's.
+    const { withRunPackFallbacks } = await import('../day/run-pack-fallbacks');
+    const packFallbacks = withRunPackFallbacks([], new Map(), new Map([['pose', 1]]))![0]!;
     assert.deepEqual(
-      noteParts(notes.packFallbacks).filter(part => part.link),
+      noteParts(packFallbacks).filter(part => part.link),
       [{ text: 'Settings X → ComfyUI X → Castcut nodes X', link: 'castcut-nodes' }]
     );
     assert.deepEqual(
