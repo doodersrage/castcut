@@ -112,21 +112,25 @@ test('from the Cast page: every Short put away is kept', async ({ page }) => {
   }
 });
 
-for (const [name, path, open] of [
-  ['Story', '/story', (page: Page) => page.getByTestId('story-cast-chip').click()],
-  ['Short', '/day', openDaySetup],
-] as const) {
-  test(`from ${name}: every Short put away is kept`, async ({ page }) => {
-    await seed(page);
-    await gotoStable(page, path);
-    await dismissBlockingOverlays(page);
-    await open(page);
-    for (const id of [CASTS[1]!, CASTS[2]!, CASTS[8]!]) {
-      await page.getByTestId(`cast-picker-character-${id}`).click();
-      await expectAllKept(page, id);
-    }
-  });
-}
+test('from Story: every Short put away is kept', async ({ page }) => {
+  await seed(page);
+  // Story has no list of Casts: it opens on the one its link names, and makes it the active one.
+  for (const id of [CASTS[1]!, CASTS[2]!, CASTS[8]!]) {
+    await gotoStable(page, `/story?character=${id}`);
+    await expectAllKept(page, id);
+  }
+});
+
+test('from Short: every Short put away is kept', async ({ page }) => {
+  await seed(page);
+  await gotoStable(page, '/day');
+  await dismissBlockingOverlays(page);
+  await openDaySetup(page);
+  for (const id of [CASTS[1]!, CASTS[2]!, CASTS[8]!]) {
+    await page.getByTestId(`cast-picker-character-${id}`).click();
+    await expectAllKept(page, id);
+  }
+});
 
 test('after a Cast file: its plan and every Short put away are kept', async ({ page }) => {
   await seed(page);
