@@ -107,6 +107,7 @@ test('an edit in each of two tabs: after a reload every Shot and the Story are t
     name,
     slot: { id: 'evening', label: 'Evening', location: 'small kitchen', line: `${name} line.` },
     dayMood: 'everyday',
+    takes: [],
     createdAt: at,
     updatedAt: at,
   });
@@ -133,6 +134,7 @@ test('an edit in each of two tabs: after a reload every Shot and the Story are t
           isolateSubject: false,
           scenes: [shot('shot-a', 'Kitchen', 1), shot('shot-b', 'Harbour', 2)],
           activeSceneId: 'shot-a',
+          openByCast: { [CAST]: 'shot-a' },
         },
         roleplay: {
           autoQueue: true,
