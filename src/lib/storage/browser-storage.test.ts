@@ -951,14 +951,27 @@ describe('browser-storage', () => {
 
     describe('tool settings: only what changed (#693)', () => {
       const TOOLS = 'comfy-prompt-tool-settings-tools-v1';
-      type Row = { updatedAt: number; tools: Record<string, unknown> };
+      const MAIN = 'comfy-prompt-tool-settings-v1';
+      type Tools = Record<string, unknown>;
+      /** The settings one save writes: the tools, and the main row with the active Cast. */
+      type Saved = { at: number; cast: string; tools: Tools; model?: string };
+      type Copy = Array<[string, string]>;
       const pad = (chars: number) => 'x'.repeat(chars);
       const settle = () => new Promise(resolve => setImmediate(resolve));
+      const rowsOf = ({ at, cast, tools, model = 'm' }: Saved) => ({
+        [MAIN]: { shared: { activeCharacterId: cast, model }, tools: {}, updatedAt: at },
+        [TOOLS]: { tools, updatedAt: at },
+      });
+      const put = (db: ReturnType<typeof makeFakeAppDb>, saved: Saved) => {
+        for (const [key, value] of Object.entries(rowsOf(saved))) db.store.set(key, structuredClone(value));
+      };
 
-      // A page open on `stored` that saves `now` and closes before IndexedDB has it.
-      async function closes(stored: Row, now: Row, full = false) {
+      // A page open on `stored` that saves each of `saves` and closes before IndexedDB has the last.
+      // `sent`: the earlier ones were on their way to IndexedDB, and the page never heard of them.
+      async function closes(stored: Saved, saves: Saved[], full = false) {
         currentAppDb = makeFakeAppDb();
-        currentAppDb.store.set(TOOLS, structuredClone(stored));
+        const db = currentAppDb;
+        put(db, stored);
         const page = installFakeWindow();
         installFakeTimers();
         const mod = await import('./browser-storage');
@@ -971,131 +984,256 @@ describe('browser-storage', () => {
             setItem.call(page.localStorage, key, value);
           };
         }
-        mod.writeBrowserValue(TOOLS, now);
+        db.kv.put = () => new Promise<void>(() => {});
+        for (const [index, save] of saves.entries()) {
+          if (index) void mod.flushBrowserStorageNow();
+          await settle();
+          for (const [key, value] of Object.entries(rowsOf(save))) mod.writeBrowserValue(key, value);
+        }
         for (const listener of page.listeners.pagehide ?? []) listener();
-        const journal = [...page.localStorage._data.entries()].filter(([key]) =>
+        const copy: Copy = [...page.localStorage._data.entries()].filter(([key]) =>
           key.startsWith(mod.UNSAVED_JOURNAL_PREFIX)
         );
-        await settle();
-        return { mod, journal };
+        return { mod, copy };
       }
 
-      async function opens(
-        mod: typeof import('./browser-storage'),
-        journal: Array<[string, string]>,
-        stored: Row | undefined
-      ) {
+      async function opens(mod: typeof import('./browser-storage'), copies: Copy[], stored?: Saved) {
         currentAppDb = makeFakeAppDb();
-        if (stored) currentAppDb.store.set(TOOLS, structuredClone(stored));
+        const db = currentAppDb;
+        if (stored) put(db, stored);
         const page = installFakeWindow();
-        for (const [key, value] of journal) page.localStorage.setItem(key, value);
+        copies.forEach((copy, index) => {
+          for (const [, value] of copy)
+            page.localStorage.setItem(
+              `${mod.UNSAVED_JOURNAL_PREFIX}${index}`,
+              JSON.stringify({ ...JSON.parse(value), at: index + 1 })
+            );
+        });
         mod.resetBrowserStorageCache();
         await mod.initBrowserStorage();
         const lost = mod.takeLostEdits();
         await settle();
-        const left = [...page.localStorage._data.entries()].filter(([key]) =>
+        const left: Copy = [...page.localStorage._data.entries()].filter(([key]) =>
           key.startsWith(mod.UNSAVED_JOURNAL_PREFIX)
         );
-        return { row: currentAppDb.store.get(TOOLS) as Row | undefined, lost, left };
+        return { rows: Object.fromEntries(db.store), lost, left };
       }
 
       const scenes = (count: number, chars: number) =>
         Array.from({ length: count }, (_, index) => ({ id: `s${index}`, notes: pad(chars) }));
-      const big = (): Row => ({
-        updatedAt: 1,
-        tools: { scene: { scenes: scenes(1000, 3000) }, day: { notes: 'before' } },
+      const big = (): Saved => ({
+        at: 1,
+        cast: 'ada',
+        tools: { scene: { scenes: scenes(1000, 3000) }, day: { notes: 'before' }, cut: { fps: 1 } },
       });
-      const withDay = (row: Row, notes: string, updatedAt = 2): Row => ({
-        updatedAt,
-        tools: { ...row.tools, day: { notes } },
+      const having = (saved: Saved, at: number, tools: Tools, more: Partial<Saved> = {}): Saved => ({
+        ...saved,
+        ...more,
+        at,
+        tools: { ...saved.tools, ...tools },
       });
+      const newerSaved = (...tools: string[]) => tools.map(tool => ({ tool, why: 'newer saved' }));
+      const tooLarge = (...tools: string[]) => tools.map(tool => ({ tool, why: 'too large' }));
 
       it('an edit just before closing is kept, with settings far over the limit', async () => {
         const stored = big();
         const list = scenes(1000, 3000);
         list[500] = { id: 's500', notes: 'edited' };
-        const now = { updatedAt: 2, tools: { scene: { scenes: list }, day: { notes: 'after' } } };
-        const { mod, journal } = await closes(stored, now);
-        assert.ok(journal[0]![1].length < 20_000);
-        const next = await opens(mod, journal, stored);
-        assert.deepEqual(next.row, now);
-        assert.deepEqual([next.lost, next.left], [[], []]);
+        const now = having(stored, 2, { scene: { scenes: list }, day: { notes: 'after' } }, { cast: 'bea' });
+        const { mod, copy } = await closes(stored, [now]);
+        assert.ok(copy[0]![1].length < 20_000);
+        const next = await opens(mod, [copy], stored);
+        assert.deepEqual(next, { rows: rowsOf(now), lost: [], left: [] });
+        // It reached IndexedDB after all, in part or whole.
+        assert.deepEqual(await opens(mod, [copy], now), next);
       });
 
-      it('two tabs: each one’s edit of another tool is kept', async () => {
+      it('an earlier save of the page landed, or not: the last one is what comes back', async () => {
         const stored = big();
-        const desk = await closes(stored, withDay(stored, 'one'));
-        const other = {
-          updatedAt: 3,
-          tools: { ...stored.tools, scene: { scenes: [{ id: 's0', notes: 'two' }] } },
-        };
-        const phone = await closes(stored, other);
-        // Whichever tab closed first.
-        for (const [first, second] of [
-          [desk, phone],
-          [phone, desk],
+        const between = having(stored, 2, { day: { notes: 'between' }, cut: { fps: 2 } }, { cast: 'bea' });
+        const now = having(stored, 3, { audio: { on: true } });
+        const { mod, copy } = await closes(stored, [between, now]);
+        for (const landed of [stored, between, now])
+          assert.deepEqual(await opens(mod, [copy], landed), { rows: rowsOf(now), lost: [], left: [] });
+      });
+
+      it('a clock set back doesn’t drop an edit of the row it was made on', async () => {
+        const stored = { ...big(), at: 100 };
+        const now = having(stored, 50, { day: { notes: 'after' } }, { cast: 'bea' });
+        const { mod, copy } = await closes(stored, [now]);
+        const next = await opens(mod, [copy], stored);
+        // Stamped later than the row it replaces, or a sync would put the old one back.
+        assert.deepEqual(next, { rows: rowsOf({ ...now, at: 101 }), lost: [], left: [] });
+      });
+
+      it('two tabs on one Cast, edits of different tools: both kept, whichever closed first', async () => {
+        const stored = big();
+        const day = await closes(stored, [having(stored, 2, { day: { notes: 'one' } })]);
+        const last = having(stored, 3, { cut: { fps: 2 } }, { model: 'other' });
+        const cut = await closes(stored, [last]);
+        for (const copies of [
+          [day.copy, cut.copy],
+          [cut.copy, day.copy],
+        ])
+          assert.deepEqual(await opens(day.mod, copies, stored), {
+            rows: rowsOf(having(last, 3, { day: { notes: 'one' } })),
+            lost: [],
+            left: [],
+          });
+      });
+
+      it('two tabs that changed one tool, or other settings both: the newer alone, the other said', async () => {
+        const stored = big();
+        const { mod, copy: older } = await closes(stored, [
+          having(stored, 2, { day: { notes: 'one' }, cut: { fps: 2 } }),
+        ]);
+        const now = having(stored, 3, { day: { board: 'two' } });
+        const { copy: newer } = await closes(stored, [now]);
+        for (const copies of [
+          [older, newer],
+          [newer, older],
+        ])
+          assert.deepEqual(await opens(mod, copies, stored), {
+            rows: rowsOf(now),
+            lost: newerSaved('day', 'cut'),
+            left: [],
+          });
+        const { copy: one } = await closes(stored, [having(stored, 2, {}, { model: 'one' })]);
+        const two = having(stored, 3, {}, { model: 'two' });
+        const { copy: other } = await closes(stored, [two]);
+        const next = await opens(mod, [one, other], stored);
+        assert.deepEqual((next.rows[MAIN] as { shared: object }).shared, { activeCharacterId: 'ada', model: 'two' });
+        assert.deepEqual(next.lost, [{ why: 'newer saved' }]);
+      });
+
+      it('two tabs on different Casts: never one Cast’s board under the other', async () => {
+        const board = (who: string, words: string, away: Tools) => ({
+          day: {
+            slots: [{ id: 'morning', sceneHints: words }],
+            stills: [`still ${who}`],
+            stillsCharacterId: who,
+            parkedDays: away,
+          },
+        });
+        const plan = (who: string) => ({ slots: [{ id: 'morning', sceneHints: who }], at: 1 });
+        const stored: Saved = { at: 1, cast: 'ada', tools: board('ada', 'ada', { bea: plan('bea') }) };
+        const opened = having(stored, 2, board('bea', 'bea', { ada: plan('ada') }), { cast: 'bea' });
+        const edited = having(stored, 3, board('ada', 'ada edited', { bea: plan('bea') }));
+        const tab = { ...(await closes(stored, [opened])) };
+        const { copy: edit } = await closes(stored, [edited]);
+        const whole = (saved: Saved) => ({ rows: rowsOf(saved), lost: newerSaved('day'), left: [] });
+        for (const copies of [
+          [tab.copy, edit],
+          [edit, tab.copy],
+        ])
+          assert.deepEqual(await opens(tab.mod, copies, stored), whole(edited));
+        // The Cast opened after the edit.
+        const later = { ...opened, at: 4 };
+        const { copy: open } = await closes(stored, [later]);
+        for (const copies of [
+          [open, edit],
+          [edit, open],
+        ])
+          assert.deepEqual(await opens(tab.mod, copies, stored), whole(later));
+        // One of the two landed before the browser closed.
+        assert.deepEqual(await opens(tab.mod, [edit], opened), whole(opened));
+        assert.deepEqual(await opens(tab.mod, [tab.copy], edited), whole(edited));
+      });
+
+      it('two tabs that each delete a Scene: the one left out is said, and none comes back', async () => {
+        const { mergeSettingsCache } = await import('./merge');
+        const scene = (ids: string[], removedSceneAt?: Record<string, number>) => ({
+          scene: { scenes: ids.map(id => ({ id, updatedAt: 1 })), ...(removedSceneAt ? { removedSceneAt } : {}) },
+        });
+        const stored: Saved = { at: 1, cast: 'ada', tools: scene(['a', 'b', 'c']) };
+        const { mod, copy: one } = await closes(stored, [having(stored, 2, scene(['b', 'c'], { a: 2 }))]);
+        const { copy: two } = await closes(stored, [having(stored, 3, scene(['a', 'c'], { b: 3 }))]);
+        const next = await opens(mod, [one, two], stored);
+        assert.deepEqual(next.lost, newerSaved('scene'));
+        const page = (next.rows[TOOLS] as { tools: object; updatedAt: number });
+        const idsOf = (from: object) =>
+          (from as { scene: { scenes: Array<{ id: string }> } }).scene.scenes.map(({ id }) => id).sort();
+        assert.deepEqual(idsOf(page.tools), ['a', 'c']);
+        const merged = mergeSettingsCache<{ updatedAt?: number; tools?: object }>(page, {
+          tools: stored.tools,
+          updatedAt: 1,
+        });
+        assert.deepEqual(idsOf(merged.tools!), ['a', 'c']);
+      });
+
+      it('Short and its Scenes are kept or left out together, with the Cast they were for', async () => {
+        const slim = { shortLink: { castId: 'ada', scriptId: 's' }, slots: [{ id: 'morning' }] };
+        const stored = having(big(), 1, { day: { slots: [{ id: 'morning', sceneHints: 'words' }] } });
+        for (const large of [
+          { day: slim, scene: { scenes: scenes(1000, 3001) } },
+          { day: { notes: pad(1_600_000) }, scene: { scenes: [] } },
         ]) {
-          const at = (journal: Array<[string, string]>, name: string, time: number) =>
-            journal.map(([, value]): [string, string] => [
-              `${desk.mod.UNSAVED_JOURNAL_PREFIX}${name}`,
-              JSON.stringify({ ...JSON.parse(value), at: time }),
-            ]);
-          const next = await opens(
-            desk.mod,
-            [...at(first!.journal, 'a', 4), ...at(second!.journal, 'b', 5)],
-            stored
+          const { mod, copy } = await closes(stored, [
+            having(stored, 2, { ...large, cut: { fps: 2 } }, { cast: 'bea' }),
+          ]);
+          const next = await opens(mod, [copy], stored);
+          assert.deepEqual(next.rows, {
+            // The Cast stays the board's; the row's time moves with the tools.
+            [MAIN]: rowsOf({ ...stored, at: 2 })[MAIN],
+            [TOOLS]: { tools: { ...stored.tools, cut: { fps: 2 } }, updatedAt: 2 },
+          });
+          assert.deepEqual(
+            next.lost.sort((a, b) => (a.tool! < b.tool! ? -1 : 1)),
+            tooLarge('day', 'scene')
           );
-          assert.deepEqual(next.row, { updatedAt: 3, tools: { ...other.tools, day: { notes: 'one' } } });
-          assert.deepEqual(next.lost, []);
         }
       });
 
       it('a copy from before this version still replays, whole', async () => {
         const mod = await import('./browser-storage');
-        const now = { updatedAt: 2, tools: { day: { notes: 'after' } } };
-        const old = JSON.stringify({ at: 2, writes: [{ key: TOOLS, value: now }] });
-        const next = await opens(mod, [[`${mod.UNSAVED_JOURNAL_PREFIX}a`, old]], big());
-        assert.deepEqual(next.row, now);
+        const now = rowsOf({ at: 2, cast: 'bea', tools: { day: { notes: 'after' } } });
+        const old = { at: 2, writes: Object.entries(now).map(([key, value]) => ({ key, value })) };
+        const next = await opens(mod, [[['', JSON.stringify(old)]]], big());
+        assert.deepEqual(next, { rows: now, lost: [], left: [] });
       });
 
       it('a tool too large to copy is said; the others are kept', async () => {
         const stored = big();
-        const now = withDay(stored, 'after');
-        now.tools.scene = { scenes: scenes(1000, 3001) };
-        const { mod, journal } = await closes(stored, now);
-        const next = await opens(mod, journal, stored);
-        assert.deepEqual(next.row, withDay(stored, 'after'));
-        assert.deepEqual(next.lost, [{ tool: 'scene', why: 'too large' }]);
-        // It reached IndexedDB after all.
-        assert.deepEqual((await opens(mod, journal, now)).lost, []);
+        const now = having(stored, 2, { day: { notes: 'after' }, cut: { notes: pad(1_600_000) } });
+        const { mod, copy } = await closes(stored, [now]);
+        const next = await opens(mod, [copy], stored);
+        assert.deepEqual(next.rows, rowsOf(having(stored, 2, { day: { notes: 'after' } })));
+        assert.deepEqual(next.lost, tooLarge('cut'));
+        assert.deepEqual((await opens(mod, [copy], now)).lost, []);
       });
 
       it('no room in localStorage for the copy: a note of it still says so', async () => {
         const stored = big();
-        const { mod, journal } = await closes(stored, withDay(stored, pad(5000)), true);
-        const next = await opens(mod, journal, stored);
-        assert.deepEqual(next.row, stored);
-        assert.deepEqual(next.lost, [{ tool: 'day', why: 'too large' }]);
+        const { mod, copy } = await closes(stored, [having(stored, 2, { day: { notes: pad(5000) } })], true);
+        const next = await opens(mod, [copy], stored);
+        assert.deepEqual(next.rows, rowsOf(stored));
+        assert.deepEqual(next.lost, tooLarge('day'));
       });
 
-      it('a newer stored row wins; the edit is said lost only when it isn’t in that row', async () => {
+      it('another tab saved since: nothing goes in, said only when it isn’t in that row', async () => {
         const stored = big();
-        const { mod, journal } = await closes(stored, withDay(stored, 'after'));
-        const newer = withDay(stored, 'other tab', 9);
-        const lost = await opens(mod, journal, newer);
-        assert.deepEqual(lost.row, newer);
-        assert.deepEqual([lost.lost, lost.left], [[{ tool: 'day', why: 'newer saved' }], []]);
-        const holds = await opens(mod, journal, withDay(stored, 'after', 9));
-        assert.deepEqual([holds.lost, holds.left], [[], []]);
+        const edit = { day: { notes: 'after' } };
+        const { mod, copy } = await closes(stored, [having(stored, 5, edit, { cast: 'bea' })]);
+        // Saved after the edit, and before it.
+        for (const at of [9, 3]) {
+          const other = having(stored, at, { day: { notes: 'other tab' } });
+          assert.deepEqual(await opens(mod, [copy], other), {
+            rows: rowsOf(other),
+            lost: newerSaved('day'),
+            left: [],
+          });
+          const holds = having(stored, at, edit, { cast: 'bea' });
+          assert.deepEqual(await opens(mod, [copy], holds), { rows: rowsOf(holds), lost: [], left: [] });
+        }
       });
 
       it('no stored row to put it in: nothing is written, and the copy waits', async () => {
         const stored = big();
-        const { mod, journal } = await closes(stored, withDay(stored, 'after'));
-        const none = await opens(mod, journal, undefined);
-        assert.equal(none.row, undefined);
-        assert.equal(none.left.length, 1);
-        assert.deepEqual((await opens(mod, none.left, stored)).row, withDay(stored, 'after'));
+        const now = having(stored, 2, { day: { notes: 'after' } }, { cast: 'bea' });
+        const { mod, copy } = await closes(stored, [now]);
+        const none = await opens(mod, [copy]);
+        assert.deepEqual([none.rows, none.left.length], [{}, 1]);
+        assert.deepEqual((await opens(mod, [none.left], stored)).rows, rowsOf(now));
       });
     });
   });

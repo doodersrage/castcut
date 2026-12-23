@@ -7,12 +7,13 @@ import { isLocalResetPullFirst } from './reset-pull-first';
 import { getSyncStatus } from './sync-status';
 import {
   asToolsRow,
+  KEPT_TOGETHER,
   readToolsEdit,
+  replaySettings,
+  sameSettings,
   toolsEditOf,
-  toolsMissingEdit,
-  withToolsEdit,
-  type ToolsEdit,
-  type ToolsRow,
+  type LostEdit,
+  type SettingsCopy,
 } from './unsaved-tools';
 
 const cache = new Map<string, unknown>();
@@ -149,11 +150,35 @@ export function isRawLocalStorageKey(key: string): boolean {
 
 /** Every tool's settings, one row (settings/cache.ts). */
 const TOOLS_ROW_KEY = 'comfy-prompt-tool-settings-tools-v1';
-/** That row as IndexedDB has it, as far as this page knows: what an unsaved edit is a change of. */
-let storedTools: ToolsRow | null = null;
+const MAIN_ROW_KEY = 'comfy-prompt-tool-settings-v1';
+/** The settings' other rows: every settings save writes these and the tools row. */
+const SETTINGS_ROW_KEYS: readonly string[] = [
+  MAIN_ROW_KEY,
+  'comfy-prompt-tool-settings-plugins-v1',
+  'comfy-prompt-tool-settings-maps-v1',
+];
+/**
+ * Each settings row as IndexedDB has it, as far as this page knows, then this page's saves of it
+ * sent since: what an unsaved edit is a change of.
+ */
+const storedSettings = new Map<string, unknown[]>();
 
-function noteStoredTools(key: string, value: unknown): void {
-  if (key === TOOLS_ROW_KEY) storedTools = asToolsRow(value);
+function noteStored(key: string, value: unknown): void {
+  if (key !== TOOLS_ROW_KEY && !SETTINGS_ROW_KEYS.includes(key)) return;
+  if (value === undefined) {
+    storedSettings.delete(key);
+    return;
+  }
+  const known = storedSettings.get(key) ?? [];
+  storedSettings.set(key, [value, ...known.slice(Math.max(known.lastIndexOf(value), 0) + 1)]);
+}
+
+/** A save of the row on its way; `refused`: it didn't land. */
+function noteSent(key: string, value: unknown, refused = false): void {
+  const known = storedSettings.get(key);
+  if (!known) return;
+  if (!refused) known.push(value);
+  else if (known.lastIndexOf(value) > 0) known.splice(known.lastIndexOf(value), 1);
 }
 
 /** Keys loaded before the full KV table so settings/history hydrate sooner. */
@@ -366,7 +391,7 @@ export function resetBrowserStorageCache(): void {
   lastError = null;
   journalKey = null;
   journalWritten = false;
-  storedTools = null;
+  storedSettings.clear();
   lostEdits = [];
   flushListenersAttached = false;
 }
@@ -671,26 +696,41 @@ function journalUnsavedWrites(): void {
     }
     const value = cache.get(key);
     const updatedAt = readStorageUpdatedAt(value);
-    const row = key === TOOLS_ROW_KEY && storedTools ? asToolsRow(value) : null;
-    if (!row || !storedTools) {
+    const known = key === TOOLS_ROW_KEY ? (storedSettings.get(key) ?? []).map(asToolsRow) : [];
+    const [base, ...sent] = known.filter(row => row !== null);
+    const row = asToolsRow(value);
+    if (!base || !row || known.includes(null)) {
       if (!add({ key, value })) tooLarge.push({ key, updatedAt });
       continue;
     }
     // Each tool made into JSON once: this runs as the page closes.
-    const edit = toolsEditOf(storedTools, row);
+    const edit = toolsEditOf(base, row, sent);
     editedTools = Object.keys(edit.tools);
-    const left: string[] = [];
-    const tools: string[] = [];
+    const tools = new Map<string, string>();
+    let left: string[] = [];
     for (const [tool, change] of Object.entries(edit.tools)) {
       const json = fitting(change);
-      if (json) tools.push(`${JSON.stringify(tool)}:${json}`);
+      if (json) tools.set(tool, json);
       else left.push(tool);
     }
-    const rest = JSON.stringify({ ...edit, tools: undefined });
+    if (left.some(tool => KEPT_TOGETHER.includes(tool))) {
+      const both = KEPT_TOGETHER.filter(tool => tools.delete(tool));
+      left = [...left, ...both];
+    }
+    const main = cache.get(MAIN_ROW_KEY) as { shared?: { activeCharacterId?: string } } | undefined;
+    const rest = JSON.stringify({
+      ...edit,
+      tools: undefined,
+      cast: main?.shared?.activeCharacterId,
+      rows: SETTINGS_ROW_KEYS.filter(
+        name => !(storedSettings.get(name) ?? []).every(old => sameSettings(old, cache.get(name)))
+      ),
+      left: left.length ? left : undefined,
+    });
+    const parts = [...tools].map(([tool, json]) => `${JSON.stringify(tool)}:${json}`);
     writes.push(
-      `{"key":${JSON.stringify(key)},"toolsEdit":{"tools":{${tools.join(',')}},${rest.slice(1)}}`
+      `{"key":${JSON.stringify(key)},"toolsEdit":{"tools":{${parts.join(',')}},${rest.slice(1)}}`
     );
-    if (left.length) tooLarge.push({ key, updatedAt, tools: left });
   }
   if (writes.length === 0 && tooLarge.length === 0) {
     return;
@@ -713,11 +753,13 @@ function journalUnsavedWrites(): void {
       };
       put(
         (before.writes ?? []).map(write => JSON.stringify(write)),
-        [...keys].map(key => ({
-          key,
-          updatedAt: readStorageUpdatedAt(cache.get(key)),
-          ...(key === TOOLS_ROW_KEY && editedTools ? { tools: editedTools } : {}),
-        }))
+        [...keys]
+          .filter(key => !(editedTools?.length && SETTINGS_ROW_KEYS.includes(key)))
+          .map(key => ({
+            key,
+            updatedAt: readStorageUpdatedAt(cache.get(key)),
+            ...(key === TOOLS_ROW_KEY && editedTools ? { tools: editedTools } : {}),
+          }))
       );
       journalWritten = true;
     } catch {
@@ -769,12 +811,6 @@ function readUnsavedJournals(): Array<{ key: string; journal: UnsavedJournal }> 
   return found.sort((a, b) => a.journal.at - b.journal.at);
 }
 
-/** An edit an earlier page made that isn't in the stored settings (save-failed-notice.ts). */
-export type LostEdit = {
-  /** The tool it was in, when it was a tool's settings. */
-  tool?: string;
-  why: 'too large' | 'newer saved';
-};
 let lostEdits: LostEdit[] = [];
 
 /** The edits found lost by this load, told once. */
@@ -784,11 +820,8 @@ export function takeLostEdits(): LostEdit[] {
   return found;
 }
 
-function noteLostEdits(why: LostEdit['why'], tools: readonly string[] | undefined): void {
-  for (const tool of tools ?? [undefined]) {
-    if (!lostEdits.some(edit => edit.tool === tool))
-      lostEdits.push({ ...(tool ? { tool } : {}), why });
-  }
+function noteLostEdit(edit: LostEdit): void {
+  if (!lostEdits.some(({ tool }) => tool === edit.tool)) lostEdits.push(edit);
 }
 
 /**
@@ -799,24 +832,31 @@ function noteLostEdits(why: LostEdit['why'], tools: readonly string[] | undefine
 function replayUnsavedJournals(): void {
   // Written since load, before the replay: not what an earlier journal of this loop put in.
   const own = new Set([...dirtyKeys, ...localWriteAt.keys()]);
-  const toolsEdits: ToolsEdit[] = [];
+  const copies: SettingsCopy[] = [];
   for (const { key: storageKey, journal } of readUnsavedJournals()) {
     const stampBefore = new Map<string, number>();
     const stampOf = (key: string) => {
       if (!stampBefore.has(key)) stampBefore.set(key, readStorageUpdatedAt(cache.get(key)));
       return stampBefore.get(key)!;
     };
-    // A tools edit with no stored row to go in (it couldn't be read, say) waits for the next load:
-    // written alone it would drop every other setting.
-    const waiting: JournalWrite[] = [];
+    // A page's settings rows go in together or not at all (replaySettings). With no stored tools
+    // row (it couldn't be read, say) they wait for the next load: the edit alone would drop every
+    // other setting.
+    let waiting: JournalWrite[] = [];
+    const settings = journal.writes.filter(
+      write => write?.key === TOOLS_ROW_KEY || SETTINGS_ROW_KEYS.includes(write?.key)
+    );
+    const edit = readToolsEdit(settings.find(write => write.toolsEdit !== undefined)?.toolsEdit);
+    if (edit && !asToolsRow(cache.get(TOOLS_ROW_KEY))) waiting = settings;
+    else if (edit) {
+      const rows = settings.filter(write => write.value !== undefined);
+      copies.push({ edit, rows: Object.fromEntries(rows.map(write => [write.key, write.value])) });
+    }
     for (const write of journal.writes) {
       if (typeof write?.key !== 'string' || own.has(write.key)) {
         continue;
       }
-      if (write.toolsEdit !== undefined) {
-        const edit = write.key === TOOLS_ROW_KEY ? readToolsEdit(write.toolsEdit) : null;
-        if (edit && asToolsRow(cache.get(write.key))) toolsEdits.push(edit);
-        else if (edit) waiting.push(write);
+      if (edit && settings.includes(write)) {
         continue;
       }
       // The edit's own stamp when it has one (the journal is written later, as the page hides).
@@ -837,7 +877,8 @@ function replayUnsavedJournals(): void {
     for (const missed of Array.isArray(journal.tooLarge) ? journal.tooLarge : []) {
       // Stored as late as the edit or later: the edit landed after all, or can't be told.
       if (typeof missed?.key !== 'string' || !(stampOf(missed.key) < missed.updatedAt)) continue;
-      noteLostEdits('too large', Array.isArray(missed.tools) ? missed.tools : undefined);
+      for (const tool of Array.isArray(missed.tools) ? missed.tools : [undefined])
+        noteLostEdit({ ...(tool ? { tool } : {}), why: 'too large' });
     }
     try {
       if (waiting.length)
@@ -850,27 +891,19 @@ function replayUnsavedJournals(): void {
       /* ignore */
     }
   }
-  replayToolsEdits(toolsEdits);
-}
-
-/**
- * Puts tool settings edits into the stored row, in the order they were made: two tabs' edits of
- * different things are both kept. One made before the row was last saved is not put in.
- */
-function replayToolsEdits(edits: readonly ToolsEdit[]): void {
-  let row = asToolsRow(cache.get(TOOLS_ROW_KEY));
-  if (!row) return;
-  const stored = row;
-  for (const edit of [...edits].sort((a, b) => a.updatedAt - b.updatedAt)) {
-    const missing = toolsMissingEdit(row, edit);
-    if (!missing.length) continue;
-    if (stored.updatedAt > edit.updatedAt) noteLostEdits('newer saved', missing);
-    else row = withToolsEdit(row, edit);
+  const tools = asToolsRow(cache.get(TOOLS_ROW_KEY));
+  if (!copies.length || !tools) return;
+  const stored = Object.fromEntries(SETTINGS_ROW_KEYS.map(key => [key, cache.get(key)]));
+  // Saved by this page before the replay: its own settings stay, all of them.
+  const saved = [TOOLS_ROW_KEY, ...SETTINGS_ROW_KEYS].some(key => own.has(key));
+  const back = replaySettings(copies, tools, stored, saved);
+  back.lost.forEach(noteLostEdit);
+  const rows = { ...back.rows, ...(back.tools === tools ? {} : { [TOOLS_ROW_KEY]: back.tools }) };
+  for (const [key, value] of Object.entries(rows)) {
+    cache.set(key, value);
+    mirrorToLocalStorageIfAllowed(key);
+    dirtyKeys.add(key);
   }
-  if (row === stored) return;
-  cache.set(TOOLS_ROW_KEY, row);
-  mirrorToLocalStorageIfAllowed(TOOLS_ROW_KEY);
-  dirtyKeys.add(TOOLS_ROW_KEY);
 }
 
 const GALLERY_NOT_SAVED = 'The gallery could not be saved';
@@ -894,7 +927,7 @@ async function persistBrowserKey(key: string): Promise<string | null> {
   try {
     if (!cache.has(key)) {
       await db.kv.delete(key);
-      noteStoredTools(key, undefined);
+      noteStored(key, undefined);
       if (!usesIndexedDbOnly(key)) {
         removeLegacyLocalStorageValue(key);
       }
@@ -906,8 +939,14 @@ async function persistBrowserKey(key: string): Promise<string | null> {
       return GALLERY_NOT_SAVED;
     }
     const stored = cache.get(key);
-    await db.kv.put({ key, value: stored });
-    noteStoredTools(key, stored);
+    noteSent(key, stored);
+    try {
+      await db.kv.put({ key, value: stored });
+    } catch (error) {
+      noteSent(key, stored, true);
+      throw error;
+    }
+    noteStored(key, stored);
     if (unsavedGallery) {
       galleryCopyWritten = cache.get(key);
       return GALLERY_NOT_SAVED;
@@ -1101,7 +1140,7 @@ export async function initBrowserStorage(): Promise<void> {
           try {
             const record = await db.kv.get(key);
             if (record) {
-              noteStoredTools(record.key, record.value);
+              noteStored(record.key, record.value);
               adoptStorageValue(record.key, record.value);
             }
           } catch {
@@ -1154,7 +1193,7 @@ if (typeof window !== 'undefined') {
 export async function clearBrowserKvStore(): Promise<void> {
   cache.clear();
   dirtyKeys.clear();
-  storedTools = null;
+  storedSettings.clear();
 
   if (typeof window === 'undefined') {
     return;
@@ -1201,7 +1240,7 @@ export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise
           if (record) {
             cache.set(record.key, record.value);
           }
-          noteStoredTools(key, record?.value);
+          noteStored(key, record?.value);
         } catch {
           /* ignore per-key failures */
         }

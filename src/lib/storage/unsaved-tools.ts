@@ -5,7 +5,8 @@
  * the changed tools, in them the changed fields, and of a list of records with ids (Scene's
  * scenes) the changed records.
  *
- * Read back onto the stored row, so what another tab saved in it stays. Pure.
+ * It goes back only onto a row it was made on (replaySettings): fields of a tool that belong
+ * together, like Short's board and whose it is, are never put together from two edits. Pure.
  */
 
 type Rec = Record<string, unknown>;
@@ -22,6 +23,14 @@ export type ToolsEdit = {
   updatedAt: number;
   /** The time of the stored row the edit was made on. */
   base: number;
+  /** The times of this page's saves sent since, any of which may be the one stored. */
+  own?: number[];
+  /** The active Cast. */
+  cast?: string;
+  /** The other settings rows this page changed, by key. */
+  rows?: string[];
+  /** Changed tools left out of the copy: too large. */
+  left?: string[];
   tools: Record<string, ToolEdit>;
   unset?: string[];
 };
@@ -67,30 +76,44 @@ function byId(value: unknown): Map<string, Rec> | null {
   return out;
 }
 
-function listEdit(before: unknown, now: unknown): ListEdit | null {
-  const old = byId(before);
+function listEdit(before: readonly unknown[], now: unknown): ListEdit | null {
   const next = byId(now);
-  if (!old?.size || !next) return null;
+  if (!next) return null;
+  const olds: Map<string, Rec>[] = [];
+  for (const list of before) {
+    const old = byId(list);
+    if (!old?.size) return null;
+    olds.push(old);
+  }
   return {
-    records: [...next].filter(([id, entry]) => !same(old.get(id), entry)).map(([, entry]) => entry),
+    records: [...next]
+      .filter(([id, entry]) => olds.some(old => !same(old.get(id), entry)))
+      .map(([, entry]) => entry),
     order: [...next.keys()],
-    removed: [...old.keys()].filter(id => !next.has(id)),
+    removed: [...new Set(olds.flatMap(old => [...old.keys()]))].filter(id => !next.has(id)),
   };
 }
 
-function toolEdit(before: unknown, now: unknown): ToolEdit {
-  if (!isRec(before) || !isRec(now)) return { value: now };
+/** Names one of the records has and `now` doesn't. */
+const goneFrom = (before: readonly Rec[], now: Rec) =>
+  [
+    ...new Set(before.flatMap(old => Object.keys(old).filter(key => old[key] !== undefined))),
+  ].filter(key => now[key] === undefined);
+
+function toolEdit(before: readonly unknown[], now: unknown): ToolEdit {
+  if (!before.every(isRec) || !isRec(now)) return { value: now };
   const set: Rec = {};
   const lists: Record<string, ListEdit> = {};
   for (const [field, value] of Object.entries(now)) {
-    if (value === undefined || same(before[field], value)) continue;
-    const list = listEdit(before[field], value);
+    if (value === undefined || before.every(old => same(old[field], value))) continue;
+    const list = listEdit(
+      before.map(old => old[field]),
+      value
+    );
     if (list) lists[field] = list;
     else set[field] = value;
   }
-  const unset = Object.keys(before).filter(
-    field => before[field] !== undefined && now[field] === undefined
-  );
+  const unset = goneFrom(before, now);
   return {
     set,
     ...(unset.length ? { unset } : {}),
@@ -98,19 +121,30 @@ function toolEdit(before: unknown, now: unknown): ToolEdit {
   };
 }
 
-/** What `now` changed of the stored row. */
-export function toolsEditOf(stored: ToolsRow, now: ToolsRow): ToolsEdit {
+/**
+ * What `now` changed of the stored row. `sent`: this page's saves on their way since, any of which
+ * may have become the stored row: on each of them, too, the edit makes `now`. A field changed and
+ * changed back is in it.
+ */
+export function toolsEditOf(
+  stored: ToolsRow,
+  now: ToolsRow,
+  sent: readonly ToolsRow[] = []
+): ToolsEdit {
+  const rows = [stored, ...sent].map(row => row.tools);
   const tools: Record<string, ToolEdit> = {};
   for (const [tool, value] of Object.entries(now.tools)) {
-    if (value === undefined || same(stored.tools[tool], value)) continue;
-    tools[tool] = toolEdit(stored.tools[tool], value);
+    if (value === undefined || rows.every(row => same(row[tool], value))) continue;
+    tools[tool] = toolEdit(
+      rows.map(row => row[tool]),
+      value
+    );
   }
-  const unset = Object.keys(stored.tools).filter(
-    tool => stored.tools[tool] !== undefined && now.tools[tool] === undefined
-  );
+  const unset = goneFrom(rows, now.tools);
   return {
     updatedAt: now.updatedAt,
     base: stored.updatedAt,
+    ...(sent.length ? { own: sent.map(row => row.updatedAt) } : {}),
     tools,
     ...(unset.length ? { unset } : {}),
   };
@@ -191,5 +225,105 @@ export function readToolsEdit(value: unknown): ToolsEdit | null {
                   strings(list.removed)
               )))))
   );
-  return whole && strings(value.unset) ? (value as ToolsEdit) : null;
+  const own =
+    value.own === undefined ||
+    (Array.isArray(value.own) && value.own.every(time => typeof time === 'number'));
+  return whole && own && [value.unset, value.rows, value.left].every(strings)
+    ? (value as ToolsEdit)
+    : null;
+}
+
+/** Whether both hold the same settings, saved at whatever time. */
+export function sameSettings(a: unknown, b: unknown): boolean {
+  return isRec(a) && isRec(b) ? same({ ...a, updatedAt: 0 }, { ...b, updatedAt: 0 }) : same(a, b);
+}
+
+/** One page's copy: its edit of the tools, and its other settings rows whole, by key. */
+export type SettingsCopy = { edit: ToolsEdit; rows: Rec };
+
+/** An edit an earlier page made that isn't in the stored settings (save-failed-notice.ts). */
+export type LostEdit = {
+  /** The tool it was in, when it was a tool's settings. */
+  tool?: string;
+  why: 'too large' | 'newer saved';
+};
+
+/** Short's board and its Scenes: a linked Short's words are in the Scenes only. */
+export const KEPT_TOGETHER: readonly string[] = ['day', 'scene'];
+
+const toolsIn = (edit: ToolsEdit) => [
+  ...Object.keys(edit.tools),
+  ...(edit.unset ?? []),
+  ...(edit.left ?? []),
+];
+
+/** Two pages' edits that touch nothing in common, made with the same Cast open. */
+function apart(a: ToolsEdit, b: ToolsEdit): boolean {
+  const has = new Set([...toolsIn(a), ...(a.rows ?? [])]);
+  return a.cast === b.cast && ![...toolsIn(b), ...(b.rows ?? [])].some(name => has.has(name));
+}
+
+/**
+ * The stored settings with the pages' copies put back, and what was lost. A copy goes in when the
+ * stored tools row is one it was made on: checked by that row's own time, so a clock set back
+ * doesn't matter. Of several, the newest goes in, and with it those that touch nothing in common
+ * (`apart`). A page's other settings go in only with its tools: the active Cast and the board in
+ * them belong together. `rows` holds the rows to store, by key.
+ */
+export function replaySettings(
+  copies: readonly SettingsCopy[],
+  storedTools: ToolsRow,
+  storedRows: Rec,
+  /** Nothing goes in: what is stored has been changed since. */
+  closed = false
+): { tools: ToolsRow; rows: Rec; lost: LostEdit[] } {
+  const at = storedTools.updatedAt;
+  const taken: SettingsCopy[] = [];
+  const replaced: SettingsCopy[] = [];
+  for (const copy of [...copies].sort((a, b) => b.edit.updatedAt - a.edit.updatedAt)) {
+    const { base, own, updatedAt } = copy.edit;
+    const madeOnIt = at === base || at === updatedAt || Boolean(own?.includes(at));
+    const free = taken.every(other => apart(copy.edit, other.edit));
+    (madeOnIt && free && !closed ? taken : replaced).push(copy);
+  }
+  // Later than the row it replaces, or the next sync would take the server's older copy.
+  const newest = taken[0]?.edit.updatedAt ?? at;
+  const stamp = newest >= at ? newest : at + 1;
+  let tools = storedTools;
+  for (const { edit } of [...taken].reverse())
+    if (toolsMissingEdit(tools, edit).length)
+      tools = { ...withToolsEdit(tools, edit), updatedAt: stamp };
+
+  const stamped = (value: unknown) =>
+    isRec(value) && 'updatedAt' in value ? { ...value, updatedAt: stamp } : value;
+  const rows: Rec = {};
+  const whole = taken.filter(({ edit }) => !edit.left?.some(tool => KEPT_TOGETHER.includes(tool)));
+  for (const key of new Set(whole.flatMap(copy => Object.keys(copy.rows)))) {
+    const having = whole.filter(copy => key in copy.rows);
+    const value = (having.find(copy => copy.edit.rows?.includes(key)) ?? having[0]!).rows[key];
+    rows[key] = stamped(value);
+  }
+  // A sync goes by the main row's time: it moves with the tools.
+  if (tools !== storedTools)
+    for (const [key, value] of Object.entries(storedRows))
+      if (value !== undefined) rows[key] ??= stamped(value);
+  for (const [key, value] of Object.entries(rows))
+    if (same(value, storedRows[key])) delete rows[key];
+
+  const lost: LostEdit[] = [];
+  const lose = (why: LostEdit['why'], names: readonly string[]) => {
+    for (const tool of names)
+      if (!lost.some(entry => entry.tool === tool)) lost.push({ tool, why });
+  };
+  for (const { edit } of [...taken, ...replaced])
+    if (edit.left && edit.updatedAt !== at) lose('too large', edit.left);
+  for (const copy of replaced) {
+    const missing = toolsMissingEdit(tools, copy.edit);
+    lose('newer saved', missing);
+    const other = copy.edit.rows?.some(
+      key => key in copy.rows && !sameSettings(copy.rows[key], rows[key] ?? storedRows[key])
+    );
+    if (other && !missing.length && !copy.edit.left) lost.push({ why: 'newer saved' });
+  }
+  return { tools, rows, lost };
 }

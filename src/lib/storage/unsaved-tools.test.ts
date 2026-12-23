@@ -86,6 +86,15 @@ describe('the tool settings row in the unsaved-edits copy (#693)', () => {
       assert.equal(readToolsEdit(bad), null);
   });
 
+  it('a field changed and changed back is in it when a save sent between may have landed', () => {
+    const base = row(1, { day: { board: 'a', who: 'a' }, scene: { scenes: scenes('a', 'b') } });
+    const sent = row(2, { day: { board: 'b', who: 'b', away: 'a' }, cut: { fps: 1 }, scene: { scenes: scenes('a', 'c') } });
+    const now = row(3, { day: { board: 'a', who: 'a' }, scene: { scenes: scenes('a', 'b') } });
+    const change = readToolsEdit(plain(toolsEditOf(base, now, [sent])))!;
+    assert.deepEqual(change.own, [2]);
+    for (const stored of [base, sent, now]) assert.deepEqual(withToolsEdit(stored, change), now);
+  });
+
   it('random edits: the stored row with the copy is the row that would have been saved', () => {
     let seed = 7;
     const random = (n: number) => {
@@ -131,6 +140,11 @@ describe('the tool settings row in the unsaved-edits copy (#693)', () => {
       assert.deepEqual(plain(once), plain(now), `round ${round}`);
       assert.deepEqual(plain(withToolsEdit(once, change)), plain(now), `round ${round}, twice`);
       assert.deepEqual(toolsMissingEdit(once, change), []);
+      // Whichever of this page's saves landed, the edit makes the same row of it.
+      const sent = row(1.5, tools());
+      const either = readToolsEdit(plain(toolsEditOf(stored, now, [sent])))!;
+      for (const landed of [stored, sent, now])
+        assert.deepEqual(plain(withToolsEdit(landed, either)), plain(now), `round ${round}, sent`);
       // Read back twice onto another tab's row: the same as once.
       const other = row(1, tools());
       const merged = withToolsEdit(other, change);
