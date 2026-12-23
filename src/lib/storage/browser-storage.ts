@@ -479,6 +479,7 @@ export function writeBrowserValue(key: string, value: unknown): void {
     return;
   }
   noteLocalWrite(key);
+  localWrites.set(key, (localWrites.get(key) ?? 0) + 1);
   cache.set(key, value);
   dirtyKeys.add(key);
   mirrorToLocalStorageIfAllowed(key);
@@ -499,6 +500,7 @@ export function removeBrowserKey(key: string): void {
     return;
   }
   noteLocalWrite(key);
+  localWrites.set(key, (localWrites.get(key) ?? 0) + 1);
   cache.delete(key);
   dirtyKeys.add(key);
   if (!usesIndexedDbOnly(key)) {
@@ -1019,17 +1021,26 @@ export async function clearBrowserKvStore(): Promise<void> {
   }
 }
 
+/** This tab's own writes, by key: how a reload knows of one made while it was reading. */
+const localWrites = new Map<string, number>();
+let reloadCount = 0;
+/** The newest reload each key was taken from: an older one that ends later is left out. */
+const lastReload = new Map<string, number>();
+
 /**
  * Another tab saved these keys: read them again. This tab's copy stays until every read has ended.
  * Dropped first, an edit made meanwhile was built from empty settings and saved over everything
  * stored (#719). A key keeps this tab's copy when its read failed, or when it was changed here
- * and that isn't stored yet, or changed here since the read began.
+ * and that isn't stored yet, or changed here since the read began. Of two reloads at once, the
+ * later one counts, whichever ends first.
  */
 export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise<void> {
   if (typeof window === 'undefined' || keys.length === 0) {
     return;
   }
 
+  reloadCount += 1;
+  const reload = reloadCount;
   const db = appDb;
   const changedHere = (key: string) =>
     dirtyKeys.has(key) || inFlightKeys.has(key) || failedKeys.has(key);
@@ -1039,7 +1050,7 @@ export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise
       if (changedHere(key)) {
         return null;
       }
-      const had = cache.get(key);
+      const had = localWrites.get(key);
       try {
         const record = db ? await db.kv.get(key) : undefined;
         return { key, had, stored: record?.value };
@@ -1050,10 +1061,16 @@ export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise
   );
 
   for (const read of reads) {
-    if (!read || changedHere(read.key) || cache.get(read.key) !== read.had) {
+    if (
+      !read ||
+      changedHere(read.key) ||
+      localWrites.get(read.key) !== read.had ||
+      (lastReload.get(read.key) ?? 0) > reload
+    ) {
       continue;
     }
     const { key, stored } = read;
+    lastReload.set(key, reload);
     const indexedDbOnly = usesIndexedDbOnly(key);
     const legacy = indexedDbOnly ? undefined : readLegacyLocalStorageValue(key);
     const winner =

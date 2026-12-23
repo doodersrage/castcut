@@ -72,6 +72,29 @@ async function holdStoredSettings(page: Page): Promise<{ letGo: () => Promise<vo
   };
 }
 
+/** Counts the page's reads of the tools' settings: how many it asked for, how many were answered. */
+const countReads = (page: Page) =>
+  page.addInitScript(() => {
+    const reads = { asked: 0, answered: 0 };
+    (window as unknown as { e2eReads: typeof reads }).e2eReads = reads;
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key) {
+      const request = get.call(this, key);
+      if (key === 'comfy-prompt-tool-settings-tools-v1') {
+        reads.asked += 1;
+        request.addEventListener('success', () => (reads.answered += 1));
+      }
+      return request;
+    };
+  });
+const waitingReads = (page: Page) =>
+  page.evaluate(() => {
+    const { asked, answered } = (
+      window as unknown as { e2eReads: { asked: number; answered: number } }
+    ).e2eReads;
+    return asked - answered;
+  });
+
 test('an edit in each of two tabs: after a reload every Shot and the Story are there', async ({
   page,
 }) => {
@@ -140,6 +163,7 @@ test('an edit in each of two tabs: after a reload every Shot and the Story are t
   // The second: a Story setting changed while it reads the settings again.
   const second = await page.context().newPage();
   await isolateServerStorage(second);
+  await countReads(second);
   await gotoStable(second, `/story?character=${CAST}`);
   await dismissBlockingOverlays(second);
   await expect(second.getByTestId('story-stage-thumb')).toHaveCount(2, { timeout: 60_000 });
@@ -153,10 +177,11 @@ test('an edit in each of two tabs: after a reload every Shot and the Story are t
     channel.postMessage({ type: 'settings-updated' });
     channel.close();
   });
-  // Long enough for the second tab to take the message and ask for the settings.
-  await second.waitForTimeout(1_500);
+  // The second tab has taken the message, and its read waits.
+  await expect.poll(() => waitingReads(second), { timeout: 30_000 }).toBeGreaterThan(0);
   await manual.check();
   await second.waitForTimeout(500);
+  expect(await waitingReads(second)).toBeGreaterThan(0);
   await held.letGo();
   await expect
     .poll(async () => (await storedTools(page)).roleplay?.autoQueue, { timeout: 30_000 })

@@ -136,4 +136,32 @@ const assertAllKept = async () => {
     save('topics', { note: 'edited' });
     assert.deepEqual((await storedTools()).scene?.scenes, [...shots, { id: 'theirs' }]);
   });
+
+  for (const order of ['in order', 'the other way round']) {
+    it(`two messages at once, the reads ending ${order}: the second save counts`, async () => {
+      const row = kv.get(settings.SETTINGS_TOOLS_SIDECAR_KEY) as { tools: Tools };
+      const theirs = ['first', 'second'].map(id => [...shots, { id }]);
+      const answers: Array<() => void> = [];
+      const reads: Array<Promise<void>> = [];
+      for (const [index, scenes] of theirs.entries()) {
+        kv.set(settings.SETTINGS_TOOLS_SIDECAR_KEY, {
+          ...row,
+          tools: { ...row.tools, scene: { scenes } },
+          updatedAt: Date.now() + 1 + index,
+        });
+        held = new Promise(resolve => answers.push(resolve));
+        reads.push(messageFromOtherTab());
+      }
+      for (const index of order === 'in order' ? [0, 1] : [1, 0]) {
+        answers[index]!();
+        await reads[index];
+      }
+      held = null;
+      const now = settings.loadSettingsCache().tools as unknown as Tools;
+      assert.deepEqual(now.scene?.scenes, theirs[1]);
+      // The next edit doesn't write the first save back.
+      save('topics', { note: 'edited' });
+      assert.deepEqual((await storedTools()).scene?.scenes, theirs[1]);
+    });
+  }
 });
