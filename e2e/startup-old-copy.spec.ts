@@ -15,7 +15,20 @@ import { apiDelete, apiGet, apiPost, apiPut } from './helpers/read-retry';
  * on. The server's settings are put back at the end.
  */
 
-type Tools = { day?: { slots?: Array<{ id: string; sceneHints?: string }> } };
+type Tools = {
+  day?: {
+    slots?: Array<{ id: string; sceneHints?: string }>;
+    shortLink?: { scriptId?: string; castId?: string };
+  };
+  scene?: {
+    scenes?: Array<{
+      castId?: string;
+      fromDaySlot?: string;
+      fromScript?: { scriptId?: string };
+      slot?: { sceneHints?: string };
+    }>;
+  };
+};
 type Settings = { shared?: Record<string, unknown>; tools?: Tools; updatedAt?: number };
 
 const HOUR = 3_600_000;
@@ -40,8 +53,22 @@ async function writeServer(page: Page, namespace: string, data: unknown): Promis
   expect(response.ok(), `write ${namespace}`).toBe(true);
 }
 
-const beatIn = (tools: Tools | undefined, id: string) =>
-  tools?.day?.slots?.find(slot => slot.id === id)?.sceneHints ?? '';
+/**
+ * A moment's beat as stored. Once the Short has its script (made 1.5 s after the first edit), the
+ * board keeps only the moment's id and its Scene holds the words (day-board-store.ts).
+ */
+function beatIn(tools: Tools | undefined, id: string): string {
+  const slot = tools?.day?.slots?.find(entry => entry.id === id);
+  const link = tools?.day?.shortLink;
+  if (!slot || slot.sceneHints || !link?.scriptId) return slot?.sceneHints ?? '';
+  const scene = tools?.scene?.scenes?.find(
+    entry =>
+      entry.fromDaySlot === id &&
+      entry.castId === link.castId &&
+      entry.fromScript?.scriptId === link.scriptId
+  );
+  return scene?.slot?.sceneHints ?? '';
+}
 
 const onServer = async (page: Page, id: string) =>
   beatIn((await readServer<Settings>(page, 'settings-cache'))?.tools, id);
