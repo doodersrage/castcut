@@ -61,6 +61,30 @@ export function subscribeGalleryUsage(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Places kept only in this browser, which the server's answer can't name (Play: seasons, #691). */
+export type GalleryLocalUsageSource = () => GalleryUseRecord[];
+
+const localSources: GalleryLocalUsageSource[] = [];
+
+export function registerGalleryLocalUsageSource(source: GalleryLocalUsageSource): void {
+  if (!localSources.includes(source)) localSources.push(source);
+}
+
+/** The server's answer with this browser's own places; one that won't read makes it incomplete. */
+function withLocalPlaces(answer: GalleryUsageState): GalleryUsageState {
+  if (answer.status !== 'ready') return answer;
+  const records = [...answer.records];
+  let complete = answer.complete;
+  for (const source of localSources) {
+    try {
+      records.push(...source());
+    } catch {
+      complete = false;
+    }
+  }
+  return { ...answer, records, complete };
+}
+
 type UsageResponse =
   | {
       available: true;
@@ -123,7 +147,7 @@ export function refreshGalleryUsage(): Promise<GalleryUsageState> {
     try {
       const response = await fetch('/api/gallery/usage', { cache: 'no-store' });
       const body = await response.json().catch(() => null);
-      next = galleryUsageStateFrom(response.status, body, !pushed);
+      next = withLocalPlaces(galleryUsageStateFrom(response.status, body, !pushed));
     } catch {
       next = { status: 'unavailable', reason: 'The check didn’t answer. Try again in a moment.' };
     }
