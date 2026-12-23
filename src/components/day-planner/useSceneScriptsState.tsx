@@ -120,8 +120,8 @@ import { withWriterEdits, writerEditsBetween } from '@/lib/day/writer-edits';
 import { NO_DECISIONS, decisionsSnapshot } from '@/components/day-planner/SceneScriptParts';
 
 /** The scripts as stored now: after a wait, this render's `cache` is from before it. */
-const storedScripts = (): ScriptsCache => scriptsCacheOf(loadSceneScriptStore());
-const storedScript = (id: string): SavedScript | null =>
+export const storedScripts = (): ScriptsCache => scriptsCacheOf(loadSceneScriptStore());
+export const storedScript = (id: string): SavedScript | null =>
   storedScripts().scripts?.find(entry => entry.id === id) ?? null;
 
 export type SceneScriptsProps = {

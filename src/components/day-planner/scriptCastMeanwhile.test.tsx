@@ -62,6 +62,9 @@ let whilePlate: () => void = () => {};
 let whileQuestion: () => void = () => {};
 let whileServer: (url: string) => void = () => {};
 let whilePlanning: (heading: string) => void = () => {};
+/** The rendered page's buttons by test id, and the Undo last offered. */
+let clicks: Record<string, () => void> = {};
+let undo: () => void = () => {};
 let asked: string[] = [];
 let sent: SavedScript[] = [];
 let serverScript: SavedScript | null = null;
@@ -74,6 +77,19 @@ mock.module('@/components/ui/ConfirmDialog', {
       return true;
     },
     chooseAction: async () => null,
+  },
+});
+mock.module('@/components/ui/confirm-loss', {
+  namedExports: {
+    confirmLoss: async () => {
+      whileQuestion();
+      return true;
+    },
+    loseWithUndo: async (input: { act: () => void; undo: () => void }) => {
+      input.act();
+      undo = input.undo;
+      return true;
+    },
   },
 });
 mock.module('@/lib/cast/plate-queue', {
@@ -156,12 +172,49 @@ function installWindow() {
 
 type State = ReturnType<typeof import('./useSceneScriptsState').useSceneScriptsState>;
 type Settings = ReturnType<typeof import('../../hooks/useCachedSettings').useCachedSettings>;
+let Reading: typeof import('./SceneScriptReading').SceneScriptReading;
 let hooks: {
   useState_: typeof import('./useSceneScriptsState').useSceneScriptsState;
   useScripts: typeof import('../../hooks/day-planner/useSceneScripts').useSceneScripts;
   useSettings: typeof import('../../hooks/useCachedSettings').useCachedSettings;
 };
 before(async () => {
+  // The real buttons, their clicks kept by test id.
+  const keep = (id: unknown, run: unknown) => {
+    if (typeof id === 'string') clicks[id] = run as () => void;
+  };
+  const buttons = await import('@/components/ui/Button');
+  mock.module('@/components/ui/Button', {
+    namedExports: {
+      ...buttons,
+      Button: (props: Record<string, unknown>) => {
+        keep(props['data-testid'], props.onClick);
+        return React.createElement(buttons.Button as never, props as never);
+      },
+    },
+  });
+  const clickables = await import('@/components/ui/clickables');
+  mock.module('@/components/ui/clickables', {
+    namedExports: {
+      ...clickables,
+      DangerAction: (props: Record<string, unknown>) => {
+        keep(props.testId, props.onClick);
+        return null;
+      },
+    },
+  });
+  // Every scene unfolded: its shots are drawn only while it is open.
+  const parts = await import('@/components/day-planner/SceneScriptParts');
+  mock.module('@/components/day-planner/SceneScriptParts', {
+    namedExports: {
+      ...parts,
+      Reading: ({ parsed, shotsFor }: Parameters<typeof parts.Reading>[0]) =>
+        parsed.scenes.map((scene, at) =>
+          React.createElement('div', { key: scene.id }, shotsFor?.(scene, at))
+        ),
+    },
+  });
+  Reading = (await import('./SceneScriptReading')).SceneScriptReading;
   hooks = {
     useState_: (await import('./useSceneScriptsState')).useSceneScriptsState,
     useScripts: (await import('../../hooks/day-planner/useSceneScripts')).useSceneScripts,
@@ -263,6 +316,7 @@ const PARTS = ['TOMMY', 'MRS. GABLE'];
 describe('what you change on Script while it waits stays (#807)', () => {
   beforeEach(() => {
     whileCasting = whilePlate = whileQuestion = whileServer = whilePlanning = () => {};
+    clicks = {};
     asked = [];
     serverScript = null;
     serverJob = null;
@@ -407,6 +461,94 @@ describe('what you change on Script while it waits stays (#807)', () => {
     assert.ok(script('old'));
     // The one changed longest ago went to the archive, as asked.
     assert.equal(script('b'), undefined);
+  });
+
+  describe('a scene’s shots', () => {
+    const [cafe, harbour] = parseScript(SOURCE).scenes as [
+      ReturnType<typeof parseScript>['scenes'][0],
+      ReturnType<typeof parseScript>['scenes'][0],
+    ];
+    const shotsOf = (id: string) => (script()?.shots ?? []).filter(shot => shot.sceneId === id);
+    const setShots = (shots: ReturnType<typeof draftShots>) =>
+      change(setScriptShotsPatch(stored(), 'a', shots));
+    /** The open script's page drawn, its buttons ready to click. */
+    const draw = async () => {
+      const page = await openScript();
+      const html = () => renderToString(React.createElement(Reading, { s: page().s }));
+      html();
+      return { page, html };
+    };
+    const click = async (id: string) => {
+      assert.ok(clicks[id], `${id} is on the page`);
+      clicks[id]();
+      await new Promise(resolve => setTimeout(resolve, 10));
+    };
+    const draftCafe = `script-shots-draft-llm-${cafe.id}`;
+
+    it('Draft with the LLM: put in, beside what changed elsewhere meanwhile', async () => {
+      await draw();
+      whilePlanning = () => {
+        setText(EDITED);
+        setShots(draftShots(harbour));
+        addNew();
+      };
+      await click(draftCafe);
+      assert.deepEqual(shotsOf(cafe.id), draftShots(cafe));
+      assert.equal(shotsOf(harbour.id).length, draftShots(harbour).length);
+      assert.equal(script()!.source, EDITED);
+      assert.ok(script('c'));
+    });
+
+    it('Draft with the LLM: shots you planned meanwhile stay, the draft isn’t used', async () => {
+      await draw();
+      const mine = [{ ...draftShots(cafe)[0]!, action: 'Mine' }];
+      whilePlanning = () => setShots(mine);
+      await click(draftCafe);
+      assert.deepEqual(shotsOf(cafe.id).map(shot => shot.action), ['Mine']);
+    });
+
+    it('Draft with the LLM: the scene’s text changed meanwhile, the draft isn’t used', async () => {
+      await draw();
+      whilePlanning = () => setText(SOURCE.replace('Morning.', 'Evening.'));
+      await click(draftCafe);
+      assert.deepEqual(shotsOf(cafe.id), []);
+      assert.match(script()!.source, /Evening\./);
+    });
+
+    it('Draft with the LLM: its heading changed meanwhile, and the page says so', async () => {
+      const { html } = await draw();
+      whilePlanning = () => setText(SOURCE.replace('INT. CAFE - DAY', 'INT. BAKERY - DAY'));
+      await click(draftCafe);
+      assert.equal(script()!.shots, undefined);
+      assert.match(html(), /draft for “INT\. CAFE - DAY” wasn’t used/);
+    });
+
+    it('a planned shot removed: Undo puts back that shot only', async () => {
+      const shots = draftShots(cafe);
+      setShots(shots);
+      await draw();
+      await click(`script-shot-remove-${shots[1]!.id}`);
+      assert.equal(shotsOf(cafe.id).length, shots.length - 1);
+      change(renameScriptPatch(stored(), 'a', 'Act two'));
+      setShots([...script()!.shots!.map(shot => ({ ...shot, seconds: 9 })), ...draftShots(harbour)]);
+      undo();
+      assert.deepEqual(shotsOf(cafe.id).map(shot => shot.id), shots.map(shot => shot.id));
+      assert.equal(shotsOf(cafe.id)[0]!.seconds, 9);
+      assert.equal(shotsOf(harbour.id).length, draftShots(harbour).length);
+      assert.equal(script()!.name, 'Act two');
+    });
+
+    it('a shot of a scene no longer in the script removed, and put back', async () => {
+      const gone = draftShots(cafe).map((shot, n) => ({ ...shot, id: `old~${n}`, sceneId: 'old' }));
+      setShots(gone);
+      await draw();
+      await click('script-orphan-remove-old~0');
+      assert.equal(shotsOf('old').length, gone.length - 1);
+      setShots([...script()!.shots!, ...draftShots(harbour)]);
+      undo();
+      assert.deepEqual(shotsOf('old').map(shot => shot.id), gone.map(shot => shot.id));
+      assert.equal(shotsOf(harbour.id).length, draftShots(harbour).length);
+    });
   });
 
   describe('the autopilot', () => {
