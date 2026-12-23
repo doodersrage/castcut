@@ -52,15 +52,17 @@ export async function registerNode(
   // A batch is due (scheduled, its time come): only then does the tick call its route. A schedule
   // that can't be read fails the tick. The first failed tick this start is said to the
   // administrator (a notice naming why).
-  const scheduledBatchDue = async () => {
-    const { resolveServerScheduledBatchConfig, shouldRunServerScheduledBatch } =
-      await import('@/lib/batch/server-scheduled-batch');
-    return shouldRunServerScheduledBatch(await resolveServerScheduledBatchConfig());
-  };
+  const scheduledBatchDue = async () =>
+    (await import('@/lib/batch/server-scheduled-batch')).serverScheduledBatchDue();
   startServerScheduledBatchLoop(scheduledBatchDue, error => {
-    void import('@/lib/server/own-call-notice-server')
-      .then(({ noticeOwnRouteFailed }) => noticeOwnRouteFailed('scheduled-batch', error))
-      .catch(() => undefined);
+    void (async () => {
+      const { noticeOwnRouteFailed } = await import('@/lib/server/own-call-notice-server');
+      const { runningServerScheduledBatch } = await import('@/lib/batch/server-scheduled-batch');
+      // The call gave up on a batch that is still running (#668): said only if that batch fails.
+      const running = runningServerScheduledBatch();
+      if (!running) return noticeOwnRouteFailed('scheduled-batch', error);
+      await running.catch(failed => noticeOwnRouteFailed('scheduled-batch', failed));
+    })().catch(() => undefined);
   });
 
   // Keep the app's own copies of the ComfyUI pictures saved data names (Cast plates, clothing),
