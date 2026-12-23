@@ -179,3 +179,85 @@ describe('a merge tells its removal hooks what a delete took out', () => {
     assert.equal(seen.length, count);
   });
 });
+
+describe('Shorts put away in two browsers (#690)', () => {
+  type Away = { at?: number; slots: string[] };
+  const away = (at: number | undefined, beat: string): Away => ({ ...(at === undefined ? {} : { at }), slots: [beat] });
+  const day = (live: string, parkedDays?: Record<string, Away>) => ({
+    day: { stillsCharacterId: live, slots: [`${live} board`], ...(parkedDays ? { parkedDays } : {}) },
+  });
+  const settings = (updatedAt: number, tools: ReturnType<typeof day>) => ({ updatedAt, shared: {}, tools });
+  const parked = (from: { tools?: object }) =>
+    (from.tools as ReturnType<typeof day>).day.parkedDays ?? {};
+
+  it('a save keeps those only the other browser has, and its own board', () => {
+    const saved = withMergedSettingsRecords(
+      settings(9, day('ada', { bea: away(1, 'bea') })),
+      settings(5, day('dee', { cy: away(2, 'cy') }))
+    );
+    assert.deepEqual(parked(saved), { bea: away(1, 'bea'), cy: away(2, 'cy') });
+    assert.deepEqual(saved.tools.day.slots, ['ada board']);
+    // A browser that has none put away.
+    const none = withMergedSettingsRecords(settings(9, day('ada')), settings(5, day('dee', { cy: away(2, 'cy') })));
+    assert.deepEqual(parked(none), { cy: away(2, 'cy') });
+  });
+
+  it('both ways a page takes the server copy keep them too', () => {
+    const here = settings(9, day('ada', { bea: away(1, 'bea') }));
+    const server = settings(5, day('dee', { cy: away(2, 'cy') }));
+    for (const merged of [
+      mergeSettingsCache(here, server),
+      mergeSettingsCache({ ...here, updatedAt: 1 }, server),
+      mergeStartupServerSettings(here, here, server),
+    ])
+      assert.deepEqual(Object.keys(parked(merged)).sort(), ['bea', 'cy']);
+  });
+
+  it('put away in both: the later one; the same or no time, the side that is saved', () => {
+    const pick = (mine: Away, theirs: Away) =>
+      parked({ tools: withMergedToolRecords(day('x', { ada: mine }), day('y', { ada: theirs })) }).ada!.slots[0];
+    assert.equal(pick(away(1, 'mine'), away(2, 'theirs')), 'theirs');
+    assert.equal(pick(away(2, 'mine'), away(1, 'theirs')), 'mine');
+    assert.equal(pick(away(2, 'mine'), away(2, 'theirs')), 'mine');
+    assert.equal(pick(away(undefined, 'mine'), away(undefined, 'theirs')), 'mine');
+    assert.equal(pick(away(undefined, 'mine'), away(1, 'theirs')), 'theirs');
+    assert.equal(pick(away(1, 'mine'), away(undefined, 'theirs')), 'mine');
+  });
+
+  it('a Cast on this board and put away on the other stays on the board only', () => {
+    const merged = withMergedToolRecords(day('ada'), day('bea', { ada: away(99, 'old') }));
+    assert.equal(merged.day.parkedDays, undefined);
+    assert.deepEqual(merged.day.slots, ['ada board']);
+    // Known by its short's link when it has no stills.
+    const linked = { day: { shortLink: { castId: 'ada' }, slots: ['s'] } };
+    assert.equal('parkedDays' in withMergedToolRecords(linked, day('bea', { ada: away(1, 'old') })).day, false);
+  });
+
+  it('saving then pulling settles on one copy, with a clock that runs ahead too', () => {
+    const AHEAD = 1_000_000;
+    let desk = settings(10, day('ada', { cy: away(10, 'desk cy'), bea: away(3, 'bea') }));
+    let phone = settings(AHEAD, day('ada', { cy: away(AHEAD, 'phone cy'), dee: away(4, 'dee') }));
+    let server = settings(1, day('ada'));
+    const seen: string[] = [];
+    for (let round = 0; round < 4; round += 1) {
+      desk = mergeSettingsCache(desk, server);
+      server = withMergedSettingsRecords(desk, server);
+      phone = mergeSettingsCache(phone, server);
+      server = withMergedSettingsRecords(phone, server);
+      seen.push(JSON.stringify([desk, phone, server].map(copy => Object.entries(parked(copy)).sort())));
+    }
+    assert.equal(seen[1], seen[2]);
+    assert.equal(seen[2], seen[3]);
+    for (const copy of [desk, phone, server]) {
+      assert.deepEqual(Object.keys(parked(copy)).sort(), ['bea', 'cy', 'dee']);
+      assert.equal(parked(copy).cy!.slots[0], 'phone cy');
+    }
+  });
+
+  it('nothing to add: the same settings, and unreadable entries are left out', () => {
+    const mine = day('ada', { bea: away(2, 'bea') });
+    assert.equal(withMergedToolRecords(mine, day('dee', { bea: away(1, 'old') })), mine);
+    assert.equal(withMergedToolRecords(mine, { day: { parkedDays: { cy: null, dee: 'x' } } }), mine);
+    assert.equal(withMergedToolRecords(mine, { day: { parkedDays: [] } }), mine);
+  });
+});

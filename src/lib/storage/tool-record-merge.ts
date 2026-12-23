@@ -55,6 +55,33 @@ export const TOOL_RECORD_LISTS: readonly ToolRecordListSpec[] = [
 ];
 
 /**
+ * A record map inside a tool's settings, one record per key: the Shorts put away under their
+ * Casts (day/cast-park.ts, #690). The tool goes whole to one side, so those only the other side
+ * had were lost.
+ */
+export type ToolRecordMapSpec = {
+  tool: string;
+  field: string;
+  /** The record's time field: the later copy wins; the same or no time, the primary side's. */
+  timeField: string;
+  /**
+   * The key whose record is the tool's live one, out of the map. The other side's copy of it is
+   * not added: it is the one that was opened. Shorts emptied since are not noted, so one can come
+   * back from a browser that still has it put away — better than one lost.
+   */
+  liveKey: (tool: Record<string, unknown>) => unknown;
+};
+
+export const TOOL_RECORD_MAPS: readonly ToolRecordMapSpec[] = [
+  {
+    tool: 'day',
+    field: 'parkedDays',
+    timeField: 'at',
+    liveKey: day => day.stillsCharacterId || (isRec(day.shortLink) ? day.shortLink.castId : ''),
+  },
+];
+
+/**
  * A tool's live edit — several fields that only make sense together (Cut's shot list, its
  * edits and added shots) — stamped on every write with when it was made and the edit it was
  * made on (M4 F1). When two copies meet, the newer edit stays live; the other, unless the newer
@@ -237,6 +264,21 @@ function mergeList(
   return out;
 }
 
+/** One tool's record map from both sides; `mine` itself when the other side adds nothing. */
+function mergeMap(mine: Rec, theirs: Rec, spec: ToolRecordMapSpec): Rec {
+  const other = theirs[spec.field];
+  if (!isRec(other)) return mine;
+  const own = isRec(mine[spec.field]) ? (mine[spec.field] as Rec) : {};
+  const live = spec.liveKey(mine);
+  const taken = Object.entries(other).filter(([key, entry]) => {
+    if (!isRec(entry)) return false;
+    const copy = own[key];
+    if (!isRec(copy)) return key !== live;
+    return timeOf(entry, spec.timeField) > timeOf(copy, spec.timeField);
+  });
+  return taken.length ? { ...mine, [spec.field]: { ...own, ...Object.fromEntries(taken) } } : mine;
+}
+
 /**
  * `primary` tools (everything as it has it) with each TOOL_RECORD_LISTS list merged with
  * `other`'s. Same object when `other` has none of those lists.
@@ -286,6 +328,15 @@ export function withMergedToolRecords<T extends object | undefined | null>(
     const theirs = other[spec.tool];
     if (!isRec(mine) || !isRec(theirs)) continue;
     const merged = mergeEditLineage(mine, theirs, spec);
+    if (merged === mine) continue;
+    next ??= { ...primary };
+    next[spec.tool] = merged;
+  }
+  for (const spec of TOOL_RECORD_MAPS) {
+    const mine = (next ?? primary)[spec.tool];
+    const theirs = other[spec.tool];
+    if (!isRec(mine) || !isRec(theirs)) continue;
+    const merged = mergeMap(mine, theirs, spec);
     if (merged === mine) continue;
     next ??= { ...primary };
     next[spec.tool] = merged;
