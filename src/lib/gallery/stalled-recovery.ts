@@ -11,7 +11,9 @@
  *
  * One left on "Job not found" whose Shot has its take landed under the same job id is asked about
  * however old it is (#750): a run queued that take again after ComfyUI restarted, and the Gallery
- * was told the old job was gone. The server answers with the job it became.
+ * was told the old job was gone. The server answers with the job it became. A finished job whose
+ * picture can't be shown any more (gone from ComfyUI's folder, no copy kept) leaves its entry as
+ * it is: finished, it would show a picture nobody can see.
  */
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 
@@ -103,6 +105,11 @@ export type StalledRecoveryDeps = {
   fetchStatus: (
     entry: ComfyGalleryEntry
   ) => Promise<{ status: string; images?: unknown[]; engineUrl?: string } | null>;
+  /** Whether a finished job's pictures can all still be shown: from ComfyUI, or the app's copy. */
+  canShow?: (
+    entry: ComfyGalleryEntry,
+    status: { images?: unknown[]; engineUrl?: string }
+  ) => Promise<boolean>;
   markRunning: (promptId: string) => void;
   poll: (promptId: string, comfyUrl: string | undefined) => void;
 };
@@ -126,6 +133,16 @@ export function landedTakeIds(scenes: unknown): Set<string> {
   return ids;
 }
 
+/** Whether the app's picture route gives each of these (ComfyUI's file, else the copy it kept). */
+export async function picturesShown(paths: readonly string[]): Promise<boolean> {
+  for (const path of paths) {
+    const response = await fetch(path);
+    await response.body?.cancel().catch(() => undefined);
+    if (!response.ok) return false;
+  }
+  return paths.length > 0;
+}
+
 async function realDeps(): Promise<StalledRecoveryDeps> {
   const [gallery, engine, store, settings] = await Promise.all([
     import('./comfyui-gallery'),
@@ -144,6 +161,15 @@ async function realDeps(): Promise<StalledRecoveryDeps> {
       engine
         .getEngineAdapterById(entry.engineId)
         .fetchJobStatus(entry.promptId.trim(), entry.comfyUrl),
+    canShow: async (entry, status) => {
+      const adapter = engine.getEngineAdapterById(entry.engineId);
+      const url = status.engineUrl || entry.comfyUrl;
+      return picturesShown(
+        ((status.images ?? []) as Parameters<typeof adapter.buildViewPath>[1][]).map(image =>
+          adapter.buildViewPath(url, image)
+        )
+      );
+    },
     markRunning: promptId => {
       gallery.updateComfyGalleryByPromptId(promptId, {
         status: 'running',
@@ -181,6 +207,8 @@ export async function recoverStalledGalleryJobs(
           status.status === 'pending' ||
           (status.status === 'completed' && (status.images?.length ?? 0) > 0));
       if (!back) continue;
+      if (status.status === 'completed' && use.canShow && !(await use.canShow(entry, status)))
+        continue;
       use.markRunning(promptId);
       use.poll(promptId, status.engineUrl || entry.comfyUrl);
       found += 1;

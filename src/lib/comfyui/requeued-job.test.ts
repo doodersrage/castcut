@@ -13,6 +13,11 @@ import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:t
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
+const LOST = 'Job not found — ComfyUI no longer has it';
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64'
+);
 const COMFY = 'http://127.0.0.1:27188';
 const saved = { ...process.env };
 const realFetch = globalThis.fetch;
@@ -27,11 +32,15 @@ type Mods = {
   session: typeof import('../auth/session');
   jobsRoute: typeof import('../../app/api/comfyui/jobs/route');
   statusRoute: typeof import('../../app/api/comfyui/status/route');
+  viewRoute: typeof import('../../app/api/comfyui/view/route');
+  inputs: typeof import('./input-store-server');
 };
 let m: Mods;
 let dir = '';
 /** What ComfyUI has: prompt id → its picture's name. A restart empties it. */
 const comfy = new Map<string, string>();
+/** Pictures deleted from ComfyUI's folder. */
+const deleted = new Set<string>();
 /** Copies asked for (the Gallery's kept copy of a landed picture). */
 const copied: string[] = [];
 
@@ -46,6 +55,8 @@ before(async () => {
     session: await import('../auth/session'),
     jobsRoute: await import('../../app/api/comfyui/jobs/route'),
     statusRoute: await import('../../app/api/comfyui/status/route'),
+    viewRoute: await import('../../app/api/comfyui/view/route'),
+    inputs: await import('./input-store-server'),
   };
 });
 
@@ -54,12 +65,17 @@ async function answer(input: string | URL | Request, init?: RequestInit): Promis
   const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost');
   if (url.pathname === '/api/comfyui/jobs') return m.jobsRoute.GET(new Request(url));
   if (url.pathname === '/api/comfyui/status') return m.statusRoute.GET(new Request(url));
+  if (url.pathname === '/api/comfyui/view') return m.viewRoute.GET(new Request(url));
   if (url.pathname === '/api/gallery/media/persist') {
     copied.push(String(init?.body ?? ''));
     return Response.json({ path: '/kept/thumb.webp', originalPath: '/kept/original.png' });
   }
   if (url.origin !== COMFY) return new Response(null, { status: 404 });
   if (url.pathname === '/queue') return Response.json({ queue_running: [], queue_pending: [] });
+  if (url.pathname === '/view')
+    return deleted.has(url.searchParams.get('filename') ?? '')
+      ? new Response(null, { status: 404 })
+      : new Response(PNG, { headers: { 'content-type': 'image/png' } });
   const id = /^\/history\/(.+)$/.exec(url.pathname)?.[1];
   if (!id) return new Response(null, { status: 404 });
   const filename = comfy.get(id);
@@ -83,6 +99,7 @@ beforeEach(() => {
   m.db.closeStudioDb();
   m.auth.invalidateAuthStoreCache();
   comfy.clear();
+  deleted.clear();
   copied.length = 0;
   globalThis.fetch = answer as typeof fetch;
 });
@@ -218,51 +235,87 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     assert.equal(copied.length, 1);
   });
 
-  it('an entry already on “Job not found” gets its picture at the app’s next look at lost jobs', async t => {
-    await lostAndQueuedAgain('take-6');
+  /** An old entry on "Job not found", its Shot's take landed; the app looks at lost jobs. */
+  async function lookAgainAt(id: string, t: { after: (run: () => void) => void }) {
     const { installSyncTestBrowser } = await import('../storage/sync-test-browser');
     const page = installSyncTestBrowser();
     t.after(() => page.restore());
     globalThis.fetch = answer as typeof fetch;
     const gallery = await import('../gallery/comfyui-gallery');
     const client = await import('../gallery/comfyui-gallery-client');
-    const { recoverStalledGalleryJobs } = await import('../gallery/stalled-recovery');
-    client.registerComfyGalleryJob({ promptId: 'take-6', prompt: 'x', tool: 'day', comfyUrl: COMFY });
-    gallery.updateComfyGalleryByPromptId('take-6', {
-      status: 'error',
-      statusMessage: 'Job not found — ComfyUI no longer has it',
-    });
-    const entry = () => gallery.loadComfyGallery().find(item => item.promptId === 'take-6');
+    const { picturesShown, recoverStalledGalleryJobs } =
+      await import('../gallery/stalled-recovery');
+    const { buildComfyViewPath } = await import('./outputs');
+    client.registerComfyGalleryJob({ promptId: id, prompt: 'x', tool: 'day', comfyUrl: COMFY });
+    gallery.updateComfyGalleryByPromptId(id, { status: 'error', statusMessage: LOST });
     const { found } = await recoverStalledGalleryJobs({
       ready: async () => {},
-      landed: () => new Set(['take-6']),
+      landed: () => new Set([id]),
       // Weeks old: its Shot has the take, so it is still asked about.
       gallery: () =>
         gallery
           .loadComfyGallery()
-          .filter(item => item.promptId === 'take-6')
+          .filter(item => item.promptId === id)
           .map(item => ({ ...item, queuedAt: Date.now() - 40 * 24 * 60 * 60 * 1000 })),
       fetchStatus: item =>
         client.fetchComfyJobStatus(item.promptId, item.comfyUrl) as Promise<{
           status: string;
           images?: unknown[];
         } | null>,
-      markRunning: id => void gallery.updateComfyGalleryByPromptId(id, { status: 'running' }),
-      poll: (id, comfyUrl) => void client.pollComfyGalleryJob(id, undefined, { comfyUrl }),
+      canShow: (item, status) =>
+        picturesShown(
+          (status.images ?? []).map(image => buildComfyViewPath(item.comfyUrl, image as never))
+        ),
+      markRunning: one => void gallery.updateComfyGalleryByPromptId(one, { status: 'running' }),
+      poll: (one, comfyUrl) => void client.pollComfyGalleryJob(one, undefined, { comfyUrl }),
     });
+    const entry = () => gallery.loadComfyGallery().find(item => item.promptId === id);
+    const until = async (done: () => unknown) => {
+      const end = Date.now() + 10_000;
+      while (Date.now() < end && !done()) await new Promise(resolve => setTimeout(resolve, 50));
+    };
+    return { found, entry, until, gallery, client };
+  }
+
+  it('an entry already on “Job not found” gets its picture at the app’s next look at lost jobs', async t => {
+    await lostAndQueuedAgain('take-6');
+    const { found, entry, until, gallery, client } = await lookAgainAt('take-6', t);
     assert.equal(found, 1);
-    const until = Date.now() + 10_000;
-    while (Date.now() < until && entry()?.status !== 'completed')
-      await new Promise(resolve => setTimeout(resolve, 50));
+    await until(() => entry()?.status === 'completed');
     assert.equal(entry()?.images?.[0]?.filename, 'take-6_again.png');
     // The same picture check as a new take's, before it is copied.
     assert.equal(entry()?.adultCheck?.state, 'pending');
     assert.equal(copied.length, 0);
     gallery.setGalleryAdultCheck('take-6', { state: 'passed' });
     client.shareGalleryEntryAfterPictureCheck(entry()!);
-    while (Date.now() < until && !entry()?.durableOriginalPath)
-      await new Promise(resolve => setTimeout(resolve, 50));
+    await until(() => entry()?.durableOriginalPath);
     assert.equal(entry()?.durableOriginalPath, '/kept/original.png');
     assert.doesNotMatch(entry()?.statusMessage ?? '', /not found/i);
+  });
+
+  it('its picture gone from ComfyUI’s folder and no copy kept: the entry stays as it is', async t => {
+    await lostAndQueuedAgain('take-7');
+    deleted.add('take-7_again.png');
+    const { found, entry } = await lookAgainAt('take-7', t);
+    assert.equal(found, 0);
+    assert.equal(entry()?.status, 'error');
+    assert.equal(entry()?.statusMessage, LOST);
+    assert.equal(entry()?.images?.length ?? 0, 0);
+    assert.equal(copied.length, 0);
+  });
+
+  it('its picture gone from ComfyUI’s folder, the app has a copy: it gets its picture', async t => {
+    await lostAndQueuedAgain('take-8');
+    deleted.add('take-8_again.png');
+    assert.ok(
+      m.inputs.keepComfyInputCopy(
+        { filename: 'take-8_again.png', subfolder: '', type: 'output' },
+        new Uint8Array(PNG)
+      )
+    );
+    const { found, entry, until } = await lookAgainAt('take-8', t);
+    assert.equal(found, 1);
+    await until(() => entry()?.status === 'completed');
+    assert.equal(entry()?.images?.[0]?.filename, 'take-8_again.png');
   });
 });
