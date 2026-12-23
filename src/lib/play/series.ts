@@ -146,6 +146,75 @@ export function savePlaySeriesStore(store: PlaySeriesStore): void {
   }
 }
 
+/** What `here` holds, then what only `more` has, newest first, while there is room. */
+function withRoomFor<T>(here: T[], more: T[], max: number, at: (item: T) => number) {
+  const newest = [...more].sort((a, b) => at(b) - at(a));
+  const added = newest.slice(0, Math.max(0, max - here.length));
+  return { list: [...here, ...added], leftOut: more.length - added.length };
+}
+
+/**
+ * The seasons of a backup put beside the ones here (#675). Nothing here is dropped: a season or an
+ * episode only here stays, and one only in the file is added while there is room. A season in both
+ * keeps the episodes of both, and the title and dates of the copy changed last.
+ */
+export function mergePlaySeries(
+  here: PlaySeriesStore,
+  file: PlaySeriesStore
+): { store: PlaySeriesStore; seasonsLeftOut: number; episodesLeftOut: number } {
+  const inFile = new Map(file.series.map(entry => [entry.id, entry]));
+  let episodesLeftOut = 0;
+  const both = here.series.map(mine => {
+    const theirs = inFile.get(mine.id);
+    if (!theirs) return mine;
+    const fileIsNewer = theirs.updatedAt > mine.updatedAt;
+    const same = (a: PlaySeriesEpisode, b: PlaySeriesEpisode) =>
+      a.id === b.id || (a.galleryEntryId !== undefined && a.galleryEntryId === b.galleryEntryId);
+    const { list, leftOut } = withRoomFor(
+      mine.episodes.map(
+        entry => (fileIsNewer && theirs.episodes.find(other => same(entry, other))) || entry
+      ),
+      theirs.episodes.filter(other => !mine.episodes.some(entry => same(entry, other))),
+      PLAY_SERIES_MAX_EPISODES,
+      entry => entry.cutAt
+    );
+    episodesLeftOut += leftOut;
+    return {
+      ...(fileIsNewer ? theirs : mine),
+      episodes: list.sort((a, b) => a.cutAt - b.cutAt),
+    };
+  });
+  const mineIds = new Set(here.series.map(entry => entry.id));
+  const { list, leftOut } = withRoomFor(
+    both,
+    file.series.filter(entry => !mineIds.has(entry.id)),
+    PLAY_SERIES_MAX_SEASONS,
+    entry => entry.createdAt
+  );
+  return { store: { version: 1, series: list }, seasonsLeftOut: leftOut, episodesLeftOut };
+}
+
+/** Short's seasons in the backup file (storage/studio-backup.ts registerBackupPart). */
+export const PLAY_SERIES_BACKUP = {
+  collect: loadPlaySeriesStore,
+  restore: (data: unknown): string[] => {
+    const file = normalizePlaySeriesStore(data);
+    if (!file.series.length) return [];
+    const { store, seasonsLeftOut, episodesLeftOut } = mergePlaySeries(loadPlaySeriesStore(), file);
+    savePlaySeriesStore(store);
+    const said = (count: number, what: string, limit: string) =>
+      count
+        ? [
+            `${count} ${what}${count === 1 ? '' : 's'} from the file ${count === 1 ? 'wasn’t' : 'weren’t'} added: ${limit}, and the ones here stay.`,
+          ]
+        : [];
+    return [
+      ...said(seasonsLeftOut, 'season', `Short keeps ${PLAY_SERIES_MAX_SEASONS}`),
+      ...said(episodesLeftOut, 'episode', `a season keeps ${PLAY_SERIES_MAX_EPISODES}`),
+    ];
+  },
+};
+
 /** All seasons for a Cast, newest first. */
 export function seriesForCast(store: PlaySeriesStore, characterId: string): PlaySeries[] {
   const id = characterId.trim();

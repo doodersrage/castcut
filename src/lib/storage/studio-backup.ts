@@ -123,6 +123,8 @@ export type StudioBackupV4 = Omit<StudioBackupV3, 'version'> & {
 export type StudioBackupV5 = Omit<StudioBackupV4, 'version'> & {
   version: 5;
   extras?: StudioExtrasPayload;
+  /** What features add of their own ({@link registerBackupPart}), by id. Older versions skip it. */
+  parts?: Record<string, unknown>;
 };
 
 export type StudioBackup =
@@ -162,7 +164,24 @@ export function exportStudioBackup(): StudioBackupV5 {
     userNsfwGeneratorPresets: loadUserNsfwGeneratorPresets(),
     nsfwPresetPrefs: loadNsfwPresetPrefs(),
     extras: extrasWithoutSecrets(collectStudioExtras()),
+    parts: Object.fromEntries([...backupParts].map(([id, part]) => [id, part.collect()])),
   };
+}
+
+/**
+ * A feature's data that is in the backup but not in the synced extras (Play: Short's seasons,
+ * #675). `restore` gets what the file holds, unchecked, and returns what the person should know,
+ * as sentences. It is not called for a file without it.
+ */
+export type BackupPart = {
+  collect: () => unknown;
+  restore: (data: unknown) => string[];
+};
+
+const backupParts = new Map<string, BackupPart>();
+
+export function registerBackupPart(id: string, part: BackupPart): void {
+  backupParts.set(id, part);
 }
 
 /**
@@ -187,7 +206,8 @@ function withContributedSettings(settings: SettingsCache): SettingsCache {
   return out;
 }
 
-export function importStudioBackup(backup: StudioBackup): void {
+/** Puts a file back. Returns what it could not add, as sentences to show. */
+export function importStudioBackup(backup: StudioBackup): string[] {
   if (!isSupportedStudioBackupVersion(backup.version)) {
     throw new Error('Unsupported backup version.');
   }
@@ -257,8 +277,18 @@ export function importStudioBackup(backup: StudioBackup): void {
   }
 
   if (version >= 5 && payload.extras) {
-    applyStudioExtras(payload.extras);
+    // Null means the browser that made the file had none: that clears nothing here (#675).
+    applyStudioExtras(
+      Object.fromEntries(
+        Object.entries(payload.extras).filter(([, value]) => value !== null)
+      ) as StudioExtrasPayload
+    );
   }
+  const parts: unknown = payload.parts;
+  if (!parts || typeof parts !== 'object') return [];
+  return [...backupParts].flatMap(([id, part]) =>
+    Object.hasOwn(parts, id) ? part.restore((parts as Record<string, unknown>)[id]) : []
+  );
 }
 
 export function downloadStudioBackup(): void {
