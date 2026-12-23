@@ -1,0 +1,139 @@
+/**
+ * #719: another tab's save tells this one to read the settings again. The real settings code over
+ * a stand-in database whose reads can be held or refused.
+ */
+import assert from 'node:assert/strict';
+import { after, beforeEach, describe, it, mock } from 'node:test';
+import { installSyncTestBrowser } from '../storage/sync-test-browser';
+
+const kv = new Map<string, unknown>();
+let held: Promise<void> | null = null;
+let readsFail = false;
+mock.module('../app/db', {
+  namedExports: {
+    appDb: {
+      kv: {
+        get: async (key: string) => {
+          const row = kv.has(key) ? { key, value: structuredClone(kv.get(key)) } : undefined;
+          await held;
+          if (readsFail) throw new Error('UnknownError');
+          return row;
+        },
+        put: async ({ key, value }: { key: string; value: unknown }) =>
+          void kv.set(key, structuredClone(value)),
+        delete: async (key: string) => void kv.delete(key),
+        toArray: async () => [...kv].map(([key, value]) => ({ key, value })),
+      },
+    },
+  },
+});
+mock.module('../storage/auto-storage-sync', {
+  namedExports: {
+    scheduleAutoPushStorage: () => undefined,
+    cancelScheduledAutoPush: () => undefined,
+  },
+});
+
+type Tools = Record<string, Record<string, unknown>>;
+
+describe('two tabs open (#719)', async () => {
+const browser = installSyncTestBrowser();
+  const storage = await import('../storage/browser-storage');
+const settings = await import('./cache');
+
+const KEYS = [
+  settings.SETTINGS_CACHE_KEY,
+  settings.SETTINGS_TOOLS_SIDECAR_KEY,
+  settings.SETTINGS_PLUGINS_SIDECAR_KEY,
+  settings.SETTINGS_MAPS_SIDECAR_KEY,
+  settings.SYSTEM_WORKFLOWS_PREF_KEY,
+  settings.SESSION_LORA_PREFS_KEY,
+];
+const save = (tool: string, value: Record<string, unknown>) =>
+  settings.saveToolSettings(tool as 'scene', value as never);
+/** What TabSyncInit does with another tab's message. */
+const messageFromOtherTab = async () => {
+  await storage.reloadBrowserStorageKeys(KEYS);
+  settings.invalidateSettingsCache();
+};
+const storedTools = async () => {
+  await storage.flushBrowserStorageNow();
+  return (kv.get(settings.SETTINGS_TOOLS_SIDECAR_KEY) as { tools: Tools }).tools;
+};
+const shots = [{ id: 'one' }, { id: 'two' }];
+const story = { story: [{ id: 'b1', text: 'She opens the door.' }] };
+/** Everything there before is there after; and the edit. */
+const assertAllKept = async () => {
+  const tools = await storedTools();
+  assert.deepEqual(tools.scene?.scenes, shots);
+  assert.deepEqual(tools.roleplay?.story, story.story);
+  assert.equal(tools.topics?.note, 'edited');
+  const shared = (kv.get(settings.SETTINGS_CACHE_KEY) as { shared: { activeCharacterId?: string } })
+    .shared;
+  assert.equal(shared.activeCharacterId, 'wren');
+};
+
+  after(() => browser.restore());
+  beforeEach(async () => {
+    held = null;
+    readsFail = false;
+    kv.clear();
+    storage.resetBrowserStorageCache();
+    settings.invalidateSettingsCache();
+    await storage.initBrowserStorage();
+    settings.saveSharedSettings({
+      ...settings.loadSettingsCache().shared,
+      activeCharacterId: 'wren',
+    });
+    save('scene', { scenes: shots });
+    save('roleplay', story);
+    await storage.flushBrowserStorageNow();
+  });
+
+  it('an edit made while the settings are read again keeps the Shots and the Story', async () => {
+    let answer = () => {};
+    held = new Promise(resolve => (answer = resolve));
+    const reading = messageFromOtherTab();
+    save('topics', { note: 'edited' });
+    answer();
+    await reading;
+    await assertAllKept();
+    assert.equal(
+      (settings.loadSettingsCache().tools as unknown as Tools).topics?.note,
+      'edited'
+    );
+  });
+
+  it('one already saved before the read ends isn’t undone by it', async () => {
+    let answer = () => {};
+    held = new Promise(resolve => (answer = resolve));
+    const reading = messageFromOtherTab();
+    save('topics', { note: 'edited' });
+    await storage.flushBrowserStorageNow();
+    answer();
+    await reading;
+    // The next save is built from this tab's copy.
+    save('generate', { note: 'later' });
+    await assertAllKept();
+  });
+
+  it('a read that fails, then an edit: everything is still there', async () => {
+    readsFail = true;
+    await messageFromOtherTab();
+    readsFail = false;
+    save('topics', { note: 'edited' });
+    await assertAllKept();
+  });
+
+  it('still takes what the other tab saved', async () => {
+    const row = kv.get(settings.SETTINGS_TOOLS_SIDECAR_KEY) as { tools: Tools };
+    kv.set(settings.SETTINGS_TOOLS_SIDECAR_KEY, {
+      ...row,
+      tools: { ...row.tools, scene: { scenes: [...shots, { id: 'theirs' }] } },
+      updatedAt: Date.now() + 1,
+    });
+    await messageFromOtherTab();
+    save('topics', { note: 'edited' });
+    assert.deepEqual((await storedTools()).scene?.scenes, [...shots, { id: 'theirs' }]);
+  });
+});

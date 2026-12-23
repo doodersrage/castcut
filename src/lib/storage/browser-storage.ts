@@ -1019,58 +1019,56 @@ export async function clearBrowserKvStore(): Promise<void> {
   }
 }
 
-/** Drop in-memory cache entries and reload specific keys from IndexedDB (cross-tab sync). */
+/**
+ * Another tab saved these keys: read them again. This tab's copy stays until every read has ended.
+ * Dropped first, an edit made meanwhile was built from empty settings and saved over everything
+ * stored (#719). A key keeps this tab's copy when its read failed, or when it was changed here
+ * and that isn't stored yet, or changed here since the read began.
+ */
 export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise<void> {
   if (typeof window === 'undefined' || keys.length === 0) {
     return;
   }
 
   const db = appDb;
+  const changedHere = (key: string) =>
+    dirtyKeys.has(key) || inFlightKeys.has(key) || failedKeys.has(key);
 
-  await Promise.all(
+  const reads = await Promise.all(
     keys.map(async key => {
-      // This page's own change isn't stored yet, or was refused: another tab's message must not
-      // drop it.
-      if (dirtyKeys.has(key) || inFlightKeys.has(key) || failedKeys.has(key)) {
-        return;
+      if (changedHere(key)) {
+        return null;
       }
-
-      cache.delete(key);
-
-      if (db && (usesIndexedDbOnly(key) || IDB_ONLY_KEYS.has(key))) {
-        try {
-          const record = await db.kv.get(key);
-          if (record) {
-            cache.set(record.key, record.value);
-          }
-        } catch {
-          /* ignore per-key failures */
-        }
-        return;
-      }
-
-      let idbValue: unknown | undefined;
-      if (db) {
-        try {
-          const record = await db.kv.get(key);
-          idbValue = record?.value;
-        } catch {
-          /* ignore per-key failures */
-        }
-      }
-
-      const legacy = readLegacyLocalStorageValue(key);
-      const winner =
-        legacy === undefined
-          ? idbValue
-          : idbValue === undefined
-            ? legacy
-            : pickNewerStorageValue(key, legacy, idbValue);
-
-      if (winner !== undefined) {
-        cache.set(key, winner);
-        mirrorToLocalStorageIfAllowed(key);
+      const had = cache.get(key);
+      try {
+        const record = db ? await db.kv.get(key) : undefined;
+        return { key, had, stored: record?.value };
+      } catch {
+        return null;
       }
     })
   );
+
+  for (const read of reads) {
+    if (!read || changedHere(read.key) || cache.get(read.key) !== read.had) {
+      continue;
+    }
+    const { key, stored } = read;
+    const indexedDbOnly = usesIndexedDbOnly(key);
+    const legacy = indexedDbOnly ? undefined : readLegacyLocalStorageValue(key);
+    const winner =
+      legacy === undefined
+        ? stored
+        : stored === undefined
+          ? legacy
+          : pickNewerStorageValue(key, legacy, stored);
+    if (winner === undefined) {
+      cache.delete(key);
+      continue;
+    }
+    cache.set(key, winner);
+    if (!indexedDbOnly) {
+      mirrorToLocalStorageIfAllowed(key);
+    }
+  }
 }

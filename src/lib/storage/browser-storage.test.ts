@@ -655,7 +655,7 @@ describe('browser-storage', () => {
     assert.equal(db.store.get('shared-key'), 'mine');
   });
 
-  it('reloadBrowserStorageKeys reloads a clean (non-dirty) key from appDb, dropping the cached copy first', async () => {
+  it('reloadBrowserStorageKeys reloads a clean (non-dirty) key from appDb', async () => {
     currentAppDb = makeFakeAppDb();
     installFakeWindow();
     installFakeTimers();
