@@ -1335,14 +1335,34 @@ function sameCharacterIgnoringTime(a: CharacterRecord, b: CharacterRecord): bool
   return strip(a) === strip(b);
 }
 
+/** The copy an older version made of this Cast under its Story session: the same Cast. */
+const ownOldCopyId = (id: string) => `char-rp-${roleplaySessionIdForCast(id)}`;
+
 /**
- * Another Cast has this name. Story's own Casts ("char-rp-…") may share one: two sessions can play
- * characters of the same name.
+ * Another Cast has this name. A Cast's own old copy is not another one. Story's own Casts
+ * ("char-rp-…") may share a name: two sessions can play characters of the same name.
  */
 function nameIsTaken(name: string, id: string, existing: CharacterRecord[]): boolean {
   if (id.startsWith('char-rp-')) return false;
   const key = slugCharacterName(name);
-  return existing.some(entry => entry.id !== id && slugCharacterName(entry.name) === key);
+  const ownOldCopy = ownOldCopyId(id);
+  return existing.some(
+    entry => entry.id !== id && entry.id !== ownOldCopy && slugCharacterName(entry.name) === key
+  );
+}
+
+/**
+ * After a bible is saved: the bible's name is another Cast's, so this Cast kept its own
+ * (upsertCharacter). Said after the save's status line, with the space before it; '' when the Cast
+ * took the name.
+ */
+export function castNameKeptNote(characterId: string): string {
+  const character = getCharacter(characterId);
+  const wanted = readName(character?.bio?.name);
+  if (!character || !wanted) return '';
+  if (slugCharacterName(wanted) === slugCharacterName(character.name)) return '';
+  if (!nameIsTaken(wanted, character.id, loadCharacters())) return '';
+  return ` “${wanted}” is another Cast’s name, so this Cast is still called “${character.name}”.`;
 }
 
 /**
@@ -1381,7 +1401,7 @@ export function upsertCharacter(record: CharacterRecord): CharacterRecord[] {
   if (prev && sameCharacterIgnoringTime(prev, nextRecord)) {
     return existing;
   }
-  const ownOldCopy = `char-rp-${roleplaySessionIdForCast(id)}`;
+  const ownOldCopy = ownOldCopyId(id);
   const others = existing.filter(
     entry =>
       entry.id !== id &&

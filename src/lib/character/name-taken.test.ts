@@ -9,7 +9,13 @@ import {
   persistRoleplayLibraryFromCache,
   withRoleplayCacheFromCastCharacter,
 } from '../story/roleplay-library';
-import { getCharacter, loadCharacters, upsertCharacter } from './os';
+import {
+  castNameKeptNote,
+  getCharacter,
+  loadCharacters,
+  saveCharacters,
+  upsertCharacter,
+} from './os';
 
 function withMockLocalStorage(run: () => void): void {
   const storage = new Map<string, string>();
@@ -133,6 +139,40 @@ describe('a save never removes another Cast to take its name', () => {
       const saved = saveCharacterBio('wren', { ...bio, name: 'Wren Ashby' });
       assert.equal(saved?.name, 'Wren Ashby');
       assert.equal(saved?.characterName, 'Wren Ashby');
+    });
+  });
+
+  it('a Cast’s own old copy does not hold a name: the first save takes it and folds the copy', () => {
+    withMockLocalStorage(() => {
+      const wren = { id: 'wren', name: 'Wren', version: 1 as const, updatedAt: 2, bio };
+      saveCharacters([wren, { ...wren, id: 'char-rp-cast-wren', name: 'Ida', updatedAt: 1 }]);
+      saveCharacterBio('wren', { ...bio, name: 'Ida' });
+      assert.deepEqual(names(), ['wren: Ida']);
+      assert.equal(castNameKeptNote('wren'), '');
+    });
+  });
+});
+
+describe('castNameKeptNote', () => {
+  it('says whose name it is and what this Cast is still called', () => {
+    withMockLocalStorage(() => {
+      wrenAndHerImport();
+      saveCharacterBio('copy', bio);
+      assert.equal(
+        castNameKeptNote('copy'),
+        ' “Wren” is another Cast’s name, so this Cast is still called “Wren (imported)”.'
+      );
+    });
+  });
+
+  it('says nothing when the Cast has the bible’s name, has no bible, or no other Cast has it', () => {
+    withMockLocalStorage(() => {
+      wrenAndHerImport();
+      assert.equal(castNameKeptNote('wren'), '');
+      upsertCharacter({ id: 'ida', name: 'Ida', version: 1, updatedAt: 1 });
+      assert.equal(castNameKeptNote('ida'), '');
+      saveCharacters([getCharacter('copy')!]);
+      assert.equal(castNameKeptNote('copy'), '');
     });
   });
 });

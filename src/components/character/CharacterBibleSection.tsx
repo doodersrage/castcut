@@ -17,6 +17,7 @@ import { isRolledAppearanceDescriptor } from '@/lib/character/appearance';
 import { resolveLocalImageFile, scanStillWithVision } from '@/lib/vision/still-scan-client';
 import {
   activeLook,
+  castNameKeptNote,
   getCharacter,
   upsertCharacter,
   type CharacterRecord,
@@ -119,7 +120,9 @@ export default function CharacterBibleSection({
     setSavedBio(saved.bio);
     onUpdated?.(saved);
     setEditorOpen(false);
-    setStatus(`${UI_LABELS.castBibleTab} saved on Cast — Story will continue from this.`);
+    setStatus(
+      `${UI_LABELS.castBibleTab} saved on Cast — Story will continue from this.${castNameKeptNote(character.id)}`
+    );
   };
 
   const castPicture = castReferenceImage(character);
@@ -149,7 +152,9 @@ export default function CharacterBibleSection({
         shared: loadSettingsCache().shared,
       });
       persistBio({ ...bio, look: look.replace(/\.\s*$/, '') });
-      setStatus('Look described from the photo — Story uses it from now on.');
+      setStatus(
+        `Look described from the photo — Story uses it from now on.${castNameKeptNote(character.id)}`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not read the photo.');
     } finally {
@@ -251,7 +256,9 @@ export default function CharacterBibleSection({
         );
       }
       persistBio(data.bio);
-      setStatus(`${UI_LABELS.castBibleTab} rewritten on Cast — Story will continue from this.`);
+      setStatus(
+        `${UI_LABELS.castBibleTab} rewritten on Cast — Story will continue from this.${castNameKeptNote(character.id)}`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not rewrite the bible.');
     } finally {
