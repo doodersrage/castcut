@@ -35,6 +35,8 @@ const ENV_KEYS = [
   'COMFYUI_POOL',
   'COMFYUI_ALLOW_CLIENT_URL',
   'LLM_API_BASE_URL',
+  'NEXT_PUBLIC_PLAYWRIGHT',
+  'CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY',
 ] as const;
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 const realFetch = globalThis.fetch;
@@ -420,7 +422,7 @@ describe('the ComfyUI a server run uses', () => {
  * it. A run uploads, posts and waits on one of them.
  */
 describe('a run stays on one ComfyUI (#558)', () => {
-  type Host = { inputs: Set<string>; jobs: Set<string>; posted: string[]; refuse?: () => Response };
+  type Host = { inputs: Set<string>; jobs: Set<string>; posted: string[]; refuse?: () => Response; failed?: boolean };
   let hosts: Record<string, Host>;
   /** Every step, as "step host". */
   let steps: string[];
@@ -463,10 +465,12 @@ describe('a run stays on one ComfyUI (#558)', () => {
           at.jobs.has(job)
             ? {
                 [job]: {
-                  status: { status_str: 'success', completed: true },
-                  outputs: {
-                    '9': { images: [{ filename: `${job}.png`, subfolder: '', type: 'output' }] },
-                  },
+                  status: at.failed
+                    ? { status_str: 'error', completed: false }
+                    : { status_str: 'success', completed: true },
+                  outputs: at.failed
+                    ? {}
+                    : { '9': { images: [{ filename: `${job}.png`, subfolder: '', type: 'output' }] } },
                 },
               }
             : {}
@@ -579,28 +583,78 @@ describe('a run stays on one ComfyUI (#558)', () => {
     assert.deepEqual(hostsOf('post'), [COMFY]);
   });
 
-  it('picked up after a restart on another pool member: its take in flight is waited for where it was sent', async () => {
-    // No address of its own: the pool's next member at each start.
-    m.bundles.writeRunBundle('global', 'run-1', bundleWith(''));
-    assert.deepEqual(m.service.startServerRun('global', 'run-1', APP), { ok: true, started: true });
-    let inFlight: unknown = null;
-    await until(() => {
-      const state = m.patches.readRunState('global', 'run-1') as {
-        sceneTool?: { run?: { log?: { event: string }[] } };
-      } | null;
-      if (!state?.sceneTool?.run?.log?.some(line => line.event === 'queued')) return false;
-      inFlight = structuredClone(state);
-      return true;
-    }, 'the take was never queued');
-    await until(() => !m.service.serverRunActive('global', 'run-1'), 'the run never ended');
-    const [first] = hostsOf('post');
-    // The server stopped with the take in flight: what it had saved then, started again.
-    steps = [];
-    m.patches.writeRunState('global', 'run-1', inFlight as never);
-    // The next start's pick is the other member.
-    const { getComfyUiBaseUrl } = await import('../comfyui/client');
-    while (getComfyUiBaseUrl() !== first);
+  /** The takes and clips the run filed, as the page gets them: the last word on each job. */
+  const filed = () => {
+    type Filed = { promptId: string; status: string; kind?: string; comfyUrl?: string; imageUrl?: string };
+    const takes = m.patches
+      .readRunPatches('global', 'run-1')
+      .flatMap(row => (row.patch as { takes?: Filed[] }).takes ?? []);
+    return [...new Map(takes.map(take => [take.promptId, take])).values()];
+  };
+  /** Stand-in pictures say nothing and no LLM looks at them: read by their words, as in e2e. */
+  const checksByWords = () => {
+    process.env.NEXT_PUBLIC_PLAYWRIGHT = '1';
+    process.env.CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY = '1';
+  };
+
+  it('its clip too: made, waited for and filed there', async () => {
+    checksByWords();
+    const bundle = pinnedToSecond();
+    bundle.page.sceneTool.run.auto.animate = true;
+    m.bundles.writeRunBundle('global', 'run-1', bundle);
+    hosts[SECOND]!.inputs.add('face.png');
     await runToEnd('global');
-    assert.deepEqual({ wait: hostsOf('wait'), posted: posted() }, { wait: [first], posted: 0 });
+    // The dressed plate, the take and its clip.
+    assert.deepEqual(
+      { upload: hostsOf('upload'), post: hostsOf('post'), wait: hostsOf('wait'), posted: posted() },
+      { upload: [SECOND], post: [SECOND], wait: [SECOND], posted: 3 }
+    );
+    assert.deepEqual(
+      filed().map(({ kind, status, comfyUrl }) => ({ kind, status, comfyUrl })),
+      [
+        { kind: undefined, status: 'completed', comfyUrl: SECOND },
+        { kind: 'clip', status: 'completed', comfyUrl: SECOND },
+      ]
+    );
   });
+
+  for (const ends of ['kept', 'withheld', 'failed'] as const) {
+    it(`picked up after a restart on another pool member: its take in flight is waited for where it was sent, and filed there (${ends})`, async () => {
+      if (ends === 'kept') checksByWords();
+      // No address of its own: the pool's next member at each start.
+      m.bundles.writeRunBundle('global', 'run-1', bundleWith(''));
+      assert.deepEqual(m.service.startServerRun('global', 'run-1', APP), { ok: true, started: true });
+      let inFlight: unknown = null;
+      await until(() => {
+        const state = m.patches.readRunState('global', 'run-1') as {
+          sceneTool?: { run?: { log?: { event: string }[] } };
+        } | null;
+        if (!state?.sceneTool?.run?.log?.some(line => line.event === 'queued')) return false;
+        inFlight = structuredClone(state);
+        return true;
+      }, 'the take was never queued');
+      await until(() => !m.service.serverRunActive('global', 'run-1'), 'the run never ended');
+      const [first] = hostsOf('post');
+      const second = first === COMFY ? SECOND : COMFY;
+      // The server stopped with the take in flight: what it had saved then, started again.
+      steps = [];
+      m.patches.writeRunState('global', 'run-1', inFlight as never);
+      const before = m.patches.readRunPatches('global', 'run-1').at(-1)!.seq;
+      if (ends === 'failed') hosts[first!]!.failed = true;
+      // The next start's pick is the other member.
+      const { getComfyUiBaseUrl } = await import('../comfyui/client');
+      while (getComfyUiBaseUrl() !== first);
+      await runToEnd('global');
+      assert.deepEqual({ wait: hostsOf('wait'), posted: posted() }, { wait: [first], posted: 0 });
+      // The page asks after the take where it says it is: the member it was sent to, not `second`.
+      const [take] = m.patches
+        .readRunPatches('global', 'run-1', before)
+        .flatMap(row => (row.patch as { takes?: ReturnType<typeof filed> }).takes ?? []);
+      assert.equal(take?.status, ends === 'failed' ? 'error' : 'completed');
+      assert.equal(take?.comfyUrl, first, `not ${second}`);
+      if (take?.imageUrl) {
+        assert.equal(new URL(take.imageUrl, APP).searchParams.get('comfyUrl'), first);
+      }
+    });
+  }
 });
