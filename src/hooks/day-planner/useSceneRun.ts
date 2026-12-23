@@ -1,5 +1,7 @@
 'use client';
 
+import { isSavedWorkUnread } from '@/lib/storage/browser-storage';
+import { UNREAD_NO_RENDER_TEXT } from '@/lib/storage/unread-work';
 import {
   claimRunLock,
   releaseRunLock,
@@ -613,6 +615,11 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
 
   const loop = useCallback(async () => {
     if (loopingRef.current) return;
+    // Neither rendered here nor held here: another tab, or this one after a reload, may have it.
+    if (isSavedWorkUnread()) {
+      pushSystemTrayMessage({ text: UNREAD_NO_RENDER_TEXT, tone: 'warning' });
+      return;
+    }
     const lockedRun = runRef.current?.id ?? '';
     if (lockedRun && !claimRunLock(lockedRun, me)) return;
     loopingRef.current = true;

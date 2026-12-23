@@ -1,4 +1,4 @@
-import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import { readBrowserValue, writeBrowserValue, registerEmptyView } from '../storage/browser-storage';
 
 export type KeyboardShortcutBinding = {
   id: string;
@@ -94,6 +94,9 @@ export function loadKeyboardShortcuts(): KeyboardShortcutBinding[] {
   }
   return migrated.bindings;
 }
+
+// A save made before storage has loaded starts from these.
+registerEmptyView(KEY, loadKeyboardShortcuts);
 
 export function saveKeyboardShortcuts(bindings: KeyboardShortcutBinding[]): void {
   if (typeof window === 'undefined') {

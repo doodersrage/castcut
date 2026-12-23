@@ -5,6 +5,7 @@
  * so the engine, LoRAs and settings stay those of the clip. Pure helpers, shared with the client.
  */
 
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import { markServerNoticeSaid } from '../app/server-notices-client';
 import type { SpokenLineHeat } from '../audio/spoken-line';
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
@@ -1549,6 +1550,7 @@ export async function startClipExtend(
   input: ClipExtendRequest,
   llmBody?: Record<string, unknown>
 ): Promise<ClipExtendJob> {
+  assertRenderCanBeKept();
   const start = await fetch('/api/clip/extend', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

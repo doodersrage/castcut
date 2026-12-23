@@ -7,6 +7,8 @@
  * Gallery as the page's own queue would register it (polled from ComfyUI for its picture), with
  * its checks; the dressed plates it made, in this browser's store.
  */
+import { isSavedWorkUnread } from '../storage/browser-storage';
+import { UNREAD_NO_RENDER_TEXT } from '../storage/unread-work';
 import type { DayDressPlateEntry } from './dress-plate-cache';
 import type { RunBundle } from './run-bundle';
 import type { RunPatch, RunPatchTake } from './run-loop-server';
@@ -41,6 +43,7 @@ export async function askServerRun(
   runId: string,
   action: 'start' | 'pause' | 'cancel'
 ): Promise<string | null> {
+  if (action === 'start' && isSavedWorkUnread()) return UNREAD_NO_RENDER_TEXT;
   try {
     const response = await fetch('/api/scene-runs/server', {
       method: 'POST',

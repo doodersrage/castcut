@@ -1,4 +1,4 @@
-import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import { readBrowserValue, writeBrowserValue, registerEmptyView } from '../storage/browser-storage';
 
 export type GalleryLightboxFit = 'contain' | 'cover' | 'actual';
 
@@ -35,6 +35,9 @@ export function loadGalleryLightboxUiPreferences(): GalleryLightboxUiPreferences
         : DEFAULT_PREFS.chromeCompact,
   };
 }
+
+// A save made before storage has loaded starts from these.
+registerEmptyView(GALLERY_LIGHTBOX_UI_KEY, loadGalleryLightboxUiPreferences);
 
 export function saveGalleryLightboxUiPreferences(preferences: GalleryLightboxUiPreferences): void {
   writeBrowserValue(GALLERY_LIGHTBOX_UI_KEY, preferences);

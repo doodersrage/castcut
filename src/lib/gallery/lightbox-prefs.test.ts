@@ -7,7 +7,7 @@ const readBrowserValue = mock.fn(<T>(): T | null => stored as T | null);
 const writeBrowserValue = mock.fn((_key: string, value: unknown) => {
   stored = value;
 });
-mock.module("../storage/browser-storage", { namedExports: { readBrowserValue, writeBrowserValue } });
+mock.module("../storage/browser-storage", { namedExports: { readBrowserValue, writeBrowserValue, registerEmptyView: () => {} } });
 
 describe("gallery-lightbox-prefs", async () => {
   const {

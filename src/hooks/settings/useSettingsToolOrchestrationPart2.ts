@@ -278,12 +278,16 @@ export function useSettingsToolOrchestrationPart2(ctx: SettingsToolOrchestration
   );
 
   const handleExportBackup = useCallback(() => {
-    void import('@/lib/storage/studio-backup').then(({ downloadStudioBackup }) => {
-      downloadStudioBackup();
-      writeBrowserString(STUDIO_BACKUP_LAST_EXPORT_KEY, String(Date.now()));
-      setBackupReminder(null);
-      setStatus('Studio backup downloaded.');
-    });
+    void import('@/lib/storage/studio-backup')
+      .then(({ downloadStudioBackup }) => {
+        downloadStudioBackup();
+        writeBrowserString(STUDIO_BACKUP_LAST_EXPORT_KEY, String(Date.now()));
+        setBackupReminder(null);
+        setStatus('Studio backup downloaded.');
+      })
+      .catch(error => {
+        setStatus(error instanceof Error ? error.message : 'Could not make a backup.');
+      });
   }, [setBackupReminder, setStatus]);
 
   const handleSaveComfySettings = useCallback(() => {

@@ -1,3 +1,4 @@
+import { assertSavedWorkKnown } from './unread-work';
 import { settingsWithLocalSecrets } from '../settings/secret-fields';
 import type { StorageNamespace } from './namespaces';
 import {
@@ -15,7 +16,7 @@ import {
   syncNamespaceToServer,
   withStoragePullMemo,
 } from './sync';
-import { withLocalWritesPreserved } from './browser-storage';
+import { isSavedWorkUnread, withLocalWritesPreserved } from './browser-storage';
 import {
   clearLocalResetPullFirst,
   isLocalResetPullFirst,
@@ -237,6 +238,8 @@ export async function applyStorageMerge(
   choices: Partial<Record<StorageNamespace, MergeChoice>>
 ): Promise<AutoSyncResult> {
   await initAppDb();
+  // Its answers would replace, or be sent as, work this page couldn't read (#722).
+  assertSavedWorkKnown();
   const conflicts = await probeStorageConflicts();
   const synced: StorageNamespace[] = [];
 
@@ -379,6 +382,10 @@ export async function applyStorageMerge(
  * Avoids blocking the UI with the conflict modal on every visit.
  */
 export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
+  // The saved work here couldn't be read: nothing to send, and the server's copy may be the older
+  // one. The page has not pulled either, so nothing else it holds is pushed (#722).
+  await initAppDb();
+  if (isSavedWorkUnread()) return { synced: [], conflicts: [], skipped: true };
   // The inner sync marks settings as synced only after a successful pull. Its steps pull the
   // same namespaces more than once; they share one download.
   try {

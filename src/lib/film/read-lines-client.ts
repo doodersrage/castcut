@@ -5,6 +5,7 @@
  * and keeps nothing, and Cut goes on with this browser's cache as before.
  */
 
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import { loadReadLines, pickReadLines, rememberReadLine } from './read-lines';
 
 /** Ask in batches this size (the route takes 5000 a request). */
@@ -154,6 +155,7 @@ export async function readLinesOnServer(
   onProgress?: (done: number, total: number) => void,
   pollMs = 1500
 ): Promise<Record<string, string> | null> {
+  assertRenderCanBeKept();
   if (!lines.length) return {};
   let job: LineReadJobView | undefined;
   try {

@@ -1,3 +1,4 @@
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import { loadEngineSettings } from '@/lib/engine/settings';
 import { createComfyUiClientId } from '@/lib/comfyui/websocket';
 import { parseEngineId } from './capabilities';
@@ -90,6 +91,7 @@ export const diffusersEngineAdapter: EngineAdapter = {
   id: 'diffusers',
 
   async postPrompt(body: Record<string, unknown>): Promise<EngineQueueResult> {
+    assertRenderCanBeKept();
     const settings = loadEngineSettings();
     const clientId =
       (typeof body.clientId === 'string' && body.clientId.trim()) || createComfyUiClientId();

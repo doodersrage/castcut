@@ -1,3 +1,5 @@
+import { isSavedWorkUnread } from './browser-storage';
+
 const CHANNEL = 'comfy-prompt-studio-sync-v1';
 
 export type TabSyncMessage =
@@ -24,6 +26,8 @@ function getChannel(): BroadcastChannel | null {
 }
 
 export function broadcastTabSync(message: TabSyncMessage): void {
+  // A page that couldn't read its saved work saved nothing for the others to read (#722).
+  if (isSavedWorkUnread()) return;
   getChannel()?.postMessage(message);
 }
 

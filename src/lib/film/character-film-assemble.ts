@@ -3,6 +3,7 @@
  * (video-assemble.ts, shared) and keep the cut on the Cast.
  */
 
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import type { SubtitleStyle } from '../video/subtitle-style';
 import type { FilmOutputProbe } from '../video/output-probe';
 import type {
@@ -100,6 +101,7 @@ function filmFilename(input: AssembleAndStampFilmInput, extension: string): stri
 export async function queueCutFilmRender(
   input: AssembleAndStampFilmInput & { label: string }
 ): Promise<{ id: string; cutNotes: string[] }> {
+  assertRenderCanBeKept();
   const { prepared, framed, options } = await prepareFilmForEncode(input);
   const response = await fetch('/api/cut/renders', {
     method: 'POST',

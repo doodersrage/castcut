@@ -1,5 +1,6 @@
 'use client';
 
+import { assertRenderCanBeKept } from '@/lib/storage/unread-work';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { loadComfyUiSettings, saveComfyUiSettings } from '@/lib/comfyui/settings';
 import {
@@ -188,6 +189,7 @@ export function useLoraTrainPanel(onStatus?: (message: string) => void) {
     setBusy(true);
     setValidationPrompt(null);
     try {
+      assertRenderCanBeKept();
       const response = await fetch('/api/lora-train', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

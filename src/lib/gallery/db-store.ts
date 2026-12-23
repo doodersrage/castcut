@@ -1,8 +1,12 @@
 import { appDb } from '../app/db';
 import {
   isGallerySaveRefused,
+  isSavedWorkUnread,
+  maySave,
   noteGallerySave,
+  noteGalleryUnread,
   readBrowserValue,
+  readSavedWork,
   removeBrowserKey,
   writeBrowserValue,
 } from '../storage/browser-storage';
@@ -242,7 +246,23 @@ export function getGalleryCache(): ComfyGalleryEntry[] {
   return cache;
 }
 
+/** False once the saved work couldn't be read: this list is not what the table holds (#722). */
+let mayPersist = true;
+/** The whole table has been read once. A later read that fails loses nothing of it. */
+let tableRead = false;
+
+/** A read of the table; one that fails twice says the saved work couldn't be read. */
+async function readTable<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await readSavedWork(read);
+  } catch (error) {
+    if (!tableRead) noteGalleryUnread(error);
+    throw error;
+  }
+}
+
 export function setGalleryCache(entries: ComfyGalleryEntry[]): ComfyGalleryEntry[] {
+  mayPersist = maySave(COMFYUI_GALLERY_KEY);
   allEntries = mergeUserEntriesIntoAll(entries);
   refreshCacheFromAll();
   cacheDirty = true;
@@ -295,7 +315,7 @@ function takeEntriesFromDb(stored: ComfyGalleryEntry[]): void {
 
 /** Re-read IndexedDB into memory (other tabs / external writers). */
 export async function reloadGalleryFromDb(): Promise<void> {
-  if (typeof window === 'undefined') {
+  if (typeof window === 'undefined' || isSavedWorkUnread()) {
     return;
   }
   if (cacheDirty) {
@@ -336,7 +356,10 @@ async function migrateGalleryFromLocalStorage(): Promise<void> {
     return;
   }
 
-  const existing = await appDb.galleryEntries.orderBy('queuedAt').reverse().limit(1).first();
+  const db = appDb;
+  const existing = await readTable(async () =>
+    db.galleryEntries.orderBy('queuedAt').reverse().limit(1).first()
+  );
   if (existing) {
     return;
   }
@@ -354,7 +377,11 @@ async function readAllGalleryEntriesFromDb(): Promise<ComfyGalleryEntry[]> {
   if (!appDb) {
     return [];
   }
-  const full = await appDb.galleryEntries.orderBy('queuedAt').reverse().toArray();
+  const db = appDb;
+  const full = await readTable(async () =>
+    db.galleryEntries.orderBy('queuedAt').reverse().toArray()
+  );
+  tableRead = true;
   return filterOutDeletedGalleryEntries(full);
 }
 
@@ -452,11 +479,14 @@ export async function hydrateGalleryStore(): Promise<void> {
       await migrateGalleryFromLocalStorage();
 
       if (!cacheDirty) {
-        const initial = await appDb.galleryEntries
-          .orderBy('queuedAt')
-          .reverse()
-          .limit(INITIAL_GALLERY_LOAD_LIMIT)
-          .toArray();
+        const db = appDb;
+        const initial = await readTable(async () =>
+          db.galleryEntries
+            .orderBy('queuedAt')
+            .reverse()
+            .limit(INITIAL_GALLERY_LOAD_LIMIT)
+            .toArray()
+        );
         allEntries = filterOutDeletedGalleryEntries(initial);
         seedBatchCorpus(allEntries);
         assignLegacyGalleryEntriesToActiveUser();
@@ -488,6 +518,9 @@ export async function persistGalleryCache(): Promise<void> {
   const merged = mergeUserEntriesIntoAll(cache);
   allEntries = merged;
   refreshCacheFromAll();
+  if (!mayPersist) {
+    return;
+  }
 
   const db = appDb;
   if (!db) {
@@ -537,6 +570,7 @@ export async function persistGalleryCache(): Promise<void> {
 }
 
 export async function clearGalleryDb(): Promise<void> {
+  mayPersist = maySave(COMFYUI_GALLERY_KEY);
   if (isUserScoped()) {
     allEntries = allEntries.filter(entry => entry.userId !== getActiveUserId());
     refreshCacheFromAll();

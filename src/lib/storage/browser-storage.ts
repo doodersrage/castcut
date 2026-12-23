@@ -2,6 +2,7 @@ import { appDb } from '../app/db';
 import { COMFYUI_GALLERY_KEY } from '../gallery/comfyui-gallery-storage-meta';
 import { mergeSessionLoraIdsByModel } from '../model/lora-map';
 import { DURABLE_BROWSER_SYNC_KEYS } from './durable-sync-keys';
+import { sameShape, withEarlyEdit, type EditAge, type OlderPart } from './early-edits';
 import { noteHeldEdit } from './held-edits';
 import { isLocalResetPullFirst } from './reset-pull-first';
 import { getSyncStatus } from './sync-status';
@@ -9,6 +10,10 @@ import { getSyncStatus } from './sync-status';
 const cache = new Map<string, unknown>();
 const dirtyKeys = new Set<string>();
 let ready = false;
+/** Everything saved here was read: not so when a read failed, though `ready` is set then too. */
+let savedWorkRead = false;
+/** The Gallery's own table couldn't be read (gallery/db-store.ts). */
+let galleryUnread = false;
 let readyPromise: Promise<void> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let flushListenersAttached = false;
@@ -25,6 +30,14 @@ export type BrowserStorageHealth = {
   lastSavedAt: number | null;
   lastError: string | null;
   dirtyCount: number;
+  /** The saved work couldn't be read: nothing can be saved until the page is loaded again. */
+  unread: boolean;
+  /** Saves asked of the page since. */
+  refusedSaves: number;
+  /** Unsaved edits not put onto what is stored, as that isn't the list or record it should be. */
+  editsLeftOut: number;
+  /** Unsaved edits of something changed or deleted again since, later: that stays. */
+  editsOlder: number;
 };
 
 /**
@@ -36,6 +49,10 @@ export const BROWSER_STORAGE_HEALTH_SERVER_SNAPSHOT: BrowserStorageHealth = Obje
   lastSavedAt: null,
   lastError: null,
   dirtyCount: 0,
+  unread: false,
+  refusedSaves: 0,
+  editsLeftOut: 0,
+  editsOlder: 0,
 });
 
 function notifyBrowserStorageHealth(): void {
@@ -51,6 +68,10 @@ export function getBrowserStorageHealth(): BrowserStorageHealth {
     lastSavedAt,
     lastError,
     dirtyCount: dirtyKeys.size,
+    unread: isSavedWorkUnread(),
+    refusedSaves,
+    editsLeftOut,
+    editsOlder,
   };
 }
 
@@ -129,6 +150,9 @@ const RAW_LOCALSTORAGE_PREFIXES = [
   'castcut-run-end-said:',
   // The review-set sheet (checks/review-sheet.ts): a page opened from disk, never the app's origin.
   'castcut-review-sheet:',
+  // Edits still to be put onto the stored work (EARLY_EDITS_PREFIX below). An older version moves a
+  // key it doesn't know into IndexedDB: this one takes it back out from there.
+  'castcut-early-edits-v1:',
 ] as const;
 
 export function isRawLocalStorageKey(key: string): boolean {
@@ -268,7 +292,8 @@ function mirrorToLocalStorageIfAllowed(key: string): void {
     }
     return;
   }
-  if (usesIndexedDbOnly(key)) {
+  // An early save waits for what is stored (its journal keeps it if the page goes away).
+  if (usesIndexedDbOnly(key) || earlyEdits.has(key)) {
     return;
   }
   const value = cache.get(key);
@@ -332,8 +357,203 @@ export function whenBrowserStorageReady(): Promise<void> {
   return initBrowserStorage();
 }
 
+/**
+ * Whether what is saved here was read whole. Until then, and for this visit when a read failed, an
+ * empty answer means "not known", not "none": nothing may be removed for being unused (#697), and
+ * nothing written over it, here or on the server (#722).
+ */
+export function isSavedWorkLoaded(): boolean {
+  return typeof window === 'undefined' || !appDb || (savedWorkRead && !galleryUnread);
+}
+
+/** A read failed: this page can't save until it is loaded again. */
+export function isSavedWorkUnread(): boolean {
+  return ready && !isSavedWorkLoaded();
+}
+
+/** No IndexedDB in this browser: nothing is stored there that a save could replace. */
+const isNoIndexedDb = (error: unknown) => {
+  // Dexie says the database is closed, with the reason inside.
+  const { name, inner } = (error ?? {}) as { name?: unknown; inner?: { name?: unknown } };
+  return name === 'MissingAPIError' || inner?.name === 'MissingAPIError';
+};
+
+/** How long a failed read waits before it is tried once more. */
+export const READ_AGAIN_MS = 1_000;
+let reopening: Promise<void> | null = null;
+
+/** A database that failed to open, or was closed, stays closed until it is opened again. */
+async function reopenAppDb(): Promise<void> {
+  const db = appDb;
+  if (!db || db.isOpen?.() !== false) return;
+  reopening ??= (async () => {
+    try {
+      db.close();
+      await db.open();
+    } finally {
+      reopening = null;
+    }
+  })();
+  await reopening;
+}
+
+/** A read of the saved work, tried once more after a short wait: one passing error doesn't stop saving. */
+export async function readSavedWork<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (isNoIndexedDb(error)) throw error;
+    await new Promise(resolve => setTimeout(resolve, READ_AGAIN_MS));
+    await reopenAppDb();
+    return await read();
+  }
+}
+
+/** The Gallery's table couldn't be read: the same as for the rest of the saved work. */
+export function noteGalleryUnread(error: unknown): void {
+  if (isNoIndexedDb(error) || galleryUnread) {
+    return;
+  }
+  galleryUnread = true;
+  notifyBrowserStorageHealth();
+}
+
+/** Keys the first, quick read has read: an edit of one is built on what is stored. */
+const quickKeys = new Set<string>();
+/** Keys replaced on purpose (withDeliberateSaves). */
+const replacedKeys = new Set<string>();
+const isKnownKey = (key: string) => quickKeys.has(key) || replacedKeys.has(key);
+let deliberate = 0;
+
+/**
+ * "Reset local data": it replaces what is stored whether or not it could be read, and is the way
+ * out when it can't be. Restoring a backup or taking the server's copy is refused then
+ * (unread-work.ts): what is stored may be whole, and newer.
+ */
+export function withDeliberateSaves<T>(fn: () => T): T {
+  deliberate += 1;
+  try {
+    return fn();
+  } finally {
+    deliberate -= 1;
+  }
+}
+
+/** Whether a save of `key` now reaches the browser's storage. Refused ones are counted and said. */
+export function maySave(key: string): boolean {
+  if (deliberate > 0) {
+    replacedKeys.add(key);
+    earlyEdits.delete(key);
+  }
+  if (!isSavedWorkUnread() || replacedKeys.has(key)) {
+    return true;
+  }
+  refusedSaves += 1;
+  notifyBrowserStorageHealth();
+  return false;
+}
+let refusedSaves = 0;
+let editsLeftOut = 0;
+let editsOlder = 0;
+
+/**
+ * Keys saved before the saved work had loaded, each with what could be read of it then. The value
+ * is the cache's: one per key, however many saves.
+ */
+const earlyEdits = new Map<string, { base: unknown }>();
+/**
+ * What a store's loader answers when nothing can be read, if that isn't empty: its defaults. A save
+ * made then carries them, and they are not edits. Called with the key out of the cache.
+ */
+const emptyViews = new Map<string, () => unknown>();
+
+/** Every store whose loader fills in defaults registers here (early-edit-defaults.test.ts). */
+export function registerEmptyView(key: string, view: () => unknown): void {
+  emptyViews.set(key, view);
+}
+
+function noteEarlyEdit(key: string): void {
+  if (!appDb || savedWorkRead || isKnownKey(key) || earlyEdits.has(key)) {
+    return;
+  }
+  // From localStorage again: the copy handed out may have been changed in place.
+  const readable = !usesIndexedDbOnly(key) || CRITICAL_LOCALSTORAGE_MIRROR_KEYS.has(key);
+  const mirror = readable ? readLegacyLocalStorageValue(key) : undefined;
+  const edit: { base: unknown } = { base: mirror };
+  earlyEdits.set(key, edit);
+  const view = emptyViews.get(key);
+  if (!view) return;
+  // What the store made of that copy, or of nothing: a loader may tidy what it reads.
+  const had = cache.has(key);
+  const value = cache.get(key);
+  cache.delete(key);
+  try {
+    edit.base = structuredClone(view());
+  } catch {
+    // The copy as it is, then.
+  }
+  if (had) cache.set(key, value);
+  else cache.delete(key);
+}
+
+/** The early saves out of the way of the stored values; the answer puts them onto those. */
+function liftEarlyEdits(): () => void {
+  const edits = [...earlyEdits].map(([key, { base }]) => {
+    const edit = { key, base, value: cache.get(key), at: localWriteAt.get(key) };
+    cache.delete(key);
+    dirtyKeys.delete(key);
+    localWriteAt.delete(key);
+    return edit;
+  });
+  earlyEdits.clear();
+  return () => {
+    const leftOut: UnsavedWrite[] = [];
+    const older: OlderEdit[] = [];
+    for (const { key, base, value, at } of edits) {
+      if (!sameShape(cache.get(key), value)) {
+        editsLeftOut += 1;
+        leftOut.push({ key, value, early: { base }, said: true });
+        continue;
+      }
+      addEarlyEdit({ key, base, value, at: at ?? Date.now() }, older);
+      dirtyKeys.add(key);
+      if (at !== undefined) localWriteAt.set(key, at);
+      mirrorToLocalStorageIfAllowed(key);
+    }
+    keepLeftOut(leftOut, Date.now());
+    keepOlder(older, Date.now());
+  };
+}
+
+/** Puts one early edit onto what is stored; what is stored later than it stays, and is noted. */
+function addEarlyEdit(
+  edit: { key: string; base: unknown; value: unknown; at: number },
+  older: OlderEdit[],
+  storedLater = false
+): void {
+  const { key, base, value, at } = edit;
+  const stored = cache.get(key);
+  const age: EditAge = { at, storedLater, older: [] };
+  if (value !== undefined) {
+    cache.set(key, withEarlyEdit(base, value, stored, age));
+  } else if (stored !== undefined && (storedLater || readStorageUpdatedAt(stored) > at)) {
+    age.older.push({ path: [], removed: true });
+  } else {
+    cache.delete(key);
+  }
+  if (age.older.length > 0) older.push({ key, parts: age.older });
+}
+
 export function resetBrowserStorageCache(): void {
   cache.clear();
+  savedWorkRead = false;
+  galleryUnread = false;
+  quickKeys.clear();
+  replacedKeys.clear();
+  earlyEdits.clear();
+  refusedSaves = 0;
+  editsLeftOut = 0;
+  editsOlder = 0;
   dirtyKeys.clear();
   localWriteAt.clear();
   // No Dexie (SSR / unit tests): there is nothing to hydrate — treat as ready so
@@ -346,7 +566,7 @@ export function resetBrowserStorageCache(): void {
   galleryRefused = false;
   galleryCopyWritten = undefined;
   lastError = null;
-  journalKey = null;
+  journalId = null;
   journalWritten = false;
   flushListenersAttached = false;
 }
@@ -478,7 +698,14 @@ export function writeBrowserValue(key: string, value: unknown): void {
   if (skipForPreservedLocalWrite(key)) {
     return;
   }
+  // Refused: on this page only, until it is loaded again.
+  if (!maySave(key)) {
+    cache.set(key, value);
+    return;
+  }
+  noteEarlyEdit(key);
   noteLocalWrite(key);
+  localWrites.set(key, (localWrites.get(key) ?? 0) + 1);
   cache.set(key, value);
   dirtyKeys.add(key);
   mirrorToLocalStorageIfAllowed(key);
@@ -498,10 +725,16 @@ export function removeBrowserKey(key: string): void {
   if (skipForPreservedLocalWrite(key)) {
     return;
   }
+  if (!maySave(key)) {
+    cache.delete(key);
+    return;
+  }
+  noteEarlyEdit(key);
   noteLocalWrite(key);
+  localWrites.set(key, (localWrites.get(key) ?? 0) + 1);
   cache.delete(key);
   dirtyKeys.add(key);
-  if (!usesIndexedDbOnly(key)) {
+  if (!earlyEdits.has(key) && !usesIndexedDbOnly(key)) {
     removeLegacyLocalStorageValue(key);
   }
   schedulePersistDirtyKeys();
@@ -572,6 +805,12 @@ function attachBrowserStorageFlushListeners(): void {
  * once its writes land.
  */
 export const UNSAVED_JOURNAL_PREFIX = 'castcut-unsaved-writes-v1:';
+/**
+ * The same for edits made before the saved work had loaded, and for those that don't fit what is
+ * stored. Under a name of their own: an older version replays the other journals as they are, and
+ * these are not whole lists (#722).
+ */
+export const EARLY_EDITS_PREFIX = 'castcut-early-edits-v1:';
 /** A journal past this (a huge settings blob) keeps what fits; localStorage holds about 5 MB. */
 const UNSAVED_JOURNAL_MAX_CHARS = 1_500_000;
 /**
@@ -598,23 +837,73 @@ export function isGallerySaveRefused(): boolean {
   return galleryRefused;
 }
 
-let journalKey: string | null = null;
+/** This page's name in both kinds of journal. */
+let journalId: string | null = null;
 let journalWritten = false;
 
-type UnsavedJournal = {
-  at: number;
-  writes: Array<{ key: string; value?: unknown; removed?: true }>;
+type UnsavedWrite = {
+  key: string;
+  value?: unknown;
+  removed?: true;
+  /** Saved before the saved work had loaded: what could be seen of it then. */
+  early?: { base?: unknown };
+  /** Left out once, and said then: not said again on every load. */
+  said?: true;
 };
+type UnsavedJournal = { at: number; writes: UnsavedWrite[] };
+
+/** The parts of an early edit that stayed out, as what is stored was changed after it. */
+type OlderEdit = { key: string; parts: OlderPart[] };
+/** Kept as they are, never tried again: what is stored stays the later one. */
+const OLDER_EDITS_PREFIX = `${EARLY_EDITS_PREFIX}older-`;
+
+const newJournalId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const ownJournalKeys = () =>
+  journalId ? [`${UNSAVED_JOURNAL_PREFIX}${journalId}`, `${EARLY_EDITS_PREFIX}${journalId}`] : [];
+
+/** Edits that don't fit what is stored, kept for a load that can add them. False: no room. */
+function keepLeftOut(writes: UnsavedWrite[], at: number): boolean {
+  if (writes.length === 0) return true;
+  try {
+    window.localStorage.setItem(
+      `${EARLY_EDITS_PREFIX}${newJournalId()}`,
+      JSON.stringify({ at, writes } satisfies UnsavedJournal)
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Says that parts of early edits stayed out, and keeps them in this browser. */
+function keepOlder(edits: OlderEdit[], at: number): void {
+  if (edits.length === 0) return;
+  editsOlder += edits.length;
+  try {
+    window.localStorage.setItem(
+      `${OLDER_EDITS_PREFIX}${newJournalId()}`,
+      JSON.stringify({ at, edits })
+    );
+  } catch {
+    // No room: what is stored is the later one either way.
+  }
+}
 
 function journalUnsavedWrites(): void {
   const keys = new Set([...dirtyKeys, ...inFlightKeys.keys(), ...failedKeys]);
   if (keys.size === 0) {
     return;
   }
-  const writes: UnsavedJournal['writes'] = [];
+  const writes: UnsavedWrite[] = [];
+  const earlyWrites: UnsavedWrite[] = [];
   let size = 0;
   for (const key of keys) {
-    const write = cache.has(key) ? { key, value: cache.get(key) } : { key, removed: true as const };
+    const early = earlyEdits.get(key);
+    const write = {
+      key,
+      ...(cache.has(key) ? { value: cache.get(key) } : { removed: true as const }),
+      ...(early ? { early } : {}),
+    };
     let json: string;
     try {
       json = JSON.stringify(write);
@@ -625,24 +914,32 @@ function journalUnsavedWrites(): void {
       continue;
     }
     size += json.length;
-    writes.push(write);
+    (early ? earlyWrites : writes).push(write);
   }
-  if (writes.length === 0) {
-    return;
-  }
-  journalKey ??= `${UNSAVED_JOURNAL_PREFIX}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  try {
-    window.localStorage.setItem(journalKey, JSON.stringify({ at: Date.now(), writes }));
-    journalWritten = true;
-  } catch {
-    // quota / privacy mode: the IndexedDB flush is all there is
+  journalId ??= newJournalId();
+  const at = Date.now();
+  for (const [prefix, list] of [
+    [UNSAVED_JOURNAL_PREFIX, writes],
+    [EARLY_EDITS_PREFIX, earlyWrites],
+  ] as const) {
+    if (list.length === 0) continue;
+    try {
+      window.localStorage.setItem(
+        `${prefix}${journalId}`,
+        JSON.stringify({ at, writes: list } satisfies UnsavedJournal)
+      );
+      journalWritten = true;
+    } catch {
+      // quota / privacy mode: the IndexedDB flush is all there is
+    }
   }
 }
 
 function clearOwnUnsavedJournal(): void {
   if (
     !journalWritten ||
-    !journalKey ||
+    // An edit made while the saved work loaded, and then it couldn't be read: only the journal has it.
+    isSavedWorkUnread() ||
     dirtyKeys.size > 0 ||
     inFlightKeys.size > 0 ||
     failedKeys.size > 0
@@ -651,7 +948,7 @@ function clearOwnUnsavedJournal(): void {
   }
   journalWritten = false;
   try {
-    window.localStorage.removeItem(journalKey);
+    for (const key of ownJournalKeys()) window.localStorage.removeItem(key);
   } catch {
     /* ignore */
   }
@@ -659,10 +956,16 @@ function clearOwnUnsavedJournal(): void {
 
 function readUnsavedJournals(): Array<{ key: string; journal: UnsavedJournal }> {
   const found: Array<{ key: string; journal: UnsavedJournal }> = [];
+  const own = ownJournalKeys();
   try {
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
-      if (!key?.startsWith(UNSAVED_JOURNAL_PREFIX) || key === journalKey) {
+      if (
+        !key ||
+        !(key.startsWith(UNSAVED_JOURNAL_PREFIX) || key.startsWith(EARLY_EDITS_PREFIX)) ||
+        key.startsWith(OLDER_EDITS_PREFIX) ||
+        own.includes(key)
+      ) {
         continue;
       }
       try {
@@ -679,44 +982,58 @@ function readUnsavedJournals(): Array<{ key: string; journal: UnsavedJournal }> 
   } catch {
     return [];
   }
-  return found.sort((a, b) => a.journal.at - b.journal.at);
+  // Whole values first: an early edit is only a change, and goes onto them.
+  const early = (key: string) => Number(key.startsWith(EARLY_EDITS_PREFIX));
+  return found.sort((a, b) => early(a.key) - early(b.key) || a.journal.at - b.journal.at);
 }
 
 /**
  * Replays journals left by pages that closed before their writes landed, oldest first, after the
  * IndexedDB hydrate. This page's own edits since load win, and so does a stored value stamped later
- * than the edit (another tab saved the key since).
+ * than the edit (another tab saved the key since). Early edits go in one after another, each onto
+ * the result of the one before; what one leaves out is kept, and said.
  */
 function replayUnsavedJournals(): void {
+  const own = new Set([...dirtyKeys, ...localWriteAt.keys()]);
   for (const { key: storageKey, journal } of readUnsavedJournals()) {
+    const leftOut: UnsavedWrite[] = [];
+    const older: OlderEdit[] = [];
     for (const write of journal.writes) {
-      if (
-        typeof write?.key !== 'string' ||
-        dirtyKeys.has(write.key) ||
-        localWriteAt.has(write.key)
-      ) {
-        continue;
-      }
+      if (typeof write?.key !== 'string') continue;
+      const { key } = write;
+      // Replaced or removed on this page: nothing is left of what the edit was made on.
+      if (own.has(key) && (!write.early || replacedKeys.has(key) || !cache.has(key))) continue;
+      if (!write.early && dirtyKeys.has(key)) continue;
       // The edit's own stamp when it has one (the journal is written later, as the page hides).
       const editedAt = readStorageUpdatedAt(write.value) || journal.at;
-      if (readStorageUpdatedAt(cache.get(write.key)) > editedAt) {
+      if (!write.early && readStorageUpdatedAt(cache.get(write.key)) > editedAt) {
         continue;
       }
-      if (write.removed) {
-        cache.delete(write.key);
-      } else if (write.value !== undefined) {
-        cache.set(write.key, write.value);
-        mirrorToLocalStorageIfAllowed(write.key);
+      if (!write.removed && !sameShape(cache.get(write.key), write.value)) {
+        // Kept to be merged, not to replace a list that is whole again by then.
+        leftOut.push({ ...write, early: write.early ?? {}, said: true });
+        if (!write.said) editsLeftOut += 1;
+        continue;
+      }
+      if (!write.removed && write.value === undefined) continue;
+      if (write.early) {
+        const value = write.removed ? undefined : write.value;
+        addEarlyEdit({ key, base: write.early.base, value, at: journal.at }, older, own.has(key));
+      } else if (write.removed) {
+        cache.delete(key);
       } else {
-        continue;
+        cache.set(key, write.value);
       }
-      dirtyKeys.add(write.key);
+      if (cache.has(key)) mirrorToLocalStorageIfAllowed(key);
+      dirtyKeys.add(key);
     }
     try {
-      window.localStorage.removeItem(storageKey);
+      // No room for the new one: the old one stays, and is tried again.
+      if (keepLeftOut(leftOut, journal.at)) window.localStorage.removeItem(storageKey);
     } catch {
       /* ignore */
     }
+    keepOlder(older, journal.at);
   }
 }
 
@@ -782,8 +1099,13 @@ async function persistBrowserKey(key: string): Promise<string | null> {
 
 async function persistDirtyBrowserKeys(): Promise<void> {
   // A key whose last write failed goes again with the next flush.
-  const keys = [...new Set([...dirtyKeys, ...failedKeys])];
-  dirtyKeys.clear();
+  // Before the saved work has been read, a value written would replace it (#722).
+  const keys = [...new Set([...dirtyKeys, ...failedKeys])].filter(
+    key => !appDb || savedWorkRead || isKnownKey(key)
+  );
+  for (const key of keys) {
+    dirtyKeys.delete(key);
+  }
   if (keys.length === 0) {
     return;
   }
@@ -845,11 +1167,7 @@ function reconcileCriticalSidecarPrefs(): void {
   }
 }
 
-async function migrateIdbOnlyKeysFromLocalStorage(): Promise<void> {
-  if (typeof window === 'undefined' || !appDb) {
-    return;
-  }
-
+function migrateIdbOnlyKeysFromLocalStorage(): void {
   for (const key of IDB_ONLY_KEYS) {
     const legacy = readLegacyLocalStorageValue(key);
     if (legacy === undefined) {
@@ -860,8 +1178,6 @@ async function migrateIdbOnlyKeysFromLocalStorage(): Promise<void> {
       removeLegacyLocalStorageValue(key);
     }
   }
-
-  await persistDirtyBrowserKeys();
 }
 
 /**
@@ -875,7 +1191,8 @@ async function restoreRawLocalStorageKey(
 ): Promise<void> {
   try {
     if (window.localStorage.getItem(record.key) === null && record.value !== undefined) {
-      writeLegacyLocalStorageValue(record.key, record.value);
+      // No room there: the copy here is the only one.
+      if (writeLegacyLocalStorageValue(record.key, record.value)) return;
     }
     await db.kv.delete(record.key);
   } catch {
@@ -947,26 +1264,36 @@ export async function initBrowserStorage(): Promise<void> {
             if (record) {
               adoptStorageValue(record.key, record.value);
             }
+            if (!earlyEdits.has(key)) {
+              quickKeys.add(key);
+            }
           } catch {
-            // ignore per-key failures; full hydrate follows
+            // The full read below has this key too.
           }
         })
       );
 
-      await migrateIdbOnlyKeysFromLocalStorage();
-
-      const records = await db.kv.toArray();
+      const records = await readSavedWork(async () => db.kv.toArray());
+      // An older version was opened since: put back first, so that they are added now.
       for (const record of records) {
-        if ((HOT_KV_KEYS as readonly string[]).includes(record.key)) {
-          continue;
+        if (record.key.startsWith(EARLY_EDITS_PREFIX)) await restoreRawLocalStorageKey(db, record);
+      }
+      // Nothing waits from here until the flag is set, so no save comes in between.
+      const putBackEarlyEdits = liftEarlyEdits();
+      migrateIdbOnlyKeysFromLocalStorage();
+      for (const record of records) {
+        if (!isKnownKey(record.key) && !isRawLocalStorageKey(record.key)) {
+          adoptStorageValue(record.key, record.value);
         }
-        if (isRawLocalStorageKey(record.key)) {
-          await restoreRawLocalStorageKey(db, record);
-          continue;
-        }
-        adoptStorageValue(record.key, record.value);
       }
       replayUnsavedJournals();
+      putBackEarlyEdits();
+      savedWorkRead = true;
+      for (const record of records) {
+        if (isRawLocalStorageKey(record.key) && !record.key.startsWith(EARLY_EDITS_PREFIX)) {
+          await restoreRawLocalStorageKey(db, record);
+        }
+      }
       await migrateLocalStorageToBrowserDb();
       reconcileCriticalSidecarPrefs();
       await persistDirtyBrowserKeys();
@@ -979,8 +1306,22 @@ export async function initBrowserStorage(): Promise<void> {
         }
         removeLegacyLocalStorageValue(key);
       }
-    } catch {
-      // IndexedDB unavailable — cache continues to use legacy localStorage reads.
+    } catch (error) {
+      if (isNoIndexedDb(error)) {
+        // localStorage is all there is: reads and writes go there.
+        savedWorkRead = true;
+        earlyEdits.clear();
+        await persistDirtyBrowserKeys();
+      } else if (!savedWorkRead) {
+        // These saves can't be put onto what is stored: on this page only, and said.
+        quickKeys.clear();
+        for (const key of [...dirtyKeys]) {
+          if (replacedKeys.has(key)) continue;
+          dirtyKeys.delete(key);
+          refusedSaves += 1;
+        }
+        earlyEdits.clear();
+      }
     }
 
     ready = true;
@@ -1005,10 +1346,8 @@ export async function clearBrowserKvStore(): Promise<void> {
   for (const { key } of readUnsavedJournals()) {
     window.localStorage.removeItem(key);
   }
-  if (journalKey) {
-    window.localStorage.removeItem(journalKey);
-    journalWritten = false;
-  }
+  for (const key of ownJournalKeys()) window.localStorage.removeItem(key);
+  journalWritten = false;
 
   if (appDb) {
     try {
@@ -1019,58 +1358,72 @@ export async function clearBrowserKvStore(): Promise<void> {
   }
 }
 
-/** Drop in-memory cache entries and reload specific keys from IndexedDB (cross-tab sync). */
+/** This tab's own writes, by key: how a reload knows of one made while it was reading. */
+const localWrites = new Map<string, number>();
+let reloadCount = 0;
+/** The newest reload each key was taken from: an older one that ends later is left out. */
+const lastReload = new Map<string, number>();
+
+/**
+ * Another tab saved these keys: read them again. This tab's copy stays until every read has ended.
+ * Dropped first, an edit made meanwhile was built from empty settings and saved over everything
+ * stored (#719). A key keeps this tab's copy when its read failed, or when it was changed here
+ * and that isn't stored yet, or changed here since the read began. Of two reloads at once, the
+ * later one counts, whichever ends first.
+ */
 export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise<void> {
-  if (typeof window === 'undefined' || keys.length === 0) {
+  // Once a read has failed, only a page load ends that: no part of it is read here.
+  if (typeof window === 'undefined' || keys.length === 0 || isSavedWorkUnread()) {
     return;
   }
 
+  reloadCount += 1;
+  const reload = reloadCount;
   const db = appDb;
+  const changedHere = (key: string) =>
+    dirtyKeys.has(key) || inFlightKeys.has(key) || failedKeys.has(key);
 
-  await Promise.all(
+  const reads = await Promise.all(
     keys.map(async key => {
-      // This page's own change isn't stored yet, or was refused: another tab's message must not
-      // drop it.
-      if (dirtyKeys.has(key) || inFlightKeys.has(key) || failedKeys.has(key)) {
-        return;
+      if (changedHere(key)) {
+        return null;
       }
-
-      cache.delete(key);
-
-      if (db && (usesIndexedDbOnly(key) || IDB_ONLY_KEYS.has(key))) {
-        try {
-          const record = await db.kv.get(key);
-          if (record) {
-            cache.set(record.key, record.value);
-          }
-        } catch {
-          /* ignore per-key failures */
-        }
-        return;
-      }
-
-      let idbValue: unknown | undefined;
-      if (db) {
-        try {
-          const record = await db.kv.get(key);
-          idbValue = record?.value;
-        } catch {
-          /* ignore per-key failures */
-        }
-      }
-
-      const legacy = readLegacyLocalStorageValue(key);
-      const winner =
-        legacy === undefined
-          ? idbValue
-          : idbValue === undefined
-            ? legacy
-            : pickNewerStorageValue(key, legacy, idbValue);
-
-      if (winner !== undefined) {
-        cache.set(key, winner);
-        mirrorToLocalStorageIfAllowed(key);
+      const had = localWrites.get(key);
+      try {
+        const record = db ? await db.kv.get(key) : undefined;
+        return { key, had, stored: record?.value };
+      } catch {
+        return null;
       }
     })
   );
+
+  for (const read of reads) {
+    if (
+      !read ||
+      changedHere(read.key) ||
+      localWrites.get(read.key) !== read.had ||
+      (lastReload.get(read.key) ?? 0) > reload
+    ) {
+      continue;
+    }
+    const { key, stored } = read;
+    lastReload.set(key, reload);
+    const indexedDbOnly = usesIndexedDbOnly(key);
+    const legacy = indexedDbOnly ? undefined : readLegacyLocalStorageValue(key);
+    const winner =
+      legacy === undefined
+        ? stored
+        : stored === undefined
+          ? legacy
+          : pickNewerStorageValue(key, legacy, stored);
+    if (winner === undefined) {
+      cache.delete(key);
+      continue;
+    }
+    cache.set(key, winner);
+    if (!indexedDbOnly) {
+      mirrorToLocalStorageIfAllowed(key);
+    }
+  }
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { assertSavedWorkKnown } from '../storage/unread-work';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { loadSavedFittingGarments, saveFittingGarment } from '@/lib/fitting/saved-garments';
 import { loadSavedFootwear, saveFootwear } from '@/lib/wardrobe/footwear-saved';
@@ -107,6 +108,7 @@ export type WardrobePackImportResult = {
 
 /** Add a pack's clothing and shoes to the saved lists (pictures uploaded to ComfyUI). */
 export async function importWardrobePack(file: File): Promise<WardrobePackImportResult> {
+  assertSavedWorkKnown();
   const pack = await parseWardrobePack(await file.arrayBuffer());
   const result: WardrobePackImportResult = {
     clothing: 0,

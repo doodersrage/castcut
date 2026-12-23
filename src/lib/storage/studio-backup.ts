@@ -1,3 +1,5 @@
+import { isSavedWorkUnread } from './browser-storage';
+import { assertSavedWorkKnown } from './unread-work';
 import {
   loadLocationBlocklist,
   saveLocationBlocklist,
@@ -187,7 +189,9 @@ function withContributedSettings(settings: SettingsCache): SettingsCache {
   return out;
 }
 
+/** Replaces what is stored. Refused while that isn't known: it may be whole, and newer (#722). */
 export function importStudioBackup(backup: StudioBackup): void {
+  assertSavedWorkKnown();
   if (!isSupportedStudioBackupVersion(backup.version)) {
     throw new Error('Unsupported backup version.');
   }
@@ -262,6 +266,11 @@ export function importStudioBackup(backup: StudioBackup): void {
 }
 
 export function downloadStudioBackup(): void {
+  if (isSavedWorkUnread()) {
+    throw new Error(
+      'Castcut couldn’t read the work saved in this browser, so a backup made now would be missing it. Reload the page first.'
+    );
+  }
   const payload = JSON.stringify(exportStudioBackup(), null, 2);
   const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);

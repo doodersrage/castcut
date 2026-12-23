@@ -32,13 +32,16 @@ export default function StorageHealthChip({ className = '' }: { className?: stri
   const [retrying, setRetrying] = useState(false);
   const label = !health.ready
     ? 'Loading browser storage…'
-    : health.lastError
-      ? `Storage error · ${health.lastError}`
-      : health.dirtyCount > 0
-        ? `Saving ${health.dirtyCount} change${health.dirtyCount === 1 ? '' : 's'}…`
-        : `Saved ${formatSavedAt(health.lastSavedAt)}`;
+    : health.unread
+      ? 'Saved work couldn’t be read: reload the page'
+      : health.lastError
+        ? `Storage error · ${health.lastError}`
+        : health.dirtyCount > 0
+          ? `Saving ${health.dirtyCount} change${health.dirtyCount === 1 ? '' : 's'}…`
+          : `Saved ${formatSavedAt(health.lastSavedAt)}`;
 
-  const tone = health.lastError
+  const failed = Boolean(health.lastError) || health.unread;
+  const tone = failed
     ? 'border-[var(--tint-danger-border)] bg-[var(--tint-danger-bg)] text-[var(--tint-danger-text)]'
     : !health.ready || health.dirtyCount > 0
       ? 'border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] text-[var(--tint-warning-text)]'
@@ -73,7 +76,7 @@ export default function StorageHealthChip({ className = '' }: { className?: stri
       >
         <span
           className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-            health.lastError
+            failed
               ? 'bg-[var(--tint-danger-text)]'
               : !health.ready || health.dirtyCount > 0
                 ? 'bg-[var(--tint-warning-text)]'

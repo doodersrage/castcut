@@ -1,5 +1,7 @@
 'use client';
 
+import { assertRenderCanBeKept } from '../storage/unread-work';
+
 /**
  * Client calls for the quick finishing tools (Relight, Sketch): each resolves to the new media's
  * URL. The long ones — Sharpen & smooth, Make more realistic, Copy moves, Dance to music,
@@ -14,6 +16,7 @@ async function readUrl(response: Response, fallback: string): Promise<string> {
 }
 
 export async function requestRelight(stillUrl: string, look: string): Promise<string> {
+  assertRenderCanBeKept();
   const response = await fetch('/api/still/relight', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -88,6 +91,7 @@ export async function requestSketch(input: {
   /** The still drawn over: the server links the result to it (held while it is). */
   stillUrl?: string | null;
 }): Promise<string> {
+  assertRenderCanBeKept();
   const form = new FormData();
   form.set('image', input.image, 'sketch.png');
   form.set('words', input.words);

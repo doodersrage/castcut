@@ -14,7 +14,7 @@ import { WEBHOOK_LOG_KEY } from '../server/webhook-log';
 import { COMFY_WORKFLOW_PRESETS_KEY } from '../comfyui/workflow-presets';
 import { USER_TEMPLATES_KEY } from '../user/templates';
 import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
-import { withSuppressedDurableSyncPush } from './browser-storage';
+import { withDeliberateSaves, withSuppressedDurableSyncPush } from './browser-storage';
 import { markLocalResetPullFirst } from './reset-pull-first';
 
 /**
@@ -33,7 +33,7 @@ export function clearAllLocalPromptData(): void {
   markSettingsNotSyncedWithServer();
   // And the next start takes the server's copy before it pushes anything (reset-pull-first.ts).
   markLocalResetPullFirst({ reset: true });
-  withSuppressedDurableSyncPush(() => {
+  const clear = () => {
     saveLocationBlocklist([]);
     saveSettingsCache({ shared: DEFAULT_SHARED_SETTINGS, tools: {} });
     resetComfyUiSettings();
@@ -42,7 +42,8 @@ export function clearAllLocalPromptData(): void {
     // Clearing this device is not deleting everywhere: no deletion records.
     saveComfyWorkflowFiles([], { fromSync: true });
     for (const reset of localDataResets.values()) reset.clear();
-  });
+  };
+  withSuppressedDurableSyncPush(() => withDeliberateSaves(clear));
   // A push already waiting would send what this browser now holds.
   // (Not waiting for it changes nothing: until the next pull, a push sends nothing.)
   void import('./auto-storage-sync')

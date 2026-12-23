@@ -15,6 +15,10 @@ mock.module('../app/db', { namedExports: { appDb } });
 mock.module('../storage/browser-storage', {
   namedExports: {
     isGallerySaveRefused: () => false,
+    isSavedWorkUnread: () => false,
+    readSavedWork: (read: () => Promise<unknown>) => read(),
+    maySave: () => true,
+    noteGalleryUnread: () => {},
     noteGallerySave: () => {},
     readBrowserValue: () => null,
     writeBrowserValue: () => {},

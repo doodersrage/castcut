@@ -1,5 +1,6 @@
 'use client';
 
+import { assertRenderCanBeKept } from '@/lib/storage/unread-work';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import type { ComfyOutputImage } from '@/lib/comfyui/outputs';
 import type { FixAreaBox, FixAreaMode } from '@/lib/edit/fix-area';
@@ -77,6 +78,7 @@ export async function queueFixArea(input: {
   text: string;
   mode?: FixAreaMode;
 }): Promise<FixAreaQueued> {
+  assertRenderCanBeKept();
   if (!input.target.comfyUrl) {
     throw new Error("This picture's ComfyUI output isn't available, so it can't be fixed here.");
   }

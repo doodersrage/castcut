@@ -1,5 +1,7 @@
 'use client';
 
+import { isSavedWorkUnread } from '@/lib/storage/browser-storage';
+import { UNREAD_NO_RENDER_TEXT } from '@/lib/storage/unread-work';
 import {
   archiveSceneScript,
   listArchivedSceneScripts,
@@ -1066,6 +1068,12 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     /** Where the LLM gave up writing it (the writer's sheet): said with the autopilot's own. */
     fallbacks?: LlmFallbackTally[]
   ) => {
+    if (isSavedWorkUnread()) {
+      // Its run couldn't be kept (#722). The text stays in the box.
+      setDraft(source);
+      setError(UNREAD_NO_RENDER_TEXT);
+      return;
+    }
     const room = await roomForScript();
     if (!room) {
       setDraft(source);

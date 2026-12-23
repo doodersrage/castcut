@@ -93,7 +93,14 @@ export default function AutoStorageSyncInit() {
 
   async function resolveConflicts(choices: Partial<Record<StorageNamespace, MergeChoice>>) {
     const { applyStorageMerge } = await import('@/lib/storage/auto-storage-sync');
-    await applyStorageMerge(choices);
+    try {
+      await applyStorageMerge(choices);
+    } catch (error) {
+      const { pushSystemTrayMessage } = await import('@/lib/app/system-tray-messages');
+      const text = error instanceof Error ? error.message : 'The server’s copy could not be taken.';
+      pushSystemTrayMessage({ text, tone: 'danger', always: true });
+      return;
+    }
     markDismissedThisSession();
     setOpen(false);
     window.location.reload();

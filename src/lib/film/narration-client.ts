@@ -1,5 +1,7 @@
 'use client';
 
+import { assertRenderCanBeKept } from '../storage/unread-work';
+
 type NarrationLineInput = {
   line: string;
   speaker: 'woman' | 'man';
@@ -25,6 +27,7 @@ type NarrationLineInput = {
 export async function renderSpokenLine(
   input: NarrationLineInput
 ): Promise<{ url: string; seconds?: number; cutShort?: boolean }> {
+  assertRenderCanBeKept();
   const response = await fetch('/api/film/narration', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

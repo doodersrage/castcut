@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { EmptyState } from '@/components/ui/ViewState';
 import { Button } from '@/components/ui/Button';
+import { isSavedWorkUnread } from '@/lib/storage/browser-storage';
+import { UNREAD_NO_REPLACE_TEXT } from '@/lib/storage/unread-work';
 import { syncNamespaceToServer, pullNamespaceFromServer } from '@/lib/storage/sync';
 import { SyncStatusLine } from '@/components/SyncStatusLine';
 import ObservabilityDashboard from '@/components/ObservabilityDashboard';
@@ -184,6 +186,11 @@ export default function SettingsAdvancedPanel() {
   async function pullServerStorageToBrowser() {
     if (!storageEnabled) {
       setStatus('Set PROMPT_DATA_DIR on the server to enable storage sync.');
+      return;
+    }
+    await initAppDb();
+    if (isSavedWorkUnread()) {
+      setStatus(UNREAD_NO_REPLACE_TEXT);
       return;
     }
     const settings = await pullNamespaceFromServer<SettingsCache>('settings-cache');

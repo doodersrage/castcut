@@ -23,7 +23,12 @@ import {
   type WorkflowParamValues,
   type WorkflowPlaceholderTokens,
 } from './config';
-import { readBrowserValue, removeBrowserKey, writeBrowserValue } from '../storage/browser-storage';
+import {
+  readBrowserValue,
+  registerEmptyView,
+  removeBrowserKey,
+  writeBrowserValue,
+} from '../storage/browser-storage';
 import {
   applySessionLoraSelection,
   applySessionLoraStrengthOverrides,
@@ -424,6 +429,12 @@ export function loadComfyUiSettings(): ComfyUiSettings {
     return DEFAULT_COMFYUI_SETTINGS;
   }
 }
+
+// A save made before storage has loaded starts from these.
+registerEmptyView(COMFYUI_SETTINGS_KEY, () => ({
+  ...DEFAULT_COMFYUI_SETTINGS,
+  loraLibrary: normalizeLoraLibrary(DEFAULT_COMFYUI_SETTINGS.loraLibrary),
+}));
 
 export function saveComfyUiSettings(settings: ComfyUiSettings): void {
   if (typeof window === 'undefined') {

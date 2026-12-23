@@ -1,5 +1,7 @@
 'use client';
 
+import { isSavedWorkUnread } from '@/lib/storage/browser-storage';
+import { UNREAD_NO_RENDER_TEXT } from '@/lib/storage/unread-work';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import type { ScenePageState } from '@/hooks/day-planner/useScenePage';
@@ -24,6 +26,7 @@ type CutAnswer = {
 };
 
 async function askForCut(masterUrl: string, cut: object, plain = false): Promise<CutAnswer | null> {
+  if (isSavedWorkUnread()) return { reason: UNREAD_NO_RENDER_TEXT };
   const response = await fetch('/api/scene-master', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

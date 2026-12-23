@@ -44,6 +44,9 @@ export default function BackupRestoreFlow({
     try {
       const { exportStudioBackup, parseStudioBackupFile } =
         await import('@/lib/storage/studio-backup');
+      // The comparison below would show an empty browser.
+      const { assertSavedWorkKnown } = await import('@/lib/storage/unread-work');
+      assertSavedWorkKnown();
       const backup = parseStudioBackupFile(await file.text());
       const fileSummary = summarizeBackup(backup as never);
       const here = summarizeBackup(exportStudioBackup() as never);
