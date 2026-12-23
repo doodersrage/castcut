@@ -26,7 +26,7 @@ import {
 import type { RunFreeVram } from './run-free-vram';
 import { runCheckLlmNote } from './run-check-llm-server';
 import { runComfyNote } from './run-comfy-address-server';
-import { withRunPackFallbacks } from './run-pack-fallbacks';
+import { runPackFallbacksSaid, withRunPackFallbacks } from './run-pack-fallbacks';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -546,10 +546,10 @@ export type ServerRunDeps = ServerTakeDeps & {
    */
   freeVramCounts?: () => RunFreeVram | null;
   /**
-   * The kinds of Castcut pack call that failed in this run so far, each done the slower way
-   * instead (castcut/routes-server.ts collectCastcutFallbacks): said in What it did (#606).
+   * The Castcut pack calls that failed since this pass of the run started, by kind
+   * (castcut/routes-server.ts collectCastcutFallbacks): said in What it did (#606).
    */
-  packFallbacks?: () => Iterable<string>;
+  packFallbacks?: () => ReadonlyMap<string, number>;
   /** Where the run's state and patches are kept (sqlite/scene-run-patches.ts). */
   saveState: (state: ServerRunState) => void;
   appendPatch: (patch: RunPatch) => void;
@@ -927,11 +927,19 @@ export async function runSceneRunOnServer(
       ],
     });
   };
-  /** Castcut pack calls that failed: one line, each kind once however often it failed (#606). */
+  /**
+   * Castcut pack calls that failed: one line, counted by kind (#606). What the run's line said
+   * when this pass started (before a restart) is read once, and this pass's failures added to it.
+   */
+  const packFallbacksBefore = runPackFallbacksSaid(runOf()?.planNotes ?? []);
   const notePackFallbacks = () => {
     const latest = runOf();
     if (!latest || !deps.packFallbacks) return;
-    const planNotes = withRunPackFallbacks(latest.planNotes ?? [], deps.packFallbacks());
+    const planNotes = withRunPackFallbacks(
+      latest.planNotes ?? [],
+      packFallbacksBefore,
+      deps.packFallbacks()
+    );
     if (planNotes) setRun({ ...latest, planNotes });
   };
   const emit = (extra: Omit<RunPatch, 'run' | 'sceneBase'> = {}) => {

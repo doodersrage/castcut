@@ -225,10 +225,10 @@ export function startServerRun(
   // The LLM stays loaded while it renders (run-hold.ts); the last run to stop — done, paused,
   // cancelled or failed — unloads it, and requests go back to the normal idle ttl.
   const endLlmHold = startRunLlmHold(key);
+  // The Castcut pack calls that fail in its work, by kind, for What it did (#606).
+  const packFallbacks = new Map<string, number>();
   // Its user's work: what it queues and uploads is recorded as theirs (the owner rule,
   // comfy-file-owners.ts) — also after a restart, when no request says who it is for.
-  // The Castcut pack calls that fail in its work, for What it did (#606).
-  const packFallbacks = new Set<string>();
   entry.done = runAsComfyOwner(ownerOfRunScope(scope), () =>
     collectCastcutFallbacks(packFallbacks, () =>
       renderOnServer(scope, runId, bundle, state, entry, appOrigin, packFallbacks)
@@ -371,7 +371,7 @@ async function renderOnServer(
   state: ServerRunState,
   entry: Active,
   appOrigin: string,
-  packFallbacks: ReadonlySet<string>
+  packFallbacks: ReadonlyMap<string, number>
 ): Promise<SceneRun | null> {
   // A configured ComfyUI, or blank: the server's own (run-comfy-address-server.ts).
   const comfyUrl = bundle.queue?.comfyUi.apiUrl?.trim() || getComfyUiBaseUrl().replace(/\/+$/, '');

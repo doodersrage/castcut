@@ -1,47 +1,67 @@
 /**
  * #606: a Castcut pack call that failed during a run left only a warning in the server's log. The
- * run says so in What it did: one line, each kind once, only its own calls.
+ * run says so in What it did: one line, counted by kind, only its own calls.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, it, mock } from 'node:test';
-import { withRunPackFallbacks } from './run-pack-fallbacks';
+import { runPackFallbacksSaid, withRunPackFallbacks } from './run-pack-fallbacks';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
 const line = (kinds: string) =>
-  `Castcut nodes failed during this run for: ${kinds}. The slower way was used instead, so those steps may have taken longer. More in Settings → ComfyUI → Castcut nodes.`;
+  `Castcut nodes failed during this run: ${kinds}. The app tried the slower way each time, so those steps may have taken longer. Check the nodes in Settings → ComfyUI → Castcut nodes.`;
+const none = new Map<string, number>();
+const failed = (counts: Record<string, number>) => new Map(Object.entries(counts));
+const HELD = 'Held: 1 take the run let through stayed held.';
 
-describe('What it did names the Castcut pack calls that failed (#606)', () => {
+describe('What it did counts the Castcut pack calls that failed (#606)', () => {
   it('nothing failed: nothing said', () => {
-    assert.equal(withRunPackFallbacks(['Held: 1 take'], []), null);
+    assert.equal(withRunPackFallbacks([HELD], none, none), null);
   });
 
-  it('one line, first, in Settings’ words; the other notes stay', () => {
-    assert.deepEqual(withRunPackFallbacks(['Held: 1 take'], ['face-distance']), [
-      line('face match'),
-      'Held: 1 take',
+  it('one line, first, in Settings’ words: two failures of a kind show ×2', () => {
+    assert.deepEqual(
+      withRunPackFallbacks([HELD], none, failed({ 'face-distance': 2, pose: 1 })),
+      [line('face match ×2, pose ×1'), HELD]
+    );
+  });
+
+  it('asked again with no new failure: no change', () => {
+    const now = failed({ 'face-distance': 2 });
+    const notes = withRunPackFallbacks([], none, now)!;
+    assert.equal(withRunPackFallbacks(notes, none, now), null);
+    assert.equal(withRunPackFallbacks(notes, none, now), null);
+  });
+
+  it('a run picked up again adds to what its line said, once', () => {
+    const saved = [line('face match ×12, still copies ×1')];
+    const before = runPackFallbacksSaid(saved);
+    assert.deepEqual([...before], [
+      ['face match', 12],
+      ['still copies', 1],
+    ]);
+    assert.equal(withRunPackFallbacks(saved, before, none), null, 'nothing failed since');
+    const once = withRunPackFallbacks(saved, before, failed({ 'face-distance': 2, pose: 1 }))!;
+    assert.deepEqual(once, [line('face match ×14, still copies ×1, pose ×1')]);
+    assert.equal(
+      withRunPackFallbacks(once, before, failed({ 'face-distance': 2, pose: 1 })),
+      null,
+      'not added twice'
+    );
+  });
+
+  it('changed where it stands: a note above it stays above', () => {
+    const notes = [HELD, line('pose ×1'), 'Another note.'];
+    assert.deepEqual(withRunPackFallbacks(notes, none, failed({ pose: 2 })), [
+      HELD,
+      line('pose ×2'),
+      'Another note.',
     ]);
   });
 
-  it('the same kind again: no change; a new kind: the line names both, still one', () => {
-    const once = withRunPackFallbacks([], ['face-distance'])!;
-    assert.equal(withRunPackFallbacks(once, ['face-distance']), null);
-    assert.deepEqual(withRunPackFallbacks(once, ['face-distance', 'pose']), [
-      line('face match, pose'),
-    ]);
-  });
-
-  it('picked up after a restart (nothing counted yet): the kinds it named stay', () => {
-    const before = withRunPackFallbacks([], ['face-distance', 'stage'])!;
-    assert.equal(withRunPackFallbacks(before, []), null);
-    assert.deepEqual(withRunPackFallbacks(before, ['pose']), [
-      line('face match, still copies, pose'),
-    ]);
-  });
-
-  it('every kind the app records has words, and they fit a note (400 characters)', () => {
+  it('every kind the app records has words; all eight, two digits each, fit a note (400)', () => {
     const kinds = [
       'face-distance',
       'face-boxes',
@@ -52,9 +72,13 @@ describe('What it did names the Castcut pack calls that failed (#606)', () => {
       'stage',
       'png-text',
     ];
-    const [note] = withRunPackFallbacks([], kinds)!;
-    for (const kind of kinds.filter(each => each !== 'pose')) assert.ok(!note!.includes(kind), kind);
-    assert.ok(note!.length <= 400, `${note!.length}`);
+    const all = failed(Object.fromEntries(kinds.map(kind => [kind, 99])));
+    const notes = withRunPackFallbacks([], none, all)!;
+    for (const kind of kinds.filter(each => each !== 'pose')) {
+      assert.ok(!notes[0]!.includes(kind), kind);
+    }
+    assert.ok(notes[0]!.length <= 400, `${notes[0]!.length}`);
+    assert.equal(runPackFallbacksSaid(notes).size, 8, 'and are read back');
   });
 });
 
@@ -78,8 +102,8 @@ describe('whose failed calls they are', () => {
         { filename: 'a.png', subfolder: '', type: 'output' },
         failing
       );
-    const first = new Set<string>();
-    const second = new Set<string>();
+    const first = new Map<string, number>();
+    const second = new Map<string, number>();
     await Promise.all([
       routes.collectCastcutFallbacks(first, async () => {
         await read();
@@ -91,8 +115,8 @@ describe('whose failed calls they are', () => {
       }),
       read(),
     ]);
-    assert.deepEqual([...first], ['png-text']);
-    assert.deepEqual([...second], ['pose']);
+    assert.deepEqual([...first], [['png-text', 2]]);
+    assert.deepEqual([...second], [['pose', 1]]);
     assert.deepEqual(routes.castcutFallbackCounts(), { 'png-text': 3, pose: 1 });
   });
 

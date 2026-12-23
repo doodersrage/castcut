@@ -257,20 +257,24 @@ export function castcutCanAnalyze(info: CastcutRoutesInfo | null, op: string): b
  */
 const fallbacks = new Map<string, number>();
 
-/** The kinds that fell back in the work being done now (a server run), beside the process's count. */
-const collecting = new AsyncLocalStorage<Set<string>>();
+/** What fell back in the work being done now (a server run), beside the process's count. */
+const collecting = new AsyncLocalStorage<Map<string, number>>();
 
 /**
- * Run `fn`, adding to `kinds` each kind of pack call that fails in its work — its own only, never
- * another run's or a page's at the same time (#606).
+ * Run `fn`, counting in `counts`, by kind, the pack calls that fail in its work — its own only,
+ * never another run's or a page's at the same time (#606).
  */
-export function collectCastcutFallbacks<T>(kinds: Set<string>, fn: () => T): T {
-  return collecting.run(kinds, fn);
+export function collectCastcutFallbacks<T>(counts: Map<string, number>, fn: () => T): T {
+  return collecting.run(counts, fn);
 }
 
+const countOne = (counts: Map<string, number>, kind: string) =>
+  counts.set(kind, (counts.get(kind) ?? 0) + 1);
+
 export function recordCastcutFallback(kind: string): void {
-  fallbacks.set(kind, (fallbacks.get(kind) ?? 0) + 1);
-  collecting.getStore()?.add(kind);
+  countOne(fallbacks, kind);
+  const own = collecting.getStore();
+  if (own) countOne(own, kind);
 }
 
 export function castcutFallbackCounts(): Record<string, number> {

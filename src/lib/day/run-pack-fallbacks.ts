@@ -1,32 +1,47 @@
 /**
- * A run's Castcut pack calls that failed (#606): the work was still done, the slower way (a job in
+ * A run's Castcut pack calls that failed (#606): the app then tried the slower way (a job in
  * ComfyUI's queue, or the picture read through the app), with only a warning in the server's log.
- * What it did says so in one line that names each kind once, however often it failed. The line is
- * the only record: a run picked up after a restart adds to the kinds it already names. Pure.
+ * What it did says so in one line, counted by kind. The line is the only record: a run picked up
+ * after a restart reads its counts back from it once, and adds to them. Pure.
  */
 import { castcutKindLabel } from '../castcut/nodes-setup';
 
-const START = 'Castcut nodes failed during this run for: ';
+const START = 'Castcut nodes failed during this run: ';
 const END =
-  '. The slower way was used instead, so those steps may have taken longer. More in Settings → ComfyUI → Castcut nodes.';
+  '. The app tried the slower way each time, so those steps may have taken longer. Check the nodes in Settings → ComfyUI → Castcut nodes.';
 
-/** The kinds a note names; null for any other note. */
-function namedIn(note: string): string[] | null {
-  return note.startsWith(START) && note.endsWith(END)
-    ? note.slice(START.length, -END.length).split(', ')
-    : null;
+const isLine = (note: string) => note.startsWith(START);
+
+/** The failed calls the run's line has, by the words it names each kind with; none: empty. */
+export function runPackFallbacksSaid(notes: readonly string[]): Map<string, number> {
+  const said = new Map<string, number>();
+  const line = notes.find(isLine);
+  if (!line) return said;
+  for (const part of line.slice(START.length).split('. ')[0]!.split(', ')) {
+    const [, words, count] = /^(.+) ×(\d+)$/.exec(part) ?? [];
+    if (words) said.set(words, Number(count));
+  }
+  return said;
 }
 
 /**
- * The run's notes with the line naming `kinds` too — first, so the page's limit on these notes
- * never drops it — or null when there is nothing new to say.
+ * The run's notes with the line saying `before` (what it said when this pass of the run started)
+ * plus `failed` (this pass's, by kind). A new line goes first, so the page's limit on these notes
+ * never drops it; one already there is changed where it stands. Null: nothing new to say.
  */
 export function withRunPackFallbacks(
   notes: readonly string[],
-  kinds: Iterable<string>
+  before: ReadonlyMap<string, number>,
+  failed: ReadonlyMap<string, number>
 ): string[] | null {
-  const said = notes.flatMap(note => namedIn(note) ?? []);
-  const all = new Set([...said, ...[...kinds].map(castcutKindLabel)]);
-  if (all.size === said.length) return null;
-  return [`${START}${[...all].join(', ')}${END}`, ...notes.filter(note => !namedIn(note))];
+  const counts = new Map(before);
+  for (const [kind, count] of failed) {
+    const words = castcutKindLabel(kind);
+    counts.set(words, (counts.get(words) ?? 0) + count);
+  }
+  if (counts.size === 0) return null;
+  const line = `${START}${[...counts].map(([words, count]) => `${words} ×${count}`).join(', ')}${END}`;
+  const at = notes.findIndex(isLine);
+  if (at < 0) return [line, ...notes];
+  return notes[at] === line ? null : notes.map((note, i) => (i === at ? line : note));
 }
