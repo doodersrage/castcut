@@ -156,7 +156,7 @@ async function takeAndCheck(page: Page, storyPath: string, scriptPath: RegExp): 
 test('Take this to Script: the story as a script, its stills kept, linked back (desk)', async ({
   page,
 }) => {
-  await takeAndCheck(page, '/story', /\/script\?/);
+  const scriptId = await takeAndCheck(page, '/story', /\/script\?/);
   // Cut plays it once (the owner's answer B): its two scenes as the script's shots, not again
   // as Story.
   await gotoStable(page, '/cut');
@@ -184,6 +184,21 @@ test('Take this to Script: the story as a script, its stills kept, linked back (
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('cut-film').first()).toContainText('3 shots', { timeout: 30_000 });
   await expect(page.getByTestId('cut-source-story')).toContainText('1 shot');
+  // With its script left out, every scene plays as Story.
+  const script = page.getByTestId(`cut-script-${scriptId}`);
+  await expect(script).toHaveAttribute('aria-checked', 'true');
+  await script.click();
+  await expect(page.getByTestId('cut-source-story')).toContainText('3 shots', { timeout: 15_000 });
+  // Arriving from Story's Cut link picks its script and the Story together: each picture once.
+  await gotoStable(page, '/cut?from=story');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId(`cut-script-${scriptId}`)).toHaveAttribute('aria-checked', 'true', {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('cut-source-scenes')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('cut-source-story')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('cut-source-story')).toContainText('1 shot');
+  await expect(page.getByTestId('cut-film').first()).toContainText('3 shots');
   await gotoStable(page, '/story');
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('story-scenes-not-in-script').first()).toContainText(
