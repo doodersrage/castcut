@@ -21,7 +21,10 @@ const SETTINGS_KEY = 'comfy-prompt-tool-settings-v1';
 const STARTUP_SYNC_KEY = 'castcut-e2e-startup-sync';
 
 type CastRecord = Record<string, unknown> & { id: string; name: string };
-type StudioExtras = Record<string, unknown> & { characters?: CastRecord[] };
+type StudioExtras = Record<string, unknown> & {
+  characters?: CastRecord[];
+  roleplayLibrary?: { id: string }[];
+};
 
 async function readAppKv<T>(page: Page, key: string): Promise<T | null> {
   return page.evaluate(
@@ -68,6 +71,7 @@ function castRecord(
 ): CastRecord {
   const at = Date.now() - 60_000;
   const descriptor = `${words.look}, seen in daylight`;
+  const hints = `${name} stands very straight`;
   return {
     id,
     name,
@@ -75,9 +79,9 @@ function castRecord(
     version: 1,
     updatedAt: at,
     descriptor,
-    hints: `${name} stands very straight`,
+    hints,
     activeLookId: `look-${id}`,
-    looks: [{ id: `look-${id}`, name: 'Everyday', createdAt: at, updatedAt: at, descriptor }],
+    looks: [{ id: `look-${id}`, name: 'Everyday', createdAt: at, descriptor, hints }],
     lookPacks: [
       {
         id: `pack-${id}`,
@@ -165,9 +169,6 @@ async function setUp(
     { bible: options.bible }
   );
   const characters = [active, linked];
-  const sessionId = active.id.startsWith('char-rp-')
-    ? active.id.slice('char-rp-'.length)
-    : `cast-${active.id}`;
 
   const extras = await readServer<StudioExtras>(page, 'studio-extras');
   await writeServer(page, 'studio-extras', {
@@ -176,7 +177,7 @@ async function setUp(
     characters: [...characters, ...(extras?.characters ?? [])],
   });
   const storyDraft = {
-    activeSessionId: sessionId,
+    activeSessionId: sessionOf(active.id),
     characterName: active.name,
     ...(active.bio ? { bio: active.bio } : {}),
     tone: 'cozy',
@@ -188,46 +189,51 @@ async function setUp(
     characters,
     characters.map(entry => entry.id)
   );
-  if (options.onServerOnly) {
-    const settings = await readServer<{ shared?: object; tools?: object }>(page, 'settings-cache');
-    await writeServer(page, 'settings-cache', {
-      ...(settings ?? {}),
-      updatedAt: Date.now(),
-      shared: { ...(settings?.shared ?? {}), activeCharacterId: active.id },
-      tools: { ...(settings?.tools ?? {}), roleplay: storyDraft },
-    });
-    await page.addInitScript(key => window.localStorage.setItem(key, '1'), STARTUP_SYNC_KEY);
-    return { active, linked, before };
-  }
+  const tools = options.storyOpen === false ? {} : { roleplay: storyDraft };
+  // The server holds the same as this browser, and the startup sync is on, as in a normal build:
+  // with it off a page sends the server nothing, and its copy would prove nothing.
+  await writeServer(page, 'settings-cache', {
+    updatedAt: Date.now(),
+    shared: { activeCharacterId: active.id },
+    tools,
+  });
+  await page.addInitScript(key => window.localStorage.setItem(key, '1'), STARTUP_SYNC_KEY);
+  if (options.onServerOnly) return { active, linked, before };
   await seedSettingsCacheOnNextLoad(
     page,
     {
       shared: { activeCharacterId: active.id },
       characters: { version: 1, migratedFromBundles: true, characters, removedIds: [] },
-      tools: options.storyOpen === false ? {} : { roleplay: storyDraft },
+      tools,
     },
     { once: true }
   );
   return { active, linked, before };
 }
 
+const sessionOf = (castId: string) =>
+  castId.startsWith('char-rp-') ? castId.slice('char-rp-'.length) : `cast-${castId}`;
+
+/** Story saves itself after 0.9 s, and the browser sends its changes 5 s after the last one. */
+const LAST_SAVE_AND_PUSH_MS = 7_000;
+
 /**
- * Open the page, touch nothing, and wait until the browser has sent its Casts to the server: 5 s
- * after its last change, and Story saves itself (0.9 s) long before that. Without that push the
- * server's copy would say nothing about the page.
+ * Open the page and touch nothing. This Cast's story reaching the server shows that the browser
+ * does send what it saves; then a wait for anything saved after that.
  */
-async function openAndWait(page: Page, path: string, wait = 1_000): Promise<void> {
-  const pushed = page.waitForResponse(
-    response =>
-      response.request().method() === 'POST' &&
-      response.url().includes('/api/storage') &&
-      (response.request().postData() ?? '').includes('"studio-extras"'),
-    { timeout: 45_000 }
-  );
+async function openAndWait(page: Page, path: string, opens: CastRecord): Promise<void> {
   await gotoStable(page, path);
   await dismissBlockingOverlays(page);
-  await pushed;
-  await page.waitForTimeout(wait);
+  await expect
+    .poll(
+      async () =>
+        ((await readServer<StudioExtras>(page, 'studio-extras'))?.roleplayLibrary ?? []).map(
+          story => story.id
+        ),
+      { timeout: 30_000, message: 'the story reached the server' }
+    )
+    .toContain(sessionOf(opens.id));
+  await page.waitForTimeout(LAST_SAVE_AND_PUSH_MS);
 }
 
 async function expectCastsUnchanged(page: Page, setup: Setup): Promise<void> {
@@ -250,9 +256,7 @@ async function expectStoryOn(page: Page, cast: CastRecord): Promise<void> {
     };
   }>(page, TOOLS_KEY);
   const story = tools?.tools?.roleplay;
-  expect.soft(story?.activeSessionId).toBe(
-    cast.id.startsWith('char-rp-') ? cast.id.slice('char-rp-'.length) : `cast-${cast.id}`
-  );
+  expect.soft(story?.activeSessionId).toBe(sessionOf(cast.id));
   expect.soft(story?.characterName).toBe(cast.name);
   const bible = cast.bio as { name: string; look: string } | undefined;
   expect.soft(story?.bio?.name).toBe(cast.name);
@@ -294,7 +298,7 @@ for (const path of ['/story', '/m/story']) {
           page,
         }) => {
           const setup = await setUp(page, { idPrefix, bible });
-          await openAndWait(page, `${path}?character=${setup.linked.id}`);
+          await openAndWait(page, `${path}?character=${setup.linked.id}`, setup.linked);
           await expectCastsUnchanged(page, setup);
           await expectStoryOn(page, setup.linked);
           if (path === '/story') {
@@ -308,7 +312,8 @@ for (const path of ['/story', '/m/story']) {
       const setup = await setUp(page, { idPrefix: 'char-rp-', bible: true });
       await openAndWait(
         page,
-        `${path}?character=${setup.linked.id}&lookPack=pack-${setup.linked.id}`
+        `${path}?character=${setup.linked.id}&lookPack=pack-${setup.linked.id}`,
+        setup.linked
       );
       await expectCastsUnchanged(page, setup);
       await expectStoryOn(page, setup.linked);
@@ -321,7 +326,7 @@ for (const path of ['/story', '/m/story']) {
 
     test('a link to a Cast that does not exist', async ({ page }) => {
       const setup = await setUp(page, { idPrefix: '', bible: true });
-      await openAndWait(page, `${path}?character=e2e-643-nobody`);
+      await openAndWait(page, `${path}?character=e2e-643-nobody`, setup.active);
       await expectCastsUnchanged(page, setup);
       await expectStoryOn(page, setup.active);
     });
@@ -331,7 +336,7 @@ for (const path of ['/story', '/m/story']) {
         page,
       }) => {
         const setup = await setUp(page, { idPrefix: '', bible: true, activeBible });
-        await openAndWait(page, `${path}?character=${setup.active.id}`);
+        await openAndWait(page, `${path}?character=${setup.active.id}`, setup.active);
         await expectCastsUnchanged(page, setup);
         await expectStoryOn(page, setup.active);
       });
@@ -339,16 +344,15 @@ for (const path of ['/story', '/m/story']) {
 
     test('a link when Story has never been opened', async ({ page }) => {
       const setup = await setUp(page, { idPrefix: '', bible: true, storyOpen: false });
-      await openAndWait(page, `${path}?character=${setup.linked.id}`);
+      await openAndWait(page, `${path}?character=${setup.linked.id}`, setup.linked);
       await expectCastsUnchanged(page, setup);
       await expectStoryOn(page, setup.linked);
     });
 
-    // A new device, with the startup sync of a normal build: the Casts and the active one arrive
-    // from the server while the page is open.
+    // A new device: the Casts and the active one arrive from the server while the page is open.
     test('a link in a browser that has nothing yet', async ({ page }) => {
       const setup = await setUp(page, { idPrefix: 'char-rp-', bible: true, onServerOnly: true });
-      await openAndWait(page, `${path}?character=${setup.linked.id}`, 8_000);
+      await openAndWait(page, `${path}?character=${setup.linked.id}`, setup.linked);
       await expectCastsUnchanged(page, setup);
       await expectStoryOn(page, setup.linked);
     });
