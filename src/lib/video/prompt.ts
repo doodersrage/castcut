@@ -92,9 +92,18 @@ export const FROM_STILL_WRITER_RULES = [
 export const FROM_STILL_CAMERA =
   'Camera: locked-off tripod shot, framing stays as the first frame — no zoom, push-in, orbit or close-up';
 
+/**
+ * The picker's labels carry a note for the player ("(fast)", "(best motion, sound)") that reads as
+ * a direction to the writer: these engines are named without it.
+ */
+const WRITER_MODEL_NAMES: Readonly<Record<string, string>> = {
+  'ltx-video-2.5': 'LTX-2.5',
+  'minimax-h3': 'MiniMax-H3',
+};
+
 export function buildVideoLlmSystemPrompt(model?: string, fromStill = false): string {
   const def = model ? getComfyModelDefinition(model) : null;
-  const label = def?.label ?? 'video diffusion';
+  const label = (def && WRITER_MODEL_NAMES[def.id]) ?? def?.label ?? 'video diffusion';
   const distilled = isWanCfg1DistilledModel(model);
   const lightning = isWanLightningModel(model);
   return [
