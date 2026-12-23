@@ -45,16 +45,23 @@ export async function renderedMenus() {
         syncLoaderMapsFromComfyInventory: () => {},
       })
     ),
+    castcutNodesPanel: text(
+      await render('@/components/settings/panels/SettingsCastcutNodesPanel', {
+        setStatus: () => {},
+      })
+    ),
   };
 }
 
 /**
  * The notes that give directions: the per-pose hand-off (2.1, and Fibo without Turbo), and a
- * longer clip whose detail wasn't restored because SeedVR2 isn't installed (#380).
+ * longer clip whose detail wasn't restored because SeedVR2 isn't installed (#380), and a run whose
+ * Castcut nodes failed (#606).
  */
 export async function directionNotes() {
   const { qwenImage21HandOffNote } = await import('../comfyui/client');
   const { extendRestoreSkippedNote } = await import('../clip/extend');
+  const { withRunPackFallbacks } = await import('../day/run-pack-fallbacks');
   const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
   const duo = {
     '4': {
@@ -87,5 +94,6 @@ export async function directionNotes() {
       restoreSkippedParts: 3,
       restoreJoins: 5,
     }),
+    packFallbacks: withRunPackFallbacks([], new Map(), new Map([['pose', 1]]))?.[0] ?? '',
   };
 }

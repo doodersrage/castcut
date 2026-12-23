@@ -32,6 +32,7 @@ describe('renaming a menu label renames the note’s directions with it', () => 
     assert.ok(menus.drawer.includes('Pick the best engine per pose X'));
     assert.match(menus.modelsPanel, />Models X</);
     assert.ok(menus.modelsPanel.includes('Get models X'));
+    assert.match(menus.castcutNodesPanel, />Castcut nodes X</);
     assert.equal(APP_NAV_SETTINGS_LINK.label, 'Settings X');
     assert.equal(SETTINGS_TABS.find(tab => tab.id === 'comfyui')?.label, 'ComfyUI X');
     assert.equal(links.find(link => link.href === '/day')?.label, 'Short X');
@@ -69,6 +70,10 @@ describe('renaming a menu label renames the note’s directions with it', () => 
     assert.deepEqual(
       noteParts(notes.extendRestore).filter(part => part.link),
       [{ text: 'Settings X → ComfyUI X → Models X → Get models X', link: 'get-models' }]
+    );
+    assert.deepEqual(
+      noteParts(notes.packFallbacks).filter(part => part.link),
+      [{ text: 'Settings X → ComfyUI X → Castcut nodes X', link: 'castcut-nodes' }]
     );
     assert.deepEqual(
       noteParts(notes.fiboNoTurbo).filter(part => part.link),

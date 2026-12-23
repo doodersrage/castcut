@@ -6,6 +6,7 @@ import { Fragment, useState, useSyncExternalStore, type MouseEvent } from 'react
 import {
   ADVANCED_CHECKS_EVENT,
   advancedChecksHref,
+  castcutNodesHref,
   getModelsHref,
   hasAdvancedDrawer,
   noteParts,
@@ -23,7 +24,7 @@ const noSearch = () => '';
 
 /**
  * A note's text with the setting paths it names as links (setting-links.ts): the Checks path
- * opens the Advanced drawer at Checks, the Get models path opens Settings on Get models.
+ * opens the Advanced drawer at Checks, the Get models and Castcut nodes paths open Settings there.
  *
  * - The Checks link keeps this page's params (a new tab or a copied link lands on the same
  *   script and Cast). On a page with the drawer, a click asks the page first
@@ -64,12 +65,12 @@ export default function NoteText({ text }: { text: string }) {
   return (
     <>
       {parts.map((part, index) =>
-        part.link === 'get-models' ? (
+        part.link === 'get-models' || part.link === 'castcut-nodes' ? (
           <Link
             key={index}
-            href={getModelsHref()}
+            href={part.link === 'get-models' ? getModelsHref() : castcutNodesHref()}
             className="ui-text-link"
-            data-testid="note-link-get-models"
+            data-testid={`note-link-${part.link}`}
             {...(held ? newTab : {})}
           >
             {part.text}

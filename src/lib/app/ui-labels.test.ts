@@ -18,6 +18,7 @@ describe('a note’s directions are the menus’ own labels', () => {
       UI_LABELS,
       bestEngineSwitchPath,
       bestEngineSwitchPages,
+      castcutNodesPath,
       checksSectionPath,
       getModelsPath,
     } = await import('./ui-labels');
@@ -51,6 +52,15 @@ describe('a note’s directions are the menus’ own labels', () => {
     assert.equal(SETTINGS_TABS.find(tab => tab.id === 'comfyui')?.label, UI_LABELS.settingsComfyUiTab);
     assert.match(menus.modelsPanel, new RegExp(`>${UI_LABELS.modelsSection}<`));
     assert.ok(menus.modelsPanel.includes(UI_LABELS.getModels));
+    // The Castcut nodes section: its card's title and its entry in Settings' ComfyUI list.
+    assert.match(menus.castcutNodesPanel, new RegExp(`>${UI_LABELS.castcutNodesSection}<`));
+    const { COMFYUI_SETTINGS_SECTIONS } = await import('../settings/comfyui-nav');
+    assert.equal(
+      COMFYUI_SETTINGS_SECTIONS.find(section => section.id === 'castcut-nodes')?.label,
+      UI_LABELS.castcutNodesSection
+    );
+    assert.equal(castcutNodesPath(), 'Settings → ComfyUI → Castcut nodes');
+    assert.ok(notes.packFallbacks.endsWith(`Check the nodes in ${castcutNodesPath()}.`));
     // The checks list (once "Play checks"): its Settings tab, its heading, the palette's entry.
     assert.ok(notes.codeformer.includes(`needs the ReActor node pack: ${checksSectionPath()})`));
     assert.equal(SETTINGS_TABS.find(tab => tab.id === 'overview')?.label, UI_LABELS.settingsOverviewTab);
