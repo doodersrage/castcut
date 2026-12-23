@@ -82,14 +82,14 @@ async function readPersistResponse(response: Response): Promise<PersistResponse 
 export type GalleryMediaCopyResult =
   /** Server-relative storage paths (e.g. `gallery-media/{owner}/{id}/original-2`). */
   | { status: 'kept'; thumbPath: string | null; originalPath: string }
-  /**
-   * Nothing to keep: server storage is off, the file is over the size limit, or it isn't this
-   * reader's to have (withheld, another account's; the server's 404 doesn't say which).
-   */
+  /** Nothing to keep: server storage is off, or the file is over the size limit. */
   | { status: 'off' }
   /** Too many requests: after `retryAfterMs`, when the server named it. */
   | { status: 'refused'; retryAfterMs?: number }
-  /** `again`: it may work later (ComfyUI or the server not answering, signed out). */
+  /**
+   * `again`: it may work later (ComfyUI or the server not answering, signed out, or a 404: with
+   * sign-in on the server also says that for a moment, until the file's owner is recorded).
+   */
   | { status: 'failed'; again: boolean };
 
 /**
@@ -127,9 +127,9 @@ export async function postGalleryMediaCopy(
         ? { status: 'refused', retryAfterMs: seconds * 1000 }
         : { status: 'refused' };
     }
-    if (response.status === 404) return { status: 'off' };
     if (!response.ok) {
-      return { status: 'failed', again: response.status >= 500 || response.status === 401 };
+      const { status } = response;
+      return { status: 'failed', again: status >= 500 || status === 401 || status === 404 };
     }
     const data = await readPersistResponse(response);
     if (data?.originalPath) {

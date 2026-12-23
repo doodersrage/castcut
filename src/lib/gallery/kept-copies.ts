@@ -1,7 +1,7 @@
 import { postGalleryMediaCopy } from './media-client';
 import { loadComfyGallery, updateComfyGalleryEntryById } from './comfyui-gallery';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
-import { isGalleryEntryHidden } from './adult-check';
+import { isGalleryEntryAwaitingRecheck, isGalleryEntryHidden } from './adult-check';
 import { loadSettingsCache } from '../settings/cache';
 import { dismissSystemTrayMessage, pushSystemTrayMessage } from '../app/system-tray-messages';
 
@@ -88,6 +88,10 @@ type Task = { take: Take; index: number; refusals: number; failures: number; not
 
 const storedEntry = (id: string) => loadComfyGallery().find(entry => entry.id === id);
 
+/** Withheld, with no re-check to come that could let it go. */
+const withheldForGood = (entry: ComfyGalleryEntry): boolean =>
+  entry.adultCheck?.state === 'withheld' && !isGalleryEntryAwaitingRecheck(entry);
+
 function hasCopy(entry: ComfyGalleryEntry | undefined, index: number): boolean {
   return Boolean(
     entry?.durableOriginalPaths?.[index] || (index === 0 && entry?.durableOriginalPath)
@@ -138,10 +142,16 @@ export function createKeptCopies() {
       forget(take);
       return false;
     }
-    // Held in the meantime (the check that lets it go asks for its copy again), or copies off.
-    if (isGalleryEntryHidden(stored) || loadSettingsCache().shared.galleryBackupCopies === false) {
+    const off = loadSettingsCache().shared.galleryBackupCopies === false;
+    if (off || isGalleryEntryHidden(stored)) {
       forget(take);
-      unlist(id);
+      // Held: still listed, with no page making it. Not every pass asks for the copy again, so the
+      // next page load looks at it once more.
+      if (off || withheldForGood(stored)) unlist(id);
+      else
+        changeWaiting(list => {
+          if (list[id]) list[id] = { ...list[id], at: 0 };
+        });
       return false;
     }
     return true;
@@ -149,7 +159,7 @@ export function createKeptCopies() {
 
   const finish = (take: Take) => {
     const { id, images } = take.entry;
-    if (take.kept.size > 0 && !mayCopy(take)) return;
+    if (!mayCopy(take)) return;
     if (take.kept.size > 0) {
       const stored = storedEntry(id);
       const thumbs = images.map(
@@ -238,12 +248,17 @@ export function createKeptCopies() {
         })
       : null;
     changeWaiting(list => {
-      for (const id of givenUp) delete list[id];
+      for (const id of givenUp) {
+        const entry = storedEntry(id);
+        // Held now, so the notice didn't count it: it stays listed.
+        if (!entry || !isGalleryEntryHidden(entry) || withheldForGood(entry)) delete list[id];
+      }
     });
     givenUp.clear();
   };
 
-  let failedSaid = 0;
+  /** The failed takes last looked at for the notice: by id, so one mended as another fails shows. */
+  let failedSaid = '';
   const pump = () => {
     if (wake) clearTimeout(wake);
     wake = null;
@@ -270,8 +285,9 @@ export function createKeptCopies() {
     if (renew) clearInterval(renew);
     renew = null;
     // Once everything has had its turn: one notice for all of them.
-    if (failed.size !== failedSaid) {
-      failedSaid = failed.size;
+    const failing = [...failed].sort().join('\n');
+    if (failing !== failedSaid) {
+      failedSaid = failing;
       say();
     }
   };
@@ -302,7 +318,7 @@ export function createKeptCopies() {
   function tryAgain(): void {
     const ids = [...failed];
     failed.clear();
-    failedSaid = 0;
+    failedSaid = '';
     noticeId = null;
     for (const id of ids) {
       const entry = storedEntry(id);

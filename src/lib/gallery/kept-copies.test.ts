@@ -164,6 +164,42 @@ describe('kept copies of finished takes', () => {
       ['fine']
     );
     assert.equal((await stored('held'))?.durableOriginalPath, undefined);
+    assert.equal(waiting().held?.at, 0, 'still listed, and no page has it');
+  });
+
+  it('held while its copy waited, then passed by its mark alone: the next page copies it', async () => {
+    const entry = take('passed');
+    await hold(entry);
+    answer = refused.bind(null, 30);
+    await land(entry);
+    await hold({ ...entry, adultCheck: { state: 'pending', at: 1 } } as ComfyGalleryEntry);
+    answer = kept;
+    await pass(MINUTE);
+    const { createKeptCopies } = await import('./kept-copies');
+    // Still held on the next page: not copied, and still listed.
+    createKeptCopies().resume();
+    await flush();
+    assert.equal(sent.length, 1);
+    assert.deepEqual(Object.keys(waiting()), ['passed']);
+
+    await hold(entry);
+    createKeptCopies().resume();
+    await flush();
+    assert.equal((await stored('passed'))?.durableOriginalPath, 'kept/passed/original-0');
+    assert.deepEqual(waiting(), {});
+    assert.deepEqual(await notices(), []);
+  });
+
+  it('withheld while its copy waited: not copied, and off the list', async () => {
+    const entry = take('withheld');
+    await hold(entry);
+    answer = refused.bind(null, 30);
+    await land(entry);
+    await hold({ ...entry, adultCheck: { state: 'withheld', at: 1 } } as ComfyGalleryEntry);
+    answer = kept;
+    await pass(MINUTE);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(waiting(), {});
   });
 
   it('a take held while its copy was being made does not record it', async () => {
@@ -278,15 +314,60 @@ describe('kept copies of finished takes', () => {
     assert.equal(waiting().bad, undefined);
   });
 
-  it('says nothing about a file the server will not give out (withheld, or not theirs)', async () => {
-    const entry = take('refused-file');
+  const notFound: Answer = { status: 404, body: { error: 'Not found.' } };
+
+  it('a 404 while the server does not know the owner yet: tried again, and copied', async () => {
+    const entry = take('early');
     await hold(entry);
-    answer = () => ({ status: 404, body: { error: 'Not found.' } });
+    answer = () => notFound;
     await land(entry);
-    await pass(MINUTE);
-    assert.equal(sent.length, 1);
+    answer = kept;
+    await pass(6_000);
+    assert.equal(sent.length, 2);
+    assert.equal((await stored('early'))?.durableOriginalPath, 'kept/early/original-0');
     assert.deepEqual(await notices(), []);
     assert.deepEqual(waiting(), {});
+  });
+
+  it('a 404 that stays is said for a take that is shown, and not for a held one', async () => {
+    const shown = take('shown');
+    const held = take('held-404');
+    await hold(shown, held);
+    answer = async call => {
+      if (call.id === 'held-404') {
+        await hold(shown, {
+          ...held,
+          adultCheck: { state: 'pending', at: 1 },
+        } as ComfyGalleryEntry);
+      }
+      return notFound;
+    };
+    await land(shown, held);
+    await pass(MINUTE);
+    const said = await notices();
+    assert.equal(said.length, 1);
+    assert.match(said[0]!.text, /1 take\./);
+    assert.deepEqual(Object.keys(waiting()).sort(), ['held-404', 'shown']);
+    assert.equal(waiting()['held-404'].rounds, 0, 'being held is not a failed round');
+  });
+
+  it('one failure mended as another appears: the new one is said', async () => {
+    const [first, second] = [take('mended'), take('new')];
+    await hold(first, second);
+    const { createKeptCopies } = await import('./kept-copies');
+    const page = createKeptCopies();
+    answer = () => ({ status: 400 });
+    page.add(first);
+    await flush();
+    const before = (await notices()).map(message => message.id);
+    assert.equal(before.length, 1);
+    answer = call => (call.id === 'mended' ? kept(call) : { status: 400 });
+    page.add(first);
+    page.add(second);
+    await flush();
+    const after = (await notices()).map(message => message.id);
+    assert.equal(after.length, 1);
+    assert.notDeepEqual(after, before);
   });
 
   it('says nothing about a take that has its copy already, or with storage off', async () => {
