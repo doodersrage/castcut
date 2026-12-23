@@ -9,6 +9,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.70.2] - 2026-12-23
+
+- Import: say what a taken name does now
+- e2e: an import and its original both stay after Story and Update bible
+- Saving a Cast never removes another Cast with its name
+- Page load: the sign-in answer no longer rebuilds a page still loading (#613)
+- The run's Castcut nodes line counts the failed calls, and is updated in place (#606)
+- Story clips on WAN keep today's writing guide; H3 and LTX-2.5 are named plainly (#588)
+- e2e: the Make longer notice goes to the page under test (#583)
+- Sections: a toggle just before a reload is saved (#561)
+- A run says which Castcut nodes calls failed (#606)
+- Story clips: the prompt's writer is told the engine the clip renders on (#588)
+
 ## [v4.70.1] - 2026-12-23
 
 - Adult stills: a collarbone alone is not a second person (#616)
