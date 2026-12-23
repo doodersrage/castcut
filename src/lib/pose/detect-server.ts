@@ -108,6 +108,8 @@ export async function detectPoseInComfyStill(input: {
       const text = await castcutPoseJson(baseUrl, { image: ref, timeoutMs: input.timeoutMs });
       const pose = text ? parseOpenPoseJson(text) : null;
       if (pose) return { available: true, pose };
+      // Null: this ComfyUI has no such read, not a failure. Anything else unusable is one (#620).
+      if (text !== null) throw new Error('The answer had no usable pose.');
     } catch (error) {
       console.warn('Castcut pose read failed; queueing the DWPose graph instead:', error);
       recordCastcutFallback('pose');
@@ -176,6 +178,7 @@ export async function detectPeopleInComfyStill(input: {
       });
       const pose = replies ? mergePersonReadReplies(replies) : null;
       if (pose) return { available: true, pose };
+      if (replies !== null) throw new Error('The answer had no usable pose.');
     } catch (error) {
       console.warn('Castcut person read failed; queueing the person-read graph instead:', error);
       recordCastcutFallback('person-poses');
