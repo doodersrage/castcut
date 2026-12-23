@@ -105,25 +105,14 @@ export default function RoleplayBibleEditor({
         </label>
         <label className="block space-y-1.5 text-sm sm:col-span-2">
           <span className="type-caption text-[var(--text-muted)]">Catchphrase (optional)</span>
-          {/* A one-line box would join the lines of a catchphrase that has more than one. */}
-          {initial?.catchphrase?.includes('\n') ? (
-            <TextArea
-              value={catchphrase}
-              disabled={disabled}
-              rows={2}
-              onChange={event => setCatchphrase(event.target.value)}
-              className={accentClass}
-            />
-          ) : (
-            <TextInput
-              value={catchphrase}
-              disabled={disabled}
-              maxLength={160}
-              placeholder="A line they keep saying"
-              onChange={event => setCatchphrase(event.target.value)}
-              className={accentClass}
-            />
-          )}
+          <TextInput
+            value={catchphrase}
+            disabled={disabled}
+            maxLength={160}
+            placeholder="A line they keep saying"
+            onChange={event => setCatchphrase(event.target.value)}
+            className={accentClass}
+          />
         </label>
       </div>
       <Button type="button" variant="secondary" disabled={disabled} onClick={applyFromFields}>

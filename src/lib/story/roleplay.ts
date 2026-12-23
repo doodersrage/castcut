@@ -1709,8 +1709,9 @@ const BIBLE_LABEL_LINE =
 
 /**
  * A pasted bible, the user's or a model's: labelled fields, each with every line up to the next
- * label, or plain paragraphs (name, look, then personality). A label for a field that already has
- * its text is part of the text it stands in, so nothing is dropped.
+ * label, or plain paragraphs (name, look, then personality). "Appearance:" beside "Look:" (and
+ * "Bio:", "Phrase:") adds to that field, in the order written. The same label a second time is
+ * part of the text it stands in.
  */
 export function parseRoleplayBioFromText(
   text: string,
@@ -1728,23 +1729,27 @@ export function parseRoleplayBioFromText(
   };
   const loose: string[] = [];
   let field: BibleField | null = null;
-  let nameLabel = '';
+  const seen = new Set<string>();
   for (const line of trimmed.split('\n')) {
     const match = BIBLE_LABEL_LINE.exec(line);
     const label = match?.[1].toLowerCase() ?? '';
-    const labelled = match ? BIBLE_LABELS[label] : null;
-    // "Name:" outranks an earlier "Character:".
-    const outranks = label === 'name' && nameLabel === 'character';
-    if (match && labelled && (!found[labelled].trim() || outranks)) {
+    const labelled = match && !seen.has(label) ? BIBLE_LABELS[label] : null;
+    if (match && labelled === 'name' && (label === 'name' || !found.name.trim())) {
+      // One line, and "Name:" outranks "Character:".
+      found.name = match[2];
+      field = 'name';
+    } else if (match && labelled && labelled !== 'name') {
+      const before = found[labelled].trim();
+      // A second name for the field keeps its label ("Appearance: …" after "Look: …").
+      found[labelled] = before ? `${before}\n${label === labelled ? match[2] : line}` : match[2];
       field = labelled;
-      if (labelled === 'name') nameLabel = label;
-      found[labelled] = match[2];
     } else if (!field || (field === 'name' && found.name.trim())) {
       // Before any label, or after the name's own line.
       loose.push(line);
     } else {
       found[field] += `\n${line}`;
     }
+    if (labelled) seen.add(label);
   }
   let name = found.name.trim();
   let look = found.look.trim();

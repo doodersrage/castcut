@@ -18,6 +18,7 @@ const FRIEND_BIBLE = {
   look: 'ink-stained coat\n\ngold-rim glasses',
   personality: 'First line.\n\nSecond paragraph.\nThird line.',
 };
+const FRIEND_PHRASE = 'notes first,\nthen tea';
 const CHARACTERS = {
   version: 1,
   characters: [
@@ -35,7 +36,7 @@ const CHARACTERS = {
       name: 'Bible Friend',
       version: 1,
       updatedAt: now - 1000,
-      bio: { name: 'Bible Friend', ...FRIEND_BIBLE, catchphrase: 'notes first' },
+      bio: { name: 'Bible Friend', ...FRIEND_BIBLE, catchphrase: FRIEND_PHRASE },
     },
   ],
   removedIds: [],
@@ -264,9 +265,9 @@ test('Update bible keeps every line of the fields that were not edited (#646)', 
   await page.getByTestId('cast-bible-jump-bible').click();
   await page.getByTestId('cast-bible-edit').click();
   const bible = page.getByTestId('cast-bible-section');
-  await bible.getByLabel('Catchphrase (optional)').fill('tea first');
+  await bible.getByLabel('How they look', { exact: true }).fill('a red coat\n\na hat');
   await bible.getByRole('button', { name: 'Update bible' }).click();
-  const expected = `Bible Friend\n${FRIEND_BIBLE.look}\n${FRIEND_BIBLE.personality}\nCatchphrase: tea first`;
+  const expected = `Bible Friend\na red coat\n\na hat\n${FRIEND_BIBLE.personality}\nCatchphrase: ${FRIEND_PHRASE}`;
   const text = () => page.getByTestId('cast-bible-preview').evaluate(el => el.textContent);
   await expect.poll(text).toBe(expected);
   // And still after a reload: it is what was saved, not only what the page shows.

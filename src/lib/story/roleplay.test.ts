@@ -211,7 +211,26 @@ describe('roleplay parsers', () => {
     assert.deepEqual(parseRoleplayBio(expected), expected);
   });
 
-  it('a label inside a field that is already filled is text, not a new field (#646)', () => {
+  it('two labels for one field, in either order, both keep their text there (#646)', () => {
+    const rest = { name: 'Mara', look: 'a coat', personality: 'Dry.', catchphrase: 'notes first' };
+    const pairs = [
+      ['look', 'Look', 'Appearance'],
+      ['personality', 'Personality', 'Bio'],
+      ['catchphrase', 'Catchphrase', 'Phrase'],
+    ] as const;
+    for (const [field, main, other] of pairs) {
+      const others = (['look', 'personality', 'catchphrase'] as const)
+        .filter(key => key !== field)
+        .map(key => `${key}: ${rest[key]}`)
+        .join('\n');
+      const read = (first: string, second: string) =>
+        parseRoleplayBioFromText(`Name: Mara\n${first}: one\n${others}\n${second}: two\nthree`);
+      assert.deepEqual(read(other, main), { ...rest, [field]: 'one\ntwo\nthree' });
+      assert.deepEqual(read(main, other), { ...rest, [field]: `one\n${other}: two\nthree` });
+    }
+  });
+
+  it('a label written a second time is text, not a new field (#646)', () => {
     const bio = parseRoleplayBioFromText(
       'Name: Mara\nLook: a coat\nPersonality: Dry.\nLook: at me when I talk.\nBio: none of your business.'
     );
