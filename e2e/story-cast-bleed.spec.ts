@@ -182,3 +182,151 @@ test('story: a Cast switched on another page never inherits the previous lead’
   expect(await sessionTitles(page, `cast-${MATEO}`)).not.toContain('Wardrobe change');
   await expect(page.getByText('Wardrobe change')).toHaveCount(0);
 });
+
+/**
+ * An import whose name was taken is "Wren (imported)", its bible still "Wren" (2026-12-22): Story
+ * saves its lead under the bible's name, and that removed the original Wren from the Cast.
+ */
+test.describe('an imported Cast whose bible has the original’s name', () => {
+  const WREN = 'e2e-name-wren';
+  const IMPORT = 'e2e-name-import';
+
+  const castNames = async (page: Page) => {
+    const store = (await readKv(page, 'comfy-prompt-characters-v1')) as {
+      characters?: { id: string; name: string }[];
+    } | null;
+    return (store?.characters ?? []).map(entry => `${entry.id}: ${entry.name}`).sort();
+  };
+  const both = [`${IMPORT}: Wren (imported)`, `${WREN}: Wren`];
+
+  test.beforeEach(async ({ page }) => {
+    const now = Date.now();
+    await seedSettingsCacheOnNextLoad(
+      page,
+      {
+        shared: { activeCharacterId: IMPORT },
+        characters: {
+          version: 1,
+          characters: [
+            {
+              ...castRecord(IMPORT, 'Wren', 'ink coat, short hair', now),
+              name: 'Wren (imported)',
+              characterName: 'Wren (imported)',
+              ipAdapter: {
+                imageFilename: 'e2e-face.png',
+                imageUrl: '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp',
+              },
+            },
+            castRecord(WREN, 'Wren', 'ink coat, short hair', now - 1000),
+          ],
+          removedIds: [],
+        },
+      },
+      { once: true }
+    );
+  });
+
+  test('opening it in Story keeps both', async ({ page }) => {
+    await gotoStable(page, '/story');
+    await dismissBlockingOverlays(page);
+    // Story saved itself: its session is in the library, and the Cast is saved right after it.
+    await expect
+      .poll(
+        async () =>
+          (((await readKv(page, LIBRARY_KEY)) ?? []) as Session[]).some(
+            entry => entry.id === `cast-${IMPORT}`
+          ),
+        { timeout: 30_000 }
+      )
+      .toBe(true);
+    await page.waitForTimeout(2_500);
+    expect(await castNames(page)).toEqual(both);
+  });
+
+  test('Update bible on Cast keeps both, and saves the bible', async ({ page }) => {
+    await gotoStable(page, `/characters/${IMPORT}`);
+    await dismissBlockingOverlays(page);
+    await page.getByRole('tab', { name: 'Character bible' }).click();
+    await page.getByTestId('cast-bible-jump-bible').click();
+    await page.getByTestId('cast-bible-edit').click();
+    const section = page.getByTestId('cast-bible-section');
+    await section.getByLabel('Personality').fill('calm, and early for once');
+    await section.getByRole('button', { name: 'Update bible' }).click();
+    await expect(page.getByTestId('cast-bible-preview')).toContainText('early for once');
+    await page.waitForTimeout(1_500);
+    expect(await castNames(page)).toEqual(both);
+  });
+
+  // The name it keeps is said, after each way the bible is saved from Cast (2026-12-22).
+  test('Update bible, Rewrite and Describe say the Cast kept its name', async ({ page }) => {
+    const kept =
+      ' “Wren” is another Cast’s name, so this Cast is still called “Wren (imported)”.';
+    await page.route('**/api/roleplay', route =>
+      route.fulfill({
+        json: { provider: 'llm', bio: { name: 'Wren', look: 'grey coat', personality: 'calm' } },
+      })
+    );
+    await page.route('**/api/vision-scan', route =>
+      route.fulfill({ json: { prompt: 'green slip dress' } })
+    );
+    await gotoStable(page, `/characters/${IMPORT}`);
+    await dismissBlockingOverlays(page);
+    await page.getByRole('tab', { name: 'Character bible' }).click();
+    await page.getByTestId('cast-bible-jump-bible').click();
+    const status = page.getByTestId('cast-bible-status');
+
+    await page.getByTestId('cast-bible-edit').click();
+    const section = page.getByTestId('cast-bible-section');
+    await section.getByLabel('Personality').fill('calm, and early for once');
+    await section.getByRole('button', { name: 'Update bible' }).click();
+    await expect(status).toHaveText(
+      `Character bible saved on Cast — Story will continue from this.${kept}`
+    );
+
+    await page.getByTestId('cast-bible-describe-photo').click();
+    await expect(status).toHaveText(
+      `Look described from the photo — Story uses it from now on.${kept}`
+    );
+
+    // A personality like the rewrite's own, so nothing of the user’s would be replaced.
+    await page.getByTestId('cast-bible-edit').click();
+    await section.getByLabel('Personality').fill('calm');
+    await section.getByRole('button', { name: 'Update bible' }).click();
+    await page.getByTestId('cast-bible-rewrite').click();
+    await expect(status).toHaveText(
+      `Character bible rewritten on Cast — Story will continue from this.${kept}`
+    );
+    expect(await castNames(page)).toEqual(both);
+  });
+
+  test('Rewrite asks about the personality, then says the Cast kept its name', async ({ page }) => {
+    await page.route('**/api/roleplay', route =>
+      route.fulfill({
+        json: { provider: 'llm', bio: { name: 'Wren', look: 'grey coat', personality: 'loud' } },
+      })
+    );
+    await gotoStable(page, `/characters/${IMPORT}`);
+    await dismissBlockingOverlays(page);
+    await page.getByRole('tab', { name: 'Character bible' }).click();
+    await page.getByTestId('cast-bible-jump-bible').click();
+    const status = page.getByTestId('cast-bible-status');
+    const rewritten =
+      'Character bible rewritten on Cast — Story will continue from this. “Wren” is another Cast’s name, so this Cast is still called “Wren (imported)”.';
+
+    await page.getByTestId('cast-bible-rewrite').click();
+    await expect(page.getByTestId('cast-bible-rewrite-personality')).toHaveText('“calm”');
+    // Nothing is saved, or said to be, until the question is answered.
+    await expect(status).toHaveCount(0);
+    await page.getByRole('button', { name: 'Keep mine' }).click();
+    await expect(status).toHaveText(rewritten);
+    await expect(page.getByTestId('cast-bible-preview')).toContainText('grey coat');
+    await expect(page.getByTestId('cast-bible-preview')).toContainText('calm');
+
+    await page.getByTestId('cast-bible-rewrite').click();
+    await expect(page.getByTestId('cast-bible-rewrite-personality')).toHaveText('“calm”');
+    await page.getByRole('button', { name: 'Replace', exact: true }).click();
+    await expect(status).toHaveText(rewritten);
+    await expect(page.getByTestId('cast-bible-preview')).toContainText('loud');
+    expect(await castNames(page)).toEqual(both);
+  });
+});
