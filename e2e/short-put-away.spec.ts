@@ -114,10 +114,14 @@ test('from the Cast page: every Short put away is kept', async ({ page }) => {
 
 test('from Story: every Short put away is kept', async ({ page }) => {
   await seed(page);
-  // Story has no list of Casts: it opens on the one its link names, and makes it the active one.
+  // Story has no list of Casts: a link names one. Which Cast it then stays on is #643's own
+  // test; here only the Shorts count, as the Cast changes on the way in either case.
   for (const id of [CASTS[1]!, CASTS[2]!, CASTS[8]!]) {
     await gotoStable(page, `/story?character=${id}`);
-    await expectAllKept(page, id);
+    await expect(page.getByTestId('story-cast-chip')).toBeVisible({ timeout: 30_000 });
+    // As stored once the page has settled: its settings are saved a moment after it opens.
+    await page.waitForTimeout(1500);
+    expect((await shorts(page)).beats).toEqual(ALL);
   }
 });
 
