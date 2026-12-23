@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   galleryJobOutcome,
+  landedTakeIds,
   recoverStalledGalleryJobs,
   stalledRecoveryCandidates,
   STALLED_RECOVERY_MAX,
@@ -56,6 +57,39 @@ describe('jobs given up on (R8)', () => {
     );
     assert.equal(galleryJobOutcome({ status: 'error' }), 'failed');
     assert.equal(galleryJobOutcome({ status: 'running' }), 'running');
+  });
+
+  it('asks about an older “Job not found” only when its Shot has the take, those first (#750)', () => {
+    const old = now - 30 * STALLED_RECOVERY_WINDOW_MS;
+    const LOST = 'Job not found — ComfyUI no longer has it';
+    const list = [
+      entry('recent', { statusMessage: LOST }),
+      entry('landed', { statusMessage: LOST, queuedAt: old }),
+      entry('no-take', { statusMessage: LOST, queuedAt: old }),
+      entry('failed', { statusMessage: 'KSampler: CUDA out of memory', queuedAt: old }),
+      entry('no-model', { statusMessage: 'Model not found: a.safetensors', queuedAt: old }),
+      entry('cancelled', { statusMessage: 'Cancelled', queuedAt: old }),
+      entry('has-picture', { statusMessage: LOST, queuedAt: old, images: [{}] as never }),
+    ];
+    const landed = new Set(list.map(item => item.promptId).filter(id => !['no-take', 'recent'].includes(id)));
+    assert.deepEqual(
+      stalledRecoveryCandidates(list, { now, landed }).map(item => item.promptId),
+      ['landed', 'recent']
+    );
+    assert.deepEqual(
+      stalledRecoveryCandidates(list, { now }).map(item => item.promptId),
+      ['recent']
+    );
+  });
+
+  it('reads the landed takes off the saved Shots: those with a picture', () => {
+    const scenes = [
+      { takes: [{ promptId: 'a', imageUrl: '/a.png' }, { promptId: 'b' }, { imageUrl: '/c.png' }] },
+      {},
+      null,
+    ];
+    assert.deepEqual([...landedTakeIds(scenes)], ['a']);
+    assert.equal(landedTakeIds(undefined).size, 0);
   });
 
   it('asks about recent timed-out and lost jobs only, newest first, bounded', () => {

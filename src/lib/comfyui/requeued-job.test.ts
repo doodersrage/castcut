@@ -218,7 +218,7 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     assert.equal(copied.length, 1);
   });
 
-  it('an entry already on “Job not found” is picked up by the app’s next look at lost jobs', async t => {
+  it('an entry already on “Job not found” gets its picture at the app’s next look at lost jobs', async t => {
     await lostAndQueuedAgain('take-6');
     const { installSyncTestBrowser } = await import('../storage/sync-test-browser');
     const page = installSyncTestBrowser();
@@ -235,7 +235,13 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     const entry = () => gallery.loadComfyGallery().find(item => item.promptId === 'take-6');
     const { found } = await recoverStalledGalleryJobs({
       ready: async () => {},
-      gallery: () => gallery.loadComfyGallery().filter(item => item.promptId === 'take-6'),
+      landed: () => new Set(['take-6']),
+      // Weeks old: its Shot has the take, so it is still asked about.
+      gallery: () =>
+        gallery
+          .loadComfyGallery()
+          .filter(item => item.promptId === 'take-6')
+          .map(item => ({ ...item, queuedAt: Date.now() - 40 * 24 * 60 * 60 * 1000 })),
       fetchStatus: item =>
         client.fetchComfyJobStatus(item.promptId, item.comfyUrl) as Promise<{
           status: string;
@@ -249,5 +255,14 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     while (Date.now() < until && entry()?.status !== 'completed')
       await new Promise(resolve => setTimeout(resolve, 50));
     assert.equal(entry()?.images?.[0]?.filename, 'take-6_again.png');
+    // The same picture check as a new take's, before it is copied.
+    assert.equal(entry()?.adultCheck?.state, 'pending');
+    assert.equal(copied.length, 0);
+    gallery.setGalleryAdultCheck('take-6', { state: 'passed' });
+    client.shareGalleryEntryAfterPictureCheck(entry()!);
+    while (Date.now() < until && !entry()?.durableOriginalPath)
+      await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(entry()?.durableOriginalPath, '/kept/original.png');
+    assert.doesNotMatch(entry()?.statusMessage ?? '', /not found/i);
   });
 });

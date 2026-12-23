@@ -8,6 +8,10 @@
  * Now each app start asks the engine once about the recent ones: still running or finished →
  * the entry goes back to running and the normal poll takes it from there (the completed path:
  * the durable copy, the take landing on its card). Still unknown → left as it is.
+ *
+ * One left on "Job not found" whose Shot has its take landed under the same job id is asked about
+ * however old it is (#750): a run queued that take again after ComfyUI restarted, and the Gallery
+ * was told the old job was gone. The server answers with the job it became.
  */
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 
@@ -24,6 +28,8 @@ export type GalleryJobOutcome =
   | 'failed';
 
 const LOST_RE = /not found|unknown prompt|engine restarted|id lost/i;
+/** The app's own "Job not found", and nothing else that wasn't found (a model, a node). */
+const JOB_LOST_RE = /^job not found/i;
 const TIMED_OUT_RE = /^timed out waiting for/i;
 
 export function galleryJobOutcome(
@@ -52,11 +58,24 @@ export const GALLERY_JOB_OUTCOME_LABELS: Record<GalleryJobOutcome, string> = {
 export const STALLED_RECOVERY_WINDOW_MS = 48 * 60 * 60 * 1000;
 export const STALLED_RECOVERY_MAX = 20;
 
-/** The jobs worth asking the engine about again: recent, timed out or lost, newest first. */
+/**
+ * The jobs worth asking the engine about again: a lost one whose take landed (`landed`: the job
+ * ids of the Shots' takes), however old, and recent ones, timed out or lost — newest first.
+ */
 export function stalledRecoveryCandidates<
-  E extends Pick<ComfyGalleryEntry, 'promptId' | 'status' | 'statusMessage' | 'queuedAt'>,
->(entries: readonly E[], options: { now?: number; asked?: ReadonlySet<string> } = {}): E[] {
+  E extends Pick<ComfyGalleryEntry, 'promptId' | 'status' | 'statusMessage' | 'queuedAt'> & {
+    images?: readonly unknown[];
+  },
+>(
+  entries: readonly E[],
+  options: { now?: number; asked?: ReadonlySet<string>; landed?: ReadonlySet<string> } = {}
+): E[] {
   const now = options.now ?? Date.now();
+  const landed = (entry: E) =>
+    Boolean(options.landed?.has(entry.promptId?.trim() ?? '')) &&
+    entry.status === 'error' &&
+    JOB_LOST_RE.test(entry.statusMessage?.trim() ?? '') &&
+    !entry.images?.length;
   return entries
     .filter(entry => {
       const outcome = galleryJobOutcome(entry);
@@ -64,10 +83,10 @@ export function stalledRecoveryCandidates<
         (outcome === 'timed-out' || outcome === 'lost') &&
         Boolean(entry.promptId?.trim()) &&
         !options.asked?.has(entry.promptId.trim()) &&
-        now - (entry.queuedAt ?? 0) < STALLED_RECOVERY_WINDOW_MS
+        (landed(entry) || now - (entry.queuedAt ?? 0) < STALLED_RECOVERY_WINDOW_MS)
       );
     })
-    .sort((a, b) => (b.queuedAt ?? 0) - (a.queuedAt ?? 0))
+    .sort((a, b) => Number(landed(b)) - Number(landed(a)) || (b.queuedAt ?? 0) - (a.queuedAt ?? 0))
     .slice(0, STALLED_RECOVERY_MAX);
 }
 
@@ -79,6 +98,8 @@ export type StalledRecoveryDeps = {
   /** Resolves once the whole Gallery is loaded (not its first page, nor an empty one). */
   ready: () => Promise<void>;
   gallery: () => readonly ComfyGalleryEntry[];
+  /** The job ids of the takes landed on a Shot (with their picture); none by default. */
+  landed?: () => ReadonlySet<string>;
   fetchStatus: (
     entry: ComfyGalleryEntry
   ) => Promise<{ status: string; images?: unknown[]; engineUrl?: string } | null>;
@@ -86,15 +107,39 @@ export type StalledRecoveryDeps = {
   poll: (promptId: string, comfyUrl: string | undefined) => void;
 };
 
+/** The takes on the saved Shots that have a picture, by the job id each was landed under. */
+export function landedTakeIds(scenes: unknown): Set<string> {
+  const ids = new Set<string>();
+  for (const scene of Array.isArray(scenes) ? scenes : []) {
+    const takes = (scene as { takes?: unknown } | null)?.takes;
+    for (const take of Array.isArray(takes) ? takes : []) {
+      const { promptId, imageUrl } = (take ?? {}) as { promptId?: unknown; imageUrl?: unknown };
+      if (
+        typeof promptId === 'string' &&
+        promptId.trim() &&
+        typeof imageUrl === 'string' &&
+        imageUrl
+      )
+        ids.add(promptId.trim());
+    }
+  }
+  return ids;
+}
+
 async function realDeps(): Promise<StalledRecoveryDeps> {
-  const [gallery, engine, store] = await Promise.all([
+  const [gallery, engine, store, settings] = await Promise.all([
     import('./comfyui-gallery'),
     import('../engine'),
     import('./db-store'),
+    import('../settings/cache'),
   ]);
   return {
     ready: () => store.awaitFullGalleryHydration(),
     gallery: () => gallery.loadComfyGallery(),
+    landed: () =>
+      landedTakeIds(
+        (settings.loadSettingsCache().tools as { scene?: { scenes?: unknown } }).scene?.scenes
+      ),
     fetchStatus: entry =>
       engine
         .getEngineAdapterById(entry.engineId)
@@ -123,7 +168,7 @@ export async function recoverStalledGalleryJobs(
   if (!deps && typeof window === 'undefined') return { asked: 0, found: 0 };
   const use = deps ?? (await realDeps());
   await use.ready();
-  const candidates = stalledRecoveryCandidates(use.gallery(), { asked });
+  const candidates = stalledRecoveryCandidates(use.gallery(), { asked, landed: use.landed?.() });
   let found = 0;
   for (const entry of candidates) {
     const promptId = entry.promptId.trim();
