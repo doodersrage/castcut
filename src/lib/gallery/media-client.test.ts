@@ -4,6 +4,8 @@ import {
   cacheBustIdentityMediaUrl,
   durableGalleryOriginalUrl,
   durableGalleryThumbUrl,
+  ownedPlateUrlIs,
+  storyPlateMediaId,
   castPlateMediaId,
   IDENTITY_MEDIA_URL,
   isDurableGalleryMediaUrl,
@@ -106,5 +108,42 @@ describe('durable media URLs with a batch index', () => {
 
   it('still matches isDurableGalleryMediaUrl once cache-busted with an index', () => {
     assert.equal(isDurableGalleryMediaUrl(durableGalleryOriginalUrl('job-1', 1)), true);
+  });
+});
+
+describe('a Story photo’s own file (#741)', () => {
+  it('has a safe name that no other story’s has', () => {
+    const ids = [
+      'cast-char-1f2e',
+      '1f2e',
+      'cast-a',
+      'cast-A',
+      'cast-a.b',
+      'cast-a_b',
+      'cast-a b',
+      'cast-a/../b',
+      'cast-z',
+      'cast-z122z',
+      'cast-z46z',
+      'cast-é',
+      'cast-😀',
+    ];
+    const names = ids.map(id => storyPlateMediaId(id));
+    for (const name of names) assert.match(name ?? '', /^session-plate-story-[a-z0-9-]+$/);
+    assert.equal(new Set(names).size, ids.length);
+    assert.equal(names[0], 'session-plate-story-cast-char-1f2e');
+  });
+
+  it('no name for no story, or for an id too long for a file name', () => {
+    assert.equal(storyPlateMediaId('  '), null);
+    assert.equal(storyPlateMediaId('x'.repeat(200)), null);
+  });
+
+  it('is told from the shared file, and from another story’s', () => {
+    const url = '/api/gallery/media/session-plate-story-cast-a?variant=original&v=3';
+    assert.equal(ownedPlateUrlIs(url, 'session-plate-story-cast-a'), true);
+    assert.equal(ownedPlateUrlIs(url, 'session-plate-story-cast-'), false);
+    assert.equal(ownedPlateUrlIs(url, 'session-plate-story'), false);
+    assert.equal(ownedPlateUrlIs(undefined, 'session-plate-story'), false);
   });
 });

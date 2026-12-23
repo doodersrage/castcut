@@ -283,6 +283,23 @@ export function sessionPlateMediaId(slot: 'fitting' | 'day' | 'story'): string {
   return `session-plate-${slot}`;
 }
 
+/**
+ * A Story photo finished while another story is open: a file per story, since the session plate is
+ * what the open one shows. Null for an id too long for a file name.
+ */
+export function storyPlateMediaId(sessionId: string): string | null {
+  // Letters, digits and dashes only, with no two ids alike: anything else, and capitals (some
+  // disks don't tell them apart), is written as its code between two z's, and so is z itself.
+  const safe = sessionId.trim().replace(/[^a-y0-9-]/gu, char => `z${char.codePointAt(0)}z`);
+  const id = `${sessionPlateMediaId('story')}-${safe}`;
+  return safe && OWNED_PLATE_ID.test(id) ? id : null;
+}
+
+/** Is this the address of that owned plate file? */
+export function ownedPlateUrlIs(url: string | undefined, mediaId: string): boolean {
+  return url?.split('?')[0]?.split('/').pop() === mediaId;
+}
+
 function cacheBustOwnedPlateUrl(url: string): string {
   const [path, query = ''] = url.split('?');
   const params = new URLSearchParams(query);

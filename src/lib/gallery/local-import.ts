@@ -64,7 +64,11 @@ export function galleryUploadPromptLooksGeneric(entry: {
 export async function importLocalImagesToGallery(
   files: File[],
   /** Whose pictures they are (a drop on the Cut's timeline: its Cast's). */
-  options: { characterId?: string } = {}
+  options: {
+    characterId?: string;
+    /** The picture they were made from: the server links the copy to it, so a hold on it counts. */
+    madeFromUrl?: string;
+  } = {}
 ): Promise<{
   imported: number;
   failed: number;
@@ -72,6 +76,7 @@ export async function importLocalImagesToGallery(
   /** The new Gallery entries, in the order the files came. */
   entries: NonNullable<ReturnType<typeof addComfyGalleryEntry>>[];
 }> {
+  const madeFrom = options.madeFromUrl?.startsWith('blob:') ? undefined : options.madeFromUrl;
   const picked = files.slice(0, MAX_GALLERY_UPLOAD_FILES);
   let imported = 0;
   let failed = 0;
@@ -95,7 +100,10 @@ export async function importLocalImagesToGallery(
         prompt: prompt === galleryUploadPromptFallback(file.name || 'upload.png') ? '' : prompt,
       });
       // Marked on the server before its copy is written: never served before the check.
-      const persisted = await persistGalleryOriginal(id, file, { adultHold: Boolean(adultCheck) });
+      const persisted = await persistGalleryOriginal(id, file, {
+        adultHold: Boolean(adultCheck),
+        ...(madeFrom ? { madeFrom: { url: madeFrom } } : {}),
+      });
       if (persisted && !persisted.skipped && persisted.originalUrl && persisted.originalPath) {
         const settings = loadComfyUiSettings();
         created.push(

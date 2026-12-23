@@ -9,6 +9,7 @@ import {
 } from '@/lib/character/os';
 import { roleplayLookPlateFieldsFromCharacter } from '@/lib/fitting/room';
 import type { RoleplayToolCache } from '@/lib/play/settings';
+import { savedStoryHasLatePhoto } from '@/lib/story/late-photo';
 
 type StoryCastPhotoOptions = {
   mounted: boolean;
@@ -45,6 +46,10 @@ export function useDeskStoryCastPhoto({
     }
     const previousCast = seededCastRef.current;
     seededCastRef.current = characterId;
+    if (previousCast !== characterId && savedStoryHasLatePhoto(characterId)) {
+      updateToolSettings({ referenceCharacterId: characterId });
+      return;
+    }
     const hasPhoto = Boolean(
       toolSettings.referenceImageUrl?.trim() || toolSettings.referenceImageFilename?.trim()
     );
@@ -97,6 +102,9 @@ export function usePhoneStoryCastPhoto({
     }
     const characterId = activeCharacterId?.trim();
     if (!characterId || characterId === replacedCastRef.current) {
+      return;
+    }
+    if (savedStoryHasLatePhoto(characterId)) {
       return;
     }
     const fields = roleplayLookPlateFieldsFromCharacter(getCharacter(characterId));

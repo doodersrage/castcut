@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
 import type { RoleplayToolCache } from '@/lib/play/settings';
+import type { OpenStory } from '@/lib/story/late-photo';
 import { guardStoryForSession } from '@/lib/story/session-guard';
 
 /**
@@ -23,9 +24,12 @@ export function useStorySessionGuard(input: {
   updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
   /** The session Story is on now (ahead of state): async writers compare it before writing. */
   sessionRef: MutableRefObject<string | undefined>;
+  /** The story open now, for work that finishes later (late-photo.ts). */
+  openStoryRef: MutableRefObject<OpenStory>;
 } {
   const { storyRef, updateToolSettings, onSessionChange } = input;
   const sessionRef = useRef(input.activeSessionId);
+  const openStoryRef = useRef<OpenStory>({ sessionId: input.activeSessionId });
   const onSessionChangeRef = useRef(onSessionChange);
   useEffect(() => {
     onSessionChangeRef.current = onSessionChange;
@@ -35,6 +39,7 @@ export function useStorySessionGuard(input: {
     const previous = sessionRef.current;
     if (previous !== input.activeSessionId) {
       sessionRef.current = input.activeSessionId;
+      openStoryRef.current = { sessionId: input.activeSessionId };
       // A story getting its first id (the library save) is the same story.
       if (previous && input.activeSessionId) onSessionChangeRef.current?.();
     }
@@ -46,7 +51,12 @@ export function useStorySessionGuard(input: {
       const switching =
         'activeSessionId' in patch && (patch.activeSessionId || undefined) !== previous;
       if (switching) {
-        sessionRef.current = patch.activeSessionId || undefined;
+        const sessionId = patch.activeSessionId || undefined;
+        sessionRef.current = sessionId;
+        // The library save sends a new story's first id and nothing else.
+        if (!previous && Object.keys(patch).length === 1)
+          openStoryRef.current.sessionId = sessionId;
+        else openStoryRef.current = { sessionId };
       }
       let next = patch;
       if (patch.story) {
@@ -73,5 +83,5 @@ export function useStorySessionGuard(input: {
     },
     [storyRef, updateToolSettings]
   );
-  return { updateToolSettings: guarded, sessionRef };
+  return { updateToolSettings: guarded, sessionRef, openStoryRef };
 }

@@ -1,9 +1,11 @@
+import { pushAppToast } from '../app/toast';
 import { castMarksPlateLine } from '../cast/marks';
 import { castFaceQueueParamsBase, syncSharedIdentityToCast } from '@/lib/character/identity';
 import {
   activeLook,
   createLookId,
   getCharacter,
+  loadCharacters,
   upsertCharacter,
   withNewPlateLook,
   type CharacterRecord,
@@ -530,6 +532,23 @@ function resolveTileImageUrl(source: { imageUrl?: string; filename?: string }): 
   );
 }
 
+/** This Cast's plate job goes (a new plate is here); another Cast's is still on its way (#741). */
+function withoutPendingPlateOf(
+  fitting: FittingToolCache,
+  characterId: string
+): Pick<
+  FittingToolCache,
+  'pendingOutfitPlatePromptId' | 'pendingOutfitPlateCharacterId' | 'pendingOutfitPlateLookId'
+> {
+  const owner = fitting.pendingOutfitPlateCharacterId?.trim();
+  const others = Boolean(owner) && owner !== characterId;
+  return {
+    pendingOutfitPlatePromptId: others ? fitting.pendingOutfitPlatePromptId : undefined,
+    pendingOutfitPlateCharacterId: others ? owner : undefined,
+    pendingOutfitPlateLookId: others ? fitting.pendingOutfitPlateLookId : undefined,
+  };
+}
+
 /** Write Outfit session plate + Cast character reference so Fitting auto-picks it up. */
 export function assignOutfitPlateToCastAndFitting(input: {
   characterId: string;
@@ -593,9 +612,7 @@ export function assignOutfitPlateToCastAndFitting(input: {
     const fitting = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
     saveToolSettings('fitting', {
       ...fitting,
-      pendingOutfitPlatePromptId: undefined,
-      pendingOutfitPlateCharacterId: undefined,
-      pendingOutfitPlateLookId: undefined,
+      ...withoutPendingPlateOf(fitting, characterId),
     });
     return getCharacter(characterId) ?? null;
   }
@@ -645,9 +662,7 @@ export function assignOutfitPlateToCastAndFitting(input: {
   if (input.syncFitting === false) {
     saveToolSettings('fitting', {
       ...previous,
-      pendingOutfitPlatePromptId: undefined,
-      pendingOutfitPlateCharacterId: undefined,
-      pendingOutfitPlateLookId: undefined,
+      ...withoutPendingPlateOf(previous, characterId),
     });
     return getCharacter(characterId) ?? null;
   }
@@ -660,9 +675,7 @@ export function assignOutfitPlateToCastAndFitting(input: {
     referenceOriginalUrl: imageUrl,
     referenceOriginalFilename: filename,
     // Cancel in-flight Look→Outfit extract so a late still cannot clobber this plate.
-    pendingOutfitPlatePromptId: undefined,
-    pendingOutfitPlateCharacterId: undefined,
-    pendingOutfitPlateLookId: undefined,
+    ...withoutPendingPlateOf(previous, characterId),
     suppressAutoPlateSeed: false,
   });
 
@@ -696,6 +709,7 @@ export function setPendingOutfitPlatePromptId(
 export function findCompletedOutfitPlateStill(promptId: string): {
   imageUrl: string;
   filename?: string;
+  characterId?: string;
 } | null {
   const id = promptId.trim();
   if (!id) {
@@ -715,7 +729,7 @@ export function findCompletedOutfitPlateStill(promptId: string): {
     (index >= 0 ? download.filename[index] : download.filename[0])?.trim() ||
     entry.images[0]?.filename?.trim() ||
     undefined;
-  return { imageUrl, filename };
+  return { imageUrl, filename, characterId: entry.characterId?.trim() || undefined };
 }
 
 /**
@@ -1122,7 +1136,30 @@ export function tryAttachPendingOutfitPlate(characterId?: string): boolean {
     return false;
   }
   const activeId = characterId?.trim() || '';
-  const owner = fitting.pendingOutfitPlateCharacterId?.trim() || activeId;
+  // A job saved before 2.1.1 has no owner: its Gallery entry names the Cast it was queued for.
+  const owner = fitting.pendingOutfitPlateCharacterId?.trim() || still.characterId || '';
+  if (owner ? !getCharacter(owner) : activeId) {
+    if (loadCharacters().length === 0) {
+      // The Cast list has not loaded yet: the next Gallery update tries again.
+      return false;
+    }
+    // No Cast to give it to, and never the active one (#741). Cleared first, so it is said once.
+    saveToolSettings('fitting', {
+      ...fitting,
+      pendingOutfitPlatePromptId: undefined,
+      pendingOutfitPlateCharacterId: undefined,
+      pendingOutfitPlateLookId: undefined,
+    });
+    pushAppToast({
+      text: owner
+        ? 'A plate is done, but its Cast is no longer there. The picture is in the Gallery.'
+        : 'A plate is done, but Castcut can’t tell whose it is. The picture is in the Gallery.',
+      tone: 'warning',
+      href: '/gallery',
+      ttlMs: 0,
+    });
+    return false;
+  }
   if (owner) {
     const syncFitting = !activeId || owner === activeId;
     assignOutfitPlateToCastAndFitting({

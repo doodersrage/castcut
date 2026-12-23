@@ -149,4 +149,39 @@ describe('uploads held for the adult check', () => {
       [null, null],
     ]);
   });
+
+  it('a photo kept in the Gallery because its story is gone: held, and linked to its source (#741)', async () => {
+    const { importLocalImagesToGallery } = await import('./local-import');
+    const g = globalThis as { fetch: typeof fetch };
+    const originalFetch = g.fetch;
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    const store = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: Object.assign(new EventTarget(), { localStorage: store, sessionStorage: store }),
+    });
+    const sent: FormData[] = [];
+    g.fetch = (async (url: unknown, init?: RequestInit) => {
+      if (String(url).includes('/media/persist')) sent.push(init?.body as FormData);
+      return Response.json({ url: '/x', originalUrl: '/x', originalPath: 'p' });
+    }) as typeof fetch;
+    try {
+      const file = () => new File([new Uint8Array([1, 2])], 'cut.png', { type: 'image/png' });
+      const linked = await importLocalImagesToGallery([file()], { madeFromUrl: '/photo?a=1' });
+      await importLocalImagesToGallery([file()], { madeFromUrl: 'blob:http://app/1' });
+      assert.equal(linked.imported, 1);
+      assert.ok(linked.entries[0]?.adultCheck, 'waits for its check in the Gallery too');
+    } finally {
+      g.fetch = originalFetch;
+      if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+      else delete (globalThis as { window?: unknown }).window;
+    }
+    assert.deepEqual(
+      sent.map(form => [form.get('adultHold'), form.get('madeFromUrl')]),
+      [
+        ['pending', '/photo?a=1'],
+        ['pending', null],
+      ]
+    );
+  });
 });

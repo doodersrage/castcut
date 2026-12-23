@@ -73,13 +73,21 @@ export function pendingPlateAfterSwitch(
   pendingOutfitPlateLookId?: string;
 } {
   const promptId = fitting.pendingOutfitPlatePromptId?.trim();
-  const owner = fitting.pendingOutfitPlateCharacterId?.trim() || characterId;
+  const owner = fitting.pendingOutfitPlateCharacterId?.trim();
+  if (promptId && owner !== characterId) {
+    // Another Cast's (or nobody's, from before 2.1.1): not this one's to pin or drop (#741).
+    return {
+      pendingOutfitPlatePromptId: fitting.pendingOutfitPlatePromptId,
+      pendingOutfitPlateCharacterId: fitting.pendingOutfitPlateCharacterId,
+      pendingOutfitPlateLookId: fitting.pendingOutfitPlateLookId,
+    };
+  }
   // Kept only on a switch (previousLookId given): a removed look's job, or one finishing after
   // an earlier plate was put back, is cleared as before.
   const lookId = previousLookId?.trim()
     ? fitting.pendingOutfitPlateLookId?.trim() || previousLookId.trim()
     : '';
-  if (!promptId || owner !== characterId || !lookId || (lookIds && !lookIds.includes(lookId))) {
+  if (!promptId || !lookId || (lookIds && !lookIds.includes(lookId))) {
     return {
       pendingOutfitPlatePromptId: undefined,
       pendingOutfitPlateCharacterId: undefined,

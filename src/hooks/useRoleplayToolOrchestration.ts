@@ -70,7 +70,7 @@ export function useRoleplayToolOrchestration() {
   const setScenesState = scenesState[1];
   const clearScenes = useCallback(() => setScenesState([]), [setScenesState]);
   // One Cast's scenes never land in another Cast's session (story-session-guard.ts).
-  const { updateToolSettings, sessionRef } = useStorySessionGuard({
+  const { updateToolSettings, sessionRef, openStoryRef } = useStorySessionGuard({
     activeSessionId: toolSettings.activeSessionId,
     storyRef,
     updateToolSettings: updateToolSettingsUnguarded,
@@ -99,6 +99,7 @@ export function useRoleplayToolOrchestration() {
     toolSettings,
     updateToolSettings,
     setError,
+    openStoryRef,
   });
 
   useDeskStoryCastPhoto({

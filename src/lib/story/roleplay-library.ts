@@ -11,6 +11,7 @@ import {
   getCharacter,
   loadCharacters,
   roleplaySessionIdForCast,
+  upsertCharacter,
   type CharacterRecord,
 } from '../character/os';
 import { castBibleLook } from '../play/cast';
@@ -601,6 +602,25 @@ export function getRoleplayLibrarySession(id: string): RoleplayLibrarySession | 
     return null;
   }
   return loadRoleplayLibrary().find(entry => entry.id === key) ?? null;
+}
+
+/**
+ * A photo finished while its story was not open (late-photo.ts). A Cast set to play from text is
+ * set to its photo, as the open story's save does: the Cast's setting wins when Story opens.
+ */
+export function putPhotoInSavedStory(
+  session: RoleplayLibrarySession,
+  photo: Partial<RoleplayToolCache>
+): void {
+  upsertRoleplayLibrarySession({
+    ...session,
+    updatedAt: Date.now(),
+    snapshot: { ...session.snapshot, ...photo },
+  });
+  const cast = castOfStorySession(session.id);
+  if (cast?.playAs === 'text' && photo.playAs === 'photo') {
+    upsertCharacter({ ...cast, playAs: 'photo', updatedAt: Date.now() });
+  }
 }
 
 export function applyRoleplayLibrarySession(session: RoleplayLibrarySession): RoleplayToolCache {

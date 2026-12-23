@@ -2,6 +2,7 @@
 
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { getCharacter } from '@/lib/character/os';
+import { usePhonePhotoCutout } from '@/hooks/roleplay/usePhonePhotoCutout';
 import { usePhoneStoryCastPhoto } from '@/hooks/roleplay/useStoryCastPhoto';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRoleplayFilmActions } from '@/hooks/useRoleplayFilmActions';
@@ -18,20 +19,7 @@ import { useRoleplayBioFlow } from '@/hooks/useRoleplayBioFlow';
 import { useRoleplayLookPackDeepLink } from '@/hooks/useRoleplayLookPackDeepLink';
 import { useRoleplayStorySync } from '@/hooks/useRoleplayStorySync';
 import { useRoleplayWardrobe } from '@/hooks/useRoleplayWardrobe';
-import { loadComfyUiSettings } from '@/lib/comfyui/settings';
-import {
-  IDENTITY_MEDIA_URL,
-  persistOwnedPlateImage,
-  sessionPlateMediaId,
-} from '@/lib/gallery/media-client';
-import {
-  collectIsolateSourceUrls,
-  isolateSubjectOnWhite,
-  ISOLATE_QUEUE_BLOCKED_MESSAGE,
-  loadImageBlobFromUrls,
-} from '@/lib/edit/isolate-subject';
 import { normalizeCharacterPlates, type CharacterPlate } from '@/lib/app/mobile-studio';
-import { resolveQueueInputImage } from '@/lib/queue/input-image';
 import { getReformatTargetModel } from '@/lib/edit/reformat-target';
 import {
   formatRoleplayStoryProgress,
@@ -100,16 +88,14 @@ export function useMobilePlayToolOrchestrationCore() {
   }, [story]);
   // One Cast's scenes never land in another Cast's session (as desk Story).
   const clearScenes = useCallback(() => setScenes([]), []);
-  const { updateToolSettings, sessionRef } = useStorySessionGuard({
+  const { updateToolSettings, sessionRef, openStoryRef } = useStorySessionGuard({
     activeSessionId: toolSettings.activeSessionId,
     storyRef,
     updateToolSettings: updateToolSettingsUnguarded,
     onSessionChange: clearScenes,
   });
   const [error, setError] = useState<string | null>(null);
-  const [isolating, setIsolating] = useState(false);
   const [ownBibleOpen, setOwnBibleOpen] = useState(false);
-  const autoIsolateAttemptedRef = useRef(false);
 
   const replacedCastRef = useRoleplayLookPackDeepLink({
     mounted,
@@ -159,8 +145,6 @@ export function useMobilePlayToolOrchestrationCore() {
 
   const referenceImageUrl = toolSettings.referenceImageUrl?.trim() || '';
   const referenceImageFilename = toolSettings.referenceImageFilename?.trim() || '';
-  const referenceOriginalUrl = toolSettings.referenceOriginalUrl?.trim() || '';
-  const referenceOriginalFilename = toolSettings.referenceOriginalFilename?.trim() || '';
   const hasReferenceImage = Boolean(referenceImageUrl || referenceImageFilename);
 
   usePhoneStoryCastPhoto({
@@ -181,102 +165,14 @@ export function useMobilePlayToolOrchestrationCore() {
     return () => window.removeEventListener(SETTINGS_CACHE_UPDATED_EVENT, refresh);
   }, []);
 
-  useEffect(() => {
-    if (!mounted || isolating) {
-      return;
-    }
-    if (!isolateSubject) {
-      autoIsolateAttemptedRef.current = false;
-      return;
-    }
-    if (toolSettings.referenceIsolated === true) {
-      autoIsolateAttemptedRef.current = false;
-      return;
-    }
-    const originalUrl = referenceOriginalUrl || referenceImageUrl;
-    const originalFilename = referenceOriginalFilename || referenceImageFilename;
-    if (!originalUrl && !originalFilename) {
-      autoIsolateAttemptedRef.current = false;
-      return;
-    }
-    if (autoIsolateAttemptedRef.current) {
-      return;
-    }
-    autoIsolateAttemptedRef.current = true;
-    setIsolating(true);
-    void (async () => {
-      try {
-        const originalName = originalFilename || 'roleplay-ref.png';
-        let sourceUrl = '';
-        const blob = await loadImageBlobFromUrls(
-          collectIsolateSourceUrls({
-            imageUrl: originalUrl || IDENTITY_MEDIA_URL,
-            filename: originalName,
-            comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
-          }),
-          url => {
-            sourceUrl = url;
-          }
-        );
-        const source = new File([blob], originalName, {
-          type: blob.type || 'image/png',
-          lastModified: Date.now(),
-        });
-        const originalUploaded = await resolveQueueInputImage({
-          file: source,
-          sourceUrl,
-          filename: originalName,
-          model: shared.model,
-        });
-        const originalNameOnHost = originalUploaded?.filename?.trim() || originalName;
-        const cutout = await isolateSubjectOnWhite(source, originalName);
-        const cutoutUploaded = await resolveQueueInputImage({
-          file: cutout,
-          sourceUrl,
-          filename: cutout.name,
-          model: shared.model,
-        });
-        const cutoutFilename = cutoutUploaded?.filename?.trim();
-        if (!cutoutFilename) {
-          throw new Error('Cut-out upload did not return a filename.');
-        }
-        const cutoutDurable = await persistOwnedPlateImage({
-          madeFrom: originalUrl,
-          mediaId: sessionPlateMediaId('story'),
-          file: cutout,
-          filename: cutoutFilename,
-        });
-        updateToolSettings({
-          playAs: 'photo',
-          isolateSubject: true,
-          referenceIsolated: true,
-          referenceOriginalFilename: originalNameOnHost,
-          referenceOriginalUrl: originalUrl || referenceOriginalUrl,
-          referenceImageFilename: cutoutFilename,
-          referenceImageUrl: cutoutDurable || referenceImageUrl,
-        });
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? `${err.message} ${ISOLATE_QUEUE_BLOCKED_MESSAGE}`
-            : ISOLATE_QUEUE_BLOCKED_MESSAGE
-        );
-      } finally {
-        setIsolating(false);
-      }
-    })();
-  }, [
-    isolateSubject,
-    isolating,
+  const { isolating, autoIsolateAttemptedRef } = usePhonePhotoCutout({
     mounted,
-    referenceImageFilename,
-    referenceImageUrl,
-    referenceOriginalFilename,
-    referenceOriginalUrl,
-    shared.model,
-    toolSettings.referenceIsolated,
+    model: shared.model,
+    toolSettings,
     updateToolSettings,
-  ]);
+    setError,
+    openStoryRef,
+  });
 
   const actions = usePromptResultActions({
     tool: TOOL_ID,
