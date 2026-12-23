@@ -308,6 +308,30 @@ describe('3b: a server run renders the current Scene', () => {
     }
   });
 
+  // #790: marks stay for good, so a mark alone no longer means deleted.
+  it('a Scene deleted, then saved again: rendered; one not saved since its deletion: skipped', async () => {
+    for (const [savedAt, outcome] of [
+      [6, 'landed'],
+      [5, 'skipped'],
+      [1, 'skipped'],
+    ] as const) {
+      const { bundle, deps, queued, started } = await harness();
+      const saved = started.map(entry =>
+        entry.id === 's2' ? { ...entry, updatedAt: savedAt } : entry
+      );
+      await withFetch(deps.fetchImpl, async () => {
+        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+        const state = serverRunState(bundle as never)!;
+        const run = await runSceneRunOnServer(bundle as never, state, {
+          ...deps,
+          savedScenes: () => ({ stamp: 10, scenes: saved, removedSceneAt: { s2: 5 } }),
+        } as never);
+        assert.deepEqual(run?.outcomes, { s1: 'landed', s2: outcome }, `saved at ${savedAt}`);
+        assert.equal(stills(queued).length, outcome === 'landed' ? 2 : 1);
+      });
+    }
+  });
+
   it('no saved copy since Start (none, or older than the bundle): the run’s own copy, as before', async () => {
     const { bundle, deps, queued } = await harness(tool => {
       tool.run.items = [{ sceneId: 's1', include: true }];

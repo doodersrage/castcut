@@ -106,10 +106,6 @@ export function registerToolRecordRemovalHook(hook: ToolRecordRemovalHook): void
   if (!removalHooks.includes(hook)) removalHooks.push(hook);
 }
 
-/** Deletions kept per list, and removed child ids kept per record. */
-const MAX_REMOVED = 500;
-const MAX_REMOVED_CHILDREN = 200;
-
 type Rec = Record<string, unknown>;
 
 const isRec = (value: unknown): value is Rec =>
@@ -120,6 +116,7 @@ const numberOf = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 const timeOf = (value: Rec, field = 'updatedAt'): number => numberOf(value[field]) ?? 0;
 
+/** Every deletion either side knows, none dropped: a copy off for months still has the entry (#790). */
 function mergeRemovedTimes(a: unknown, b: unknown): Record<string, number> {
   const out: Record<string, number> = {};
   for (const source of [a, b]) {
@@ -128,9 +125,7 @@ function mergeRemovedTimes(a: unknown, b: unknown): Record<string, number> {
       if (typeof at === 'number' && Number.isFinite(at)) out[id] = Math.max(out[id] ?? 0, at);
     }
   }
-  const entries = Object.entries(out);
-  if (entries.length <= MAX_REMOVED) return out;
-  return Object.fromEntries(entries.sort((x, y) => y[1] - x[1]).slice(0, MAX_REMOVED));
+  return out;
 }
 
 function stringList(value: unknown): string[] {
@@ -146,7 +141,7 @@ function mergeRecord(newer: Rec, older: Rec, spec: ToolRecordListSpec): Rec {
       ...stringList(newer[child.removedField]),
       ...stringList(older[child.removedField]),
     ]),
-  ].slice(-MAX_REMOVED_CHILDREN);
+  ];
   const gone = new Set(removed);
   const mine = Array.isArray(newer[child.field]) ? (newer[child.field] as unknown[]) : [];
   const theirs = Array.isArray(older[child.field]) ? (older[child.field] as unknown[]) : [];
