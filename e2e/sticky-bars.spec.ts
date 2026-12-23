@@ -283,3 +283,108 @@ test.describe('a notice', () => {
     await expect(tray.getByText(NOTICE)).toHaveCount(0);
   });
 });
+
+/**
+ * A phone, several long notices (#751). One with a link beside its text ran to a dozen lines, past
+ * the middle of the screen, and the controls there took no tap.
+ */
+test.describe('long notices on a phone', () => {
+  test.use({ viewport: PHONE, isMobile: true, hasTouch: true });
+
+  test('leave the page’s controls free to tap', async ({ page }) => {
+    test.setTimeout(120_000);
+    // The notices come once the page is ready: they last only a few seconds.
+    let ready = false;
+    const body =
+      'the picture could not be read, so it was left as it was (ids: 0a1b2c3d-0000-4000-8000-000000000001, 0a1b2c3d-0000-4000-8000-000000000002, 0a1b2c3d-0000-4000-8000-000000000003)';
+    await page.route('**/api/notices?**', route =>
+      route.fulfill({
+        json: ready
+          ? {
+              notices: [1, 2, 3, 4].map(n => ({
+                key: `e2e-751-${n}`,
+                title: `Layout check ${n}`,
+                body,
+                href: '/gallery',
+                at: Date.now(),
+              })),
+              seq: 4,
+            }
+          : { notices: [], seq: 0 },
+      })
+    );
+    await openDemo(page, `/m/day?character=${NORA}`);
+    await page.getByTestId('mobile-day').first().waitFor({ timeout: 60_000 });
+    await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
+    ready = true;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const tray = page.getByTestId('system-tray');
+    const notices = tray.getByTestId('tray-notice');
+    await expect(tray.getByRole('button', { name: 'Show 3 more notices' })).toBeVisible({
+      timeout: 30_000,
+    });
+    // Held, as under a pointer: they don't fade while this looks at them.
+    await notices.first().dispatchEvent('pointerover');
+
+    // The notice stays in the lower half, and all of its text can be reached.
+    await expect
+      .poll(async () => (await notices.first().boundingBox())!.y)
+      .toBeGreaterThan(PHONE.height / 2);
+    const reached = await notices
+      .first()
+      .locator('p')
+      .evaluate(el => {
+        el.scrollTop = el.scrollHeight;
+        return {
+          scrolls: el.scrollHeight > el.clientHeight,
+          left: el.scrollHeight - el.clientHeight - el.scrollTop,
+        };
+      });
+    expect(reached.scrolls).toBe(true);
+    expect(reached.left).toBeLessThanOrEqual(1);
+
+    // A bar that comes up at the bottom is clear of it at once: no slide over the bar's buttons.
+    const above = await page.evaluate(() => {
+      const root = document.documentElement;
+      const before = root.style.getPropertyValue('--page-action-bar-height');
+      root.style.setProperty('--page-action-bar-height', '300px');
+      const box = document.querySelector('[data-testid="system-tray"]')!.getBoundingClientRect();
+      if (before) root.style.setProperty('--page-action-bar-height', before);
+      else root.style.removeProperty('--page-action-bar-height');
+      return window.innerHeight - box.bottom;
+    });
+    expect(above).toBeGreaterThanOrEqual(300);
+
+    // The page's last control scrolls clear of the notice, and a tap lands on it.
+    const last = page
+      .locator(
+        'main button:not([disabled]):not([aria-disabled="true"]):visible, main a[href]:visible'
+      )
+      .last();
+    await last.evaluate(el =>
+      el.addEventListener(
+        'click',
+        event => {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          document.documentElement.dataset.e2eTapped = '1';
+        },
+        { capture: true }
+      )
+    );
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement!.scrollHeight));
+    await last.tap({ timeout: 15_000 });
+    await expect(page.locator('html')).toHaveAttribute('data-e2e-tapped', '1');
+    await expect(notices.first()).toBeVisible();
+
+    // All of them: the list keeps to its own box, and its first and last can be reached.
+    await tray.getByRole('button', { name: 'Show 3 more notices' }).tap();
+    await expect(notices).toHaveCount(4);
+    expect((await tray.boundingBox())!.height).toBeLessThanOrEqual(PHONE.height * 0.4 + 1);
+    for (const notice of [notices.last(), notices.first()]) {
+      const dismiss = notice.getByRole('button', { name: 'Dismiss' });
+      await dismiss.scrollIntoViewIfNeeded();
+      await dismiss.tap({ trial: true, timeout: 15_000 });
+    }
+  });
+});
