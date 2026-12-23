@@ -10,6 +10,7 @@ import {
 } from '@/components/system-tray/tray-notice-styles';
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import NoteText from '@/components/ui/NoteText';
 
 export function TrayNotice({
@@ -19,6 +20,7 @@ export function TrayNotice({
   actionLabel,
   actionEvent,
   onAction,
+  buttons,
   moreCount = 0,
   onShowMore,
   onDismiss,
@@ -30,6 +32,8 @@ export function TrayNotice({
   actionEvent?: string;
   /** Runs on the action button (an Undo); `actionEvent`, when also set, is dispatched too. */
   onAction?: () => void;
+  /** Buttons under the text that run and leave the notice. */
+  buttons?: Array<{ label: string; onClick: () => void }>;
   /** Older notices hidden behind this one. */
   moreCount?: number;
   onShowMore?: () => void;
@@ -186,6 +190,13 @@ export function TrayNotice({
           </Button>
         </div>
       </div>
+      {buttons?.length ? (
+        <div className="mt-1 flex flex-wrap items-center gap-3">
+          {buttons.map(button => (
+            <CardAction key={button.label} label={button.label} onClick={button.onClick} />
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

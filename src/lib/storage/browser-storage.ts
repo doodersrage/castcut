@@ -294,16 +294,22 @@ function readLegacyLocalStorageValue(key: string): unknown | undefined {
   }
 }
 
-function writeLegacyLocalStorageValue(key: string, value: unknown): void {
+/** Null once written, else why not (quota, privacy mode). */
+function writeLegacyLocalStorageValue(key: string, value: unknown): string | null {
   if (typeof window === 'undefined') {
-    return;
+    return null;
   }
 
   try {
     window.localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
-  } catch {
-    // ignore quota / privacy mode
+    return null;
+  } catch (error) {
+    return saveErrorText(error);
   }
+}
+
+function saveErrorText(error: unknown): string {
+  return (error instanceof Error && error.message) || 'Browser storage write failed';
 }
 
 function removeLegacyLocalStorageValue(key: string): void {
@@ -337,6 +343,7 @@ export function resetBrowserStorageCache(): void {
   // A fresh page, as far as the journal and the flush listeners go (tests only).
   inFlightKeys.clear();
   failedKeys.clear();
+  lastError = null;
   journalKey = null;
   journalWritten = false;
   flushListenersAttached = false;
@@ -695,16 +702,20 @@ function replayUnsavedJournals(): void {
   }
 }
 
-async function persistBrowserKey(key: string): Promise<boolean> {
+/**
+ * Null once the key is saved, else why it isn't. A localStorage copy counts where a load relies on
+ * it: without IndexedDB, and for the sidecars whose copy wins over IndexedDB's
+ * (reconcileCriticalSidecarPrefs). Any other copy is a spare: IndexedDB has the save.
+ */
+async function persistBrowserKey(key: string): Promise<string | null> {
   const db = appDb;
   if (!db) {
     const value = cache.get(key);
     if (value === undefined) {
       removeLegacyLocalStorageValue(key);
-      return true;
+      return null;
     }
-    writeLegacyLocalStorageValue(key, value);
-    return true;
+    return writeLegacyLocalStorageValue(key, value);
   }
 
   try {
@@ -713,20 +724,20 @@ async function persistBrowserKey(key: string): Promise<boolean> {
       if (!usesIndexedDbOnly(key)) {
         removeLegacyLocalStorageValue(key);
       }
-      return true;
+      return null;
     }
 
     await db.kv.put({ key, value: cache.get(key) });
-    if (!usesIndexedDbOnly(key)) {
+    const critical = CRITICAL_LOCALSTORAGE_MIRROR_KEYS.has(key);
+    if (critical || !usesIndexedDbOnly(key)) {
       const value = cache.get(key);
       if (value !== undefined) {
-        writeLegacyLocalStorageValue(key, value);
+        const copyError = writeLegacyLocalStorageValue(key, value);
+        if (critical) return copyError;
       }
     }
-    return true;
+    return null;
   } catch (error) {
-    lastError = error instanceof Error ? error.message : 'Browser storage write failed';
-    notifyBrowserStorageHealth();
     const value = cache.get(key);
     if (
       value !== undefined &&
@@ -734,7 +745,7 @@ async function persistBrowserKey(key: string): Promise<boolean> {
     ) {
       writeLegacyLocalStorageValue(key, value);
     }
-    return false;
+    return saveErrorText(error);
   }
 }
 
@@ -750,21 +761,26 @@ async function persistDirtyBrowserKeys(): Promise<void> {
   for (const key of keys) {
     inFlightKeys.set(key, persist);
   }
-  const saved = await Promise.all(keys.map(key => persistBrowserKey(key)));
+  const errors = await Promise.all(keys.map(key => persistBrowserKey(key)));
   keys.forEach((key, index) => {
     if (inFlightKeys.get(key) !== persist) {
       return;
     }
     inFlightKeys.delete(key);
-    if (saved[index]) {
-      failedKeys.delete(key);
-    } else {
+    const error = errors[index];
+    if (error) {
       failedKeys.add(key);
+      lastError = error;
+    } else {
+      failedKeys.delete(key);
     }
   });
   clearOwnUnsavedJournal();
-  lastSavedAt = Date.now();
-  if (!lastError) {
+  if (errors.includes(null)) {
+    lastSavedAt = Date.now();
+  }
+  // Saving works again once every refused key has landed.
+  if (failedKeys.size === 0) {
     lastError = null;
   }
   notifyBrowserStorageHealth();

@@ -22,6 +22,8 @@ export type SystemTrayMessage = {
   actionEvent?: string;
   /** Called on action click (an Undo) — in place of, or as well as, `actionEvent`. */
   onAction?: () => void;
+  /** Buttons that run and leave the notice: whoever pushed it takes it away. */
+  buttons?: Array<{ label: string; onClick: () => void }>;
   /** No auto-dismiss — stays until the user closes it (failures). */
   sticky?: boolean;
   at: number;
@@ -78,6 +80,8 @@ export function pushSystemTrayMessage(input: {
   actionEvent?: string;
   /** A button on the notice that runs `onClick` and dismisses it (an Undo). */
   action?: { label: string; onClick: () => void };
+  /** Buttons that run and leave the notice. */
+  buttons?: Array<{ label: string; onClick: () => void }>;
   /** 0 = sticky until dismissed. */
   ttlMs?: number;
 }): string | null {
@@ -106,6 +110,7 @@ export function pushSystemTrayMessage(input: {
     ...(input.action?.label.trim()
       ? { actionLabel: input.action.label.trim(), onAction: input.action.onClick }
       : {}),
+    ...(input.buttons?.length ? { buttons: input.buttons } : {}),
     ...(ttl <= 0 ? { sticky: true } : {}),
     at: Date.now(),
   };

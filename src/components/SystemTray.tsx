@@ -332,6 +332,7 @@ export default function SystemTray() {
             actionLabel={message.actionLabel}
             actionEvent={message.actionEvent}
             onAction={message.onAction}
+            buttons={message.buttons}
             moreCount={index === 0 ? hiddenNoticeCount : 0}
             onShowMore={() => setShowAllNotices(true)}
             onDismiss={() => {
