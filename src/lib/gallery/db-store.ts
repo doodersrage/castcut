@@ -265,7 +265,7 @@ export async function reloadGalleryForActiveUser(): Promise<void> {
 
 /**
  * The table's entries as this page takes them in. A change the table refused stays as this page
- * has it, still to be written: reading the table back dropped it.
+ * has it, still to be written: reading the table back dropped it. Not one deleted in another tab.
  */
 function takeEntriesFromDb(stored: ComfyGalleryEntry[]): void {
   if (!isGallerySaveRefused()) {
@@ -279,7 +279,7 @@ function takeEntriesFromDb(stored: ComfyGalleryEntry[]): void {
   }
   const here = new Set(allEntries.map(entry => entry.id));
   const unsaved = new Map(
-    allEntries
+    filterOutDeletedGalleryEntries(allEntries)
       .filter(entry => persistedFingerprints.get(entry.id) !== galleryEntryFingerprint(entry))
       .map(entry => [entry.id, entry])
   );
@@ -485,8 +485,8 @@ export async function hydrateGalleryStore(): Promise<void> {
 }
 
 export async function persistGalleryCache(): Promise<void> {
-  const merged = mergeUserEntriesIntoAll(cache);
-  allEntries = merged;
+  // One another tab has deleted since is not written again.
+  allEntries = filterOutDeletedGalleryEntries(mergeUserEntriesIntoAll(cache));
   refreshCacheFromAll();
 
   const db = appDb;
