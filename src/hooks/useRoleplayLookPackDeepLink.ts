@@ -38,6 +38,30 @@ type UseRoleplayLookPackDeepLinkOptions = {
 };
 
 /**
+ * What a Cast change clears from the stored draft (scrubPlayToolCachesOnCastChange), when it is
+ * this Cast's: null with no photo, or with one marked as another Cast's.
+ */
+function draftPhoto(
+  draft: Partial<RoleplayToolCache>,
+  characterId: string
+): Partial<RoleplayToolCache> | null {
+  const owner = draft.referenceCharacterId?.trim();
+  if (owner && owner !== characterId) {
+    return null;
+  }
+  if (!draft.referenceImageUrl?.trim() && !draft.referenceImageFilename?.trim()) {
+    return null;
+  }
+  return {
+    referenceIsolated: draft.referenceIsolated,
+    referenceImageUrl: draft.referenceImageUrl,
+    referenceImageFilename: draft.referenceImageFilename,
+    referenceOriginalUrl: draft.referenceOriginalUrl,
+    referenceOriginalFilename: draft.referenceOriginalFilename,
+  };
+}
+
+/**
  * Point Story at a Cast lead: its own library session (or one made from the Cast), its bible,
  * Part and picture. A reel in progress for this lead is kept; a reel that belongs to another lead
  * is saved to the library first and replaced, so the new lead never inherits the old one's bible
@@ -52,7 +76,18 @@ function bindStoryToCast(
     onMessage?: (message: string) => void;
   }
 ): void {
-  const { updateShared, updateToolSettings } = options;
+  const { updateShared } = options;
+  // The draft is stored at once, the Cast change a moment later, and that clears the photo of the
+  // stored draft: the page showed the picture and a reload had none. So the photo goes in again,
+  // queued behind the Cast change (#643).
+  const openDraft = (draft: Partial<RoleplayToolCache>) => {
+    updateShared(applyCharacterRecord(record));
+    options.updateToolSettings(draft);
+    const photo = draftPhoto(draft, record.id);
+    if (photo) {
+      options.updateToolSettings(photo);
+    }
+  };
   const characterId = record.id;
   const liveStory = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
   // Asked of the stored draft, the one patched below, never of the page's state: a bind earlier in
@@ -60,8 +95,7 @@ function bindStoryToCast(
   // Cast's session and, with the autosave, onto its record (#643).
   if (!shouldSyncRoleplaySessionToCharacter(characterId, liveStory.activeSessionId)) {
     // Same Cast session — still refresh bible/persona from Cast (source of truth).
-    updateShared(applyCharacterRecord(record));
-    updateToolSettings(withRoleplayCacheFromCastCharacter(liveStory, record));
+    openDraft(withRoleplayCacheFromCastCharacter(liveStory, record));
     return;
   }
   const expectedSession = roleplayLibraryIdForCharacter(characterId);
@@ -90,19 +124,18 @@ function bindStoryToCast(
     // synthesize-from-Cast returns bio-only with an empty story.
     const liveHasReel =
       !liveIsAnotherLead && roleplayWatchPlaylist(liveStory.story ?? []).length > 0;
+    // Not the "fresh" variant (openDraft): binding the Cast that is already active must keep its
+    // face lock and strength (they were cleared on every Story visit); a switch clears them anyway.
     if (liveHasReel) {
       const sessionId =
         result.cache.activeSessionId ?? expectedSession ?? liveStory.activeSessionId;
-      updateToolSettings({
+      openDraft({
         ...withRoleplayCacheFromCastCharacter(liveStory, record),
         activeSessionId: sessionId,
       });
     } else {
-      updateToolSettings(result.cache);
+      openDraft(result.cache);
     }
-    // Not the "fresh" variant: binding the Cast that is already active must keep its face lock
-    // and strength (they were cleared on every Story visit); a switch clears them anyway.
-    updateShared(applyCharacterRecord(record));
     return;
   }
   const base = liveIsAnotherLead
@@ -110,12 +143,9 @@ function bindStoryToCast(
     : liveStory;
   if (options.fromQuery) {
     options.onMessage?.(result.message);
-    updateShared(applyCharacterRecord(record));
-  } else {
-    // Nav entry: still bind shared Cast identity even if Story bio can’t synthesize yet.
-    updateShared(applyCharacterRecord(record));
   }
-  updateToolSettings(withRoleplayCacheFromCastCharacter(base, record));
+  // Nav entry: still bind shared Cast identity even if Story bio can’t synthesize yet.
+  openDraft(withRoleplayCacheFromCastCharacter(base, record));
 }
 
 /** `updateToolSettings`, and the draft as it stands with every patch sent through it so far. */

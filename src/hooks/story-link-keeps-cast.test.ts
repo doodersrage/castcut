@@ -33,7 +33,13 @@ type Setup = {
   /** What the person does once Story has opened and saved itself. */
   then?: (story: Opened) => void;
 };
-type Result = { before: CharacterRecord[]; after: CharacterRecord[]; story: Opened };
+type Result = {
+  before: CharacterRecord[];
+  after: CharacterRecord[];
+  story: Opened;
+  /** The draft as stored: what a reload, or another page, starts from. */
+  stored: RoleplayToolCache;
+};
 
 /** Story's waits are cut to a twentieth (its autosave is 900 ms). */
 const FASTER = 20;
@@ -101,6 +107,8 @@ before(async () => {
     },
   });
 
+  // Registers what a Cast change clears from the stored drafts, as the app does.
+  await import('@/lib/play/features');
   const { useCachedSettings } = await import('./useCachedSettings');
   const { useRoleplayLookPackDeepLink } = await import('./useRoleplayLookPackDeepLink');
   const { useRoleplayLibraryPersist } = await import('./useRoleplayLibraryPersist');
@@ -110,7 +118,7 @@ before(async () => {
   const { DEFAULT_ROLEPLAY_TOOL_CACHE } = await import('@/lib/play/settings');
   const { getCharacter, applyCharacterRecord, loadCharacters, saveCharacters } =
     await import('@/lib/character/os');
-  const { loadSettingsCache, saveSharedSettings, saveToolSettings } =
+  const { loadSettingsCache, loadToolSettings, saveSharedSettings, saveToolSettings } =
     await import('@/lib/settings/cache');
   const { resetBrowserStorageCache } = await import('@/lib/storage/browser-storage');
 
@@ -205,7 +213,12 @@ before(async () => {
         await settle();
       }
       for (const own of slots) own.cleanup?.();
-      return { before: atStart, after: structuredClone(loadCharacters()), story };
+      return {
+        before: atStart,
+        after: structuredClone(loadCharacters()),
+        story,
+        stored: structuredClone(loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE)),
+      };
     } finally {
       Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow });
       resetBrowserStorageCache();
@@ -394,9 +407,11 @@ describe('a Story link never brings the active Cast’s picture along (#643)', (
           });
           assert.deepEqual(result.after, result.before);
           assertStoryOn(result, linked);
-          const { draft } = result.story;
-          assert.equal(draft.referenceImageFilename || '', plate ? plateOf('b') : '');
-          assert.ok(!JSON.stringify(draft).includes(plateOf('a')), 'no trace of the other picture');
+          for (const draft of [result.story.draft, result.stored]) {
+            assert.equal(draft.referenceImageFilename || '', plate ? plateOf('b') : '');
+            assert.equal(draft.referenceIsolated === true, plate);
+            assert.ok(!JSON.stringify(draft).includes(plateOf('a')), 'no trace of the other one');
+          }
           const still = stillPicture(result.story);
           assert.equal(JSON.stringify(still ?? '').includes(plateOf('a')), false);
           assert.equal(JSON.stringify(still ?? '').includes(plateOf('b')), plate);
