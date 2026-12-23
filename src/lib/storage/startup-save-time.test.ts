@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { after, describe, it } from 'node:test';
+import type { SettingsCache } from '../settings/cache';
+import { installSyncTestBrowser, settleSync } from './sync-test-browser';
+
+/**
+ * Issue #716: a start saves the settings by itself (the server's LoRAs and face picture when this
+ * browser has none, a stored shape brought up to date). Those saves got the current time, so this
+ * browser's older settings looked newer than the server's and replaced them, its Short with them.
+ *
+ * The real modules, in a stand-in browser that has a Gallery (so it isn't filled from the server
+ * as an empty one) and was last used an hour before the server's copy was saved.
+ */
+const server = installSyncTestBrowser();
+after(() => server.restore());
+
+const HOUR = 3_600_000;
+const started = Date.now();
+const day = (hint: string) => ({ slots: [{ id: 'morning', label: 'Morning', sceneHints: hint }] });
+
+/** This browser with settings saved at `at`, then a start against the server's copy. */
+async function start(local: Partial<SettingsCache>, at: number, remote: object) {
+  const { setGalleryCache } = await import('../gallery/db-store');
+  const cache = await import('../settings/cache');
+  const { removeBrowserKey, writeBrowserValue } = await import('./browser-storage');
+  const sync = await import('./auto-storage-sync');
+  const { markSettingsNotSyncedWithServer } = await import('../settings/push-flush');
+  markSettingsNotSyncedWithServer();
+  // The LoRAs of the test before have a copy of their own.
+  removeBrowserKey('comfy-session-lora-prefs-v1');
+  window.localStorage.clear();
+  setGalleryCache([
+    {
+      id: 'g',
+      promptId: 'p',
+      prompt: 'a still',
+      comfyUrl: 'http://127.0.0.1:27942',
+      status: 'completed',
+      queuedAt: started - 48 * HOUR,
+      completedAt: started - 48 * HOUR,
+      images: [],
+    },
+  ]);
+  writeBrowserValue('comfy-prompt-tool-settings-v1', {
+    shared: { ...cache.DEFAULT_SHARED_SETTINGS, ...local.shared },
+    updatedAt: at,
+  });
+  writeBrowserValue('comfy-prompt-tool-settings-tools-v1', {
+    tools: local.tools ?? {},
+    updatedAt: at,
+  });
+  cache.invalidateSettingsCache();
+  server.store.set('settings-cache', remote);
+  await sync.autoPullStorageIfEmpty();
+  await settleSync();
+  sync.flushAutoPushStorage();
+  await settleSync();
+  const hintOf = (value: unknown) =>
+    (value as { tools?: { day?: ReturnType<typeof day> } }).tools?.day?.slots[0]?.sceneHints;
+  return {
+    here: hintOf(cache.loadSettingsCache()),
+    there: hintOf(server.store.get('settings-cache')),
+    shared: cache.loadSettingsCache().shared as Record<string, unknown>,
+  };
+}
+
+describe('a save the start makes by itself is not an edit (#716)', () => {
+  it('a browser with no LoRAs or face picture takes the server’s newer Short', async () => {
+    const result = await start({ tools: { day: day('older') } as never }, started - 2 * HOUR, {
+      shared: { sessionActiveLoraIds: ['from-server'] },
+      tools: { day: day('newer') },
+      updatedAt: started - HOUR,
+    });
+    assert.deepEqual([result.here, result.there], ['newer', 'newer']);
+    assert.deepEqual(result.shared.sessionActiveLoraIds, ['from-server']);
+  });
+
+  it('and keeps its own Short when that is the newer one', async () => {
+    const result = await start({ tools: { day: day('newer') } as never }, started - HOUR, {
+      shared: { sessionActiveLoraIds: ['from-server'] },
+      tools: { day: day('older') },
+      updatedAt: started - 2 * HOUR,
+    });
+    assert.deepEqual([result.here, result.there], ['newer', 'newer']);
+  });
+
+  it('a stored shape brought up to date does not make the settings newer', async () => {
+    // Its own LoRAs, so nothing is taken over first; the old mood name is changed as it loads.
+    const own = { shared: { sessionActiveLoraIds: ['own'] } };
+    const result = await start(
+      { ...own, tools: { day: { ...day('older'), dayMood: 'raunchy' } } } as never,
+      started - 2 * HOUR,
+      { ...own, tools: { day: day('newer') }, updatedAt: started - HOUR }
+    );
+    assert.deepEqual([result.here, result.there], ['newer', 'newer']);
+  });
+
+  it('settings with no time stay older than the server’s', async () => {
+    const result = await start({ tools: { day: day('older') } as never }, undefined as never, {
+      shared: { sessionActiveLoraIds: ['from-server'] },
+      tools: { day: day('newer') },
+      updatedAt: started - HOUR,
+    });
+    assert.deepEqual([result.here, result.there], ['newer', 'newer']);
+  });
+
+  it('an edit still gets the current time', async () => {
+    const { loadSettingsCache, saveSettingsCache } = await import('../settings/cache');
+    const before = Date.now();
+    saveSettingsCache(loadSettingsCache());
+    assert.ok(loadSettingsCache().updatedAt! >= before);
+  });
+});
