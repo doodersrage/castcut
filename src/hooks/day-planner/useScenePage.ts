@@ -752,16 +752,36 @@ export function useScenePage(
     []
   );
 
-  const restoreTakeRef = useRef<(trashId: string) => boolean>(() => false);
+  const restoreTakeRef = useRef<(trashId: string) => string | null>(() => null);
   const removeTake = useCallback(
     async (takeId: string) => {
       if (!active) return;
       const index = active.takes.findIndex(take => take.id === takeId);
       const take = active.takes[index];
       if (!take) return;
-      const wasKept = take.id === active.keptTakeId;
+      const sceneId = active.id;
+      let removeId = takeId;
+      let trashId = '';
+      // From the Shot as it is when it goes: after the question, edits and takes may have come in.
+      const act = () => {
+        const stored = storedScenes();
+        const scene = stored.find(entry => entry.id === sceneId);
+        const at = scene ? scene.takes.findIndex(entry => entry.id === removeId) : -1;
+        if (!scene || at < 0) return;
+        const trashItem = sceneTakeTrashItem({
+          take: scene.takes[at]!,
+          sceneId,
+          sceneName: scene.name,
+          index: at,
+          wasKept: removeId === scene.keptTakeId,
+          castId: scene.castId,
+        });
+        trashId = trashItem.id;
+        addToTrash([trashItem]);
+        writeStored(upsertScene(stored, removeSceneTake(scene, removeId)));
+      };
       // The kept take is what Cut and Make it move use: ask first (R7). Others act with Undo.
-      if (wasKept) {
+      if (take.id === active.keptTakeId) {
         const ok = await confirmAction({
           title: `Remove the kept take (take ${index + 1})?`,
           body: [
@@ -774,47 +794,27 @@ export function useScenePage(
           tone: 'danger',
           testId: 'scene-remove-kept-confirm',
         });
-        if (!ok) return;
-        addToTrash([
-          sceneTakeTrashItem({
-            take,
-            sceneId: active.id,
-            sceneName: active.name,
-            index,
-            wasKept: true,
-            castId: active.castId,
-          }),
-        ]);
-        write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
+        if (ok) act();
         return;
       }
-      const trashItem = sceneTakeTrashItem({
-        take,
-        sceneId: active.id,
-        sceneName: active.name,
-        index,
-        wasKept: false,
-        castId: active.castId,
-      });
       void loseWithUndo({
-        act: () => {
-          addToTrash([trashItem]);
-          write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
-        },
+        act,
         undo: () => {
-          restoreTakeRef.current(trashItem.id);
+          // Back under a new id: the one to remove when it asks after all.
+          if (trashId) removeId = restoreTakeRef.current(trashId) ?? removeId;
         },
         ...unkeptTakeRemoveLoss(index + 1),
       });
     },
-    [active, cutNoteFor, scenes, write]
+    [active, cutNoteFor, storedScenes, writeStored]
   );
 
-  /** Put a removed take back from the trash, where it stood (kept again if it was). */
+  /** Put a removed take back from the trash, where it stood (kept again if it was): its new id. */
   const restoreTake = useCallback(
-    (trashId: string): boolean => {
+    (trashId: string): string | null => {
       const item = takeFromTrash(trashId);
-      const scene = item?.sceneId ? scenes.find(entry => entry.id === item.sceneId) : undefined;
+      const stored = storedScenes();
+      const scene = item?.sceneId ? stored.find(entry => entry.id === item.sceneId) : undefined;
       const restored =
         item && scene
           ? restoreSceneTake(scene, item.take, { index: item.index, keep: item.wasKept })
@@ -822,12 +822,12 @@ export function useScenePage(
       if (!item || !restored) {
         if (item) addToTrash([item]);
         setNote('That take could not be put back — its shot is gone.');
-        return false;
+        return null;
       }
-      write({ scenes: upsertScene(scenes, restored.scene) });
-      return true;
+      writeStored(upsertScene(stored, restored.scene));
+      return restored.takeId;
     },
-    [scenes, write]
+    [storedScenes, writeStored]
   );
   useEffect(() => {
     restoreTakeRef.current = restoreTake;

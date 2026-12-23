@@ -1,6 +1,6 @@
 /**
- * Shoot from the masters writes onto the Shots as they are when it writes, not as they were at the
- * click (#809). The real useScenePage, useCachedSettings and
+ * Shoot from the masters and Remove a take write onto the Shots as they are when they write, not
+ * as they were at the click (#809). The real useScenePage, useCachedSettings and
  * SceneShootFromMasters on made-up Shots, under a small stand-in for React that runs effects (the
  * repo has no DOM renderer): renders and effects run when the test says so.
  */
@@ -106,6 +106,22 @@ mock.module('react', {
   namedExports: { ...reactExports, ...hooks },
 });
 
+let answer: ((ok: boolean) => void) | null = null;
+mock.module('@/components/ui/ConfirmDialog', {
+  namedExports: { confirmAction: () => new Promise<boolean>(resolve => (answer = resolve)) },
+});
+/** The Undo notice: shown (its undo kept), or not shown at all. */
+let noticeShows = true;
+let undo: (() => void) | null = null;
+mock.module('@/lib/app/undo-notice', {
+  namedExports: {
+    undoNotice: (input: { undo: () => void }) => {
+      undo = input.undo;
+      return noticeShows;
+    },
+  },
+});
+
 type Element = { props?: Record<string, unknown> };
 /** The element with this test id in what a component returned. */
 function byTestId(node: unknown, id: string): Element | null {
@@ -129,6 +145,7 @@ let modules: {
   scenes: typeof import('../../lib/day/scenes');
   cache: typeof import('../../lib/settings/cache');
   storage: typeof import('../../lib/storage/browser-storage');
+  trash: typeof import('../../lib/gallery/trash');
 };
 before(async () => {
   modules = {
@@ -138,6 +155,7 @@ before(async () => {
     scenes: await import('../../lib/day/scenes'),
     cache: await import('../../lib/settings/cache'),
     storage: await import('../../lib/storage/browser-storage'),
+    trash: await import('../../lib/gallery/trash'),
   };
 });
 
@@ -263,6 +281,9 @@ const noteOf = (root: Page) =>
 beforeEach(() => {
   installWindow();
   cuts = [];
+  answer = null;
+  undo = null;
+  noticeShows = true;
   mock.method(globalThis, 'fetch', (url: unknown) =>
     String(url) === '/api/scene-master'
       ? new Promise(resolve =>
@@ -344,6 +365,17 @@ describe('Shoot from the masters adds its cuts to the Shots as they are when the
     const land = await shoot(root);
     await land();
     assert.ok(isCut(storedShot('close')!.keptTakeId));
+  });
+
+  it('a take removed during the cuts stays removed', async () => {
+    const root = await opened();
+    const land = await shoot(root);
+    await root.out.page.removeTake('c2');
+    await root.settle();
+    await land();
+    const ids = takeIds(storedShot('close'));
+    assert.ok(!ids.includes('c2'));
+    assert.ok(ids.some(isCut));
   });
 
   it('the page left during the cuts: they are still added to the stored Shots', async () => {
@@ -499,5 +531,109 @@ describe('effects left over from the render before such a save', () => {
     assert.ok(isCut(storedShot('close')!.keptTakeId));
     assert.deepEqual(storedShot('other')!.renderingTakeIds ?? [], []);
     assert.deepEqual(takeIds(storedShot('other')), ['job-1']);
+  });
+});
+
+/** While a question or a notice is open: an edit, a new Shot, a take landing on the same Shot. */
+function meanwhile() {
+  save({
+    scenes: [
+      ...stored().map(scene =>
+        scene.id === 'close'
+          ? { ...scene, name: 'Edited', takes: [...scene.takes, take('landed')] }
+          : scene
+      ),
+      shot('new', 'Added'),
+    ],
+  });
+}
+function assertMeanwhileKept() {
+  assert.equal(storedShot('close')!.name, 'Edited');
+  assert.ok(takeIds(storedShot('close')).includes('landed'));
+  assert.ok(storedShot('new'));
+}
+
+describe('Remove a take works on the Shots as they are after the question', () => {
+  it('the kept take goes; what arrived during the question stays', async () => {
+    const root = await opened();
+    const removing = root.out.page.removeTake('c1');
+    meanwhile();
+    answer!(true);
+    await removing;
+    await root.settle();
+    assertMeanwhileKept();
+    assert.ok(!takeIds(storedShot('close')).includes('c1'));
+    assert.equal(storedShot('close')!.keptTakeId, undefined);
+    const [item] = modules.trash.loadTrash();
+    assert.equal(item?.take?.id, 'c1');
+    assert.equal(item?.wasKept, true);
+  });
+
+  it('No changes nothing', async () => {
+    const root = await opened();
+    const removing = root.out.page.removeTake('c1');
+    answer!(false);
+    await removing;
+    await root.settle();
+    assert.equal(storedShot('close')!.keptTakeId, 'c1');
+    assert.equal(modules.trash.loadTrash().length, 0);
+  });
+
+  it('another take kept by hand during the question stays kept', async () => {
+    const root = await opened();
+    const removing = root.out.page.removeTake('c1');
+    root.out.page.keepTake('c2');
+    await root.settle();
+    answer!(true);
+    await removing;
+    await root.settle();
+    assert.equal(storedShot('close')!.keptTakeId, 'c2');
+    assert.ok(!takeIds(storedShot('close')).includes('c1'));
+  });
+
+  it('a Shot deleted during the question stays deleted', async () => {
+    const root = await opened();
+    const removing = root.out.page.removeTake('c1');
+    save({ scenes: stored().filter(scene => scene.id !== 'close') });
+    answer!(true);
+    await removing;
+    await root.settle();
+    assert.equal(storedShot('close'), undefined);
+  });
+
+  it('Undo puts the take back into the Shot as it is then', async () => {
+    const root = await opened();
+    await root.out.page.removeTake('c2');
+    await root.settle();
+    assert.deepEqual(takeIds(storedShot('close')), ['c1']);
+    meanwhile();
+    undo!();
+    await root.settle();
+    assertMeanwhileKept();
+    assert.equal(storedShot('close')!.takes[1]?.imageUrl, '/c2.png');
+    assert.equal(modules.trash.loadTrash().length, 0);
+  });
+
+  it('Undo after the Shot was deleted doesn’t bring it back; the take stays in the trash', async () => {
+    const root = await opened();
+    await root.out.page.removeTake('c2');
+    await root.settle();
+    save({ scenes: stored().filter(scene => scene.id !== 'close') });
+    undo!();
+    await root.settle();
+    assert.equal(storedShot('close'), undefined);
+    assert.equal(modules.trash.loadTrash().length, 1);
+  });
+
+  it('with no notice to undo from it asks, and removes the take once', async () => {
+    noticeShows = false;
+    const root = await opened();
+    await root.out.page.removeTake('c2');
+    await root.settle();
+    assert.equal(storedShot('close')!.takes.length, 2, 'back while it asks');
+    answer!(true);
+    await root.settle();
+    assert.deepEqual(takeIds(storedShot('close')), ['c1']);
+    assert.equal(modules.trash.loadTrash().length, 1);
   });
 });
