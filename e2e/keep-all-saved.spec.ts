@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { e2eApiHeaders, ensureAuthenticated } from './helpers/auth';
 import { openDayAdvanced } from './helpers/day';
+import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { apiPost, apiPut } from './helpers/read-retry';
@@ -35,8 +36,9 @@ type StudioExtras = Record<string, unknown> &
     recordTombstones?: Record<string, Record<string, number>>;
   };
 type Settings = Record<string, unknown> & {
-  shared?: Record<string, unknown>;
-  tools?: Record<string, unknown>;
+  tools?: Record<string, unknown> & {
+    scene?: { scenes?: Array<{ id: string }>; removedSceneAt?: Record<string, number> };
+  };
 };
 
 async function readServer<T>(page: Page, namespace: string): Promise<T | null> {
@@ -160,6 +162,26 @@ test('one more than the old limits of templates, poses, pose packs and direction
       .getByTestId('day-pose-pack-select')
       .locator('optgroup[label="My packs"] option')
       .filter({ hasText: tag });
+  /** The made-up Cast's Short, seeded in the browser itself on its first load. */
+  const seedShort = (target: Page) =>
+    seedSettingsCacheOnNextLoad(
+      target,
+      {
+        shared: { activeCharacterId: castId },
+        tools: {
+          day: {
+            stillsCharacterId: castId,
+            dayMood: 'everyday',
+            // A template saved from this Short is named after its place.
+            slots: [
+              { id: 'morning', label: 'Morning', location: `${tag} kitchen`, sceneHints: 'coffee' },
+              { id: 'evening', label: 'Evening' },
+            ],
+          },
+        },
+      },
+      { once: true }
+    );
   const openShort = async (target: Page) => {
     await gotoStable(target, `/day?character=${castId}`);
     await dismissBlockingOverlays(target);
@@ -181,27 +203,11 @@ test('one more than the old limits of templates, poses, pose packs and direction
         FIELDS.map(field => [field, [...made[field], ...(before?.[field] ?? [])]])
       ),
     });
-    await writeServer(page, 'settings-cache', {
-      ...(settingsBefore ?? {}),
-      updatedAt: now,
-      shared: { ...(settingsBefore?.shared ?? {}), activeCharacterId: castId },
-      tools: {
-        ...(settingsBefore?.tools ?? {}),
-        day: {
-          stillsCharacterId: castId,
-          dayMood: 'everyday',
-          // A template saved from this Short is named after its place.
-          slots: [
-            { id: 'morning', label: 'Morning', location: `${tag} kitchen`, sceneHints: 'coffee' },
-            { id: 'evening', label: 'Evening' },
-          ],
-        },
-      },
-    });
     expect(await onServer()).toEqual(wanted);
 
     // This browser takes them all.
     await startAndPull(page);
+    await seedShort(page);
     await openShort(page);
     await expect(templates(page)).toHaveCount(41, { timeout: 60_000 });
     await expect(packs(page)).toHaveCount(21);
@@ -220,6 +226,7 @@ test('one more than the old limits of templates, poses, pose packs and direction
     await expect(templates(page).filter({ hasText: `${tag} no 01` })).toHaveCount(1);
     await page.keyboard.press('Escape');
 
+    await openDayAdvanced(page);
     await page.getByTestId('day-pose-pack-select').selectOption('fitness');
     await expect(page.getByTestId('day-pose-pack')).toHaveAttribute('data-active-pack', 'fitness');
     await page.getByTestId('day-pose-pack-save').click();
@@ -255,6 +262,7 @@ test('one more than the old limits of templates, poses, pose packs and direction
     // A second browser with nothing of its own.
     const second = await other.newPage();
     await startAndPull(second);
+    await seedShort(second);
     const pulledAgain = settingsPull(second);
     await openShort(second);
     await expect(templates(second)).toHaveCount(42, { timeout: 60_000 });
@@ -269,10 +277,34 @@ test('one more than the old limits of templates, poses, pose packs and direction
     await other.close();
     // Leave for a page that runs none of the app, so nothing is pushed after the restore.
     await page.goto('/manifest.json').catch(() => undefined);
-    await writeServer(page, 'settings-cache', settingsBefore ?? { shared: {}, tools: {} });
+    // What the pages sent as they closed arrives first.
+    await page.waitForTimeout(1_000);
     // Records merge by id on the server, so what was made here goes by a deletion each.
-    const left = await readServer<StudioExtras>(page, 'studio-extras');
     const at = Date.now();
+    const settingsLeft = await readServer<Settings>(page, 'settings-cache');
+    const sceneBefore = settingsBefore?.tools?.scene;
+    const kept = new Set((sceneBefore?.scenes ?? []).map(scene => scene.id));
+    const madeScenes = (settingsLeft?.tools?.scene?.scenes ?? []).filter(
+      scene => !kept.has(scene.id)
+    );
+    await writeServer(page, 'settings-cache', {
+      ...(settingsBefore ?? { shared: {} }),
+      tools: {
+        ...(settingsBefore?.tools ?? {}),
+        ...(madeScenes.length
+          ? {
+              scene: {
+                ...(sceneBefore ?? {}),
+                removedSceneAt: {
+                  ...(sceneBefore?.removedSceneAt ?? {}),
+                  ...Object.fromEntries(madeScenes.map(scene => [scene.id, at])),
+                },
+              },
+            }
+          : {}),
+      },
+    });
+    const left = await readServer<StudioExtras>(page, 'studio-extras');
     const marks: Record<string, Record<string, number>> = { ...(before?.recordTombstones ?? {}) };
     for (const field of FIELDS) {
       const gone = [...made[field], ...mine(left?.[field])].map(entry => [entry.id, at]);
