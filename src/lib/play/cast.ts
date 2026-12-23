@@ -252,7 +252,11 @@ export function mergeMigratedCharacters(input: {
     merged.set(record.id, record);
   }
 
-  for (const session of input.roleplaySessions ?? []) {
+  // A Story's Cast waits for room (#626): its session stays in Story's library, and it is added on
+  // a later visit. The Casts that are here, and the old bundles (read once), always stay.
+  const newestFirst = [...(input.roleplaySessions ?? [])].sort((a, b) => b.updatedAt - a.updatedAt);
+  for (const session of newestFirst) {
+    if (merged.size >= MAX_CHARACTERS) break;
     const converted = characterFromRoleplaySession(session);
     if (!converted || merged.has(converted.id)) {
       continue;
@@ -270,9 +274,7 @@ export function mergeMigratedCharacters(input: {
     merged.set(converted.id, converted);
   }
 
-  return [...merged.values()]
-    .sort((left, right) => right.updatedAt - left.updatedAt)
-    .slice(0, MAX_CHARACTERS);
+  return [...merged.values()].sort((left, right) => right.updatedAt - left.updatedAt);
 }
 
 export function migrateCharactersFromLegacy(input: {

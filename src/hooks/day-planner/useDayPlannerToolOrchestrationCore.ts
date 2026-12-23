@@ -1942,6 +1942,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         name,
       });
       upsertCharacter(record);
+      // The Cast is full (its notice says so): the stand-in stays the partner.
+      if (!getCharacter(record.id)) return null;
       partnerStandInRef.current = null;
       updateMoodByHand({
         partnerCharacterId: record.id,

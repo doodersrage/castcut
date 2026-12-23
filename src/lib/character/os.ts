@@ -8,6 +8,7 @@ import {
   readBrowserValue,
   writeBrowserValue,
 } from '../storage/browser-storage';
+import { pushAppToast } from '../app/toast';
 import {
   normalizeCastBiblePicture,
   type CastBiblePicture,
@@ -43,6 +44,7 @@ import { setSessionLoraIdsForModel } from '../model/lora-map';
 
 export const CHARACTERS_KEY = 'comfy-prompt-characters-v1';
 export const CHARACTERS_UPDATED_EVENT = 'prompt-studio-characters-updated';
+/** How many Casts there can be before a new one is refused (castHasRoom). None is ever dropped. */
 export const MAX_CHARACTERS = 48;
 export const MAX_LOOKS = 24;
 export const MAX_LOOK_PACKS = 16;
@@ -1165,7 +1167,8 @@ export function writeStore(store: CharacterStore): void {
   writeBrowserValue(CHARACTERS_KEY, {
     version: 1,
     migratedFromBundles: store.migratedFromBundles,
-    characters: store.characters.slice(0, MAX_CHARACTERS),
+    // Never cut to MAX_CHARACTERS: sync and Undo can bring more (castHasRoom, #626).
+    characters: store.characters,
     removedIds: uniqueIds(store.removedIds) ?? [],
     removedAt: Object.fromEntries(
       Object.entries(store.removedAt ?? {}).filter(([id]) => (store.removedIds ?? []).includes(id))
@@ -1246,8 +1249,7 @@ export function saveCharacters(characters: CharacterRecord[]): CharacterRecord[]
   const next = characters
     .filter(entry => readName(entry.name) && entry.id)
     .map(normalizeCharacterRecord)
-    .sort((left, right) => right.updatedAt - left.updatedAt)
-    .slice(0, MAX_CHARACTERS);
+    .sort((left, right) => right.updatedAt - left.updatedAt);
   const kept = new Set(next.map(entry => entry.id));
   writeStore({
     ...store,
@@ -1351,12 +1353,30 @@ export function nameIsTaken(name: string, id: string, existing: CharacterRecord[
   );
 }
 
+/** Room for `adding` more Casts. Casts that are here already are kept whatever the count. */
+export function castHasRoom(adding = 1): boolean {
+  return loadCharacters().length + adding <= MAX_CHARACTERS;
+}
+
+/** Why a new Cast was refused, naming who. */
+export function castFullMessage(...names: string[]): string {
+  const who = names.map(name => `“${name}”`).join(', ');
+  return `The Cast is full (${MAX_CHARACTERS}), so ${who} ${names.length === 1 ? 'wasn’t' : 'weren’t'} added. Remove someone from the Cast, then try again.`;
+}
+
+// Story saves itself again and again: a Cast it can't add is said once, not on every save.
+const saidFull = new Set<string>();
+
 /**
  * Save one Cast; every other Cast stays. It used to keep one Cast per name by removing the other,
  * so a bible saved under a name in use (an import, "Wren (imported)" with the bible's "Wren", saved
  * from Cast or just opened in Story) deleted the Cast that had it, looks and plates included
  * (2026-12-22). A Cast now keeps its own name when the new one is taken. Only the copy an older
  * version made of this same Cast ("char-rp-cast-<id>") is still folded into it.
+ *
+ * A new Cast is refused when the Cast is full (#626): it used to push out the one saved longest
+ * ago. The notice says so; the caller finds no Cast under the id. A screen with its own place for
+ * the message asks castHasRoom first.
  */
 export function upsertCharacter(record: CharacterRecord): CharacterRecord[] {
   const name = readName(record.name);
@@ -1393,6 +1413,13 @@ export function upsertCharacter(record: CharacterRecord): CharacterRecord[] {
       entry.id !== id &&
       !(entry.id === ownOldCopy && slugCharacterName(entry.name) === slugCharacterName(name))
   );
+  if (!prev && others.length >= MAX_CHARACTERS) {
+    if (!saidFull.has(id)) {
+      saidFull.add(id);
+      pushAppToast({ text: castFullMessage(name), tone: 'warning', ttlMs: 0 });
+    }
+    return existing;
+  }
   return saveCharacters([nextRecord, ...others]);
 }
 

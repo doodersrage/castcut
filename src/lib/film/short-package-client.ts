@@ -5,7 +5,7 @@
  * written to the stores the pages use — scripts (their own store), Scenes (`tools.scene`), the
  * Cast — so each page shows it the way it shows its own.
  */
-import { getCharacter, slugCharacterName } from '../character/os';
+import { castFullMessage, castHasRoom, getCharacter, slugCharacterName } from '../character/os';
 import { exportCast, importCastData } from '../cast/transfer-client';
 import { loadDayBoard } from '../day/day-board-client';
 import { applySceneScriptsPatch, loadSceneScriptStore } from '../day/scene-script-store-client';
@@ -111,6 +111,12 @@ export async function restoreShortPackage(short: ShortPackage): Promise<ShortRes
     throw new Error(
       `${leadFile!.character.name} already keeps ${SCRIPTS_PER_CAST} scripts — archive one on Script to import this short.`
     );
+  }
+  const newCast = short.cast.filter(
+    file => file.character.id?.trim() && !sameCast(file.character.id.trim(), file.character.name)
+  );
+  if (newCast.length && !castHasRoom(newCast.length)) {
+    throw new Error(castFullMessage(...newCast.map(file => file.character.name)));
   }
   const castIds = new Map<string, string>();
   const castAdded: string[] = [];

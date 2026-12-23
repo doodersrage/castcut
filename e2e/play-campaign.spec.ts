@@ -2135,6 +2135,61 @@ for (const from of ['share link', 'file'] as const) {
   });
 }
 
+// #626: the 49th Cast pushed out the one saved longest ago, without a word.
+test('a full Cast refuses a new one, by hand and from a file, and drops nobody', async ({
+  page,
+}) => {
+  const now = Date.now();
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: '' },
+      characters: {
+        version: 1,
+        characters: Array.from({ length: 48 }, (_, n) => ({
+          id: `e2e-full-${n}`,
+          name: `Person ${n}`,
+          version: 1,
+          updatedAt: now - n * 1000,
+        })),
+        removedIds: [],
+      },
+    },
+    { once: true }
+  );
+  const full =
+    'The Cast is full (48), so “June” wasn’t added. Remove someone from the Cast, then try again.';
+  await gotoStable(page, '/play');
+  await dismissBlockingOverlays(page);
+  const name = page.getByTestId('play-campaign-create-name');
+  await expect(name).toBeVisible({ timeout: 30_000 });
+  await name.fill('June');
+  await name.press('Enter');
+  await expect(page.getByText(full)).toBeVisible();
+  // What was typed stays, to try again.
+  await expect(name).toHaveValue('June');
+
+  await gotoStable(page, '/characters');
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('cast-import-input').setInputFiles({
+    name: 'june.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        kind: 'castcut-cast',
+        version: 1,
+        exportedAt: now,
+        character: { id: 'e2e-june', name: 'June', version: 1, updatedAt: now },
+        stories: [],
+      })
+    ),
+  });
+  await expect(page.getByRole('alert').filter({ hasText: full })).toBeVisible({ timeout: 30_000 });
+  // The one saved longest ago is still there.
+  await gotoStable(page, '/characters/e2e-full-47');
+  await expect(page.getByText('Person 47').first()).toBeVisible({ timeout: 30_000 });
+});
+
 test('play campaign resume restores lookPack query from saved campaign', async ({ page }) => {
   await page.addInitScript(() => {
     const pack = {

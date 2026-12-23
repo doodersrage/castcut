@@ -19,6 +19,8 @@ import {
   applyCharacterRecord,
   applyCharacterRecordFresh,
   createBlankCharacter,
+  castFullMessage,
+  castHasRoom,
   getCharacter,
   upsertCharacter,
 } from '@/lib/character/os';
@@ -36,7 +38,7 @@ import {
   saveLookPack,
   type LookPack,
 } from '@/lib/look/pack';
-import { newCastForLookPack } from '@/lib/look/pack-new-cast';
+import { lookPackCastName, newCastForLookPack } from '@/lib/look/pack-new-cast';
 import { markOnboardingFirstPlayCampaign } from '@/lib/play/onboarding';
 import {
   clearPlayCampaignState,
@@ -287,7 +289,9 @@ export function usePlayCampaignWizardOrchestration({
         const made = newCastForLookPack(portable);
         if (!made) {
           saveLookPack(portable.pack);
-          setStatus('Look pack staged — could not create a Cast character.');
+          setStatus(
+            `Look pack staged — could not create a Cast character. ${castFullMessage(lookPackCastName(portable))}`
+          );
           return;
         }
         const { character: record, lookPackId } = made;
@@ -417,6 +421,10 @@ export function usePlayCampaignWizardOrchestration({
       marks?: CastMark[];
     }) => {
       const name = input.name.trim() || 'Untitled character';
+      if (!castHasRoom()) {
+        setStatus(castFullMessage(name));
+        return false;
+      }
       const playAs = input.referenceFile ? ('photo' as const) : undefined;
       const record = createBlankCharacter(name, input.appearance, {
         personaId: input.personaId,
@@ -480,6 +488,7 @@ export function usePlayCampaignWizardOrchestration({
           : `Created "${saved.name}" — making the first plate.`
       );
       replacePlay(`/play?character=${encodeURIComponent(saved.id)}`);
+      return true;
     },
     [replacePlay, updateShared]
   );

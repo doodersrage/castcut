@@ -845,9 +845,12 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
     );
     base.activeLookId = look.id;
     upsertCharacter(base);
+    const saved = getCharacter(base.id);
+    // The Cast is full (its notice says so).
+    if (!saved) return;
     saveSharedSettings({
       ...loadSettingsCache().shared,
-      ...applyCharacterRecord(getCharacter(base.id) ?? base),
+      ...applyCharacterRecord(saved),
     });
     setSaveStatus(`Saved kit on ${base.name}.`);
   }, [character?.hints, character?.name, character?.notes, shared, setError, setSaveStatus]);

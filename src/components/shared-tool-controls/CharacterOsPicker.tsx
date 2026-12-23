@@ -183,7 +183,9 @@ export default function CharacterOsPicker({
       renameActiveLook(record.id, name);
     }
     const saved = getCharacter(record.id);
-    onApply(saved ? applyCharacterRecordFresh(saved) : applyCharacterRecordFresh(record));
+    // The Cast is full (its notice says so): the typed name stays.
+    if (!saved) return;
+    onApply(applyCharacterRecordFresh(saved));
     setName('');
   };
 
