@@ -739,7 +739,15 @@ export function intimateTextImpliesAct(text: string | null | undefined): boolean
   }
   return (
     INTIMATE_ACT_CUE.test(sample) ||
-    /\b(sex|fuck|nude\s+sex|vagina|penis|collarbone|throat|elevator)\b/i.test(sample)
+    /\b(sex|fuck|nude\s+sex|vagina|penis|throat|elevator)\b/i.test(sample) ||
+    // A bare "collarbone" is no act: a mouth close to it in the same sentence is, or a second person.
+    /\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b[^.!?\n]{0,32}\bcollarbone\b|\bcollarbone\b[^.!?\n]{0,32}\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b/i.test(
+      sample
+    ) ||
+    (/\bcollarbone\b/i.test(sample) &&
+      (DUO_BEAT_RE.test(sample) ||
+        /\b(?:you|your)\b/i.test(sample) ||
+        (/\b(?:he|him|his)\b/i.test(sample) && /\b(?:she|her)\b/i.test(sample))))
   );
 }
 
@@ -1496,8 +1504,9 @@ export function reinforceIntimateStillPrompt(
       }
     }
     if (
-      /\bcollarbone\b/i.test(next) &&
-      /\b(mouth|lick|neck|lips)\b/i.test(next) &&
+      /\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b[^.!?\n]{0,48}\b(collarbone|nape)\b|\b(collarbone|nape)\b[^.!?\n]{0,48}\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b/i.test(
+        next
+      ) &&
       !/no mouth-to-mouth|never a mouth-to-mouth/i.test(next)
     ) {
       next = `${next} Mouths stay apart — partner lips on the back of her neck/collarbone only, never a mouth-to-mouth or face-to-face kiss.`;
