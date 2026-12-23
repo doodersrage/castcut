@@ -37,7 +37,7 @@ type UsageSummary = {
 };
 
 /** The line: SyncStatusLine, in Server storage. */
-const NOT_ALL_CONFIRMED = 'Not everything is confirmed on the server. See the line above.';
+const NOT_ALL_CONFIRMED = 'Not everything is confirmed on the server. See Server storage above.';
 
 export default function SettingsAdvancedPanel() {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
