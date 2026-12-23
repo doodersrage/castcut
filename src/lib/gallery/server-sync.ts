@@ -4,6 +4,7 @@ import {
   pullNamespaceFromServerResult,
   syncNamespaceToServer,
 } from '../storage/sync';
+import { refreshSharedHealth } from '../storage/shared-health-poll';
 import { isSettingsSyncedWithServer, pushAfterServerPull } from '../settings/push-flush';
 import { capGalleryEntriesForLocalStorage } from './cap';
 import { loadCharacters } from '../character/os';
@@ -128,14 +129,14 @@ export function mergeGalleryWithServer<
   return { merged, addedFromServer, updatedFromServer, skippedDeleted };
 }
 
+/**
+ * Asked through the page's shared health read (storage/shared-health-poll.ts): one question for
+ * every take that lands within a second. Each take asked for itself, and the takes of a 71-shot
+ * film landing as Cut opened went past the 120 a minute the server answers (#512).
+ */
 async function isServerStorageEnabledClient(): Promise<boolean> {
-  try {
-    const response = await fetch('/api/health');
-    const data = (await response.json()) as { storage?: { enabled?: boolean } };
-    return Boolean(data.storage?.enabled);
-  } catch {
-    return false;
-  }
+  const health = (await refreshSharedHealth()) as { storage?: { enabled?: boolean } } | null;
+  return Boolean(health?.storage?.enabled);
 }
 
 export type GalleryServerPullResult = {
