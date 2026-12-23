@@ -113,7 +113,8 @@ test('the keyboard opens a picker, moves through it and comes back to the trait'
   await page.getByTestId('cast-trait-makeup').focus();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('cast-trait-makeup-unset')).toBeFocused();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
   await page.getByTestId('cast-appearance-picker-done').click();
   await expect(page.getByTestId('cast-trait-makeup')).toHaveText('no makeup');
   await expect(page.getByTestId('cast-trait-makeup')).toBeFocused();

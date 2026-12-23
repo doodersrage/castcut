@@ -15,7 +15,9 @@ import {
   pickTrait,
   TRAIT_FIELDS,
   TRAIT_SWATCHES,
+  traitValueLabel,
   unsetTraits,
+  unusedTraits,
   type TraitKey,
 } from './appearance-sentence';
 
@@ -81,11 +83,24 @@ describe('the appearance sentence', () => {
       const words = shown(traits);
       assert.equal(new Set(words).size, words.length, JSON.stringify(traits));
       assert.deepEqual(
-        [...words, ...unsetTraits(traits, open)].sort(),
+        [...words, ...unusedTraits(traits), ...unsetTraits(traits, open)].sort(),
         changeableTraits(traits, open).sort(),
         JSON.stringify(traits)
       );
     }
+  });
+
+  it('a shaved head is all it says about the hair, as the prompt; colour and style stay in reach', () => {
+    const shaved: CharacterTraits = { hairLength: 'bald', hairColor: 'red', hairStyle: 'curly' };
+    assert.equal(read(shaved), 'A person with a shaved head.');
+    assert.match(
+      physicalDescriptionFromTraits(shaved, { hasPicture: true }).descriptor!,
+      /^a person with a shaved head$/
+    );
+    assert.deepEqual(unusedTraits(shaved), ['hairColor', 'hairStyle']);
+    assert.equal(traitValueLabel(shaved, 'hairColor'), 'Red');
+    assert.deepEqual(unusedTraits({ hairLength: 'bald' }), []);
+    assert.deepEqual(unusedTraits({ hairLength: 'long', hairColor: 'red' }), []);
   });
 
   it('leaves out what does not apply: bald hair, a beard, a bust, the Intimate-only trait', () => {

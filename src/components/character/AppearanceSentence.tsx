@@ -5,7 +5,9 @@ import {
   appearanceSentence,
   changeableTraits,
   TRAIT_FIELDS,
+  traitValueLabel,
   unsetTraits,
+  unusedTraits,
   type TraitKey,
   type TraitRules,
 } from '@/lib/cast/appearance-sentence';
@@ -13,7 +15,8 @@ import type { CharacterTraits } from '@/lib/character/appearance';
 
 /**
  * A Cast's traits as one sentence. A set trait is a word to click, one the first plate fixed is
- * plain text, and one not set yet is a "+ Trait" chip after the sentence. Each opens that trait's
+ * plain text, and one not set yet is a "+ Trait" chip after the sentence (as is one a shaved head
+ * leaves unused). Each opens that trait's
  * picker (AppearanceTraitPicker), one at a time.
  */
 export default function AppearanceSentence({
@@ -34,6 +37,13 @@ export default function AppearanceSentence({
   const parts = appearanceSentence(draft, rules.intimate);
   const changeable = new Set(changeableTraits(draft, rules));
   const unset = unsetTraits(draft, rules);
+  const chips = [
+    ...unusedTraits(draft).map(key => ({
+      key,
+      name: `${TRAIT_FIELDS[key].label}: ${traitValueLabel(draft, key)} (not used)`,
+    })),
+    ...unset.map(key => ({ key, name: `+ ${TRAIT_FIELDS[key].label}` })),
+  ];
   const opens = (key: TraitKey) => ({
     testId: `cast-trait-${key}`,
     'data-trait-opener': key,
@@ -44,7 +54,7 @@ export default function AppearanceSentence({
   return (
     <div className="space-y-3">
       <p
-        className="type-body-lg leading-10 text-[var(--text-primary)] pointer-coarse:leading-[2.75rem]"
+        className="type-body-lg leading-8 text-[var(--text-primary)] pointer-coarse:leading-[2.75rem]"
         data-testid="cast-appearance-sentence"
       >
         {parts.length === 0
@@ -65,8 +75,7 @@ export default function AppearanceSentence({
                 <CardAction
                   key={index}
                   label={`${TRAIT_FIELDS[key].label}: ${text}`}
-                  // The button's own padding would open a gap before a comma.
-                  className="-mx-2"
+                  on="text"
                   onClick={() => onToggle(key)}
                   {...opens(key)}
                 >
@@ -75,14 +84,14 @@ export default function AppearanceSentence({
               );
             })}
       </p>
-      {unset.length ? (
+      {chips.length ? (
         <div
           role="group"
-          aria-label="Traits not set"
+          aria-label="Traits not in the sentence"
           className="flex flex-wrap gap-2 pointer-coarse:gap-y-4"
           data-testid="cast-appearance-unset"
         >
-          {unset.map(key => (
+          {chips.map(({ key, name }) => (
             <ToggleChip
               key={key}
               selected={openTrait === key}
@@ -91,7 +100,7 @@ export default function AppearanceSentence({
               aria-pressed={undefined}
               {...opens(key)}
             >
-              + {TRAIT_FIELDS[key].label}
+              {name}
             </ToggleChip>
           ))}
         </div>

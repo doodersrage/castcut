@@ -5,8 +5,10 @@ import { FieldLabel, TextInput } from '@/components/ui/Field';
 import { Choice, StepButton, ToggleChip } from '@/components/ui/clickables';
 import {
   HAIR_COLOUR_BUTTONS,
+  STEP_TRAITS,
   TRAIT_FIELDS,
   TRAIT_SWATCHES,
+  unusedTraits,
   type TraitKey,
 } from '@/lib/cast/appearance-sentence';
 import type { CharacterTraits } from '@/lib/character/appearance';
@@ -18,7 +20,7 @@ import type { CharacterTraits } from '@/lib/character/appearance';
  */
 function PicturedOption({ picture, name }: { picture: ReactNode; name: string }) {
   return (
-    <span className="flex flex-col items-center gap-1 py-1.5">
+    <span className="flex w-16 flex-col items-center gap-1 self-start whitespace-normal py-1.5 text-center leading-tight">
       {picture}
       {name}
     </span>
@@ -35,7 +37,7 @@ function Swatch({ colour }: { colour: string }) {
   );
 }
 
-/** The one open picker under the sentence: a trait's options, "Not set" first. */
+/** The one open picker under the sentence: "Not set", then the trait's options. */
 export default function AppearanceTraitPicker({
   id,
   trait,
@@ -68,7 +70,7 @@ export default function AppearanceTraitPicker({
   const value = draft[trait] ?? '';
   const ownButtons =
     trait === 'hairColor' ? options.filter(option => HAIR_COLOUR_BUTTONS.has(option.value)) : [];
-  const testId = (option: string) => `cast-trait-${trait}-${option || 'unset'}`;
+  const testId = (option: string) => `cast-trait-${trait}-${option}`;
 
   return (
     <div
@@ -76,7 +78,7 @@ export default function AppearanceTraitPicker({
       id={id}
       role="group"
       aria-labelledby={headingId}
-      className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-3"
+      className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-2 sm:p-3"
       data-testid="cast-appearance-picker"
       onKeyDown={event => {
         if (event.key !== 'Escape') return;
@@ -92,32 +94,31 @@ export default function AppearanceTraitPicker({
           Done
         </StepButton>
       </div>
+      <div>
+        <ToggleChip selected={!value} testId={testId('unset')} onChange={() => onPick('')}>
+          {hasPicture ? 'Not set — the picture decides' : 'Not set'}
+        </ToggleChip>
+      </div>
       <Choice
         aria-label={`${label} choices`}
         className="flex-wrap"
+        steps={STEP_TRAITS.has(trait)}
         value={value}
         onChange={onPick}
-        options={[
-          {
-            value: '',
-            label: hasPicture ? 'Not set — the picture decides' : 'Not set',
-            testId: testId(''),
-          },
-          ...options
-            .filter(option => !ownButtons.includes(option))
-            .map(option => {
-              const colour = swatches?.[option.value];
-              return {
-                value: option.value,
-                label: colour ? (
-                  <PicturedOption picture={<Swatch colour={colour} />} name={option.label} />
-                ) : (
-                  option.label
-                ),
-                testId: testId(option.value),
-              };
-            }),
-        ]}
+        options={options
+          .filter(option => !ownButtons.includes(option))
+          .map(option => {
+            const colour = swatches?.[option.value];
+            return {
+              value: option.value as string,
+              label: colour ? (
+                <PicturedOption picture={<Swatch colour={colour} />} name={option.label} />
+              ) : (
+                option.label
+              ),
+              testId: testId(option.value),
+            };
+          })}
       />
       {ownButtons.length ? (
         <div className="flex flex-wrap gap-2">
@@ -148,6 +149,11 @@ export default function AppearanceTraitPicker({
       ) : null}
       {trait === 'hairColor' && value === 'bald' ? (
         <p className="type-caption">Bald — no hair length or style.</p>
+      ) : null}
+      {unusedTraits(draft).includes(trait) ? (
+        <p className="type-caption" data-testid="cast-appearance-picker-unused">
+          Not used with a shaved head. Pick another hair length to use it.
+        </p>
       ) : null}
       {trait === 'pubicHair' ? (
         <p className="type-caption">Said only on nude Intimate and Raunchy stills.</p>

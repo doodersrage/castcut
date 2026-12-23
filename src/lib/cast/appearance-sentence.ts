@@ -118,6 +118,22 @@ export const TRAIT_SWATCHES: Partial<Record<TraitKey, Readonly<Record<string, st
  */
 export const HAIR_COLOUR_BUTTONS: ReadonlySet<string> = new Set(['custom', 'bald']);
 
+/**
+ * Traits that run from less to more: their picker is a row of steps in order.
+ */
+export const STEP_TRAITS: ReadonlySet<TraitKey> = new Set([
+  'ageBand',
+  'height',
+  'hairLength',
+  'eyebrows',
+  'lips',
+  'bust',
+  'hips',
+  'muscleTone',
+  'bodyHair',
+  'pubicHair',
+]);
+
 export type TraitRules = {
   /** Who the person is was set by the first plate (castIdentityTraitsLocked). */
   identityLocked: boolean;
@@ -145,6 +161,22 @@ export function changeableTraits(draft: CharacterTraits, rules: TraitRules): Tra
     key =>
       traitApplies(key, draft, rules.intimate) && !(rules.identityLocked && isIdentityTrait(key))
   );
+}
+
+/**
+ * Set, but not said while the head is shaved: the hair colour and style. They stay set (another
+ * hair length brings them back), so they are shown as chips instead of words.
+ */
+export function unusedTraits(draft: CharacterTraits): TraitKey[] {
+  if (draft.hairLength !== 'bald' || draft.hairColor === 'bald') return [];
+  return (['hairColor', 'hairStyle'] as const).filter(key => optionOf(draft, key));
+}
+
+/** A set trait's value by its label, for the chip of one that is not used. */
+export function traitValueLabel(draft: CharacterTraits, key: TraitKey): string {
+  const custom = key === 'hairColor' && draft.hairColor === 'custom';
+  const words = custom ? sanitizeHairColorCustom(draft.hairColorCustom) : '';
+  return words || (optionOf(draft, key)?.label ?? '');
 }
 
 /** The changeable traits with no value yet: the "+ Trait" chips, in the groups' order. */
@@ -189,19 +221,19 @@ const HAIR_WORN: Record<string, string> = {
 
 /** "long wavy auburn hair", each word its own part. Empty when nothing about the hair is set. */
 function hairParts(draft: CharacterTraits): SentencePart[][] {
-  if (draft.hairColor === 'bald')
+  if (draft.hairColor === 'bald') {
     return [[{ text: 'a ' }, { text: 'bald head', key: 'hairColor' }]];
+  }
+  // As the prompt: a shaved head is all it says about the hair (unusedTraits).
+  if (draft.hairLength === 'bald') {
+    return [[{ text: 'a ' }, { text: 'shaved head', key: 'hairLength' }]];
+  }
   const colour = optionOf(draft, 'hairColor');
   const length = optionOf(draft, 'hairLength');
   const style = optionOf(draft, 'hairStyle');
-  const phrases: SentencePart[][] = [];
   const before: SentencePart[] = [];
   const after: SentencePart[] = [];
-  if (length?.value === 'bald') {
-    phrases.push([{ text: 'a ' }, { text: 'shaved head', key: 'hairLength' }]);
-  } else if (length) {
-    before.push({ text: plainLabel(length), key: 'hairLength' });
-  }
+  if (length) before.push({ text: plainLabel(length), key: 'hairLength' });
   if (style) {
     const worn = HAIR_WORN[style.value];
     if (worn) after.push({ text: worn, key: 'hairStyle' });
@@ -215,14 +247,14 @@ function hairParts(draft: CharacterTraits): SentencePart[][] {
       after.unshift({ text: `coloured ${words}`, key: 'hairColor' });
     } else before.push({ text: words || 'custom-coloured', key: 'hairColor' });
   }
-  if (before.length || after.length) {
-    phrases.push([
+  if (!before.length && !after.length) return [];
+  return [
+    [
       ...before.flatMap(part => [part, { text: ' ' }]),
       { text: 'hair' },
       ...after.flatMap(part => [{ text: ' ' }, part]),
-    ]);
-  }
-  return phrases;
+    ],
+  ];
 }
 
 /**

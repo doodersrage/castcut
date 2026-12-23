@@ -87,6 +87,8 @@ with green eyes and long auburn hair.*
 
 - **Click a word** to change it. A trait that isn't set is a **+** chip after the sentence
   (**+ Height**). One picker is open at a time; **Done** or Esc closes it.
+- A hair colour or style that a shaved head hides leaves the sentence and shows as a chip:
+  **Hair colour: Red (not used)**. Pick another hair length to use it again.
 - **Not set** leaves the trait to the picture. A Cast with no picture yet gets whatever isn't set
   picked once at random when you save.
 - Nothing changes until **Save appearance**. For a Cast with a plate, saving a new hair, facial
@@ -95,7 +97,7 @@ with green eyes and long auburn hair.*
   text: the plate shows it. **Start over from scratch** clears the plates and unlocks it.
 
 Under the sentence is the description Short stills and new plates are told, word for word. With
-unsaved changes, a second line shows what it will be after you save. Each picture adds words of its
+unsaved changes, a second line shows what it will be after you save. Each still adds words of its
 own, such as the place, pose and marks; an Outfit try-on goes by the plate, and Story writes most of its pictures
 from the Character bible.
 

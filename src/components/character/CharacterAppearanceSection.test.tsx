@@ -54,7 +54,7 @@ describe('Appearance as a sentence', () => {
     assert.doesNotMatch(html, /cast-appearance-picker/);
     // Opening it changes nothing.
     assert.doesNotMatch(html, /cast-appearance-after-save/);
-    assert.match(at(html, 'cast-appearance-save'), /^<button[^>]*disabled=""/);
+    assert.match(at(html, 'cast-appearance-save'), /^<button[^>]*aria-disabled="true"/);
   });
 
   it('shows what the first plate set as plain words, and no chip for it', () => {
@@ -77,7 +77,28 @@ describe('Appearance as a sentence', () => {
     assert.doesNotMatch(section({}), /cast-appearance-plate/);
     // The shared face-lock file can hold another Cast's face.
     const shared = { imageFilename: 'f.png', imageUrl: '/api/gallery/media/identity' };
-    assert.doesNotMatch(section({ ipAdapter: shared }), /cast-appearance-plate/);
+    const held = section({ ipAdapter: shared });
+    assert.doesNotMatch(held, /gallery\/media\/identity/);
+    assert.match(at(held, 'cast-appearance-plate'), /The picture can&#x27;t be shown here\./);
+    // Only a filename: there is a picture, but nothing to show.
+    assert.match(section({ ipAdapter: { imageFilename: 'f.png' } }), /can&#x27;t be shown here/);
+  });
+
+  it('keeps a hair colour a shaved head leaves unused in reach', () => {
+    const html = section({ ...PICTURE, traits: { hairLength: 'bald', hairColor: 'red' } });
+    assert.equal(
+      inside(html, 'cast-appearance-sentence', '</p>'),
+      'A person with a shaved head.'
+    );
+    assert.match(at(html, 'cast-trait-hairColor'), /^<button/);
+    assert.equal(inside(html, 'cast-trait-hairColor', '</button>'), 'Hair colour: Red (not used)');
+  });
+
+  it('claims nothing for Outfit: a try-on leaves the description out', () => {
+    for (const extra of [{}, PICTURE, { ...PICTURE, traits: TRAITS, descriptor: WORDS }]) {
+      const outfit = text(section(extra)).match(/[^.]*Outfit[^.]*\./g);
+      assert.deepEqual(outfit, [' An Outfit try-on goes by the plate.']);
+    }
   });
 
   it('says the stored words, not words worked out again from the traits', () => {
@@ -105,7 +126,7 @@ describe('Appearance as a sentence', () => {
       inside(lone, 'cast-appearance-after-save', '</p>'),
       /whatever is not set is picked once at random when you save\.$/
     );
-    assert.doesNotMatch(at(lone, 'cast-appearance-save'), /^<button[^>]*disabled=""/);
+    assert.doesNotMatch(at(lone, 'cast-appearance-save'), /^<button[^>]*aria-disabled="true"/);
   });
 });
 
@@ -132,11 +153,28 @@ describe('the open picker', () => {
   });
 
   it('always offers Not set; only a Cast with a picture is told the picture decides', () => {
-    const html = picker('lips', {});
-    assert.match(at(html, 'cast-trait-lips-unset'), /^<button[^>]*aria-checked="true"/);
-    assert.equal(inside(html, 'cast-trait-lips-unset', '</button>'), 'Not set — the picture decides');
-    assert.equal(inside(picker('lips', {}, false), 'cast-trait-lips-unset', '</button>'), 'Not set');
+    const html = picker('ethnicity', {});
+    assert.match(at(html, 'cast-trait-ethnicity-unset'), /^<button[^>]*aria-pressed="true"/);
+    assert.equal(inside(html, 'cast-trait-ethnicity-unset', '</button>'), 'Not set — the picture decides');
+    assert.equal(inside(picker('ethnicity', {}, false), 'cast-trait-ethnicity-unset', '</button>'), 'Not set');
     assert.doesNotMatch(html, /Random/);
+  });
+
+  it('a scale is a row of steps in order, with Not set off the scale', () => {
+    const html = picker('height', {});
+    assert.match(at(html, 'cast-trait-height-unset'), /^<button[^>]*aria-pressed="true"/);
+    assert.match(html, /role="radiogroup"[^>]*data-steps="true"/);
+    assert.deepEqual(
+      [...html.matchAll(/role="radio"[^>]*data-testid="cast-trait-height-([^"]+)"/g)].map(m => m[1]),
+      ['little-person', 'short', 'average', 'tall', 'very-tall']
+    );
+    assert.doesNotMatch(picker('ethnicity', {}), /data-steps/);
+  });
+
+  it('says when a shaved head leaves the colour unused', () => {
+    const shaved: CharacterTraits = { hairLength: 'bald', hairColor: 'red' };
+    assert.match(picker('hairColor', shaved), /Not used with a shaved head/);
+    assert.doesNotMatch(picker('hairColor', { hairColor: 'red' }), /Not used/);
   });
 
   it('names every swatch, and keeps Bald and Custom… out of the arrow-key row', () => {

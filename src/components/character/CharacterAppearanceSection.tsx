@@ -3,7 +3,7 @@
 import { useId, useRef, useState } from 'react';
 import AppearanceSentence from '@/components/character/AppearanceSentence';
 import AppearanceTraitPicker from '@/components/character/AppearanceTraitPicker';
-import { Button } from '@/components/ui/Button';
+import { StepButton, StepOrMain } from '@/components/ui/clickables';
 import StillImage from '@/components/ui/StillImage';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
@@ -35,9 +35,12 @@ import {
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 
+/** No reason given: a file that is gone, held back or not reachable look the same from here. */
+const CANT_SHOW = "The picture can't be shown here.";
+
 /**
  * The Cast's body: the traits picked when it was made. They are the physical description every
- * picture uses (Day, Look, Outfit); the bible below is for Story. They read as one sentence beside
+ * reads (Short stills, new plates); the bible below is for Story. They read as one sentence beside
  * the plate, and changing one is a draft until Save appearance. Once the first plate is rendered
  * from them, who the person is (age, build, face, eyes…) is read-only — the plate shows it — and
  * Start over makes a new first plate. Hair, beard, makeup and the like stay editable: saving one
@@ -93,7 +96,7 @@ export default function CharacterAppearanceSection({
     Boolean(character.descriptor?.trim()) &&
     character.descriptor?.trim() === character.bio?.look?.trim();
 
-  // A description no trait made (none are set): Short, Look and Outfit read it — e.g. a copy of
+  // A description no trait made (none are set): Short stills and new plates read it, e.g. a copy of
   // an old Story bible's look. With a picture it can be cleared (the picture shows the person);
   // without one, Save appearance replaces it with the traits (unset ones picked once at random).
   const loneDescription = !character.traits && Boolean(character.descriptor?.trim());
@@ -105,13 +108,14 @@ export default function CharacterAppearanceSection({
   const afterSave = canSave ? descriptionAfterSave(draft, { hasPicture }) : null;
   // The look's own picture, never the shared face-lock file: that holds whichever face was locked
   // last, maybe another Cast's (as castPlateTiles).
-  const picture = resolveLookPlate(activeLook(character))?.imageUrl?.trim() ?? '';
+  const lookPicture = resolveLookPlate(activeLook(character));
+  const picture = lookPicture?.imageUrl?.trim() ?? '';
   const plateUrl = isIdentityMediaUrl(picture) ? '' : picture;
   const clearDescription = async () => {
     if (
       !(await confirmAction({
         title: 'Clear this description?',
-        body: 'Short, Look and Outfit stop using it. Set traits above, or leave them unset to let the picture decide. The Character bible stays.',
+        body: 'Short stills and new plates stop using it. Set traits above, or leave them not set to let the picture decide. The Character bible stays.',
         confirmLabel: 'Clear description',
         tone: 'danger',
       }))
@@ -155,7 +159,7 @@ export default function CharacterAppearanceSection({
       );
       return;
     }
-    setStatus('Saved — Short, Look and Outfit use this from the next still.');
+    setStatus('Saved. The next Short still or new plate uses it.');
   };
 
   const startOver = async () => {
@@ -191,8 +195,8 @@ export default function CharacterAppearanceSection({
       title="Appearance"
       description={
         hasPicture
-          ? 'How this person looks in every picture — Short, Look, Outfit. Leave a trait unset to let the picture decide. The bible below is for Story.'
-          : 'How this person looks in every picture — Short, Look, Outfit. Unset traits are picked once at random. The bible below is for Story.'
+          ? 'How this person looks. A trait that is not set is left to the picture. The Character bible below is for Story.'
+          : 'How this person looks. A trait that is not set is picked once at random when you save. The Character bible below is for Story.'
       }
       data-testid="cast-appearance-section"
     >
@@ -202,7 +206,7 @@ export default function CharacterAppearanceSection({
           data-testid="cast-appearance-made-up"
         >
           This description was made up at random when the Cast was created and may not match the
-          picture. Pick the traits that match it (or leave them unset) and save.
+          picture. Pick the traits that match it (or leave them not set) and save.
         </p>
       ) : null}
       {identityLocked ? (
@@ -215,16 +219,14 @@ export default function CharacterAppearanceSection({
             the first plate and every picture follows it. Hair, facial hair, makeup, muscle and body
             hair can change: saving edits the plate to match.
           </span>
-          <Button
-            type="button"
+          <StepButton
             size="sm"
-            variant="secondary"
-            disabled={startingOver}
-            data-testid="cast-appearance-start-over"
+            busy={startingOver}
+            testId="cast-appearance-start-over"
             onClick={() => void startOver()}
           >
             Start over from scratch
-          </Button>
+          </StepButton>
         </div>
       ) : null}
       {fromBible ? (
@@ -233,22 +235,29 @@ export default function CharacterAppearanceSection({
           data-testid="cast-appearance-from-bible"
         >
           This description is the Character bible&apos;s look (an older version copied it here), so
-          story details can end up in Short and Look pictures. Pick the traits and save to describe
-          only the body.
+          story details can end up in Short stills and new plates. Pick the traits and save to
+          describe only the body.
         </p>
       ) : null}
       <div
         ref={traitsRef}
-        className={plateUrl ? 'grid gap-4 md:grid-cols-[11rem_minmax(0,1fr)]' : undefined}
+        className={hasPicture ? 'grid gap-4 md:grid-cols-[11rem_minmax(0,1fr)]' : undefined}
         data-testid="cast-appearance-traits"
       >
-        {plateUrl ? (
+        {hasPicture ? (
           <div className="mx-auto w-36 md:mx-0 md:w-full" data-testid="cast-appearance-plate">
-            <StillImage
-              src={plateUrl}
-              alt={`${character.name}'s plate`}
-              className="aspect-[3/4] w-full rounded-[var(--radius-md)] border border-[var(--border-subtle)] object-cover object-top"
-            />
+            {plateUrl ? (
+              <StillImage
+                src={plateUrl}
+                alt={`${character.name}'s plate`}
+                missingNote={CANT_SHOW}
+                className="aspect-[3/4] w-full rounded-[var(--radius-md)] border border-[var(--border-subtle)] object-cover object-top"
+              />
+            ) : (
+              <p className="type-caption rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3 text-center">
+                {lookPicture ? CANT_SHOW : 'This look has no picture yet.'}
+              </p>
+            )}
           </div>
         ) : null}
         <div className="min-w-0 space-y-4">
@@ -312,35 +321,32 @@ export default function CharacterAppearanceSection({
           </p>
         ) : null}
         <p className="type-caption">
-          Each picture adds words of its own, such as the place, pose and marks, and a few leave
-          these out. An Outfit try-on goes by the plate. Story writes most of its pictures from the
+          Each still adds words of its own, such as the place, pose and marks, and a few leave these
+          out. An Outfit try-on goes by the plate. Story writes most of its stills from the
           Character bible.
         </p>
       </div>
       {clearable ? (
         <div className="mt-2">
-          <Button
-            type="button"
+          <StepButton
             size="sm"
-            variant="secondary"
-            data-testid="cast-appearance-clear-description"
+            testId="cast-appearance-clear-description"
             onClick={() => void clearDescription()}
           >
             Clear description
-          </Button>
+          </StepButton>
         </div>
       ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
+        <StepOrMain
+          main={canSave}
           size="sm"
-          variant={canSave ? 'primary' : 'secondary'}
-          disabled={!canSave}
-          data-testid="cast-appearance-save"
+          disabledReason={canSave ? null : 'No changes to save.'}
+          testId="cast-appearance-save"
           onClick={save}
         >
           Save appearance
-        </Button>
+        </StepOrMain>
         {status ? (
           <span className="type-caption text-[var(--text-muted)]" role="status">
             {status}

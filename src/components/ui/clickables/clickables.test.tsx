@@ -68,6 +68,7 @@ describe('clickables: one look per line', () => {
   it('CardAction: small ghost on a card, overlay on a picture, icon-only named by its label', () => {
     assert.match(html(<CardAction label="Cover this moment" onClick={noop} />), /ui-btn-ghost ui-btn-sm/);
     assert.match(html(<CardAction label="Keep" on="picture" onClick={noop} />), /ui-btn-overlay/);
+    assert.match(html(<CardAction label="green eyes" on="text" onClick={noop} />), /ui-btn-ghost[^"]*ui-in-text/);
     const icon = html(<CardAction label="Move up" icon="↑" onClick={noop} />);
     assert.match(icon, /ui-btn-icon/);
     assert.match(icon, /aria-label="Move up"/);
@@ -135,6 +136,15 @@ describe('clickables: Choice, a value picker', () => {
   it('puts the Tab stop on the first value when none is picked', () => {
     const out = html(<Choice aria-label="Rating" value={'none' as 'general'} onChange={noop} options={options} />);
     assert.match(out, /aria-checked="false"[^>]*tabindex="0"[^>]*>General/);
+  });
+
+  it('steps joins an ordered scale into one row, and only when asked', () => {
+    const choice = <Choice aria-label="Rating" value="mature" onChange={noop} options={options} />;
+    assert.doesNotMatch(html(choice), /data-steps/);
+    assert.match(
+      html(<Choice steps aria-label="Rating" value="mature" onChange={noop} options={options} />),
+      /role="radiogroup"[^>]*data-steps|data-steps[^>]*role="radiogroup"/
+    );
   });
 });
 
