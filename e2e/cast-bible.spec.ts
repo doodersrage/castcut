@@ -265,7 +265,7 @@ test('Update bible keeps every line of the fields that were not edited (#646)', 
   await page.getByTestId('cast-bible-jump-bible').click();
   await page.getByTestId('cast-bible-edit').click();
   const bible = page.getByTestId('cast-bible-section');
-  await bible.getByLabel('How they look', { exact: true }).fill('a red coat\n\na hat');
+  await bible.getByRole('textbox', { name: 'How they look', exact: true }).fill('a red coat\n\na hat');
   await bible.getByRole('button', { name: 'Update bible' }).click();
   const expected = `Bible Friend\na red coat\n\na hat\n${FRIEND_BIBLE.personality}\nCatchphrase: ${FRIEND_PHRASE}`;
   const text = () => page.getByTestId('cast-bible-preview').evaluate(el => el.textContent);
