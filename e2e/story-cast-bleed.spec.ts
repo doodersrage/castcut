@@ -182,3 +182,74 @@ test('story: a Cast switched on another page never inherits the previous lead’
   expect(await sessionTitles(page, `cast-${MATEO}`)).not.toContain('Wardrobe change');
   await expect(page.getByText('Wardrobe change')).toHaveCount(0);
 });
+
+/**
+ * An import whose name was taken is "Wren (imported)", its bible still "Wren" (2026-12-22): Story
+ * saves its lead under the bible's name, and that removed the original Wren from the Cast.
+ */
+test.describe('an imported Cast whose bible has the original’s name', () => {
+  const WREN = 'e2e-name-wren';
+  const IMPORT = 'e2e-name-import';
+
+  const castNames = async (page: Page) => {
+    const store = (await readKv(page, 'comfy-prompt-characters-v1')) as {
+      characters?: { id: string; name: string }[];
+    } | null;
+    return (store?.characters ?? []).map(entry => `${entry.id}: ${entry.name}`).sort();
+  };
+  const both = [`${IMPORT}: Wren (imported)`, `${WREN}: Wren`];
+
+  test.beforeEach(async ({ page }) => {
+    const now = Date.now();
+    await seedSettingsCacheOnNextLoad(
+      page,
+      {
+        shared: { activeCharacterId: IMPORT },
+        characters: {
+          version: 1,
+          characters: [
+            {
+              ...castRecord(IMPORT, 'Wren', 'ink coat, short hair', now),
+              name: 'Wren (imported)',
+              characterName: 'Wren (imported)',
+            },
+            castRecord(WREN, 'Wren', 'ink coat, short hair', now - 1000),
+          ],
+          removedIds: [],
+        },
+      },
+      { once: true }
+    );
+  });
+
+  test('opening it in Story keeps both', async ({ page }) => {
+    await gotoStable(page, '/story');
+    await dismissBlockingOverlays(page);
+    // Story saved itself: its session is in the library, and the Cast is saved right after it.
+    await expect
+      .poll(
+        async () =>
+          (((await readKv(page, LIBRARY_KEY)) ?? []) as Session[]).some(
+            entry => entry.id === `cast-${IMPORT}`
+          ),
+        { timeout: 30_000 }
+      )
+      .toBe(true);
+    await page.waitForTimeout(2_500);
+    expect(await castNames(page)).toEqual(both);
+  });
+
+  test('Update bible on Cast keeps both, and saves the bible', async ({ page }) => {
+    await gotoStable(page, `/characters/${IMPORT}`);
+    await dismissBlockingOverlays(page);
+    await page.getByRole('tab', { name: 'Character bible' }).click();
+    await page.getByTestId('cast-bible-jump-bible').click();
+    await page.getByTestId('cast-bible-edit').click();
+    const section = page.getByTestId('cast-bible-section');
+    await section.getByLabel('Personality').fill('calm, and early for once');
+    await section.getByRole('button', { name: 'Update bible' }).click();
+    await expect(page.getByTestId('cast-bible-preview')).toContainText('early for once');
+    await page.waitForTimeout(1_500);
+    expect(await castNames(page)).toEqual(both);
+  });
+});

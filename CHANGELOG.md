@@ -9,6 +9,30 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.70.1] - 2026-12-23
+
+- Adult stills: a collarbone alone is not a second person (#616)
+
+## [v4.70.0] - 2026-12-23
+
+- e2e: read the stored settings again when the page was navigating
+- e2e: compare Scene's switches as a run reads them
+- Short notes: compare them trimmed, show them as typed
+- Short notes: typing keeps every space and the caret's place
+- e2e: the starter's question is seeded with notes on Short only
+- e2e: what Short saves by itself leaves Scene's switches alone
+- Pick the best engine per pose: re-queues read what Short shows
+- Outfit's Keep: fill Short's notes only when none are in use
+- Short: only your own changes write Scene's settings
+- Starter film: ask by the note in use, and end a Look's wait
+- Short notes: never ask about the app's own text, ask again about a Look's
+- e2e: the best-engine switch is saved in Scene's settings
+- e2e: short-scene-switches.spec.ts in shard 2
+- Short's ask: the notes in full, each side on its own wrapping line; rows wrap (#424 review)
+- e2e: both seeders give a one-sided switch the same value; the ask spec's checks steadied (#424 review)
+- Short asks when the values each side uses differ; CardAction; wording (#424 review)
+- Short's quality switches live in Scene's settings; set differently, Short asks (audit B2)
+
 ## [v4.69.0] - 2026-12-22
 
 - e2e: drop the In this film placeholder check (no search box with 4 Cast)

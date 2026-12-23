@@ -176,6 +176,22 @@ test('open and closed sections stay that way after a reload', async ({ page }) =
   await expect(section(page, 'cast-bible-appearance')).not.toHaveAttribute('open', /.*/);
 });
 
+test('a section toggled just before a reload stays as it was left (#561)', async ({ page }) => {
+  await gotoStable(page, `/characters/${LEAD}`);
+  await openBible(page);
+  const marks = section(page, 'cast-bible-marks');
+  await marks.locator('summary').click();
+  // The earlier state is saved for good, so losing the last toggle would bring it back.
+  await expect.poll(async () => (await storedFolds(page))['cast-bible-marks']).toBe(true);
+  await marks.locator('summary').click();
+  await expect(marks).not.toHaveAttribute('open', /.*/);
+  await page.reload();
+  await openBible(page);
+  // The page's own save, read back: the closed state is what is stored.
+  await expect.poll(async () => (await storedFolds(page))['cast-bible-marks']).toBe(false);
+  await expect(marks).not.toHaveAttribute('open', /.*/);
+});
+
 for (const size of [
   { name: 'desk', width: 1440, height: 900 },
   { name: 'phone', width: 390, height: 844 },
