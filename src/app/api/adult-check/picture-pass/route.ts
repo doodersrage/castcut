@@ -1,7 +1,8 @@
 /**
- * The background picture check (P3, adult/background-picture-check-server.ts): started once by
- * instrumentation-node after start (POST), over what waits for its first server verdict — read
- * only while no server run renders and the LLM is free; the classifier only, no vision model.
+ * The background picture check (P3, adult/background-picture-check-server.ts) over what waits for
+ * its first server verdict — read only while no server run renders and the LLM is free; the
+ * classifier only, no vision model. The server starts it itself after start, in its own process
+ * (instrumentation-node.ts). POST: start it if none is going.
  * GET: how far it has got (`{ state, checked, total }`). Idempotent.
  */
 import { apiError, apiJson } from '@/lib/api/response';
