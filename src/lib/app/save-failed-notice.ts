@@ -2,6 +2,7 @@ import {
   BROWSER_STORAGE_HEALTH_EVENT,
   flushBrowserStorageNow,
   getBrowserStorageHealth,
+  isGallerySaveRefused,
   writeBrowserString,
 } from '../storage/browser-storage';
 import { STUDIO_BACKUP_LAST_EXPORT_KEY } from '../storage/studio-backup-meta';
@@ -12,10 +13,20 @@ export const SAVE_FAILED_TEXT =
 export const SAVE_STILL_FAILED_TEXT =
   'Still not saved. Export a backup before you close or reload this page.';
 
+/** Tries the refused saves again, the Gallery's too. True once everything is saved. */
+export async function retryFailedSaves(): Promise<boolean> {
+  if (isGallerySaveRefused()) {
+    const { persistGalleryCache } = await import('../gallery/db-store');
+    await persistGalleryCache();
+  }
+  await flushBrowserStorageNow();
+  return !getBrowserStorageHealth().lastError;
+}
+
 /**
  * The first save the browser refuses shows one notice, which stays until it is dismissed or
  * saving works again (#642). Later failures add none; a new one after saving worked does.
- * Returns the stop.
+ * It is shown with Activity notifications off too. Returns the stop.
  */
 export function startSaveFailedNotice(): () => void {
   let shown = false;
@@ -27,6 +38,7 @@ export function startSaveFailedNotice(): () => void {
       text,
       tone: 'danger',
       ttlMs: 0,
+      always: true,
       buttons: [
         { label: 'Retry', onClick: () => void retry() },
         { label: 'Export backup', onClick: () => void exportBackup() },
@@ -46,8 +58,7 @@ export function startSaveFailedNotice(): () => void {
     noticeId = null;
   };
   const retry = async () => {
-    await flushBrowserStorageNow();
-    if (getBrowserStorageHealth().lastError) show(SAVE_STILL_FAILED_TEXT);
+    if (!(await retryFailedSaves())) show(SAVE_STILL_FAILED_TEXT);
   };
   // The backup is made from what the page holds, so the unsaved changes are in it.
   const exportBackup = async () => {

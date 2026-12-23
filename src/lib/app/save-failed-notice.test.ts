@@ -205,6 +205,27 @@ describe('the notice for a save the browser refused', () => {
     assert.equal(notices().length, 0);
   });
 
+  it('says nothing on load when localStorage is full and holds no older copy', async () => {
+    const key = 'comfy-session-lora-prefs-v1';
+    stored.set(key, { sessionActiveLoraIdsByModel: { zit: ['kept'] } });
+    localFails = true;
+    await start();
+    assert.equal(notices().length, 0);
+    assert.deepEqual(stored.get(key), { sessionActiveLoraIdsByModel: { zit: ['kept'] } });
+  });
+
+  it('shows with Activity notifications off, and four newer notices don’t push it out', async () => {
+    await start();
+    tray.rememberToastPreference(false);
+    await storage.flushBrowserStorageNow();
+    idbFails = true;
+    await save('a', 1);
+    assert.equal(notices().length, 1);
+    tray.rememberToastPreference(true);
+    for (const text of ['one', 'two', 'three', 'four']) tray.pushSystemTrayMessage({ text });
+    assert.ok(notices().some(notice => notice.buttons));
+  });
+
   it('says nothing when only the spare localStorage copy fails: IndexedDB has the save', async () => {
     await start();
     localFails = true;

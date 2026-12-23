@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useBrowserStorageHealth } from '@/hooks/useBrowserStorageHealth';
-import { flushBrowserStorageNow } from '@/lib/storage/browser-storage';
+import { retryFailedSaves } from '@/lib/app/save-failed-notice';
 import { settingsTabHref } from '@/lib/settings/nav';
 import { pushAppToast } from '@/lib/app/toast';
 
@@ -50,7 +50,7 @@ export default function StorageHealthChip({ className = '' }: { className?: stri
     }
     setRetrying(true);
     try {
-      await flushBrowserStorageNow();
+      if (!(await retryFailedSaves())) throw new Error('Storage flush failed');
       pushAppToast({ text: 'Storage flush complete', tone: 'success', ttlMs: 2500 });
     } catch (error) {
       pushAppToast({

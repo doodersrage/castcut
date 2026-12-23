@@ -603,6 +603,58 @@ describe('browser-storage', () => {
     assert.equal(mod.readBrowserValue('shared-key'), 'local-dirty-value');
   });
 
+  for (const readsFail of [false, true]) {
+    it(`another tab’s message keeps a change IndexedDB refused${readsFail ? ', and the stored row when reads fail too' : ''} (#642)`, async () => {
+      const db = makeFakeAppDb();
+      currentAppDb = db;
+      db.store.set('comfy-prompt-tool-settings-v1', { shared: { place: 'old' } });
+      installFakeWindow();
+      installFakeTimers();
+      const mod = await import('./browser-storage');
+      mod.resetBrowserStorageCache();
+      await mod.initBrowserStorage();
+      const { get, put } = db.kv;
+      const refuse = async () => {
+        throw new Error('quota exceeded');
+      };
+      db.kv.put = refuse;
+      if (readsFail) db.kv.get = refuse;
+      const mine = { shared: { place: 'mine' } };
+      mod.writeBrowserValue('comfy-prompt-tool-settings-v1', mine);
+      await mod.flushBrowserStorageNow();
+
+      await mod.reloadBrowserStorageKeys(['comfy-prompt-tool-settings-v1']);
+      assert.deepEqual(mod.readBrowserValue('comfy-prompt-tool-settings-v1'), mine);
+      Object.assign(db.kv, { get, put });
+      await mod.flushBrowserStorageNow();
+      assert.deepEqual(db.store.get('comfy-prompt-tool-settings-v1'), mine);
+      assert.equal(mod.getBrowserStorageHealth().lastError, null);
+    });
+  }
+
+  it('another tab’s message keeps a change that is being written, should the write be refused', async () => {
+    const db = makeFakeAppDb();
+    currentAppDb = db;
+    db.store.set('shared-key', 'old');
+    installFakeWindow();
+    installFakeTimers();
+    const mod = await import('./browser-storage');
+    mod.resetBrowserStorageCache();
+    await mod.initBrowserStorage();
+    let refuse = (_error: Error) => {};
+    const { put } = db.kv;
+    db.kv.put = () => new Promise((_resolve, reject) => (refuse = reject));
+    mod.writeBrowserValue('shared-key', 'mine');
+    const flushed = mod.flushBrowserStorageNow();
+    await new Promise(resolve => setImmediate(resolve));
+    await mod.reloadBrowserStorageKeys(['shared-key']);
+    refuse(new Error('quota exceeded'));
+    await flushed;
+    db.kv.put = put;
+    await mod.flushBrowserStorageNow();
+    assert.equal(db.store.get('shared-key'), 'mine');
+  });
+
   it('reloadBrowserStorageKeys reloads a clean (non-dirty) key from appDb, dropping the cached copy first', async () => {
     currentAppDb = makeFakeAppDb();
     installFakeWindow();
