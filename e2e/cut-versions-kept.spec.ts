@@ -54,16 +54,8 @@ async function openVersions(page: Page): Promise<void> {
   await page.getByTestId('cut-tab-versions').click({ timeout: 30_000 });
 }
 
-test('14 saved versions, a reel and a used name are all kept: after a reload, in a second browser', async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(180_000);
-  const store = new Map<string, unknown>();
-  const onServer = () => (store.get('settings-cache') as Settings | undefined)?.tools?.cut;
-
-  await useSharedServer(page, store);
-  await ensureAuthenticated(page);
+/** Rae's Short with two finished shots. Seeded once: a reload keeps what the test saved. */
+async function seedCut(page: Page): Promise<void> {
   await seedSettingsCacheOnNextLoad(
     page,
     {
@@ -87,9 +79,21 @@ test('14 saved versions, a reel and a used name are all kept: after a reload, in
         },
       },
     },
-    // The reload below keeps what the test saved.
     { once: true }
   );
+}
+
+test('14 saved versions, a reel and a used name are all kept: after a reload, in a second browser', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const store = new Map<string, unknown>();
+  const onServer = () => (store.get('settings-cache') as Settings | undefined)?.tools?.cut;
+
+  await useSharedServer(page, store);
+  await ensureAuthenticated(page);
+  await seedCut(page);
   // Only now: a sync before the seed would send the server this browser's empty settings.
   await turnOnStartupSync(page);
   await gotoStable(page, '/cut');
@@ -160,4 +164,46 @@ test('14 saved versions, a reel and a used name are all kept: after a reload, in
   }
   expect(onServer()?.versions?.map(entry => entry.name)).toEqual(expect.arrayContaining(names));
   expect(onServer()?.removedVersionAt).toBeUndefined();
+});
+
+test('a version saved in another tab while the delete question is open stays', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000);
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+  await seedCut(page);
+  await openVersions(page);
+  for (let n = 1; n <= 2; n += 1) {
+    await page.getByTestId('cut-version-save').click();
+    await expect(rows(page)).toHaveCount(n);
+  }
+
+  // A second tab of the same browser: it has both versions.
+  const tab = await context.newPage();
+  await isolateServerStorage(tab);
+  await openVersions(tab);
+  await expect(rows(tab)).toHaveCount(2, { timeout: 30_000 });
+
+  await page.getByTestId('cut-version-delete-Version 1').click();
+  const question = page.getByTestId('cut-version-delete-question');
+  await expect(question).toBeVisible();
+  await tab.getByTestId('cut-version-name').fill('Long cut');
+  await tab.getByTestId('cut-version-save').click();
+  // By test id: the page behind an open question is hidden from roles.
+  await expect(page.getByTestId('cut-version-Long cut')).toHaveCount(1, { timeout: 15_000 });
+  await question.getByTestId('confirm-dialog-confirm').click();
+
+  const onlyTheChosenOneWent = async (target: Page) => {
+    await expect(target.getByTestId('cut-version-Version 1')).toHaveCount(0, { timeout: 15_000 });
+    await expect(target.getByTestId('cut-version-Version 2')).toHaveCount(1);
+    await expect(target.getByTestId('cut-version-Long cut')).toHaveCount(1);
+  };
+  await onlyTheChosenOneWent(page);
+  await onlyTheChosenOneWent(tab);
+  await tab.close();
+  await openVersions(page);
+  await expect(page.getByTestId('cut-versions-list')).toBeVisible();
+  await onlyTheChosenOneWent(page);
 });

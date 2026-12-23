@@ -2242,9 +2242,10 @@ export function useCutRoom() {
       if (!(await confirmLoss(cutVersionDeleteQuestion(version)))) {
         return;
       }
-      updateCut(deleteCutVersionPatch(cut.toolSettings, id));
+      // From the list as it is now: one saved in another tab while the question was open stays.
+      updateCut(deleteCutVersionPatch(cutSettingsRef.current, id));
     },
-    [cut.toolSettings, updateCut]
+    [cut.toolSettings.versions, updateCut]
   );
   /**
    * A pinned shot's source offers another take: use it here (`everywhere`: on this shot's copies
