@@ -204,9 +204,9 @@ describe('a Cast keeps every look (#764)', () => {
   });
 
   it('sync: all 40 reach the server and another browser, and come back with its edit', () => {
-    // This browser pushes; the server had an older, shorter copy.
+    // This browser pushes, the oldest look in use; the server had an older, shorter copy.
     const pushed = inBrowser(() => {
-      saveCharacters([castWith(40, { updatedAt: 2_000 })]);
+      saveCharacters([castWith(40, { updatedAt: 2_000, activeLookId: lookId(1) })]);
       return wire(collectStudioExtras());
     });
     assert.deepEqual(lookIds(pushed.characters![0] as CharacterRecord), ids(40));
@@ -218,6 +218,7 @@ describe('a Cast keeps every look (#764)', () => {
       saveCharacters([castWith(3)]);
       mergeServerRecordListsIntoLocal(server);
       assert.deepEqual(storedLookIds(storage), ids(40));
+      assert.equal(getCharacter(CAST)?.activeLookId, lookId(1));
       saveCharacters([
         { ...getCharacter(CAST)!, loraTriggerPhrases: ['edited there'], updatedAt: 3_000 },
       ]);
@@ -227,9 +228,10 @@ describe('a Cast keeps every look (#764)', () => {
 
     // And the first one takes the edit with every look.
     inBrowser(storage => {
-      saveCharacters([castWith(40, { updatedAt: 2_000 })]);
+      saveCharacters([castWith(40, { updatedAt: 2_000, activeLookId: lookId(1) })]);
       mergeServerRecordListsIntoLocal(serverAfter);
       assert.deepEqual(getCharacter(CAST)?.loraTriggerPhrases, ['edited there']);
+      assert.equal(getCharacter(CAST)?.activeLookId, lookId(1));
       assert.deepEqual(storedLookIds(storage), ids(40));
     });
   });

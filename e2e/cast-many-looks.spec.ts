@@ -49,14 +49,19 @@ async function withStartupSync(page: Page): Promise<void> {
   });
 }
 
-/** Opens the app and waits for its startup pull: leaving the page mid-pull is #402's case. */
-async function startAndPull(page: Page): Promise<void> {
-  await withStartupSync(page);
-  const pulled = page.waitForResponse(
+/** The settings pull of the next page load. */
+function settingsPull(page: Page) {
+  return page.waitForResponse(
     response =>
       response.request().method() === 'PUT' && response.url().includes('namespace=settings-cache'),
     { timeout: 45_000 }
   );
+}
+
+/** Opens the app and waits for its startup pull: leaving the page mid-pull is #402's case. */
+async function startAndPull(page: Page): Promise<void> {
+  await withStartupSync(page);
+  const pulled = settingsPull(page);
   await ensureAuthenticated(page);
   await pulled;
   // Let what it pulled reach this browser's storage.
@@ -92,6 +97,8 @@ test('a Cast with 26 looks loses only the one removed, after a reload and in a s
   };
 
   const before = await readServer<StudioExtras>(page, 'studio-extras');
+  // Choosing or removing a look also saves settings that name the made-up Cast.
+  const settingsBefore = await readServer<Record<string, unknown>>(page, 'settings-cache');
   const other = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   try {
     await writeServer(page, 'studio-extras', {
@@ -141,15 +148,21 @@ test('a Cast with 26 looks loses only the one removed, after a reload and in a s
     // A second browser with nothing of its own.
     const second = await other.newPage();
     await startAndPull(second);
+    const pulledAgain = settingsPull(second);
     await openCast(second);
     await expect(tiles(second)).toHaveCount(25, { timeout: 60_000 });
     await expect(tile(second, oldest)).toHaveCount(1);
     await expect(tile(second, removed)).toHaveCount(0);
-    // Longer than the push's quiet wait (auto-storage-sync.ts, 5 s): opening it cut nothing.
+    // This page pushes only after its own pull; then longer than the push's quiet wait
+    // (auto-storage-sync.ts, 5 s): opening it cut nothing.
+    await pulledAgain;
     await second.waitForTimeout(7_000);
     expect(await serverLooks()).toEqual(left);
   } finally {
     await other.close();
+    // Leave for a page that runs none of the app, so nothing is pushed after the restore.
+    await page.goto('/manifest.json').catch(() => undefined);
+    await writeServer(page, 'settings-cache', settingsBefore ?? { shared: {}, tools: {} });
     // Records merge by id on the server, so the made-up Cast goes by a deletion.
     await writeServer(page, 'studio-extras', {
       ...(before ?? {}),
