@@ -56,11 +56,20 @@ export type PictureCheckPassStatus = {
   total: number;
 };
 
-let status: PictureCheckPassStatus = { state: 'idle', checked: 0, total: 0 };
+/**
+ * The pass going now and how far it has got. On globalThis: instrumentation starts the pass and
+ * Heal & ready's route reads it, each with its own copy of this module.
+ */
+type PassHolder = { status: PictureCheckPassStatus; going: Promise<void> | null };
+const passScope = globalThis as { __castcutPictureCheckPass?: PassHolder };
+const pass: PassHolder = (passScope.__castcutPictureCheckPass ??= {
+  status: { state: 'idle', checked: 0, total: 0 },
+  going: null,
+});
 
 /** For Heal & ready: how far the background pass has got. */
 export function backgroundPictureCheckStatus(): PictureCheckPassStatus {
-  return { ...status };
+  return { ...pass.status };
 }
 
 /** "Pictures checked since the update: N of M." ('' before a pass has found anything). */
@@ -81,17 +90,17 @@ export async function runPictureCheckPass(
   done: Set<string> = new Set()
 ): Promise<'done' | 'waiting'> {
   const items = deps.listWaiting();
-  if (status.state === 'idle' || status.total === 0) {
-    status = { state: 'checking', checked: 0, total: items.length };
+  if (pass.status.state === 'idle' || pass.status.total === 0) {
+    pass.status = { state: 'checking', checked: 0, total: items.length };
   }
   for (const item of items) {
     const key = `${item.owner}\u0000${item.entryId}`;
     if (done.has(key)) continue;
     if (deps.isRendering() || deps.llmBusy()) {
-      status = { ...status, state: 'waiting' };
+      pass.status = { ...pass.status, state: 'waiting' };
       return 'waiting';
     }
-    status = { ...status, state: 'checking' };
+    pass.status = { ...pass.status, state: 'checking' };
     for (const file of item.files) {
       const fileKey = adultFileKey(file);
       if (!fileKey) continue;
@@ -102,16 +111,17 @@ export async function runPictureCheckPass(
         deps.writeClear(fileKey, deps.sha256(bytes), nudityReadReason(read));
     }
     done.add(key);
-    status = { ...status, checked: Math.min(status.total, status.checked + 1) };
+    pass.status = {
+      ...pass.status,
+      checked: Math.min(pass.status.total, pass.status.checked + 1),
+    };
   }
-  status = { ...status, state: 'done' };
+  pass.status = { ...pass.status, state: 'done' };
   return 'done';
 }
 
 /** How long a pass waits before it looks again while a run renders or the LLM is busy. */
 export const PICTURE_CHECK_PASS_RETRY_MS = 60_000;
-
-let going: Promise<void> | null = null;
 
 /**
  * Run the pass in the background until it is done, waiting while a run renders or the LLM is
@@ -119,9 +129,14 @@ let going: Promise<void> | null = null;
  */
 export function schedulePictureCheckPass(
   makeDeps: () => PictureCheckPassDeps,
-  options: { retryMs?: number; sleep?: (ms: number) => Promise<void> } = {}
+  options: {
+    retryMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+    /** The pass stopped on an error, before its end. */
+    onFailed?: (error: unknown) => void;
+  } = {}
 ): boolean {
-  if (going) return false;
+  if (pass.going) return false;
   const sleep =
     options.sleep ??
     ((ms: number) =>
@@ -129,31 +144,32 @@ export function schedulePictureCheckPass(
         const timer = setTimeout(resolve, ms);
         timer.unref?.();
       }));
-  going = (async () => {
+  pass.going = (async () => {
     const deps = makeDeps();
     const done = new Set<string>();
     for (;;) {
       const outcome = await runPictureCheckPass(deps, done).catch((error: unknown) => {
         console.error('[picture-check-pass] stopped:', error);
+        options.onFailed?.(error);
         return 'done' as const;
       });
       if (outcome === 'done') return;
       await sleep(options.retryMs ?? PICTURE_CHECK_PASS_RETRY_MS);
     }
   })().finally(() => {
-    going = null;
+    pass.going = null;
   });
   return true;
 }
 
 /** The pass going now, if any (tests wait on it). */
 export function pictureCheckPassGoing(): Promise<void> | null {
-  return going;
+  return pass.going;
 }
 
 /** Tests: forget the pass's status. */
 export function resetPictureCheckPassForTests(): void {
-  status = { state: 'idle', checked: 0, total: 0 };
+  pass.status = { state: 'idle', checked: 0, total: 0 };
 }
 
 /* ---- the server's own deps ---- */
@@ -172,9 +188,11 @@ export function onPictureCheckPassRendering(check: () => boolean): void {
 /**
  * What waits for its first server verdict, newest first: a Gallery entry with a file the app's
  * own job made (owner origin 'output') that has no verdict row yet, or an old page pass the
- * server never confirmed whose files have none. Read-only. Never throws (empty).
+ * server never confirmed whose files have none. Read-only. Never throws (empty; `onFailed` told).
  */
-export async function listPictureCheckWaiting(): Promise<PictureCheckItem[]> {
+export async function listPictureCheckWaiting(
+  onFailed?: (error: unknown) => void
+): Promise<PictureCheckItem[]> {
   const [{ getStudioDb }, owners, verdicts] = await Promise.all([
     import('@/lib/sqlite/studio-db'),
     import('@/lib/sqlite/comfy-file-owners'),
@@ -241,6 +259,7 @@ export async function listPictureCheckWaiting(): Promise<PictureCheckItem[]> {
     return items;
   } catch (error) {
     console.error('[picture-check-pass] what waits could not be listed:', error);
+    onFailed?.(error);
     return [];
   }
 }
@@ -271,14 +290,42 @@ export async function serverPictureCheckPassDeps(
     },
     sha256: seal.sha256Hex,
     isRendering: () => renderingNow(),
-    llmBusy: llm.isLlmBusy,
+    llmBusy: llm.isLlmBusyInProcess,
   };
 }
 
-/** Start the pass on this server (instrumentation, after start). Idempotent. */
-export async function startBackgroundPictureCheckPass(): Promise<boolean> {
-  if (going) return false;
-  const deps = await serverPictureCheckPassDeps(await listPictureCheckWaiting());
-  status = { state: 'idle', checked: 0, total: 0 };
-  return schedulePictureCheckPass(() => deps);
+/** Start the pass on this server. Idempotent. `onFailed`: what waits can't be listed, or it stopped. */
+export async function startBackgroundPictureCheckPass(
+  onFailed?: (error: unknown) => void
+): Promise<boolean> {
+  if (pass.going) return false;
+  const deps = await serverPictureCheckPassDeps(await listPictureCheckWaiting(onFailed));
+  // Another start may have come first while this one listed: its count is left alone.
+  if (pass.going) return false;
+  pass.status = { state: 'idle', checked: 0, total: 0 };
+  return schedulePictureCheckPass(() => deps, onFailed ? { onFailed } : {});
+}
+
+/**
+ * The pass at server start (instrumentation-node.ts), in this process: no call over HTTP, so
+ * sign-in has nothing to refuse (#171). One that can't start, or stops, is logged and said
+ * (`notice`: noticeOwnCallFailed, to the administrator). Never throws.
+ */
+export async function startPictureCheckPassAtStartup(
+  notice: (input: { key: string; title: string; reason: string }) => unknown
+): Promise<void> {
+  const failed = (error: unknown) => {
+    const detail = (error instanceof Error ? error.message : String(error)).replace(/[.\s]+$/, '');
+    void notice({
+      key: 'picture-check-pass',
+      title: "The background picture check didn't finish",
+      reason: `${detail}. Pictures it didn't reach stay held until they are checked. Restarting the app starts it again.`,
+    });
+  };
+  try {
+    await startBackgroundPictureCheckPass(failed);
+  } catch (error) {
+    console.warn('[picture-check-pass] start failed', error);
+    failed(error);
+  }
 }
