@@ -62,6 +62,8 @@ function planOf(day: Pick<DayToolCache, 'slots' | 'dayLength'>): string | null {
  */
 function hasOwnPlan(day: DayToolCache, parked: Record<string, ParkedDay>): boolean {
   const plan = planOf(day);
+  // Brought back for its Cast and stamped so: theirs, also when another Cast's is the same.
+  if (day.stillsCharacterId?.trim()) return plan !== null;
   return plan !== null && !Object.values(parked).some(entry => planOf(entry) === plan);
 }
 

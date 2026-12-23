@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
-import { openDaySetup } from './helpers/day';
+import { closeDaySheets, openDaySetup, openDaySlotSheet } from './helpers/day';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
@@ -22,7 +22,8 @@ const still = {
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
 };
 
-const shortOf = (index: number) => ({
+type Seeded = Record<string, unknown>;
+const shortOf = (index: number): Seeded => ({
   slots: [{ id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: beatOf(index) }],
   stills: [still],
   ...(index % 2
@@ -33,14 +34,19 @@ const shortOf = (index: number) => ({
 test.beforeEach(async ({ page }) => {
   await isolateServerStorage(page);
   await ensureAuthenticated(page);
+});
+
+/** Each Cast with its Short: the first on the board, the rest put away (the last the longest). */
+async function seed(page: Page, shorts: Seeded[] = CASTS.map((_, index) => shortOf(index))) {
   const now = Date.now();
+  const casts = CASTS.slice(0, shorts.length);
   await seedSettingsCacheOnNextLoad(
     page,
     {
       shared: { activeCharacterId: CASTS[0] },
       characters: {
         version: 1,
-        characters: CASTS.map((id, index) => ({
+        characters: casts.map((id, index) => ({
           id,
           name: `Away ${index}`,
           version: 1,
@@ -51,18 +57,17 @@ test.beforeEach(async ({ page }) => {
       },
       tools: {
         day: {
-          ...shortOf(0),
+          ...shorts[0],
           stillsCharacterId: CASTS[0],
-          // The higher the number, the longer it has been away.
           parkedDays: Object.fromEntries(
-            CASTS.slice(1).map((id, index) => [id, { ...shortOf(index + 1), at: 100 - index }])
+            casts.slice(1).map((id, index) => [id, { ...shorts[index + 1], at: 100 - index }])
           ),
         },
       },
     },
     { once: true }
   );
-});
+}
 
 type Board = { slots?: Array<{ sceneHints?: string }>; stillsCharacterId?: string };
 
@@ -100,6 +105,7 @@ async function expectAllKept(page: Page, live: string, more: Record<string, stri
 }
 
 test('from the Cast page: every Short put away is kept', async ({ page }) => {
+  await seed(page);
   for (const id of [CASTS[1]!, CASTS[2]!, CASTS[8]!]) {
     await gotoStable(page, `/characters/${id}`);
     await expectAllKept(page, id);
@@ -111,6 +117,7 @@ for (const [name, path, open] of [
   ['Short', '/day', openDaySetup],
 ] as const) {
   test(`from ${name}: every Short put away is kept`, async ({ page }) => {
+    await seed(page);
     await gotoStable(page, path);
     await dismissBlockingOverlays(page);
     await open(page);
@@ -122,6 +129,7 @@ for (const [name, path, open] of [
 }
 
 test('after a Cast file: its plan and every Short put away are kept', async ({ page }) => {
+  await seed(page);
   const id = 'e2e-away-imported';
   const file = {
     kind: 'castcut-cast',
@@ -147,3 +155,43 @@ test('after a Cast file: its plan and every Short put away are kept', async ({ p
   await gotoStable(page, `/characters/${CASTS[8]}`);
   await expectAllKept(page, CASTS[8]!, { [id]: 'imported beat' });
 });
+
+for (const where of [
+  { name: 'desk', path: '/day' },
+  { name: 'phone', path: '/m/day', phone: true },
+]) {
+  test(`${where.name}: with no stills, Short shows the picked Cast's plan and an edit is theirs`, async ({
+    page,
+  }) => {
+    if (where.phone) await page.setViewportSize({ width: 390, height: 844 });
+    const plan = (index: number): Seeded => ({ slots: shortOf(index).slots, stills: [] });
+    await seed(page, [plan(0), plan(1)]);
+    const [ada, bea] = CASTS as [string, string];
+    const beat = page.getByTestId('day-slot-beat').first();
+    const pick = async (id: string) => {
+      await openDaySetup(page);
+      await page.getByTestId(`cast-picker-character-${id}`).click();
+      await expect.poll(async () => (await shorts(page)).live, { timeout: 30_000 }).toBe(id);
+      await closeDaySheets(page);
+      await openDaySlotSheet(page, 'morning');
+    };
+    await gotoStable(page, where.path);
+    await dismissBlockingOverlays(page);
+
+    await pick(bea);
+    await expect(beat).toHaveValue(beatOf(1));
+    await beat.fill('changed for the second');
+    await closeDaySheets(page);
+    const both = { [ada]: beatOf(0), [bea]: 'changed for the second' };
+    await expect
+      .poll(async () => (await shorts(page)).beats, { timeout: 30_000 })
+      .toEqual(both);
+
+    await pick(ada);
+    await expect(beat).toHaveValue(beatOf(0));
+    await closeDaySheets(page);
+    await pick(bea);
+    await expect(beat).toHaveValue('changed for the second');
+    expect((await shorts(page)).beats).toEqual(both);
+  });
+}

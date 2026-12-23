@@ -66,6 +66,18 @@ describe('each Cast keeps its own Day', () => {
     }
   });
 
+  it('keeps the plan of each of two Casts with the same one', () => {
+    const slots = [{ id: 'morning', label: 'Morning', sceneHints: 'waits' }] as never;
+    const other = [{ id: 'morning', label: 'Morning', sceneHints: 'leaves' }] as never;
+    let day: DayToolCache = {
+      parkedDays: { ada: { slots, at: 1 }, bea: { slots, at: 1 }, cy: { slots: other, at: 1 } },
+    };
+    day = { ...day, ...swapDayForCast(day, '', 'ada', 2) };
+    day = { ...day, ...swapDayForCast(day, 'ada', 'cy', 3) };
+    assert.deepEqual(Object.keys(day.parkedDays ?? {}).sort(), ['ada', 'bea']);
+    assert.equal(swapDayForCast(day, 'cy', 'ada', 4).slots?.[0]?.sceneHints, 'waits');
+  });
+
   it('does not store a plan carried over from another Cast as this Cast’s', () => {
     const slots = [{ id: 'morning', label: 'Morning', sceneHints: 'waits' }] as never;
     let day: DayToolCache = { slots, stills: [], parkedDays: { cy: { slots: [], at: 1 } } };
