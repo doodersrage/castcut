@@ -3,6 +3,7 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { parseComfyJobList } from '@/lib/comfyui/jobs';
 import { comfyJobFilterFor } from '@/lib/comfyui/file-access-server';
+import { jobFilesAreItsOwn } from '@/lib/comfyui/job-files-server';
 import { watchedPromptStatus } from '@/lib/server/run-watcher-server';
 
 export const runtime = 'nodejs';
@@ -31,6 +32,9 @@ export async function GET(request: Request) {
       // now. The Gallery asks here first; told "not found", its entry kept no picture (#750).
       watchedPromptStatus(promptId, runtime),
     ]);
+    // Asked before an old entry gets a finished job's picture (gallery/stalled-recovery.ts).
+    const filesAreItsOwn =
+      searchParams.get('files') === '1' ? { filesAreItsOwn: await jobFilesAreItsOwn(status) } : {};
     return apiJson({
       ok: true,
       promptId,
@@ -38,6 +42,7 @@ export async function GET(request: Request) {
       item,
       status,
       found: Boolean(item || status),
+      ...filesAreItsOwn,
     });
   }
 

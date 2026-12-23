@@ -50,6 +50,7 @@ export type EngineStatusResult = {
   progressMax?: number;
   renderDurationMs?: number;
   executionStartedAt?: number;
+  executionEndedAt?: number;
 };
 
 export type EngineUploadedImage = {

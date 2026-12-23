@@ -41,6 +41,15 @@ let dir = '';
 const comfy = new Map<string, string>();
 /** Pictures deleted from ComfyUI's folder. */
 const deleted = new Set<string>();
+/** When a job finished, and when a file was last changed, if not then (null: ComfyUI doesn't say). */
+const FINISHED = Date.UTC(2026, 9, 1, 12, 0, 0);
+const DAY_MS = 24 * 60 * 60 * 1000;
+const finished = new Map<string, number | null>();
+const changedAt = new Map<string, number | null>();
+/** The "jobs finished" emails asked for. */
+const emails: Array<{ lastPrompt?: string }> = [];
+/** Every request made, as method and path. */
+const requests: string[] = [];
 /** Copies asked for (the Gallery's kept copy of a landed picture). */
 const copied: string[] = [];
 
@@ -63,27 +72,46 @@ before(async () => {
 /** ComfyUI's own answers, and the app's routes for what the page asks. */
 async function answer(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost');
+  requests.push(`${init?.method ?? 'GET'} ${url.pathname}`);
   if (url.pathname === '/api/comfyui/jobs') return m.jobsRoute.GET(new Request(url));
   if (url.pathname === '/api/comfyui/status') return m.statusRoute.GET(new Request(url));
   if (url.pathname === '/api/comfyui/view') return m.viewRoute.GET(new Request(url));
+  if (url.pathname === '/api/email/jobs-completed') {
+    emails.push(JSON.parse(String(init?.body)));
+    return Response.json({ ok: true });
+  }
   if (url.pathname === '/api/gallery/media/persist') {
     copied.push(String(init?.body ?? ''));
     return Response.json({ path: '/kept/thumb.webp', originalPath: '/kept/original.png' });
   }
   if (url.origin !== COMFY) return new Response(null, { status: 404 });
   if (url.pathname === '/queue') return Response.json({ queue_running: [], queue_pending: [] });
-  if (url.pathname === '/view')
-    return deleted.has(url.searchParams.get('filename') ?? '')
-      ? new Response(null, { status: 404 })
-      : new Response(PNG, { headers: { 'content-type': 'image/png' } });
+  if (url.pathname === '/view') {
+    const name = url.searchParams.get('filename') ?? '';
+    if (deleted.has(name)) return new Response(null, { status: 404 });
+    const changed = changedAt.has(name) ? changedAt.get(name) : FINISHED - 1000;
+    return new Response(init?.method === 'HEAD' ? null : PNG, {
+      headers: {
+        'content-type': 'image/png',
+        ...(changed ? { 'last-modified': new Date(changed).toUTCString() } : {}),
+      },
+    });
+  }
   const id = /^\/history\/(.+)$/.exec(url.pathname)?.[1];
   if (!id) return new Response(null, { status: 404 });
   const filename = comfy.get(id);
+  const end = finished.has(id) ? finished.get(id) : FINISHED;
+  const messages = end
+    ? [
+        ['execution_start', { timestamp: end - 90_000 }],
+        ['execution_success', { timestamp: end }],
+      ]
+    : [];
   return Response.json(
     filename
       ? {
           [id]: {
-            status: { status_str: 'success', completed: true, messages: [] },
+            status: { status_str: 'success', completed: true, messages },
             outputs: { '9': { images: [{ filename, subfolder: '', type: 'output' }] } },
           },
         }
@@ -101,6 +129,9 @@ beforeEach(() => {
   comfy.clear();
   deleted.clear();
   copied.length = 0;
+  finished.clear();
+  changedAt.clear();
+  requests.length = 0;
   globalThis.fetch = answer as typeof fetch;
 });
 afterEach(() => {
@@ -235,39 +266,57 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     assert.equal(copied.length, 1);
   });
 
-  /** An old entry on "Job not found", its Shot's take landed; the app looks at lost jobs. */
-  async function lookAgainAt(id: string, t: { after: (run: () => void) => void }) {
+  /**
+   * An entry on "Job not found", 40 days old unless `queuedAt` says, its Shot's take landed; the
+   * app looks at lost jobs, with its own Gallery, routes and poll. `meanwhile` runs while the
+   * entry's picture is looked at.
+   */
+  async function lookAgainAt(
+    id: string,
+    t: { after: (run: () => void) => void },
+    options: {
+      queuedAt?: number;
+      entry?: Partial<import('../gallery/comfyui-gallery').ComfyGalleryEntry>;
+      meanwhile?: () => void;
+      before?: () => Promise<void>;
+    } = {}
+  ) {
     const { installSyncTestBrowser } = await import('../storage/sync-test-browser');
     const page = installSyncTestBrowser();
     t.after(() => page.restore());
     globalThis.fetch = answer as typeof fetch;
     const gallery = await import('../gallery/comfyui-gallery');
     const client = await import('../gallery/comfyui-gallery-client');
-    const { picturesShown, recoverStalledGalleryJobs } =
-      await import('../gallery/stalled-recovery');
-    const { buildComfyViewPath } = await import('./outputs');
+    const { realDeps, recoverStalledGalleryJobs } = await import('../gallery/stalled-recovery');
+    await options.before?.();
     client.registerComfyGalleryJob({ promptId: id, prompt: 'x', tool: 'day', comfyUrl: COMFY });
-    gallery.updateComfyGalleryByPromptId(id, { status: 'error', statusMessage: LOST });
+    gallery.saveComfyGallery(
+      gallery.loadComfyGallery().map(item =>
+        item.promptId === id
+          ? {
+              ...item,
+              status: 'error' as const,
+              statusMessage: LOST,
+              queuedAt: options.queuedAt ?? Date.now() - 40 * DAY_MS,
+              // As a job given up on is saved: finished when it was given up on.
+              completedAt: Date.now(),
+              renderDurationMs: 40 * DAY_MS,
+              ...options.entry,
+            }
+          : item
+      )
+    );
+    requests.length = 0;
+    const real = await realDeps();
     const { found } = await recoverStalledGalleryJobs({
+      ...real,
       ready: async () => {},
       landed: () => new Set([id]),
-      // Weeks old: its Shot has the take, so it is still asked about.
-      gallery: () =>
-        gallery
-          .loadComfyGallery()
-          .filter(item => item.promptId === id)
-          .map(item => ({ ...item, queuedAt: Date.now() - 40 * 24 * 60 * 60 * 1000 })),
-      fetchStatus: item =>
-        client.fetchComfyJobStatus(item.promptId, item.comfyUrl) as Promise<{
-          status: string;
-          images?: unknown[];
-        } | null>,
-      canShow: (item, status) =>
-        picturesShown(
-          (status.images ?? []).map(image => buildComfyViewPath(item.comfyUrl, image as never))
-        ),
-      markRunning: one => void gallery.updateComfyGalleryByPromptId(one, { status: 'running' }),
-      poll: (one, comfyUrl) => void client.pollComfyGalleryJob(one, undefined, { comfyUrl }),
+      canShow: async (item, status) => {
+        const shown = await real.canShow!(item, status);
+        options.meanwhile?.();
+        return shown;
+      },
     });
     const entry = () => gallery.loadComfyGallery().find(item => item.promptId === id);
     const until = async (done: () => unknown) => {
@@ -276,6 +325,14 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     };
     return { found, entry, until, gallery, client };
   }
+  type Looked = Awaited<ReturnType<typeof lookAgainAt>>;
+  const asItWas = ({ found, entry }: Looked) => {
+    assert.equal(found, 0);
+    assert.equal(entry()?.status, 'error');
+    assert.equal(entry()?.statusMessage, LOST);
+    assert.equal(entry()?.images?.length ?? 0, 0);
+    assert.equal(copied.length, 0);
+  };
 
   it('an entry already on “Job not found” gets its picture at the app’s next look at lost jobs', async t => {
     await lostAndQueuedAgain('take-6');
@@ -293,29 +350,147 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     assert.doesNotMatch(entry()?.statusMessage ?? '', /not found/i);
   });
 
-  it('its picture gone from ComfyUI’s folder and no copy kept: the entry stays as it is', async t => {
+  it('its picture gone from ComfyUI’s folder: the entry stays as it is, the app’s copy or not', async t => {
     await lostAndQueuedAgain('take-7');
     deleted.add('take-7_again.png');
-    const { found, entry } = await lookAgainAt('take-7', t);
-    assert.equal(found, 0);
-    assert.equal(entry()?.status, 'error');
-    assert.equal(entry()?.statusMessage, LOST);
-    assert.equal(entry()?.images?.length ?? 0, 0);
-    assert.equal(copied.length, 0);
-  });
-
-  it('its picture gone from ComfyUI’s folder, the app has a copy: it gets its picture', async t => {
+    asItWas(await lookAgainAt('take-7', t));
+    // The app's copy is kept by name: it can't be told which job it came from.
     await lostAndQueuedAgain('take-8');
     deleted.add('take-8_again.png');
-    assert.ok(
-      m.inputs.keepComfyInputCopy(
-        { filename: 'take-8_again.png', subfolder: '', type: 'output' },
-        new Uint8Array(PNG)
-      )
+    const copy = { filename: 'take-8_again.png', subfolder: '', type: 'output' };
+    assert.ok(m.inputs.keepComfyInputCopy(copy, new Uint8Array(PNG)));
+    asItWas(await lookAgainAt('take-8', t));
+  });
+
+  it('its file’s name given out again, or no telling: the entry stays as it is', async t => {
+    // Changed after the job finished: another job's picture under the same name.
+    await lostAndQueuedAgain('take-9');
+    changedAt.set('take-9_again.png', FINISHED + 60_000);
+    asItWas(await lookAgainAt('take-9', t));
+    // ComfyUI doesn't say when the file was changed.
+    await lostAndQueuedAgain('take-10');
+    changedAt.set('take-10_again.png', null);
+    asItWas(await lookAgainAt('take-10', t));
+    // Or when the job finished.
+    const again = await lostAndQueuedAgain('take-11');
+    finished.set(again, null);
+    asItWas(await lookAgainAt('take-11', t));
+  });
+
+  it('the same once ComfyUI has forgotten the job: the finish the run kept is what counts', async t => {
+    for (const [id, changed] of [
+      ['take-12', FINISHED + 60_000],
+      ['take-13', FINISHED - 5_000],
+    ] as const) {
+      await lostAndQueuedAgain(id);
+      m.jobs.markJobLanded(id, await m.watcher.watchedPromptStatus(id));
+      comfy.clear();
+      changedAt.set(`${id}_again.png`, changed);
+      const looked = await lookAgainAt(id, t);
+      if (changed > FINISHED) {
+        asItWas(looked);
+        continue;
+      }
+      assert.equal(looked.found, 1);
+      await looked.until(() => looked.entry()?.status === 'completed');
+      assert.equal(looked.entry()?.images?.[0]?.filename, 'take-13_again.png');
+    }
+  });
+
+  it('its entry changed while its picture was looked at: left alone', async t => {
+    const gallery = await import('../gallery/comfyui-gallery');
+    const other = [{ filename: 'other.png', subfolder: '', type: 'output' }];
+    await lostAndQueuedAgain('take-14');
+    const landed = await lookAgainAt('take-14', t, {
+      meanwhile: () =>
+        void gallery.updateComfyGalleryByPromptId('take-14', {
+          status: 'completed',
+          statusMessage: 'completed',
+          images: other,
+        }),
+    });
+    assert.equal(landed.found, 0);
+    assert.equal(landed.entry()?.status, 'completed');
+    assert.equal(landed.entry()?.images?.[0]?.filename, 'other.png');
+
+    await lostAndQueuedAgain('take-15');
+    const cancelled = await lookAgainAt('take-15', t, {
+      meanwhile: () =>
+        void gallery.updateComfyGalleryByPromptId('take-15', { statusMessage: 'Cancelled' }),
+    });
+    assert.equal(cancelled.found, 0);
+    assert.equal(cancelled.entry()?.statusMessage, 'Cancelled');
+
+    await lostAndQueuedAgain('take-16');
+    const deletedEntry = await lookAgainAt('take-16', t, {
+      meanwhile: () =>
+        gallery.saveComfyGallery(
+          gallery.loadComfyGallery().filter(item => item.promptId !== 'take-16')
+        ),
+    });
+    assert.equal(deletedEntry.found, 0);
+    assert.equal(deletedEntry.entry(), undefined);
+  });
+
+  it('an old one isn’t announced as just finished; one from today is', async t => {
+    const gallery = await import('../gallery/comfyui-gallery');
+    const hooked: string[] = [];
+    gallery.registerJobCompletedHook(entry => void hooked.push(entry.promptId));
+    const told: string[] = [];
+    const before = async () => {
+      const { saveWebhookSettings, loadWebhookSettings } =
+        await import('../settings/webhook-settings');
+      saveWebhookSettings({ ...loadWebhookSettings(), enabled: true, url: 'http://hook.test/' });
+      const settings = await import('../settings/cache');
+      const cache = settings.loadSettingsCache();
+      settings.saveSettingsCache({ ...cache, shared: { ...cache.shared, freeVramAfterMax: true } });
+      const { loadComfyUiSettings, saveComfyUiSettings } = await import('./settings');
+      saveComfyUiSettings({ ...loadComfyUiSettings(), notifyOnComplete: true });
+      class Notice {
+        static permission = 'granted';
+        constructor(title: string) {
+          told.push(title);
+        }
+      }
+      Object.assign(globalThis, { Notification: Notice });
+      Object.assign(window, { Notification: Notice });
+    };
+    t.after(() => void Reflect.deleteProperty(globalThis, 'Notification'));
+    const landed = async (id: string, queuedAt?: number) => {
+      await lostAndQueuedAgain(id);
+      told.length = 0;
+      hooked.length = 0;
+      const looked = await lookAgainAt(id, t, {
+        before,
+        queuedAt,
+        entry: { prompt: id, queueQualityProfile: 'max', adultCheck: { state: 'passed', at: 1 } },
+      });
+      await looked.until(() => looked.entry()?.durableOriginalPath);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      assert.equal(looked.entry()?.status, 'completed');
+      const sent = ['/api/webhooks/dispatch', '/api/comfyui/free'].filter(path =>
+        requests.includes(`POST ${path}`)
+      );
+      return { entry: looked.entry()!, announced: [...sent, ...told, ...hooked] };
+    };
+
+    const today = await landed('take-17', Date.now() - 60_000);
+    assert.deepEqual(today.announced, [
+      '/api/webhooks/dispatch',
+      '/api/comfyui/free',
+      'ComfyUI job completed',
+      'take-17',
+    ]);
+    const old = await landed('take-18');
+    assert.deepEqual(old.announced, []);
+    assert.equal(old.entry.completedAt, FINISHED);
+    assert.equal(old.entry.renderDurationMs, 90_000);
+    // One email for what landed, once it is quiet: the old one isn't in it.
+    const end = Date.now() + 12_000;
+    while (Date.now() < end && !emails.length) await new Promise(r => setTimeout(r, 100));
+    assert.deepEqual(
+      emails.map(email => email.lastPrompt),
+      ['take-17']
     );
-    const { found, entry, until } = await lookAgainAt('take-8', t);
-    assert.equal(found, 1);
-    await until(() => entry()?.status === 'completed');
-    assert.equal(entry()?.images?.[0]?.filename, 'take-8_again.png');
   });
 });

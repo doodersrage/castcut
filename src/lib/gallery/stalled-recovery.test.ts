@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   galleryJobOutcome,
+  LANDED_RECOVERY_MAX,
   landedTakeIds,
   recoverStalledGalleryJobs,
   stalledRecoveryCandidates,
@@ -59,7 +60,7 @@ describe('jobs given up on (R8)', () => {
     assert.equal(galleryJobOutcome({ status: 'running' }), 'running');
   });
 
-  it('asks about an older “Job not found” only when its Shot has the take, those first (#750)', () => {
+  it('asks about an older “Job not found” only when its Shot has the take, after the recent ones (#750)', () => {
     const old = now - 30 * STALLED_RECOVERY_WINDOW_MS;
     const LOST = 'Job not found — ComfyUI no longer has it';
     const list = [
@@ -74,12 +75,40 @@ describe('jobs given up on (R8)', () => {
     const landed = new Set(list.map(item => item.promptId).filter(id => !['no-take', 'recent'].includes(id)));
     assert.deepEqual(
       stalledRecoveryCandidates(list, { now, landed }).map(item => item.promptId),
-      ['landed', 'recent']
+      ['recent', 'landed']
     );
     assert.deepEqual(
       stalledRecoveryCandidates(list, { now }).map(item => item.promptId),
       ['recent']
     );
+  });
+
+  it('older ones never keep a recent one waiting, and each gets its turn over the visits', () => {
+    const LOST = 'Job not found — ComfyUI no longer has it';
+    const old = now - 30 * STALLED_RECOVERY_WINDOW_MS;
+    const older = Array.from({ length: 300 }, (_, i) =>
+      entry(`old-${i}`, { statusMessage: LOST, queuedAt: old - i })
+    );
+    const landed = new Set(older.map(item => item.promptId));
+    const list = [...older, entry('just-now', { statusMessage: TIMED_OUT, queuedAt: now - 1000 })];
+    const visit = (start: number) =>
+      stalledRecoveryCandidates(list, { now, landed, start }).map(item => item.promptId);
+    const first = visit(0.1);
+    const second = visit(0.98);
+    assert.equal(first[0], 'just-now');
+    assert.equal(second[0], 'just-now');
+    assert.equal(first.length, 1 + LANDED_RECOVERY_MAX);
+    assert.equal(first[1], 'old-30');
+    // Another place, and round past the end.
+    assert.equal(second[1], 'old-294');
+    assert.ok(second.includes('old-0'));
+    assert.equal(first.filter(id => second.includes(id)).length, 1);
+    // The next look in the same visit goes on from there.
+    const next = stalledRecoveryCandidates(list, { now, landed, start: 0.1, asked: new Set(first) });
+    assert.equal(next[0]?.promptId, 'old-50');
+    // Every one is asked about from some start.
+    const reached = new Set(Array.from({ length: 100 }, (_, i) => visit(i / 100)).flat());
+    assert.equal(reached.size, 301);
   });
 
   it('reads the landed takes off the saved Shots: those with a picture', () => {

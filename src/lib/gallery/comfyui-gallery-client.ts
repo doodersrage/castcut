@@ -12,6 +12,7 @@ import {
   type ComfyGalleryJobStatus,
 } from './comfyui-gallery';
 import { formatComfyUiJobStatusLine, type ComfyUiJobTrackerState } from '../comfyui/job-status';
+import { oldEntryFoundAgain } from './stalled-recovery';
 import { notifyComfyJobComplete } from '../comfyui/notifications';
 import { resolveSelectedWorkflowRuntime } from '../comfyui/runtime';
 import { loadComfyUiSettings } from '../comfyui/settings';
@@ -48,7 +49,7 @@ import { freesVramAfterMax } from '../queue/free-after-max';
 import { loadSettingsCache } from '../settings/cache';
 import { getCharacter } from '../character/os';
 import { attemptGalleryHostFailover } from '../queue/oom-retry';
-import { resolveGalleryRenderDurationMs } from '../comfyui/render-duration';
+import { coerceComfyTimestampMs, resolveGalleryRenderDurationMs } from '../comfyui/render-duration';
 import { forgetPendingGalleryPoll } from './pending-polls';
 import { resolveGalleryCharacterStamp, resolveGalleryLookStamp } from './character-stamp';
 
@@ -263,14 +264,21 @@ export async function persistCompletedGalleryMedia(entry: ComfyGalleryEntry): Pr
   updateComfyGalleryEntryById(entry.id, patch);
 }
 
-/** Landed while held only for the picture check: tagged, copied and announced when let go. */
-const landedAwaitingPictureCheck = new Set<string>();
+/**
+ * Landed while held only for the picture check: tagged, copied and announced when let go. By entry
+ * id; false: not announced.
+ */
+const landedAwaitingPictureCheck = new Map<string, boolean>();
 
 /**
  * A landed take that may be shown: vision tags (after a going run), durable copies of every
  * output, and the completion webhook when it may leave the app.
  */
-function shareLandedGalleryEntry(entry: ComfyGalleryEntry, mayLeave: boolean): void {
+function shareLandedGalleryEntry(
+  entry: ComfyGalleryEntry,
+  mayLeave: boolean,
+  announce = true
+): void {
   // Tagged after a going run ends: mid-run, the vision LLM loads beside ComfyUI's models.
   autoTagLandedEntry(entry, sceneRunGoing());
   // Best-effort: pull every output in this job (image or video, any engine)
@@ -278,7 +286,7 @@ function shareLandedGalleryEntry(entry: ComfyGalleryEntry, mayLeave: boolean): v
   // not just the first — so the gallery still has it once the source
   // engine cleans up its own output history. See gallery-media-client.ts.
   void persistCompletedGalleryMedia(entry);
-  if (mayLeave)
+  if (mayLeave && announce)
     void dispatchWebhook({
       event: 'comfyui.job.completed',
       promptId: entry.promptId,
@@ -300,10 +308,13 @@ function shareLandedGalleryEntry(entry: ComfyGalleryEntry, mayLeave: boolean): v
  */
 export function shareGalleryEntryAfterPictureCheck(entry: ComfyGalleryEntry): void {
   if (entry.status !== 'completed') return;
-  if (landedAwaitingPictureCheck.delete(entry.id)) {
+  const announce = landedAwaitingPictureCheck.get(entry.id);
+  if (announce !== undefined) {
+    landedAwaitingPictureCheck.delete(entry.id);
     shareLandedGalleryEntry(
       entry,
-      adultEntryMayLeave(entry, adultParentLookup(loadComfyGallery()))
+      adultEntryMayLeave(entry, adultParentLookup(loadComfyGallery())),
+      announce
     );
     return;
   }
@@ -688,6 +699,7 @@ type ComfyJobStatusPayload = {
   images?: ComfyGalleryEntry['images'];
   renderDurationMs?: number;
   executionStartedAt?: number;
+  executionEndedAt?: number;
   renderStages?: unknown;
 };
 
@@ -812,11 +824,12 @@ function applyComfyJobStatus(
     // Drop resume metadata before gallery save (save can re-trigger resume).
     forgetPendingGalleryPoll(promptId);
     clearComfyLivePreviewUrl(promptId);
-    const completedAt = Date.now();
     const prior = loadComfyGallery().find(item => item.promptId === promptId);
+    const old = oldEntryFoundAgain(prior);
+    const completedAt = (old && coerceComfyTimestampMs(status.executionEndedAt)) || Date.now();
     const renderDurationMs = resolveGalleryRenderDurationMs({
       renderDurationMs: status.renderDurationMs,
-      queuedAt: prior?.queuedAt,
+      queuedAt: old ? undefined : prior?.queuedAt,
       completedAt,
     });
     const entry = updateComfyGalleryByPromptId(promptId, {
@@ -830,13 +843,13 @@ function applyComfyJobStatus(
       ...(status.executionStartedAt != null
         ? { executionStartedAt: status.executionStartedAt }
         : {}),
-      ...(renderDurationMs != null ? { renderDurationMs } : {}),
+      ...(renderDurationMs != null || old ? { renderDurationMs } : {}),
       ...(normalizeRenderStages(status.renderStages)
         ? { renderStages: normalizeRenderStages(status.renderStages) }
         : {}),
       comfyUrl: tracker.comfyUrl,
     });
-    if (entry) {
+    if (entry && !old) {
       noteJobCompletionEmail({
         promptId,
         status: 'error',
@@ -859,8 +872,10 @@ function applyComfyJobStatus(
   }
 
   clearComfyLivePreviewUrl(promptId);
-  const completedAt = Date.now();
   const priorCompleted = loadComfyGallery().find(item => item.promptId === promptId);
+  // An old one found again finished when its job did, and nobody is told or asked anything.
+  const old = oldEntryFoundAgain(priorCompleted);
+  const completedAt = (old && coerceComfyTimestampMs(status.executionEndedAt)) || Date.now();
   const hasImages = Boolean(status.images && status.images.length > 0);
   // Jobs can report completed before history writes filenames — keep polling briefly.
   if (!hasImages) {
@@ -875,7 +890,7 @@ function applyComfyJobStatus(
   }
   const renderDurationMs = resolveGalleryRenderDurationMs({
     renderDurationMs: status.renderDurationMs,
-    queuedAt: priorCompleted?.queuedAt,
+    queuedAt: old ? undefined : priorCompleted?.queuedAt,
     completedAt,
   });
   const entry = updateComfyGalleryByPromptId(promptId, {
@@ -887,14 +902,14 @@ function applyComfyJobStatus(
     progressNode: undefined,
     completedAt,
     ...(status.executionStartedAt != null ? { executionStartedAt: status.executionStartedAt } : {}),
-    ...(renderDurationMs != null ? { renderDurationMs } : {}),
+    ...(renderDurationMs != null || old ? { renderDurationMs } : {}),
     ...(normalizeRenderStages(status.renderStages)
       ? { renderStages: normalizeRenderStages(status.renderStages) }
       : {}),
     comfyUrl: tracker.comfyUrl,
     images: status.images ?? [],
   });
-  if (entry && loadComfyUiSettings().notifyOnComplete) {
+  if (entry && !old && loadComfyUiSettings().notifyOnComplete) {
     notifyComfyJobComplete(entry);
   }
   if (entry?.status === 'completed') {
@@ -902,12 +917,15 @@ function applyComfyJobStatus(
     // A take that may not leave the app (adult-check.ts) is counted, never quoted, in an email
     // or a webhook.
     const mayLeave = adultEntryMayLeave(entry, adultParentLookup(loadComfyGallery()));
-    noteJobCompletionEmail({
-      promptId,
-      status: 'completed',
-      prompt: mayLeave ? entry.prompt : '',
-    });
+    if (!old) {
+      noteJobCompletionEmail({
+        promptId,
+        status: 'completed',
+        prompt: mayLeave ? entry.prompt : '',
+      });
+    }
     const shouldParkComfy =
+      !old &&
       !isCloudEngine(entry.engineId) &&
       (entry.engineId === 'diffusers' ||
         freesVramAfterMax(loadSettingsCache().shared.freeVramAfterMax, entry.queueQualityProfile));
@@ -921,9 +939,10 @@ function applyComfyJobStatus(
     // while the picture check reads it gets all three when it is let go (picture-check.ts).
     const held = isGalleryEntryHidden(entry);
     if (held && isGalleryEntryAwaitingPictureCheck(entry)) {
-      landedAwaitingPictureCheck.add(entry.id);
+      landedAwaitingPictureCheck.set(entry.id, !old);
     }
-    if (!held) shareLandedGalleryEntry(entry, mayLeave);
+    if (!held) shareLandedGalleryEntry(entry, mayLeave, !old);
+    if (old) return entry;
     noteScheduledBatchJobComplete(entry.tool);
 
     // Simple-mode first completed render (success metric beyond queue accept).
@@ -1171,6 +1190,7 @@ export async function pollComfyGalleryJob(
           images: engineStatus.images,
           renderDurationMs: engineStatus.renderDurationMs,
           executionStartedAt: engineStatus.executionStartedAt,
+          executionEndedAt: engineStatus.executionEndedAt,
         };
 
         const entry = applyComfyJobStatus(promptId, status, onStatus, onJobUpdate);
@@ -1221,6 +1241,7 @@ export async function pollComfyGalleryJob(
         images: reconciled.images,
         renderDurationMs: reconciled.renderDurationMs,
         executionStartedAt: reconciled.executionStartedAt,
+        executionEndedAt: reconciled.executionEndedAt,
       };
       const entry = applyComfyJobStatus(promptId, status, onStatus, onJobUpdate);
       if (entry) {
