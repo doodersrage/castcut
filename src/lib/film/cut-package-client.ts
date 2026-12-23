@@ -5,6 +5,8 @@
  * packaged file in this Gallery and relinks the cut to it. What can't be found is said, and shows
  * in Cut's Missing media (cut-missing.ts). Network and storage are passed in (tests).
  */
+import { isSavedWorkUnread } from '../storage/browser-storage';
+import { UNREAD_NO_REPLACE_TEXT } from '../storage/unread-work';
 import { buildZipBlob, type ZipFileEntry } from '../gallery/zip-core';
 import { persistGalleryOriginal } from '../gallery/media-client';
 import { readZipBinaryEntries } from '../storage/zip-read';
@@ -264,6 +266,7 @@ export async function importCutPackage(
     store?: (entryId: string, file: File) => Promise<string | null>;
   } = {}
 ): Promise<{ ok: true; result: CutPackageImport } | { ok: false; error: string }> {
+  if (isSavedWorkUnread()) return { ok: false, error: UNREAD_NO_REPLACE_TEXT };
   const check = deps.check ?? (url => checkMediaUrl(url));
   const store =
     deps.store ??

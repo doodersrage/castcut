@@ -4,6 +4,7 @@
  * one clip, fed back through LTXVReferenceAudio + the ID-LoRA, pulls later clips toward it.
  */
 
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import {
   getCharacter,
   upsertCharacter,
@@ -328,6 +329,7 @@ export async function requestCastVoiceAudition(input: {
   index: number;
   accent?: string;
 }): Promise<string> {
+  assertRenderCanBeKept();
   const response = await fetch('/api/cast-voice/audition', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

@@ -11,6 +11,19 @@ const isRecord = (value: unknown): value is Rec =>
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const idOf = (value: unknown): string | null =>
   isRecord(value) && typeof value.id === 'string' ? value.id : null;
+/** What stores name a list's items by besides `id`, the likeliest first. */
+const NAMING_FIELDS = ['promptId', 'jobId', 'entryId', 'key', 'token', 'href', 'url', 'name'];
+
+/** The field that names every item, each differently within its own list; null when none does. */
+function namingField(lists: unknown[][]): string | null {
+  if (lists.every(list => list.every(item => idOf(item) !== null))) return 'id';
+  const names = (field: string) =>
+    lists.every(list => {
+      const seen = new Set(list.map(item => (isRecord(item) ? item[field] : undefined)));
+      return seen.size === list.length && [...seen].every(name => typeof name === 'string' && name);
+    });
+  return NAMING_FIELDS.find(names) ?? null;
+}
 const isEmpty = (value: unknown) =>
   value === undefined ||
   value === null ||
@@ -63,20 +76,15 @@ export function withEarlyEdit(base: unknown, edited: unknown, stored: unknown): 
   if (same(base, edited)) return stored;
   if (Array.isArray(edited) && Array.isArray(stored)) {
     const seen = Array.isArray(base) ? base : [];
-    const all = [...seen, ...edited, ...stored];
-    if (all.every(item => idOf(item) !== null)) {
-      return withListEdits(seen, edited, stored, item => idOf(item)!, withEarlyEdit);
+    const field = namingField([seen, edited, stored]);
+    if (field) {
+      const nameOf = (item: unknown) => String((item as Rec)[field]);
+      return withListEdits(seen, edited, stored, nameOf, withEarlyEdit);
     }
-    if (all.every(item => typeof item !== 'object' || item === null)) {
-      return withListEdits(
-        seen,
-        edited,
-        stored,
-        item => JSON.stringify(item),
-        (_base, item) => item
-      );
-    }
-    return Array.isArray(base) ? edited : [...edited, ...stored];
+    // Plain values, or items nothing names: an item is itself. Only what the edit saw and took
+    // out goes; everything else of both sides stays.
+    const itself = (item: unknown) => JSON.stringify(item) ?? '';
+    return withListEdits(seen, edited, stored, itself, (_base, item) => item);
   }
   if (isRecord(edited) && isRecord(stored)) {
     if (

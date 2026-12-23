@@ -231,6 +231,14 @@ describe('saved work that isn’t loaded, or couldn’t be read', async () => {
     await storage.flushBrowserStorageNow();
     assert.equal(kv.get(HISTORY), 'broken');
     assert.equal(storage.getBrowserStorageHealth().editsLeftOut, 1);
+    // Said once: the next load says nothing while the stored value stays as it is.
+    for (let load = 0; load < 2; load += 1) {
+      page('kept');
+      await storage.initBrowserStorage();
+      await storage.flushBrowserStorageNow();
+      assert.equal(kv.get(HISTORY), 'broken');
+      assert.equal(storage.getBrowserStorageHealth().editsLeftOut, 0);
+    }
     // Whole again later, with an entry of its own: the unsaved one joins it.
     kv.set(HISTORY, [said('h4')]);
     page('kept');
@@ -248,6 +256,12 @@ describe('saved work that isn’t loaded, or couldn’t be read', async () => {
     await storage.flushBrowserStorageNow();
     assert.equal(kv.get(HISTORY), 'broken');
     assert.equal(storage.getBrowserStorageHealth().editsLeftOut, 1);
+    // Kept as well, and added once it can be.
+    kv.set(HISTORY, [said('h4')]);
+    page('kept');
+    await storage.initBrowserStorage();
+    await storage.flushBrowserStorageNow();
+    assert.deepEqual(ids(stored(HISTORY)), ['h4', 'h5']);
   });
 
   describe('the saved work couldn’t be read', () => {
@@ -282,7 +296,9 @@ describe('saved work that isn’t loaded, or couldn’t be read', async () => {
 
     const journals = () =>
       Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i)!).filter(
-        key => key.startsWith(storage.UNSAVED_JOURNAL_PREFIX)
+        key =>
+          key.startsWith(storage.UNSAVED_JOURNAL_PREFIX) ||
+          key.startsWith(storage.EARLY_EDITS_PREFIX)
       );
     it('what a tab closed too early left unsaved is still there, and goes in once it can be read', async () => {
       // That tab: a script added, the tab closed before the write.
@@ -359,6 +375,50 @@ describe('saved work that isn’t loaded, or couldn’t be read', async () => {
       await assert.rejects(assembleFilmBlob([{} as never]), why);
       await assert.rejects(diffusersEngineAdapter.postPrompt({}), why);
       assert.match((await askServerRun('run', 'start')) ?? '', why);
+      // Paid engines, and everything else a page starts that takes long.
+      const before = server.posts.length;
+      const { falEngineAdapter } = await import('../engine/fal-adapter');
+      const { replicateEngineAdapter } = await import('../engine/replicate-adapter');
+      const { runwayEngineAdapter } = await import('../engine/runway-adapter');
+      const { lumaEngineAdapter } = await import('../engine/luma-adapter');
+      const { createCloudEngineAdapter } = await import('../engine/cloud-adapter');
+      const { startClipJob } = await import('../clip/clip-jobs');
+      const { requestClipVoice } = await import('../clip/voice');
+      const { requestCastVoiceAudition } = await import('../cast/voice');
+      const { requestFilmScore } = await import('../film/score');
+      const { renderSpokenLine } = await import('../film/narration-client');
+      const { readLinesOnServer } = await import('../film/read-lines-client');
+      const { queueCutFilmRender } = await import('../film/character-film-assemble');
+      const { runStillFaceFinish } = await import('../face/finish-client');
+      const { requestRelight, requestSketch } = await import('../media/actions-client');
+      const { queueFixArea } = await import('../edit/fix-area-client');
+      const { readVideoPoses } = await import('../director/video-motion-client');
+      const { startCharacterLookTrain } = await import('../character/lora-flywheel');
+      const { startWriterJobOnServer } = await import('../day/writer-job-client');
+      const none = {} as never;
+      const starts: Record<string, () => Promise<unknown>> = {
+        fal: () => falEngineAdapter.postPrompt({}),
+        replicate: () => replicateEngineAdapter.postPrompt({}),
+        runway: () => runwayEngineAdapter.postPrompt({}),
+        luma: () => lumaEngineAdapter.postPrompt({}),
+        'the shared cloud adapter': () => createCloudEngineAdapter('grok').postPrompt({}),
+        'a clip tool': () => startClipJob('upscale', {}),
+        'a clip’s voice': () => requestClipVoice(none),
+        'a voice audition': () => requestCastVoiceAudition(none),
+        'a film score': () => requestFilmScore(none),
+        'a line': () => renderSpokenLine(none),
+        'lines on the server': () => readLinesOnServer([none], 'film'),
+        'a film in the render queue': () => queueCutFilmRender(none),
+        'face finish': () => runStillFaceFinish(none),
+        relight: () => requestRelight('', ''),
+        sketch: () => requestSketch(none),
+        'fix an area': () => queueFixArea(none),
+        'a video’s poses': () => readVideoPoses(none),
+        'LoRA training': () => startCharacterLookTrain(none),
+        'the writer': () => startWriterJobOnServer(none),
+      };
+      for (const [what, start] of Object.entries(starts)) await assert.rejects(start(), why, what);
+      assert.equal(server.posts.length, before);
       // A job that ends now is let go of on this page only.
       polls.forgetPendingGalleryPoll('running');
       await nextPageHas({});
@@ -391,39 +451,102 @@ describe('saved work that isn’t loaded, or couldn’t be read', async () => {
       assert.deepEqual(server.posts, []);
     });
 
-    it('restoring a backup still works', async () => {
+    it('restoring a backup is refused, and works after the reload', async () => {
       const { exportStudioBackup, importStudioBackup, registerBackupSettingsContributor } =
         await import('./studio-backup');
       registerBackupSettingsContributor('scene-scripts', scripts.settingsWithSceneScripts);
       const backup = structuredClone(exportStudioBackup());
-      kv.clear();
+      // Added since that backup.
+      edits.cast!();
+      await storage.flushBrowserStorageNow();
       await unread();
+      assert.throws(() => importStudioBackup(backup), /newer than what would replace it/);
+      await storage.flushBrowserStorageNow();
+      await nextPageHas({ cast: ['a', 'b', 'new'] });
       importStudioBackup(backup);
       await storage.flushBrowserStorageNow();
-      // Jobs in progress aren't in a backup; scripts are in its settings until a page takes them.
-      assert.deepEqual(everything(), { ...SEEDED, scripts: [], jobs: [] });
-      const kept = () => settings.loadSettingsCache().tools?.scene as never;
-      assert.equal(scripts.adoptLegacySceneScripts(kept()), false);
-      page('gone');
-      await storage.initBrowserStorage();
-      assert.equal(scripts.adoptLegacySceneScripts(kept()), true);
-      await storage.flushBrowserStorageNow();
-      assert.deepEqual(everything().scripts, SEEDED.scripts);
+      assert.deepEqual(everything().history, SEEDED.history);
     });
 
-    it('taking the server’s copy still works', async () => {
-      server.store.set('prompt-history', [said('server')]);
-      server.store.set('settings-cache', {
-        shared: {},
-        tools: { scene: { scenes: [{ id: 'theirs' }] } },
-        updatedAt: Date.now() + 1000,
-      });
-      await unread();
-      await applyStorageMerge({ 'prompt-history': 'server', 'settings-cache': 'server' });
-      await storage.flushBrowserStorageNow();
-      assert.deepEqual(everything().history, ['server']);
-      assert.deepEqual(everything().shots, ['theirs']);
-      assert.deepEqual(everything().cast, SEEDED.cast);
+    it('and refused while the saved work still loads', async () => {
+      const { exportStudioBackup, importStudioBackup } = await import('./studio-backup');
+      const backup = structuredClone(exportStudioBackup());
+      page('kept');
+      assert.throws(() => importStudioBackup(backup), /still loading/);
+      await storage.initBrowserStorage();
     });
+
+    it('taking the server’s copy is refused', async () => {
+      server.store.set('prompt-history', [said('server')]);
+      await unread();
+      await assert.rejects(
+        applyStorageMerge({ 'prompt-history': 'server', 'settings-cache': 'server' }),
+        /Reload the page first/
+      );
+      assert.deepEqual(server.posts, []);
+      await nextPageHas({});
+    });
+
+    it('nor is anything imported', async () => {
+      await unread();
+      const { importCastData } = await import('../cast/transfer-client');
+      const { importSettingsBundle } = await import('../settings/export');
+      const { importCutPackage } = await import('../film/cut-package-client');
+      const { importWardrobePack } = await import('../wardrobe/pack-client');
+      const why = /Reload the page first/;
+      await assert.rejects(importCastData({} as never), why);
+      assert.throws(() => importSettingsBundle({} as never), why);
+      await assert.rejects(importWardrobePack({} as never), why);
+      const cut = await importCutPackage({} as never);
+      assert.match('error' in cut ? cut.error : '', why);
+    });
+  });
+
+  it('one full read fails and the next one works: all is read, and saves are kept', async () => {
+    page('gone');
+    let failed = 0;
+    fails = name => name === 'all' && (failed += 1) === 1;
+    await storage.initBrowserStorage();
+    assert.equal(failed, 2);
+    assert.equal(storage.isSavedWorkUnread(), false);
+    editAll();
+    await storage.flushBrowserStorageNow();
+    assert.deepEqual(everything().cast, ['a', 'b', 'new']);
+  });
+
+  it('jobs in progress, the localStorage copy an older one: none is lost', async () => {
+    polls.rememberPendingGalleryPoll('second');
+    await storage.flushBrowserStorageNow();
+    // That storage was full when the second was saved.
+    window.localStorage.setItem(POLLS, JSON.stringify([{ promptId: 'running' }]));
+    page('kept');
+    const loading = storage.initBrowserStorage();
+    polls.rememberPendingGalleryPoll('third');
+    await loading;
+    await storage.flushBrowserStorageNow();
+    assert.deepEqual(everything().jobs.sort(), ['running', 'second', 'third']);
+  });
+
+  it('an older version opened in between leaves the early edit out, and this one adds it', async () => {
+    page('kept');
+    waits = new Promise(() => {});
+    void storage.initBrowserStorage();
+    edits.scripts!();
+    server.dispatch('pagehide');
+    waits = null;
+    const names = Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i)!);
+    assert.ok(!names.some(name => name.startsWith(storage.UNSAVED_JOURNAL_PREFIX)));
+    const early = names.filter(name => name.startsWith(storage.EARLY_EDITS_PREFIX));
+    assert.equal(early.length, 1);
+    // An older version replays only the other name, and moves keys it doesn't know (v4.70.3).
+    kv.set(early[0]!, JSON.parse(window.localStorage.getItem(early[0]!)!));
+    window.localStorage.removeItem(early[0]!);
+    assert.deepEqual(everything(), SEEDED);
+    page('kept');
+    await storage.initBrowserStorage();
+    await storage.flushBrowserStorageNow();
+    assert.deepEqual(everything(), { ...SEEDED, scripts: ['s1', 's2', 's3'] });
+    assert.equal(kv.has(early[0]!), false);
+    assert.equal(window.localStorage.getItem(early[0]!), null);
   });
 });

@@ -6,6 +6,7 @@ import {
   noteGallerySave,
   noteGalleryUnread,
   readBrowserValue,
+  readSavedWork,
   removeBrowserKey,
   writeBrowserValue,
 } from '../storage/browser-storage';
@@ -250,10 +251,10 @@ let mayPersist = true;
 /** The whole table has been read once. A later read that fails loses nothing of it. */
 let tableRead = false;
 
-/** A read of the table; one that fails says the saved work couldn't be read. */
+/** A read of the table; one that fails twice says the saved work couldn't be read. */
 async function readTable<T>(read: () => Promise<T>): Promise<T> {
   try {
-    return await read();
+    return await readSavedWork(read);
   } catch (error) {
     if (!tableRead) noteGalleryUnread(error);
     throw error;

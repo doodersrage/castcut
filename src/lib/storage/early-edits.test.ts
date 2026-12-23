@@ -54,6 +54,26 @@ describe('a save made before the saved work had loaded, put onto it (#722)', () 
     assert.equal(sameShape(undefined, [a]), true);
     assert.equal(sameShape([], [a]), true);
   });
+  it('items without an id: by the field that names them, else both sides stay', () => {
+    const job = (promptId: string, extra = {}) => ({ promptId, ...extra });
+    assert.deepEqual(
+      withEarlyEdit([job('1')], [job('1'), job('3')], [job('1', { url: 'x' }), job('2')]),
+      [job('1', { url: 'x' }), job('2'), job('3')]
+    );
+    assert.deepEqual(withEarlyEdit([job('1')], [], [job('1'), job('2')]), [job('2')]);
+    // Named by a field that isn't known, or by none, or twice by the same name.
+    assert.deepEqual(withEarlyEdit([{ q: 1 }], [{ q: 1 }, { q: 3 }], [{ q: 1 }, { q: 2 }]), [
+      { q: 1 },
+      { q: 2 },
+      { q: 3 },
+    ]);
+    const twice = [
+      { name: 'x', n: 1 },
+      { name: 'x', n: 2 },
+    ];
+    assert.deepEqual(withEarlyEdit([], [{ name: 'y', n: 3 }], twice), [{ name: 'y', n: 3 }, ...twice]);
+    assert.deepEqual(withEarlyEdit(undefined, [{ q: 3 }], [{ q: 1 }]), [{ q: 3 }, { q: 1 }]);
+  });
   it('plain values', () => {
     assert.deepEqual(withEarlyEdit(['x'], ['y'], ['x', 'z']), ['y', 'z']);
     assert.equal(withEarlyEdit('one', 'two', 'three'), 'two');

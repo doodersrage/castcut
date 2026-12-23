@@ -4,6 +4,7 @@
  * style; the length follows the cut. Live (2026-10-10): 30 s of instrumental indie pop in 8 s of
  * render, no vocals detected.
  */
+import { assertRenderCanBeKept } from '../storage/unread-work';
 
 export const ACE_STEP_CHECKPOINT = 'ace_step_1.5_turbo_aio.safetensors';
 export const ACE_STEP_REQUIRED_NODES = [
@@ -263,6 +264,7 @@ export async function requestFilmScore(input: {
   brief: FilmScoreBrief;
   cutSeconds: number;
 }): Promise<{ url: string; label: string }> {
+  assertRenderCanBeKept();
   const response = await fetch('/api/film/score', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

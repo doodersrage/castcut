@@ -1016,6 +1016,22 @@
       "why": "Read only in test builds; turns the startup sync on"
     },
     {
+      "prefix": "castcut-early-edits-v1:",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/storage/browser-storage.ts",
+      "why": "Edits made before the saved work had loaded, or that don't fit it, until a load adds them; older versions don't replay them"
+    },
+    {
+      "key": "castcut-unread-before-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/app/unread-work-notice.ts",
+      "why": "This tab's last page couldn't read the saved work, so the notice says more than reload"
+    },
+    {
       "prefix": "castcut-unsaved-writes-v1:",
       "store": "local",
       "class": "device",

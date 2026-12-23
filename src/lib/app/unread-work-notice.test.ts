@@ -58,6 +58,9 @@ async function open(how: typeof reads) {
   stop = notice.startUnreadWorkNotice();
   void storage.initBrowserStorage();
   await settle();
+  // A failed read is tried once more.
+  mock.timers.tick(storage.READ_AGAIN_MS);
+  await settle();
   const texts = () => tray.getSystemTrayMessagesSnapshot().map(message => message.text);
   return { storage, tray, notice, texts };
 }
@@ -73,7 +76,7 @@ it('couldn’t be read: one notice, with Reload only; closed, a later change bri
   // Nothing here sends anyone to clear data or restore a backup.
   for (const text of [notice.UNREAD_WORK_TEXT, notice.UNREAD_CHANGE_TEXT, notice.SLOW_WORK_TEXT]) {
     assert.doesNotMatch(text, /clear|reset|backup|restore/i);
-    assert.match(text, /Nothing was deleted/);
+    assert.match(text, /Castcut hasn’t deleted anything/);
     assert.match(text, /reload the page/i);
   }
   storage.writeBrowserValue('some-key', 1);
@@ -87,6 +90,30 @@ it('couldn’t be read: one notice, with Reload only; closed, a later change bri
   assert.deepEqual(texts(), [notice.UNREAD_CHANGE_TEXT]);
 });
 
+it('reloaded and still not read: what else to do, with a link; read again, it starts over', async () => {
+  const first = await open('fail');
+  assert.deepEqual(first.texts(), [first.notice.UNREAD_WORK_TEXT]);
+  stop();
+  const { notice, texts, tray } = await open('fail');
+  assert.deepEqual(texts(), [notice.UNREAD_AGAIN_TEXT]);
+  assert.match(notice.UNREAD_AGAIN_TEXT, /other Castcut tab.*restart the browser.*private window.*setting/);
+  assert.match(notice.UNREAD_AGAIN_TEXT, /Castcut hasn’t deleted anything/);
+  assert.doesNotMatch(notice.UNREAD_AGAIN_TEXT, /clear|reset|backup|restore/i);
+  const buttons = tray.getSystemTrayMessagesSnapshot()[0]!.buttons!;
+  assert.deepEqual(
+    buttons.map(button => button.label),
+    ['Reload', 'More help']
+  );
+  let opened = '';
+  Object.assign(window, { open: (url: string) => void (opened = url) });
+  buttons[1]!.onClick();
+  assert.equal(opened, notice.TROUBLESHOOTING_URL);
+  stop();
+  assert.deepEqual((await open('work')).texts(), []);
+  stop();
+  assert.deepEqual((await open('fail')).texts(), [notice.UNREAD_WORK_TEXT]);
+});
+
 it('an unsaved copy that doesn’t fit what is stored is said', async () => {
   const { storage, texts, notice } = await open('work');
   assert.deepEqual(texts(), []);
@@ -97,8 +124,11 @@ it('an unsaved copy that doesn’t fit what is stored is said', async () => {
     JSON.stringify({ at: 1, writes: [{ key: 'some-list', value: [1] }] })
   );
   const again = await open('work');
-  rows = [];
   assert.deepEqual(again.texts(), [notice.LEFT_OUT_TEXT]);
+  stop();
+  // Once per edit, not on every load.
+  assert.deepEqual((await open('work')).texts(), []);
+  rows = [];
   assert.doesNotMatch(notice.LEFT_OUT_TEXT, /clear|reset|backup|restore/i);
 });
 

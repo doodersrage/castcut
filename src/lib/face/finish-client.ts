@@ -1,5 +1,6 @@
 'use client';
 
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import {
   parseLeadFaceProbe,
@@ -67,6 +68,7 @@ export async function runStillFaceFinish(input: {
   /** The plan's face probe — the pass doesn't probe the still again. */
   probe?: LeadFaceProbe | null;
 }): Promise<FaceFinishClientResult> {
+  assertRenderCanBeKept();
   const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
   const response = await fetch('/api/face-finish', {
     method: 'POST',

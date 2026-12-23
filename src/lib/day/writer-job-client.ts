@@ -2,6 +2,7 @@
  * Client: the episode writer's server job (/api/script-episode/writer, writer-job-server.ts) —
  * start it, ask how it's going, stop it, and say its draft was taken.
  */
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import type { EpisodeScenesInput, EpisodeScenesState } from './episode-writer-run';
 import { markServerNoticeSaid } from '../app/server-notices-client';
 
@@ -62,6 +63,7 @@ export async function startWriterJobOnServer(
     autopilot?: Record<string, unknown>;
   }
 ): Promise<WriterJobView> {
+  assertRenderCanBeKept();
   const job = await post({ action: 'start', ...input });
   if (!job) throw new Error('The writer could not start.');
   return job;

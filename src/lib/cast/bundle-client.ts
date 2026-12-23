@@ -7,6 +7,7 @@
  * Gallery entries and kept copies. The archive and the chunked restore are the Pictures backup's
  * (media-backup-server.ts); this adds which files, and adding the Cast from its data file.
  */
+import { assertSavedWorkKnown } from '../storage/unread-work';
 import { importedEntryAdultMark } from '../gallery/picture-check';
 import {
   getCharacter,
@@ -374,6 +375,7 @@ export async function importCastBundle(
   file: File,
   onProgress: (progress: MediaRestoreProgress) => void
 ): Promise<CastBundleImportResult> {
+  assertSavedWorkKnown();
   const status = await restorePicturesBackup(file, onProgress);
   if (status.state === 'failed') throw new Error(status.message ?? 'Could not unpack the bundle.');
   const data = parseCastBundleData(status.castData);

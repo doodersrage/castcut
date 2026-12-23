@@ -19,6 +19,7 @@ mock.module("../storage/browser-storage", {
     removeBrowserKey,
     isGallerySaveRefused: () => false,
     isSavedWorkUnread: () => false,
+    readSavedWork: (read: () => Promise<unknown>) => read(),
     maySave: () => true,
     noteGalleryUnread: () => {},
     noteGallerySave: () => {},

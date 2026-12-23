@@ -1,4 +1,4 @@
-import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import { readBrowserValue, writeBrowserValue, registerEmptyView } from '../storage/browser-storage';
 import { normalizeDetailLevel, type DetailLevel } from '../prompt/detail-level';
 import { normalizeQueueQualityProfile, type QueueQualityProfile } from '../queue/quality-profile';
 
@@ -94,6 +94,9 @@ export function loadScheduledBatchConfig(): ScheduledBatchConfig {
     return DEFAULT_SCHEDULED_BATCH;
   }
 }
+
+// A save made before storage has loaded starts from these.
+registerEmptyView(SCHEDULED_BATCH_KEY, loadScheduledBatchConfig);
 
 export function saveScheduledBatchConfig(config: ScheduledBatchConfig): void {
   if (typeof window === 'undefined') {

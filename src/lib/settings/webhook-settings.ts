@@ -1,6 +1,6 @@
 import type { WorkflowParamValues } from '../comfyui/config';
 import { appendWebhookLogEntry } from '../server/webhook-log';
-import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import { readBrowserValue, writeBrowserValue, registerEmptyView } from '../storage/browser-storage';
 
 export const WEBHOOK_SETTINGS_KEY = 'comfy-prompt-webhook-v1';
 
@@ -95,6 +95,9 @@ export function loadWebhookSettings(): WebhookSettings {
     return DEFAULT_WEBHOOK_SETTINGS;
   }
 }
+
+// A save made before storage has loaded starts from these.
+registerEmptyView(WEBHOOK_SETTINGS_KEY, loadWebhookSettings);
 
 export function saveWebhookSettings(settings: WebhookSettings): void {
   if (typeof window === 'undefined') {

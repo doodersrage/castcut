@@ -4,7 +4,7 @@ import {
   normalizeInputImageFilenames,
 } from '../workflow/load-image-bindings';
 import { isLockLatentSizeParams, type WorkflowParamValues } from '../comfyui/config';
-import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import { readBrowserValue, writeBrowserValue, registerEmptyView } from '../storage/browser-storage';
 import {
   DEFAULT_MODEL_SAMPLER_PRESET_TIER,
   ensureDistilledSamplerParams,
@@ -167,6 +167,9 @@ export function loadQueueParamsSettings(): QueueParamsSettings {
     return DEFAULT_QUEUE_PARAMS;
   }
 }
+
+// A save made before storage has loaded starts from these.
+registerEmptyView(QUEUE_PARAMS_KEY, loadQueueParamsSettings);
 
 export function saveQueueParamsSettings(settings: QueueParamsSettings): void {
   if (typeof window === 'undefined') {

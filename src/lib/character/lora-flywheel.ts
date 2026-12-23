@@ -2,6 +2,7 @@
  * Character LoRA flywheel — train / register / prove from Cast, not Settings.
  */
 
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import {
   applyCharacterRecord,
   castLoraSessionIds,
@@ -88,6 +89,7 @@ export async function startCharacterLookTrain(input: {
   /** Absolute on-disk dataset from persistLoraDatasetOnServer. */
   datasetPath?: string;
 }): Promise<{ job: TrainJob; jobs: TrainJob[]; message: string }> {
+  assertRenderCanBeKept();
   const trigger = input.trigger.trim() || loraTriggerFromCharacter(input.character) || '';
   if (!trigger) {
     throw new Error('Save a trigger word before training this look.');

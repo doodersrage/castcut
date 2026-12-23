@@ -36,7 +36,7 @@ import {
   withStoredWorkflows,
 } from './db-store';
 import { COMFYUI_GALLERY_KEY, MAX_GALLERY_ENTRIES } from './comfyui-gallery-storage-meta';
-import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import { readBrowserValue, writeBrowserValue, registerEmptyView } from '../storage/browser-storage';
 import { initGalleryStore } from '../app/db-init';
 import { getActiveUserId } from '../user/scope';
 import { scheduleUserAnalyticsSync } from '../user/analytics-sync';
@@ -807,6 +807,9 @@ export function loadGalleryViewPreferences(): ComfyGalleryViewPreferences {
     return DEFAULT_GALLERY_VIEW;
   }
 }
+
+// A save made before storage has loaded starts from these.
+registerEmptyView(COMFYUI_GALLERY_VIEW_KEY, loadGalleryViewPreferences);
 
 export function saveGalleryViewPreferences(preferences: ComfyGalleryViewPreferences): void {
   if (typeof window === 'undefined') {

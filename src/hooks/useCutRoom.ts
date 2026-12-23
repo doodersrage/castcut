@@ -7,6 +7,7 @@
  * card — and keeps the film on the Cast.
  */
 
+import { assertRenderCanBeKept } from '@/lib/storage/unread-work';
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
 import { cutSceneSelection } from '@/lib/film/cut-scene-selection';
 import {
@@ -1761,6 +1762,7 @@ export function useCutRoom() {
       setError(null);
       setGenerateBusy(true);
       try {
+        assertRenderCanBeKept();
         const castShot = input.withCast ? phantomCastFor() : null;
         if (input.withCast && !castShot)
           throw new Error('The Cast has no pictures to make the shot from.');

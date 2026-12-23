@@ -6,6 +6,7 @@
  * worker (video-motion.worker.ts; on this thread when there is no worker).
  */
 
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import type { PoseRig3dFigure, Rig3dBodyKind } from '@/lib/pose/rig3d';
 import { liftVideoMotion, type VideoPoseRead } from './video-motion';
 
@@ -40,6 +41,7 @@ export async function readVideoPoses(
   video: Blob,
   options: { onNote?: (note: string) => void; signal?: AbortSignal; pollMs?: number } = {}
 ): Promise<VideoPoseRead> {
+  assertRenderCanBeKept();
   const form = new FormData();
   form.append('video', video, video instanceof File ? video.name : 'video.mp4');
   let job = await jobReply(

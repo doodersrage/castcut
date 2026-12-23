@@ -5,6 +5,7 @@
  * The server side is clip-jobs-server.ts; the browser's record of jobs it is waiting on (so a
  * reload picks them back up) is clip-jobs-tracker.ts.
  */
+import { assertRenderCanBeKept } from '../storage/unread-work';
 
 export type ClipJobTool =
   | 'finish'
@@ -140,6 +141,7 @@ export async function startClipJob(
   body: Record<string, unknown> | FormData,
   fetchImpl: typeof fetch = fetch
 ): Promise<ClipJob> {
+  assertRenderCanBeKept();
   const form = typeof FormData !== 'undefined' && body instanceof FormData;
   const response = await fetchImpl(CLIP_JOB_ENDPOINT[tool], {
     method: 'POST',

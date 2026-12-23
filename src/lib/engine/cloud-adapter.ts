@@ -1,3 +1,4 @@
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import { loadEngineSettings } from '@/lib/engine/settings';
 import { loadSettingsCache } from '@/lib/settings/cache';
 import { createComfyUiClientId } from '@/lib/comfyui/websocket';
@@ -30,6 +31,7 @@ export function createCloudEngineAdapter(id: CloudEngineId): EngineAdapter {
     id,
 
     async postPrompt(body: Record<string, unknown>): Promise<EngineQueueResult> {
+      assertRenderCanBeKept();
       const settings = loadEngineSettings();
       const shared = loadSettingsCache().shared;
       const clientId =

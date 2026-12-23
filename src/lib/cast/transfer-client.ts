@@ -3,6 +3,7 @@
 /**
  * Export a Cast to a file and import one (cast-transfer.ts holds the file format).
  */
+import { assertSavedWorkKnown } from '../storage/unread-work';
 import {
   activeLook,
   getCharacter,
@@ -393,6 +394,7 @@ export async function importCastFile(file: File): Promise<CastImportResult> {
 
 /** A Cast file already read (a short package carries its Cast so): added here, as above. */
 export async function importCastData(parsed: CastFile): Promise<CastImportResult> {
+  assertSavedWorkKnown();
   const existing = loadCharacters();
   const placed = placeImportedCast(parsed, {
     idTaken: id => existing.some(entry => entry.id === id),

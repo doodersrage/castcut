@@ -1,4 +1,5 @@
-import { isSavedWorkUnread, withDeliberateSaves } from './browser-storage';
+import { isSavedWorkUnread } from './browser-storage';
+import { assertSavedWorkKnown } from './unread-work';
 import {
   loadLocationBlocklist,
   saveLocationBlocklist,
@@ -188,12 +189,9 @@ function withContributedSettings(settings: SettingsCache): SettingsCache {
   return out;
 }
 
-/** Replaces what is stored, whether or not it could be read. */
+/** Replaces what is stored. Refused while that isn't known: it may be whole, and newer (#722). */
 export function importStudioBackup(backup: StudioBackup): void {
-  withDeliberateSaves(() => applyStudioBackup(backup));
-}
-
-function applyStudioBackup(backup: StudioBackup): void {
+  assertSavedWorkKnown();
   if (!isSupportedStudioBackupVersion(backup.version)) {
     throw new Error('Unsupported backup version.');
   }

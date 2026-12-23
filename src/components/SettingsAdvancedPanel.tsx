@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { EmptyState } from '@/components/ui/ViewState';
 import { Button } from '@/components/ui/Button';
-import { withDeliberateSaves } from '@/lib/storage/browser-storage';
+import { isSavedWorkUnread } from '@/lib/storage/browser-storage';
+import { UNREAD_NO_REPLACE_TEXT } from '@/lib/storage/unread-work';
 import { syncNamespaceToServer, pullNamespaceFromServer } from '@/lib/storage/sync';
 import { SyncStatusLine } from '@/components/SyncStatusLine';
 import ObservabilityDashboard from '@/components/ObservabilityDashboard';
@@ -187,6 +188,11 @@ export default function SettingsAdvancedPanel() {
       setStatus('Set PROMPT_DATA_DIR on the server to enable storage sync.');
       return;
     }
+    await initAppDb();
+    if (isSavedWorkUnread()) {
+      setStatus(UNREAD_NO_REPLACE_TEXT);
+      return;
+    }
     const settings = await pullNamespaceFromServer<SettingsCache>('settings-cache');
     const history = await pullNamespaceFromServer<unknown>('prompt-history');
     const gallery = await pullNamespaceFromServer<ComfyGalleryEntry[]>('comfy-gallery');
@@ -210,28 +216,20 @@ export default function SettingsAdvancedPanel() {
         ? deletedPayload.ids
         : [];
     if (serverDeleted.length > 0) {
-      withDeliberateSaves(() =>
-        saveGalleryDeletedIds(mergeGalleryDeletedIds(loadGalleryDeletedIds(), serverDeleted))
-      );
+      saveGalleryDeletedIds(mergeGalleryDeletedIds(loadGalleryDeletedIds(), serverDeleted));
     }
     if (settings) {
       // This browser's credentials stay (settings/secret-fields.ts).
-      withDeliberateSaves(() =>
-        saveSettingsCache(settingsWithLocalSecrets(settings, loadSettingsCache()))
-      );
+      saveSettingsCache(settingsWithLocalSecrets(settings, loadSettingsCache()));
     }
     if (history) {
-      withDeliberateSaves(() =>
-        savePromptHistoryStore(history as import('@/lib/prompt/history').PromptHistoryEntry[])
-      );
+      savePromptHistoryStore(history as import('@/lib/prompt/history').PromptHistoryEntry[]);
     }
     if (gallery) {
-      await withDeliberateSaves(() =>
-        saveComfyGalleryAsync(filterOutDeletedGalleryEntries(gallery))
-      );
+      await saveComfyGalleryAsync(filterOutDeletedGalleryEntries(gallery));
     }
     if (extras) {
-      withDeliberateSaves(() => applyStudioExtras(extras));
+      applyStudioExtras(extras);
     }
     setStatus(
       settings || history || gallery || extras

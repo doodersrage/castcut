@@ -3,6 +3,8 @@
  * makes no sound — gets a soundtrack from LTX-2.5 with its picture unchanged (/api/clip-voice,
  * clip-dub-server.ts). Rejects with the server's message.
  */
+import { assertRenderCanBeKept } from '../storage/unread-work';
+
 export async function requestClipVoice(input: {
   clipUrl: string;
   scene: string;
@@ -12,6 +14,7 @@ export async function requestClipVoice(input: {
   /** Where it happens — the room / place sound it gets. */
   place?: string;
 }): Promise<string> {
+  assertRenderCanBeKept();
   const response = await fetch('/api/clip-voice', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

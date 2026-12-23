@@ -70,7 +70,7 @@ test('a database that fails to open: it is said, and an edit replaces nothing', 
   await expect(tray.getByText('couldn’t read the work saved in this browser')).toBeVisible({
     timeout: 60_000,
   });
-  await expect(tray.getByText('Nothing was deleted.')).toBeVisible();
+  await expect(tray.getByText('Castcut hasn’t deleted anything.')).toBeVisible();
   await expect(tray.getByRole('button', { name: 'Reload' })).toBeVisible();
 
   // An edit there: the settings it is built from are empty.

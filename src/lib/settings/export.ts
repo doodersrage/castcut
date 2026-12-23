@@ -1,3 +1,4 @@
+import { assertSavedWorkKnown } from '../storage/unread-work';
 import { loadSettingsCache, saveSharedSettings, type SharedToolSettings } from './cache';
 import {
   loadComfyUiSettings,
@@ -86,6 +87,7 @@ export function parseSettingsBundle(json: string): SettingsBundle {
 }
 
 export function importSettingsBundle(data: SettingsBundle): void {
+  assertSavedWorkKnown();
   if (data.version !== 1 && data.version !== SETTINGS_BUNDLE_VERSION) {
     throw new Error('Unsupported settings bundle version.');
   }

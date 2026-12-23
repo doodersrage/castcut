@@ -1,3 +1,4 @@
+import { assertSavedWorkKnown } from './unread-work';
 import { settingsWithLocalSecrets } from '../settings/secret-fields';
 import type { StorageNamespace } from './namespaces';
 import {
@@ -15,11 +16,7 @@ import {
   syncNamespaceToServer,
   withStoragePullMemo,
 } from './sync';
-import {
-  isSavedWorkUnread,
-  withDeliberateSaves,
-  withLocalWritesPreserved,
-} from './browser-storage';
+import { isSavedWorkUnread, withLocalWritesPreserved } from './browser-storage';
 import {
   clearLocalResetPullFirst,
   isLocalResetPullFirst,
@@ -241,6 +238,8 @@ export async function applyStorageMerge(
   choices: Partial<Record<StorageNamespace, MergeChoice>>
 ): Promise<AutoSyncResult> {
   await initAppDb();
+  // Its answers would replace, or be sent as, work this page couldn't read (#722).
+  assertSavedWorkKnown();
   const conflicts = await probeStorageConflicts();
   const synced: StorageNamespace[] = [];
 
@@ -255,7 +254,7 @@ export async function applyStorageMerge(
           : [];
       const localIds = loadGalleryDeletedIds();
       if (choice === 'server' && serverIds.length > 0) {
-        withDeliberateSaves(() => saveGalleryDeletedIds(serverIds));
+        saveGalleryDeletedIds(serverIds);
         synced.push(namespace);
         continue;
       }
@@ -275,7 +274,7 @@ export async function applyStorageMerge(
       const server = await loadStudioExtrasFromServer();
       const local = collectStudioExtras();
       if (choice === 'server' && server) {
-        withDeliberateSaves(() => applyStudioExtras(server));
+        applyStudioExtras(server);
         synced.push(namespace);
         continue;
       }
@@ -312,14 +311,12 @@ export async function applyStorageMerge(
     if (choice === 'server' && server) {
       if (namespace === 'settings-cache') {
         // Keep this browser's credentials (settings/secret-fields.ts).
-        withDeliberateSaves(() =>
-          saveSettingsCache(settingsWithLocalSecrets(server as SettingsCache, loadSettingsCache()))
-        );
+        saveSettingsCache(settingsWithLocalSecrets(server as SettingsCache, loadSettingsCache()));
       } else if (namespace === 'prompt-history') {
-        withDeliberateSaves(() => savePromptHistoryStore(server as PromptHistoryEntry[]));
+        savePromptHistoryStore(server as PromptHistoryEntry[]);
       } else if (server) {
         const cleaned = filterOutDeletedGalleryEntries(server as ComfyGalleryEntry[]);
-        await withDeliberateSaves(() => saveComfyGalleryAsync(cleaned));
+        await saveComfyGalleryAsync(cleaned);
       }
       synced.push(namespace);
       continue;

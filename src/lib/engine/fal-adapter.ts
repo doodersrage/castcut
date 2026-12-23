@@ -1,3 +1,4 @@
+import { assertRenderCanBeKept } from '../storage/unread-work';
 import { loadEngineSettings } from '@/lib/engine/settings';
 import { loadSettingsCache } from '@/lib/settings/cache';
 import { createComfyUiClientId } from '@/lib/comfyui/websocket';
@@ -28,6 +29,7 @@ export const falEngineAdapter: EngineAdapter = {
   id: 'fal',
 
   async postPrompt(body: Record<string, unknown>): Promise<EngineQueueResult> {
+    assertRenderCanBeKept();
     const settings = loadEngineSettings();
     const clientId =
       (typeof body.clientId === 'string' && body.clientId.trim()) || createComfyUiClientId();
