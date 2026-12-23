@@ -11,7 +11,6 @@ import { FACE_FINISH_NO_ONE, faceFinishSkipsPlace } from './finish-order';
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
 import { withNamedRunJobs } from '@/lib/server/run-utility-jobs';
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
-import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { fetchComfyObjectInfoPayload } from '@/lib/comfyui/object-info';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
 import { requeueLostJob, watchedPromptStatus } from '@/lib/server/run-watcher-server';
@@ -20,7 +19,7 @@ import { readGalleryPromptByPromptId } from '@/lib/sqlite/gallery';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { serverStillWords, stillWordsMissedNote } from './run-still-words-server';
 import { claimRunLease, releaseRunLease } from '@/lib/sqlite/scene-run-leases';
-import { readServerRunBundle } from './run-comfy-address-server';
+import { readServerRunBundle, runComfyUrl, runJobComfyUrl } from './run-comfy-address-server';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
 import { markJobLanded, markJobSeen } from '@/lib/sqlite/run-watch-jobs';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
@@ -373,8 +372,7 @@ async function renderOnServer(
   appOrigin: string,
   packFallbacks: ReadonlyMap<string, number>
 ): Promise<SceneRun | null> {
-  // A configured ComfyUI, or blank: the server's own (run-comfy-address-server.ts).
-  const comfyUrl = bundle.queue?.comfyUi.apiUrl?.trim() || getComfyUiBaseUrl().replace(/\/+$/, '');
+  const comfyUrl = runComfyUrl(bundle);
   // The models of the ComfyUI this run renders on — not the server's default one (2026-12-03: a
   // run whose ComfyUI differed from the server's had no inventory, and a Shot pinned to
   // Qwen-Image 2.1 rendered on Edit 2511).
@@ -410,7 +408,9 @@ async function renderOnServer(
   });
   /** A job's status as the run waits on it — every wait (takes, their steps, clips) through it. */
   const jobStatus = async (promptId: string) => {
-    const status = await watchedPromptStatus(promptId, { apiUrl: comfyUrl });
+    const status = await watchedPromptStatus(promptId, {
+      apiUrl: runJobComfyUrl(promptId, comfyUrl),
+    });
     await freeAfterMax.seen(status, promptId);
     return status;
   };

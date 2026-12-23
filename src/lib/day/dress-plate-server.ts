@@ -49,7 +49,8 @@ export function serverDressPlateDeps(input: {
   /** How a built request reaches ComfyUI (tests record it); queueTakeToComfyUi otherwise. */
   queue?: (
     body: Parameters<typeof queueTakeToComfyUi>[0],
-    prompt: string
+    prompt: string,
+    access?: Parameters<typeof queueTakeToComfyUi>[2]
   ) => ReturnType<typeof queueTakeToComfyUi>;
 }): DayDressPlateDeps {
   const io = serverPictureIo({
@@ -104,10 +105,12 @@ export function serverDressPlateDeps(input: {
           },
         }
       );
-      const comfy = { ...body.comfy, apiUrl: body.comfy?.apiUrl?.trim() || input.comfyUrl };
+      // Sent where its pictures went and where it is waited for, and nowhere else (#558).
+      const comfy = { ...body.comfy, apiUrl: input.comfyUrl };
       const queued = await (input.queue ?? queueTakeToComfyUi)(
         { ...body, comfy },
-        body.prompt ?? prompt
+        body.prompt ?? prompt,
+        { failover: false }
       );
       // The page shows why in its status line; the server says it in the error (the run reports it).
       if (!queued.ok) throw new Error(queued.error?.trim() || 'ComfyUI did not take the job.');
