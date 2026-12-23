@@ -789,19 +789,28 @@ export function withTakeClipRejected(
 
 /**
  * "Use the clip anyway" (To check): take `takeId`'s rejected clip back as its clip, marked as
- * talking ({@link SceneTake.clipTalks}) so Cut ends it before it talks or plays it quiet. The same
- * Scene when the take has no rejected clip (or has a clip). Pure.
+ * talking ({@link SceneTake.clipTalks}) so Cut ends it before it talks or plays it quiet.
+ * `renderJobOf`: the job that rendered a clip whose id names a kept copy (the Gallery knows:
+ * clip/render-job.ts keptCopyRenderJob) — the set-aside clip doesn't hold it, and without it Make
+ * it 30 s carries the clip on as LTX (#383). The same Scene when the take has no rejected clip
+ * (or has a clip). Pure.
  */
-export function withRejectedClipUsed(scene: SavedScene, takeId: string | undefined): SavedScene {
+export function withRejectedClipUsed(
+  scene: SavedScene,
+  takeId: string | undefined,
+  renderJobOf?: (clipPromptId: string) => string | undefined
+): SavedScene {
   const at = takeIndexOf(scene, takeId);
   const take = scene.takes[at];
   const rejected = take?.rejectedClip;
   if (!take || !rejected || take.clipUrl) return scene;
   const { rejectedClip: _rejected, clipFailed: _failed, ...rest } = take;
+  const renderJob = rejected.clipPromptId ? renderJobOf?.(rejected.clipPromptId) : undefined;
   const next: SceneTake = {
     ...rest,
     clipUrl: rejected.clipUrl,
     ...(rejected.clipPromptId ? { clipPromptId: rejected.clipPromptId } : {}),
+    ...(renderJob ? { clipRenderPromptId: renderJob } : {}),
     ...(rejected.chainFrom ? { chainFrom: rejected.chainFrom } : {}),
     ...(rejected.clipLine ? { clipLine: rejected.clipLine } : {}),
     clipTalks: rejected.talksAtSec !== undefined ? { atSec: rejected.talksAtSec } : {},
