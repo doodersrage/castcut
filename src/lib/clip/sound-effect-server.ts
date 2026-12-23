@@ -16,7 +16,7 @@ import { buildLtx25DubGraph, LTX25_DUB_SAVE_NODE } from '../video/ltx25-renderer
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { throwIfCancelled, type ClipJobContext } from './clip-jobs-server';
 import { ffmpegFailureMessage } from './clip-jobs';
-import { soundEffectFrames, soundEffectPrompt } from './sound-effect';
+import { soundEffectAudioArgs, soundEffectFrames, soundEffectPrompt } from './sound-effect';
 
 function run(bin: string, args: string[], signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -116,7 +116,7 @@ export async function makeSoundEffect(input: {
     const clip = path.join(/* turbopackIgnore: true */ dir, 'sound.mp4');
     await fs.writeFile(/* turbopackIgnore: true */ clip, new Uint8Array(await view.arrayBuffer()));
     const audio = path.join(/* turbopackIgnore: true */ dir, 'sound.m4a');
-    await run(ffmpeg, ['-y', '-i', clip, '-vn', '-c:a', 'aac', '-b:a', '192k', audio], signal);
+    await run(ffmpeg, soundEffectAudioArgs(clip, audio), signal);
     const kept = await uploadComfyInputContent({
       baseUrl,
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ audio)),

@@ -25,7 +25,7 @@ import {
   CLIP_REALISM_MODELS,
   CLIP_REALISM_SAVE_NODE,
   clipRealismChunks,
-  clipRealismJoinFilter,
+  clipRealismJoinArgs,
   clipRealismSize,
   type ClipRealismChunk,
   type ClipRealismStrength,
@@ -331,30 +331,7 @@ export async function rerenderClipInChunks(
     const joined = file('realistic.mp4');
     await run(
       ffmpeg,
-      [
-        '-y',
-        ...rendered.flatMap(part => ['-i', part]),
-        '-i',
-        source,
-        '-filter_complex',
-        clipRealismJoinFilter(chunks, fps),
-        '-map',
-        '[out]',
-        '-map',
-        `${rendered.length}:a?`,
-        '-c:v',
-        'libx264',
-        '-crf',
-        '14',
-        '-pix_fmt',
-        'yuv420p',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
-        '-shortest',
-        joined,
-      ],
+      clipRealismJoinArgs({ parts: rendered, chunks, fps, sound: source, out: joined }),
       signal
     );
     const uploaded = await uploadComfyInputContent({
