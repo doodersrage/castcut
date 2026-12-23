@@ -6,7 +6,9 @@ import { installSyncTestBrowser, settleSync } from '../storage/sync-test-browser
  * #512: opening Cut on a 71-shot film whose takes had landed with no page open. Each take the page
  * files or finishes sends the Gallery, and each send asked /api/health for itself whether the server
  * keeps storage — dozens of the same question in one second, past the 120 a minute one page may
- * ask. A refused answer read as "no storage", so that send was dropped without a word.
+ * ask. A refused answer read as "no storage", so that send was dropped without a word. The sends
+ * themselves, each the whole Gallery, would have gone past the same limit: one goes at a time, and
+ * one more after it for whatever changed meanwhile.
  *
  * The real modules, in a stand-in browser: made-up takes only.
  */
@@ -47,8 +49,9 @@ describe('many takes landing at once ask the server’s health once (#512)', () 
     await settleSync();
     await settleSync();
     assert.equal(asked, 1, 'one question for them all');
-    const sent = server.posts.filter(post => post.namespace === 'comfy-gallery').at(-1);
-    const entries = sent?.data as Array<{ status: string }> | undefined;
+    const posts = server.posts.filter(post => post.namespace === 'comfy-gallery');
+    assert.ok(posts.length >= 1 && posts.length <= 2, `${posts.length} sends of the Gallery`);
+    const entries = posts.at(-1)?.data as Array<{ status: string }> | undefined;
     assert.equal(entries?.length, ids.length);
     assert.ok(entries?.every(entry => entry.status === 'completed'));
   });

@@ -282,15 +282,48 @@ function pushGalleryAfterPull(): void {
   );
 }
 
+let snapshotPush: Promise<void> | null = null;
+let snapshotPushAgain = false;
+
 /**
- * Immediate write-through of the current Dexie gallery (add / complete / error). Not before this
- * page has pulled (#402): a stale browser's snapshot put back entries deleted elsewhere (the
- * server's Gallery write adds and updates rows, it never removes one).
+ * Immediate write-through of the current Dexie gallery (add / complete / error). Each send holds
+ * the whole Gallery, so one goes at a time: a change during a send asks for one more after it,
+ * which reads the Gallery fresh (#512: 142 takes landing together sent it 142 times, past the 120
+ * a minute the server answers).
  */
-export async function pushGallerySnapshotToServer(): Promise<void> {
+export function pushGallerySnapshotToServer(): Promise<void> {
   if (typeof window === 'undefined') {
-    return;
+    return Promise.resolve();
   }
+  if (snapshotPush) {
+    snapshotPushAgain = true;
+    return snapshotPush;
+  }
+  snapshotPush = sendGallerySnapshots();
+  return snapshotPush;
+}
+
+async function sendGallerySnapshots(): Promise<void> {
+  let failure: unknown;
+  do {
+    snapshotPushAgain = false;
+    failure = undefined;
+    try {
+      await sendGallerySnapshot();
+    } catch (error) {
+      failure = error;
+    }
+  } while (snapshotPushAgain);
+  // In the same step as the last check above, so no change falls between them.
+  snapshotPush = null;
+  if (failure) throw failure;
+}
+
+/**
+ * One send. Not before this page has pulled (#402): a stale browser's snapshot put back entries
+ * deleted elsewhere (the server's Gallery write adds and updates rows, it never removes one).
+ */
+async function sendGallerySnapshot(): Promise<void> {
   if (!(await isServerStorageEnabledClient())) {
     return;
   }
