@@ -74,7 +74,8 @@ import { galleryEntryPrimaryViewUrl, loadComfyGallery } from '@/lib/gallery/comf
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import { daySlotsForScene } from '@/lib/day/scenes';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
-import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { confirmLoss, loseWithUndo } from '@/components/ui/confirm-loss';
+import { undoNotice } from '@/lib/app/undo-notice';
 import { unkeptTakeRemoveLoss } from '@/lib/day/shot-loss';
 import { trashOverflowText } from '@/lib/gallery/gallery-loss';
 import { addToTrash, loadTrash, sceneTakeTrashItem, takeFromTrash } from '@/lib/gallery/trash';
@@ -746,16 +747,23 @@ export function useScenePage(
         wasKept: false,
         castId: active.castId,
       });
-      void loseWithUndo({
-        act: () => {
-          addToTrash([trashItem]);
-          write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
-        },
-        undo: () => {
-          restoreTakeRef.current(trashItem.id);
-        },
-        ...unkeptTakeRemoveLoss(index + 1, loadTrash().length),
-      });
+      const act = () => {
+        addToTrash([trashItem]);
+        write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
+      };
+      const undo = () => {
+        restoreTakeRef.current(trashItem.id);
+      };
+      const inTrash = loadTrash().length;
+      const { text, ask } = unkeptTakeRemoveLoss(index + 1, inTrash);
+      // It pushes an older item out, which Undo can't bring back: ask first (#446).
+      if (trashOverflowText(inTrash, 1)) {
+        if (!(await confirmLoss(ask))) return;
+        act();
+        undoNotice({ text, undo });
+        return;
+      }
+      void loseWithUndo({ act, undo, text, ask });
     },
     [active, cutNoteFor, scenes, write]
   );
@@ -763,14 +771,14 @@ export function useScenePage(
   /** Put a removed take back from the trash, where it stood (kept again if it was). */
   const restoreTake = useCallback(
     (trashId: string): boolean => {
-      const item = takeFromTrash(trashId);
+      // Taken out only once it is back on its shot, so nothing can leave it in neither (#446).
+      const item = loadTrash().find(entry => entry.id === trashId);
       const scene = item?.sceneId ? scenes.find(entry => entry.id === item.sceneId) : undefined;
       const restored =
         item && scene
           ? restoreSceneTake(scene, item.take, { index: item.index, keep: item.wasKept })
           : null;
       if (!item || !restored) {
-        if (item) addToTrash([item]);
         setNote(
           item
             ? 'That take could not be put back — its shot is gone.'
@@ -779,6 +787,7 @@ export function useScenePage(
         return false;
       }
       write({ scenes: upsertScene(scenes, restored.scene) });
+      takeFromTrash(trashId);
       return true;
     },
     [scenes, write]

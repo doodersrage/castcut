@@ -23,6 +23,7 @@ const trashed = {
 };
 mock.module('./comfyui-gallery', {
   namedExports: {
+    loadComfyGallery: () => added.map(({ entry }) => entry),
     addComfyGalleryEntry: (entry: unknown, options: unknown) => {
       if (addFails) throw new Error('storage full');
       added.push({ entry, options });

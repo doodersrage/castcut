@@ -45,8 +45,8 @@ Removing a file that is used asks first and names every place it's used. Choose
 **Remove anyway** or **Cancel**. This works the same from a card's menu, the lightbox, a
 selection, the duplicate clean-up and the phone. If the check can't be made, the question says so
 and still lets you choose. Removed files wait in **Recently deleted** for 14 days. It holds the
-newest 200 items, takes dropped from shots included: when it is full, a removal says how many older
-items can no longer be restored.
+newest 200 items, takes dropped from shots included: when it is full, every removal asks
+first and says how many older items can no longer be restored.
 
 Clean-ups that remove many files at once (the Gallery's size limit, **Purge rest** and **Archive &
 purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates and

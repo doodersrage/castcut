@@ -40,7 +40,7 @@ export function shotRunDiscardQuestion(itemCount: number): LossQuestionInput {
 
 /**
  * Undo notice + notices-off fallback question for removing an unkept take (H3). `trashCount`: how
- * many are in Recently deleted now; when full, both say the take pushes an older one out (#446).
+ * many are in Recently deleted now; when full, both say the take pushes an older one out (#446), and the page asks first.
  */
 export function unkeptTakeRemoveLoss(
   takeNumber: number,

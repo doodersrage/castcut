@@ -5,8 +5,9 @@
  * old id's deletion is a synced tombstone every device keeps — with its kept media copied to that
  * id on the server and its links moved to it.
  */
-import { addComfyGalleryEntry, type ComfyGalleryEntry } from './comfyui-gallery';
+import { addComfyGalleryEntry, loadComfyGallery, type ComfyGalleryEntry } from './comfyui-gallery';
 import { loadTrash, restoredGalleryEntry, takeFromTrash } from './trash';
+import { GalleryFullError } from './trash-undo';
 
 /** Restores under way, by trash id: Undo and Restore on one item bring it back once. */
 const restoring = new Map<string, Promise<ComfyGalleryEntry | null>>();
@@ -41,6 +42,8 @@ async function restoreItem(trashId: string): Promise<ComfyGalleryEntry | null> {
   // Not a new take: it comes back with the adult mark it had (none: none), not a picture-check
   // hold — a restored render was listed before and is listed again.
   const added = addComfyGalleryEntry(entry, { restored: true });
+  // A full Gallery trims its oldest entry as it saves, which can be this one.
+  if (!loadComfyGallery().some(kept => kept.id === added.id)) throw new GalleryFullError();
   takeFromTrash(trashId);
   return added;
 }
