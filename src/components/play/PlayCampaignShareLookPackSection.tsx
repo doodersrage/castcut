@@ -1,6 +1,5 @@
 'use client';
 
-import { characterFromShared, getCharacter, upsertCharacter } from '@/lib/character/os';
 import { addCharacterLookPack, lookPacksOf } from '@/lib/play/cast';
 import { getCharacterLookPack } from '@/lib/play/cast';
 import {
@@ -9,7 +8,7 @@ import {
   parseLookPackFile,
   saveLookPack,
 } from '@/lib/look/pack';
-import { loadSettingsCache } from '@/lib/settings/cache';
+import { lookPackCastName, newCastForLookPack } from '@/lib/look/pack-new-cast';
 import { Button } from '@/components/ui/Button';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import type { usePlayCampaignWizardOrchestration } from '@/hooks/usePlayCampaignWizardOrchestration';
@@ -65,42 +64,29 @@ export default function PlayCampaignShareLookPackSection({
               return;
             }
             if (!character) {
-              const defaultName =
-                portable.name?.trim() || portable.pack.characterId?.trim() || 'Imported look';
+              const defaultName = lookPackCastName(portable);
               const name =
                 typeof window !== 'undefined'
                   ? window
                       .prompt('Name the new Cast character for this look pack', defaultName)
                       ?.trim() || defaultName
                   : defaultName;
-              const createdList = upsertCharacter(
-                characterFromShared(loadSettingsCache().shared, { name })
-              );
-              const record = createdList.at(-1) ?? getCharacter(createdList[0]?.id ?? '');
-              if (!record) {
+              const made = newCastForLookPack(portable, name);
+              if (!made) {
                 saveLookPack(portable.pack);
                 setStatus('Look pack staged — could not create a Cast character.');
                 return;
               }
-              const withPack = addCharacterLookPack(record.id, portable.name || 'Imported look', {
-                ...portable.pack,
-                characterId: record.id,
-                source: 'saved',
-              });
-              const entry = withPack ? lookPacksOf(withPack)[0] : undefined;
+              const { character: record, lookPackId } = made;
               persistCharacter(record.id);
               saveLookPack({
                 ...portable.pack,
                 characterId: record.id,
                 source: 'saved',
               });
-              if (entry) {
-                replacePlay(
-                  `/play?character=${encodeURIComponent(record.id)}&lookPack=${encodeURIComponent(entry.id)}`
-                );
-              } else {
-                replacePlay(`/play?character=${encodeURIComponent(record.id)}`);
-              }
+              replacePlay(
+                `/play?character=${encodeURIComponent(record.id)}${lookPackId ? `&lookPack=${encodeURIComponent(lookPackId)}` : ''}`
+              );
               setStatus(`Created Cast "${record.name}" and imported the look pack.`);
               return;
             }
