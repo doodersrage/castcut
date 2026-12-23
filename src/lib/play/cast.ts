@@ -18,6 +18,7 @@ import {
   upsertCharacter,
   readName,
   looksOf,
+  nameIsTaken,
   slugCharacterName,
   roleplaySessionIdForCast,
   MAX_LOOK_PACKS,
@@ -171,6 +172,20 @@ export function restoreCharacterLookPack(
     updatedAt: Date.now(),
   });
   return { character: getCharacter(characterId), outcome: 'restored' };
+}
+
+/**
+ * After a bible is saved: the bible's name is another Cast's, so this Cast kept its own
+ * (upsertCharacter). Said after the save's status line, with the space before it; '' when the Cast
+ * took the name.
+ */
+export function castNameKeptNote(characterId: string): string {
+  const character = getCharacter(characterId);
+  const wanted = readName(character?.bio?.name);
+  if (!character || !wanted) return '';
+  if (slugCharacterName(wanted) === slugCharacterName(character.name)) return '';
+  if (!nameIsTaken(wanted, character.id, loadCharacters())) return '';
+  return ` “${wanted}” is another Cast’s name, so this Cast is still called “${character.name}”.`;
 }
 
 export function characterFromRoleplaySession(
