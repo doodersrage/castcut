@@ -87,6 +87,7 @@ import {
 import { withRunLog, type SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
 import { serverClipLanded, serverStillHold, serverTakeHold } from './run-clip-adult-server';
+import { collectCastcutFallbacks } from '@/lib/castcut/routes-server';
 import { ensureComfyJobOwner, runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
 import { ownerOfRunScope, runOwnerRefusal, SERVER_RUN_FEATURES } from '@/lib/auth/run-owner-server';
 import {
@@ -223,10 +224,14 @@ export function startServerRun(
   // The LLM stays loaded while it renders (run-hold.ts); the last run to stop — done, paused,
   // cancelled or failed — unloads it, and requests go back to the normal idle ttl.
   const endLlmHold = startRunLlmHold(key);
+  // The Castcut pack calls that fail in its work, by kind, for What it did (#606).
+  const packFallbacks = new Map<string, number>();
   // Its user's work: what it queues and uploads is recorded as theirs (the owner rule,
   // comfy-file-owners.ts) — also after a restart, when no request says who it is for.
   entry.done = runAsComfyOwner(ownerOfRunScope(scope), () =>
-    renderOnServer(scope, runId, bundle, state, entry, appOrigin)
+    collectCastcutFallbacks(packFallbacks, () =>
+      renderOnServer(scope, runId, bundle, state, entry, appOrigin, packFallbacks)
+    )
   )
     .finally(() => {
       active.delete(key);
@@ -364,7 +369,8 @@ async function renderOnServer(
   bundle: RunBundle,
   state: ServerRunState,
   entry: Active,
-  appOrigin: string
+  appOrigin: string,
+  packFallbacks: ReadonlyMap<string, number>
 ): Promise<SceneRun | null> {
   const comfyUrl = runComfyUrl(bundle);
   // The models of the ComfyUI this run renders on — not the server's default one (2026-12-03: a
@@ -443,6 +449,7 @@ async function renderOnServer(
       status: jobStatus,
       queue: freeAfterMax.queue,
       freeVramCounts: freeAfterMax.counts,
+      packFallbacks: () => packFallbacks,
       readVram,
       requeueLost: (promptId, sceneId) => requeueLostJob(promptId, { runId, sceneId, scope }),
       // Kept for the job watcher: what it re-queues needs the job on its list; a landed job's
