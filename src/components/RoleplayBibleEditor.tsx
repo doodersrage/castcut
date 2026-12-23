@@ -7,6 +7,7 @@ import { TextArea, TextInput } from '@/components/ui/Field';
 import {
   isRoleplayBioComplete,
   parseRoleplayBioFromText,
+  roleplayBioFromFields,
   type RoleplayBio,
 } from '@/lib/story/roleplay';
 
@@ -33,18 +34,12 @@ export default function RoleplayBibleEditor({
   const [error, setError] = useState<string | null>(null);
 
   const applyFromFields = () => {
-    const bio = parseRoleplayBioFromText(
-      [
-        `Name: ${name}`,
-        `Look: ${look}`,
-        `Personality: ${personality}`,
-        catchphrase ? `Catchphrase: ${catchphrase}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n'),
+    const bio = roleplayBioFromFields(
+      { name, look, personality, catchphrase },
+      initial,
       characterName
     );
-    if (!bio || !isRoleplayBioComplete(bio)) {
+    if (!bio) {
       setError('Need a name, look, and personality.');
       return;
     }

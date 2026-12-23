@@ -361,7 +361,7 @@ export function saveCharacterBio(
   // is what Short's writer and every still read: the bible's wording took over Short scenes, and
   // stayed after the bible was cleared. A Cast's look is its Appearance; Story-made Casts get
   // theirs from their session (characterFromRoleplaySession).
-  upsertCharacter({
+  const next: CharacterRecord = {
     ...character,
     name,
     characterName: name,
@@ -372,7 +372,13 @@ export function saveCharacterBio(
       ...(bio.catchphrase?.trim() ? { catchphrase: bio.catchphrase.trim() } : {}),
     },
     looks: looksOf(character),
-  });
+  };
+  // A field handed back as it was stored stays exactly that, spaces and line breaks included.
+  for (const key of ['name', 'look', 'personality', 'catchphrase'] as const) {
+    const stored = character.bio?.[key];
+    if (next.bio && stored?.trim() && bio[key] === stored) next.bio[key] = stored;
+  }
+  upsertCharacter(next);
   return getCharacter(id);
 }
 
