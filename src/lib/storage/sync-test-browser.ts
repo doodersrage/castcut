@@ -6,7 +6,11 @@
  * The server keeps each namespace's copy; PUT pulls it, POST replaces it (as the routes do for
  * settings and studio-extras) and is recorded in `posts`. A namespace in `cutOff` fails its pull
  * the way a page that left mid-pull does: the request never comes back to this page.
+ *
+ * With `merge`, a studio-extras push goes through the server's real merge instead (#644).
  */
+
+import { mergeStudioExtrasPushWithEdits } from './record-list-sync';
 
 function makeStorage(): Storage {
   const values = new Map<string, string>();
@@ -22,7 +26,7 @@ function makeStorage(): Storage {
   };
 }
 
-export type StoragePost = { namespace: string; data: unknown };
+export type StoragePost = { namespace: string; data: unknown; castBases?: unknown };
 
 export type SyncTestServer = {
   /** The server's copy of each namespace. */
@@ -31,12 +35,14 @@ export type SyncTestServer = {
   posts: StoragePost[];
   /** Namespaces whose pull fails (the page left, or the server is unreachable). */
   cutOff: Set<string>;
+  /** Runs after a push is saved and before its answer: an edit meanwhile, or a throw (lost). */
+  onSaved: { run: (() => void) | null };
   /** Fire a window event (pagehide) on the stand-in page. */
   dispatch: (type: string) => void;
   restore: () => void;
 };
 
-export function installSyncTestBrowser(): SyncTestServer {
+export function installSyncTestBrowser({ merge = false } = {}): SyncTestServer {
   const listeners = new Map<string, Array<(event: Event) => void>>();
   const realFetch = globalThis.fetch;
   // No other tabs (tab-sync.ts): Node's BroadcastChannel would keep the test process running.
@@ -45,6 +51,7 @@ export function installSyncTestBrowser(): SyncTestServer {
   const store = new Map<string, unknown>();
   const posts: StoragePost[] = [];
   const cutOff = new Set<string>();
+  const onSaved: SyncTestServer['onSaved'] = { run: null };
 
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
@@ -96,8 +103,18 @@ export function installSyncTestBrowser(): SyncTestServer {
     if (url.startsWith('/api/health')) return json({ storage: { enabled: true } });
     if (url.startsWith('/api/storage')) {
       if (method === 'POST') {
-        const body = JSON.parse(String(init?.body)) as { namespace: string; data: unknown };
-        posts.push({ namespace: body.namespace, data: body.data });
+        const body = JSON.parse(String(init?.body)) as StoragePost;
+        posts.push(body);
+        if (merge && body.namespace === 'studio-extras') {
+          const { data, cast } = mergeStudioExtrasPushWithEdits(
+            body.data as object,
+            (store.get(body.namespace) ?? {}) as object,
+            body.castBases
+          );
+          store.set(body.namespace, JSON.parse(JSON.stringify(data)));
+          onSaved.run?.();
+          return json({ ok: true, namespace: body.namespace, cast });
+        }
         store.set(body.namespace, body.data);
         return json({ ok: true, namespace: body.namespace });
       }
@@ -114,6 +131,7 @@ export function installSyncTestBrowser(): SyncTestServer {
     store,
     posts,
     cutOff,
+    onSaved,
     dispatch: type => {
       for (const listener of listeners.get(type) ?? []) listener(new Event(type));
     },

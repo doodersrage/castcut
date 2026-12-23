@@ -39,6 +39,8 @@ import {
   resolveCharacterAppearance,
   sanitizeCharacterAppearanceDescriptor,
 } from './appearance';
+import { readMergeBases } from '../storage/record-three-way';
+import { DEFAULT_LOOK_AT, defaultLookId } from './cast-merge-fields';
 import { setSessionLoraIdsForModel } from '../model/lora-map';
 
 export const CHARACTERS_KEY = 'comfy-prompt-characters-v1';
@@ -556,7 +558,15 @@ type CharacterStore = {
   removedIds?: string[];
   /** When each removed id was dropped (ms) — the cross-device merge (record-list-sync.ts). */
   removedAt?: Record<string, number>;
+  /**
+   * What each Cast edited here was edited from, until the server has those edits (#644,
+   * cast-sync-bases.ts). This browser's own: never part of the Cast that is synced or backed up.
+   */
+  syncBases?: CastSyncBases;
 };
+
+/** By Cast id: the version before the first edit, then the last copies sent (record-three-way.ts). */
+export type CastSyncBases = Record<string, CharacterRecord[]>;
 
 const EMPTY_CHARACTERS: CharacterRecord[] = [];
 let charactersSnapshot: CharacterRecord[] = EMPTY_CHARACTERS;
@@ -722,7 +732,8 @@ export function looksOf(character: CharacterRecord): CharacterLook[] {
       return filtered;
     }
   }
-  return [lookFromAppearance(character, 'Default')];
+  // The same look in every browser that reads this record, until one saves it.
+  return [lookFromAppearance(character, 'Default', defaultLookId(character.id), DEFAULT_LOOK_AT)];
 }
 
 export function activeLook(character: CharacterRecord): CharacterLook {
@@ -1157,11 +1168,52 @@ export function readStore(): CharacterStore {
         ? raw.removedIds.filter((id): id is string => typeof id === 'string')
         : []
     ),
+    ...(raw.syncBases ? { syncBases: normalizeSyncBases(raw.syncBases) } : {}),
   };
 }
 
-/** @internal shared with feature modules (play-cast.ts). */
-export function writeStore(store: CharacterStore): void {
+function normalizeSyncBases(raw: unknown): CastSyncBases {
+  return Object.fromEntries(
+    Object.entries(readMergeBases(raw)).map(([id, list]) => [
+      id,
+      (list as object[]).map(base => normalizeCharacterRecord(base as CharacterRecord)),
+    ])
+  );
+}
+
+/** The starting versions after an edit: a Cast that had none keeps what it was before it. */
+function syncBasesAfterEdit(characters: CharacterRecord[]): CastSyncBases {
+  const before = readStore();
+  const was = new Map(before.characters.map(entry => [entry.id, entry]));
+  const bases: CastSyncBases = {};
+  for (const entry of characters) {
+    const kept = before.syncBases?.[entry.id];
+    const prev = was.get(entry.id);
+    if (kept) bases[entry.id] = kept;
+    else if (prev && prev !== entry && !sameCharacterIgnoringTime(prev, entry)) {
+      bases[entry.id] = [prev];
+    }
+  }
+  return bases;
+}
+
+/**
+ * `syncBases` given: a write from sync, which says itself what is still to be sent (#644). Else
+ * this is an edit, and each Cast it changes keeps the version the edit started from.
+ * @internal shared with feature modules (play-cast.ts).
+ */
+export function writeStore(store: CharacterStore, syncBases?: CastSyncBases): void {
+  persistStore(store, syncBases ?? syncBasesAfterEdit(store.characters));
+  charactersStoreWrites += 1;
+  notifyCharactersUpdated();
+}
+
+/** The starting versions alone (cast-sync-bases.ts): no Cast changed, so nobody is told. */
+export function writeSyncBases(syncBases: CastSyncBases): void {
+  persistStore(readStore(), syncBases);
+}
+
+function persistStore(store: CharacterStore, bases: CastSyncBases): void {
   writeBrowserValue(CHARACTERS_KEY, {
     version: 1,
     migratedFromBundles: store.migratedFromBundles,
@@ -1170,9 +1222,8 @@ export function writeStore(store: CharacterStore): void {
     removedAt: Object.fromEntries(
       Object.entries(store.removedAt ?? {}).filter(([id]) => (store.removedIds ?? []).includes(id))
     ),
+    ...(Object.keys(bases).length > 0 ? { syncBases: bases } : {}),
   });
-  charactersStoreWrites += 1;
-  notifyCharactersUpdated();
 }
 
 /** The Cast as synced in studio-extras: records plus deletions and their times. */
@@ -1189,22 +1240,31 @@ export function castSyncSnapshot(): {
   };
 }
 
-/** Write a merged Cast from sync (record-list-sync.ts) — records and deletions together. */
-export function applySyncedCast(cast: {
-  characters: CharacterRecord[];
-  characterRemovedIds?: string[];
-  characterRemovedAt?: Record<string, number>;
-}): void {
+/**
+ * Write a merged Cast from sync (record-list-sync.ts) — records and deletions together. Not an
+ * edit: `syncBases` is what this browser still has to send, nothing by default (#644).
+ */
+export function applySyncedCast(
+  cast: {
+    characters: CharacterRecord[];
+    characterRemovedIds?: string[];
+    characterRemovedAt?: Record<string, number>;
+  },
+  syncBases: Record<string, object[]> = {}
+): void {
   const store = readStore();
-  writeStore({
-    ...store,
-    characters: cast.characters
-      .filter(entry => entry && readName(entry.name) && entry.id)
-      .map(normalizeCharacterRecord)
-      .sort((left, right) => right.updatedAt - left.updatedAt),
-    removedIds: cast.characterRemovedIds ?? store.removedIds ?? [],
-    removedAt: cast.characterRemovedAt ?? store.removedAt ?? {},
-  });
+  writeStore(
+    {
+      ...store,
+      characters: cast.characters
+        .filter(entry => entry && readName(entry.name) && entry.id)
+        .map(normalizeCharacterRecord)
+        .sort((left, right) => right.updatedAt - left.updatedAt),
+      removedIds: cast.characterRemovedIds ?? store.removedIds ?? [],
+      removedAt: cast.characterRemovedAt ?? store.removedAt ?? {},
+    },
+    normalizeSyncBases(syncBases)
+  );
 }
 
 export function loadCharacters(): CharacterRecord[] {
@@ -1241,7 +1301,11 @@ export function castIdForRoleplaySession(sessionId: string): string {
   return `char-rp-${sessionId}`;
 }
 
-export function saveCharacters(characters: CharacterRecord[]): CharacterRecord[] {
+export function saveCharacters(
+  characters: CharacterRecord[],
+  /** From sync (an older payload): see writeStore. */
+  syncBases?: CastSyncBases
+): CharacterRecord[] {
   const store = readStore();
   const next = characters
     .filter(entry => readName(entry.name) && entry.id)
@@ -1249,14 +1313,15 @@ export function saveCharacters(characters: CharacterRecord[]): CharacterRecord[]
     .sort((left, right) => right.updatedAt - left.updatedAt)
     .slice(0, MAX_CHARACTERS);
   const kept = new Set(next.map(entry => entry.id));
-  writeStore({
+  const written: CharacterStore = {
     ...store,
     characters: next,
     removedIds: (store.removedIds ?? []).filter(id => !kept.has(id)),
     removedAt: Object.fromEntries(
       Object.entries(store.removedAt ?? {}).filter(([id]) => !kept.has(id))
     ),
-  });
+  };
+  writeStore(written, syncBases);
   return next;
 }
 

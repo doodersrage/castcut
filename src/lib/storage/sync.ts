@@ -94,6 +94,29 @@ export function resetStoragePushBackoff(): void {
   unreadableUntil.clear();
 }
 
+/**
+ * What goes beside a namespace's data on a push, and what the server's answer to it is for (the
+ * Cast's starting versions, #644: character/cast-sync-bases.ts). Called only for a push that is
+ * really sent.
+ */
+export type StoragePushCompanion = (data: unknown) => {
+  fields: Record<string, unknown>;
+  answered: (reply: unknown) => void;
+};
+const pushCompanions = new Map<StorageNamespace, StoragePushCompanion>();
+
+export function registerStoragePushCompanion(
+  namespace: StorageNamespace,
+  companion: StoragePushCompanion
+): void {
+  pushCompanions.set(namespace, companion);
+}
+
+/** The next push is sent even when its data is what was sent last (an answer beside it changed). */
+export function forgetServerCopy(namespace: StorageNamespace): void {
+  serverFingerprints.delete(namespace);
+}
+
 export async function syncNamespaceToServer<T>(
   namespace: StorageNamespace,
   rawData: T,
@@ -107,7 +130,8 @@ export async function syncNamespaceToServer<T>(
   }
   if ((unreadableUntil.get(namespace) ?? 0) > now()) return false;
   try {
-    const body = JSON.stringify({ namespace, data });
+    const companion = pushCompanions.get(namespace)?.(data);
+    const body = JSON.stringify({ ...companion?.fields, namespace, data });
     const response = await fetch('/api/storage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -121,6 +145,9 @@ export async function syncNamespaceToServer<T>(
       unreadableUntil.delete(namespace);
     }
     pullMemo?.delete(namespace);
+    if (response.ok && companion) {
+      companion.answered(await response.json().catch(() => null));
+    }
     const unreadable =
       response.status === 503 &&
       Boolean(

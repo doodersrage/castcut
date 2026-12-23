@@ -281,8 +281,8 @@ export async function applyStorageMerge(
         continue;
       }
       if (server) {
-        const merged = mergeStudioExtras(local, server);
-        applyStudioExtras(merged);
+        const castMerged = { clashes: {}, bases: {} };
+        applyStudioExtras(mergeStudioExtras(local, server, castMerged), castMerged);
         await syncNamespaceToServer(namespace, collectStudioExtras());
       } else {
         await syncNamespaceToServer(namespace, local);
@@ -531,9 +531,9 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       // Records this browser has that the server may not yet (a Cast member imported just before
       // a reload) are merged in, not replaced, and pushed once the pull is done.
       const localBefore = collectStudioExtras();
-      const { apply, ownRecords } = extrasForEmptyStartup(localBefore, serverExtras);
+      const { apply, ownRecords, castMerged } = extrasForEmptyStartup(localBefore, serverExtras);
       keptLocalEdits =
-        withLocalWritesPreserved(pullStartedAt, () => applyStudioExtras(apply)) +
+        withLocalWritesPreserved(pullStartedAt, () => applyStudioExtras(apply, castMerged)) +
         (ownRecords ? 1 : 0);
       if (heldBefore) {
         noteReplacedOnLoad(
@@ -601,8 +601,8 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     !localStudioExtrasLooksEmpty(serverExtras)
   ) {
     // Records only this browser has (Short's templates from before they synced) are merged in.
-    const { apply } = extrasForEmptyStartup(localExtras, serverExtras);
-    withLocalWritesPreserved(pullStartedAt, () => applyStudioExtras(apply));
+    const { apply, castMerged } = extrasForEmptyStartup(localExtras, serverExtras);
+    withLocalWritesPreserved(pullStartedAt, () => applyStudioExtras(apply, castMerged));
   } else if (serverExtras) {
     // A device with its own data still takes the other device's Cast and stories, record by
     // record (before: it kept its whole Cast and pushed it back over the server's).

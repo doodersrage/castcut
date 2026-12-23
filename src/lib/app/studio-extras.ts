@@ -137,10 +137,12 @@ import {
   saveCharacters,
   type CharacterRecord,
 } from '../character/os';
+import { castEditsForPull, castPullApplied } from '../character/cast-sync-bases';
 import {
   mergeStoryLists,
   RECORD_LISTS,
   withMergedRecordLists,
+  type CastEditsMerged,
   type RecordTombstones,
 } from '../storage/record-list-sync';
 import { loadRecordTombstones, saveRecordTombstones } from '../storage/record-tombstones';
@@ -421,7 +423,11 @@ export function studioExtrasKeyFields(): Map<string, string> {
   return fields;
 }
 
-export function applyStudioExtras(payload: StudioExtrasPayload | null | undefined): void {
+export function applyStudioExtras(
+  payload: StudioExtrasPayload | null | undefined,
+  /** The startup pull's Cast merge: what this browser still has to send, and to ask (#644). */
+  castMerged?: CastEditsMerged
+): void {
   if (!payload || typeof payload !== 'object') {
     return;
   }
@@ -474,14 +480,18 @@ export function applyStudioExtras(payload: StudioExtrasPayload | null | undefine
       // With deletions (payloads since record-list-sync): the merged Cast as is; older payloads
       // carry records only.
       if (Array.isArray(payload.characterRemovedIds)) {
-        applySyncedCast({
-          characters: payload.characters,
-          characterRemovedIds: payload.characterRemovedIds,
-          characterRemovedAt: payload.characterRemovedAt,
-        });
+        applySyncedCast(
+          {
+            characters: payload.characters,
+            characterRemovedIds: payload.characterRemovedIds,
+            characterRemovedAt: payload.characterRemovedAt,
+          },
+          castMerged?.bases
+        );
       } else {
-        saveCharacters(payload.characters);
+        saveCharacters(payload.characters, {});
       }
+      castPullApplied(castMerged ?? { clashes: {} });
     }
     if (payload.roleplayLibrary) {
       writeBrowserValue(ROLEPLAY_LIBRARY_STORAGE_KEY, payload.roleplayLibrary);
@@ -727,10 +737,16 @@ export function localStudioExtrasLooksEmpty(extras?: StudioExtrasPayload | null)
 export function extrasForEmptyStartup(
   local: StudioExtrasPayload,
   server: StudioExtrasPayload
-): { apply: StudioExtrasPayload; ownRecords: boolean } {
+): { apply: StudioExtrasPayload; ownRecords: boolean; castMerged?: CastEditsMerged } {
   if (localStudioExtrasLooksEmpty(local) && !holdsUnsyncedRecords(local))
     return { apply: server, ownRecords: false };
-  return { apply: withMergedRecordLists(server, local), ownRecords: true };
+  const castMerged: CastEditsMerged = { clashes: {}, bases: {} };
+  const edits = castEditsForPull(local.characters, server.characters);
+  return {
+    apply: withMergedRecordLists(server, local, edits, castMerged),
+    ownRecords: true,
+    castMerged,
+  };
 }
 
 /**
@@ -742,12 +758,18 @@ export function extrasForEmptyStartup(
  */
 export function mergeServerRecordListsIntoLocal(server: StudioExtrasPayload): boolean {
   const local = collectStudioExtras();
-  const merged = withMergedRecordLists(local, server) as StudioExtrasPayload;
+  const castMerged: CastEditsMerged = { clashes: {}, bases: {} };
+  const edits = castEditsForPull(local.characters, server.characters);
+  const merged = withMergedRecordLists(local, server, edits, castMerged) as StudioExtrasPayload;
   const changed = (field: string) =>
     JSON.stringify((merged as Record<string, unknown>)[field] ?? null) !==
     JSON.stringify((local as Record<string, unknown>)[field] ?? null);
   const castChanged =
-    changed('characters') || changed('characterRemovedIds') || changed('characterRemovedAt');
+    // The starting versions of Casts edited here follow, and what both changed is asked.
+    Object.keys(edits.bases).length > 0 ||
+    changed('characters') ||
+    changed('characterRemovedIds') ||
+    changed('characterRemovedAt');
   const fields = [
     'roleplayLibrary',
     'recordTombstones',
@@ -757,11 +779,15 @@ export function mergeServerRecordListsIntoLocal(server: StudioExtrasPayload): bo
   if (!castChanged && fields.length === 0) return false;
   withSuppressedDurableSyncPush(() => {
     if (castChanged) {
-      applySyncedCast({
-        characters: (merged.characters ?? []) as CharacterRecord[],
-        characterRemovedIds: merged.characterRemovedIds,
-        characterRemovedAt: merged.characterRemovedAt,
-      });
+      applySyncedCast(
+        {
+          characters: (merged.characters ?? []) as CharacterRecord[],
+          characterRemovedIds: merged.characterRemovedIds,
+          characterRemovedAt: merged.characterRemovedAt,
+        },
+        castMerged.bases
+      );
+      castPullApplied(castMerged);
     }
     const sectionFields: Record<string, unknown> = {};
     for (const field of fields) {
@@ -803,12 +829,19 @@ export function mergeServerRecordListsIntoLocal(server: StudioExtrasPayload): bo
 /** Prefer the newer extras snapshot; empty local never overwrites a populated server copy. */
 export function mergeStudioExtras(
   local: StudioExtrasPayload,
-  server: StudioExtrasPayload
+  server: StudioExtrasPayload,
+  /** Filled in for applyStudioExtras: what is left of this browser's Cast edits (#644). */
+  castMerged?: CastEditsMerged
 ): StudioExtrasPayload {
   // The Cast and stories merge record by record (the newest copy of each wins, deletions travel):
   // a Cast member or story saved on one device must not be dropped because the other device
   // saved something else later.
-  return withMergedRecordLists(mergeStudioExtrasWhole(local, server), server);
+  return withMergedRecordLists(
+    mergeStudioExtrasWhole(local, server),
+    server,
+    castMerged && castEditsForPull(local.characters, server.characters),
+    castMerged
+  );
 }
 
 function mergeStudioExtrasWhole(

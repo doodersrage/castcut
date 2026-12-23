@@ -497,11 +497,8 @@ export default function CharacterBibleSection({
             ) : null}
           </div>
           <RoleplayBibleEditor
-            key={
-              bio
-                ? `${bio.name}-${bio.look}-${bio.personality}-${bio.catchphrase ?? ''}`
-                : `new-${character.id}`
-            }
+            // Not keyed on the bible: a change while it is open (Suggest) would drop what is typed.
+            key={character.id}
             initial={bio}
             characterName={character.characterName || character.name}
             accentClass={accentFocusClass(ACCENT)}

@@ -53,6 +53,7 @@ export const SHARDS = {
     'pose-editor-3d.spec.ts',
     'production.spec.ts',
     'prompt-recipes.spec.ts',
+    'cast-two-browsers.spec.ts',
     'push-before-pull.spec.ts',
     'qwen-edit-encoder-inputs.spec.ts',
     'release-2-5.spec.ts',

@@ -37,10 +37,15 @@ export default function CastSpeechSection({
   const [word, setWord] = useState('');
   const [sayAs, setSayAs] = useState('');
   const [phrase, setPhrase] = useState('');
-  const [manner, setManner] = useState(speech.manner ?? '');
+  // Only what was typed: the box follows the stored text otherwise, so clicking in and out after
+  // a sync can't put older text back (#644).
+  const [typedManner, setTypedManner] = useState<string | null>(null);
+  const manner = typedManner ?? speech.manner ?? '';
   const saveManner = () => {
-    if (manner.trim() === (speech.manner ?? '')) return;
-    save({ ...speech, manner });
+    if (typedManner === null) return;
+    setTypedManner(null);
+    if (typedManner.trim() === (speech.manner ?? '')) return;
+    save({ ...speech, manner: typedManner });
   };
   const save = (next: CastSpeech) => {
     const saved = saveCastSpeech(character.id, next);
@@ -168,7 +173,7 @@ export default function CastSpeechSection({
             maxLength={CAST_MANNER_MAX}
             value={manner}
             data-testid="cast-speech-manner"
-            onChange={event => setManner(event.target.value)}
+            onChange={event => setTypedManner(event.target.value)}
             onBlur={saveManner}
             onKeyDown={event => {
               if (event.key === 'Enter') saveManner();

@@ -11,6 +11,7 @@ import { lookPlateDrifted } from '@/lib/character/look-plate-guard';
 import CastBibleTab from '@/components/character/CastBibleTab';
 import CastLikenessSection from '@/components/character/CastLikenessSection';
 import CastReferenceSheetSection from '@/components/character/CastReferenceSheetSection';
+import CastTwoBrowsersNotice from '@/components/character/CastTwoBrowsersNotice';
 import CastWardrobeSection from '@/components/character/CastWardrobeSection';
 import CharacterFilmStudio from '@/components/CharacterFilmStudio';
 import CharacterLoraFlywheel from '@/components/CharacterLoraFlywheel';
@@ -96,6 +97,7 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
         'Looks, stills, clips, the film cut, and the LoRA flywheel for this character.'
       }
     >
+      <CastTwoBrowsersNotice key={`two-${character.id}`} character={character} />
       {/* Who they are, their looks, voice, what's next and where to take them — one header. The
           facts line and the missing plate are said there (the frame is Add a plate). */}
       <CastProfileHeader

@@ -6,7 +6,7 @@ import {
   type StorageNamespace,
 } from '@/lib/storage/server-storage';
 import { isStorageNamespace } from '@/lib/storage/namespaces';
-import { mergeStudioExtrasPush } from '@/lib/storage/record-list-sync';
+import { mergeStudioExtrasPushWithEdits } from '@/lib/storage/record-list-sync';
 import { withMergedSettingsRecords } from '@/lib/storage/tool-record-merge';
 import { storageFingerprint } from '@/lib/storage/sync';
 import {
@@ -105,6 +105,8 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       namespace?: StorageNamespace;
       data?: unknown;
+      /** studio-extras: what this browser's Cast edits started from (#644). Never stored. */
+      castBases?: unknown;
     };
     if (!isStorageNamespace(body.namespace) || body.data === undefined) {
       return apiError('namespace and data are required.', 400);
@@ -120,21 +122,23 @@ export async function POST(request: Request) {
     try {
       // studio-extras: the Cast and stories merge record by record with what the server has
       // (record-list-sync.ts) — one device's whole-list push replaced the other's Cast edits.
-      const data =
+      // Two browsers' edits to one Cast merge field by field, and the answer says what clashed.
+      const extras =
         body.namespace === 'studio-extras' && body.data && typeof body.data === 'object'
-          ? mergeStudioExtrasPush(
+          ? mergeStudioExtrasPushWithEdits(
               body.data as Record<string, unknown>,
-              (readScopedStorage(body.namespace, userId) ?? {}) as Record<string, unknown>
+              (readScopedStorage(body.namespace, userId) ?? {}) as Record<string, unknown>,
+              body.castBases
             )
-          : body.namespace === 'settings-cache' && body.data && typeof body.data === 'object'
-            ? withMergedSettingsRecords(
-                withoutSettingsScripts(body.namespace, body.data, userId) as Record<
-                  string,
-                  unknown
-                >,
-                readScopedStorage(body.namespace, userId)
-              )
-            : body.data;
+          : null;
+      const data = extras
+        ? extras.data
+        : body.namespace === 'settings-cache' && body.data && typeof body.data === 'object'
+          ? withMergedSettingsRecords(
+              withoutSettingsScripts(body.namespace, body.data, userId) as Record<string, unknown>,
+              readScopedStorage(body.namespace, userId)
+            )
+          : body.data;
       // Its Scene run kept as a record of its own (Phase 3: the server's job watcher reads it).
       if (body.namespace === 'settings-cache')
         recordSettingsRun(kvScopeForUser(isAuthEnabled() ? userId : null), body.data);
@@ -143,6 +147,7 @@ export async function POST(request: Request) {
         ok: true,
         namespace: body.namespace,
         userScoped,
+        ...(extras ? { cast: extras.cast } : {}),
         // A Gallery push: rows whose id the server has deleted are not brought back.
         ...(refusedDeleted !== undefined ? { refusedDeleted } : {}),
       });

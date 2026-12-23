@@ -12,6 +12,18 @@
  * deletion times were kept (no time) always wins.
  */
 
+import {
+  mergeThreeWay,
+  pullThreeWay,
+  getPart,
+  putPart,
+  readMergeBases,
+  sameContent,
+  type MergeClash,
+  type MergeRecord,
+} from './record-three-way';
+import { CAST_MERGE_RULES } from '../character/cast-merge-fields';
+
 type Timed = { id: string; updatedAt?: number };
 
 export type CastSyncFields<C extends Timed = Timed> = {
@@ -42,10 +54,89 @@ function newestById<T extends Timed>(lists: Array<T[] | undefined>): Map<string,
   return byId;
 }
 
-/** Both devices' Cast and deletions → one Cast, newest first. `local` wins exact ties. */
+/**
+ * Casts edited in a browser, with the versions those edits started from (#644): these merge field
+ * by field (record-three-way.ts), the others newest first as before. `mine` is that browser's
+ * Cast and `server` the server's, whichever way round the lists are being merged.
+ */
+export type CastEdits = {
+  bases: Record<string, MergeRecord[]>;
+  mine: readonly Timed[] | undefined;
+  server: readonly Timed[] | undefined;
+  /** On the browser: where both changed a field it keeps its own text (the server keeps its). */
+  pull?: boolean;
+};
+
+export type CastEditsMerged = {
+  /** Per Cast: the fields both changed, with the server's value. */
+  clashes: Record<string, MergeClash[]>;
+  /** On a pull: the starting versions left, for the next push. */
+  bases: Record<string, MergeRecord[]>;
+};
+
+function mergeCastEdits<C extends Timed>(
+  byId: Map<string, C>,
+  edits: CastEdits,
+  merged: CastEditsMerged
+): void {
+  const mine = new Map((edits.mine ?? []).map(entry => [entry?.id, entry]));
+  const server = new Map((edits.server ?? []).map(entry => [entry?.id, entry]));
+  for (const [id, bases] of Object.entries(edits.bases)) {
+    if (!byId.has(id)) continue;
+    const [own, theirs] = [mine.get(id), server.get(id)];
+    if (!own || !theirs || bases.length === 0) {
+      merged.bases[id] = bases;
+      continue;
+    }
+    const result = edits.pull
+      ? pullThreeWay(bases, own, theirs, CAST_MERGE_RULES)
+      : mergeThreeWay(bases, own, theirs, CAST_MERGE_RULES);
+    byId.set(id, result.record as C);
+    if (result.clashes.length > 0) merged.clashes[id] = result.clashes;
+    if ('bases' in result && result.bases.length > 0) merged.bases[id] = result.bases;
+  }
+}
+
+const listed = (value: unknown): Timed[] =>
+  Array.isArray(value) ? value.filter(entry => entry && typeof entry.id === 'string') : [];
+
+/** What the server says about a pushed Cast: what to ask, and what has newer text there. */
+export type CastPushReply = { clashes: Record<string, MergeClash[]>; newer: string[] };
+
+function castPushReply(
+  pushed: readonly Timed[] | undefined,
+  now: readonly Timed[] | undefined,
+  clashes: Record<string, MergeClash[]>
+): CastPushReply {
+  const byId = new Map((now ?? []).map(entry => [entry.id, entry as MergeRecord]));
+  const newer = (pushed ?? []).flatMap(entry => {
+    const server = byId.get(entry?.id);
+    if (!server || server === (entry as MergeRecord)) return [];
+    // A field that is asked about isn't news.
+    const rest = (clashes[entry.id] ?? []).reduce(
+      (record, { path }) =>
+        putPart(
+          record,
+          path,
+          getPart(entry as MergeRecord, path, CAST_MERGE_RULES),
+          CAST_MERGE_RULES
+        ),
+      server
+    );
+    return sameContent(rest, entry as MergeRecord, CAST_MERGE_RULES) ? [] : [entry.id];
+  });
+  return { clashes, newer };
+}
+
+/**
+ * Both devices' Cast and deletions → one Cast, newest first. `local` wins exact ties. With
+ * `edits`, the Casts edited in one of them merge field by field; `merged` collects what is left.
+ */
 export function mergeCastSync<C extends Timed>(
   server: CastSyncFields<C>,
-  local: CastSyncFields<C>
+  local: CastSyncFields<C>,
+  edits?: CastEdits,
+  merged: CastEditsMerged = { clashes: {}, bases: {} }
 ): MergedCast<C> {
   const removedAt: Record<string, number> = {};
   for (const source of [server.characterRemovedAt, local.characterRemovedAt]) {
@@ -71,6 +162,7 @@ export function mergeCastSync<C extends Timed>(
   for (const id of Object.keys(removedAt)) {
     if (!removed.has(id)) delete removedAt[id];
   }
+  if (edits) mergeCastEdits(byId, edits, merged);
   return {
     characters: [...byId.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
     characterRemovedIds: [...removed],
@@ -254,13 +346,18 @@ type ListFields = CastSyncFields & {
  * (everything else as `incoming` has it). Used by the server on a studio-extras push and by the
  * browser on its startup pull.
  */
-export function withMergedRecordLists<T extends ListFields>(incoming: T, stored: ListFields): T {
+export function withMergedRecordLists<T extends ListFields>(
+  incoming: T,
+  stored: ListFields,
+  edits?: CastEdits,
+  merged?: CastEditsMerged
+): T {
   if (!stored || typeof stored !== 'object') return incoming;
   const hasCast =
     Array.isArray(incoming.characters) ||
     Array.isArray(stored.characters) ||
     Boolean(incoming.characterRemovedIds?.length || stored.characterRemovedIds?.length);
-  const cast = hasCast ? mergeCastSync(stored, incoming) : null;
+  const cast = hasCast ? mergeCastSync(stored, incoming, edits, merged) : null;
   const stories = mergeStoryLists(incoming.roleplayLibrary, stored.roleplayLibrary);
   const tombstones = mergeTombstones(stored.recordTombstones, incoming.recordTombstones);
   const lists: Record<string, unknown> = {};
@@ -312,11 +409,42 @@ export function withMergedRecordLists<T extends ListFields>(incoming: T, stored:
  * (so a partial push never drops projects, templates, presets or Play state), while merging
  * record lists via {@link withMergedRecordLists}.
  */
-export function mergeStudioExtrasPush<T extends ListFields>(incoming: T, stored: ListFields): T {
-  const merged = withMergedRecordLists(incoming, stored);
+export function mergeStudioExtrasPush<T extends ListFields>(
+  incoming: T,
+  stored: ListFields,
+  edits?: CastEdits,
+  castMerged?: CastEditsMerged
+): T {
+  const merged = withMergedRecordLists(incoming, stored, edits, castMerged);
   if (!stored || typeof stored !== 'object') return merged;
   return {
     ...stored,
     ...merged,
+  };
+}
+
+/**
+ * A browser's studio-extras push, as the server stores it, and what it is told about its Cast
+ * (#644). `castBases` comes beside the data and is never part of what is stored.
+ */
+export function mergeStudioExtrasPushWithEdits<T extends ListFields>(
+  incoming: T,
+  stored: ListFields,
+  castBases: unknown
+): { data: T; cast: CastPushReply } {
+  const merged: CastEditsMerged = { clashes: {}, bases: {} };
+  const data = mergeStudioExtrasPush(
+    incoming,
+    stored,
+    {
+      bases: readMergeBases(castBases),
+      mine: listed(incoming.characters),
+      server: listed(stored?.characters),
+    },
+    merged
+  );
+  return {
+    data,
+    cast: castPushReply(listed(incoming.characters), data.characters, merged.clashes),
   };
 }
