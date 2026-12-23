@@ -138,6 +138,7 @@ export const SHARDS = {
     'header-status-studio.spec.ts',
     'header-status.spec.ts',
     'identity-lock-look.spec.ts',
+    'other-tab-notice.spec.ts',
     'partner-close-cut.spec.ts',
     'queue-interrupt-confirm.spec.ts',
     'reset-local-only.spec.ts',
