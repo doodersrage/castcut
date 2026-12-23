@@ -8,6 +8,7 @@
  * An answer that can't be had is said, never read as "not used": `unavailable` with a reason,
  * and a `complete: false` or `maybeBehind` answer is shown as possibly missing places.
  */
+import { whenBrowserStorageReady } from '../storage/browser-storage';
 import {
   galleryEntryIsFilm,
   galleryUsageIndex,
@@ -147,6 +148,8 @@ export function refreshGalleryUsage(): Promise<GalleryUsageState> {
     try {
       const response = await fetch('/api/gallery/usage', { cache: 'no-store' });
       const body = await response.json().catch(() => null);
+      // Before it has loaded, this browser's own places read as none, not as unknown.
+      await whenBrowserStorageReady();
       next = withLocalPlaces(galleryUsageStateFrom(response.status, body, !pushed));
     } catch {
       next = { status: 'unavailable', reason: 'The check didn’t answer. Try again in a moment.' };

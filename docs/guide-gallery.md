@@ -48,7 +48,9 @@ and still lets you choose. Removed files wait in **Recently deleted** for 14 day
 
 Clean-ups that remove many files at once (the Gallery's size limit, **Purge rest** and **Archive &
 purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates, the
-film's pictures and what your seasons' episodes use, but not every place listed here.
+film's pictures and what the episodes of seasons in this browser use, but not every place listed
+here. Seasons stay in the browser you made them in, so a clean-up in another browser can still take
+their files.
 
 **Archive & purge** removes a take only when all its pictures are in the ZIP. A take stays in the
 Gallery when a picture couldn't be read, when the server keeps a picture the Gallery entry doesn't
