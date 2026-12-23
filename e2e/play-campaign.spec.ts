@@ -2171,20 +2171,23 @@ test('a full Cast refuses a new one, by hand and from a file, and drops nobody',
 
   await gotoStable(page, '/characters');
   await dismissBlockingOverlays(page);
-  await page.getByTestId('cast-import-input').setInputFiles({
-    name: 'june.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(
-      JSON.stringify({
-        kind: 'castcut-cast',
-        version: 1,
-        exportedAt: now,
-        character: { id: 'e2e-june', name: 'June', version: 1, updatedAt: now },
-        stories: [],
-      })
-    ),
-  });
-  await expect(page.getByRole('alert').filter({ hasText: full })).toBeVisible({ timeout: 30_000 });
+  // The file input only reacts once the page has hydrated; a file set before that is dropped.
+  await expect(async () => {
+    await page.getByTestId('cast-import-input').setInputFiles({
+      name: 'june.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          kind: 'castcut-cast',
+          version: 1,
+          exportedAt: now,
+          character: { id: 'e2e-june', name: 'June', version: 1, updatedAt: now },
+          stories: [],
+        })
+      ),
+    });
+    await expect(page.getByRole('alert').filter({ hasText: full })).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 45_000 });
   // The one saved longest ago is still there.
   await gotoStable(page, '/characters/e2e-full-47');
   await expect(page.getByText('Person 47').first()).toBeVisible({ timeout: 30_000 });
