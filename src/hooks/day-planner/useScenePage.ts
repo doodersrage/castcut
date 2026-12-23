@@ -76,7 +76,8 @@ import { daySlotsForScene } from '@/lib/day/scenes';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { unkeptTakeRemoveLoss } from '@/lib/day/shot-loss';
-import { addToTrash, sceneTakeTrashItem, takeFromTrash } from '@/lib/gallery/trash';
+import { trashOverflowText } from '@/lib/gallery/gallery-loss';
+import { addToTrash, loadTrash, sceneTakeTrashItem, takeFromTrash } from '@/lib/gallery/trash';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
 type DayEngineView = ReturnType<typeof useDayPlannerToolOrchestration>;
@@ -715,6 +716,7 @@ export function useScenePage(
           body: [
             'It stays in the Gallery, but this shot has no kept take until you keep another.',
             cutNoteFor(active),
+            trashOverflowText(loadTrash().length, 1),
           ]
             .filter(Boolean)
             .join(' '),
@@ -752,7 +754,7 @@ export function useScenePage(
         undo: () => {
           restoreTakeRef.current(trashItem.id);
         },
-        ...unkeptTakeRemoveLoss(index + 1),
+        ...unkeptTakeRemoveLoss(index + 1, loadTrash().length),
       });
     },
     [active, cutNoteFor, scenes, write]
@@ -769,7 +771,11 @@ export function useScenePage(
           : null;
       if (!item || !restored) {
         if (item) addToTrash([item]);
-        setNote('That take could not be put back — its shot is gone.');
+        setNote(
+          item
+            ? 'That take could not be put back — its shot is gone.'
+            : 'That take could not be put back — it has left Recently deleted.'
+        );
         return false;
       }
       write({ scenes: upsertScene(scenes, restored.scene) });

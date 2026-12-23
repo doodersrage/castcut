@@ -9,6 +9,7 @@
  */
 
 import { countOf, type LossQuestionInput } from '../app/loss-question';
+import { trashOverflowText } from '../gallery/gallery-loss';
 
 /** Inline confirmation sentence for deleting a shot (H1 phone, H2 desk). */
 export function shotDeletePromptText(input: {
@@ -37,17 +38,24 @@ export function shotRunDiscardQuestion(itemCount: number): LossQuestionInput {
   };
 }
 
-/** Undo notice + notices-off fallback question for removing an unkept take (H3). */
-export function unkeptTakeRemoveLoss(takeNumber: number): {
+/**
+ * Undo notice + notices-off fallback question for removing an unkept take (H3). `trashCount`: how
+ * many are in Recently deleted now; when full, both say the take pushes an older one out (#446).
+ */
+export function unkeptTakeRemoveLoss(
+  takeNumber: number,
+  trashCount = 0
+): {
   text: string;
   ask: LossQuestionInput;
 } {
+  const pushedOut = trashOverflowText(trashCount, 1);
   return {
-    text: `Removed take ${takeNumber}`,
+    text: `Removed take ${takeNumber}${pushedOut ? `. ${pushedOut}` : ''}`,
     ask: {
       what: 'Remove',
       lost: [`take ${takeNumber}`],
-      kept: 'It stays in the Gallery and in Recently deleted.',
+      kept: `It stays in the Gallery and in Recently deleted.${pushedOut ? ` ${pushedOut}` : ''}`,
       confirmLabel: 'Remove take',
       testId: 'scene-remove-take-question',
     },

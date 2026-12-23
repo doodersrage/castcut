@@ -5,12 +5,18 @@ import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { pushAppToast } from '@/lib/app/toast';
 import { restoreGalleryTrashItem } from '@/lib/gallery/trash-restore';
 import { undoGalleryDeletes } from '@/lib/gallery/trash-undo';
+import { galleryDeletedText } from '@/lib/gallery/gallery-loss';
+import { loadTrash } from '@/lib/gallery/trash';
 
-/** A delete from the Gallery went to the trash (M10 T2): say so, with Undo. */
-function undoToast(trashIds: string[]): void {
+/**
+ * Delete to the trash (M10 T2) and say so, with Undo — and what no longer fits there (#446).
+ */
+function deleteWithUndo(ids: string[]): void {
+  const inTrash = loadTrash().length;
+  const trashIds = removeComfyGalleryEntries(ids, { trash: true });
   if (!trashIds.length) return;
   pushAppToast({
-    text: `Deleted ${trashIds.length === 1 ? 'a render' : `${trashIds.length} renders`} — kept in Recently deleted for 14 days.`,
+    text: galleryDeletedText(trashIds.length, inTrash),
     action: {
       label: 'Undo',
       // Some may already have left Recently deleted (it keeps 200): Undo says how many came back.
@@ -36,7 +42,6 @@ import {
   loadComfyGallery,
   loadOwnerGalleryView,
   removeComfyGalleryEntries,
-  removeComfyGalleryEntry,
   setComfyGalleryFavorites,
   setComfyGalleryProjectIds,
   setComfyGalleryReviewRatings,
@@ -318,7 +323,7 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
   const removeEntry = useCallback(
     (id: string) => {
       notePoseOutcomeForEntries([id], 'deleted');
-      undoToast(removeComfyGalleryEntry(id, { trash: true }));
+      deleteWithUndo([id]);
       refresh();
     },
     [refresh]
@@ -337,7 +342,7 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
   const removeEntries = useCallback(
     (ids: string[]) => {
       notePoseOutcomeForEntries(ids, 'deleted');
-      undoToast(removeComfyGalleryEntries(ids, { trash: true }));
+      deleteWithUndo(ids);
       refresh();
     },
     [refresh]

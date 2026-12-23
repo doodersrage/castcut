@@ -50,8 +50,12 @@ export type TrashItem = {
 const text = (value: unknown, max: number) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
+/**
+ * A bulk delete makes up to hundreds in one millisecond, and two with one id would be kept as one
+ * (#446: four random characters met about once in 80 deletes of 200).
+ */
 export function newTrashId(now = Date.now()): string {
-  return `trash-${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  return `trash-${now.toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 }
 
 /** A stored item, tidied; null when it isn't one or its days are up. */

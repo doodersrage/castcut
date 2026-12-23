@@ -9,6 +9,7 @@
  */
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import { loadToastPreferenceEnabled } from '@/lib/app/toast';
 import { galleryTrashCapNote } from '@/lib/gallery/gallery-loss';
 import { loadTrash } from '@/lib/gallery/trash';
 import { galleryCardCaption } from '@/lib/gallery/card-caption';
@@ -61,7 +62,8 @@ function UsedList({ used }: { used: { entry: ComfyGalleryEntry; uses: GalleryUse
 
 /**
  * Ask before removing `entries`. `plain`: the confirmation the caller showed before (null: it
- * removed without asking, as a card's menu does — an unused file still goes without a question).
+ * removed without asking, as a card's menu does — an unused file still goes without a question,
+ * unless it pushes an older one out of Trash and notices are off, so nothing else would say so).
  * True: go ahead.
  */
 export async function confirmGalleryRemove(
@@ -74,7 +76,15 @@ export async function confirmGalleryRemove(
   const trashNote = `Removed files wait in Recently deleted for 14 days; you can restore ${them} there.`;
   const capNote = galleryTrashCapNote(loadTrash().length, count);
   if (plan.kind === 'clear' || (plan.kind === 'unknown' && plan.absent)) {
-    if (!plain) return true;
+    if (!plain) {
+      if (!capNote || loadToastPreferenceEnabled()) return true;
+      return confirmAction({
+        title: count === 1 ? 'Remove this from the Gallery?' : `Remove ${count} files?`,
+        body: capNote,
+        confirmLabel: 'Remove',
+        tone: 'danger',
+      });
+    }
     const showUntraced = count > 1 && !(plan.kind === 'unknown' && plan.absent);
     return confirmAction({
       ...plain,

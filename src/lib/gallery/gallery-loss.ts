@@ -4,7 +4,20 @@
  */
 
 import { countOf, type LossQuestionInput } from '../app/loss-question';
-import { TRASH_LIMIT } from './trash';
+import { TRASH_DAYS, TRASH_LIMIT } from './trash';
+
+/** Of `adding` new items, how many don't fit, and how many older ones they push out. */
+function trashOverflow(
+  trashCount: number,
+  addingCount: number,
+  cap: number
+): { overflow: number; evicted: number } {
+  const trash = Math.max(0, Math.floor(trashCount));
+  const adding = Math.max(0, Math.floor(addingCount));
+  if (adding === 0) return { overflow: 0, evicted: 0 };
+  const keptNew = Math.min(adding, cap);
+  return { overflow: adding - keptNew, evicted: Math.max(0, trash - (cap - keptNew)) };
+}
 
 /**
  * Reviewer decision (2026-12-16): show whenever `trashCount + removingCount > TRASH_LIMIT`, not
@@ -17,13 +30,8 @@ export function galleryTrashCapNote(
   removingCount: number,
   limit = TRASH_LIMIT
 ): string | null {
-  const trash = Math.max(0, Math.floor(trashCount));
-  const adding = Math.max(0, Math.floor(removingCount));
   const cap = Math.max(1, Math.floor(limit));
-  if (adding === 0 || trash + adding <= cap) return null;
-  const overflow = Math.max(0, adding - cap);
-  const keptNew = Math.min(adding, cap);
-  const evicted = Math.max(0, trash - (cap - keptNew));
+  const { overflow, evicted } = trashOverflow(trashCount, removingCount, cap);
   const parts: string[] = [];
   if (overflow > 0) {
     parts.push(`${overflow} of these can't be brought back`);
@@ -43,6 +51,29 @@ export function withGalleryTrashCapNote(
 ): string {
   const note = galleryTrashCapNote(trashCount, removingCount);
   return note ? `${body}\n\n${note}` : body;
+}
+
+/**
+ * What a notice says of the items that putting `addingCount` more in Recently deleted loses
+ * (#446); null when everything fits. `trashCount`: how many were there before.
+ */
+export function trashOverflowText(trashCount: number, addingCount: number): string | null {
+  const { overflow, evicted } = trashOverflow(trashCount, addingCount, TRASH_LIMIT);
+  const lost = [
+    ...(overflow > 0 ? [`${overflow} of these`] : []),
+    ...(evicted > 0 ? [countOf(evicted, 'older item')] : []),
+  ];
+  if (!lost.length) return null;
+  return `Recently deleted keeps only the newest ${TRASH_LIMIT} items, so ${lost.join(' and ')} can't be restored.`;
+}
+
+/** The notice after a Gallery delete: what is kept, and what no longer is (#446). */
+export function galleryDeletedText(deletedCount: number, trashCount: number): string {
+  const deleted = deletedCount === 1 ? 'a render' : `${deletedCount} renders`;
+  const some = deletedCount > TRASH_LIMIT ? `${TRASH_LIMIT} of them ` : '';
+  const text = `Deleted ${deleted} — ${some}kept in Recently deleted for ${TRASH_DAYS} days.`;
+  const lost = trashOverflowText(trashCount, deletedCount);
+  return lost ? `${text} ${lost}` : text;
 }
 
 /** Counted danger question before deleting a custom Gallery group label (G3). */
