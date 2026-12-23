@@ -174,6 +174,18 @@ describe('a Cast keeps every look (#764)', () => {
     });
   });
 
+  it('a save from a screen that sends no looks changes the active one and keeps the rest', () => {
+    inBrowser(storage => {
+      saveCharacters([castWith(40, { activeLookId: lookId(1) })]);
+      const { looks: _looks, activeLookId: _active, ...bare } = getCharacter(CAST)!;
+      upsertCharacter({ ...bare, hints: 'grey coat' });
+      const saved = getCharacter(CAST)!;
+      assert.equal(saved.activeLookId, lookId(1));
+      assert.equal(activeLook(saved).hints, 'grey coat');
+      assert.deepEqual(storedLookIds(storage), ids(40));
+    });
+  });
+
   it('a reload, then a save of something else, keeps all 40 in storage', () => {
     inBrowser(storage => {
       storage.set(

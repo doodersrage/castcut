@@ -49,6 +49,20 @@ async function withStartupSync(page: Page): Promise<void> {
   });
 }
 
+/** Opens the app and waits for its startup pull: leaving the page mid-pull is #402's case. */
+async function startAndPull(page: Page): Promise<void> {
+  await withStartupSync(page);
+  const pulled = page.waitForResponse(
+    response =>
+      response.request().method() === 'PUT' && response.url().includes('namespace=settings-cache'),
+    { timeout: 45_000 }
+  );
+  await ensureAuthenticated(page);
+  await pulled;
+  // Let what it pulled reach this browser's storage.
+  await page.waitForTimeout(2_000);
+}
+
 test('a Cast with 26 looks loses only the one removed, after a reload and in a second browser', async ({
   page,
   browser,
@@ -102,8 +116,7 @@ test('a Cast with 26 looks loses only the one removed, after a reload and in a s
     expect(await serverLooks()).toEqual(lookIds);
 
     // This browser pulls the Cast: every look is there and the oldest is the one in use.
-    await withStartupSync(page);
-    await ensureAuthenticated(page);
+    await startAndPull(page);
     await openCast(page);
     await expect(tiles(page)).toHaveCount(26, { timeout: 60_000 });
     await expect(tile(page, oldest)).toHaveAttribute('aria-checked', 'true');
@@ -127,8 +140,7 @@ test('a Cast with 26 looks loses only the one removed, after a reload and in a s
 
     // A second browser with nothing of its own.
     const second = await other.newPage();
-    await withStartupSync(second);
-    await ensureAuthenticated(second);
+    await startAndPull(second);
     await openCast(second);
     await expect(tiles(second)).toHaveCount(25, { timeout: 60_000 });
     await expect(tile(second, oldest)).toHaveCount(1);
