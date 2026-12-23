@@ -27,11 +27,13 @@ import {
 import {
   dayAsShort,
   dayShortFingerprint,
+  shortLinkMood,
   shortKeptTakeCachePatch,
   shortScenesUnedited,
   shortScriptWithCard,
   syncedSlotOf,
 } from './day-as-short';
+import { shortMoodPicked, shortMoodTaken } from './short-mood-pick';
 import { shortCardsOfRemovedScenes } from './short-cards';
 import { shortShotScenes } from './short-render';
 import { loadCharacters } from '../character/os';
@@ -185,6 +187,22 @@ export function normalizeDayShortLink(raw: unknown): DayShortLink | undefined {
     syncedAt:
       typeof link.syncedAt === 'number' && Number.isFinite(link.syncedAt) ? link.syncedAt : 0,
   };
+}
+
+/**
+ * The link after a card's line was written on both sides (Short's Write its dialogue): the board
+ * with `slots` is in step. Its mood isn't written here, so the link keeps the one it had: one
+ * picked meanwhile is still to go in.
+ */
+export function shortLinkAfterLine(
+  link: DayShortLink,
+  day: DayToolCache,
+  slots: NonNullable<DayToolCache['slots']>,
+  syncedAt: number
+): DayShortLink {
+  const mood = shortLinkMood(link) as DayToolCache['dayMood'];
+  const board = { ...day, slots, dayMood: mood, intimatePlayful: undefined };
+  return { ...link, fingerprint: dayShortFingerprint(board), syncedAt };
 }
 
 /** The take just chosen on a card, kept on its short's Scene too (shortKeptTakeCachePatch). */
@@ -355,7 +373,10 @@ export function saveDayAsShort(input: {
   const saved = settled.scenes ?? cache.scenes ?? [];
   let scenes = normalizeSavedScenes(saved);
   let scriptId: string;
-  const boardChanged = fingerprint !== input.link?.fingerprint;
+  // A mood picked by hand is still to go in, also when it is the one the link says (picked away
+  // and back, while the script has another).
+  const moodPicked = shortMoodPicked(castId, input.day);
+  const boardChanged = moodPicked || fingerprint !== input.link?.fingerprint;
   if (linked && !boardChanged) {
     // As it is: nothing new on the board.
     scriptId = linked.id;
@@ -378,6 +399,8 @@ export function saveDayAsShort(input: {
             cardBase: inStep ?? null,
             // Changed on Script since the board last went in (Short's "edited since").
             scriptEditedSince: linked.updatedAt > (input.link?.syncedAt ?? 0),
+            moodBefore: shortLinkMood(input.link),
+            moodPicked,
           }
         : {}),
     });
@@ -397,6 +420,7 @@ export function saveDayAsShort(input: {
       short.scenes.reduce<SavedScene[]>((all, scene) => upsertScene(all, scene), [...scenes])
     );
     scriptId = short.script.id;
+    shortMoodTaken(castId, input.day);
   }
   let script = scripts.scripts?.find(entry => entry.id === scriptId);
   if (!script) return { error: 'The script could not be kept — try again.' };

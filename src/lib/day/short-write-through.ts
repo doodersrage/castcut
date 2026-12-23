@@ -22,6 +22,7 @@ import { dayMomentsFromShort, dayShortFingerprint } from './day-as-short';
 import { normalizeSavedScenes } from './scenes';
 import { saveDayAsShort, type DayShortLink } from './scene-links';
 import { loadSceneScriptStore } from './scene-script-store-client';
+import { shortMoodPicked } from './short-mood-pick';
 
 /**
  * Its short is here (the scripts arrive from their own store after the page on a browser that
@@ -120,7 +121,8 @@ export function writeBoardIntoShort(): BoardWriteThrough {
   // The board's stills are another Cast's (the board was swapped): its link isn't theirs.
   const owner = day.stillsCharacterId?.trim();
   if (owner && owner !== castId) return { wrote: false, why: 'another cast' };
-  if (dayShortFingerprint(day) === link.fingerprint) return { wrote: false, why: 'in step' };
+  if (dayShortFingerprint(day) === link.fingerprint && !shortMoodPicked(castId, day))
+    return { wrote: false, why: 'in step' };
   if (!shortIsHere(link, castId)) return { wrote: false, why: 'short not here' };
   const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
   const result = saveDayAsShort({ day, castId, leadName, link });

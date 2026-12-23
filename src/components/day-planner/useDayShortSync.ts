@@ -27,6 +27,7 @@ import { shortMomentsOf, shortSlotOrder } from '@/lib/day/short-moments';
 import { saveDayAsShort, type DayShortLink } from '@/lib/day/scene-links';
 import { storedDayStills } from '@/lib/day/day-board-store';
 import { shortPageSyncing } from '@/lib/day/short-write-through';
+import { shortMoodPicked } from '@/lib/day/short-mood-pick';
 import { shortServerRead, subscribeShortServerRead } from '@/lib/day/short-server-read';
 
 /** How long the board is left alone before its edits go into the short. */
@@ -237,8 +238,11 @@ export function useDayShortSync(input: {
     }, EDIT_INTO_SCENES_MS);
     return () => window.clearTimeout(timer);
   }, [castId, editedSince, fingerprint, linkedFingerprint, script]);
+  // A mood just picked by hand goes in too when the link says that one already.
+  const moodPicked = Boolean(script) && shortMoodPicked(castId, day);
   useEffect(() => {
-    if (!read || !script || !fingerprint || fingerprint === linkedFingerprint) return;
+    if (!read || !script || !fingerprint) return;
+    if (fingerprint === linkedFingerprint && !moodPicked) return;
     const timer = window.setTimeout(() => {
       const { day: now, link: current, updateDay: update, leadName } = latest.current;
       if (!current) return;
@@ -250,7 +254,7 @@ export function useDayShortSync(input: {
       if ('link' in result) update({ shortLink: result.link });
     }, SYNC_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, [castId, fingerprint, linkedFingerprint, read, script]);
+  }, [castId, fingerprint, linkedFingerprint, moodPicked, read, script]);
 
   // No short for this Cast yet: the board's first edit makes it (the Day as it was when the page
   // opened, or the Cast was picked, is the baseline — not an edit).
