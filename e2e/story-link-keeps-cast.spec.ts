@@ -1,0 +1,356 @@
+import { randomUUID } from 'node:crypto';
+import { test, expect, type Page } from '@playwright/test';
+import { e2eApiHeaders, ensureAuthenticated } from './helpers/auth';
+import { seedSettingsCacheOnNextLoad } from './helpers/idb';
+import { gotoStable } from './helpers/navigation';
+import { dismissBlockingOverlays } from './helpers/overlays';
+import { apiPost, apiPut } from './helpers/read-retry';
+
+/**
+ * Issue #643: with one Cast active, opening /story?character=<another Cast> wrote the active
+ * Cast's name, bible and look onto the linked one, and saved that to the server. Opening a link is
+ * not an edit: every Cast record is compared whole, in the browser and on the server.
+ *
+ * Uses the test server's real storage (no isolateServerStorage); what it changes is put back.
+ */
+
+const CHARACTERS_KEY = 'comfy-prompt-characters-v1';
+const TOOLS_KEY = 'comfy-prompt-tool-settings-tools-v1';
+const SETTINGS_KEY = 'comfy-prompt-tool-settings-v1';
+/** Turns the startup sync on, as in a normal build (AutoStorageSyncInit). */
+const STARTUP_SYNC_KEY = 'castcut-e2e-startup-sync';
+
+type CastRecord = Record<string, unknown> & { id: string; name: string };
+type StudioExtras = Record<string, unknown> & { characters?: CastRecord[] };
+
+async function readAppKv<T>(page: Page, key: string): Promise<T | null> {
+  return page.evaluate(
+    storeKey =>
+      new Promise<unknown>((resolve, reject) => {
+        const request = indexedDB.open('comfy-prompt-studio-v1');
+        request.onerror = () => reject(request.error ?? new Error('idb open failed'));
+        request.onsuccess = () => {
+          const db = request.result;
+          const get = db.transaction('kv', 'readonly').objectStore('kv').get(storeKey);
+          get.onsuccess = () => {
+            db.close();
+            resolve((get.result as { value?: unknown } | undefined)?.value ?? null);
+          };
+          get.onerror = () => reject(get.error ?? new Error('idb get failed'));
+        };
+      }),
+    key
+  ) as Promise<T | null>;
+}
+
+async function readServer<T>(page: Page, namespace: string): Promise<T | null> {
+  const response = await apiPut(page.request, `/api/storage?namespace=${namespace}`, {
+    headers: e2eApiHeaders(),
+  });
+  expect(response.ok(), `read ${namespace}`).toBe(true);
+  return ((await response.json()) as { data?: T | null }).data ?? null;
+}
+
+async function writeServer(page: Page, namespace: string, data: unknown): Promise<void> {
+  const response = await apiPost(page.request, '/api/storage', {
+    headers: { ...e2eApiHeaders(), 'Content-Type': 'application/json' },
+    data: { namespace, data },
+  });
+  expect(response.ok(), `write ${namespace}`).toBe(true);
+}
+
+/** A Cast as the app stores one: one look, a look pack, and every field Story also holds. */
+function castRecord(
+  id: string,
+  name: string,
+  words: { look: string; personality: string; catchphrase: string; setting: string },
+  options: { bible: boolean }
+): CastRecord {
+  const at = Date.now() - 60_000;
+  const descriptor = `${words.look}, seen in daylight`;
+  return {
+    id,
+    name,
+    characterName: name,
+    version: 1,
+    updatedAt: at,
+    descriptor,
+    hints: `${name} stands very straight`,
+    activeLookId: `look-${id}`,
+    looks: [{ id: `look-${id}`, name: 'Everyday', createdAt: at, updatedAt: at, descriptor }],
+    lookPacks: [
+      {
+        id: `pack-${id}`,
+        name: 'Harbour',
+        savedAt: at,
+        pack: {
+          version: 1,
+          source: 'saved',
+          characterId: id,
+          locationNotes: 'a harbour wall at dusk',
+          moodNotes: 'melancholy, quiet',
+          savedAt: at,
+        },
+      },
+    ],
+    ...(options.bible
+      ? {
+          bio: {
+            name,
+            look: words.look,
+            personality: words.personality,
+            catchphrase: words.catchphrase,
+          },
+          personaId: 'custom',
+          customPersona: `${name}, who mends clocks`,
+          setting: words.setting,
+          tone: 'cozy',
+          content: 'pg13',
+          playAs: 'text',
+        }
+      : {}),
+  };
+}
+
+type Setup = {
+  active: CastRecord;
+  linked: CastRecord;
+  /** Every Cast record, as stored before the link was opened. */
+  before: Record<string, CastRecord>;
+};
+
+const byId = (records: CastRecord[] | undefined, ids: string[]) =>
+  Object.fromEntries((records ?? []).filter(r => ids.includes(r.id)).map(r => [r.id, r]));
+
+const browserCasts = async (page: Page, ids: string[]) =>
+  byId(
+    (await readAppKv<{ characters?: CastRecord[] }>(page, CHARACTERS_KEY))?.characters,
+    ids
+  );
+
+const serverCasts = async (page: Page, ids: string[]) =>
+  byId((await readServer<StudioExtras>(page, 'studio-extras'))?.characters, ids);
+
+async function setUp(
+  page: Page,
+  options: {
+    idPrefix: string;
+    bible: boolean;
+    activeBible?: boolean;
+    storyOpen?: boolean;
+    onServerOnly?: boolean;
+  }
+): Promise<Setup> {
+  const run = randomUUID().slice(0, 8);
+  const active = castRecord(
+    `${options.idPrefix}e2e-643-a-${run}`,
+    `Aldous ${run}`,
+    {
+      look: 'a tall man in a green raincoat',
+      personality: 'talks too fast',
+      catchphrase: 'Mind the step.',
+      setting: 'a lighthouse kitchen',
+    },
+    { bible: options.activeBible ?? true }
+  );
+  const linked = castRecord(
+    `${options.idPrefix}e2e-643-b-${run}`,
+    `Briony ${run}`,
+    {
+      look: 'a short woman with a silver plait',
+      personality: 'patient, counts everything twice',
+      catchphrase: 'Twice is once.',
+      setting: 'a clock repair shop',
+    },
+    { bible: options.bible }
+  );
+  const characters = [active, linked];
+  const sessionId = active.id.startsWith('char-rp-')
+    ? active.id.slice('char-rp-'.length)
+    : `cast-${active.id}`;
+
+  const extras = await readServer<StudioExtras>(page, 'studio-extras');
+  await writeServer(page, 'studio-extras', {
+    ...(extras ?? {}),
+    updatedAt: Date.now(),
+    characters: [...characters, ...(extras?.characters ?? [])],
+  });
+  const storyDraft = {
+    activeSessionId: sessionId,
+    characterName: active.name,
+    ...(active.bio ? { bio: active.bio } : {}),
+    tone: 'cozy',
+    content: 'pg13',
+    playAs: 'text',
+    story: [],
+  };
+  const before = byId(
+    characters,
+    characters.map(entry => entry.id)
+  );
+  if (options.onServerOnly) {
+    const settings = await readServer<{ shared?: object; tools?: object }>(page, 'settings-cache');
+    await writeServer(page, 'settings-cache', {
+      ...(settings ?? {}),
+      updatedAt: Date.now(),
+      shared: { ...(settings?.shared ?? {}), activeCharacterId: active.id },
+      tools: { ...(settings?.tools ?? {}), roleplay: storyDraft },
+    });
+    await page.addInitScript(key => window.localStorage.setItem(key, '1'), STARTUP_SYNC_KEY);
+    return { active, linked, before };
+  }
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: active.id },
+      characters: { version: 1, migratedFromBundles: true, characters, removedIds: [] },
+      tools: options.storyOpen === false ? {} : { roleplay: storyDraft },
+    },
+    { once: true }
+  );
+  return { active, linked, before };
+}
+
+/**
+ * Open the page, touch nothing, and wait until the browser has sent its Casts to the server: 5 s
+ * after its last change, and Story saves itself (0.9 s) long before that. Without that push the
+ * server's copy would say nothing about the page.
+ */
+async function openAndWait(page: Page, path: string, wait = 1_000): Promise<void> {
+  const pushed = page.waitForResponse(
+    response =>
+      response.request().method() === 'POST' &&
+      response.url().includes('/api/storage') &&
+      (response.request().postData() ?? '').includes('"studio-extras"'),
+    { timeout: 45_000 }
+  );
+  await gotoStable(page, path);
+  await dismissBlockingOverlays(page);
+  await pushed;
+  await page.waitForTimeout(wait);
+}
+
+async function expectCastsUnchanged(page: Page, setup: Setup): Promise<void> {
+  const ids = Object.keys(setup.before);
+  expect.soft(await browserCasts(page, ids), 'the Casts in the browser').toEqual(setup.before);
+  expect.soft(await serverCasts(page, ids), 'the Casts on the server').toEqual(setup.before);
+}
+
+/** Story is on this Cast: its session, its name and its look. */
+async function expectStoryOn(page: Page, cast: CastRecord): Promise<void> {
+  const settings = await readAppKv<{ shared?: { activeCharacterId?: string } }>(page, SETTINGS_KEY);
+  expect.soft(settings?.shared?.activeCharacterId, 'the active Cast').toBe(cast.id);
+  const tools = await readAppKv<{
+    tools?: {
+      roleplay?: {
+        activeSessionId?: string;
+        characterName?: string;
+        bio?: { name?: string; look?: string };
+      };
+    };
+  }>(page, TOOLS_KEY);
+  const story = tools?.tools?.roleplay;
+  expect.soft(story?.activeSessionId).toBe(
+    cast.id.startsWith('char-rp-') ? cast.id.slice('char-rp-'.length) : `cast-${cast.id}`
+  );
+  expect.soft(story?.characterName).toBe(cast.name);
+  const bible = cast.bio as { name: string; look: string } | undefined;
+  expect.soft(story?.bio?.name).toBe(cast.name);
+  expect.soft(story?.bio?.look).toBe(bible?.look ?? cast.descriptor);
+}
+
+let serverBefore: { extras: StudioExtras | null; settings: unknown };
+
+test.beforeEach(async ({ page }) => {
+  serverBefore = {
+    extras: await readServer<StudioExtras>(page, 'studio-extras'),
+    settings: await readServer<unknown>(page, 'settings-cache'),
+  };
+  await ensureAuthenticated(page);
+});
+
+test.afterEach(async ({ page }) => {
+  // Leave for a page that runs none of the app, then put the shared test server back.
+  const mine = (await readServer<StudioExtras>(page, 'studio-extras'))?.characters ?? [];
+  await page.goto('/manifest.json');
+  const had = new Set((serverBefore.extras?.characters ?? []).map(entry => entry.id));
+  await writeServer(page, 'studio-extras', {
+    ...(serverBefore.extras ?? {}),
+    updatedAt: Date.now(),
+    characterRemovedIds: [
+      ...((serverBefore.extras?.characterRemovedIds as string[] | undefined) ?? []),
+      ...mine.map(entry => entry.id).filter(id => !had.has(id)),
+    ],
+  });
+  await writeServer(page, 'settings-cache', serverBefore.settings ?? { shared: {}, tools: {} });
+});
+
+for (const path of ['/story', '/m/story']) {
+  test.describe(path, () => {
+    for (const idPrefix of ['', 'char-rp-']) {
+      const ids = idPrefix ? 'Story-made ids' : 'ordinary ids';
+      for (const bible of [true, false]) {
+        test(`a link to another Cast ${bible ? 'with' : 'without'} a bible, ${ids}`, async ({
+          page,
+        }) => {
+          const setup = await setUp(page, { idPrefix, bible });
+          await openAndWait(page, `${path}?character=${setup.linked.id}`);
+          await expectCastsUnchanged(page, setup);
+          await expectStoryOn(page, setup.linked);
+          if (path === '/story') {
+            await expect(page.getByTestId('story-cast-chip')).toContainText(setup.linked.name);
+          }
+        });
+      }
+    }
+
+    test('a link with a look pack changes the story, not the Cast', async ({ page }) => {
+      const setup = await setUp(page, { idPrefix: 'char-rp-', bible: true });
+      await openAndWait(
+        page,
+        `${path}?character=${setup.linked.id}&lookPack=pack-${setup.linked.id}`
+      );
+      await expectCastsUnchanged(page, setup);
+      await expectStoryOn(page, setup.linked);
+      const tools = await readAppKv<{ tools?: { roleplay?: { setting?: string } } }>(
+        page,
+        TOOLS_KEY
+      );
+      expect(tools?.tools?.roleplay?.setting).toBe('a harbour wall at dusk');
+    });
+
+    test('a link to a Cast that does not exist', async ({ page }) => {
+      const setup = await setUp(page, { idPrefix: '', bible: true });
+      await openAndWait(page, `${path}?character=e2e-643-nobody`);
+      await expectCastsUnchanged(page, setup);
+      await expectStoryOn(page, setup.active);
+    });
+
+    for (const activeBible of [true, false]) {
+      test(`a link to the active Cast, ${activeBible ? 'with' : 'without'} a bible`, async ({
+        page,
+      }) => {
+        const setup = await setUp(page, { idPrefix: '', bible: true, activeBible });
+        await openAndWait(page, `${path}?character=${setup.active.id}`);
+        await expectCastsUnchanged(page, setup);
+        await expectStoryOn(page, setup.active);
+      });
+    }
+
+    test('a link when Story has never been opened', async ({ page }) => {
+      const setup = await setUp(page, { idPrefix: '', bible: true, storyOpen: false });
+      await openAndWait(page, `${path}?character=${setup.linked.id}`);
+      await expectCastsUnchanged(page, setup);
+      await expectStoryOn(page, setup.linked);
+    });
+
+    // A new device, with the startup sync of a normal build: the Casts and the active one arrive
+    // from the server while the page is open.
+    test('a link in a browser that has nothing yet', async ({ page }) => {
+      const setup = await setUp(page, { idPrefix: 'char-rp-', bible: true, onServerOnly: true });
+      await openAndWait(page, `${path}?character=${setup.linked.id}`, 8_000);
+      await expectCastsUnchanged(page, setup);
+      await expectStoryOn(page, setup.linked);
+    });
+  });
+}

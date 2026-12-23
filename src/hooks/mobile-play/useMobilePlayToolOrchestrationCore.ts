@@ -48,7 +48,7 @@ import {
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
 import { normalizeRoleplayBeatOutput } from '@/lib/story/roleplay-film';
-import { persistRoleplayLibraryFromCache } from '@/lib/story/roleplay-library';
+import { saveOpenStory } from '@/lib/story/roleplay-library';
 import {
   DEFAULT_MOBILE_STUDIO_TOOL_CACHE,
   loadToolSettings,
@@ -119,7 +119,6 @@ export function useMobilePlayToolOrchestrationCore() {
   useRoleplayLookPackDeepLink({
     mounted,
     activeCharacterId: shared.activeCharacterId,
-    activeSessionId: toolSettings.activeSessionId,
     updateShared,
     updateToolSettings,
     onMessage: message => setError(message),
@@ -155,13 +154,9 @@ export function useMobilePlayToolOrchestrationCore() {
       return;
     }
     const timer = window.setTimeout(() => {
-      const persisted = persistRoleplayLibraryFromCache(toolSettings);
-      if (
-        persisted &&
-        persisted.cache.activeSessionId &&
-        persisted.cache.activeSessionId !== toolSettings.activeSessionId
-      ) {
-        updateToolSettings({ activeSessionId: persisted.cache.activeSessionId });
+      const persisted = saveOpenStory(toolSettings);
+      if (persisted && persisted.session.id !== toolSettings.activeSessionId) {
+        updateToolSettings({ activeSessionId: persisted.session.id });
       }
     }, 900);
     return () => window.clearTimeout(timer);

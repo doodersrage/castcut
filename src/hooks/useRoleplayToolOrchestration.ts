@@ -88,7 +88,6 @@ export function useRoleplayToolOrchestration() {
   useRoleplayLookPackDeepLink({
     mounted,
     activeCharacterId: shared.activeCharacterId,
-    activeSessionId: toolSettings.activeSessionId,
     updateShared,
     updateToolSettings,
     onMessage: message => setError(message),

@@ -1,0 +1,371 @@
+/**
+ * #643: opening /story?character=<Cast B> with Cast A active wrote A's name, bible and look onto B.
+ * Story's own hooks run here (settings, session guard, autosave, link) on a small stand-in for
+ * React: one component, a pass of effects after each render, state applied before the next one.
+ * That order is the fault: the link's bind and the "active Cast changed" bind ran in one pass.
+ */
+import assert from 'node:assert/strict';
+import { before, describe, it, mock } from 'node:test';
+import type { CharacterRecord } from '@/lib/character/os';
+import type { RoleplayToolCache } from '@/lib/play/settings';
+
+type Deps = readonly unknown[] | undefined;
+type Slot = {
+  value?: unknown;
+  deps?: Deps;
+  cleanup?: (() => void) | void;
+  set?: (next: unknown) => void;
+};
+type Opened = {
+  shared: { activeCharacterId?: string };
+  draft: RoleplayToolCache;
+  edit: (patch: Partial<RoleplayToolCache>) => void;
+  setActive: (id: string) => void;
+};
+type Setup = {
+  casts: CharacterRecord[];
+  active: string;
+  draft?: Partial<RoleplayToolCache>;
+  search: string;
+  /** What the person does once Story has opened and saved itself. */
+  then?: (story: Opened) => void;
+};
+type Result = { before: CharacterRecord[]; after: CharacterRecord[]; story: Opened };
+
+/** Story's waits are cut to a twentieth (its autosave is 900 ms). */
+const FASTER = 20;
+let openStory: (setup: Setup) => Promise<Result>;
+
+before(async () => {
+  let slots: Slot[] = [];
+  let at = 0;
+  let effects: (() => void)[] = [];
+  let dirty = false;
+  const same = (a: Deps, b: Deps) =>
+    Boolean(a && b) && a!.length === b!.length && a!.every((value, i) => Object.is(value, b![i]));
+  const slot = () => (slots[at] ??= {}) && slots[at++]!;
+  const useRef = (value: unknown) => {
+    const own = slot();
+    return (own.value ??= { current: value });
+  };
+  const useState = (initial: unknown) => {
+    const own = slot();
+    if (!own.set) {
+      own.value = typeof initial === 'function' ? initial() : initial;
+      own.set = next => {
+        const value = typeof next === 'function' ? next(own.value) : next;
+        if (Object.is(value, own.value)) return;
+        own.value = value;
+        dirty = true;
+      };
+    }
+    return [own.value, own.set];
+  };
+  const useMemo = (make: () => unknown, deps: Deps) => {
+    const own = slot();
+    if (!same(own.deps, deps)) Object.assign(own, { value: make(), deps });
+    return own.value;
+  };
+  const useEffect = (run: () => (() => void) | void, deps?: Deps) => {
+    const own = slot();
+    if (same(own.deps, deps)) return;
+    own.deps = deps;
+    effects.push(() => {
+      own.cleanup?.();
+      own.cleanup = run();
+    });
+  };
+  const useSyncExternalStore = (
+    subscribe: (changed: () => void) => () => void,
+    read: () => unknown
+  ) => {
+    useEffect(() => subscribe(() => (dirty = true)), [subscribe]);
+    return read();
+  };
+  const { default: _default, ...react } = await import('react');
+  void _default;
+  mock.module('react', {
+    defaultExport: {},
+    namedExports: {
+      ...react,
+      useRef,
+      useState,
+      useMemo,
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- the stand-in itself
+      useCallback: (fn: unknown, deps: Deps) => useMemo(() => fn, deps),
+      useEffect,
+      useSyncExternalStore,
+    },
+  });
+
+  const { useCachedSettings } = await import('./useCachedSettings');
+  const { useRoleplayLookPackDeepLink } = await import('./useRoleplayLookPackDeepLink');
+  const { useRoleplayLibraryPersist } = await import('./useRoleplayLibraryPersist');
+  const { useStorySessionGuard } = await import('./roleplay/useStorySessionGuard');
+  const { DEFAULT_ROLEPLAY_TOOL_CACHE } = await import('@/lib/play/settings');
+  const { getCharacter, applyCharacterRecord, loadCharacters, saveCharacters } =
+    await import('@/lib/character/os');
+  const { loadSettingsCache, saveSharedSettings, saveToolSettings } =
+    await import('@/lib/settings/cache');
+  const { resetBrowserStorageCache } = await import('@/lib/storage/browser-storage');
+
+  /** Desk Story's wiring (useRoleplayToolOrchestration), without the parts that draw. */
+  const useStory = (): Opened => {
+    const settings = useCachedSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+    const { mounted, shared, toolSettings, updateShared } = settings;
+    const storyRef = useRef(toolSettings.story) as { current: RoleplayToolCache['story'] };
+    const { updateToolSettings } = useStorySessionGuard({
+      activeSessionId: toolSettings.activeSessionId,
+      storyRef: storyRef as Parameters<typeof useStorySessionGuard>[0]['storyRef'],
+      updateToolSettings: settings.updateToolSettings,
+    });
+    useRoleplayLibraryPersist({ mounted, toolSettings, updateToolSettings });
+    useRoleplayLookPackDeepLink({
+      mounted,
+      activeCharacterId: shared.activeCharacterId,
+      updateShared,
+      updateToolSettings,
+      onMessage: () => undefined,
+    });
+    return {
+      shared,
+      draft: toolSettings,
+      edit: updateToolSettings,
+      setActive: id => updateShared(applyCharacterRecord(getCharacter(id)!)),
+    };
+  };
+
+  openStory = async setup => {
+    const stored = new Map<string, string>();
+    const page = Object.assign(new EventTarget(), {
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+        removeItem: (key: string) => stored.delete(key),
+      },
+      sessionStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+      setTimeout: (run: () => void, ms = 0) => setTimeout(run, ms / FASTER),
+      clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+      location: { search: setup.search, pathname: '/story' },
+    });
+    const originalWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: page });
+    resetBrowserStorageCache();
+    try {
+      saveCharacters(setup.casts);
+      saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: setup.active });
+      if (setup.draft) {
+        saveToolSettings('roleplay', { ...DEFAULT_ROLEPLAY_TOOL_CACHE, ...setup.draft });
+      }
+      const atStart = structuredClone(loadCharacters());
+      slots = [];
+      dirty = true;
+      let story!: Opened;
+      const settle = async () => {
+        // Until nothing has changed for three times the autosave's wait, and for enough turns that
+        // a busy machine cannot use that time up in one of them.
+        let quietSince = Date.now();
+        for (let turns = 0; turns < 40 || Date.now() - quietSince < 140; turns += 1) {
+          if (dirty) {
+            dirty = false;
+            at = 0;
+            effects = [];
+            // eslint-disable-next-line react-hooks/rules-of-hooks -- the stand-in's render
+            story = useStory();
+            for (const effect of effects) effect();
+            quietSince = Date.now();
+            turns = 0;
+          }
+          await new Promise(resolve => setTimeout(resolve, 1));
+        }
+      };
+      await settle();
+      if (setup.then) {
+        setup.then(story);
+        // The draft is stored right after the event, before the page draws again.
+        await Promise.resolve();
+        await settle();
+      }
+      for (const own of slots) own.cleanup?.();
+      return { before: atStart, after: structuredClone(loadCharacters()), story };
+    } finally {
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow });
+      resetBrowserStorageCache();
+    }
+  };
+});
+
+function cast(id: string, name: string, bible: boolean): CharacterRecord {
+  return {
+    id,
+    name,
+    characterName: name,
+    version: 1,
+    updatedAt: 1000,
+    descriptor: `${name}, seen in daylight`,
+    lookPacks: [
+      {
+        id: `pack-${id}`,
+        name: 'Harbour',
+        savedAt: 1000,
+        pack: { version: 1, source: 'saved', locationNotes: 'a harbour wall', savedAt: 1000 },
+      },
+    ],
+    ...(bible
+      ? {
+          bio: {
+            name,
+            look: `${name}’s coat`,
+            personality: `${name} counts twice`,
+            catchphrase: `${name} says so.`,
+          },
+          personaId: 'custom',
+          customPersona: `${name}, who mends clocks`,
+          setting: `${name}’s workshop`,
+          tone: 'cozy',
+          content: 'pg13',
+          playAs: 'text',
+        }
+      : {}),
+  };
+}
+
+const sessionOf = (id: string) =>
+  id.startsWith('char-rp-') ? id.slice('char-rp-'.length) : `cast-${id}`;
+
+const draftOf = (of: CharacterRecord): Partial<RoleplayToolCache> => ({
+  activeSessionId: sessionOf(of.id),
+  characterName: of.name,
+  // As Story fills it in for a Cast with no bible.
+  bio: of.bio ?? { name: of.name, look: of.descriptor!, personality: 'to be discovered' },
+  personaId: of.personaId,
+  customPersona: of.customPersona,
+  setting: of.setting,
+  tone: of.tone,
+  content: of.content,
+});
+
+const record = (list: CharacterRecord[], id: string) => list.find(entry => entry.id === id)!;
+
+function assertStoryOn(result: Result, of: CharacterRecord): void {
+  assert.equal(result.story.shared.activeCharacterId, of.id);
+  assert.equal(result.story.draft.activeSessionId, sessionOf(of.id));
+  assert.equal(result.story.draft.characterName, of.name);
+  assert.equal(result.story.draft.bio?.name, of.name);
+  assert.equal(result.story.draft.bio?.look, of.bio?.look ?? of.descriptor);
+}
+
+describe('a Story link changes no Cast, and opens Story for the linked one (#643)', () => {
+  for (const prefix of ['', 'char-rp-']) {
+    for (const bible of [true, false]) {
+      for (const holds of ['the active Cast’s story', 'no story', 'the linked Cast’s story']) {
+        it(`${prefix || 'plain'} id, ${bible ? 'a' : 'no'} bible, Story holds ${holds}`, async () => {
+          const active = cast(`${prefix}a`, 'Aldous', true);
+          const linked = cast(`${prefix}b`, 'Briony', bible);
+          const held = holds.startsWith('the active') ? active : linked;
+          const result = await openStory({
+            casts: [active, linked],
+            active: active.id,
+            draft: holds === 'no story' ? undefined : draftOf(held),
+            search: `?character=${linked.id}`,
+          });
+          assert.deepEqual(result.after, result.before);
+          assertStoryOn(result, linked);
+        });
+      }
+    }
+  }
+
+  it('a look pack in the link changes the story, not the Cast', async () => {
+    const [active, linked] = [cast('a', 'Aldous', true), cast('b', 'Briony', true)];
+    const result = await openStory({
+      casts: [active, linked],
+      active: 'a',
+      draft: draftOf(active),
+      search: '?character=b&lookPack=pack-b',
+    });
+    assert.deepEqual(result.after, result.before);
+    assert.equal(result.story.draft.setting, 'a harbour wall');
+  });
+
+  it('a link to a Cast that is not here stays on the active one', async () => {
+    const active = cast('a', 'Aldous', true);
+    const result = await openStory({
+      casts: [active],
+      active: 'a',
+      draft: draftOf(active),
+      search: '?character=nobody',
+    });
+    assert.deepEqual(result.after, result.before);
+    assertStoryOn(result, active);
+  });
+
+  it('Story’s older copy of the active Cast’s bible is not saved over the Cast', async () => {
+    const [active, linked] = [cast('a', 'Aldous', true), cast('b', 'Briony', true)];
+    for (const search of ['?character=b', '?character=a', '']) {
+      const result = await openStory({
+        casts: [active, linked],
+        active: 'a',
+        draft: {
+          ...draftOf(active),
+          bio: { ...active.bio!, personality: 'an older text' },
+          setting: 'an older place',
+        },
+        search,
+      });
+      assert.deepEqual(result.after, result.before, search);
+    }
+  });
+});
+
+describe('what a person changes in Story still reaches the Cast', () => {
+  const linkTo = (linked: CharacterRecord, then: Setup['then']) => {
+    const active = cast('a', 'Aldous', true);
+    return openStory({
+      casts: [active, linked],
+      active: 'a',
+      draft: draftOf(active),
+      search: `?character=${linked.id}`,
+      then,
+    });
+  };
+
+  it('one setting: only that field, only on this Cast', async () => {
+    const result = await linkTo(cast('b', 'Briony', true), story =>
+      story.edit({ setting: 'a night train' })
+    );
+    // As stored: a key with no value is not kept.
+    const stored = (value: CharacterRecord) =>
+      JSON.parse(JSON.stringify({ ...value, updatedAt: 0 })) as CharacterRecord;
+    assert.deepEqual(stored(record(result.after, 'b')), {
+      ...stored(record(result.before, 'b')),
+      setting: 'a night train',
+    });
+    assert.deepEqual(record(result.after, 'a'), record(result.before, 'a'));
+  });
+
+  it('a setting on a Cast with no bible does not give it a stand-in bible', async () => {
+    const result = await linkTo(cast('b', 'Briony', false), story =>
+      story.edit({ setting: 'a night train' })
+    );
+    assert.equal(record(result.after, 'b').setting, 'a night train');
+    assert.equal(record(result.after, 'b').bio, undefined);
+    assert.equal(record(result.after, 'b').tone, undefined);
+  });
+
+  it('a bible written in Story', async () => {
+    const bio = { name: 'Briony', look: 'a grey shawl', personality: 'quick to laugh' };
+    const result = await linkTo(cast('b', 'Briony', false), story => story.edit({ bio }));
+    assert.deepEqual(record(result.after, 'b').bio, bio);
+  });
+
+  it('an edit just before the active Cast changes stays with the Cast it was made on', async () => {
+    const result = await linkTo(cast('b', 'Briony', true), story => {
+      story.edit({ setting: 'a night train' });
+      story.setActive('a');
+    });
+    assert.equal(record(result.after, 'b').setting, 'a night train');
+    assert.deepEqual(record(result.after, 'a'), record(result.before, 'a'));
+    assertStoryOn(result, record(result.before, 'a'));
+  });
+});

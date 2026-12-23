@@ -6,7 +6,13 @@ import {
 } from '@/lib/day/pose-guide';
 import { normalizeSpokenLine, normalizeSpokenLineTone } from '../video/ltx25-renderer';
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
-import { getCharacter, type CharacterRecord } from '../character/os';
+import {
+  castHasPicture,
+  getCharacter,
+  loadCharacters,
+  roleplaySessionIdForCast,
+  type CharacterRecord,
+} from '../character/os';
 import { castBibleLook } from '../play/cast';
 import { upsertCharacterFromRoleplaySession } from '../play/cast';
 import { withRoleplayLookPlateFromCast } from '../fitting/room';
@@ -480,6 +486,86 @@ export function persistRoleplayLibraryFromCache(
     session: saved,
     cache: { ...cache, ...saved.snapshot, activeSessionId: saved.id },
   };
+}
+
+/** The Cast a Story session belongs to: its own record before a copy an older version made. */
+function castOfStorySession(sessionId: string): CharacterRecord | undefined {
+  const owners = loadCharacters().filter(cast => roleplaySessionIdForCast(cast.id) === sessionId);
+  return owners.find(cast => !cast.id.startsWith('char-rp-')) ?? owners[0];
+}
+
+/** What a Story save writes onto the session's Cast. Its looks and pictures stay the Cast's own. */
+const STORY_CAST_FIELDS = [
+  'bio',
+  'characterName',
+  'personaId',
+  'customPersona',
+  'setting',
+  'tone',
+  'content',
+  'playAs',
+] as const;
+
+/** Story's draft as the page opened it, or last saved it: null until the page has opened one. */
+let openedStory: { sessionId: string | undefined; snapshot: RoleplayToolCache | null } | null =
+  null;
+
+/**
+ * Story opened this draft (a link, a visit, a Cast switch): what is in it so far is not an edit.
+ * Null: no draft is open, so a save keeps the Cast as it is.
+ */
+export function noteStoryOpened(draft: RoleplayToolCache | null): void {
+  openedStory = draft && {
+    sessionId: draft.activeSessionId?.trim() || undefined,
+    snapshot: normalizeRoleplayLibrarySnapshot(draft),
+  };
+}
+
+/**
+ * Story's own save (the autosave, and the draft it leaves for another Cast's). The session always
+ * goes to the library. Its Cast gets only what changed since Story opened it: opening a page is
+ * not an edit, and the draft can hold stand-in text, a look pack's setting, or an older bible than
+ * the Cast's (#643). A story with no Cast yet is saved with one, as before.
+ */
+export function saveOpenStory(
+  draft: RoleplayToolCache
+): { session: RoleplayLibrarySession; cast: CharacterRecord | undefined } | null {
+  const snapshot = snapshotRoleplaySession(draft);
+  if (!snapshot) {
+    return null;
+  }
+  const session = upsertRoleplayLibrarySession(snapshot);
+  const cast = castOfStorySession(session.id);
+  // Another session than the one opened: the person picked it in the story library.
+  if (!cast || (openedStory && openedStory.sessionId !== session.id)) {
+    const saved = upsertCharacterFromRoleplaySession(session);
+    noteStoryOpened(session.snapshot);
+    return { session, cast: saved };
+  }
+  const opened = openedStory?.snapshot;
+  const edited = openedStory
+    ? STORY_CAST_FIELDS.filter(
+        field => JSON.stringify(session.snapshot[field]) !== JSON.stringify(opened?.[field])
+      )
+    : [];
+  // Story turns to From photo by itself for a Cast with a plate.
+  const castEdits = edited.filter(
+    field => !(field === 'playAs' && session.snapshot.playAs === 'photo' && castHasPicture(cast))
+  );
+  if (castEdits.length === 0) {
+    return { session, cast };
+  }
+  const kept = Object.fromEntries(
+    STORY_CAST_FIELDS.filter(field => !castEdits.includes(field)).map(field => [field, cast[field]])
+  );
+  const renamed = castEdits.includes('bio') || castEdits.includes('characterName');
+  const saved = upsertCharacterFromRoleplaySession({
+    ...session,
+    title: renamed ? session.title : cast.name,
+    snapshot: { ...session.snapshot, ...kept },
+  });
+  noteStoryOpened(session.snapshot);
+  return { session, cast: saved };
 }
 
 export function deleteRoleplayLibrarySession(id: string): void {
