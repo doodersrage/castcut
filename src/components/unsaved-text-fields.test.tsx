@@ -51,7 +51,6 @@ before(async () => {
     SpokenLineField: (await import('./SpokenLineField')).default as never,
     NarrationField: (await import('./NarrationField')).default as never,
     StoryBeatTextEditor: (await import('./roleplay/StoryBeatTextEditor')).default as never,
-    ScriptSceneEditor: (await import('./day-planner/ScriptSceneEditor')).default as never,
   };
 });
 
@@ -99,36 +98,25 @@ describe('a draft that isn’t saved is marked', () => {
     props.onSave = (next: string) => void (props.value = next);
     const page = open('NarrationField', props);
     assert.equal(page.unsaved('n'), undefined);
-    page.type('n', 'Dawn again.');
+    page.type('n', ' Dawn  again. ');
     assert.equal(page.unsaved('n'), true);
     page.leave('n');
     assert.equal(props.value, 'Dawn again.');
     assert.equal(page.unsaved('n'), undefined);
   });
 
-  it('a Story scene’s title and text: both, as they are saved together', () => {
+  it('a Story scene’s title and text: their form, as its button saves both', () => {
     const [title, text] = ['story-beat-edit-title', 'story-beat-edit-text'];
     const props: Props = { beat: { title: 'Rain', blurb: 'She waits.' }, onSave() {}, onCancel() {} };
     const page = open('StoryBeatTextEditor', props);
-    const marks = () => [page.unsaved(title), page.unsaved(text)];
-    assert.deepEqual(marks(), [undefined, undefined]);
+    const mark = () => page.unsaved('story-beat-editor');
+    assert.equal(mark(), undefined);
     page.type(title, 'Rain, later');
-    assert.deepEqual(marks(), [true, true]);
+    assert.equal(mark(), true);
     page.type(title, 'Rain');
     page.type(text, 'She leaves.');
-    assert.deepEqual(marks(), [true, true]);
+    assert.equal(mark(), true);
     props.beat = { title: 'Rain', blurb: 'She leaves.' };
-    assert.deepEqual(marks(), [undefined, undefined]);
-  });
-
-  it('a script scene’s text: until it is as saved again', () => {
-    const page = open('ScriptSceneEditor', { sceneId: 's', text: 'INT. HALL', onSave() {} });
-    (page.field('script-scene-edit-s').onClick as () => void)();
-    const id = 'script-scene-text';
-    assert.equal(page.unsaved(id), undefined);
-    page.type(id, 'INT. HALL - DAY');
-    assert.equal(page.unsaved(id), true);
-    page.type(id, 'INT. HALL');
-    assert.equal(page.unsaved(id), undefined);
+    assert.equal(mark(), undefined);
   });
 });

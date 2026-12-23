@@ -28,9 +28,12 @@ const LOCAL_EDIT_REFRESH_GUARD_MS = 500;
 /**
  * Text typed in the focused field and not saved yet. A `defaultValue` field saves when left; one
  * React controls always has `value` as its default, so its component says it (`data-unsaved-text`).
+ * A form says it for its fields until its button saves them, wherever the focus is.
  */
-function focusedTextUnsaved(): boolean {
-  const active = typeof document === 'undefined' ? null : document.activeElement;
+function typedTextUnsaved(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (document.querySelector('form[data-unsaved-text]')) return true;
+  const active = document.activeElement;
   const field = (active ?? {}) as Partial<HTMLInputElement>;
   if (field.getAttribute?.('data-unsaved-text')) return true;
   const { type, value, defaultValue, validity } = field;
@@ -277,7 +280,7 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
         // Do not clobber controlled inputs while the user is typing / saving. The change may be
         // another tab's, told once: look again when the guard ends (one look, however many held).
         const guardLeft = suppressExternalRefreshUntilRef.current - Date.now();
-        if (hasPendingLocalWrites() || guardLeft > 0 || (held && focusedTextUnsaved())) {
+        if (hasPendingLocalWrites() || guardLeft > 0 || (held && typedTextUnsaved())) {
           heldRefresh ??= setTimeout(
             () => {
               heldRefresh = null;

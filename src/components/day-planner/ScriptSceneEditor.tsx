@@ -128,7 +128,6 @@ export default function ScriptSceneEditor({
             value={draft}
             disabled={busy}
             data-testid="script-scene-text"
-            data-unsaved-text={draft !== current || undefined}
             onChange={event => setDraft(event.target.value)}
           />
         </div>

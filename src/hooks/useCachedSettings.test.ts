@@ -327,10 +327,15 @@ describe('useCachedSettings: a change from another tab', () => {
   });
 
   /** A field that saves when left: `value` typed over `defaultValue`. */
+  let unsavedForm = false;
   const focus = (field: Rec | null) =>
     Object.defineProperty(globalThis, 'document', {
       configurable: true,
-      value: { activeElement: field },
+      value: {
+        activeElement: field,
+        querySelector: (selector: string) =>
+          unsavedForm && selector === 'form[data-unsaved-text]' ? {} : null,
+      },
     });
   /** Two versions, one saved here, one deleted in the other tab inside the guard. */
   async function heldDelete(field: Rec) {
@@ -397,6 +402,17 @@ describe('useCachedSettings: a change from another tab', () => {
     await pass(3000);
     assert.deepEqual(names(render().toolSettings), ['long', 'two', 'one']);
     unsaved = null;
+    await pass(500);
+    assert.deepEqual(names(render().toolSettings), ['long', 'two']);
+  });
+
+  it('a form with unsaved text holds it with the focus on its Save button', async t => {
+    t.after(() => void (unsavedForm = false));
+    unsavedForm = true;
+    await heldDelete({ type: 'submit', value: '' });
+    await pass(3000);
+    assert.deepEqual(names(render().toolSettings), ['long', 'two', 'one']);
+    unsavedForm = false;
     await pass(500);
     assert.deepEqual(names(render().toolSettings), ['long', 'two']);
   });
