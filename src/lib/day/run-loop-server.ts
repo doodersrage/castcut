@@ -2237,6 +2237,9 @@ export async function runSceneRunOnServer(
       ...(report?.prompt ? { prompt: report.prompt } : {}),
       ...(engine ? { model: engine } : {}),
     };
+    // Where a take's job ran, for the page to ask after it there: picked up after a restart, that
+    // can be another pool member than this start's (#633).
+    const jobComfyUrl = (status: ComfyPromptStatus) => status.comfyUrl?.trim() || deps.comfyUrl;
     /**
      * A landed take, finished, filed and checked as the page's are: through the adult-appearance
      * gate first, then its checks and Auto-review — the take for the page, or why it was withheld.
@@ -2497,7 +2500,7 @@ export async function runSceneRunOnServer(
             sceneId,
             status: 'completed',
             imageUrl,
-            comfyUrl: deps.comfyUrl,
+            comfyUrl: jobComfyUrl(landed),
             ...(report?.prompt ? { prompt: report.prompt } : {}),
             ...(withheldEngine ? { model: withheldEngine } : {}),
             adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
@@ -2656,7 +2659,7 @@ export async function runSceneRunOnServer(
         sceneId,
         status: 'completed',
         imageUrl,
-        comfyUrl: deps.comfyUrl,
+        comfyUrl: jobComfyUrl(landed),
         ...provenance,
         ...queueNotesOf(report),
         ...takeRecordsOf(report, promptId),
@@ -2682,7 +2685,7 @@ export async function runSceneRunOnServer(
           promptId: jobId,
           sceneId,
           status: 'error',
-          comfyUrl: deps.comfyUrl,
+          comfyUrl: jobComfyUrl(status),
           ...provenance,
           ...queueNotesOf(report),
           ...takeRecordsOf(report, jobId),
@@ -2853,7 +2856,7 @@ export async function runSceneRunOnServer(
                 promptId,
                 sceneId,
                 status: 'error',
-                comfyUrl: deps.comfyUrl,
+                comfyUrl: jobComfyUrl(landed),
                 ...provenance,
                 ...queueNotesOf(report),
                 ...takeRecordsOf(report, promptId),
@@ -2884,7 +2887,7 @@ export async function runSceneRunOnServer(
             promptId,
             sceneId,
             status: 'error',
-            comfyUrl: deps.comfyUrl,
+            comfyUrl: jobComfyUrl(landed),
             ...provenance,
             ...queueNotesOf(report),
             ...takeRecordsOf(report, promptId),
