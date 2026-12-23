@@ -1734,8 +1734,8 @@ const isBibleLeadIn = (line: string) =>
  * part of the text it stands in.
  *
  * Lines with no field of their own (before the first label, or under the name) go at the end of
- * the personality. `leftOut` is what found no place: a writer's opening words, and what a name
- * is too long for (#650).
+ * the personality. `leftOut` is what found no place: a writer's opening words, and the whole
+ * name when it was too long to keep (#650).
  */
 export function readPastedRoleplayBio(
   text: string,
@@ -1823,7 +1823,9 @@ export function readPastedRoleplayBio(
     const lines = rest.split('\n').filter(line => !line.trim() || hasWords(line));
     personality += `\n${lines.join('\n').trim()}`;
   }
-  const leftOut = [...leadIn, written.slice(name.length)].map(line => line.trim()).filter(hasWords);
+  const leftOut = [...leadIn, written.length > name.length ? written : '']
+    .map(line => line.trim())
+    .filter(hasWords);
   return {
     bio: { name, look, personality, ...(catchphrase ? { catchphrase } : {}) },
     leftOut,

@@ -285,7 +285,7 @@ test('a pasted bible says which lines it left out, until the next save (#650)', 
   const bible = page.getByTestId('cast-bible-section');
   await bible.getByText('Or paste a whole bible…').click();
   await bible
-    .getByLabel('Paste a bible')
+    .getByRole('textbox', { name: 'Paste a bible' })
     .fill(
       'Here is the bible:\n\n- **Name:** Bible Friend\n- Age: 32\n- **Look:** a red coat\n- **Personality:** dry'
     );
@@ -297,7 +297,9 @@ test('a pasted bible says which lines it left out, until the next save (#650)', 
   await expect(leftOut.getByRole('listitem')).toHaveText(['Here is the bible:']);
   // The catchphrase box takes more than one line, and the next save clears the note.
   await page.getByTestId('cast-bible-edit').click();
-  await bible.getByLabel('Catchphrase (optional)').fill('notes first,\nthen tea');
+  await bible
+    .getByRole('textbox', { name: 'Catchphrase (optional)' })
+    .fill('notes first,\nthen tea');
   await bible.getByRole('button', { name: 'Update bible' }).click();
   await expect.poll(text).toContain('Catchphrase: notes first,\nthen tea');
   await expect(leftOut).toHaveCount(0);

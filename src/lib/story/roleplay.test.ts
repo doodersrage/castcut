@@ -263,7 +263,8 @@ describe('roleplay parsers', () => {
     const long = 'Mara Quill of the Northern Harbour Office, Archivist';
     const cut = read(`Name: ${long}\n${labelled}`)!;
     assert.equal(cut.bio.name.length, 40);
-    assert.deepEqual(cut.leftOut, [long.slice(40).trim()]);
+    // Whole, not the end of a word.
+    assert.deepEqual(cut.leftOut, [long]);
     // No labels at all: nothing is an opening, and the order stays.
     assert.deepEqual(read('Mara\na coat\nDry.\nHere is where she lives:\nthe harbour'), {
       bio: {
