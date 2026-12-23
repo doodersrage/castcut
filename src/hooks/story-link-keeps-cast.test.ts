@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { before, describe, it, mock } from 'node:test';
 import type { CharacterRecord } from '@/lib/character/os';
 import type { RoleplayToolCache } from '@/lib/play/settings';
+import { buildRoleplayQueueStillOptions } from '@/lib/story/roleplay-play-core';
 
 type Deps = readonly unknown[] | undefined;
 type Slot = {
@@ -22,7 +23,9 @@ type Opened = {
   edit: (patch: Partial<RoleplayToolCache>) => void;
   setActive: (id: string) => void;
 };
+type StoryPage = 'desk' | 'phone';
 type Setup = {
+  page?: StoryPage;
   casts: CharacterRecord[];
   active: string;
   draft?: Partial<RoleplayToolCache>;
@@ -101,6 +104,8 @@ before(async () => {
   const { useCachedSettings } = await import('./useCachedSettings');
   const { useRoleplayLookPackDeepLink } = await import('./useRoleplayLookPackDeepLink');
   const { useRoleplayLibraryPersist } = await import('./useRoleplayLibraryPersist');
+  const { useDeskStoryCastPhoto, usePhoneStoryCastPhoto } =
+    await import('./roleplay/useStoryCastPhoto');
   const { useStorySessionGuard } = await import('./roleplay/useStorySessionGuard');
   const { DEFAULT_ROLEPLAY_TOOL_CACHE } = await import('@/lib/play/settings');
   const { getCharacter, applyCharacterRecord, loadCharacters, saveCharacters } =
@@ -109,8 +114,11 @@ before(async () => {
     await import('@/lib/settings/cache');
   const { resetBrowserStorageCache } = await import('@/lib/storage/browser-storage');
 
-  /** Desk Story's wiring (useRoleplayToolOrchestration), without the parts that draw. */
-  const useStory = (): Opened => {
+  /**
+   * Story's wiring without the parts that draw: desk (useRoleplayToolOrchestration) and phone
+   * (useMobilePlayToolOrchestrationCore), which saves after the link and fills the photo its own way.
+   */
+  const useStory = (page: StoryPage): Opened => {
     const settings = useCachedSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
     const { mounted, shared, toolSettings, updateShared } = settings;
     const storyRef = useRef(toolSettings.story) as { current: RoleplayToolCache['story'] };
@@ -119,13 +127,23 @@ before(async () => {
       storyRef: storyRef as Parameters<typeof useStorySessionGuard>[0]['storyRef'],
       updateToolSettings: settings.updateToolSettings,
     });
-    useRoleplayLibraryPersist({ mounted, toolSettings, updateToolSettings });
-    useRoleplayLookPackDeepLink({
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- one page per run: the order never changes
+    const save = () => useRoleplayLibraryPersist({ mounted, toolSettings, updateToolSettings });
+    if (page === 'desk') save();
+    const replacedCastRef = useRoleplayLookPackDeepLink({
       mounted,
       activeCharacterId: shared.activeCharacterId,
       updateShared,
       updateToolSettings,
       onMessage: () => undefined,
+    });
+    if (page === 'phone') save();
+    (page === 'desk' ? useDeskStoryCastPhoto : usePhoneStoryCastPhoto)({
+      mounted,
+      activeCharacterId: shared.activeCharacterId,
+      replacedCastRef,
+      toolSettings,
+      updateToolSettings,
     });
     return {
       shared,
@@ -171,7 +189,7 @@ before(async () => {
             at = 0;
             effects = [];
             // eslint-disable-next-line react-hooks/rules-of-hooks -- the stand-in's render
-            story = useStory();
+            story = useStory(setup.page ?? 'desk');
             for (const effect of effects) effect();
             quietSince = Date.now();
             turns = 0;
@@ -316,6 +334,89 @@ describe('a Story link changes no Cast, and opens Story for the linked one (#643
       assert.deepEqual(result.after, result.before, search);
     }
   });
+});
+
+const plateOf = (id: string) => `plate-${id}.png`;
+
+/** A Cast with a finished picture (cut out already, as a plate usually is). */
+const withPlate = (of: CharacterRecord): CharacterRecord => {
+  const reference = {
+    originalFilename: plateOf(of.id),
+    originalUrl: `/plates/${plateOf(of.id)}`,
+    isolatedFilename: plateOf(of.id),
+    isolatedUrl: `/plates/${plateOf(of.id)}`,
+    isolated: true,
+    isolateSubject: true,
+  };
+  const { descriptor } = of;
+  return {
+    ...of,
+    reference,
+    activeLookId: `look-${of.id}`,
+    looks: [{ id: `look-${of.id}`, name: 'Everyday', createdAt: 1000, descriptor, reference }],
+  };
+};
+
+/** The picture a still queued now would start from, as Story's queue asks for it. */
+const stillPicture = ({ draft }: Opened) =>
+  buildRoleplayQueueStillOptions({
+    photoMode: draft.playAs === 'photo',
+    isolateSubject: draft.isolateSubject !== false,
+    referenceIsolated: draft.referenceIsolated === true,
+    filename: draft.referenceImageFilename,
+    imageUrl: draft.referenceImageUrl,
+  });
+
+describe('a Story link never brings the active Cast’s picture along (#643)', () => {
+  for (const page of ['desk', 'phone'] as const) {
+    for (const plate of [true, false]) {
+      for (const holds of ['nothing', 'a story without a photo', 'a story with a photo']) {
+        it(`${page}, linked Cast ${plate ? 'with' : 'without'} a plate, Story holds ${holds}`, async () => {
+          const active = withPlate(cast('a', 'Aldous', true));
+          const plain = cast('b', 'Briony', true);
+          const linked = plate ? withPlate(plain) : plain;
+          const photo = {
+            playAs: 'photo',
+            referenceImageFilename: plateOf('a'),
+            referenceImageUrl: `/plates/${plateOf('a')}`,
+            referenceIsolated: true,
+            referenceCharacterId: 'a',
+          } as const;
+          const result = await openStory({
+            page,
+            casts: [active, linked],
+            active: 'a',
+            draft:
+              holds === 'nothing'
+                ? undefined
+                : { ...draftOf(active), ...(holds.endsWith('without a photo') ? {} : photo) },
+            search: '?character=b',
+          });
+          assert.deepEqual(result.after, result.before);
+          assertStoryOn(result, linked);
+          const { draft } = result.story;
+          assert.equal(draft.referenceImageFilename || '', plate ? plateOf('b') : '');
+          assert.ok(!JSON.stringify(draft).includes(plateOf('a')), 'no trace of the other picture');
+          const still = stillPicture(result.story);
+          assert.equal(JSON.stringify(still ?? '').includes(plateOf('a')), false);
+          assert.equal(JSON.stringify(still ?? '').includes(plateOf('b')), plate);
+        });
+      }
+    }
+
+    it(`${page}: going back to the first Cast brings its own picture back`, async () => {
+      const [a, b] = [withPlate(cast('a', 'Aldous', true)), withPlate(cast('b', 'Briony', true))];
+      const result = await openStory({
+        page,
+        casts: [a, b],
+        active: 'a',
+        search: '?character=b',
+        then: story => story.setActive('a'),
+      });
+      assertStoryOn(result, a);
+      assert.equal(result.story.draft.referenceImageFilename, plateOf('a'));
+    });
+  }
 });
 
 describe('what a person changes in Story still reaches the Cast', () => {

@@ -1,7 +1,7 @@
 'use client';
 
 import { realKitId } from '@/lib/fitting/outfit-handoff';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import { roleplayWatchPlaylist } from '@/lib/film/character-film';
 import {
   applyCharacterRecord,
@@ -130,13 +130,14 @@ function draftPatches(update: (patch: Partial<RoleplayToolCache>) => void) {
   };
 }
 
+/** Returns the active Cast a link has just replaced: the page must not act for that one. */
 export function useRoleplayLookPackDeepLink({
   mounted,
   activeCharacterId,
   updateShared,
   updateToolSettings: updateDraft,
   onMessage,
-}: UseRoleplayLookPackDeepLinkOptions) {
+}: UseRoleplayLookPackDeepLinkOptions): RefObject<string | null> {
   const deepLinkHandled = useRef(false);
   const boundCastRef = useRef<string | null>(null);
   /** The active Cast a link replaced, until the page's state has the linked one. */
@@ -286,4 +287,5 @@ export function useRoleplayLookPackDeepLink({
     });
     noteStoryOpened(opened());
   }, [mounted, activeCharacterId, castRoster, onMessage, updateDraft, updateShared]);
+  return replacedCastRef;
 }

@@ -62,16 +62,27 @@ async function writeServer(page: Page, namespace: string, data: unknown): Promis
   expect(response.ok(), `write ${namespace}`).toBe(true);
 }
 
+/** A finished picture, cut out already. The files need not exist: Story only holds their names. */
+const plateOf = (castId: string) => ({
+  originalFilename: `plate-${castId}.png`,
+  originalUrl: `/plates/plate-${castId}.png`,
+  isolatedFilename: `plate-${castId}.png`,
+  isolatedUrl: `/plates/plate-${castId}.png`,
+  isolated: true,
+  isolateSubject: true,
+});
+
 /** A Cast as the app stores one: one look, a look pack, and every field Story also holds. */
 function castRecord(
   id: string,
   name: string,
   words: { look: string; personality: string; catchphrase: string; setting: string },
-  options: { bible: boolean }
+  options: { bible: boolean; plate?: boolean }
 ): CastRecord {
   const at = Date.now() - 60_000;
   const descriptor = `${words.look}, seen in daylight`;
   const hints = `${name} stands very straight`;
+  const reference = options.plate ? { reference: plateOf(id) } : {};
   return {
     id,
     name,
@@ -80,8 +91,9 @@ function castRecord(
     updatedAt: at,
     descriptor,
     hints,
+    ...reference,
     activeLookId: `look-${id}`,
-    looks: [{ id: `look-${id}`, name: 'Everyday', createdAt: at, descriptor, hints }],
+    looks: [{ id: `look-${id}`, name: 'Everyday', createdAt: at, descriptor, hints, ...reference }],
     lookPacks: [
       {
         id: `pack-${id}`,
@@ -142,6 +154,8 @@ async function setUp(
     bible: boolean;
     activeBible?: boolean;
     storyOpen?: boolean;
+    /** Which Casts have a picture: neither unless said. */
+    plates?: { linked: boolean };
     onServerOnly?: boolean;
   }
 ): Promise<Setup> {
@@ -155,7 +169,7 @@ async function setUp(
       catchphrase: 'Mind the step.',
       setting: 'a lighthouse kitchen',
     },
-    { bible: options.activeBible ?? true }
+    { bible: options.activeBible ?? true, plate: Boolean(options.plates) }
   );
   const linked = castRecord(
     `${options.idPrefix}e2e-643-b-${run}`,
@@ -166,7 +180,7 @@ async function setUp(
       catchphrase: 'Twice is once.',
       setting: 'a clock repair shop',
     },
-    { bible: options.bible }
+    { bible: options.bible, plate: options.plates?.linked }
   );
   const characters = [active, linked];
 
@@ -323,6 +337,35 @@ for (const path of ['/story', '/m/story']) {
       );
       expect(tools?.tools?.roleplay?.setting).toBe('a harbour wall at dusk');
     });
+
+    // The active Cast has a picture and Story holds none: it went into the linked Cast's story, so
+    // a still would have started from it.
+    for (const linkedPlate of [true, false]) {
+      for (const storyOpen of [true, false]) {
+        const holds = storyOpen ? 'the active Cast’s story, no photo' : 'nothing';
+        test(`the picture: linked Cast ${linkedPlate ? 'with' : 'without'} one, Story holds ${holds}`, async ({
+          page,
+        }) => {
+          const setup = await setUp(page, {
+            idPrefix: '',
+            bible: true,
+            storyOpen,
+            plates: { linked: linkedPlate },
+          });
+          await openAndWait(page, `${path}?character=${setup.linked.id}`, setup.linked);
+          await expectCastsUnchanged(page, setup);
+          await expectStoryOn(page, setup.linked);
+          const tools = await readAppKv<{
+            tools?: { roleplay?: { referenceImageFilename?: string } };
+          }>(page, TOOLS_KEY);
+          const story = tools?.tools?.roleplay;
+          expect(story?.referenceImageFilename || '').toBe(
+            linkedPlate ? `plate-${setup.linked.id}.png` : ''
+          );
+          expect(JSON.stringify(story)).not.toContain(`plate-${setup.active.id}.png`);
+        });
+      }
+    }
 
     test('a link to a Cast that does not exist', async ({ page }) => {
       const setup = await setUp(page, { idPrefix: '', bible: true });
