@@ -34,6 +34,7 @@ import {
   autopilotMinutesBeforeRun,
   autopilotRun,
   partsToConfirm,
+  scenesInRun,
   scenesToRedraft,
   type EpisodeAutopilot,
 } from '@/lib/day/episode-autopilot';
@@ -978,18 +979,6 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       const planned = withSceneShots(now().shots, scene.id, shots);
       apply(setScriptShotsPatch(storedScripts(), script.id, planned));
     }
-    const shotPlans = tallyFromOutcomes(
-      newFallbackTally('Shot plans', 'planned by the rules', 'scene'),
-      parsed.scenes.length,
-      Object.fromEntries(
-        Object.entries(ruled).filter(([id]) => parsed.scenes.some(scene => scene.id === id))
-      )
-    );
-    const notes = fallbackLines([
-      ...(fromServer?.fallbacks ?? []).filter(tally => tally.step !== shotPlans.step),
-      shotPlans,
-      cast,
-    ]).concat(castNotes);
     // Voices before the run (stage 1, 2026-12-07): a Cast member in the script who speaks and has
     // no kept voice is given the base voice Cut would give them (the same function, line and
     // seed), so their talking clips and their read lines speak in the same voice — and the server
@@ -1051,8 +1040,29 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       // cut is read again — its lines' keys name the voice).
       setGivenVoices({ ids: listed, waiting: false });
     }
+    // The scenes as they are now: one with no planned shots (its heading changed while the shots
+    // were planned, say) isn't in the run, and the notes name it.
+    parsed = parseScript(now().source);
+    const { planned, note: notInRun } = scenesInRun(parsed.scenes, now().shots);
+    if (!planned.length) throw new Error('no scene in the script has planned shots');
+    const shotPlans = tallyFromOutcomes(
+      newFallbackTally('Shot plans', 'planned by the rules', 'scene'),
+      planned.length,
+      Object.fromEntries(
+        Object.entries(ruled).filter(([id]) => planned.some(scene => scene.id === id))
+      )
+    );
+    const notes = [
+      ...notInRun,
+      ...fallbackLines([
+        ...(fromServer?.fallbacks ?? []).filter(tally => tally.step !== shotPlans.step),
+        shotPlans,
+        cast,
+      ]),
+      ...castNotes,
+    ];
     setAutopilotNote('Making the shots…');
-    const result = prepareFor(now(), parseScript(now().source));
+    const result = prepareFor(now(), parsed);
     if (!result?.run) throw new Error('the run could not be prepared');
     const started = autopilotRun(result.run, pilot, notes);
     onStartRun?.(started, { wideStills: pilot.wideStills !== false });

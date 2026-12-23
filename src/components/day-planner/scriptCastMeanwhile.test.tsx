@@ -61,6 +61,7 @@ let whileCasting: (speaker: string) => void = () => {};
 let whilePlate: () => void = () => {};
 let whileQuestion: () => void = () => {};
 let whileServer: (url: string) => void = () => {};
+let whilePlanning: (heading: string) => void = () => {};
 let asked: string[] = [];
 let sent: SavedScript[] = [];
 let serverScript: SavedScript | null = null;
@@ -108,6 +109,10 @@ globalThis.fetch = (async (input: string, init?: RequestInit) => {
     asked.push(body.speaker);
     whileCasting(body.speaker);
     return answer({ draft: { sex: 'male', ageBand: '40s' } });
+  }
+  if (url === '/api/script-shots') {
+    whilePlanning(body.scene.heading);
+    return answer({ shots: draftShots(body.scene) });
   }
   if (url === '/api/scene-scripts' && init?.method === 'POST') {
     sent.push(body.script);
@@ -257,7 +262,7 @@ const PARTS = ['TOMMY', 'MRS. GABLE'];
 
 describe('what you change on Script while it waits stays (#807)', () => {
   beforeEach(() => {
-    whileCasting = whilePlate = whileQuestion = whileServer = () => {};
+    whileCasting = whilePlate = whileQuestion = whileServer = whilePlanning = () => {};
     asked = [];
     serverScript = null;
     serverJob = null;
@@ -456,6 +461,37 @@ describe('what you change on Script while it waits stays (#807)', () => {
       duringTommy(() => text(WITHOUT_TOMMY));
       await page().s.runAutopilot(SOURCE, pilot);
       assert.ok(started[0]!.planNotes!.some(note => /not in the script: Tommy/.test(note)));
+    });
+
+    it('a scene renamed while it is planned is named in the run’s notes, and not counted', async () => {
+      const page = await openScript(over);
+      whilePlanning = heading => {
+        // The other scene: the LLM fails, so the rules plan it.
+        if (heading.startsWith('INT. CAFE')) throw new Error('the model stopped');
+        if (heading.startsWith('EXT. HARBOUR'))
+          text(SOURCE.replace('EXT. HARBOUR - DUSK', 'EXT. PIER - DUSK'));
+      };
+      await page().s.runAutopilot(SOURCE, pilot);
+      assert.equal(started.length, 1);
+      const [left, plans, ...rest] = started[0]!.planNotes!;
+      assert.equal(
+        left,
+        'Not in this run: 1 of 2 scenes, with no planned shots. Plan the shots on Script, then prepare a run: EXT. PIER - DUSK.'
+      );
+      assert.match(plans!, /^Shot plans: 1 scene planned by the rules/);
+      assert.deepEqual(rest, []);
+      assert.match(page().s.autopilotNote!, /Not in this run: 1 of 2 scenes/);
+    });
+
+    it('every scene renamed while it is planned: no run, and it says why', async () => {
+      const page = await openScript(over);
+      whilePlanning = heading => {
+        if (heading.startsWith('EXT. HARBOUR'))
+          text(SOURCE.replace('INT. CAFE', 'INT. BAKERY').replace('EXT. HARBOUR', 'EXT. PIER'));
+      };
+      await page().s.runAutopilot(SOURCE, pilot);
+      assert.equal(started.length, 0);
+      assert.match(page().s.autopilotNote!, /no scene in the script has planned shots/);
     });
 
     it('its script deleted: no run, and it says why', async () => {
