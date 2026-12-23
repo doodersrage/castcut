@@ -15,12 +15,14 @@ import 'server-only';
  * the counts; the sources must be registered first (the Play route /api/gallery/usage does).
  */
 
+import { castPictureUses } from '../character/gallery-uses';
 import { looksOf, type CharacterRecord } from '../character/os';
 import { isAuthEnabled } from '../auth/store';
 import { readNamespaceStorage } from '../sqlite/namespace-storage';
 import { isServerStorageEnabled } from '../storage/server-storage';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
+  filmRecipeRefs,
   galleryUsageCounts,
   galleryUsageIndex,
   type GalleryUsageCounts,
@@ -61,17 +63,12 @@ function filmTitle(film: ComfyGalleryEntry): string {
 export function filmUseRecords(entries: readonly ComfyGalleryEntry[]): GalleryUseRecord[] {
   const out: GalleryUseRecord[] = [];
   for (const film of entries) {
-    const recipe = film.cutRecipe;
-    if (!recipe?.shots?.length) continue;
-    const refs: string[] = [];
-    for (const shot of recipe.shots) refs.push(trimmed(shot.entryId), trimmed(shot.url));
-    refs.push(trimmed(recipe.audioBedUrl), trimmed(recipe.logo?.url));
+    if (!film.cutRecipe?.shots?.length) continue;
     out.push({
       kind: 'film',
       label: `Film “${filmTitle(film)}”`,
       href: `/gallery?focus=${encodeURIComponent(film.id)}`,
-      // A film never uses itself (its own id is not among its shots).
-      refs: refs.filter(ref => ref && ref !== film.id),
+      refs: filmRecipeRefs(film),
     });
   }
   return out;
@@ -113,6 +110,10 @@ export function castPlateUseRecords(characters: readonly CharacterRecord[]): Gal
     }
     const named = refs.filter(Boolean);
     if (named.length) out.push({ kind: 'cast-plate', label: name, href, refs: named });
+    // What else it holds: its mood board, bible picture, look views, earlier plates, film cut.
+    for (const use of castPictureUses(character)) {
+      out.push({ kind: 'reference', label: use.label, href, refs: use.refs });
+    }
   }
   return out;
 }

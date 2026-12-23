@@ -318,6 +318,14 @@ export function isBrowserStorageReady(): boolean {
   return ready;
 }
 
+/**
+ * Whether what is saved here can be read whole. Until then an empty answer means "not loaded yet",
+ * not "none": nothing may be removed for being unused (#697).
+ */
+export function isSavedWorkLoaded(): boolean {
+  return typeof window === 'undefined' || !appDb || ready;
+}
+
 /** Resolves once IndexedDB KV (or legacy fallback) has finished hydrating. */
 export function whenBrowserStorageReady(): Promise<void> {
   if (typeof window === 'undefined' || ready) {

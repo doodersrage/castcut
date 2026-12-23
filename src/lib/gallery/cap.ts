@@ -9,7 +9,7 @@ export type GalleryCapEntry = Pick<
 /** Ratings at or above this are treated as keepers, same as favorite. */
 export const GALLERY_CAP_KEEPER_MIN_RATING = 4;
 
-function entryTimestamp(entry: GalleryCapEntry): number {
+export function galleryEntryTimestamp(entry: GalleryCapEntry): number {
   return entry.completedAt ?? entry.queuedAt ?? 0;
 }
 
@@ -31,24 +31,35 @@ export function isGalleryCapKeeper(
   return Boolean(entry.favorite) || (entry.reviewRating ?? 0) >= GALLERY_CAP_KEEPER_MIN_RATING;
 }
 
+/**
+ * An entry a film still uses, kept while there is room. `at`: when the newest film using it was
+ * cut, so a film and its shots are kept or dropped together. `held`: that film is itself kept.
+ */
+export type GalleryCapSpare = { at: number; held: boolean };
+export type GalleryCapSpares = ReadonlyMap<string, GalleryCapSpare>;
+
+/** The share of the limit held spares leave for other renders, so new ones always have room. */
+export const GALLERY_CAP_NEW_RENDER_SHARE = 0.1;
+
 /** Entries that would be dropped if the local cap were applied now (or next trim). */
 export function previewGalleryCapEviction<T extends GalleryCapEntry>(
   entries: T[],
   max: number,
-  protectedIds?: ReadonlySet<string>
+  protectedIds?: ReadonlySet<string>,
+  spares?: GalleryCapSpares
 ): T[] {
   if (max <= 0) {
     return [];
   }
   if (entries.length > max) {
-    return capGalleryEntriesForLocalStorage(entries, max, protectedIds).evicted;
+    return capGalleryEntriesForLocalStorage(entries, max, protectedIds, spares).evicted;
   }
   const headroom = Math.max(8, Math.ceil(max * 0.05));
   const projectedMax = Math.max(1, max - headroom);
   if (entries.length <= projectedMax) {
     return [];
   }
-  return capGalleryEntriesForLocalStorage(entries, projectedMax, protectedIds).evicted;
+  return capGalleryEntriesForLocalStorage(entries, projectedMax, protectedIds, spares).evicted;
 }
 
 export type GalleryCapResult<T extends GalleryCapEntry> = {
@@ -87,7 +98,8 @@ export function assessGalleryCapWarning(
 export function capGalleryEntriesForLocalStorage<T extends GalleryCapEntry>(
   entries: T[],
   max: number,
-  protectedIds?: ReadonlySet<string>
+  protectedIds?: ReadonlySet<string>,
+  spares?: GalleryCapSpares
 ): GalleryCapResult<T> {
   if (entries.length <= max || max < 0) {
     return { kept: entries, evicted: [] };
@@ -109,9 +121,11 @@ export function capGalleryEntriesForLocalStorage<T extends GalleryCapEntry>(
     }
   }
 
-  const byNewest = (a: T, b: T) => entryTimestamp(b) - entryTimestamp(a);
+  const at = (entry: T) => Math.max(galleryEntryTimestamp(entry), spares?.get(entry.id)?.at ?? 0);
+  const byNewest = (a: T, b: T) => galleryEntryTimestamp(b) - galleryEntryTimestamp(a);
+  const byLastUse = (a: T, b: T) => at(b) - at(a);
   keepers.sort(byNewest);
-  rest.sort(byNewest);
+  rest.sort(byLastUse);
 
   if (keepers.length >= max) {
     return {
@@ -121,8 +135,16 @@ export function capGalleryEntriesForLocalStorage<T extends GalleryCapEntry>(
   }
 
   const restBudget = max - keepers.length;
-  const keptRest = rest.slice(0, restBudget);
-  const evictedRest = rest.slice(restBudget);
+  // Held spares first, but never into the share left for other renders.
+  const others = rest.filter(entry => !spares?.get(entry.id)?.held);
+  const share = Math.min(others.length, Math.ceil(max * GALLERY_CAP_NEW_RENDER_SHARE));
+  const held = rest
+    .filter(entry => spares?.get(entry.id)?.held)
+    .slice(0, Math.max(0, restBudget - share));
+  const heldIds = new Set(held.map(entry => entry.id));
+  const pool = rest.filter(entry => !heldIds.has(entry.id));
+  const keptRest = [...held, ...pool.slice(0, restBudget - held.length)];
+  const evictedRest = pool.slice(restBudget - held.length);
 
   const kept = [...keepers, ...keptRest].sort(byNewest);
   return { kept, evicted: evictedRest };

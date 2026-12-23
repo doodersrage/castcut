@@ -29,7 +29,7 @@ The places it checks:
 | **plate**    | A Cast member's plate or a look's plate, kept stills and standing pictures                                           |
 | **Dressed plate**  | The try-on you kept on a look in Outfit                                                                              |
 | **Room**          | A script scene's room or a Location's picture                                                                        |
-| **Reference**     | Anything else the film holds: a Short still, a Story scene, a season's episode, a Shot's outfit pictures or the clip it continues from |
+| **Reference**     | Anything else the film holds: a Short still, a Story scene, a season's episode, a Cast member's mood board, bible picture, look views, earlier plates or film cut, a Shot's outfit pictures or the clip it continues from |
 
 ### Not used anywhere
 
@@ -48,9 +48,15 @@ and still lets you choose. Removed files wait in **Recently deleted** for 14 day
 
 Clean-ups that remove many files at once (the Gallery's size limit, **Purge rest** and **Archive &
 purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates, the
-film's pictures and what the episodes of seasons in this browser use, but not every place listed
-here. Seasons stay in the browser you made them in, so a clean-up in another browser can still take
-their files.
+film's pictures, what the episodes of seasons in this browser use, and a Cast member's mood board,
+bible picture, look views, earlier plates and film cut, but not every place listed here. Seasons stay in the browser you made them in, so a clean-up in another browser can still take
+their files. Removing a Cast member lets their pictures go about ten minutes later, so **Undo** still
+finds them.
+
+A film you keep keeps its shots too, while it can still be cut again (its Cast member is still
+there). A film that goes in a clean-up takes its shots with it. At the size limit, a film's shots and
+the clips in a film cut stay while there is room: a tenth of the limit is left for your other
+renders, and beyond that the shots used longest ago go first.
 
 **Archive & purge** removes a take only when all its pictures are in the ZIP. A take stays in the
 Gallery when a picture couldn't be read, when the server keeps a picture the Gallery entry doesn't

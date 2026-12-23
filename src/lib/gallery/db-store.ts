@@ -1,5 +1,10 @@
 import { appDb } from '../app/db';
-import { readBrowserValue, removeBrowserKey, writeBrowserValue } from '../storage/browser-storage';
+import {
+  isSavedWorkLoaded,
+  readBrowserValue,
+  removeBrowserKey,
+  writeBrowserValue,
+} from '../storage/browser-storage';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   COMFYUI_GALLERY_KEY,
@@ -134,9 +139,10 @@ export function withStoredWorkflows(entries: ComfyGalleryEntry[]): ComfyGalleryE
 
 function mergeUserEntriesIntoAll(userEntries: ComfyGalleryEntry[]): ComfyGalleryEntry[] {
   const userId = getActiveUserId();
-  const trimmedUser = withStoredWorkflows(userEntries.slice(0, MAX_GALLERY_ENTRIES)).map(
-    stampEntryUserId
-  );
+  // Until the saved work is loaded nobody can say which entries are free to go (protected-ids.ts
+  // `capGalleryForSavedWork`), so none go; the first save after that trims.
+  const listed = isSavedWorkLoaded() ? userEntries.slice(0, MAX_GALLERY_ENTRIES) : userEntries;
+  const trimmedUser = withStoredWorkflows(listed).map(stampEntryUserId);
 
   if (!userId) {
     return trimmedUser;
@@ -161,14 +167,14 @@ function refreshCacheFromAll(): void {
   // "did the underlying data actually change since the cache was last built."
   // This function runs after essentially every gallery mutation (favorite /
   // rating / tag toggle, poll completion, hydrate, etc.), so skipping the
-  // full filter+slice+map over up to MAX_GALLERY_ENTRIES items when nothing
+  // full filter+map over up to MAX_GALLERY_ENTRIES items when nothing
   // changed avoids real, frequent, unnecessary work.
   if (lastRefreshEntriesRef === allEntries && lastRefreshUserId === userId) {
     return;
   }
-  cache = filterEntriesForActiveUser(allEntries)
-    .slice(0, MAX_GALLERY_ENTRIES)
-    .map(projectGalleryEntryForList);
+  // Not cut to the size limit here: a save trims by what is in use, and an entry missing from this
+  // list would be dropped by that save whatever uses it.
+  cache = filterEntriesForActiveUser(allEntries).map(projectGalleryEntryForList);
   lastRefreshEntriesRef = allEntries;
   lastRefreshUserId = userId;
 }

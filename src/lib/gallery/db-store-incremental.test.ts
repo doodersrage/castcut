@@ -14,6 +14,7 @@ const appDb = {
 mock.module('../app/db', { namedExports: { appDb } });
 mock.module('../storage/browser-storage', {
   namedExports: {
+    isSavedWorkLoaded: () => true,
     readBrowserValue: () => null,
     writeBrowserValue: () => {},
     removeBrowserKey: () => {},

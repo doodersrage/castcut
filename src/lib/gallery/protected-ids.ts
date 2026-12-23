@@ -1,20 +1,34 @@
 /**
  * Gallery entries that must survive Archive & purge / Clear all:
  * favorites, ≥4★, Cast look keeperEntryIds, stills matching Cast look plates, film takes that are
- * keepers on their Shot (take-marks.ts: 4★+ take stars, kept or approved), and renders the
- * production uses (reference-sources.ts).
+ * keepers on their Shot (take-marks.ts: 4★+ take stars, kept or approved), renders the
+ * production uses (reference-sources.ts), a Cast's other pictures (character/gallery-uses.ts), and
+ * the shots of a film that stays and can be cut again.
  */
 
 import { looksOf, type CharacterRecord } from '../character/os';
-import { GALLERY_CAP_KEEPER_MIN_RATING, type GalleryCapEntry } from './cap';
+import { castWithRecentlyRemoved } from '../character/cast-remove';
+import { castPictureUses } from '../character/gallery-uses';
+import { isSavedWorkLoaded } from '../storage/browser-storage';
+import { isCutRecipe } from '../video/cut-recipe';
+import {
+  capGalleryEntriesForLocalStorage,
+  GALLERY_CAP_KEEPER_MIN_RATING,
+  galleryEntryTimestamp,
+  type GalleryCapEntry,
+  type GalleryCapResult,
+  type GalleryCapSpare,
+  type GalleryCapSpares,
+} from './cap';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { isIdentityMediaUrl } from './media-client';
 import { collectGalleryReferenceValues } from './reference-sources';
+import { filmRecipeRefs } from './usage';
 import { galleryEntryIsTakeKeeper, galleryTakeKeeperKeys } from './take-marks';
 
 export type GalleryProtectableEntry = GalleryCapEntry &
   Pick<ComfyGalleryEntry, 'images' | 'durableOriginalPath' | 'durableOriginalPaths'> &
-  Partial<Pick<ComfyGalleryEntry, 'promptId'>>;
+  Partial<Pick<ComfyGalleryEntry, 'promptId' | 'cutRecipe' | 'characterId'>>;
 
 /** Normalize a URL or filename into match tokens (full string, basename, id:…). */
 export function galleryMediaMatchTokens(value: string | null | undefined): string[] {
@@ -267,26 +281,58 @@ export function isGalleryArchiveProtected(
   return galleryEntryProtectionReason(entry, options) !== null;
 }
 
-/** Partition gallery into protected keepers vs purgeable rest. */
+/**
+ * What the saved work says about these entries, read once: `isKeeper` is the rule above over the
+ * Cast (with one just removed, while its Undo may still run), the production and the takes.
+ */
+function readKeepers(characters: readonly CharacterRecord[]) {
+  const cast = castWithRecentlyRemoved(characters);
+  const uses = cast.flatMap(castPictureUses);
+  const options: GalleryProtectionOptions = {
+    keeperEntryIds: collectCastKeeperEntryIds(cast),
+    plateTokens: collectCastPlateMediaTokens(cast),
+    referenceTokens: galleryReferenceTokens([
+      ...collectGalleryReferenceValues(),
+      ...uses.flatMap(use => (use.givesWay ? [] : use.refs)),
+    ]),
+    takeKeeperKeys: galleryTakeKeeperKeys(),
+  };
+  const castIds = new Set(cast.map(character => character.id));
+  return {
+    isKeeper: (entry: GalleryProtectableEntry) => isGalleryArchiveProtected(entry, options),
+    filmCutTokens: galleryReferenceTokens(uses.flatMap(use => (use.givesWay ? use.refs : []))),
+    /** A film Re-cut can cut again: it has its recipe, and its Cast page is still there. */
+    canRecut: (entry: GalleryProtectableEntry) =>
+      isCutRecipe(entry.cutRecipe) &&
+      entry.cutRecipe.shots.length > 0 &&
+      castIds.has(entry.characterId?.trim() ?? ''),
+  };
+}
+
+/**
+ * Partition gallery into protected keepers vs purgeable rest. A film's shots stay when the film
+ * does and can still be cut again (#697); a film that goes takes no shots with it into the
+ * keepers. `all`: the whole Gallery when `entries` is part of it: a film outside `entries` stays.
+ */
 export function partitionGalleryForArchivePurge<T extends GalleryProtectableEntry>(
   entries: T[],
-  characters: CharacterRecord[]
+  characters: CharacterRecord[],
+  all: readonly GalleryProtectableEntry[] = entries
 ): { protected: T[]; purgeable: T[] } {
-  const keeperEntryIds = collectCastKeeperEntryIds(characters);
-  const plateTokens = collectCastPlateMediaTokens(characters);
-  const referenceTokens = galleryReferenceTokens(collectGalleryReferenceValues());
-  const takeKeeperKeys = galleryTakeKeeperKeys();
+  // What is saved isn't read yet: which of them are used is unknown, so none may go.
+  if (!isSavedWorkLoaded()) return { protected: entries, purgeable: [] };
+  const { isKeeper, filmCutTokens, canRecut } = readKeepers(characters);
+  const keepers = new Set<GalleryProtectableEntry>(
+    entries.filter(entry => isKeeper(entry) || galleryEntryIsReferenced(entry, filmCutTokens))
+  );
+  const leaving = new Set<string>(entries.flatMap(entry => (keepers.has(entry) ? [] : [entry.id])));
+  const usedTokens = galleryReferenceTokens(
+    all.flatMap(entry => (!leaving.has(entry.id) && canRecut(entry) ? filmRecipeRefs(entry) : []))
+  );
   const protectedEntries: T[] = [];
   const purgeable: T[] = [];
   for (const entry of entries) {
-    if (
-      isGalleryArchiveProtected(entry, {
-        keeperEntryIds,
-        plateTokens,
-        referenceTokens,
-        takeKeeperKeys,
-      })
-    ) {
+    if (keepers.has(entry) || galleryEntryIsReferenced(entry, usedTokens)) {
       protectedEntries.push(entry);
     } else {
       purgeable.push(entry);
@@ -295,12 +341,64 @@ export function partitionGalleryForArchivePurge<T extends GalleryProtectableEntr
   return { protected: protectedEntries, purgeable };
 }
 
-/** Ids that Archive & purge / local cap trim must keep. */
-export function collectGalleryProtectedEntryIds(
-  entries: GalleryProtectableEntry[],
-  characters: CharacterRecord[]
-): Set<string> {
-  return new Set(
-    partitionGalleryForArchivePurge(entries, characters).protected.map(entry => entry.id)
-  );
+/** What Purge rest and Archive & purge say when nothing may go. */
+export function nothingToPurgeMessage(kept: number): string {
+  if (kept === 0) return 'Gallery is empty.';
+  return isSavedWorkLoaded()
+    ? `Nothing to purge — ${kept} keeper(s), plate(s) and renders in use stay.`
+    : 'Your saved work is still loading, so nothing was removed. Try again in a moment.';
+}
+
+/**
+ * What the size limit keeps first (`protectedIds`), and what it keeps while there is room
+ * (`spares`, cap.ts): a film's shots and the clips of a Cast's film cut. Those can be nearly the
+ * whole Gallery, and the limit must still make room for new renders.
+ */
+export function galleryCapProtection(
+  entries: readonly GalleryProtectableEntry[],
+  characters: readonly CharacterRecord[]
+): { protectedIds: Set<string>; spares: GalleryCapSpares } {
+  const { isKeeper, filmCutTokens, canRecut } = readKeepers(characters);
+  const protectedIds = new Set(entries.filter(isKeeper).map(entry => entry.id));
+  const byToken = new Map<string, GalleryCapSpare>();
+  const note = (token: string, spare: GalleryCapSpare) => {
+    const had = byToken.get(token);
+    byToken.set(token, {
+      at: Math.max(had?.at ?? 0, spare.at),
+      held: Boolean(had?.held) || spare.held,
+    });
+  };
+  for (const token of filmCutTokens) note(token, { at: 0, held: true });
+  for (const film of entries) {
+    if (!canRecut(film)) continue;
+    const spare = { at: galleryEntryTimestamp(film), held: protectedIds.has(film.id) };
+    for (const token of galleryReferenceTokens(filmRecipeRefs(film))) note(token, spare);
+  }
+  const spares = new Map<string, GalleryCapSpare>();
+  if (byToken.size === 0) return { protectedIds, spares };
+  for (const entry of entries) {
+    if (protectedIds.has(entry.id)) continue;
+    const tokens = [entry.id, entry.promptId ?? ''].map(id => id.trim().toLowerCase());
+    for (const token of [...tokens, ...galleryEntryMatchTokens(entry)]) {
+      const spare = byToken.get(token);
+      if (!spare) continue;
+      const had = spares.get(entry.id);
+      spares.set(entry.id, {
+        at: Math.max(had?.at ?? 0, spare.at),
+        held: Boolean(had?.held) || spare.held,
+      });
+    }
+  }
+  return { protectedIds, spares };
+}
+
+/** The Gallery's size limit over the saved work. Nothing goes while that isn't loaded. */
+export function capGalleryForSavedWork<T extends GalleryProtectableEntry>(
+  entries: T[],
+  max: number,
+  characters: readonly CharacterRecord[]
+): GalleryCapResult<T> {
+  if (entries.length <= max || !isSavedWorkLoaded()) return { kept: entries, evicted: [] };
+  const { protectedIds, spares } = galleryCapProtection(entries, characters);
+  return capGalleryEntriesForLocalStorage(entries, max, protectedIds, spares);
 }

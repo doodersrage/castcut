@@ -40,11 +40,10 @@ import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage'
 import { initGalleryStore } from '../app/db-init';
 import { getActiveUserId } from '../user/scope';
 import { scheduleUserAnalyticsSync } from '../user/analytics-sync';
-import { capGalleryEntriesForLocalStorage } from './cap';
 import { rateGalleryTakes } from './take-marks';
 import { loadCharacters, looksOf } from '../character/os';
 import { galleryEntryMatchesLook } from './look-filter';
-import { collectGalleryProtectedEntryIds, collectGalleryReferencedEntryIds } from './protected-ids';
+import { capGalleryForSavedWork, collectGalleryReferencedEntryIds } from './protected-ids';
 import { filterOutDeletedGalleryEntries, rememberGalleryDeletedIds } from './deleted-ids';
 import { addToTrash, galleryEntryTrashItem } from './trash';
 import { galleryEntryCorpus } from '../search/embedding-rank';
@@ -418,12 +417,7 @@ export function saveComfyGallery(
     shared.galleryWorkflowMaxBytes ?? 8 * 1024 * 1024,
     inProduction
   );
-  const protectedIds = collectGalleryProtectedEntryIds(pruned, loadCharacters());
-  const { kept, evicted } = capGalleryEntriesForLocalStorage(
-    pruned,
-    MAX_GALLERY_ENTRIES,
-    protectedIds
-  );
+  const { kept, evicted } = capGalleryForSavedWork(pruned, MAX_GALLERY_ENTRIES, loadCharacters());
   setGalleryCache(kept);
   notifyGalleryUpdated();
   scheduleUserAnalyticsSync();
@@ -466,8 +460,7 @@ export async function saveComfyGalleryAsync(entries: ComfyGalleryEntry[]): Promi
     return;
   }
 
-  const protectedIds = collectGalleryProtectedEntryIds(entries, loadCharacters());
-  const { kept } = capGalleryEntriesForLocalStorage(entries, MAX_GALLERY_ENTRIES, protectedIds);
+  const { kept } = capGalleryForSavedWork(entries, MAX_GALLERY_ENTRIES, loadCharacters());
   setGalleryCache(kept);
   await initGalleryStore();
   await persistGalleryCache();
