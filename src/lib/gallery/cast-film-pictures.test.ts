@@ -182,6 +182,28 @@ describe('the Gallery’s size limit with films in it (#697)', () => {
     assert.deepEqual(ids(evicted), ['new-0', 'new-1', 'new-2']);
   });
 
+  it('keeps finished films before loose renders', () => {
+    const clips = renders(60, 1, 'clip');
+    const list = [
+      ...renders(5, 70, 'film').map(item => ({ ...item, derivedKind: 'film' as const })),
+      ...clips,
+      ...renders(60, 1000, 'new'),
+    ];
+    const cast = {
+      ...wren,
+      filmCut: {
+        items: clips.map(clip => ({ entryId: clip.id, included: true })),
+        stillHoldSec: 3,
+        updatedAt: 1,
+      },
+    } as unknown as CharacterRecord;
+    const { evicted } = capGalleryForSavedWork(list, 100, [cast]);
+    assert.deepEqual(
+      ids(evicted).filter(id => id.startsWith('film')),
+      []
+    );
+  });
+
   it('still makes room for new renders when films use nearly everything', () => {
     const shots = renders(100, 1, 'shot');
     const list = [

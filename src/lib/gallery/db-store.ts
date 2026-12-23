@@ -1,7 +1,6 @@
 import { appDb } from '../app/db';
 import {
   isGallerySaveRefused,
-  isSavedWorkLoaded,
   noteGallerySave,
   readBrowserValue,
   removeBrowserKey,
@@ -141,17 +140,16 @@ export function withStoredWorkflows(entries: ComfyGalleryEntry[]): ComfyGalleryE
 
 function mergeUserEntriesIntoAll(userEntries: ComfyGalleryEntry[]): ComfyGalleryEntry[] {
   const userId = getActiveUserId();
-  // Until the saved work is loaded nobody can say which entries are free to go (protected-ids.ts
-  // `capGalleryForSavedWork`), so none go; the first save after that trims.
-  const listed = isSavedWorkLoaded() ? userEntries.slice(0, MAX_GALLERY_ENTRIES) : userEntries;
-  const trimmedUser = withStoredWorkflows(listed).map(stampEntryUserId);
+  // Not cut to the size limit here: the saves trim by what is in use (protected-ids.ts
+  // `capGalleryForSavedWork`), and a cut by position would drop whatever comes last.
+  const ownEntries = withStoredWorkflows(userEntries).map(stampEntryUserId);
 
   if (!userId) {
-    return trimmedUser;
+    return ownEntries;
   }
 
   const others = allEntries.filter(entry => entry.userId && entry.userId !== userId);
-  return [...trimmedUser, ...others];
+  return [...ownEntries, ...others];
 }
 
 /**

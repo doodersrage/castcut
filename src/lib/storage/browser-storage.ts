@@ -9,6 +9,8 @@ import { getSyncStatus } from './sync-status';
 const cache = new Map<string, unknown>();
 const dirtyKeys = new Set<string>();
 let ready = false;
+/** Everything saved here was read: not so when a read failed, though `ready` is set then too. */
+let savedWorkRead = false;
 let readyPromise: Promise<void> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let flushListenersAttached = false;
@@ -325,11 +327,11 @@ export function isBrowserStorageReady(): boolean {
 }
 
 /**
- * Whether what is saved here can be read whole. Until then an empty answer means "not loaded yet",
- * not "none": nothing may be removed for being unused (#697).
+ * Whether what is saved here was read whole. Until then, and for this visit when a read failed, an
+ * empty answer means "not known", not "none": nothing may be removed for being unused (#697).
  */
 export function isSavedWorkLoaded(): boolean {
-  return typeof window === 'undefined' || !appDb || ready;
+  return typeof window === 'undefined' || !appDb || savedWorkRead;
 }
 
 /** Resolves once IndexedDB KV (or legacy fallback) has finished hydrating. */
@@ -347,6 +349,7 @@ export function resetBrowserStorageCache(): void {
   // No Dexie (SSR / unit tests): there is nothing to hydrate — treat as ready so
   // settings writes are not refused. Real browsers keep ready=false until init.
   ready = !appDb;
+  savedWorkRead = false;
   readyPromise = null;
   // A fresh page, as far as the journal and the flush listeners go (tests only).
   inFlightKeys.clear();
@@ -947,6 +950,7 @@ export async function initBrowserStorage(): Promise<void> {
       return;
     }
 
+    let hotKeyFailed = false;
     try {
       await Promise.all(
         HOT_KV_KEYS.map(async key => {
@@ -956,7 +960,8 @@ export async function initBrowserStorage(): Promise<void> {
               adoptStorageValue(record.key, record.value);
             }
           } catch {
-            // ignore per-key failures; full hydrate follows
+            // The full read below skips these keys, so this one stays unread.
+            hotKeyFailed = true;
           }
         })
       );
@@ -975,6 +980,7 @@ export async function initBrowserStorage(): Promise<void> {
         adoptStorageValue(record.key, record.value);
       }
       replayUnsavedJournals();
+      savedWorkRead = !hotKeyFailed;
       await migrateLocalStorageToBrowserDb();
       reconcileCriticalSidecarPrefs();
       await persistDirtyBrowserKeys();

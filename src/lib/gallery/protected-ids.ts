@@ -9,7 +9,7 @@
 import { looksOf, type CharacterRecord } from '../character/os';
 import { castWithRecentlyRemoved } from '../character/cast-remove';
 import { castPictureUses } from '../character/gallery-uses';
-import { isSavedWorkLoaded } from '../storage/browser-storage';
+import { isBrowserStorageReady, isSavedWorkLoaded } from '../storage/browser-storage';
 import { isCutRecipe } from '../video/cut-recipe';
 import {
   capGalleryEntriesForLocalStorage,
@@ -23,7 +23,7 @@ import {
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { isIdentityMediaUrl } from './media-client';
 import { collectGalleryReferenceValues } from './reference-sources';
-import { filmRecipeRefs } from './usage';
+import { filmRecipeRefs, galleryEntryIsFilm } from './usage';
 import { galleryEntryIsTakeKeeper, galleryTakeKeeperKeys } from './take-marks';
 
 export type GalleryProtectableEntry = GalleryCapEntry &
@@ -344,14 +344,17 @@ export function partitionGalleryForArchivePurge<T extends GalleryProtectableEntr
 /** What Purge rest and Archive & purge say when nothing may go. */
 export function nothingToPurgeMessage(kept: number): string {
   if (kept === 0) return 'Gallery is empty.';
-  return isSavedWorkLoaded()
-    ? `Nothing to purge — ${kept} keeper(s), plate(s) and renders in use stay.`
+  if (isSavedWorkLoaded()) {
+    return `Nothing to purge — ${kept} keeper(s), plate(s) and renders in use stay.`;
+  }
+  return isBrowserStorageReady()
+    ? "Your saved work couldn't be read, so nothing was removed. Reload the page and try again."
     : 'Your saved work is still loading, so nothing was removed. Try again in a moment.';
 }
 
 /**
  * What the size limit keeps first (`protectedIds`), and what it keeps while there is room
- * (`spares`, cap.ts): a film's shots and the clips of a Cast's film cut. Those can be nearly the
+ * (`spares`, cap.ts): finished films, a film's shots and the clips of a Cast's film cut. Those can be nearly the
  * whole Gallery, and the limit must still make room for new renders.
  */
 export function galleryCapProtection(
@@ -369,12 +372,16 @@ export function galleryCapProtection(
     });
   };
   for (const token of filmCutTokens) note(token, { at: 0, held: true });
+  const spares = new Map<string, GalleryCapSpare>();
   for (const film of entries) {
+    // A finished film keeps its place before loose renders, as the clips in a film cut do.
+    if (galleryEntryIsFilm(film) && !protectedIds.has(film.id)) {
+      spares.set(film.id, { at: galleryEntryTimestamp(film), held: true });
+    }
     if (!canRecut(film)) continue;
     const spare = { at: galleryEntryTimestamp(film), held: protectedIds.has(film.id) };
     for (const token of galleryReferenceTokens(filmRecipeRefs(film))) note(token, spare);
   }
-  const spares = new Map<string, GalleryCapSpare>();
   if (byToken.size === 0) return { protectedIds, spares };
   for (const entry of entries) {
     if (protectedIds.has(entry.id)) continue;

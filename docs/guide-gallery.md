@@ -54,8 +54,8 @@ their files. Removing a Cast member lets their pictures go about ten minutes lat
 finds them.
 
 A film you keep keeps its shots too, while it can still be cut again (its Cast member is still
-there). A film that goes in a clean-up takes its shots with it. At the size limit, a film's shots and
-the clips in a film cut stay while there is room: a tenth of the limit is left for your other
+there). A film that goes in a clean-up takes its shots with it. At the size limit, finished films, a
+film's shots and the clips in a film cut stay while there is room: a tenth of the limit is left for your other
 renders, and beyond that the shots used longest ago go first.
 
 **Archive & purge** removes a take only when all its pictures are in the ZIP. A take stays in the

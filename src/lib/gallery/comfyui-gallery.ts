@@ -36,7 +36,7 @@ import {
   withStoredWorkflows,
 } from './db-store';
 import { COMFYUI_GALLERY_KEY, MAX_GALLERY_ENTRIES } from './comfyui-gallery-storage-meta';
-import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import { isSavedWorkLoaded, readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
 import { initGalleryStore } from '../app/db-init';
 import { getActiveUserId } from '../user/scope';
 import { scheduleUserAnalyticsSync } from '../user/analytics-sync';
@@ -405,18 +405,22 @@ export function saveComfyGallery(
   const shared = loadSettingsCache().shared;
   // The rules below weigh the stored graphs, which the loaded list (the projection) leaves out.
   // What the production uses keeps its graph and doesn't count against the budget.
-  const inProduction = collectGalleryReferencedEntryIds(entries);
-  const { entries: agePruned } = pruneStaleGalleryWorkflowJson(
-    withStoredWorkflows(entries),
-    shared.galleryWorkflowRetentionDays ?? 30,
-    Date.now(),
-    inProduction
-  );
-  const { entries: pruned } = enforceGalleryWorkflowByteBudget(
-    agePruned,
-    shared.galleryWorkflowMaxBytes ?? 8 * 1024 * 1024,
-    inProduction
-  );
+  // Until the saved work is loaded, what it uses (and the user's own limits) isn't known: none go.
+  let pruned = withStoredWorkflows(entries);
+  if (isSavedWorkLoaded()) {
+    const inProduction = collectGalleryReferencedEntryIds(entries);
+    const { entries: agePruned } = pruneStaleGalleryWorkflowJson(
+      pruned,
+      shared.galleryWorkflowRetentionDays ?? 30,
+      Date.now(),
+      inProduction
+    );
+    pruned = enforceGalleryWorkflowByteBudget(
+      agePruned,
+      shared.galleryWorkflowMaxBytes ?? 8 * 1024 * 1024,
+      inProduction
+    ).entries;
+  }
   const { kept, evicted } = capGalleryForSavedWork(pruned, MAX_GALLERY_ENTRIES, loadCharacters());
   setGalleryCache(kept);
   notifyGalleryUpdated();

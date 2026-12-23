@@ -584,7 +584,7 @@ export function purgeGalleryRestOnly(
     kept: kept.length,
     skipped: false,
     zipCount: 0,
-    message: `Purged ${purgeable.length} without a new archive; ${kept.length} kept (favorites, ratings, plates).`,
+    message: `Purged ${purgeable.length} without a new archive; ${kept.length} kept (favorites, ratings, plates and renders in use).`,
   };
 }
 

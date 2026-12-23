@@ -5,6 +5,7 @@ import {
   syncNamespaceToServer,
 } from '../storage/sync';
 import { isSettingsSyncedWithServer, pushAfterServerPull } from '../settings/push-flush';
+import { whenBrowserStorageReady } from '../storage/browser-storage';
 import { loadCharacters } from '../character/os';
 import { capGalleryForSavedWork } from './protected-ids';
 import { MAX_GALLERY_ENTRIES } from './comfyui-gallery-storage-meta';
@@ -183,7 +184,8 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
   const { loadComfyGallery, saveComfyGalleryAsync } = await import('./comfyui-gallery');
   // The whole local gallery, not the first-paint page, so an in-sync server can skip resending it.
   const { awaitFullGalleryHydration } = await import('./db-store');
-  await awaitFullGalleryHydration();
+  // And the saved work, which says what is in use when the merge passes the size limit (#697).
+  await Promise.all([awaitFullGalleryHydration(), whenBrowserStorageReady()]);
   const [galleryPull, deletedPull] = await Promise.all([
     pullNamespaceFromServerResult<ComfyGalleryEntry[]>(GALLERY_NAMESPACE, loadComfyGallery()),
     pullNamespaceFromServerResult<string[] | { ids?: string[] }>(
