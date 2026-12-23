@@ -48,8 +48,12 @@ export function queueRequestContext(body: ComfyUiQueueRequest) {
 export async function queueTakeToComfyUi(
   body: ComfyUiQueueRequest,
   prompt: string,
-  /** Whose files the graph may load; unset: the work's own (graph-file-access-server.ts). */
-  access: { fileReader?: ComfyReader } = {}
+  access: {
+    /** Whose files the graph may load; unset: the work's own (graph-file-access-server.ts). */
+    fileReader?: ComfyReader;
+    /** False: never sent to another pool member when its ComfyUI is down (a run's jobs, #558). */
+    failover?: boolean;
+  } = {}
 ) {
   const { runtime, workflow, model } = queueRequestContext(body);
   const resolvedQueue = resolveQueueInjectionContext({
@@ -73,6 +77,7 @@ export async function queueTakeToComfyUi(
       preferDiffusers: body.preferDiffusers === true,
       allowComfyFallback: body.allowComfyFallback !== false,
       diffusersUrl: body.engineUrl?.trim() || undefined,
+      failover: access.failover !== false,
       ...(access.fileReader !== undefined ? { fileReader: access.fileReader } : {}),
     }
   );
