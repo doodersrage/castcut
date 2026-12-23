@@ -395,6 +395,11 @@ const USAGE_LABELS: Record<string, string> = {
   'input-delete': 'input clean-ups',
 };
 
+/** A fallback's kind (recordCastcutFallback) in Settings' words. */
+export function castcutKindLabel(kind: string): string {
+  return USAGE_LABELS[`analyze:${kind}`] ?? USAGE_LABELS[kind] ?? kind;
+}
+
 /**
  * What the pack answered since ComfyUI started, and how often this app had to fall back to the
  * queue — the check that the routes are really used during a Day. Null before 1.3.0's usage.
