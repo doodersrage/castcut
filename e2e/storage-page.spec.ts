@@ -594,3 +594,45 @@ test('a save the browser refuses shows one notice, with Retry and Export backup'
   await expect(still).toHaveCount(0);
   await expect(notice).toHaveCount(0);
 });
+
+// #771. A stand-in proxy refuses one save as too big; the next, one byte smaller, goes through.
+test('a save a proxy refuses as too big says so, and the notice goes once one gets through', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  let refused = 0;
+  await page.route(/\/api\/storage$/, route => {
+    const request = route.request();
+    if (request.method() === 'POST' && /"galleryBackupCopies":false/.test(request.postData() ?? '')) {
+      refused += 1;
+      return route.fulfill({ status: 413, body: 'Request Entity Too Large' });
+    }
+    return route.fallback();
+  });
+  // Nothing is pushed before the startup sync, which e2e builds leave off (AutoStorageSyncInit).
+  await page.evaluate(() => window.localStorage.setItem('castcut-e2e-startup-sync', '1'));
+  const pulled = page.waitForResponse(
+    response =>
+      response.request().method() === 'PUT' && response.url().includes('namespace=settings-cache'),
+    { timeout: 45_000 }
+  );
+  await gotoStable(page, '/settings?tab=data');
+  await dismissBlockingOverlays(page);
+  await pulled;
+  const toggle = page.getByTestId('settings-gallery-backups');
+  await expect(toggle).toBeChecked({ timeout: 45_000 });
+  const notice = page.getByTestId('tray-notice').filter({ hasText: 'A proxy in front of the server' });
+  await expect(notice).toHaveCount(0);
+
+  await toggle.click();
+  await expect(notice).toBeVisible({ timeout: 45_000 });
+  await expect(notice).toContainText('Export a backup');
+  expect(refused).toBe(1);
+  const download = page.waitForEvent('download');
+  await notice.getByRole('button', { name: 'Export backup' }).click();
+  expect((await download).suggestedFilename()).toMatch(/backup/);
+  await expect(notice).toBeVisible();
+
+  await toggle.click();
+  await expect(notice).toHaveCount(0, { timeout: 45_000 });
+});
