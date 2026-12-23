@@ -6,8 +6,10 @@ async function postInstrumentationRoute(path: string, body?: unknown): Promise<v
 }
 
 /**
- * Tick cadence for the scheduler wake-up. Actual run spacing is gated inside
- * `/api/scheduled-batch/run` via `shouldRunServerScheduledBatch` / lastRunAt.
+ * Tick cadence for the scheduler wake-up. Actual run spacing is gated by
+ * `shouldRunServerScheduledBatch` / lastRunAt: here before the call (`isDue`, from registerNode),
+ * so nothing is asked, or refused, when nothing is scheduled (#632), and again inside
+ * `/api/scheduled-batch/run`.
  *
  * Important: keep this file free of direct imports of nodemailer / server-storage
  * graphs — Next's instrumentation compile can otherwise try to resolve Node builtins
@@ -15,7 +17,10 @@ async function postInstrumentationRoute(path: string, body?: unknown): Promise<v
  */
 const SERVER_SCHEDULED_BATCH_TICK_MS = 60_000;
 
-function startServerScheduledBatchLoop(onError?: (error: unknown) => void): void {
+function startServerScheduledBatchLoop(
+  isDue: () => Promise<boolean>,
+  onError?: (error: unknown) => void
+): void {
   let running = false;
 
   const timer = setInterval(() => {
@@ -23,7 +28,11 @@ function startServerScheduledBatchLoop(onError?: (error: unknown) => void): void
       return;
     }
     running = true;
-    void postInstrumentationRoute('/api/scheduled-batch/run', { gated: true })
+    void (async () => {
+      if (await isDue()) {
+        await postInstrumentationRoute('/api/scheduled-batch/run', { gated: true });
+      }
+    })()
       .catch(error => {
         console.error('[server-scheduled-batch]', error);
         onError?.(error);
