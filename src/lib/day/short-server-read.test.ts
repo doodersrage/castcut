@@ -58,13 +58,13 @@ describe('the server’s copy of a Short, read before the app writes', () => {
 
   it('scripts read first: not before the settings are merged in', async () => {
     const m = await load();
-    const states: string[] = [];
+    const states: boolean[] = [];
     m.subscribeShortServerRead(() => states.push(m.shortServerRead()));
     await turns();
-    assert.equal(m.shortServerRead(), 'waiting');
+    assert.equal(m.shortServerRead(), false);
     m.noteStartupPull(true);
-    assert.equal(m.shortServerRead(), 'read');
-    assert.deepEqual(states, ['read']);
+    assert.equal(m.shortServerRead(), true);
+    assert.deepEqual(states, [true]);
   });
 
   it('settings read first: not before the scripts', async () => {
@@ -74,10 +74,10 @@ describe('the server’s copy of a Short, read before the app writes', () => {
     m.subscribeShortServerRead(() => {});
     m.noteStartupPull(true);
     await turns();
-    assert.equal(m.shortServerRead(), 'waiting');
+    assert.equal(m.shortServerRead(), false);
     slow.open();
     await turns();
-    assert.equal(m.shortServerRead(), 'read');
+    assert.equal(m.shortServerRead(), true);
   });
 
   it('the scripts can’t be read: asked again, and nothing is written before they are', async () => {
@@ -86,46 +86,59 @@ describe('the server’s copy of a Short, read before the app writes', () => {
     m.subscribeShortServerRead(() => {});
     m.noteStartupPull(true);
     await turns();
-    assert.equal(m.shortServerRead(), 'waiting');
-    assert.equal(m.mayWriteShort(m.shortServerRead(), true), false);
+    assert.equal(m.shortServerRead(), false);
     scriptsAnswer = async () => json({ scripts: [], removedAt: {} });
     mock.timers.tick(m.SHORT_READ_RETRY_MS);
     await turns();
     assert.equal(asked, 2);
-    assert.equal(m.shortServerRead(), 'read');
+    assert.equal(m.shortServerRead(), true);
   });
 
-  it('server out of reach: only an edit made here goes in; back in the same visit: all of it', async () => {
+  it('server out of reach: nothing is written until it is back, in the same visit', async () => {
     const m = await load();
     scriptsAnswer = async () => Promise.reject(new TypeError('fetch failed'));
     m.subscribeShortServerRead(() => {});
     await turns();
     m.noteStartupPull(false);
-    assert.equal(m.shortServerRead(), 'failed');
-    assert.equal(m.mayWriteShort('failed', false), false);
-    assert.equal(m.mayWriteShort('failed', true), true);
+    assert.equal(m.shortServerRead(), false);
     scriptsAnswer = async () => json({ scripts: [], removedAt: {} });
     m.noteStartupPull(true);
-    assert.equal(m.shortServerRead(), 'waiting');
+    assert.equal(m.shortServerRead(), false);
     mock.timers.tick(m.SHORT_READ_RETRY_MS);
     await turns();
-    assert.equal(m.shortServerRead(), 'read');
+    assert.equal(m.shortServerRead(), true);
   });
 
-  it('both slow: an edit made here stops waiting after a while, the app’s own write doesn’t', async () => {
+  it('both slow: nothing is written however long it takes', async () => {
     const m = await load();
     const slow = held({ scripts: [], removedAt: {} });
     scriptsAnswer = slow.answer;
     m.subscribeShortServerRead(() => {});
     await turns();
-    assert.equal(m.mayWriteShort(m.shortServerRead(), true), false);
-    mock.timers.tick(m.SHORT_READ_PATIENCE_MS);
-    assert.equal(m.mayWriteShort(m.shortServerRead(), true), true);
-    assert.equal(m.mayWriteShort(m.shortServerRead(), false), false);
+    mock.timers.tick(10 * m.SHORT_READ_RETRY_MS);
+    await turns();
+    assert.equal(m.shortServerRead(), false);
+    assert.equal(asked, 1);
     slow.open();
     m.noteStartupPull(true);
     await turns();
-    assert.equal(m.shortServerRead(), 'read');
+    assert.equal(m.shortServerRead(), true);
+  });
+
+  it('an error while the scripts are merged in counts as not read, and is tried again', async () => {
+    const m = await load();
+    const answer = json({ scripts: [], removedAt: {} });
+    // Read by the page, then thrown on.
+    Object.defineProperty(answer, 'status', { get: () => { throw new Error('broken'); } });
+    scriptsAnswer = async () => answer;
+    m.subscribeShortServerRead(() => {});
+    m.noteStartupPull(true);
+    await turns();
+    assert.equal(m.shortServerRead(), false);
+    scriptsAnswer = async () => json({ scripts: [], removedAt: {} });
+    mock.timers.tick(m.SHORT_READ_RETRY_MS);
+    await turns();
+    assert.equal(m.shortServerRead(), true);
   });
 
   it('server storage off: nothing to wait for; a 503 from one that has storage is a failure', async () => {
@@ -135,7 +148,7 @@ describe('the server’s copy of a Short, read before the app writes', () => {
     m.subscribeShortServerRead(() => {});
     m.noteStartupPull(true);
     await turns();
-    assert.equal(m.shortServerRead(), 'read');
+    assert.equal(m.shortServerRead(), true);
     m.resetSceneScriptSyncForTests();
     healthAnswer = async () => json({ storage: { enabled: true } });
     assert.equal(await m.syncSceneScriptsWithServer(), false);
@@ -151,7 +164,7 @@ describe('the server’s copy of a Short, read before the app writes', () => {
     m.subscribeShortServerRead(() => {});
     m.noteStartupPull(true);
     await turns();
-    assert.equal(m.shortServerRead(), 'read');
+    assert.equal(m.shortServerRead(), true);
     assert.match(m.loadSceneScriptStore().scripts[0]!.source, /new/);
   });
 });

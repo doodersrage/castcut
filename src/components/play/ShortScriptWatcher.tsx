@@ -2,11 +2,7 @@
 
 import { useEffect } from 'react';
 import { SCENE_SCRIPTS_CHANGED_EVENT } from '@/lib/day/scene-script-store';
-import {
-  mayWriteShort,
-  shortServerRead,
-  subscribeShortServerRead,
-} from '@/lib/day/short-server-read';
+import { shortServerRead, subscribeShortServerRead } from '@/lib/day/short-server-read';
 import { SETTINGS_CACHE_UPDATED_EVENT } from '@/lib/settings/cache';
 
 /** How long settings are left alone before a board ahead of its short is written into it. */
@@ -26,7 +22,7 @@ export default function ShortScriptWatcher() {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         // Never over what the server has: once this page has read it, from what is stored then.
-        if (!mayWriteShort(shortServerRead(), false)) return;
+        if (!shortServerRead()) return;
         void import('@/lib/day/short-write-through')
           .then(({ writeBoardIntoShort, writeParkedBoardsIntoShorts }) => {
             if (cancelled) return;

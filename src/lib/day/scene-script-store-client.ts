@@ -199,10 +199,12 @@ export function syncSceneScriptsWithServer(): Promise<boolean> {
     // Read now; what the server lacks follows by itself.
     void send(sceneScriptChanges(server, merged));
     return true;
-  })().then(ok => {
-    if (!ok) synced = null;
-    return ok;
-  });
+  })()
+    .catch(() => false)
+    .then(ok => {
+      if (!ok) synced = null;
+      return ok;
+    });
   return synced;
 }
 

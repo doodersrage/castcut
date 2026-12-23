@@ -30,7 +30,9 @@ import {
   shortKeptTakeCachePatch,
   shortScenesUnedited,
   shortScriptWithCard,
+  syncedSlotOf,
 } from './day-as-short';
+import { shortCardsOfRemovedScenes } from './short-cards';
 import { shortShotScenes } from './short-render';
 import { loadCharacters } from '../character/os';
 import { loadLocations } from '../location/records';
@@ -41,6 +43,7 @@ import {
   addScriptPatch,
   setScriptCastPatch,
   setScriptShotsPatch,
+  type SavedScript,
   type ScriptsCache,
 } from './scene-scripts';
 import { scriptsCacheOf } from './scene-script-store';
@@ -365,6 +368,7 @@ export function saveDayAsShort(input: {
     const { inStep, ...rest } = input;
     const short = dayAsShort({
       ...rest,
+      day: linked ? withoutRemovedScenes(input.day, linked, scenes, castId) : input.day,
       ...(linked
         ? {
             existing: {
@@ -559,4 +563,36 @@ export function startShortAnimate(input: {
   const run = animateChosenRun(runFromScript({ script, scenes, skipKept: true }), input.sceneIds);
   saveToolSettings('scene', { ...cache, run });
   return { runId: run.id };
+}
+
+/**
+ * The board without the cards whose scene was removed on Script, unless the card was edited since:
+ * written with them, the board put the removed scenes back. Short empties the cards themselves.
+ */
+function withoutRemovedScenes(
+  day: DayToolCache,
+  script: SavedScript,
+  scenes: readonly SavedScene[],
+  castId: string
+): DayToolCache {
+  const gone = shortCardsOfRemovedScenes({ day, script, scenes, castId })?.cleared.filter(
+    slotId => {
+      const tied = scenes.find(
+        scene => scene.fromScript?.scriptId === script.id && scene.fromDaySlot === slotId
+      );
+      const card = tied
+        ? sceneFromDaySlot({ day, slotId, castId, name: tied.name, id: tied.id })?.slot
+        : undefined;
+      return card && JSON.stringify(card) === JSON.stringify(syncedSlotOf(tied));
+    }
+  );
+  if (!gone?.length) return day;
+  const ids = new Set<string>(gone);
+  return {
+    ...day,
+    slots: (day.slots ?? []).map(slot =>
+      ids.has(slot.id) ? { id: slot.id } : slot
+    ) as DayToolCache['slots'],
+    stills: (day.stills ?? []).filter(still => !ids.has(still.slotId)),
+  };
 }

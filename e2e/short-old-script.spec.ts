@@ -215,7 +215,7 @@ for (const path of ['/gallery', '/day']) {
   });
 }
 
-test('with the server out of reach an edit on Short goes into its script here, and there once it is back', async ({
+test('an edit on Short with the server out of reach waits, and goes into the newer script once it is back', async ({
   browser,
 }) => {
   test.setTimeout(300_000);
@@ -225,10 +225,13 @@ test('with the server out of reach an edit on Short goes into its script here, a
     await gotoStable(old, '/day');
     await dismissBlockingOverlays(old);
     await editBeat(old, 'night', 'writes a letter');
-    await expect.poll(() => kvText(old, SCRIPTS_KEY), SAVED).toContain('writes a letter');
-    expect((await script())?.source).not.toContain('writes a letter');
+    await expect.poll(() => kvText(old, TOOLS_KEY), SAVED).toContain('writes a letter');
+    // Longer than the board waits before it writes into its script: held.
+    await old.waitForTimeout(4_000);
+    expect(await kvText(old, SCRIPTS_KEY)).not.toContain('writes a letter');
     await old.unroute(api);
     await expect.poll(async () => (await script())?.source, BACK).toContain('writes a letter');
+    expect((await script())?.source).toContain(NOTE);
   });
 });
 

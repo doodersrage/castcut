@@ -27,18 +27,14 @@ import { shortMomentsOf, shortSlotOrder } from '@/lib/day/short-moments';
 import { saveDayAsShort, type DayShortLink } from '@/lib/day/scene-links';
 import { storedDayStills } from '@/lib/day/day-board-store';
 import { shortPageSyncing } from '@/lib/day/short-write-through';
-import {
-  mayWriteShort,
-  shortServerRead,
-  subscribeShortServerRead,
-} from '@/lib/day/short-server-read';
+import { shortServerRead, subscribeShortServerRead } from '@/lib/day/short-server-read';
 
 /** How long the board is left alone before its edits go into the short. */
 const SYNC_AFTER_MS = 1500;
 /** A card's edit into its Scene: soon, once typing pauses. */
 const EDIT_INTO_SCENES_MS = 250;
 /** On the server's own render. */
-const notReadYet = () => 'waiting' as const;
+const notReadYet = () => false;
 
 /**
  * The board on the script road (2026-11-06): a Day with a short and the short stay one.
@@ -51,10 +47,9 @@ const notReadYet = () => 'waiting' as const;
  *   first edit — what it held when the page opened is not an edit, so opening an old Day makes
  *   nothing; it links on its next change. Never drops another script to make room (said instead).
  *
- * What it writes by itself waits until this page has read the server's settings and scripts
+ * Nothing goes into the script until this page has read the server's settings and scripts
  * (short-server-read.ts): earlier, an old browser's script went over a newer one just by opening
- * Short. An edit made here meanwhile is kept with the board and goes in then — or at once when
- * the server is out of reach.
+ * Short. An edit made here meanwhile is kept with the board and goes in then.
  */
 export function useDayShortSync(input: {
   character: CharacterRecord | null | undefined;
@@ -146,8 +141,7 @@ export function useDayShortSync(input: {
     // A scene removed on Script (2026-11-10): its card is emptied and its Scene untied from it,
     // or the board's next edit wrote the scene back. The Scene stays, with its takes.
     // Like a card for a scene added on Script (below), a write of its own: the server's first.
-    const ownWrites = mayWriteShort(read, false);
-    const cleared = ownWrites
+    const cleared = read
       ? shortCardsOfRemovedScenes({ day: now, script, scenes: stored, castId })
       : null;
     const scenes = cleared
@@ -158,7 +152,7 @@ export function useDayShortSync(input: {
     const pulled = moments ? { ...base, slots: moments } : base;
     // A scene added on Script gets its card (Step 5f part 2): an empty one, else one more. Its
     // Scene is tied to it (made when it has none) — the board then shows what that Scene holds.
-    const added = ownWrites
+    const added = read
       ? shortCardsForScriptScenes({
           day: pulled,
           script,
@@ -243,16 +237,8 @@ export function useDayShortSync(input: {
     }, EDIT_INTO_SCENES_MS);
     return () => window.clearTimeout(timer);
   }, [castId, editedSince, fingerprint, linkedFingerprint, script]);
-  // Its moments as this page first had them (not its stills: one landing isn't an edit).
-  const moments = script ? dayShortFingerprint({ ...day, stills: [] }) : '';
-  const [opened, setOpened] = useState<{ scriptId: string; moments: string } | null>(null);
-  if (script && opened?.scriptId !== script.id) setOpened({ scriptId: script.id, moments });
-  const mayWrite = mayWriteShort(
-    read,
-    Boolean(script) && opened?.scriptId === script?.id && opened?.moments !== moments
-  );
   useEffect(() => {
-    if (!mayWrite || !script || !fingerprint || fingerprint === linkedFingerprint) return;
+    if (!read || !script || !fingerprint || fingerprint === linkedFingerprint) return;
     const timer = window.setTimeout(() => {
       const { day: now, link: current, updateDay: update, leadName } = latest.current;
       if (!current) return;
@@ -264,7 +250,7 @@ export function useDayShortSync(input: {
       if ('link' in result) update({ shortLink: result.link });
     }, SYNC_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, [castId, fingerprint, linkedFingerprint, mayWrite, script]);
+  }, [castId, fingerprint, linkedFingerprint, read, script]);
 
   // No short for this Cast yet: the board's first edit makes it (the Day as it was when the page
   // opened, or the Cast was picked, is the baseline — not an edit).
@@ -284,16 +270,15 @@ export function useDayShortSync(input: {
   const linkedBefore =
     (toolSettings.shortLinkedFor ?? []).includes(castId) || link?.castId === castId;
   const firstOpen = !script && Boolean(castId && dayPrint) && !linkedBefore;
-  const editedHere =
-    !script &&
-    Boolean(castId && dayPrint) &&
-    baseline?.castId === castId &&
-    baseline.print !== dayPrint;
-  const edited = firstOpen || editedHere;
-  // The server may have this Cast's short already: a second one isn't made before that is known.
-  const mayMake = mayWriteShort(read, editedHere);
+  const edited =
+    firstOpen ||
+    (!script &&
+      Boolean(castId && dayPrint) &&
+      baseline?.castId === castId &&
+      baseline.print !== dayPrint);
   useEffect(() => {
-    if (!edited || !mayMake) return;
+    // The server may have this Cast's short already: a second one isn't made before that is known.
+    if (!edited || !read) return;
     const timer = window.setTimeout(() => {
       const { day: now, updateDay: update, leadName } = latest.current;
       const result = saveDayAsShort({ day: now, castId, leadName });
@@ -308,7 +293,7 @@ export function useDayShortSync(input: {
       }
     }, SYNC_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, [castId, dayPrint, edited, mayMake]);
+  }, [castId, dayPrint, edited, read]);
 
   return {
     scriptName: script?.name ?? null,
