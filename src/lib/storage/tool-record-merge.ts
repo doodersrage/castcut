@@ -69,7 +69,7 @@ export type ToolRecordMapSpec = {
    * not added: it is the one that was opened. Shorts emptied since are not noted, so one can come
    * back from a browser that still has it put away — better than one lost.
    */
-  liveKey: (tool: Record<string, unknown>) => unknown;
+  liveKey: (tool: Record<string, unknown>, activeCast: unknown) => unknown;
 };
 
 export const TOOL_RECORD_MAPS: readonly ToolRecordMapSpec[] = [
@@ -77,7 +77,11 @@ export const TOOL_RECORD_MAPS: readonly ToolRecordMapSpec[] = [
     tool: 'day',
     field: 'parkedDays',
     timeField: 'at',
-    liveKey: day => day.stillsCharacterId || (isRec(day.shortLink) ? day.shortLink.castId : ''),
+    // The link names the board's Cast only while that Cast is the active one: a board carried over
+    // from another Cast keeps their link.
+    liveKey: (day, activeCast) =>
+      day.stillsCharacterId ||
+      (isRec(day.shortLink) && day.shortLink.castId === activeCast ? activeCast : ''),
   },
 ];
 
@@ -265,11 +269,11 @@ function mergeList(
 }
 
 /** One tool's record map from both sides; `mine` itself when the other side adds nothing. */
-function mergeMap(mine: Rec, theirs: Rec, spec: ToolRecordMapSpec): Rec {
+function mergeMap(mine: Rec, theirs: Rec, spec: ToolRecordMapSpec, activeCast: unknown): Rec {
   const other = theirs[spec.field];
   if (!isRec(other)) return mine;
   const own = isRec(mine[spec.field]) ? (mine[spec.field] as Rec) : {};
-  const live = spec.liveKey(mine);
+  const live = spec.liveKey(mine, activeCast);
   const taken = Object.entries(other).filter(([key, entry]) => {
     if (!isRec(entry)) return false;
     const copy = own[key];
@@ -279,10 +283,6 @@ function mergeMap(mine: Rec, theirs: Rec, spec: ToolRecordMapSpec): Rec {
   return taken.length ? { ...mine, [spec.field]: { ...own, ...Object.fromEntries(taken) } } : mine;
 }
 
-/**
- * `primary` tools (everything as it has it) with each TOOL_RECORD_LISTS list merged with
- * `other`'s. Same object when `other` has none of those lists.
- */
 /** The two copies of a tool's live edit: the newer one live, the other kept if it was not built on. */
 function mergeEditLineage(mine: Rec, theirs: Rec, spec: ToolEditLineageSpec): Rec {
   const mineAt = numberOf(mine[spec.editedField]);
@@ -317,11 +317,18 @@ function mergeEditLineage(mine: Rec, theirs: Rec, spec: ToolEditLineageSpec): Re
   return out;
 }
 
+/**
+ * `primary` tools (everything as it has it) with each TOOL_RECORD_LISTS list and TOOL_RECORD_MAPS
+ * map merged with `other`'s. `primaryShared`: the shared settings saved with `primary`. Same object
+ * when `other` has nothing to add.
+ */
 export function withMergedToolRecords<T extends object | undefined | null>(
   primary: T,
-  other: object | undefined | null
+  other: object | undefined | null,
+  primaryShared?: unknown
 ): T {
   if (!isRec(primary) || !isRec(other)) return primary;
+  const activeCast = isRec(primaryShared) ? primaryShared.activeCharacterId : undefined;
   let next: Rec | null = null;
   for (const spec of TOOL_EDIT_LINEAGES) {
     const mine = (next ?? primary)[spec.tool];
@@ -336,7 +343,7 @@ export function withMergedToolRecords<T extends object | undefined | null>(
     const mine = (next ?? primary)[spec.tool];
     const theirs = other[spec.tool];
     if (!isRec(mine) || !isRec(theirs)) continue;
-    const merged = mergeMap(mine, theirs, spec);
+    const merged = mergeMap(mine, theirs, spec, activeCast);
     if (merged === mine) continue;
     next ??= { ...primary };
     next[spec.tool] = merged;
@@ -401,7 +408,8 @@ export function withMergedSettingsRecords<T extends Record<string, unknown>>(
   if (!isRec(storedTools)) return incoming;
   const tools = withMergedToolRecords(
     isRec(incoming.tools) ? incoming.tools : undefined,
-    storedTools
+    storedTools,
+    incoming.shared
   );
   return tools === incoming.tools || !tools ? incoming : { ...incoming, tools };
 }

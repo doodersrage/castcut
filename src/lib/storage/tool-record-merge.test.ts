@@ -228,9 +228,21 @@ describe('Shorts put away in two browsers (#690)', () => {
     const merged = withMergedToolRecords(day('ada'), day('bea', { ada: away(99, 'old') }));
     assert.equal(merged.day.parkedDays, undefined);
     assert.deepEqual(merged.day.slots, ['ada board']);
-    // Known by its short's link when it has no stills.
+    // Known by its short's link when it has no stills, while that Cast is the active one.
     const linked = { day: { shortLink: { castId: 'ada' }, slots: ['s'] } };
-    assert.equal('parkedDays' in withMergedToolRecords(linked, day('bea', { ada: away(1, 'old') })).day, false);
+    const other = { updatedAt: 1, shared: { activeCharacterId: 'bea' }, tools: day('bea', { ada: away(1, 'old') }) };
+    for (const [activeCharacterId, kept] of [
+      ['ada', {}],
+      ['cy', { ada: away(1, 'old') }],
+    ] as const) {
+      const here = { updatedAt: 9, shared: { activeCharacterId }, tools: linked };
+      for (const copy of [
+        withMergedSettingsRecords(here, other),
+        mergeSettingsCache<object>(here, other),
+        mergeStartupServerSettings<{ shared?: Record<string, unknown>; tools?: object }>(here, here, other),
+      ])
+        assert.deepEqual(parked(copy as { tools?: object }), kept, activeCharacterId);
+    }
   });
 
   it('saving then pulling settles on one copy, with a clock that runs ahead too', () => {
