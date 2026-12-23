@@ -229,26 +229,31 @@ describe('director: video and saving', () => {
     assert.throws(() => mjpegAvi([], { width: 1, height: 1, fps: 16 }));
   });
 
-  it('keeps saved directions per Cast, newest first, one per name', () => {
+  it('keeps saved directions per Cast, newest first; a used name gets a number', () => {
     const d = direction([start(), moveBeat('wave')]);
     let list = withSavedDirection([], 'cast1', 'Hello', d, 1);
     list = withSavedDirection(list, 'cast1', 'Bye', d, 2);
     list = withSavedDirection(list, 'cast2', 'Hello', d, 3);
     const first = list.find(e => e.castId === 'cast1' && e.name === 'Hello')!;
-    list = withSavedDirection(list, 'cast1', 'hello', d, 4);
+    const other = direction([start(), moveBeat('nod')]);
+    list = withSavedDirection(list, 'cast1', 'hello', other, 4);
     assert.deepEqual(
       list.map(e => [e.castId, e.name]),
       [
-        ['cast1', 'hello'],
+        ['cast1', 'hello 2'],
         ['cast1', 'Bye'],
+        ['cast1', 'Hello'],
         ['cast2', 'Hello'],
       ]
     );
-    // Saved again under its name: the same entry, so another device sees an edit.
-    assert.equal(list[0]!.id, first.id);
+    // The one that had the name stays as it was.
+    assert.equal(
+      list.find(e => e.id === first.id),
+      first
+    );
     assert.equal(withSavedDirection([], null, 'x', d, 1)[0]!.castId, '_');
     const clean = normalizeDirectionList([...list, { name: 'broken' }, 4]);
-    assert.equal(clean.length, 3);
+    assert.equal(clean.length, 4);
     assert.deepEqual(normalizeDirectionList({ a: 1 }), []);
   });
 
@@ -286,11 +291,11 @@ describe('director: video and saving', () => {
       gone.map(e => e.name),
       ['Turn']
     );
-    // The same name for the same Cast member saved on two devices: one, the newest.
+    // The same name for the same Cast member saved on two devices: both stay (#765).
     const again = withSavedDirection([], 'cast1', 'turn', d, 40);
     assert.deepEqual(
       mergeRecordList(spec, desk, again, undefined).map(e => e.name),
-      ['turn']
+      ['turn', 'Turn']
     );
   });
 });

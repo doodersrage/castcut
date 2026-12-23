@@ -100,7 +100,10 @@ export type RecordListSpec = {
   field: string;
   /** The entry's id within its list. */
   idOf: (entry: Record<string, unknown>) => string;
-  /** Entries that are "the same thing" under different ids (one photo, one pack name). */
+  /**
+   * Entries that are "the same thing" under different ids (one photo). Never a name: two devices
+   * may each save their own "Gym day", and both stay (#765).
+   */
   sameAs?: (entry: Record<string, unknown>) => string;
 };
 
@@ -114,7 +117,7 @@ export const RECORD_LISTS: readonly RecordListSpec[] = [
   },
   { field: 'savedFootwear', idOf: e => str(e.id), sameAs: e => str(e.imageFilename) },
   { field: 'myPoses', idOf: e => str(e.id) },
-  { field: 'myPosePacks', idOf: e => str(e.id), sameAs: e => str(e.name).toLowerCase() },
+  { field: 'myPosePacks', idOf: e => str(e.id) },
   { field: 'dressPlates', idOf: e => str(e.key) },
   { field: 'comfyWorkflowFiles', idOf: e => str(e.id) },
   // Your decisions about continuity findings (checks/finding-decisions.ts), by finding id.
@@ -125,12 +128,8 @@ export const RECORD_LISTS: readonly RecordListSpec[] = [
   { field: 'trash', idOf: e => str(e.id) },
   // Short's templates (day/day-templates.ts): a short's plan kept to start another from.
   { field: 'dayTemplates', idOf: e => str(e.id) },
-  // The Director's saved directions: one name per Cast member.
-  {
-    field: 'directorDirections',
-    idOf: e => str(e.id),
-    sameAs: e => `${str(e.castId)}\n${str(e.name).toLowerCase()}`,
-  },
+  // The Director's saved directions, per Cast member (director/store.ts).
+  { field: 'directorDirections', idOf: e => str(e.id) },
 ];
 
 /** The RECORD_LISTS entry for a studio-extras field. */

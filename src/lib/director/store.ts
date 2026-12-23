@@ -2,8 +2,8 @@
  * Director: saved directions, per Cast member — stored and synced like My poses: one list in
  * browser storage, carried to the server in studio-extras (`directorDirections`, Play's section)
  * and merged record by record across devices (record-list-sync: the newest copy of each wins,
- * deletions travel). Newest first, a name each per Cast member; saving under a name that exists
- * replaces it. No limit, per Cast member or in all: one more never pushes out another (#765).
+ * deletions travel). Newest first; a name the Cast member already uses gets a number. No limit,
+ * per Cast member or in all: one more never pushes out or replaces another (#765).
  *
  * Before (v2.12.13) they were kept per browser only, as one object of lists by Cast id
  * (castcut-directions-v1); the first read moves those into the synced list once.
@@ -15,6 +15,7 @@ import {
   removeBrowserKey,
   writeBrowserValue,
 } from '@/lib/storage/browser-storage';
+import { findSaved, freeName, sameContent } from '@/lib/storage/free-name';
 import { mergeRecordList, recordListSpec } from '@/lib/storage/record-list-sync';
 import { trackRecordListWrite } from '@/lib/storage/record-tombstones';
 import { normalizeDirection, type Direction } from './types';
@@ -37,6 +38,8 @@ export type SavedDirection = {
   updatedAt?: number;
 };
 
+const DIRECTION_NAME_MAX = 60;
+
 const castKey = (castId: string | null | undefined) => (castId || NO_CAST).slice(0, 80);
 
 function newId(now: number): string {
@@ -49,7 +52,9 @@ export function normalizeSavedDirection(raw: unknown, castId?: string): SavedDir
   const direction = normalizeDirection(r.direction);
   if (!direction) return null;
   const name =
-    typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 60) : 'Direction';
+    typeof r.name === 'string' && r.name.trim()
+      ? r.name.trim().slice(0, DIRECTION_NAME_MAX)
+      : 'Direction';
   const savedAt =
     typeof r.savedAt === 'number' && Number.isFinite(r.savedAt) ? r.savedAt : Date.now();
   return {
@@ -126,9 +131,24 @@ export function loadDirections(castId: string | null | undefined): SavedDirectio
   return loadAllDirections().filter(entry => entry.castId === key);
 }
 
+/** The entry that already holds this direction under this name, or this name with a number. */
+export function findSavedDirection(
+  list: readonly SavedDirection[],
+  castId: string | null | undefined,
+  name: string,
+  direction: Direction
+): SavedDirection | undefined {
+  const mine = list.filter(item => item.castId === castKey(castId));
+  const content = normalizeDirection(direction);
+  return findSaved(mine, name.trim() || 'Direction', DIRECTION_NAME_MAX, item =>
+    sameContent(item.direction, content)
+  );
+}
+
 /**
- * Put a direction at the top of the Cast member's list. One of the same name is replaced — the
- * same entry (its id kept), so another device sees an edit, not a deletion and a new one.
+ * Put a direction at the top of the Cast member's list. A name this Cast member already uses gets
+ * a number ("Wave 2"); the one that has it stays as it is (#765). The same direction saved again
+ * under its name adds nothing.
  */
 export function withSavedDirection(
   list: SavedDirection[],
@@ -138,30 +158,31 @@ export function withSavedDirection(
   now = Date.now()
 ): SavedDirection[] {
   const key = castKey(castId);
-  const clean = name.trim().slice(0, 60) || 'Direction';
-  const same = (entry: SavedDirection) =>
-    entry.castId === key && entry.name.toLowerCase() === clean.toLowerCase();
-  const existing = list.find(same);
+  const clean = name.trim() || 'Direction';
+  const mine = list.filter(item => item.castId === key);
+  const others = list.filter(item => item.castId !== key);
+  if (findSavedDirection(list, castId, name, direction)) return list;
+  const used = mine.map(item => item.name);
   const entry: SavedDirection = {
-    id: existing?.id ?? newId(now),
+    id: newId(now),
     castId: key,
-    name: clean,
+    name: freeName(used, clean, DIRECTION_NAME_MAX),
     direction,
     savedAt: now,
   };
-  const kept = list.filter(item => !same(item));
-  const mine = kept.filter(item => item.castId === key);
-  const others = kept.filter(item => item.castId !== key);
   return [entry, ...mine, ...others];
 }
 
+/** Saves it, unless it is there already: then `already` is that entry and nothing is written. */
 export function saveDirection(
   castId: string | null | undefined,
   name: string,
   direction: Direction
-): SavedDirection[] {
-  writeAll(withSavedDirection(loadAllDirections(), castId, name, direction));
-  return loadDirections(castId);
+): { saved: SavedDirection[]; already?: SavedDirection } {
+  const all = loadAllDirections();
+  const already = findSavedDirection(all, castId, name, direction);
+  if (!already) writeAll(withSavedDirection(all, castId, name, direction));
+  return { saved: loadDirections(castId), already };
 }
 
 export function removeDirection(castId: string | null | undefined, id: string): SavedDirection[] {

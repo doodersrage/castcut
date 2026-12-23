@@ -23,6 +23,7 @@ import { planDaySlotPose } from '@/lib/day/slot-pose';
 import {
   loadMyPosePacks,
   removeMyPosePack,
+  savedPackMessage,
   saveMyPosePack,
   subscribeMyPosePacks,
 } from '@/lib/pose/my-pose-packs';
@@ -145,7 +146,8 @@ export default function DayPosePackPicker({
   const save = () => {
     try {
       const pack = saveMyPosePack(slots, name.trim() || 'My pack');
-      setStatus(`Saved “${pack.name}” (${plural(pack.entries.length, 'pose')}) to My packs.`);
+      const already = mine.some(entry => entry.id === pack.id);
+      setStatus(savedPackMessage(pack, already, posedCount));
       setNaming(false);
       setName('');
     } catch (error) {

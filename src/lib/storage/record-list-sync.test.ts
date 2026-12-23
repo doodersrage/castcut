@@ -181,7 +181,7 @@ describe('record lists (outfits, shoes, poses, packs, dress plates, workflows)',
     assert.deepEqual(out.recordTombstones.myPoses, { p2: 50, p3: 40 });
   });
 
-  it('dress plates merge by key; pose packs keep one per name', async () => {
+  it('dress plates merge by key; two pose packs of one name both stay (#765)', async () => {
     const { withMergedRecordLists } = await import('./record-list-sync');
     const out = withMergedRecordLists(
       {
@@ -205,7 +205,7 @@ describe('record lists (outfits, shoes, poses, packs, dress plates, workflows)',
     );
     assert.deepEqual(
       out.myPosePacks.map(e => e.id),
-      ['m2']
+      ['m2', 'm1']
     );
   });
 

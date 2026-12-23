@@ -31,6 +31,7 @@ import {
   loadMyPosePacks,
   MY_POSE_PACKS_STORAGE_KEY,
   removeMyPosePack,
+  savedPackMessage,
   saveMyPosePack,
 } from '../pose/my-pose-packs';
 import {
@@ -394,6 +395,242 @@ describe('the directions store from before they synced (#765)', () => {
         ]
       );
       assert.deepEqual(marks(), {});
+    });
+  });
+});
+
+// Two of these hold different things under one name; `load`, `remove` and the key are the list's.
+const NAMED = [
+  {
+    list: LISTS.find(entry => entry.field === 'myPosePacks')!,
+    max: 40,
+    unnamed: 'My pack',
+    // 1–3: a 3D pose, as the joint editor saves it; its x tells them apart.
+    save: (name: string, content: number) =>
+      void saveMyPosePack(
+        [
+          {
+            id: 'morning',
+            label: 'Morning',
+            posePhoto: {
+              aspect: 0.75,
+              people: [[{ x: content / 10, y: 0.2 }]],
+              source: 'edited',
+              rig3d: {
+                version: 1,
+                figures: [standingFigure('female')],
+                camera: { position: [0, 1, 5], target: [0, 1, 0], fov: 30 },
+              },
+            },
+          } as DaySlot,
+          { id: 'evening', label: 'Evening', poseLayout: 'walk' } as DaySlot,
+        ],
+        name
+      ),
+    contentOf: (entry: unknown) =>
+      Math.round(
+        (entry as { entries: Array<{ photo: { people: Array<Array<{ x: number }>> } }> }).entries[0]!
+          .photo.people[0]![0]!.x * 10
+      ),
+  },
+  {
+    list: LISTS.find(entry => entry.field === 'directorDirections')!,
+    max: 60,
+    unnamed: 'Direction',
+    // Built anew each time, so the beats' own ids differ, as after closing and opening the sheet.
+    save: (name: string, content: number) =>
+      void saveDirection('cast1', name, {
+        version: 1,
+        body: 'female',
+        beats: [
+          poseBeat('Stand', standingFigure('female'), { first: true }),
+          ...Array.from({ length: content }, () => moveBeat('wave')),
+        ],
+        camera: DEFAULT_DIRECTOR_CAMERA,
+      }),
+    contentOf: (entry: unknown) => (entry as { direction: Direction }).direction.beats.length - 1,
+  },
+];
+
+for (const { list, max, unnamed, save, contentOf } of NAMED) {
+  const held = () => list.load().map(entry => [entry.name, contentOf(entry)]);
+  const saveAt = (name: string, content: number) => {
+    save(name, content);
+    tick();
+  };
+  const afterReload = () => {
+    resetBrowserStorageCache();
+    return held();
+  };
+
+  describe(`${list.what}: a used name (#765)`, () => {
+    it('gets a number; the one that has the name stays as it is, and none is marked deleted', () => {
+      inBrowser(() => {
+        saveAt('Gym day', 1);
+        const first = structuredClone(list.load()[0]!);
+        saveAt('gym DAY', 2);
+        saveAt('Gym day', 3);
+        assert.deepEqual(afterReload(), [
+          ['Gym day 3', 3],
+          ['gym DAY 2', 2],
+          ['Gym day', 1],
+        ]);
+        assert.deepEqual(list.load()[2], first);
+        assert.deepEqual(marked(list), []);
+      });
+    });
+
+    it('at full length: the number is still there after a reload', () => {
+      inBrowser(() => {
+        const long = 'x'.repeat(max);
+        saveAt(long, 1);
+        saveAt(long, 2);
+        assert.deepEqual(afterReload(), [
+          [`${'x'.repeat(max - 2)} 2`, 2],
+          [long, 1],
+        ]);
+      });
+    });
+
+    it('unnamed ones no longer replace each other', () => {
+      inBrowser(() => {
+        saveAt('', 1);
+        saveAt(' ', 2);
+        assert.deepEqual(afterReload(), [
+          [`${unnamed} 2`, 2],
+          [unnamed, 1],
+        ]);
+      });
+    });
+
+    it('the same one saved again adds nothing and is no edit, also when it has a number', () => {
+      inBrowser(storage => {
+        saveAt('Gym day', 1);
+        saveAt('Gym day', 2);
+        resetBrowserStorageCache();
+        const file = storage.get(list.key);
+        saveAt('GYM day', 1);
+        saveAt('Gym day', 2);
+        assert.equal(storage.get(list.key), file);
+        // Under a name of its own it is a copy you asked for.
+        saveAt('Monday', 1);
+        assert.equal(list.load().length, 3);
+      });
+    });
+
+    it('only a numbered one there: the name without a number is still its own (#765)', () => {
+      inBrowser(() => {
+        saveAt('Take 2', 1);
+        saveAt('Take', 1);
+        assert.deepEqual(afterReload(), [
+          ['Take', 1],
+          ['Take 2', 1],
+        ]);
+      });
+    });
+
+    it('two devices with one name: both stay, here and on the server, names as they were', () => {
+      const fromDesk = inBrowser(() => {
+        saveAt('Gym day', 1);
+        return wire(collectStudioExtras());
+      });
+      inBrowser(() => {
+        tick();
+        saveAt('gym day', 2);
+        const both = [
+          ['gym day', 2],
+          ['Gym day', 1],
+        ];
+        const server = wire(mergeStudioExtrasPush(wire(collectStudioExtras()), fromDesk));
+        const onServer = (server as Record<string, unknown>)[list.field] as Entry[];
+        assert.deepEqual(
+          onServer.map(entry => [entry.name, contentOf(entry)]),
+          both
+        );
+        mergeServerRecordListsIntoLocal(fromDesk);
+        assert.deepEqual(afterReload(), both);
+        // The list as an older save has it, two of one name: it loads, and a third is numbered.
+        saveAt('Gym day', 3);
+        assert.deepEqual(afterReload(), [['Gym day 2', 3], ...both]);
+        assert.deepEqual(marked(list), []);
+      });
+    });
+
+    if (!list.undo) return;
+    it('delete, save another under the name, Undo: both stay after a sync', () => {
+      inBrowser(() => {
+        saveAt('Gym day', 1);
+        const gone = structuredClone(list.load()[0]!);
+        list.remove(gone.id);
+        tick();
+        saveAt('Gym day', 2);
+        list.undo!(gone, 0);
+        tick();
+        const both = [
+          ['Gym day', 1],
+          ['Gym day', 2],
+        ];
+        assert.deepEqual(held(), both);
+        const push = wire(collectStudioExtras());
+        const server = wire(mergeStudioExtrasPush(push, push)) as StudioExtrasPayload;
+        assert.equal(((server as Record<string, unknown>)[list.field] as Entry[]).length, 2);
+        mergeServerRecordListsIntoLocal(server);
+        assert.deepEqual(afterReload(), both);
+      });
+    });
+  });
+}
+
+describe('saved already: what it says (#765)', () => {
+  it('a direction names the entry that holds it, and writes nothing', () => {
+    inBrowser(storage => {
+      const other: Direction = { ...direction, place: 'kitchen' };
+      assert.equal(saveDirection('cast1', 'Wave', direction).already, undefined);
+      tick();
+      assert.equal(saveDirection('cast1', 'Wave', other).already, undefined);
+      tick();
+      const file = storage.get(DIRECTIONS_STORAGE_KEY);
+      const again = saveDirection('cast1', 'wave', other);
+      assert.equal(again.already?.name, 'Wave 2');
+      assert.equal(again.saved.length, 2);
+      assert.equal(storage.get(DIRECTIONS_STORAGE_KEY), file);
+      // Another Cast member's own.
+      assert.equal(saveDirection('cast2', 'Wave', other).already, undefined);
+    });
+  });
+
+  it('a pack of a short with more poses than it keeps says so, and what was compared', () => {
+    inBrowser(() => {
+      const posed = (changed?: number) =>
+        Array.from(
+          { length: 14 },
+          (_, index) =>
+            ({
+              id: `m${index}`,
+              label: `Moment ${index}`,
+              poseLayout: index + 1 === changed ? 'sit' : 'walk',
+            }) as unknown as DaySlot
+        );
+      const first = saveMyPosePack(posed(), 'Long');
+      assert.equal(first.entries.length, 12);
+      assert.equal(
+        savedPackMessage(first, false, 14),
+        'Saved “Long” (12 poses) to My packs. A pack keeps only the first 12 of this short’s 14 poses.'
+      );
+      // The 14th is never kept, so the pack would be the same.
+      const again = saveMyPosePack(posed(14), 'Long');
+      assert.equal(again.id, first.id);
+      assert.equal(
+        savedPackMessage(again, true, 14),
+        'The first 12 poses are already in My packs as “Long”. A pack keeps only the first 12 of this short’s 14 poses, so only those were compared.'
+      );
+      assert.equal(saveMyPosePack(posed(12), 'Long').name, 'Long 2');
+      // Nothing cut off: no such note.
+      assert.equal(
+        savedPackMessage(first, true, 12),
+        'These poses are already in My packs as “Long”.'
+      );
+      assert.equal(savedPackMessage(first, false, 12), 'Saved “Long” (12 poses) to My packs.');
     });
   });
 });

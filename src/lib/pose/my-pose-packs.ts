@@ -10,8 +10,15 @@ import {
   writeBrowserValue,
 } from '@/lib/storage/browser-storage';
 import type { DaySlot } from '@/lib/day/planner';
-import { normalizePosePack, posePackFromSlots, type PosePack } from '@/lib/day/pose-packs';
+import {
+  normalizePosePack,
+  POSE_PACK_ENTRIES_MAX,
+  POSE_PACK_NAME_MAX,
+  posePackFromSlots,
+  type PosePack,
+} from '@/lib/day/pose-packs';
 
+import { findSaved, freeName, sameContent } from '../storage/free-name';
 import { recordListSpec } from '../storage/record-list-sync';
 import { trackRecordListWrite } from '../storage/record-tombstones';
 
@@ -58,15 +65,41 @@ function writeAll(packs: PosePack[], options: { fromSync?: boolean } = {}): Pose
 }
 
 /**
- * Save the Day's slot poses as a pack (newest first). A pack with the same name is replaced, so
- * saving "Gym day" again updates it instead of listing it twice.
+ * Save the Day's slot poses as a pack (newest first). A name already used gets a number
+ * ("Gym day 2"); the pack that has it stays as it is (#765). The same poses saved again under
+ * their name add nothing: the pack already there is returned.
  */
 export function saveMyPosePack(slots: readonly DaySlot[], name: string): PosePack {
-  const pack = posePackFromSlots(slots, name, newId());
-  if (!pack) throw new Error('Pick a pose on at least one moment first.');
-  const key = pack.name.toLowerCase();
-  writeAll([pack, ...loadMyPosePacks().filter(entry => entry.name.toLowerCase() !== key)]);
+  const packs = loadMyPosePacks();
+  const wanted = posePackFromSlots(slots, name, newId());
+  if (!wanted) throw new Error('Pick a pose on at least one moment first.');
+  const there = findSaved(packs, wanted.name, POSE_PACK_NAME_MAX, entry =>
+    sameContent(entry.entries, wanted.entries)
+  );
+  if (there) return there;
+  const used = packs.map(entry => entry.name);
+  const pack = { ...wanted, name: freeName(used, wanted.name, POSE_PACK_NAME_MAX) };
+  writeAll([pack, ...packs]);
   return pack;
+}
+
+/** What a pack leaves out of a short with `posed` poses, to say after a message; '' for none. */
+function cutOffNote(posed: number): string {
+  if (posed <= POSE_PACK_ENTRIES_MAX) return '';
+  return ` A pack keeps only the first ${POSE_PACK_ENTRIES_MAX} of this short’s ${posed} poses`;
+}
+
+/** What Save says: `already` when these poses were in `pack` before, `posed` as the short has. */
+export function savedPackMessage(pack: PosePack, already: boolean, posed: number): string {
+  const note = cutOffNote(posed);
+  const count = pack.entries.length;
+  if (!already) {
+    const poses = `${count} pose${count === 1 ? '' : 's'}`;
+    return `Saved “${pack.name}” (${poses}) to My packs.${note && `${note}.`}`;
+  }
+  return note
+    ? `The first ${count} poses are already in My packs as “${pack.name}”.${note}, so only those were compared.`
+    : `These poses are already in My packs as “${pack.name}”.`;
 }
 
 export function removeMyPosePack(id: string): void {

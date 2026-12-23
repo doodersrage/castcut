@@ -12,7 +12,7 @@ import { apiPost, apiPut } from './helpers/read-retry';
  * member) were cut whenever they were read, and one more saved marked the oldest deleted
  * everywhere. Here a browser takes one more of each than that from the server, saves a template
  * and a pose pack of its own, and keeps all of them after a reload; so do the server and a second
- * browser.
+ * browser. One pose pack and one direction are there twice under one name: both stay.
  *
  * Uses the test server's real storage (no isolateServerStorage); what it changes is put back.
  */
@@ -139,6 +139,11 @@ test('one more than the old limits of templates, poses, pose packs and direction
     }),
   };
 
+  // Two of one name, as two devices make them: the newest pack and direction once more (#765).
+  for (const field of ['myPosePacks', 'directorDirections'] as const) {
+    made[field].unshift({ ...made[field][0]!, id: `e2e-765-${randomUUID()}` });
+  }
+
   const mine = (list: unknown) =>
     (Array.isArray(list) ? (list as Saved[]) : []).filter(entry => entry.name.includes(tag));
   const namesOf = (list: unknown) =>
@@ -210,7 +215,7 @@ test('one more than the old limits of templates, poses, pose packs and direction
     await seedShort(page);
     await openShort(page);
     await expect(templates(page)).toHaveCount(41, { timeout: 60_000 });
-    await expect(packs(page)).toHaveCount(21);
+    await expect(packs(page)).toHaveCount(22);
     await expect.poll(() => here(page), { timeout: 30_000 }).toEqual(wanted);
 
     // One more template and one more pose pack, saved here.
@@ -232,7 +237,7 @@ test('one more than the old limits of templates, poses, pose packs and direction
     await page.getByTestId('day-pose-pack-save').click();
     await page.getByTestId('day-pose-pack-name').fill(`${tag} new`);
     await page.getByTestId('day-pose-pack-save-confirm').click();
-    await expect(packs(page)).toHaveCount(22);
+    await expect(packs(page)).toHaveCount(23);
     await expect(packs(page).filter({ hasText: `${tag} no 01` })).toHaveCount(1);
 
     // Named after the Short's place, with its mood in front when it has one.
@@ -256,7 +261,7 @@ test('one more than the old limits of templates, poses, pose packs and direction
     await dismissBlockingOverlays(page);
     await openDayAdvanced(page);
     await expect(templates(page)).toHaveCount(42, { timeout: 60_000 });
-    await expect(packs(page)).toHaveCount(22);
+    await expect(packs(page)).toHaveCount(23);
     await expect.poll(() => here(page), { timeout: 30_000 }).toEqual(wanted);
 
     // A second browser with nothing of its own.
@@ -266,7 +271,7 @@ test('one more than the old limits of templates, poses, pose packs and direction
     const pulledAgain = settingsPull(second);
     await openShort(second);
     await expect(templates(second)).toHaveCount(42, { timeout: 60_000 });
-    await expect(packs(second)).toHaveCount(22);
+    await expect(packs(second)).toHaveCount(23);
     await expect.poll(() => here(second), { timeout: 30_000 }).toEqual(wanted);
     // This page pushes only after its own pull; then longer than the push's quiet wait
     // (auto-storage-sync.ts, 5 s): opening it cut nothing.
