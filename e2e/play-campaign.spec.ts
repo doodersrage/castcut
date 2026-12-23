@@ -16,6 +16,7 @@ import {
   seedGalleryFixture,
   seedGalleryPlayFixtures,
 } from './helpers/gallery';
+import { pickTrait } from './helpers/cast-appearance';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
@@ -3316,13 +3317,13 @@ test('a Cast whose look was made up offers Describe from photo', async ({ page }
   // Appearance: the made-up body is replaced by the picked traits only; the bible stays.
   await page.getByTestId('cast-bible-jump-appearance').click();
   await expect(page.getByTestId('cast-appearance-made-up')).toBeVisible();
-  await page.getByTestId('cast-trait-sex').selectOption('woman');
-  await page.getByTestId('cast-trait-ageBand').selectOption('30s');
-  await page.getByTestId('cast-trait-hairColor').selectOption('auburn');
-  await page.getByTestId('cast-trait-hairLength').selectOption('shoulder-length');
+  await pickTrait(page, 'sex', 'woman');
+  await pickTrait(page, 'ageBand', '30s');
+  await pickTrait(page, 'hairColor', 'auburn');
+  await pickTrait(page, 'hairLength', 'shoulder-length');
   await page.getByTestId('cast-appearance-save').click();
   await expect(page.getByTestId('cast-appearance-description')).toContainText(
-    'Description: a woman in her thirties with shoulder-length auburn hair'
+    'told: a woman in her thirties with shoulder-length auburn hair'
   );
   await expect(page.getByTestId('cast-appearance-made-up')).toHaveCount(0);
   await expect(page.getByTestId('cast-bible-preview')).toContainText('Indigenous woman');
@@ -3419,19 +3420,20 @@ test('Appearance locks who the Cast is after the first plate; Start over unlocks
   await page.getByRole('tab', { name: 'Character bible' }).click();
   await page.getByTestId('cast-bible-jump-appearance').click();
   await expect(page.getByTestId('cast-appearance-identity-locked')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('cast-trait-eyeColor')).toBeDisabled();
-  await expect(page.getByTestId('cast-trait-ageBand')).toBeDisabled();
-  await expect(page.getByTestId('cast-trait-hairColor')).toBeEnabled();
-  await expect(page.getByTestId('cast-trait-makeup')).toBeEnabled();
+  // What the first plate set is plain text in the sentence; the rest opens a picker.
+  await expect(page.getByTestId('cast-trait-eyeColor')).toHaveAttribute('data-locked', 'true');
+  await expect(page.getByTestId('cast-trait-ageBand')).toHaveAttribute('data-locked', 'true');
+  await expect(page.getByTestId('cast-trait-hairColor')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('cast-trait-makeup')).toHaveAttribute('aria-expanded', 'false');
   // A custom hair colour is a look trait: typed, saved, said in the description.
-  await page.getByTestId('cast-trait-hairColor').selectOption('custom');
+  await pickTrait(page, 'hairColor', 'custom');
   await page.getByTestId('cast-trait-hairColorCustom').fill('Rose gold');
   await page.getByTestId('cast-appearance-save').click();
   await expect(page.getByTestId('cast-appearance-description')).toContainText('rose gold hair');
   await page.getByTestId('cast-appearance-start-over').click();
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect(page.getByTestId('cast-appearance-identity-locked')).toHaveCount(0);
-  await expect(page.getByTestId('cast-trait-eyeColor')).toBeEnabled();
+  await expect(page.getByTestId('cast-trait-eyeColor')).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('Characters: New character opens Film with the create form', async ({ page }) => {

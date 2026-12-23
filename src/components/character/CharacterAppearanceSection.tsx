@@ -1,39 +1,26 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import AppearanceSentence from '@/components/character/AppearanceSentence';
+import AppearanceTraitPicker from '@/components/character/AppearanceTraitPicker';
 import { Button } from '@/components/ui/Button';
-import { FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
+import StillImage from '@/components/ui/StillImage';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
-  CHARACTER_AGE_BAND_OPTIONS,
-  CHARACTER_BODY_BUILD_OPTIONS,
-  CHARACTER_BODY_HAIR_OPTIONS,
-  CHARACTER_BUST_OPTIONS,
-  CHARACTER_ETHNICITY_OPTIONS,
-  CHARACTER_EYEBROWS_OPTIONS,
-  CHARACTER_EYE_COLOR_OPTIONS,
-  CHARACTER_FACE_SHAPE_OPTIONS,
-  CHARACTER_FACIAL_HAIR_OPTIONS,
-  CHARACTER_HAIR_COLOR_OPTIONS,
-  CHARACTER_HAIR_LENGTH_OPTIONS,
-  CHARACTER_HAIR_STYLE_OPTIONS,
-  CHARACTER_HEIGHT_OPTIONS,
-  CHARACTER_HIPS_OPTIONS,
-  CHARACTER_LIPS_OPTIONS,
-  CHARACTER_MAKEUP_OPTIONS,
-  CHARACTER_MUSCLE_TONE_OPTIONS,
-  CHARACTER_PUBIC_HAIR_OPTIONS,
-  CHARACTER_SEX_OPTIONS,
-  CHARACTER_SKIN_TONE_OPTIONS,
-  CHARACTER_TRAIT_GROUPS,
+  changeableTraits,
+  descriptionAfterSave,
+  pickTrait,
+  type TraitKey,
+} from '@/lib/cast/appearance-sentence';
+import {
   LITTLE_PERSON_PHOTO_HINT,
-  isIdentityTrait,
   plateTraitEdit,
-  traitAppliesToSex,
   isRolledAppearanceDescriptor,
   normalizeCharacterTraits,
   type CharacterTraits,
 } from '@/lib/character/appearance';
+import { resolveLookPlate } from '@/lib/character/plate';
+import { isIdentityMediaUrl } from '@/lib/gallery/media-client';
 import { requestCastPlateTraitEdit } from '@/lib/cast/plate-trait-edit';
 import {
   activeLook,
@@ -48,37 +35,10 @@ import {
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 
-const FIELDS: Array<{
-  key: keyof CharacterTraits;
-  label: string;
-  options: ReadonlyArray<{ value: string; label: string }>;
-}> = [
-  { key: 'sex', label: 'Sex', options: CHARACTER_SEX_OPTIONS },
-  { key: 'ethnicity', label: 'Ethnicity', options: CHARACTER_ETHNICITY_OPTIONS },
-  { key: 'ageBand', label: 'Age', options: CHARACTER_AGE_BAND_OPTIONS },
-  { key: 'height', label: 'Height', options: CHARACTER_HEIGHT_OPTIONS },
-  { key: 'bodyBuild', label: 'Body type', options: CHARACTER_BODY_BUILD_OPTIONS },
-  { key: 'hairColor', label: 'Hair colour', options: CHARACTER_HAIR_COLOR_OPTIONS },
-  { key: 'hairLength', label: 'Hair length', options: CHARACTER_HAIR_LENGTH_OPTIONS },
-  { key: 'hairStyle', label: 'Hair style', options: CHARACTER_HAIR_STYLE_OPTIONS },
-  { key: 'facialHair', label: 'Facial hair', options: CHARACTER_FACIAL_HAIR_OPTIONS },
-  { key: 'skinTone', label: 'Skin tone', options: CHARACTER_SKIN_TONE_OPTIONS },
-  { key: 'faceShape', label: 'Face shape', options: CHARACTER_FACE_SHAPE_OPTIONS },
-  { key: 'eyeColor', label: 'Eye colour', options: CHARACTER_EYE_COLOR_OPTIONS },
-  { key: 'bust', label: 'Bust', options: CHARACTER_BUST_OPTIONS },
-  { key: 'hips', label: 'Hips', options: CHARACTER_HIPS_OPTIONS },
-  { key: 'eyebrows', label: 'Eyebrows', options: CHARACTER_EYEBROWS_OPTIONS },
-  { key: 'lips', label: 'Lips', options: CHARACTER_LIPS_OPTIONS },
-  { key: 'makeup', label: 'Makeup', options: CHARACTER_MAKEUP_OPTIONS },
-  { key: 'muscleTone', label: 'Muscle tone', options: CHARACTER_MUSCLE_TONE_OPTIONS },
-  { key: 'bodyHair', label: 'Body hair', options: CHARACTER_BODY_HAIR_OPTIONS },
-  // Said on nude Intimate / Raunchy Day stills only; shown when Intimate is on.
-  { key: 'pubicHair', label: 'Pubic hair', options: CHARACTER_PUBIC_HAIR_OPTIONS },
-];
-
 /**
  * The Cast's body: the traits picked when it was made. They are the physical description every
- * picture uses (Day, Look, Outfit); the bible below is for Story. Once the first plate is rendered
+ * picture uses (Day, Look, Outfit); the bible below is for Story. They read as one sentence beside
+ * the plate, and changing one is a draft until Save appearance. Once the first plate is rendered
  * from them, who the person is (age, build, face, eyes…) is read-only — the plate shows it — and
  * Start over makes a new first plate. Hair, beard, makeup and the like stay editable: saving one
  * edits the plate on Edit 2511 so the plate and the words agree.
@@ -101,6 +61,24 @@ export default function CharacterAppearanceSection({
     setSyncedKey(nextKey);
     setDraft(character.traits ?? {});
   }
+  const pickerId = useId();
+  const traitsRef = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useState<{ castId: string; key: TraitKey } | null>(null);
+  const rules = { identityLocked, intimate: intimateEnabled };
+  // Not on another Cast's page, nor once the first plate has set the trait.
+  const openTrait =
+    opened?.castId === character.id && changeableTraits(draft, rules).includes(opened.key)
+      ? opened.key
+      : null;
+  const closePicker = () => {
+    setOpened(null);
+    // Back to the trait's word, or its chip: by name, since a pick turns one into the other.
+    traitsRef.current?.querySelector<HTMLElement>(`[data-trait-opener="${openTrait}"]`)?.focus();
+  };
+  const change = (next: (previous: CharacterTraits) => CharacterTraits) => {
+    setStatus(null);
+    setDraft(next);
+  };
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const saved = normalizeCharacterTraits(character.traits) ?? {};
@@ -120,6 +98,15 @@ export default function CharacterAppearanceSection({
   // without one, Save appearance replaces it with the traits (unset ones picked once at random).
   const loneDescription = !character.traits && Boolean(character.descriptor?.trim());
   const clearable = loneDescription && hasPicture;
+  const canSave = changed || madeUp || fromBible || (loneDescription && !hasPicture);
+  // In use now: the stored description, as the stills read it. After a save: what the same
+  // function would store for the draft.
+  const wordsNow = character.descriptor?.trim() ?? '';
+  const afterSave = canSave ? descriptionAfterSave(draft, { hasPicture }) : null;
+  // The look's own picture, never the shared face-lock file: that holds whichever face was locked
+  // last, maybe another Cast's (as castPlateTiles).
+  const picture = resolveLookPlate(activeLook(character))?.imageUrl?.trim() ?? '';
+  const plateUrl = isIdentityMediaUrl(picture) ? '' : picture;
   const clearDescription = async () => {
     if (
       !(await confirmAction({
@@ -250,96 +237,43 @@ export default function CharacterAppearanceSection({
           only the body.
         </p>
       ) : null}
-      <div className="space-y-4" data-testid="cast-appearance-traits">
-        {CHARACTER_TRAIT_GROUPS.map(group => {
-          const fields = group.keys
-            .filter(key => key !== 'pubicHair' || intimateEnabled)
-            .map(key => FIELDS.find(field => field.key === key)!)
-            .filter(Boolean);
-          return (
-            <fieldset
-              key={group.id}
-              className="space-y-2"
-              data-testid={`cast-appearance-group-${group.id}`}
-            >
-              <legend className="type-overline text-[var(--text-muted)]">{group.label}</legend>
-              <div className="grid gap-3 sm:grid-cols-3">
-                {fields.map(field => {
-                  // Bald (hair colour) means no hair: length and style don't apply. Facial hair is for men
-                  // and nonbinary Casts, bust for women and nonbinary Casts.
-                  const noHair =
-                    draft.hairColor === 'bald' &&
-                    (field.key === 'hairLength' || field.key === 'hairStyle');
-                  const notForSex =
-                    (field.key === 'facialHair' || field.key === 'bust') &&
-                    !traitAppliesToSex(field.key, draft.sex);
-                  const locked = identityLocked && isIdentityTrait(field.key);
-                  const off = noHair || notForSex;
-                  return (
-                    <label key={field.key} className="block space-y-1.5">
-                      <FieldLabel htmlFor={`cast-trait-${field.key}`}>{field.label}</FieldLabel>
-                      <SelectInput
-                        id={`cast-trait-${field.key}`}
-                        data-testid={`cast-trait-${field.key}`}
-                        value={off ? '' : (draft[field.key] ?? '')}
-                        disabled={off || locked}
-                        title={
-                          locked
-                            ? 'Set by the first plate — Start over from scratch to change it'
-                            : noHair
-                              ? 'Bald — no hair length or style'
-                              : notForSex
-                                ? `Not for a ${draft.sex}`
-                                : undefined
-                        }
-                        onChange={event => {
-                          setStatus(null);
-                          const value = event.target.value;
-                          setDraft(previous => {
-                            const next = { ...previous } as Record<string, string | undefined>;
-                            if (value) next[field.key] = value;
-                            else delete next[field.key];
-                            if (field.key === 'hairColor' && value === 'bald') {
-                              delete next.hairLength;
-                              delete next.hairStyle;
-                            }
-                            return next as CharacterTraits;
-                          });
-                        }}
-                      >
-                        <option value="">
-                          {hasPicture ? 'Not set — the picture decides' : 'Not set'}
-                        </option>
-                        {field.options.map(option => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </SelectInput>
-                    </label>
-                  );
-                })}
-              </div>
-              {group.id === 'hair' && draft.hairColor === 'custom' ? (
-                <label className="block space-y-1.5">
-                  <FieldLabel htmlFor="cast-trait-hairColorCustom">Custom hair colour</FieldLabel>
-                  <TextInput
-                    id="cast-trait-hairColorCustom"
-                    data-testid="cast-trait-hairColorCustom"
-                    value={draft.hairColorCustom ?? ''}
-                    maxLength={48}
-                    placeholder="e.g. copper with blonde streaks"
-                    onChange={event => {
-                      setStatus(null);
-                      const value = event.target.value;
-                      setDraft(previous => ({ ...previous, hairColorCustom: value }));
-                    }}
-                  />
-                </label>
-              ) : null}
-            </fieldset>
-          );
-        })}
+      <div
+        ref={traitsRef}
+        className={plateUrl ? 'grid gap-4 md:grid-cols-[11rem_minmax(0,1fr)]' : undefined}
+        data-testid="cast-appearance-traits"
+      >
+        {plateUrl ? (
+          <div className="mx-auto w-36 md:mx-0 md:w-full" data-testid="cast-appearance-plate">
+            <StillImage
+              src={plateUrl}
+              alt={`${character.name}'s plate`}
+              className="aspect-[3/4] w-full rounded-[var(--radius-md)] border border-[var(--border-subtle)] object-cover object-top"
+            />
+          </div>
+        ) : null}
+        <div className="min-w-0 space-y-4">
+          <AppearanceSentence
+            draft={draft}
+            rules={rules}
+            hasPicture={hasPicture}
+            openTrait={openTrait}
+            pickerId={pickerId}
+            onToggle={key => setOpened(openTrait === key ? null : { castId: character.id, key })}
+          />
+          {openTrait ? (
+            <AppearanceTraitPicker
+              id={pickerId}
+              trait={openTrait}
+              draft={draft}
+              hasPicture={hasPicture}
+              onPick={value => change(previous => pickTrait(previous, openTrait, value))}
+              onCustomHairColour={words =>
+                change(previous => ({ ...previous, hairColorCustom: words }))
+              }
+              onClose={closePicker}
+            />
+          ) : null}
+        </div>
       </div>
       {draft.height === 'little-person' && !hasPicture ? (
         <p
@@ -355,14 +289,34 @@ export default function CharacterAppearanceSection({
           wording.
         </p>
       ) : null}
-      <p
-        className="mt-3 text-sm text-[var(--text-muted)]"
-        data-testid="cast-appearance-description"
-      >
-        {character.descriptor?.trim()
-          ? `Description: ${character.descriptor.trim()}`
-          : 'No description — the picture alone shows this person.'}
-      </p>
+      <div className="mt-3 space-y-1 text-sm text-[var(--text-secondary)]">
+        <p data-testid="cast-appearance-description">
+          {wordsNow ? (
+            <>
+              <strong>What Short stills and new plates are told:</strong> {wordsNow}
+            </>
+          ) : hasPicture ? (
+            'No description — the picture alone shows this person.'
+          ) : (
+            'No description yet.'
+          )}
+        </p>
+        {afterSave ? (
+          <p data-testid="cast-appearance-after-save">
+            <strong>After you save (not in use yet):</strong>{' '}
+            {!afterSave.certain
+              ? 'what is set above; whatever is not set is picked once at random when you save.'
+              : afterSave.words === wordsNow
+                ? 'the same words.'
+                : afterSave.words || 'no description — the picture alone shows this person.'}
+          </p>
+        ) : null}
+        <p className="type-caption">
+          Each picture adds words of its own (place, pose, marks), and a few leave these out. An
+          Outfit try-on goes by the plate. Story writes most of its pictures from the Character
+          bible.
+        </p>
+      </div>
       {clearable ? (
         <div className="mt-2">
           <Button
@@ -380,12 +334,8 @@ export default function CharacterAppearanceSection({
         <Button
           type="button"
           size="sm"
-          variant={
-            changed || madeUp || fromBible || (loneDescription && !hasPicture)
-              ? 'primary'
-              : 'secondary'
-          }
-          disabled={!changed && !madeUp && !fromBible && !(loneDescription && !hasPicture)}
+          variant={canSave ? 'primary' : 'secondary'}
+          disabled={!canSave}
           data-testid="cast-appearance-save"
           onClick={save}
         >

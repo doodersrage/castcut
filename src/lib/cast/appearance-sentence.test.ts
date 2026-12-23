@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import {
+  CHARACTER_TRAIT_KEYS,
+  physicalDescriptionFromTraits,
+  sanitizeCharacterAppearanceDescriptor,
+  type CharacterTraits,
+} from '@/lib/character/appearance';
+import {
+  appearanceSentence,
+  changeableTraits,
+  descriptionAfterSave,
+  HAIR_COLOUR_BUTTONS,
+  pickTrait,
+  TRAIT_FIELDS,
+  TRAIT_SWATCHES,
+  unsetTraits,
+  type TraitKey,
+} from './appearance-sentence';
+
+const open = { identityLocked: false, intimate: true };
+const read = (traits: CharacterTraits, intimate = true) =>
+  appearanceSentence(traits, intimate)
+    .map(part => part.text)
+    .join('');
+const shown = (traits: CharacterTraits, intimate = true) =>
+  appearanceSentence(traits, intimate).flatMap(part => (part.key ? [part.key] : []));
+
+const SETS = (
+  JSON.parse(
+    readFileSync(
+      new URL('../character/appearance-words-snapshot.json', import.meta.url),
+      'utf8'
+    )
+  ) as Array<{ traits: CharacterTraits }>
+).map(entry => entry.traits);
+
+describe('the appearance sentence', () => {
+  it('reads as one sentence, only the set traits', () => {
+    assert.equal(
+      read({
+        sex: 'woman',
+        ethnicity: 'east-asian',
+        ageBand: '30s',
+        height: 'tall',
+        bodyBuild: 'athletic',
+        eyeColor: 'green',
+        hairColor: 'auburn',
+        hairLength: 'long',
+        hairStyle: 'wavy',
+      }),
+      'An East Asian woman in her 30s, tall, athletic build, with green eyes and long wavy auburn hair.'
+    );
+    assert.equal(read({ sex: 'man', hairStyle: 'braids' }), 'A man with hair in braids.');
+    assert.equal(read({ eyeColor: 'blue' }), 'A person with blue eyes.');
+    assert.equal(
+      read({ sex: 'man', ethnicity: 'latina-latino', facialHair: 'short-beard', faceShape: 'oval' }),
+      'A Latino man with an oval face and a short beard.'
+    );
+    assert.deepEqual(appearanceSentence({}, true), []);
+  });
+
+  it('says a custom hair colour in its own words, and stands in until there are some', () => {
+    assert.equal(
+      read({ hairColor: 'custom', hairColorCustom: 'Rose gold', hairLength: 'short' }),
+      'A person with short rose gold hair.'
+    );
+    assert.equal(
+      read({ hairColor: 'custom', hairColorCustom: 'copper with blonde streaks' }),
+      'A person with hair coloured copper with blonde streaks.'
+    );
+    assert.equal(read({ hairColor: 'custom' }), 'A person with custom-coloured hair.');
+  });
+
+  it('shows each set trait that applies once, or offers it as unset: none is lost', () => {
+    assert.deepEqual(Object.keys(TRAIT_FIELDS).sort(), [...CHARACTER_TRAIT_KEYS].sort());
+    for (const traits of SETS) {
+      const words = shown(traits);
+      assert.equal(new Set(words).size, words.length, JSON.stringify(traits));
+      assert.deepEqual(
+        [...words, ...unsetTraits(traits, open)].sort(),
+        changeableTraits(traits, open).sort(),
+        JSON.stringify(traits)
+      );
+    }
+  });
+
+  it('leaves out what does not apply: bald hair, a beard, a bust, the Intimate-only trait', () => {
+    const bald: CharacterTraits = { hairColor: 'bald', hairLength: 'long', hairStyle: 'curly' };
+    assert.equal(read(bald), 'A person with a bald head.');
+    assert.ok(!changeableTraits(bald, open).includes('hairLength'));
+    assert.ok(!unsetTraits({ sex: 'woman' }, open).includes('facialHair'));
+    assert.ok(!unsetTraits({ sex: 'man' }, open).includes('bust'));
+    assert.deepEqual(shown({ sex: 'woman', facialHair: 'full-beard' }), ['sex']);
+    assert.deepEqual(shown({ pubicHair: 'natural' }, false), []);
+    assert.ok(!unsetTraits({}, { ...open, intimate: false }).includes('pubicHair'));
+    assert.ok(unsetTraits({}, open).includes('pubicHair'));
+  });
+
+  it('offers only what can still change once the first plate set who they are', () => {
+    assert.deepEqual(changeableTraits({}, { identityLocked: true, intimate: false }), [
+      'hairColor',
+      'hairLength',
+      'hairStyle',
+      'facialHair',
+      'makeup',
+      'muscleTone',
+      'bodyHair',
+    ]);
+  });
+});
+
+describe('a pick', () => {
+  it('sets or clears one trait and leaves the rest as they were', () => {
+    const draft: CharacterTraits = { sex: 'man', facialHair: 'goatee', hairLength: 'long' };
+    // Changing sex keeps the beard in the draft, as the form did; saving drops it.
+    assert.deepEqual(pickTrait(draft, 'sex', 'woman'), { ...draft, sex: 'woman' });
+    assert.deepEqual(pickTrait(draft, 'sex', ''), { facialHair: 'goatee', hairLength: 'long' });
+    assert.deepEqual(draft, { sex: 'man', facialHair: 'goatee', hairLength: 'long' });
+  });
+
+  it('Bald drops the hair length and style', () => {
+    assert.deepEqual(
+      pickTrait({ sex: 'man', hairLength: 'long', hairStyle: 'bun' }, 'hairColor', 'bald'),
+      { sex: 'man', hairColor: 'bald' }
+    );
+  });
+});
+
+describe('the words after a save', () => {
+  const noRolls = <T>(run: () => T): T => {
+    const original = Math.random;
+    Math.random = () => {
+      throw new Error('rolled a trait');
+    };
+    try {
+      return run();
+    } finally {
+      Math.random = original;
+    }
+  };
+
+  it('are never a random roll, with or without a picture', () => {
+    let certainWithoutPicture = 0;
+    for (const traits of SETS) {
+      const withPicture = noRolls(() => descriptionAfterSave(traits, { hasPicture: true }));
+      assert.equal(withPicture.certain, true);
+      const without = noRolls(() => descriptionAfterSave(traits, { hasPicture: false }));
+      if (without.certain) certainWithoutPicture += 1;
+    }
+    assert.ok(certainWithoutPicture > 5, `${certainWithoutPicture}`);
+  });
+
+  it('are known without a picture only when nothing is left to roll', () => {
+    const all: CharacterTraits = {
+      sex: 'woman',
+      ethnicity: 'nordic',
+      ageBand: '40s',
+      height: 'tall',
+      bodyBuild: 'slender',
+      hairColor: 'grey',
+      eyeColor: 'blue',
+    };
+    assert.equal(descriptionAfterSave(all, { hasPicture: false }).certain, true);
+    for (const key of Object.keys(all) as TraitKey[]) {
+      const without = pickTrait(all, key, '');
+      assert.deepEqual(descriptionAfterSave(without, { hasPicture: false }), { certain: false }, key);
+    }
+  });
+
+  it('are the stored words: the engines’ function, then the store’s own clean-up', () => {
+    // The store swaps hair that fights the ancestry; the line must say what is really kept.
+    const traits: CharacterTraits = { sex: 'woman', ethnicity: 'white', hairStyle: 'locs' };
+    const raw = physicalDescriptionFromTraits(traits, { hasPicture: true }).descriptor!;
+    const after = descriptionAfterSave(traits, { hasPicture: true });
+    assert.ok(after.certain);
+    assert.equal(after.words, sanitizeCharacterAppearanceDescriptor(raw));
+    assert.notEqual(after.words, raw);
+    assert.deepEqual(descriptionAfterSave({}, { hasPicture: true }), { certain: true, words: '' });
+  });
+});
+
+describe('swatches', () => {
+  it('every colour has one; Custom… and Bald are buttons without', () => {
+    for (const key of ['hairColor', 'skinTone', 'eyeColor'] as const) {
+      for (const { value } of TRAIT_FIELDS[key].options) {
+        const colour = TRAIT_SWATCHES[key]?.[value];
+        if (key === 'hairColor' && HAIR_COLOUR_BUTTONS.has(value)) assert.equal(colour, undefined);
+        else assert.match(colour ?? '', /^#[0-9a-f]{6}$/, `${key} ${value}`);
+      }
+    }
+  });
+});

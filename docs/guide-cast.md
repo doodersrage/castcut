@@ -65,7 +65,7 @@ uses these pictures yet: stills start from the plate, and clips from the still.
 | --- | --- | --- |
 | **Plate** | The full-body picture every still starts from — the face comes from here | Cast page → Looks |
 | **Looks** | Several plates for one person (hair, era, style); each has its own outfit | Cast page → Looks |
-| **Traits** | Sex, age, ethnicity, height, body, hair — used in every prompt | Character bible → Appearance |
+| **Traits** | Sex, age, ethnicity, height, body, hair — said in Short stills and new plates | Character bible → Appearance |
 | **Marks** | Tattoos, freckles, glasses… kept wherever they would show | Character bible → Marks |
 | **Props** | Her phone, bag, car, dog — described once, the same every time | Character bible → Props |
 | **Voice** | How she sounds in talking clips | Character bible → Voice |
@@ -79,6 +79,25 @@ uses these pictures yet: stills start from the plate, and clips from the still.
 Removing a Cast member removes their relationships from the rest of the Cast too. The
 question counts them first (*… and 2 relationships with the rest of the cast?*), and **Undo**
 puts them back with the Cast member.
+
+## Describing how they look
+
+**Character bible → Appearance** reads as one sentence beside the plate: *A woman in her 30s, tall,
+with green eyes and long auburn hair.*
+
+- **Click a word** to change it. A trait that isn't set is a **+** chip after the sentence
+  (**+ Height**). One picker is open at a time; **Done** or Esc closes it.
+- **Not set** leaves the trait to the picture. A Cast with no picture yet gets whatever isn't set
+  picked once at random when you save.
+- Nothing changes until **Save appearance**. For a Cast with a plate, saving a new hair, facial
+  hair, makeup, muscle or body-hair trait also edits the plate to match (about a minute).
+- Once a first plate was made from the traits, who the person is (age, build, face, eyes…) is plain
+  text: the plate shows it. **Start over from scratch** clears the plates and unlocks it.
+
+Under the sentence is the description Short stills and new plates are told, word for word. With
+unsaved changes, a second line shows what it will be after you save. Each picture adds words of its
+own (place, pose, marks), an Outfit try-on goes by the plate, and Story writes most of its pictures
+from the Character bible.
 
 ## Photos you upload
 
