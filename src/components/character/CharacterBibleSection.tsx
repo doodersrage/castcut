@@ -17,12 +17,11 @@ import { isRolledAppearanceDescriptor } from '@/lib/character/appearance';
 import { resolveLocalImageFile, scanStillWithVision } from '@/lib/vision/still-scan-client';
 import {
   activeLook,
-  castNameKeptNote,
   getCharacter,
   upsertCharacter,
   type CharacterRecord,
 } from '@/lib/character/os';
-import { saveCharacterBio } from '@/lib/play/cast';
+import { castNameKeptNote, saveCharacterBio } from '@/lib/play/cast';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import { FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
 import { buildRoleplayRequestBody, type RoleplayApiPayload } from '@/lib/story/roleplay-play-core';

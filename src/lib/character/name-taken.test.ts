@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { placeImportedCast } from '../cast/transfer';
-import { saveCharacterBio, upsertCharacterFromRoleplaySession } from '../play/cast';
+import {
+  castNameKeptNote,
+  saveCharacterBio,
+  upsertCharacterFromRoleplaySession,
+} from '../play/cast';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '../play/settings';
 import { resetBrowserStorageCache } from '../storage/browser-storage';
 import {
@@ -10,7 +14,6 @@ import {
   withRoleplayCacheFromCastCharacter,
 } from '../story/roleplay-library';
 import {
-  castNameKeptNote,
   getCharacter,
   loadCharacters,
   saveCharacters,
