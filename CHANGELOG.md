@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.70.1] - 2026-12-23
+
+- Adult stills: a collarbone alone is not a second person (#616)
+
 ## [v4.70.0] - 2026-12-23
 
 - e2e: read the stored settings again when the page was navigating
