@@ -298,4 +298,35 @@ test.describe('an imported Cast whose bible has the original’s name', () => {
     );
     expect(await castNames(page)).toEqual(both);
   });
+
+  test('Rewrite asks about the personality, then says the Cast kept its name', async ({ page }) => {
+    await page.route('**/api/roleplay', route =>
+      route.fulfill({
+        json: { provider: 'llm', bio: { name: 'Wren', look: 'grey coat', personality: 'loud' } },
+      })
+    );
+    await gotoStable(page, `/characters/${IMPORT}`);
+    await dismissBlockingOverlays(page);
+    await page.getByRole('tab', { name: 'Character bible' }).click();
+    await page.getByTestId('cast-bible-jump-bible').click();
+    const status = page.getByTestId('cast-bible-status');
+    const rewritten =
+      'Character bible rewritten on Cast — Story will continue from this. “Wren” is another Cast’s name, so this Cast is still called “Wren (imported)”.';
+
+    await page.getByTestId('cast-bible-rewrite').click();
+    await expect(page.getByTestId('cast-bible-rewrite-personality')).toHaveText('“calm”');
+    // Nothing is saved, or said to be, until the question is answered.
+    await expect(status).toHaveCount(0);
+    await page.getByRole('button', { name: 'Keep mine' }).click();
+    await expect(status).toHaveText(rewritten);
+    await expect(page.getByTestId('cast-bible-preview')).toContainText('grey coat');
+    await expect(page.getByTestId('cast-bible-preview')).toContainText('calm');
+
+    await page.getByTestId('cast-bible-rewrite').click();
+    await expect(page.getByTestId('cast-bible-rewrite-personality')).toHaveText('“calm”');
+    await page.getByRole('button', { name: 'Replace', exact: true }).click();
+    await expect(status).toHaveText(rewritten);
+    await expect(page.getByTestId('cast-bible-preview')).toContainText('loud');
+    expect(await castNames(page)).toEqual(both);
+  });
 });
