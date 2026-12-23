@@ -15,7 +15,10 @@ function startupResumeDelayMs(): number {
 }
 
 export async function registerNode(
-  startServerScheduledBatchLoop: (onError?: (error: unknown) => void) => void,
+  startServerScheduledBatchLoop: (
+    isDue: () => Promise<boolean>,
+    onError?: (error: unknown) => void
+  ) => void,
   postInstrumentationRoute: (path: string, body?: unknown) => Promise<void>
 ) {
   const {
@@ -46,8 +49,15 @@ export async function registerNode(
     assertSecureExposureOrThrow();
   }
 
-  // The first failed tick this start is said to the administrator (a notice naming why).
-  startServerScheduledBatchLoop(error => {
+  // A batch is due (scheduled, its time come): only then does the tick call its route. A schedule
+  // that can't be read fails the tick. The first failed tick this start is said to the
+  // administrator (a notice naming why).
+  const scheduledBatchDue = async () => {
+    const { resolveServerScheduledBatchConfig, shouldRunServerScheduledBatch } =
+      await import('@/lib/batch/server-scheduled-batch');
+    return shouldRunServerScheduledBatch(await resolveServerScheduledBatchConfig());
+  };
+  startServerScheduledBatchLoop(scheduledBatchDue, error => {
     void import('@/lib/server/own-call-notice-server')
       .then(({ noticeOwnRouteFailed }) => noticeOwnRouteFailed('scheduled-batch', error))
       .catch(() => undefined);
