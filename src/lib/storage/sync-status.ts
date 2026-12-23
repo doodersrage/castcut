@@ -103,8 +103,25 @@ export function noteSyncPull(ok: boolean, now = Date.now()): void {
   update(current => ({ ...current, lastPullAt: now }));
 }
 
+/** This page's startup pull: not over yet, over with the server's copy merged in, or failed. */
+export type StartupPullState = 'waiting' | 'done' | 'failed';
+let startupPull: StartupPullState = 'waiting';
+
+/**
+ * 'done' once the pulled copy is merged into this browser's — later than
+ * isSettingsSyncedWithServer, which says that it has arrived.
+ */
+export function startupPullState(): StartupPullState {
+  return startupPull;
+}
+
 /** This page's startup pull from the server: done, or failed (nothing is pushed then). */
 export function noteStartupPull(ok: boolean, now = Date.now()): void {
+  const state = ok ? 'done' : 'failed';
+  if (startupPull !== state) {
+    startupPull = state;
+    for (const listener of listeners) listener();
+  }
   if (ok ? load().pullFailedAt === undefined : load().pullFailedAt !== undefined) return;
   update(current => ({ ...current, pullFailedAt: ok ? undefined : now }));
 }
@@ -137,6 +154,7 @@ export function subscribeSyncStatus(listener: () => void): () => void {
 /** Test hook. */
 export function resetSyncStatus(): void {
   status = {};
+  startupPull = 'waiting';
 }
 
 const NAMESPACE_LABELS: Partial<Record<StorageNamespace, string>> = {

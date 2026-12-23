@@ -175,28 +175,48 @@ export async function restoreArchivedSceneScript(
   }
 }
 
-let synced: Promise<void> | null = null;
+let synced: Promise<boolean> | null = null;
 
 /**
  * Once per page load: the server's scripts merged in, and what it lacks (or holds older) sent.
- * Server storage off or out of reach: the browser's copy stands, and is sent next time.
+ * True once they are read, or with server storage off (nothing to read). False when the server is
+ * out of reach: the browser's copy stands, and the next call asks again.
  */
-export function syncSceneScriptsWithServer(): Promise<void> {
+export function syncSceneScriptsWithServer(): Promise<boolean> {
   synced ??= (async () => {
     let server: SceneScriptStore;
     try {
       const response = await fetch('/api/scene-scripts');
-      if (!response.ok) return;
+      if (response.status === 503) return await serverStorageOff();
+      if (!response.ok) return false;
       server = normalizeSceneScriptStore(await response.json());
     } catch {
-      return;
+      return false;
     }
     const local = loadSceneScriptStore();
     const merged = mergeSceneScriptStores(local, server);
     if (changed(local, merged)) saveSceneScriptStore(merged);
-    await send(sceneScriptChanges(server, merged));
-  })();
+    // Read now; what the server lacks follows by itself.
+    void send(sceneScriptChanges(server, merged));
+    return true;
+  })().then(ok => {
+    if (!ok) synced = null;
+    return ok;
+  });
   return synced;
+}
+
+/** Test hook: as a page just opened. */
+export function resetSceneScriptSyncForTests(): void {
+  synced = null;
+}
+
+/** The server says it keeps nothing (a 503 may also be a server that is starting). */
+async function serverStorageOff(): Promise<boolean> {
+  const health = (await fetch('/api/health').then(response => response.json())) as {
+    storage?: { enabled?: boolean };
+  };
+  return health.storage?.enabled === false;
 }
 
 /**

@@ -145,6 +145,7 @@ export const SHARDS = {
     'scene-run-engine-pin.spec.ts',
     'server-run-clip.spec.ts',
     'starter-ask-first.spec.ts',
+    'short-old-script.spec.ts',
     'startup-resume-signin.spec.ts',
     'sticky-bars.spec.ts',
     'storage-page.spec.ts',
