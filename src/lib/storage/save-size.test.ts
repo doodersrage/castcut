@@ -136,12 +136,15 @@ describe('the size of a save to the server', () => {
       assert.equal(notices().length, 1);
       const { text, tone, sticky, buttons } = notices()[0]!;
       assert.deepEqual([tone, sticky], ['warning', true]);
-      assert.match(text, /^Your settings are getting close/);
-      assert.match(text, /not of your disk/);
-      assert.ok(text.indexOf('Export a backup first') < text.indexOf('deleting Shots'));
-      assert.match(text, /only about 7 KB, so it takes many/);
+      assert.match(
+        text,
+        /^Your settings are close to the most one save can hold: .* MB\. Export a backup\. How to make room: Settings → Advanced → Server storage\.$/
+      );
+      const full = line().text;
+      assert.match(full, /^Your settings are getting close.*not of your disk/);
+      assert.ok(full.indexOf('Export a backup first') < full.indexOf('deleting Shots'));
+      assert.match(full, /only about 7 KB, so it takes many/);
       assert.deepEqual(buttons?.map(button => button.label), ['Export backup']);
-      assert.ok(line().text.startsWith(text));
       assert.deepEqual([line().tone, line().backup], ['waiting', true]);
     });
   }
@@ -176,10 +179,15 @@ describe('the size of a save to the server', () => {
     assert.equal(notices().length, 1);
     const { text, tone } = notices()[0]!;
     assert.equal(tone, 'danger');
-    assert.match(text, /^Your settings are too big to save to the server/);
-    assert.match(text, /The server keeps its older copy.*in this browser only/);
-    assert.ok(text.indexOf('Export a backup first') < text.indexOf('deleting Shots'));
-    assert.match(text, /more than 500 Shots/);
+    assert.match(
+      text,
+      /^Your settings are too big to save to the server \(.* MB\)\. Your latest changes aren’t there yet\. Export a backup\. More: Settings → Advanced → Server storage\.$/
+    );
+    const full = line().text;
+    assert.match(full, /The server keeps its older copy; your latest changes aren’t on the server yet/);
+    assert.doesNotMatch(full, /this browser/);
+    assert.ok(full.indexOf('Export a backup first') < full.indexOf('deleting Shots'));
+    assert.match(full, /more than 500 Shots/);
     assert.doesNotMatch(line().text, /Couldn't reach/);
     assert.deepEqual([line().tone, line().backup], ['error', true]);
   });
@@ -215,8 +223,11 @@ describe('the size of a save to the server', () => {
     answer = () => new Response('', { status: 413 });
     assert.equal(await save(5_000), false);
     const { text, buttons } = notices()[0]!;
-    assert.match(text, /^A proxy in front of the server refused to pass on your settings/);
-    assert.match(text, /raise its limit to 200 MB/);
+    assert.match(
+      text,
+      /^A proxy in front of the server refused your settings as too big \(.* MB\)\. Your latest changes aren’t there yet\. Export a backup\. More: Settings/
+    );
+    assert.match(line().text, /refused to pass on your settings.*raise its limit to 200 MB/);
     assert.deepEqual(buttons?.map(button => button.label), ['Export backup']);
     clock += 60_000;
     await save(5_000);
@@ -232,6 +243,84 @@ describe('the size of a save to the server', () => {
     assert.deepEqual([notices().length, line().tone], [0, 'ok']);
   });
 
+  it('413: a save asked for by hand goes at once; one over our own limit never does', async () => {
+    const byHand = (bytes: number) =>
+      sync.syncNamespaceToServer(
+        'settings-cache',
+        dataOf('settings-cache', bytes),
+        () => clock,
+        true
+      );
+    answer = () => new Response('', { status: 413 });
+    await save(5_000);
+    answer = () => new Response('{}');
+    assert.equal(await save(5_000), false);
+    assert.equal(await byHand(5_000), true);
+    assert.deepEqual(sent, [5_000, 5_000]);
+    assert.deepEqual([notices().length, line().tone], [0, 'ok']);
+    assert.equal(await byHand(10_001), false);
+    assert.equal(sent.length, 2);
+  });
+
+  it('close, then a smaller copy pulled: the unchanged save after it ends "getting close"', async () => {
+    await save(8_100);
+    answer = () => new Response(JSON.stringify({ data: dataOf('settings-cache', 5_000) }));
+    await sync.pullNamespaceFromServer('settings-cache');
+    const before = sent.length;
+    assert.equal(await save(5_000), true);
+    assert.equal(sent.length, before, 'not sent: the server holds it');
+    assert.doesNotMatch(line().text, /getting close/);
+    assert.equal(notices().length, 0);
+  });
+
+  /** What another tab writes to the note both share. */
+  const otherTab = (change: (note: import('./sync-status').SyncStatus) => void) => {
+    const note = JSON.parse(local.get(KEY)!);
+    change(note);
+    local.set(KEY, JSON.stringify(note));
+  };
+  const storageEvent = () =>
+    window.dispatchEvent(Object.assign(new Event('storage'), { key: KEY }));
+
+  it('another tab’s save went through: this tab’s next note doesn’t bring the refusal back', async () => {
+    await save(10_001);
+    otherTab(note => {
+      delete note.failed;
+      delete note.size;
+    });
+    await save(500, 'prompt-history');
+    const stored = JSON.parse(local.get(KEY)!);
+    assert.deepEqual([stored.failed, stored.size?.['settings-cache']], [undefined, undefined]);
+    assert.deepEqual([notices().length, line().tone], [0, 'ok']);
+  });
+
+  it('another tab said "getting close": this tab keeps that, and doesn’t say it again', async () => {
+    await save(7_000);
+    otherTab(note => {
+      note.size = { 'settings-cache': { bytes: 8_100, at: clock, nearSaid: true } };
+    });
+    await save(500, 'prompt-history');
+    assert.equal(JSON.parse(local.get(KEY)!).size['settings-cache'].nearSaid, true);
+    await save(8_200);
+    assert.equal(notices().length, 0);
+  });
+
+  it('a storage event brings another tab’s refusal and its end here', async () => {
+    await save(7_000);
+    otherTab(note => {
+      note.failed = { at: clock, namespaces: ['settings-cache'] };
+      note.size = { 'settings-cache': { bytes: 10_001, at: clock, refused: 'too-big' } };
+    });
+    storageEvent();
+    assert.equal(notices().length, 1);
+    otherTab(note => {
+      delete note.failed;
+      delete note.size;
+    });
+    storageEvent();
+    assert.deepEqual([notices().length, line().tone], [0, 'ok']);
+  });
+
   it('no answer to a big save: not known, never "failed" or "this browser only"', async () => {
     answer = () => {
       throw new TypeError('Failed to fetch');
@@ -239,7 +328,7 @@ describe('the size of a save to the server', () => {
     await save(5_000);
     assert.match(line().text, /isn’t known whether it arrived/);
     assert.match(line().text, /A proxy may be refusing/);
-    assert.doesNotMatch(line().text, /only|failed|refused|Couldn't/);
+    assert.doesNotMatch(line().text, /this browser|failed|refused|Couldn't/);
     assert.equal(notices().length, 0);
     await save(5_000);
     assert.equal(sent.length, 2, 'tried again as before');
@@ -261,7 +350,25 @@ describe('the size of a save to the server', () => {
     await save(10_001, 'comfy-gallery');
     await save(10_001, 'studio-extras');
     await save(10_001, 'prompt-history');
-    const text = (start: string) => notices().find(one => one.text.startsWith(start))?.text ?? '';
+    const { saveSizeCornerText } = notice;
+    for (const namespace of ['studio-extras', 'prompt-history'] as const)
+      assert.match(saveSizeCornerText(namespace, 8_000, 'near'), /Export a backup\. More: Settings/);
+    assert.match(saveSizeCornerText('comfy-gallery', 8_000, 'near'), /^Your gallery is close.*How to/);
+    assert.deepEqual(
+      notices().map(one => one.text.split(' to save')[0]).sort(),
+      [
+        'Your Cast, stories and libraries are too big',
+        'Your gallery is too big',
+        'Your history is too big',
+      ]
+    );
+    const text = (start: string) => {
+      const all = line().text;
+      const from = all.indexOf(start);
+      assert.ok(from >= 0, start);
+      const next = all.indexOf(' Your ', all.indexOf('Export a', from));
+      return all.slice(from, next < 0 ? undefined : next);
+    };
     assert.match(text('Your gallery is too big'), /pictures backup too.*deleting Gallery entries.*deletes their kept pictures/);
     const extras = text('Your Cast, stories and libraries are too big');
     assert.match(extras, /Export a backup\./);
@@ -269,7 +376,7 @@ describe('the size of a save to the server', () => {
     const history = text('Your history is too big');
     assert.match(history, /Export a backup\./);
     assert.doesNotMatch(history, /settings|delet/);
-    assert.doesNotMatch(notices().map(one => one.text).join(), /Shots|Cut versions/);
+    assert.doesNotMatch(line().text, /Shots|Cut versions/);
   });
 
   it('one record too big and another unreachable: both are said', async () => {
@@ -279,7 +386,7 @@ describe('the size of a save to the server', () => {
     assert.match(line().text, /settings are too big.*Couldn't reach the server .*\(gallery\)/);
   });
 
-  it('waits while the browser itself can’t save: "in this browser only" would be wrong', async () => {
+  it('waits while the browser itself can’t save: that notice is the more urgent', async () => {
     browserError = 'quota exceeded';
     await save(10_001);
     assert.equal(notices().length, 0);

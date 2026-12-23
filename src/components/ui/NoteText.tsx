@@ -10,6 +10,7 @@ import {
   getModelsHref,
   hasAdvancedDrawer,
   noteParts,
+  serverStorageHref,
 } from '@/lib/app/setting-links';
 import { pageIsHeld, subscribePageHold } from '@/lib/app/page-hold';
 
@@ -22,9 +23,16 @@ function subscribeLocation(listener: () => void): () => void {
 const locationSearch = () => window.location.search;
 const noSearch = () => '';
 
+/** The paths that open Settings, each at its place. */
+const SETTINGS_HREFS = {
+  'get-models': getModelsHref,
+  'castcut-nodes': castcutNodesHref,
+  'server-storage': serverStorageHref,
+};
+
 /**
  * A note's text with the setting paths it names as links (setting-links.ts): the Checks path
- * opens the Advanced drawer at Checks, the Get models and Castcut nodes paths open Settings there.
+ * opens the Advanced drawer at Checks, the other paths open Settings there.
  *
  * - The Checks link keeps this page's params (a new tab or a copied link lands on the same
  *   script and Cast). On a page with the drawer, a click asks the page first
@@ -65,17 +73,17 @@ export default function NoteText({ text }: { text: string }) {
   return (
     <>
       {parts.map((part, index) =>
-        part.link === 'get-models' || part.link === 'castcut-nodes' ? (
+        part.link && part.link !== 'advanced-checks' ? (
           <Link
             key={index}
-            href={part.link === 'get-models' ? getModelsHref() : castcutNodesHref()}
+            href={SETTINGS_HREFS[part.link]()}
             className="ui-text-link"
             data-testid={`note-link-${part.link}`}
             {...(held ? newTab : {})}
           >
             {part.text}
           </Link>
-        ) : part.link === 'advanced-checks' ? (
+        ) : part.link ? (
           <Link
             key={index}
             href={checksHref}

@@ -60,6 +60,10 @@ export const UI_LABELS = {
   checkPoses: 'Check poses',
   /** Settings' Overview tab (settings/nav.ts). */
   settingsOverviewTab: 'Overview',
+  /** Settings' Advanced tab (settings/nav.ts). */
+  settingsAdvancedTab: 'Advanced',
+  /** That tab's section with the last sync and the pushes by hand (SettingsAdvancedPanel). */
+  serverStorageSection: 'Server storage',
   /** Cast home's tab for who a Cast member is (CharacterHomeSections; was "Bible"). */
   castBibleTab: 'Character bible',
   /** The checks' readiness list on that tab (PlayChecksReadinessRows; was "Play checks"). */
@@ -100,6 +104,13 @@ export function getModelsPath(): string {
 /** Where the Castcut nodes are checked and updated: "Settings → ComfyUI → Castcut nodes". */
 export function castcutNodesPath(): string {
   return [UI_LABELS.settings, UI_LABELS.settingsComfyUiTab, UI_LABELS.castcutNodesSection].join(
+    ' → '
+  );
+}
+
+/** Where the last sync is told in full: "Settings → Advanced → Server storage". */
+export function serverStoragePath(): string {
+  return [UI_LABELS.settings, UI_LABELS.settingsAdvancedTab, UI_LABELS.serverStorageSection].join(
     ' → '
   );
 }

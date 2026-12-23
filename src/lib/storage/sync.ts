@@ -102,14 +102,17 @@ export const PROXY_REFUSED_PUSH_BACKOFF_MS = 10 * 60_000;
 export async function syncNamespaceToServer<T>(
   namespace: StorageNamespace,
   rawData: T,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  /** A person asked for this save: it doesn't wait out a proxy's refusal, whose limit may be raised. */
+  byHand = false
 ): Promise<boolean> {
   const data = syncPayload(namespace, rawData);
   const fingerprint = storageFingerprint(namespace, data);
   const refused = refusedSave(getSyncStatus(), namespace);
   if (serverFingerprints.get(namespace) === fingerprint) {
-    // Not measured, so a "getting close" stays; after a refusal the size noted is the refused one.
-    const size = refused ? bytesIfNear(JSON.stringify({ namespace, data })) : undefined;
+    // A size noted before may be of another copy (refused, or since replaced by the server's).
+    const noted = getSyncStatus().size?.[namespace];
+    const size = noted ? bytesIfNear(JSON.stringify({ namespace, data })) : undefined;
     noteSyncPush(namespace, true, now(), undefined, size);
     return true;
   }
@@ -122,6 +125,7 @@ export async function syncNamespaceToServer<T>(
     return false;
   }
   if (
+    !byHand &&
     refused?.refused === 'proxy' &&
     Math.abs(now() - refused.at) < PROXY_REFUSED_PUSH_BACKOFF_MS &&
     utf8Bytes(body) >= refused.bytes

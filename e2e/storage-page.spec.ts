@@ -595,15 +595,17 @@ test('a save the browser refuses shows one notice, with Retry and Export backup'
   await expect(notice).toHaveCount(0);
 });
 
-// #771. A stand-in proxy refuses one save as too big; the next, one byte smaller, goes through.
+// #771. A stand-in proxy refuses the save with a long text in it; taking the text out makes the
+// next save 20 KB smaller, so it doesn't wait out the refusal and goes through.
 test('a save a proxy refuses as too big says so, and the notice goes once one gets through', async ({
   page,
 }) => {
   test.setTimeout(120_000);
+  const long = 'x'.repeat(20_000);
   let refused = 0;
   await page.route(/\/api\/storage$/, route => {
     const request = route.request();
-    if (request.method() === 'POST' && /"galleryBackupCopies":false/.test(request.postData() ?? '')) {
+    if (request.method() === 'POST' && request.postData()?.includes(long)) {
       refused += 1;
       return route.fulfill({ status: 413, body: 'Request Entity Too Large' });
     }
@@ -619,20 +621,25 @@ test('a save a proxy refuses as too big says so, and the notice goes once one ge
   await gotoStable(page, '/settings?tab=data');
   await dismissBlockingOverlays(page);
   await pulled;
-  const toggle = page.getByTestId('settings-gallery-backups');
-  await expect(toggle).toBeChecked({ timeout: 45_000 });
+  await page.getByText(/^Gallery preview, reliability, the active character descriptor/).click();
+  const text = page.getByPlaceholder('e.g. athletic woman, mid-20s, short copper hair, green eyes');
+  await expect(text).toBeVisible({ timeout: 45_000 });
   const notice = page.getByTestId('tray-notice').filter({ hasText: 'A proxy in front of the server' });
   await expect(notice).toHaveCount(0);
 
-  await toggle.click();
+  await text.fill(long);
   await expect(notice).toBeVisible({ timeout: 45_000 });
-  await expect(notice).toContainText('Export a backup');
   expect(refused).toBe(1);
+  await expect(notice.getByTestId('note-link-server-storage')).toHaveAttribute(
+    'href',
+    '/settings?tab=advanced'
+  );
   const download = page.waitForEvent('download');
   await notice.getByRole('button', { name: 'Export backup' }).click();
   expect((await download).suggestedFilename()).toMatch(/backup/);
   await expect(notice).toBeVisible();
 
-  await toggle.click();
+  await text.fill('');
   await expect(notice).toHaveCount(0, { timeout: 45_000 });
+  expect(refused, 'the refused save is not sent again').toBe(1);
 });

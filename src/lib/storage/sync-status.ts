@@ -61,35 +61,64 @@ function readSizes(stored: unknown): SyncStatus['size'] {
   );
 }
 
+/** The stored note as last read or written here; another one is another tab's. */
+let seen: string | null = null;
+
+function storedNote(): string | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function parseNote(raw: string | null): SyncStatus | null {
+  try {
+    const parsed = raw ? (JSON.parse(raw) as SyncStatus) : null;
+    return parsed && typeof parsed === 'object'
+      ? { ...parsed, size: readSizes(parsed.size) }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function load(): SyncStatus {
   if (status) return status;
-  status = {};
-  try {
-    const raw = typeof window === 'undefined' ? null : window.localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as SyncStatus) : null;
-    if (parsed && typeof parsed === 'object') {
-      // A push scheduled by a page that has since closed is not waiting any more, and that
-      // page's failed pull is not this page's.
-      status = {
-        ...parsed,
-        size: readSizes(parsed.size),
-        pending: false,
-        pullFailedAt: undefined,
-        replacedOnLoad: undefined,
-      };
-    }
-  } catch {
-    // Unreadable storage: start empty.
-  }
+  seen = storedNote();
+  const stored = parseNote(seen);
+  // A push scheduled by a page that has since closed is not waiting any more, and that page's
+  // failed pull is not this page's.
+  status = stored
+    ? { ...stored, pending: false, pullFailedAt: undefined, replacedOnLoad: undefined }
+    : {};
   return status;
 }
 
+/**
+ * Take what another tab noted since: which saves failed, and the sizes. This tab's older memory
+ * would write a cleared refusal back, or say "getting close" again. The rest is per page.
+ */
+function takeOtherTabs(): boolean {
+  const current = load();
+  const raw = storedNote();
+  if (raw === null || raw === seen) return false;
+  seen = raw;
+  const other = parseNote(raw);
+  if (!other) return false;
+  status = { ...current, failed: other.failed, size: other.size };
+  return true;
+}
+
 function update(patch: (current: SyncStatus) => SyncStatus): void {
+  takeOtherTabs();
   const next = patch(load());
   status = next;
   try {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      const raw = JSON.stringify(next);
+      window.localStorage.setItem(STORAGE_KEY, raw);
+      seen = raw;
     }
   } catch {
     // The line in Settings is a convenience; it may not survive a reload.
@@ -193,15 +222,25 @@ export function getServerSyncStatus(): SyncStatus {
   return SERVER_SNAPSHOT;
 }
 
+function onStorage(event: StorageEvent): void {
+  if (event.key !== STORAGE_KEY || !takeOtherTabs()) return;
+  for (const listener of listeners) listener();
+}
+
 export function subscribeSyncStatus(listener: () => void): () => void {
+  if (listeners.size === 0) window.addEventListener('storage', onStorage);
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
+  };
 }
 
 /** Test hook; with `stored`, reads that note as a page load does. */
 export function resetSyncStatus(stored?: string): void {
   status = stored === undefined ? {} : null;
   if (stored !== undefined) window.localStorage.setItem(STORAGE_KEY, stored);
+  seen = storedNote();
 }
 
 const NAMESPACE_LABELS: Partial<Record<StorageNamespace, string>> = {
@@ -237,12 +276,17 @@ export function saveSizeStage(
   return note.bytes >= saveLimits.near ? 'near' : null;
 }
 
+/** Whether {@link makeRoomText} names a way to free space in the record. */
+export function hasRoomAdvice(namespace: StorageNamespace): boolean {
+  return namespace === 'comfy-gallery' || (namespace === 'settings-cache' && APP_HAS_PLAY);
+}
+
 /** Export a backup, then what frees space in the record, where that is known. */
 function makeRoomText(namespace: StorageNamespace, refused: boolean): string {
+  if (!hasRoomAdvice(namespace)) return ' Export a backup.';
   if (namespace === 'comfy-gallery') {
     return ' Export a backup first, and the pictures backup too: the first holds the Gallery’s list, not the pictures. Then you can make room by deleting Gallery entries you no longer need. That deletes their kept pictures as well. An entry frees only about 12 KB here, so it takes many.';
   }
-  if (namespace !== 'settings-cache' || !APP_HAS_PLAY) return ' Export a backup.';
   // The merge remembers 500 deletions a list (tool-record-merge.ts, MAX_REMOVED).
   const comeBack = refused
     ? ' If you delete more than 500 Shots before a save works, some can come back.'
@@ -250,16 +294,21 @@ function makeRoomText(namespace: StorageNamespace, refused: boolean): string {
   return ` Export a backup first. Then you can make room by deleting Shots or saved Cut versions you no longer need. A Shot frees only about 7 KB, so it takes many.${comeBack}`;
 }
 
-/** The words for a record's size, the same in the corner notice and in Settings. */
+/** A record as a size text names it: "Your settings are", "Your gallery is". */
+export function recordName(namespace: StorageNamespace): { name: string; are: 'is' | 'are' } {
+  const name = NAMESPACE_LABELS[namespace] ?? namespace;
+  return { name, are: name === 'history' || name === 'gallery' ? 'is' : 'are' };
+}
+
+/** The words for a record's size in Settings; the corner has shorter ones (save-size-notice.ts). */
 export function saveSizeText(
   namespace: StorageNamespace,
   { bytes }: SaveSizeNote,
   stage: 'too-big' | 'proxy' | 'near'
 ): string {
-  const name = NAMESPACE_LABELS[namespace] ?? namespace;
-  const are = name === 'history' || name === 'gallery' ? 'is' : 'are';
+  const { name, are } = recordName(namespace);
   const max = saveMegabytes(saveLimits.max);
-  const kept = `The server keeps its older copy, and your latest changes are in this browser only.`;
+  const kept = `The server keeps its older copy; your latest changes aren’t on the server yet.`;
   if (stage === 'proxy') {
     return `A proxy in front of the server refused to pass on your ${name}: this save is too big for it (${saveMegabytes(bytes)} MB). ${kept} Export a backup. Whoever runs the proxy can raise its limit to 200 MB. A save of this size is tried again after 10 minutes, a smaller one at once.`;
   }
@@ -311,7 +360,7 @@ export function describeSyncStatus(
       const stage = note && saveSizeStage(current, name);
       if (note?.refused === 'unclear') {
         lines.push(
-          `No answer from the server ${since} to a save of your ${NAMESPACE_LABELS[name] ?? name} (${saveMegabytes(note.bytes)} MB), so it isn’t known whether it arrived — trying again every minute. Your changes are in this browser too. A proxy may be refusing saves that big.`
+          `No answer from the server ${since} to a save of your ${NAMESPACE_LABELS[name] ?? name} (${saveMegabytes(note.bytes)} MB), so it isn’t known whether it arrived — trying again every minute. A proxy may be refusing saves that big.`
         );
       } else if (note && stage) {
         backup = true;
