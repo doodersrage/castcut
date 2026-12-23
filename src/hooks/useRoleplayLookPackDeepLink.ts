@@ -190,6 +190,7 @@ export function useRoleplayLookPackDeepLink({
     const pendingCastId = queryCharacterId || activeCharacterId?.trim() || '';
     if (pendingCastId && castRoster.length === 0 && !getCharacter(pendingCastId)) {
       // Not loaded yet — this runs again when the Cast list arrives.
+      noteStoryOpened(null);
       return;
     }
     deepLinkHandled.current = true;

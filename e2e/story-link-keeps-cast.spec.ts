@@ -155,6 +155,8 @@ async function setUp(
     bible: boolean;
     activeBible?: boolean;
     storyOpen?: boolean;
+    /** More for the draft Story holds: the active Cast's story. */
+    draft?: Record<string, unknown>;
     /** Which Casts have a picture: neither unless said. */
     plates?: { linked: boolean };
     onServerOnly?: boolean;
@@ -204,6 +206,7 @@ async function setUp(
     content: 'pg13',
     playAs: 'text',
     story: [],
+    ...options.draft,
   };
   const before = byId(
     characters,
@@ -302,6 +305,41 @@ async function expectStoryOn(page: Page, cast: CastRecord): Promise<void> {
   expect.soft(story?.bio?.look).toBe(bible?.look ?? cast.descriptor);
 }
 
+/** A scene whose clip Story makes by itself as it opens. */
+const WAITING_CLIP = {
+  autoQueue: true,
+  beatOutput: 'clip',
+  story: [
+    {
+      id: 'e2e-742-scene',
+      at: 1_700_000_000_000,
+      title: 'At the window',
+      blurb: 'A walk to the window.',
+      prompt: 'A person in a coat walks to a window.',
+    },
+  ],
+};
+
+/** The clip writer takes 3 s, no render leaves the page, and each clip queued is kept here. */
+async function standInClips(page: Page): Promise<() => Promise<(string | undefined)[]>> {
+  await page.addInitScript(() => {
+    (window as unknown as { __castcutQueueCalls: unknown[] }).__castcutQueueCalls = [];
+  });
+  await page.route('**/api/comfyui/**', route =>
+    route.fulfill({ status: 503, json: { error: 'no renders in this test' } })
+  );
+  await page.route('**/api/video-prompt', async route => {
+    await new Promise(resolve => setTimeout(resolve, 3_000));
+    await route.fulfill({ json: { prompt: 'She turns to the window.' } }).catch(() => undefined);
+  });
+  return () =>
+    page.evaluate(() =>
+      (
+        window as unknown as { __castcutQueueCalls: { options?: { characterId?: string } }[] }
+      ).__castcutQueueCalls.map(call => call.options?.characterId)
+    );
+}
+
 let serverBefore: { extras: StudioExtras | null; settings: unknown };
 
 test.beforeEach(async ({ page }) => {
@@ -391,6 +429,36 @@ for (const path of ['/story', '/m/story']) {
         });
       }
     }
+
+    // #742: the clip was sent when its writer answered, and made the story before the link's active
+    // again, with that story's older copy of the bible saved over the Cast's.
+    test('a link while a scene of the active Cast’s story waits for its clip', async ({ page }) => {
+      const clips = await standInClips(page);
+      const setup = await setUp(page, { idPrefix: '', bible: true, draft: WAITING_CLIP });
+      await openAndWait(page, `${path}?character=${setup.linked.id}`, setup.linked);
+      await expectCastsUnchanged(page, setup);
+      await expectStoryOn(page, setup.linked);
+      expect(await clips()).toEqual([]);
+    });
+
+    test('a clip sent for a story that holds an older bible', async ({ page }) => {
+      const clips = await standInClips(page);
+      const older = {
+        name: 'An older name',
+        look: 'an older coat',
+        personality: 'an older text',
+        catchphrase: 'An older line.',
+      };
+      const setup = await setUp(page, {
+        idPrefix: '',
+        bible: true,
+        draft: { ...WAITING_CLIP, bio: older, setting: 'an older place' },
+      });
+      await openAndWait(page, `${path}?character=${setup.active.id}`, setup.active);
+      await expect.poll(clips, { timeout: 20_000 }).toEqual([setup.active.id]);
+      await expectCastsUnchanged(page, setup);
+      await expectStoryOn(page, setup.active);
+    });
 
     test('a link to a Cast that does not exist', async ({ page }) => {
       const setup = await setUp(page, { idPrefix: '', bible: true });

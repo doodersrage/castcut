@@ -57,6 +57,7 @@ async function clip(scene: RoleplayStoryBeat, options?: { retry?: boolean }) {
   let run: ReturnType<typeof useRoleplayBeatQueuePart2>['queueBeatMotion'] | undefined;
   const props = {
     storyRef: { current: [scene] },
+    sessionRef: { current: undefined },
     toolSettings: { story: [scene], content: 'pg13' },
     updateToolSettings: () => undefined,
     shared: settings.DEFAULT_SHARED_SETTINGS,
@@ -74,7 +75,7 @@ async function clip(scene: RoleplayStoryBeat, options?: { retry?: boolean }) {
   };
   const core = {
     roleplayCharacterQueueFields: () => ({}),
-    castRef: { current: {} },
+    noteOnScene: () => undefined,
   };
   function Probe() {
     run = useRoleplayBeatQueuePart2(props as never, core as never).queueBeatMotion;

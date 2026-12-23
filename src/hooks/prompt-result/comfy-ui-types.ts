@@ -18,6 +18,11 @@ export type ComfyUiDeps = {
 
 export type SendComfyUiOptions = {
   /**
+   * The job's Cast is not the active one: with no face of its own (queueParamsBase) it gets none,
+   * rather than the active Cast's from the shared settings.
+   */
+  otherCastActive?: boolean;
+  /**
    * "Pick the best engine per pose" off for this take (its own tool settings — a Scene or Short
    * run's, not the Day tool's): no still leaves the picked engine. Read the same way by the page
    * queue and a server run's (resolveRuntimeForQueue keepPickedEngine). Unset: the browser's flag.

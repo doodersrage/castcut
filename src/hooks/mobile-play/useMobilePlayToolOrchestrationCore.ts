@@ -289,6 +289,7 @@ export function useMobilePlayToolOrchestrationCore() {
 
   const beatQueue = useRoleplayBeatQueue({
     storyRef,
+    sessionRef,
     toolSettings,
     updateToolSettings,
     shared,

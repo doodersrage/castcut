@@ -40,9 +40,8 @@ import { checkStillReferences } from '@/lib/checks/reference-check-client';
 import { getCachedClothingLabel, humanizeClothingId } from '@/lib/wardrobe/clothing-catalog-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
-import { applyCharacterRecord, castLoraSessionIds, getCharacter } from '@/lib/character/os';
+import { castLoraSessionIds, getCharacter } from '@/lib/character/os';
 import { storyCastLines, storyFamilyRomance, storyPeople } from '@/lib/story/cast-lines';
-import { upsertCharacterFromRoleplaySession } from '@/lib/play/cast';
 import {
   buildRoleplayQueueStillOptions,
   resolveStoryAdultQueueModel,
@@ -57,11 +56,7 @@ import {
 } from '@/lib/play/rapid-duo-recipe';
 import { buildKleinSpoonRecipe, kleinSpoonRecipeApplies } from '@/lib/play/klein-duo-recipe';
 import { customPoseOffPlate } from '@/lib/pose/custom-pose-engine';
-import {
-  loadSettingsCache,
-  saveSharedSettings,
-  type SharedToolSettings,
-} from '@/lib/settings/cache';
+import { loadSettingsCache, type SharedToolSettings } from '@/lib/settings/cache';
 import { type RoleplayToolCache } from '@/lib/play/settings';
 import {
   beginRoleplayStillRetryPatch,
@@ -92,7 +87,7 @@ import type { CharacterAgeBand } from '@/lib/character/appearance';
 import { roleplaySceneWritePlan, storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import { dispatchWebhook } from '@/lib/settings/webhook-settings';
-import { snapshotRoleplaySession } from '@/lib/story/roleplay-library';
+import { castForStoryQueue, patchStoredStoryBeat } from '@/lib/story/roleplay-library';
 import { syncSharedIdentityToCast, withCastFaceQueueParams } from '@/lib/look/outfit-plate';
 import {
   loadWardrobeGarmentThumbManifest,
@@ -143,7 +138,7 @@ import { loadPoseGuideStylePreference } from '@/lib/engine/render-realism-settin
 import { poseGuideFailureReason } from '@/lib/pose/guide-status';
 import { collectIsolateSourceUrls } from '@/lib/edit/isolate-subject';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
-import { loadComfyUiSettings } from '@/lib/comfyui/settings';
+import { loadComfyUiSettings, resolveSharedEffectiveSessionLoraIds } from '@/lib/comfyui/settings';
 import { resolveStoryNudeFaceFilename } from '@/lib/story/nude-face';
 import { PLAY_FACE_CROP_CANVAS } from '@/lib/plate/render-size';
 import type { usePromptResultActions } from '@/hooks/usePromptResultActions';
@@ -157,6 +152,12 @@ const withForcedPeople = (people: 1 | 2 | undefined) => (people ? { forcePeople:
 /** The Cast face pin must not be the underwear plate on a nude beat either. */
 function nudeFaceIdentityParams(nudeFace: string | null): Record<string, unknown> {
   return nudeFace ? { ipAdapterImageFilename: nudeFace, ipAdapterImageFilenames: [nudeFace] } : {};
+}
+
+/** The session's LoRAs without the ones that are there for the active Cast. */
+function lorasWithout(activeCastId: string | undefined): string[] | undefined {
+  const own = castLoraSessionIds(activeCastId ? getCharacter(activeCastId) : undefined);
+  return own && resolveSharedEffectiveSessionLoraIds()?.filter(id => !own.includes(id));
 }
 
 const TOOL_ID = 'roleplay';
@@ -258,6 +259,8 @@ type PromptActions = ReturnType<typeof usePromptResultActions>;
 
 export type UseRoleplayBeatQueueOptions = {
   storyRef: MutableRefObject<RoleplayStoryBeat[]>;
+  /** The story on screen now, ahead of state (useStorySessionGuard). */
+  sessionRef: MutableRefObject<string | undefined>;
   toolSettings: RoleplayToolCache;
   updateToolSettings: (partial: Partial<RoleplayToolCache>) => void;
   shared: SharedToolSettings;
@@ -276,6 +279,7 @@ export type UseRoleplayBeatQueueOptions = {
 export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
   const {
     storyRef,
+    sessionRef,
     toolSettings,
     updateToolSettings,
     shared,
@@ -340,27 +344,38 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     [adult, content, hasOutfitImage, storyFactsText]
   );
 
-  const stampRoleplayCharacter = useCallback(
-    (cache?: Partial<RoleplayToolCache>) => {
-      const session = snapshotRoleplaySession({
+  // The story these callbacks were made for: a still or clip takes a while to write, and Story can
+  // be on another Cast by the time it is sent (#742). Nothing here changes a Cast's text, or which
+  // Cast is the active one.
+  const storyCast = useCallback(
+    (cache?: Partial<RoleplayToolCache>) =>
+      castForStoryQueue({
         ...toolSettings,
         ...cache,
         story: cache?.story ?? storyRef.current,
         bio: cache?.bio ?? toolSettings.bio,
-      });
-      if (!session) {
-        return undefined;
-      }
-      const character = upsertCharacterFromRoleplaySession(session);
-      if (character) {
-        saveSharedSettings({
-          ...loadSettingsCache().shared,
-          ...applyCharacterRecord(character),
-        });
-      }
-      return character;
-    },
+      }),
     [storyRef, toolSettings]
+  );
+
+  /** What a sent job says about its scene, on the scene's own story: the one on screen, or not. */
+  const noteOnScene = useCallback(
+    (
+      sessionId: string | undefined,
+      beat: RoleplayStoryBeat,
+      patchOf: (beat: RoleplayStoryBeat) => Partial<RoleplayStoryBeat>
+    ) => {
+      if (sessionId && sessionRef.current !== sessionId) {
+        patchStoredStoryBeat(sessionId, beat, patchOf);
+        return;
+      }
+      const after =
+        storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
+      updateToolSettings({
+        story: patchRoleplayStoryBeat(storyRef.current, beat, patchOf(after)),
+      });
+    },
+    [sessionRef, storyRef, updateToolSettings]
   );
 
   const roleplayCharacterQueueFields = useCallback(
@@ -369,7 +384,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       queueParamsBase?: Record<string, unknown>,
       options?: { beat?: RoleplayStoryBeat; hasPoseGuide?: boolean }
     ) => {
-      const character = stampRoleplayCharacter(cache);
+      const character = storyCast(cache);
       const identityStrength = storyIdentityLockStrengthForBeat(shared.ipAdapterStrength ?? 0.75, {
         beat: options?.beat,
         hasPoseGuide: options?.hasPoseGuide,
@@ -379,9 +394,14 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         return queueParamsBase ? { queueParamsBase } : {};
       }
       // 2.0: pin Cast face + LoRAs on Story stills/clips so identity survives session drift.
-      syncSharedIdentityToCast(character);
+      const active = loadSettingsCache().shared.activeCharacterId?.trim();
+      const isActive = active === character.id;
+      if (isActive) {
+        syncSharedIdentityToCast(character);
+      }
       const merged = withCastFaceQueueParams(queueParamsBase, character, identityStrength);
-      const castLoras = castLoraSessionIds(character);
+      const castLoras =
+        castLoraSessionIds(character) ?? (isActive ? undefined : lorasWithout(active));
       const snofsOverrides = storyIntimateSnofsStrengthOverrides({
         beat: options?.beat,
         hasPoseGuide: options?.hasPoseGuide,
@@ -391,12 +411,13 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       return {
         characterId: character.id,
         lookId: character.activeLookId,
+        ...(isActive ? {} : { otherCastActive: true }),
         ...(merged ? { queueParamsBase: merged } : {}),
         ...(castLoras ? { sessionActiveLoraIds: castLoras } : {}),
         ...(snofsOverrides ? { sessionLoraStrengthOverrides: snofsOverrides } : {}),
       };
     },
-    [adult, shared.ipAdapterStrength, shared.sessionActiveLoraIds, stampRoleplayCharacter]
+    [adult, shared.ipAdapterStrength, shared.sessionActiveLoraIds, storyCast]
   );
 
   /**
@@ -411,7 +432,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         return null;
       }
       return resolveStoryNudeFaceFilename({
-        character: stampRoleplayCharacter(),
+        character: storyCast(),
         referenceFilename: referenceImageFilename,
         referenceUrl: referenceImageUrl,
         model: shared.model,
@@ -425,7 +446,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       referenceImageFilename,
       referenceImageUrl,
       shared.model,
-      stampRoleplayCharacter,
+      storyCast,
     ]
   );
 
@@ -446,14 +467,14 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         return null;
       }
       return resolveStoryNudeFaceFilename({
-        character: stampRoleplayCharacter(),
+        character: storyCast(),
         referenceFilename: referenceImageFilename,
         referenceUrl: referenceImageUrl,
         model: shared.model,
         comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
       }).catch(() => null);
     },
-    [playAs, referenceImageFilename, referenceImageUrl, shared.model, stampRoleplayCharacter]
+    [playAs, referenceImageFilename, referenceImageUrl, shared.model, storyCast]
   );
 
   /**
@@ -1045,6 +1066,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           ttlMs: 20_000,
         });
       }
+      const writtenFor = toolSettings.activeSessionId;
       const queueStill = options?.queueStill ?? autoQueue;
       // Kept when the map's upload fails: the words still say how many people there are.
       let plannedPeople: number | undefined;
@@ -1253,6 +1275,10 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         stillPatch = { ...stillPatch, stillStatus: undefined };
       }
       if (options?.liveStory && !storyHasBeat(storyRef.current, beat)) {
+        // Sent, and Story moved on meanwhile: noted on the scene's own story.
+        if (writtenFor && sessionRef.current !== writtenFor) {
+          patchStoredStoryBeat(writtenFor, beat, () => stillPatch);
+        }
         return storyRef.current;
       }
       const nextStory = patchRoleplayStoryBeat(
@@ -1282,6 +1308,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       shared.model,
       shared.renderRealismMode,
       storyRef,
+      sessionRef,
+      toolSettings.activeSessionId,
       toolSettings.footwear,
       updateToolSettings,
       castRef,
@@ -1304,6 +1332,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const latest =
         storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
       const retry = options?.retry === true || canRetryRoleplayStill(latest);
+      const sentFrom = sessionRef.current;
       setError(null);
       const startPatch = retry
         ? beginRoleplayStillRetryPatch(latest)
@@ -1533,27 +1562,19 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not queue a still.');
       }
-      const after = storyRef.current.find(
-        entry => entry.id === latest.id && entry.at === latest.at
-      ) ?? {
-        ...latest,
-        ...startPatch,
-      };
-      updateToolSettings({
-        story: patchRoleplayStoryBeat(storyRef.current, latest, {
-          ...roleplayStillQueueResultPatch(after, promptId),
-          promptCheck,
-          referenceNote,
-          ...(poseGuideUrl
-            ? { poseGuideUrl }
-            : poseGuideExpectBase?.wordsOnly
-              ? { poseGuideUrl: undefined }
-              : {}),
-          ...(poseGuideExpectBase && promptId
-            ? { poseGuideExpect: { ...poseGuideExpectBase, promptId } }
+      noteOnScene(sentFrom, { ...latest, ...startPatch }, after => ({
+        ...roleplayStillQueueResultPatch(after, promptId),
+        promptCheck,
+        referenceNote,
+        ...(poseGuideUrl
+          ? { poseGuideUrl }
+          : poseGuideExpectBase?.wordsOnly
+            ? { poseGuideUrl: undefined }
             : {}),
-        }),
-      });
+        ...(poseGuideExpectBase && promptId
+          ? { poseGuideExpect: { ...poseGuideExpectBase, promptId } }
+          : {}),
+      }));
     },
     [
       actions,
@@ -1577,6 +1598,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       storyRef,
       updateToolSettings,
       castRef,
+      noteOnScene,
+      sessionRef,
     ]
   );
 
@@ -1586,8 +1609,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     commitStill,
     queueBeat,
     queueStillOptions,
+    noteOnScene,
     roleplayCharacterQueueFields,
-    stampRoleplayCharacter,
   };
 }
 

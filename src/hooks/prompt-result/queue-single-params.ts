@@ -71,6 +71,12 @@ export async function buildQueueSingleParams(input: {
     ...(input.settings ? { settings: input.settings } : {}),
   });
 
+  // The shared settings hold the active Cast's face: not this job's, when it is another Cast's.
+  if (options?.otherCastActive && !options.queueParamsBase?.ipAdapterImageFilename) {
+    delete queueParams.ipAdapterImageFilename;
+    delete queueParams.ipAdapterImageFilenames;
+  }
+
   // What each picture is (runDayTake's roles, positional like the pictures), by the name it was
   // uploaded under: the same map on the page and in a server run.
   const pictureRoles = queuePictureRolesByFilename(

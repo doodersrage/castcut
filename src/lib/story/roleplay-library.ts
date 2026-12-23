@@ -36,6 +36,7 @@ import {
   parseRoleplayBio,
   parseRoleplayScenes,
   normalizeRoleplayStoryFacts,
+  patchRoleplayStoryBeat,
   ROLEPLAY_INTRO_SCENE_ID,
   type RoleplayBio,
   type RoleplayStoryBeat,
@@ -489,7 +490,7 @@ export function persistRoleplayLibraryFromCache(
 }
 
 /** The Cast a Story session belongs to: its own record before a copy an older version made. */
-function castOfStorySession(sessionId: string): CharacterRecord | undefined {
+export function castOfStorySession(sessionId: string): CharacterRecord | undefined {
   const owners = loadCharacters().filter(cast => roleplaySessionIdForCast(cast.id) === sessionId);
   return owners.find(cast => !cast.id.startsWith('char-rp-')) ?? owners[0];
 }
@@ -585,6 +586,60 @@ export function saveOpenStory(
   });
   noteStoryOpened(session.snapshot);
   return { session, cast: saved };
+}
+
+/** Whether the page has opened its story yet (a link's Cast can still be loading). */
+export function storyIsOpen(): boolean {
+  return openedStory !== null;
+}
+
+/**
+ * The Cast a Story still or clip is made of: the session's own record, as it is. Sending a job is
+ * not an edit: this used to save the whole draft over the record, so an older bible in the draft
+ * replaced the one written on the Cast page (#742). Only a story with no Cast yet gets one made.
+ * A photo picked in Story stands in for a face the Cast doesn't have, for this job only.
+ */
+export function castForStoryQueue(draft: RoleplayToolCache): CharacterRecord | undefined {
+  const session = snapshotRoleplaySession(draft);
+  if (!session) {
+    return undefined;
+  }
+  const cast = castOfStorySession(session.id);
+  if (!cast) {
+    return upsertCharacterFromRoleplaySession(session);
+  }
+  const photo = draft.referenceImageFilename?.trim();
+  const owner = draft.referenceCharacterId?.trim();
+  if (!photo || (owner && owner !== cast.id) || castHasPicture(cast)) {
+    return cast;
+  }
+  return {
+    ...cast,
+    ipAdapter: { ...cast.ipAdapter, imageFilename: photo, imageUrl: draft.referenceImageUrl },
+  };
+}
+
+/** A job sent for a scene, when Story has moved on to another one: noted on the scene's own story. */
+export function patchStoredStoryBeat(
+  sessionId: string,
+  match: Pick<RoleplayStoryBeat, 'id' | 'at'>,
+  patchOf: (beat: RoleplayStoryBeat) => Partial<RoleplayStoryBeat>
+): void {
+  const session = getRoleplayLibrarySession(sessionId);
+  const beat = session?.snapshot.story?.find(
+    entry => entry.id === match.id && entry.at === match.at
+  );
+  if (!session || !beat) {
+    return;
+  }
+  upsertRoleplayLibrarySession({
+    ...session,
+    updatedAt: Date.now(),
+    snapshot: {
+      ...session.snapshot,
+      story: patchRoleplayStoryBeat(session.snapshot.story, beat, patchOf(beat)),
+    },
+  });
 }
 
 export function deleteRoleplayLibrarySession(id: string): void {

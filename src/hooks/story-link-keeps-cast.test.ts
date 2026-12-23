@@ -23,13 +23,23 @@ type Opened = {
   edit: (patch: Partial<RoleplayToolCache>) => void;
   setActive: (id: string) => void;
 };
+type Clip = {
+  characterId?: string;
+  otherCastActive?: boolean;
+  sessionActiveLoraIds?: string[];
+  queueParamsBase?: { ipAdapterImageFilename?: string };
+};
 type StoryPage = 'desk' | 'phone';
 type Setup = {
   page?: StoryPage;
   casts: CharacterRecord[];
+  /** The Cast list loads a moment after the page. */
+  castsLate?: boolean;
   active: string;
   draft?: Partial<RoleplayToolCache>;
   search: string;
+  /** How long the clip writer takes to answer, when a scene of the draft waits for its clip. */
+  writerMs?: number;
   /** What the person does once Story has opened and saved itself. */
   then?: (story: Opened) => void | Promise<void>;
 };
@@ -39,6 +49,12 @@ type Result = {
   story: Opened;
   /** The draft as stored: what a reload, or another page, starts from. */
   stored: RoleplayToolCache;
+  /** The active Cast as stored: the one the page goes over to when it reads the settings again. */
+  storedActive: string | undefined;
+  /** The clips Story queued. */
+  clips: Clip[];
+  /** Each saved story's scenes. */
+  scenes: Record<string, RoleplayToolCache['story']>;
 };
 
 /** Story's waits are cut to a twentieth (its autosave is 900 ms). */
@@ -103,8 +119,14 @@ before(async () => {
       // eslint-disable-next-line react-hooks/exhaustive-deps -- the stand-in itself
       useCallback: (fn: unknown, deps: Deps) => useMemo(() => fn, deps),
       useEffect,
+      useLayoutEffect: useEffect,
       useSyncExternalStore,
     },
+  });
+
+  const backend = { ...(await import('@/lib/engine/render-backend-status')) };
+  mock.module('@/lib/engine/render-backend-status', {
+    namedExports: { ...backend, useRenderBackend: () => ({ state: 'online' }) },
   });
 
   // Registers what a Cast change clears from the stored drafts, as the app does.
@@ -114,23 +136,37 @@ before(async () => {
   const { useRoleplayLibraryPersist } = await import('./useRoleplayLibraryPersist');
   const { useDeskStoryCastPhoto, usePhoneStoryCastPhoto } =
     await import('./roleplay/useStoryCastPhoto');
+  const { useRoleplayBeatQueueCore } = await import('./roleplay/useRoleplayBeatQueueCore');
+  const { useRoleplayBeatQueuePart2 } = await import('./roleplay/useRoleplayBeatQueuePart2');
   const { useStorySessionGuard } = await import('./roleplay/useStorySessionGuard');
   const { DEFAULT_ROLEPLAY_TOOL_CACHE } = await import('@/lib/play/settings');
   const { getCharacter, applyCharacterRecord, loadCharacters, saveCharacters } =
     await import('@/lib/character/os');
   const { loadSettingsCache, loadToolSettings, saveSharedSettings, saveToolSettings } =
     await import('@/lib/settings/cache');
+  const { loadRoleplayLibrary } = await import('@/lib/story/roleplay-library');
   const { resetBrowserStorageCache } = await import('@/lib/storage/browser-storage');
 
   /**
    * Story's wiring without the parts that draw: desk (useRoleplayToolOrchestration) and phone
    * (useMobilePlayToolOrchestrationCore), which saves after the link and fills the photo its own way.
    */
+  let clips: Clip[] = [];
+  const actions = {
+    sendComfyUi: async (_p: string, _n: unknown, _s: unknown, sent: Clip) => {
+      clips.push(sent);
+      return `job-${clips.length}`;
+    },
+  };
+  const setError = () => undefined;
   const useStory = (page: StoryPage): Opened => {
     const settings = useCachedSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
     const { mounted, shared, toolSettings, updateShared } = settings;
-    const storyRef = useRef(toolSettings.story) as { current: RoleplayToolCache['story'] };
-    const { updateToolSettings } = useStorySessionGuard({
+    const storyRef = useRef(toolSettings.story ?? []) as { current: RoleplayToolCache['story'] };
+    useEffect(() => {
+      storyRef.current = toolSettings.story ?? [];
+    }, [toolSettings.story]);
+    const { updateToolSettings, sessionRef } = useStorySessionGuard({
       activeSessionId: toolSettings.activeSessionId,
       storyRef: storyRef as Parameters<typeof useStorySessionGuard>[0]['storyRef'],
       updateToolSettings: settings.updateToolSettings,
@@ -153,6 +189,23 @@ before(async () => {
       toolSettings,
       updateToolSettings,
     });
+    const queue = {
+      storyRef,
+      sessionRef,
+      toolSettings,
+      updateToolSettings,
+      shared,
+      actions,
+      playAs: toolSettings.playAs ?? 'text',
+      referenceImageUrl: '',
+      isolateSubject: true,
+      referenceImageFilename: '',
+      autoQueue: toolSettings.autoQueue === true,
+      beatOutput: toolSettings.beatOutput ?? 'still',
+      content: 'pg13',
+      setError,
+    } as unknown as Parameters<typeof useRoleplayBeatQueueCore>[0];
+    useRoleplayBeatQueuePart2(queue, useRoleplayBeatQueueCore(queue));
     return {
       shared,
       draft: toolSettings,
@@ -175,10 +228,17 @@ before(async () => {
       location: { search: setup.search, pathname: '/story' },
     });
     const originalWindow = globalThis.window;
+    const originalFetch = globalThis.fetch;
+    clips = [];
+    globalThis.fetch = (async (input: unknown) => {
+      if (!String(input).endsWith('/api/video-prompt')) return Response.json({});
+      await new Promise(resolve => setTimeout(resolve, setup.writerMs ?? 0));
+      return Response.json({ prompt: 'She turns to the window.' });
+    }) as typeof fetch;
     Object.defineProperty(globalThis, 'window', { configurable: true, value: page });
     resetBrowserStorageCache();
     try {
-      saveCharacters(setup.casts);
+      if (!setup.castsLate) saveCharacters(setup.casts);
       saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: setup.active });
       if (setup.draft) {
         saveToolSettings('roleplay', { ...DEFAULT_ROLEPLAY_TOOL_CACHE, ...setup.draft });
@@ -207,6 +267,7 @@ before(async () => {
           await new Promise(resolve => setTimeout(resolve, 1));
         }
       };
+      if (setup.castsLate) setTimeout(() => saveCharacters(setup.casts), 10);
       await settle();
       if (setup.then) {
         await setup.then(story);
@@ -220,8 +281,14 @@ before(async () => {
         after: structuredClone(loadCharacters()),
         story,
         stored: structuredClone(loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE)),
+        storedActive: loadSettingsCache().shared.activeCharacterId,
+        scenes: Object.fromEntries(
+          loadRoleplayLibrary().map(entry => [entry.id, entry.snapshot.story])
+        ),
+        clips,
       };
     } finally {
+      globalThis.fetch = originalFetch;
       Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow });
       resetBrowserStorageCache();
     }
@@ -282,6 +349,7 @@ const record = (list: CharacterRecord[], id: string) => list.find(entry => entry
 
 function assertStoryOn(result: Result, of: CharacterRecord): void {
   assert.equal(result.story.shared.activeCharacterId, of.id);
+  assert.equal(result.storedActive, of.id);
   assert.equal(result.story.draft.activeSessionId, sessionOf(of.id));
   assert.equal(result.story.draft.characterName, of.name);
   assert.equal(result.story.draft.bio?.name, of.name);
@@ -516,6 +584,160 @@ describe('what a person changes in Story still reaches the Cast', () => {
     assert.equal(record(result.after, 'b').setting, 'a night train');
     assert.deepEqual(record(result.after, 'a'), record(result.before, 'a'));
     assertStoryOn(result, record(result.before, 'a'));
+  });
+});
+
+describe('a clip Story makes by itself changes no Cast, and stays with its own story (#742)', () => {
+  /** Clips are made by themselves, and this scene has none yet. */
+  const waiting = (of: CharacterRecord): Partial<RoleplayToolCache> => ({
+    ...draftOf(of),
+    autoQueue: true,
+    beatOutput: 'clip',
+    story: [
+      {
+        id: `beat-${of.id}`,
+        at: 1,
+        title: 'At the window',
+        blurb: 'A walk to the window.',
+        prompt: 'A person walks to a window.',
+      },
+    ],
+  });
+  const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+  const casts = (clips: Clip[]) => clips.map(clip => clip.characterId);
+
+  for (const page of ['desk', 'phone'] as const) {
+    for (const prefix of ['', 'char-rp-']) {
+      // The page reads other changes again 2 s after its own: a slower writer switched it over.
+      for (const writerMs of [0, 2_300]) {
+        it(`${page}, ${prefix || 'plain'} id, the writer takes ${writerMs} ms: a link starts no clip of the story before it`, async () => {
+          const active = cast(`${prefix}a`, 'Aldous', true);
+          const linked = cast(`${prefix}b`, 'Briony', true);
+          const result = await openStory({
+            page,
+            casts: [active, linked],
+            active: active.id,
+            draft: waiting(active),
+            search: `?character=${linked.id}`,
+            writerMs,
+            then: () => pause(writerMs + 200),
+          });
+          assertStoryOn(result, linked);
+          assert.deepEqual(result.after, result.before);
+          assert.deepEqual(result.clips, []);
+          const [scene] = result.scenes[sessionOf(active.id)]!;
+          assert.equal(scene!.clipStatus, undefined, 'its scene still waits');
+        });
+      }
+    }
+
+    it(`${page}: nor before the linked Cast has loaded`, async () => {
+      const [a, b] = [cast('a', 'Aldous', true), cast('b', 'Briony', true)];
+      const result = await openStory({
+        page,
+        casts: [a, b],
+        castsLate: true,
+        active: 'a',
+        draft: waiting(a),
+        search: '?character=b',
+      });
+      assertStoryOn(result, b);
+      assert.deepEqual(result.clips, []);
+    });
+
+    it(`${page}: the waiting clip is made when its own story is open again`, async () => {
+      const [a, b] = [cast('a', 'Aldous', true), cast('b', 'Briony', true)];
+      const result = await openStory({
+        page,
+        casts: [a, b],
+        active: 'a',
+        draft: waiting(a),
+        search: '?character=b',
+        then: async story => {
+          story.setActive('a');
+          await pause(200);
+        },
+      });
+      assertStoryOn(result, a);
+      assert.deepEqual(casts(result.clips), ['a']);
+      assert.equal(result.stored.story![0]!.clipPromptId, 'job-1');
+    });
+
+    it(`${page}: a bible changed on the Cast page is kept, not Story’s older copy`, async () => {
+      const active = cast('a', 'Aldous', true);
+      const older = {
+        bio: { ...active.bio!, name: 'Al', look: 'an older coat', personality: 'an older text' },
+        customPersona: 'an older persona',
+        setting: 'an older place',
+      };
+      for (const search of ['', '?character=a']) {
+        const result = await openStory({
+          page,
+          casts: [active],
+          active: 'a',
+          draft: { ...waiting(active), ...older },
+          search,
+        });
+        assert.deepEqual(casts(result.clips), ['a']);
+        assert.deepEqual(result.after, result.before);
+      }
+    });
+
+    it(`${page}: another Cast picked while the clip is written`, async () => {
+      const plate = withPlate(cast('b', 'Briony', true));
+      const other = {
+        ...plate,
+        ipAdapter: { imageFilename: plateOf('b') },
+        loraLibraryIds: ['lora-b'],
+      };
+      const active = cast('a', 'Aldous', true);
+      const result = await openStory({
+        page,
+        casts: [active, other],
+        active: 'a',
+        draft: waiting(active),
+        search: '',
+        writerMs: 2_500,
+        then: async story => {
+          story.setActive('b');
+          await pause(2_700);
+        },
+      });
+      assertStoryOn(result, other);
+      assert.deepEqual(result.after, result.before);
+      // Sent as its own Cast's, with nothing of the one now active.
+      assert.equal(result.clips.length, 1);
+      const [clip] = result.clips;
+      assert.equal(clip!.characterId, 'a');
+      assert.equal(clip!.otherCastActive, true);
+      assert.deepEqual(clip!.sessionActiveLoraIds, []);
+      assert.equal(clip!.queueParamsBase?.ipAdapterImageFilename, undefined);
+      // On its own scene, not in the story on screen.
+      const [scene] = result.scenes[sessionOf('a')]!;
+      assert.equal(scene!.clipPromptId, 'job-1');
+      assert.equal(scene!.clipStatus, 'queued');
+      assert.ok(!JSON.stringify(result.stored.story ?? []).includes('job-1'));
+    });
+  }
+
+  it('a story with no Cast yet still gets one, and leaves the active Cast alone', async () => {
+    const active = cast('a', 'Aldous', true);
+    const { castForStoryQueue } = await import('@/lib/story/roleplay-library');
+    let made: CharacterRecord | undefined;
+    const result = await openStory({
+      casts: [active],
+      active: 'a',
+      search: '',
+      then: () => {
+        made = castForStoryQueue({
+          ...waiting(cast('char-rp-new', 'Corin', true)),
+        } as RoleplayToolCache);
+      },
+    });
+    assert.equal(made?.id, 'char-rp-new');
+    assert.equal(record(result.after, 'char-rp-new').bio?.personality, 'Corin counts twice');
+    assert.deepEqual(record(result.after, 'a'), record(result.before, 'a'));
+    assert.equal(result.storedActive, 'a');
   });
 });
 
