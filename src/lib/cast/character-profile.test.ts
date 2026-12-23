@@ -13,7 +13,7 @@ import {
 } from '../character/os';
 import { resetBrowserStorageCache } from '../storage/browser-storage';
 import { mergeCastSync } from '../storage/record-list-sync';
-import { buildCastFile, parseCastFile } from './transfer';
+import { buildCastFile, parseCastFile, placeImportedCast } from './transfer';
 import {
   castCharacterSheetNotes,
   fillEmptyCharacterParts,
@@ -33,6 +33,7 @@ import {
   saveCastPersonality,
   storyBioKeepingCastPersonality,
   storyBioPlayedForSession,
+  storyPersonalityConflict,
   upsertCharacterFromRoleplaySession,
 } from '../play/cast';
 import type { RoleplayLibrarySession } from '../story/roleplay-library';
@@ -313,6 +314,62 @@ describe('Suggest saves against the record as it is when the answer arrives (the
       assert.equal(saved.bio?.personality, 'Theirs.');
       assert.equal(saved.characterProfile?.wants, 'Changed in the meantime.');
       assert.deepEqual(skipped, ['wants']);
+    });
+  });
+});
+
+// Review, 2026-12-22: an import whose name was taken is "Wren (imported)", but its bible still says
+// "Wren". Saving its personality took the bible's name too, and the original Wren was removed.
+describe('saving only a personality never renames a Cast or removes another', () => {
+  const importBesideWren = (personality: string) => {
+    const wren = seed({ bio: { ...bio, personality } });
+    const file = parseCastFile(
+      JSON.parse(JSON.stringify(buildCastFile({ character: wren, stories: [] })))
+    )!;
+    const { character } = placeImportedCast(file, {
+      idTaken: () => true,
+      nameTaken: () => true,
+      newId: () => 'cast-import',
+      sessionIdFor: id => `cast-${id}`,
+    });
+    upsertCharacter({ ...character, characterName: character.name });
+  };
+  const bothAreThere = (personality: string) => {
+    const wren = getCharacter('cast-wren');
+    const imported = getCharacter('cast-import');
+    assert.equal(loadCharacters().length, 2);
+    assert.equal(wren?.name, 'Wren');
+    assert.equal(imported?.name, 'Wren (imported)');
+    assert.equal(imported?.characterName, 'Wren (imported)');
+    assert.deepEqual(imported?.bio, { ...bio, personality });
+  };
+
+  it('Suggest fills an empty one', () => {
+    withMockLocalStorage(() => {
+      importBesideWren('');
+      fillCastCharacterFromSuggestion('cast-import', { personality: 'Theirs.' });
+      bothAreThere('Theirs.');
+    });
+  });
+
+  it('Suggest, then Replace', () => {
+    withMockLocalStorage(() => {
+      importBesideWren(bio.personality);
+      const suggestion = { personality: 'Theirs.' };
+      const { wouldReplace, shown } = fillCastCharacterFromSuggestion('cast-import', suggestion)!;
+      assert.deepEqual(wouldReplace, ['personality']);
+      replaceCastCharacterParts('cast-import', suggestion, wouldReplace, shown);
+      bothAreThere('Theirs.');
+    });
+  });
+
+  it('Story’s question, then Replace (storyCastPersonality)', () => {
+    withMockLocalStorage(() => {
+      importBesideWren(bio.personality);
+      const conflict = storyPersonalityConflict('cast-cast-import', 'Story wrote this.')!;
+      assert.equal(conflict.castId, 'cast-import');
+      saveCastPersonality(conflict.castId, 'Story wrote this.');
+      bothAreThere('Story wrote this.');
     });
   });
 });

@@ -580,7 +580,9 @@ export function saveCastCharacterProfile(
 /**
  * The personality as the user typed it in the Character section: their own edit, so it replaces
  * (or clears) without asking. A Cast with no bible gets one, named and looked as saveCharacterBio
- * does for an empty look.
+ * does for an empty look. With a bible, only the personality is written: the bible's name can differ
+ * from the Cast's (an import, "Wren (imported)"), and saving the name with it renamed the Cast and
+ * removed the one that already had it (review, 2026-12-22).
  */
 export function saveCastPersonality(
   castId: string,
@@ -588,8 +590,16 @@ export function saveCastPersonality(
 ): CharacterRecord | undefined {
   const character = getCharacter(castId.trim());
   if (!character) return undefined;
-  const bio = character.bio ?? { name: character.name, look: '', personality: '' };
-  return saveCharacterBio(character.id, { ...bio, personality }, { personality: 'replace' });
+  if (character.bio) {
+    upsertCharacter({
+      ...character,
+      bio: { ...character.bio, personality: personality.trim() },
+      looks: looksOf(character),
+    });
+    return getCharacter(character.id);
+  }
+  const bio = { name: character.name, look: '', personality };
+  return saveCharacterBio(character.id, bio, { personality: 'replace' });
 }
 
 /** The four new parts of `draft`, as a profile. */
@@ -605,9 +615,9 @@ function profileParts(draft: CastCharacterDraft): CastCharacterProfile {
 /**
  * Suggest's answer, saved (review, 2026-12-15: the Suggest race). The record is read again when
  * the answer arrives — the user may have typed while the writer worked — and only the parts that
- * are still empty are written; the personality only through 'keep', so a personality typed in
- * the meantime is never replaced. `wouldReplace` lists the parts the user wrote that Suggest
- * would change, and `shown` is the user's text for them, for the question.
+ * are still empty are written, the personality too, so one typed in the meantime is never
+ * replaced. `wouldReplace` lists the parts the user wrote that Suggest would change, and `shown`
+ * is the user's text for them, for the question.
  */
 export function fillCastCharacterFromSuggestion(
   castId: string,
@@ -627,14 +637,7 @@ export function fillCastCharacterFromSuggestion(
   );
   let saved: CharacterRecord | undefined = fresh;
   if (fresh.bio && filled.personality && !now.personality) {
-    const bio = fresh.bio;
-    saved = saveCharacterBio(
-      fresh.id,
-      { ...bio, personality: filled.personality },
-      {
-        personality: 'keep',
-      }
-    );
+    saved = saveCastPersonality(fresh.id, filled.personality);
   }
   const parts = profileParts(filled);
   const before = profileParts(now);
