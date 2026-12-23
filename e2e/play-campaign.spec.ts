@@ -2117,15 +2117,21 @@ for (const from of ['share link', 'file'] as const) {
       await gotoStable(page, `/play#lookpack=${token}`);
       await dismissBlockingOverlays(page);
     } else {
-      page.once('dialog', dialog => void dialog.accept('E2E new Cast pack'));
+      page.on('dialog', dialog => void dialog.accept('E2E new Cast pack'));
       await gotoStable(page, '/play');
       await dismissBlockingOverlays(page);
       await expect(page.getByTestId('play-campaign-look-packs')).toBeAttached({ timeout: 30_000 });
-      await page.getByTestId('play-look-pack-import').setInputFiles({
-        name: 'pack.json',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify(portable)),
-      });
+      // The file input only reacts once the page has hydrated; a file set before that is dropped.
+      await expect(async () => {
+        await page.getByTestId('play-look-pack-import').setInputFiles({
+          name: 'pack.json',
+          mimeType: 'application/json',
+          buffer: Buffer.from(JSON.stringify(portable)),
+        });
+        await expect(page.getByText(/Created Cast "E2E new Cast pack"/)).toBeVisible({
+          timeout: 5_000,
+        });
+      }).toPass({ timeout: 45_000 });
     }
     await expect(page.getByText(/Created Cast "E2E new Cast pack"/)).toBeVisible({
       timeout: 30_000,
