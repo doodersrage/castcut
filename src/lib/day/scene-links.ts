@@ -33,7 +33,7 @@ import {
   shortScriptWithCard,
   syncedSlotOf,
 } from './day-as-short';
-import { shortMoodPicked, shortMoodTaken } from './short-mood-pick';
+import { shortMoodOf, shortMoodPicked, shortMoodTaken } from './short-mood-pick';
 import { shortCardsOfRemovedScenes } from './short-cards';
 import { shortShotScenes } from './short-render';
 import { loadCharacters } from '../character/os';
@@ -200,7 +200,8 @@ export function shortLinkAfterLine(
   slots: NonNullable<DayToolCache['slots']>,
   syncedAt: number
 ): DayShortLink {
-  const mood = shortLinkMood(link) as DayToolCache['dayMood'];
+  // A link that doesn't say: the board's as it is, not "none", which would look like a change.
+  const mood = (shortLinkMood(link) ?? shortMoodOf(day)) as DayToolCache['dayMood'];
   const board = { ...day, slots, dayMood: mood, intimatePlayful: undefined };
   return { ...link, fingerprint: dayShortFingerprint(board), syncedAt };
 }

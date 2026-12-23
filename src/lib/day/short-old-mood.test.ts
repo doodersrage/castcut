@@ -173,6 +173,22 @@ describe('a Short’s mood and its script’s', () => {
     assert.equal(script().mood, 'everyday');
   });
 
+  it('a line written with its dialogue, the link not saying the mood: the script keeps its own', async () => {
+    const { m, script, save, elsewhere, link } = await made('intimate');
+    elsewhere({ mood: 'everyday' });
+    const slots = board('intimate').slots!.map(slot => ({ ...slot, line: 'Morning.' }));
+    const now = { ...board('intimate'), slots } as DayToolCache;
+    const old = { ...link, fingerprint: '' };
+    const moved = m.shortLinkAfterLine(old, now, slots, script().updatedAt);
+    save({ ...now, slots: slots.map(slot => ({ ...slot, sceneHints: 'burns the toast' })) }, moved);
+    assert.match(script().source, /burns the toast/i);
+    assert.equal(script().mood, 'everyday');
+    // One picked meanwhile still goes in.
+    m.noteShortMoodPicked('mara', now, { dayMood: 'sport' });
+    save({ ...now, dayMood: 'sport' } as DayToolCache, moved);
+    assert.equal(script().mood, 'sport');
+  });
+
   it('an old board doesn’t turn adult writing back on; picked by hand, it does', async () => {
     for (const adult of ['intimate', 'raunchy']) {
       const { m, script, save, elsewhere } = await made(adult);
