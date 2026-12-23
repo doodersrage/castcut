@@ -94,8 +94,9 @@ export default function CharacterBibleSection({
   const [editorOpen, setEditorOpen] = useState(!character.bio);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** Lines of a pasted bible that found no field, said until the next save (#650). */
-  const [leftOut, setLeftOut] = useState<string[]>([]);
+  /** Lines of this Cast's pasted bible that found no field, said until its next save (#650). */
+  const [pasteLeftOut, setPasteLeftOut] = useState({ castId: '', lines: [] as string[] });
+  const leftOut = pasteLeftOut.castId === character.id ? pasteLeftOut.lines : [];
   const [rewriting, setRewriting] = useState(false);
   const [describing, setDescribing] = useState(false);
   const [pictureError, setPictureError] = useState<string | null>(null);
@@ -121,6 +122,7 @@ export default function CharacterBibleSection({
     setSavedBio(saved.bio);
     onUpdated?.(saved);
     setEditorOpen(false);
+    setPasteLeftOut({ castId: '', lines: [] });
     setStatus(
       `${UI_LABELS.castBibleTab} saved on Cast — Story will continue from this.${castNameKeptNote(character.id)}`
     );
@@ -185,6 +187,7 @@ export default function CharacterBibleSection({
         clearStorySessionBioForCast(record.id);
         setSavedBio(undefined);
         setEditorOpen(true);
+        setPasteLeftOut({ castId: '', lines: [] });
         onUpdated?.(record);
         setStatus(`${UI_LABELS.castBibleTab} cleared on Cast.`);
       },
@@ -505,11 +508,11 @@ export default function CharacterBibleSection({
                 : `new-${character.id}`
             }
             initial={bio}
+            onLeftOut={lines => setPasteLeftOut({ castId: character.id, lines })}
             characterName={character.characterName || character.name}
             accentClass={accentFocusClass(ACCENT)}
             applyLabel={bio ? 'Update bible' : 'Save bible on Cast'}
             onApply={persistBio}
-            onLeftOut={setLeftOut}
             disabled={rewriting}
           />
         </>
