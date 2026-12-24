@@ -7,7 +7,7 @@ import {
 } from '@/hooks/useGalleryBrowseState';
 import { previewGalleryCapEviction } from '@/lib/gallery/cap';
 import { loadCharacters } from '@/lib/character/os';
-import { collectGalleryProtectedEntryIds } from '@/lib/gallery/protected-ids';
+import { galleryCapProtection } from '@/lib/gallery/protected-ids';
 import { clusterGalleryDuplicates } from '@/lib/gallery/duplicate-clusters';
 import {
   buildGalleryLineageGroups,
@@ -285,8 +285,8 @@ export function useGalleryDisplayPlan({
     if (!capWizardOpen) {
       return [];
     }
-    const protectedIds = collectGalleryProtectedEntryIds(entries, loadCharacters());
-    return previewGalleryCapEviction(entries, MAX_GALLERY_ENTRIES, protectedIds);
+    const { protectedIds, spares } = galleryCapProtection(entries, loadCharacters());
+    return previewGalleryCapEviction(entries, MAX_GALLERY_ENTRIES, protectedIds, spares);
   }, [capWizardOpen, entries]);
   const showVisionInbox = showFilters && (filter.needsVisionReview || visionInboxOpen);
   const visionInboxQueue = useMemo(

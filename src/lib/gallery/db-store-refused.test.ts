@@ -149,6 +149,20 @@ describe('a Gallery change the browser refused', async () => {
     assert.equal(notices().length, 0);
   });
 
+  it('and past 5,000 files, none is dropped for its place in the list (#697)', async () => {
+    const many = Array.from({ length: 5000 }, (_, i) => picture(`p${i}`, 9000 - i));
+    await change([...many, picture('last', 1)]);
+    tableFails = true;
+    await change([...gallery.getGalleryCache(), picture('unsaved', 0)]);
+    table.set('theirs', picture('theirs', 5));
+    await gallery.reloadGalleryFromDb();
+    for (const id of ['last', 'unsaved', 'theirs']) assert.ok(shown().includes(id), id);
+    tableFails = false;
+    await press('Retry');
+    assert.equal(table.size, 5003);
+    for (const id of ['last', 'unsaved', 'theirs']) assert.ok(table.has(id), id);
+  });
+
   it('survives the rest of the Gallery loading in the background', async () => {
     tableFails = true;
     await change([picture('new', 3), ...gallery.getGalleryCache()]);

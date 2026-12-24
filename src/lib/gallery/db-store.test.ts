@@ -112,10 +112,10 @@ describe("gallery-db-store", async () => {
       assert.equal(getGalleryEntryById("nope"), undefined);
     });
 
-    it("caps the merged entries at MAX_GALLERY_ENTRIES (5000)", () => {
+    it("keeps every entry it is given: the saves trim by what is in use", () => {
       const many = Array.from({ length: 5001 }, (_, i) => makeEntry({ id: `bulk-${i}` }));
       setGalleryCache(many);
-      assert.ok(getGalleryCache().length <= 5000);
+      assert.equal(getGalleryCache().length, 5001);
     });
 
     it("notifyGalleryUpdated dispatches the gallery-updated event on window", () => {

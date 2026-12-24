@@ -140,16 +140,16 @@ export function withStoredWorkflows(entries: ComfyGalleryEntry[]): ComfyGalleryE
 
 function mergeUserEntriesIntoAll(userEntries: ComfyGalleryEntry[]): ComfyGalleryEntry[] {
   const userId = getActiveUserId();
-  const trimmedUser = withStoredWorkflows(userEntries.slice(0, MAX_GALLERY_ENTRIES)).map(
-    stampEntryUserId
-  );
+  // Not cut to the size limit here: the saves trim by what is in use (protected-ids.ts
+  // `capGalleryForSavedWork`), and a cut by position would drop whatever comes last.
+  const ownEntries = withStoredWorkflows(userEntries).map(stampEntryUserId);
 
   if (!userId) {
-    return trimmedUser;
+    return ownEntries;
   }
 
   const others = allEntries.filter(entry => entry.userId && entry.userId !== userId);
-  return [...trimmedUser, ...others];
+  return [...ownEntries, ...others];
 }
 
 /**
@@ -167,14 +167,14 @@ function refreshCacheFromAll(): void {
   // "did the underlying data actually change since the cache was last built."
   // This function runs after essentially every gallery mutation (favorite /
   // rating / tag toggle, poll completion, hydrate, etc.), so skipping the
-  // full filter+slice+map over up to MAX_GALLERY_ENTRIES items when nothing
+  // full filter+map over up to MAX_GALLERY_ENTRIES items when nothing
   // changed avoids real, frequent, unnecessary work.
   if (lastRefreshEntriesRef === allEntries && lastRefreshUserId === userId) {
     return;
   }
-  cache = filterEntriesForActiveUser(allEntries)
-    .slice(0, MAX_GALLERY_ENTRIES)
-    .map(projectGalleryEntryForList);
+  // Not cut to the size limit here: a save trims by what is in use, and an entry missing from this
+  // list would be dropped by that save whatever uses it.
+  cache = filterEntriesForActiveUser(allEntries).map(projectGalleryEntryForList);
   lastRefreshEntriesRef = allEntries;
   lastRefreshUserId = userId;
 }

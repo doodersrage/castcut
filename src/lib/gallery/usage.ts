@@ -73,6 +73,19 @@ export function galleryEntryIsFilm(entry: GalleryMatchableEntry): boolean {
   return entry.derivedKind === 'film' || Boolean(entry.cutRecipe);
 }
 
+/** Every file a film's recipe names: its shots, sound bed and logo (what a re-cut reads). */
+export function filmRecipeRefs(film: Pick<GalleryMatchableEntry, 'id' | 'cutRecipe'>): string[] {
+  const recipe = film.cutRecipe;
+  if (!recipe?.shots?.length) return [];
+  const refs = [
+    ...recipe.shots.flatMap(shot => [shot.entryId, shot.url]),
+    recipe.audioBedUrl,
+    recipe.logo?.url,
+  ].map(ref => (typeof ref === 'string' ? ref.trim() : ''));
+  // A film never uses itself (its own id is not among its shots).
+  return refs.filter(ref => ref && ref !== film.id);
+}
+
 function placeKey(use: GalleryUse): string {
   return `${use.kind}\u0000${use.label}\u0000${use.href ?? ''}`;
 }

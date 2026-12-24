@@ -10,7 +10,10 @@ import { toastBulkQueueSummary } from '@/lib/app/toast';
 import { loadOwnerGalleryView, type ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import type { ZipSavedQuestion } from '@/lib/gallery/archive-purge';
 import { loadCharacters } from '@/lib/character/os';
-import { partitionGalleryForArchivePurge } from '@/lib/gallery/protected-ids';
+import {
+  nothingToPurgeMessage,
+  partitionGalleryForArchivePurge,
+} from '@/lib/gallery/protected-ids';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { confirmLoss } from '@/components/ui/confirm-loss';
 import { galleryFinishPurgeQuestion, withGalleryTrashCapNote } from '@/lib/gallery/gallery-loss';
@@ -186,11 +189,7 @@ export function useGalleryPanelRecovery({
     const characters = loadCharacters();
     const { protected: kept, purgeable } = partitionGalleryForArchivePurge(entries, characters);
     if (purgeable.length === 0) {
-      setRequeueStatus(
-        kept.length > 0
-          ? `Nothing to purge — ${kept.length} keeper(s), plate(s) and renders in use stay.`
-          : 'Gallery is empty.'
-      );
+      setRequeueStatus(nothingToPurgeMessage(kept.length));
       return;
     }
     if (
@@ -230,11 +229,7 @@ export function useGalleryPanelRecovery({
     const characters = loadCharacters();
     const { protected: kept, purgeable } = partitionGalleryForArchivePurge(entries, characters);
     if (purgeable.length === 0) {
-      setRequeueStatus(
-        kept.length > 0
-          ? `Nothing to purge — ${kept.length} keeper(s), plate(s) and renders in use stay.`
-          : 'Gallery is empty.'
-      );
+      setRequeueStatus(nothingToPurgeMessage(kept.length));
       return;
     }
     if (
