@@ -516,11 +516,11 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const queueModel = stillOpts?.queueModel ?? shared.model;
       const beatLayout = parseIntimateLayout(beat.blurb);
       const beatHasPartner =
-        /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+you\b|\byour\s+(?:ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone)\b/i.test(
+        /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+you\b|\byour\s+(?:cock|dick|penis|shaft|balls|ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone|hands?|fingers?|arms?|legs?|face|eyes|mouth)\b|\b(?:eyes|gaze)\s+locked\s+on\s+yours\b/i.test(
           beat.blurb ?? ''
         ) ||
         (!leadIsMan() &&
-          /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+him\b|\bhis\s+(?:ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone)\b/i.test(
+          /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+him\b|\bhis\s+(?:cock|dick|penis|shaft|balls|ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone|hands?|fingers?|arms?|legs?|face|eyes|mouth)\b|\b(?:eyes|gaze)\s+locked\s+on\s+his\b|\bwaits?\s+for\s+him\b/i.test(
             beat.blurb ?? ''
           ));
       const isSoloBeat =
@@ -539,6 +539,10 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         if (soloRecipe) {
           return extra?.trim() ? `${soloRecipe} ${extra.trim()}` : soloRecipe;
         }
+      }
+      // Never send a two-person sex recipe when the drawn pose guide only has one skeleton.
+      if (clothed?.people === 1) {
+        return null;
       }
       const outfit = !hasGarmentImage
         ? storyLastOutfitPhrase([beat]) ||

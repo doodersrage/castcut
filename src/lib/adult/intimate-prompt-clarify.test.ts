@@ -370,6 +370,15 @@ describe('a one-person scene gets no two-person locks', () => {
     assert.doesNotMatch(out, /Two adults|partner|sex act|Cross-person|Mouths stay apart/i);
   });
 
+  it('a solo throat-touch beat does not get two-person locks', () => {
+    // Live 2026-12-23 (c0e57144): bare "throat" triggered the whole duo clarify block.
+    const solo =
+      "Malinda's fingers slide up her own neck, thumb pressing lightly against the base of her throat, " +
+      'eyes drifting shut in anticipation.';
+    const out = reinforceIntimateStillPrompt(solo);
+    assert.doesNotMatch(out, /Two adults|partner|sex act|Cross-person/i);
+  });
+
   it('does not add "Mouths stay apart" when lips are on an ear and collarbone is elsewhere', () => {
     // Live 2026-12-22 (Castcut_16798): "lips brushing your ear" + "collarbone catching the light".
     const duo =
