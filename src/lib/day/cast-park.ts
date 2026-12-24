@@ -27,9 +27,6 @@ export type ParkedDay = Pick<
   | 'shortLink'
 > & { at: number };
 
-/** At most this many Casts keep a parked Day (oldest dropped). */
-export const PARKED_DAY_LIMIT = 6;
-
 const PARKED_FIELDS = [
   'slots',
   'slotOrder',
@@ -48,6 +45,7 @@ const PARKED_FIELDS = [
 /**
  * The Day after the active Cast changes from `previousCast` to `nextCast`: the current Day is
  * parked under its owner (when it has stills) and the next Cast's parked Day, if any, comes back.
+ * Every other Cast's stays parked, however many there are (#690).
  * Fields this does not own (plate, stills owner) are the caller's to clear.
  */
 export function swapDayForCast(
@@ -72,11 +70,8 @@ export function swapDayForCast(
   const next = nextCast.trim();
   const restored = next ? parked[next] : undefined;
   if (restored) delete parked[next];
-  const kept = Object.entries(parked)
-    .sort((a, b) => b[1].at - a[1].at)
-    .slice(0, PARKED_DAY_LIMIT);
   const patch: Partial<DayToolCache> = {
-    parkedDays: kept.length > 0 ? Object.fromEntries(kept) : undefined,
+    parkedDays: Object.keys(parked).length > 0 ? parked : undefined,
   };
   if (restored) {
     for (const field of PARKED_FIELDS) {
