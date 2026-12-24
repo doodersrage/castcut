@@ -2881,10 +2881,16 @@ function settleCheckingTakes(
  * does not own (the plate) are the caller's to clear.
  */
 export function swapSceneForCast(
-  cache: SceneToolCache,
+  stored: SceneToolCache,
   nextCast: string,
   now = Date.now()
 ): Partial<SceneToolCache> {
+  // From a damaged or hand-edited backup (#782): a `scenes` that isn't a list is left alone, and an
+  // empty entry is skipped.
+  if (stored.scenes != null && !Array.isArray(stored.scenes)) return {};
+  const cache = stored.scenes?.some(scene => !scene)
+    ? { ...stored, scenes: stored.scenes.filter(Boolean) }
+    : stored;
   // The open scene already this Cast's (a page loading, the Cast set again): its working copy is
   // seen for the first time — a differing one with no base record is stale (PR #107), not
   // recorded over it.
@@ -2899,7 +2905,7 @@ export function swapSceneForCast(
   const next = mine.find(scene => scene.id === last) ?? mine[0];
   const scenes = next ? withOpenedScene(saved, next) : saved;
   return {
-    ...(scenes !== cache.scenes ? { scenes } : {}),
+    ...(scenes !== stored.scenes ? { scenes } : {}),
     ...(next
       ? { ...openedWorkingPatch(scenes, next), openByCast: openFor(cache, next) }
       : NO_SCENE_PATCH),
