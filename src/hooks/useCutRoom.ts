@@ -43,6 +43,7 @@ import {
 } from '@/components/FilmCutOptionsControls';
 import { useCutRenders } from '@/hooks/useCutRenders';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
+import { registerShortPage } from '@/lib/day/late-take-client';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { BROWSER_STORAGE_HEALTH_EVENT } from '@/lib/storage/browser-storage';
 import { castVoiceOf } from '@/lib/cast/voice';
@@ -391,6 +392,9 @@ function stillLoads(url: string): Promise<boolean> {
 export function useCutRoom() {
   const cut = useCachedSettings('cut', DEFAULT_CUT_TOOL_CACHE);
   const day = useCachedSettings('day', DEFAULT_DAY_TOOL_CACHE);
+  const { flushToolSettings: flushDay, rereadToolSettings: rereadDay } = day;
+  // A Short's job that ends while Cut is open shows here too, or Cut's next save would undo it.
+  useEffect(() => registerShortPage({ flush: flushDay, show: rereadDay }), [flushDay, rereadDay]);
   const story = useCachedSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
   // Scenes (day/scenes.ts): the active Cast's kept takes are Cut's third source.
   const sceneTool = useCachedSettings('scene', DEFAULT_SCENE_TOOL_CACHE);

@@ -320,12 +320,27 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
     [markLocalEdit, queueToolPersist]
   );
 
+  /**
+   * Shows the tool's settings as stored, saving nothing: a Cast change cleans the stored copy
+   * (settings/cache.ts) without telling this page. A change of its own still on its way stays.
+   */
+  const rereadToolSettings = useCallback(() => {
+    if (!hydratedRef.current) return;
+    setToolSettings({
+      ...loadToolSettings(toolKey, defaultsRef.current),
+      ...(pendingPersistToolRef.current ?? {}),
+    } as NonNullable<ToolSettingsCache[K]>);
+  }, [toolKey]);
+
   return {
     mounted,
     shared,
     toolSettings: toolSettings ?? toolDefaults ?? ({} as NonNullable<ToolSettingsCache[K]>),
     updateShared,
     updateToolSettings,
+    rereadToolSettings,
+    /** Saves a change still on its way now, before a late job writes (day/late-take-client.ts). */
+    flushToolSettings: flushPendingToolPersist,
     setModel: (model: SharedToolSettings['model']) => updateShared({ model }),
     setDetail: (detail: SharedToolSettings['detail']) => updateShared({ detail }),
   };

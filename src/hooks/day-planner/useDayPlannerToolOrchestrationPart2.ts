@@ -25,6 +25,9 @@ import {
 } from '@/lib/clip/talking-clip-framing-client';
 import { isLtx25Model, normalizeSpokenLine, talkingClipPrompt } from '@/lib/video/ltx25-renderer';
 import { ensureCastVoiceClip } from '@/lib/cast/voice';
+import { planWords } from '@/lib/day/late-take';
+import { saveDayAsShort } from '@/lib/day/scene-links';
+import { landPlan, sayPlanNotLanded, startPlan } from '@/lib/day/late-take-client';
 import { sayNarrationNotKept, useKeepOnOwnShort, type NotKept } from './useKeepOnOwnShort';
 import { swapDayForCast } from '@/lib/day/cast-park';
 import { loadDayBoard, shortBoardOf } from '@/lib/day/day-board-client';
@@ -1331,6 +1334,11 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
 
   // Tomorrow: the next episode of this Cast's season, written to follow on from this Day.
   const [writingTomorrow, setWritingTomorrow] = useState(false);
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = true;
+    return () => void (openRef.current = false);
+  }, []);
   const castId = character?.id;
   const castName = character?.name ?? '';
   const startTomorrow = useCallback(async () => {
@@ -1341,6 +1349,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     if (writingTomorrow) return;
     const thread = nextDayThread(toolSettings.dayThread, slots);
     const yesterday = thread?.yesterday ?? [];
+    const target = startPlan(castId);
     let beats: DayPremiseBeat[] | null = null;
     setWritingTomorrow(true);
     if (dayPremiseAvailable(toolSettings.dayMood) && yesterday.length > 0) {
@@ -1359,26 +1368,46 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         beats = null;
       }
     }
-    const nextSlots = planTomorrowSlots(slots, {
-      beats,
-      yesterday,
-      dayMood: toolSettings.dayMood,
-      intimateMix: toolSettings.intimateMix,
-      allowCompanions: toolSettings.allowCompanions === true,
-    });
-    const episode = nextDayFilmTitleCard(loadPlaySeriesStore(), castId, castName).subtitle;
-    stillsRef.current = [];
-    updateToolSettings({
-      slots: toolSettings.dayEvent ? clearDayEventSlots(nextSlots, daySlotDefaultLabel) : nextSlots,
-      dayThread: thread,
-      dayEvent: undefined,
-      // A new short: the next day is not this one's script (kept in step both ways, it took the
-      // old short's kept stills back and wrote the new moments over it). Its first edit — this —
-      // makes the new one (useDayShortSync).
-      shortLink: undefined,
-      ...dayStillsCachePatch([], undefined),
+    const answer = landPlan(target, now => {
+      const nextSlots = planTomorrowSlots(now.slots, {
+        beats,
+        yesterday,
+        dayMood: toolSettings.dayMood,
+        intimateMix: toolSettings.intimateMix,
+        allowCompanions: toolSettings.allowCompanions === true,
+      });
+      return {
+        slots: now.day.dayEvent ? clearDayEventSlots(nextSlots, daySlotDefaultLabel) : nextSlots,
+        dayThread: thread,
+        dayEvent: undefined,
+        // A new short: the next day is not this one's script (kept in step both ways, it took the
+        // old short's kept stills back and wrote the new moments over it). Its first edit — this —
+        // makes the new one (useDayShortSync).
+        shortLink: undefined,
+        ...dayStillsCachePatch([], undefined),
+      };
     });
     setWritingTomorrow(false);
+    if (answer !== 'written') {
+      const words = beats ? planWords(beats) : undefined;
+      sayPlanNotLanded(target, answer, "the next short wasn't kept", words);
+      setFilmStatus(null);
+      return;
+    }
+    if (!openRef.current) {
+      // This page is gone: what it would send is the short before. Nor does it make this one its
+      // script; without a script and a mark, a Cast change leaves a Short with no stills behind.
+      const made = saveDayAsShort({ day: loadDayBoard(), castId, leadName: castName });
+      if ('link' in made)
+        landPlan(
+          startPlan(castId),
+          () => ({ shortLink: made.link, stillsCharacterId: castId }),
+          []
+        );
+      return;
+    }
+    stillsRef.current = [];
+    const episode = nextDayFilmTitleCard(loadPlaySeriesStore(), castId, castName).subtitle;
     setFirstCutCelebrate(false);
     setError(null);
     setFilmStatus(
@@ -1402,11 +1431,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     slots,
     stillsRef,
     toolSettings.allowCompanions,
-    toolSettings.dayEvent,
     toolSettings.dayMood,
     toolSettings.dayThread,
     toolSettings.intimateMix,
-    updateToolSettings,
     writingTomorrow,
   ]);
 

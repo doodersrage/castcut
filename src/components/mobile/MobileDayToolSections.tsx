@@ -375,7 +375,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
     ])
   );
   // Write it, with dialogue (Step 5c): each moment's scene written with its lines.
-  const shortDialogue = useShortDialogue({ character, updateDay: updateToolSettings });
+  const shortDialogue = useShortDialogue({ character });
   const slotTotal = slots.length || 4;
   const completedClipCount = useMemo(
     () =>

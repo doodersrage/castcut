@@ -334,7 +334,7 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     [shortMoments.moments, shortMoments.flagged]
   );
   // Write it, with dialogue (Step 5c): each moment's scene written with its lines.
-  const shortDialogue = useShortDialogue({ character, updateDay: updateToolSettings });
+  const shortDialogue = useShortDialogue({ character });
   const slotTotal = slots.length || 4;
   const completedClipCount = useMemo(
     () =>
