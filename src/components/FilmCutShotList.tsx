@@ -706,6 +706,19 @@ function ClipTrimInputs({
   const full = length != null ? Math.round(length * 10) / 10 : null;
   const inputClass =
     'w-14 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-0.5 text-[var(--text-primary)]';
+  // The field being edited shows what is typed: a length read meanwhile, or the clip's own end once
+  // it is emptied, would put its digits in front of the next one.
+  const [typing, setTyping] = useState<{ key: string; text: string } | null>(null);
+  const field = (key: 'trimStartSec' | 'trimEndSec', value: number | '') => ({
+    value: typing?.key === key ? typing.text : value,
+    onFocus: () => setTyping({ key, text: String(value) }),
+    onBlur: () => setTyping(null),
+    onChange: (event: { target: { value: string } }) => {
+      const text = event.target.value;
+      setTyping(now => now && { key, text });
+      set(key, text);
+    },
+  });
   const set = (key: 'trimStartSec' | 'trimEndSec', raw: string) => {
     const value = Number(raw);
     // Back to the clip's own start / end clears the trim.
@@ -726,9 +739,8 @@ function ClipTrimInputs({
         disabled={disabled}
         aria-label={`${title} starts at (seconds)`}
         className={inputClass}
-        value={range.start}
+        {...field('trimStartSec', range.start)}
         data-testid={`${testId}-start`}
-        onChange={event => set('trimStartSec', event.target.value)}
       />
       to
       <input
@@ -739,10 +751,9 @@ function ClipTrimInputs({
         disabled={disabled}
         aria-label={`${title} ends at (seconds)`}
         className={inputClass}
-        value={range.end ?? full ?? ''}
+        {...field('trimEndSec', range.end ?? full ?? '')}
         placeholder="end"
         data-testid={`${testId}-end`}
-        onChange={event => set('trimEndSec', event.target.value)}
       />
       {full != null ? `of ${full} s` : 's'}
     </span>
