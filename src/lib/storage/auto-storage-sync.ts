@@ -344,7 +344,7 @@ export async function applyStorageMerge(
               ...localShared.sessionActiveLoraIdsByModel,
             },
           };
-        } else if (server) {
+        } else if (localSessionStackLooksEmpty(localShared as Record<string, unknown>)) {
           const stacked = applyServerSessionStack(merged, server as SettingsCache);
           merged.shared = stacked.shared;
         }
@@ -580,12 +580,13 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
 
   const settingsPull = await pullNamespaceFromServerResult<SettingsCache>('settings-cache');
   const serverSettings = settingsPull.data;
-  const localSettings = loadSettingsCache();
   const extrasReachable = (await pullNamespaceFromServerResult<unknown>('studio-extras')).ok;
   // The deletion list as well (#410 review): see the empty path above.
   if (settingsPull.ok && extrasReachable && galleryPull.deletedListPulled) {
     markSettingsSyncedWithServer();
   }
+  // Read after the waits above: what was changed on the page meanwhile is in it.
+  const localSettings = loadSettingsCache();
   if (
     serverSettings?.shared &&
     localSessionStackLooksEmpty(localSettings.shared as Record<string, unknown>)
