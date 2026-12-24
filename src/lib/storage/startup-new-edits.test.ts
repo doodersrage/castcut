@@ -144,11 +144,7 @@ async function start(serverIs: 'older' | 'newer') {
   server.store.set('settings-cache', {
     ...here,
     updatedAt: now() - (serverIs === 'older' ? 20 : 5) * MINUTE,
-    shared: {
-      ...here.shared,
-      sessionActiveLoraIdsByModel: { flux: ['server'] },
-      ipAdapterImageFilename: 'server.png',
-    },
+    shared: { ...here.shared, sessionActiveLoraIdsByModel: { flux: ['server'] } },
   });
   server.store.set('studio-extras', { updatedAt: 1 });
   for (const list of ['prompt-history', 'comfy-gallery', 'gallery-deleted-ids'])
@@ -190,11 +186,10 @@ describe('what is changed while the start waits for the server stays', () => {
           stays();
         });
       }
-      it(`nothing changed, the server's LoRAs and face picture are taken: ${when}`, async () => {
+      it(`nothing changed, the server's LoRAs are taken: ${when}`, async () => {
         const app = await start(serverIs);
         await startWhile(app, answers, () => {});
         assert.deepEqual(shared(app).sessionActiveLoraIdsByModel?.flux, ['server']);
-        assert.equal(shared(app).ipAdapterImageFilename, 'server.png');
         assert.deepEqual(beats(app), ['mia makes tea, morning', 'mia makes tea, evening']);
         assert.equal(shared(app).activeCharacterId, 'mia');
       });

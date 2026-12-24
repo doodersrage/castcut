@@ -344,7 +344,7 @@ export async function applyStorageMerge(
               ...localShared.sessionActiveLoraIdsByModel,
             },
           };
-        } else if (localSessionStackLooksEmpty(localShared as Record<string, unknown>)) {
+        } else if (server) {
           const stacked = applyServerSessionStack(merged, server as SettingsCache);
           merged.shared = stacked.shared;
         }
