@@ -640,12 +640,12 @@ describe('opening a Cast whose story this browser lacks', () => {
 
 describe('Clear bible on the Cast page', () => {
   /** What the button does, and its Undo (CharacterBibleSection). */
-  function clearBible() {
-    const before = getCharacter(CAST)!.bio!;
-    const snapshot = snapshotStoryBioForCast(CAST);
-    const record = clearCharacterBio(CAST)!;
+  function clearBible(id = CAST) {
+    const before = getCharacter(id)!.bio!;
+    const snapshot = snapshotStoryBioForCast(id);
+    const record = clearCharacterBio(id)!;
     clearRoleplayLibraryBioFromCharacter(record);
-    clearStorySessionBioForCast(CAST);
+    clearStorySessionBioForCast(id);
     return () => undoClearBible(snapshot, before).outcome;
   }
   const draft = () => loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
@@ -786,6 +786,51 @@ describe('Clear bible on the Cast page', () => {
         await assertScenes(TOLD, 'sings', 'after Undo');
       });
     }
+
+    for (const first of [false, true]) {
+      it(`${page}: no saved story, cleared before Story is opened${
+        first ? ', a first scene written' : ''
+      }, then Undo`, async () => {
+        openBrowser(await begin());
+        await load();
+        const bible = () => getCharacter('lead-5')?.bio?.personality;
+        const putBack = clearBible('lead-5');
+        await openLink(element, 'lead-5');
+        await act(async () => story!.updateToolSettings({ extraHints: 'rain' }));
+        await autosave();
+        assert.equal(draft().bio?.personality, 'to be discovered', 'what Story makes up');
+        assert.equal(bible(), undefined, 'not saved by opening');
+        assert.equal(getRoleplayLibrarySession('cast-lead-5'), null);
+        const words = first ? ['a first scene'] : [];
+        if (first) {
+          await act(async () => story!.updateToolSettings({ story: [scene(words[0]!, 1)] }));
+          await autosave();
+        }
+        await act(async () => assert.equal(putBack(), 'restored'));
+        const check = (when: string) => {
+          assert.equal(bible(), 'counts twice', `the Cast's ${when}`);
+          assert.equal(draft().bio?.personality, 'counts twice', `Story's ${when}`);
+          assert.deepEqual(shown(), words, `the scenes ${when}`);
+        };
+        await autosave();
+        check('after Undo');
+        await push();
+        await reload();
+        await openLink(element, 'lead-5');
+        await autosave();
+        check('after a reload');
+      });
+    }
+
+    it(`${page}: Undo once the same bible is there again`, async () => {
+      await onCastPage();
+      const old = getCharacter(CAST)!.bio!;
+      const putBack = clearBible();
+      await visit(createElement(element));
+      await act(async () => story!.updateToolSettings({ bio: old }));
+      await act(async () => assert.equal(putBack(), 'restored'));
+      await assertScenes(TOLD, 'counts twice', 'after Undo');
+    });
 
     it(`${page}: Undo after a scene was added`, async () => {
       await onCastPage();

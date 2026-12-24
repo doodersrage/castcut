@@ -673,6 +673,24 @@ export function shouldSyncRoleplaySessionToCharacter(
   return (activeSessionId?.trim() || '') !== expected;
 }
 
+/** The bible Story opens with for a Cast: their own, with what is missing made up. */
+function bibleMadeFor(character: CharacterRecord): RoleplayBio | null {
+  const name =
+    character.characterName?.trim() || character.bio?.name?.trim() || character.name?.trim() || '';
+  if (!name) return null;
+  const catchphrase = character.bio?.catchphrase?.trim();
+  return {
+    name,
+    look:
+      castBibleLook(character) ||
+      character.descriptor?.trim() ||
+      character.looks?.[0]?.descriptor?.trim() ||
+      'a character',
+    personality: character.bio?.personality?.trim() || 'to be discovered',
+    ...(catchphrase ? { catchphrase } : {}),
+  };
+}
+
 /** Rebuild a Roleplay library session from Cast fields when the library entry aged out. */
 export function synthesizeRoleplaySessionFromCharacter(
   characterId: string
@@ -689,30 +707,16 @@ export function synthesizeRoleplaySessionFromCharacter(
   if (!character) {
     return null;
   }
-  const name =
-    character.characterName?.trim() || character.bio?.name?.trim() || character.name?.trim() || '';
-  const look =
-    castBibleLook(character) ||
-    character.descriptor?.trim() ||
-    character.looks?.[0]?.descriptor?.trim() ||
-    'a character';
-  if (!name) {
+  const bio = bibleMadeFor(character);
+  if (!bio) {
     return null;
   }
-  const bio = {
-    name,
-    look,
-    personality: character.bio?.personality?.trim() || 'to be discovered',
-    ...(character.bio?.catchphrase?.trim()
-      ? { catchphrase: character.bio.catchphrase.trim() }
-      : {}),
-  };
   const cache: RoleplayToolCache = {
     ...DEFAULT_ROLEPLAY_TOOL_CACHE,
     // Cast → Story should queue stills/clips; Play Make defaults autoQueue off elsewhere.
     autoQueue: true,
     activeSessionId: sessionId,
-    characterName: name,
+    characterName: bio.name,
     bio,
     personaId: character.personaId || DEFAULT_ROLEPLAY_TOOL_CACHE.personaId,
     customPersona: character.customPersona,
@@ -857,12 +861,18 @@ export function undoClearBible(
   bio: RoleplayBio
 ): { outcome: 'restored'; character: CharacterRecord } | { outcome: 'replaced' | 'gone' } {
   const id = snapshot.characterId;
-  if (getCharacter(id)?.bio || snapshotStoryBioForCast(id).open?.bio) {
+  const cast = getCharacter(id);
+  const open = snapshotStoryBioForCast(id).open;
+  // The one Story makes up for a Cast without a bible, or the old one again, is no new one.
+  const text = (value: unknown) => JSON.stringify(normalizeBio(value) ?? value);
+  const known = [text(bio), text(cast && bibleMadeFor({ ...cast, bio: undefined }))];
+  if ([cast?.bio, open?.bio].some(now => now && !known.includes(text(now)))) {
     return { outcome: 'replaced' };
   }
   const character = saveCharacterBio(id, bio);
   if (!character) return { outcome: 'gone' };
-  restoreStoryBioForCast(snapshot);
+  // Story opened on them since the clear gets it too: its save would put the made-up one back.
+  restoreStoryBioForCast({ ...snapshot, open: snapshot.open ?? (open && { ...open, bio }) });
   return { outcome: 'restored', character };
 }
 
