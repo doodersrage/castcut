@@ -25,6 +25,8 @@ export type ShortWay = { label: string; href: string } | { why: string };
 export type CutShortCheck = {
   /** The pictures aren't the open Short's: said above the list, and asked before a film. */
   otherWords?: string;
+  /** The same for the question: whose pictures the film would show, and whose not. */
+  pictures?: { from: string; those: string; open: string };
   /** Shots of the cut that the open Short has no place for. */
   missing?: string;
   /** None of the cut can play. */
@@ -119,7 +121,8 @@ export function cutShortCheck(input: {
   edits: Record<string, CutShotEdit> | undefined;
   /** The pin a stored key's shot plays now; null when that shot is not in the cut. */
   playing: (key: string) => CutShotPin | null | undefined;
-  open: ShortRecord;
+  /** `cast`: the name of the Cast whose Short is open. */
+  open: ShortRecord & { cast?: string };
   others: readonly OtherShort[];
   scenes: readonly SavedScene[];
   /** Short is among the cut's sources, or none is picked. */
@@ -139,6 +142,9 @@ export function cutShortCheck(input: {
         : []
     )
   );
+  const otherShortSceneIds = new Set(
+    input.scenes.flatMap(scene => (scene.fromDaySlot && !momentOf.has(scene.id) ? [scene.id] : []))
+  );
   const missing: string[] = [];
   const cantPlay: string[] = [];
   /** A linked Short's shots that aren't in the cut: as like as not its script was taken out. */
@@ -150,7 +156,12 @@ export function cutShortCheck(input: {
     const { source, key } = splitCutRoomKey(stored);
     const base = key.replace(/[#~].*$/, '');
     const moment = source === 'day' ? base : source === 'scenes' ? momentOf.get(base) : undefined;
-    if (!moment || !edit.pin?.url || edit.include === false) continue;
+    if (!edit.pin?.url || edit.include === false) continue;
+    if (!moment) {
+      if (source === 'scenes' && otherShortSceneIds.has(base) && input.playing(stored) === null)
+        takenOut.push(stored);
+      continue;
+    }
     const now = input.playing(stored);
     if (now === null) {
       if (source === 'day' && !input.shortPicked) continue;
@@ -177,27 +188,37 @@ export function cutShortCheck(input: {
   const found = input.others.filter(other =>
     elsewhere.some(has(shortPictures(other, input.scenes)))
   );
-  // The open Short as it was: its words are the same, or it has one of its pictures.
+  // The open Short as it was: same Cast (when known) and its words are the same or it shares a picture.
   const isOpen = (other: OtherShort) =>
-    sameWords(input.open, other) ||
-    (other.stills ?? []).some(({ slotId, imageUrl, clipUrl }) =>
-      present([imageUrl, clipUrl]).some(url => openHas(slotId).has(url))
-    );
+    !(other.castId && input.open.castId && other.castId !== input.open.castId) &&
+    (sameWords(input.open, other) ||
+      (other.stills ?? []).some(({ slotId, imageUrl, clipUrl }) =>
+        present([imageUrl, clipUrl]).some(url => openHas(slotId).has(url))
+      ));
   const another = found.find(other => !isOpen(other));
   const noneHere = pinned.length > 0 && elsewhere.length === pinned.length;
   const count = missing.length;
   const notOpen = elsewhere.map(pin => pin.stored);
+  const anotherCast = another?.castId && another.castId !== input.open.castId;
+  const open =
+    anotherCast && input.open.cast
+      ? `${input.open.cast}’s Short, which is open`
+      : 'the Short that is open';
+  const some = `Some pictures in this cut are from another Short, ${another?.name}.`;
+  const none =
+    'None of this cut’s Short pictures are in the Short that is open now. They may be from another Short, or from before you made new ones.';
   return {
     ...(another || (noneHere && !found.length) ? { notOpen, cantPlay } : {}),
     ...(another?.way ? { way: another.way } : {}),
     ...(another
       ? {
-          otherWords: `Some pictures in this cut are from another Short, ${another.name}. The words and voices are from the Short that is open now.`,
+          otherWords: `${some} The words and voices are from the Short that is open now.`,
+          pictures: { from: some, those: 'those', open },
         }
       : noneHere && !found.length
         ? {
-            otherWords:
-              'None of this cut’s Short pictures are in the Short that is open now. They may be from another Short, or from before you made new ones. The words and voices are from the open Short.',
+            otherWords: `${none} The words and voices are from the open Short.`,
+            pictures: { from: none, those: 'the cut’s own', open },
           }
         : {}),
     ...(count
@@ -262,24 +283,24 @@ export const openShortPicturesNote = (count: number): string =>
     count === 1 ? 'it' : 'them'
   } back.`;
 
+const QUESTIONS = {
+  film: ['Make the film with these pictures?', 'Make it with these', 'Don’t make it', 'film'],
+  queue: ['Queue the film with these pictures?', 'Queue it with these', 'Don’t queue it', 'film'],
+  editor: ['Export with these pictures?', 'Export with these', 'Don’t export', 'export'],
+} as const;
+
 /** The question before a film (or an editor's project) with another Short's pictures; null: none. */
 export function otherShortQuestion(
   check: CutShortCheck,
-  into: 'film' | 'episode' | 'editor'
+  into: 'film' | 'episode' | 'queue' | 'editor'
 ): { title: string; body: string; confirmLabel: string; cancelLabel: string } | null {
-  if (!check.otherWords) return null;
-  const lines = [
-    check.otherWords,
+  if (!check.pictures) return null;
+  const { from, those, open } = check.pictures;
+  const [title, confirmLabel, cancelLabel, what] = QUESTIONS[into === 'episode' ? 'film' : into];
+  const body = present([
+    `${from} The ${what} would show ${those}, not the ones of ${open}. The words and voices would be the open Short’s.`,
     check.missing,
     into === 'episode' ? 'Seasons will list it as an episode of the open Short.' : undefined,
-  ];
-  return {
-    title:
-      into === 'editor'
-        ? 'Export with the open Short’s pictures and words as shown?'
-        : 'Make the film with the open Short’s words?',
-    body: present(lines).join('\n\n'),
-    confirmLabel: into === 'editor' ? 'Export anyway' : 'Make it anyway',
-    cancelLabel: into === 'editor' ? 'Don’t export' : 'Don’t make it',
-  };
+  ]).join('\n\n');
+  return { title, body, confirmLabel, cancelLabel };
 }

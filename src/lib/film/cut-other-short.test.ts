@@ -40,7 +40,7 @@ const cutFrom = (record: ShortRecord): Record<string, CutShotEdit> =>
     })
   );
 type Input = Parameters<typeof cutShortCheck>[0];
-const check = (edits: Record<string, CutShotEdit>, open: ShortRecord, more: Partial<Input> = {}) => {
+const check = (edits: Record<string, CutShotEdit>, open: Input['open'], more: Partial<Input> = {}) => {
   const here = new Set(open.stills!.map(one => `day:${one.slotId}`));
   const { notOpen: _notOpen, cantPlay: _cantPlay, ...said } = cutShortCheck({
     edits,
@@ -53,6 +53,11 @@ const check = (edits: Record<string, CutShotEdit>, open: ShortRecord, more: Part
     ...more,
   });
   return said;
+};
+/** What Cut says, without the parts of the question. */
+const said = (...input: Parameters<typeof check>) => {
+  const { pictures: _pictures, ...lines } = check(...input);
+  return lines;
 };
 /** Deliberately loose: any pinned picture that isn't the one the board plays now is another Short's. */
 const looseRule = (edits: Record<string, CutShotEdit>, open: ShortRecord) =>
@@ -104,7 +109,7 @@ describe('the same Short, changed since the cut: nothing is said', () => {
   ];
   for (const [name, edits, open, more] of cases)
     it(name, () => {
-      assert.deepEqual(check(edits, open, more), {});
+      assert.deepEqual(said(edits, open, more), {});
       assert.equal(otherShortQuestion(check(edits, open, more), 'film'), null);
       assert.ok(looseRule(edits, open), 'a loose rule says something here');
     });
@@ -112,8 +117,8 @@ describe('the same Short, changed since the cut: nothing is said', () => {
   it('close-ups added, and made anew', () => {
     const angles = (take: number) => (moment: string): Still => ({ angles: [{ kind: 'face', imageUrl: `/A-${moment}-face${take}.png`, for: `/A-${moment}-1.png` }] });
     const face = { pin: { url: '/A-morning-face1.png', kind: 'still' as const, entryId: 'morning-face', title: 'Morning · close-up', at: 1 } };
-    assert.deepEqual(check(pinsOfA, short('A', 1, angles(1))), {});
-    assert.deepEqual(check({ ...pinsOfA, 'day:morning#face': face }, short('A', 1, angles(2))), {});
+    assert.deepEqual(said(pinsOfA, short('A', 1, angles(1))), {});
+    assert.deepEqual(said({ ...pinsOfA, 'day:morning#face': face }, short('A', 1, angles(2))), {});
   });
 
   it('a moment removed: the shot is named, and nothing is asked', () => {
@@ -124,9 +129,9 @@ describe('the same Short, changed since the cut: nothing is said', () => {
   });
 
   it('a cut with no pinned shot, with every one left out, or of other sources', () => {
-    assert.deepEqual(check({}, B), {});
-    assert.deepEqual(check(Object.fromEntries(Object.entries(pinsOfA).map(([key, edit]) => [key, { ...edit, include: false }])), B), {});
-    assert.deepEqual(check({ 'scenes:x': pinsOfA['day:morning']!, 'story:x@1': pinsOfA['day:noon']!, 'x:1': {} }, B), {});
+    assert.deepEqual(said({}, B), {});
+    assert.deepEqual(said(Object.fromEntries(Object.entries(pinsOfA).map(([key, edit]) => [key, { ...edit, include: false }])), B), {});
+    assert.deepEqual(said({ 'scenes:x': pinsOfA['day:morning']!, 'story:x@1': pinsOfA['day:noon']!, 'x:1': {} }, B), {});
   });
 });
 
@@ -137,7 +142,7 @@ describe('another Short is open', () => {
 
   it('one with a record is named: an episode, one kept aside, another Cast’s', () => {
     for (const name of ['Ada · Season 1, episode 2', 'the Short kept aside', 'Bo’s Short'])
-      assert.deepEqual(check(pinsOfA, B, { others: [named('Season 1, episode 1', short('C')), named(name, A)] }), { otherWords: another(name) });
+      assert.deepEqual(said(pinsOfA, B, { others: [named('Season 1, episode 1', short('C')), named(name, A)] }), { otherWords: another(name) });
   });
 
   it('moments nobody filled in don’t make two Shorts the same', () => {
@@ -160,11 +165,16 @@ describe('another Short is open', () => {
     assert.equal(check(ofA, open, more(ofA)).otherWords, cantTell);
     // Its script isn't in the cut: said only when nothing plays and they aren't its own pictures.
     const none = { playing: () => null };
-    assert.deepEqual(check(ofA, open, { ...more(ofA), ...none }), {});
+    assert.deepEqual(said(ofA, open, { ...more(ofA), ...none }), {});
     assert.match(check(ofA, open, { ...more(ofA), ...none, plays: false }).nothingPlays!, /^None of this cut’s shots/);
-    assert.deepEqual(check(byScene(cutFrom(B)), open, { ...more(ofA), ...none, plays: false }), {});
+    assert.deepEqual(said(byScene(cutFrom(B)), open, { ...more(ofA), ...none, plays: false }), {});
+    // Those Scenes are another Short's than the one open now, linked or not; where they play they aren't its.
+    for (const third of [short('C', 3), { ...short('C', 3), ...link('C') }]) {
+      assert.match(check(ofA, third, { ...more(ofA), ...none, plays: false }).nothingPlays!, /^None of this cut’s shots/);
+      assert.deepEqual(said(ofA, third, more(ofA)), {});
+    }
     const ofB = byScene(cutFrom(B));
-    assert.deepEqual(check(ofB, { ...short('B', 3), ...link('B') }, { ...more(ofB), scenes: scenesOf('B', [1, 3]) }), {});
+    assert.deepEqual(said(ofB, { ...short('B', 3), ...link('B') }, { ...more(ofB), scenes: scenesOf('B', [1, 3]) }), {});
   });
 
   it('one shot of it is enough', () => {
@@ -179,9 +189,9 @@ describe('another Short is open', () => {
   });
 
   it('without a record it can’t be told, and that is what it says', () => {
-    assert.deepEqual(check(pinsOfA, B), { otherWords: cantTell });
-    assert.deepEqual(check(pinsOfA, short('A', 3)), { otherWords: cantTell });
-    assert.deepEqual(check(pinsOfA, { ...B, ...link('B') }, { scenes: scenesOf('B', [1]) }), { otherWords: cantTell });
+    assert.deepEqual(said(pinsOfA, B), { otherWords: cantTell });
+    assert.deepEqual(said(pinsOfA, short('A', 3)), { otherWords: cantTell });
+    assert.deepEqual(said(pinsOfA, { ...B, ...link('B') }, { scenes: scenesOf('B', [1]) }), { otherWords: cantTell });
   });
 
   it('ids that only stand in for one never match', () => {
@@ -210,11 +220,25 @@ describe('another Short is open', () => {
   it('the question, for a film, an episode and an editor', () => {
     const found = check(pinsOfA, short('B', 1, undefined, MOMENTS.slice(0, 3)));
     const film = otherShortQuestion(found, 'film')!;
-    assert.deepEqual([film.title, film.confirmLabel, film.cancelLabel], ['Make the film with the open Short’s words?', 'Make it anyway', 'Don’t make it']);
-    assert.equal(film.body, `${cantTell}\n\n${found.missing}`);
+    assert.deepEqual([film.title, film.confirmLabel, film.cancelLabel], ['Make the film with these pictures?', 'Make it with these', 'Don’t make it']);
+    const none = 'None of this cut’s Short pictures are in the Short that is open now. They may be from another Short, or from before you made new ones.';
+    const words = 'The words and voices would be the open Short’s.';
+    assert.equal(film.body, `${none} The film would show the cut’s own, not the ones of the Short that is open. ${words}\n\n${found.missing}`);
     assert.equal(otherShortQuestion(found, 'episode')!.body, `${film.body}\n\nSeasons will list it as an episode of the open Short.`);
+    const queue = otherShortQuestion(found, 'queue')!;
+    assert.deepEqual([queue.title, queue.confirmLabel, queue.cancelLabel, queue.body], ['Queue the film with these pictures?', 'Queue it with these', 'Don’t queue it', film.body]);
     const editor = otherShortQuestion(found, 'editor')!;
-    assert.deepEqual([editor.title, editor.confirmLabel, editor.cancelLabel], ['Export with the open Short’s pictures and words as shown?', 'Export anyway', 'Don’t export']);
+    assert.deepEqual([editor.title, editor.confirmLabel, editor.cancelLabel], ['Export with these pictures?', 'Export with these', 'Don’t export']);
+    assert.match(editor.body, /The export would show the cut’s own/);
+  });
+
+  it('the question names both Casts where they are known', () => {
+    const others = [{ ...named('Ada’s Short', A), castId: 'cast-ada' }];
+    const body = (cast?: string) => otherShortQuestion(check(pinsOfA, { ...B, castId: 'cast-bo', ...(cast ? { cast } : {}) }, { others }), 'film')!.body;
+    const some = 'Some pictures in this cut are from another Short, Ada’s Short. The film would show those, not the ones of';
+    const words = 'The words and voices would be the open Short’s.';
+    assert.equal(body('Bo'), `${some} Bo’s Short, which is open. ${words}`);
+    assert.equal(body(), `${some} the Short that is open. ${words}`);
   });
 });
 

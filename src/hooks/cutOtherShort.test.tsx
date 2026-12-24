@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
-import { act, createElement, memo } from 'react';
+import { act, createElement, memo, useMemo } from 'react';
 import { saveCharacters } from '../lib/character/os';
 import { applySceneScriptsPatch } from '../lib/day/scene-script-store-client';
 import { applyCutShotEdits, type CutShotEdits } from '../lib/film/cut-plan';
@@ -15,11 +15,13 @@ import { loadSettingsCache, loadToolSettings, saveSharedSettings, saveToolSettin
 import { resetBrowserStorageCache } from '../lib/storage/browser-storage';
 
 /** What Cut hands over to be made into a film. */
-type Asked = { shots: Array<Record<string, unknown>> };
+type Asked = { characterId?: string; shots: Array<Record<string, unknown>> };
 const asked: Asked[] = [];
 type Question = { title: string; body: string; confirmLabel: string; testId: string };
 const questions: Question[] = [];
 let answer = false;
+/** Holds the answer back. */
+let waits: Promise<void> | undefined;
 const requests: string[] = [];
 
 const MOMENTS = ['morning', 'afternoon'];
@@ -50,12 +52,22 @@ const linked = (name: string, castId = 'cast-a') => {
 
 type Hook = typeof import('./useCutRoom').useCutRoom;
 let useCut: Hook;
+let useAutopilot: typeof import('../components/cut/useCutAutopilot').useCutAutopilot;
 let createRoot: typeof import('react-dom/client').createRoot;
 let root: ReturnType<typeof createRoot> | null = null;
 let page: ReturnType<Hook>;
 const show = (vm: ReturnType<Hook>) => void (page = vm);
+/** What the page was opened with, and what the autopilot says. */
+let query = '';
+let autopilot: string | null = null;
+const feelingOf = () => '';
+const note = (value: string | null) => void (autopilot = value);
 function Probe() {
-  show(useCut());
+  const vm = useCut();
+  show(vm);
+  // (The monitor lays the cut out anew when its options change.)
+  const loaded = useMemo(() => ({ timeline: { items: [] }, shots: [], keys: [], of: vm.options }) as never, [vm.options]);
+  note(useAutopilot({ vm, loaded, feelingOf }));
   return null;
 }
 const pause = (ms: number) => act(async () => void (await new Promise(done => setTimeout(done, ms))));
@@ -82,12 +94,15 @@ before(async () => {
     namedExports: {
       useRouter: () => ({ push() {}, replace() {}, prefetch() {} }),
       usePathname: () => '/cut',
-      useSearchParams: () => new URLSearchParams(),
+      useSearchParams: () => new URLSearchParams(query),
     },
   });
+  // What a Cast change does to the stored Short, as the app has it.
+  await import('../lib/play/features');
   const { default: Dialog, ...dialog } = await import('../components/ui/ConfirmDialog');
   const confirmAction = async (question: Question) => {
     questions.push(question);
+    await waits;
     return answer;
   };
   mock.module('../components/ui/ConfirmDialog', { defaultExport: memo(Dialog), namedExports: { ...dialog, confirmAction } });
@@ -139,6 +154,7 @@ before(async () => {
   }) as typeof fetch;
   ({ createRoot } = await import('react-dom/client'));
   useCut = (await import('./useCutRoom')).useCutRoom;
+  useAutopilot = (await import('../components/cut/useCutAutopilot')).useCutAutopilot;
 });
 
 const episodeOfA = () =>
@@ -164,6 +180,8 @@ beforeEach(async () => {
   saveToolSettings('scene', { scenes: [] } as never);
   asked.length = questions.length = 0;
   answer = false;
+  waits = undefined;
+  query = '';
   saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: 'cast-a' });
   saveCharacters([{ id: 'cast-a', name: 'Ada' }, { id: 'cast-b', name: 'Bo' }] as never);
 });
@@ -176,6 +194,8 @@ const said = () => {
 };
 const ANOTHER = (name: string) => `Some pictures in this cut are from another Short, ${name}. The words and voices are from the Short that is open now.`;
 const EPISODE = ANOTHER('Ada · Season 1, episode 1');
+const WOULD = 'The film would show those, not the ones of the Short that is open. The words and voices would be the open Short’s.';
+const ASKS = `Some pictures in this cut are from another Short, Ada · Season 1, episode 1. ${WOULD}`;
 
 describe('a cut with another Short’s pictures says so', () => {
   it('an unlinked Short on the board', async () => {
@@ -303,29 +323,165 @@ describe('it asks before every film', () => {
       await act(async () => void (await make()));
       await pause(20);
       assert.equal(questions.length, 1);
-      assert.equal(questions[0]!.title, 'Make the film with the open Short’s words?');
-      assert.equal(questions[0]!.body, episode ? `${EPISODE}\n\nSeasons will list it as an episode of the open Short.` : EPISODE);
+      const [title, yes] = name === 'the queue' ? ['Queue the film with these pictures?', 'Queue it with these'] : ['Make the film with these pictures?', 'Make it with these'];
+      assert.deepEqual([questions[0]!.title, questions[0]!.confirmLabel], [title, yes]);
+      assert.equal(questions[0]!.body, episode ? `${ASKS}\n\nSeasons will list it as an episode of the open Short.` : ASKS);
       assert.deepEqual([asked.length, page.assembling, stored()], [0, false, before]);
       assert.deepEqual(requests.filter(url => !/check|media|\.png/.test(url)), []);
     });
-    it(`${name}: Make it anyway goes on, and it asks again the next time`, async () => {
+    it(`${name}: yes goes on, isn’t asked again for the same film, and is once a picture changed`, async () => {
       await open(false);
       answer = true;
-      await act(async () => void (await make()));
-      await pause(20);
-      assert.deepEqual([questions.length, asked.length], [1, 1]);
-      await act(async () => void (await make()));
-      await pause(20);
-      assert.equal(questions.length, 2);
+      const again = async () => {
+        await act(async () => void (await make()));
+        await pause(20);
+        return [questions.length, asked.length];
+      };
+      assert.deepEqual(await again(), [1, 1]);
+      assert.deepEqual(await again(), [1, 2]);
+      const pins = { shots: { ...pinsOfA.shots, 'day:morning': { pin: { ...pinsOfA.shots!['day:morning']!.pin!, url: '/A-morning-2.png' } } } };
+      await act(async () => page.setOptions({ ...page.options, shotEdits: pins as never }));
+      assert.deepEqual(await again(), [2, 3]);
     });
   }
+
+  it('after a no it asks again', async () => {
+    await open(false);
+    for (const count of [1, 2]) {
+      await act(async () => page.cutFilm());
+      await pause(20);
+      assert.deepEqual([questions.length, asked.length], [count, 0]);
+    }
+  });
+
+  it('one edited shot, the same Cast’s, and no record of the old Short: a later film asks as well', async () => {
+    openShort(short('B'));
+    const { 'day:morning': morning } = pinsOfA.shots!;
+    saveCut({ options: { titles: false, shotEdits: { shots: { 'day:morning': morning } } } });
+    answer = true;
+    for (const count of [1, 2]) {
+      await openCut();
+      await act(async () => page.cutFilm());
+      await pause(450);
+      assert.deepEqual([questions.length, asked.length], [count, count]);
+      assert.deepEqual(asked.at(-1)!.shots.map(shot => shot.url), ['/A-morning.png', '/B-afternoon.png']);
+      // The cut is as it was: its own picture kept, the open Short's not among them.
+      const kept = loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE).options?.shotEdits?.shots;
+      assert.deepEqual(Object.entries(kept ?? {}).map(([key, edit]) => [key, edit?.pin?.url]), [['day:morning', '/A-morning.png']]);
+      await leave();
+    }
+  });
+
+  it('a cut of the open Short’s own pictures keeps them all, as before', async () => {
+    openShort(short('A'));
+    const { 'day:morning': morning } = pinsOfA.shots!;
+    saveCut({ options: { titles: false, shotEdits: { shots: { 'day:morning': morning } } } });
+    await openCut();
+    await act(async () => page.cutFilm());
+    await pause(20);
+    assert.deepEqual([questions.length, asked.length], [0, 1]);
+    assert.deepEqual(Object.keys(page.options.shotEdits?.shots ?? {}), ['day:morning', 'day:afternoon']);
+  });
+
+  for (const linkedB of [false, true]) {
+    const other = () => ({ ...short('B'), ...(linkedB ? { shortLink: link('B') } : {}) });
+    const its = linkedB ? 'with a script too' : 'without one';
+    it(`a cut of a Short with a script, another opened ${its}: nothing mixes`, async () => {
+      saveLinked(linked('A'), ...(linkedB ? [linked('B')] : []));
+      openShort({ ...short('A'), shortLink: link('A') });
+      saveCut({ options: { titles: false } });
+      const pictures = async () => {
+        await openCut();
+        await act(async () => page.cutFilm());
+        await pause(450);
+        assert.deepEqual([said(), questions.length], [{}, 0]);
+        await leave();
+        return asked.splice(0).flatMap(film => film.shots.map(shot => [shot.url, shot.caption]));
+      };
+      const film = (name: string) => MOMENTS.map(id => [`/${name}-${id}.png`, `${name} at ${id}`]);
+      assert.deepEqual(await pictures(), film('A'));
+      openShort(other());
+      // (Cut goes to the open Short's script, where it has one.)
+      assert.deepEqual(await pictures(), film(linkedB ? 'B' : 'A'));
+    });
+  }
+
+  it('a cut of a Short without a script, one with a script opened: it asks', async () => {
+    openShort(short('A'));
+    saveCut({ options: { titles: false } });
+    await openCut();
+    await act(async () => page.cutFilm());
+    await pause(450);
+    assert.deepEqual([questions.length, asked.length], [0, 1]);
+    await leave();
+    saveLinked(linked('B'));
+    openShort({ ...short('B'), shortLink: link('B') });
+    await openCut();
+    await act(async () => page.cutFilm());
+    await pause(20);
+    assert.deepEqual([questions.length, asked.length], [1, 1]);
+  });
+
+  it('asked for one Cast’s cut, another Cast opened, then yes: the film is the one asked about', async () => {
+    episodeOfA();
+    openShort({ ...short('B'), parkedDays: { 'cast-b': { ...short('C'), at: 1 } } });
+    saveCut({ options: { titles: false, previouslyOn: false, shotEdits: pinsOfA } });
+    await openCut();
+    const held = Promise.withResolvers<void>();
+    waits = held.promise;
+    answer = true;
+    let done!: Promise<unknown>;
+    await act(async () => void (done = page.cutFilm()));
+    await pause(20);
+    assert.deepEqual([questions.length, asked.length], [1, 0]);
+    const kept = JSON.stringify(loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE).options?.shotEdits);
+    await act(async () => saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: 'cast-b' }));
+    await pause(20);
+    assert.deepEqual(page.dayStills.slice(0, 2).map(still => still.imageUrl), ['/C-morning.png', '/C-afternoon.png']);
+    await act(async () => {
+      held.resolve();
+      await done;
+    });
+    await pause(450);
+    assert.deepEqual(asked.map(film => film.shots.map(shot => shot.url)), [['/A-morning.png', '/A-afternoon.png']]);
+    assert.equal(asked[0]!.characterId, 'cast-a');
+    // The yes was to that film alone, and nothing of it is kept on the cut that is open now.
+    assert.equal(JSON.stringify(loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE).options?.shotEdits), kept);
+    await act(async () => page.cutFilm());
+    await pause(20);
+    assert.equal(questions.length, 2);
+  });
+
+  it('the autopilot, with nobody there: no question, no film, and it says why', async () => {
+    query = 'autocut=1';
+    await open(false);
+    assert.deepEqual([questions.length, asked.length], [0, 0]);
+    assert.equal(autopilot, `Autopilot: the film isn’t made. ${EPISODE} Press Cut film to decide.`);
+    // Nothing goes on by itself later, and the cut's own picture is kept.
+    await pause(450);
+    assert.deepEqual([questions.length, asked.length], [0, 0]);
+    assert.equal(page.options.shotEdits?.shots?.['day:morning']?.pin?.url, '/A-morning.png');
+    answer = true;
+    await act(async () => page.cutFilm());
+    await pause(20);
+    assert.deepEqual([questions.length, asked.length], [1, 1]);
+  });
+
+  it('the autopilot with the open Short’s own pictures makes its film', async () => {
+    query = 'autocut=1';
+    openShort(short('A'));
+    saveCut();
+    await openCut();
+    await pause(450);
+    assert.deepEqual([questions.length, asked.length], [0, 1]);
+  });
 
   it('Export for an editor asks its own question', async () => {
     await open();
     let goes: boolean | undefined;
     await act(async () => void (goes = await page.askAboutShort('editor')));
     assert.equal(goes, false);
-    assert.equal(questions[0]!.confirmLabel, 'Export anyway');
+    assert.equal(questions[0]!.confirmLabel, 'Export with these');
   });
 
   it('nothing can play with its own Short open: not told to open that Short', async () => {
@@ -348,6 +504,11 @@ describe('it asks before every film', () => {
     assert.deepEqual(said(), { nothingPlays: words });
     await act(async () => void (await page.cutMaster()));
     assert.equal(page.error, words);
+    // After an edit too: its shots go by their Scenes' keys then.
+    await act(async () => page.setOptions({ ...page.options, titles: true }));
+    const kept = loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE).options?.shotEdits?.shots;
+    assert.deepEqual(Object.keys(kept ?? {}), ['scenes:B-morning', 'scenes:B-afternoon']);
+    assert.deepEqual(said(), { nothingPlays: words });
     assert.equal(questions.length, 0);
   });
 });

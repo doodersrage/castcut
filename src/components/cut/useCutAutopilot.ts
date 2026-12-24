@@ -58,6 +58,7 @@ export function useCutAutopilot(input: {
 
   // 2. Music by scene once the monitor has the cut laid out, then Cut film.
   const { setEffect, clearTempMusicCues, cutFilm } = vm;
+  const { otherWords } = vm.shortCheck;
   useEffect(() => {
     if (stage.current !== 'options' || !loaded) return;
     stage.current = 'music';
@@ -92,6 +93,11 @@ export function useCutAutopilot(input: {
     })();
   }, [clearTempMusicCues, feelingOf, loaded, setEffect]);
 
+  // 2a. Nobody may be here to answer Cut film's question: it waits for the button, and says so.
+  useEffect(() => {
+    if (readyToCut && otherWords && stage.current === 'music') stage.current = 'done';
+  }, [otherWords, readyToCut]);
+
   // 2b. Cut film — from the render after the music: the cutFilm this effect started with had
   // the options from before the cues (the film went out with no music, CI 2026-11-07).
   useEffect(() => {
@@ -114,5 +120,9 @@ export function useCutAutopilot(input: {
   const tail = musicNote ? ` ${musicNote}` : '';
   if (cutting && cutDone) return `Autopilot: the episode is cut — it is in Your films.${tail}`;
   if (cutting && error) return `Autopilot: the cut stopped — ${error}${tail}`;
+  if (readyToCut && !cutting)
+    return otherWords && !cutDone
+      ? `Autopilot: the film isn’t made. ${otherWords} Press Cut film to decide.`
+      : null;
   return note;
 }

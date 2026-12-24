@@ -3184,6 +3184,8 @@ export function useCutRoom() {
   /** The open Short's script, when the cut doesn't play it. */
   const shortNotInCut =
     shortScriptId && !choice.scripts.includes(shortScriptId) ? shortScriptId : undefined;
+  const dayCastId =
+    day.toolSettings.stillsCharacterId?.trim() || shared.activeCharacterId?.trim() || '';
   const shortCheck = useMemo(() => {
     const { setAsideDay, parkedDays, shortLink } = day.toolSettings;
     const stored = cut.toolSettings.sources;
@@ -3222,6 +3224,7 @@ export function useCutRoom() {
         : []),
       ...Object.entries(parkedDays ?? {}).map(([castId, parked]) => ({
         ...parked,
+        castId,
         name: `${getCharacter(castId)?.name?.trim() || 'another Cast'}’s Short`,
       })),
     ].map(other => {
@@ -3236,7 +3239,13 @@ export function useCutRoom() {
         const now = aliasedCutKey(key, keyAliases);
         return inCut.has(now) ? options.shotEdits?.shots?.[now]?.pin : null;
       },
-      open: { slots, stills: dayStills, shortLink },
+      open: {
+        castId: dayCastId,
+        cast: getCharacter(dayCastId)?.name?.trim(),
+        slots,
+        stills: dayStills,
+        shortLink,
+      },
       others,
       scenes: savedScenes,
       shortPicked: !stored?.length || stored.includes('day'),
@@ -3320,13 +3329,24 @@ export function useCutRoom() {
     sourceShots,
     sources,
   ]);
+  /** What the last yes was to: that film isn't asked about again while Cut stays open. */
+  const saidYesTo = useRef('');
   /** Asked before every film and editor's project made with another Short's pictures. */
   const askAboutShort = useCallback(
-    async (into: 'film' | 'episode' | 'editor'): Promise<boolean> => {
+    async (
+      into: Parameters<typeof otherShortQuestion>[1],
+      film?: KeyedShot[]
+    ): Promise<boolean> => {
       const question = otherShortQuestion(shortCheck, into);
-      return !question || confirmAction({ ...question, testId: 'cut-other-short-dialog' });
+      if (!question) return true;
+      const about =
+        film && JSON.stringify([question.body, dayCastId, slots, film.map(shot => shot.url)]);
+      if (about && about === saidYesTo.current) return true;
+      const yes = await confirmAction({ ...question, testId: 'cut-other-short-dialog' });
+      if (yes && about) saidYesTo.current = about;
+      return yes;
     },
-    [shortCheck]
+    [dayCastId, shortCheck, slots]
   );
   /** Whether a render takes the animatic cards (cutNow). */
   const cardsRendered = useCallback(
@@ -3396,7 +3416,7 @@ export function useCutRoom() {
         return;
       }
       const episode = sources.includes('day') && !part && !master && !over;
-      if (!(await askAboutShort(episode ? 'episode' : 'film'))) return;
+      if (!(await askAboutShort(queueAs ? 'queue' : episode ? 'episode' : 'film', picked))) return;
       const missingNotes: string[] = [];
       // Shots whose file is gone, rendered from their still (or black) below.
       const missingSet = new Set(missing?.stillKeys ?? []);
@@ -3408,7 +3428,10 @@ export function useCutRoom() {
         shotsRef.current.filter(shot => inFilm.has(shot.key))
       );
       // A part (a review copy), a master or a queued render pins nothing: the cut stays as it is.
-      if (!part && !master && !over && pinnedEdits !== now.shotEdits) {
+      // Nor does one with another Short's pictures: the open Short's among them, once kept, would
+      // make the cut look like the open Short's, and the next film wouldn't be asked about.
+      const mixed = Boolean(shortCheck.otherWords);
+      if (!part && !master && !over && !mixed && pinnedEdits !== now.shotEdits) {
         commitEdit({ options: { ...now, shotEdits: pinnedEdits } }, true, false);
       }
       const withDay = sources.includes('day');
