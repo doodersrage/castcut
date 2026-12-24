@@ -264,7 +264,7 @@ const asItWas = (cast: string) => ({
 });
 const LINES = ids.map(id => `mia, ${id}`);
 const notices = () => getSystemTrayMessages().map(({ text }) => text);
-const LOST = "This Cast's Short isn't open any more, so of 3 results, all are only in the film.";
+const LOST = "This Cast's Short isn't open any more, so 3 narration lines are only in the film.";
 
 /** Mia's Short on the board with three lines to read, Nora's put away unless `nora` is false. */
 const seed = ({ nora = true, over = {} as object } = {}) =>
@@ -417,7 +417,7 @@ for (const page of ['Short', 'Cut'] as const)
             wide: none,
           });
           assert.deepEqual(notices(), [
-            "This Cast's Short has changed since, so of 3 results, all are only in the film.",
+            "This Cast's Short has changed since, so 3 narration lines are only in the film.",
           ]);
         });
     }
@@ -462,7 +462,22 @@ for (const page of ['Short', 'Cut'] as const)
         await finish(film, 3);
         assert.equal(loadSettingsCache().tools.day, undefined);
         assert.deepEqual(notices(), [
-          "This Cast's Short couldn't be updated just now, so of 3 results, all are only in the film.",
+          "This Cast's Short couldn't be updated just now, so 3 narration lines are only in the film.",
+        ]);
+      });
+
+    for (const fails of [false, true])
+      it(`one line only, and the film ${fails ? 'fails' : 'is made'}: it is said by its moment`, async () => {
+        const slots = plan('mia').slots.map((slot, at) =>
+          at ? slot : { ...slot, narration: LINES[at] }
+        );
+        seed({ over: { slots } });
+        await open(page);
+        const film = await start(page);
+        await openNora(page, 'open');
+        await finish(film, 1, fails);
+        assert.deepEqual(notices(), [
+          `This Cast's Short isn't open any more, so the narration for morning ${fails ? "wasn't kept" : 'is only in the film'}.`,
         ]);
       });
 
@@ -473,7 +488,7 @@ for (const page of ['Short', 'Cut'] as const)
       await openNora(page, 'open');
       await finish(film, 3, true);
       assert.deepEqual(notices(), [
-        "This Cast's Short isn't open any more, so none of the 3 results was kept.",
+        "This Cast's Short isn't open any more, so 3 narration lines weren't kept.",
       ]);
     });
   });
@@ -595,7 +610,7 @@ it('Narration recorded in Cut, another Cast opened: theirs untouched, and it is 
   assert.deepEqual(shortOf('mia'), asItWas('mia'));
   assert.deepEqual(shortOf('nora'), asItWas('nora'));
   assert.deepEqual(notices(), [
-    "This Cast's Short isn't open any more, so none of the 3 results was kept.",
+    "This Cast's Short isn't open any more, so 3 narration lines weren't kept.",
   ]);
 });
 

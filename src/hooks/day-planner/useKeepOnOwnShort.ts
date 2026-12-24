@@ -103,8 +103,6 @@ export function sayNarrationNotKept(
   const what =
     lines.length === 1
       ? `the narration for ${first.label} ${inFilm ? 'is only in the film' : "wasn't kept"}`
-      : inFilm
-        ? `of ${lines.length} results, all are only in the film`
-        : `none of the ${lines.length} results was kept`;
+      : `${lines.length} narration lines ${inFilm ? 'are only in the film' : "weren't kept"}`;
   pushSystemTrayMessage({ text: `${short} ${why}, so ${what}.`, tone: 'info', always: true });
 }
