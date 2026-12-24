@@ -51,7 +51,7 @@ export default function DaySlotPosePreview({
   poseMiss?: PoseMissView;
   /** The Day plate, shown behind the figure in the pose editor. */
   plateUrl?: string | null;
-  updateSlot: (id: DaySlotId, patch: Partial<DaySlot>) => void;
+  updateSlot: (id: DaySlotId, patch: Partial<DaySlot>, late?: boolean) => boolean | void;
 }) {
   const weakLayouts = useWeakPoseLayouts();
   const effectiveMood = isDayAdultMood(dayMood) && !intimateEnabled ? 'everyday' : dayMood;
@@ -98,7 +98,7 @@ export default function DaySlotPosePreview({
         backdropUrl={plateUrl}
         backdropLabel="Short plate"
         photoPeople={plan.headcount}
-        onChange={patch => updateSlot(slot.id, patch)}
+        onChange={(patch, late) => updateSlot(slot.id, patch, late)}
       />
       {hint ? (
         <p

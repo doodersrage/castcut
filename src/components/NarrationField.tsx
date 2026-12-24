@@ -16,7 +16,8 @@ export default function NarrationField({
 }: {
   value: string;
   testId?: string;
-  onSave: (next: string) => void;
+  /** `suggested`: an answer that took a while; false = it came too late to be used. */
+  onSave: (next: string, suggested?: boolean) => boolean | void;
   /** Ask the LLM for voice-over that fits this shot and follows the Day's narration so far. */
   onSuggest?: () => Promise<string>;
 }) {
@@ -29,8 +30,8 @@ export default function NarrationField({
     setError(null);
     try {
       const next = await onSuggest();
+      if (onSave(next, true) === false) return;
       setDraft(next);
-      onSave(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not suggest narration.');
     } finally {
@@ -58,6 +59,7 @@ export default function NarrationField({
         maxLength={140}
         data-testid={testId}
         value={draft}
+        disabled={asking}
         className="min-h-[3.5rem] max-w-full [field-sizing:content]"
         placeholder="Voice-over for the film, e.g. Some mornings the city feels like it was made for me."
         onChange={event => setDraft(event.target.value)}

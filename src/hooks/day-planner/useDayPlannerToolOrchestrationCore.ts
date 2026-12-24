@@ -230,6 +230,7 @@ import {
   withMoodByHand,
 } from '@/lib/day/scenes';
 import { followShortMood } from '@/lib/day/scene-links';
+import { lateSlotOwner, lateSlotRefusal, type UpdateDaySlot } from '@/lib/day/late-slot';
 
 const TOOL_ID = 'day' as const;
 
@@ -257,6 +258,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     toolSettings: storedToolSettings,
     updateShared,
     updateToolSettings: storeToolSettings,
+    updateStoredToolSettings,
   } = useCachedSettings(
     // Scene's settings are a Day's working fields plus its saved scenes (SceneToolCache extends
     // DayToolCache), so the engine below reads and writes them the same way.
@@ -778,13 +780,44 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   // renders, so Day says where it is — and offers Try again — not only Outfit.
   const keeperStandIn = useKeeperStandIn({ shared, actions });
 
-  const updateSlot = useCallback(
-    (slotId: DaySlotId, patch: Partial<DaySlot>) => {
-      updateToolSettings({
-        slots: slots.map(slot => (slot.id === slotId ? { ...slot, ...patch } : slot)),
+  const updateSlot = useCallback<UpdateDaySlot>(
+    (slotId, patch, late) => {
+      const patchOf = (slot: DaySlot) => (typeof patch === 'function' ? patch(slot) : patch);
+      // On the slots as they are now, not as they were when this was handed out.
+      const put = (all: DaySlot[], id = slotId) => {
+        const next = all.map(slot => (slot.id === id ? { ...slot, ...patchOf(slot) } : slot));
+        latestSlotsRef.current = next;
+        return { slots: next };
+      };
+      if (!late) {
+        updateToolSettings(put(latestSlotsRef.current));
+        return null;
+      }
+      const then = {
+        owner: lateSlotOwner(toolSettings, shared.activeCharacterId, sceneMode),
+        slot: slots.find(slot => slot.id === slotId),
+      };
+      let refusal: string | null = null;
+      updateStoredToolSettings((stored, { activeCharacterId }) => {
+        const all = sceneMode
+          ? [sceneSlotOf(stored.slots)]
+          : orderDaySlots(normalizeDaySlots(stored.slots, stored.dayLength), stored.slotOrder);
+        // A Shot is one slot, whatever time of day it was moved to meanwhile.
+        const slot = sceneMode ? all[0] : all.find(entry => entry.id === slotId);
+        const now = { owner: lateSlotOwner(stored, activeCharacterId, sceneMode), slot };
+        refusal = lateSlotRefusal(then, now, patchOf(slot ?? { id: slotId, label: '' }));
+        return refusal ? null : put(all, slot?.id);
       });
+      return refusal;
     },
-    [slots, updateToolSettings]
+    [
+      sceneMode,
+      shared.activeCharacterId,
+      slots,
+      toolSettings,
+      updateStoredToolSettings,
+      updateToolSettings,
+    ]
   );
 
   useEffect(() => {

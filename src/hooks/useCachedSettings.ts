@@ -320,12 +320,36 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
     [markLocalEdit, queueToolPersist]
   );
 
+  /**
+   * A change worked out from the settings as stored now, edits still waiting to be saved included:
+   * for an answer that comes late, maybe after this page was left (another open page is told).
+   */
+  const updateStoredToolSettings = useCallback(
+    (
+      change: (
+        stored: NonNullable<ToolSettingsCache[K]>,
+        shared: SharedToolSettings
+      ) => Partial<NonNullable<ToolSettingsCache[K]>> | null
+    ) => {
+      flushPendingSharedPersist();
+      flushPendingToolPersist();
+      const defaults = defaultsRef.current ?? ({} as NonNullable<ToolSettingsCache[K]>);
+      const partial = change(loadToolSettings(toolKey, defaults), loadSettingsCache().shared);
+      if (!partial) return;
+      markLocalEdit();
+      setToolSettings(previous => ({ ...previous, ...partial }));
+      saveToolSettings(toolKey, { ...loadToolSettings(toolKey, defaults), ...partial });
+    },
+    [flushPendingSharedPersist, flushPendingToolPersist, markLocalEdit, toolKey]
+  );
+
   return {
     mounted,
     shared,
     toolSettings: toolSettings ?? toolDefaults ?? ({} as NonNullable<ToolSettingsCache[K]>),
     updateShared,
     updateToolSettings,
+    updateStoredToolSettings,
     setModel: (model: SharedToolSettings['model']) => updateShared({ model }),
     setDetail: (detail: SharedToolSettings['detail']) => updateShared({ detail }),
   };

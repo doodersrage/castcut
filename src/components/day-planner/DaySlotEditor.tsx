@@ -18,7 +18,7 @@ import NarrationField from '@/components/NarrationField';
 import PortraitTileStrip from '@/components/ui/PortraitTileStrip';
 import type { DayPartnerOption } from '@/components/day-planner/DayPartnerPicker';
 import SpokenLineField from '@/components/SpokenLineField';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DayBeatOwnership } from '@/components/day-planner/DayBeatOwnership';
 import { DaySameSeedRedo } from '@/components/day-planner/DaySameSeedRedo';
 import DaySlotLookPicker from '@/components/day-planner/DaySlotLookPicker';
@@ -35,9 +35,10 @@ import {
   daySlotProgressState,
   typedDayBeatPatch,
   type DaySlot,
-  type DaySlotId,
   type DaySlotStill,
 } from '@/lib/day/planner';
+import type { UpdateDaySlot } from '@/lib/day/late-slot';
+import { pushAppToast } from '@/lib/app/toast';
 import type { PoseMissView } from '@/lib/pose/coaching';
 import { useSharedLocations } from '@/components/location/useLocations';
 import { DAY_PARTS, slotDayPart, type DayPart } from '@/lib/day/parts';
@@ -61,7 +62,7 @@ export type DaySlotEditorProps = {
   poseMiss?: PoseMissView;
   /** The Day plate, shown behind the figure in the pose editor. */
   plateUrl?: string | null;
-  updateSlot: (slotId: DaySlotId, patch: Partial<DaySlot>) => void;
+  updateSlot: UpdateDaySlot;
   /** Short's moments: a Time of day to choose (Scene keeps its own above the shot). */
   withTime?: boolean;
   /** "Boxy chocolate habit · black pumps" — the Clothing row's one line. */
@@ -117,7 +118,7 @@ export default function DaySlotEditor({
   model,
   poseMiss,
   plateUrl,
-  updateSlot,
+  updateSlot: saveSlot,
   withTime = false,
   clothingSummary,
   clothingThumbs,
@@ -140,6 +141,20 @@ export default function DaySlotEditor({
   // the one this shot is already set in stays.
   const listedLocations = useSharedLocations(locations ?? [], slot.locationId);
   const outfitRef = useRef<HTMLDivElement>(null);
+  // Why an answer that took a while wasn't used: said here, or as a notice once this is closed.
+  const [unused, setUnused] = useState<string | null>(null);
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
+  /** False: a late answer that wasn't used. */
+  const updateSlot = (...change: Parameters<UpdateDaySlot>) => {
+    const refusal = saveSlot(...change);
+    if (!open.current && refusal) pushAppToast({ text: refusal, tone: 'info' });
+    else if (change[2]) setUnused(refusal);
+    return !refusal;
+  };
   const still = stills.find(entry => entry.slotId === slot.id);
   // The beat the still was rendered from (rolled when the slot has no scene of its own).
   const slotScene = slot.sceneHints?.trim() || still?.beatKey?.trim() || slot.label;
@@ -375,7 +390,9 @@ export default function DaySlotEditor({
             tone={slot.lineTone}
             onToneChange={tone => updateSlot(slot.id, { lineTone: normalizeSpokenLineTone(tone) })}
             reply={slot.replyLine}
-            onReplySave={reply => updateSlot(slot.id, { replyLine: reply || undefined })}
+            onReplySave={(reply, late) =>
+              updateSlot(slot.id, { replyLine: reply || undefined }, late)
+            }
             onSuggestReply={line =>
               suggestLineForActiveCast(
                 {
@@ -407,13 +424,15 @@ export default function DaySlotEditor({
                 ? 'Two-person adult clips render on WAN, which cannot move their lips to words: Add voice gives them breathing and moans, and a line is spoken on one-person clips only.'
                 : undefined
             }
-            onSave={line => updateSlot(slot.id, { line: line || undefined })}
+            onSave={(line, late) => updateSlot(slot.id, { line: line || undefined }, late)}
             testId="day-slot-line"
           />
           <NarrationField
             key={`${slot.id}:narration`}
             value={slot.narration ?? ''}
-            onSave={narration => updateSlot(slot.id, { narration: narration || undefined })}
+            onSave={(narration, late) =>
+              updateSlot(slot.id, { narration: narration || undefined }, late)
+            }
             onSuggest={() =>
               suggestLineForActiveCast(
                 {
@@ -485,6 +504,11 @@ export default function DaySlotEditor({
             </div>
           ) : null}
         </div>
+        {unused ? (
+          <p className="type-caption text-[var(--text-secondary)]" role="status">
+            {unused}
+          </p>
+        ) : null}
         <DaySlotPosePreview
           slot={slot}
           dayMood={dayMood}

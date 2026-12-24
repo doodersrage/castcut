@@ -38,7 +38,8 @@ export default function SpokenLineField({
 }: {
   line?: string;
   disabled?: boolean;
-  onSave: (line: string) => void;
+  /** `suggested`: an answer that took a while; false = it came too late to be used. */
+  onSave: (line: string, suggested?: boolean) => boolean | void;
   testId?: string;
   /** The Cast has a voice sample — say the line will use it. */
   hasVoice?: boolean;
@@ -53,7 +54,7 @@ export default function SpokenLineField({
   onFullFrameChange?: (fullFrame: boolean) => void;
   /** Two-person stills: what the other person answers (a one-shot conversation). */
   reply?: string;
-  onReplySave?: (reply: string) => void;
+  onReplySave?: (reply: string, suggested?: boolean) => boolean | void;
   /** Ask for the other person's answer to the line (LLM). */
   onSuggestReply?: (line: string) => Promise<string>;
   /** How the line is said (unset = natural). */
@@ -77,17 +78,23 @@ export default function SpokenLineField({
   const inputRef = useRef<HTMLInputElement>(null);
   const replyRef = useRef<HTMLInputElement>(null);
   const [replyValue, setReplyValue] = useState(reply ?? '');
-  const commitReply = (raw = replyValue) => {
+  // Changed from outside, as the line above.
+  const [shownReply, setShownReply] = useState(reply ?? '');
+  if ((reply ?? '') !== shownReply) {
+    setShownReply(reply ?? '');
+    if (replyValue === shownReply) setReplyValue(reply ?? '');
+  }
+  const commitReply = (raw = replyValue, suggested = false) => {
     const next = normalizeSpokenLine(raw);
+    if (next !== (reply ?? '') && onReplySave?.(next, suggested) === false) return;
     setReplyValue(next);
-    if (next !== (reply ?? '')) onReplySave?.(next);
   };
   const askReply = async () => {
     if (!onSuggestReply || !value.trim()) return;
     setAsking(true);
     setError(null);
     try {
-      commitReply(await onSuggestReply(value.trim()));
+      commitReply(await onSuggestReply(value.trim()), true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not suggest a reply.');
     } finally {
@@ -105,10 +112,10 @@ export default function SpokenLineField({
     refocusRef.current = null;
   }, [asking]);
   const [error, setError] = useState<string | null>(null);
-  const commit = (raw = value) => {
+  const commit = (raw = value, suggested = false) => {
     const next = normalizeSpokenLine(raw);
+    if (next !== (line ?? '') && onSave(next, suggested) === false) return;
     setValue(next);
-    if (next !== (line ?? '')) onSave(next);
   };
   const offered = suggestion?.trim() && suggestion.trim() !== value.trim() ? suggestion.trim() : '';
   const ask = async () => {
@@ -116,7 +123,7 @@ export default function SpokenLineField({
     setAsking(true);
     setError(null);
     try {
-      commit(await onSuggest());
+      commit(await onSuggest(), true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not suggest a line.');
     } finally {
