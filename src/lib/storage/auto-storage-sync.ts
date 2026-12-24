@@ -4,6 +4,7 @@ import {
   noteReplacedOnLoad,
   noteStartupPull,
   noteSyncPending,
+  noteSyncPush,
   type SyncStatus,
 } from './sync-status';
 import { clearHeldEdits, readHeldEdits } from './held-edits';
@@ -39,6 +40,7 @@ import {
   saveComfyGalleryAsync,
   type ComfyGalleryEntry,
 } from '../gallery/comfyui-gallery';
+import { awaitFullGalleryHydration } from '../gallery/db-store';
 import {
   filterOutDeletedGalleryEntries,
   loadGalleryDeletedIds,
@@ -233,8 +235,14 @@ export async function probeStorageConflicts(): Promise<StorageNamespaceConflict[
   return conflicts;
 }
 
+/** Of one entry on both sides the newer; with one time, this browser's. */
+const newerHistoryEntry = (here: PromptHistoryEntry, there: PromptHistoryEntry) =>
+  (here.timestamp ?? 0) >= (there.timestamp ?? 0) ? here : there;
+
 export async function applyStorageMerge(
-  choices: Partial<Record<StorageNamespace, MergeChoice>>
+  choices: Partial<Record<StorageNamespace, MergeChoice>>,
+  /** At a start: the settings before its wait (LoRA strengths, mergeSettingsCache). */
+  settingsBeforeWait?: SettingsCache
 ): Promise<AutoSyncResult> {
   await initAppDb();
   const conflicts = await probeStorageConflicts();
@@ -327,7 +335,9 @@ export async function applyStorageMerge(
 
     if (choice === 'merge' && local && server) {
       if (namespace === 'settings-cache') {
-        const merged = mergeSettingsCache(local as SettingsCache, server as SettingsCache);
+        const merged = mergeSettingsCache(local as SettingsCache, server as SettingsCache, {
+          beforeWait: settingsBeforeWait?.shared as Record<string, unknown> | undefined,
+        });
         const localShared = (local as SettingsCache).shared;
         if (localShared?.useSystemWorkflows === true) {
           merged.shared = { ...merged.shared, useSystemWorkflows: true };
@@ -354,7 +364,7 @@ export async function applyStorageMerge(
         const merged = mergeArraysById(
           local as PromptHistoryEntry[],
           server as PromptHistoryEntry[],
-          (a, b) => ((a.timestamp ?? 0) >= (b.timestamp ?? 0) ? a : b)
+          newerHistoryEntry
         );
         savePromptHistoryStore(merged);
         await syncNamespaceToServer(namespace, merged);
@@ -406,7 +416,15 @@ export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
  * retry keeps local writes made since `at` and reads settings edits against `settingsBeforePull`
  * (the user goes on editing while the pushes are held). Cleared once a pull succeeds.
  */
-type HeldSince = { at: number; settingsBeforePull: SettingsCache };
+type HeldSince = {
+  at: number;
+  settingsBeforePull: SettingsCache;
+  /**
+   * The settings as stored when the first try began. `settingsBeforePull` is read before browser
+   * storage is ready and can be the defaults; only the merge of the settings needs the stored ones.
+   */
+  storedBeforePull?: SettingsCache;
+};
 let heldSince: HeldSince | null = null;
 /** The try running now (set as it starts). */
 let thisTry: HeldSince | null = null;
@@ -450,6 +468,7 @@ function scheduleStartupPullRetry(): void {
 export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELAYS_MS): void {
   cancelStartupPullRetry();
   heldSince = null;
+  historyUnread = true;
   startupPullRetryDelaysMs = delaysMs.length ? delaysMs : STARTUP_PULL_RETRY_DELAYS_MS;
 }
 
@@ -458,8 +477,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   // every edit since the first failed try (#411).
   const pullStartedAt = heldSince?.at ?? Date.now();
   const settingsBeforePull = heldSince?.settingsBeforePull ?? loadSettingsCache();
-  thisTry = { at: pullStartedAt, settingsBeforePull };
+  const tryNow: HeldSince = { at: pullStartedAt, settingsBeforePull };
+  thisTry = tryNow;
+  historyUnread = true;
   await initAppDb();
+  const storedBeforePull = heldSince?.storedBeforePull ?? loadSettingsCache();
+  tryNow.storedBeforePull = storedBeforePull;
   const health = await fetch('/api/health')
     .then(response => response.json())
     .catch(() => null);
@@ -503,24 +526,28 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       saveGalleryDeletedIds(mergeGalleryDeletedIds(loadGalleryDeletedIds(), serverDeletedIds));
       synced.push('gallery-deleted-ids');
     }
-    for (const namespace of SYNC_NAMESPACES) {
-      if (
-        namespace === 'gallery-deleted-ids' ||
-        namespace === 'settings-cache' ||
-        namespace === 'studio-extras'
-      ) {
-        continue;
-      }
-      const server = await pullNamespaceFromServer<unknown>(namespace);
-      if (!server) {
-        continue;
-      }
-      if (namespace === 'prompt-history') {
-        savePromptHistoryStore(server as PromptHistoryEntry[]);
-      } else {
-        await saveComfyGalleryAsync(filterOutDeletedGalleryEntries(server as ComfyGalleryEntry[]));
-      }
-      synced.push(namespace);
+    // What this browser made while it waited, or since a try that failed, is merged in and sent
+    // once this start is done. What both have: the newer one, else this browser's, as on a
+    // browser that has been used (applyStorageMerge, gallery/server-sync.ts).
+    if (await readServerHistory()) synced.push('prompt-history');
+    const serverGallery = await pullNamespaceFromServer<ComfyGalleryEntry[]>('comfy-gallery');
+    if (serverGallery) {
+      const { mergeGalleryWithServer } = await import('../gallery/server-sync');
+      await awaitFullGalleryHydration();
+      const ownGallery = filterOutDeletedGalleryEntries(loadComfyGallery());
+      const ownIds = new Set(ownGallery.map(entry => entry.id));
+      const fromServer = filterOutDeletedGalleryEntries(serverGallery);
+      // What only the server has is taken as it is; what both have is compared.
+      const { merged } = mergeGalleryWithServer(
+        ownGallery,
+        fromServer.filter(entry => ownIds.has(entry.id))
+      );
+      await saveComfyGalleryAsync(
+        [...merged, ...fromServer.filter(entry => !ownIds.has(entry.id))].sort(
+          (a, b) => (b.completedAt ?? b.queuedAt ?? 0) - (a.completedAt ?? a.queuedAt ?? 0)
+        )
+      );
+      synced.push('comfy-gallery');
     }
     // A failed pull is not an empty server: seeding it with this fresh profile's defaults
     // replaced the saved workflow library, characters and garments (studio-extras) in testing.
@@ -567,7 +594,13 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     if (settingsPull.ok && extrasPull.ok && deletedPull.ok) {
       markSettingsSyncedWithServer();
       clearLocalResetPullFirst();
-      if (keptLocalEdits > 0 || keptSettingsEdits) {
+      // Lists and deletions of this browser may be new to the server, even ones made since they
+      // were merged above. What the server has already isn't sent again (syncNamespaceToServer).
+      const hasLists =
+        loadPromptHistoryStore().length > 0 ||
+        loadComfyGallery().length > 0 ||
+        loadGalleryDeletedIds().length > 0;
+      if (keptLocalEdits > 0 || keptSettingsEdits || hasLists || historyUnread) {
         scheduleAutoPushStorage();
       }
     }
@@ -580,17 +613,23 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
 
   const settingsPull = await pullNamespaceFromServerResult<SettingsCache>('settings-cache');
   const serverSettings = settingsPull.data;
-  const localSettings = loadSettingsCache();
   const extrasReachable = (await pullNamespaceFromServerResult<unknown>('studio-extras')).ok;
   // The deletion list as well (#410 review): see the empty path above.
   if (settingsPull.ok && extrasReachable && galleryPull.deletedListPulled) {
     markSettingsSyncedWithServer();
   }
+  // Read after the waits above: what was changed on the page meanwhile is in it.
+  const localSettings = loadSettingsCache();
   if (
     serverSettings?.shared &&
     localSessionStackLooksEmpty(localSettings.shared as Record<string, unknown>)
   ) {
-    saveSettingsCache(applyServerSessionStack(localSettings, serverSettings));
+    // With no Cast open on one side the server's face picture is nobody else's, unless a Cast was
+    // opened here since the start began.
+    const looseFace =
+      (settingsBeforePull.shared.activeCharacterId ?? '') ===
+      (localSettings.shared.activeCharacterId ?? '');
+    saveSettingsCache(applyServerSessionStack(localSettings, serverSettings, { looseFace }));
   }
 
   const localExtras = collectStudioExtras();
@@ -617,7 +656,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     return { synced: [], conflicts: [], skipped: false, pulledIntoEmpty: galleryPull.changed };
   }
 
-  const conflicts = await probeStorageConflicts();
+  await readServerHistory();
+  // The history is merged by now and goes with the next push. If it couldn't be read it isn't
+  // compared: it would look empty, and this browser's would replace it.
+  const conflicts = (await probeStorageConflicts()).filter(
+    conflict => conflict.namespace !== 'prompt-history'
+  );
   if (conflicts.length === 0) {
     // Still push extras/settings so durable prefs stay backed up even without conflicts.
     await autoPushStorageDebounced();
@@ -641,13 +685,13 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       choices[conflict.namespace as StorageNamespace] = suggestMergeChoice(conflict);
     }
   }
-  const result = await applyStorageMerge(choices);
+  const result = await applyStorageMerge(choices, storedBeforePull);
+  scheduleAutoPushStorage();
   return {
     synced: result.synced,
     conflicts: [],
     skipped: false,
-    // A history merge brought in another device's entries — lists on screen need a refresh.
-    pulledIntoEmpty: galleryPull.changed || result.synced.includes('prompt-history'),
+    pulledIntoEmpty: galleryPull.changed,
   };
 }
 
@@ -674,6 +718,54 @@ export function replacedOnLoad(
     ...new Set(held.map(key => keyFields.get(key)).filter((f): f is string => Boolean(f))),
   ].filter(field => plain.includes(field) && replaced(field));
   return fields.length ? { names: fields.map(studioExtrasFieldLabel) } : null;
+}
+
+/**
+ * The server's history hasn't been read and merged on this page yet. A push replaces the server's
+ * whole list, so until then a push reads it first. If it can't be read, the history alone waits;
+ * everything else is sent as usual. Tried with every push, and again a minute after one that
+ * failed.
+ */
+let historyUnread = true;
+
+/**
+ * One read at a time, for the start and the pushes alike: each compares the answer with the history
+ * as its read began, and a second read would bring back what was removed since the first.
+ */
+let historyRead: Promise<boolean> | null = null;
+function readServerHistory(): Promise<boolean> {
+  historyRead ??= readServerHistoryOnce().finally(() => {
+    historyRead = null;
+  });
+  return historyRead;
+}
+
+/** Reads the server's history and merges it with this browser's. False: it couldn't be read. */
+async function readServerHistoryOnce(): Promise<boolean> {
+  const before = loadPromptHistoryStore();
+  const pull = await pullNamespaceFromServerResult('prompt-history', before);
+  if (!pull.ok) return false;
+  historyUnread = false;
+  // `before` itself: the server has the same.
+  if (!pull.data || pull.data === before) return true;
+  const own = loadPromptHistoryStore();
+  const merged = own.length > 0 ? mergeArraysById(own, pull.data, newerHistoryEntry) : pull.data;
+  if (merged.length !== own.length || merged.some((entry, index) => entry !== own[index])) {
+    savePromptHistoryStore(merged);
+    window.dispatchEvent(new Event('prompt-history-updated'));
+  }
+  return true;
+}
+
+async function pushPromptHistory(): Promise<boolean> {
+  if (historyUnread && !(await readServerHistory())) {
+    // Settings → Server storage says that the history isn't synced.
+    noteSyncPush('prompt-history', false);
+    return false;
+  }
+  // "Reset local data" since this push began: the emptied list is not sent.
+  if (!isSettingsSyncedWithServer()) return false;
+  return syncNamespaceToServer('prompt-history', loadPromptHistoryStore());
 }
 
 export async function autoPushStorageDebounced(): Promise<void> {
@@ -703,7 +795,7 @@ export async function autoPushStorageDebounced(): Promise<void> {
     settingsOk,
     extrasOk,
     await syncNamespaceToServer('gallery-deleted-ids', loadGalleryDeletedIds()),
-    await syncNamespaceToServer('prompt-history', loadPromptHistoryStore()),
+    await pushPromptHistory(),
     await syncNamespaceToServer('comfy-gallery', loadComfyGallery()),
   ];
   // A failed push waited for the next edit; with nothing edited the server stayed behind.
