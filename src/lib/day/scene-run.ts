@@ -696,6 +696,30 @@ export const RUN_MAX_TAKES = RUN_MAX_ITEMS * 4;
 export const RUN_LOG_MAX = 200;
 export const RUN_PLAN_NOTES_MAX = 12;
 
+const NOTES_CUT = /^No room for (\d+) more notes? here: /;
+
+/**
+ * A run's notes as it keeps them: the first {@link RUN_PLAN_NOTES_MAX}, then one line saying how
+ * many more there were (#618). That line is the only record of the count: a run already cut is
+ * read back from it, and a note cut since is added to it.
+ */
+function keptPlanNotes(notes: readonly string[]): string[] {
+  let cut = 0;
+  const own = notes.filter(note => {
+    const said = NOTES_CUT.exec(note);
+    if (said) cut += Number(said[1]);
+    return !said;
+  });
+  cut += Math.max(0, own.length - RUN_PLAN_NOTES_MAX);
+  const kept = own.slice(0, RUN_PLAN_NOTES_MAX);
+  return cut
+    ? [
+        ...kept,
+        `No room for ${cut} more ${cut === 1 ? 'note' : 'notes'} here: a run keeps its first ${RUN_PLAN_NOTES_MAX}.`,
+      ]
+    : kept;
+}
+
 /**
  * A script's planned shots that aren't Scenes yet, in script order, and how many fit under the
  * Cast's Scene limit (new empty Scenes past it would prune others): the rest wait.
@@ -995,10 +1019,11 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
     ...(Array.isArray(run.planNotes) &&
     run.planNotes.some(note => typeof note === 'string' && note.trim())
       ? {
-          planNotes: run.planNotes
-            .filter((note): note is string => typeof note === 'string' && Boolean(note.trim()))
-            .slice(0, RUN_PLAN_NOTES_MAX)
-            .map(note => note.trim().slice(0, 400)),
+          planNotes: keptPlanNotes(
+            run.planNotes
+              .filter((note): note is string => typeof note === 'string' && Boolean(note.trim()))
+              .map(note => note.trim().slice(0, 400))
+          ),
         }
       : {}),
     ...(normalizeFallbackTally(run.checkTally)
