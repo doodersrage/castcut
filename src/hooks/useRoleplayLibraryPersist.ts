@@ -23,7 +23,7 @@ export function useRoleplayLibraryPersist({
       return;
     }
     const timer = window.setTimeout(() => {
-      const persisted = persistRoleplayLibraryFromCache(toolSettings);
+      const persisted = persistRoleplayLibraryFromCache(toolSettings, { autosave: true });
       if (!persisted) {
         return;
       }

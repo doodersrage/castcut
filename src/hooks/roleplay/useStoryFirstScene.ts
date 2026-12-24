@@ -16,10 +16,14 @@ import { subscribeStoryList } from '@/lib/storage/story-list-complete';
 import { getSyncStatus, subscribeSyncStatus } from '@/lib/storage/sync-status';
 import { askForSavedStory, firstSceneNeedsServer } from '@/lib/story/first-scene-check';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
+import { lookingForStory, storyNotChecked } from '@/lib/story/story-notices';
 import {
   ROLEPLAY_LIBRARY_UPDATED_EVENT,
   castOfSession,
+  newerSavedScenes,
+  noteServerStory,
   storyDraftFromServer,
+  storyWaitsForServer,
 } from '@/lib/story/roleplay-library';
 
 const SAY_LOOKING_AFTER_MS = 500;
@@ -84,6 +88,12 @@ export function useStoryFirstScene({
     () => mounted && firstSceneNeedsServer({ activeSessionId: id, story }),
     () => false
   );
+  /** The story has scenes, and its autosave waits for the answer: what the server has comes first. */
+  const held = useSyncExternalStore(
+    subscribe,
+    () => mounted && storyWaitsForServer({ activeSessionId: id, story }),
+    () => false
+  );
   const [answer, setAnswer] = useState<Answer | null>(null);
   const answerRef = useRef<Answer | null>(null);
   /** The question being asked. A new one ends the old. */
@@ -127,6 +137,7 @@ export function useStoryFirstScene({
           return;
         }
         forget();
+        noteServerStory(forId, found === 'none' ? null : found);
         const now = { activeSessionId: sessionRef.current, story: storyRef.current };
         if (found !== 'none' && now.activeSessionId === forId && firstSceneNeedsServer(now)) {
           const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
@@ -143,11 +154,21 @@ export function useStoryFirstScene({
 
   // Asked as Story opens on a Cast, not at the click. An answer is for the Cast asked about.
   useEffect(() => {
-    if (!needed) return;
+    if (!needed && !held) return;
     scheduleAfterCommit(() => {
       if (sessionRef.current === id && answerRef.current?.id !== id) ask(id, false);
     });
-  }, [answer, ask, id, needed, sessionRef]);
+  }, [answer, ask, held, id, needed, sessionRef]);
+  // Known now: scenes another browser added are shown, and the autosave that waited runs again.
+  const heldRef = useRef('');
+  useEffect(() => {
+    const known = !held && heldRef.current === id && id;
+    heldRef.current = held ? id : '';
+    if (!known) return;
+    const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+    const newer = newerSavedScenes({ ...draft, activeSessionId: id, story: storyRef.current });
+    updateToolSettings(newer ? { activeSessionId: id, story: newer } : {});
+  }, [held, id, storyRef, updateToolSettings]);
   useEffect(
     () => () => {
       forget();
@@ -187,14 +208,12 @@ export function useStoryFirstScene({
 
   const known = answer?.id === id ? answer.kind : 'asking';
   const waiting = needed && known !== 'none';
-  const cast = waiting ? castOfSession(id) : undefined;
-  const whose = `${cast?.characterName?.trim() || cast?.name || 'this Cast'}'s`;
   const line = !waiting
     ? null
     : known === 'looking'
-      ? `Looking for ${whose} saved story…`
+      ? lookingForStory(id)
       : known === 'no-answer'
-        ? `Couldn't check the server for ${whose} saved story. You can't write a first scene yet, so that a saved story isn't replaced.`
+        ? `${storyNotChecked(id)} You can't write a first scene yet, so that a saved story isn't replaced.`
         : null;
   return {
     storyId: id,

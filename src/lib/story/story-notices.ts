@@ -1,6 +1,7 @@
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { pushAppToast } from '@/lib/app/toast';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
+import { castOfSession } from '@/lib/story/roleplay-library';
 
 /**
  * Story says that `scenes` were not kept. What a person typed is nowhere else, so the message keeps
@@ -35,6 +36,24 @@ export function sayScenesNotKept(text: string, scenes: readonly RoleplayStoryBea
 export function sayNothingCleared(what: 'story' | 'bible' = 'story'): void {
   pushSystemTrayMessage({
     text: `The ${what} has changed since, so nothing was cleared.`,
+    ttlMs: 20_000,
+    always: true,
+  });
+}
+
+const whose = (sessionId: string) => {
+  const cast = castOfSession(sessionId);
+  return `${cast?.characterName?.trim() || cast?.name || 'this Cast'}'s`;
+};
+export const lookingForStory = (sessionId: string) =>
+  `Looking for ${whose(sessionId)} saved story…`;
+export const storyNotChecked = (sessionId: string) =>
+  `Couldn't check the server for ${whose(sessionId)} saved story.`;
+
+/** Scenes were to go before the server said what it has (may-clear-story.ts). */
+export function sayNotCheckedNothingCleared(sessionId: string): void {
+  pushSystemTrayMessage({
+    text: `${storyNotChecked(sessionId)} Nothing was cleared.`,
     ttlMs: 20_000,
     always: true,
   });

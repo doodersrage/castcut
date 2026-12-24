@@ -23,6 +23,7 @@ import {
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
+import { mayClearStory } from '@/lib/story/may-clear-story';
 import { clearListedScenes } from '@/lib/story/roleplay-library';
 import { storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { askedStory, isStillAskedStory } from '@/lib/story/story-question';
@@ -196,7 +197,12 @@ export function useRoleplayBioFlow({
         setError(referenceMissingMessage);
         return;
       }
+      const open = () => ({ sessionId: sessionRef?.current, story: storyRef.current });
       setBioLoading(true);
+      if (!(await mayClearStory(open))) {
+        setBioLoading(false);
+        return;
+      }
       setError(null);
       const writtenFor = sessionRef?.current;
       const asked = askedStory({ sessionId: writtenFor, story: storyRef.current });

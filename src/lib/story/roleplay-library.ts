@@ -37,7 +37,7 @@ import {
 import { normalizeStillPromptCheck } from '../still/prompt-audit';
 import { castIdForStorySession, guardStoryForSession } from './session-guard';
 import { storyHolds } from '../storage/record-list-sync';
-import { noteStoryListPartial } from '../storage/story-list-complete';
+import { isStoryListComplete, noteStoryListPartial } from '../storage/story-list-complete';
 import { storyWithoutUnwrittenBeat } from './roleplay-story-write';
 export const ROLEPLAY_LIBRARY_KEY = 'comfy-prompt-roleplay-library-v1';
 export const ROLEPLAY_LIBRARY_UPDATED_EVENT = 'roleplay-library-updated';
@@ -437,10 +437,9 @@ export function snapshotRoleplaySession(
   const existing = loadRoleplayLibrary().find(entry => entry.id === sessionId);
   const now = Date.now();
   const bio = snapshot.bio ?? castOfSession(sessionId)?.bio;
-  const from = cache.shownFromServer?.id === sessionId ? cache.shownFromServer : undefined;
   return normalizeRoleplayLibrarySession({
     id: sessionId,
-    createdAt: existing?.createdAt ?? from?.createdAt ?? now,
+    createdAt: existing?.createdAt ?? serverStories.get(sessionId)?.session.createdAt ?? now,
     updatedAt: now,
     title: roleplaySessionTitle({ ...snapshot, bio }),
     snapshot: { ...snapshot, bio, activeSessionId: sessionId },
@@ -517,14 +516,17 @@ function isOnlyOpened(session: RoleplayLibrarySession): boolean {
 /**
  * Story's own saves: the autosave, and the draft it leaves for another Cast's. A story that was
  * only opened is not saved, and one without a written scene never replaces a listed one the person
- * hasn't seen (listedStoryToShow): stories merge whole, by time.
+ * hasn't seen (listedStoryToShow): stories merge whole, by time. The autosave waits for the server's
+ * answer (storyWaitsForServer); a draft that is left is saved, so it can't be lost.
  */
 export function persistRoleplayLibraryFromCache(
-  cache: RoleplayToolCache
+  cache: RoleplayToolCache,
+  { autosave = false }: { autosave?: boolean } = {}
 ): { session: RoleplayLibrarySession; cache: RoleplayToolCache } | null {
+  if (autosave && storyWaitsForServer(cache)) return null;
   const session = snapshotRoleplaySession(cache);
   if (!session || isOnlyOpened(session)) return null;
-  if (listedStoryToShow(session.snapshot) || isShownUnchanged(session, cache)) return null;
+  if (listedStoryToShow(session.snapshot) || isShownUnchanged(session)) return null;
   const saved = upsertRoleplayLibrarySession(session);
   upsertCharacterFromRoleplaySession(saved);
   return {
@@ -541,30 +543,69 @@ function writtenMark({ snapshot }: RoleplayLibrarySession): string {
   return `${text.length}-${mark}`;
 }
 
-/** Shown from the server and nothing written since: saving it would push another off the list. */
-function isShownUnchanged(session: RoleplayLibrarySession, cache: RoleplayToolCache): boolean {
-  const from = cache.shownFromServer;
+/**
+ * What the server has for the stories this browser's list lacks, as it answered this page (null:
+ * nothing): the list keeps 24, the server all. The mark is of its scenes and bible. In memory only:
+ * after a reload Story asks again.
+ */
+const serverStories = new Map<string, { session: RoleplayLibrarySession; mark: string } | null>();
+
+export function noteServerStory(sessionId: string, found: RoleplayLibrarySession | null): void {
+  serverStories.set(sessionId, found && { session: found, mark: markOfDraft(found) });
+}
+
+/** As a new page starts. */
+export function resetServerStoriesForTests(): void {
+  serverStories.clear();
+}
+
+function markOfDraft(session: RoleplayLibrarySession): string {
+  return writtenMark(snapshotRoleplaySession(storyDraftFromServer(session)) ?? session);
+}
+
+/**
+ * The draft has scenes, and neither the list nor the server's answer says when its story was begun:
+ * saved now it would look begun just now, and scenes cleared from it would come back (newerStory).
+ */
+export function storyWaitsForServer(
+  draft: Pick<RoleplayToolCache, 'activeSessionId' | 'story'>
+): boolean {
+  const id = draft.activeSessionId?.trim();
+  if (!id || storyHolds(draft.story) !== 2 || isStoryListComplete()) return false;
+  return !serverStories.has(id) && !getRoleplayLibrarySession(id);
+}
+
+/** As the server has it and not in the list: saving it would push another off the list. */
+function isShownUnchanged(session: RoleplayLibrarySession): boolean {
   return (
-    from?.id === session.id &&
-    from.mark === writtenMark(session) &&
+    serverStories.get(session.id)?.mark === writtenMark(session) &&
     !getRoleplayLibrarySession(session.id)
   );
 }
 
-/** The draft for a story the server has and this browser's list doesn't. */
+/** For Story to open: a story the server has and this browser's list doesn't. */
 export function storyDraftFromServer(session: RoleplayLibrarySession): RoleplayToolCache {
   const cast = castOfSession(session.id);
-  const draft = cast ? storyDraftForCast(session, cast) : applyRoleplayLibrarySession(session);
-  const mark = writtenMark(snapshotRoleplaySession(draft) ?? session);
-  return { ...draft, shownFromServer: { id: session.id, createdAt: session.createdAt, mark } };
+  return cast ? storyDraftForCast(session, cast) : applyRoleplayLibrarySession(session);
 }
 
-/** The open story if it is only shown from the server: into the list, to take scenes out of it. */
-function listShownStory(sessionId: string): RoleplayLibrarySession | null {
-  const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
-  if (draft.activeSessionId !== sessionId || draft.shownFromServer?.id !== sessionId) return null;
-  const session = snapshotRoleplaySession(draft);
-  return session && upsertRoleplayLibrarySession(session);
+/** The saved story's scenes when it has all of the draft's, unchanged, and more; else null. */
+export function newerSavedScenes(draft: RoleplayToolCache): RoleplayStoryBeat[] | null {
+  const id = draft.activeSessionId ?? '';
+  const server = getRoleplayLibrarySession(id) ?? serverStories.get(id)?.session;
+  const theirs = server && snapshotRoleplaySession(storyDraftFromServer(server))?.snapshot;
+  const ours = snapshotRoleplaySession(draft)?.snapshot;
+  if (!theirs?.story || !ours?.story?.length || theirs.story.length <= ours.story.length)
+    return null;
+  if (JSON.stringify(theirs.bio) !== JSON.stringify(ours.bio)) return null;
+  const has = new Set(theirs.story.map(scene => JSON.stringify(scene)));
+  return ours.story.every(scene => has.has(JSON.stringify(scene))) ? theirs.story : null;
+}
+
+/** The open story if only the server has it: into the list, to take scenes out of it. */
+function listServerStory(sessionId: string): RoleplayLibrarySession | null {
+  const found = serverStories.get(sessionId);
+  return found ? upsertRoleplayLibrarySession(found.session) : null;
 }
 
 function saveListedScenes(listed: RoleplayLibrarySession, story: RoleplayStoryBeat[]): void {
@@ -605,7 +646,7 @@ export function clearListedScenes(
   seen: readonly SceneRef[]
 ): boolean {
   const id = sessionId ?? '';
-  const listed = getRoleplayLibrarySession(id) ?? listShownStory(id);
+  const listed = getRoleplayLibrarySession(id) ?? listServerStory(id);
   if (!listed) return false;
   const kept = (listed.snapshot.story ?? []).filter(
     entry => !seen.some(scene => isSameScene(entry, scene))

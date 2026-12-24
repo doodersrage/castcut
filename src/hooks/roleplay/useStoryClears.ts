@@ -18,6 +18,7 @@ import {
   storedStorySessionId,
 } from '@/lib/story/roleplay-library';
 import { loadToolSettings } from '@/lib/settings/cache';
+import { mayClearStory } from '@/lib/story/may-clear-story';
 import { storyStartOverUndo } from '@/lib/story/start-over-undo';
 import { sayNothingCleared, sayScenesNotKept } from '@/lib/story/story-notices';
 import {
@@ -51,6 +52,14 @@ export function useStoryClears({
       openRef.current = false;
     };
   }, []);
+  /** None once the page is left, so nothing is cleared then. */
+  const storyIfOpen = useCallback(
+    () =>
+      openRef.current
+        ? { sessionId: sessionRef.current, story: storyRef.current }
+        : { sessionId: undefined, story: [] },
+    [sessionRef, storyRef]
+  );
   /** "Undo the last scene?" while it is open. */
   const questionRef = useRef<{ asked: AskedStory; close: AbortController } | null>(null);
   const openStory = useCallback(
@@ -67,7 +76,7 @@ export function useStoryClears({
   });
 
   /** Clear the scenes, keep the bible. The question is asked in the page (StoryStartOverDialog). */
-  const restartStory = useCallback(() => {
+  const clearNow = useCallback(() => {
     const previousStory = structuredClone(storyRef.current);
     const previousRejected = structuredClone(rejectedScenes ?? []);
     // The story cleared: Undo puts it back only while this session is still the open one.
@@ -112,6 +121,11 @@ export function useStoryClears({
       });
     }
   }, [rejectedScenes, sessionRef, setScenes, storyRef, updateToolSettings]);
+  const restartStory = useCallback(() => {
+    const may = mayClearStory(storyIfOpen);
+    if (may === true) clearNow();
+    else void may.then(yes => yes && clearNow());
+  }, [clearNow, storyIfOpen]);
 
   /** Take the last scene back out of the reel — the step before it is open again. */
   const undoLastScene = useCallback(async () => {
@@ -129,6 +143,7 @@ export function useStoryClears({
       sayNothingCleared();
       return;
     }
+    if (!(await mayClearStory(storyIfOpen))) return;
     // The reel as it is now: a still that finished while the question was open stays.
     const story = storyRef.current;
     clearListedScenes(sessionRef.current, [last]);
@@ -136,7 +151,7 @@ export function useStoryClears({
       story: story.filter(scene => scene.id !== last.id || scene.at !== last.at),
     });
     setScenes([]);
-  }, [openStory, sessionRef, setScenes, storyRef, updateToolSettings]);
+  }, [openStory, sessionRef, setScenes, storyIfOpen, storyRef, updateToolSettings]);
 
   return { restartStory, undoLastScene };
 }

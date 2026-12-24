@@ -164,7 +164,7 @@ export function useMobilePlayToolOrchestrationCore() {
       return;
     }
     const timer = window.setTimeout(() => {
-      const persisted = persistRoleplayLibraryFromCache(toolSettings);
+      const persisted = persistRoleplayLibraryFromCache(toolSettings, { autosave: true });
       if (
         persisted &&
         persisted.cache.activeSessionId &&
