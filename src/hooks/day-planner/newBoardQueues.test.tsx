@@ -194,6 +194,7 @@ before(async () => {
     nodeName: '#document',
     defaultView: view,
     activeElement: null,
+    querySelector: () => null,
     visibilityState: 'visible',
     documentElement: { style: {}, dataset: {} },
     createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
