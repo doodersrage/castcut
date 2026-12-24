@@ -82,11 +82,12 @@ let useShort: typeof import('../useDayPlannerToolOrchestration').useDayPlannerTo
 let createRoot: typeof import('react-dom/client').createRoot;
 let root: ReturnType<typeof createRoot> | null = null;
 let short: Short;
-const show = (vm: Short) => {
+const shown = (vm: Short) => {
   short = vm;
   if (vm.assemblingFilm && !cutting) cut += 1;
   cutting = vm.assemblingFilm;
 };
+let show = shown;
 /** Short, with what keeps a linked one in step with its script. */
 function ShortPage() {
   const vm = useShort('day');
@@ -124,7 +125,19 @@ async function open(inAct = true) {
   });
   root = createRoot(container as never);
   if (!inAct) {
+    // (The first page takes a while to load: pressed before it has its Cast, it only asks for one.)
+    let opened = false;
+    show = vm => {
+      opened ||= Boolean(vm.character);
+      shown(vm);
+    };
     root.render(createElement(ShortPage));
+    const end = performance.now() + 15_000;
+    while (!opened) {
+      assert.ok(performance.now() < end, 'After 15 s the page has no Cast yet');
+      await new Promise(done => setTimeout(done, 5));
+    }
+    show = shown;
     return void (await new Promise(done => setTimeout(done, 50)));
   }
   await act(async () => root!.render(createElement(ShortPage)));
@@ -354,6 +367,7 @@ describe('a press that makes a new board sends its stills', () => {
           const old = sent.filter(body => body.includes('mia makes tea')).length;
           if (process.env.PROBE)
             console.log(`ROW|${name}|${linked}|${at}|${sent.length}|${old} old|${notices().join(' ')}`);
+          assert.equal(short.error, null, 'what the page says');
           assert.deepEqual(notices(), []);
           sentIsTheBoard();
           assert.doesNotMatch(short.filmStatus ?? '', /queueing/);

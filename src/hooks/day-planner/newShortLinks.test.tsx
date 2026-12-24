@@ -89,6 +89,7 @@ const wait = (ms: number) =>
   act(async () => void (await new Promise(done => setTimeout(done, ms))));
 /** What the page is doing, by what it shows and what its address still asks for: null when nothing. */
 const shortWorks = (search: string) => {
+  if (!short.character) return 'loading its Cast';
   if (short.busy) return 'busy';
   if (short.writingTomorrow) return 'writing the next day';
   if (short.assemblingFilm) return 'cutting a film';
