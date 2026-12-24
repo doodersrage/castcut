@@ -30,6 +30,7 @@ import { loadSettingsCache, loadToolSettings, type SharedToolSettings } from '@/
 import { loadDayBoard } from '@/lib/day/day-board-client';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '@/lib/play/settings';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
+import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { pushAppToast } from '@/lib/app/toast';
 import { subscribeSyncStatus } from '@/lib/storage/sync-status';
 
@@ -42,7 +43,11 @@ type UseRoleplayLookPackDeepLinkOptions = {
   onMessage?: (message: string) => void;
 };
 
-/** The draft gives way to the Cast's saved story: say so when an unwritten scene goes with it. */
+/**
+ * The draft gives way to the Cast's saved story: say so when an unwritten scene goes with it. What
+ * a person typed is nowhere else, so the message keeps those words until it is dismissed. Shown
+ * with Activity notifications off too.
+ */
 function sayUnwrittenSceneGone(
   draft: RoleplayToolCache,
   cast: ReturnType<typeof getCharacter>,
@@ -50,11 +55,30 @@ function sayUnwrittenSceneGone(
 ): void {
   if (!draft.story?.length) return;
   const whose = `${cast?.characterName?.trim() || cast?.name || 'This Cast'}'s`;
-  pushAppToast({
-    text: leaving
-      ? `${whose} saved story was kept. The scene that wasn't written yet was not.`
-      : `${whose} saved story is open again. The scene that wasn't written yet was not kept.`,
-    ttlMs: 20_000,
+  const text = leaving
+    ? `${whose} saved story was kept. The scene that wasn't written yet was not.`
+    : `${whose} saved story is open again. The scene that wasn't written yet was not kept.`;
+  const typed = draft.story
+    .filter(scene => scene.id.startsWith('own-') || scene.textEdited)
+    .map(scene => scene.blurb.trim())
+    .filter(Boolean);
+  if (typed.length === 0) {
+    pushSystemTrayMessage({ text, ttlMs: 20_000, always: true });
+    return;
+  }
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(typed.join('\n'));
+    } catch {
+      // Over http there is no clipboard; the words can be selected in the message.
+      pushAppToast({ text: 'Could not copy to clipboard.', tone: 'danger' });
+    }
+  };
+  pushSystemTrayMessage({
+    text: `${text} Your words: ${typed.map(words => `“${words}”`).join(' ')}`,
+    ttlMs: 0,
+    always: true,
+    buttons: [{ label: 'Copy text', onClick: () => void copy() }],
   });
 }
 

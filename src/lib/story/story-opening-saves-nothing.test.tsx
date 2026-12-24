@@ -20,6 +20,7 @@ import {
 import {
   clearSystemTrayMessages,
   getSystemTrayMessages,
+  rememberToastPreference,
   subscribeSystemTrayMessages,
   type SystemTrayMessage,
 } from '../app/system-tray-messages';
@@ -777,6 +778,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
 
     const said = () =>
       [...notices.values()].filter(text => text.includes("wasn't written yet"));
+    const MINE = ' Your words: “She opens it.”';
     const AGAIN =
       "Lead 0's saved story is open again. The scene that wasn't written yet was not kept.";
     const LEFT = "Lead 0's saved story was kept. The scene that wasn't written yet was not.";
@@ -798,7 +800,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
           if (listedFirst) await autosave();
           await load();
           assert.deepEqual(shown(), TOLD, 'shown as soon as it is there');
-          assert.deepEqual(said(), [AGAIN]);
+          assert.deepEqual(said(), [AGAIN + MINE]);
           await autosave();
           await push();
           assert.deepEqual(wordsOf(await onServer()), TOLD, 'on the server while it is written');
@@ -830,11 +832,128 @@ describe('what a person clears stays cleared, what they write is saved', () => {
             });
             await autosave();
             assert.deepEqual(shown(), TOLD);
+            if (undo) await act(async () => undo!());
+            await autosave();
+            assert.deepEqual(shown(), TOLD, 'Undo leaves it');
             await assertEverywhere(full, TOLD);
           });
         }
       }
     }
+
+    it(`${page}: Start over, the saved story arrives, then Undo`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      await openLink(element);
+      await act(async () => story!.updateToolSettings({ story: [scene('written here', 40)] }));
+      await autosave();
+      await act(async () => story!.restartStory());
+      await autosave();
+      await load();
+      assert.deepEqual(shown(), TOLD);
+      await act(async () => undo!());
+      await autosave();
+      assert.deepEqual(shown(), TOLD);
+      await assertEverywhere(full, TOLD);
+    });
+
+    it(`${page}: Start over, a new first scene, then Undo`, async () => {
+      openBrowser(await begin());
+      await load();
+      await open();
+      await act(async () => story!.restartStory());
+      await act(async () => story!.updateToolSettings({ story: [scene('a new one', 40)] }));
+      await autosave();
+      await act(async () => undo!());
+      await autosave();
+      assert.deepEqual(shown(), TOLD);
+      assert.deepEqual(wordsOf(listed()), TOLD);
+    });
+
+    for (const notices_ of ['on', 'off'] as const) {
+      it(`${page}: typed words stay in the message, Activity notifications ${notices_}`, async () => {
+        const full = await begin();
+        openBrowser(await without(full));
+        rememberToastPreference(notices_ === 'on');
+        await openLink(element);
+        await playUnwritten('own-words');
+        await load();
+        assert.deepEqual(said(), [AGAIN + MINE]);
+        const messages = () =>
+          getSystemTrayMessages().filter(message => message.text === AGAIN + MINE);
+        // Longer than the 20 seconds a message without words stays.
+        await wait(20_000 / FAST + 50);
+        assert.equal(messages().length, 1, 'still there');
+        const copied: string[] = [];
+        const before = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: async (text: string) => void copied.push(text) },
+        });
+        try {
+          const button = messages()[0]?.buttons?.[0];
+          assert.equal(button?.label, 'Copy text');
+          button!.onClick();
+        } finally {
+          if (before) Object.defineProperty(navigator, 'clipboard', before);
+          else delete (navigator as { clipboard?: unknown }).clipboard;
+        }
+        assert.deepEqual(copied, ['She opens it.']);
+        assert.equal(messages().length, 1, 'after Copy text too');
+        if (notices_ === 'on') {
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+          messages()[0]!.buttons![0]!.onClick();
+          await wait();
+          assert.ok([...notices.values()].includes('Could not copy to clipboard.'));
+          assert.equal(messages().length, 1, 'when it could not be copied');
+          if (before) Object.defineProperty(navigator, 'clipboard', before);
+          else delete (navigator as { clipboard?: unknown }).clipboard;
+        }
+      });
+
+      it(`${page}: a card's scene goes with the short message, Activity notifications ${notices_}`, async () => {
+        const full = await begin();
+        openBrowser(await without(full));
+        rememberToastPreference(notices_ === 'on');
+        await openLink(element);
+        await playUnwritten('door');
+        await load();
+        assert.deepEqual(said(), [AGAIN]);
+      });
+    }
+
+    it(`${page}: every typed scene is in the message, and none takes another's place`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      await openLink(element);
+      const unwritten = (id: string, words: string, at: number, textEdited?: boolean) => ({
+        ...scene(words, at),
+        id,
+        stillStatus: 'error' as const,
+        textEdited,
+      });
+      await act(async () =>
+        story!.updateToolSettings({
+          story: [
+            unwritten('own-1', 'my first words', 40),
+            unwritten('door', 'a card, not mine', 41),
+            unwritten('gate', 'a card I changed', 42, true),
+          ],
+        })
+      );
+      await load();
+      const first = `${AGAIN} Your words: “my first words” “a card I changed”`;
+      assert.deepEqual(said(), [first]);
+      saveRoleplayLibrary(loadRoleplayLibrary().filter(entry => entry.id !== SESSION));
+      await act(async () =>
+        story!.updateToolSettings({ story: [unwritten('own-2', 'my other words', 43)] })
+      );
+      await act(async () => saveRoleplayLibrary([savedStory(0), ...loadRoleplayLibrary()]));
+      await wait();
+      const kept = getSystemTrayMessages().map(message => message.text);
+      assert.ok(kept.includes(first), kept.join('\n'));
+      assert.ok(kept.includes(`${AGAIN} Your words: “my other words”`), kept.join('\n'));
+    });
 
     it(`${page}: the page left while a first scene is written`, async () => {
       openBrowser(await begin());
@@ -873,14 +992,14 @@ describe('what a person clears stays cleared, what they write is saved', () => {
         if (end === 'switch') {
           await openLink(element, 'lead-2');
           await autosave();
-          assert.deepEqual(said(), [LEFT]);
+          assert.deepEqual(said(), [LEFT + MINE]);
         }
         await openLink(element);
         await autosave();
         if (end === 'late') await load();
         await autosave();
         assert.deepEqual(shown(), TOLD);
-        assert.deepEqual(said(), [end === 'switch' ? LEFT : AGAIN]);
+        assert.deepEqual(said(), [(end === 'switch' ? LEFT : AGAIN) + MINE]);
         await assertEverywhere(full, TOLD);
       });
     }

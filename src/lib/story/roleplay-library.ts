@@ -551,16 +551,20 @@ export function dropUnwrittenListedScene(sessionId: string | undefined, beat: Sc
 
 /**
  * A person took these scenes out of the open story (Start over, Undo last scene): they leave the
- * listed one too. Scenes the person hasn't seen stay, and Story shows them.
+ * listed one too. Scenes the person hasn't seen stay, and Story shows them; true when there are any.
  */
-export function clearListedScenes(sessionId: string | undefined, seen: readonly SceneRef[]): void {
+export function clearListedScenes(
+  sessionId: string | undefined,
+  seen: readonly SceneRef[]
+): boolean {
   const listed = getRoleplayLibrarySession(sessionId ?? '');
-  if (!listed) return;
+  if (!listed) return false;
   const kept = (listed.snapshot.story ?? []).filter(
     entry => !seen.some(scene => isSameScene(entry, scene))
   );
   saveListedScenes(listed, kept);
   if (kept.length > 0) notifyRoleplayLibraryUpdated();
+  return kept.length > 0;
 }
 
 export function deleteRoleplayLibrarySession(id: string): void {

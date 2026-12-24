@@ -11,7 +11,11 @@ import {
   type RoleplayScene,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
-import { clearListedScenes, storedStorySessionId } from '@/lib/story/roleplay-library';
+import {
+  clearListedScenes,
+  getRoleplayLibrarySession,
+  storedStorySessionId,
+} from '@/lib/story/roleplay-library';
 import { storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { storyStartOverUndo } from '@/lib/story/start-over-undo';
 
@@ -36,7 +40,15 @@ export function useStoryClears({
     const previousRejected = structuredClone(rejectedScenes ?? []);
     // The story cleared: Undo puts it back only while this session is still the open one.
     const clearedOn = sessionRef.current;
-    clearListedScenes(clearedOn, previousStory);
+    const clearedAt = Date.now();
+    const listed = () => getRoleplayLibrarySession(clearedOn ?? '');
+    const begun = listed()?.createdAt;
+    const othersStay = clearListedScenes(clearedOn, previousStory);
+    /** The saved story shown since is another one, begun elsewhere: Undo must not replace it. */
+    const anotherShown = () => {
+      const now = listed();
+      return othersStay || Boolean(now && now.createdAt !== begun && now.createdAt < clearedAt);
+    };
     updateToolSettings({ story: [], rejectedScenes: [] });
     setScenes([]);
     if (previousStory.length > 0) {
@@ -44,7 +56,8 @@ export function useStoryClears({
         text: `Cleared ${countOf(previousStory.length, 'scene')} from the story`,
         undo: storyStartOverUndo({
           clearedOn,
-          openSessions: () => [sessionRef.current, storedStorySessionId()],
+          openSessions: () =>
+            anotherShown() ? [null] : [sessionRef.current, storedStorySessionId()],
           restore: () =>
             updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
           refuse: text => pushAppToast({ text, tone: 'danger' }),
