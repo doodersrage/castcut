@@ -53,7 +53,9 @@ import {
   buildStoryRapidDuoRecipe,
   buildStoryRapidSoloRecipe,
   dayWalkingDuoSkipsPoseGuide,
+  normalizeSecondPersonBeat,
   rapidAdultSkipsPoseGuide,
+  stripMomentDialogueAndThoughts,
 } from '@/lib/play/rapid-duo-recipe';
 import { buildKleinSpoonRecipe, kleinSpoonRecipeApplies } from '@/lib/play/klein-duo-recipe';
 import { customPoseOffPlate } from '@/lib/pose/custom-pose-engine';
@@ -1085,9 +1087,16 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
             })
           : undefined;
       const people = poseGuide?.prompt.headcount ?? plannedPeople;
+      const cleanFallbackBlurb = adult
+        ? stripMomentDialogueAndThoughts(
+            (people ?? 1) >= 2
+              ? normalizeSecondPersonBeat(beat.blurb, leadIsMan() ? 'man' : 'woman')
+              : beat.blurb
+          ) || beat.blurb
+        : beat.blurb;
       const promptSource = storyStillPromptSource({
         llmPrompt: data.prompt,
-        blurb: beat.blurb,
+        blurb: cleanFallbackBlurb,
         title: beat.title,
         adult,
         guideLayout:
