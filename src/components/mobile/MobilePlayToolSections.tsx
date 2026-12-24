@@ -1,6 +1,7 @@
 'use client';
 
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
+import StoryFirstSceneNote from '@/components/roleplay/StoryFirstSceneNote';
 import StoryOwnScene from '@/components/roleplay/StoryOwnScene';
 import { storyMainAction, storyRenderBusy } from '@/lib/play/story-main-action';
 import { StoryBeatEditProvider } from '@/components/roleplay/StoryBeatEditContext';
@@ -84,6 +85,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
     story,
     storyRef,
     sessionRef,
+    firstScene,
     storyProgress,
     beatOutput,
     autoQueue,
@@ -131,7 +133,12 @@ export default function MobilePlayToolSections({ description: _description, ...v
   // The active Cast lead (as desktop Story does). Gating on the Cast of a cut film told every
   // phone player "Story needs a Cast lead" until a film was cut.
   const activeCastId = shared.activeCharacterId?.trim() || '';
-  const dayOpening = useDayStoryOpening({ story, castId: activeCastId, updateToolSettings });
+  const dayOpening = useDayStoryOpening({
+    story,
+    castId: activeCastId,
+    updateToolSettings,
+    firstSceneWaits: firstScene.waits,
+  });
   // Follow the Cast list: it can load a moment after this page, and read once the page stayed
   // on "No Cast lead" with Roll disabled until something else re-rendered it.
   const castRoster = useSyncExternalStore(
@@ -248,7 +255,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
       <StoryBeatEditProvider value={beatEdit}>
         <RoleplayStoryReel
           story={story}
-          busy={busy}
+          busy={busy || firstScene.waiting}
           bioPresent={Boolean(bio)}
           scenesLoading={scenesLoading}
           castBibleHref={castBibleHref}
@@ -463,7 +470,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
             variant={mainAction === 'roll-scenes' ? 'primary' : 'secondary'}
             loading={scenesLoading}
             loadingLabel="Rolling scenes"
-            disabled={Boolean(queueBlockReason) || busy}
+            disabled={Boolean(queueBlockReason) || busy || firstScene.waiting}
             data-testid="story-roll-scenes"
             onClick={() => void rollScenes()}
             className="w-full justify-center"
@@ -471,6 +478,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
             {scenes.length > 0 ? storyProgress.rerollLabel : storyProgress.rollLabel}
           </Button>
         ) : null}
+        <StoryFirstSceneNote firstScene={firstScene} />
         {queueBlockReason ? (
           <p
             className="type-caption text-[var(--text-muted)]"
@@ -491,7 +499,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
                 variant="outline"
                 key={scene.id}
                 type="button"
-                disabled={playingId !== null || busy}
+                disabled={playingId !== null || busy || firstScene.waiting}
                 onClick={() => void playScene(scene)}
                 data-testid="story-scene-card"
                 className="flex items-start gap-3 rounded-2xl border-[var(--border-subtle)] bg-[var(--bg-muted)]/40 px-3 py-3 text-left text-inherit transition hover:border-[var(--accent-border)] disabled:opacity-50"
@@ -515,8 +523,9 @@ export default function MobilePlayToolSections({ description: _description, ...v
         {pinned.has('write-in') ? (
           <StoryOwnScene
             disabled={playingId !== null || busy}
+            waiting={firstScene.waiting}
             ending={storyProgress.phase === 'finale'}
-            onPlay={scene => void playScene(scene)}
+            onPlay={scene => (firstScene.waits() ? false : void playScene(scene))}
           />
         ) : null}
         <div className={pinned.has('undo') ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}>

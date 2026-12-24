@@ -87,6 +87,7 @@ export default function RoleplayToolSections({
   busy,
   sessionRef,
   storyRef,
+  firstScene,
   reference,
   film,
   beatQueue,
@@ -105,6 +106,7 @@ export default function RoleplayToolSections({
     story,
     castId: activeCharacterId,
     updateToolSettings,
+    firstSceneWaits: firstScene.waits,
   });
   const castCharacter = useMemo(
     () => (activeCharacterId ? getCharacter(activeCharacterId) : undefined),
@@ -500,7 +502,7 @@ export default function RoleplayToolSections({
                   beatOutput={beatOutput}
                   autoQueue={autoQueue}
                   assemblingFilm={film.assemblingFilm}
-                  busy={busy}
+                  busy={busy || firstScene.waiting}
                   story={story}
                   bioPresent={Boolean(bio)}
                   castBibleHref={castHomeHref}
@@ -580,6 +582,7 @@ export default function RoleplayToolSections({
                 beatOutput={beatOutput}
                 autoQueue={autoQueue}
                 busy={busy}
+                firstScene={firstScene}
                 bioPresent={Boolean(bio)}
                 scenesLoading={sceneFlow.scenesLoading}
                 scenes={sceneFlow.scenes}

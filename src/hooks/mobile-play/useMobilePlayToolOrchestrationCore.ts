@@ -11,6 +11,7 @@ import { roleplayLookPlateFieldsFromCharacter } from '@/lib/fitting/room';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRoleplayFilmActions } from '@/hooks/useRoleplayFilmActions';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
+import { useStoryFirstScene } from '@/hooks/roleplay/useStoryFirstScene';
 import { useStorySessionGuard } from '@/hooks/roleplay/useStorySessionGuard';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { useRoleplayBeatQueue } from '@/hooks/useRoleplayBeatQueue';
@@ -123,6 +124,14 @@ export function useMobilePlayToolOrchestrationCore() {
     updateShared,
     updateToolSettings,
     onMessage: message => setError(message),
+  });
+  const firstScene = useStoryFirstScene({
+    mounted,
+    activeSessionId: toolSettings.activeSessionId,
+    story: toolSettings.story,
+    storyRef,
+    sessionRef,
+    updateToolSettings,
   });
 
   const personaId = toolSettings.personaId ?? '';
@@ -425,6 +434,7 @@ export function useMobilePlayToolOrchestrationCore() {
     setOwnBibleOpen,
     referenceMissingMessage: 'Capture a plate first.',
     sessionRef,
+    firstSceneWaits: firstScene.waits,
   });
   const { bioLoading, writeBio, applyOwnBible } = bioFlow;
 
@@ -453,6 +463,7 @@ export function useMobilePlayToolOrchestrationCore() {
     story,
     storyRef,
     sessionRef,
+    firstScene,
     storyProgress,
     autoQueue,
     beatOutput,

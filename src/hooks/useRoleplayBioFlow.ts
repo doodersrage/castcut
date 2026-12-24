@@ -66,6 +66,8 @@ type UseRoleplayBioFlowOptions = {
    * longer the one playing is not started — it would open in the new lead's session.
    */
   sessionRef?: MutableRefObject<string | undefined>;
+  /** A first scene can't be written yet (useStoryFirstScene): a new bible begins with one. */
+  firstSceneWaits?: () => boolean;
 };
 
 export function useRoleplayBioFlow({
@@ -84,6 +86,7 @@ export function useRoleplayBioFlow({
   referenceMissingMessage = 'Upload a photo or pick a gallery still first.',
   photoOnly = false,
   sessionRef,
+  firstSceneWaits,
 }: UseRoleplayBioFlowOptions) {
   const [bioLoading, setBioLoading] = useState(false);
 
@@ -188,6 +191,7 @@ export function useRoleplayBioFlow({
       /** Starting over for the same Cast lead: the new bible keeps this name. */
       characterName?: string;
     }) => {
+      if (firstSceneWaits?.()) return;
       if (playAsResolved === 'photo' && !hasReferenceImage) {
         setError(referenceMissingMessage);
         return;
@@ -218,6 +222,7 @@ export function useRoleplayBioFlow({
             'The story has changed since, so its scenes were kept. The new bible was not used.'
           );
         }
+        if (firstSceneWaits?.()) return;
         // Only now: had the writer failed, the story would still be there.
         clearListedScenes(sessionRef?.current, storyRef.current);
         await beginStoryFromBio(data.bio);
@@ -229,6 +234,7 @@ export function useRoleplayBioFlow({
     },
     [
       beginStoryFromBio,
+      firstSceneWaits,
       hasReferenceImage,
       playAsResolved,
       referenceMissingMessage,
@@ -252,6 +258,7 @@ export function useRoleplayBioFlow({
         setOwnBibleOpen(false);
         return;
       }
+      if (firstSceneWaits?.()) return;
       setBioLoading(true);
       try {
         await beginStoryFromBio(nextBio);
@@ -264,6 +271,7 @@ export function useRoleplayBioFlow({
     },
     [
       beginStoryFromBio,
+      firstSceneWaits,
       hasReferenceImage,
       playAsResolved,
       referenceMissingMessage,

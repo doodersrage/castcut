@@ -74,8 +74,8 @@ export function useStoryClears({
     const clearedOn = sessionRef.current;
     const clearedAt = Date.now();
     const listed = () => getRoleplayLibrarySession(clearedOn ?? '');
-    const begun = listed()?.createdAt;
     const othersStay = clearListedScenes(clearedOn, previousStory);
+    const begun = listed()?.createdAt;
     /** The saved story shown since is another one, begun elsewhere: Undo must not replace it. */
     const anotherShown = () => {
       const now = listed();

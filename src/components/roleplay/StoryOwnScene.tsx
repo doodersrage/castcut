@@ -5,6 +5,9 @@ import { Button } from '@/components/ui/Button';
 import { TextArea } from '@/components/ui/Field';
 import type { RoleplayScene } from '@/lib/story/roleplay';
 
+/** Typed and not sent: kept while the box is away (a saved story that is over has none). */
+let unsent = '';
+
 /** A typed scene as a scene card: the first words are its title. */
 export function ownSceneFromText(text: string): RoleplayScene | null {
   const blurb = text.replace(/\s+/g, ' ').trim();
@@ -24,15 +27,23 @@ export function ownSceneFromText(text: string): RoleplayScene | null {
  */
 export default function StoryOwnScene({
   disabled,
+  waiting,
   ending,
   onPlay,
 }: {
   disabled?: boolean;
+  /** Can be typed, not sent yet: a first scene waits (useStoryFirstScene). */
+  waiting?: boolean;
   /** The story is at its ending: the typed scene closes it. */
   ending?: boolean;
-  onPlay: (scene: RoleplayScene) => void;
+  /** False: not taken, the text stays. */
+  onPlay: (scene: RoleplayScene) => boolean | void;
 }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(unsent);
+  const type = (next: string) => {
+    unsent = next;
+    setText(next);
+  };
   const scene = ownSceneFromText(text);
   return (
     <details
@@ -51,19 +62,19 @@ export default function StoryOwnScene({
           aria-label={ending ? 'Your own ending' : 'Your own scene'}
           data-testid="story-own-scene-text"
           placeholder="e.g. misses the last ferry and talks a way onto a fishing boat"
-          onChange={event => setText(event.target.value)}
+          onChange={event => type(event.target.value)}
         />
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             // Secondary: Story's one solid button is the roll (story-main-action.ts).
             variant="secondary"
-            disabled={disabled || !scene}
+            disabled={disabled || waiting || !scene}
             data-testid="story-own-scene-play"
             onClick={() => {
               if (!scene) return;
-              onPlay(scene);
-              setText('');
+              if (onPlay(scene) === false) return;
+              type('');
             }}
           >
             {ending ? 'End the story this way' : 'Play this scene'}

@@ -39,6 +39,11 @@ export type RoleplayToolCache = {
   beatOutput?: 'still' | 'clip';
   allowGore?: boolean;
   activeSessionId?: string;
+  /**
+   * The open story came from the server and isn't in this browser's list (it keeps 24): the story
+   * it is for, when that was begun, and a mark of its scenes and bible. Unchanged, it isn't saved.
+   */
+  shownFromServer?: { id: string; createdAt: number; mark: string };
   /** Filter catalog kits on Story (same strip as Day/Outfit). */
   wardrobeCategoryFilter?: import('../wardrobe/catalog-ui').WardrobeCategoryFilter;
   /** Locked outfit kit for Story stills (Image 2 packshot when no BYO). */

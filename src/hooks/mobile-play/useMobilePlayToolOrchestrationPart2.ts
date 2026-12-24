@@ -25,6 +25,7 @@ export function useMobilePlayToolOrchestrationPart2(ctx: MobilePlayToolOrchestra
     bio,
     storyRef,
     sessionRef,
+    firstScene,
     story,
     beatQueue,
     requestBody,
@@ -69,6 +70,7 @@ export function useMobilePlayToolOrchestrationPart2(ctx: MobilePlayToolOrchestra
     handNoteState,
     referenceMissingMessage: 'Capture a plate first.',
     sessionRef,
+    firstSceneWaits: firstScene.waits,
   });
   const { rollScenes, playScene, scenesLoading, scenesNote, playingId } = sceneFlow;
 

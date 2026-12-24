@@ -9,6 +9,7 @@ import {
 import { clearHeldEdits, readHeldEdits } from './held-edits';
 import { studioExtrasFieldLabel } from '../app/studio-extras-labels';
 import { SYNC_STORAGE_NAMESPACES } from './namespaces';
+import { noteStoryListLoaded } from './story-list-complete';
 import {
   pullNamespaceFromServer,
   pullNamespaceFromServerResult,
@@ -382,7 +383,13 @@ export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
   // The inner sync marks settings as synced only after a successful pull. Its steps pull the
   // same namespaces more than once; they share one download.
   try {
-    return await withStoragePullMemo(autoPullStorageIfEmptyInner);
+    const result = await withStoragePullMemo(autoPullStorageIfEmptyInner);
+    if (isSettingsSyncedWithServer()) {
+      noteStoryListLoaded(
+        result.skipped ? 0 : (collectStudioExtras().roleplayLibrary?.length ?? 0)
+      );
+    }
+    return result;
   } finally {
     // A page whose pull failed pushes nothing (#402) — said in Settings → Server storage.
     const pulled = isSettingsSyncedWithServer();

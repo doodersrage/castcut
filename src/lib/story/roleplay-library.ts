@@ -37,6 +37,7 @@ import {
 import { normalizeStillPromptCheck } from '../still/prompt-audit';
 import { castIdForStorySession, guardStoryForSession } from './session-guard';
 import { storyHolds } from '../storage/record-list-sync';
+import { noteStoryListPartial } from '../storage/story-list-complete';
 import { storyWithoutUnwrittenBeat } from './roleplay-story-write';
 export const ROLEPLAY_LIBRARY_KEY = 'comfy-prompt-roleplay-library-v1';
 export const ROLEPLAY_LIBRARY_UPDATED_EVENT = 'roleplay-library-updated';
@@ -399,6 +400,7 @@ export function loadRoleplayLibrary(): RoleplayLibrarySession[] {
 }
 
 export function saveRoleplayLibrary(sessions: RoleplayLibrarySession[]): void {
+  if (sessions.length >= MAX_ROLEPLAY_LIBRARY_SESSIONS) noteStoryListPartial();
   writeBrowserValue(
     ROLEPLAY_LIBRARY_KEY,
     sessions
@@ -411,7 +413,7 @@ export function saveRoleplayLibrary(sessions: RoleplayLibrarySession[]): void {
 }
 
 /** The Cast a session belongs to: its own record, else the copy an older version made. */
-function castOfSession(sessionId: string): CharacterRecord | undefined {
+export function castOfSession(sessionId: string): CharacterRecord | undefined {
   const castId = castIdForStorySession(sessionId);
   return (castId ? getCharacter(castId) : undefined) ?? getCharacter(`char-rp-${sessionId}`);
 }
@@ -435,9 +437,10 @@ export function snapshotRoleplaySession(
   const existing = loadRoleplayLibrary().find(entry => entry.id === sessionId);
   const now = Date.now();
   const bio = snapshot.bio ?? castOfSession(sessionId)?.bio;
+  const from = cache.shownFromServer?.id === sessionId ? cache.shownFromServer : undefined;
   return normalizeRoleplayLibrarySession({
     id: sessionId,
-    createdAt: existing?.createdAt ?? now,
+    createdAt: existing?.createdAt ?? from?.createdAt ?? now,
     updatedAt: now,
     title: roleplaySessionTitle({ ...snapshot, bio }),
     snapshot: { ...snapshot, bio, activeSessionId: sessionId },
@@ -521,13 +524,47 @@ export function persistRoleplayLibraryFromCache(
 ): { session: RoleplayLibrarySession; cache: RoleplayToolCache } | null {
   const session = snapshotRoleplaySession(cache);
   if (!session || isOnlyOpened(session)) return null;
-  if (listedStoryToShow(session.snapshot)) return null;
+  if (listedStoryToShow(session.snapshot) || isShownUnchanged(session, cache)) return null;
   const saved = upsertRoleplayLibrarySession(session);
   upsertCharacterFromRoleplaySession(saved);
   return {
     session: saved,
     cache: { ...cache, ...saved.snapshot, activeSessionId: saved.id },
   };
+}
+
+/** A short mark of a story's scenes and bible: the same ones give the same mark. */
+function writtenMark({ snapshot }: RoleplayLibrarySession): string {
+  const text = JSON.stringify([snapshot.story, snapshot.bio]);
+  let mark = 0;
+  for (let at = 0; at < text.length; at += 1) mark = (mark * 31 + text.charCodeAt(at)) | 0;
+  return `${text.length}-${mark}`;
+}
+
+/** Shown from the server and nothing written since: saving it would push another off the list. */
+function isShownUnchanged(session: RoleplayLibrarySession, cache: RoleplayToolCache): boolean {
+  const from = cache.shownFromServer;
+  return (
+    from?.id === session.id &&
+    from.mark === writtenMark(session) &&
+    !getRoleplayLibrarySession(session.id)
+  );
+}
+
+/** The draft for a story the server has and this browser's list doesn't. */
+export function storyDraftFromServer(session: RoleplayLibrarySession): RoleplayToolCache {
+  const cast = castOfSession(session.id);
+  const draft = cast ? storyDraftForCast(session, cast) : applyRoleplayLibrarySession(session);
+  const mark = writtenMark(snapshotRoleplaySession(draft) ?? session);
+  return { ...draft, shownFromServer: { id: session.id, createdAt: session.createdAt, mark } };
+}
+
+/** The open story if it is only shown from the server: into the list, to take scenes out of it. */
+function listShownStory(sessionId: string): RoleplayLibrarySession | null {
+  const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+  if (draft.activeSessionId !== sessionId || draft.shownFromServer?.id !== sessionId) return null;
+  const session = snapshotRoleplaySession(draft);
+  return session && upsertRoleplayLibrarySession(session);
 }
 
 function saveListedScenes(listed: RoleplayLibrarySession, story: RoleplayStoryBeat[]): void {
@@ -567,7 +604,8 @@ export function clearListedScenes(
   sessionId: string | undefined,
   seen: readonly SceneRef[]
 ): boolean {
-  const listed = getRoleplayLibrarySession(sessionId ?? '');
+  const id = sessionId ?? '';
+  const listed = getRoleplayLibrarySession(id) ?? listShownStory(id);
   if (!listed) return false;
   const kept = (listed.snapshot.story ?? []).filter(
     entry => !seen.some(scene => isSameScene(entry, scene))
