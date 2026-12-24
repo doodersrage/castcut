@@ -1,106 +1,114 @@
 @AGENTS.md
 
-# Castcut — Claude Code Instructions
+# Castcut: instructions for every agent session
 
-## Project mission
+Castcut is a local-first AI filmmaking workbench: Cast, Story, Script, Shot, Short, Outfit, Cut, Film, Gallery. It drives ComfyUI and a local language model on the owner's own machine. The goal is a coherent filmmaking workflow, not a wrapper around image and video generation.
 
-Castcut is a local-first AI filmmaking and production workbench.
-It helps users develop characters and visual references, plan stories
-and shots, generate assets through ComfyUI, preserve continuity,
-organize takes, edit sequences, manage audio, and prepare deliverables.
+This repository is public. The owner's machine, data and pictures are private.
 
-The goal is a coherent filmmaking workflow, not simply a wrapper around
-AI image or video generation.
+Read this file at the start of every session. Detail lives in `.claude/skills/`; this file is the short list of rules that never change. Machine-specific paths and names live in `CLAUDE.local.md`, which is git-ignored.
 
-## Mandatory rules
+## How to work
 
-1. Read the relevant Next.js documentation referenced by AGENTS.md
-   before modifying code that depends on those APIs or conventions.
-2. Inspect the existing architecture and established project patterns
-   before proposing or implementing changes.
-3. Treat the actual repository as the source of truth. Do not assume
-   frameworks, APIs, paths, scripts, or features without verifying them.
-4. Preserve existing functionality unless a change explicitly requires
-   otherwise.
-5. Do not make broad rewrites when a focused change will solve the problem.
-6. Protect user projects, generated media, configuration, and production
-   history. Never perform destructive migrations or cleanup without
-   understanding the impact.
-7. Do not mark work complete without running the relevant checks and
-   reporting their results.
-8. Do not implement the entire roadmap in one pass. Work in small,
-   verifiable increments.
+1. Report first, then build. For anything beyond a small fix, say what exists today, what you propose and what could go wrong, before changing code.
+2. Measure before building. A claim about speed, size, quality or a bug needs a number or a reproduction.
+3. A test must fail without the fix. Say that you saw it fail.
+4. Treat the repository as the source of truth. Verify paths, scripts and features before relying on them.
+5. Make the smallest complete change. No broad rewrites when a focused change solves the problem.
+6. Say what you did not check. "Could not check" is a result, not a pass.
 
-## Initial workflow
+## Saved data and releases
 
-Before implementing a feature:
+- At most one data change per release, and that release needs the owner's OK first. Dry run on a copy first, old data stays readable, and the way back is stated. See the `saved-data-changes` skill.
+- Small gate and security fixes that touch no saved data may ship together.
+- Old cuts open exactly as before. A kept shot never leaves a film unless the owner removes it.
+- The app never touches what it did not create.
+- Never silently pick between versions of the owner's work. Same revision: keep the edit. Stale: keep the saved one. Both changed: ask.
+- No list may silently drop its oldest entry.
 
-1. Inspect the relevant files and trace the existing behavior.
-2. Identify dependencies, affected components, persistence, and tests.
-3. Summarize the current implementation and the proposed change.
-4. Identify risks, compatibility concerns, and migration requirements.
-5. Define clear acceptance criteria.
-6. Implement the smallest complete change.
-7. Run relevant tests, type checks, linting, and build checks where available.
-8. Summarize files changed, behavior affected, checks run, and remaining risks.
+## Nothing silent
 
-## Roadmap discipline
+- No silent fallbacks. If a step could not run, say so where the owner will see it.
+- An unchecked result is never kept as the best one.
+- A run started from the page and a run started by the server leave identical records.
 
-Use ROADMAP.md for product direction and IMPLEMENTATION_PLAN.md
-for the current, audited implementation sequence, if those files exist.
+## The server does not trust the page
 
-Do not assume roadmap items are already implemented. Verify the current
-code before deciding what to build.
+Permissions, settings, check results, addresses, which program to run and where to write are all decided on the server. Only the server sets or lifts a hold.
 
-Prioritize correctness, reliability, data integrity, and a coherent user
-workflow over adding more features.
+## The adult gate (highest priority)
 
-## Generation and take integrity
+- Fail closed. Held, pending and unchecked items cannot leave the app by any route.
+- Marks are tied to the content hash and inherited by clips and films made from a picture.
+- The decision uses the request and the picture. A picture of unknown source always gets the full check.
+- Nothing waits forever: the administrator has a review list with Release and Delete.
+- Gate fixes are prepared privately and described in neutral words in public until the release is out. See the `release` skill.
 
-When working on generation or media workflows:
+## Film quality
 
-- Trace the complete path from user action through queue execution,
-  output handling, persistence, and UI display.
-- Preserve the relationship between prompts, settings, references,
-  generated outputs, and their associated takes.
-- Handle failures, retries, duplicate submissions, and interrupted jobs
-  consistently with existing architecture.
-- Avoid silently overwriting successful outputs.
-- Preserve enough provenance to understand how a take was produced.
-- Do not assume ComfyUI behavior; inspect the current integration and
-  relevant documentation.
+- One frame rate, one colour standard, one timing plan. Holds are whole frames. Joins neither repeat nor skip time.
+- The monitor is a close preview of the render. Say where they differ.
 
-## UI and UX
+## The page
 
-- Follow the existing design system and component conventions.
-- Prefer consistent, task-focused interfaces over unrelated new panels.
-- Preserve keyboard accessibility, loading states, error states, and
-  useful empty states.
-- Make destructive actions explicit and recoverable where practical.
-- Avoid fabricated product data or fake success states.
+- One solid button per page, chosen by state in one tested function.
+- A destructive action is never the solid button. It asks first, naming what is lost and how many, or it offers Undo.
+- Follow `docs/ui-clickables.md`: disabled controls give a reason, focus is visible, targets are at least 44 px.
+- Text contrast is at least 4.5:1. CI checks it.
+- Narrow widths drop whole pieces of a status line. They never cut a word.
 
-## Data and security
+## The owner's machine and privacy
 
-- Validate untrusted input at appropriate boundaries.
-- Keep secrets and credentials out of client bundles, logs, and commits.
-- Follow existing authorization and filesystem access patterns.
-- Treat project files and generated media as user data.
-- Make schema changes backward-compatible where practical, with a clear
-  migration and rollback strategy.
+- GPU and language-model tests run only after ComfyUI has been idle for 10 minutes, and pause for the owner's jobs.
+- Tests may ask ComfyUI to free memory under that idle rule. Unload only what you loaded. Never unload a model the owner loaded by hand.
+- Work on copies of data. Read pictures in place. Report counts and ids only, never the pictures.
+- Test outputs go in named folders outside the data folders and are removed afterwards.
+- Do not run sudo or change firewall, ComfyUI or language-model settings. Give the owner the exact command.
+- Nothing private goes in commits, pull requests, issues, release notes or test names: no Cast names from the owner's data, no local paths, no counts from the owner's data, no details of an unfixed security problem.
 
-## Git and dependency safety
+## Keeping pull requests from colliding
 
-- Do not discard unrelated user changes.
-- Do not reset, clean, or rewrite Git history unless explicitly requested.
-- Avoid adding dependencies when existing project tools are sufficient.
-- Do not commit, push, or publish unless explicitly requested.
+- Do not edit `CHANGELOG.md` or the version in `package.json` in a feature or fix branch. The release step writes both.
+- Do not hand-edit generated files or shared baseline files that have a script. Regenerate them with it as the last step before merge.
+- Rebase or merge from main once, when the change is ready, not after every other merge.
+- Keep stacked branches to two deep. Land the base first.
+- Docs-only and test-only changes say so in the pull request title.
 
-## Definition of done
+## Releases
 
-A change is complete when:
+- One release a day at most, gathering what merged. It needs no question, unless it carries a data change.
+- A gate or security fix releases at once. A fix for lost work can release the same day. If one carries a data change, it still needs the owner's OK first.
+- Follow the `release` skill. A release is done when the image and installers are confirmed.
 
-- The requested behavior is implemented.
-- Relevant tests and checks have been run, with failures disclosed.
-- Existing behavior and user data are protected.
-- Documentation is updated when necessary.
-- Remaining limitations and follow-up work are stated clearly.
+## Finding and fixing
+
+- A session that is looking for problems files issues. It does not also fix them. If a bug loses work or weakens the gate, tell the coordinator at once: it goes to the top of the list. A weakness in the gate or in security goes into a private GitHub advisory, with a message to the coordinator at once. The public issue list gets nothing until the fix is released.
+- The coordinator ranks and de-duplicates issues. Order: adult gate, then data loss, then wrong films, then everything else.
+- No more than three fix branches open per agent. Finish before starting.
+- The reviewer reads every change to the gate, saved data, server trust or releases. Wording, contrast and docs changes merge on green checks.
+
+## Git
+
+- Commit, push branches and open pull requests as part of normal work.
+- Never force-push to main, rewrite shared history, or discard changes you did not make.
+- Avoid new dependencies when existing tools will do. A bundle-size limit rise needs a stated reason.
+
+## Decisions that are the owner's
+
+Ask, and record the question in the open-decisions file named in `CLAUDE.local.md`:
+
+- anything that removes saved data, or cannot be undone
+- a release that carries a data change, before it goes out
+- anything that loosens the adult gate or what counts as explicit
+- spending money or using outside accounts
+- changes to the owner's machine settings
+- a choice between two looks or two sounds
+
+The reviewer decides what else is unclear, and when security details are published: never before the release image and installers are confirmed, and the owner is told when it happens. Everything else: decide, do it, and say what you decided and why in the pull request. When you do ask, give a recommendation and complete options. Never leave a blank for the owner to fill in. Gather questions into one message rather than one at a time.
+
+## Done means
+
+- The behaviour asked for is there, with a test that failed without it.
+- The checks ran and their results are reported, failures included.
+- Docs and screenshots are updated where the page changed.
+- What remains, and what was not checked, is stated.
