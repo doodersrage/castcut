@@ -15,7 +15,7 @@ import {
   saveToolSettings,
 } from '../../lib/settings/cache';
 import { resetBrowserStorageCache } from '../../lib/storage/browser-storage';
-import { clearSystemTrayMessages, getSystemTrayMessages } from '../../lib/app/system-tray-messages';
+import { clearSystemTrayMessages, getSystemTrayMessages, rememberToastPreference } from '../../lib/app/system-tray-messages';
 import type { DaySlot, DaySlotId } from '../../lib/day/planner';
 
 /** The answer the test holds back. */
@@ -358,7 +358,7 @@ describe('an answer that takes a while goes onto its own moment', () => {
         );
         assert.deepEqual(
           [...cardLines(), ...notices()],
-          [`Night was removed or replaced, so its new ${field.word} wasn’t used.`]
+          [`Night was removed or has changed, so its new ${field.word} wasn’t used.`]
         );
       });
 
@@ -388,13 +388,31 @@ describe('an answer that takes a while goes onto its own moment', () => {
         await field.ask();
         await act(async () => void page.updateSlot('morning', { sceneHints: 'makes coffee' }));
         await leave();
-        // Another Cast picked elsewhere: the stored Short is still the first one's.
-        saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: 'cast-b' });
         await answered(field.value);
         assert.equal(field.read(stored('night')), field.landed);
         assert.equal(stored('morning')?.sceneHints, 'makes coffee');
         assert.equal(day().stillsCharacterId, 'cast-a');
         assert.deepEqual(notices(), []);
+      });
+
+      it('the page left and another Cast picked: nothing written, whatever the mark says', async () => {
+        for (const extra of [STILL, {}]) {
+          answer = Promise.withResolvers();
+          clearSystemTrayMessages();
+          seed(extra);
+          await open('night');
+          await field.ask();
+          await leave();
+          // Their board now, with the first Cast's mark written on it late (or none).
+          seed(extra);
+          saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: 'cast-b' });
+          const theirs = JSON.stringify(day());
+          await answered(field.value);
+          assert.equal(JSON.stringify(day()), theirs);
+          assert.deepEqual(notices(), [
+            `Another Short is open now, so the new ${field.word} for Night wasn’t used.`,
+          ]);
+        }
       });
 
       it('the page left and another Short stored: nothing written, a notice says so', async () => {
@@ -423,6 +441,60 @@ describe('an answer that takes a while goes onto its own moment', () => {
     await act(async () => void (await new Promise(done => setTimeout(done, 550))));
     await answered('New words.');
     assert.equal(page.slots[2]?.line, 'New words.');
+  });
+
+  describe('another Cast’s mark on the board', () => {
+    const wrongMark = { ...STILL, stillsCharacterId: 'cast-b' } as never;
+    const parked = { parkedDays: { 'cast-b': { at: 1, slots: [], stills: [] } } } as never;
+    const mark = async (patch: never) => {
+      await act(async () => page.updateToolSettings(patch));
+      await settle();
+    };
+
+    for (const [name, extra] of [
+      ['their Short put away', parked],
+      ['none of theirs put away', {} as never],
+    ] as const)
+      it(`there at the press and untouched (${name}): it still lands`, async () => {
+        seed(extra);
+        await open('night');
+        await mark(wrongMark);
+        await press('day-slot-line-suggest');
+        await answered('New words.');
+        assert.equal(stored('night')?.line, 'New words.');
+      });
+
+    it('written meanwhile, their own Short not put away: it may be theirs, so not used', async () => {
+      seed();
+      await open('night');
+      await press('day-slot-line-suggest');
+      await mark(wrongMark);
+      await answered('New words.');
+      assert.equal(stored('night')?.line, 'Hello.');
+      assert.equal(cardLines().length, 1);
+    });
+
+    it('written meanwhile by a late job, their Short put away: it lands', async () => {
+      seed(parked);
+      await open('night');
+      await press('day-slot-line-suggest');
+      await mark(wrongMark);
+      await answered('New words.');
+      assert.equal(stored('night')?.line, 'New words.');
+    });
+  });
+
+  it('notices turned off: an unused answer is still said once the card is closed', async () => {
+    seed();
+    await open('night');
+    rememberToastPreference(false);
+    await press('day-slot-line-suggest');
+    await act(async () => void page.updateSlot('night', { line: 'My words.' }));
+    await open(null);
+    await answered('New words.');
+    assert.deepEqual(notices(), [
+      'The line for Night was changed meanwhile, so the new one wasn’t used.',
+    ]);
   });
 
   it('a plan replaced under the same moment: the answer is not used', async () => {

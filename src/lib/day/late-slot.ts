@@ -1,4 +1,5 @@
 import type { DayToolCache, SceneToolCache } from '../play/settings';
+import { boardIsTheirs } from './board-owner';
 import type { DaySlot, DaySlotId } from './planner';
 
 /**
@@ -16,11 +17,14 @@ export function lateSlotOwner(
   settings: DayToolCache & Pick<SceneToolCache, 'activeSceneId'>,
   activeCastId: string | undefined,
   scene: boolean
-): { id: string; scriptId?: string } {
+): { id: string; theirs?: boolean; scriptId?: string } {
   if (scene) return { id: settings.activeSceneId ?? '' };
-  // A plan with no stills goes with the Cast that is active.
-  const owner = settings.stills?.length ? settings.stillsCharacterId?.trim() : '';
-  return { id: owner || activeCastId?.trim() || '', scriptId: settings.shortLink?.scriptId };
+  const id = activeCastId?.trim() || '';
+  return {
+    id,
+    theirs: boardIsTheirs(settings, id, id),
+    scriptId: settings.shortLink?.scriptId,
+  };
 }
 
 type Side = { owner: ReturnType<typeof lateSlotOwner>; slot: DaySlot | undefined };
@@ -35,17 +39,19 @@ export function lateSlotRefusal(then: Side, now: Side, patch: Partial<DaySlot>):
   const label = then.slot?.label;
   // No link at the press and one now: the same Short, just saved.
   const linked = then.owner.scriptId;
-  if (then.owner.id !== now.owner.id || (linked && linked !== now.owner.scriptId))
+  // The same Cast open, and the board as much theirs as it was (one marked wrong stays usable).
+  const same = then.owner.id === now.owner.id && then.owner.theirs === now.owner.theirs;
+  if (!same || (linked && linked !== now.owner.scriptId))
     return `Another ${'scriptId' in then.owner ? 'Short' : 'Shot'} is open now, so the new ${word} for ${label} wasn’t used.`;
   const before = [then.slot?.location?.trim(), then.slot?.sceneHints?.trim()];
   const after = [now.slot?.location?.trim(), now.slot?.sceneHints?.trim()];
   // Another plan's moment under the same id: emptied, or both its place and its beat replaced.
   const emptied = before.some(Boolean) && !after.some(Boolean);
   if (!now.slot || emptied || before.every((words, index) => words && words !== after[index]))
-    return `${label} was removed or replaced, so its new ${word} wasn’t used.`;
-  const same = (key: keyof DaySlot) =>
+    return `${label} was removed or has changed, so its new ${word} wasn’t used.`;
+  const unchanged = (key: keyof DaySlot) =>
     JSON.stringify(then.slot?.[key] || null) === JSON.stringify(now.slot?.[key] || null);
-  return keys.every(same)
+  return keys.every(unchanged)
     ? null
     : `The ${word} for ${label} was changed meanwhile, so the new one wasn’t used.`;
 }

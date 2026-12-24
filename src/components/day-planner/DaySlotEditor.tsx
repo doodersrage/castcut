@@ -38,7 +38,7 @@ import {
   type DaySlotStill,
 } from '@/lib/day/planner';
 import type { UpdateDaySlot } from '@/lib/day/late-slot';
-import { pushAppToast } from '@/lib/app/toast';
+import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import type { PoseMissView } from '@/lib/pose/coaching';
 import { useSharedLocations } from '@/components/location/useLocations';
 import { DAY_PARTS, slotDayPart, type DayPart } from '@/lib/day/parts';
@@ -151,7 +151,8 @@ export default function DaySlotEditor({
   /** False: a late answer that wasn't used. */
   const updateSlot = (...change: Parameters<UpdateDaySlot>) => {
     const refusal = saveSlot(...change);
-    if (!open.current && refusal) pushAppToast({ text: refusal, tone: 'info' });
+    if (!open.current && refusal)
+      pushSystemTrayMessage({ text: refusal, tone: 'info', always: true });
     else if (change[2]) setUnused(refusal);
     return !refusal;
   };
