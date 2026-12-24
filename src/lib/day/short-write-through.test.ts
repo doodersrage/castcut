@@ -34,6 +34,9 @@ mock.module('./day-as-short', {
       board.slim ? [{ id: 'night', location: 'bathroom', sceneHints: 'runs a bath' }] : null,
   },
 });
+mock.module('./day-board-merge', {
+  namedExports: { isSlimSlot: (slot: object | undefined) => Object.keys(slot ?? {}).join() === 'id' },
+});
 mock.module('./scene-script-store-client', {
   namedExports: { loadSceneScriptStore: () => ({ scripts }) },
 });

@@ -19,6 +19,8 @@ import {
 } from '../play/settings';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { dayMomentsFromShort, dayShortFingerprint } from './day-as-short';
+import { isSlimSlot } from './day-board-merge';
+import { normalizeDaySlots, type DaySlot } from './planner';
 import { normalizeSavedScenes } from './scenes';
 import { saveDayAsShort, type DayShortLink } from './scene-links';
 import { loadSceneScriptStore } from './scene-script-store-client';
@@ -46,9 +48,52 @@ export function shortPageSyncing(): () => void {
 }
 
 export type BoardWriteThrough =
-  | { wrote: false; why: 'short open' | 'no link' | 'in step' | 'another cast' | 'short not here' }
+  | {
+      wrote: false;
+      why:
+        | 'short open'
+        | 'no link'
+        | 'in step'
+        | 'another cast'
+        | 'short not here'
+        | 'edit not told apart';
+    }
   | { wrote: true; scriptId: string }
   | { wrote: false; why: 'error'; error: string };
+
+/** The moments as they last matched the short: the link's fingerprint is them, then the mood. */
+function momentsInStep(link: DayShortLink): DaySlot[] | null {
+  try {
+    const read = JSON.parse(link.fingerprint.slice(0, link.fingerprint.lastIndexOf(']') + 1));
+    return (read as [DaySlot, string][]).map(([slot]) => slot);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A parked board's moments to write: one edited on it since it last matched its short is its own
+ * (the last words typed before another Cast was opened), any other is as the short's Scenes hold
+ * it. Null when a moment differs from its Scene and what it was is unknown: whose edit, unclear.
+ */
+function parkedMoments(
+  board: DayToolCache,
+  held: readonly DaySlot[],
+  inStep: readonly DaySlot[] | null
+): DaySlot[] | null {
+  const slim = new Set((board.slots ?? []).filter(isSlimSlot).map(slot => slot.id));
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  let unclear = false;
+  const own = normalizeDaySlots(board.slots, board.dayLength);
+  const moments = held.map(scene => {
+    const slot = own.find(entry => entry.id === scene.id);
+    if (!slot || slim.has(slot.id) || same(slot, scene)) return scene;
+    const was = inStep?.find(entry => entry.id === slot.id);
+    if (!inStep || isSlimSlot(was)) unclear = true;
+    return same(slot, was) ? scene : slot;
+  });
+  return unclear ? null : moments;
+}
 
 /**
  * Each parked board (another Cast's Short, parked while this one is on the board: cast-park.ts)
@@ -80,11 +125,19 @@ export function writeParkedBoardsIntoShorts(): BoardWriteThrough[] {
     }
     // A parked short's board is kept slim (its moments are its short's: slimDayBoard), and an
     // edit made on it since — a still, the mood — is what is ahead: its moments come from the
-    // short, its own stills and mood stay, as the board on screen would have them.
-    const moments = dayMomentsFromShort(asBoard, scenes, link);
-    const whole = moments ? { ...asBoard, slots: moments } : asBoard;
+    // short, its own stills and mood stay, as the board on screen would have them. A moment
+    // edited on it keeps its words; changed on its Scene too, it waits there to be chosen.
+    const held = dayMomentsFromShort(asBoard, scenes, link);
+    const before = momentsInStep(link);
+    const moments = held ? parkedMoments(asBoard, held, before) : asBoard.slots;
+    if (moments === null) {
+      out.push({ wrote: false, why: 'edit not told apart' });
+      continue;
+    }
+    const whole = { ...asBoard, slots: moments };
+    const inStep = before ? { ...asBoard, slots: before } : null;
     const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
-    const result = saveDayAsShort({ day: whole, castId, leadName, link });
+    const result = saveDayAsShort({ day: whole, castId, leadName, link, inStep });
     if ('error' in result) {
       out.push({ wrote: false, why: 'error', error: result.error });
       continue;
