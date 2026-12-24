@@ -288,6 +288,8 @@ before(async () => {
   // An open channel to other tabs would keep the test process running.
   Object.assign(globalThis, { BroadcastChannel: undefined });
   globalThis.fetch = (async () => new Response('{}')) as typeof fetch;
+  // What a Cast change does to the stored Short, as the app has it.
+  await import('../../lib/play/features');
   ({ createRoot } = await import('react-dom/client'));
   usePage = (await import('../useDayPlannerToolOrchestration')).useDayPlannerToolOrchestration;
   Editor = (await import('../../components/day-planner/DaySlotEditor')).default;
@@ -514,13 +516,13 @@ describe('an answer that takes a while goes onto its own moment', () => {
       parkedDays: { 'cast-b': { at: 1, dayLength: 3, stills: STILL.stills, slots: [theirs] } },
     });
     await open('night');
-    await press('day-slot-line-suggest');
     await act(async () => {
       page.updateSlot('morning', { sceneHints: 'makes coffee' });
       page.updateShared({ activeCharacterId: 'cast-b' });
+      // The answer before either is saved, and the page left.
+      assert.match(page.updateSlot('night', { line: 'New words.' }, true) ?? '', /^Another Short/);
       root!.unmount();
       root = null;
-      answer.resolve('New words.');
     });
     await settle();
     assert.equal(stored('morning')?.sceneHints, 'waters plants');
