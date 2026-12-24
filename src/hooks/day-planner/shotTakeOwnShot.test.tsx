@@ -42,7 +42,14 @@ mock.module('next/navigation', {
     useSearchParams: () => new URLSearchParams(),
   },
 });
-type Sent = { id: string; take: () => void; refuse: () => void; asked: unknown[] };
+type Sent = {
+  id: string;
+  take: () => void;
+  refuse: () => void;
+  /** As the real queue refuses: nothing thrown, and no job id. */
+  none: () => void;
+  asked: unknown[];
+};
 let sent: Sent[] = [];
 /** The Gallery outlives a test: job ids are a test's own. */
 let test = 0;
@@ -51,11 +58,10 @@ let uploads: Promise<void> | null = null;
 const sendComfyUi = async (...asked: unknown[]) => {
   await uploads;
   if ((asked[3] as { stillWanted?: () => boolean } | undefined)?.stillWanted?.() === false) return;
-  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  const { promise, resolve, reject } = Promise.withResolvers<string | undefined>();
   const id = `new-${test}-${sent.length + 1}`;
-  sent.push({ id, asked, take: () => resolve(), refuse: () => reject(new Error('It broke.')) });
-  await promise;
-  return id;
+  sent.push({ id, asked, take: () => resolve(id), none: () => resolve(undefined), refuse: () => reject(new Error('It broke.')) });
+  return promise;
 };
 /** Holds a take back early on: what it is made from is then still to be read. */
 let clothesRead: Promise<void> | null = null;
@@ -505,6 +511,25 @@ describe('a new take goes onto the Shot it was asked for', () => {
         'Another shot is open now, so the new take for Shot a isn’t on a shot.',
       ]);
     });
+
+  it('refused without an error, another Shot open: said with its Shot’s name', async () => {
+    for (const other of [true, false]) {
+      await leave();
+      sent = [];
+      await start(shotOf('a'), shotOf('b'));
+      await ask();
+      if (other) await go('b');
+      const before = JSON.stringify([stored().slots, stored().stills, saved('a'), saved('b')]);
+      await act(async () => sent[0]!.none());
+      await settle();
+      const now = JSON.stringify([stored().slots, stored().stills, saved('a'), saved('b')]);
+      if (other) assert.equal(now, before);
+      else assert.ok(stored().stills?.some(still => still.status === 'error'));
+      const said = 'The new take for Shot a wasn’t made: it wasn’t queued.';
+      assert.equal(engine.error, other ? said : null);
+      assert.deepEqual(notices(), []);
+    }
+  });
 
   it('refused with another Shot open: that one keeps its card, and the line names the Shot', async () => {
     await start(shotOf('a'), shotOf('b'));
@@ -1653,5 +1678,145 @@ describe('another Cast opened while a take or clip is prepared', () => {
     await upTo(2);
     await queued(1);
     assert.equal(line(0), 'typed while it renders');
+  });
+
+  const words = (slots: DaySlot[] | undefined) =>
+    slots?.map(({ location, sceneHints }) => [location, sceneHints]);
+  const onCards = () => words(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).slots)!;
+  /** A Short without a script whose beats don't fit its mood: a take redraws all of them. */
+  const misfit = async () => {
+    await begin('Short');
+    await leave();
+    const now = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    saveToolSettings('day', { ...now, dayMood: 'cosplay' } as never);
+    await open(Page);
+    return onCards();
+  };
+  /** Every moment has other words than before, and job `index` was made from its card's. */
+  const redrawn = (before: ReturnType<typeof onCards>, slot = 0, index = 0) => {
+    const now = onCards();
+    now.forEach(([, beat], at) => assert.notEqual(beat, before[at]![1]));
+    const asked = JSON.stringify(sent[index]!.asked);
+    // (The job says "his" for a man, and fits what is held to the place: the start is enough.)
+    const [place, beat] = now[slot]!;
+    const start = beat!.split(' ').slice(0, 2).join(' ');
+    for (const part of [place!, start]) assert.ok(asked.includes(part), `${part} in ${asked}`);
+  };
+  const still = (slot: number) =>
+    loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).stills?.find(
+      ({ slotId }) => slotId === IDS[slot]
+    )?.promptId;
+  /** Another Short of the same Cast, without a script either. */
+  const another = () =>
+    act(async () =>
+      engine.updateToolSettings({
+        slots: IDS.map((id, at) => ({ id, label: id, location: `park ${at}`, sceneHints: `runs ${at}` })),
+        stills: IDS.map(id => ({ slotId: id, promptId: `other-${id}`, status: 'completed' })),
+        dayMood: 'everyday',
+      } as never)
+    );
+
+  for (const left of [false, true])
+    it(`moments a take redraws are on their cards, page ${left ? 'left' : 'open'}`, async () => {
+      const before = await misfit();
+      await act(async () => {
+        void engine.queueSlot(engine.slots[0]!);
+        if (left) root!.unmount();
+      });
+      await upTo(1);
+      redrawn(before);
+      await queued(0);
+      assert.equal(still(0), job(1));
+      assert.deepEqual(notices(), []);
+      await leave();
+      await open(Page);
+      redrawn(before);
+    });
+
+  for (const how of ['Retry flagged', 'Queue day'])
+    it(`${how} goes on after a take that redraws the moments`, async () => {
+      await begin('Short');
+      const retry = how === 'Retry flagged';
+      const count = retry ? 2 : 4;
+      if (retry) {
+        await act(async () => engine.updateToolSettings({ autoReviewStills: true } as never));
+        await settle();
+        verdict = Promise.resolve('flag');
+        for (const index of [0, 1]) {
+          await act(async () => void engine.queueSlot(engine.slots[index]!));
+          await upTo(index + 1);
+          await queued(index);
+          await rendered(index);
+          for (let tries = 0; tries < 10; tries += 1) await settle();
+        }
+        verdict = null;
+      }
+      const from = sent.length;
+      await act(async () => engine.updateToolSettings({ dayMood: 'cosplay' } as never));
+      await settle();
+      const before = onCards();
+      await act(async () => void (retry ? engine.retryFlagged() : engine.queueAll()));
+      for (let at = 0; at < count; at += 1) {
+        await upTo(from + at + 1);
+        await queued(from + at);
+        redrawn(before, at, from + at);
+      }
+      assert.deepEqual(IDS.slice(0, count).map((_, at) => still(at)), IDS.slice(0, count).map((_, at) => job(from + at + 1)));
+      assert.deepEqual(notices(), []);
+    });
+
+  for (const when of ['before it is queued', 'while it is sent'])
+    it(`another Short of the same Cast opened after a take redrew the moments, ${when}`, async () => {
+      await misfit();
+      const sending = when === 'while it is sent';
+      const { promise, resolve } = Promise.withResolvers<void>();
+      if (!sending) clothesRead = promise;
+      await act(async () => void engine.queueSlot(engine.slots[0]!));
+      if (sending) await upTo(1);
+      else await settle();
+      await another();
+      await settle();
+      const before = whole();
+      if (sending) await queued(0);
+      clothesRead = null;
+      await act(async () => resolve());
+      await wait(500);
+      assert.deepEqual([sent.length, whole()], [sending ? 1 : 0, before]);
+      assert.deepEqual(notices(), [said('Short', 'take', sending)]);
+    });
+
+  it('another Short of the same Cast opened while Queue day sends a moment it redrew', async () => {
+    await misfit();
+    // (As Retry flagged does it: the loop starts before its first take redraws the moments.)
+    await act(async () => {
+      const loop = engine.pressBoard();
+      void loop.inTurn(engine.slots, 'moments', slot =>
+        engine.queueSlot(slot, { manageBusy: false, loop })
+      );
+    });
+    await upTo(1);
+    await another();
+    await settle();
+    const before = whole();
+    await queued(0);
+    await wait(500);
+    assert.deepEqual([sent.length, whole()], [1, before]);
+    assert.deepEqual(notices(), [
+      'Mia’s Short isn’t open any more: 1 of 4 moments is queued. Not queued: afternoon, evening, night.',
+    ]);
+  });
+
+  it('another Short of the same Cast opened while a moment of One event renders', async () => {
+    await event(1);
+    await queued(0);
+    await another();
+    await settle();
+    await rendered(0);
+    const before = whole();
+    await wait(3_500);
+    assert.deepEqual([sent.length, whole()], [1, before]);
+    assert.deepEqual(notices(), [
+      'Mia’s Short isn’t open any more: 1 of 3 moments is queued. Not queued: evening, night.',
+    ]);
   });
 });

@@ -327,8 +327,8 @@ export type DayTakeOptions = {
   backdropRedo?: boolean;
   /** Queued by the player (board, slot sheet, retry) — counted in the re-roll record. */
   byPlayer?: boolean;
-  /** Stopped by another Cast or Short: not said here, the loop it is in says it once. */
-  quiet?: boolean;
+  /** The loop it is in: that says it once when another Cast or Short stops it. */
+  loop?: PressedBoard;
   /** Asked for by a check, not by the player: stopped without a word, and it clears no line. */
   redo?: boolean;
   /** The slots at the press, for a take that waits its turn: a line typed since then stays. */
@@ -562,7 +562,7 @@ export async function runDayTake(
   const stopped = (error: unknown): BoardStop | null => {
     if (!board || (board.same() && !(error instanceof BoardLeft))) return null;
     const queued = onItsWay || (error instanceof BoardLeft && error.queued);
-    if (!options?.quiet && !redo) board.say(`new take for ${shotTake?.name ?? slot.label}`, queued);
+    if (!options?.loop && !redo) board.say(`new take for ${shotTake?.name ?? slot.label}`, queued);
     return queued ? 'not-kept' : 'not-queued';
   };
   const steps: DayTakeSteps = { ...PAGE_TAKE_STEPS, ...ctx.steps };
@@ -667,13 +667,17 @@ export async function runDayTake(
     // new still's cleared line came back on the card).
     // What was edited meanwhile stays: only what was filled in is written.
     const saveSlots = (next: DaySlot[], whole = false) => {
-      board?.check();
       const was = workingSlots;
       const change = (now: DaySlot[]) => withDaySlotChanges(now, was, next, whole);
-      workingSlots = next;
-      latestSlotsRef.current = change(latestSlotsRef.current);
-      // (With another Shot open by now, the card is that Shot's.)
-      if (shotTake?.open() !== false) changeSlots(change);
+      const save = () => {
+        workingSlots = next;
+        latestSlotsRef.current = change(latestSlotsRef.current);
+        // (With another Shot open by now, the card is that Shot's.)
+        if (shotTake?.open() !== false) changeSlots(change);
+      };
+      if (!board) return save();
+      board.write(next, save);
+      options?.loop?.wrote(next);
     };
     /** The slots this take is made from: as they were when it began, with its own fills. */
     let workingSlots = latestSlotsRef.current;
@@ -2536,6 +2540,8 @@ export async function runDayTake(
         });
       }
     }
+    // (Refused without an error of its own: said with its Shot's name, like one that has one.)
+    if (!promptId && shotTake?.open() === false) throw new Error('it wasn’t queued.');
     if (shotTake?.keep([promptId, secondPromptId].filter(id => typeof id === 'string'))) return;
     // (A Shot's own check is keep: false, it is still open itself.)
     if (!shotTake) board?.check(onItsWay);

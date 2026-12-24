@@ -194,7 +194,7 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
       await board.inTurn(asked, 'retries', async ({ slot, clip }) =>
         clip
           ? (await animateSlot(slot, { manageBusy: false, quiet: true }))?.end
-          : queueSlot(slot, { manageBusy: false, quiet: true, asked: slots })
+          : queueSlot(slot, { manageBusy: false, loop: board, asked: slots })
       );
     } finally {
       setBusy(false);

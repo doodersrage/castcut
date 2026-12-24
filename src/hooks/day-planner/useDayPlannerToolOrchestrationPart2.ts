@@ -300,7 +300,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
               manageBusy: false,
               qualityProfile: options?.qualityProfile,
               byPlayer: true,
-              quiet: true,
+              loop: board,
               asked: queueSlots,
             });
             if (stop && stop !== 'failed') return stop;
@@ -352,7 +352,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             manageBusy: false,
             qualityProfile: options?.qualityProfile,
             byPlayer: true,
-            quiet: true,
+            loop: board,
             asked: queueSlots,
           })
         );

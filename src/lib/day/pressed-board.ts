@@ -10,6 +10,7 @@ import {
 } from '../play/settings';
 import { loadSettingsCache, loadToolSettings } from '../settings/cache';
 import { momentReplaced, ownScript } from './board-owner';
+import type { DaySlot } from './planner';
 
 /** Another Cast or Short is open: what was asked for wasn't queued, or was and isn't on its Short. */
 export type BoardStop = 'not-queued' | 'not-kept';
@@ -28,6 +29,13 @@ export type PressedBoard = {
   same: () => boolean;
   /** Stops the job when it isn't the same. `queued`: its job is on its way already. */
   check: (queued?: boolean) => void;
+  /**
+   * Moments the job itself fills in or redraws. Asked first; `save` puts them on the Short at once,
+   * and from then on their words are this Short's as well.
+   */
+  write: (slots: ReadonlyArray<DaySlot>, save: () => void) => void;
+  /** Written by a job this one waits for, which asked for itself. */
+  wrote: (slots: ReadonlyArray<DaySlot>) => void;
   /** Says it once, for what was asked by hand. `what`: "new take for Morning"; `it` goes without. */
   say: (what: string, queued: boolean, it?: string) => void;
   /**
@@ -84,7 +92,15 @@ export function pressedBoard(
   const castBefore = page() ? storedCast() : castId;
   const then = short();
   const script = ownScript(then, castId);
-  const moments = (then.slots ?? []).filter(slot => slot.location || slot.sceneHints);
+  /** By moment, its words at the press and those written for it since. */
+  const moments = new Map<string, DaySlot[]>();
+  const wrote = (slots: ReadonlyArray<DaySlot>) => {
+    for (const slot of slots)
+      if (slot.location || slot.sceneHints)
+        moments.set(slot.id, [...(moments.get(slot.id) ?? []), slot]);
+  };
+  wrote(then.slots ?? []);
+  let writing = false;
   const sameCast = () => {
     const now = page();
     if (now && (now.castId ?? '') !== castId) return false;
@@ -92,6 +108,7 @@ export function pressedBoard(
     return stored === castId || Boolean(now && stored === castBefore);
   };
   const same = () => {
+    if (writing) return true;
     if (!sameCast()) return false;
     if (tool === 'scene') return shot() === shotId;
     // (None then and one now is the same Short, saved since.)
@@ -99,10 +116,11 @@ export function pressedBoard(
     // Every moment another plan's: another Short of this Cast.
     const slots = short().slots ?? [];
     return !(
-      moments.length > 1 &&
-      moments.every(was =>
-        momentReplaced(was, slots.find(slot => slot.id === was.id) ?? { location: '' })
-      )
+      moments.size > 1 &&
+      [...moments].every(([id, words]) => {
+        const now = slots.find(slot => slot.id === id) ?? { location: '' };
+        return words.every(was => momentReplaced(was, now));
+      })
     );
   };
   const why = () =>
@@ -110,11 +128,23 @@ export function pressedBoard(
       ? `Another ${sameCast() ? 'shot' : 'Cast'} is open now`
       : `${cast.name?.trim() || 'This Cast'}’s Short isn’t open any more`;
   const say = (text: string) => void pushAppToast({ text: `${why()}${text}.`, ttlMs: 12_000 });
+  const check = (queued = false) => {
+    if (!same()) throw new BoardLeft(queued);
+  };
   return {
     same,
-    check: (queued = false) => {
-      if (!same()) throw new BoardLeft(queued);
+    check,
+    write: (slots, save) => {
+      check();
+      writing = true;
+      try {
+        save();
+      } finally {
+        writing = false;
+      }
+      wrote(slots);
     },
+    wrote,
     say: (what, queued, it = tool === 'scene' ? 'the shot' : 'it') =>
       say(queued ? `, so ${it} didn’t get the ${what}` : `, so the ${what} wasn’t made`),
     inTurn: async (asked, things, step) => {
