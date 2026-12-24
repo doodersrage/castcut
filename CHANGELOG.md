@@ -9,6 +9,20 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.71.3] - 2026-12-24
+
+- test(short): press only once the page has its Cast
+- test(short): wait for the page's own sign, not for silence
+- fix(short): a new Short in a theme's mood is cut once its stills are done
+- test(short): the new board's Cast is always a woman
+- fix(short): a link's stills are only asked for on the Short it opened
+- fix(short): Same look, new short leaves the last short's script alone
+- fix(short): a film asked for isn't cut from the Short opened after it
+- fix(short): a new Short's film is cut only while that Short is open
+- fix(short): a link that starts something does it once
+- fix(short): Next short queues its new moments' stills
+- Story: a clip follows its story's rating
+
 ## [v4.71.2] - 2026-12-24
 
 - Fix Story solo/duo locks and pose-guide mismatches (#872)
