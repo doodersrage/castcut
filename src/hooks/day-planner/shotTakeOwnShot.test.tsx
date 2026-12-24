@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement } from 'react';
+import { useDayShortSync } from '../../components/day-planner/useDayShortSync';
 import * as realActions from '../usePromptResultActions';
 import * as realAnimate from './day-animate-run';
 import * as realRequeue from '../../lib/comfyui/requeue';
@@ -23,9 +24,18 @@ import {
   saveCharacters,
 } from '../../lib/character/os';
 import type { DaySlot } from '../../lib/day/planner';
+import { pressedBoard } from '../../lib/day/pressed-board';
+import { normalizeDayShortLink } from '../../lib/day/scene-links';
+import { scriptsCacheOf } from '../../lib/day/scene-script-store';
+import { applySceneScriptsPatch, loadSceneScriptStore } from '../../lib/day/scene-script-store-client';
+import { addScriptPatch, removeScriptPatch, type SavedScript } from '../../lib/day/scene-scripts';
 import { openScenePatch, type SavedScene, type SceneToolCache } from '../../lib/day/scenes';
 import { loadComfyGallery, saveComfyGallery } from '../../lib/gallery/comfyui-gallery';
-import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../../lib/play/settings';
+import {
+  DEFAULT_DAY_TOOL_CACHE,
+  DEFAULT_SCENE_TOOL_CACHE,
+  type DayToolCache,
+} from '../../lib/play/settings';
 import {
   loadSettingsCache,
   loadToolSettings,
@@ -205,6 +215,22 @@ function ShotPage() {
 
 function ShortPage() {
   show(useEngine('day'), page);
+  return null;
+}
+
+/** Short with what keeps it and its script in step. */
+function SyncedShortPage() {
+  const vm = useEngine('day');
+  show(vm, page);
+  const settings = vm.toolSettings as DayToolCache;
+  useDayShortSync({
+    character: vm.character,
+    toolSettings: settings,
+    slots: vm.slots,
+    stills: vm.stills,
+    link: normalizeDayShortLink(settings.shortLink),
+    updateDay: vm.updateToolSettings as (patch: Partial<DayToolCache>) => void,
+  });
   return null;
 }
 
@@ -1818,5 +1844,232 @@ describe('another Cast opened while a take or clip is prepared', () => {
     assert.deepEqual(notices(), [
       'Mia’s Short isn’t open any more: 1 of 3 moments is queued. Not queued: evening, night.',
     ]);
+  });
+
+  const scriptIds = () => loadSceneScriptStore().scripts.map(({ id }) => id);
+  const scriptOf = (id: string) =>
+    ({ id, castId: 'mia', name: id, source: 'INT. ROOM - DAY\n\nShe waits.', createdAt: 1, updatedAt: 1 }) as SavedScript;
+  const addScript = (id: string) =>
+    applySceneScriptsPatch(addScriptPatch(scriptsCacheOf(loadSceneScriptStore()), scriptOf(id)));
+  const linkTo = (scriptId: string) => ({ castId: 'mia', scriptId, fingerprint: 'then', syncedAt: 1 });
+  const linkedTo = () => loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).shortLink?.scriptId;
+
+  /** Mia's Short, linked to a script that is gone; her picture dressed for it is ready. */
+  const beginGone = async () => {
+    await begin('Short');
+    await leave();
+    plateOf('mia');
+    dressed = [];
+    const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    saveToolSettings('day', { ...day, shortLink: linkTo('gone') } as never);
+    Page = SyncedShortPage;
+    await open(Page);
+    assert.deepEqual([linkedTo(), scriptIds()], ['gone', []]);
+  };
+  /** Short makes the board a script, 1.5 s after a change to it. */
+  const newScript = async (old = 'gone') => {
+    for (let tries = 0; tries < 60 && [old, undefined].includes(linkedTo()); tries += 1)
+      await wait(50);
+    assert.notEqual(linkedTo(), old);
+    assert.deepEqual(scriptIds(), [linkedTo()], 'a new script, of this board');
+  };
+  /** Its script made by the page itself, before anything is asked for. */
+  const beginLinked = async () => {
+    await beginGone();
+    await type(3, 'an earlier line');
+    await newScript();
+    return linkedTo()!;
+  };
+  const deleteScript = (id: string) =>
+    act(async () =>
+      applySceneScriptsPatch(removeScriptPatch(scriptsCacheOf(loadSceneScriptStore()), id))
+    );
+  const stillOf = (index: number) => engine.stills.find(({ slotId }) => slotId === IDS[index]);
+  const landed = (what: string) => {
+    if (what === 'take') assert.equal(stillOf(0)?.promptId, job(1));
+    else assert.equal(stillOf(0)?.clipPromptId, job(1));
+    assert.deepEqual(notices(), []);
+  };
+
+  for (const what of ['take', 'clip'])
+    for (const point of [PREPARED, UPLOADED, SENT])
+      it(`its Short’s script is gone at the press: the ${what} goes through, a new script made ${point}`, async () => {
+        await beginGone();
+        const goOn = await held(what, point);
+        // (Dressed for a take, the board changes by itself. A clip leaves it as it is.)
+        if (what === 'clip' || point === PREPARED) await type(2, 'typed meanwhile');
+        await newScript();
+        await goOn();
+        if (point !== SENT) {
+          await upTo(1);
+          await queued();
+        }
+        landed(what);
+        dressed = null;
+      });
+
+  it('its Short’s script is gone at the press, all ready: the take is sent before a new one is made', async () => {
+    await beginGone();
+    await act(async () => void engine.queueSlot(engine.slots[0]!));
+    await upTo(1);
+    assert.equal(linkedTo(), 'gone');
+    await queued();
+    await newScript();
+    landed('take');
+    await rendered();
+    assert.equal(stillOf(0)?.status, 'completed');
+    dressed = null;
+  });
+
+  for (const point of [UPLOADED, SENT])
+    it(`its Short’s script is gone at the press, the page left once it has a new one: a take ${point} lands`, async () => {
+      await beginGone();
+      const goOn = await held('take', point);
+      await newScript();
+      await leave();
+      await goOn();
+      if (point !== SENT) {
+        await upTo(1);
+        await queued();
+      }
+      await open(Page);
+      landed('take');
+      dressed = null;
+    });
+
+  for (const how of ['Queue day', 'Retry flagged'])
+    it(`its Short’s script is gone at the press: ${how} goes through`, async () => {
+      await beginGone();
+      const retry = how === 'Retry flagged';
+      let from = 0;
+      if (retry) {
+        await act(async () => engine.updateToolSettings({ autoReviewStills: true } as never));
+        await settle();
+        verdict = Promise.resolve('flag');
+        for (const index of [0, 1]) {
+          await act(async () => void engine.queueSlot(engine.slots[index]!));
+          await upTo(index + 1);
+          await queued(index);
+          await rendered(index);
+          for (let tries = 0; tries < 10; tries += 1) await settle();
+        }
+        verdict = null;
+        assert.equal(engine.flaggedRetryCount, 2);
+        from = 2;
+        // (Those takes gave the board a script: gone as well now.)
+        await newScript();
+        await deleteScript(linkedTo()!);
+      }
+      const old = linkedTo()!;
+      await act(async () => void (retry ? engine.retryFlagged() : engine.queueAll()));
+      await upTo(from + 1);
+      await type(3, 'typed meanwhile');
+      await newScript(old);
+      const count = retry ? 2 : 4;
+      for (let at = 0; at < count; at += 1) {
+        await upTo(from + at + 1);
+        await queued(from + at);
+      }
+      assert.deepEqual(
+        IDS.slice(0, count).map((_, at) => stillOf(at)?.promptId),
+        IDS.slice(0, count).map((_, at) => job(from + at + 1))
+      );
+      assert.deepEqual(notices(), []);
+      dressed = null;
+    });
+
+  for (const what of ['take', 'clip'])
+    for (const point of [PREPARED, SENT])
+      it(`its Short’s script deleted ${point}: the ${what} lands on its moment`, async () => {
+        const old = await beginLinked();
+        const goOn = await held(what, point);
+        await deleteScript(old);
+        await type(2, 'typed meanwhile');
+        await newScript(old);
+        await goOn();
+        if (point !== SENT) {
+          await upTo(1);
+          await queued();
+        }
+        landed(what);
+        dressed = null;
+      });
+
+  for (const point of [PREPARED, SENT])
+    for (const [name, link] of [
+      ['with a script of its own', 'theirs'],
+      ['whose script is gone too', 'gone-too'],
+      ['without a script', undefined],
+    ] as const)
+      it(`its Short’s script is gone, another Short ${name} opened ${point}: stopped, and said`, async () => {
+        await beginGone();
+        addScript('theirs');
+        const goOn = await held('take', point);
+        await another();
+        await act(async () =>
+          engine.updateToolSettings({ shortLink: link && linkTo(link) } as never)
+        );
+        await settle();
+        const before = stillOf(0)?.promptId;
+        await goOn();
+        assert.deepEqual([sent.length, stillOf(0)?.promptId], [point === SENT ? 1 : 0, before]);
+        assert.deepEqual(notices(), [said('Short', 'take', point === SENT)]);
+        dressed = null;
+      });
+
+  it('its script deleted and a new one made meanwhile, then another Short opened: stopped', async () => {
+    const old = await beginLinked();
+    addScript('theirs');
+    const goOn = await held('take', PREPARED);
+    await deleteScript(old);
+    await act(async () => applySceneScriptsPatch({ scripts: [scriptOf('theirs'), scriptOf('new')] }));
+    await act(async () => engine.updateToolSettings({ shortLink: linkTo('new') } as never));
+    await another();
+    await act(async () => engine.updateToolSettings({ shortLink: linkTo('theirs') } as never));
+    await settle();
+    await goOn();
+    assert.equal(sent.length, 0);
+    assert.deepEqual(notices(), [said('Short', 'take', false)]);
+    dressed = null;
+  });
+
+  describe('the Short pressed for, its script gone', () => {
+    type Case = [name: string, link: string | undefined, words: string[], there: string[], same: boolean];
+    const [WAS, EDITED, OTHER] = [['tea', 'tea'], ['tea', 'coffee'], ['run', 'run']];
+    const TWO = [...WAS, ...WAS];
+    const cases: Case[] = [
+      ['its link as it was', 'gone', WAS, [], true],
+      ['a new script of it', 'new', WAS, ['new'], true],
+      ['a new script, its beat edited', 'new', EDITED!, ['new'], true],
+      ['a new script, one of its two moments another', 'new', [...WAS, ...OTHER], ['new'], true],
+      ['another Short, its script made since', 'new', OTHER, ['new'], false],
+      ['another Short without a script', undefined, OTHER, [], false],
+      ['another Short with the same moments, its script there before', 'old', WAS, ['old'], false],
+      ['another Short with the same moments, its script gone as well', 'gone-too', WAS, [], false],
+      ['its script loaded meanwhile, another one linked', 'new', WAS, ['gone', 'new'], false],
+    ];
+    for (const [name, link, words, there, same] of cases)
+      for (const count of words.length > 2 ? [2] : [1, 2])
+        it(`${name}, ${count} moment${count > 1 ? 's' : ''}`, () => {
+          const board = (say: string[], scriptId?: string) => ({
+            castId: 'mia',
+            short: {
+              shortLink: scriptId ? linkTo(scriptId) : undefined,
+              slots: IDS.slice(0, count).map((id, at) => ({
+                id,
+                label: id,
+                location: say[at * 2] ?? say[0],
+                sceneHints: say[at * 2 + 1] ?? say[1],
+              })) as DaySlot[],
+            },
+          });
+          saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: 'mia' });
+          if (there.includes('old')) addScript('old');
+          let now = board(count > 1 ? TWO : WAS, 'gone');
+          const pressed = pressedBoard('day', { id: 'mia' }, () => now);
+          for (const id of there) addScript(id);
+          now = board(words, link);
+          assert.equal(pressed.same(), same);
+        });
   });
 });

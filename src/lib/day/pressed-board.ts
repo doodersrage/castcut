@@ -11,6 +11,7 @@ import {
 import { loadSettingsCache, loadToolSettings } from '../settings/cache';
 import { momentReplaced, ownScript } from './board-owner';
 import type { DaySlot } from './planner';
+import { loadSceneScriptStore } from './scene-script-store-client';
 
 /** Another Cast or Short is open: what was asked for wasn't queued, or was and isn't on its Short. */
 export type BoardStop = 'not-queued' | 'not-kept';
@@ -67,6 +68,8 @@ export function sendWhileSame<P, A, H, O extends object, R>(
 
 type Short = Pick<DayToolCache, 'slots' | 'shortLink'>;
 
+const scriptIds = () => new Set(loadSceneScriptStore().scripts.map(({ id }) => id));
+
 /**
  * Taken at the press. `page`: its page as it is by then, null once it was left. A change is on the
  * page a moment before it is stored, so while it is open both are asked for the Cast, and the page
@@ -92,6 +95,7 @@ export function pressedBoard(
   const castBefore = page() ? storedCast() : castId;
   const then = short();
   const script = ownScript(then, castId);
+  const scriptsThen = script ? scriptIds() : undefined;
   /** By moment, its words at the press and those written for it since. */
   const moments = new Map<string, DaySlot[]>();
   const wrote = (slots: ReadonlyArray<DaySlot>) => {
@@ -112,11 +116,20 @@ export function pressedBoard(
     if (!sameCast()) return false;
     if (tool === 'scene') return shot() === shotId;
     // (None then and one now is the same Short, saved since.)
-    if (script) return ownScript(short(), castId) === script;
-    // Every moment another plan's: another Short of this Cast.
+    if (script) {
+      const linked = ownScript(short(), castId);
+      if (linked === script) return true;
+      const scripts = scriptIds();
+      if (scripts.has(script)) return false;
+      // Its script is gone (or not loaded yet): Short makes a new one from the board at its next
+      // change. One there at the press, or not there now, is another Short's.
+      if (linked && (scriptsThen?.has(linked) || !scripts.has(linked))) return false;
+    }
+    // Every moment another plan's: another Short of this Cast. (A Short of one moment may just
+    // have been rewritten, unless its link changed as well.)
     const slots = short().slots ?? [];
     return !(
-      moments.size > 1 &&
+      moments.size > (script ? 0 : 1) &&
       [...moments].every(([id, words]) => {
         const now = slots.find(slot => slot.id === id) ?? { location: '' };
         return words.every(was => momentReplaced(was, now));
