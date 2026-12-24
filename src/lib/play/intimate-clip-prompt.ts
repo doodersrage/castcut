@@ -34,6 +34,18 @@ export function stripClipWardrobeMentions(text: string): string {
     .trim();
 }
 
+/**
+ * Whether a still was asked for nude, so its clip isn't given clothes the first frame doesn't have.
+ * Only for a story with an adult rating: any other keeps its clothes in words, whatever its stills
+ * say. A still that was asked to cover up counts as clothed.
+ */
+export function clipFromNudeStill(stillPrompt: string, adultStory: boolean): boolean {
+  if (!adultStory || /\bImplied nudity only:/i.test(stillPrompt)) return false;
+  return /(?<!\b(?:not|never|isn['’]t|aren['’]t)\s+)\b(?:completely nude|fully nude|zero fabric on (?:either|her|his) body|bare skin only)\b/i.test(
+    stillPrompt
+  );
+}
+
 export function buildIntimateClipPrompt(
   beat: string,
   durationSec = 4,

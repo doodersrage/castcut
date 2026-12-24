@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildIntimateClipPrompt } from './intimate-clip-prompt';
+import { buildIntimateClipPrompt, clipFromNudeStill } from './intimate-clip-prompt';
 
 describe('buildIntimateClipPrompt', () => {
   it('locks the camera, keeps the pose and drops the gag and the laugh', () => {
@@ -72,5 +72,28 @@ describe('buildIntimateClipPrompt', () => {
     );
     assert.doesNotMatch(prompt, /corset|garter/i);
     assert.match(prompt, /Both stay completely nude as in the first frame\./);
+  });
+});
+
+describe('clipFromNudeStill', () => {
+  const nude = 'A woman on a bed, completely nude.';
+
+  it('an adult story: the still said so', () => {
+    assert.equal(clipFromNudeStill(nude, true), true);
+    assert.equal(clipFromNudeStill('A woman in a red dress.', true), false);
+  });
+
+  it('any other rating keeps its clothes in words', () => {
+    assert.equal(clipFromNudeStill(nude, false), false);
+  });
+
+  it('"not completely nude", and a still that was asked to cover up, count as clothed', () => {
+    assert.equal(clipFromNudeStill('She is not completely nude.', true), false);
+    assert.equal(clipFromNudeStill('She is never fully nude here.', true), false);
+    assert.equal(clipFromNudeStill('She isn’t fully nude.', true), false);
+    assert.equal(
+      clipFromNudeStill('Fully nude. Implied nudity only: a sheet covers her.', true),
+      false
+    );
   });
 });
