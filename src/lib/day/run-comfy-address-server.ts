@@ -97,6 +97,24 @@ export function runJobComfyUrl(promptId: string, runUrl: string): string {
   return sent && isConfiguredComfyUiAddress(sent) ? sent : runUrl;
 }
 
+/**
+ * The ComfyUI that has a take's picture: the one its own address names, when this server is set up
+ * with it, else `runUrl`. A re-check, or a run picked up again, can be on another pool member than
+ * the take, and that one may hold another picture under the same name.
+ */
+export function pictureComfyUrl(imageUrl: string, runUrl: string): string {
+  const named = textOf(comfyUrlParam(imageUrl));
+  return named && isConfiguredComfyUiAddress(named) ? named.replace(/\/+$/, '') : runUrl;
+}
+
+function comfyUrlParam(imageUrl: string): string | null {
+  try {
+    return new URL(imageUrl, 'http://castcut.invalid').searchParams.get('comfyUrl');
+  } catch {
+    return null;
+  }
+}
+
 type NotedRun = { planNotes?: unknown };
 
 function pageRunOf(bundle: RunBundle): NotedRun | null {
