@@ -32,11 +32,13 @@ mock.module('./day-as-short', {
     // A slim board's moments, from its short.
     dayMomentsFromShort: (board: Board) =>
       board.slim ? [{ id: 'night', location: 'bathroom', sceneHints: 'runs a bath' }] : null,
+    syncedSlotOf: () => undefined,
   },
 });
 mock.module('./day-board-merge', {
   namedExports: { isSlimSlot: (slot: object | undefined) => Object.keys(slot ?? {}).join() === 'id' },
 });
+mock.module('./short-cards', { namedExports: { shortCardsOfRemovedScenes: () => null } });
 mock.module('./scene-script-store-client', {
   namedExports: { loadSceneScriptStore: () => ({ scripts }) },
 });
