@@ -458,38 +458,100 @@ describe('the last words typed before another Cast is opened', () => {
     assert.deepEqual(poses('both').sort(), ['cook', 'selfie']);
   });
 
-  it('a Shot page’s edit waiting there already: it stays, the board’s is a Shot beside it', async () => {
-    await writtenShort(ada);
-    await writtenShort(bea);
-    await setCard({ poseLayout: 'cook' });
-    await openOnCastPage(ada);
-    await act(async () => {
+  const waitsOnShot = (id: string, poseLayout: DaySlot['poseLayout'], from: 'shot' | 'short') =>
+    act(async () => {
       const tool = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
-      const { id, slot } = shotOf(bea);
+      const { id: shotId, slot } = shotOf(id);
+      const pendingEdit = { slot: { ...slot, poseLayout }, baseRev: 0, at: Date.now(), from };
       saveToolSettings('scene', {
         ...tool,
         scenes: tool.scenes!.map(scene =>
-          scene.id !== id
-            ? scene
-            : {
-                ...scene,
-                slot: { ...slot, poseLayout: 'selfie' },
-                pendingEdit: {
-                  slot: { ...slot, poseLayout: 'sit' },
-                  baseRev: 0,
-                  at: Date.now(),
-                  from: 'shot' as const,
-                },
-              }
+          scene.id === shotId
+            ? { ...scene, slot: { ...slot, poseLayout: 'selfie' as const }, pendingEdit }
+            : scene
         ),
       });
     });
-    await wait(SETTLED);
-    assert.equal(shotOf(bea).slot.poseLayout, 'selfie');
-    assert.equal(shotOf(bea).pendingEdit?.slot.poseLayout, 'sit');
-    const all = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes ?? [];
-    assert.ok(all.some(scene => scene.castId === bea && scene.slot.poseLayout === 'cook'));
-  });
+  const posesOf = (id: string) =>
+    (loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes ?? [])
+      .filter(scene => scene.castId === id && scene.fromDaySlot !== 'night')
+      .map(scene => scene.slot.poseLayout);
+
+  for (const from of ['shot', 'short'] as const) {
+    it(`an edit from ${from} waiting there already: it stays, the board’s is a Shot beside it, once`, async () => {
+      await writtenShort(ada);
+      await writtenShort(bea);
+      await setCard({ poseLayout: 'cook' });
+      await openOnCastPage(ada);
+      const putAway = board().parkedDays![bea]!;
+      await waitsOnShot(bea, 'sit', from);
+      await wait(SETTLED);
+      const kept = () => {
+        assert.equal(shotOf(bea).pendingEdit?.slot.poseLayout, 'sit');
+        assert.deepEqual(posesOf(bea), ['selfie', 'cook']);
+      };
+      kept();
+      // Its link never saved: the next pass writes it again.
+      await land(bea, () => putAway);
+      await wait(SETTLED);
+      kept();
+    });
+
+    it(`the same edit from ${from} waiting there already: nothing is added`, async () => {
+      await writtenShort(ada);
+      await writtenShort(bea);
+      await setCard({ poseLayout: 'cook' });
+      await openOnCastPage(ada);
+      await waitsOnShot(bea, 'cook', from);
+      await wait(SETTLED);
+      assert.equal(shotOf(bea).pendingEdit?.slot.poseLayout, 'cook');
+      assert.deepEqual(posesOf(bea), ['selfie']);
+    });
+  }
+
+  /** On its page, which hasn't written it on the Shot yet. */
+  const changeOpenShot = async (id: string, fields: Partial<DaySlot>) => {
+    const { openScenePatch } = await import('./scenes');
+    await act(async () => {
+      const tool = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+      const opened = { ...tool, ...openScenePatch(tool, shotOf(id).id) };
+      const slots = opened.slots!.map((slot, at) => (at ? slot : { ...slot, ...fields }));
+      saveToolSettings('scene', { ...opened, slots });
+    });
+    assert.notDeepEqual(fieldsIn(shotOf(id).slot, fields), fields, 'not on the Shot yet');
+  };
+  const ON_PAGE: Record<string, Partial<DaySlot>> = {
+    words: { sceneHints: 'bea sleeps' },
+    'a pose': { poseLayout: 'selfie' },
+  };
+  for (const [what, there] of Object.entries(ON_PAGE)) {
+    it(`${what} on the open Shot not written there yet, words typed: neither is lost`, async () => {
+      await writtenShort(ada);
+      await writtenShort(bea);
+      await typeOnShort(0, 'bea walks');
+      await openOnCastPage(ada);
+      await changeOpenShot(bea, there);
+      await wait(SETTLED);
+      await openOnCastPage(bea);
+      await wait(SETTLED);
+      assert.deepEqual(fieldsIn(shotOf(bea).slot, there), there);
+      const typed = there.sceneHints ? shotOf(bea).pendingEdit?.slot : shotOf(bea).slot;
+      assert.equal(typed?.sceneHints, 'bea walks');
+    });
+
+    for (const [lands, change] of Object.entries(LANDS)) {
+      it(`${what} on the open Shot not written there yet, nothing typed, ${lands} lands: kept`, async () => {
+        await writtenShort(ada);
+        await writtenShort(bea);
+        await openOnCastPage(ada);
+        await changeOpenShot(bea, there);
+        await land(bea, change);
+        await wait(SETTLED);
+        assert.deepEqual(fieldsIn(shotOf(bea).slot, there), there);
+        assert.equal(shotOf(bea).pendingEdit, undefined);
+      });
+    }
+  }
 
   const APART: Record<string, [Partial<DaySlot>, Partial<DaySlot>]> = {
     'words here, the place and the light there': [
@@ -576,34 +638,46 @@ describe('the last words typed before another Cast is opened', () => {
     assert.equal(shotOf(bea).pendingEdit, undefined);
   });
 
-  it('typed twice, the first already on the Shot: the last words, nothing to choose', async () => {
+  const typedTwice = async (open: (id: string) => Promise<unknown>) => {
     await writtenShort(ada);
     await writtenShort(bea);
+    saveToolSettings('day', { ...board(), stillsCharacterId: bea });
     await typeOnShort(0, 'bea walks');
     await wait(400);
     assert.equal(shotOf(bea).slot.sceneHints, 'bea walks');
     await typeOnShort(0, 'bea walks off');
-    await openOnCastPage(ada);
-    await wait(SETTLED);
-    await openOnCastPage(bea);
-    assert.deepEqual(seen(bea)[0], everywhere('bea walks off'));
-    assert.equal(shotOf(bea).pendingEdit, undefined);
-  });
+    await open(ada);
+  };
+  for (const [on, open] of Object.entries(openAgain)) {
+    it(`typed twice, the first already on the Shot, then ${on}: the last words, nothing to choose`, async () => {
+      await typedTwice(open);
+      const { at } = board().parkedDays![bea]!;
+      await wait(400);
+      assert.ok(shotOf(bea).updatedAt <= at, 'the app itself leaves the Shot alone once put away');
+      await wait(SETTLED);
+      await openOnCastPage(bea);
+      assert.deepEqual(seen(bea)[0], everywhere('bea walks off'));
+      assert.equal(shotOf(bea).pendingEdit, undefined);
+    });
+  }
 
-  it('typed twice, the first already on the Shot, its pose changed there since: both are kept', async () => {
-    await writtenShort(ada);
-    await writtenShort(bea);
-    await typeOnShort(0, 'bea walks');
-    await wait(400);
-    await typeOnShort(0, 'bea walks off');
-    await openOnCastPage(ada);
-    await changeShot(bea, 'morning', { poseLayout: 'selfie' });
-    await wait(SETTLED);
-    await openOnCastPage(bea);
-    const both = { sceneHints: 'bea walks off', poseLayout: 'selfie' } as const;
-    assert.deepEqual(fieldsIn(shotOf(bea).slot, both), both);
-    assert.deepEqual(fieldsIn(board().slots?.[0], both), both);
-  });
+  const BY_HAND: Record<string, Partial<DaySlot>> = {
+    'the words': { sceneHints: 'bea sleeps' },
+    // Asks about the words too: the Shot was changed, and which of it isn't known.
+    'the pose': { poseLayout: 'selfie' },
+  };
+  for (const [what, there] of Object.entries(BY_HAND)) {
+    it(`typed twice, ${what} changed on the Shot since: the Shot’s stays, the last words wait`, async () => {
+      await typedTwice(openOnCastPage);
+      await wait(20);
+      await changeShot(bea, 'morning', there);
+      await wait(SETTLED);
+      await openOnCastPage(bea);
+      await wait(SETTLED);
+      assert.deepEqual(fieldsIn(shotOf(bea).slot, there), there);
+      assert.equal(shotOf(bea).pendingEdit?.slot.sceneHints, 'bea walks off');
+    });
+  }
 
   it('a moment removed on Script isn’t written back because another one was edited', async () => {
     const { applySceneScriptsPatch } = await import('./scene-script-store-client');
@@ -630,6 +704,34 @@ describe('the last words typed before another Cast is opened', () => {
     await wait(SETTLED);
     assert.ok(!source().includes('NIGHT'), 'nor when opened');
   });
+
+  for (const known of [true, false]) {
+    it(`typed in a moment removed on Script, what it was ${known ? 'known' : 'not known'}: the words wait on its Shot`, async () => {
+      const { applySceneScriptsPatch } = await import('./scene-script-store-client');
+      await writtenShort(ada);
+      await writtenShort(bea);
+      await typeOnShort(1, 'bea dances');
+      await openOnCastPage(ada);
+      const nightShot = shotsOf(bea).find(scene => scene.fromDaySlot === 'night')!.id;
+      if (!known) await land(bea, matchedAs([]));
+      const scripts = loadSceneScriptStore().scripts.map(entry =>
+        entry.castId === bea
+          ? {
+              ...entry,
+              source: entry.source.slice(0, entry.source.indexOf('EXT. HARBOUR - NIGHT')),
+              shots: entry.shots?.filter(shot => !shot.sceneId.includes('night')),
+              updatedAt: Date.now() + 1,
+            }
+          : entry
+      );
+      await act(async () => applySceneScriptsPatch({ scripts }));
+      await wait(SETTLED);
+      const all = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes!;
+      const shot = all.find(scene => scene.id === nightShot)!;
+      assert.equal(shot.slot.sceneHints, `${bea} in the night`);
+      assert.equal(shot.pendingEdit?.slot.sceneHints, 'bea dances');
+    });
+  }
 
   it('a slim put-away Short: a take or a mood landing goes in, its Shots’ words stay', async () => {
     for (const change of Object.values(LANDS)) {

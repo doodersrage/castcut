@@ -10,7 +10,14 @@ import { dayMomentsFromShort, sceneMoodOf, syncedSlotOf } from './day-as-short';
 import { isSlimSlot } from './day-board-merge';
 import { normalizeDaySlots, type DaySlot } from './planner';
 import type { DayShortLink } from './scene-links';
-import { sceneFromDaySlot, sceneRevOf, withPendingEdit, type SavedScene } from './scenes';
+import {
+  sceneFromDaySlot,
+  sceneOfPendingEdit,
+  sceneRevOf,
+  sceneShotFingerprint,
+  withPendingEdit,
+  type SavedScene,
+} from './scenes';
 import type { ShortCardsCleared } from './short-cards';
 
 type Field = keyof DaySlot;
@@ -98,12 +105,14 @@ export type ParkedMoments = {
 
 export function parkedMoments(input: {
   board: DayToolCache;
+  /** When it was put away: Short writes no Shot of it from then on. */
+  putAwayAt: number | undefined;
   scenes: readonly SavedScene[];
   link: DayShortLink;
   /** Its moments whose scene was removed on Script (shortCardsOfRemovedScenes). */
   removed: ShortCardsCleared | null;
 }): ParkedMoments {
-  const { board, link, removed } = input;
+  const { board, link, removed, putAwayAt } = input;
   const waiting: DaySlot[] = [];
   const held = dayMomentsFromShort(board, input.scenes, link);
   if (!held && !removed) return { slots: board.slots, waiting };
@@ -117,20 +126,27 @@ export function parkedMoments(input: {
   const slots = (held ?? own).map(shot => {
     const slot = byId(own, shot.id) ?? shot;
     const was = byId(matched.whole, shot.id);
+    // Emptied on the board: filled from its Shot, as while its Cast is open.
+    const apart =
+      !slim.has(shot.id) && hasWords(slot) && momentGroupsChanged(slot, shot).length > 0;
+    const edited = was
+      ? momentGroupsChanged(slot, was).length > 0
+      : matched.words.get(slot.id) !== wordsOf([slot.location, slot.sceneHints, slot.line]);
     if (removed?.cleared.includes(shot.id)) {
-      if (!slim.has(shot.id) && was && momentGroupsChanged(slot, was).length) waiting.push(slot);
+      // Its Shot stays, no longer in the script: what was typed waits there.
+      if (apart && edited) waiting.push(slot);
       return byId(removed.slots ?? [], shot.id) ?? shot;
     }
-    // Emptied on the board: filled from its Shot, as while its Cast is open.
-    if (slim.has(shot.id) || !hasWords(slot) || !momentGroupsChanged(slot, shot).length)
-      return shot;
+    if (!apart) return shot;
     if (!was) {
-      const same =
-        matched.words.get(slot.id) === wordsOf([slot.location, slot.sceneHints, slot.line]);
-      if (!same) waiting.push(slot);
+      if (edited) waiting.push(slot);
       return shot;
     }
-    const last = byId(synced, shot.id) ?? shot;
+    // Changed since it was put away (not known when: taken as so): not by Short, so what is on the
+    // Shot isn't an earlier edit of it.
+    const shotAt = momentShot(input.scenes, link, shot.id)?.updatedAt ?? 0;
+    const byShort = shotAt <= (putAwayAt ?? 0);
+    const last = (byShort && byId(synced, shot.id)) || shot;
     const merged = { ...shot } as Record<string, unknown>;
     let both = false;
     for (const group of momentGroupsChanged(slot, was)) {
@@ -143,7 +159,19 @@ export function parkedMoments(input: {
   return { slots, waiting };
 }
 
-/** The Shots with what waits on them (withPendingEdit: an edit waiting there already is kept). */
+/** A moment's first Shot, as the board reads it. */
+const momentShot = (scenes: readonly SavedScene[], link: DayShortLink, id: string) =>
+  scenes.find(
+    scene =>
+      scene.fromScript?.scriptId === link.scriptId &&
+      scene.castId === link.castId &&
+      scene.fromDaySlot === id
+  );
+
+/**
+ * The Shots with what waits on them. An edit waiting there already stays, and the board's is a
+ * Shot beside it, once: written again after a failed save it is there already.
+ */
 export function withParkedEditsWaiting(input: {
   board: DayToolCache;
   scenes: readonly SavedScene[];
@@ -152,32 +180,44 @@ export function withParkedEditsWaiting(input: {
   now?: number;
 }): SavedScene[] {
   const { board, link, now = Date.now() } = input;
-  const waiting = [...input.waiting];
-  return input.scenes.flatMap(scene => {
-    // A moment's first Shot, as the board reads it.
-    const own = scene.fromScript?.scriptId === link.scriptId && scene.castId === link.castId;
-    const at = own ? waiting.findIndex(entry => entry.id === scene.fromDaySlot) : -1;
-    const slot = at < 0 ? undefined : waiting.splice(at, 1)[0];
-    const card =
-      slot &&
-      sceneFromDaySlot({
-        day: { ...board, slots: [slot] },
-        slotId: slot.id,
-        castId: link.castId,
-        name: scene.name,
-        id: scene.id,
-        now,
-      });
-    if (!card) return [scene];
-    const edit = {
-      ...sceneMoodOf(scene),
-      ...(scene.outfit ? { outfit: scene.outfit } : {}),
-      slot: card.slot,
-      baseRev: sceneRevOf(scene),
-      at: now,
-      from: 'short' as const,
-    };
-    const { scene: next, extra } = withPendingEdit(scene, edit, { now, keepBoth: true });
-    return extra ? [next, extra] : [next];
-  });
+  return input.waiting.reduce<SavedScene[]>(
+    (scenes, slot) => {
+      const scene = momentShot(scenes, link, slot.id);
+      const card =
+        scene &&
+        sceneFromDaySlot({
+          day: { ...board, slots: [slot] },
+          slotId: slot.id,
+          castId: link.castId,
+          name: scene.name,
+          id: scene.id,
+          now,
+        });
+      if (!card) return scenes;
+      const edit = {
+        ...sceneMoodOf(scene),
+        ...(scene.outfit ? { outfit: scene.outfit } : {}),
+        slot: card.slot,
+        baseRev: sceneRevOf(scene),
+        at: now,
+        from: 'short' as const,
+      };
+      if (!scene.pendingEdit) {
+        const { scene: next } = withPendingEdit(scene, edit, { now });
+        return scenes.map(entry => (entry === scene ? next : entry));
+      }
+      // The moments alone: the mood and the outfit are the Shot's here.
+      const beside = sceneOfPendingEdit(scene, edit, now);
+      const shot = sceneShotFingerprint({ slot: beside.slot });
+      const held = scenes.some(
+        entry =>
+          entry.castId === scene.castId &&
+          [entry.slot, entry.pendingEdit?.slot].some(
+            slot => slot && sceneShotFingerprint({ slot }) === shot
+          )
+      );
+      return held ? scenes : [...scenes, beside];
+    },
+    [...input.scenes]
+  );
 }

@@ -24,7 +24,9 @@ mock.module('../settings/cache', {
 mock.module('../play/settings', {
   namedExports: { DEFAULT_DAY_TOOL_CACHE: {}, DEFAULT_SCENE_TOOL_CACHE: {} },
 });
-mock.module('./scenes', { namedExports: { normalizeSavedScenes: () => [] } });
+mock.module('./scenes', {
+  namedExports: { normalizeSavedScenes: () => [], settleWorking: () => ({ scenes: null }) },
+});
 mock.module('../character/os', { namedExports: { loadCharacters: () => [] } });
 mock.module('./day-as-short', {
   namedExports: {
@@ -45,6 +47,7 @@ mock.module('./scene-script-store-client', {
 mock.module('./scene-links', {
   namedExports: {
     saveDayAsShort: (input: { day: Board; castId: string; link: Record<string, unknown> }) => {
+      if (input.castId === 'broken') throw new Error('not saved');
       shortsWritten.push({
         castId: input.castId,
         stillsCharacterId: input.day.stillsCharacterId,
@@ -66,6 +69,21 @@ describe('parked boards into their shorts', () => {
     shortsWritten.length = 0;
     scripts = [];
     day = {};
+  });
+
+  it('one that can’t be written doesn’t keep the others out, and is reported', async () => {
+    const { writeParkedBoardsIntoShorts } = await import('./short-write-through');
+    scripts = [
+      { id: 'short-broken', castId: 'broken' },
+      { id: 'short-bea', castId: 'bea' },
+    ];
+    day = { parkedDays: { broken: parked('broken', 'new', 'old'), bea: parked('bea', 'new', 'old') } };
+    assert.deepEqual(writeParkedBoardsIntoShorts(), [
+      { wrote: false, why: 'error', error: 'not saved' },
+      { wrote: true, scriptId: 'short-bea' },
+    ]);
+    assert.equal(day.parkedDays!.bea!.shortLink!.fingerprint, 'new');
+    assert.equal(day.parkedDays!.broken!.shortLink!.fingerprint, 'old');
   });
 
   it('a parked board ahead of its short is written in, as its own Cast’s board', async () => {

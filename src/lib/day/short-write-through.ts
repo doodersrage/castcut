@@ -12,15 +12,11 @@
  * on Short).
  */
 import { loadCharacters } from '../character/os';
-import {
-  DEFAULT_DAY_TOOL_CACHE,
-  DEFAULT_SCENE_TOOL_CACHE,
-  type DayToolCache,
-} from '../play/settings';
+import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { dayShortFingerprint } from './day-as-short';
 import { parkedMoments, withParkedEditsWaiting } from './parked-moments';
-import { normalizeSavedScenes } from './scenes';
+import { normalizeSavedScenes, settleWorking } from './scenes';
 import { saveDayAsShort, type DayShortLink } from './scene-links';
 import { loadSceneScriptStore } from './scene-script-store-client';
 import { shortCardsOfRemovedScenes } from './short-cards';
@@ -66,8 +62,6 @@ export function writeParkedBoardsIntoShorts(): BoardWriteThrough[] {
   const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
   const parked = day.parkedDays ?? {};
   const out: BoardWriteThrough[] = [];
-  const written: Record<string, { link: DayShortLink; slots: DayToolCache['slots'] }> = {};
-  const scenes = normalizeSavedScenes(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes);
   for (const [castId, board] of Object.entries(parked)) {
     const link = board?.shortLink;
     if (!link?.scriptId || link.castId?.trim() !== castId) {
@@ -85,43 +79,52 @@ export function writeParkedBoardsIntoShorts(): BoardWriteThrough[] {
       out.push({ wrote: false, why: 'short not here' });
       continue;
     }
-    // A parked short's board is kept slim (its moments are its short's: slimDayBoard), and an
-    // edit made on it since — a still, the mood — is what is ahead: its moments come from the
-    // short, its own stills and mood stay, as the board on screen would have them.
-    // What was edited on it since is its own (parked-moments.ts); a moment whose scene was removed
-    // on Script isn't written back.
-    const removed = shortCardsOfRemovedScenes({ day: asBoard, script, scenes, castId });
-    const { slots, waiting } = parkedMoments({ board: asBoard, scenes, link, removed });
-    const whole = { ...asBoard, slots, stills: removed?.stills ?? asBoard.stills };
-    const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
-    const result = saveDayAsShort({ day: whole, castId, leadName, link });
-    if ('error' in result) {
-      out.push({ wrote: false, why: 'error', error: result.error });
-      continue;
+    try {
+      // A parked short's board is kept slim (its moments are its short's: slimDayBoard), and an
+      // edit made on it since — a still, the mood — is what is ahead: its moments come from the
+      // short, its own stills and mood stay, as the board on screen would have them.
+      // What was edited on it since is its own (parked-moments.ts); a moment whose scene was removed
+      // on Script isn't written back.
+      // The open Shot as its page has it: an edit not on the Shot yet counts too.
+      const sceneCache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+      const scenes = normalizeSavedScenes(settleWorking(sceneCache).scenes ?? sceneCache.scenes);
+      const removed = shortCardsOfRemovedScenes({ day: asBoard, script, scenes, castId });
+      const { slots, waiting } = parkedMoments({
+        board: asBoard,
+        putAwayAt: board.at,
+        scenes,
+        link,
+        removed,
+      });
+      const whole = { ...asBoard, slots, stills: removed?.stills ?? asBoard.stills };
+      const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
+      const result = saveDayAsShort({ day: whole, castId, leadName, link });
+      if ('error' in result) {
+        out.push({ wrote: false, why: 'error', error: result.error });
+        continue;
+      }
+      if (waiting.length) {
+        const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+        const saved = normalizeSavedScenes(cache.scenes);
+        const next = withParkedEditsWaiting({ board: asBoard, scenes: saved, link, waiting });
+        saveToolSettings('scene', { ...cache, scenes: next });
+      }
+      // Kept whole with its new link at once, so the next pass finds it in step. Read again: saving
+      // the short may have touched the Day's settings meanwhile.
+      const now = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).parkedDays ?? {};
+      if (now[castId]) {
+        const kept = { ...now[castId], slots, shortLink: result.link };
+        saveToolSettings('day', { parkedDays: { ...now, [castId]: kept } });
+      }
+      out.push({ wrote: true, scriptId: result.scriptId });
+    } catch (error) {
+      // The Casts after it are written all the same; the next change tries this one again.
+      out.push({
+        wrote: false,
+        why: 'error',
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
-    if (waiting.length) {
-      const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
-      const saved = normalizeSavedScenes(cache.scenes);
-      const next = withParkedEditsWaiting({ board: asBoard, scenes: saved, link, waiting });
-      saveToolSettings('scene', { ...cache, scenes: next });
-    }
-    written[castId] = { link: result.link, slots: whole.slots };
-    out.push({ wrote: true, scriptId: result.scriptId });
-  }
-  if (Object.keys(written).length) {
-    // Read again: saving the shorts may have touched the Day's settings meanwhile.
-    const now = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).parkedDays ?? {};
-    saveToolSettings('day', {
-      parkedDays: Object.fromEntries(
-        Object.entries(now).map(([castId, board]) => [
-          castId,
-          // Kept whole with its new link, so the next pass finds it in step.
-          written[castId]
-            ? { ...board, slots: written[castId].slots, shortLink: written[castId].link }
-            : board,
-        ])
-      ),
-    });
   }
   return out;
 }
