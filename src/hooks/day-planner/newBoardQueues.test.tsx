@@ -208,7 +208,11 @@ beforeEach(async () => {
   visit('');
   turns = 1;
   clearSystemTrayMessages();
-  saveCharacters(['mia', 'nora'].map(id => ({ ...createBlankCharacter(id), id, name: id })));
+  // (A fixed look: a new Cast is a man or a woman by chance, and a man's stills say "his" for "her".)
+  const look = { descriptor: 'a woman in her thirties', hints: 'woman', traits: { sex: 'woman' } };
+  saveCharacters(
+    ['mia', 'nora'].map(id => ({ ...createBlankCharacter(id), id, name: id, ...look })) as never
+  );
   activate('mia');
   saveToolSettings('day', {
     ...DEFAULT_DAY_TOOL_CACHE,
