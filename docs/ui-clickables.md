@@ -52,11 +52,13 @@ outline, tint, info, accent-outline, pill), look classes on a look component (`l
 classes written by hand (`design-class`: ui-segmented, ui-chip, ui-text-link, ui-btn-*),
 `SegmentedControl` (`segmented`), and `disabled={…}` that isn't a busy flag (`no-reason`).
 
-`scripts/clickables-baseline.json` holds the counts on the day the check started. It is a
-ratchet:
+It takes the same counts from main and compares. Nobody keeps a list of counts:
 
-- a count above the baseline, or an offender in a new file, fails;
-- a count below it fails too, until `npm run check:clickables -- --update` lowers the baseline;
+- a count above main's, or an offender in a new file, fails (a renamed file keeps its count);
+- a fix lowers the count for everyone as soon as it is merged;
 - a file or folder in `strict` must be at 0 on every rule, and may not use `Button` at all.
+
+"Main" is where your branch left `origin/main`; in CI it is the commit the change is merged into.
+`scripts/clickables-baseline.json` only holds the `exempt` and `strict` lists.
 
 Pages move to the components one PR at a time; Short goes first.

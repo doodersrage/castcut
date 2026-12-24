@@ -23,14 +23,18 @@
  *   no-reason    disabled={…} on a <button> / <Button> / <ButtonLink> / <PrimaryButton> that isn't
  *                a busy flag (busy, loading, saving, pending…), outside a menu: say why with disabledReason.
  *
- * scripts/clickables-baseline.json holds today's counts per file and rule (a ratchet):
- *   - a count above the baseline, or an offender in a file not in it, fails;
- *   - a count below it also fails, until `npm run check:clickables -- --update` lowers the
- *     baseline, so a fix can't quietly be undone later;
+ * A ratchet against main: the same counts are taken from the version this change starts from, so no
+ * list of counts is kept by hand (it conflicted in every second pull request).
+ *   - a count above main's, or an offender in a new file, fails; a renamed file keeps its count;
+ *   - a fix lowers main's count as soon as it is merged, so it can't quietly be undone later;
  *   - a file or folder listed in `strict` must have every count at 0 (Short after its pilot).
- * `--update` never raises a count.
+ * scripts/clickables-baseline.json only holds the `exempt` and `strict` lists.
+ *
+ * Main's version: where this branch left origin/main, or the commit in CLICKABLES_BASE (CI: the
+ * commit the change is merged into).
  */
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
@@ -52,7 +56,6 @@ export type Baseline = {
   exempt: string[];
   /** Files or folders (ending in "/") that must be at 0 on every rule. */
   strict: string[];
-  files: Record<string, Counts>;
 };
 
 /** Button variants outside the rule (picture tiles, list rows, a player's Play): fine in a strict file. */
@@ -243,29 +246,24 @@ export function countFindings(findings: readonly Finding[]): Record<string, Coun
   return out;
 }
 
-export type Comparison = {
-  /** Above the baseline (or in a strict file): fails. */
-  up: Array<{ file: string; rule: Rule; now: number; was: number; strict: boolean }>;
-  /** Below the baseline: fails until --update. */
-  down: Array<{ file: string; rule: Rule; now: number; was: number }>;
-};
+export type Raised = { file: string; rule: Rule; now: number; was: number; strict: boolean };
 
-export function compare(baseline: Baseline, now: Record<string, Counts>): Comparison {
-  const up: Comparison['up'] = [];
-  const down: Comparison['down'] = [];
-  const files = new Set([...Object.keys(baseline.files), ...Object.keys(now)]);
-  for (const file of [...files].sort()) {
+/** Every count above main's, and every one above 0 in a strict file. */
+export function compare(
+  baseline: Baseline,
+  was: Record<string, Counts>,
+  now: Record<string, Counts>
+): Raised[] {
+  const up: Raised[] = [];
+  for (const file of Object.keys(now).sort()) {
     const strict = matches(file, baseline.strict);
     for (const rule of RULES) {
       const count = now[file]?.[rule] ?? 0;
-      const was = strict ? 0 : (baseline.files[file]?.[rule] ?? 0);
-      if (count > was) up.push({ file, rule, now: count, was, strict });
-      else if (count < (baseline.files[file]?.[rule] ?? 0)) {
-        down.push({ file, rule, now: count, was: baseline.files[file]?.[rule] ?? 0 });
-      }
+      const before = strict ? 0 : (was[file]?.[rule] ?? 0);
+      if (count > before) up.push({ file, rule, now: count, was: before, strict });
     }
   }
-  return { up, down };
+  return up;
 }
 
 const ADVICE: Record<Rule, string> = {
@@ -279,26 +277,16 @@ const ADVICE: Record<Rule, string> = {
     'disabledReason="what is missing, and when it will work" (disabled is for busy only)',
 };
 
-export const UPDATE_COMMAND = 'npm run check:clickables -- --update';
-
-export function report(comparison: Comparison, findings: readonly Finding[]): string[] {
+export function report(raised: readonly Raised[], findings: readonly Finding[]): string[] {
   const lines: string[] = [];
-  for (const item of comparison.up) {
+  for (const item of raised) {
     lines.push(
-      `${item.file}: ${item.rule} ${item.now} (baseline ${item.was}${item.strict ? ', strict file' : ''}). Use ${ADVICE[item.rule]}.`
+      `${item.file}: ${item.rule} ${item.now} (${item.strict ? 'strict file: 0 allowed' : `main has ${item.was}`}). Use ${ADVICE[item.rule]}.`
     );
     for (const finding of findings) {
       if (finding.file === item.file && finding.rule === item.rule) {
         lines.push(`    ${finding.file}:${finding.line}  ${finding.text}`);
       }
-    }
-  }
-  if (comparison.down.length) {
-    lines.push(
-      `Fewer offenders than the baseline in ${comparison.down.length} place(s) (good). Lower the baseline so they can't come back: ${UPDATE_COMMAND}`
-    );
-    for (const item of comparison.down) {
-      lines.push(`    ${item.file}: ${item.rule} ${item.was} → ${item.now}`);
     }
   }
   return lines;
@@ -327,32 +315,75 @@ export function scanRepo(root: string, baseline: Baseline): Finding[] {
   return findings;
 }
 
+const git = (root: string, ...args: string[]): string =>
+  execFileSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+/** The commit to compare with. Throws when there is none: no base must not read as "nothing new". */
+export function baseCommit(root: string, asked = process.env.CLICKABLES_BASE?.trim()): string {
+  try {
+    return asked
+      ? git(root, 'rev-parse', '--verify', `${asked}^{commit}`).trim()
+      : git(root, 'merge-base', 'HEAD', 'origin/main').trim();
+  } catch {
+    throw new Error(
+      asked
+        ? `CLICKABLES_BASE=${asked} is not a commit here (a checkout without its history?).`
+        : "can't find where this branch left origin/main. Run `git fetch origin main` first."
+    );
+  }
+}
+
+/** Main's counts for the files counted `now`: an unchanged file has the same, a new one none. */
+export function countsAtBase(
+  root: string,
+  base: string,
+  now: Record<string, Counts>
+): Record<string, Counts> {
+  /** Changed files, with their path in `base` (null: not there). */
+  const changed = new Map<string, string | null>();
+  const parts = git(root, 'diff', '--name-status', '-M', '-z', base, '--', 'src').split('\0');
+  for (let at = 0; parts[at];) {
+    const status = parts[at++];
+    const from = parts[at++];
+    if (status.startsWith('R')) changed.set(parts[at++], from);
+    else changed.set(from, status === 'A' ? null : from);
+  }
+  for (const file of git(root, 'ls-files', '--others', '-z', '--', 'src').split('\0')) {
+    if (file && !changed.has(file)) changed.set(file, null);
+  }
+  const was: Record<string, Counts> = {};
+  for (const file of Object.keys(now)) {
+    const from = changed.get(file);
+    if (from === undefined) was[file] = now[file];
+    else if (from) {
+      const source = git(root, 'show', `${base}:${from}`);
+      was[file] = countFindings(scanSource(file, source))[file] ?? {};
+    }
+  }
+  return was;
+}
+
 function main() {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const baselinePath = join(root, 'scripts', 'clickables-baseline.json');
   const baseline = JSON.parse(readFileSync(baselinePath, 'utf8')) as Baseline;
   const findings = scanRepo(root, baseline);
   const now = countFindings(findings);
-  const comparison = compare(baseline, now);
-  if (process.argv.includes('--update')) {
-    // The first baseline (empty `files`) is the one time counts are written as they are.
-    if (comparison.up.length && Object.keys(baseline.files).length) {
-      console.error('check:clickables: --update never raises a count. Fix these first:');
-      for (const line of report({ up: comparison.up, down: [] }, findings)) console.error(line);
-      process.exit(1);
-    }
-    const files: Record<string, Counts> = {};
-    for (const file of Object.keys(now).sort()) files[file] = now[file];
-    writeFileSync(baselinePath, `${JSON.stringify({ ...baseline, files }, null, 2)}\n`);
-    console.log(
-      `check:clickables: baseline updated (${findings.length} offenders in ${Object.keys(files).length} files).`
-    );
-    return;
+  let raised: Raised[];
+  try {
+    raised = compare(baseline, countsAtBase(root, baseCommit(root), now), now);
+  } catch (error) {
+    console.error(`check:clickables: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
   }
-  const lines = report(comparison, findings);
-  if (lines.length) {
+  if (raised.length) {
     console.error('check:clickables failed (docs/ui-clickables.md):');
-    for (const line of lines) console.error(line);
+    for (const line of report(raised, findings)) console.error(line);
     process.exit(1);
   }
   console.log(

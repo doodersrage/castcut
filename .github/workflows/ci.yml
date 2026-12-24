@@ -33,6 +33,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # check:clickables compares with the commit this one was merged into (HEAD^1).
+          fetch-depth: 2
       # The Castcut node pack's own tests (comfyui-nodes/castcut/tests): plain Python with numpy and Pillow, no
       # ComfyUI or torch. Before #376 they ran only by hand.
       - uses: actions/setup-python@v5
@@ -56,6 +59,8 @@ jobs:
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm run lint
+        env:
+          CLICKABLES_BASE: HEAD^1
       # Real Cast names: the list is kept only on the maintainer's machine (.private-names, git-ignored)
       # and checked by the pre-push hook. CI has no list, so the check says it skipped.
       - run: npm run check:private-names
