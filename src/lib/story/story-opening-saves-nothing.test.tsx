@@ -11,6 +11,7 @@ import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:t
 import { act, createElement, useEffect, useState, type ReactElement } from 'react';
 import type { Root } from 'react-dom/client';
 import {
+  applyCharacterRecord,
   applyCharacterRecordFresh,
   createBlankCharacter,
   getCharacter,
@@ -18,6 +19,7 @@ import {
   subscribeCharacters,
   type CharacterRecord,
 } from '../character/os';
+import { saveCastSettings } from '../../hooks/useRoleplayLibraryPersist';
 import { clearCharacterBio, saveCharacterBio } from '../play/cast';
 import {
   clearSystemTrayMessages,
@@ -63,6 +65,8 @@ mock.module('next/navigation', {
 
 /** Story's timers run this many times faster. */
 const FAST = 20;
+/** The same now: 1 where the waits that go by the clock count too. */
+let fast = FAST;
 /** The same for Story's own save, after 900 ms. */
 let saveFast = FAST;
 const CAST = 'lead-0';
@@ -256,7 +260,7 @@ function openBrowser(data: Browser = new Map()) {
       const timer = setTimeout(() => {
         timers.delete(timer);
         run();
-      }, ms / (ms === 900 ? saveFast : FAST)).unref();
+      }, ms / (ms === 900 ? saveFast : fast)).unref();
       timers.set(timer, ms);
       return timer;
     },
@@ -1886,4 +1890,223 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       assert.deepEqual(wordsOf(listed()), [...TOLD, 'from the other browser']);
     });
   }
+});
+
+describe('Story left open, at real speed', () => {
+  beforeEach(() => (fast = saveFast = 1));
+  afterEach(() => (fast = saveFast = FAST));
+  const time = () => loadSettingsCache().updatedAt!;
+  /** The settings' times during `ms`, one for each save; what was sent to the server. */
+  async function watch(ms: number) {
+    const times: number[] = [];
+    const sent: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && String(input).includes('/api/storage')) {
+        sent.push((JSON.parse(String(init.body)) as { namespace: string }).namespace);
+      }
+      return real(input, init);
+    }) as typeof fetch;
+    const first = time();
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      await wait(50);
+      if (time() !== (times.at(-1) ?? first)) times.push(time());
+    }
+    globalThis.fetch = real;
+    return { saves: times.map(at => at - first), sent };
+  }
+  const PAGES = [
+    ['desk', DeskStory],
+    ['phone', PhoneStory],
+  ] as const;
+  const withLook = {
+    looks: [
+      {
+        id: 'coat',
+        name: 'Coat',
+        reference: { isolatedFilename: 'coat.png', isolatedUrl: '/coat.png' },
+        ipAdapter: { imageFilename: 'coat-face.png', imageUrl: '/coat-face.png' },
+      },
+    ],
+    activeLookId: 'coat',
+  } as Partial<CharacterRecord>;
+  const CASTS: Record<string, Partial<CharacterRecord>> = {
+    'a Cast': {},
+    'a Cast without a bible': { bio: undefined, descriptor: undefined },
+    'a look with a picture': withLook,
+  };
+  for (const [page, element] of PAGES) {
+    for (const [who, cast] of Object.entries(CASTS)) {
+      // The phone page never writes the Cast's fields.
+      if (page === 'phone' && who !== 'a Cast') continue;
+      it(`${page}, ${who}: untouched, it saves no settings`, async () => {
+        openBrowser(await begin(4, cast));
+        await load();
+        await openLink(element);
+        await wait(3000);
+        await push();
+        assert.deepEqual(await watch(who === 'a Cast' ? 8000 : 3000), { saves: [], sent: [] });
+      });
+    }
+
+    it(`${page}: another browser's newer settings are taken in, not replaced`, async t => {
+      const clock = Date.now;
+      let later = 0;
+      t.mock.method(Date, 'now', () => clock() + later);
+      openBrowser(await begin());
+      await load();
+      // A browser with no LoRAs picked saves its settings as it loads.
+      saveSharedSettings({
+        ...loadSettingsCache().shared,
+        sessionActiveLoraIdsByModel: { flux: ['coat-lora'] },
+      });
+      await openLink(element);
+      await wait(3000);
+      await push();
+      const now = (await pullNamespaceFromServer<ReturnType<typeof loadSettingsCache>>(
+        'settings-cache'
+      ))!;
+      // The other browser saves five minutes on; this one loads again five minutes after that.
+      later = 5 * 60_000;
+      const theirs = { ...now.shared, autoRetryOnOom: false };
+      await fetch('/api/storage', {
+        method: 'POST',
+        body: JSON.stringify({
+          namespace: 'settings-cache',
+          data: { ...now, shared: theirs, updatedAt: Date.now() },
+        }),
+      });
+      later *= 2;
+      await wait(2000);
+      await act(async () => void (await sync.autoPullStorageIfEmpty()));
+      assert.equal(loadSettingsCache().shared.autoRetryOnOom, false, 'here');
+      const { saves } = await watch(3000);
+      await push();
+      const server = await pullNamespaceFromServer<typeof now>('settings-cache');
+      assert.equal(server!.shared.autoRetryOnOom, false, 'on the server');
+      assert.deepEqual(saves, []);
+    });
+
+    it(`${page}: a changed bible still reaches the story and the Cast`, async () => {
+      openBrowser(await begin());
+      await load();
+      await openLink(element);
+      await wait(1500);
+      const bio = { ...lead(0).bio!, look: 'a tall person in a red coat' };
+      await act(async () => story!.updateToolSettings({ bio }));
+      await wait(1500);
+      assert.equal(listed()!.snapshot.bio?.look, bio.look);
+      assert.equal(getCharacter(CAST)!.bio?.look, bio.look);
+    });
+
+    it(`${page}: a change is sent to the server while Story stays open`, async () => {
+      openBrowser(await begin());
+      await load();
+      await openLink(element);
+      await wait(3000);
+      await push();
+      await act(async () => story!.updateToolSettings({ extraHints: 'rain' }));
+      const { sent } = await watch(8000);
+      assert.ok(sent.includes('studio-extras'), `sent: ${sent.join(', ')}`);
+    });
+
+    it(`${page}: another Cast is the active one, untouched`, async () => {
+      openBrowser(await begin());
+      await load();
+      await openLink(element);
+      await wait(1500);
+      await act(async () => activate('lead-1'));
+      await wait(2000);
+      assert.deepEqual((await watch(3000)).saves, []);
+      assert.equal(loadSettingsCache().shared.activeCharacterId, 'lead-1');
+    });
+  }
+});
+
+describe("the Cast's fields in the settings, saved only when one is different", () => {
+  const FIELDS = {
+    model: 'flux',
+    detail: 'rich',
+    hints: 'rain',
+    lockedWardrobeId: 'coat',
+    lockedLocation: 'a pier',
+    lockedVariationSeed: 7,
+    alwaysIncludeClothing: true,
+    negativeProfileId: 'plain',
+    descriptor: 'a tall person in a grey coat',
+    loraTriggerPhrases: ['grey coat'],
+    ipAdapter: { imageFilename: 'coat.png', imageUrl: '/coat.png', strength: 0.7 },
+  };
+  const scarf = { id: 'scarf', name: 'scarf', ipAdapter: { imageFilename: 'scarf.png' } };
+  /** A look's own fields are the Cast's while it is the active one. */
+  const cast = ({ activeLookId = 'coat', loraLibraryIds, ...fields }: Record<string, unknown>) =>
+    ({
+      ...lead(0),
+      ...fields,
+      loraLibraryIds,
+      looks: [{ id: 'coat', name: 'coat', ...fields }, scarf],
+      activeLookId,
+    }) as unknown as CharacterRecord;
+  const ALL = { ...FIELDS, loraLibraryIds: ['lora-1', 'lora-2'] };
+  const FULL = cast(ALL);
+  const CHANGES: Record<string, Record<string, unknown>> = {
+    model: { model: 'qwen-image-2512' },
+    detail: { detail: 'balanced' },
+    hints: { hints: 'snow' },
+    'a locked outfit': { lockedWardrobeId: 'scarf' },
+    'a locked place': { lockedLocation: 'a ferry' },
+    'a locked seed': { lockedVariationSeed: 8 },
+    'clothing always named': { alwaysIncludeClothing: false },
+    'the negative profile': { negativeProfileId: 'strict' },
+    'the description': { descriptor: 'a tall person in a red coat' },
+    'the LoRAs': { loraLibraryIds: ['lora-2'] },
+    "the LoRAs' order": { loraLibraryIds: ['lora-2', 'lora-1'] },
+    'the LoRA words': { loraTriggerPhrases: ['red coat'] },
+    'the look': { activeLookId: 'scarf' },
+    "the look's picture": { ipAdapter: { ...FIELDS.ipAdapter, imageFilename: 'new.png' } },
+    "the picture's address": { ipAdapter: { ...FIELDS.ipAdapter, imageUrl: '/moved.png' } },
+    "the look's picture taken away": { ipAdapter: undefined },
+    'the face strength': { ipAdapter: { ...FIELDS.ipAdapter, strength: 0.4 } },
+    'the face model': { ipAdapter: { ...FIELDS.ipAdapter, modelFilename: 'face.bin' } },
+    'the kind of face lock': { ipAdapter: { ...FIELDS.ipAdapter, kind: 'pulid' } },
+  };
+  for (const key of ['model', 'detail', 'hints', 'lockedWardrobeId', 'lockedLocation']) {
+    CHANGES[`${key} cleared`] = { [key]: undefined };
+  }
+  for (const key of ['lockedVariationSeed', 'descriptor', 'loraLibraryIds', 'loraTriggerPhrases']) {
+    CHANGES[`${key} cleared`] = { [key]: undefined };
+  }
+  const settings = () => JSON.stringify(loadSettingsCache().shared);
+  /** Whether that saved: a save gives a new copy, even within the same millisecond. */
+  const saved = (cast: CharacterRecord) => {
+    const old = loadSettingsCache();
+    saveCastSettings(cast);
+    return loadSettingsCache() !== old;
+  };
+  for (const [what, change] of Object.entries(CHANGES)) {
+    it(`${what}: the settings are as if always saved, and then left alone`, async () => {
+      openBrowser();
+      saveCastSettings(FULL);
+      assert.equal(saved(FULL), false, 'nothing changed');
+      const changed = cast({ ...ALL, ...change });
+      const old = settings();
+      const shared = loadSettingsCache().shared;
+      const always = JSON.stringify({ ...shared, ...applyCharacterRecord(changed) });
+      assert.equal(saved(changed), always !== old);
+      if (!what.endsWith('cleared')) assert.notEqual(settings(), old);
+      assert.equal(settings(), always);
+      assert.equal(saved(changed), false, 'again');
+      openBrowser(await closed());
+      assert.equal(saved(changed), false, 'after a reload');
+    });
+  }
+
+  it('a detail level this version does not know: saved once, then left alone', async () => {
+    openBrowser();
+    const old = cast({ ...ALL, detail: 'huge' });
+    saveCastSettings(old);
+    openBrowser(await closed());
+    saveCastSettings(old);
+    assert.equal(saved(old), false);
+  });
 });
