@@ -2803,6 +2803,47 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
     blurb: (name, _last) =>
       `${name} alone, seated naked on the edge of the bed with one foot propped up on the edge, leaning back on one hand, the other hand between her thighs — solo.`,
   },
+  // Batch 2: six additional duo pose variants and two solo pose variants.
+  {
+    titlePrefix: 'Leaning back on top',
+    blurb: (name, _last) =>
+      `${name} straddling a distinct adult partner on the bed facing him, leaning back on both hands braced behind her with chest arched and head tipped back — reclined straddle, nude.`,
+  },
+  {
+    titlePrefix: 'Over the chair back',
+    blurb: (name, _last) =>
+      `${name} standing bent forward gripping the backrest of a wooden chair; a distinct adult partner standing upright behind her holding her hips — chair bent, nude.`,
+  },
+  {
+    titlePrefix: 'Against the couch cushions',
+    blurb: (name, _last) =>
+      `${name} kneeling on a couch seat facing the backrest with both hands braced on the top cushions, hips pushed back; a distinct adult partner kneeling behind her on the seat — couch kneel, nude.`,
+  },
+  {
+    titlePrefix: 'Top leg lifted',
+    blurb: (name, _last) =>
+      `${name} lying partially on her side on the bed angled toward him; a distinct adult partner kneeling beside her hips holding her top leg raised over his hip — side lifted, nude.`,
+  },
+  {
+    titlePrefix: 'Under the shower',
+    blurb: (name, _last) =>
+      `${name} and a distinct adult partner standing wet against tiled shower walls under running water, chest to chest with one of her knees lifted around his hip — shower wall, nude.`,
+  },
+  {
+    titlePrefix: 'Reverse lean forward',
+    blurb: (name, _last) =>
+      `${name} straddling a distinct adult partner on the bed facing away, hands braced forward on his knees with her back arched toward the camera — reverse lean, nude.`,
+  },
+  {
+    titlePrefix: 'Knees wide on her back',
+    blurb: (name, _last) =>
+      `${name} alone, lying flat on her back on the bed with knees bent wide open, one hand resting on her chest and the other between her thighs — back spread, solo.`,
+  },
+  {
+    titlePrefix: 'Hands high on the wall',
+    blurb: (name, _last) =>
+      `${name} alone, standing naked facing a wall with both palms braced high on it, back arched and hips pushed back, looking back over her shoulder — wall arch, solo.`,
+  },
 ];
 
 const ROLEPLAY_ENDING_FORKS: RoleplayContinuationFork[] = [

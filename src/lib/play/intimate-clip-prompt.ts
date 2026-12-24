@@ -260,6 +260,36 @@ function layoutMotion(layout: IntimateLayout | null, beat = ''): string {
   if (/\bone\s+foot\s+propped\s+up\s+on\s+the\s+edge\b/i.test(beat)) {
     return 'slow, subtle motion of her hand between her thighs while seated on the edge with one foot propped up.';
   }
+  if (
+    /\breclined\s+straddle\b|\bleaning\s+back\s+on\s+both\s+hands\s+braced\s+behind\s+her\b/i.test(
+      beat
+    )
+  ) {
+    return 'she rocks her hips slowly on top of him while leaning back on both hands, chest arched and steady.';
+  }
+  if (/\bchair\s+bent\b|\bgripping\s+the\s+backrest\s+of\s+a\s+wooden\s+chair\b/i.test(beat)) {
+    return 'he thrusts smoothly from behind while she stays bent forward gripping the chair backrest steady.';
+  }
+  if (
+    /\bcouch\s+kneel\b|\bkneeling\s+on\s+a\s+couch\s+seat\s+facing\s+the\s+backrest\b/i.test(beat)
+  ) {
+    return 'he moves his hips steadily from behind while she kneels facing the couch cushions with hands braced.';
+  }
+  if (/\bside\s+lifted\b|\bholding\s+her\s+top\s+leg\s+raised\s+over\s+his\s+hip\b/i.test(beat)) {
+    return 'steady rhythmic motion as he kneels beside her hips holding her top leg raised over his hip.';
+  }
+  if (/\bshower\s+wall\b|\bstanding\s+wet\s+against\s+tiled\s+shower\s+walls\b/i.test(beat)) {
+    return 'gentle standing motion against the tiled shower wall as warm water runs steadily over their skin.';
+  }
+  if (/\breverse\s+lean\b|\bhands\s+braced\s+forward\s+on\s+his\s+knees\b/i.test(beat)) {
+    return 'she rocks her hips slowly facing away with both hands braced forward on his knees, back arched.';
+  }
+  if (/\bback\s+spread\b|\bknees\s+bent\s+wide\s+open\b/i.test(beat)) {
+    return 'slow, gentle motion of her hand between her thighs while lying flat on her back with knees bent wide.';
+  }
+  if (/\bwall\s+arch\b|\bboth\s+palms\s+braced\s+high\s+on\s+it\b/i.test(beat)) {
+    return 'subtle swaying of her hips and breathing while standing with both palms braced high on the wall.';
+  }
   switch (layout) {
     case 'straddle':
     case 'reverse_straddle':
