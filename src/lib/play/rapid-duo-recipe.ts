@@ -659,10 +659,9 @@ function recipeRoom(
   const bedBeat = /\b(?:bed|mattress|sheets|pillow)\b/i.test(beat);
   const roomFits =
     !bedBeat || /\b(?:bed(?:room)?|hotel|suite|sheets|mattress|motel|cabin)\b/i.test(setting ?? '');
-  const settingHasDetail =
-    /\b(?:tile[sd]?|floor|fireplace|hearth|candle(?:light)?|lamp|lantern|cage|rope|window|velvet|mirror|stone|wood|brick)\b/i.test(
-      setting ?? ''
-    );
+  const settingHasDetail = /\b(?:tile[sd]?|fireplace|hearth|candle(?:light)?|cage|rope)\b/i.test(
+    setting ?? ''
+  );
   if (
     !beatTextNamesPlace &&
     (!surfaceNamesPlace || settingHasDetail) &&
