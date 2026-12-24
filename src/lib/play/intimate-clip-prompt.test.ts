@@ -62,4 +62,15 @@ describe('buildIntimateClipPrompt', () => {
     assert.match(prompt, /Her body keeps the exact pose/);
     assert.doesNotMatch(prompt, /Both bodies/);
   });
+
+  it('drops stale garment clauses and keeps frame 1 nude when nude: true', () => {
+    // Live 2026-12-23 (0784d87f -> b2b66908, 2c3f5c84 -> 50d39a1a): H3 added corset/garter on nude stills.
+    const prompt = buildIntimateClipPrompt(
+      'Malinda arches her back, crimson corset straining, gold garter glinting, eyes locked on his',
+      4,
+      { nude: true }
+    );
+    assert.doesNotMatch(prompt, /corset|garter/i);
+    assert.match(prompt, /Both stay completely nude as in the first frame\./);
+  });
 });
