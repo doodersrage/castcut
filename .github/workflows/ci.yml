@@ -228,8 +228,8 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      # Every spec file in e2e/ is in exactly one shard: a new one not yet added fails here.
-      - name: Every e2e spec file is in a shard
+      # Every spec file in e2e/ runs in exactly one shard; one not listed gets its shard by name.
+      - name: Every e2e spec file is in one shard
         run: node scripts/e2e-shards.mjs check
       # onnxruntime-node's postinstall downloads its CUDA binaries from nuget, which timed out
       # or reset three pushes running (2026-11-05); CI never runs CUDA.
