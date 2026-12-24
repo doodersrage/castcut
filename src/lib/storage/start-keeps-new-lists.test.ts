@@ -437,22 +437,51 @@ describe('the server’s history can’t be read as the page starts', () => {
     assert.deepEqual(onServer().history, ['new', 'starred-line*']);
   });
 
-  it('an entry removed while an unchanged history is read stays removed', async () => {
-    const both = [line('line'), line('starred-line', { favorite: true })];
-    await setUp({ pictures: [picture('theirs')], history: both });
-    const m = await modules();
-    let answer = () => {};
-    let start: Promise<unknown> = Promise.resolve();
-    await new Promise<void>(asked => {
-      const waits = new Promise<void>(resolve => (answer = resolve));
-      held = { name: 'prompt-history', asked, answer: waits, unchanged: true };
-      start = m.sync.autoPullStorageIfEmpty();
+  for (const pushed of [false, true]) {
+    const due = pushed ? ', a push due meanwhile' : '';
+    it(`an entry removed while an unchanged history is read stays removed${due}`, async () => {
+      const both = [line('line'), line('starred-line', { favorite: true })];
+      await setUp({ pictures: [picture('theirs')], history: both });
+      const m = await modules();
+      let answer = () => {};
+      let start: Promise<unknown> = Promise.resolve();
+      await new Promise<void>(asked => {
+        const waits = new Promise<void>(resolve => (answer = resolve));
+        held = { name: 'prompt-history', asked, answer: waits, unchanged: true };
+        start = m.sync.autoPullStorageIfEmpty();
+      });
+      m.history.updatePromptHistoryStore(entries => entries.filter(({ id }) => id !== 'line'));
+      if (pushed) await sendWhatWaits(m);
+      answer();
+      await start;
+      await check(m, { act: () => {}, history: ['starred-line*'] });
     });
-    m.history.updatePromptHistoryStore(entries => entries.filter(({ id }) => id !== 'line'));
-    answer();
-    await start;
-    await check(m, { act: () => {}, history: ['starred-line*'] });
-  });
+  }
+
+  for (const unchanged of [true, false]) {
+    const what = unchanged ? 'unchanged ' : '';
+    it(`“Reset local data” while a push reads the ${what}history: the server keeps its own`, async () => {
+      const both = [line('line'), line('starred-line', { favorite: true })];
+      await setUp({ pictures: [picture('theirs')], history: unchanged ? both : [line('line')] });
+      const m = await modules();
+      const { clearAllLocalPromptData } = await import('./local-data-reset');
+      m.push.markSettingsSyncedWithServer();
+      let answer = () => {};
+      await new Promise<void>(asked => {
+        const waits = new Promise<void>(resolve => (answer = resolve));
+        held = { name: 'prompt-history', asked, answer: waits, unchanged };
+        m.sync.scheduleAutoPushStorage();
+        m.sync.flushAutoPushStorage();
+      });
+      clearAllLocalPromptData();
+      answer();
+      await settleSync();
+      assert.deepEqual(onServer().history, ['line', 'starred-line*']);
+      await nextPage(m);
+      await m.sync.autoPullStorageIfEmpty();
+      await check(m, NOTHING);
+    });
+  }
 
   for (const other of [false, true]) {
     it(`a used browser${other ? ' whose settings differ too' : ''}: another device’s entries stay`, async () => {

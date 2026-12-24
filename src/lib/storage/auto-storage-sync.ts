@@ -707,8 +707,20 @@ export function replacedOnLoad(
  */
 let historyUnread = true;
 
+/**
+ * One read at a time, for the start and the pushes alike: each compares the answer with the history
+ * as its read began, and a second read would bring back what was removed since the first.
+ */
+let historyRead: Promise<boolean> | null = null;
+function readServerHistory(): Promise<boolean> {
+  historyRead ??= readServerHistoryOnce().finally(() => {
+    historyRead = null;
+  });
+  return historyRead;
+}
+
 /** Reads the server's history and merges it with this browser's. False: it couldn't be read. */
-async function readServerHistory(): Promise<boolean> {
+async function readServerHistoryOnce(): Promise<boolean> {
   const before = loadPromptHistoryStore();
   const pull = await pullNamespaceFromServerResult('prompt-history', before);
   if (!pull.ok) return false;
@@ -730,6 +742,8 @@ async function pushPromptHistory(): Promise<boolean> {
     noteSyncPush('prompt-history', false);
     return false;
   }
+  // "Reset local data" since this push began: the emptied list is not sent.
+  if (!isSettingsSyncedWithServer()) return false;
   return syncNamespaceToServer('prompt-history', loadPromptHistoryStore());
 }
 
