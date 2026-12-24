@@ -38,6 +38,7 @@ describe('renaming a menu label renames the note’s directions with it', () => 
     assert.equal(links.find(link => link.href === '/day')?.label, 'Short X');
     assert.equal(links.find(link => link.href === '/scene')?.label, 'Shot X');
     assert.equal(SETTINGS_TABS.find(tab => tab.id === 'overview')?.label, 'Overview X');
+    assert.equal(SETTINGS_TABS.find(tab => tab.id === 'advanced')?.label, 'Advanced X');
     assert.match(menus.checksList, />Checks X<\/p>/);
     const { buildSettingsSearchEntries } = await import('../settings/search-index');
     assert.equal(

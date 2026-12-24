@@ -339,7 +339,7 @@ export type GalleryServerPushResult = {
   error?: string;
 };
 
-/** Pushes the full local gallery to server storage (overwrites the server namespace). */
+/** Settings' "push gallery" button: the full local gallery to the server, at once. */
 export async function pushGalleryToServer(): Promise<GalleryServerPushResult> {
   if (typeof window === 'undefined') {
     return { ok: false, count: 0 };
@@ -355,8 +355,8 @@ export async function pushGalleryToServer(): Promise<GalleryServerPushResult> {
   const gallery = loadComfyGallery();
   const deletedIds = loadGalleryDeletedIds();
   const [okGallery, okDeleted] = await Promise.all([
-    syncNamespaceToServer(GALLERY_NAMESPACE, gallery),
-    syncNamespaceToServer(DELETED_IDS_NAMESPACE, deletedIds),
+    syncNamespaceToServer(GALLERY_NAMESPACE, gallery, Date.now, true),
+    syncNamespaceToServer(DELETED_IDS_NAMESPACE, deletedIds, Date.now, true),
   ]);
   return { ok: okGallery && okDeleted, count: gallery.length };
 }

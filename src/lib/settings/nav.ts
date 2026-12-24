@@ -47,7 +47,7 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
   },
   {
     id: 'advanced',
-    label: 'Advanced',
+    label: UI_LABELS.settingsAdvancedTab,
     description: 'Recipes, model shootout, usage and storage sync.',
   },
   {

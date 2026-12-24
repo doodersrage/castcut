@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Button } from '@/components/ui/Button';
+import { exportBackupNow } from '@/lib/app/save-size-notice';
 import {
   describeSyncStatus,
   getServerSyncStatus,
@@ -23,15 +25,22 @@ export function SyncStatusLine() {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  const { text, tone } = describeSyncStatus(status, now);
+  const { text, tone, backup } = describeSyncStatus(status, now);
   return (
-    <p
-      className={`mt-1 text-sm ${TONE_CLASS[tone]}`}
-      data-testid="sync-status-line"
-      data-tone={tone}
-      role="status"
-    >
-      {text}
-    </p>
+    <>
+      <p
+        className={`mt-1 text-sm ${TONE_CLASS[tone]}`}
+        data-testid="sync-status-line"
+        data-tone={tone}
+        role="status"
+      >
+        {text}
+      </p>
+      {backup ? (
+        <Button variant="secondary" className="mt-2" onClick={() => void exportBackupNow()}>
+          Export backup
+        </Button>
+      ) : null}
+    </>
   );
 }

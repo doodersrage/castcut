@@ -21,6 +21,7 @@ describe('a note’s directions are the menus’ own labels', () => {
       castcutNodesPath,
       checksSectionPath,
       getModelsPath,
+      serverStoragePath,
     } = await import('./ui-labels');
     const menus = await renderedMenus();
     const notes = await directionNotes();
@@ -60,6 +61,12 @@ describe('a note’s directions are the menus’ own labels', () => {
       UI_LABELS.castcutNodesSection
     );
     assert.equal(castcutNodesPath(), 'Settings → ComfyUI → Castcut nodes');
+    // Server storage: Settings' Advanced tab, and the section's card there.
+    assert.equal(
+      SETTINGS_TABS.find(tab => tab.id === 'advanced')?.label,
+      UI_LABELS.settingsAdvancedTab
+    );
+    assert.equal(serverStoragePath(), 'Settings → Advanced → Server storage');
     // Built here, not in directionNotes: the helpers ship with the shared code, and this note is Play's.
     const { withRunPackFallbacks } = await import('../day/run-pack-fallbacks');
     const packFallbacks = withRunPackFallbacks([], new Map(), new Map([['pose', 1]]))![0]!;

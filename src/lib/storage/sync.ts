@@ -1,6 +1,8 @@
 import type { StorageNamespace } from './namespaces';
 import { SYNC_STORAGE_NAMESPACES } from './namespaces';
-import { noteSyncPull, noteSyncPush } from './sync-status';
+import { getSyncStatus, noteSyncPull, noteSyncPush, refusedSave } from './sync-status';
+import { bytesIfNear, saveLimits, utf8Bytes } from './save-size';
+import { fitsKeepalive } from './keepalive-size';
 import { galleryEntriesForSync } from '../gallery/adult-check';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import { extrasWithoutSecrets, settingsWithoutSecrets } from '../settings/secret-fields';
@@ -94,27 +96,50 @@ export function resetStoragePushBackoff(): void {
   unreadableUntil.clear();
 }
 
+/** How long a save a proxy refused as too big (413) waits before one of that size goes again. */
+export const PROXY_REFUSED_PUSH_BACKOFF_MS = 10 * 60_000;
+
 export async function syncNamespaceToServer<T>(
   namespace: StorageNamespace,
   rawData: T,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  /** A person asked for this save: it doesn't wait out a proxy's refusal, whose limit may be raised. */
+  byHand = false
 ): Promise<boolean> {
   const data = syncPayload(namespace, rawData);
   const fingerprint = storageFingerprint(namespace, data);
+  const refused = refusedSave(getSyncStatus(), namespace);
   if (serverFingerprints.get(namespace) === fingerprint) {
-    noteSyncPush(namespace, true);
+    // A size noted before may be of another copy (refused, or since replaced by the server's).
+    const noted = getSyncStatus().size?.[namespace];
+    const size = noted ? bytesIfNear(JSON.stringify({ namespace, data })) : undefined;
+    noteSyncPush(namespace, true, now(), undefined, size);
     return true;
   }
   if ((unreadableUntil.get(namespace) ?? 0) > now()) return false;
+  const body = JSON.stringify({ namespace, data });
+  const size = bytesIfNear(body);
+  if (size > saveLimits.max) {
+    // Never sent: the server would get it cut off.
+    noteSyncPush(namespace, false, now(), 'too-big', size);
+    return false;
+  }
+  if (
+    !byHand &&
+    refused?.refused === 'proxy' &&
+    Math.abs(now() - refused.at) < PROXY_REFUSED_PUSH_BACKOFF_MS &&
+    utf8Bytes(body) >= refused.bytes
+  ) {
+    return false;
+  }
   try {
-    const body = JSON.stringify({ namespace, data });
     const response = await fetch('/api/storage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body,
       // Small pushes outlive the page (a push started as the tab closes); browsers cap keepalive
-      // bodies at 64 KB, so bigger ones go as a normal request.
-      keepalive: body.length < 60_000,
+      // bodies at 64 KiB, so bigger ones go as a normal request.
+      keepalive: fitsKeepalive(body),
     });
     if (response.ok) {
       serverFingerprints.set(namespace, fingerprint);
@@ -128,15 +153,19 @@ export async function syncNamespaceToServer<T>(
           ?.adultRegisterUnreadable
       );
     if (unreadable) unreadableUntil.set(namespace, now() + ADULT_UNREADABLE_PUSH_BACKOFF_MS);
+    const tooBigForProxy = response.status === 413;
     noteSyncPush(
       namespace,
       response.ok,
       now(),
-      unreadable ? 'adult-register-unreadable' : undefined
+      unreadable ? 'adult-register-unreadable' : tooBigForProxy ? 'proxy' : undefined,
+      tooBigForProxy ? utf8Bytes(body) : size
     );
     return response.ok;
   } catch {
-    noteSyncPush(namespace, false);
+    // No answer: the server may or may not have it.
+    const sent = utf8Bytes(body);
+    noteSyncPush(namespace, false, now(), sent >= saveLimits.big ? 'unclear' : undefined, sent);
     return false;
   }
 }

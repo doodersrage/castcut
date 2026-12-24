@@ -1,6 +1,7 @@
 import { settingsWithLocalSecrets } from '../settings/secret-fields';
 import type { StorageNamespace } from './namespaces';
 import {
+  getSyncStatus,
   noteReplacedOnLoad,
   noteStartupPull,
   noteSyncPending,
@@ -370,6 +371,10 @@ export async function applyStorageMerge(
       synced.push(namespace);
     }
   }
+
+  // Taking the server's copy sends nothing, so a size notice about the one it replaced would stay
+  // until the next edit. A push measures again.
+  if (Object.keys(getSyncStatus().size ?? {}).length > 0) scheduleAutoPushStorage();
 
   return { synced, conflicts, skipped: false };
 }

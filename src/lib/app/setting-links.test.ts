@@ -21,7 +21,7 @@ import {
   wantsGetModels,
   withoutAdvancedParam,
 } from './setting-links';
-import { bestEngineSwitchPath, getModelsPath } from './ui-labels';
+import { bestEngineSwitchPath, getModelsPath, serverStoragePath } from './ui-labels';
 import { directionNotes } from './ui-labels-test-helpers';
 import { normalizeComfyUiSettingsSection } from '../settings/comfyui-nav';
 
@@ -136,6 +136,22 @@ describe('a note’s setting paths', () => {
     assert.equal(
       withoutAdvancedParam('/scene', '?script=s1&advanced=checks', '#x'),
       '/scene?script=s1#x'
+    );
+  });
+
+  it('the size notice’s path opens the section, also from another Settings tab (#771)', async () => {
+    const { saveSizeCornerText } = await import('./save-size-notice');
+    const text = saveSizeCornerText('settings-cache', 68 * 1024 * 1024, 'near');
+    const html = await renderNote(text);
+    assert.ok(
+      html.includes(
+        `<a class="ui-text-link" data-testid="note-link-server-storage" href="/settings?tab=advanced&amp;focus=settings-server-storage">${serverStoragePath()}</a>.`
+      ),
+      html
+    );
+    assert.match(
+      readFileSync(join(ROOT, 'src/components/SettingsAdvancedPanel.tsx'), 'utf8'),
+      /<ToolSection id=\{SERVER_STORAGE_SECTION_ID\} title=\{UI_LABELS\.serverStorageSection\}>[\s\S]*<SyncStatusLine \/>[\s\S]*\{status \?/
     );
   });
 

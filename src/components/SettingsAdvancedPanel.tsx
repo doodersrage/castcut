@@ -5,6 +5,9 @@ import { useEffect, useState } from 'react';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { EmptyState } from '@/components/ui/ViewState';
 import { Button } from '@/components/ui/Button';
+import { SERVER_STORAGE_SECTION_ID } from '@/lib/app/setting-links';
+import { UI_LABELS } from '@/lib/app/ui-labels';
+import type { StorageNamespace } from '@/lib/storage/namespaces';
 import { syncNamespaceToServer, pullNamespaceFromServer } from '@/lib/storage/sync';
 import { SyncStatusLine } from '@/components/SyncStatusLine';
 import ObservabilityDashboard from '@/components/ObservabilityDashboard';
@@ -33,6 +36,9 @@ type UsageSummary = {
   rateLimited: number;
   avgDurationMs: number;
 };
+
+/** The line: SyncStatusLine, in Server storage. */
+const NOT_ALL_CONFIRMED = 'Not everything is confirmed on the server. See Server storage above.';
 
 export default function SettingsAdvancedPanel() {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
@@ -110,23 +116,25 @@ export default function SettingsAdvancedPanel() {
     const history = loadPromptHistoryStore();
     const gallery = loadComfyGallery();
     const tasks: Promise<boolean>[] = [];
+    const push = (namespace: StorageNamespace, data: unknown) =>
+      tasks.push(syncNamespaceToServer(namespace, data, Date.now, true));
     if (settings.tools || settings.shared) {
-      tasks.push(syncNamespaceToServer('settings-cache', settings));
+      push('settings-cache', settings);
     }
     if (history) {
-      tasks.push(syncNamespaceToServer('prompt-history', history));
+      push('prompt-history', history);
     }
     // Always push gallery (including []) so server deletes stick.
-    tasks.push(syncNamespaceToServer('comfy-gallery', gallery));
+    push('comfy-gallery', gallery);
     const { loadGalleryDeletedIds } = await import('@/lib/gallery/deleted-ids');
-    tasks.push(syncNamespaceToServer('gallery-deleted-ids', loadGalleryDeletedIds()));
+    push('gallery-deleted-ids', loadGalleryDeletedIds());
     const { collectStudioExtras } = await import('@/lib/app/studio-extras');
-    tasks.push(syncNamespaceToServer('studio-extras', collectStudioExtras()));
+    push('studio-extras', collectStudioExtras());
     const results = await Promise.all(tasks);
     setStatus(
       results.every(Boolean)
         ? 'Synced local settings, history, gallery, and studio extras to server storage.'
-        : 'Some namespaces failed to sync.'
+        : NOT_ALL_CONFIRMED
     );
   }
 
@@ -142,7 +150,7 @@ export default function SettingsAdvancedPanel() {
       setStatus(
         result.ok
           ? `Pushed ${result.count} gallery entr${result.count === 1 ? 'y' : 'ies'} to server.`
-          : (result.error ?? 'Push failed.')
+          : (result.error ?? NOT_ALL_CONFIRMED)
       );
       if (result.ok) {
         setServerGalleryCount(result.count);
@@ -276,7 +284,7 @@ export default function SettingsAdvancedPanel() {
         )}
       </ToolSection>
 
-      <ToolSection title="Server storage">
+      <ToolSection id={SERVER_STORAGE_SECTION_ID} title={UI_LABELS.serverStorageSection}>
         <div className="mb-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)]/50 p-3 text-xs text-[var(--text-muted)]">
           <p className="font-medium text-[var(--text-secondary)]">Enablement checklist</p>
           <ul className="mt-1 list-disc space-y-1 pl-4">

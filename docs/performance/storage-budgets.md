@@ -20,9 +20,13 @@ run.
 
 Limits found while measuring:
 
-- **No size ceiling on a sync push.** Next's 10 MB body buffer applies only when `proxy.ts` reads
-  the body, which it doesn't: 11 MB and 40 MB pushes were stored whole, on `next dev` and on a
-  production build.
+- **80 MB is the most one save can be** (83,886,080 bytes for the whole request,
+  `proxyClientMaxBodySize` in `next.config.base.cjs`). `proxy.ts` runs on every `/api` request, and
+  Next cuts a longer body off there. Each record is checked before it is sent
+  (`src/lib/storage/save-size.ts`): from 64 MB the app says it is getting close, and over 80 MB it
+  isn't sent and the app says so. The server then keeps its older copy. A proxy in front of Castcut
+  needs a limit above that: allow 200 MB. The browser's own storage has other limits; this one is
+  only about what is sent.
 - **Page exit (60 KB).** On leaving a page, unsent settings go out with `keepalive`, which browsers
   cap at about 64 KB (`KEEPALIVE_BODY_LIMIT`). Even the small project below is at 52 KB, so past a
   first session the last edits before leaving sync on the next load instead. They are kept in the
@@ -32,7 +36,7 @@ Limits found while measuring:
   (`navigator.storage.estimate()`), against a 10 GB quota. At about 2 MB per original, 200 pictures
   can reach about 400 MB.
 - **The Gallery is pushed whole** (`comfy-gallery`), at about 12 KB per entry with its stored graph:
-  1,000 renders are a 12 MB push. Not over a limit, but a cost to time in V7.
+  1,000 renders are a 12 MB push, and the most it keeps (5,000) about 60 MB. A cost to time in V7.
 
 ## Budgets
 
