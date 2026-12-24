@@ -85,6 +85,8 @@ export default function RoleplayToolSections({
   playAsResolved,
   lastPrompt,
   busy,
+  sessionRef,
+  storyRef,
   reference,
   film,
   beatQueue,
@@ -114,6 +116,10 @@ export default function RoleplayToolSections({
     clearScenes: () => sceneFlow.setScenes([]),
     writeBio: bioFlow.writeBio,
     leadName: toolSettings.characterName?.trim() || castCharacterName,
+    sessionId: toolSettings.activeSessionId,
+    story,
+    sessionRef,
+    storyRef,
   });
   // The figure on each scene card: the pose its still would be drawn in. Only From photo
   // stories queue a pose guide, so only they show one.
@@ -419,7 +425,7 @@ export default function RoleplayToolSections({
       />
       <StoryStartOverDialog
         open={startOver.open}
-        sceneCount={story.length}
+        sceneCount={startOver.sceneCount}
         leadName={bio?.name || castCharacterName}
         onResolve={startOver.resolve}
       />

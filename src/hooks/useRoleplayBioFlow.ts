@@ -25,6 +25,7 @@ import {
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
 import { clearListedScenes } from '@/lib/story/roleplay-library';
 import { storyHasBeat } from '@/lib/story/roleplay-story-write';
+import { askedStory, isStillAskedStory } from '@/lib/story/story-question';
 import type { RoleplayToolCache } from '@/lib/play/settings';
 import type { RoleplayHandFallback } from '@/lib/story/roleplay-hand-note';
 
@@ -194,6 +195,7 @@ export function useRoleplayBioFlow({
       setBioLoading(true);
       setError(null);
       const writtenFor = sessionRef?.current;
+      const asked = askedStory({ sessionId: writtenFor, story: storyRef.current });
       try {
         const response = await fetch('/api/roleplay', {
           method: 'POST',
@@ -209,6 +211,12 @@ export function useRoleplayBioFlow({
         if (sessionRef && sessionRef.current !== writtenFor) {
           // The Cast changed while it was written: this bible is the previous lead's.
           return;
+        }
+        const now = { sessionId: sessionRef?.current, story: storyRef.current };
+        if (!isStillAskedStory(asked, now)) {
+          throw new Error(
+            'The story has changed since, so its scenes were kept. The new bible was not used.'
+          );
         }
         // Only now: had the writer failed, the story would still be there.
         clearListedScenes(sessionRef?.current, storyRef.current);
