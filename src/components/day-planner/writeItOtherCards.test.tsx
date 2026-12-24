@@ -9,6 +9,7 @@ import { act, createElement, useEffect } from 'react';
 import type { Root } from 'react-dom/client';
 import {
   applyCharacterRecord,
+  applyCharacterRecordFresh,
   createBlankCharacter,
   getCharacter,
   saveCharacters,
@@ -16,7 +17,7 @@ import {
 import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import type { DaySlotId } from '@/lib/day/planner';
 import { normalizeDayShortLink, saveDayAsShort } from '@/lib/day/scene-links';
-import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
+import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import {
   invalidateSettingsCache,
   loadSettingsCache,
@@ -159,6 +160,7 @@ function installBrowser() {
 }
 
 const MARA = 'mara';
+const INES = 'ines';
 const LINES = ['The first boat is late.', 'The last boat is gone.'];
 const WORDS = 'She counts the lanterns twice.';
 
@@ -172,14 +174,17 @@ const board = () => loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
 const type = (index: number, words: string) =>
   short.updateSlot(short.slots[index]!.id, { sceneHints: words });
 
+const says = (line: string, cue = 'MARA') => `\n${cue}\n${line}\n`;
+
 /** The writer's answer for a moment: under its heading, with its line. */
-async function land(index: number, justBefore?: () => void) {
-  const entry = asked.find(waiting => waiting.index === index);
-  assert.ok(entry, `the writer was asked for scene ${index}`);
+async function land(index: number, justBefore?: () => void, spoken = says(LINES[index]!)) {
+  const at = asked.findIndex(waiting => waiting.index === index);
+  assert.ok(at >= 0, `the writer was asked for scene ${index}`);
+  const [entry] = asked.splice(at, 1);
   const heading = script().source.split('\n').filter(line => /^(INT|EXT)\b/.test(line))[index]!;
   await act(async () => {
     justBefore?.();
-    entry.land(`${heading}\n\nShe waits by the boats.\n\nMARA\n${LINES[index]}\n`);
+    entry!.land(`${heading}\n\nShe waits by the boats.\n${spoken}`);
   });
   await act(async () => {
     await new Promise(done => setTimeout(done, 20));
@@ -236,32 +241,45 @@ describe('"Write it" while the cards are typed on', () => {
     ({ cancelScheduledAutoPush } = await import('@/lib/storage/auto-storage-sync'));
   });
 
-  // A written Short of two moments, in step, with the first scene landed and the second asked for.
-  beforeEach(async () => {
-    installBrowser();
-    asked.length = 0;
-    written = [];
-    saveCharacters([{ ...createBlankCharacter('Mara'), id: MARA }]);
+  /** Opens a Cast member with a written Short of two moments, in step. */
+  const makeShort = (castId: string, name: string, lines: string[] = []) => {
     saveSharedSettings({
       ...loadSettingsCache().shared,
-      ...applyCharacterRecord(getCharacter(MARA)!),
+      ...applyCharacterRecord(getCharacter(castId)!),
     });
-    const slots = ['morning', 'night'].map(id => ({
+    const slots = ['morning', 'night'].map((id, at) => ({
       id,
       label: id,
       location: 'harbour',
-      sceneHints: `Waits in the ${id}.`,
+      sceneHints: castId === MARA ? `Waits in the ${id}.` : `${name} sails in the ${id}.`,
+      line: lines[at],
     })) as never;
     saveToolSettings('day', { ...board(), slots, dayLength: 2, stills: [], shortLink: undefined });
-    const made = saveDayAsShort({ day: board(), castId: MARA, leadName: 'Mara' });
+    const made = saveDayAsShort({ day: board(), castId, leadName: name });
     assert.ok('link' in made);
     saveToolSettings('day', { ...board(), shortLink: made.link });
+  };
+  /** Mara's Short on the page, its first scene landed and its second asked for. */
+  const begin = async (lines?: string[]) => {
+    makeShort(MARA, 'Mara', lines);
     await openApp();
     await pass(1700);
+    await writeAgain();
+  };
+  const writeAgain = async () => {
     await act(async () => void writer.write('A harbour town.'));
     await pass(50);
     await land(0);
     await pass(1700);
+  };
+  beforeEach(() => {
+    installBrowser();
+    asked.length = 0;
+    written = [];
+    saveCharacters([
+      { ...createBlankCharacter('Mara'), id: MARA },
+      { ...createBlankCharacter('Ines'), id: INES },
+    ]);
   });
   afterEach(async () => {
     await closeApp();
@@ -279,12 +297,14 @@ describe('"Write it" while the cards are typed on', () => {
 
   for (const before of [100, 600]) {
     it(`keeps words typed on another card ${before} ms before a scene lands`, async () => {
+      await begin();
       await act(async () => type(0, WORDS));
       await pass(before);
       await land(1);
       await stays('morning', WORDS);
     });
     it(`keeps the beat typed on the landing card ${before} ms before`, async () => {
+      await begin();
       await act(async () => type(1, WORDS));
       await pass(before);
       await land(1);
@@ -293,16 +313,118 @@ describe('"Write it" while the cards are typed on', () => {
   }
 
   it('keeps words typed just as a scene lands', async () => {
+    await begin();
     await land(1, () => type(0, WORDS));
     await stays('morning', WORDS);
   });
 
   it('asks nothing and writes nothing again when nothing was typed', async () => {
+    await begin();
     await land(1);
     await pass(50);
     const landed = { ...script() };
     await pass(3500);
     assert.deepEqual(script(), landed);
     await stays('morning', 'Waits in the morning.');
+  });
+
+  // A card with a line from an earlier "Write it": only the landing changed it, not the player.
+  const OLD = ['Is it morning?', 'Wait for me.'];
+  /** The night scene has these lines, once each; its card has this one, and the typed beat. */
+  const keepsLines = async (lines: string[], cardLine: string | undefined) => {
+    const at = () => {
+      const { source } = script();
+      const shot = shots().find(scene => scene.fromDaySlot === 'night')!;
+      return {
+        words: source.includes(WORDS),
+        lines: lines.map(line => source.split(line).length - 1),
+        card: short.slots[1]!.line,
+        shot: shot.slot.line,
+        beat: [short.slots[1]!.sceneHints, shot.slot.sceneHints],
+        waiting: shots().filter(scene => scene.pendingEdit).length,
+      };
+    };
+    const all = {
+      words: true,
+      lines: lines.map(() => 1),
+      card: cardLine,
+      shot: cardLine,
+      beat: [WORDS, WORDS],
+      waiting: 0,
+    };
+    await pass(3500);
+    assert.deepEqual(at(), all);
+    await reload();
+    assert.deepEqual(at(), all, 'after a reload');
+  };
+
+  it('keeps the written lines of a card that had a line and now gets none', async () => {
+    await begin(OLD);
+    await act(async () => type(1, WORDS));
+    await pass(600);
+    await land(1, undefined, says(LINES[1]!, 'MARA (V.O.)'));
+    await keepsLines([LINES[1]!], undefined);
+  });
+
+  it('keeps the written lines of a card whose new line isn’t the first', async () => {
+    await begin(OLD);
+    await land(1, undefined, `${says(LINES[1]!)}\nShe turns.\n${says(OLD[1]!)}`);
+    await pass(1700);
+    // The first line's shot has a Shot of its own, as Render the short makes it.
+    const first = script().shots!.find(shot => shot.line === LINES[1])!;
+    const tool = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+    const { fromDaySlot: _slot, ...card } = shots().find(scene => scene.fromDaySlot === 'night')!;
+    const own = {
+      ...card,
+      id: 'first-line',
+      slot: { ...card.slot, line: LINES[1] },
+      fromScript: { ...card.fromScript!, shotId: first.id },
+    };
+    await act(async () => {
+      saveToolSettings('scene', { ...tool, scenes: [...(tool.scenes ?? []), own] });
+      const store = loadSceneScriptStore();
+      const shots = script().shots!.map(shot =>
+        shot.id === first.id ? { ...shot, madeSceneId: own.id } : shot
+      );
+      applySceneScriptsPatch({
+        scripts: loadSceneScriptStore().scripts.map(entry =>
+          entry.castId === MARA ? { ...entry, shots } : entry
+        ),
+      });
+    });
+    await pass(1700);
+    await writeAgain();
+    await act(async () => type(1, WORDS));
+    await pass(600);
+    const now = 'Now we can go.';
+    await land(1, undefined, `${says(LINES[1]!)}\nShe turns.\n${says(now)}`);
+    await keepsLines([LINES[1]!, now], now);
+  });
+
+  it('leaves the board alone once another Cast’s Short is on it', async () => {
+    makeShort(INES, 'Ines');
+    await begin();
+    await act(async () => short.updateShared(applyCharacterRecordFresh(getCharacter(INES)!)));
+    await pass(3500);
+    const theirs = () => {
+      const { slots, shortLink } = board();
+      return {
+        cards: slots?.map(({ id, sceneHints, line }) => [id, sceneHints, line]),
+        link: [shortLink?.castId, shortLink?.scriptId],
+        script: loadSceneScriptStore().scripts.find(entry => entry.castId === INES)?.source,
+      };
+    };
+    const before = structuredClone(theirs());
+    assert.equal(before.link[0], INES);
+    assert.match(String(before.cards?.[0]?.[1]), /Ines sails/);
+    await land(1);
+    await pass(1700);
+    await act(async () => page?.unmount());
+    page = null;
+    await pass(3500);
+    assert.deepEqual(theirs(), before);
+    assert.equal(script().source.split(LINES[1]!).length, 2);
+    assert.doesNotMatch(script().source, /Ines/);
+    assert.equal(shots().find(scene => scene.fromDaySlot === 'night')?.slot.line, LINES[1]);
   });
 });

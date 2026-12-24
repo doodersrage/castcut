@@ -232,19 +232,21 @@ export function useShortDialogue(input: {
         // The card says her first line; the link moves with it, so the board doesn't write the
         // scene back over itself. Only that line: an edit still waiting to go in (typed on
         // another card, or on this one) waits as before, or it never reached the script.
-        day = loadDayBoard();
-        const slots = normalizeDaySlots(day.slots, day.dayLength).map(entry =>
-          entry.id === slotId ? { ...entry, line: result.line } : entry
-        );
-        // As stored now: the board may have gone into the short since the last scene landed.
-        const stored = day.shortLink?.scriptId === link.scriptId ? day.shortLink : link;
-        link = {
-          ...stored,
-          fingerprint: fingerprintWithLine(stored.fingerprint, slotId, result.line),
-          syncedAt: result.script.updatedAt,
-        };
-        updateDay({ slots, shortLink: link });
-        day = { ...day, slots, shortLink: link };
+        const board = loadDayBoard();
+        const stored = board.shortLink;
+        // Another Short is on the board by now: its cards and link are its own.
+        if (stored?.scriptId === link.scriptId) {
+          const slots = normalizeDaySlots(board.slots, board.dayLength).map(entry =>
+            entry.id === slotId ? { ...entry, line: result.line } : entry
+          );
+          link = {
+            ...stored,
+            fingerprint: fingerprintWithLine(stored.fingerprint, slotId, result.line),
+            syncedAt: result.script.updatedAt,
+          };
+          updateDay({ slots, shortLink: link });
+          day = { ...board, slots, shortLink: link };
+        }
         before = episodeSceneTail(text);
         earlier.push(text);
       }
