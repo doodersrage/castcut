@@ -27,6 +27,7 @@ import {
   recordSceneJobs,
   removeSceneTake,
   resolveSceneChecks,
+  sceneCheckGallery,
   sceneContinuing,
   restoreSceneTake,
   sceneCardBusy,
@@ -190,12 +191,7 @@ export function useScenePage(
     (list: SavedScene[]): SavedScene[] => {
       if (!list.some(scene => scene.checkingTakeIds?.length || scene.renderingTakeIds?.length))
         return list;
-      const gallery = loadComfyGallery().map(entry => ({
-        promptId: entry.promptId,
-        status: entry.status,
-        imageUrl: galleryEntryPrimaryViewUrl(entry),
-        adultCheck: entry.adultCheck,
-      }));
+      const gallery = sceneCheckGallery(loadComfyGallery(), galleryEntryPrimaryViewUrl);
       let changed = false;
       const next = list.map(scene => {
         if (scene.id === cache.activeSceneId) return scene;

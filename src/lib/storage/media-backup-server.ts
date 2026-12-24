@@ -187,7 +187,8 @@ function keptEntryIds(owner: string): string[] {
 
 /**
  * Counts the kept pictures of folders no Gallery entry is left of (a Cast plate, what a deleted
- * take left): they stay in a backup, which says how many.
+ * take left): once their own check has passed they stay in a backup, which says how many. Until
+ * then they are left out and counted as waiting, as any other picture is.
  */
 function withoutEntryCounter(owner: string): (entryId: string) => number {
   const rows = galleryEntryIdsFor(owner === '_global' ? '' : owner);

@@ -7,11 +7,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { isCutRecipe } from '@/lib/video/cut-recipe';
 import { buildFilmNleExport } from '@/lib/film/nle-export-server';
-import {
-  adultHeldIndexFor,
-  refuseAdultHeldShots,
-  refuseHeldFilmDownload,
-} from '@/lib/gallery/adult-held-server';
+import { refuseHeldFilmDownload, refuseHeldShotsFor } from '@/lib/gallery/adult-held-server';
 import { adultFilmRefsOf, type AdultFilmRefs } from '@/lib/gallery/adult-check';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
@@ -70,8 +66,8 @@ async function handlePost(request: Request) {
   );
   if (waiting) return waiting;
   // An editor package never carries a shot the adult check hasn't passed (adult-held-server.ts).
-  const held = refuseAdultHeldShots(
-    adultHeldIndexFor(isAuthEnabled() ? who : null),
+  const held = await refuseHeldShotsFor(
+    isAuthEnabled() ? who : null,
     body.recipe.shots,
     'editor package',
     [{ url: body.recipe.logo?.url }]
@@ -124,7 +120,7 @@ export async function GET(request: Request) {
   const entry = ready.get(id);
   if (!entry || entry.owner !== who) return apiError('This export link has expired.', 410);
   // Checked again as it leaves: a shot withheld since the package was made holds it.
-  const held = refuseHeldFilmDownload(entry.adultOwner, entry.adultRefs, 'editor package');
+  const held = await refuseHeldFilmDownload(entry.adultOwner, entry.adultRefs, 'editor package');
   if (held) {
     // An unreadable list may read again: the link is kept for another try. Held: it is spent.
     if (held.status !== 503) drop(id);

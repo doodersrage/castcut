@@ -321,6 +321,17 @@ for (const signedIn of [false, true]) {
         index: 1,
         buffer: Buffer.from('the second picture'),
       });
+      // Its own check already passed (else it waits for that, said as waiting).
+      const { adultFileKey } = await import('./adult-check');
+      const { sha256Hex } = await import('./adult-seal-server');
+      const { writeComfyFileCheck } = await import('../sqlite/comfy-file-owners');
+      const subfolder = `gallery-media/${owner || '_global'}/more`;
+      writeComfyFileCheck(
+        adultFileKey({ filename: 'original-1.png', subfolder, type: 'kept' })!,
+        sha256Hex(Buffer.from('the second picture')),
+        'clear',
+        'passed'
+      );
       const { removed, result } = await press([take('whole'), take('more')]);
       assert.deepEqual(removed, ['whole']);
       assert.match(result.message, /1 take kept in the Gallery: not all of its pictures/);
