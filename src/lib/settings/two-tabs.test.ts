@@ -168,6 +168,32 @@ const assertAllKept = async () => {
     assert.deepEqual(settings.loadSettingsCache().tools, {});
   });
 
+  it('a change a closed tab left, put back as the page starts, isn’t undone by an older read', async () => {
+    const row = kv.get(settings.SETTINGS_TOOLS_SIDECAR_KEY) as { tools: Tools };
+    const value = {
+      tools: { ...row.tools, topics: { note: 'left' } },
+      updatedAt: Date.now() + 1,
+    };
+    const writes = [{ key: settings.SETTINGS_TOOLS_SIDECAR_KEY, value }];
+    window.localStorage.setItem(
+      `${storage.UNSAVED_JOURNAL_PREFIX}closed`,
+      JSON.stringify({ at: value.updatedAt, writes })
+    );
+    storage.resetBrowserStorageCache();
+    let answer = () => {};
+    held = new Promise(resolve => (answer = resolve));
+    const reading = messageFromOtherTab();
+    held = null;
+    // The start puts the change back and stores it; only then does the older read end.
+    await storage.initBrowserStorage();
+    assert.equal((await storedTools()).topics?.note, 'left');
+    answer();
+    await reading;
+    assert.equal((settings.loadSettingsCache().tools as unknown as Tools).topics?.note, 'left');
+    save('generate', { note: 'later' });
+    assert.equal((await storedTools()).topics?.note, 'left');
+  });
+
   it('still takes what the other tab saved', async () => {
     const row = kv.get(settings.SETTINGS_TOOLS_SIDECAR_KEY) as { tools: Tools };
     kv.set(settings.SETTINGS_TOOLS_SIDECAR_KEY, {

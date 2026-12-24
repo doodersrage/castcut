@@ -712,6 +712,7 @@ function replayUnsavedJournals(): void {
       } else {
         continue;
       }
+      localWrites.set(write.key, (localWrites.get(write.key) ?? 0) + 1);
       dirtyKeys.add(write.key);
     }
     try {
