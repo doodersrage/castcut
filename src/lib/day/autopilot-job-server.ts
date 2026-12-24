@@ -454,7 +454,10 @@ async function runSteps(job: Entry): Promise<void> {
         ? setScriptShotsPatch(cache, script!.id, withSceneShots(had, scene.id, shots))
         : null;
     });
-    if (used) job.plans?.push(shotsMark(shotsForScene(script.shots, scene.id)));
+    const held = shotsForScene(script.shots, scene.id);
+    // Left without shots, and not marked as planned: the page plans it, whatever its text is then.
+    if (!used && !held.length) continue;
+    if (used) job.plans?.push(shotsMark(held));
     else reason = null;
     tally(SHOT_PLANS, reason);
     if (reason) job.ruledScenes = { ...job.ruledScenes, [scene.id]: reason };

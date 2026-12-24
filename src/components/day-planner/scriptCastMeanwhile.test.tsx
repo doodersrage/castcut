@@ -707,6 +707,82 @@ describe('what you change on Script while it waits stays (#807)', () => {
       assert.deepEqual(linesOf(ran, cafeId), ['Closing up.']);
     });
 
+    it('a heading changed, planned, and put back with the old text: planned from that text', async () => {
+      const BAR = EVENING.replace('INT. CAFE', 'INT. CAFE BAR');
+      whilePlanning = heading => {
+        headings.push(heading);
+        if (heading.includes('HARBOUR')) edit(headings.length > 2 ? SOURCE : BAR);
+        if (heading.includes('BAR')) edit(kept()!.source.replace('Rough', 'Really rough'));
+      };
+      headings = [];
+      await go();
+      assert.equal(kept()!.source, SOURCE);
+      assert.deepEqual(linesOf(ran, cafeId), linesOf({ shots: draftShots(parseScript(SOURCE).scenes[0]!) } as SavedScript, cafeId));
+    });
+
+    it('a scene renamed, and a new one with its old heading: no planned shot is lost', async () => {
+      const BAR = SOURCE.replace('INT. CAFE', 'INT. CAFE BAR');
+      const cafe = parseScript(EVENING).scenes[0]!;
+      const barId = parseScript(BAR).scenes[0]!.id;
+      const both = `${BAR}\nINT. CAFE - DAY\n\n${EVENING.slice(EVENING.indexOf('NORA'), EVENING.indexOf('EXT.'))}`;
+      // Your shots keep every id of the plan, or one of them.
+      for (const yours of [draftShots(cafe), draftShots(cafe).slice(1, 2)]) {
+        await fresh();
+        started.length = 0;
+        during('HARBOUR', () => {
+          setShots(cafeId, yours.map(shot => ({ ...shot, seconds: 9 })));
+          edit(BAR);
+          edit(both);
+        });
+        await go();
+        assert.equal(shotsOf(ran, barId).length, yours.length);
+        assert.ok(shotsOf(ran, barId).every(shot => shot.seconds === 9));
+        const plain = (shots: ReturnType<typeof draftShots>) => shots.map(shot => ({ ...shot, id: '' }));
+        assert.deepEqual(plain(shotsOf(ran, cafeId)), plain(draftShots(cafe)));
+        assert.equal(started[0]!.planNotes, undefined);
+      }
+    });
+
+    it('a plan with other ids is still the autopilot’s: its text changed, it is planned again', async () => {
+      const add = '\nINT. BARN - DAY\n\nNORA\nLater.\n\nINT. ATTIC - DAY\n\nNORA\nLast.\n';
+      const barnId = parseScript(SOURCE + add).scenes[2]!.id;
+      const old = draftShots(parseScript(SOURCE).scenes[1]!);
+      headings = [];
+      whilePlanning = heading => {
+        headings.push(heading.split(' ')[1]!);
+        // The barn's shots, yours, have the ids the harbour's plan would get.
+        if (headings.length === 1) setShots(barnId, old.map(shot => ({ ...shot, sceneId: barnId })));
+        if (heading.includes('ATTIC') && kept()!.source.includes('Rough')) edit(EDITED + add);
+      };
+      const page = await openScript(over);
+      await page().s.runAutopilot(SOURCE + add, { ...pilot, makeCast: false });
+      assert.deepEqual(headings, ['CAFE', 'HARBOUR', 'ATTIC', 'HARBOUR']);
+      assert.ok(linesOf(ran, harbourId).includes('Calm out there tonight.'));
+      assert.equal(shotsOf(ran, harbourId).length, old.length);
+      assert.ok(shotsOf(ran, harbourId).every(shot => !old.some(one => one.id === shot.id)));
+      assert.equal(shotsOf(ran, barnId).length, old.length);
+    });
+
+    it('shots you changed, then quite another heading: the run’s notes say they aren’t in it', async () => {
+      for (const [shots, note] of [
+        [mine(cafeId), '1 planned shot whose scene is no longer in the script. Script still lists it.'],
+        [
+          [...mine(cafeId), { ...mine(cafeId)[0]!, id: 'two' }],
+          '2 planned shots whose scenes are no longer in the script. Script still lists them.',
+        ],
+      ] as const) {
+        await fresh();
+        started.length = 0;
+        during('HARBOUR', () => {
+          setShots(cafeId, [...shots]);
+          edit(SOURCE.replace('INT. CAFE', 'INT. BAKERY'));
+        });
+        await go();
+        assert.deepEqual(started[0]!.planNotes, [`Not in this run: ${note}`]);
+        assert.equal(shotsOf(kept(), cafeId).length, shots.length);
+      }
+    });
+
     it('two headings that give one id: planned once, and it ends', async () => {
       const heading = `INT. CAFE - DAY - 2`;
       const same = `${SOURCE}\n${heading}\n\nNORA\nOne.\n\nINT. CAFE - DAY\n\nNORA\nTwo.\n`;
@@ -866,6 +942,60 @@ describe('what you change on Script while it waits stays (#807)', () => {
         during('nowhere', () => {});
         await go({ draftedText: job.draftedText }, { ...made, source: EDITED });
         assert.deepEqual(headings, ['HARBOUR']);
+      });
+
+      it('with the real server steps: a text changed while it plans, then put back, is planned', async () => {
+        // Imported here: the page's own files never import them.
+        const fs = await import('node:fs');
+        const os = await import('node:os');
+        const path = await import('node:path');
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-autopilot-page-'));
+        const was = process.env.PROMPT_DATA_DIR;
+        process.env.PROMPT_DATA_DIR = dir;
+        const server = await import('../../lib/day/autopilot-job-server');
+        const rows = await import('../../lib/sqlite/scene-scripts');
+        const { closeStudioDb } = await import('../../lib/sqlite/studio-db');
+        try {
+          const row = () => rows.readSceneScripts('global').scripts[0]! as SavedScript;
+          const write = (source: string) =>
+            rows.writeSceneScript('global', { ...row(), source, updatedAt: Date.now() + 1 });
+          server.setAutopilotStepsForTest({
+            draft: async scene => {
+              if (scene.id === harbourId) write(EDITED);
+              return draftShots(scene);
+            },
+            read: async () => 'NO NOTES',
+          });
+          const { id } = server.startAutopilotJob({
+            castId: LEAD,
+            source: SOURCE,
+            pilot: { ...pilot, makeCast: false },
+            cast: [],
+            inUse: [],
+            llm: { llmEnabled: true },
+            adult: false,
+            scope: 'global',
+            owner: null,
+            watched: true,
+          });
+          while (server.getAutopilotJob(id)!.status === 'running')
+            await new Promise(resolve => setTimeout(resolve, 5));
+          await new Promise(resolve => setTimeout(resolve, 5));
+          write(SOURCE);
+          assert.equal(shotsOf(row(), harbourId).length, 0);
+          during('nowhere', () => {});
+          await go({ ...server.getAutopilotJob(id)! }, row());
+          assert.deepEqual(headings, ['HARBOUR']);
+          assert.deepEqual(shotsOf(ran, harbourId), draftShots(parseScript(SOURCE).scenes[1]!));
+          assert.equal(started[0]!.planNotes, undefined);
+        } finally {
+          server.setAutopilotStepsForTest(null);
+          server.resetAutopilotJobsForTest();
+          closeStudioDb();
+          if (was === undefined) delete process.env.PROMPT_DATA_DIR;
+          else process.env.PROMPT_DATA_DIR = was;
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
       });
 
       it('changes while it waits for the voices: the text planned again, your shots kept', async () => {

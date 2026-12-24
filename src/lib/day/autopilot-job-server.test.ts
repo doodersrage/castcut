@@ -391,6 +391,34 @@ describe('the episode autopilot’s steps before the run, on the server (stage 1
       }
     });
 
+    it('the text or the heading changed and put back: the page plans the scene', async () => {
+      for (const source of [
+        SOURCE.replace('Rough out there.', 'Calm out there.'),
+        SOURCE.replace('EXT. HARBOUR', 'EXT. PIER'),
+      ]) {
+        for (const entry of stored()) removeSceneScript('global', entry.id, Date.now() + 1);
+        const job = await plan(harbour, () => push({ source }));
+        push({ source: SOURCE });
+        assert.deepEqual(
+          scenesToRedraft(parseScript(stored()[0]!.source), job.draftedText).map(scene => scene.id),
+          [harbour.id]
+        );
+      }
+    });
+
+    it('a plan whose ids another scene’s shots have: every shot is put in', async () => {
+      const pier = { ...shot(harbour, 1), sceneId: 'ext-pier-dusk', action: 'Mine' };
+      const job = await plan(cafe, () =>
+        push({ source: `${SOURCE}\nEXT. PIER - DUSK\n\nNora waits.\n`, shots: [pier] })
+      );
+      assert.equal(job.status, 'ready');
+      const shots = stored()[0]!.shots!;
+      assert.equal(shotsForScene(shots, harbour.id).length, 2);
+      assert.deepEqual(shotsForScene(shots, 'ext-pier-dusk').map(entry => entry.action), ['Mine']);
+      assert.equal(new Set(shots.map(entry => entry.id)).size, shots.length);
+      assert.ok(job.plans!.includes(shotsMark(shotsForScene(shots, harbour.id))));
+    });
+
     it('the script deleted: it stays deleted, and the autopilot stops and says so', async () => {
       const job = await plan(cafe, async () => {
         const [script] = stored();

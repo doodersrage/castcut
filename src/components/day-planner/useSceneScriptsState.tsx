@@ -994,6 +994,9 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         const { scenes: all } = parsedNow();
         // Two scenes with one id share its shots: the first is the one the run renders.
         const own = all.filter((scene, at) => all.findIndex(one => one.id === scene.id) === at);
+        // A heading changed and changed back: its scene may hold the other heading's plan.
+        for (const id of Object.keys(plannedText))
+          if (!own.some(scene => scene.id === id)) delete plannedText[id];
         const left = scenesToRedraft({ scenes: own }, plannedText);
         // No fewer than before: the text changed meanwhile.
         if (left.length >= before) changes += 1;
@@ -1110,8 +1113,18 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         Object.entries(ruled).filter(([id]) => planned.some(scene => scene.id === id))
       )
     );
+    // Shots you changed whose heading became quite another: no scene has them now.
+    const lost = orphanedShots(now().shots, parsed);
+    const kept = lost.filter(
+      ({ sceneId }) => !plansRef.current.has(shotsMark(shotsForScene(lost, sceneId)))
+    ).length;
     const notes = [
       ...notInRun,
+      ...(kept
+        ? [
+            `Not in this run: ${kept} planned shot${kept === 1 ? ' whose scene is' : 's whose scenes are'} no longer in the script. Script still lists ${kept === 1 ? 'it' : 'them'}.`,
+          ]
+        : []),
       ...fallbackLines([
         ...(fromServer?.fallbacks ?? []).filter(tally => tally.step !== shotPlans.step),
         shotPlans,
