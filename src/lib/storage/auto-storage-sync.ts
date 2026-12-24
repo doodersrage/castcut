@@ -240,7 +240,9 @@ const newerHistoryEntry = (here: PromptHistoryEntry, there: PromptHistoryEntry) 
   (here.timestamp ?? 0) >= (there.timestamp ?? 0) ? here : there;
 
 export async function applyStorageMerge(
-  choices: Partial<Record<StorageNamespace, MergeChoice>>
+  choices: Partial<Record<StorageNamespace, MergeChoice>>,
+  /** At a start: the settings before its wait (LoRA strengths, mergeSettingsCache). */
+  settingsBeforeWait?: SettingsCache
 ): Promise<AutoSyncResult> {
   await initAppDb();
   const conflicts = await probeStorageConflicts();
@@ -333,7 +335,9 @@ export async function applyStorageMerge(
 
     if (choice === 'merge' && local && server) {
       if (namespace === 'settings-cache') {
-        const merged = mergeSettingsCache(local as SettingsCache, server as SettingsCache);
+        const merged = mergeSettingsCache(local as SettingsCache, server as SettingsCache, {
+          beforeWait: settingsBeforeWait?.shared as Record<string, unknown> | undefined,
+        });
         const localShared = (local as SettingsCache).shared;
         if (localShared?.useSystemWorkflows === true) {
           merged.shared = { ...merged.shared, useSystemWorkflows: true };
@@ -412,7 +416,15 @@ export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
  * retry keeps local writes made since `at` and reads settings edits against `settingsBeforePull`
  * (the user goes on editing while the pushes are held). Cleared once a pull succeeds.
  */
-type HeldSince = { at: number; settingsBeforePull: SettingsCache };
+type HeldSince = {
+  at: number;
+  settingsBeforePull: SettingsCache;
+  /**
+   * The settings as stored when the first try began. `settingsBeforePull` is read before browser
+   * storage is ready and can be the defaults; only the merge of the settings needs the stored ones.
+   */
+  storedBeforePull?: SettingsCache;
+};
 let heldSince: HeldSince | null = null;
 /** The try running now (set as it starts). */
 let thisTry: HeldSince | null = null;
@@ -465,9 +477,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   // every edit since the first failed try (#411).
   const pullStartedAt = heldSince?.at ?? Date.now();
   const settingsBeforePull = heldSince?.settingsBeforePull ?? loadSettingsCache();
-  thisTry = { at: pullStartedAt, settingsBeforePull };
+  const tryNow: HeldSince = { at: pullStartedAt, settingsBeforePull };
+  thisTry = tryNow;
   historyUnread = true;
   await initAppDb();
+  const storedBeforePull = heldSince?.storedBeforePull ?? loadSettingsCache();
+  tryNow.storedBeforePull = storedBeforePull;
   const health = await fetch('/api/health')
     .then(response => response.json())
     .catch(() => null);
@@ -598,17 +613,23 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
 
   const settingsPull = await pullNamespaceFromServerResult<SettingsCache>('settings-cache');
   const serverSettings = settingsPull.data;
-  const localSettings = loadSettingsCache();
   const extrasReachable = (await pullNamespaceFromServerResult<unknown>('studio-extras')).ok;
   // The deletion list as well (#410 review): see the empty path above.
   if (settingsPull.ok && extrasReachable && galleryPull.deletedListPulled) {
     markSettingsSyncedWithServer();
   }
+  // Read after the waits above: what was changed on the page meanwhile is in it.
+  const localSettings = loadSettingsCache();
   if (
     serverSettings?.shared &&
     localSessionStackLooksEmpty(localSettings.shared as Record<string, unknown>)
   ) {
-    saveSettingsCache(applyServerSessionStack(localSettings, serverSettings));
+    // With no Cast open on one side the server's face picture is nobody else's, unless a Cast was
+    // opened here since the start began.
+    const looseFace =
+      (settingsBeforePull.shared.activeCharacterId ?? '') ===
+      (localSettings.shared.activeCharacterId ?? '');
+    saveSettingsCache(applyServerSessionStack(localSettings, serverSettings, { looseFace }));
   }
 
   const localExtras = collectStudioExtras();
@@ -664,7 +685,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       choices[conflict.namespace as StorageNamespace] = suggestMergeChoice(conflict);
     }
   }
-  const result = await applyStorageMerge(choices);
+  const result = await applyStorageMerge(choices, storedBeforePull);
   scheduleAutoPushStorage();
   return {
     synced: result.synced,
