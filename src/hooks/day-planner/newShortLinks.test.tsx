@@ -8,11 +8,13 @@ import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement } from 'react';
 import { useDayShortSync } from '../../components/day-planner/useDayShortSync';
 import { createBlankCharacter, saveCharacters } from '../../lib/character/os';
-import { normalizeDayShortLink } from '../../lib/day/scene-links';
+import { normalizeDayShortLink, saveDayAsShort } from '../../lib/day/scene-links';
+import { loadSceneScriptStore } from '../../lib/day/scene-script-store-client';
 import * as realAssemble from '../../lib/film/character-film-assemble-lazy';
-import { DEFAULT_DAY_TOOL_CACHE } from '../../lib/play/settings';
+import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../../lib/play/settings';
 import {
   loadSettingsCache,
+  loadToolSettings,
   saveSharedSettings,
   saveToolSettings,
 } from '../../lib/settings/cache';
@@ -164,7 +166,7 @@ beforeEach(async () => {
   films = [];
   comfyUp = false;
   health = undefined;
-  saveCharacters([{ ...createBlankCharacter('ada'), id: 'ada', name: 'Ada' }]);
+  saveCharacters(['ada', 'bea'].map(id => ({ ...createBlankCharacter(id), id, name: id })));
   saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: 'ada' });
   saveToolSettings('day', {
     ...DEFAULT_DAY_TOOL_CACHE,
@@ -275,3 +277,106 @@ for (const path of ['/day', '/m/day']) {
     });
   });
 }
+
+const day = () => loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+/** Every script as stored, each with its Shots: their words, takes and stills. */
+const scripts = () => {
+  const scenes = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes ?? [];
+  const all = loadSceneScriptStore().scripts.map(script => ({
+    script,
+    shots: scenes.filter(scene => scene.fromScript?.scriptId === script.id),
+  }));
+  return JSON.parse(JSON.stringify(all)) as typeof all;
+};
+/** The Short on the board has a script; one of its moments has no still yet. */
+const withScript = () => {
+  saveToolSettings('day', {
+    dayLength: 3,
+    slots: [
+      ...day().slots!,
+      { id: 'afternoon', label: 'afternoon', location: 'kitchen', sceneHints: 'old afternoon' },
+    ],
+  } as never);
+  const made = saveDayAsShort({ day: day(), castId: 'ada', leadName: 'ada' });
+  assert.ok('link' in made);
+  saveToolSettings('day', { shortLink: made.link } as never);
+  return made.link.scriptId;
+};
+const cast = async (id: string) => {
+  await leave();
+  saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: id });
+  await open(address.pathname);
+  await wait(SYNCED);
+};
+const WAYS: Array<[string, () => unknown]> = [
+  ['Next short', () => act(async () => short.startTomorrow())],
+  ['Same look', () => act(async () => short.remixSameLookDay())],
+  ['a theme', () => act(async () => short.remixThemeDay('workday'))],
+  ...['', '&theme=workday'].map((theme): [string, () => unknown] => [
+    `the link${theme && ', themed'}`,
+    async () => {
+      await leave();
+      await open(`${address.pathname}?character=ada&from=look&remix=1${theme}&autoqueue=1`);
+    },
+  ]),
+];
+describe('A new short leaves the last one’s script as it is', () => {
+  for (const [path, up] of [
+    ['/day', true],
+    ['/m/day', false],
+  ] as const)
+      for (const [name, start] of WAYS)
+        it(`${name}, ${path}, ComfyUI ${up ? 'on' : 'off'}`, async () => {
+          const old = withScript();
+          comfyUp = up;
+          await open(path);
+          await wait(SYNCED);
+          const before = scripts();
+          assert.equal(before.length, 1);
+          for (const what of ['old morning', 'old-morning', 'old night', 'old-night', 'old afternoon'])
+            assert.ok(JSON.stringify(before[0]!.shots).includes(what), what);
+          const kept = () => scripts().find(({ script }) => script.id === old);
+          await start();
+          assert.equal(day().shortLink, undefined);
+          await wait(SYNCED);
+          assert.deepEqual(kept(), before[0]);
+          await type('typed after');
+          await wait(SYNCED);
+          const [board, link] = [words(), day().shortLink?.scriptId];
+          const settled = () => {
+            assert.deepEqual(kept(), before[0]);
+            const own = scripts().filter(({ script }) => script.id !== old && script.castId === 'ada');
+            assert.deepEqual(own.map(({ script }) => script.id), [link]);
+            assert.match(JSON.stringify(own[0]!.shots), /typed after/);
+            assert.deepEqual(words(), board);
+          };
+          settled();
+          await reload();
+          await wait(SYNCED);
+          settled();
+          await cast('bea');
+          assert.deepEqual(kept(), before[0]);
+          await cast('ada');
+          settled();
+        });
+
+  for (const [name, start] of WAYS)
+    it(`${name}, no script before: it gets one of its own`, async () => {
+      await open('/day');
+      await start();
+      await type('typed after');
+      await wait(SYNCED);
+      assert.equal(scripts().length, 1);
+      assert.match(JSON.stringify(scripts()[0]!.shots), /typed after/);
+      assert.equal(day().shortLink?.scriptId, scripts()[0]!.script.id);
+    });
+
+  it('Same short, new outfit: still its script’s', async () => {
+    const old = withScript();
+    await open('/day');
+    await act(async () => short.remixNewOutfitDay());
+    await wait(SYNCED);
+    assert.deepEqual([day().shortLink?.scriptId, scripts().length], [old, 1]);
+    assert.deepEqual(words().sort(), ['old afternoon', 'old morning', 'old night']);
+  });
+});

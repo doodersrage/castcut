@@ -1414,6 +1414,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           ...dayStillsCachePatch([], undefined),
           notes: next.notes,
           lookNotesWaiting: undefined,
+          // A short of its own (applyRemixDayFilmState).
+          shortLink: undefined,
         },
         status
       );
@@ -1583,6 +1585,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         ...dayStillsCachePatch([], undefined),
         notes: next.notes,
         lookNotesWaiting: undefined,
+        // A short of its own (applyRemixDayFilmState).
+        shortLink: undefined,
       });
       setFirstCutCelebrate(false);
       setFilmStatus(
