@@ -54,6 +54,7 @@ import {
 } from '@/lib/story/roleplay';
 import {
   buildIntimateClipPrompt,
+  clipFromNudeStill,
   stripClipWardrobeMentions,
 } from '@/lib/play/intimate-clip-prompt';
 import { parseIntimateLayout } from '@/lib/day/pose-guide';
@@ -276,11 +277,7 @@ export function useRoleplayBeatQueuePart2(
         sharedModel: shared.model,
         video: clipVideo,
       });
-      const renderedStillPrompt = (parentEntry?.prompt || latest.prompt || '').trim();
-      const stillIsNude =
-        /\b(?:completely nude|fully nude|zero fabric on (?:either|her|his) body|bare skin only)\b/i.test(
-          renderedStillPrompt
-        );
+      const stillIsNude = clipFromNudeStill(parentEntry?.prompt || latest.prompt || '', adultStory);
       let prompt = '';
       if (adultStory && (intimateLayout || adultDuo)) {
         prompt = buildIntimateClipPrompt(clipBeat, 4, {
