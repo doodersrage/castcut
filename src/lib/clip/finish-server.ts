@@ -21,7 +21,8 @@ import {
   CLIP_FINISH_SAVE_NODE,
   clipFinishChunkFrames,
   clipFinishChunks,
-  clipFinishJoinFilter,
+  clipFinishInputArgs,
+  clipFinishJoinArgs,
   clipFinishPlan,
 } from './finish';
 import { parseComfyUiSystemStats } from '../comfyui/system-stats';
@@ -112,28 +113,7 @@ export async function finishClip(input: {
     const mp4 = path.join(/* turbopackIgnore: true */ dir, 'finish-input.mp4');
     await writeClipSource(ffmpeg, fetched.buffer, source);
     // An MP4 ComfyUI's LoadVideo reads: even sides, H.264, the sound (if any) kept.
-    const log = await run(
-      ffmpeg,
-      [
-        '-y',
-        '-i',
-        source,
-        '-vf',
-        'scale=trunc(iw/2)*2:trunc(ih/2)*2',
-        '-c:v',
-        'libx264',
-        '-crf',
-        '12',
-        '-pix_fmt',
-        'yuv420p',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
-        mp4,
-      ],
-      signal
-    );
+    const log = await run(ffmpeg, clipFinishInputArgs(source, mp4), signal);
     const probe = await run(ffmpeg, ['-i', mp4, '-f', 'null', '-'], signal).catch(error =>
       ffmpegLog(error)
     );
@@ -254,33 +234,7 @@ export async function finishClip(input: {
     const joined = path.join(/* turbopackIgnore: true */ dir, 'finished.mp4');
     await run(
       ffmpeg,
-      [
-        '-y',
-        ...finished.flatMap(file => ['-i', file]),
-        '-i',
-        mp4,
-        '-filter_complex',
-        clipFinishJoinFilter(finished.length),
-        '-map',
-        '[v]',
-        '-map',
-        `${finished.length}:a?`,
-        '-c:v',
-        'libx264',
-        '-crf',
-        '14',
-        '-pix_fmt',
-        'yuv420p',
-        '-r',
-        String(plan.fps),
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
-        '-movflags',
-        '+faststart',
-        joined,
-      ],
+      clipFinishJoinArgs({ parts: finished, sound: mp4, fps: plan.fps, out: joined }),
       signal
     );
     const kept = await uploadComfyInputContent({
