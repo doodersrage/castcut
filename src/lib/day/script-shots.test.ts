@@ -928,3 +928,31 @@ describe('a shot that pairs the lead with herself (written before 2026-11-20)', 
     assert.equal(withoutSelfPair(shot, 'Nora', 'Mateo'), shot);
   });
 });
+
+describe('withSceneShots: ids another scene’s shots have', () => {
+  const [cafe] = parseScript('INT. CAFE - DAY\n\nNORA\nMorning.\n\nSAM\nHello.\n').scenes;
+  const plan = draftShots(cafe!);
+  const renamed = plan.map(shot => ({ ...shot, sceneId: 'int-cafe-bar-day' }));
+  const ownOf = (others: typeof plan) => {
+    const all = withSceneShots(others, cafe!.id, plan);
+    assert.equal(normalizePlannedShots(all)!.length, others.length + plan.length, 'none dropped');
+    assert.deepEqual(all.slice(0, others.length), others, 'the others as they were');
+    return all.filter(shot => shot.sceneId === cafe!.id);
+  };
+
+  it('none: the plan as it is, also over the scene’s own old one', () => {
+    assert.deepEqual(ownOf([]), plan);
+    assert.deepEqual(withSceneShots(plan, cafe!.id, plan), plan);
+  });
+
+  it('all, or some: those get free ids, the rest keep theirs', () => {
+    for (const others of [renamed, renamed.slice(1, 2)]) {
+      const own = ownOf(others);
+      const clash = new Set(others.map(shot => shot.id));
+      own.forEach((shot, at) => {
+        if (!clash.has(plan[at]!.id)) assert.equal(shot.id, plan[at]!.id);
+        assert.deepEqual({ ...shot, id: '' }, { ...plan[at]!, id: '' });
+      });
+    }
+  });
+});

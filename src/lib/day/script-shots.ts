@@ -357,7 +357,11 @@ export function shotsMark(shots: readonly PlannedShot[]): string {
   return shortHash(stableJson(shots.map(({ sceneId: _scene, ...shot }) => shot)));
 }
 
-/** A script scene's shots replaced (the draft, or after an edit); the others kept in order. */
+/**
+ * A script scene's shots replaced (the draft, or after an edit); the others kept in order. A shot
+ * whose id another scene's shot has (a renamed scene's keep theirs) gets a free one: of two with
+ * one id, only the first is stored (normalizePlannedShots).
+ */
 export function withSceneShots(
   shots: readonly PlannedShot[] | undefined,
   sceneId: string,
@@ -368,7 +372,12 @@ export function withSceneShots(
   const others = all.filter(shot => shot.sceneId !== sceneId);
   const insert =
     at < 0 ? others.length : all.slice(0, at).filter(s => s.sceneId !== sceneId).length;
-  return [...others.slice(0, insert), ...next.slice(0, SHOTS_PER_SCENE), ...others.slice(insert)];
+  const taken = new Set(others.map(shot => shot.id));
+  const own: PlannedShot[] = next.slice(0, SHOTS_PER_SCENE);
+  own.forEach((shot, index) => {
+    if (taken.has(shot.id)) own[index] = { ...shot, id: freeShotId([...others, ...own], sceneId) };
+  });
+  return [...others.slice(0, insert), ...own, ...others.slice(insert)];
 }
 
 /** A new, empty shot at the end of a scene's list (an id no other shot of it has). */
