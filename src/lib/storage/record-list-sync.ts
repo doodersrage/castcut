@@ -83,12 +83,26 @@ export function mergeCastSync<C extends Timed>(
   };
 }
 
-/** How much a story holds: 2 scenes, 1 only one still being written, 0 none. */
+/**
+ * A scene that is still being written, or couldn't be: it has no prompt and nothing was made for
+ * it. One without a status counts as written.
+ */
+export function sceneNotWritten(scene: unknown): boolean {
+  const { stillStatus, prompt, stillTakes, clipTakes, ...shown } = (scene ?? {}) as Record<
+    string,
+    unknown
+  >;
+  if ((stillStatus !== 'writing' && stillStatus !== 'error') || prompt) return false;
+  const takes = [stillTakes, clipTakes].flatMap(list => (Array.isArray(list) ? list : []));
+  return ![shown, ...takes].some(
+    made => made && (made.promptId || made.imageUrl || made.clipPromptId || made.clipUrl)
+  );
+}
+
+/** How much a story holds: 2 a written scene, 1 only unwritten ones, 0 none. */
 export function storyHolds(story: unknown): 0 | 1 | 2 {
   if (!Array.isArray(story) || story.length === 0) return 0;
-  const beingWritten = (scene: { stillStatus?: unknown; prompt?: unknown } | null) =>
-    scene?.stillStatus === 'writing' && !scene.prompt;
-  return story.every(beingWritten) ? 1 : 2;
+  return story.every(sceneNotWritten) ? 1 : 2;
 }
 
 /**

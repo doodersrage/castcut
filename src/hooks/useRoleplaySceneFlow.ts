@@ -273,7 +273,7 @@ export function useRoleplaySceneFlow({
           );
         }
       } catch (err) {
-        dropUnwrittenListedScene(playedIn ?? sessionRef?.current, beat);
+        dropUnwrittenListedScene(playedIn, beat);
         updateToolSettings({ story: storyWithoutUnwrittenBeat(storyRef.current, beat) });
         setError(err instanceof Error ? err.message : 'Could not play that scene.');
       } finally {

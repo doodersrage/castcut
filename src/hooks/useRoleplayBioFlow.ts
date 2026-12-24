@@ -23,6 +23,7 @@ import {
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
+import { clearListedScenes } from '@/lib/story/roleplay-library';
 import { storyHasBeat } from '@/lib/story/roleplay-story-write';
 import type { RoleplayToolCache } from '@/lib/play/settings';
 import type { RoleplayHandFallback } from '@/lib/story/roleplay-hand-note';
@@ -209,6 +210,8 @@ export function useRoleplayBioFlow({
           // The Cast changed while it was written: this bible is the previous lead's.
           return;
         }
+        // Only now: had the writer failed, the story would still be there.
+        clearListedScenes(sessionRef?.current, storyRef.current);
         await beginStoryFromBio(data.bio);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not write a bio.');
@@ -224,6 +227,7 @@ export function useRoleplayBioFlow({
       requestBody,
       sessionRef,
       setError,
+      storyRef,
     ]
   );
 

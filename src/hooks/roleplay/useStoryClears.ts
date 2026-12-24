@@ -11,7 +11,8 @@ import {
   type RoleplayScene,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
-import { clearListedStoryScenes, storedStorySessionId } from '@/lib/story/roleplay-library';
+import { clearListedScenes, storedStorySessionId } from '@/lib/story/roleplay-library';
+import { storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { storyStartOverUndo } from '@/lib/story/start-over-undo';
 
 /** The buttons that take scenes out of the story, for desk and phone Story. */
@@ -35,7 +36,7 @@ export function useStoryClears({
     const previousRejected = structuredClone(rejectedScenes ?? []);
     // The story cleared: Undo puts it back only while this session is still the open one.
     const clearedOn = sessionRef.current;
-    clearListedStoryScenes(clearedOn);
+    clearListedScenes(clearedOn, previousStory);
     updateToolSettings({ story: [], rejectedScenes: [] });
     setScenes([]);
     if (previousStory.length > 0) {
@@ -58,11 +59,14 @@ export function useStoryClears({
     if (!last || !(await confirmAction(roleplayUndoSceneQuestion(last.title)))) {
       return;
     }
-    // The reel as it is now: a still that finished while the question was open stays.
+    // The reel as it is now: a still that finished while the question was open stays, and when
+    // another story was shown meanwhile, the scene asked about isn't in it.
     const story = storyRef.current;
-    if (story.length === 0) return;
-    if (story.length === 1) clearListedStoryScenes(sessionRef.current);
-    updateToolSettings({ story: story.slice(0, -1) });
+    if (!storyHasBeat(story, last)) return;
+    clearListedScenes(sessionRef.current, [last]);
+    updateToolSettings({
+      story: story.filter(scene => scene.id !== last.id || scene.at !== last.at),
+    });
     setScenes([]);
   }, [sessionRef, setScenes, storyRef, updateToolSettings]);
 

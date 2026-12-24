@@ -471,13 +471,21 @@ export function storedStorySessionId(): string | undefined {
 
 const hasScenes = (story: RoleplayStoryBeat[] | undefined) => Boolean(story?.length);
 
-/** The listed story to show instead of a draft that lacks its scenes; null: the draft is right. */
-export function listedStoryWithScenes(
+type SceneRef = Pick<RoleplayStoryBeat, 'id' | 'at'>;
+const isSameScene = (a: SceneRef, b: SceneRef) => a.id === b.id && a.at === b.at;
+
+/**
+ * The listed story to show instead of this draft: one the person hasn't seen (none of the draft's
+ * scenes are in it), while nothing in the draft is written yet. Null: the draft is right.
+ */
+export function listedStoryToShow(
   draft: Pick<RoleplayToolCache, 'activeSessionId' | 'story'>
 ): RoleplayLibrarySession | null {
-  if (hasScenes(draft.story)) return null;
   const listed = getRoleplayLibrarySession(draft.activeSessionId ?? '');
-  return hasScenes(listed?.snapshot.story) ? listed : null;
+  const story = listed?.snapshot.story;
+  if (!listed || !story || !hasScenes(story) || storyHolds(draft.story) === 2) return null;
+  const seen = draft.story?.some(scene => story.some(entry => isSameScene(entry, scene)));
+  return seen ? null : listed;
 }
 
 /** A draft with no scene and just the bible Story made from its Cast: opened, nothing written. */
@@ -495,17 +503,15 @@ function isOnlyOpened(session: RoleplayLibrarySession): boolean {
 
 /**
  * Story's own saves: the autosave, and the draft it leaves for another Cast's. A story that was
- * only opened is not saved, and one without scenes never replaces a listed one that has them: this
- * browser may not have the story yet, and stories merge whole, by time.
+ * only opened is not saved, and one without a written scene never replaces a listed one the person
+ * hasn't seen (listedStoryToShow): stories merge whole, by time.
  */
 export function persistRoleplayLibraryFromCache(
   cache: RoleplayToolCache
 ): { session: RoleplayLibrarySession; cache: RoleplayToolCache } | null {
   const session = snapshotRoleplaySession(cache);
   if (!session || isOnlyOpened(session)) return null;
-  // Nor does one whose only scene is still being written: it may never be.
-  const listed = getRoleplayLibrarySession(session.id)?.snapshot.story;
-  if (storyHolds(listed) > storyHolds(session.snapshot.story)) return null;
+  if (listedStoryToShow(session.snapshot)) return null;
   const saved = upsertRoleplayLibrarySession(session);
   upsertCharacterFromRoleplaySession(saved);
   return {
@@ -514,31 +520,47 @@ export function persistRoleplayLibraryFromCache(
   };
 }
 
-/** A scene that couldn't be written leaves the listed story too; the others stay. */
-export function dropUnwrittenListedScene(
-  sessionId: string | undefined,
-  beat: Pick<RoleplayStoryBeat, 'id' | 'at'>
-): void {
-  const listed = getRoleplayLibrarySession(sessionId ?? '');
-  const before = listed?.snapshot.story ?? [];
-  const story = storyWithoutUnwrittenBeat(before, beat);
-  if (!listed || story.length === before.length) return;
-  upsertRoleplayLibrarySession({
-    ...listed,
-    updatedAt: Math.max(Date.now(), listed.updatedAt + 1),
-    snapshot: { ...listed.snapshot, story },
-  });
+function saveListedScenes(listed: RoleplayLibrarySession, story: RoleplayStoryBeat[]): void {
+  if (story.length !== listed.snapshot.story?.length) {
+    upsertRoleplayLibrarySession({
+      ...listed,
+      updatedAt: Math.max(Date.now(), listed.updatedAt + 1),
+      snapshot: {
+        ...listed.snapshot,
+        story,
+        ...(story.length === 0 ? { rejectedScenes: [] } : {}),
+      },
+    });
+  }
 }
 
-/** A person took every scene out of the open story (Start over): the listed one's go too. */
-export function clearListedStoryScenes(sessionId: string | undefined): void {
+/**
+ * A scene that couldn't be written leaves the listed story too; the others stay. `sessionId` is
+ * the story it was begun in; one that had no id yet is found by the scene.
+ */
+export function dropUnwrittenListedScene(sessionId: string | undefined, beat: SceneRef): void {
+  const listed = sessionId
+    ? getRoleplayLibrarySession(sessionId)
+    : loadRoleplayLibrary().find(entry =>
+        entry.snapshot.story?.some(scene => isSameScene(scene, beat))
+      );
+  if (listed) {
+    saveListedScenes(listed, storyWithoutUnwrittenBeat(listed.snapshot.story ?? [], beat));
+  }
+}
+
+/**
+ * A person took these scenes out of the open story (Start over, Undo last scene): they leave the
+ * listed one too. Scenes the person hasn't seen stay, and Story shows them.
+ */
+export function clearListedScenes(sessionId: string | undefined, seen: readonly SceneRef[]): void {
   const listed = getRoleplayLibrarySession(sessionId ?? '');
-  if (!listed || !hasScenes(listed.snapshot.story)) return;
-  upsertRoleplayLibrarySession({
-    ...listed,
-    updatedAt: Math.max(Date.now(), listed.updatedAt + 1),
-    snapshot: { ...listed.snapshot, story: [], rejectedScenes: [] },
-  });
+  if (!listed) return;
+  const kept = (listed.snapshot.story ?? []).filter(
+    entry => !seen.some(scene => isSameScene(entry, scene))
+  );
+  saveListedScenes(listed, kept);
+  if (kept.length > 0) notifyRoleplayLibraryUpdated();
 }
 
 export function deleteRoleplayLibrarySession(id: string): void {

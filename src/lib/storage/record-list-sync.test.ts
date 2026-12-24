@@ -157,16 +157,34 @@ describe('withMergedRecordLists', () => {
     assert.deepEqual(bothWays(flat, empty(80)), [flat], 'scenes stored without a snapshot');
   });
 
-  it('stories: one whose only scene is still being written gives way to scenes', () => {
+  it('stories: one whose only scene is not written gives way to scenes', () => {
     const told = { id: 'a', createdAt: 5, updatedAt: 10, snapshot: { story: [{ id: 'one' }] } };
-    const scene = { id: 'two', stillStatus: 'writing' };
-    const writing = { id: 'a', createdAt: 80, updatedAt: 90, snapshot: { story: [scene] } };
-    assert.deepEqual(mergeStoryLists([writing], [told]), [told]);
-    assert.deepEqual(mergeStoryLists([told], [writing]), [told]);
-    const written = { ...writing, snapshot: { story: [{ ...scene, prompt: 'a pier' }] } };
-    assert.deepEqual(mergeStoryLists([written], [told]), [written]);
-    const empty = { ...told, createdAt: 95, updatedAt: 99, snapshot: { story: [] } };
-    assert.deepEqual(mergeStoryLists([empty], [writing]), [writing]);
+    const newer = (scene: object) => ({
+      id: 'a',
+      createdAt: 80,
+      updatedAt: 90,
+      snapshot: { story: [{ id: 'two', ...scene }] },
+    });
+    for (const stillStatus of ['writing', 'error']) {
+      const unwritten = newer({ stillStatus, stillTakes: [{ stillStatus: 'error' }] });
+      assert.deepEqual(mergeStoryLists([unwritten], [told]), [told]);
+      assert.deepEqual(mergeStoryLists([told], [unwritten]), [told]);
+      const empty = { ...told, createdAt: 95, updatedAt: 99, snapshot: { story: [] } };
+      assert.deepEqual(mergeStoryLists([empty], [unwritten]), [unwritten]);
+      for (const made of [
+        { prompt: 'a pier' },
+        { imageUrl: '/view/pier.png' },
+        { promptId: 'job' },
+        { clipUrl: '/view/pier.mp4' },
+        { stillTakes: [{ imageUrl: '/view/pier.png' }] },
+        { clipTakes: [{ clipPromptId: 'job' }] },
+      ]) {
+        const written = newer({ stillStatus, ...made });
+        assert.deepEqual(mergeStoryLists([written], [told]), [written], JSON.stringify(made));
+      }
+    }
+    const noStatus = newer({ title: 'A door' });
+    assert.deepEqual(mergeStoryLists([noStatus], [told]), [noStatus]);
   });
 
   it('stories: an unreadable entry, or one without an id, is left out on either side', () => {
