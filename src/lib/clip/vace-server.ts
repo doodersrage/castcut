@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { type ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
+import { nullUnlessEnded, runEncode } from '../server/encode-run-server';
 import { runHeavyComfyGraph } from '../server/heavy-graph-server';
 import { parseComfyUiSystemStats } from '../comfyui/system-stats';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
@@ -208,7 +209,7 @@ export function restyleClip(
 /**
  * The painted object followed through the clip by SAM 3 (buildClipTrackGraph): a mask video as
  * long as the clip, saved in `dir`. Null when SAM 3 isn't installed or the track fails — the
- * painted picture is then used on every frame, as before.
+ * painted picture is then used on every frame, as before. A copy ended as stuck fails the job.
  */
 async function trackMask(
   context: ChunkedRerenderContext,
@@ -224,31 +225,28 @@ async function trackMask(
     const names = response.ok ? ((await response.json()) as unknown[]) : [];
     if (!names.includes(CLIP_TRACK_MODEL)) return null;
     const whole = path.join(/* turbopackIgnore: true */ dir, 'track-source.mp4');
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(
-        ffmpeg,
-        [
-          '-y',
-          '-v',
-          'error',
-          '-i',
-          source,
-          '-an',
-          '-r',
-          String(fps),
-          '-c:v',
-          'libx264',
-          '-crf',
-          '14',
-          '-pix_fmt',
-          'yuv420p',
-          whole,
-        ],
-        { stdio: 'ignore', signal }
-      );
-      child.on('error', reject);
-      child.on('close', code => (code === 0 ? resolve() : reject(new Error('ffmpeg failed'))));
-    });
+    const { code } = await runEncode(
+      ffmpeg,
+      [
+        '-y',
+        '-v',
+        'error',
+        '-i',
+        source,
+        '-an',
+        '-r',
+        String(fps),
+        '-c:v',
+        'libx264',
+        '-crf',
+        '14',
+        '-pix_fmt',
+        'yuv420p',
+        whole,
+      ],
+      signal
+    );
+    if (code !== 0) throw new Error('ffmpeg failed');
     const uploaded = await uploadComfyInputContent({
       baseUrl,
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ whole)),
@@ -290,7 +288,7 @@ async function trackMask(
     return tracked;
   } catch (error) {
     if (context.signal?.aborted) throw error;
-    return null;
+    return nullUnlessEnded(error);
   }
 }
 

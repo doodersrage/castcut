@@ -7,6 +7,7 @@
  * their own way, so the README says how to add them. Client-safe: no Node imports.
  */
 
+import { CLIP_AUDIO_FORMAT_ARGS } from '../clip/audio-args';
 import { FILM_FPS } from '../video/film-fps';
 import { FCPXML_COLOR_SPACE } from '../video/film-colour';
 
@@ -208,4 +209,22 @@ export function nleReadme(input: NleTimelineInput & { droppedShots?: number }): 
       : []),
     '',
   ].join('\n');
+}
+
+/** ffmpeg's arguments for the export's music, as an M4A. */
+export function nleMusicArgs(source: string, out: string): string[] {
+  return [
+    '-y',
+    '-v',
+    'error',
+    '-i',
+    source,
+    '-vn',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '256k',
+    ...CLIP_AUDIO_FORMAT_ARGS,
+    out,
+  ];
 }

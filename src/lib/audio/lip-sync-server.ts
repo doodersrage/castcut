@@ -10,9 +10,9 @@ import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl, type ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
+import { nullUnlessEnded, runEncode } from '../server/encode-run-server';
 import { requireComfyModels, runHeavyComfyGraph } from '../server/heavy-graph-server';
 import type { ClipJobContext } from '../clip/clip-jobs-server';
 import {
@@ -26,18 +26,10 @@ import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import sharp from 'sharp';
 import { castcutCanAnalyze, castcutFaceBoxes, castcutRoutes } from '../castcut/routes-server';
 
-function run(bin: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-    let stderr = '';
-    child.stderr.on('data', chunk => {
-      stderr += String(chunk);
-    });
-    child.on('error', reject);
-    child.on('close', code =>
-      code === 0 ? resolve(stderr) : reject(new Error(stderr.trim() || `ffmpeg exited ${code}`))
-    );
-  });
+async function run(bin: string, args: string[], signal?: AbortSignal): Promise<string> {
+  const { code, stderr } = await runEncode(bin, args, signal);
+  if (code === 0) return stderr;
+  throw new Error(stderr.trim() || `ffmpeg exited ${code}`);
 }
 
 /** "Duration: 00:00:07.48" → 7.48. */
@@ -108,6 +100,7 @@ export async function lipSyncStill(input: {
 }): Promise<string> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
+  const encode = (args: string[]) => run(ffmpeg, args, input.job?.signal);
   const { fetchFilmShotBytes } = await import('../video/shot-fetch');
   const still = await fetchFilmShotBytes({
     url: input.stillUrl,
@@ -122,7 +115,7 @@ export async function lipSyncStill(input: {
     const picture = path.join(/* turbopackIgnore: true */ dir, 'still.bin');
     await fs.writeFile(/* turbopackIgnore: true */ source, input.audio);
     await fs.writeFile(/* turbopackIgnore: true */ picture, still.buffer);
-    await run(ffmpeg, [
+    await encode([
       '-y',
       '-i',
       source,
@@ -136,7 +129,9 @@ export async function lipSyncStill(input: {
       wav,
     ]);
     const seconds = readDurationSeconds(
-      await run(ffmpeg, ['-i', wav, '-f', 'null', '-']).catch(error => String(error))
+      await encode(['-i', wav, '-f', 'null', '-']).catch(
+        error => nullUnlessEnded(error) ?? String(error)
+      )
     );
     if (seconds < 0.5) throw new Error('That recording is too short or has no sound.');
     let secondSeconds = 0;
@@ -144,7 +139,7 @@ export async function lipSyncStill(input: {
     if (input.secondAudio) {
       const secondSource = path.join(/* turbopackIgnore: true */ dir, 'voice-2.bin');
       await fs.writeFile(/* turbopackIgnore: true */ secondSource, input.secondAudio);
-      await run(ffmpeg, [
+      await encode([
         '-y',
         '-i',
         secondSource,
@@ -158,13 +153,17 @@ export async function lipSyncStill(input: {
         secondWav,
       ]);
       secondSeconds = readDurationSeconds(
-        await run(ffmpeg, ['-i', secondWav, '-f', 'null', '-']).catch(error => String(error))
+        await encode(['-i', secondWav, '-f', 'null', '-']).catch(
+          error => nullUnlessEnded(error) ?? String(error)
+        )
       );
       if (secondSeconds < 0.5)
         throw new Error('The second recording is too short or has no sound.');
     }
     const size = readPictureSize(
-      await run(ffmpeg, ['-i', picture, '-f', 'null', '-']).catch(error => String(error))
+      await encode(['-i', picture, '-f', 'null', '-']).catch(
+        error => nullUnlessEnded(error) ?? String(error)
+      )
     );
     if (!size) throw new Error('Could not read that still.');
     const baseUrl = comfyBaseUrl(input.comfyUrl);

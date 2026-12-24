@@ -9,9 +9,9 @@ import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl, type ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
+import { nullUnlessEnded, runEncode } from '../server/encode-run-server';
 import {
   freeComfyAndSettle,
   isGpuMemoryError,
@@ -38,18 +38,10 @@ const MOTION_FPS = 16;
  */
 const CONTINUE_FPS = 24;
 
-function run(bin: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-    let stderr = '';
-    child.stderr.on('data', chunk => {
-      stderr += String(chunk);
-    });
-    child.on('error', reject);
-    child.on('close', code =>
-      code === 0 ? resolve(stderr) : reject(new Error(stderr.trim() || `ffmpeg exited ${code}`))
-    );
-  });
+async function run(bin: string, args: string[], signal?: AbortSignal): Promise<string> {
+  const { code, stderr } = await runEncode(bin, args, signal);
+  if (code === 0) return stderr;
+  throw new Error(stderr.trim() || `ffmpeg exited ${code}`);
 }
 
 export async function transferMotion(input: {
@@ -79,6 +71,7 @@ export async function transferMotion(input: {
 }): Promise<{ url: string; note?: string }> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
+  const encode = (args: string[]) => run(ffmpeg, args, input.job?.signal);
   const { fetchFilmShotBytes } = await import('./shot-fetch');
   const dir = path.join(/* turbopackIgnore: true */ filmTempOsDir(), `moves-${randomUUID()}`);
   await fs.mkdir(/* turbopackIgnore: true */ dir, { recursive: true });
@@ -113,7 +106,7 @@ export async function transferMotion(input: {
     const source = path.join(/* turbopackIgnore: true */ dir, 'drive.bin');
     const drive = path.join(/* turbopackIgnore: true */ dir, 'drive.mp4');
     await fs.writeFile(/* turbopackIgnore: true */ source, input.video);
-    await run(ffmpeg, [
+    await encode([
       '-y',
       '-i',
       source,
@@ -134,8 +127,8 @@ export async function transferMotion(input: {
       '-shortest',
       drive,
     ]);
-    const probe = await run(ffmpeg, ['-i', drive, '-f', 'null', '-']).catch(error =>
-      String(error instanceof Error ? error.message : error)
+    const probe = await encode(['-i', drive, '-f', 'null', '-']).catch(
+      error => nullUnlessEnded(error) ?? String(error instanceof Error ? error.message : error)
     );
     const stream = readClipStream(probe);
     const frames = Number([...probe.matchAll(/frame=\s*(\d+)/g)].at(-1)?.[1] ?? 0);

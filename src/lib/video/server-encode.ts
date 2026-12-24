@@ -149,6 +149,7 @@ import {
   takeCachedFilmEncode,
 } from './film-piece-cache';
 import { soundLineRaiseFilter, type SoundLineRaise } from '../clip/sound-line-raise';
+import { captureEncode, nullUnlessEnded } from '../server/encode-run-server';
 import { endsWithPage } from '../server/page-child-server';
 
 export {
@@ -391,7 +392,7 @@ async function measureShotColours(
   return Promise.all(
     files.map((file, i) =>
       shotColourStatsFromFile(ffmpeg, file, kinds[i]!, trimStarts[i], holdSecs[i], read[i]!).catch(
-        () => null
+        nullUnlessEnded
       )
     )
   );
@@ -473,6 +474,8 @@ async function runCapture(
   args: string[],
   limits?: CaptureLimits
 ): Promise<{ stdout: string; stderr: string }> {
+  // A run over a file: ended when it stops making progress (issue #756).
+  if (!limits && args.includes('-i')) return captureEncode(bin, args);
   return new Promise((resolve, reject) => {
     const spawned = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const child = limits?.withPage ? endsWithPage(spawned) : spawned;
@@ -529,8 +532,8 @@ async function speechSpan(
       '-',
     ]);
     return speechSpanFromSilence(stderr, durSec);
-  } catch {
-    return null;
+  } catch (error) {
+    return nullUnlessEnded(error);
   }
 }
 
@@ -551,8 +554,8 @@ export async function clipAudioSec(
     if (!match) return null;
     const sec = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
     return sec > 0 ? sec : null;
-  } catch {
-    return null;
+  } catch (error) {
+    return nullUnlessEnded(error);
   }
 }
 

@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { CLIP_AUDIO_FORMAT_ARGS } from '../clip/audio-args';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
   COMFY_TRANSCRIBE_NODE,
@@ -81,29 +82,31 @@ export type SpeechSpan = LineSpan;
 /** The most pauses heard for one line (each a short transcription). */
 const MAX_PAUSES_HEARD = 6;
 
+/** ffmpeg's arguments for the clip up to a time. */
+export function clipUpToArgs(source: string, endSec: number, out: string): string[] {
+  return [
+    '-v',
+    'error',
+    '-y',
+    '-i',
+    source,
+    '-t',
+    endSec.toFixed(2),
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-c:a',
+    'aac',
+    ...CLIP_AUDIO_FORMAT_ARGS,
+    out,
+  ];
+}
+
 /** The clip up to a time, as a file ComfyUI can load. */
 function clipUpTo(ffmpeg: string, source: string, endSec: number, out: string): Promise<boolean> {
   return new Promise(resolve => {
-    const child = spawn(
-      ffmpeg,
-      [
-        '-v',
-        'error',
-        '-y',
-        '-i',
-        source,
-        '-t',
-        endSec.toFixed(2),
-        '-c:v',
-        'libx264',
-        '-preset',
-        'ultrafast',
-        '-c:a',
-        'aac',
-        out,
-      ],
-      { stdio: 'ignore' }
-    );
+    const child = spawn(ffmpeg, clipUpToArgs(source, endSec, out), { stdio: 'ignore' });
     endsWithPage(child);
     child.on('error', () => resolve(false));
     child.on('close', code => resolve(code === 0));
