@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { DayToolCache } from '../play/settings';
-import { boardIsTheirs } from './board-owner';
+import { boardIsTheirs, momentReplaced, ownScript } from './board-owner';
 import { swapDayForCast } from './cast-park';
 
 type Day = Partial<DayToolCache>;
@@ -51,4 +51,34 @@ describe('whose board it is', () => {
         }
     assert.ok(compared > 30, `${compared} compared`);
   });
+});
+
+it('the saved short is theirs only by their own link', () => {
+  assert.equal(ownScript(board(undefined, 'mia'), 'mia'), 's');
+  assert.equal(ownScript(board('mia', 'nora'), 'mia'), undefined);
+  assert.equal(ownScript(board('mia'), 'mia'), undefined);
+  assert.equal(ownScript(board(undefined, 'mia'), ''), undefined);
+});
+
+describe('a moment replaced under the same id', () => {
+  const both = { location: 'kitchen', sceneHints: 'makes tea' };
+  const beat = { sceneHints: 'makes tea' };
+  const cases: Array<[string, typeof beat | typeof both, object, boolean, boolean]> = [
+    // name, was, now, replaced, replaced when a short was linked meanwhile
+    ['untouched', both, both, false, false],
+    ['its beat edited', both, { ...both, sceneHints: 'reads' }, false, false],
+    ['its place edited', both, { ...both, location: 'park' }, false, false],
+    ['both others', both, { location: 'park', sceneHints: 'reads' }, true, true],
+    ['both gone', both, {}, true, true],
+    ['one gone, the other kept', both, beat, false, false],
+    ['only a beat, a place added', beat, both, false, false],
+    ['only a beat, another now', beat, { sceneHints: 'reads' }, false, true],
+    ['only a beat, gone', beat, {}, true, true],
+    ['nothing filled then', { sceneHints: ' ' }, both, false, false],
+  ];
+  for (const [name, was, now, replaced, linked] of cases)
+    it(name, () => {
+      assert.equal(momentReplaced(was, now), replaced);
+      assert.equal(momentReplaced(was, now, true), linked);
+    });
 });

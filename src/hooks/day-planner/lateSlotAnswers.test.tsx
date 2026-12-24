@@ -531,6 +531,24 @@ describe('an answer that takes a while goes onto its own moment', () => {
     assert.equal(stored('night')?.line, undefined);
   });
 
+  it('a short linked meanwhile: used for the same moment, not for another short’s', async () => {
+    const shortLink = { scriptId: 'one', castId: 'cast-a', fingerprint: '', syncedAt: 1 };
+    for (const [beat, line] of [
+      ['reads', 'New words.'],
+      ['dances', undefined],
+    ] as const) {
+      await leave();
+      answer = Promise.withResolvers();
+      seed({ shortLink: undefined });
+      await open('afternoon');
+      await press('day-slot-line-suggest');
+      await leave();
+      seed({ shortLink, slots: [{ id: 'afternoon', label: 'Afternoon', sceneHints: beat }] });
+      await answered('New words.');
+      assert.equal(stored('afternoon')?.line, line);
+    }
+  });
+
   it('photo of the place: the Setting typed meanwhile stays, an empty one gets the name', async () => {
     for (const typed of ['harbour steps', undefined]) {
       answer = Promise.withResolvers();

@@ -1,5 +1,5 @@
 import type { DayToolCache, SceneToolCache } from '../play/settings';
-import { boardIsTheirs } from './board-owner';
+import { boardIsTheirs, momentReplaced, ownScript } from './board-owner';
 import type { DaySlot, DaySlotId } from './planner';
 
 /**
@@ -23,7 +23,7 @@ export function lateSlotOwner(
   return {
     id,
     theirs: boardIsTheirs(settings, id, id),
-    scriptId: settings.shortLink?.scriptId,
+    scriptId: ownScript(settings, id),
   };
 }
 
@@ -43,11 +43,8 @@ export function lateSlotRefusal(then: Side, now: Side, patch: Partial<DaySlot>):
   const same = then.owner.id === now.owner.id && then.owner.theirs === now.owner.theirs;
   if (!same || (linked && linked !== now.owner.scriptId))
     return `Another ${'scriptId' in then.owner ? 'Short' : 'Shot'} is open now, so the new ${word} for ${label} wasn’t used.`;
-  const before = [then.slot?.location?.trim(), then.slot?.sceneHints?.trim()];
-  const after = [now.slot?.location?.trim(), now.slot?.sceneHints?.trim()];
-  // Another plan's moment under the same id: emptied, or both its place and its beat replaced.
-  const emptied = before.some(Boolean) && !after.some(Boolean);
-  if (!now.slot || emptied || before.every((words, index) => words && words !== after[index]))
+  const newlyLinked = !linked && Boolean(now.owner.scriptId);
+  if (!now.slot || (then.slot && momentReplaced(then.slot, now.slot, newlyLinked)))
     return `${label} was removed or has changed, so its new ${word} wasn’t used.`;
   const unchanged = (key: keyof DaySlot) =>
     JSON.stringify(then.slot?.[key] || null) === JSON.stringify(now.slot?.[key] || null);
