@@ -1,0 +1,308 @@
+/**
+ * "Write it" lands one moment's scene after another while the cards can be typed on: what is typed
+ * on any card stays on it and reaches its Shot and the script (#911). The real Short page, its own
+ * saving and the app-wide writer, at real speed; only the writer's answers are made up.
+ */
+import assert from 'node:assert/strict';
+import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { act, createElement, useEffect } from 'react';
+import type { Root } from 'react-dom/client';
+import {
+  applyCharacterRecord,
+  createBlankCharacter,
+  getCharacter,
+  saveCharacters,
+} from '@/lib/character/os';
+import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
+import type { DaySlotId } from '@/lib/day/planner';
+import { normalizeDayShortLink, saveDayAsShort } from '@/lib/day/scene-links';
+import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
+import {
+  invalidateSettingsCache,
+  loadSettingsCache,
+  loadToolSettings,
+  saveSharedSettings,
+  saveToolSettings,
+} from '@/lib/settings/cache';
+import { flushBrowserStorageNow, resetBrowserStorageCache } from '@/lib/storage/browser-storage';
+import ShortScriptWatcher from '@/components/play/ShortScriptWatcher';
+import { useDayShortSync } from './useDayShortSync';
+import { useShortDialogue } from './useShortDialogue';
+
+const router = { push() {}, replace() {}, prefetch() {} };
+mock.module('next/navigation', {
+  namedExports: {
+    useRouter: () => router,
+    usePathname: () => '/day',
+    useSearchParams: () => new URLSearchParams(),
+  },
+});
+
+type ShortHook =
+  typeof import('@/hooks/useDayPlannerToolOrchestration').useDayPlannerToolOrchestration;
+let useShort: ShortHook;
+let createRoot: typeof import('react-dom/client').createRoot;
+let cancelScheduledAutoPush: () => void;
+let page: Root | null = null;
+let app: Root | null = null;
+let short: ReturnType<ShortHook>;
+let writer: ReturnType<typeof useShortDialogue>;
+
+/** The writer's scenes, each held until a row lets it go. */
+const asked: Array<{ index: number; land: (text: string) => void }> = [];
+let written: number[] = [];
+
+function ShortPage() {
+  const vm = useShort('day');
+  const day = vm.toolSettings;
+  useDayShortSync({
+    character: vm.character,
+    toolSettings: day,
+    slots: vm.slots,
+    stills: vm.stills,
+    link: normalizeDayShortLink(day.shortLink),
+    updateDay: vm.updateToolSettings,
+  } as never);
+  const dialogue = useShortDialogue({
+    character: vm.character,
+    updateDay: vm.updateToolSettings,
+  });
+  useEffect(() => {
+    short = vm;
+    writer = dialogue;
+  });
+  return null;
+}
+
+/** Real time, in small steps: one long act would hold the page's renders back. */
+async function pass(ms: number) {
+  const until = Date.now() + ms;
+  do {
+    await act(async () => {
+      await new Promise(done => setTimeout(done, Math.min(20, Math.max(1, until - Date.now()))));
+    });
+  } while (Date.now() < until);
+}
+
+function newRoot() {
+  const element = Object.assign(new EventTarget(), {
+    nodeType: 1,
+    nodeName: 'DIV',
+    tagName: 'DIV',
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    ownerDocument: document,
+  });
+  return createRoot(element as unknown as Element);
+}
+
+async function openApp() {
+  app = newRoot();
+  page = newRoot();
+  await act(async () => app!.render(createElement(ShortScriptWatcher)));
+  await act(async () => page!.render(createElement(ShortPage)));
+  await pass(50);
+}
+
+async function closeApp() {
+  await act(async () => page?.unmount());
+  await act(async () => app?.unmount());
+  page = app = null;
+}
+
+async function reload() {
+  await closeApp();
+  await flushBrowserStorageNow();
+  resetBrowserStorageCache();
+  invalidateSettingsCache();
+  await openApp();
+  await pass(1800);
+}
+
+function installBrowser() {
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, String(value)),
+    removeItem: (key: string) => void kept.delete(key),
+    clear: () => kept.clear(),
+    key: (index: number) => [...kept.keys()][index] ?? null,
+    get length() {
+      return kept.size;
+    },
+  };
+  const view = Object.assign(new EventTarget(), {
+    localStorage: storage,
+    sessionStorage: { ...storage, getItem: () => null, setItem: () => undefined },
+    location: { pathname: '/day', search: '', href: 'http://localhost/day' },
+    navigator,
+    HTMLIFrameElement: class {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    setTimeout: (run: () => void, ms = 0) => setTimeout(run, ms).unref(),
+    setInterval: (run: () => void, ms?: number) => setInterval(run, ms).unref(),
+    clearTimeout,
+    clearInterval,
+  });
+  const doc = Object.assign(new EventTarget(), {
+    nodeType: 9,
+    nodeName: '#document',
+    defaultView: view,
+    activeElement: null,
+    visibilityState: 'visible',
+    documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
+    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+  });
+  Object.assign(view, { window: view, document: doc });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
+  resetBrowserStorageCache();
+  invalidateSettingsCache();
+}
+
+const MARA = 'mara';
+const LINES = ['The first boat is late.', 'The last boat is gone.'];
+const WORDS = 'She counts the lanterns twice.';
+
+const script = () => loadSceneScriptStore().scripts.find(entry => entry.castId === MARA)!;
+const shots = () =>
+  (loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes ?? []).filter(
+    scene => scene.castId === MARA && scene.fromDaySlot
+  );
+const board = () => loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+
+const type = (index: number, words: string) =>
+  short.updateSlot(short.slots[index]!.id, { sceneHints: words });
+
+/** The writer's answer for a moment: under its heading, with its line. */
+async function land(index: number, justBefore?: () => void) {
+  const entry = asked.find(waiting => waiting.index === index);
+  assert.ok(entry, `the writer was asked for scene ${index}`);
+  const heading = script().source.split('\n').filter(line => /^(INT|EXT)\b/.test(line))[index]!;
+  await act(async () => {
+    justBefore?.();
+    entry.land(`${heading}\n\nShe waits by the boats.\n\nMARA\n${LINES[index]}\n`);
+  });
+  await act(async () => {
+    await new Promise(done => setTimeout(done, 20));
+  });
+  assert.ok(script().source.includes(LINES[index]!), `scene ${index} is in the script`);
+}
+
+/** Where a card's beat, and every line written so far, can be found. */
+function found(slotId: DaySlotId, words: string) {
+  const { source } = script();
+  return {
+    card: short.slots.find(slot => slot.id === slotId)?.sceneHints,
+    shot: shots().find(scene => scene.fromDaySlot === slotId)?.slot.sceneHints,
+    inScript: source.includes(words),
+    lines: LINES.map(line => source.split(line).length - 1),
+    cardLines: short.slots.map(slot => slot.line),
+    shotLines: ['morning', 'night'].map(
+      id => shots().find(scene => scene.fromDaySlot === id)?.slot.line
+    ),
+    waiting: shots().filter(scene => scene.pendingEdit).length,
+    shots: shots().length,
+  };
+}
+const everywhere = (words: string) => ({
+  card: words,
+  shot: words,
+  // A written scene stands in place of its card's first beat.
+  inScript: words === WORDS,
+  lines: [1, 1],
+  cardLines: LINES,
+  shotLines: LINES,
+  waiting: 0,
+  shots: 2,
+});
+
+describe('"Write it" while the cards are typed on', () => {
+  before(async () => {
+    installBrowser();
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const { pathname } = new URL(String(input), 'http://localhost');
+      if (pathname !== '/api/script-episode') return Response.json({ ok: true });
+      const body = JSON.parse(String(init?.body)) as { step?: string; index?: number };
+      if (body.step !== 'scene') return Response.json({ error: 'not now' }, { status: 500 });
+      written.push(body.index!);
+      return new Promise<Response>(done =>
+        asked.push({ index: body.index!, land: text => done(Response.json({ text })) })
+      );
+    }) as typeof fetch;
+    await import('@/lib/play/features');
+    ({ createRoot } = await import('react-dom/client'));
+    useShort = (await import('@/hooks/useDayPlannerToolOrchestration'))
+      .useDayPlannerToolOrchestration;
+    ({ cancelScheduledAutoPush } = await import('@/lib/storage/auto-storage-sync'));
+  });
+
+  // A written Short of two moments, in step, with the first scene landed and the second asked for.
+  beforeEach(async () => {
+    installBrowser();
+    asked.length = 0;
+    written = [];
+    saveCharacters([{ ...createBlankCharacter('Mara'), id: MARA }]);
+    saveSharedSettings({
+      ...loadSettingsCache().shared,
+      ...applyCharacterRecord(getCharacter(MARA)!),
+    });
+    const slots = ['morning', 'night'].map(id => ({
+      id,
+      label: id,
+      location: 'harbour',
+      sceneHints: `Waits in the ${id}.`,
+    })) as never;
+    saveToolSettings('day', { ...board(), slots, dayLength: 2, stills: [], shortLink: undefined });
+    const made = saveDayAsShort({ day: board(), castId: MARA, leadName: 'Mara' });
+    assert.ok('link' in made);
+    saveToolSettings('day', { ...board(), shortLink: made.link });
+    await openApp();
+    await pass(1700);
+    await act(async () => void writer.write('A harbour town.'));
+    await pass(50);
+    await land(0);
+    await pass(1700);
+  });
+  afterEach(async () => {
+    await closeApp();
+    cancelScheduledAutoPush();
+  });
+
+  const stays = async (slotId: DaySlotId, words: string) => {
+    await pass(3500);
+    assert.deepEqual(found(slotId, words), everywhere(words));
+    assert.equal(writer.writing, null);
+    await reload();
+    assert.deepEqual(found(slotId, words), everywhere(words), 'after a reload');
+    assert.deepEqual(written, [0, 1], 'each scene written once');
+  };
+
+  for (const before of [100, 600]) {
+    it(`keeps words typed on another card ${before} ms before a scene lands`, async () => {
+      await act(async () => type(0, WORDS));
+      await pass(before);
+      await land(1);
+      await stays('morning', WORDS);
+    });
+    it(`keeps the beat typed on the landing card ${before} ms before`, async () => {
+      await act(async () => type(1, WORDS));
+      await pass(before);
+      await land(1);
+      await stays('night', WORDS);
+    });
+  }
+
+  it('keeps words typed just as a scene lands', async () => {
+    await land(1, () => type(0, WORDS));
+    await stays('morning', WORDS);
+  });
+
+  it('asks nothing and writes nothing again when nothing was typed', async () => {
+    await land(1);
+    await pass(50);
+    const landed = { ...script() };
+    await pass(3500);
+    assert.deepEqual(script(), landed);
+    await stays('morning', 'Waits in the morning.');
+  });
+});
