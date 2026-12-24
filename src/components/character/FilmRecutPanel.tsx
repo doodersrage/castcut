@@ -1,24 +1,31 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
+import { chooseAction, confirmAction } from '@/components/ui/ConfirmDialog';
 import FilmReviewShare from '@/components/character/FilmReviewShare';
 import { cutRecipeSummary, isCutRecipe } from '@/lib/video/cut-recipe';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { recipeShapeAndSize, recutFilm } from '@/lib/film/recut';
+import { recutQuestion } from '@/lib/film/recut-left-out';
 import { FILM_SHAPES, normalizeFilmShape, type FilmShape } from '@/lib/video/resolution';
 
 /**
  * Under a film on the Cast page: what's in it (its shots, from the cut recipe) and Re-cut —
- * the same cut in another shape or size, saved as a new film.
+ * its shots in another shape or size, saved as a new film.
  */
 export default function FilmRecutPanel({
   entry,
   characterName,
+  inCut = false,
 }: {
   entry: ComfyGalleryEntry;
   characterName: string;
+  /** Shown on Cut itself: nothing to open. */
+  inCut?: boolean;
 }) {
+  const router = useRouter();
   const recipe = isCutRecipe(entry.cutRecipe) ? entry.cutRecipe : null;
   const start = recipeShapeAndSize(recipe?.resolution);
   const [shape, setShape] = useState<FilmShape>(start.shape === 'wide' ? 'vertical' : 'wide');
@@ -38,7 +45,24 @@ export default function FilmRecutPanel({
     );
   }
 
+  /** What Re-cut leaves out is said first (#780); true for "Re-cut anyway". */
+  const askFirst = async () => {
+    const question = { ...recutQuestion(recipe, { inCut }), testId: 'film-recut-ask' };
+    if (inCut) return confirmAction({ ...question, confirmLabel: 'Re-cut anyway' });
+    const answer = await chooseAction({
+      ...question,
+      confirmLabel: 'Open Cut',
+      alternateLabel: 'Re-cut anyway',
+    });
+    if (answer === 'confirm') {
+      const castId = entry.characterId?.trim();
+      router.push(castId ? `/cut?character=${encodeURIComponent(castId)}` : '/cut');
+    }
+    return answer === 'alternate';
+  };
+
   const run = async () => {
+    if (!(await askFirst())) return;
     setBusy(true);
     setStatus('Re-cutting…');
     try {
