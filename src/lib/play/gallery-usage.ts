@@ -200,6 +200,18 @@ export function shortAndStoryUseRecords(tools: Tools, library: unknown): Gallery
   const day = obj(tools.day);
   const short = referenceValuesIn([day?.stills, day?.parkedDays]);
   if (short.length) out.push({ kind: 'reference', label: 'Short', href: '/day', refs: short });
+  const aside = obj(day?.setAsideDay);
+  const kept = referenceValuesIn(aside);
+  if (kept.length) {
+    const cast = text(aside?.castId);
+    out.push({
+      kind: 'reference',
+      // Short's own words for it (DaySetAsideBanner), and the page that brings it back.
+      label: 'The short kept aside',
+      href: cast ? `/day?character=${encodeURIComponent(cast)}` : '/day',
+      refs: kept,
+    });
+  }
   const shotPage = obj(tools.scene);
   const pageStills = referenceValuesIn(shotPage?.stills);
   if (pageStills.length) {

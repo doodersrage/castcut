@@ -29,7 +29,7 @@ import {
   type FilmCutLength,
   type KeyedShot,
 } from '@/lib/film/cut-plan';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { MixPreview } from '@/lib/film/mix-preview';
 import {
   OptionGroup,
@@ -159,7 +159,8 @@ type FilmCutOptionsControlsProps = {
   /** Shown under Tighten talking shots (Cut's read-only "no speech" count). */
   tightLinesExtra?: ReactNode;
   value: FilmCutOptionsValue;
-  onChange: (next: FilmCutOptionsValue) => void;
+  /** A change that follows a wait passes a function: its own fields, on the options as they are then. */
+  onChange: Dispatch<SetStateAction<FilmCutOptionsValue>>;
   disabled?: boolean;
   testIdPrefix?: string;
   /** Shots this cut would use (Day / Story) — shows the shot list when given. */
@@ -221,7 +222,7 @@ export default function FilmCutOptionsControls({
           length: value.length,
         }),
       });
-      onChange({ ...value, audioBedUrl: track.url, audioBedName: track.label });
+      onChange(now => ({ ...now, audioBedUrl: track.url, audioBedName: track.label }));
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Could not score the film.');
     } finally {
@@ -636,7 +637,11 @@ export default function FilmCutOptionsControls({
             setUploadError(null);
             void resolveFilmAudioBedFromFile(file)
               .then(resolved => {
-                onChange({ ...value, audioBedUrl: resolved.url, audioBedName: resolved.label });
+                onChange(now => ({
+                  ...now,
+                  audioBedUrl: resolved.url,
+                  audioBedName: resolved.label,
+                }));
               })
               .catch(err => {
                 setUploadError(
@@ -843,7 +848,12 @@ export default function FilmCutOptionsControls({
             holdsLocked={(value.length ?? 'shots') !== 'shots'}
             disabled={disabled}
             testIdPrefix={testIdPrefix}
-            onChange={shotEdits => onChange({ ...value, shotEdits })}
+            onChange={next =>
+              onChange(now => ({
+                ...now,
+                shotEdits: typeof next === 'function' ? next(now.shotEdits) : next,
+              }))
+            }
             identityFor={identityFor}
           />
         </div>

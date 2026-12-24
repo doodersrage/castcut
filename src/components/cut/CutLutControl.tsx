@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { FilmCutOptionsValue } from '@/components/FilmCutOptionsControls';
 import { OptionRow } from '@/components/cut/CutOptionParts';
 import { Button } from '@/components/ui/Button';
@@ -20,7 +20,7 @@ export default function CutLutControl({
   testIdPrefix,
 }: {
   value: FilmCutOptionsValue;
-  onChange: (next: FilmCutOptionsValue) => void;
+  onChange: Dispatch<SetStateAction<FilmCutOptionsValue>>;
   disabled?: boolean;
   testIdPrefix: string;
 }) {
@@ -82,7 +82,8 @@ export default function CutLutControl({
               setError(lut.error);
               return;
             }
-            onChange({ ...value, lut: storeLut(file.name, lut) });
+            const stored = storeLut(file.name, lut);
+            onChange(now => ({ ...now, lut: stored }));
           });
         }}
       />

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { TextArea, TextInput } from '@/components/ui/Field';
 import {
   isRoleplayBioComplete,
-  parseRoleplayBioFromText,
+  readPastedRoleplayBio,
   roleplayBioFromFields,
   type RoleplayBio,
 } from '@/lib/story/roleplay';
@@ -18,6 +18,7 @@ export default function RoleplayBibleEditor({
   accentClass,
   applyLabel = 'Use this bible',
   onApply,
+  onLeftOut,
 }: {
   initial?: RoleplayBio | null;
   characterName?: string;
@@ -25,6 +26,8 @@ export default function RoleplayBibleEditor({
   accentClass?: string;
   applyLabel?: string;
   onApply: (bio: RoleplayBio) => void;
+  /** Each save: the pasted lines that found no field, none when every line was kept (#650). */
+  onLeftOut?: (lines: string[]) => void;
 }) {
   const [name, setName] = useState(initial?.name ?? characterName ?? '');
   const [look, setLook] = useState(initial?.look ?? '');
@@ -45,22 +48,25 @@ export default function RoleplayBibleEditor({
     }
     setError(null);
     onApply(bio);
+    onLeftOut?.([]);
   };
 
   const applyFromPaste = () => {
-    const bio = parseRoleplayBioFromText(paste, name || characterName);
-    if (!bio || !isRoleplayBioComplete(bio)) {
+    const read = readPastedRoleplayBio(paste, name || characterName);
+    if (!read || !isRoleplayBioComplete(read.bio)) {
       setError(
         'Paste a bible with a name, look, and personality — labeled lines or three paragraphs.'
       );
       return;
     }
+    const { bio, leftOut } = read;
     setName(bio.name);
     setLook(bio.look);
     setPersonality(bio.personality);
     setCatchphrase(bio.catchphrase ?? '');
     setError(null);
     onApply(bio);
+    onLeftOut?.(leftOut);
   };
 
   return (
@@ -105,9 +111,10 @@ export default function RoleplayBibleEditor({
         </label>
         <label className="block space-y-1.5 text-sm sm:col-span-2">
           <span className="type-caption text-[var(--text-muted)]">Catchphrase (optional)</span>
-          <TextInput
+          <TextArea
             value={catchphrase}
             disabled={disabled}
+            rows={2}
             maxLength={160}
             placeholder="A line they keep saying"
             onChange={event => setCatchphrase(event.target.value)}

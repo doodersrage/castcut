@@ -20,6 +20,7 @@ import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { serverStillWords, stillWordsMissedNote } from './run-still-words-server';
 import { claimRunLease, releaseRunLease } from '@/lib/sqlite/scene-run-leases';
 import {
+  pictureComfyUrl,
   readServerRunBundle,
   runComfyUrlAtStart,
   runJobComfyUrl,
@@ -488,7 +489,7 @@ async function renderOnServer(
           clothed,
           anatomy: anatomy ?? null,
           comfyImageUrl: imageUrl,
-          comfyUrl,
+          comfyUrl: pictureComfyUrl(imageUrl, comfyUrl),
         });
         // The server's own verdict on these bytes (P3): this run knows the take's mood, so the
         // bare-skin question is settled either way (asked on a clothed mood, allowed otherwise).
