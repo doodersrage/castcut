@@ -447,6 +447,44 @@ describe('a press that makes a new board sends its stills', () => {
         assert.equal(cut, cuts ? 1 : 0);
       });
 
+  // (A theme and these moods word every moment anew just before the stills are sent.)
+  const REWORDED: Array<[string, () => void, () => unknown]> = [
+    ['a theme', none, () => short.remixThemeDay('rainy-day')],
+    ...(
+      [
+        ['Next short', next],
+        ['Same look', same],
+      ] as const
+    ).flatMap(([what, pressed]) =>
+      ['date-night', 'cosplay', 'suggestive'].map((dayMood): [string, () => void, () => unknown] => [
+        `${what}, ${dayMood}`,
+        () => board({ dayMood } as never),
+        pressed,
+      ])
+    ),
+  ];
+  const ENDS: Array<[string, () => unknown, number]> = [
+    ['its stills are done: it is cut', () => land(...ids.map((_, n) => `job-${n + 1}`)), 1],
+    ['another Cast is opened: that one’s Short is not cut', other, 0],
+    ['the Short set aside is brought back: it is not cut', () => short.bringBackSetAsideDay(), 0],
+  ];
+  for (const [name, given, begin] of REWORDED)
+    for (const [what, then, cuts] of ENDS)
+      for (const count of cuts ? [ids.length] : [1, ids.length])
+        it(`${name}, ${count} sent, and ${what}`, async () => {
+          given();
+          board({
+            parkedDays: { nora: { ...plan('nora'), at: 1 } } as never,
+            setAsideDay: { ...plan('mia'), castId: 'mia', at: 1, ownLink: true } as never,
+          });
+          const pressed = async () => {
+            begin();
+            await until(count);
+            then();
+          };
+          await start(none, pressed, false);
+          assert.equal(cut, cuts);
+        });
   // A film asked for is the open Short's, once its stills are done: here one still isn't.
   const undone = () => {
     const [first, ...rest] = day().stills!;

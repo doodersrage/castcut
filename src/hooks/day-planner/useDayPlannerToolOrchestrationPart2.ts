@@ -264,8 +264,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     updateToolSettings,
   ]);
 
+  /** Queues every moment's still. Whether its Short is still the open one when that is over. */
   const queueAll = useCallback(
-    async (options?: { qualityProfile?: 'draft' | 'final' | 'max' }) => {
+    async (options?: { qualityProfile?: 'draft' | 'final' | 'max' }): Promise<boolean> => {
       setBusy(true);
       setError(null);
       // One "jobs finished" email for the whole Day, when its last still lands — not one per
@@ -340,7 +341,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             // The last moment's ending as its end picture: the last clip moves into it.
             if (slot.id === queueSlots.at(-1)?.id) await queueEventEnding(slot);
           });
-          return;
+          return board.same();
         }
         // Model-aware queue: a mixed Day (Rapid SFW clothed + NSFW nude stills, 2511 handing
         // nude stills to Rapid, 2.1 handing clothed duos to Rapid) runs each engine's stills
@@ -367,6 +368,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             asked: queueSlots,
           })
         );
+        return board.same();
       } finally {
         releaseEmail();
         setBusy(false);
@@ -1394,11 +1396,13 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         // (Pressed again: that one queues.)
         if (!pageOpenRef.current || newBoardRef.current !== board) return;
         if (!board.same()) return over();
-        void queueAllRef.current().finally(() => {
-          // (Another Short is open by now: its film isn't this one's to cut.)
-          if (board.same()) pendingAutoCutRef.current = true;
-          over();
-        });
+        void queueAllRef
+          .current()
+          .then(open => {
+            // (Another Short is open by now: its film isn't this one's to cut.)
+            if (open) pendingAutoCutRef.current = true;
+          })
+          .finally(over);
       }, 0);
     },
     [pressBoard, setError, setFilmStatus, stillsRef, updateToolSettings]
