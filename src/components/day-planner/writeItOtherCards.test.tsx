@@ -151,6 +151,7 @@ function installBrowser() {
     visibilityState: 'visible',
     documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
     createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+    querySelector: () => null,
   });
   Object.assign(view, { window: view, document: doc });
   Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
@@ -382,7 +383,6 @@ describe('"Write it" while the cards are typed on', () => {
     };
     await act(async () => {
       saveToolSettings('scene', { ...tool, scenes: [...(tool.scenes ?? []), own] });
-      const store = loadSceneScriptStore();
       const shots = script().shots!.map(shot =>
         shot.id === first.id ? { ...shot, madeSceneId: own.id } : shot
       );
