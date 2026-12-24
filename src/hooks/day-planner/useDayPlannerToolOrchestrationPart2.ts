@@ -49,6 +49,7 @@ import { dayPosterSubtitle, loadPlaySeriesStore, nextDayFilmTitleCard } from '@/
 import { runDayAnimate } from '@/hooks/day-planner/day-animate-run';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { changePageAddress } from '@/lib/app/page-address';
 import { pushAppToast } from '@/lib/app/toast';
 import {
   assembleAndStampFilm,
@@ -97,7 +98,7 @@ import { applyRemixDayFilmState, remixNewOutfitHref } from '@/lib/play/starter';
 import { dayThemeById, type DayRemixKind } from '@/lib/play/remix';
 import { recordDayFilmEpisode } from '@/lib/play/series';
 import { exportFilmPoster, pickPosterStillUrl } from '@/lib/film/poster';
-import { dayToolHref, dayToolPathname, toMobileStudioHref } from '@/lib/app/mobile-studio';
+import { dayToolPathname, toMobileStudioHref } from '@/lib/app/mobile-studio';
 import { markComfyQueueIntent } from '@/lib/comfyui/comfy-setup-intent';
 import { planAppBurst } from '@/lib/comfyui/comfy-model-turn';
 import { buildDemoDayStills } from '@/lib/film/welcome-sample-film';
@@ -1565,6 +1566,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         return;
       }
       const theme = dayThemeById(params.get('theme'));
+      // Used up before anything is made: whatever comes next, a reload makes no new short.
+      changePageAddress({ remix: undefined, theme: undefined, autocut: '1' });
       applyRemixDayFilmState(theme ? { kind: 'theme', themeId: theme.id } : undefined);
       dayThemeRef.current = theme?.label;
       const next = loadDayBoard();
@@ -1587,16 +1590,11 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           : 'Same look · new short — ready for fresh stills.'
       );
       autoCutRef.current = false;
-      params.delete('remix');
-      params.delete('theme');
-      params.set('autocut', '1');
-      const nextQuery = params.toString();
-      router.replace(dayToolHref(nextQuery));
     });
     return () => {
       cancelled = true;
     };
-  }, [mounted, router, setFilmStatus, stillsRef, updateToolSettings]);
+  }, [mounted, setFilmStatus, stillsRef, updateToolSettings]);
 
   useEffect(() => {
     if (!mounted || starterAutoQueueRef.current || typeof window === 'undefined') {
@@ -1613,6 +1611,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       return;
     }
     starterAutoQueueRef.current = true;
+    const page = window.location.pathname;
+    changePageAddress({ autoqueue: undefined });
     // Drop cached stills/clips before queueing so auto-cut cannot fire on the last film.
     stillsRef.current = [];
     updateToolSettings(dayStillsCachePatch([], undefined));
@@ -1632,19 +1632,14 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         setFilmStatus(
           'ComfyUI is offline — tap Demo stills to practice Cut, or Heal from the banner.'
         );
-        params.delete('autoqueue');
-        const next = params.toString();
-        router.replace(dayToolHref(next));
         return;
       }
       void import('@/lib/server/local-observability').then(({ noteStarterDayQueueMetric }) => {
         noteStarterDayQueueMetric();
       });
       await queueAll().finally(() => {
-        params.delete('autoqueue');
-        params.set('autocut', '1');
-        const next = params.toString();
-        router.replace(dayToolHref(next));
+        // Not when the film has been cut already, nor on a page opened since.
+        if (!autoCutRef.current) changePageAddress({ autocut: '1' }, page);
       });
     })();
   }, [
@@ -1652,7 +1647,6 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     isolateSubject,
     mounted,
     queueAll,
-    router,
     setFilmStatus,
     stillsRef,
     updateToolSettings,
@@ -1664,25 +1658,26 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       return;
     }
     const completed = stills.filter(entry => entry.status === 'completed' && entry.imageUrl).length;
-    if (completed < Math.max(1, slots.length)) {
+    // (None in the ref: the last short's, let go by the effects above for a new one's.)
+    if (completed < Math.max(1, slots.length) || stillsRef.current.length === 0) {
       return;
     }
     if (typeof window === 'undefined') {
       return;
     }
+    // (Not remix=1: until that is used up, the stills are the last short's.)
     const params = new URLSearchParams(window.location.search);
     const shouldAutoCut =
-      pendingAutoCutRef.current ||
-      params.get('starter') === '1' ||
-      params.get('autocut') === '1' ||
-      params.get('remix') === '1';
+      pendingAutoCutRef.current || params.get('starter') === '1' || params.get('autocut') === '1';
     if (!shouldAutoCut) {
       return;
     }
     autoCutRef.current = true;
     pendingAutoCutRef.current = false;
+    // Once: a reload doesn't cut the same short again.
+    changePageAddress({ starter: undefined, autocut: undefined });
     void cutDayFilm();
-  }, [slots, assemblingFilm, cutDayFilm, mounted, stills]);
+  }, [slots, assemblingFilm, cutDayFilm, mounted, stills, stillsRef]);
 
   const completedShotCount = watchPlaylist.length;
   const fittingWardrobe = (activeSlot.wardrobeId || shared.lockedWardrobeId || '').trim();

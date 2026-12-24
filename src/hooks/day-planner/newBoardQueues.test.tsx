@@ -138,7 +138,11 @@ before(async () => {
   const view = Object.assign(new EventTarget(), {
     localStorage: storage,
     sessionStorage: { ...storage, getItem: () => null, setItem: () => undefined },
-    location: { pathname: '/day', search: '', href: 'http://localhost/day' },
+    location: { pathname: '/day', search: '', hash: '', href: 'http://localhost/day' },
+    history: {
+      replaceState: (_state: unknown, _title: string, href: string) =>
+        visit(new URL(href, 'http://localhost').search),
+    },
     navigator,
     HTMLIFrameElement: class {},
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
