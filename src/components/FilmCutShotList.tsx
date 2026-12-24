@@ -4,7 +4,15 @@ import { CUT_FRAMINGS, type CutFraming } from '@/lib/video/cut-move';
 import { CutShotOverlayEditor } from '@/components/cut/CutOverlayControls';
 import CutShotColour from '@/components/cut/CutShotColour';
 import type { ShotGrade } from '@/lib/video/cut-look';
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type DragEvent,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import ShotCardMenu, {
   SHOT_CARD_MENU_ITEM_CLASS,
   ShotCardMenuGroup,
@@ -56,7 +64,7 @@ export default function FilmCutShotList({
   holdsLocked: boolean;
   disabled?: boolean;
   testIdPrefix: string;
-  onChange: (next: CutShotEdits) => void;
+  onChange: Dispatch<SetStateAction<CutShotEdits | undefined>>;
   /** Cut: pick a Gallery clip as a shot's moving cutaway (unset: pictures only). */
   onPickCutawayClip?: (key: string) => void;
   /** Cut: the shot Match shots matches the others to, and setting it. */
@@ -100,6 +108,19 @@ export default function FilmCutShotList({
         ),
         [key]: { ...edits?.shots?.[key], ...patch },
       },
+    });
+
+  /** A picture read for a shot's corner, on the edits as they are by then. */
+  const placePicture = (key: string, url: string) =>
+    onChange(now => {
+      const own = now?.shots?.[key];
+      // It replaces a clip cutaway (and keeps its window).
+      const picture = { pipUrl: url, pipCorner: own?.pipCorner ?? 'tr', pipKind: undefined };
+      return {
+        ...now,
+        order: now?.order ?? keys,
+        shots: { ...now?.shots, [key]: { ...own, ...picture } },
+      };
     });
 
   // After a keyboard move re-renders the list, put focus back on the moved shot's grip.
@@ -609,6 +630,7 @@ export default function FilmCutShotList({
                           disabled={disabled}
                           testId={`${testIdPrefix}-shot-overlay-editor-${shot.key}`}
                           onPatch={patch => patchShot(shot.key, patch)}
+                          onPicture={url => placePicture(shot.key, url)}
                           {...(onPickCutawayClip
                             ? { onPickClip: () => onPickCutawayClip(shot.key) }
                             : {})}
