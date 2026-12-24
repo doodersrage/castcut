@@ -49,6 +49,9 @@ jobs:
     name: GitHub Release
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    # The same digest as FFMPEG_DIGEST in ci.yml (and the Dockerfile's ffmpeg stage): change them together.
+    env:
+      FFMPEG_DIGEST: sha256:7d9bdaaf887f7e6ce6151f67325c344074b5ff1fb75316011c3376503e449a7b
     outputs:
       tag: ${{ steps.ver.outputs.tag }}
       version: ${{ steps.ver.outputs.version }}
@@ -96,6 +99,29 @@ jobs:
         if: inputs.only != 'desktop'
       - run: npm run test:models
         if: inputs.only != 'desktop'
+      # The same static ffmpeg 9.0.2 CI's unit tests run with (ci.yml, unit-shard): without it the
+      # film tests are skipped here. For the tests only: the image and the installers are built in
+      # their own jobs, with their own ffmpeg.
+      - name: Restore ffmpeg 9.0.2
+        if: inputs.only != 'desktop'
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/castcut-ffmpeg
+          key: ffmpeg-9.0.2-${{ env.FFMPEG_DIGEST }}
+      - name: ffmpeg 9.0.2, as the Docker image ships
+        if: inputs.only != 'desktop'
+        run: |
+          dir="$HOME/.cache/castcut-ffmpeg"
+          if [ ! -x "$dir/ffmpeg" ] || [ ! -x "$dir/ffprobe" ]; then
+            mkdir -p "$dir"
+            id=$(docker create "mwader/static-ffmpeg:9.0.2@$FFMPEG_DIGEST")
+            docker cp "$id:/ffmpeg" "$dir/ffmpeg"
+            docker cp "$id:/ffprobe" "$dir/ffprobe"
+            docker rm "$id"
+          fi
+          sudo install -m 755 "$dir/ffmpeg" "$dir/ffprobe" /usr/local/bin/
+          ffmpeg -version | head -1
       - run: npm test
         if: inputs.only != 'desktop'
       # Release builds must not carry the e2e flag: checked in the build's own step, so it sees
