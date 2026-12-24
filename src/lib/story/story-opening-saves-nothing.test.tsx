@@ -885,7 +885,8 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       });
     }
 
-    it(`${page}: the only scene's text changed, then another Cast opened`, async () => {
+    for (const stillStatus of ['error', 'writing'] as const)
+    it(`${page}: the only scene's text changed (${stillStatus}), then another Cast opened`, async () => {
       openBrowser(await begin());
       await load();
       await openLink(element, 'lead-5');
@@ -894,7 +895,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       await autosave();
       const changed = { ...first, blurb: 'my own words', prompt: undefined, textEdited: true };
       await act(async () =>
-        story!.updateToolSettings({ story: [{ ...changed, stillStatus: 'error' }] })
+        story!.updateToolSettings({ story: [{ ...changed, stillStatus }] })
       );
       await openLink(element, 'lead-2');
       await autosave();
