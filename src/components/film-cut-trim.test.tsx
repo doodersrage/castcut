@@ -112,7 +112,7 @@ async function open() {
       captions: false,
       holdsLocked: false,
       testIdPrefix: 't',
-      onChange: edits => now.setOptions({ ...now.options, shotEdits: edits }),
+      onChange: (next: unknown) => now.setOptions({ ...now.options, shotEdits: next as never }),
     });
   }
   root = createRoot(new FakeNode() as never);
