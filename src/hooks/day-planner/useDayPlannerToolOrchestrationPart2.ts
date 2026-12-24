@@ -185,6 +185,11 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
   const autoCutRef = useRef(false);
   const pendingAutoCutRef = useRef(false);
   const prevCharacterIdRef = useRef<string | undefined>(undefined);
+  /** The film asked for was the last Short's: the one that opens now isn't cut for it. */
+  const dropAutoCut = useCallback(() => {
+    pendingAutoCutRef.current = false;
+    changePageAddress({ starter: undefined, autocut: undefined });
+  }, []);
 
   // Day stills are cached by slot only — drop them when Cast changes (on this
   // page or elsewhere) so progress never keeps the previous character's face.
@@ -226,6 +231,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     // and clearing then wiped the stills just pulled (and saved the empty list back).
     if (prevId === undefined || prevId !== nextId) {
       prevCharacterIdRef.current = nextId;
+      // (A link that opens its own Cast asks for that one's.)
+      const linked = new URLSearchParams(window.location.search).get('character')?.trim();
+      if (prevId && linked !== nextId) dropAutoCut();
       // Returning to Day after Cast changed off-page (or legacy unowned stills/plates).
       const hasStalePlate = Boolean(
         toolSettings.plateImageUrl?.trim() ||
@@ -246,6 +254,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     }
   }, [
     assembledFilmRef,
+    dropAutoCut,
     mounted,
     sceneMode,
     setFilmStatus,
@@ -1168,9 +1177,10 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
   const bringBackSetAsideDay = useCallback(() => {
     const patch = bringBackSetAsideDayPatch(toolSettings);
     if (!patch) return;
+    dropAutoCut();
     stillsRef.current = patch.stills ?? [];
     updateToolSettings(patch);
-  }, [stillsRef, toolSettings, updateToolSettings]);
+  }, [dropAutoCut, stillsRef, toolSettings, updateToolSettings]);
   // The set-aside short as it is now, for an Undo that runs after later renders.
   const setAsideDayRef = useRef(toolSettings.setAsideDay);
   useEffect(() => {
@@ -1668,8 +1678,12 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     }
     // (Not remix=1: until that is used up, the stills are the last short's.)
     const params = new URLSearchParams(window.location.search);
+    // (The queueing of another Cast's Short can ask for its film late, with that Cast in the address.)
+    const linked = params.get('character')?.trim();
     const shouldAutoCut =
-      pendingAutoCutRef.current || params.get('starter') === '1' || params.get('autocut') === '1';
+      pendingAutoCutRef.current ||
+      ((!linked || linked === shared.activeCharacterId) &&
+        (params.get('starter') === '1' || params.get('autocut') === '1'));
     if (!shouldAutoCut) {
       return;
     }
@@ -1678,7 +1692,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     // Once: a reload doesn't cut the same short again.
     changePageAddress({ starter: undefined, autocut: undefined });
     void cutDayFilm();
-  }, [slots, assemblingFilm, cutDayFilm, mounted, stills, stillsRef]);
+  }, [slots, assemblingFilm, cutDayFilm, mounted, shared.activeCharacterId, stills, stillsRef]);
 
   const completedShotCount = watchPlaylist.length;
   const fittingWardrobe = (activeSlot.wardrobeId || shared.lockedWardrobeId || '').trim();

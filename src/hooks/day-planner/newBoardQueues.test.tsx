@@ -56,8 +56,9 @@ let calls = 0;
 let gate: Promise<void> | undefined;
 /** Whether the LLM answers. */
 let llm = true;
-/** Whether a film was cut. */
-let cut = false;
+/** How many films the page has begun to cut, and whether it is cutting one. */
+let cut = 0;
+let cutting = false;
 /** What the stills sent to be made say. */
 let sent: string[] = [];
 const QUEUES = /\/api\/comfyui$/;
@@ -69,7 +70,11 @@ let useShort: typeof import('../useDayPlannerToolOrchestration').useDayPlannerTo
 let createRoot: typeof import('react-dom/client').createRoot;
 let root: ReturnType<typeof createRoot> | null = null;
 let short: Short;
-const show = (vm: Short) => void (short = vm);
+const show = (vm: Short) => {
+  short = vm;
+  if (vm.assemblingFilm && !cutting) cut += 1;
+  cutting = vm.assemblingFilm;
+};
 /** Short, with what keeps a linked one in step with its script. */
 function ShortPage() {
   const vm = useShort('day');
@@ -83,7 +88,6 @@ function ShortPage() {
     updateDay: vm.updateToolSettings,
   } as unknown as Parameters<typeof useDayShortSync>[0]);
   show(vm);
-  cut ||= vm.assemblingFilm;
   // Cut's "Start tomorrow on Day" (useDayPlannerSectionsState.tsx).
   const { startTomorrow } = vm;
   const asked = useRef(false);
@@ -194,7 +198,8 @@ beforeEach(async () => {
   resetBrowserStorageCache();
   sent = [];
   calls = 0;
-  cut = false;
+  cut = 0;
+  cutting = false;
   saveComfyGallery([]);
   // (Without live progress, whose connection a job waits for.)
   saveComfyUiSettings({ ...loadComfyUiSettings(), useWebSocketProgress: false });
@@ -435,6 +440,50 @@ describe('a press that makes a new board sends its stills', () => {
           then();
         };
         await start(none, pressed, true);
-        assert.equal(cut, cuts);
+        assert.equal(cut, cuts ? 1 : 0);
       });
+
+  // A film asked for is the open Short's, once its stills are done: here one still isn't.
+  const undone = () => {
+    const [first, ...rest] = day().stills!;
+    board({
+      stills: [{ slotId: first!.slotId, status: 'queued', promptId: 'late-take' }, ...rest],
+      parkedDays: { nora: { ...plan('nora'), at: 1 } } as never,
+      setAsideDay: { ...plan('mia'), castId: 'mia', at: 1, ownLink: true } as never,
+    });
+  };
+  const back = () => short.bringBackSetAsideDay();
+  for (const ask of ['starter=1', 'autocut=1'])
+    for (const who of ['character=mia&', '']) {
+      const asked = `?${who}${ask}`;
+      it(`${asked}: cut once its stills are done`, async () => {
+        await start(() => (undone(), visit(asked)), () => land('late-take'), false);
+        assert.equal(cut, 1);
+      });
+      it(`${asked}, another Cast opened: that one’s Short is not cut`, async () => {
+        await start(() => (undone(), visit(asked)), other, false);
+        assert.equal(day().slots![0]!.sceneHints, 'nora makes tea, morning');
+        assert.equal(cut, 0);
+      });
+      it(`${asked}, the Short set aside brought back: it is not cut`, async () => {
+        await start(() => (undone(), visit(asked)), back, false);
+        assert.ok(day().stills!.every(still => still.status === 'completed'));
+        assert.equal(cut, 0);
+      });
+    }
+  it('a link that opens its own Cast: that one’s Short is cut', async () => {
+    await start(() => (undone(), visit('?character=nora&starter=1')), none, false);
+    assert.equal(day().slots![0]!.sceneHints, 'nora makes tea, morning');
+    assert.equal(cut, 1);
+  });
+  it('a new Short’s stills queued, then the Short set aside brought back: it is not cut', async () => {
+    const pressed = async () => {
+      await short.startTomorrow();
+      await until(ids.length);
+      back();
+    };
+    await start(undone, pressed, false);
+    assert.ok(day().stills!.every(still => still.status === 'completed'));
+    assert.equal(cut, 0);
+  });
 });
