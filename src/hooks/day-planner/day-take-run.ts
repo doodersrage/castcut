@@ -78,6 +78,7 @@ import {
   normalizeDayMood,
   upsertDaySlotStill,
   clearDaySlotLine,
+  withDaySlotChanges,
   dayStillShownImage,
   type DaySlotStill,
   DAY_EVERYDAY_POSE_IDENTITY_LOCK_CAP,
@@ -220,6 +221,14 @@ import type { DayStandInSteps } from '@/lib/day/partner-stand-in';
 import type { DayFacePlateOps } from '@/lib/day/vacation-face-crop';
 import type { PictureIo } from '@/lib/media/picture-io';
 import { checkReferenceImage } from '@/lib/checks/reference-check-client';
+import {
+  BoardLeft,
+  sendWhileSame,
+  type BoardStop,
+  type PressedBoard,
+  type TakeEnd,
+} from '@/lib/day/pressed-board';
+import type { ScriptPartners, ShotTake } from '@/hooks/day-planner/useShotTake';
 
 /**
  * A Day / Scene take, queued (FINISHING_PLAN Phase 3: the take built off the page). The body of
@@ -318,6 +327,12 @@ export type DayTakeOptions = {
   backdropRedo?: boolean;
   /** Queued by the player (board, slot sheet, retry) — counted in the re-roll record. */
   byPlayer?: boolean;
+  /** Stopped by another Cast or Short: not said here, the loop it is in says it once. */
+  quiet?: boolean;
+  /** Asked for by a check, not by the player: stopped without a word, and it clears no line. */
+  redo?: boolean;
+  /** The slots at the press, for a take that waits its turn: a line typed since then stays. */
+  asked?: ReadonlyArray<DaySlot>;
   /**
    * Where this take's draws come from (a blank beat filled, a stale beat or one its place can't
    * host drawn again). Default Math.random. A test passes a seeded one so a drawn beat is the
@@ -360,6 +375,8 @@ export type DayTakeContext = {
   latestSlotsRef: RefObject<DaySlot[]>;
   setBusy: Dispatch<SetStateAction<boolean>>;
   sceneMode: boolean;
+  /** The Shot page's: whose take this is, once another Shot can be open (useShotTake). */
+  shotTake?: ShotTake;
   intimateEnabled: boolean;
   /**
    * The page's: whether `intimateEnabled` is known yet (useNsfwGeneratorStatus). Left out where
@@ -367,7 +384,14 @@ export type DayTakeContext = {
    */
   adultStatus?: { ready: boolean; checked: boolean };
   updateToolSettings: (partial: Parameters<(partial: Partial<DayToolCache>) => void>[0]) => void;
+  /**
+   * The slots changed as they are by now, saved with `rest`: a take can be minutes away from the
+   * queue, and its page left meanwhile. Left out where nothing else changes them (the server).
+   */
+  changeSlots?: (change: (now: DaySlot[]) => DaySlot[], rest?: Partial<DayToolCache>) => void;
   storeToolSettings: (partial: Partial<DayToolCache>) => void;
+  /** The page's: whether what the take was asked for is still open (a server run's always is). */
+  board?: PressedBoard;
   setDressPlateStatus: Dispatch<SetStateAction<{ text: string; busy: boolean } | null>>;
   partnerStandInRef: RefObject<DayPartnerStandIn | null>;
   leadNoun: DayPartnerNoun;
@@ -399,7 +423,11 @@ export type DayTakeContext = {
     outfit: DaySlotOutfit;
   };
   queuePlaceShot: (slot: DaySlot) => Promise<string | null>;
-  queueEventMoment: (slot: DaySlot, previous: DaySlot) => Promise<string | null>;
+  queueEventMoment: (
+    slot: DaySlot,
+    previous: DaySlot,
+    asked?: ReadonlyArray<DaySlot>
+  ) => Promise<string | null>;
   poseVariantRef: RefObject<Partial<Record<DaySlotId, number>>>;
   leanChrome: boolean;
   isolateSubject: boolean;
@@ -476,20 +504,23 @@ export async function runDayTake(
   ctx: DayTakeContext,
   slot: DaySlot,
   options?: DayTakeOptions
-): Promise<void> {
+): Promise<TakeEnd | void> {
   const {
     toolSettings,
     shared,
     sceneCacheRef,
-    actions,
     wardrobeLabelFor,
     stillsRef,
     latestSlotsRef,
     setBusy,
     sceneMode,
+    shotTake,
     intimateEnabled,
     adultStatus,
+    board,
     updateToolSettings,
+    changeSlots = (change, rest) =>
+      updateToolSettings({ ...rest, slots: change(latestSlotsRef.current) }),
     storeToolSettings,
     setDressPlateStatus,
     partnerStandInRef,
@@ -520,6 +551,20 @@ export async function runDayTake(
     isolatePending,
     clothingGender,
   } = ctx;
+  // Every job of this take, its plates and faces too, asks first.
+  const actions: DayTakeContext['actions'] = board
+    ? { ...ctx.actions, sendComfyUi: sendWhileSame(board, ctx.actions.sendComfyUi) }
+    : ctx.actions;
+  let onItsWay = false;
+  const { strongAgeLine, coverageLine, backdropRedo, anatomyLine } = options ?? {};
+  const redo = options?.redo || strongAgeLine || coverageLine || backdropRedo || anatomyLine;
+  /** Another Cast or Short is open: nothing more is stored, and it is said once. */
+  const stopped = (error: unknown): BoardStop | null => {
+    if (!board || (board.same() && !(error instanceof BoardLeft))) return null;
+    const queued = onItsWay || (error instanceof BoardLeft && error.queued);
+    if (!options?.quiet && !redo) board.say(`new take for ${shotTake?.name ?? slot.label}`, queued);
+    return queued ? 'not-kept' : 'not-queued';
+  };
   const steps: DayTakeSteps = { ...PAGE_TAKE_STEPS, ...ctx.steps };
   const manageBusy = options?.manageBusy !== false;
   const drawRandom = takeDrawRandom(options);
@@ -529,9 +574,13 @@ export async function runDayTake(
   if (dayEvent && momentIndex > 0) {
     if (manageBusy) setBusy(true);
     try {
-      await queueEventMoment(slot, slots[momentIndex - 1]!);
+      if (!(await queueEventMoment(slot, slots[momentIndex - 1]!, redo ? [] : options?.asked)))
+        return 'failed';
     } catch (err) {
+      const stop = stopped(err);
+      if (stop) return stop;
       setError(err instanceof Error ? err.message : 'Could not queue that moment.');
+      return 'failed';
     } finally {
       if (manageBusy) setBusy(false);
     }
@@ -540,7 +589,11 @@ export async function runDayTake(
   if (slot.placeOnly) {
     if (manageBusy) setBusy(true);
     try {
-      await queuePlaceShot(slot);
+      if (!(await queuePlaceShot(slot))) return 'failed';
+    } catch (err) {
+      const stop = stopped(err);
+      if (stop) return stop;
+      throw err;
     } finally {
       if (manageBusy) setBusy(false);
     }
@@ -599,15 +652,30 @@ export async function runDayTake(
     if (adultBlocked) {
       throw new Error(adultBlocked);
     }
+    /** The script's partners this take was given (`had`), changed by it. */
+    const keepFilmPartners = (had: ScriptPartners, next: ScriptPartners) => {
+      if (shotTake) {
+        sceneCacheRef.current = { ...sceneCacheRef.current, scriptPartners: next };
+      }
+      const scriptPartners = shotTake ? shotTake.partners(had, next) : next;
+      storeToolSettings({ scriptPartners } as Parameters<typeof storeToolSettings>[0]);
+    };
     // Fill blank Setting/Beat so a single Queue doesn't fall back to a generic time-of-day line.
     // Adult Solo/Duo: also replace stale everyday notebook/bookstore beats left from prior mood.
     // From the latest slots, not this render's: Queue day runs every slot through one
     // callback, and writing its `slots` back would undo what the slots before it saved (a
     // new still's cleared line came back on the card).
-    const saveSlots = (next: DaySlot[]) => {
-      latestSlotsRef.current = next;
-      updateToolSettings({ slots: next });
+    // What was edited meanwhile stays: only what was filled in is written.
+    const saveSlots = (next: DaySlot[], whole = false) => {
+      board?.check();
+      const was = workingSlots;
+      const change = (now: DaySlot[]) => withDaySlotChanges(now, was, next, whole);
+      workingSlots = next;
+      latestSlotsRef.current = change(latestSlotsRef.current);
+      // (With another Shot open by now, the card is that Shot's.)
+      if (shotTake?.open() !== false) changeSlots(change);
     };
+    /** The slots this take is made from: as they were when it began, with its own fills. */
     let workingSlots = latestSlotsRef.current;
     const moodAligned = ensureDaySlotsMatchMood(workingSlots, {
       dayMood: toolSettings.dayMood,
@@ -618,7 +686,6 @@ export async function runDayTake(
       keepSettings: sceneMode,
     });
     if (moodAligned.changed) {
-      workingSlots = moodAligned.slots;
       saveSlots(moodAligned.slots);
     }
     let queueTarget = workingSlots.find(entry => entry.id === slot.id) ?? slot;
@@ -634,7 +701,6 @@ export async function runDayTake(
         }
       );
       if (diversified.changed) {
-        workingSlots = diversified.slots;
         saveSlots(diversified.slots);
         queueTarget = diversified.slots.find(entry => entry.id === queueTarget.id) ?? queueTarget;
       }
@@ -669,7 +735,6 @@ export async function runDayTake(
       );
       const next = redrawn.slots.find(entry => entry.id === queueTarget.id);
       if (next?.sceneHints?.trim()) {
-        workingSlots = redrawn.slots;
         saveSlots(redrawn.slots);
         queueTarget = dayStillSceneSlot(next, sceneContext);
       }
@@ -739,13 +804,11 @@ export async function runDayTake(
     }
     const { picked } = outfitPlan;
     if (picked) {
-      workingSlots = workingSlots.map(entry =>
-        entry.id === queueTarget.id ? { ...entry, wardrobeId: picked, wardrobeAuto: true } : entry
-      );
       saveSlots(
-        latestSlotsRef.current.map(entry =>
+        workingSlots.map(entry =>
           entry.id === queueTarget.id ? { ...entry, wardrobeId: picked, wardrobeAuto: true } : entry
-        )
+        ),
+        true
       );
     }
     const packshotUrl = resolveWardrobeGarmentThumbQueueUrl(wardrobeId);
@@ -1107,15 +1170,16 @@ export async function runDayTake(
         standIn: steps.standIn,
       },
     });
+    board?.check();
     referenceNotes.push(...partnerResult.notes);
     if (partnerResult.pageStandIn) {
       partnerStandInRef.current = partnerResult.pageStandIn;
-      updateToolSettings({ partnerStandIn: partnerResult.pageStandIn });
+      if (shotTake?.open() !== false) {
+        updateToolSettings({ partnerStandIn: partnerResult.pageStandIn });
+      }
     }
     if (partnerResult.filmPartners) {
-      storeToolSettings({
-        scriptPartners: partnerResult.filmPartners,
-      } as Parameters<typeof storeToolSettings>[0]);
+      keepFilmPartners(filmPartners, partnerResult.filmPartners);
     }
     const slotPartner: DayPartner | null = partnerResult.slotPartner;
     const partnerFace = partnerResult.partnerFace;
@@ -1623,6 +1687,7 @@ export async function runDayTake(
     if (partnerFace) {
       // Clothed stills: the partner face rides VL-only, checked as it goes
       // (take-partner-face.ts); what changed is kept here.
+      const sentPartners = sceneScriptPartners(sceneCacheRef.current.scriptPartners);
       const sent = await sendTakePartnerFace({
         partnerFace,
         adultStill,
@@ -1631,10 +1696,11 @@ export async function runDayTake(
         lead: lookCharacter,
         stillModel,
         comfyUrl: steps.comfyUrl(),
-        filmPartners: sceneScriptPartners(sceneCacheRef.current.scriptPartners),
+        filmPartners: sentPartners,
         pageStandIn: partnerStandInRef.current,
         steps: { io: steps.io, checkReference: steps.checkReference },
       });
+      board?.check();
       extraUrls[1] = sent.url;
       extraFilenames[1] = sent.filename;
       extraRoles[1] = 'partner-face';
@@ -1661,12 +1727,10 @@ export async function runDayTake(
       if (sent.sentFace) partnerSentFace = sent.sentFace;
       if (sent.clearPageStandIn) {
         partnerStandInRef.current = null;
-        updateToolSettings({ partnerStandIn: undefined });
+        if (shotTake?.open() !== false) updateToolSettings({ partnerStandIn: undefined });
       }
       if (sent.filmPartners) {
-        storeToolSettings({ scriptPartners: sent.filmPartners } as Parameters<
-          typeof storeToolSettings
-        >[0]);
+        keepFilmPartners(sentPartners, sent.filmPartners);
       }
     } else if (garmentReinforce?.imageUrl || garmentReinforce?.imageFilename) {
       extraUrls[1] = garmentReinforce.imageUrl;
@@ -2093,6 +2157,7 @@ export async function runDayTake(
     // don't rely on whatever leftover session IP-Adapter shared happens to hold.
     // The active look's: a slot made in another look must not switch the session to it (its
     // own face goes on the job, below).
+    board?.check();
     if (character) {
       steps.record.syncIdentity(character);
     }
@@ -2406,10 +2471,11 @@ export async function runDayTake(
       ...(firstSeed ? { seed: firstSeed } : {}),
       onQueueNotes,
     });
+    onItsWay = Boolean(promptId);
     // Two takes: the second right behind the first (same engine, so the model-aware queue
     // keeps them together), on a new seed. If it can't be queued the first stands alone.
     let secondPromptId: string | undefined;
-    if (twoTakes && typeof promptId === 'string') {
+    if (twoTakes && typeof promptId === 'string' && board?.same() !== false) {
       try {
         const second = await actions.sendComfyUi(queuedPrompt, undefined, undefined, {
           ...sendOptions,
@@ -2470,15 +2536,30 @@ export async function runDayTake(
         });
       }
     }
+    if (shotTake?.keep([promptId, secondPromptId].filter(id => typeof id === 'string'))) return;
+    // (A Shot's own check is keep: false, it is still open itself.)
+    if (!shotTake) board?.check(onItsWay);
     // What this take is made from (stale takes): the shot as saved now — after the fills above
-    // (the beat drawn, the kit picked, a run's side) — not the render's own wording of it.
+    // (the beat drawn, the kit picked, a run's side) — not the render's own wording of it. A
+    // Shot's as it was when the take was asked for: it can have been edited since.
     const madeFrom = promptId
       ? takeShotGroups({
-          slot: latestSlotsRef.current.find(entry => entry.id === queueTarget.id) ?? queueTarget,
+          slot:
+            (shotTake ? workingSlots : latestSlotsRef.current).find(
+              entry => entry.id === queueTarget.id
+            ) ?? queueTarget,
           mood: toolSettings as Record<string, unknown>,
           outfit: toolSettings as Record<string, unknown>,
         })
       : undefined;
+    // A new picture over a finished one: its line, tone and reply were for the old picture. (Not
+    // over another new take, asked for before this one and queued since: that one cleared them.)
+    const replacing =
+      Boolean(promptId) &&
+      lastTake?.status === 'completed' &&
+      stillsRef.current.find(entry => entry.slotId === queueTarget.id)?.promptId ===
+        lastTake.promptId &&
+      !scriptLineStays();
     const nextStills = upsertDaySlotStill(stillsRef.current, {
       slotId: queueTarget.id,
       promptId: typeof promptId === 'string' ? promptId : undefined,
@@ -2507,17 +2588,18 @@ export async function runDayTake(
       referenceNote: referenceNotes.length > 0 ? referenceNotes.join(' ') : undefined,
     });
     stillsRef.current = nextStills;
-    // A new picture over a finished one: its line, tone and reply were for the old picture.
-    const replacing = Boolean(promptId) && lastTake?.status === 'completed' && !scriptLineStays();
+    // What was typed since it was asked for is for the new one, and stays.
+    const asked = redo ? [] : (options?.asked ?? workingSlots);
+    const cleared = asked.map(entry =>
+      replacing && entry.id === queueTarget.id ? clearDaySlotLine(entry) : entry
+    );
+    const clearLine = (now: DaySlot[]) => withDaySlotChanges(now, asked, cleared);
     const slotsBefore = latestSlotsRef.current;
-    const slotsAfter = replacing
-      ? slotsBefore.map(entry => (entry.id === queueTarget.id ? clearDaySlotLine(entry) : entry))
-      : null;
-    const lineCleared = Boolean(slotsAfter?.some((entry, index) => entry !== slotsBefore[index]));
-    if (slotsAfter && lineCleared) latestSlotsRef.current = slotsAfter;
-    updateToolSettings({
+    const slotsAfter = clearLine(slotsBefore);
+    const lineCleared = slotsAfter.some((entry, index) => entry !== slotsBefore[index]);
+    if (lineCleared) latestSlotsRef.current = slotsAfter;
+    const saved = {
       ...dayStillsCachePatch(nextStills, shared.activeCharacterId),
-      ...(slotsAfter && lineCleared ? { slots: slotsAfter } : {}),
       ...(partnerSentFace
         ? {
             partnerSentFace: {
@@ -2526,9 +2608,19 @@ export async function runDayTake(
             },
           }
         : {}),
-    });
+    };
+    if (lineCleared) changeSlots(clearLine, saved);
+    else updateToolSettings(saved);
+    if (!promptId) return 'failed';
   } catch (err) {
-    setError(err instanceof Error ? err.message : 'Could not queue that moment.');
+    const stop = stopped(err);
+    if (stop) return stop;
+    const message = err instanceof Error ? err.message : 'Could not queue that moment.';
+    if (shotTake?.open() === false) {
+      setError(`The new take for ${shotTake.name} wasn’t made: ${message}`);
+      return 'failed';
+    }
+    setError(message);
     const nextStills = upsertDaySlotStill(stillsRef.current, {
       slotId: slot.id,
       status: 'error',
@@ -2538,6 +2630,7 @@ export async function runDayTake(
     });
     stillsRef.current = nextStills;
     updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
+    return 'failed';
   } finally {
     if (manageBusy) {
       setBusy(false);

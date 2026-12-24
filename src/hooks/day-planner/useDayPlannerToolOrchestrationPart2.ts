@@ -124,6 +124,13 @@ import {
 
 import type { DayPlannerToolOrchestrationCore } from '@/hooks/day-planner/useDayPlannerToolOrchestrationCore';
 import { filmResolutionForCutOptions } from '@/lib/video/resolution';
+import {
+  BoardLeft,
+  sendWhileSame,
+  type BoardStop,
+  type PressedBoard,
+  type TakeEnd,
+} from '@/lib/day/pressed-board';
 import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestrationCore) {
@@ -161,6 +168,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     queueSlot,
     queueEventMoment,
     queueEventEnding,
+    pressBoard,
     resolveSlotStillModel,
   } = ctx;
 
@@ -277,6 +285,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           latestSlotsRef.current = queueSlots;
           updateToolSettings({ slots: queueSlots });
         }
+        const board = pressBoard();
         // One event: each moment is made from the one before, so they run in order and each
         // waits for the last. From the first moment without a still (all done: from the top);
         // a moment that fails stops the rest, which would be made from it.
@@ -285,35 +294,41 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             slot =>
               stillsRef.current.find(still => still.slotId === slot.id)?.status !== 'completed'
           );
-          for (const slot of queueSlots.slice(Math.max(0, firstOpen))) {
-            await queueSlot(slot, {
+          const rest = queueSlots.slice(Math.max(0, firstOpen));
+          await board.inTurn(rest, 'moments', async slot => {
+            const stop = await queueSlot(slot, {
               manageBusy: false,
               qualityProfile: options?.qualityProfile,
               byPlayer: true,
+              quiet: true,
+              asked: queueSlots,
             });
+            if (stop && stop !== 'failed') return stop;
             const promptId = stillsRef.current.find(still => still.slotId === slot.id)?.promptId;
-            if (!promptId) break;
+            if (!promptId) return 'end';
             const [entry] = await waitForGalleryPromptIds([promptId], {
               timeoutMs: 20 * 60_000,
               pollMs: 3_000,
             });
-            if (entry?.status !== 'completed') break;
+            if (entry?.status !== 'completed') return 'end';
+            // (Its still is on it. The next moment stops the loop.)
+            if (!board.same()) return;
             // Moment 1 is a Day still, which follows its pose drawing more than its words (legs
             // out where the beat said cross-legged) — the next moments are edits that follow the
             // words, and clip 1 dissolved between the two. One edit of moment 1 to its own beat
             // makes it match the moments after it.
             if (slot.id === queueSlots[0]?.id) {
-              const settled = await queueEventMoment(slot, slot);
-              if (!settled) break;
+              const settled = await queueEventMoment(slot, slot, queueSlots);
+              if (!settled) return 'end';
               const [settledEntry] = await waitForGalleryPromptIds([settled], {
                 timeoutMs: 20 * 60_000,
                 pollMs: 3_000,
               });
-              if (settledEntry?.status !== 'completed') break;
+              if (settledEntry?.status !== 'completed') return 'end';
             }
             // The last moment's ending as its end picture: the last clip moves into it.
             if (slot.id === queueSlots.at(-1)?.id) await queueEventEnding(slot);
-          }
+          });
           return;
         }
         // Model-aware queue: a mixed Day (Rapid SFW clothed + NSFW nude stills, 2511 handing
@@ -331,13 +346,16 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         const burst = await planAppBurst(engines);
         // Sequential submit — sendComfyUi is single-flight; Promise.all only queues morning
         // and marks the other Day slots as error.
-        for (const { slot } of burst.submit) {
-          await queueSlot(slot, {
+        const asked = burst.submit.map(({ slot }) => slot);
+        await board.inTurn(asked, 'moments', slot =>
+          queueSlot(slot, {
             manageBusy: false,
             qualityProfile: options?.qualityProfile,
             byPlayer: true,
-          });
-        }
+            quiet: true,
+            asked: queueSlots,
+          })
+        );
       } finally {
         releaseEmail();
         setBusy(false);
@@ -348,6 +366,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       queueEventEnding,
       sceneMode,
       queueEventMoment,
+      pressBoard,
       queueSlot,
       resolveSlotStillModel,
       slots,
@@ -372,7 +391,11 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
 
   /** The slot's still widened to 16:9 — made once per still and kept on it. */
   const wideStillUrl = useCallback(
-    async (slotId: DaySlotId, imageUrl: string): Promise<string | null> => {
+    async (
+      slotId: DaySlotId,
+      imageUrl: string,
+      board = pressBoard(true)
+    ): Promise<string | null> => {
       const current = stillsRef.current.find(entry => entry.slotId === slotId);
       if (current?.wideUrl && current.wideFor === imageUrl) return current.wideUrl;
       // Shot 16:9 to begin with (16:9 stills): it starts the clip as it is.
@@ -380,11 +403,11 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       setFilmStatus('Widening the still to 16:9…');
       const wide = await widenStillForFilm({
         imageUrl,
-        sendComfyUi: actions.sendComfyUi,
+        sendComfyUi: sendWhileSame(board, actions.sendComfyUi),
         model: shared.model,
         characterId: shared.activeCharacterId,
       }).catch(() => null);
-      if (!wide) return null;
+      if (!wide || !board.same()) return null;
       const nextStills = upsertDaySlotStill(stillsRef.current, {
         slotId,
         wideUrl: wide,
@@ -395,6 +418,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       return wide;
     },
     [
+      pressBoard,
       actions.sendComfyUi,
       shared.activeCharacterId,
       shared.model,
@@ -435,16 +459,26 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
          * from the camera" on 5 of 5; pinned, all 5 held the shot and still moved.
          */
         holdShot?: boolean;
+        /** Stopped by another Cast, Short or shot: not said here (a loop says it once). */
+        quiet?: boolean;
       }
-    ): Promise<{ voiceReadNote?: string } | undefined> => {
+    ): Promise<{ voiceReadNote?: string; end?: TakeEnd } | undefined> => {
       const manageBusy = options?.manageBusy !== false;
+      const board = pressBoard(true);
+      let onItsWay = false;
+      /** Another one is open: nothing is stored on it. */
+      const stopped = (error?: unknown): { end: BoardStop } | null => {
+        if (board.same() && !(error instanceof BoardLeft)) return null;
+        if (!options?.quiet) board.say(`new clip for ${slot.label}`, onItsWay);
+        return { end: onItsWay ? 'not-kept' : 'not-queued' };
+      };
       const still = stillsRef.current.find(entry => entry.slotId === slot.id);
       const imageUrl = still?.status === 'completed' ? still.imageUrl?.trim() : '';
       if (!imageUrl) {
         setError(
           `${slot.label} still isn’t ready yet — queue it first, wait for the thumbnail here, then Animate.`
         );
-        return;
+        return { end: 'failed' };
       }
       if (manageBusy) {
         setBusy(true);
@@ -487,12 +521,18 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             lineDeliveries: requestLineDeliveries,
             readLine: readLineForClip,
             ensureVoiceClip: castId => ensureCastVoiceClip(castId),
-            wideStill: wideStillUrl,
+            wideStill: (slotId, url) => wideStillUrl(slotId, url, board),
             sendComfyUi: (prompt, queueOptions) =>
-              actions.sendComfyUi(prompt, undefined, undefined, queueOptions),
-            syncIdentity: syncSharedIdentityToCast,
+              sendWhileSame(board, actions.sendComfyUi)(prompt, undefined, undefined, queueOptions),
+            syncIdentity: cast => {
+              board.check();
+              syncSharedIdentityToCast(cast);
+            },
           },
         });
+        onItsWay = Boolean(promptId);
+        const stop = stopped();
+        if (stop) return stop;
         // The card moved on to another take while this clip was being queued (a quick still, Make
         // the short): the clip is the old take's — it stays in the Gallery, not on the new still.
         const nowStill = stillsRef.current.find(entry => entry.slotId === slot.id);
@@ -529,8 +569,11 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           );
         }
         // A run's What it did says it too (useSceneRun → animate-kept.ts).
+        if (!promptId) return { end: 'failed' };
         return voiceReadNote ? { voiceReadNote } : undefined;
       } catch (err) {
+        const stop = stopped(err);
+        if (stop) return stop;
         setError(err instanceof Error ? err.message : 'Could not queue that clip.');
         const nextStills = upsertDaySlotStill(stillsRef.current, {
           slotId: slot.id,
@@ -539,6 +582,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         });
         stillsRef.current = nextStills;
         updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
+        return { end: 'failed' };
       } finally {
         if (manageBusy) {
           setBusy(false);
@@ -550,6 +594,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       shared,
       wideStillUrl,
       actions,
+      pressBoard,
       character,
       slots,
       stillsRef,
@@ -578,6 +623,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
   );
 
   const animateAllClips = useCallback(async () => {
+    const board = pressBoard(true);
     setBusy(true);
     setError(null);
     try {
@@ -599,15 +645,22 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         }))
       );
       // Sequential — same single-flight Comfy lock as queueAll.
-      for (const { slot } of burst.submit) {
-        await animateSlot(slot, { manageBusy: false, ...(animateAllDraft ? { draft: true } : {}) });
-      }
+      const asked = burst.submit.map(({ slot }) => slot);
+      await board.inTurn(asked, 'clips', async slot => {
+        const clip = await animateSlot(slot, {
+          manageBusy: false,
+          quiet: true,
+          ...(animateAllDraft ? { draft: true } : {}),
+        });
+        return clip?.end;
+      });
     } finally {
       setBusy(false);
     }
   }, [
     animateAllDraft,
     animateSlot,
+    pressBoard,
     shared.model,
     slots,
     stillsRef,
@@ -630,6 +683,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       if ((target ?? null) === (current ?? null)) {
         return target ? `Already in ${target}.` : 'The lines are already as written.';
       }
+      const board = pressBoard(true);
       setBusy(true);
       setError(null);
       try {
@@ -668,15 +722,21 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             };
           });
         }
+        if (!board.same()) {
+          board.say('dub', false);
+          return '';
+        }
         const byId = new Map(changed.map(slot => [slot.id, slot]));
         updateToolSettings({ slots: slots.map(slot => byId.get(slot.id) ?? slot) });
         let remade = 0;
-        for (const slot of changed) {
-          const still = stillsRef.current.find(entry => entry.slotId === slot.id);
-          if (still?.status !== 'completed') continue;
-          await animateSlot(slot, { manageBusy: false });
-          remade += 1;
-        }
+        const talking = changed.filter(
+          slot => stillsRef.current.find(entry => entry.slotId === slot.id)?.status === 'completed'
+        );
+        await board.inTurn(talking, 'talking clips', async slot => {
+          const clip = await animateSlot(slot, { manageBusy: false, quiet: true });
+          if (!clip?.end) remade += 1;
+          return clip?.end;
+        });
         const lines = `${changed.length} line${changed.length === 1 ? '' : 's'}`;
         const clips = remade
           ? ` — ${remade} talking clip${remade === 1 ? '' : 's'} queued again`
@@ -686,24 +746,24 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         setBusy(false);
       }
     },
-    [animateSlot, slots, stillsRef, updateToolSettings, setBusy, setError]
+    [animateSlot, pressBoard, slots, stillsRef, updateToolSettings, setBusy, setError]
   );
 
   /** Close-ups of a slot's still (a face close-up and a detail), cut in right after it. */
   /** A close-up widened to 16:9 for a widescreen cut — made once and kept on the angle. */
   const wideAngleUrl = useCallback(
-    async (slotId: DaySlotId, imageUrl: string): Promise<string | null> => {
+    async (slotId: DaySlotId, imageUrl: string, board: PressedBoard): Promise<string | null> => {
       const angles = stillsRef.current.find(entry => entry.slotId === slotId)?.angles ?? [];
       const angle = angles.find(entry => entry.imageUrl === imageUrl);
       if (!angle) return null;
       if (angle.wideUrl) return angle.wideUrl;
       const wide = await widenStillForFilm({
         imageUrl,
-        sendComfyUi: actions.sendComfyUi,
+        sendComfyUi: sendWhileSame(board, actions.sendComfyUi),
         model: shared.model,
         characterId: shared.activeCharacterId,
       }).catch(() => null);
-      if (!wide) return null;
+      if (!wide || !board.same()) return wide;
       const latest = stillsRef.current.find(entry => entry.slotId === slotId)?.angles ?? [];
       const nextStills = upsertDaySlotStill(stillsRef.current, {
         slotId,
@@ -724,6 +784,12 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       const still = stillsRef.current.find(entry => entry.slotId === slotId);
       const imageUrl = still?.status === 'completed' ? still.imageUrl?.trim() : '';
       if (!slot || !imageUrl) return;
+      const board = pressBoard(true);
+      const stopped = (queued: boolean) => {
+        if (board.same()) return false;
+        board.say(`close-ups of ${slot.label}`, queued);
+        return true;
+      };
       setFilmStatus(`Making close-ups of ${slot.label}…`);
       setBusy(true);
       try {
@@ -731,10 +797,11 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           imageUrl,
           moment: slot.sceneHints ?? '',
           manLead: dayPartnerNoun(character ?? {}) === 'man',
-          sendComfyUi: actions.sendComfyUi,
+          sendComfyUi: sendWhileSame(board, actions.sendComfyUi),
           model: shared.model,
           characterId: shared.activeCharacterId,
         });
+        if (stopped(angles.length > 0)) return;
         if (!angles.length) {
           setError('The close-ups did not finish — check the queue and try again.');
           return;
@@ -749,6 +816,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           `${slot.label}: ${angles.length} close-up${angles.length === 1 ? '' : 's'} added to the cut.`
         );
       } catch (err) {
+        if (stopped(false)) return;
         setError(err instanceof Error ? err.message : 'Could not make the close-ups.');
         setFilmStatus(null);
       } finally {
@@ -757,6 +825,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     },
     [
       actions.sendComfyUi,
+      pressBoard,
       character,
       shared.activeCharacterId,
       shared.model,
@@ -771,7 +840,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
 
   /** Record narration lines not yet rendered (Cut film, and the Cut preview's Record button). */
   const recordDayNarration = useCallback(
-    async (lines: DayNarrationLine[]) => {
+    async (lines: DayNarrationLine[], board = pressBoard(true)) => {
       for (const { slotId, label, line } of lines) {
         setFilmStatus(`Recording the narration for ${label}…`);
         const url = await renderNarrationLine({
@@ -779,6 +848,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           speaker: dayPartnerNoun(character ?? {}) === 'man' ? 'man' : 'woman',
           voiceSample: castVoiceOf(character?.id)?.sample,
         }).catch(() => undefined);
+        if (!board.same()) return;
         if (!url) continue;
         const nextStills = upsertDaySlotStill(stillsRef.current, {
           slotId: slotId as DaySlotId,
@@ -789,7 +859,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
       }
     },
-    [character, setFilmStatus, shared.activeCharacterId, stillsRef, updateToolSettings]
+    [character, pressBoard, setFilmStatus, shared.activeCharacterId, stillsRef, updateToolSettings]
   );
 
   const cutDayFilm = useCallback(
@@ -818,6 +888,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         return;
       }
       const name = character?.name?.trim() || 'day';
+      const board = pressBoard(true);
       setAssemblingFilm(true);
       // Widescreen film: stills in a 16:9 cut are widened too (clips already start from one).
       if (toolSettings.widescreenFilm === true && filmShapeOf(filmCutOptions) === 'wide') {
@@ -829,14 +900,21 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           if (!slots.some(slot => slot.id === slotId)) continue;
           setFilmStatus(`Widening ${shot.title} to 16:9…`);
           const wide = angleKind
-            ? await wideAngleUrl(slotId, shot.url)
-            : await wideStillUrl(slotId, shot.url);
+            ? await wideAngleUrl(slotId, shot.url, board)
+            : await wideStillUrl(slotId, shot.url, board);
           if (wide) shots[index] = { ...shot, url: wide };
         }
       }
       // Narration: each slot's voice-over, rendered once per line and kept on the still (the
       // Cut preview records them the same way — recordDayNarration).
-      await recordDayNarration(applyDayNarration(shots, slots, stillsRef.current).missing);
+      await recordDayNarration(applyDayNarration(shots, slots, stillsRef.current).missing, board);
+      // Its shots and narration are read from the open one.
+      if (!board.same()) {
+        board.say('film', false);
+        setFilmStatus(null);
+        setAssemblingFilm(false);
+        return;
+      }
       shots.splice(0, shots.length, ...applyDayNarration(shots, slots, stillsRef.current).shots);
       // "Previously on": a few shots of the season's last episode open this one.
       const recap =
@@ -969,6 +1047,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       stillsRef,
       wideStillUrl,
       assembledFilmRef,
+      pressBoard,
       recordDayNarration,
       setAssemblingFilm,
       setError,
