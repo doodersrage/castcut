@@ -185,6 +185,11 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
   const autoCutRef = useRef(false);
   const pendingAutoCutRef = useRef(false);
   const prevCharacterIdRef = useRef<string | undefined>(undefined);
+  /** The film asked for was the last Short's: the one that opens now isn't cut for it. */
+  const dropAutoCut = useCallback(() => {
+    pendingAutoCutRef.current = false;
+    changePageAddress({ starter: undefined, autocut: undefined, autoqueue: undefined });
+  }, []);
 
   // Day stills are cached by slot only — drop them when Cast changes (on this
   // page or elsewhere) so progress never keeps the previous character's face.
@@ -226,6 +231,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     // and clearing then wiped the stills just pulled (and saved the empty list back).
     if (prevId === undefined || prevId !== nextId) {
       prevCharacterIdRef.current = nextId;
+      // (A link that opens its own Cast asks for that one's.)
+      const linked = new URLSearchParams(window.location.search).get('character')?.trim();
+      if (prevId && linked !== nextId) dropAutoCut();
       // Returning to Day after Cast changed off-page (or legacy unowned stills/plates).
       const hasStalePlate = Boolean(
         toolSettings.plateImageUrl?.trim() ||
@@ -246,6 +254,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     }
   }, [
     assembledFilmRef,
+    dropAutoCut,
     mounted,
     sceneMode,
     setFilmStatus,
@@ -255,8 +264,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     updateToolSettings,
   ]);
 
+  /** Queues every moment's still. Whether its Short is still the open one when that is over. */
   const queueAll = useCallback(
-    async (options?: { qualityProfile?: 'draft' | 'final' | 'max' }) => {
+    async (options?: { qualityProfile?: 'draft' | 'final' | 'max' }): Promise<boolean> => {
       setBusy(true);
       setError(null);
       // One "jobs finished" email for the whole Day, when its last still lands — not one per
@@ -331,7 +341,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             // The last moment's ending as its end picture: the last clip moves into it.
             if (slot.id === queueSlots.at(-1)?.id) await queueEventEnding(slot);
           });
-          return;
+          return board.same();
         }
         // Model-aware queue: a mixed Day (Rapid SFW clothed + NSFW nude stills, 2511 handing
         // nude stills to Rapid, 2.1 handing clothed duos to Rapid) runs each engine's stills
@@ -358,6 +368,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             asked: queueSlots,
           })
         );
+        return board.same();
       } finally {
         releaseEmail();
         setBusy(false);
@@ -1168,9 +1179,10 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
   const bringBackSetAsideDay = useCallback(() => {
     const patch = bringBackSetAsideDayPatch(toolSettings);
     if (!patch) return;
+    dropAutoCut();
     stillsRef.current = patch.stills ?? [];
     updateToolSettings(patch);
-  }, [stillsRef, toolSettings, updateToolSettings]);
+  }, [dropAutoCut, stillsRef, toolSettings, updateToolSettings]);
   // The set-aside short as it is now, for an Undo that runs after later renders.
   const setAsideDayRef = useRef(toolSettings.setAsideDay);
   useEffect(() => {
@@ -1384,11 +1396,13 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         // (Pressed again: that one queues.)
         if (!pageOpenRef.current || newBoardRef.current !== board) return;
         if (!board.same()) return over();
-        void queueAllRef.current().finally(() => {
-          // (Another Short is open by now: its film isn't this one's to cut.)
-          if (board.same()) pendingAutoCutRef.current = true;
-          over();
-        });
+        void queueAllRef
+          .current()
+          .then(open => {
+            // (Another Short is open by now: its film isn't this one's to cut.)
+            if (open) pendingAutoCutRef.current = true;
+          })
+          .finally(over);
       }, 0);
     },
     [pressBoard, setError, setFilmStatus, stillsRef, updateToolSettings]
@@ -1575,19 +1589,22 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       dayThemeRef.current = theme?.label;
       const next = loadDayBoard();
       stillsRef.current = [];
-      updateToolSettings({
-        // A new Day is a whole day again (One event ends with its Day).
-        slots: next.dayEvent
-          ? clearDayEventSlots(next.slots ?? [], daySlotDefaultLabel)
-          : next.slots,
-        dayEvent: undefined,
-        dayMood: next.dayMood,
-        ...dayStillsCachePatch([], undefined),
-        notes: next.notes,
-        lookNotesWaiting: undefined,
-        // A short of its own (applyRemixDayFilmState).
-        shortLink: undefined,
-      });
+      // On the page at once: its stills are asked for as soon as the address says so.
+      flushSync(() =>
+        updateToolSettings({
+          // A new Day is a whole day again (One event ends with its Day).
+          slots: next.dayEvent
+            ? clearDayEventSlots(next.slots ?? [], daySlotDefaultLabel)
+            : next.slots,
+          dayEvent: undefined,
+          dayMood: next.dayMood,
+          ...dayStillsCachePatch([], undefined),
+          notes: next.notes,
+          lookNotesWaiting: undefined,
+          // A short of its own (applyRemixDayFilmState).
+          shortLink: undefined,
+        })
+      );
       setFirstCutCelebrate(false);
       setFilmStatus(
         theme
@@ -1653,9 +1670,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         noteStarterDayQueueMetric();
       });
       // As the page draws it now: the one this began with has the words of that moment.
-      await queueAllRef.current();
-      // Not when the film has been cut already, nor on a page opened since.
-      if (!autoCutRef.current) changePageAddress({ autocut: '1' }, page);
+      const open = await queueAllRef.current();
+      // Not when another Short is open by now, its film is cut already, or another page is open.
+      if (open && !autoCutRef.current) changePageAddress({ autocut: '1' }, page);
     })();
   }, [
     castId,
@@ -1687,8 +1704,12 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     if (params.get('remix') === '1' || params.get('autoqueue') === '1') {
       return;
     }
+    // (The queueing of another Cast's Short can ask for its film late, with that Cast in the address.)
+    const linked = params.get('character')?.trim();
     const shouldAutoCut =
-      pendingAutoCutRef.current || params.get('starter') === '1' || params.get('autocut') === '1';
+      pendingAutoCutRef.current ||
+      ((!linked || linked === shared.activeCharacterId) &&
+        (params.get('starter') === '1' || params.get('autocut') === '1'));
     if (!shouldAutoCut) {
       return;
     }
@@ -1697,7 +1718,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     // Once: a reload doesn't cut the same short again.
     changePageAddress({ starter: undefined, autocut: undefined });
     void cutDayFilm();
-  }, [slots, assemblingFilm, cutDayFilm, mounted, stills, stillsRef]);
+  }, [slots, assemblingFilm, cutDayFilm, mounted, shared.activeCharacterId, stills, stillsRef]);
 
   const completedShotCount = watchPlaylist.length;
   const fittingWardrobe = (activeSlot.wardrobeId || shared.lockedWardrobeId || '').trim();

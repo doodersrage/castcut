@@ -11,9 +11,11 @@ import { clearSystemTrayMessages, getSystemTrayMessages } from '../../lib/app/sy
 import { loadComfyUiSettings, saveComfyUiSettings } from '../../lib/comfyui/settings';
 import { createBlankCharacter, saveCharacters } from '../../lib/character/os';
 import { saveDayAsShort } from '../../lib/day/scene-links';
+import { loadSceneScriptStore } from '../../lib/day/scene-script-store-client';
 import { loadComfyGallery, saveComfyGallery } from '../../lib/gallery/comfyui-gallery';
 import {
   DEFAULT_DAY_TOOL_CACHE,
+  DEFAULT_SCENE_TOOL_CACHE,
   type DayToolCache,
 } from '../../lib/play/settings';
 import {
@@ -56,8 +58,9 @@ let calls = 0;
 let gate: Promise<void> | undefined;
 /** Whether the LLM answers. */
 let llm = true;
-/** Whether a film was cut. */
-let cut = false;
+/** How many films the page has begun to cut, and whether it is cutting one. */
+let cut = 0;
+let cutting = false;
 /** What the stills sent to be made say. */
 let sent: string[] = [];
 const QUEUES = /\/api\/comfyui$/;
@@ -69,7 +72,11 @@ let useShort: typeof import('../useDayPlannerToolOrchestration').useDayPlannerTo
 let createRoot: typeof import('react-dom/client').createRoot;
 let root: ReturnType<typeof createRoot> | null = null;
 let short: Short;
-const show = (vm: Short) => void (short = vm);
+const show = (vm: Short) => {
+  short = vm;
+  if (vm.assemblingFilm && !cutting) cut += 1;
+  cutting = vm.assemblingFilm;
+};
 /** Short, with what keeps a linked one in step with its script. */
 function ShortPage() {
   const vm = useShort('day');
@@ -83,7 +90,6 @@ function ShortPage() {
     updateDay: vm.updateToolSettings,
   } as unknown as Parameters<typeof useDayShortSync>[0]);
   show(vm);
-  cut ||= vm.assemblingFilm;
   // Cut's "Start tomorrow on Day" (useDayPlannerSectionsState.tsx).
   const { startTomorrow } = vm;
   const asked = useRef(false);
@@ -194,7 +200,8 @@ beforeEach(async () => {
   resetBrowserStorageCache();
   sent = [];
   calls = 0;
-  cut = false;
+  cut = 0;
+  cutting = false;
   saveComfyGallery([]);
   // (Without live progress, whose connection a job waits for.)
   saveComfyUiSettings({ ...loadComfyUiSettings(), useWebSocketProgress: false });
@@ -203,7 +210,11 @@ beforeEach(async () => {
   visit('');
   turns = 1;
   clearSystemTrayMessages();
-  saveCharacters(['mia', 'nora'].map(id => ({ ...createBlankCharacter(id), id, name: id })));
+  // (A fixed look: a new Cast is a man or a woman by chance, and a man's stills say "his" for "her".)
+  const look = { descriptor: 'a woman in her thirties', hints: 'woman', traits: { sex: 'woman' } };
+  saveCharacters(
+    ['mia', 'nora'].map(id => ({ ...createBlankCharacter(id), id, name: id, ...look })) as never
+  );
   activate('mia');
   saveToolSettings('day', {
     ...DEFAULT_DAY_TOOL_CACHE,
@@ -437,6 +448,150 @@ describe('a press that makes a new board sends its stills', () => {
           then();
         };
         await start(none, pressed, true);
-        assert.equal(cut, cuts);
+        assert.equal(cut, cuts ? 1 : 0);
       });
+
+  // (A theme and these moods word every moment anew just before the stills are sent.)
+  const REWORDED: Array<[string, () => void, () => unknown]> = [
+    ['a theme', none, () => short.remixThemeDay('rainy-day')],
+    ['Same look by a link', visited('?remix=1&autoqueue=1'), none],
+    ['a theme by a link', visited('?remix=1&theme=workday&autoqueue=1'), none],
+    ...(
+      [
+        ['Next short', next],
+        ['Same look', same],
+      ] as const
+    ).flatMap(([what, pressed]) =>
+      ['date-night', 'cosplay', 'suggestive'].map((dayMood): [string, () => void, () => unknown] => [
+        `${what}, ${dayMood}`,
+        () => board({ dayMood } as never),
+        pressed,
+      ])
+    ),
+  ];
+  const ENDS: Array<[string, () => unknown, number]> = [
+    ['its stills are done: it is cut', () => land(...ids.map((_, n) => `job-${n + 1}`)), 1],
+    ['another Cast is opened: that one’s Short is not cut', other, 0],
+    ['the Short set aside is brought back: it is not cut', () => short.bringBackSetAsideDay(), 0],
+  ];
+  for (const [name, given, begin] of REWORDED)
+    for (const [what, then, cuts] of ENDS)
+      for (const count of cuts ? [ids.length] : [1, ids.length])
+        it(`${name}, ${count} sent, and ${what}`, async () => {
+          given();
+          board({
+            parkedDays: { nora: { ...plan('nora'), at: 1 } } as never,
+            setAsideDay: { ...plan('mia'), castId: 'mia', at: 1, ownLink: true } as never,
+          });
+          const pressed = async () => {
+            begin();
+            await until(count);
+            then();
+          };
+          await start(none, pressed, false);
+          assert.equal(cut, cuts);
+          assert.doesNotMatch(window.location.search, /autocut|autoqueue|remix/);
+        });
+  // A film asked for is the open Short's, once its stills are done: here one still isn't.
+  const undone = () => {
+    const [first, ...rest] = day().stills!;
+    board({
+      stills: [{ slotId: first!.slotId, status: 'queued', promptId: 'late-take' }, ...rest],
+      parkedDays: { nora: { ...plan('nora'), at: 1 } } as never,
+      setAsideDay: { ...plan('mia'), castId: 'mia', at: 1, ownLink: true } as never,
+    });
+  };
+  const back = () => short.bringBackSetAsideDay();
+  for (const ask of ['starter=1', 'autocut=1'])
+    for (const who of ['character=mia&', '']) {
+      const asked = `?${who}${ask}`;
+      it(`${asked}: cut once its stills are done`, async () => {
+        await start(() => (undone(), visit(asked)), () => land('late-take'), false);
+        assert.equal(cut, 1);
+      });
+      it(`${asked}, another Cast opened: that one’s Short is not cut`, async () => {
+        await start(() => (undone(), visit(asked)), other, false);
+        assert.equal(day().slots![0]!.sceneHints, 'nora makes tea, morning');
+        assert.equal(cut, 0);
+      });
+      it(`${asked}, the Short set aside brought back: it is not cut`, async () => {
+        await start(() => (undone(), visit(asked)), back, false);
+        assert.ok(day().stills!.every(still => still.status === 'completed'));
+        assert.equal(cut, 0);
+      });
+    }
+  it('a link that opens its own Cast: that one’s Short is cut', async () => {
+    await start(() => (undone(), visit('?character=nora&starter=1')), none, false);
+    assert.equal(day().slots![0]!.sceneHints, 'nora makes tea, morning');
+    assert.equal(cut, 1);
+  });
+  it('a new Short’s stills queued, then the Short set aside brought back: it is not cut', async () => {
+    const pressed = async () => {
+      await short.startTomorrow();
+      await until(ids.length);
+      back();
+    };
+    await start(undone, pressed, false);
+    assert.ok(day().stills!.every(still => still.status === 'completed'));
+    assert.equal(cut, 0);
+  });
+});
+
+describe('Same look by a link, over a Short with a script and a moment without a still', () => {
+  const five = ['morning', 'morning-2', 'afternoon', 'evening', 'night'];
+  const stored = () => {
+    const { scripts } = loadSceneScriptStore();
+    const scenes = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes ?? [];
+    return scripts.map(script => ({
+      script,
+      shots: scenes.filter(scene => scene.fromScript?.scriptId === script.id),
+    }));
+  };
+  for (const path of ['/day', '/m/day'])
+    for (const theme of ['', '&theme=workday'])
+      for (const at of [1, 2, 3])
+        it(`${path}${theme} (${at}): each new moment is sent once, the old Short stays whole`, async () => {
+          turns = at;
+          board({
+            dayLength: five.length,
+            slots: five.map(id => ({ id, label: id, location: 'kitchen', sceneHints: `mine at ${id}` })),
+            stills: five.flatMap(id =>
+              id === 'afternoon'
+                ? []
+                : [{ slotId: id, status: 'completed', promptId: `old-${id}`, imageUrl: `/old-${id}.png` }]
+            ),
+          } as never);
+          link('mia');
+          const before = JSON.stringify(stored());
+          for (const id of five) assert.ok(before.includes(`mine at ${id}`));
+          Object.assign(window.location, { pathname: path });
+          visit(`?character=mia&from=look&remix=1${theme}&autoqueue=1`);
+          Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
+          await open(false);
+          await press(none);
+          Object.assign(window.location, { pathname: '/day' });
+          const hints = short.slots.map(slot => slot.sceneHints!);
+          assert.equal(hints.length, five.length);
+          // (A theme leaves the words of a second morning as they are.)
+          if (!theme) assert.equal(sent.some(body => body.includes('mine at')), false, 'no old words');
+          // (#841: one more for a moment without a card.)
+          for (const hint of new Set(hints))
+            assert.equal(
+              sent.filter(body => body.includes(hint)).length,
+              hints.filter(other => other === hint).length,
+              hint
+            );
+          const kept = day().slots!.map(slot => slot.sceneHints);
+          assert.deepEqual(kept.filter(hint => hints.includes(hint!)), hints);
+          await wait(1900);
+          const [old, own, ...more] = stored().sort((a, b) =>
+            Number(b.script.id === JSON.parse(before)[0].script.id) - Number(a.script.id === JSON.parse(before)[0].script.id)
+          );
+          assert.equal(JSON.stringify([old]), before);
+          assert.equal(more.length, 0);
+          const shots = own!.shots.map(shot => shot.slot.sceneHints);
+          for (const hint of hints) assert.ok(shots.includes(hint), hint);
+          if (!theme) assert.doesNotMatch(JSON.stringify([day().slots, own]), /mine at/);
+          assert.equal(cut, 0);
+        });
 });

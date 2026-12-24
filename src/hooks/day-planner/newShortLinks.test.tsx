@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement } from 'react';
 import { useDayShortSync } from '../../components/day-planner/useDayShortSync';
-import { createBlankCharacter, saveCharacters } from '../../lib/character/os';
+import { createBlankCharacter, loadCharacters, saveCharacters } from '../../lib/character/os';
 import { normalizeDayShortLink, saveDayAsShort } from '../../lib/day/scene-links';
 import { loadSceneScriptStore } from '../../lib/day/scene-script-store-client';
 import * as realAssemble from '../../lib/film/character-film-assemble-lazy';
@@ -143,6 +143,8 @@ before(async () => {
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
   globalThis.fetch = (async (url: unknown) => {
+    // (A cutout that is never done.)
+    if (String(url).includes('plate.png')) await new Promise(() => {});
     if (!String(url).startsWith('/api/health')) return new Response('{}');
     await health;
     return new Response(JSON.stringify({ comfyui: { ok: comfyUp } }));
@@ -429,6 +431,33 @@ describe('A link’s stills are for the Short it opened', () => {
           assert.equal(sent, 0);
         });
       }
+
+  it('another Cast opened while the cutout is waited for: theirs can be cut by itself after that', async () => {
+    beasShort();
+    const reference = { originalFilename: 'plate.png', originalUrl: '/plate.png' };
+    saveCharacters(
+      loadCharacters().map(one => {
+        if (one.id !== 'ada') return one;
+        return { ...one, reference, looks: one.looks?.map(look => ({ ...look, reference })) };
+      })
+    );
+    saveToolSettings('day', { isolateSubject: true });
+    comfyUp = true;
+    await open('/day?character=ada&starter=1&autoqueue=1');
+    assert.equal(query().autoqueue, '1');
+    await act(async () => short.updateShared({ activeCharacterId: 'bea' }));
+    await wait(50);
+    assert.deepEqual([shows(), sent, 'autoqueue' in query()], [BEAS_BOARD, 0, false]);
+    await act(async () => short.remixSameLookDay());
+    await wait(100);
+    assert.ok(sent > 0);
+    const stills = MOMENTS.map(slotId => ({
+      ...{ slotId, status: 'completed' as const, promptId: `new-${slotId}`, imageUrl: `/new-${slotId}.png` },
+    }));
+    await act(async () => short.updateToolSettings({ stills, stillsCharacterId: 'bea' }));
+    await wait(100);
+    assert.deepEqual(films, [['/new-morning.png', '/new-night.png']]);
+  });
 
   for (const ask of ['starter=1', 'remix=1'])
     it(`${ask} for a Cast that isn’t open yet: theirs are made, the open one’s Short stays`, async () => {
