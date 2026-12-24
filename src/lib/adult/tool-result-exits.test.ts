@@ -435,9 +435,9 @@ export async function exits(
   }
   const zip =
     zipRead ||
-    m.heldServer.refuseHeldZipDownload(who.userId, {
+    (await m.heldServer.refuseHeldZipDownload(who.userId, {
       entries: [{ entryId: 'zip-take', urls: [url] }],
-    }) !== null;
+    })) !== null;
   // The media backup's ComfyUI files.
   const left = await m.backup.mediaBackupLeavesOut({
     owner: m.backup.mediaBackupOwner(who.userId),
@@ -1144,7 +1144,7 @@ async function allExits(url: string, who: Who): Promise<Record<string, boolean>>
       'review link',
       () => film as never
     )) ??
-    m.heldServer.adultHeldFilmRefusal(who.userId, film.id, 'review link', {
+    await m.heldServer.adultHeldFilmRefusal(who.userId, film.id, 'review link', {
       readEntries: () => [film as never],
     });
   return { ...out, review: review !== null };

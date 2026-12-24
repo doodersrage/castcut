@@ -9,6 +9,57 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.71.4] - 2026-12-24
+
+- fix(short): opening another Cast keeps every Short put away
+
+## [v4.71.3] - 2026-12-24
+
+- test(short): press only once the page has its Cast
+- test(short): wait for the page's own sign, not for silence
+- fix(short): a new Short in a theme's mood is cut once its stills are done
+- test(short): the new board's Cast is always a woman
+- fix(short): a link's stills are only asked for on the Short it opened
+- fix(short): Same look, new short leaves the last short's script alone
+- fix(short): a film asked for isn't cut from the Short opened after it
+- fix(short): a new Short's film is cut only while that Short is open
+- fix(short): a link that starts something does it once
+- fix(short): Next short queues its new moments' stills
+- Story: a clip follows its story's rating
+
+## [v4.71.2] - 2026-12-24
+
+- Fix Story solo/duo locks and pose-guide mismatches (#872)
+- Two tabs open: a change put back as the page starts isn't undone by an older read (#846)
+- Two tabs open: an emptied database, or one unread settings row, keeps this tab's settings (#846)
+- Two tabs test: its Shots as the app saves them
+- Two tabs open: of two messages at once, the later one counts
+- Two tabs open: keep this tab's settings until the new ones are read
+
+## [v4.71.1] - 2026-12-24
+
+- fix(short): a take goes through when its Short's script was deleted
+- fix(short,shot): moments a take redraws are saved; a refused take is said
+- fix(short,shot): a late take or clip stays with its own Cast and Shot
+
+## [v4.71.0] - 2026-12-24
+
+- Release: the unit tests get the same ffmpeg as CI
+- Kept pictures get the picture check on first use
+- The refused-Gallery test starts no server pushes
+- The save notice counts a refused Gallery change, and another tab can't drop a refused one
+- e2e: find the look box by its role; a label lookup also reads the text in it
+- Keep the run's note out of the shared test helpers
+- A save the browser refuses says so once, with Retry and Export backup
+- Pasted bible: two labels for one field keep both texts, whichever comes first
+- Update bible keeps every line (#646)
+- A loopback ComfyUI in the pool is used when asked for (#633)
+- Runs: read the pool's health before picking a member (#633)
+- Runs: a take's address is the ComfyUI its job ran on (#633)
+- Notes: the Castcut nodes path is a link (#619)
+- Count a pose read the Castcut nodes answer with nothing usable (#620)
+- Scheduled batch: look at the schedule before calling the route
+
 ## [v4.70.3] - 2026-12-23
 
 - e2e: set the pack file again if the page was not ready

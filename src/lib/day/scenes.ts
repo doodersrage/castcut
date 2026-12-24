@@ -9,6 +9,11 @@
  * with Day (Open as Scene, Send to Day slot) and Cut (the kept takes). Pure.
  */
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
+import {
+  adultParentLookup,
+  effectiveAdultCheck,
+  type AdultMarked,
+} from '@/lib/gallery/adult-check';
 import { sceneJoinIn, sceneJoinOut } from './continuous-take';
 import type { DayToolCache } from '../play/settings';
 import type { KeyedShot } from '../film/cut-plan';
@@ -789,19 +794,28 @@ export function withTakeClipRejected(
 
 /**
  * "Use the clip anyway" (To check): take `takeId`'s rejected clip back as its clip, marked as
- * talking ({@link SceneTake.clipTalks}) so Cut ends it before it talks or plays it quiet. The same
- * Scene when the take has no rejected clip (or has a clip). Pure.
+ * talking ({@link SceneTake.clipTalks}) so Cut ends it before it talks or plays it quiet.
+ * `renderJobOf`: the job that rendered a clip whose id names a kept copy (the Gallery knows:
+ * clip/render-job.ts keptCopyRenderJob) — the set-aside clip doesn't hold it, and without it Make
+ * it 30 s carries the clip on as LTX (#383). The same Scene when the take has no rejected clip
+ * (or has a clip). Pure.
  */
-export function withRejectedClipUsed(scene: SavedScene, takeId: string | undefined): SavedScene {
+export function withRejectedClipUsed(
+  scene: SavedScene,
+  takeId: string | undefined,
+  renderJobOf?: (clipPromptId: string) => string | undefined
+): SavedScene {
   const at = takeIndexOf(scene, takeId);
   const take = scene.takes[at];
   const rejected = take?.rejectedClip;
   if (!take || !rejected || take.clipUrl) return scene;
   const { rejectedClip: _rejected, clipFailed: _failed, ...rest } = take;
+  const renderJob = rejected.clipPromptId ? renderJobOf?.(rejected.clipPromptId) : undefined;
   const next: SceneTake = {
     ...rest,
     clipUrl: rejected.clipUrl,
     ...(rejected.clipPromptId ? { clipPromptId: rejected.clipPromptId } : {}),
+    ...(renderJob ? { clipRenderPromptId: renderJob } : {}),
     ...(rejected.chainFrom ? { chainFrom: rejected.chainFrom } : {}),
     ...(rejected.clipLine ? { clipLine: rejected.clipLine } : {}),
     clipTalks: rejected.talksAtSec !== undefined ? { atSec: rejected.talksAtSec } : {},
@@ -1028,6 +1042,21 @@ export function sceneRevised(before: SavedScene | null | undefined, after: Saved
     return own === base ? after : { ...after, rev: base };
   }
   return { ...after, rev: base + 1 };
+}
+
+/**
+ * `after` as {@link sceneRevised} saves it, or `before` itself when only the time differs: a scene
+ * written again as it was keeps its time. With a new one, a browser's old copy of a scene nobody
+ * touched there won over another browser's edit of it (#716).
+ */
+export function sceneRewritten(
+  before: SavedScene | null | undefined,
+  after: SavedScene
+): SavedScene {
+  const content = (scene: SavedScene) => stableJson({ ...withoutRev(scene), updatedAt: 0 });
+  const same =
+    before && sceneRevOf(after) <= sceneRevOf(before) && content(after) === content(before);
+  return same ? before : sceneRevised(before, after);
 }
 
 /** A saved scene, or the working fields a scene is open in (`slots`, mood and outfit flat). */
@@ -2743,6 +2772,24 @@ export type SceneCheckGalleryEntry = {
 };
 
 /**
+ * The whole Gallery as the settle steps read it: each take with the strictest mark on it or on any
+ * picture it was made from (adult-check.ts effectiveAdultCheck), so a take made from one still held
+ * waits with it.
+ */
+export function sceneCheckGallery<T extends AdultMarked & { status?: string }>(
+  gallery: readonly T[],
+  imageUrlOf: (entry: T) => string | null | undefined
+): SceneCheckGalleryEntry[] {
+  const parentOf = adultParentLookup(gallery);
+  return gallery.map(entry => ({
+    promptId: entry.promptId,
+    status: entry.status,
+    imageUrl: imageUrlOf(entry),
+    adultCheck: effectiveAdultCheck(entry, parentOf),
+  }));
+}
+
+/**
  * A scene's takes that were left at the adult check, settled from the gallery: a passed (or
  * unchecked) take with its picture is added to the scene, a withheld, failed or missing one is
  * dropped, one still waiting stays. Each verdict goes to the scene whose take it is (by prompt
@@ -2858,10 +2905,16 @@ function settleCheckingTakes(
  * does not own (the plate) are the caller's to clear.
  */
 export function swapSceneForCast(
-  cache: SceneToolCache,
+  stored: SceneToolCache,
   nextCast: string,
   now = Date.now()
 ): Partial<SceneToolCache> {
+  // From a damaged or hand-edited backup (#782): a `scenes` that isn't a list is left alone, and an
+  // empty entry is skipped.
+  if (stored.scenes != null && !Array.isArray(stored.scenes)) return {};
+  const cache = stored.scenes?.some(scene => !scene)
+    ? { ...stored, scenes: stored.scenes.filter(Boolean) }
+    : stored;
   // The open scene already this Cast's (a page loading, the Cast set again): its working copy is
   // seen for the first time — a differing one with no base record is stale (PR #107), not
   // recorded over it.
@@ -2876,7 +2929,7 @@ export function swapSceneForCast(
   const next = mine.find(scene => scene.id === last) ?? mine[0];
   const scenes = next ? withOpenedScene(saved, next) : saved;
   return {
-    ...(scenes !== cache.scenes ? { scenes } : {}),
+    ...(scenes !== stored.scenes ? { scenes } : {}),
     ...(next
       ? { ...openedWorkingPatch(scenes, next), openByCast: openFor(cache, next) }
       : NO_SCENE_PATCH),

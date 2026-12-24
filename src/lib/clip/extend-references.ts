@@ -1,5 +1,10 @@
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
-import { extendKeyframeChecks, renumberH3Pictures, type ClipExtendJob } from './extend';
+import {
+  extendKeyframeChecks,
+  renumberH3Pictures,
+  type ClipExtendJob,
+  type WordlessPartNote,
+} from './extend';
 import { getModelsPath } from '../app/ui-labels';
 
 /**
@@ -266,15 +271,18 @@ function otherVoicePart(line: string): string {
  * Parts still heard saying something other than their line after every try (#240), said:
  * "Part 2 still says something else: “…”. Check it before you use the clip." Parts that couldn't
  * be heard at all (`unheard`, "part 3: couldn’t be heard — why") are said the same way: "Part 3
- * couldn’t be heard — why." Empty when none.
+ * couldn’t be heard — why." Then the parts with no line that spoke or weren't checked (#391).
+ * Empty when none.
  */
 export function extendLinesHeardWrongNote(
   lines: readonly string[] | undefined,
-  unheard?: readonly string[]
+  unheard?: readonly string[],
+  wordless?: readonly WordlessPartNote[]
 ): string {
   const said = (lines ?? []).map(line => line.trim()).filter(Boolean);
   const notHeard = (unheard ?? []).map(line => line.trim()).filter(Boolean);
-  if (!said.length && !notHeard.length) return '';
+  const noLine = wordlessPartsNote(wordless);
+  if (!said.length && !notHeard.length) return noLine;
   const what = [
     ...said.map(line =>
       otherVoicePart(line)
@@ -283,7 +291,40 @@ export function extendLinesHeardWrongNote(
     ),
     ...notHeard.map(line => `${line.replace(/^part (\d+):/, 'Part $1')}.`),
   ];
-  return `${what.join(' ')} Check it before you use the clip.`;
+  return [`${what.join(' ')} Check it before you use the clip.`, noLine].filter(Boolean).join(' ');
+}
+
+/** What a part with no line said, in quotes; '' when only its pitch gave the voice away. */
+const wordlessHeard = (note: WordlessPartNote) => {
+  const heard = note.heard?.trim();
+  return heard ? ` (“${heard}”)` : '';
+};
+
+/**
+ * The parts with no line that need a listen (#391), in words: one that spoke, turned down or not,
+ * and one that couldn't be checked, which is never said to be fine. '' when none.
+ */
+export function wordlessPartsNote(parts: readonly WordlessPartNote[] | undefined): string {
+  if (!parts?.length) return '';
+  const said = parts.map(note => {
+    if (note.state === 'unchecked') {
+      return `Part ${note.part} has no line and wasn’t checked for speech: ${note.why?.trim() || 'the hearing failed'}. It may speak.`;
+    }
+    const spoke = `Part ${note.part} has no line, but speech was heard in it${wordlessHeard(note)}`;
+    return note.state === 'lowered'
+      ? `${spoke}, so its sound was turned down.`
+      : `${spoke}. Turning it down failed, so you can hear it.`;
+  });
+  return `${said.join(' ')} Listen before you use the clip. If you hear speech there, make the clip again.`;
+}
+
+/** The same for the clip's Gallery check, which starts "The clip …". */
+function wordlessPartMiss(note: WordlessPartNote): string {
+  return note.state === 'unchecked'
+    ? `may speak in part ${note.part}, which has no line and wasn’t checked (${note.why?.trim() || 'the hearing failed'})`
+    : `speaks in part ${note.part}, which has no line${wordlessHeard(note)}; ${
+        note.state === 'lowered' ? 'that part was turned down' : 'turning that part down failed'
+      }`;
 }
 
 export function extendClipGalleryChecks(
@@ -291,6 +332,7 @@ export function extendClipGalleryChecks(
     ClipExtendJob,
     | 'linesHeardWrong'
     | 'linesUnheard'
+    | 'wordlessParts'
     | 'keyframeMisses'
     | 'keyframeUnchecked'
     | 'keyframeUncheckedReason'
@@ -316,7 +358,12 @@ export function extendClipGalleryChecks(
     )
     .filter(Boolean);
   const clipSpeechMiss =
-    [heard.length ? `may say something else (${heard.join('; ')})` : '', ...voice, ...notHeard]
+    [
+      heard.length ? `may say something else (${heard.join('; ')})` : '',
+      ...voice,
+      ...notHeard,
+      ...(job.wordlessParts ?? []).map(wordlessPartMiss),
+    ]
       .filter(Boolean)
       .join('; ') || undefined;
   if (!referenceMiss && !clipSpeechMiss) return keyframe;

@@ -4,12 +4,15 @@
  * e2e-shard-1 … e2e-shard-6). Each shard runs its own spec files below at one worker, on its own
  * runner with its own test server and data folder.
  *
- *   node scripts/e2e-shards.mjs check      # every spec file in e2e/ is in exactly one shard
+ *   node scripts/e2e-shards.mjs check      # each spec file in e2e/ runs in exactly one shard
  *   node scripts/e2e-shards.mjs list 2     # shard 2's spec files, one per line (checks first)
  *
  * Balanced by measured time, not test count: each CI run prints every spec file's time
- * ("e2e spec time: …", e2e/helpers/spec-time-reporter.ts). A new spec file must be added to one
- * shard here (the lightest by those times); until it is, every shard and the unit tests fail.
+ * ("e2e spec time: …", e2e/helpers/spec-time-reporter.ts).
+ *
+ * A new spec file needs no change here: a file not listed below goes to a shard by its name
+ * (shardForNewFile), the same one on every machine and in every branch. Lists are only edited to
+ * rebalance the shards by those times.
  */
 import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -138,20 +141,51 @@ export const SHARDS = {
     'header-status-studio.spec.ts',
     'header-status.spec.ts',
     'identity-lock-look.spec.ts',
+    'other-tab-notice.spec.ts',
     'partner-close-cut.spec.ts',
     'queue-interrupt-confirm.spec.ts',
     'reset-local-only.spec.ts',
     'scene-line-kept.spec.ts',
     'scene-run-engine-pin.spec.ts',
     'server-run-clip.spec.ts',
+    'short-put-away.spec.ts',
     'starter-ask-first.spec.ts',
     'startup-resume-signin.spec.ts',
     'sticky-bars.spec.ts',
     'storage-page.spec.ts',
     'story-cast-bleed.spec.ts',
+    'two-tabs.spec.ts',
     'ui-audit-fixes.spec.ts',
   ],
 };
+
+/**
+ * Where files not listed above go. Shards 1 and 2 are left out: one spec file of about ten minutes
+ * fills each of them (one-main-action.spec.ts, scene.spec.ts).
+ */
+export const NEW_FILE_SHARDS = ['3', '4', '5', '6'];
+
+/**
+ * The shard of a spec file not listed above: from its name alone (FNV-1a), so adding another file
+ * never moves it, and two branches that each add one don't touch the same lines.
+ */
+export function shardForNewFile(file, among = NEW_FILE_SHARDS) {
+  let hash = 0x811c9dc5;
+  for (const char of file) hash = Math.imul(hash ^ char.codePointAt(0), 0x01000193) >>> 0;
+  return among[hash % among.length];
+}
+
+/** The split CI runs: the lists above, and each spec file in none of them added to its shard. */
+export function assignedShards(shards, specs, among = NEW_FILE_SHARDS) {
+  const listed = new Set(Object.values(shards).flat());
+  const all = Object.fromEntries(
+    Object.entries(shards).map(([shard, files]) => [shard, [...files]])
+  );
+  for (const file of specs) {
+    if (!listed.has(file)) all[shardForNewFile(file, among)].push(file);
+  }
+  return all;
+}
 
 /** Playwright's default testMatch: *.spec / *.test with a .js/.ts (c/m, x) ending. */
 const SPEC = /\.(spec|test)\.[cm]?[jt]sx?$/;
@@ -184,25 +218,28 @@ export function shardProblems(shards, specs) {
     if (!present.has(file)) problems.push(`${file} is in shard ${owner.get(file)} but not in e2e/`);
   }
   for (const file of specs) {
-    if (!owner.has(file)) {
-      problems.push(`${file} is in no shard: add it to one in scripts/e2e-shards.mjs`);
-    }
+    if (!owner.has(file)) problems.push(`${file} is in no shard`);
   }
   return problems;
 }
 
 function main() {
   const [command, which] = process.argv.slice(2);
-  const problems = shardProblems(SHARDS, specFiles());
+  const specs = specFiles();
+  const shards = assignedShards(SHARDS, specs);
+  const problems = shardProblems(shards, specs);
   for (const problem of problems) console.error(`::error title=e2e shards::${problem}`);
   if (problems.length > 0) process.exit(1);
   if (command === 'check') {
-    const count = Object.values(SHARDS).reduce((n, files) => n + files.length, 0);
-    console.log(`${count} spec files, each in one of ${Object.keys(SHARDS).length} shards.`);
+    console.log(`${specs.length} spec files, each in one of ${Object.keys(shards).length} shards.`);
+    const listed = new Set(Object.values(SHARDS).flat());
+    for (const file of specs.filter(spec => !listed.has(spec))) {
+      console.log(`${file}: shard ${shardForNewFile(file)}, by its name`);
+    }
     return;
   }
-  if (command === 'list' && SHARDS[which]) {
-    for (const file of SHARDS[which]) console.log(`e2e/${file}`);
+  if (command === 'list' && shards[which]) {
+    for (const file of shards[which]) console.log(`e2e/${file}`);
     return;
   }
   console.error('usage: node scripts/e2e-shards.mjs check | list <shard>');

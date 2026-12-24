@@ -19,6 +19,7 @@ import {
 } from '../gallery/media-store';
 import { keptMediaOf } from '../adult/kept-media-address';
 import { pinnedFetch } from '../server/url-safety-server';
+import { engineFileType } from '../engine/engine-view-type';
 import { ownPathUrl, serverOwnOrigin } from '../server/own-origin';
 import { isServerStorageEnabled } from '../storage/server-storage';
 import {
@@ -185,7 +186,7 @@ async function fetchNamedEngineViewBytes(
 ): Promise<FilmShotFetchResult> {
   const filename = sanitizeComfyViewFilename(searchParams.get('filename') ?? '');
   const subfolder = sanitizeComfyViewSubfolder(searchParams.get('subfolder') ?? '');
-  const type = normalizeComfyViewType(searchParams.get('type') ?? 'output');
+  const type = normalizeComfyViewType(engineFileType(engine, searchParams.get('type') ?? 'output'));
   const promptId = searchParams.get('promptId')?.trim() || undefined;
   // The owner rule its view route gives (engine-file-owner-server.ts), before anything is read or
   // a provider asked: another account's file is refused (ComfyFileRefused), never fetched another

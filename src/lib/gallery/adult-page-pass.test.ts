@@ -136,14 +136,14 @@ describe('a page push only tightens (P3)', () => {
     assert.equal(held('t5'), 'withheld');
   });
 
-  it('6. an old page pass waits at its first way out (film, ZIP)', () => {
+  it('6. an old page pass waits at its first way out (film, ZIP)', async () => {
     // Stored before this build: a passed row the server never confirmed.
     upsertGalleryEntries('', [take('old', { state: 'passed', reason: 'page gate' })]);
     resetAdultHeldRegisterCache();
     const index = adultHeldIndexForUser(null);
     const film = refuseAdultHeldShots(index, [{ url: view('old.png'), entryId: 'old' }], 'film');
     assert.equal(film?.status, 409, 'the film waits');
-    const zip = refuseHeldZipDownload(null, { entries: [{ entryId: 'old', urls: [view('old.png')] }] });
+    const zip = await refuseHeldZipDownload(null, { entries: [{ entryId: 'old', urls: [view('old.png')] }] });
     assert.equal(zip?.status, 409, 'the ZIP waits');
   });
 
@@ -518,7 +518,7 @@ describe('only the server lifts a hold (P3 release step)', () => {
     gateReply = () => ({ available: false, why: 'no vision model found', reply: null });
     const { adultHeldIndexFor } = await import('./adult-held-server');
     const film = refuseAdultHeldShots(adultHeldIndexFor(null), [{ url: view('olds.png'), entryId: 'olds' }]);
-    const zip = refuseHeldZipDownload(null, { entries: [{ entryId: 'olds', urls: [view('olds.png')] }] });
+    const zip = await refuseHeldZipDownload(null, { entries: [{ entryId: 'olds', urls: [view('olds.png')] }] });
     for (const refused of [film, zip]) {
       assert.equal(refused?.status, 409);
       const message = String(((await refused!.json()) as { error?: string }).error);
@@ -554,9 +554,9 @@ describe('only the server lifts a hold (P3 release step)', () => {
     const { adultFileVerdict } = await import('./adult-seal-server');
     assert.equal(adultFileVerdict(null, { entryId: 'oldz', ownedBy: null }).verdict, 'serve');
     const refs = { entries: [{ entryId: 'oldz', urls: [view('oldz.png')] }] };
-    assert.equal(refuseHeldZipDownload(null, refs)?.status, 409, 'the first ZIP waits');
+    assert.equal((await refuseHeldZipDownload(null, refs))?.status, 409, 'the first ZIP waits');
     await settle();
-    assert.equal(refuseHeldZipDownload(null, refs), null, 'the next ZIP goes');
+    assert.equal(await refuseHeldZipDownload(null, refs), null, 'the next ZIP goes');
   });
 
   it('a by-reference pass that only asked the age question does not release an unknown-rated hold', async () => {

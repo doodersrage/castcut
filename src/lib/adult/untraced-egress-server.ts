@@ -49,8 +49,7 @@ import {
   waitsForServerCheck,
 } from './untraced-waiting';
 import { untracedCheckKey } from './untraced-file-check-server';
-
-const ENGINE_VIEW = /^\/api\/(fal|replicate|runway|luma|diffusers|grok|gemini|openai)\/view\/?$/;
+import { engineFileType, engineOfViewPath } from '../engine/engine-view-type';
 
 /**
  * Might this address name a file no one could be traced to? (An engine view with no owner
@@ -68,20 +67,21 @@ export function mayBeUntracedAddress(raw: string | null | undefined): boolean {
   }
   const filename = url.searchParams.get('filename')?.trim();
   if (!filename) return false;
+  const engine = engineOfViewPath(url.pathname);
   const file = {
     filename,
     subfolder: url.searchParams.get('subfolder') ?? '',
-    type: url.searchParams.get('type')?.trim() || 'output',
+    type: engineFileType(engine, url.searchParams.get('type')?.trim() || 'output'),
   };
   try {
-    const engine = ENGINE_VIEW.exec(url.pathname)?.[1];
     if (engine) return isOwnedEngineId(engine) && engineFileUntraced(engine, file);
     if (/\/view\/?$/.test(url.pathname)) {
       const rows = comfyFileOwners(file);
       if (rows.length === 0 || rows.every(row => row.origin === 'untraced')) return true;
       // An own upload, a tool's result with no link to its source, or a Phantom shot
-      // (tool-output-check.ts); an app-queued job's output until its check let it go (P3).
-      return ownedFileNeedsPictureCheck(file, rows) || queuedOutputNeedsLeaveCheck(rows);
+      // (tool-output-check.ts); an app-queued job's output, or one from saved data that no Gallery
+      // row names, until its check let it go (P3).
+      return ownedFileNeedsPictureCheck(file, rows) || queuedOutputNeedsLeaveCheck(file, rows);
     }
   } catch {
     // The owner tables can't be read: read it (below), where the check fails closed.

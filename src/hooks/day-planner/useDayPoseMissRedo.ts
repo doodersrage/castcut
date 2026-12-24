@@ -58,7 +58,7 @@ export function useDayPoseMissRedo(
   beforeRedo?: (slotId: string, still: { promptId?: string; imageUrl?: string }) => Promise<void>
 ) {
   const { autoReviewStills, busy, mounted, queueBlockReason, queueSlot, redoPoseMisses } = ctx;
-  const { bestOfTwoHardPoses, poseMissRedo } = ctx;
+  const { bestOfTwoHardPoses, poseMissRedo, pressBoard } = ctx;
   const { poseGuideExpectRef, rerollNudgeRef, slots, stills, wordsOnlyRedoRef } = ctx;
   const { leadNoun, shared } = ctx;
   const dayEventActive = Boolean(activeDayEvent(ctx.toolSettings.dayEvent, slots));
@@ -191,6 +191,7 @@ export function useDayPoseMissRedo(
     }
     /** Set when this take was queued again — then it never settles (it is replaced). */
     let redone = false;
+    const board = pressBoard(true);
     inFlightRef.current = take;
     const imageUrl = still.imageUrl;
     const checkUrl = comfyViewUrlForStill(still, loadComfyGallery()) ?? imageUrl;
@@ -214,8 +215,9 @@ export function useDayPoseMissRedo(
         setStatus(`Checking ${target.label}'s outfit before it is redone…`);
         await beforeRedo(target.id, still).catch(() => undefined);
       }
+      if (!board.same()) return;
       setStatus(message);
-      await queueSlot(target);
+      await queueSlot(target, { redo: true });
     };
 
     // The check itself is shared with server runs (pose-check.ts): a still with no guide queued
@@ -253,6 +255,8 @@ export function useDayPoseMissRedo(
           return;
         }
         recordGalleryPlayChecks(still.promptId, outcome.checks);
+        // Another Cast, Short or shot is open: the redo would be made there.
+        if (!board.same()) return;
         if (outcome.kind === 'unjudged') {
           setStatus(
             `${target.label}: pose not judged — the pose drawing disagrees with the scene.`
@@ -355,6 +359,7 @@ export function useDayPoseMissRedo(
     mounted,
     poseGuideExpectRef,
     wordsOnlyRedoRef,
+    pressBoard,
     queueBlockReason,
     queueSlot,
     rerollNudgeRef,

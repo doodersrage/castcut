@@ -7,7 +7,6 @@ import {
   loadComfyGallery,
   saveComfyGallery,
   updateComfyGalleryByPromptId,
-  updateComfyGalleryEntryById,
   type ComfyGalleryEntry,
   type ComfyGalleryJobStatus,
 } from './comfyui-gallery';
@@ -235,7 +234,8 @@ export function inheritGallerySessionFields(
 /**
  * Best-effort: pull every output in this job (image or video, any engine) into durable storage
  * so the gallery still has it once the source engine cleans up its own output history. Also run
- * when the adult-appearance gate passes a held still (it is not copied while held).
+ * when the adult-appearance gate passes a held still (it is not copied while held). The copies
+ * wait their turn (kept-copies.ts).
  */
 export async function persistCompletedGalleryMedia(entry: ComfyGalleryEntry): Promise<void> {
   // Settings → ComfyUI → Gallery backups (on unless turned off).
@@ -243,24 +243,8 @@ export async function persistCompletedGalleryMedia(entry: ComfyGalleryEntry): Pr
   if (loadSettingsCache().shared.galleryBackupCopies === false) {
     return;
   }
-  const { persistGalleryMedia } = await import('./media-client');
-  const result = await persistGalleryMedia(entry);
-  if (!result) {
-    return;
-  }
-  const patch: Partial<ComfyGalleryEntry> = {
-    durableThumbPaths: result.thumbPaths,
-    durableOriginalPaths: result.originalPaths,
-  };
-  // Legacy single-value fields always mirror index 0 — several single-image call sites
-  // (uploads, film assembly, requeue-from) still read these directly instead of the arrays.
-  if (result.thumbPaths[0]) {
-    patch.durableThumbPath = result.thumbPaths[0];
-  }
-  if (result.originalPaths[0]) {
-    patch.durableOriginalPath = result.originalPaths[0];
-  }
-  updateComfyGalleryEntryById(entry.id, patch);
+  const { keepGalleryCopies } = await import('./kept-copies');
+  keepGalleryCopies(entry);
 }
 
 /** Landed while held only for the picture check: tagged, copied and announced when let go. */
@@ -276,7 +260,7 @@ function shareLandedGalleryEntry(entry: ComfyGalleryEntry, mayLeave: boolean): v
   // Best-effort: pull every output in this job (image or video, any engine)
   // into durable storage — including every frame of a multi-image batch,
   // not just the first — so the gallery still has it once the source
-  // engine cleans up its own output history. See gallery-media-client.ts.
+  // engine cleans up its own output history. See kept-copies.ts.
   void persistCompletedGalleryMedia(entry);
   if (mayLeave)
     void dispatchWebhook({

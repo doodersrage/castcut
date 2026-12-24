@@ -27,6 +27,7 @@ import {
   recordSceneJobs,
   removeSceneTake,
   resolveSceneChecks,
+  sceneCheckGallery,
   sceneContinuing,
   restoreSceneTake,
   sceneCardBusy,
@@ -71,6 +72,7 @@ import type { SavedScript } from '@/lib/day/scene-scripts';
 import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { newShotMood, shortMoodOfScript } from '@/lib/day/new-shot-mood';
 import { type PlannedShot, type ShotSceneDraft } from '@/lib/day/script-shots';
+import { keptCopyRenderJob } from '@/lib/clip/render-job';
 import { galleryEntryPrimaryViewUrl, loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import { daySlotsForScene } from '@/lib/day/scenes';
@@ -224,12 +226,7 @@ export function useScenePage(
     (list: SavedScene[]): SavedScene[] => {
       if (!list.some(scene => scene.checkingTakeIds?.length || scene.renderingTakeIds?.length))
         return list;
-      const gallery = loadComfyGallery().map(entry => ({
-        promptId: entry.promptId,
-        status: entry.status,
-        imageUrl: galleryEntryPrimaryViewUrl(entry),
-        adultCheck: entry.adultCheck,
-      }));
+      const gallery = sceneCheckGallery(loadComfyGallery(), galleryEntryPrimaryViewUrl);
       let changed = false;
       const next = list.map(scene => {
         if (scene.id === cache.activeSceneId) return scene;
@@ -725,7 +722,9 @@ export function useScenePage(
     (sceneId: string): boolean => {
       const scene = scenes.find(entry => entry.id === sceneId);
       if (!scene) return false;
-      const next = withRejectedClipUsed(scene, scene.keptTakeId);
+      const next = withRejectedClipUsed(scene, scene.keptTakeId, id =>
+        keptCopyRenderJob(id, loadComfyGallery())
+      );
       if (next === scene) return false;
       write({ scenes: upsertScene(scenes, next) });
       return true;

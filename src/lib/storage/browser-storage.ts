@@ -107,6 +107,7 @@ export const RAW_LOCALSTORAGE_KEYS = new Set([
   'castcut-reference-checks-v1',
   'castcut.comfyInventoryFingerprint.v1',
   'castcut-run-lock-v1',
+  'castcut-gallery-copies-waiting-v1',
   'comfy-gallery-manage-v1',
   'comfy-gallery-session-v1',
   'gallery-stacks-v1',
@@ -369,6 +370,18 @@ export function traceBrowserReads<T>(fn: () => T): { value: T; keys: string[] } 
   }
 }
 
+/**
+ * The localStorage copy of a key as any tab last wrote it, where readBrowserValue gives this page's
+ * own. Null for a key with no such copy (IndexedDB only), or with localStorage blocked.
+ */
+export function readBrowserValueOfAnyTab<T>(key: string): T | null {
+  try {
+    return (readLegacyLocalStorageValue(key) as T | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function readBrowserValue<T>(key: string): T | null {
   readTrace?.add(key);
   if (typeof window === 'undefined') {
@@ -479,6 +492,7 @@ export function writeBrowserValue(key: string, value: unknown): void {
     return;
   }
   noteLocalWrite(key);
+  localWrites.set(key, (localWrites.get(key) ?? 0) + 1);
   cache.set(key, value);
   dirtyKeys.add(key);
   mirrorToLocalStorageIfAllowed(key);
@@ -499,6 +513,7 @@ export function removeBrowserKey(key: string): void {
     return;
   }
   noteLocalWrite(key);
+  localWrites.set(key, (localWrites.get(key) ?? 0) + 1);
   cache.delete(key);
   dirtyKeys.add(key);
   if (!usesIndexedDbOnly(key)) {
@@ -710,6 +725,7 @@ function replayUnsavedJournals(): void {
       } else {
         continue;
       }
+      localWrites.set(write.key, (localWrites.get(write.key) ?? 0) + 1);
       dirtyKeys.add(write.key);
     }
     try {
@@ -1019,58 +1035,82 @@ export async function clearBrowserKvStore(): Promise<void> {
   }
 }
 
-/** Drop in-memory cache entries and reload specific keys from IndexedDB (cross-tab sync). */
+/** This tab's own writes, by key: how a reload knows of one made while it was reading. */
+const localWrites = new Map<string, number>();
+let reloadCount = 0;
+/** The newest reload each key was taken from: an older one that ends later is left out. */
+const lastReload = new Map<string, number>();
+
+/**
+ * Another tab saved these keys: read them again. This tab's copy stays until every read has ended.
+ * Dropped first, an edit made meanwhile was built from empty settings and saved over everything
+ * stored (#719). A key keeps this tab's copy when its read failed, or when it was changed here
+ * and that isn't stored yet, or changed here since the read began. Of two reloads at once, the
+ * later one counts, whichever ends first.
+ *
+ * The four settings rows belong together: with one unread, all stay. So does a key kept only in
+ * IndexedDB that has no record: the database was emptied (the browser's data cleared). None of
+ * those reloaded is ever removed on purpose; "Reset local data" stores defaults.
+ */
 export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise<void> {
   if (typeof window === 'undefined' || keys.length === 0) {
     return;
   }
 
+  reloadCount += 1;
+  const reload = reloadCount;
   const db = appDb;
+  const changedHere = (key: string) =>
+    dirtyKeys.has(key) || inFlightKeys.has(key) || failedKeys.has(key);
+  const settingsRows: readonly string[] = HOT_KV_KEYS.slice(0, 4);
+  let settingsUnread = false;
 
-  await Promise.all(
+  const reads = await Promise.all(
     keys.map(async key => {
-      // This page's own change isn't stored yet, or was refused: another tab's message must not
-      // drop it.
-      if (dirtyKeys.has(key) || inFlightKeys.has(key) || failedKeys.has(key)) {
-        return;
+      if (changedHere(key)) {
+        return null;
       }
-
-      cache.delete(key);
-
-      if (db && (usesIndexedDbOnly(key) || IDB_ONLY_KEYS.has(key))) {
-        try {
-          const record = await db.kv.get(key);
-          if (record) {
-            cache.set(record.key, record.value);
-          }
-        } catch {
-          /* ignore per-key failures */
-        }
-        return;
-      }
-
-      let idbValue: unknown | undefined;
-      if (db) {
-        try {
-          const record = await db.kv.get(key);
-          idbValue = record?.value;
-        } catch {
-          /* ignore per-key failures */
-        }
-      }
-
-      const legacy = readLegacyLocalStorageValue(key);
-      const winner =
-        legacy === undefined
-          ? idbValue
-          : idbValue === undefined
-            ? legacy
-            : pickNewerStorageValue(key, legacy, idbValue);
-
-      if (winner !== undefined) {
-        cache.set(key, winner);
-        mirrorToLocalStorageIfAllowed(key);
+      const had = localWrites.get(key);
+      try {
+        const record = db ? await db.kv.get(key) : undefined;
+        return { key, had, stored: record?.value };
+      } catch {
+        settingsUnread ||= settingsRows.includes(key);
+        return null;
       }
     })
   );
+
+  for (const read of reads) {
+    if (
+      !read ||
+      (settingsUnread && settingsRows.includes(read.key)) ||
+      changedHere(read.key) ||
+      localWrites.get(read.key) !== read.had ||
+      (lastReload.get(read.key) ?? 0) > reload
+    ) {
+      continue;
+    }
+    const { key, stored } = read;
+    lastReload.set(key, reload);
+    const indexedDbOnly = usesIndexedDbOnly(key);
+    if (indexedDbOnly && stored === undefined) {
+      continue;
+    }
+    const legacy = indexedDbOnly ? undefined : readLegacyLocalStorageValue(key);
+    const winner =
+      legacy === undefined
+        ? stored
+        : stored === undefined
+          ? legacy
+          : pickNewerStorageValue(key, legacy, stored);
+    if (winner === undefined) {
+      cache.delete(key);
+      continue;
+    }
+    cache.set(key, winner);
+    if (!indexedDbOnly) {
+      mirrorToLocalStorageIfAllowed(key);
+    }
+  }
 }

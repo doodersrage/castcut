@@ -14,8 +14,13 @@
  * (comfy-input-name.ts: `<prefix>-<16 hex>.<ext>`). No bulk rewrite: judged when the file is read.
  */
 
-import { adultFileLinkedInAny, adultFileNeedsOwnCheck } from '@/lib/sqlite/adult-held';
-import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
+import { adultFileKey } from '@/lib/gallery/adult-check';
+import {
+  adultFileLinkedInAny,
+  adultFileNeedsOwnCheck,
+  galleryRowNamesFile,
+} from '@/lib/sqlite/adult-held';
+import { comfyFileCheckOpen, comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
 import { PAGE_MADE_INPUT_PREFIXES } from './page-made-names';
 
 type FileRef = { filename?: string; subfolder?: string; type?: string };
@@ -152,8 +157,28 @@ export function isOwnUploadAddress(raw: string | null | undefined): boolean {
  * before it first leaves the app, whatever mark the page gave it or didn't (P3 ruling 5, 2026-12-20:
  * a take the page never marked was let out unread). Cached by content (comfy_file_checks), so it
  * waits once; a clean read the page already asked for by reference (/api/adult-classify) or the
- * gate's own pass counts. Read in the app as before. Never throws.
+ * gate's own pass counts. Read in the app as before.
+ *
+ * So does an output whose owner was taken from saved data ('before') and that no Gallery row names:
+ * no mark can speak for it. One a row names is judged by that row, as before — unless its check was
+ * asked for already, which is then seen through (else it would wait with nothing to clear it).
+ * Never throws: an answer that can't be had is yes.
  */
-export function queuedOutputNeedsLeaveCheck(rows: readonly { origin?: string | null }[]): boolean {
-  return rows.some(row => row.origin === 'output');
+export function queuedOutputNeedsLeaveCheck(
+  file: FileRef,
+  rows: readonly { owner?: string | null; origin?: string | null }[]
+): boolean {
+  if (rows.some(row => row.origin === 'output')) return true;
+  const before = rows.filter(row => row.origin === 'before');
+  if (before.length === 0 || (file.type?.trim() || 'output') === 'input') return false;
+  try {
+    const key = adultFileKey(file);
+    if (!key || comfyFileCheckOpen(key)) return true;
+    return !galleryRowNamesFile(
+      before.map(row => row.owner),
+      key
+    );
+  } catch {
+    return true;
+  }
 }

@@ -52,7 +52,11 @@ import {
   roleplayClipTakes,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
-import { buildIntimateClipPrompt } from '@/lib/play/intimate-clip-prompt';
+import {
+  buildIntimateClipPrompt,
+  clipFromNudeStill,
+  stripClipWardrobeMentions,
+} from '@/lib/play/intimate-clip-prompt';
 import { parseIntimateLayout } from '@/lib/day/pose-guide';
 import {
   looksLikeVideoUrl,
@@ -273,11 +277,16 @@ export function useRoleplayBeatQueuePart2(
         sharedModel: shared.model,
         video: clipVideo,
       });
+      const stillIsNude = clipFromNudeStill(parentEntry?.prompt || latest.prompt || '', adultStory);
       let prompt = '';
-      if (adultStory && intimateLayout) {
-        prompt = buildIntimateClipPrompt(clipBeat, 4, { ageLine: stillAgeLine });
+      if (adultStory && (intimateLayout || adultDuo)) {
+        prompt = buildIntimateClipPrompt(clipBeat, 4, {
+          ageLine: stillAgeLine,
+          nude: stillIsNude,
+        });
       } else {
-        prompt = (stripStillPromptForClip(latest.prompt) || latest.blurb || '').trim();
+        const rawMotion = (stripStillPromptForClip(latest.prompt) || latest.blurb || '').trim();
+        prompt = stillIsNude ? stripClipWardrobeMentions(rawMotion) || rawMotion : rawMotion;
         try {
           const response = await fetch('/api/video-prompt', {
             method: 'POST',
@@ -292,7 +301,9 @@ export function useRoleplayBeatQueuePart2(
           });
           const data = (await response.json()) as { prompt?: string };
           if (data.prompt?.trim()) {
-            prompt = data.prompt.trim();
+            prompt = stillIsNude
+              ? stripClipWardrobeMentions(data.prompt.trim()) || data.prompt.trim()
+              : data.prompt.trim();
           }
         } catch {
           /* use beat prompt */
@@ -300,6 +311,9 @@ export function useRoleplayBeatQueuePart2(
         // A clip from an adult still names the same ages as the still (adult-age-safeguard.ts).
         if (stillAgeLine) {
           prompt = withAdultAgeLine(neutralizeYouthWords(prompt), stillAgeLine);
+        }
+        if (stillIsNude && !/\bcompletely nude\b/i.test(prompt)) {
+          prompt = `${prompt} Stays completely nude as in the first frame.`;
         }
       }
 
