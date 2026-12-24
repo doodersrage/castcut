@@ -16,11 +16,20 @@ export default function NarrationField({
 }: {
   value: string;
   testId?: string;
-  onSave: (next: string) => void;
+  /** `suggested`: an answer that took a while; false = it came too late to be used. */
+  onSave: (next: string, suggested?: boolean) => boolean | void;
   /** Ask the LLM for voice-over that fits this shot and follows the Day's narration so far. */
   onSuggest?: () => Promise<string>;
 }) {
   const [draft, setDraft] = useState(value);
+  // Changed from outside (another Cast's Short, an answer that landed): shown, unless something
+  // typed here is still waiting to be saved. Kept as it was, leaving the box saved the old words.
+  const [typing, setTyping] = useState(false);
+  const [shown, setShown] = useState(value);
+  if (value !== shown) {
+    setShown(value);
+    if (!typing) setDraft(value);
+  }
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const suggest = async () => {
@@ -29,8 +38,8 @@ export default function NarrationField({
     setError(null);
     try {
       const next = await onSuggest();
+      if (onSave(next, true) === false) return;
       setDraft(next);
-      onSave(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not suggest narration.');
     } finally {
@@ -58,10 +67,19 @@ export default function NarrationField({
         maxLength={140}
         data-testid={testId}
         value={draft}
+        disabled={asking}
         className="min-h-[3.5rem] max-w-full [field-sizing:content]"
         placeholder="Voice-over for the film, e.g. Some mornings the city feels like it was made for me."
-        onChange={event => setDraft(event.target.value)}
-        onBlur={() => onSave(draft.replace(/\s+/g, ' ').trim())}
+        onChange={event => {
+          setTyping(true);
+          setDraft(event.target.value);
+        }}
+        onBlur={() => {
+          const next = draft.replace(/\s+/g, ' ').trim();
+          setTyping(false);
+          setDraft(next);
+          if (next !== value) onSave(next);
+        }}
       />
       <span className="type-caption text-[var(--text-muted)]">
         Heard over this shot when the film is cut, not said on screen — in the Cast&apos;s voice

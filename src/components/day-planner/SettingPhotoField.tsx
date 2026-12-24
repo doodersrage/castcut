@@ -4,7 +4,8 @@ import { useRef, useState } from 'react';
 import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { useLocations, useSharedLocations } from '@/components/location/useLocations';
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
-import type { DaySlot, DaySlotId } from '@/lib/day/planner';
+import type { UpdateDaySlot } from '@/lib/day/late-slot';
+import type { DaySlot } from '@/lib/day/planner';
 import { emptyPlacePhoto } from '@/lib/location/empty-photo-client';
 import { locationFromSetting, saveLocation } from '@/lib/location/records';
 
@@ -19,7 +20,7 @@ export default function SettingPhotoField({
   disabled,
 }: {
   slot: Pick<DaySlot, 'id' | 'location' | 'locationId'>;
-  updateSlot: (slotId: DaySlotId, patch: Partial<DaySlot>) => void;
+  updateSlot: (...change: Parameters<UpdateDaySlot>) => boolean;
   disabled?: boolean;
 }) {
   const locations = useLocations();
@@ -53,10 +54,11 @@ export default function SettingPhotoField({
       } else {
         const created = saveLocation(locationFromSetting(slot.location, kept.photo, taken));
         if (!created) throw new Error('The place could not be kept.');
-        updateSlot(slot.id, {
+        const patch = (now: DaySlot) => ({
           locationId: created.id,
-          ...(slot.location?.trim() ? {} : { location: created.name }),
+          ...(now.location?.trim() ? {} : { location: created.name }),
         });
+        if (!updateSlot(slot.id, patch, true)) setNote(`“${created.name}” is kept in Locations.`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The photo could not be added.');

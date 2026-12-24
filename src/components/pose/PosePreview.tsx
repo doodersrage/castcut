@@ -124,7 +124,8 @@ export default function PosePreview({
    * photo, and a duo needs two. Unset = as many as the photo has.
    */
   photoPeople?: number;
-  onChange: (patch: PosePicks) => void;
+  /** `late`: read from a photo; false = it came too late to be used. */
+  onChange: (patch: PosePicks, late?: boolean) => boolean | void;
 }) {
   const library = usePoseLibrary();
   const references = usePoseReferences();
@@ -242,7 +243,11 @@ export default function PosePreview({
       // Loaded on demand: pulls in ComfyUI upload + DWPose.
       const { readPoseFromPhoto } = await import('@/lib/pose/library-import');
       const { pose, note } = fitPhotoPoseToHeadcount(await readPoseFromPhoto(file), photoPeople);
-      onChange({ posePhoto: pose, poseLayout: undefined, poseVariant: undefined });
+      const patch = { posePhoto: pose, poseLayout: undefined, poseVariant: undefined };
+      if (onChange(patch, true) === false) {
+        setPhotoStatus(null);
+        return;
+      }
       if (thumbUrlRef.current) URL.revokeObjectURL(thumbUrlRef.current);
       thumbUrlRef.current = URL.createObjectURL(file);
       setPhotoThumb({ url: thumbUrlRef.current, pose });

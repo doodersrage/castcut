@@ -4,10 +4,13 @@ import { shotPeople } from '@/lib/day/shot-mood-line';
 import { normalizeDayClipVideoSettings } from '@/lib/day/clip-engine';
 import {
   DEFAULT_VIDEO_TOOL_CACHE,
+  loadSettingsCache,
   loadToolSettings,
   notifySettingsCacheUpdated,
   saveToolSettings,
+  SETTINGS_CACHE_KEY,
 } from '@/lib/settings/cache';
+import { readBrowserValue } from '@/lib/storage/browser-storage';
 import { loadLocations } from '@/lib/location/records';
 import { loadPoseLibrary } from '@/lib/pose/library';
 import { useKeeperStandIn } from '@/hooks/fitting-room/useKeeperStandIn';
@@ -230,6 +233,7 @@ import {
   withMoodByHand,
 } from '@/lib/day/scenes';
 import { followShortMood } from '@/lib/day/scene-links';
+import { lateSlotOwner, lateSlotRefusal, type UpdateDaySlot } from '@/lib/day/late-slot';
 
 const TOOL_ID = 'day' as const;
 
@@ -257,6 +261,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     toolSettings: storedToolSettings,
     updateShared,
     updateToolSettings: storeToolSettings,
+    updateStoredToolSettings,
   } = useCachedSettings(
     // Scene's settings are a Day's working fields plus its saved scenes (SceneToolCache extends
     // DayToolCache), so the engine below reads and writes them the same way.
@@ -337,8 +342,13 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       sceneCacheRef.current.scenes?.find(scene => scene.id === sceneCacheRef.current.activeSceneId)
         ?.fromScript
     );
+  /** An edit was saved with no settings there: what is stored since is the defaults, no Cast. */
+  const overNothingRef = useRef(false);
   const updateToolSettings = useCallback(
     (partial: Parameters<typeof storeToolSettings>[0]) => {
+      const chosen = loadSettingsCache().shared.activeCharacterId;
+      overNothingRef.current =
+        !readBrowserValue(SETTINGS_CACHE_KEY) || (overNothingRef.current && !chosen);
       const patch =
         sceneMode && partial.slots
           ? { ...partial, slots: sceneSlotsPatch(partial.slots, sceneSlotsRef.current) }
@@ -778,13 +788,51 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   // renders, so Day says where it is — and offers Try again — not only Outfit.
   const keeperStandIn = useKeeperStandIn({ shared, actions });
 
-  const updateSlot = useCallback(
-    (slotId: DaySlotId, patch: Partial<DaySlot>) => {
-      updateToolSettings({
-        slots: slots.map(slot => (slot.id === slotId ? { ...slot, ...patch } : slot)),
+  const updateSlot = useCallback<UpdateDaySlot>(
+    (slotId, patch, late) => {
+      const patchOf = (slot: DaySlot) => (typeof patch === 'function' ? patch(slot) : patch);
+      // On the slots as they are now, not as they were when this was handed out.
+      const put = (all: DaySlot[], id = slotId) => {
+        const next = all.map(slot => (slot.id === id ? { ...slot, ...patchOf(slot) } : slot));
+        latestSlotsRef.current = next;
+        return { slots: next };
+      };
+      if (!late) {
+        updateToolSettings(put(latestSlotsRef.current));
+        return null;
+      }
+      const then = {
+        owner: lateSlotOwner(toolSettings, shared.activeCharacterId, sceneMode),
+        slot: slots.find(slot => slot.id === slotId),
+      };
+      let refusal: string | null = null;
+      const gone = !readBrowserValue(SETTINGS_CACHE_KEY);
+      const toolGone = !loadSettingsCache().tools[sceneMode ? 'scene' : 'day'];
+      updateStoredToolSettings((stored, { activeCharacterId }) => {
+        const all = sceneMode
+          ? [sceneSlotOf(stored.slots)]
+          : orderDaySlots(normalizeDaySlots(stored.slots, stored.dayLength), stored.slotOrder);
+        // A Shot is one slot, whatever time of day it was moved to meanwhile.
+        const slot = sceneMode ? all[0] : all.find(entry => entry.id === slotId);
+        const now = { owner: lateSlotOwner(stored, activeCharacterId, sceneMode), slot };
+        // No Cast, with the settings there, is a Cast you put down: not one that can't be read.
+        const unread =
+          gone ||
+          (overNothingRef.current && !now.owner.id) ||
+          (toolGone && (sceneMode || now.owner.id === then.owner.id));
+        refusal = lateSlotRefusal(then, now, patchOf(slot ?? { id: slotId, label: '' }), unread);
+        return refusal ? null : put(all, slot?.id);
       });
+      return refusal;
     },
-    [slots, updateToolSettings]
+    [
+      sceneMode,
+      shared.activeCharacterId,
+      slots,
+      toolSettings,
+      updateStoredToolSettings,
+      updateToolSettings,
+    ]
   );
 
   useEffect(() => {
