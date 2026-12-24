@@ -9,6 +9,11 @@
  * with Day (Open as Scene, Send to Day slot) and Cut (the kept takes). Pure.
  */
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
+import {
+  adultParentLookup,
+  effectiveAdultCheck,
+  type AdultMarked,
+} from '@/lib/gallery/adult-check';
 import { sceneJoinIn, sceneJoinOut } from './continuous-take';
 import type { DayToolCache } from '../play/settings';
 import type { KeyedShot } from '../film/cut-plan';
@@ -2741,6 +2746,24 @@ export type SceneCheckGalleryEntry = {
   imageUrl?: string | null;
   adultCheck?: { state?: string } | null;
 };
+
+/**
+ * The whole Gallery as the settle steps read it: each take with the strictest mark on it or on any
+ * picture it was made from (adult-check.ts effectiveAdultCheck), so a take made from one still held
+ * waits with it.
+ */
+export function sceneCheckGallery<T extends AdultMarked & { status?: string }>(
+  gallery: readonly T[],
+  imageUrlOf: (entry: T) => string | null | undefined
+): SceneCheckGalleryEntry[] {
+  const parentOf = adultParentLookup(gallery);
+  return gallery.map(entry => ({
+    promptId: entry.promptId,
+    status: entry.status,
+    imageUrl: imageUrlOf(entry),
+    adultCheck: effectiveAdultCheck(entry, parentOf),
+  }));
+}
 
 /**
  * A scene's takes that were left at the adult check, settled from the gallery: a passed (or

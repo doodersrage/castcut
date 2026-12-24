@@ -49,7 +49,12 @@ export function verdictOwnerScope(owner: string | null | undefined): string {
 /** A ComfyUI file's gate verdict key. */
 export function gateFileKey(file: ComfyFileRef): string | null {
   const key = adultFileKey(file);
-  return key ? `${GATE}${key}` : null;
+  return key ? gateKeyOf(key) : null;
+}
+
+/** gateFileKey, for a file known by its key only. */
+export function gateKeyOf(fileKey: string): string {
+  return `${GATE}${fileKey}`;
 }
 
 /** A kept Gallery copy's gate verdict key (its original, else its small copy). */
@@ -159,7 +164,11 @@ export function bumpServerVerdictGeneration(): void {
 /** The prompt ids of the jobs that wrote this file (comfy_owned_files). Never throws. */
 export function fileJobIds(file: ComfyFileRef): string[] {
   const key = adultFileKey(file);
-  if (!key) return [];
+  return key ? fileJobIdsByKey(key) : [];
+}
+
+/** fileJobIds, for a file known by its key only. Never throws. */
+export function fileJobIdsByKey(key: string): string[] {
   try {
     const rows = getStudioDb()
       .prepare(

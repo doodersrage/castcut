@@ -157,8 +157,8 @@ describe('editor package (GET /api/film/export)', () => {
     assert.equal((await quietly(() => m.exportRoute.GET(req(url)))).status, 503, 'not spent');
   });
 
-  it('a package kept without its shot list (an earlier version): 409', () => {
-    const refused = m.server.refuseHeldFilmDownload(null, undefined, 'editor package');
+  it('a package kept without its shot list (an earlier version): 409', async () => {
+    const refused = await m.server.refuseHeldFilmDownload(null, undefined, 'editor package');
     assert.equal(refused?.status, 409);
   });
 });

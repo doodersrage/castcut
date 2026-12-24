@@ -117,9 +117,13 @@ function edgeOf(surface: string | null, fallback: string): string {
   return `the edge of the ${seat}`;
 }
 
-/** Where a lying head rests: a cushion on a couch, else a pillow. */
+/** Where a lying head rests: a cushion on a couch, the pillow on a bed, else the surface itself. */
 function headRest(surface: string | null): string {
-  return isCouchSurface(surface) ? 'a cushion' : 'the pillow';
+  if (isCouchSurface(surface)) return 'a cushion';
+  if (surface && !/\b(?:bed|mattress|sheets)\b/i.test(surface)) {
+    return /^the\s+/i.test(surface) ? surface : `the ${surface}`;
+  }
+  return 'the pillow';
 }
 
 function isCouchSurface(surface: string | null): boolean {
@@ -204,7 +208,7 @@ function placement(
       // The side-view map can't say which way she faces: face-up 2/3 (03092). Back and buttocks
       // up with the partner kneeling low behind her hips (live A/B: face-down-b) avoids tangled
       // torsos and breast-visibility contradictions.
-      return `Side view, wide shot, two separate bodies clearly visible. The woman lies flat on her stomach on ${on('bed')}, her bare back and buttocks facing up, her cheek resting on the pillow turned toward the camera; the man kneels low right behind her hips, leaning his torso forward over her back with his hands gripping her waist, ${FULL_PENETRATION} from behind.`;
+      return `Side view, wide shot, two separate bodies clearly visible. The woman lies flat on her stomach on ${on('bed')}, her bare back and buttocks facing up, her cheek resting on ${headRest(surface)} turned toward the camera; the man kneels low right behind her hips, leaning his torso forward over her back with his hands gripping her waist, ${FULL_PENETRATION} from behind.`;
     case 'spoon':
       // "Lifts her top leg … his hand holding it up" put the leg straight up at the ceiling 3/3
       // (03082); the knee drawn forward stayed natural 3/3, the act still in view (2026-10-07).

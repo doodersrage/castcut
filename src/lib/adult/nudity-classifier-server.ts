@@ -116,6 +116,7 @@ export function setNudityClassifierForTests(deps: NudityClassifierDeps | null): 
   fetchError = '';
   replaced.length = 0;
   hashMemo.clear();
+  hashReads.clear();
 }
 
 export { nudityClassifierEnabled };
@@ -194,6 +195,39 @@ type FileCheck = { pin: NudityModelFilePin; path: string; state: 'ok' | 'missing
  * the same. A load never uses this — it always hashes the bytes again.
  */
 const hashMemo = new Map<string, { key: string; sha256: string }>();
+/** Status only: the read of a file under way, which every ask made meanwhile waits for. */
+const hashReads = new Map<string, { key: string; sha256: Promise<string> }>();
+
+async function fileKeyNow(file: string): Promise<string> {
+  const stat = await fs.stat(/* turbopackIgnore: true */ file);
+  return `${stat.size}:${stat.mtimeMs}:${stat.ino}`;
+}
+
+/**
+ * Status only: a file's sha256, read once for all who ask at the same time (the weights are ~87 MB,
+ * and every picture queued asks). A read that fails is good for no one, and the next ask reads again.
+ */
+async function statusHash(file: string): Promise<string> {
+  const key = await fileKeyNow(file);
+  const known = hashMemo.get(file);
+  if (known?.key === key) return known.sha256;
+  const running = hashReads.get(file);
+  if (running?.key === key) return running.sha256;
+  const reading = async () => {
+    const sha256 = sha256Hex(await fs.readFile(/* turbopackIgnore: true */ file));
+    // Changed meanwhile: not remembered, so the next ask reads it as it is then.
+    if ((await fileKeyNow(file)) === key) hashMemo.set(file, { key, sha256 });
+    return sha256;
+  };
+  const read = {
+    key,
+    sha256: reading().finally(() => {
+      if (hashReads.get(file) === read) hashReads.delete(file);
+    }),
+  };
+  hashReads.set(file, read);
+  return read.sha256;
+}
 
 async function checkModelFile(
   root: string,
@@ -204,14 +238,7 @@ async function checkModelFile(
   const file = modelFilePath(root, pin.file, bundled);
   if (!(await fileExists(file))) return { pin, path: file, state: 'missing' };
   if (memo) {
-    const stat = await fs.stat(/* turbopackIgnore: true */ file);
-    const key = `${stat.size}:${stat.mtimeMs}:${stat.ino}`;
-    const known = hashMemo.get(file);
-    if (known?.key === key) {
-      return { pin, path: file, state: known.sha256 === pin.sha256 ? 'ok' : 'mismatch' };
-    }
-    const sha256 = sha256Hex(await fs.readFile(/* turbopackIgnore: true */ file));
-    hashMemo.set(file, { key, sha256 });
+    const sha256 = await statusHash(file);
     return { pin, path: file, state: sha256 === pin.sha256 ? 'ok' : 'mismatch' };
   }
   const bytes = await fs.readFile(/* turbopackIgnore: true */ file);

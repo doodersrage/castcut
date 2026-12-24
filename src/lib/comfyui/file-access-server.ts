@@ -361,7 +361,7 @@ export async function resolveComfyFileAccessFor(
     return {
       allowed: comfyFileAllowed(requester, rows, adminId),
       untraced,
-      ...(!untraced && queuedOutputNeedsLeaveCheck(rows) ? { leaveCheck: true } : {}),
+      ...(!untraced && queuedOutputNeedsLeaveCheck(file, rows) ? { leaveCheck: true } : {}),
       requester,
     };
   } catch (error) {

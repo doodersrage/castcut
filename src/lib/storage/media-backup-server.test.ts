@@ -40,6 +40,19 @@ async function checkedUpload(
   );
 }
 
+/** A kept picture with no Gallery entry, its own check already passed (else it waits for it). */
+async function checkedKept(owner: string, entryId: string, bytes: string) {
+  const { adultFileKey } = await import('../gallery/adult-check');
+  const { sha256Hex } = await import('../gallery/adult-seal-server');
+  const subfolder = `gallery-media/${owner}/${entryId}`;
+  writeComfyFileCheck(
+    adultFileKey({ filename: 'original-0', subfolder, type: 'kept' })!,
+    sha256Hex(new TextEncoder().encode(bytes)),
+    'clear',
+    'passed'
+  );
+}
+
 let dir = '';
 const savedDataDir = process.env.PROMPT_DATA_DIR;
 
@@ -92,6 +105,7 @@ describe('media-backup-server', () => {
   it('backs up one owner and restores into another, with ComfyUI pictures', async () => {
     write('gallery-media/user-admin-default/e1/original', 'ORIGINAL');
     write('gallery-media/user-admin-default/e1/thumb.webp', 'THUMB');
+    await checkedKept('user-admin-default', 'e1', 'ORIGINAL');
     write('gallery-media/someone-else/e9/original', 'NOT MINE');
     write('identity/user-admin-default/lock', 'LOCK');
     // Saved with its source recorded, as the app saves it (kept-copy.test.ts: one without waits).
@@ -179,6 +193,7 @@ describe('media-backup-server', () => {
 
   it('fails a truncated upload instead of half-restoring silently', async () => {
     write('gallery-media/_global/e1/original', 'x'.repeat(5000));
+    await checkedKept('_global', 'e1', 'x'.repeat(5000));
     const tar = await collect(
       mediaBackupTar({ owner: '_global', comfyUrl: 'http://c', comfyFiles: [], reader: { kind: 'local' } })
     );
@@ -190,6 +205,7 @@ describe('media-backup-server', () => {
 
   it('a Cast bundle carries its data file and only its entries, and reports what was missing', async () => {
     write('gallery-media/u/film-1/original', 'FILM');
+    await checkedKept('u', 'film-1', 'FILM');
     write('gallery-media/u/other/original', 'OTHER');
     write('identity/u/lock', 'LOCK');
     const comfy = new Map<string, Uint8Array>([['input//plate.png', new TextEncoder().encode('P')]]);

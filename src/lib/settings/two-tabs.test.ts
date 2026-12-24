@@ -9,6 +9,8 @@ import { installSyncTestBrowser } from '../storage/sync-test-browser';
 const kv = new Map<string, unknown>();
 let held: Promise<void> | null = null;
 let readsFail = false;
+/** One row that can't be read. */
+let unreadable = '';
 mock.module('../app/db', {
   namedExports: {
     appDb: {
@@ -16,7 +18,7 @@ mock.module('../app/db', {
         get: async (key: string) => {
           const row = kv.has(key) ? { key, value: structuredClone(kv.get(key)) } : undefined;
           await held;
-          if (readsFail) throw new Error('UnknownError');
+          if (readsFail || key === unreadable) throw new Error('UnknownError');
           return row;
         },
         put: async ({ key, value }: { key: string; value: unknown }) =>
@@ -77,6 +79,7 @@ const assertAllKept = async () => {
   beforeEach(async () => {
     held = null;
     readsFail = false;
+    unreadable = '';
     kv.clear();
     storage.resetBrowserStorageCache();
     settings.invalidateSettingsCache();
@@ -123,6 +126,72 @@ const assertAllKept = async () => {
     readsFail = false;
     save('topics', { note: 'edited' });
     await assertAllKept();
+  });
+
+  it('the database emptied meanwhile: the settings stay, and the next save stores them all', async () => {
+    kv.clear();
+    await messageFromOtherTab();
+    save('topics', { note: 'edited' });
+    await assertAllKept();
+  });
+
+  for (const row of KEYS.slice(0, 4)) {
+    it(`one settings row unread (${row}): none of the four is taken`, async () => {
+      const mine = structuredClone(settings.loadSettingsCache());
+      for (const key of KEYS.slice(0, 4)) {
+        kv.set(key, { tools: {}, shared: { activeCharacterId: 'ivo' }, installedPlugins: [] });
+      }
+      unreadable = row;
+      await messageFromOtherTab();
+      assert.deepEqual(settings.loadSettingsCache(), mine);
+      save('topics', { note: 'edited' });
+      await assertAllKept();
+    });
+  }
+
+  it('“Reset local data” in the other tab arrives here: its defaults are stored, not missing', async () => {
+    const mine = new Map(kv);
+    // What it writes (storage/local-data-reset.ts), kept aside as the other tab's save.
+    settings.saveSettingsCache({ shared: settings.DEFAULT_SHARED_SETTINGS, tools: {} } as never);
+    await storage.flushBrowserStorageNow();
+    const reset = new Map(kv);
+    kv.clear();
+    for (const [key, value] of mine) kv.set(key, value);
+    storage.resetBrowserStorageCache();
+    await storage.initBrowserStorage();
+    settings.invalidateSettingsCache();
+    assert.equal(settings.loadSettingsCache().shared.activeCharacterId, 'wren');
+
+    for (const [key, value] of reset) kv.set(key, value);
+    await messageFromOtherTab();
+    assert.notEqual(settings.loadSettingsCache().shared.activeCharacterId, 'wren');
+    assert.deepEqual(settings.loadSettingsCache().tools, {});
+  });
+
+  it('a change a closed tab left, put back as the page starts, isn’t undone by an older read', async () => {
+    const row = kv.get(settings.SETTINGS_TOOLS_SIDECAR_KEY) as { tools: Tools };
+    const value = {
+      tools: { ...row.tools, topics: { note: 'left' } },
+      updatedAt: Date.now() + 1,
+    };
+    const writes = [{ key: settings.SETTINGS_TOOLS_SIDECAR_KEY, value }];
+    window.localStorage.setItem(
+      `${storage.UNSAVED_JOURNAL_PREFIX}closed`,
+      JSON.stringify({ at: value.updatedAt, writes })
+    );
+    storage.resetBrowserStorageCache();
+    let answer = () => {};
+    held = new Promise(resolve => (answer = resolve));
+    const reading = messageFromOtherTab();
+    held = null;
+    // The start puts the change back and stores it; only then does the older read end.
+    await storage.initBrowserStorage();
+    assert.equal((await storedTools()).topics?.note, 'left');
+    answer();
+    await reading;
+    assert.equal((settings.loadSettingsCache().tools as unknown as Tools).topics?.note, 'left');
+    save('generate', { note: 'later' });
+    assert.equal((await storedTools()).topics?.note, 'left');
   });
 
   it('still takes what the other tab saved', async () => {
