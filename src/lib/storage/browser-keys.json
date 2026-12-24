@@ -888,6 +888,14 @@
       "why": "ComfyUI inventory fingerprint"
     },
     {
+      "key": "castcut-gallery-copies-waiting-v1",
+      "store": "local",
+      "class": "device",
+      "syncs": "no: this device only",
+      "owner": "src/lib/gallery/kept-copies.ts",
+      "why": "Takes whose kept copy this browser still has to ask for; ids and times only"
+    },
+    {
       "key": "castcut-run-lock-v1",
       "store": "local",
       "class": "device",

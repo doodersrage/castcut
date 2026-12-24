@@ -5,6 +5,14 @@ phone): stills, clips, finished films, sound and 3D files. This guide covers wha
 knows about the film. For the full list of what the Gallery does, see
 [Features → Gallery](features.md#gallery).
 
+## Castcut's own copies {#kept-copies}
+
+The Gallery saves its own copy of each finished take, so the take is still there if ComfyUI deletes
+its output. Copies are made a few at a time while a Castcut page is open. If you close the page
+first, the next one you open in the same browser makes the rest. If some can't be made, one notice
+says how many, with **Try again**. You can turn the copies off in **Settings** under **Gallery
+backups**.
+
 ## Where a file is used {#where-used}
 
 A file in the Gallery is often part of the film: a take on a Shot, the kept take Cut plays, a

@@ -34,6 +34,7 @@ const RAW_WRITERS: Record<string, readonly string[]> = {
   'src/lib/day/run-notice-client.ts': ['castcut-run-end-said:'],
   'src/lib/day/run-patches-client.ts': ['castcut-server-run-seq:'],
   'src/lib/gallery/auto-vision-tags.ts': ['castcut-autotag-after-run-v1'],
+  'src/lib/gallery/kept-copies.ts': ['castcut-gallery-copies-waiting-v1'],
   'src/lib/gallery/manage-mode.ts': ['comfy-gallery-manage-v1'],
   'src/lib/gallery/session-state.ts': ['comfy-gallery-session-v1'],
   'src/lib/gallery/stack-view.ts': ['gallery-stacks-v1'],
