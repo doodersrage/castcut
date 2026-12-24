@@ -1,0 +1,328 @@
+/**
+ * A cut with the pictures of a Short that isn't open (#852): Cut says so and asks before every film,
+ * before anything is recorded, widened or stored. How it tells: cut-other-short.test.ts.
+ */
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it, mock } from 'node:test';
+import { act, createElement, memo } from 'react';
+import { saveCharacters } from '../lib/character/os';
+import { applySceneScriptsPatch } from '../lib/day/scene-script-store-client';
+import type { CutShotEdits } from '../lib/film/cut-plan';
+import { DEFAULT_CUT_TOOL_CACHE } from '../lib/film/cut-room';
+import { savePlaySeriesStore } from '../lib/play/series';
+import { DEFAULT_DAY_TOOL_CACHE } from '../lib/play/settings';
+import { loadSettingsCache, loadToolSettings, saveSharedSettings, saveToolSettings } from '../lib/settings/cache';
+import { resetBrowserStorageCache } from '../lib/storage/browser-storage';
+
+/** What Cut hands over to be made into a film. */
+type Asked = { shots: Array<Record<string, unknown>> };
+const asked: Asked[] = [];
+type Question = { title: string; body: string; confirmLabel: string; testId: string };
+const questions: Question[] = [];
+let answer = false;
+const requests: string[] = [];
+
+const MOMENTS = ['morning', 'afternoon'];
+/** A Short by its letter; `narrated`: lines to be read aloud as the film is made. */
+const short = (name: string, narrated = false) => ({
+  slots: MOMENTS.map(id => ({ id, label: id, sceneHints: `${name} at ${id}`, line: `${name} says ${id}`, ...(narrated ? { narration: `${name} tells of ${id}` } : {}) })),
+  stills: MOMENTS.map(id => ({ slotId: id, status: 'completed', promptId: `${name}-${id}`, imageUrl: `/${name}-${id}.png` })),
+});
+const pinsOfA: CutShotEdits = {
+  shots: Object.fromEntries(MOMENTS.map(id => [`day:${id}`, { pin: { url: `/A-${id}.png`, kind: 'still' as const, entryId: `A-${id}`, title: id, at: 1 } }])),
+};
+const link = (name: string, castId = 'cast-a') => ({ castId, scriptId: `script-${name}`, fingerprint: 'x', syncedAt: 1 });
+/** A linked Short's script and Shots, as Short makes them. */
+const linked = (name: string, castId = 'cast-a') => {
+  const { slots } = short(name);
+  const scriptId = `script-${name}`;
+  return {
+    script: {
+      id: scriptId, castId, name, source: 'INT. ROOM - DAY\n\nA lamp.', createdAt: 1, updatedAt: 1,
+      shots: slots.map(slot => ({ id: `k-${name}-${slot.id}`, sceneId: slot.id, purpose: 'action', framing: 'full', who: [], seconds: 3, madeSceneId: `${name}-${slot.id}` })),
+    },
+    scenes: slots.map(slot => ({
+      id: `${name}-${slot.id}`, castId, name: slot.id, slot, fromDaySlot: slot.id, fromScript: { scriptId, sceneId: slot.id, shotId: `k-${name}-${slot.id}` },
+      takes: [{ id: `${name}-${slot.id}`, promptId: `${name}-${slot.id}`, imageUrl: `/${name}-${slot.id}.png`, at: 1 }], keptTakeId: `${name}-${slot.id}`, createdAt: 1, updatedAt: 1,
+    })),
+  };
+};
+
+type Hook = typeof import('./useCutRoom').useCutRoom;
+let useCut: Hook;
+let createRoot: typeof import('react-dom/client').createRoot;
+let root: ReturnType<typeof createRoot> | null = null;
+let page: ReturnType<Hook>;
+const show = (vm: ReturnType<Hook>) => void (page = vm);
+function Probe() {
+  show(useCut());
+  return null;
+}
+const pause = (ms: number) => act(async () => void (await new Promise(done => setTimeout(done, ms))));
+async function openCut() {
+  const container = Object.assign(new EventTarget(), {
+    nodeType: 1,
+    nodeName: 'DIV',
+    tagName: 'DIV',
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    ownerDocument: document,
+  });
+  root = createRoot(container as never);
+  await act(async () => root!.render(createElement(Probe)));
+  await pause(20);
+  assert.equal(page.mounted, true);
+}
+async function leave() {
+  await act(async () => root?.unmount());
+  root = null;
+}
+
+before(async () => {
+  mock.module('next/navigation', {
+    namedExports: {
+      useRouter: () => ({ push() {}, replace() {}, prefetch() {} }),
+      usePathname: () => '/cut',
+      useSearchParams: () => new URLSearchParams(),
+    },
+  });
+  const { default: Dialog, ...dialog } = await import('../components/ui/ConfirmDialog');
+  const confirmAction = async (question: Question) => {
+    questions.push(question);
+    return answer;
+  };
+  mock.module('../components/ui/ConfirmDialog', { defaultExport: memo(Dialog), namedExports: { ...dialog, confirmAction } });
+  mock.module('../lib/film/character-film-assemble-lazy', {
+    namedExports: {
+      ...(await import('../lib/film/character-film-assemble-lazy')),
+      assembleAndStampFilm: async (input: Asked) => {
+        asked.push(JSON.parse(JSON.stringify(input)));
+        throw new Error('Not made in this test.');
+      },
+      queueCutFilmRender: async (input: Asked) => void asked.push(JSON.parse(JSON.stringify(input))),
+    },
+  });
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+    clear: () => kept.clear(),
+  };
+  const view = Object.assign(new EventTarget(), {
+    localStorage: storage,
+    sessionStorage: { ...storage, getItem: () => null, setItem: () => undefined },
+    location: { pathname: '/cut', search: '', href: 'http://localhost/cut' },
+    navigator,
+    HTMLIFrameElement: class {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    setTimeout: (run: () => void, ms?: number) => setTimeout(run, ms).unref(),
+    setInterval: (run: () => void, ms?: number) => setInterval(run, ms).unref(),
+    clearTimeout,
+    clearInterval,
+  });
+  const doc = Object.assign(new EventTarget(), {
+    nodeType: 9,
+    nodeName: '#document',
+    defaultView: view,
+    activeElement: null,
+    visibilityState: 'visible',
+    documentElement: { style: {}, dataset: {} },
+    createElement: () => ({ style: {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, load() {}, getContext: () => null }),
+  });
+  Object.assign(view, { window: view, document: doc });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
+  globalThis.fetch = (async (url: string) => {
+    requests.push(String(url));
+    return new Response('{}');
+  }) as typeof fetch;
+  ({ createRoot } = await import('react-dom/client'));
+  useCut = (await import('./useCutRoom')).useCutRoom;
+});
+
+const episodeOfA = () =>
+  savePlaySeriesStore({
+    version: 1,
+    series: [{ id: 's', characterId: 'cast-a', title: 'Ada · Season 1', createdAt: 1, updatedAt: 1, episodes: [{ id: 'e', cutAt: 1, filename: 'a.mp4', day: short('A') as never }] }],
+  });
+const openShort = (day: object) => saveToolSettings('day', { ...DEFAULT_DAY_TOOL_CACHE, stillsCharacterId: 'cast-a', ...day } as never);
+const saveLinked = (...shorts: Array<ReturnType<typeof linked>>) => {
+  applySceneScriptsPatch({ scripts: shorts.map(one => one.script) } as never);
+  saveToolSettings('scene', { scenes: shorts.flatMap(one => one.scenes) } as never);
+};
+/** `scriptsModel: 2`: a cut of a release that plays Shorts as scripts. */
+const saveCut = (more: object = {}) =>
+  saveToolSettings('cut', { sources: ['day'], scriptsModel: 2, editedAt: 1_000, options: { titles: false, shotEdits: pinsOfA }, ...more } as never);
+const stored = () => JSON.stringify([loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE), loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE)]);
+
+beforeEach(async () => {
+  await leave();
+  window.localStorage.clear();
+  resetBrowserStorageCache();
+  applySceneScriptsPatch({ scripts: [] } as never);
+  saveToolSettings('scene', { scenes: [] } as never);
+  asked.length = questions.length = 0;
+  answer = false;
+  saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: 'cast-a' });
+  saveCharacters([{ id: 'cast-a', name: 'Ada' }, { id: 'cast-b', name: 'Bo' }] as never);
+});
+after(leave);
+
+const ANOTHER = (name: string) => `Some pictures in this cut are from another Short, ${name}. The words and voices are from the Short that is open now.`;
+const EPISODE = ANOTHER('Ada · Season 1, episode 1');
+
+describe('a cut with another Short’s pictures says so', () => {
+  it('an unlinked Short on the board', async () => {
+    episodeOfA();
+    openShort(short('B'));
+    saveCut();
+    await openCut();
+    assert.deepEqual(page.shortCheck, { otherWords: EPISODE });
+  });
+
+  it('a linked one, in a cut of now and one from before Shorts were scripts', async () => {
+    for (const scriptsModel of [2, undefined]) {
+      episodeOfA();
+      saveLinked(linked('B'));
+      openShort({ ...short('B'), shortLink: link('B') });
+      saveCut({ scriptsModel });
+      await openCut();
+      assert.ok(page.shots.length >= 2);
+      assert.deepEqual(page.shortCheck, { otherWords: EPISODE }, String(scriptsModel));
+      await leave();
+    }
+  });
+
+  it('a linked one, after the cut was edited: said and asked as before', async () => {
+    episodeOfA();
+    saveLinked(linked('B'));
+    openShort({ ...short('B'), shortLink: link('B') });
+    saveCut();
+    await openCut();
+    await act(async () => page.setOptions({ ...page.options, titles: true }));
+    const kept = loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE).options?.shotEdits?.shots;
+    assert.deepEqual(Object.keys(kept ?? {}), ['scenes:B-morning', 'scenes:B-afternoon']);
+    assert.deepEqual(page.shortCheck, { otherWords: EPISODE });
+    await act(async () => page.cutFilm());
+    await pause(20);
+    assert.deepEqual([questions.length, asked.length], [1, 0]);
+  });
+
+  it('another Cast’s Short on the board, linked or not; this Cast’s is the one put away', async () => {
+    for (const shortLink of [undefined, link('B', 'cast-b')]) {
+      if (shortLink) saveLinked(linked('B', 'cast-b'));
+      openShort({ ...short('B'), stillsCharacterId: 'cast-b', shortLink, parkedDays: { 'cast-a': { ...short('A'), at: 1 } } });
+      saveCut();
+      await openCut();
+      assert.deepEqual(page.shortCheck, { otherWords: ANOTHER('Ada’s Short') });
+      await leave();
+    }
+  });
+
+  it('one kept aside, linked: known by its Shots', async () => {
+    saveLinked(linked('A'), linked('B'));
+    const aside = { ...short('A'), stills: [], shortLink: link('A'), ownLink: true, castId: 'cast-a', reason: 'A reason', at: 1 };
+    openShort({ ...short('B'), shortLink: link('B'), setAsideDay: aside });
+    saveCut();
+    await openCut();
+    assert.deepEqual(page.shortCheck, { otherWords: ANOTHER('the Short kept aside') });
+  });
+
+  it('nothing with its own Short open, also after new stills or linked', async () => {
+    episodeOfA();
+    for (const day of [
+      short('A'),
+      { ...short('A'), stills: short('A').stills.map(one => ({ ...one, promptId: `new-${one.slotId}`, imageUrl: `/new-${one.slotId}.png` })) },
+    ]) {
+      openShort(day);
+      saveCut();
+      await openCut();
+      assert.deepEqual(page.shortCheck, {});
+      answer = true;
+      await act(async () => page.cutFilm());
+      await pause(20);
+      assert.equal(questions.length, 0);
+      assert.equal(asked.length, 1);
+      asked.length = 0;
+      await leave();
+    }
+    saveLinked(linked('A'));
+    openShort({ ...short('A'), shortLink: link('A') });
+    saveCut();
+    await openCut();
+    assert.deepEqual(page.shortCheck, {});
+  });
+});
+
+describe('it asks before every film', () => {
+  const open = async (narrated = true) => {
+    episodeOfA();
+    openShort(short('B', narrated));
+    saveCut();
+    await openCut();
+    await pause(450);
+    requests.length = 0;
+  };
+  const ways: Array<[string, () => unknown, boolean]> = [
+    ['Cut film', () => page.cutFilm(), true],
+    ['the problems dialog', () => page.resolveProblems('cut-anyway'), true],
+    ['a part', () => page.cutPart({ fromSec: 0, toSec: 2 } as never), false],
+    ['the master', () => page.cutMaster(), false],
+    ['the queue', () => page.enqueueRender({ label: 'For later' }), false],
+  ];
+  for (const [name, make, episode] of ways) {
+    it(`${name}: Don’t make it starts, records and stores nothing`, async () => {
+      await open();
+      const before = stored();
+      await act(async () => void (await make()));
+      await pause(20);
+      assert.equal(questions.length, 1);
+      assert.equal(questions[0]!.title, 'Make the film with the open Short’s words?');
+      assert.equal(questions[0]!.body, episode ? `${EPISODE}\n\nSeasons will list it as an episode of the open Short.` : EPISODE);
+      assert.deepEqual([asked.length, page.assembling, stored()], [0, false, before]);
+      assert.deepEqual(requests.filter(url => !/check|media|\.png/.test(url)), []);
+    });
+    it(`${name}: Make it anyway goes on, and it asks again the next time`, async () => {
+      await open(false);
+      answer = true;
+      await act(async () => void (await make()));
+      await pause(20);
+      assert.deepEqual([questions.length, asked.length], [1, 1]);
+      await act(async () => void (await make()));
+      await pause(20);
+      assert.equal(questions.length, 2);
+    });
+  }
+
+  it('Export for an editor asks its own question', async () => {
+    await open();
+    let goes: boolean | undefined;
+    await act(async () => void (goes = await page.askAboutShort('editor')));
+    assert.equal(goes, false);
+    assert.equal(questions[0]!.confirmLabel, 'Export anyway');
+  });
+
+  it('nothing can play with its own Short open: not told to open that Short', async () => {
+    saveLinked(linked('A'));
+    openShort({ ...short('A'), shortLink: link('A') });
+    saveCut({ castScripts: { 'cast-a': { scripts: [], loose: false } } });
+    await openCut();
+    assert.equal(page.shots.length, 0);
+    assert.equal(page.shortCheck.nothingPlays, undefined);
+    assert.equal(page.shortCheck.otherWords, undefined);
+  });
+
+  it('nothing can play: only the message, no question', async () => {
+    episodeOfA();
+    saveLinked(linked('B'));
+    openShort({ ...short('B'), shortLink: link('B') });
+    saveCut({ castScripts: { 'cast-a': { scripts: [], loose: false } } });
+    await openCut();
+    const words = 'None of this cut’s shots can play with the Short that is open. Open the Short it was made from.';
+    assert.deepEqual(page.shortCheck, { nothingPlays: words });
+    await act(async () => void (await page.cutMaster()));
+    assert.equal(page.error, words);
+    assert.equal(questions.length, 0);
+  });
+});

@@ -18,6 +18,7 @@ import {
 import { speakerKey } from '@/lib/day/script-cast';
 import {
   aliasedCutEdits,
+  aliasedCutKey,
   CUT_SCRIPTS_MODEL,
   cutIsEmpty,
   cutKeyAliases,
@@ -247,6 +248,7 @@ import { markOnboardingFirstFilmCut, markOnboardingFirstPlayCampaign } from '@/l
 import { isGuideMeOn } from '@/lib/play/guide-me';
 import {
   loadPlaySeriesStore,
+  PLAY_SERIES_UPDATED_EVENT,
   nextDayFilmTitleCard,
   previouslyOnShots,
   recordDayFilmEpisode,
@@ -361,7 +363,9 @@ import { resolveStoryFilmCast, storyFilmName } from '@/lib/story/film-cast';
 import { filmResolutionForCutOptions, filmShapeOf } from '@/lib/video/resolution';
 import { filmEngineNames } from '@/lib/video/content-credentials';
 import { COMFY_MODEL_IDS, comfyModelLabel, type ComfyImageModel } from '@/lib/comfy-models';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { confirmLoss, loseWithUndo } from '@/components/ui/confirm-loss';
+import { cutShortCheck, otherShortQuestion, type OtherShort } from '@/lib/film/cut-other-short';
 import {
   cutAddedSceneTakeOutLoss,
   cutVersionDeleteQuestion,
@@ -3149,6 +3153,67 @@ export function useCutRoom() {
 
   const renders = useCutRenders();
   const refreshRenders = renders.refresh;
+  // Whose pictures the cut's Short shots show, when the open Short isn't theirs (#852). Every
+  // Cast's Shorts are looked at: the cut plays whichever is on the board.
+  const [seasons, setSeasons] = useState(() => loadPlaySeriesStore().series);
+  useEffect(() => {
+    const read = () => setSeasons(loadPlaySeriesStore().series);
+    read();
+    window.addEventListener(PLAY_SERIES_UPDATED_EVENT, read);
+    return () => window.removeEventListener(PLAY_SERIES_UPDATED_EVENT, read);
+  }, []);
+  const shortCheck = useMemo(() => {
+    const { setAsideDay, parkedDays, shortLink } = day.toolSettings;
+    const stored = cut.toolSettings.sources;
+    const others: OtherShort[] = [
+      ...seasons.flatMap(season =>
+        season.episodes.flatMap((episode, index) =>
+          episode.day ? [{ ...episode.day, name: `${season.title}, episode ${index + 1}` }] : []
+        )
+      ),
+      ...(setAsideDay ? [{ ...setAsideDay, name: 'the Short kept aside' }] : []),
+      ...Object.entries(parkedDays ?? {}).map(([castId, parked]) => ({
+        ...parked,
+        name: `${getCharacter(castId)?.name?.trim() || 'another Cast'}’s Short`,
+      })),
+    ].map(other => {
+      // One linked to a short is stored slim: its words are its Shots'.
+      const whole = shortBoardOf(other, savedScenes);
+      return { ...whole, slots: normalizeDaySlots(whole.slots) };
+    });
+    const inCut = new Set(shots.map(shot => shot.key));
+    return cutShortCheck({
+      edits: cut.toolSettings.options?.shotEdits?.shots,
+      playing: key => {
+        const now = aliasedCutKey(key, keyAliases);
+        return inCut.has(now) ? options.shotEdits?.shots?.[now]?.pin : null;
+      },
+      open: { slots, stills: dayStills, shortLink },
+      others,
+      scenes: savedScenes,
+      shortPicked: !stored?.length || stored.includes('day'),
+      plays: applyCutShotEdits(shots, options.shotEdits).length > 0,
+    });
+  }, [
+    cut.toolSettings.options,
+    cut.toolSettings.sources,
+    day.toolSettings,
+    dayStills,
+    keyAliases,
+    options.shotEdits,
+    savedScenes,
+    seasons,
+    shots,
+    slots,
+  ]);
+  /** Asked before every film and editor's project made with another Short's pictures. */
+  const askAboutShort = useCallback(
+    async (into: 'film' | 'episode' | 'editor'): Promise<boolean> => {
+      const question = otherShortQuestion(shortCheck, into);
+      return !question || confirmAction({ ...question, testId: 'cut-other-short-dialog' });
+    },
+    [shortCheck]
+  );
   /** Whether a render takes the animatic cards (cutNow). */
   const cardsRendered = useCallback(
     (over: FilmCutOptionsValue) =>
@@ -3208,12 +3273,16 @@ export function useCutRoom() {
         : pickedAll.filter(shot => !isUnmadeCard(shot.key));
       if (picked.length === 0) {
         setError(
-          pickedAll.length
-            ? 'Every shot in it is a card for a shot not made yet — make them, or turn on Render unmade shots as cards for an animatic.'
-            : 'Every shot is left out — put one back in the shot list.'
+          shortCheck.nothingPlays
+            ? shortCheck.nothingPlays
+            : pickedAll.length
+              ? 'Every shot in it is a card for a shot not made yet — make them, or turn on Render unmade shots as cards for an animatic.'
+              : 'Every shot is left out — put one back in the shot list.'
         );
         return;
       }
+      const episode = sources.includes('day') && !part && !master && !over;
+      if (!(await askAboutShort(episode ? 'episode' : 'film'))) return;
       const missingNotes: string[] = [];
       // Shots whose file is gone, rendered from their still (or black) below.
       const missingSet = new Set(missing?.stillKeys ?? []);
@@ -3951,6 +4020,8 @@ export function useCutRoom() {
       keepOnOwnShort,
       shared.activeCharacterId,
       sceneCast,
+      askAboutShort,
+      shortCheck,
       filmScriptName,
       shared.activeLookId,
       shared.model,
@@ -4610,6 +4681,8 @@ export function useCutRoom() {
     toggleScript,
     toggleLoose,
     droppedEdits,
+    shortCheck,
+    askAboutShort,
     shortScriptId,
     bySource,
     shots,

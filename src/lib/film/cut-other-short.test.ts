@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { DaySlotStill } from '../day/planner';
+import type { SavedScene } from '../day/scenes';
+import type { CutShotEdit } from './cut-plan';
+import { cutShortCheck, otherShortQuestion, type OtherShort, type ShortRecord } from './cut-other-short';
+
+const MOMENTS = ['morning', 'noon', 'evening', 'night'] as const;
+const title = (moment: string) => moment[0]!.toUpperCase() + moment.slice(1);
+type Still = Partial<DaySlotStill>;
+/** A Short named by a letter: its words and its pictures, take `take`. */
+const still = (name: string, moment: string, take = 1, more: Still = {}): DaySlotStill => ({
+  slotId: moment, status: 'completed', imageUrl: `/${name}-${moment}-${take}.png`, promptId: `${name}-${moment}-${take}`, ...more,
+}) as DaySlotStill;
+const slot = (name: string, moment: string) => ({ id: moment, label: title(moment), sceneHints: `${name} at ${moment}`, line: `${name} says ${moment}` });
+const short = (name: string, take = 1, more: (moment: string) => Still = () => ({}), moments: readonly string[] = MOMENTS): ShortRecord => ({
+  slots: moments.map(moment => slot(name, moment)) as never,
+  stills: moments.map(moment => still(name, moment, take, more(moment))),
+});
+const named = (name: string, record: ShortRecord): OtherShort => ({ ...record, name });
+
+/** The pins Cut writes of a Short's shots as they are now. */
+const cutFrom = (record: ShortRecord): Record<string, CutShotEdit> =>
+  Object.fromEntries(
+    record.stills!.map(one => {
+      const clip = one.clipStatus === 'completed';
+      return [
+        `day:${one.slotId}`,
+        {
+          pin: {
+            url: clip ? one.clipUrl! : one.imageUrl!,
+            kind: clip ? 'clip' : 'still',
+            entryId: (clip ? one.clipPromptId : one.promptId) || (clip ? `${one.slotId}-clip` : one.slotId),
+            ...(clip ? { thumbUrl: one.imageUrl } : {}),
+            title: title(one.slotId),
+            at: 1,
+          },
+        },
+      ];
+    })
+  );
+type Input = Parameters<typeof cutShortCheck>[0];
+const check = (edits: Record<string, CutShotEdit>, open: ShortRecord, more: Partial<Input> = {}) => {
+  const here = new Set(open.stills!.map(one => `day:${one.slotId}`));
+  return cutShortCheck({
+    edits,
+    playing: key => (here.has(key.replace(/[#~].*$/, '')) ? edits[key]!.pin : null),
+    open,
+    others: [],
+    scenes: [],
+    shortPicked: true,
+    plays: here.size > 0,
+    ...more,
+  });
+};
+/** Deliberately loose: any pinned picture that isn't the one the board plays now is another Short's. */
+const looseRule = (edits: Record<string, CutShotEdit>, open: ShortRecord) =>
+  Object.values(edits).some(({ pin }) => !open.stills!.some(one => pin!.url === (one.clipUrl ?? one.imageUrl)));
+
+/** The Scenes of a linked Short, each with these takes. */
+const scenesOf = (name: string, takes: readonly number[], script = `script-${name}`): SavedScene[] =>
+  MOMENTS.map(moment => ({
+    id: `${name}-${moment}`, castId: 'ada', name: moment, slot: slot(name, moment), fromDaySlot: moment, fromScript: { scriptId: script, sceneId: moment },
+    takes: takes.map(take => ({ id: `${name}-${moment}-${take}`, imageUrl: `/${name}-${moment}-${take}.png`, at: take })),
+  })) as never;
+const link = (name: string) => ({ shortLink: { scriptId: `script-${name}` } });
+const clipOf = (name: string, moment: string, take: number): Still => ({ clipStatus: 'completed', clipUrl: `/${name}-${moment}-clip${take}.mp4`, clipPromptId: `clip-${name}-${moment}-${take}` });
+
+const A = short('A');
+const B = short('B');
+const pinsOfA = cutFrom(A);
+
+describe('the same Short, changed since the cut: nothing is said', () => {
+  const redone = short('A', 2, moment => ({ previousTake: { imageUrl: `/A-${moment}-1.png` } }));
+  const clips = short('A', 1, moment => clipOf('A', moment, 1));
+  const longer = short('A', 1, moment => ({ ...clipOf('A', moment, 2), clipRenderPromptId: `clip-A-${moment}-1` }));
+  const reworded: ShortRecord = { ...short('A', 3), slots: A.slots!.map(one => ({ ...one, line: 'New words', sceneHints: 'New' })) as never };
+  const cases: Array<[string, Record<string, CutShotEdit>, ShortRecord, Partial<Input>?]> = [
+    ['new stills', pinsOfA, redone],
+    ['one new still, twice', pinsOfA, { ...A, stills: [still('A', 'morning', 3), ...A.stills!.slice(1)] }],
+    ['two takes to pick from', cutFrom(short('A', 2)), short('A', 1, moment => ({ twoTakes: { promptId: `A-${moment}-2`, imageUrl: `/A-${moment}-2.png` } }))],
+    ['an area fixed, twice', pinsOfA, short('A', 3, moment => ({ fixHistory: [{ imageUrl: `/A-${moment}-1.png` }], previousTake: { imageUrl: `/A-${moment}-2.png`, kind: 'fix-area' } }))],
+    ['clips made from its stills', pinsOfA, clips],
+    ['clips made longer', cutFrom(clips), longer],
+    ['clips made anew', cutFrom(clips), short('A', 1, moment => clipOf('A', moment, 5))],
+    ['its pictures moved to the Gallery', pinsOfA, short('A', 1, moment => ({ imageUrl: `/api/gallery/media/${moment}` }))],
+    ['a linked Short with new stills, twice', pinsOfA, { ...short('A', 3), ...link('A') }, { scenes: scenesOf('A', [1, 2, 3]) }],
+    ['a linked Short after its script and its stills changed', pinsOfA, { ...reworded, ...link('A') }, { scenes: scenesOf('A', [1, 3]) }],
+    ['a linked Short whose takes were deleted', pinsOfA, { ...short('A', 3), ...link('A') }, { scenes: scenesOf('A', [3]).map(scene => ({ ...scene, removedTakeIds: [`A-${scene.fromDaySlot}-1`] })) }],
+    ['new stills twice, with an episode of the same words', pinsOfA, short('A', 3), { others: [named('Season 1, episode 1', A)] }],
+    [
+      'new stills twice and one line changed, with an episode from before',
+      pinsOfA,
+      { ...short('A', 3), slots: A.slots!.map((one, index) => (index ? one : { ...one, line: 'Another line' })) as never },
+      { others: [named('Season 1, episode 1', A)] },
+    ],
+    [
+      'one new still and every line changed, with an episode from before',
+      pinsOfA,
+      { ...reworded, stills: [still('A', 'morning', 3), ...A.stills!.slice(1)] },
+      { others: [named('Season 1, episode 1', A)] },
+    ],
+  ];
+  for (const [name, edits, open, more] of cases)
+    it(name, () => {
+      assert.deepEqual(check(edits, open, more), {});
+      assert.equal(otherShortQuestion(check(edits, open, more), 'film'), null);
+      assert.ok(looseRule(edits, open), 'a loose rule says something here');
+    });
+
+  it('close-ups added, and made anew', () => {
+    const angles = (take: number) => (moment: string): Still => ({ angles: [{ kind: 'face', imageUrl: `/A-${moment}-face${take}.png`, for: `/A-${moment}-1.png` }] });
+    const face = { pin: { url: '/A-morning-face1.png', kind: 'still' as const, entryId: 'morning-face', title: 'Morning · close-up', at: 1 } };
+    assert.deepEqual(check(pinsOfA, short('A', 1, angles(1))), {});
+    assert.deepEqual(check({ ...pinsOfA, 'day:morning#face': face }, short('A', 1, angles(2))), {});
+  });
+
+  it('a moment removed: the shot is named, and nothing is asked', () => {
+    const open = short('A', 1, undefined, MOMENTS.slice(0, 3));
+    const found = check(pinsOfA, open);
+    assert.deepEqual(found, { missing: '1 shot of this cut can’t play with the Short that is open, and won’t be in the film: Night.' });
+    assert.equal(otherShortQuestion(found, 'film'), null);
+  });
+
+  it('a cut with no pinned shot, with every one left out, or of other sources', () => {
+    assert.deepEqual(check({}, B), {});
+    assert.deepEqual(check(Object.fromEntries(Object.entries(pinsOfA).map(([key, edit]) => [key, { ...edit, include: false }])), B), {});
+    assert.deepEqual(check({ 'scenes:x': pinsOfA['day:morning']!, 'story:x@1': pinsOfA['day:noon']!, 'x:1': {} }, B), {});
+  });
+});
+
+describe('another Short is open', () => {
+  const another = (name: string) => `Some pictures in this cut are from another Short, ${name}. The words and voices are from the Short that is open now.`;
+  const cantTell =
+    'None of this cut’s Short pictures are in the Short that is open now. They may be from another Short, or from before you made new ones. The words and voices are from the open Short.';
+
+  it('one with a record is named: an episode, one kept aside, another Cast’s', () => {
+    for (const name of ['Ada · Season 1, episode 2', 'the Short kept aside', 'Bo’s Short'])
+      assert.deepEqual(check(pinsOfA, B, { others: [named('Season 1, episode 1', short('C')), named(name, A)] }), { otherWords: another(name) });
+  });
+
+  it('moments nobody filled in don’t make two Shorts the same', () => {
+    const blank = ['evening', 'night'].map(id => ({ id, label: title(id) }));
+    const padded = (name: string): ShortRecord => ({
+      slots: [slot(name, 'morning'), { id: 'noon', label: 'Noon' }, ...blank] as never,
+      stills: [still(name, 'morning')],
+    });
+    assert.equal(check(cutFrom(padded('A')), padded('B'), { others: [named('X', padded('A'))] }).otherWords, another('X'));
+  });
+
+  it('linked, and the cut edited since: its shots go by their Scenes’ keys', () => {
+    const open = { ...B, ...link('B') };
+    const scenes = scenesOf('B', [1]);
+    const byScene = (edits: Record<string, CutShotEdit>) =>
+      Object.fromEntries(Object.entries(edits).map(([key, edit]) => [key.replace('day:', 'scenes:B-'), edit]));
+    const more = (edits: Record<string, CutShotEdit>, others: OtherShort[] = []) => ({ scenes, others, playing: (key: string) => edits[key]!.pin });
+    const ofA = byScene(pinsOfA);
+    assert.equal(check(ofA, open, more(ofA, [named('X', A)])).otherWords, another('X'));
+    assert.equal(check(ofA, open, more(ofA)).otherWords, cantTell);
+    const ofB = byScene(cutFrom(B));
+    assert.deepEqual(check(ofB, { ...short('B', 3), ...link('B') }, { ...more(ofB), scenes: scenesOf('B', [1, 3]) }), {});
+  });
+
+  it('one shot of it is enough', () => {
+    const edits = { ...cutFrom(B), 'day:night': pinsOfA['day:night']! };
+    assert.equal(check(edits, B, { others: [named('X', A)] }).otherWords, another('X'));
+  });
+
+  it('linked: its record is known by its Shots’ takes too', () => {
+    const scenes = [...scenesOf('A', [1, 2]), ...scenesOf('B', [1])];
+    const aside = named('the Short kept aside', { ...short('A', 2), ...link('A') });
+    assert.equal(check(pinsOfA, { ...B, ...link('B') }, { scenes, others: [aside] }).otherWords, another('the Short kept aside'));
+  });
+
+  it('without a record it can’t be told, and that is what it says', () => {
+    assert.deepEqual(check(pinsOfA, B), { otherWords: cantTell });
+    assert.deepEqual(check(pinsOfA, short('A', 3)), { otherWords: cantTell });
+    assert.deepEqual(check(pinsOfA, { ...B, ...link('B') }, { scenes: scenesOf('B', [1]) }), { otherWords: cantTell });
+  });
+
+  it('ids that only stand in for one never match', () => {
+    const bare = (name: string) => short(name, 1, () => ({ promptId: undefined }));
+    const clips = (name: string) => short(name, 1, moment => ({ ...clipOf(name, moment, 1), clipPromptId: undefined, promptId: undefined }));
+    assert.equal(check(cutFrom(bare('A')), bare('B')).otherWords, cantTell);
+    // A Short may even keep such an id as its own.
+    const kept = { ...clips('B'), stills: clips('B').stills!.map(one => ({ ...one, promptId: `${one.slotId}-clip`, clipPromptId: one.slotId })) };
+    assert.equal(check(cutFrom(clips('A')), kept).otherWords, cantTell);
+  });
+
+  it('with fewer moments: the shots that can’t play are counted and named, left-out ones not', () => {
+    const open = short('B', 1, undefined, MOMENTS.slice(0, 2));
+    assert.equal(check(pinsOfA, open).missing, '2 shots of this cut can’t play with the Short that is open, and won’t be in the film: Evening and Night.');
+    const edits = { ...pinsOfA, 'day:evening': { ...pinsOfA['day:evening']!, include: false } };
+    assert.match(check(edits, open).missing!, /^1 shot .*: Night\.$/);
+    assert.equal(check(pinsOfA, open, { shortPicked: false }).missing, undefined);
+  });
+
+  it('nothing can play: only that is said', () => {
+    const found = check(pinsOfA, { slots: [], stills: [] });
+    assert.deepEqual(found, { nothingPlays: 'None of this cut’s shots can play with the Short that is open. Open the Short it was made from.' });
+    assert.equal(otherShortQuestion(found, 'film'), null);
+  });
+
+  it('the question, for a film, an episode and an editor', () => {
+    const found = check(pinsOfA, short('B', 1, undefined, MOMENTS.slice(0, 3)));
+    const film = otherShortQuestion(found, 'film')!;
+    assert.deepEqual([film.title, film.confirmLabel, film.cancelLabel], ['Make the film with the open Short’s words?', 'Make it anyway', 'Don’t make it']);
+    assert.equal(film.body, `${cantTell}\n\n${found.missing}`);
+    assert.equal(otherShortQuestion(found, 'episode')!.body, `${film.body}\n\nSeasons will list it as an episode of the open Short.`);
+    const editor = otherShortQuestion(found, 'editor')!;
+    assert.deepEqual([editor.title, editor.confirmLabel, editor.cancelLabel], ['Export with the open Short’s pictures and words as shown?', 'Export anyway', 'Don’t export']);
+  });
+});
