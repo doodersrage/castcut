@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
-import { act, createElement, type ComponentProps, type ReactNode } from 'react';
+import { act, createElement, useState, type ComponentProps, type ReactNode } from 'react';
 import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../../lib/play/settings';
 import {
   loadSettingsCache,
@@ -17,6 +17,7 @@ import {
 import { resetBrowserStorageCache } from '../../lib/storage/browser-storage';
 import { clearSystemTrayMessages, getSystemTrayMessages, rememberToastPreference } from '../../lib/app/system-tray-messages';
 import type { DaySlot, DaySlotId } from '../../lib/day/planner';
+import type { RoleplayStoryBeat } from '../../lib/story/roleplay';
 
 /** The answer the test holds back. */
 let answer: PromiseWithResolvers<unknown>;
@@ -63,6 +64,7 @@ type Page = ReturnType<
 let usePage: typeof import('../useDayPlannerToolOrchestration').useDayPlannerToolOrchestration;
 let createRoot: typeof import('react-dom/client').createRoot;
 let Editor: any;
+let StorySheet: any;
 let drawn: any[];
 
 /** The page as last drawn: its hooks, and what each of the card's fields drew. */
@@ -106,9 +108,29 @@ function Probe({ variant, slotId }: { variant: 'day' | 'scene'; slotId: DaySlotI
   });
 }
 
+/** Story's scene sheet, its saves kept as the page keeps them. */
+let beat: RoleplayStoryBeat;
+function StoryProbe({ shown }: { shown: boolean }) {
+  const [narration, setNarration] = useState<string | undefined>('Old story.');
+  const now = { id: 'b1', at: 1, title: 'Tea', blurb: 'Makes tea.', narration };
+  keepBeat(now as RoleplayStoryBeat);
+  if (!shown) return null;
+  const edit = {
+    saveBeatNarration: (_: unknown, next: string) => setNarration(next || undefined),
+  };
+  return createElement(Drawn, {
+    of: StorySheet,
+    props: { open: true, onClose() {}, beat, index: 0, busy: false, textLocked: false, edit },
+  });
+}
+const keepBeat = (now: RoleplayStoryBeat) => void (beat = now);
+
 const settle = () => act(async () => void (await new Promise(done => setTimeout(done, 20))));
 
-async function open(slotId: DaySlotId | null, variant: 'day' | 'scene' = 'day') {
+const open = (slotId: DaySlotId | null, variant: 'day' | 'scene' = 'day') =>
+  draw(createElement(Probe, { variant, slotId }));
+
+async function draw(what: ReactNode) {
   if (!root) {
     const container = Object.assign(new EventTarget(), {
       nodeType: 1,
@@ -119,7 +141,7 @@ async function open(slotId: DaySlotId | null, variant: 'day' | 'scene' = 'day') 
     });
     root = createRoot(container as never);
   }
-  await act(async () => root!.render(createElement(Probe, { variant, slotId })));
+  await act(async () => root!.render(what));
   await settle();
 }
 
@@ -269,6 +291,7 @@ before(async () => {
   ({ createRoot } = await import('react-dom/client'));
   usePage = (await import('../useDayPlannerToolOrchestration')).useDayPlannerToolOrchestration;
   Editor = (await import('../../components/day-planner/DaySlotEditor')).default;
+  StorySheet = (await import('../../components/roleplay/sections/StoryBeatSheet')).default;
   drawn = [
     (await import('../../components/SpokenLineField')).default,
     (await import('../../components/NarrationField')).default,
@@ -532,6 +555,101 @@ describe('an answer that takes a while goes onto its own moment', () => {
     await settle();
     assert.equal(stored('morning')?.sceneHints, 'makes coffee');
     assert.equal(stored('night')?.sceneHints, 'sleeps');
+  });
+
+  describe('the narration box shows what is stored, so leaving it saves nothing old', () => {
+    const box = (id = 'day-slot-narration') =>
+      [...trees.values()].flat().find(({ props }) => props['data-testid'] === id && props.onBlur)!
+        .props;
+    const leaveBox = (id?: string) => act(async () => box(id).onBlur());
+    const change = async (patch: Partial<DaySlot>) => {
+      await act(async () => void page.updateSlot('night', patch));
+      await settle();
+    };
+
+    it('Short: another Cast’s Short opened', async () => {
+      seed({
+        ...STILL,
+        slots: [{ id: 'night', label: 'Night', sceneHints: 'x', narration: 'First story.' }],
+        parkedDays: { 'cast-b': { at: 1, dayLength: 3, stills: [], slots: [{ id: 'night' }] } },
+      });
+      await open('night');
+      assert.equal(box().value, 'First story.');
+      await act(async () => page.updateShared({ activeCharacterId: 'cast-b' }));
+      await settle();
+      assert.equal(box().value, '');
+      await leaveBox();
+      await settle();
+      assert.equal(stored('night')?.narration, undefined);
+    });
+
+    it('Short: an answer that landed after the card was opened again', async () => {
+      seed();
+      await open('night');
+      await press('day-slot-narration-suggest');
+      await open(null);
+      await open('night');
+      await answered('“New” story.');
+      assert.equal(box().value, 'New story.');
+      await leaveBox();
+      await settle();
+      assert.equal(page.slots[2]?.narration, 'New story.');
+    });
+
+    it('Short: your own newer one, after the answer was not used', async () => {
+      seed();
+      await open('night');
+      await press('day-slot-narration-suggest');
+      await change({ narration: 'My story.' });
+      await answered('New story.');
+      await leaveBox();
+      await settle();
+      assert.equal(stored('night')?.narration, 'My story.');
+    });
+
+    it('Short: words being typed stay, and are saved trimmed on leaving', async () => {
+      seed();
+      await open('night');
+      await act(async () => box().onChange({ target: { value: ' Being  typed. ' } }));
+      await change({ narration: 'From elsewhere.' });
+      assert.equal(box().value, ' Being  typed. ');
+      await leaveBox();
+      await settle();
+      assert.equal(box().value, 'Being typed.');
+      assert.equal(stored('night')?.narration, 'Being typed.');
+    });
+
+    it('Shot: another Shot opened at the same time of day', async () => {
+      const slot = (narration?: string) => ({ id: 'night', label: 'Night', narration }) as DaySlot;
+      saveToolSettings('scene', {
+        ...DEFAULT_SCENE_TOOL_CACHE,
+        activeSceneId: 'one',
+        slots: [slot('First story.')],
+      } as never);
+      await open('night', 'scene');
+      assert.equal(box().value, 'First story.');
+      await act(async () =>
+        page.updateToolSettings({ activeSceneId: 'two', slots: [slot()] } as never)
+      );
+      await settle();
+      await leaveBox();
+      await settle();
+      const now = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).slots?.[0];
+      assert.equal(now?.narration, undefined);
+    });
+
+    it('Story: an answer that landed after the sheet was opened again', async () => {
+      const show = (shown: boolean) => draw(createElement(StoryProbe, { shown }));
+      await show(true);
+      await press('story-beat-narration-suggest');
+      await show(false);
+      await show(true);
+      assert.equal(box('story-beat-narration').value, 'Old story.');
+      await answered('New story.');
+      await leaveBox('story-beat-narration');
+      assert.equal(beat.narration, 'New story.');
+      assert.equal(box('story-beat-narration').value, 'New story.');
+    });
   });
 
   describe('on Shot', () => {

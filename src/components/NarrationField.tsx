@@ -22,6 +22,14 @@ export default function NarrationField({
   onSuggest?: () => Promise<string>;
 }) {
   const [draft, setDraft] = useState(value);
+  // Changed from outside (another Cast's Short, an answer that landed): shown, unless something
+  // typed here is still waiting to be saved. Kept as it was, leaving the box saved the old words.
+  const [typing, setTyping] = useState(false);
+  const [shown, setShown] = useState(value);
+  if (value !== shown) {
+    setShown(value);
+    if (!typing) setDraft(value);
+  }
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const suggest = async () => {
@@ -62,8 +70,16 @@ export default function NarrationField({
         disabled={asking}
         className="min-h-[3.5rem] max-w-full [field-sizing:content]"
         placeholder="Voice-over for the film, e.g. Some mornings the city feels like it was made for me."
-        onChange={event => setDraft(event.target.value)}
-        onBlur={() => onSave(draft.replace(/\s+/g, ' ').trim())}
+        onChange={event => {
+          setTyping(true);
+          setDraft(event.target.value);
+        }}
+        onBlur={() => {
+          const next = draft.replace(/\s+/g, ' ').trim();
+          setTyping(false);
+          setDraft(next);
+          if (next !== value) onSave(next);
+        }}
       />
       <span className="type-caption text-[var(--text-muted)]">
         Heard over this shot when the film is cut, not said on screen — in the Cast&apos;s voice
