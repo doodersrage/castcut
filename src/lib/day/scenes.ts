@@ -1044,6 +1044,21 @@ export function sceneRevised(before: SavedScene | null | undefined, after: Saved
   return { ...after, rev: base + 1 };
 }
 
+/**
+ * `after` as {@link sceneRevised} saves it, or `before` itself when only the time differs: a scene
+ * written again as it was keeps its time. With a new one, a browser's old copy of a scene nobody
+ * touched there won over another browser's edit of it (#716).
+ */
+export function sceneRewritten(
+  before: SavedScene | null | undefined,
+  after: SavedScene
+): SavedScene {
+  const content = (scene: SavedScene) => stableJson({ ...withoutRev(scene), updatedAt: 0 });
+  const same =
+    before && sceneRevOf(after) <= sceneRevOf(before) && content(after) === content(before);
+  return same ? before : sceneRevised(before, after);
+}
+
 /** A saved scene, or the working fields a scene is open in (`slots`, mood and outfit flat). */
 export type SceneShotSource =
   | Pick<SavedScene, 'slot' | 'outfit' | (typeof SCENE_MOOD_FIELDS)[number]>
