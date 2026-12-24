@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { closeStudioDb } from '../sqlite/studio-db';
-import { readSceneScripts, writeSceneScript } from '../sqlite/scene-scripts';
+import { readSceneScripts, removeSceneScript, writeSceneScript } from '../sqlite/scene-scripts';
 import { readServerNotices } from '../sqlite/server-notices';
 import { restartServerJobsForTest } from '../sqlite/server-jobs';
 import { parseScript, type ScriptScene } from '@/lib/script/parse';
@@ -28,7 +28,7 @@ import {
   scenesToRedraft,
 } from './episode-autopilot';
 import { createScript, normalizeSavedScript, SCRIPTS_PER_CAST } from './scene-scripts';
-import { shotsForScene, type PlannedShot } from './script-shots';
+import { shotsForScene, shotsMark, type PlannedShot } from './script-shots';
 import { fallbackLines } from '../llm/fallback-tally';
 
 const SOURCE = `Title: The Harbour
@@ -319,6 +319,121 @@ describe('the episode autopilot’s steps before the run, on the server (stage 1
       if (!fs.statSync(file).isFile()) continue;
       assert.ok(!fs.readFileSync(file).toString('latin1').includes('sk-secret-e2e'), name);
     }
+  });
+
+  describe('changed on the page while it plans (#807)', () => {
+    const [cafe, harbour, night] = parseScript(SOURCE).scenes as [ScriptScene, ScriptScene, ScriptScene];
+    const mine = (scene: ScriptScene) => [{ ...shot(scene, 9), action: 'Mine' }];
+    /** A page's edit, saved to the server. */
+    const push = (change: Partial<ReturnType<typeof stored>[0]>) => {
+      const was = stored()[0]!;
+      writeSceneScript('global', { ...was, ...change, updatedAt: Math.max(Date.now(), was.updatedAt) });
+    };
+    const others = (scene: ScriptScene) =>
+      (stored()[0]!.shots ?? []).filter(entry => entry.sceneId !== scene.id);
+    const actions = (scene: ScriptScene) =>
+      shotsForScene(stored()[0]!.shots, scene.id).map(entry => entry.action);
+    /** Runs it, with `act` once while `at` is planned; the job when it has ended. */
+    const plan = async (at: ScriptScene, act: () => void | Promise<void>) => {
+      setAutopilotStepsForTest({
+        draft: async scene => {
+          drafted.push({ scene: scene.id, adult: false });
+          if (scene.id === at.id) await act();
+          return [shot(scene, 1), shot(scene, 2)];
+        },
+        read: async () => 'NO NOTES',
+      });
+      const job = start();
+      await waitFor(() => getAutopilotJob(job.id)?.status !== 'running');
+      return getAutopilotJob(job.id)!;
+    };
+
+    it('nothing changed: every plan is put in, and marked as its own', async () => {
+      const job = await plan(cafe, () => {});
+      const shots = stored()[0]!.shots;
+      assert.deepEqual(
+        job.plans,
+        [cafe, harbour, night].map(scene => shotsMark(shotsForScene(shots, scene.id)))
+      );
+      assert.equal(job.shots, 6);
+    });
+
+    it('shots made in the scene it plans, and in one it has yet to plan, stay', async () => {
+      const job = await plan(cafe, () => push({ shots: [...mine(cafe), ...mine(night)] }));
+      assert.equal(job.status, 'ready');
+      assert.deepEqual(actions(cafe), ['Mine']);
+      assert.deepEqual(actions(night), ['Mine']);
+      assert.deepEqual(drafted.map(entry => entry.scene), [cafe.id, harbour.id]);
+      assert.equal(job.plans?.length, 1);
+      assert.equal(job.drafted, 3);
+      assert.deepEqual(fallbackLines(job.fallbacks), []);
+    });
+
+    it('shots changed in a scene already planned stay', async () => {
+      await plan(harbour, () => push({ shots: [...others(cafe), ...mine(cafe)] }));
+      assert.deepEqual(actions(cafe), ['Mine']);
+      assert.equal(actions(harbour).length, 2);
+    });
+
+    it('the text or the heading changed: the old plan isn’t put in, and the page plans it', async () => {
+      for (const source of [
+        SOURCE.replace('Rough out there.', 'Calm out there.'),
+        SOURCE.replace('EXT. HARBOUR', 'EXT. PIER'),
+      ]) {
+        for (const entry of stored()) removeSceneScript('global', entry.id, Date.now() + 1);
+        const job = await plan(harbour, () => push({ source }));
+        assert.equal(stored()[0]!.source, source);
+        assert.deepEqual(actions(harbour), []);
+        assert.deepEqual(
+          scenesToRedraft(parseScript(source), job.draftedText).map(scene => scene.from),
+          [harbour.from]
+        );
+      }
+    });
+
+    it('the text or the heading changed and put back: the page plans the scene', async () => {
+      for (const source of [
+        SOURCE.replace('Rough out there.', 'Calm out there.'),
+        SOURCE.replace('EXT. HARBOUR', 'EXT. PIER'),
+      ]) {
+        for (const entry of stored()) removeSceneScript('global', entry.id, Date.now() + 1);
+        const job = await plan(harbour, () => push({ source }));
+        push({ source: SOURCE });
+        assert.deepEqual(
+          scenesToRedraft(parseScript(stored()[0]!.source), job.draftedText).map(scene => scene.id),
+          [harbour.id]
+        );
+      }
+    });
+
+    it('a plan whose ids another scene’s shots have: every shot is put in', async () => {
+      const pier = { ...shot(harbour, 1), sceneId: 'ext-pier-dusk', action: 'Mine' };
+      const job = await plan(cafe, () =>
+        push({ source: `${SOURCE}\nEXT. PIER - DUSK\n\nNora waits.\n`, shots: [pier] })
+      );
+      assert.equal(job.status, 'ready');
+      const shots = stored()[0]!.shots!;
+      assert.equal(shotsForScene(shots, harbour.id).length, 2);
+      assert.deepEqual(shotsForScene(shots, 'ext-pier-dusk').map(entry => entry.action), ['Mine']);
+      assert.equal(new Set(shots.map(entry => entry.id)).size, shots.length);
+      assert.ok(job.plans!.includes(shotsMark(shotsForScene(shots, harbour.id))));
+    });
+
+    it('the script deleted: it stays deleted, and the autopilot stops and says so', async () => {
+      const job = await plan(cafe, async () => {
+        const [script] = stored();
+        assert.ok(removeSceneScript('global', script!.id, Math.max(Date.now(), script!.updatedAt)));
+        // Later than the deletion, so that writing it would bring it back.
+        await new Promise(resolve => setTimeout(resolve, 5));
+      });
+      assert.equal(stored().length, 0);
+      assert.equal(job.status, 'error');
+      assert.equal(job.error, 'Its script is gone (deleted?).');
+      assert.deepEqual(drafted.map(entry => entry.scene), [cafe.id], 'no scene after it');
+      assert.equal(carryOnAutopilotJob(job.id)?.status, 'running');
+      await waitFor(() => getAutopilotJob(job.id)?.status === 'error');
+      assert.equal(stored().length, 0);
+    });
   });
 
   it('a scene changed at the review point, and a new one, are drafted again; the rest are not', () => {
