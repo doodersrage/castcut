@@ -456,7 +456,7 @@ function scheduleStartupPullRetry(): void {
 export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELAYS_MS): void {
   cancelStartupPullRetry();
   heldSince = null;
-  historyUnread = false;
+  historyUnread = true;
   startupPullRetryDelaysMs = delaysMs.length ? delaysMs : STARTUP_PULL_RETRY_DELAYS_MS;
 }
 
@@ -466,6 +466,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   const pullStartedAt = heldSince?.at ?? Date.now();
   const settingsBeforePull = heldSince?.settingsBeforePull ?? loadSettingsCache();
   thisTry = { at: pullStartedAt, settingsBeforePull };
+  historyUnread = true;
   await initAppDb();
   const health = await fetch('/api/health')
     .then(response => response.json())
@@ -513,12 +514,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     // What this browser made while it waited, or since a try that failed, is merged in and sent
     // once this start is done. What both have: the newer one, else this browser's, as on a
     // browser that has been used (applyStorageMerge, gallery/server-sync.ts).
-    const historyPull = await pullNamespaceFromServerResult<PromptHistoryEntry[]>('prompt-history');
-    historyUnread = !historyPull.ok;
-    if (historyPull.data) {
-      takeServerHistory(historyPull.data);
-      synced.push('prompt-history');
-    }
+    if (await readServerHistory()) synced.push('prompt-history');
     const serverGallery = await pullNamespaceFromServer<ComfyGalleryEntry[]>('comfy-gallery');
     if (serverGallery) {
       const { mergeGalleryWithServer } = await import('../gallery/server-sync');
@@ -639,11 +635,11 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     return { synced: [], conflicts: [], skipped: false, pulledIntoEmpty: galleryPull.changed };
   }
 
-  // Unread, the server's history looks empty, and this browser's would replace it.
-  historyUnread = !(await pullNamespaceFromServerResult('prompt-history', loadPromptHistoryStore()))
-    .ok;
+  await readServerHistory();
+  // The history is merged by now and goes with the next push. If it couldn't be read it isn't
+  // compared: it would look empty, and this browser's would replace it.
   const conflicts = (await probeStorageConflicts()).filter(
-    conflict => !(historyUnread && conflict.namespace === 'prompt-history')
+    conflict => conflict.namespace !== 'prompt-history'
   );
   if (conflicts.length === 0) {
     // Still push extras/settings so durable prefs stay backed up even without conflicts.
@@ -669,13 +665,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     }
   }
   const result = await applyStorageMerge(choices);
-  if (historyUnread) scheduleAutoPushStorage();
+  scheduleAutoPushStorage();
   return {
     synced: result.synced,
     conflicts: [],
     skipped: false,
-    // A history merge brought in another device's entries — lists on screen need a refresh.
-    pulledIntoEmpty: galleryPull.changed || result.synced.includes('prompt-history'),
+    pulledIntoEmpty: galleryPull.changed,
   };
 }
 
@@ -705,31 +700,35 @@ export function replacedOnLoad(
 }
 
 /**
- * This start couldn't read the server's history. A push replaces the server's whole list, so the
- * history alone waits until it has been read and merged; everything else is sent as usual. Tried
- * with every push, and again a minute after one that failed.
+ * The server's history hasn't been read and merged on this page yet. A push replaces the server's
+ * whole list, so until then a push reads it first. If it can't be read, the history alone waits;
+ * everything else is sent as usual. Tried with every push, and again a minute after one that
+ * failed.
  */
-let historyUnread = false;
+let historyUnread = true;
 
-/** The server's history with what this browser has added. */
-function takeServerHistory(server: PromptHistoryEntry[]): void {
+/** Reads the server's history and merges it with this browser's. False: it couldn't be read. */
+async function readServerHistory(): Promise<boolean> {
+  const before = loadPromptHistoryStore();
+  const pull = await pullNamespaceFromServerResult('prompt-history', before);
+  if (!pull.ok) return false;
+  historyUnread = false;
+  // `before` itself: the server has the same.
+  if (!pull.data || pull.data === before) return true;
   const own = loadPromptHistoryStore();
-  savePromptHistoryStore(own.length > 0 ? mergeArraysById(own, server, newerHistoryEntry) : server);
+  const merged = own.length > 0 ? mergeArraysById(own, pull.data, newerHistoryEntry) : pull.data;
+  if (merged.length !== own.length || merged.some((entry, index) => entry !== own[index])) {
+    savePromptHistoryStore(merged);
+    window.dispatchEvent(new Event('prompt-history-updated'));
+  }
+  return true;
 }
 
 async function pushPromptHistory(): Promise<boolean> {
-  if (historyUnread) {
-    const pull = await pullNamespaceFromServerResult<PromptHistoryEntry[]>('prompt-history');
-    if (!pull.ok) {
-      // Settings → Server storage says that the history isn't synced.
-      noteSyncPush('prompt-history', false);
-      return false;
-    }
-    historyUnread = false;
-    if (pull.data) {
-      takeServerHistory(pull.data);
-      window.dispatchEvent(new Event('prompt-history-updated'));
-    }
+  if (historyUnread && !(await readServerHistory())) {
+    // Settings → Server storage says that the history isn't synced.
+    noteSyncPush('prompt-history', false);
+    return false;
   }
   return syncNamespaceToServer('prompt-history', loadPromptHistoryStore());
 }

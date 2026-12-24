@@ -18,15 +18,22 @@ type Row = { id: string; favorite?: boolean; status?: string };
 const list = (name: string) => (server.store.get(name) ?? []) as Row[];
 let unreachable = false;
 /** The request held back until the test lets it go. */
-let held: { name: string; asked: () => void; answer: Promise<void> } | null = null;
+let held: {
+  name: string;
+  asked: () => void;
+  answer: Promise<void>;
+  /** The server says that this browser has its copy already. */
+  unchanged?: boolean;
+} | null = null;
 const reply = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (unreachable) throw new TypeError('Failed to fetch');
   if (held && init?.method === 'PUT' && String(input).includes(`namespace=${held.name}`)) {
-    const { asked, answer } = held;
+    const { asked, answer, unchanged } = held;
     held = null;
     asked();
     await answer;
+    if (unchanged) return new Response(JSON.stringify({ unchanged: true }));
   }
   const rows = new Map(list('comfy-gallery').map(row => [row.id, row]));
   const answered = reply(input, init);
@@ -396,6 +403,55 @@ describe('the server’s history can’t be read as the page starts', () => {
       pictures: ['new', 'starred*', 'theirs'],
       history: ['line', 'new', 'starred-line*'],
     });
+  });
+
+  it('a used browser: a push due while the history is still read waits for it', async () => {
+    await setUp({ pictures: [picture('theirs')], history: [line('line')] });
+    const m = await modules();
+    addLine(m);
+    let answer = () => {};
+    let start: Promise<unknown> = Promise.resolve();
+    await new Promise<void>(asked => {
+      held = { name: 'prompt-history', asked, answer: new Promise(resolve => (answer = resolve)) };
+      start = m.sync.autoPullStorageIfEmpty();
+    });
+    assert.equal(m.push.isSettingsSyncedWithServer(), true, 'pushes are sent already');
+    m.sync.scheduleAutoPushStorage();
+    await sendWhatWaits(m);
+    assert.deepEqual(onServer().history, ['line', 'starred-line*']);
+    answer();
+    await start;
+    await check(m, { act: () => {}, history: ['line', 'new', 'starred-line*'] });
+  });
+
+  it('a page’s first push without a start reads the history first', async () => {
+    await setUp({ pictures: [picture('theirs')], history: [line('line')] });
+    const m = await modules();
+    m.push.markSettingsSyncedWithServer();
+    addLine(m);
+    await sendWhatWaits(m);
+    assert.deepEqual(onServer().history, ['line', 'new', 'starred-line*']);
+    // Read once: what is removed from now on stays removed.
+    m.history.updatePromptHistoryStore(entries => entries.filter(({ id }) => id !== 'line'));
+    await sendWhatWaits(m);
+    assert.deepEqual(onServer().history, ['new', 'starred-line*']);
+  });
+
+  it('an entry removed while an unchanged history is read stays removed', async () => {
+    const both = [line('line'), line('starred-line', { favorite: true })];
+    await setUp({ pictures: [picture('theirs')], history: both });
+    const m = await modules();
+    let answer = () => {};
+    let start: Promise<unknown> = Promise.resolve();
+    await new Promise<void>(asked => {
+      const waits = new Promise<void>(resolve => (answer = resolve));
+      held = { name: 'prompt-history', asked, answer: waits, unchanged: true };
+      start = m.sync.autoPullStorageIfEmpty();
+    });
+    m.history.updatePromptHistoryStore(entries => entries.filter(({ id }) => id !== 'line'));
+    answer();
+    await start;
+    await check(m, { act: () => {}, history: ['starred-line*'] });
   });
 
   for (const other of [false, true]) {
