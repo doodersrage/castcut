@@ -286,9 +286,30 @@ test('a film shows what is in it and re-cuts in another shape', async ({ page })
   // Widescreen films start on vertical — the common re-cut.
   await expect(recut.getByTestId('film-recut-shape')).toHaveValue('vertical');
   await recut.getByTestId('film-recut-quality').selectOption('1080p');
-  await recut.getByTestId('film-recut-run').click();
+  // What it leaves out is said first (#780); nothing is sent until "Re-cut anyway". By keyboard.
+  await recut.getByTestId('film-recut-run').focus();
+  await page.keyboard.press('Enter');
+  const ask = page.getByTestId('film-recut-ask');
+  await expect(ask).toContainText('This film may have had subtitles, narration, clip speed');
+  await expect(ask).not.toContainText('kept voices');
+  await expect(ask.getByTestId('confirm-dialog-confirm')).toHaveText('Open Cut');
+  await expect(ask.getByTestId('confirm-dialog-confirm')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(ask).toHaveCount(0);
+  await expect(recut.getByTestId('film-recut-run')).toBeFocused();
+  expect(body).toBeNull();
+  await page.keyboard.press('Enter');
+  await ask.getByTestId('confirm-dialog-alternate').focus();
+  await page.keyboard.press('Enter');
   await expect.poll(() => body?.resolution ?? null, { timeout: 30_000 }).toBe('1080p-vertical');
   expect(body!.shots).toHaveLength(2);
+  // Open Cut goes to this Cast's Cut and sends nothing.
+  await expect(recut.getByTestId('film-recut-run')).toBeEnabled({ timeout: 30_000 });
+  body = null;
+  await recut.getByTestId('film-recut-run').click();
+  await ask.getByTestId('confirm-dialog-confirm').click();
+  await expect(page).toHaveURL(new RegExp(`/cut\\?character=${castId}`));
+  expect(body).toBeNull();
 });
 
 test('Preview the mix plays the talking clip with the music settings', async ({ page }) => {

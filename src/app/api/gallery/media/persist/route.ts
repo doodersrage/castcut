@@ -29,6 +29,7 @@ import {
 } from '@/lib/gallery/adult-check';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { keepFinishedFilm } from '@/lib/video/assemble-jobs';
+import { engineFileType } from '@/lib/engine/engine-view-type';
 import { fetchEngineOutputBuffer } from '@/lib/engine/output-fetch';
 import { comfyReaderOf, isComfyFileRefused } from '@/lib/comfyui/file-read-server';
 import {
@@ -268,7 +269,7 @@ async function persistAutoFromViewParams(
   if (mayBeUntracedAddress(sourceUrl)) {
     try {
       recordAdultKeptCopy(userId ?? '', entryId, {
-        file: { filename, subfolder, type },
+        file: { filename, subfolder, type: engineFileType(sourceEngine, type) },
         sha256: sha256Hex(fetched.buffer),
       });
     } catch {

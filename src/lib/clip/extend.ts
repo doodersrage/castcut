@@ -1170,6 +1170,18 @@ export function extendPartNumber(index: number): number {
   return index + 1;
 }
 
+/** A part with no line that needs a listen (#391). */
+export type WordlessPartNote = {
+  /** 1-based (extendPartNumber). */
+  part: number;
+  /** 'lowered': it spoke and was turned down; 'loud': it spoke and turning it down failed. */
+  state: 'lowered' | 'loud' | 'unchecked';
+  /** What was heard ('lowered', 'loud'); none when only its pitch gave the voice away. */
+  heard?: string;
+  /** Why it wasn't checked ('unchecked'). */
+  why?: string;
+};
+
 /** A new part's keyframe notes (M12 T3): its failed drafts' misses and what wasn't checked. */
 export function keyframeNoteLines(
   index: number,
@@ -1410,6 +1422,12 @@ export type ClipExtendJob = {
    * notice, never passed. Live answer only: never journaled (storedExtendJob).
    */
   linesUnheard?: string[];
+  /**
+   * Parts with no line that spoke, or that couldn't be checked for speech (#391). On the Gallery
+   * checks (clipSpeechMiss) and in the notice, never passed. Live answer only: never journaled
+   * (storedExtendJob).
+   */
+  wordlessParts?: WordlessPartNote[];
   /**
    * 1-based part numbers that still had a hard cut after every retry (#532). Live answer only:
    * never journaled (storedExtendJob).

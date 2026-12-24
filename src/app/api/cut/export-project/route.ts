@@ -5,7 +5,7 @@ import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { packCutProject, type ProjectExportShot } from '@/lib/video/cut-project-export-server';
-import { adultHeldIndexFor, refuseAdultHeldShots } from '@/lib/gallery/adult-held-server';
+import { refuseHeldShotsFor } from '@/lib/gallery/adult-held-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
@@ -66,7 +66,7 @@ async function handlePost(request: Request) {
   );
   if (waiting) return waiting;
   // An editor project never carries a shot the adult check hasn't passed (adult-held-server.ts).
-  const held = refuseAdultHeldShots(adultHeldIndexFor(user?.id ?? null), shots, 'editor project');
+  const held = await refuseHeldShotsFor(user?.id ?? null, shots, 'editor project');
   if (held) return held;
   const name =
     (typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '') || 'Castcut film';

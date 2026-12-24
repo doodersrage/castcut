@@ -29,10 +29,12 @@ import {
 } from './cut-room';
 import { aliasedCutEdits, cutKeyAliases } from './cut-scripts';
 import { cutSceneSelection } from './cut-scene-selection';
-import { pickReadLines, READ_LINES_MAX } from './read-lines';
-
-/** A talking clip's speech span, as Cut keeps it (sqlite/read-lines.ts LINE_SPAN_KEY_PREFIX). */
-const LINE_SPAN_KEY_PREFIX = 'line-span-v4:';
+import {
+  countedReadLines,
+  LINE_SPAN_KEY_PREFIX,
+  pickReadLines,
+  READ_LINES_MAX,
+} from './read-lines';
 
 export type NoSpeechCount = {
   /** Server storage is on (else nothing on the server to count). */
@@ -51,6 +53,7 @@ export type NoSpeechCount = {
   shots: number;
   pinned: number;
   notPinned: number;
+  /** Lines kept against the cap below, speech spans aside (they don't count toward it). */
   serverRows: number;
   serverCap: number;
   browserRows: number;
@@ -312,7 +315,7 @@ export function countNoSpeech(input: {
     notPinned,
     serverRows: input.server.rows,
     serverCap: input.server.cap,
-    browserRows: Object.keys(input.browserLines).length,
+    browserRows: countedReadLines(input.browserLines),
     browserCap: READ_LINES_MAX,
   };
 }

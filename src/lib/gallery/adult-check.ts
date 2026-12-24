@@ -6,6 +6,7 @@
  */
 
 import { SERVER_CHECK_HOLD_WHY } from '../adult/untraced-waiting';
+import { engineFileType, engineOfViewPath } from '../engine/engine-view-type';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   adultCheckSignalReason,
@@ -375,7 +376,7 @@ const ADULT_STATE_RANK: Record<GalleryAdultCheckState, number> = {
 };
 
 /** A long or looping chain of sources is cut short (a broken parent link must not hang). */
-const ADULT_ANCESTOR_DEPTH = 32;
+export const ADULT_ANCESTOR_DEPTH = 32;
 
 /** The entries by id, for the walk up a take's sources. */
 export function adultParentLookup(entries: readonly AdultMarked[]): AdultParentLookup {
@@ -756,7 +757,10 @@ export function adultRefKeys(ref: AdultMediaRef): string[] {
       const file = adultFileKey({
         filename: url.searchParams.get('filename') ?? undefined,
         subfolder: url.searchParams.get('subfolder') ?? undefined,
-        type: url.searchParams.get('type') ?? undefined,
+        type: engineFileType(
+          engineOfViewPath(url.pathname),
+          url.searchParams.get('type') ?? undefined
+        ),
       });
       if (file) keys.push(file);
     } catch {
@@ -1057,8 +1061,14 @@ export type AdultHeldIndex = {
   state(ref: AdultMediaRef): GalleryAdultCheckState | null;
   /** Every held take a reference names (owners included), for a per-user decision. */
   marks?(ref: AdultMediaRef): AdultHeldMark[];
+  /** Something asked about couldn't be read just now: nothing goes, and it can be tried again. */
+  unread?: true;
+  /** Every mark recorded under one key (adultRefKeys, or `h:` a content hash). */
+  marksOf?(key: string): readonly AdultHeldMark[];
   /** Any content hash recorded (a route then hashes what it sends). */
   hashes?: number;
+  /** Whose lists have a content hash recorded, when the index knows whose they are. */
+  hashOwners?: ReadonlySet<string>;
   size: number;
   /**
    * The register could not be read (adultHoldAllIndex): everything is held, and a refusal says
@@ -1118,6 +1128,14 @@ export function adultRegisterUnreadableMessage(what = 'film'): string {
   );
 }
 
+/** A film, package or ZIP with something in it that can't be read just now, so can't be checked. */
+export function adultUnreadShotMessage(what = 'film', noun = 'shot'): string {
+  return (
+    `This ${what} can't leave the app just now: a ${noun} in it couldn't be checked. ` +
+    `Try again in a minute. If this keeps happening, the ${noun}'s file may be gone from ComfyUI.`
+  );
+}
+
 /** Media the server would make from a picture (a master cut) while the register can't be read. */
 export function adultRegisterUnreadableNotMadeMessage(what = 'shot'): string {
   return (
@@ -1153,6 +1171,7 @@ export function adultHeldIndex(
 ): AdultHeldIndex {
   const keys = new Map<string, AdultHeldMark[]>();
   let hashes = 0;
+  const hashOwners = new Set<string>();
   const add = (key: string, mark: AdultHeldMark) => {
     const list = keys.get(key);
     if (list) list.push(mark);
@@ -1185,6 +1204,7 @@ export function adultHeldIndex(
       if (record.h) {
         add(`h:${record.h}`, mark);
         hashes += 1;
+        if (owner !== undefined) hashOwners.add(owner);
       }
     }
   }
@@ -1212,10 +1232,12 @@ export function adultHeldIndex(
   return {
     size: keys.size,
     hashes,
+    hashOwners,
     held: ref => heldBy(ref) !== null,
     heldBy,
     state: ref => heldBy(ref)?.state ?? null,
     marks,
+    marksOf: key => keys.get(key) ?? [],
   };
 }
 

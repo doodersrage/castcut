@@ -57,7 +57,7 @@ export async function postQueueSinglePrompt(input: {
   vramGuard: { downgraded: boolean };
   tracker: Pick<ComfyUiTrackerApi, 'setComfyUiStatus' | 'setComfyUiJob' | 'trackComfyUiJob'>;
   identityRelocateAttemptRef: MutableRefObject<boolean>;
-}): Promise<string> {
+}): Promise<string | undefined> {
   const {
     engineAdapter,
     preparedPrompt,
@@ -87,6 +87,10 @@ export async function postQueueSinglePrompt(input: {
   const nativeExtend = clipMode === 'extend' && cloudNativeExtendEngines(engineAdapter.id);
   const usesInitImage = Boolean(inputImageFilename) && clipMode !== 't2v' && !nativeExtend;
 
+  if (options?.stillWanted?.() === false) {
+    setComfyUiStatus(null);
+    return undefined;
+  }
   const queued = await engineAdapter.postPrompt({
     prompt: preparedPrompt,
     negativePrompt,

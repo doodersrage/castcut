@@ -17,11 +17,7 @@ import {
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
 import { parseFilmAssembleRequest } from '@/lib/video/assemble-request';
 import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
-import {
-  adultHeldIndexFor,
-  refuseAdultHeldShots,
-  refuseHeldFilmDownload,
-} from '@/lib/gallery/adult-held-server';
+import { refuseHeldFilmDownload, refuseHeldShotsFor } from '@/lib/gallery/adult-held-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -66,10 +62,9 @@ export async function GET(request: Request) {
     }
     const download = url.searchParams.get('download');
     if (download === 'stems' || download === '1') {
-      // Checked again as it leaves: a shot withheld since the encode started holds the film. The
-      // owner's record decides, whoever asks (an admin too); a film with nothing recorded to
-      // check (made by an earlier version) doesn't leave.
-      const held = refuseHeldFilmDownload(owner, filmAssembleJobAdultRefs(jobId));
+      // Checked again as it leaves, for its owner, whoever asks (an admin too): a held shot holds
+      // the film; one with nothing recorded to check (made by an earlier version) doesn't leave.
+      const held = await refuseHeldFilmDownload(owner, filmAssembleJobAdultRefs(jobId));
       if (held) return held;
     }
     if (download === 'stems') {
@@ -154,7 +149,7 @@ export async function POST(request: Request) {
   );
   if (waiting) return waiting;
   // A shot the adult check hasn't passed never goes into a film (adult-held-server.ts).
-  const held = refuseAdultHeldShots(adultHeldIndexFor(input.userId), input.shots, 'film', [
+  const held = await refuseHeldShotsFor(input.userId, input.shots, 'film', [
     { url: input.logo?.url },
   ]);
   if (held) return held;
