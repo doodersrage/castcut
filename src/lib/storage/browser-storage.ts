@@ -369,6 +369,18 @@ export function traceBrowserReads<T>(fn: () => T): { value: T; keys: string[] } 
   }
 }
 
+/**
+ * The localStorage copy of a key as any tab last wrote it, where readBrowserValue gives this page's
+ * own. Null for a key with no such copy (IndexedDB only), or with localStorage blocked.
+ */
+export function readBrowserValueOfAnyTab<T>(key: string): T | null {
+  try {
+    return (readLegacyLocalStorageValue(key) as T | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function readBrowserValue<T>(key: string): T | null {
   readTrace?.add(key);
   if (typeof window === 'undefined') {
