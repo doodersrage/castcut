@@ -63,6 +63,8 @@ mock.module('next/navigation', {
 
 /** Story's timers run this many times faster. */
 const FAST = 20;
+/** The same for Story's own save, after 900 ms. */
+let saveFast = FAST;
 const CAST = 'lead-0';
 const SESSION = `cast-${CAST}`;
 const NAMES = Array.from({ length: 25 }, (_, index) => `Lead ${index}`);
@@ -254,7 +256,7 @@ function openBrowser(data: Browser = new Map()) {
       const timer = setTimeout(() => {
         timers.delete(timer);
         run();
-      }, ms / FAST).unref();
+      }, ms / (ms === 900 ? saveFast : FAST)).unref();
       timers.set(timer, ms);
       return timer;
     },
@@ -1782,32 +1784,62 @@ describe('what a person clears stays cleared, what they write is saved', () => {
 
     const REFUSED = 'The story has changed since, so nothing was cleared.';
     const refused = () => [...notices.values()].filter(text => text === REFUSED).length;
+    const otherBrowser = () =>
+      act(async () => {
+        const now = listed()!;
+        saveRoleplayLibrary([
+          {
+            ...now,
+            updatedAt: Date.now() + 1,
+            snapshot: {
+              ...now.snapshot,
+              story: [...now.snapshot.story!, scene('from the other browser', 50)],
+            },
+          },
+          ...loadRoleplayLibrary().filter(entry => entry.id !== SESSION),
+        ]);
+      });
+    for (const when of ['as Story is about to save', 'then a setting changes here'] as const) {
+      it(`${page}: a scene from another browser, ${when}`, { todo: '#883' }, async t => {
+        openBrowser(await begin());
+        await load();
+        t.after(() => (saveFast = FAST));
+        // Slow enough for the scene to come before the save that opening Story sets off.
+        if (when.startsWith('as')) saveFast = 0.5;
+        await open();
+        if (when.startsWith('then')) await autosave();
+        const due = [...timers].find(([, time]) => time === 900)?.[0];
+        assert.equal(Boolean(due), when.startsWith('as'), 'the save is due');
+        await otherBrowser();
+        saveFast = FAST;
+        if (due) {
+          await until(() => !timers.has(due), 'the save');
+          await wait(200);
+        } else {
+          await act(async () => story!.updateToolSettings({ extraHints: 'rain' }));
+          await autosave();
+        }
+        await push();
+        const words = [...TOLD, 'from the other browser'];
+        assert.deepEqual(wordsOf(listed()), words, 'in the list');
+        assert.deepEqual(wordsOf(await onServer()), words, 'on the server');
+      });
+    }
     for (const question of ['Start over', 'Undo the last scene'] as const) {
       it(`${page}: "${question}?", a scene only in the list since, then yes`, async () => {
         openBrowser(await begin());
         await load();
         await open();
+        // Else Story's own save, still due, puts its copy back over the other browser's scene (#883).
+        await autosave();
         let yes = () => {};
         answerQuestion = () => new Promise(done => (yes = () => done(true)));
         await act(async () => {
           if (question === 'Start over') story!.startOver.ask();
           else void story!.undoLastScene();
         });
-        const now = listed()!;
         const words = [...TOLD, 'from the other browser'];
-        await act(async () =>
-          saveRoleplayLibrary([
-            {
-              ...now,
-              updatedAt: Date.now() + 1,
-              snapshot: {
-                ...now.snapshot,
-                story: [...now.snapshot.story!, scene('from the other browser', 50)],
-              },
-            },
-            ...loadRoleplayLibrary().filter(entry => entry.id !== SESSION),
-          ])
-        );
+        await otherBrowser();
         assert.deepEqual(shown(), TOLD, 'not on the page yet');
         await act(async () => {
           if (question === 'Start over') story!.startOver.resolve('keep-bible');
