@@ -1,5 +1,7 @@
 'use client';
 
+import { trashOverflowText } from '@/lib/gallery/gallery-loss';
+import { loadTrash } from '@/lib/gallery/trash';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { useLayoutEffect, useRef } from 'react';
 import type { GalleryCardActions } from '@/components/gallery/GalleryCardItem';
@@ -84,7 +86,7 @@ export function useGalleryCardActions({
     galleryCardActionsRef.current = {
       toggleSelected,
       // A used file warns first and names where it's used (Gallery item 3); an unused one goes
-      // without a question, as before (it is in Trash).
+      // without a question, as before (it is in Trash), unless it pushes an older item out.
       remove: (id: string) => {
         const entry = entriesRef.current.find(item => item.id === id);
         if (!entry) {
@@ -97,7 +99,12 @@ export function useGalleryCardActions({
           .catch(() =>
             confirmAction({
               title: 'Remove this from the Gallery?',
-              body: 'Couldn’t check where this file is used.',
+              body: [
+                'Couldn’t check where this file is used.',
+                trashOverflowText(loadTrash().length, 1),
+              ]
+                .filter(Boolean)
+                .join(' '),
               confirmLabel: 'Remove anyway',
               tone: 'danger',
             })

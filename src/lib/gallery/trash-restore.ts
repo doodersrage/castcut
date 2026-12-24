@@ -5,15 +5,28 @@
  * old id's deletion is a synced tombstone every device keeps — with its kept media copied to that
  * id on the server and its links moved to it.
  */
-import { addComfyGalleryEntry, type ComfyGalleryEntry } from './comfyui-gallery';
-import { addToTrash, restoredGalleryEntry, takeFromTrash } from './trash';
+import { addComfyGalleryEntry, loadComfyGallery, type ComfyGalleryEntry } from './comfyui-gallery';
+import { loadTrash, restoredGalleryEntry, takeFromTrash } from './trash';
+import { GalleryFullError } from './trash-undo';
 
-export async function restoreGalleryTrashItem(trashId: string): Promise<ComfyGalleryEntry | null> {
-  const item = takeFromTrash(trashId);
-  if (!item?.entry) {
-    if (item) addToTrash([item]);
-    return null;
-  }
+/** Restores under way, by trash id: Undo and Restore on one item bring it back once. */
+const restoring = new Map<string, Promise<ComfyGalleryEntry | null>>();
+
+export function restoreGalleryTrashItem(trashId: string): Promise<ComfyGalleryEntry | null> {
+  const running = restoring.get(trashId);
+  if (running) return running;
+  const restore = restoreItem(trashId).finally(() => restoring.delete(trashId));
+  restoring.set(trashId, restore);
+  return restore;
+}
+
+/**
+ * The item leaves Recently deleted only once its entry is back in the Gallery (#446): taken out
+ * first, an error or a closed page while the files were copied left it in neither.
+ */
+async function restoreItem(trashId: string): Promise<ComfyGalleryEntry | null> {
+  const item = loadTrash().find(entry => entry.id === trashId);
+  if (!item?.entry) return null;
   const newId = crypto.randomUUID();
   const copied = await fetch('/api/gallery/media/restore', {
     method: 'POST',
@@ -28,5 +41,9 @@ export async function restoreGalleryTrashItem(trashId: string): Promise<ComfyGal
   const entry = copied ? restoredGalleryEntry(item.entry, newId) : { ...item.entry, id: newId };
   // Not a new take: it comes back with the adult mark it had (none: none), not a picture-check
   // hold — a restored render was listed before and is listed again.
-  return addComfyGalleryEntry(entry, { restored: true });
+  const added = addComfyGalleryEntry(entry, { restored: true });
+  // A full Gallery trims its oldest entry as it saves, which can be this one.
+  if (!loadComfyGallery().some(kept => kept.id === added.id)) throw new GalleryFullError();
+  takeFromTrash(trashId);
+  return added;
 }

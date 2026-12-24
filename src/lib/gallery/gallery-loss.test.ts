@@ -5,6 +5,7 @@ import {
   galleryDeleteGroupQuestion,
   galleryFinishPurgeQuestion,
   gallerySavedViewDeleteLoss,
+  galleryDeletedText,
   galleryTrashCapNote,
 } from './gallery-loss';
 
@@ -66,5 +67,32 @@ describe('Gallery delete questions & saved-view Undo (UI2 G2/G3/G4)', () => {
     const q = lossQuestion(loss.ask);
     assert.equal(q.title, 'Delete saved view “4-star stills”?');
     assert.equal(q.tone, 'danger');
+  });
+});
+
+describe('The notice after a Gallery delete (#446)', () => {
+  it('says as before when everything fits', () => {
+    assert.equal(
+      galleryDeletedText(1, 199),
+      'Deleted a render — kept in Recently deleted for 14 days.'
+    );
+    assert.equal(
+      galleryDeletedText(200, 0),
+      'Deleted 200 renders — kept in Recently deleted for 14 days.'
+    );
+  });
+
+  it('one more in a full Recently deleted: names the older item that left', () => {
+    assert.equal(
+      galleryDeletedText(1, 200),
+      "Deleted a render — kept in Recently deleted for 14 days. Recently deleted keeps only the newest 200 items, so 1 older item can't be restored."
+    );
+  });
+
+  it('more than it holds: never says all of them are kept', () => {
+    assert.equal(
+      galleryDeletedText(205, 30),
+      "Deleted 205 renders — 200 of them kept in Recently deleted for 14 days. Recently deleted keeps only the newest 200 items, so 5 of these and 30 older items can't be restored."
+    );
   });
 });

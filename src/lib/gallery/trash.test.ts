@@ -70,6 +70,16 @@ describe('trash (M10 T2)', () => {
     assert.deepEqual(trashedTakesOf(kept, 'scene-2'), []);
   });
 
+  it('gives items made in the same millisecond their own ids: a bulk delete keeps every one (#446)', t => {
+    // Two random numbers alike in their first four base-36 digits.
+    const alike = [0.4, 0.4 + 36 ** -6];
+    let n = 0;
+    t.mock.method(Math, 'random', () => alike[n++ % 2]!);
+    const now = 100 * DAY;
+    const items = [entry(), entry()].map(item => galleryEntryTrashItem(item, { now }));
+    assert.equal(normalizeTrash(items, now).length, 2);
+  });
+
   it('restores an entry under a new id with its media links moved to it', () => {
     const NEW = '99999999-8888-4777-8666-555555555555';
     const restored = restoredGalleryEntry(

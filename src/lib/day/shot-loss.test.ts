@@ -36,4 +36,16 @@ describe('Shot delete prompt & Discard run (UI2 H1/H2/H3/H4)', () => {
     assert.equal(q.title, 'Remove take 3?');
     assert.equal(q.tone, 'danger');
   });
+
+  it('a take that pushes an older item out of Recently deleted: the notice and the question say so (#446)', () => {
+    const lost =
+      "Recently deleted keeps only the newest 200 items, so 1 older item can't be restored.";
+    const loss = unkeptTakeRemoveLoss(3, 200);
+    assert.equal(loss.text, `Removed take 3. ${lost}`);
+    assert.equal(
+      lossQuestion(loss.ask).body,
+      `It stays in the Gallery and in Recently deleted. ${lost}`
+    );
+    assert.equal(unkeptTakeRemoveLoss(3, 199).text, 'Removed take 3');
+  });
 });

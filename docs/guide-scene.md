@@ -60,7 +60,9 @@ take on the card (or the kept take under Make it move) opens it full size: its c
 one, playing, else the picture.
 
 A dropped take waits under the takes in **Recently deleted takes** for 14 days: **Restore** puts it
-back where it stood, kept again if it was the kept take and nothing else is kept since.
+back where it stood, kept again if it was the kept take and nothing else is kept since. The list shares its 200 places
+with the Gallery's deleted renders; when it is full, removing a take asks first, because an older item
+can no longer be restored.
 
 **Good** and **Reject** judge a take without rendering it again. A rejected take leaves the strip
 (**Show n rejected** brings them back, **Restore** puts one back); the kept take can't be rejected.
