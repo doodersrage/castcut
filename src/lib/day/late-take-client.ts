@@ -24,7 +24,7 @@ import {
   type PlanChange,
   type PlanTarget,
 } from './late-take';
-import type { DaySlotId } from './planner';
+import type { DaySlotId, DaySlotStill } from './planner';
 
 /**
  * An open page that holds the Short's settings and saves them: `flush` saves the change it has
@@ -99,6 +99,26 @@ export function landPlan(
 export function planRefusal(target: StoredPlanTarget): LateRefusal | null {
   if (unreadable(target) || !eachPage(page => page.flush())) return 'unreadable';
   return shortRefusal(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE), activeCast(), target);
+}
+
+/**
+ * As planRefusal, for one take: `replaced` when its moment is still the same with another take on
+ * it, which has its own checks.
+ */
+export function takeRefusal(
+  target: StoredPlanTarget,
+  take: Pick<DaySlotStill, 'slotId' | 'promptId' | 'imageUrl'>
+): LateRefusal | 'replaced' | null {
+  const refusal = planRefusal(target);
+  if (refusal) return refusal;
+  const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+  const now = day.stills?.find(still => still.slotId === take.slotId);
+  if (now && (take.promptId ? now.promptId === take.promptId : now.imageUrl === take.imageUrl))
+    return null;
+  const words = planTarget(day, target.castId).words.get(take.slotId);
+  return words !== undefined && words === target.words.get(take.slotId)
+    ? 'replaced'
+    : 'take-changed';
 }
 
 async function copyWords(words: string): Promise<void> {

@@ -523,6 +523,20 @@ describe('The Short that asked is still open', () => {
     });
   }
 
+  for (const name of ['the next short', 'a short from an idea', 'one event'] as const)
+    it(`${name}: a moment changed meanwhile and changed back doesn't stop it`, async () => {
+      link('mia');
+      await open();
+      await settle();
+      const job = await start(JOBS[name]);
+      await type({ sceneHints: 'mia sleeps' });
+      assert.equal(shortOf('mia').words[2], 'mia sleeps');
+      await type({ sceneHints: 'mia makes tea' });
+      await finish(job);
+      assert.deepEqual(shortOf('mia').words, LATE);
+      assert.deepEqual(notices(), []);
+    });
+
   it('an idea that writes some of the moments: words typed on another one stay', async () => {
     link('mia');
     await open();

@@ -9,7 +9,9 @@ import {
   normalizeDayIntimateMix,
   normalizeDayMood,
   upsertDaySlotStill,
+  type DaySlotStill,
 } from '@/lib/day/planner';
+import { landPlan, sayPlanNotLanded, startPlan, takeRefusal } from '@/lib/day/late-take-client';
 import {
   recordFaceMatchScore,
   poseLayoutFromKey,
@@ -49,6 +51,8 @@ type DaySlotAttempt = {
   promptId?: string;
   scores: TakeScores;
   decision: SlotQualityDecision;
+  /** Whose Short it was made for, and its moment's words then (none on Shot). */
+  madeFor?: string;
   missView?: PoseMissView;
 };
 import { reviewDaySlotStill } from '@/lib/play/slot-review-client';
@@ -94,7 +98,7 @@ export function useDaySlotQualityGate(
   const { autoReviewStills, busy, mounted, queueSlot, rerollNudgeRef, shared, slots, stills } = ctx;
   const { poseGuideExpectRef, poseVariantRef, wordsOnlyRedoRef } = ctx;
   const { plate, toolSettings, wardrobeLabelFor, stillsRef, updateToolSettings } = ctx;
-  const { leadNoun, poseMissRedo } = ctx;
+  const { leadNoun, poseMissRedo, sceneMode } = ctx;
 
   const [qualityStatus, setQualityStatus] = useState<string | null>(null);
   const [qualityLedger, setQualityLedger] = useState<SlotQualityLedger>({});
@@ -223,6 +227,10 @@ export function useDaySlotQualityGate(
     // lock failed. Solo only: with a companion in frame the reviewer cannot say which face to match.
     const referenceUrl = companionsPossible ? '' : plate?.imageUrl?.trim() || '';
 
+    // Another Short can be on the board when the review ends (late-take-client.ts).
+    const short = sceneMode ? null : startPlan(shared.activeCharacterId);
+    const madeFor = short ? `${short.castId}\n${short.words.get(target.id)}` : undefined;
+
     void (async () => {
       try {
         setQualityStatus(`Reviewing ${target.label}…`);
@@ -273,6 +281,7 @@ export function useDaySlotQualityGate(
           setFaceCheckOff(review.faceCheckOff);
         }
         const { decision, poseMatch, faceMatch, poseNote } = review;
+        const refusal = short ? takeRefusal(short, targetStill) : null;
         const { detectedPeople, detectedAspect } = review;
         const currentMissView = review.missView ?? undefined;
         if (faceMatch !== null) {
@@ -291,7 +300,7 @@ export function useDaySlotQualityGate(
           const ordered = poseMatch.assignment.map(index => detectedPeople[index]);
           const missView = review.missView;
           setPoseMissViews(previous => {
-            if (!missView && !previous[target.id]) return previous;
+            if (refusal || (!missView && !previous[target.id])) return previous;
             const next = { ...previous };
             if (missView) next[target.id] = missView;
             else delete next[target.id];
@@ -323,7 +332,8 @@ export function useDaySlotQualityGate(
         failuresRef.current = 0;
         recordGalleryPlayChecks(targetStill.promptId, review.checks);
         const attempts = [
-          ...(attemptsRef.current[target.id] ?? []),
+          // (Another Short's take of a moment with the same id is never brought back here.)
+          ...(attemptsRef.current[target.id] ?? []).filter(entry => entry.madeFor === madeFor),
           {
             imageUrl,
             promptId: targetStill.promptId,
@@ -334,9 +344,9 @@ export function useDaySlotQualityGate(
             },
             decision,
             missView: currentMissView,
+            madeFor,
           },
         ].slice(-6);
-        attemptsRef.current[target.id] = attempts;
         // Out of rerolls: if an earlier attempt was clearly better (take-scoring.ts: fewer misses
         // that count, and no worse a review), put it back instead of the last one.
         const restoreIndex =
@@ -348,16 +358,34 @@ export function useDaySlotQualityGate(
               )
             : null;
         const restored = restoreIndex !== null ? attempts[restoreIndex] : undefined;
+        if (short && refusal) {
+          // Its Short isn't there: no take goes on this one, none is made, and no card is marked.
+          setQualityStatus(null);
+          const redo =
+            decision.action === 'reroll' && !activeDayEvent(toolSettings.dayEvent, slots);
+          if (refusal !== 'replaced' && (restored || redo))
+            sayPlanNotLanded(
+              short,
+              refusal,
+              restored
+                ? `the better, earlier take of ${target.label} wasn't put back`
+                : `${target.label} wasn't made again after its review`
+            );
+          return;
+        }
+        attemptsRef.current[target.id] = attempts;
         if (restored) {
           reviewedRef.current[target.id] = restored.imageUrl;
-          updateToolSettings({
-            stills: upsertDaySlotStill(stillsRef.current, {
+          const putBack = (from: DaySlotStill[]) => ({
+            stills: upsertDaySlotStill(from, {
               slotId: target.id,
               imageUrl: restored.imageUrl,
               promptId: restored.promptId,
               status: 'completed',
             }),
           });
+          if (short) landPlan(short, ({ day }) => putBack(day.stills ?? []), []);
+          else updateToolSettings(putBack(stillsRef.current));
           setPoseMissViews(previous => {
             const next = { ...previous };
             if (restored.missView) next[target.id] = restored.missView;
@@ -461,6 +489,7 @@ export function useDaySlotQualityGate(
     wordsOnlyRedoRef,
     queueSlot,
     rerollNudgeRef,
+    sceneMode,
     shared,
     slots,
     stills,
