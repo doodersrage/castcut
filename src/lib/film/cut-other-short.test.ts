@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { DaySlotStill } from '../day/planner';
 import type { SavedScene } from '../day/scenes';
 import type { CutShotEdit } from './cut-plan';
-import { cutShortCheck, otherShortQuestion, type OtherShort, type ShortRecord } from './cut-other-short';
+import { cutShortCheck, episodeWay, openShortPicturesNote, otherShortQuestion, withOpenShortPictures, type OtherShort, type ShortRecord } from './cut-other-short';
 
 const MOMENTS = ['morning', 'noon', 'evening', 'night'] as const;
 const title = (moment: string) => moment[0]!.toUpperCase() + moment.slice(1);
@@ -42,7 +42,7 @@ const cutFrom = (record: ShortRecord): Record<string, CutShotEdit> =>
 type Input = Parameters<typeof cutShortCheck>[0];
 const check = (edits: Record<string, CutShotEdit>, open: ShortRecord, more: Partial<Input> = {}) => {
   const here = new Set(open.stills!.map(one => `day:${one.slotId}`));
-  return cutShortCheck({
+  const { notOpen: _notOpen, cantPlay: _cantPlay, ...said } = cutShortCheck({
     edits,
     playing: key => (here.has(key.replace(/[#~].*$/, '')) ? edits[key]!.pin : null),
     open,
@@ -52,6 +52,7 @@ const check = (edits: Record<string, CutShotEdit>, open: ShortRecord, more: Part
     plays: here.size > 0,
     ...more,
   });
+  return said;
 };
 /** Deliberately loose: any pinned picture that isn't the one the board plays now is another Short's. */
 const looseRule = (edits: Record<string, CutShotEdit>, open: ShortRecord) =>
@@ -157,6 +158,11 @@ describe('another Short is open', () => {
     const ofA = byScene(pinsOfA);
     assert.equal(check(ofA, open, more(ofA, [named('X', A)])).otherWords, another('X'));
     assert.equal(check(ofA, open, more(ofA)).otherWords, cantTell);
+    // Its script isn't in the cut: said only when nothing plays and they aren't its own pictures.
+    const none = { playing: () => null };
+    assert.deepEqual(check(ofA, open, { ...more(ofA), ...none }), {});
+    assert.match(check(ofA, open, { ...more(ofA), ...none, plays: false }).nothingPlays!, /^None of this cut’s shots/);
+    assert.deepEqual(check(byScene(cutFrom(B)), open, { ...more(ofA), ...none, plays: false }), {});
     const ofB = byScene(cutFrom(B));
     assert.deepEqual(check(ofB, { ...short('B', 3), ...link('B') }, { ...more(ofB), scenes: scenesOf('B', [1, 3]) }), {});
   });
@@ -209,5 +215,48 @@ describe('another Short is open', () => {
     assert.equal(otherShortQuestion(found, 'episode')!.body, `${film.body}\n\nSeasons will list it as an episode of the open Short.`);
     const editor = otherShortQuestion(found, 'editor')!;
     assert.deepEqual([editor.title, editor.confirmLabel, editor.cancelLabel], ['Export with the open Short’s pictures and words as shown?', 'Export anyway', 'Don’t export']);
+  });
+});
+
+describe('the ways out', () => {
+  const name = 'Season 1, episode 1';
+  const day = (more: object = {}) => ({ ...B, ...more }) as never;
+  const snapshot = A as never;
+  const way = (more: object = {}, activeCastId = 'ada') => episodeWay({ day: day(more), castId: 'ada', activeCastId, snapshot, name });
+  const aside = { ...short('C'), castId: 'ada', reason: 'A reason', at: 1 };
+  const link = { label: 'Show it on the Cast page', href: '/characters/ada?tab=film' };
+  const drops = { why: `Opening ${name} now would drop the Short that is kept aside.` };
+
+  it('an episode is shown on the Cast page unless opening it would lose a Short', () => {
+    assert.deepEqual(way(), link);
+    assert.deepEqual(way({ setAsideDay: aside }), drops);
+    // Only a plan: words, or a link, and no stills. An empty board has nothing to lose.
+    const plan = { why: `Opening ${name} now would replace the open Short, and it wouldn’t be kept.` };
+    assert.deepEqual(way({ stills: [] }), plan);
+    assert.deepEqual(way({ slots: [], stills: [], shortLink: { scriptId: 's' } }), plan);
+    assert.deepEqual(way({ slots: [{ id: 'morning', label: 'Morning' }], stills: [] }), link);
+  });
+
+  it('…also another Cast’s, which is put away for them', () => {
+    assert.deepEqual(way({ setAsideDay: aside }, 'bo'), link);
+    assert.deepEqual(way({ setAsideDay: aside, parkedDays: { ada: { ...short('D'), at: 1 } } }, 'bo'), drops);
+    assert.equal(way({ parkedDays: { ada: { ...short('D'), stills: [], at: 1 } } }, 'bo'), undefined);
+  });
+
+  it('a trim stays only where it fits; a shot that can’t play keeps its other edits, without its pin', () => {
+    const pin = (n: number) => ({ url: `/A-${n}.mp4`, kind: 'clip' as const, at: 1 });
+    const offered = (key: string) => ({ key, title: key, url: `/B-${key}.mp4`, kind: 'clip' as const });
+    const edits = { shots: { a: { trimStartSec: 1, trimEndSec: 3, pin: pin(1) }, b: { trimStartSec: 4, pin: pin(2) }, c: { holdSec: 2, pin: pin(3) }, d: { pin: pin(4) } } };
+    const before = JSON.stringify(edits);
+    const { shots } = withOpenShortPictures(edits, [{ key: 'a', offered: offered('a'), offeredDurationSec: 5 }, { key: 'b', offered: offered('b'), offeredDurationSec: 3 }], ['c', 'd'])!;
+    assert.deepEqual([shots!.a!.trimStartSec, shots!.a!.trimEndSec, shots!.a!.pin!.url, shots!.a!.pin!.previous!.url], [1, 3, '/B-a.mp4', '/A-1.mp4']);
+    assert.deepEqual([shots!.b!.trimStartSec, shots!.b!.pin!.previous!.trimStartSec], [undefined, 4]);
+    assert.deepEqual([shots!.c, 'd' in shots!], [{ holdSec: 2 }, false]);
+    assert.equal(JSON.stringify(edits), before);
+  });
+
+  it('says how many', () => {
+    assert.equal(openShortPicturesNote(3), '3 shots use the open Short’s pictures now. Ctrl+Z puts them back.');
+    assert.equal(openShortPicturesNote(1), '1 shot uses the open Short’s pictures now. Ctrl+Z puts it back.');
   });
 });

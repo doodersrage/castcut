@@ -551,8 +551,9 @@ export default function CutRoom() {
   // The shot list: in the Shots tab, or under the monitor in place of the filmstrip (the
   // timeline's List view). One mount at a time, so its testids and the transport's
   // scroll-to-shot keep working.
-  const { nothingPlays, otherWords, missing: missingFromShort } = vm.shortCheck;
-  const shortNotice = [nothingPlays, otherWords, missingFromShort].flatMap(line =>
+  const asStills = Object.values(vm.pinStates).filter(state => cutOfferOf(state).asStill).length;
+  const { nothingPlays, otherWords, missing: missingFromShort, notOpen, way } = vm.shortCheck;
+  const shortLines = [nothingPlays, otherWords, missingFromShort].flatMap(line =>
     line ? (
       <p
         key={line}
@@ -566,6 +567,34 @@ export default function CutRoom() {
       []
     )
   );
+  const shortNotice = shortLines.length ? (
+    <div className="mb-2">
+      {shortLines}
+      {way && 'why' in way ? <p className="type-caption mb-2">{way.why}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        {notOpen ? (
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() => void vm.useOpenShortPictures()}
+            data-testid="cut-use-open-short"
+          >
+            Use the open Short’s pictures
+          </Button>
+        ) : null}
+        {way && 'href' in way ? (
+          <ButtonLink
+            size="sm"
+            variant="ghost"
+            href={href(way.href)}
+            data-testid="cut-other-short-way"
+          >
+            {way.label}
+          </ButtonLink>
+        ) : null}
+      </div>
+    </div>
+  ) : null;
   const shotList = (
     <>
       {shortNotice}

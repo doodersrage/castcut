@@ -2,10 +2,13 @@
  * Whether a cut's pinned pictures come from another Short than the open one (#852): the pictures
  * are the pins', the words the open Short's. Nothing is stored; what can't be told is said so. Pure.
  */
+import { reopenEpisodeDayPatch, type EpisodeDay } from '../day/episode-snapshot';
 import type { DaySlot, DaySlotStill } from '../day/planner';
 import type { DayShortLink } from '../day/scene-links';
 import type { SavedScene } from '../day/scenes';
-import type { CutShotEdit, CutShotPin } from './cut-plan';
+import type { DayToolCache } from '../play/settings';
+import { takeOfferedCutMedia } from './cut-pins';
+import type { CutShotEdit, CutShotEdits, CutShotPin, KeyedShot } from './cut-plan';
 import { splitCutRoomKey } from './cut-room';
 
 /** A Short: its moments and pictures, and the short it is linked to. */
@@ -15,7 +18,9 @@ export type ShortRecord = {
   shortLink?: Pick<DayShortLink, 'scriptId'>;
 };
 /** One that isn't open, and what it is called. */
-export type OtherShort = ShortRecord & { name: string };
+export type OtherShort = ShortRecord & { name: string; way?: ShortWay };
+/** The way to a Short that isn't open, or why it can't be opened now. */
+export type ShortWay = { label: string; href: string } | { why: string };
 
 export type CutShortCheck = {
   /** The pictures aren't the open Short's: said above the list, and asked before a film. */
@@ -24,6 +29,12 @@ export type CutShortCheck = {
   missing?: string;
   /** None of the cut can play. */
   nothingPlays?: string;
+  /** The way to the Short the pictures are from. */
+  way?: ShortWay;
+  /** For "Use the open Short's pictures": the stored keys of the shots whose pictures aren't its. */
+  notOpen?: string[];
+  /** …and of those that can't play. */
+  cantPlay?: string[];
 };
 
 const present = (values: readonly (string | undefined)[]): string[] =>
@@ -115,6 +126,8 @@ export function cutShortCheck(input: {
   shortPicked: boolean;
   /** Whether the film has any shot at all. */
   plays: boolean;
+  /** The open Short has pictures that aren't in the cut. */
+  canUseOpen?: boolean;
 }): CutShortCheck {
   const openHas = shortPictures(input.open, input.scenes);
   // A linked Short's shot goes by its Scene's key once the cut has been edited.
@@ -127,9 +140,12 @@ export function cutShortCheck(input: {
     )
   );
   const missing: string[] = [];
+  const cantPlay: string[] = [];
+  /** A linked Short's shots that aren't in the cut: as like as not its script was taken out. */
+  const takenOut: string[] = [];
   /** A shot that can't play is the open Short's own: it isn't another Short that is missing. */
   let ownMissing = false;
-  const pinned: Array<{ moment: string; pictures: string[] }> = [];
+  const pinned: Array<{ stored: string; moment: string; pictures: string[] }> = [];
   for (const [stored, edit] of Object.entries(input.edits ?? {})) {
     const { source, key } = splitCutRoomKey(stored);
     const base = key.replace(/[#~].*$/, '');
@@ -137,18 +153,23 @@ export function cutShortCheck(input: {
     if (!moment || !edit.pin?.url || edit.include === false) continue;
     const now = input.playing(stored);
     if (now === null) {
-      if (source !== 'day' || !input.shortPicked) continue;
-      missing.push(edit.pin.title || moment);
+      if (source === 'day' && !input.shortPicked) continue;
+      if (source === 'day') {
+        missing.push(edit.pin.title || moment);
+        cantPlay.push(stored);
+      } else takenOut.push(stored);
       ownMissing ||= pinPictures(edit.pin, moment).some(picture => openHas(moment).has(picture));
     }
     // Its place has another edit now: this one isn't in the film.
     else if (now?.url === edit.pin.url)
-      pinned.push({ moment, pictures: pinPictures(edit.pin, moment) });
+      pinned.push({ stored, moment, pictures: pinPictures(edit.pin, moment) });
   }
-  if (!input.plays && missing.length && !ownMissing)
+  if (!input.plays && (missing.length || takenOut.length) && !ownMissing)
     return {
-      nothingPlays:
-        'None of this cut’s shots can play with the Short that is open. Open the Short it was made from.',
+      nothingPlays: `None of this cut’s shots can play with the Short that is open. Open the Short it was made from${
+        input.canUseOpen ? ', or use the open Short’s pictures' : ''
+      }.`,
+      ...(input.canUseOpen ? { notOpen: [], cantPlay: [...cantPlay, ...takenOut] } : {}),
     };
   const has = (pictures: ReturnType<typeof shortPictures>) => (pin: (typeof pinned)[number]) =>
     pin.pictures.some(picture => pictures(pin.moment).has(picture));
@@ -165,7 +186,10 @@ export function cutShortCheck(input: {
   const another = found.find(other => !isOpen(other));
   const noneHere = pinned.length > 0 && elsewhere.length === pinned.length;
   const count = missing.length;
+  const notOpen = elsewhere.map(pin => pin.stored);
   return {
+    ...(another || (noneHere && !found.length) ? { notOpen, cantPlay } : {}),
+    ...(another?.way ? { way: another.way } : {}),
     ...(another
       ? {
           otherWords: `Some pictures in this cut are from another Short, ${another.name}. The words and voices are from the Short that is open now.`,
@@ -183,6 +207,60 @@ export function cutShortCheck(input: {
       : {}),
   };
 }
+
+/**
+ * The way to an episode's Short: its Cast's page, where it is opened again. Said why not when that
+ * would lose the Short kept aside, or an open one with no stills (only one with stills is kept).
+ */
+export function episodeWay(input: {
+  /** The board as it is, a linked Short's moments included. */
+  day: DayToolCache;
+  castId: string;
+  activeCastId: string;
+  snapshot: EpisodeDay;
+  name: string;
+}): ShortWay | undefined {
+  const { day, castId, name } = input;
+  const after = reopenEpisodeDayPatch({ ...input, label: name });
+  if (day.setAsideDay && after.setAsideDay !== day.setAsideDay)
+    return { why: `Opening ${name} now would drop the Short that is kept aside.` };
+  if (castId === input.activeCastId) {
+    if (!day.stills?.length && (day.shortLink || day.slots?.some(slot => wordsOf(slot))))
+      return { why: `Opening ${name} now would replace the open Short, and it wouldn’t be kept.` };
+  } else if (day.parkedDays?.[castId] && !day.parkedDays[castId].stills?.length) return undefined;
+  return {
+    label: 'Show it on the Cast page',
+    href: `/characters/${encodeURIComponent(castId)}?tab=film`,
+  };
+}
+
+/**
+ * "Use the open Short's pictures": each shot plays what its source has now, its trim kept where it
+ * fits, with the way back to the picture it had; a shot that can't play is no longer pinned.
+ */
+export function withOpenShortPictures(
+  edits: CutShotEdits | undefined,
+  use: ReadonlyArray<{ key: string; offered: KeyedShot; offeredDurationSec?: number | null }>,
+  cantPlay: readonly string[]
+): CutShotEdits | undefined {
+  let next = edits;
+  for (const { key, offered, offeredDurationSec } of use)
+    next = takeOfferedCutMedia(next, key, offered, { offeredDurationSec }).edits;
+  if (!next?.shots || !cantPlay.length) return next;
+  const shots = { ...next.shots };
+  for (const key of cantPlay) {
+    const { pin: _pin, ...rest } = shots[key] ?? {};
+    if (Object.keys(rest).length) shots[key] = rest;
+    else delete shots[key];
+  }
+  return { ...next, shots };
+}
+
+/** Said after it. */
+export const openShortPicturesNote = (count: number): string =>
+  `${count === 1 ? '1 shot uses' : `${count} shots use`} the open Short’s pictures now. Ctrl+Z puts ${
+    count === 1 ? 'it' : 'them'
+  } back.`;
 
 /** The question before a film (or an editor's project) with another Short's pictures; null: none. */
 export function otherShortQuestion(

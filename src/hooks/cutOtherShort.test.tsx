@@ -7,7 +7,7 @@ import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement, memo } from 'react';
 import { saveCharacters } from '../lib/character/os';
 import { applySceneScriptsPatch } from '../lib/day/scene-script-store-client';
-import type { CutShotEdits } from '../lib/film/cut-plan';
+import { applyCutShotEdits, type CutShotEdits } from '../lib/film/cut-plan';
 import { DEFAULT_CUT_TOOL_CACHE } from '../lib/film/cut-room';
 import { savePlaySeriesStore } from '../lib/play/series';
 import { DEFAULT_DAY_TOOL_CACHE } from '../lib/play/settings';
@@ -169,6 +169,11 @@ beforeEach(async () => {
 });
 after(leave);
 
+/** What is said above the list. */
+const said = () => {
+  const { otherWords, missing, nothingPlays } = page.shortCheck;
+  return JSON.parse(JSON.stringify({ otherWords, missing, nothingPlays }));
+};
 const ANOTHER = (name: string) => `Some pictures in this cut are from another Short, ${name}. The words and voices are from the Short that is open now.`;
 const EPISODE = ANOTHER('Ada · Season 1, episode 1');
 
@@ -178,7 +183,7 @@ describe('a cut with another Short’s pictures says so', () => {
     openShort(short('B'));
     saveCut();
     await openCut();
-    assert.deepEqual(page.shortCheck, { otherWords: EPISODE });
+    assert.deepEqual(said(), { otherWords: EPISODE });
   });
 
   it('a linked one, in a cut of now and one from before Shorts were scripts', async () => {
@@ -189,7 +194,7 @@ describe('a cut with another Short’s pictures says so', () => {
       saveCut({ scriptsModel });
       await openCut();
       assert.ok(page.shots.length >= 2);
-      assert.deepEqual(page.shortCheck, { otherWords: EPISODE }, String(scriptsModel));
+      assert.deepEqual(said(), { otherWords: EPISODE }, String(scriptsModel));
       await leave();
     }
   });
@@ -203,7 +208,7 @@ describe('a cut with another Short’s pictures says so', () => {
     await act(async () => page.setOptions({ ...page.options, titles: true }));
     const kept = loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE).options?.shotEdits?.shots;
     assert.deepEqual(Object.keys(kept ?? {}), ['scenes:B-morning', 'scenes:B-afternoon']);
-    assert.deepEqual(page.shortCheck, { otherWords: EPISODE });
+    assert.deepEqual(said(), { otherWords: EPISODE });
     await act(async () => page.cutFilm());
     await pause(20);
     assert.deepEqual([questions.length, asked.length], [1, 0]);
@@ -215,18 +220,38 @@ describe('a cut with another Short’s pictures says so', () => {
       openShort({ ...short('B'), stillsCharacterId: 'cast-b', shortLink, parkedDays: { 'cast-a': { ...short('A'), at: 1 } } });
       saveCut();
       await openCut();
-      assert.deepEqual(page.shortCheck, { otherWords: ANOTHER('Ada’s Short') });
+      assert.deepEqual(said(), { otherWords: ANOTHER('Ada’s Short') });
       await leave();
     }
   });
 
+  it('another Cast’s Short with the same words: said, whichever way the record is kept', async () => {
+    const kept = { ...short('A'), at: 1 };
+    const sameWords = { ...short('B'), slots: short('A').slots, stillsCharacterId: 'cast-b' };
+    const ways: Array<[string, object]> = [
+      ['Ada · Season 1, episode 1', {}],
+      ['Ada’s Short', { parkedDays: { 'cast-a': kept } }],
+      ['the Short kept aside', { setAsideDay: { ...kept, castId: 'cast-a', reason: 'A reason' } }],
+      // One picture the same in both.
+      ['Ada’s Short', { parkedDays: { 'cast-a': kept }, stills: [short('A').stills[0], short('B').stills[1]] }],
+    ];
+    for (const [name, more] of ways) {
+      savePlaySeriesStore({ version: 1, series: [] });
+      if (name.includes('episode')) episodeOfA();
+      openShort({ ...sameWords, parkedDays: undefined, setAsideDay: undefined, ...more });
+      saveCut();
+      await openCut();
+      assert.deepEqual(said(), { otherWords: ANOTHER(name) }, name);
+      await leave();
+    }
+  });
   it('one kept aside, linked: known by its Shots', async () => {
     saveLinked(linked('A'), linked('B'));
     const aside = { ...short('A'), stills: [], shortLink: link('A'), ownLink: true, castId: 'cast-a', reason: 'A reason', at: 1 };
     openShort({ ...short('B'), shortLink: link('B'), setAsideDay: aside });
     saveCut();
     await openCut();
-    assert.deepEqual(page.shortCheck, { otherWords: ANOTHER('the Short kept aside') });
+    assert.deepEqual(said(), { otherWords: ANOTHER('the Short kept aside') });
   });
 
   it('nothing with its own Short open, also after new stills or linked', async () => {
@@ -238,7 +263,7 @@ describe('a cut with another Short’s pictures says so', () => {
       openShort(day);
       saveCut();
       await openCut();
-      assert.deepEqual(page.shortCheck, {});
+      assert.deepEqual(said(), {});
       answer = true;
       await act(async () => page.cutFilm());
       await pause(20);
@@ -251,7 +276,7 @@ describe('a cut with another Short’s pictures says so', () => {
     openShort({ ...short('A'), shortLink: link('A') });
     saveCut();
     await openCut();
-    assert.deepEqual(page.shortCheck, {});
+    assert.deepEqual(said(), {});
   });
 });
 
@@ -319,10 +344,91 @@ describe('it asks before every film', () => {
     openShort({ ...short('B'), shortLink: link('B') });
     saveCut({ castScripts: { 'cast-a': { scripts: [], loose: false } } });
     await openCut();
-    const words = 'None of this cut’s shots can play with the Short that is open. Open the Short it was made from.';
-    assert.deepEqual(page.shortCheck, { nothingPlays: words });
+    const words = 'None of this cut’s shots can play with the Short that is open. Open the Short it was made from, or use the open Short’s pictures.';
+    assert.deepEqual(said(), { nothingPlays: words });
     await act(async () => void (await page.cutMaster()));
     assert.equal(page.error, words);
     assert.equal(questions.length, 0);
+  });
+});
+
+describe('the ways out', () => {
+  const edits = () => page.options.shotEdits?.shots ?? {};
+  const urls = () => applyCutShotEdits(page.shots, page.options.shotEdits).map(shot => shot.url);
+  const versions = [{ id: 'v', name: 'v', savedAt: 1, sources: ['day'], scriptsModel: 2, options: { shotEdits: pinsOfA } }];
+  const use = () => act(async () => void (await page.useOpenShortPictures()));
+
+  for (const isLinked of [false, true])
+    it(`Use the open Short’s pictures, ${isLinked ? 'linked' : 'not linked'}: one step, versions as they were`, async () => {
+      episodeOfA();
+      if (isLinked) saveLinked(linked('B'));
+      openShort({ ...short('B'), ...(isLinked ? { shortLink: link('B') } : {}) });
+      const night = { holdSec: 4, pin: { ...pinsOfA.shots!['day:morning']!.pin!, url: '/A-night.png', entryId: 'A-night', title: 'Night' } };
+      saveCut({ versions, options: { titles: false, shotEdits: { shots: { ...pinsOfA.shots, 'day:morning': { ...pinsOfA.shots!['day:morning'], holdSec: 6 }, 'day:night': night } } } });
+      await openCut();
+      assert.match(page.shortCheck.missing!, /^1 shot .*: Night\.$/);
+      const [before, was] = [edits(), urls()];
+      const kept = JSON.stringify(loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE).versions);
+      await use();
+      assert.deepEqual(urls(), ['/B-morning.png', '/B-afternoon.png']);
+      assert.deepEqual(said(), {});
+      assert.equal(page.status, '2 shots use the open Short’s pictures now. Ctrl+Z puts them back.');
+      const [morning] = page.shots;
+      assert.equal(edits()[morning!.key]!.holdSec, 6);
+      assert.equal(page.pinStates[morning!.key]!.state === 'pinned' && 'earlier' in page.pinStates[morning!.key]!, true, 'Back to the earlier take');
+      assert.deepEqual(Object.values(edits()).filter(edit => edit.pin?.title === 'Night'), []);
+      assert.equal(JSON.stringify(loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE).versions), kept);
+      await act(async () => page.undo());
+      assert.deepEqual([edits(), urls()], [before, was]);
+      assert.match(said().otherWords, /another Short/);
+      assert.equal(page.canUndo, false);
+    });
+
+  it('when nothing can play: the open Short comes into the cut; Undo and Redo take it out and in', async () => {
+    saveLinked(linked('B'));
+    openShort({ ...short('B'), shortLink: link('B') });
+    saveCut({ castScripts: { 'cast-a': { scripts: [], loose: false } } });
+    await openCut();
+    const before = edits();
+    await use();
+    assert.deepEqual(urls(), ['/B-morning.png', '/B-afternoon.png']);
+    assert.deepEqual(said(), {});
+    assert.match(page.status!, /^2 shots use/);
+    await act(async () => page.undo());
+    assert.deepEqual([edits(), page.shots.length], [before, 0]);
+    assert.match(said().nothingPlays, /^None of this cut’s shots/);
+    await act(async () => page.redo());
+    assert.deepEqual(urls(), ['/B-morning.png', '/B-afternoon.png']);
+  });
+
+  it('nothing can play and the open Short has no pictures: only its own Short is named', async () => {
+    saveLinked({ ...linked('B'), scenes: [] });
+    openShort({ ...short('B'), stills: [], shortLink: link('B') });
+    saveCut({ castScripts: { 'cast-a': { scripts: [], loose: false } } });
+    await openCut();
+    assert.deepEqual(said(), { nothingPlays: 'None of this cut’s shots can play with the Short that is open. Open the Short it was made from.' });
+    assert.equal(page.shortCheck.notOpen, undefined);
+  });
+
+  it('the way to the other Short, or why not now', async () => {
+    const aside = { ...short('C'), castId: 'cast-a', reason: 'A reason', at: 1 };
+    const name = 'Ada · Season 1, episode 1';
+    const toCast = { label: 'Show it on the Cast page', href: '/characters/cast-a?tab=film' };
+    const ways: Array<[object, unknown]> = [
+      [short('B'), toCast],
+      [{ ...short('B'), setAsideDay: aside }, { why: `Opening ${name} now would drop the Short that is kept aside.` }],
+    ];
+    for (const [day, way] of ways) {
+      episodeOfA();
+      openShort(day);
+      saveCut();
+      await openCut();
+      assert.deepEqual(page.shortCheck.way, way);
+      await leave();
+    }
+    savePlaySeriesStore({ version: 1, series: [] });
+    openShort({ ...short('B'), setAsideDay: { ...aside, ...short('A') } });
+    await openCut();
+    assert.deepEqual(page.shortCheck.way, { label: 'Go to Short', href: '/day' });
   });
 });
