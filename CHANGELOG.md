@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.71.4] - 2026-12-24
+
+- fix(short): opening another Cast keeps every Short put away
+
 ## [v4.71.3] - 2026-12-24
 
 - test(short): press only once the page has its Cast
