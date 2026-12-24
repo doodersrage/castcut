@@ -6,7 +6,7 @@ import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadSettingsCache, loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { loadDayBoard } from '@/lib/day/day-board-client';
 import { landPlan, planRefusal, sayPlanNotLanded, startPlan } from '@/lib/day/late-take-client';
-import type { LateRefusal } from '@/lib/day/late-take';
+import { planTarget, type LateRefusal } from '@/lib/day/late-take';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { dayShortFingerprint } from '@/lib/day/day-as-short';
 import { dayMoodTone, episodeSceneTail } from '@/lib/day/episode-writer';
@@ -158,6 +158,7 @@ export function useShortDialogue(input: { character: CharacterRecord | null | un
       const earlier: string[] = [];
       let failed = 0;
       let typed = 0;
+      let changed = 0;
       // The lines written while its Short was off the board, and why it was.
       const missed = new Map<DaySlotId, string | undefined>();
       let refusal: LateRefusal | null = null;
@@ -202,7 +203,26 @@ export function useShortDialogue(input: { character: CharacterRecord | null | un
           continue;
         }
         if (away) refusal = away;
-        else day = loadDayBoard();
+        else {
+          day = loadDayBoard();
+          // An idea's plan or an edit that isn't in the script yet goes there first: the link
+          // written below says that the two are in step, and the script's old words came back.
+          if (day.shortLink && dayShortFingerprint(day) !== day.shortLink.fingerprint) {
+            const again = saveDayAsShort({ day, castId, leadName, link: day.shortLink });
+            if (!('link' in again)) {
+              failed += 1;
+              continue;
+            }
+            link = again.link;
+            landPlan(target, () => ({ shortLink: link }), []);
+            day = { ...day, shortLink: link };
+          }
+          // Written for other words than the moment has now.
+          if (planTarget(day, castId).words.get(slotId) !== target.words.get(slotId)) {
+            changed += 1;
+            continue;
+          }
+        }
         // A line typed meanwhile stays, and its scene with it.
         const [then, now] = [linesThen.get(slotId), lineOf(slotId)];
         if ((!away && now.card !== then?.card) || now.scene !== then?.scene) {
@@ -279,7 +299,9 @@ export function useShortDialogue(input: { character: CharacterRecord | null | un
             ? 'Stopped — the moments written so far keep their dialogue.'
             : typed
               ? `${typed} moment${typed === 1 ? ' keeps the line' : 's keep the lines'} you typed.`
-              : null,
+              : changed
+                ? `${changed} moment${changed === 1 ? '' : 's'} changed meanwhile, so ${changed === 1 ? 'its' : 'their'} new dialogue wasn't kept.`
+                : null,
       });
     },
     [character]

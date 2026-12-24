@@ -565,6 +565,72 @@ describe('The Short that asked is still open', () => {
     assert.equal(nights.length, 1, 'its Scene keeps it too');
   });
 
+  it('dialogue: words typed on a moment stay, and its dialogue for the old ones is not kept', async () => {
+    link('mia');
+    await open();
+    await settle();
+    const job = await start(JOBS.dialogue);
+    await type({ sceneHints: 'mia sleeps' });
+    await finish(job);
+    for (const wait of [settle, synced]) {
+      await wait();
+      const { words, lines } = shortOf('mia');
+      assert.deepEqual([words[2], lines], ['mia sleeps', [LINE, LINE, undefined]]);
+    }
+    assert.match(dialogue.note ?? '', /^1 moment changed meanwhile, so its new dialogue wasn't/);
+  });
+
+  for (const page of ['open', 'left and opened again'])
+    it(`an idea written while dialogue is being written, the page ${page}: the idea's words stay`, async () => {
+      link('mia');
+      await open();
+      await settle();
+      const lines = await start(JOBS.dialogue);
+      // The dialogue's answers wait; the idea's come first.
+      const waiting = held.splice(0);
+      if (page !== 'open') {
+        await leave();
+        await open();
+        await settle();
+      }
+      await finish(await start(JOBS['a short from an idea']));
+      assert.deepEqual(shortOf('mia').words, LATE);
+      held.push(...waiting);
+      await finish(lines);
+      for (const wait of [settle, synced]) {
+        await wait();
+        assert.deepEqual(shortOf('mia').words, LATE);
+      }
+      const { scripts, scenes } = written();
+      const own = scripts.find(({ id }) => id === shortOf('mia').script);
+      for (const words of LATE) {
+        assert.ok(own?.source.includes(words), 'in its script');
+        assert.ok(scenes.some(scene => scene.words === words), 'in its Scenes');
+      }
+      assert.ok(!own?.source.includes(LINE), 'no dialogue for the words that are gone');
+    });
+
+  it("an idea that is done after the dialogue: the idea's words stay", async () => {
+    link('mia');
+    await open();
+    await settle();
+    const idea = await start(JOBS['a short from an idea']);
+    const waiting = held.splice(0);
+    await finish(await start(JOBS.dialogue));
+    held.push(...waiting);
+    await finish(idea);
+    for (const wait of [settle, synced]) {
+      await wait();
+      assert.deepEqual(shortOf('mia').words, LATE);
+    }
+    const { scripts, scenes } = written();
+    const own = scripts.find(({ id }) => id === shortOf('mia').script);
+    for (const words of LATE) {
+      assert.ok(own?.source.includes(words), 'in its script');
+      assert.ok(scenes.some(scene => scene.words === words), 'in its Scenes');
+    }
+  });
+
   it('dialogue: its Short put away for a while and opened again has every line', async () => {
     link('mia');
     link('nora');
