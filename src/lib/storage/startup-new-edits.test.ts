@@ -108,7 +108,7 @@ const CHANGES: Array<[string, (app: Modules) => () => void]> = [
 ];
 
 /** A used browser with mia's Short open, and the server's settings 10 minutes older or 5 newer. */
-async function start(serverIs: 'older' | 'newer') {
+async function start(serverIs: 'older' | 'newer', open: object = { activeCharacterId: 'mia' }) {
   const app = await modules();
   window.localStorage.clear();
   app.browser.resetBrowserStorageCache();
@@ -129,13 +129,15 @@ async function start(serverIs: 'older' | 'newer') {
   const now = Date.now;
   Date.now = () => now() - 10 * MINUTE;
   try {
-    change(app, { activeCharacterId: 'mia' });
+    change(app, open);
     app.cache.saveToolSettings('day', {
       ...app.play.DEFAULT_DAY_TOOL_CACHE,
       slots: words('mia'),
       stills: [{ slotId: 'morning', status: 'completed', imageUrl: '/mia.png' }],
       stillsCharacterId: 'mia',
     } as never);
+    // (Its save finishes a little later, and is stamped then.)
+    await new Promise(done => setTimeout(done, 30));
   } finally {
     Date.now = now;
   }
@@ -197,46 +199,190 @@ describe('what is changed while the start waits for the server stays', () => {
   }
 });
 
-describe('a Cast opened while the start waits doesn’t get the last one’s face picture', () => {
+type Shared = Record<string, unknown>;
+/** What belongs to a Cast: her face picture, its lock and what is locked for her. */
+const FIELDS = [
+  'ipAdapterImageFilename',
+  'ipAdapterStrength',
+  'identityKind',
+  'lockedLocation',
+  'lockedWardrobeId',
+  'lockedVariationSeed',
+  'activeLookId',
+  'activeCharacterDescriptor',
+] as const;
+const MIAS: Shared = {
+  ipAdapterImageFilename: 'mia.png',
+  ipAdapterStrength: 0.9,
+  identityKind: 'pulid',
+  lockedLocation: 'mia-place',
+  lockedWardrobeId: 'mia-outfit',
+  lockedVariationSeed: 'mia-seed',
+  activeLookId: 'mia-look',
+  activeCharacterDescriptor: 'mia in words',
+};
+const PICKED = { ipAdapterImageFilename: 'picked.png', ipAdapterStrength: 0.4 };
+const NORAS = { ...PICKED, identityKind: 'instantid', lockedLocation: 'nora-place' };
+
+type Row = {
+  /** The Cast open here as the start begins, and what is set for her. */
+  here?: 'mia' | 'nora';
+  set?: Shared;
+  /** The Cast open in the server's settings, which have MIAS. */
+  there?: 'mia';
+  /** Done during the wait, or before the start. */
+  open?: 'mia' | 'nora';
+  before?: true;
+  own?: true;
+  pick?: true;
+  /** How the fields the opened Cast has nothing in are stored: `undefined`, or not at all. */
+  cleared?: 'empty' | 'missing';
+  ends: 'mia' | 'nora' | undefined;
+  /** All of MIAS, or the face picture there is with nothing of hers. */
+  has: 'mias' | string | undefined;
+};
+const ROWS: Record<string, Row | ((serverIs: 'older' | 'newer') => Row)> = {
+  'no Cast here, mia there': { there: 'mia', ends: 'mia', has: 'mias' },
+  'mia here, no Cast there and a loose face': { here: 'mia', ends: 'mia', has: 'mias' },
+  'mia on both': { here: 'mia', there: 'mia', ends: 'mia', has: 'mias' },
+  'mia on both, a face on each': serverIs => ({
+    here: 'mia',
+    set: PICKED,
+    there: 'mia',
+    ends: 'mia',
+    has: serverIs === 'newer' ? 'mias' : undefined,
+  }),
+  'nora opened, the cleared fields empty': {
+    ...{ here: 'mia', there: 'mia', open: 'nora', cleared: 'empty' },
+    ...{ ends: 'nora', has: undefined },
+  },
+  'nora opened, the cleared fields missing': {
+    ...{ here: 'mia', there: 'mia', open: 'nora', cleared: 'missing' },
+    ...{ ends: 'nora', has: undefined },
+  },
+  'nora opened, with her own face': {
+    ...{ here: 'mia', there: 'mia', open: 'nora', own: true },
+    ...{ ends: 'nora', has: 'nora.png' },
+  },
+  'no Cast here, nora opened, the cleared fields empty': {
+    ...{ there: 'mia', open: 'nora', cleared: 'empty' },
+    ...{ ends: 'nora', has: undefined },
+  },
+  'no Cast here, nora opened, the cleared fields missing': {
+    ...{ there: 'mia', open: 'nora', cleared: 'missing' },
+    ...{ ends: 'nora', has: undefined },
+  },
+  'no Cast here, nora opened, with her own face': {
+    ...{ there: 'mia', open: 'nora', own: true },
+    ...{ ends: 'nora', has: 'nora.png' },
+  },
+  'no Cast here, mia opened': { there: 'mia', open: 'mia', ends: 'mia', has: 'mias' },
+  'no Cast there, nora opened, the cleared fields empty': {
+    ...{ here: 'mia', open: 'nora', cleared: 'empty' },
+    ...{ ends: 'nora', has: undefined },
+  },
+  'nora opened before the start': {
+    ...{ here: 'mia', there: 'mia', open: 'nora', before: true },
+    ...{ ends: 'nora', has: undefined },
+  },
+  'nora here, mia there': { here: 'nora', there: 'mia', ends: 'nora', has: undefined },
+  'nora here with a face, mia there': serverIs => ({
+    here: 'nora',
+    set: NORAS,
+    there: 'mia',
+    ends: serverIs === 'newer' ? 'mia' : 'nora',
+    has: serverIs === 'newer' ? 'mias' : 'picked.png',
+  }),
+  'a face picked, no Cast there and a loose face': {
+    ...{ here: 'mia', pick: true },
+    ...{ ends: 'mia', has: 'picked.png' },
+  },
+};
+
+describe('a Cast keeps to her own face picture, look, place and seed over a start', () => {
   for (const serverIs of ['older', 'newer'] as const) {
-    for (const own of [undefined, 'nora.png']) {
-      it(`${own ? 'with her own' : 'without one'}: the server's settings ${serverIs}`, async () => {
-        const app = await start(serverIs);
-        const nora = app.cast.getCharacter('nora')!;
-        if (own) {
+    for (const [name, given] of Object.entries(ROWS)) {
+      it(`${name}: the server's settings ${serverIs}`, async () => {
+        const row = typeof given === 'function' ? given(serverIs) : given;
+        const app = await start(serverIs, { activeCharacterId: row.here, ...row.set });
+        if (row.own) {
           // (Her face picture is her look's.)
-          const looks = nora.looks!.map(look => ({ ...look, ipAdapter: { imageFilename: own } }));
+          const nora = app.cast.getCharacter('nora')!;
+          const ipAdapter = { imageFilename: 'nora.png' };
+          const looks = nora.looks!.map(look => ({ ...look, ipAdapter }));
           app.cast.upsertCharacter({ ...nora, looks });
         }
-        const there = server.store.get('settings-cache') as { shared: object };
+        const there = server.store.get('settings-cache') as { shared: Shared };
+        const plain = Object.fromEntries(
+          Object.entries(there.shared).filter(([key]) => !(key in NORAS))
+        );
         server.store.set('settings-cache', {
           ...there,
-          shared: { ...there.shared, ipAdapterImageFilename: 'mia.png', identityKind: 'pulid' },
+          shared: { ...plain, activeCharacterId: row.there, ...MIAS },
         });
-        await startWhile(app, true, () =>
-          change(app, app.cast.applyCharacterRecord(app.cast.getCharacter('nora')!))
-        );
+        const act = () => {
+          if (row.pick) change(app, PICKED);
+          if (!row.open) return;
+          const opened: Shared = {
+            ...shared(app),
+            ...app.cast.applyCharacterRecord(app.cast.getCharacter(row.open)!),
+          };
+          for (const key of row.cleared ? FIELDS : []) {
+            if (key === 'activeLookId' || key === 'activeCharacterDescriptor') continue;
+            if (row.cleared === 'empty') opened[key] = undefined;
+            else delete opened[key];
+          }
+          app.cache.saveSharedSettings(opened as never);
+        };
+        if (row.before) act();
+        await startWhile(app, true, row.before ? () => {} : act);
         await app.sync.autoPushStorageDebounced();
-        const sent = server.store.get('settings-cache') as { shared: ReturnType<typeof shared> };
+        const sent = server.store.get('settings-cache') as { shared: Shared };
         for (const [where, now] of [
-          ['here', shared(app)],
+          ['here', shared(app) as Shared],
           ['on the server', sent.shared],
         ] as const) {
-          assert.equal(now.activeCharacterId, 'nora', where);
-          assert.equal(now.ipAdapterImageFilename, own, where);
-          assert.notEqual(now.identityKind, 'pulid', where);
+          assert.equal(now.activeCharacterId || undefined, row.ends, where);
+          for (const key of FIELDS) {
+            const note = `${key} ${where}`;
+            // (Mia opened here has her record's look and words.)
+            if (row.open === 'mia' && key.startsWith('active')) continue;
+            if (row.has === 'mias') assert.equal(now[key], MIAS[key], note);
+            else if (row.ends === 'nora') assert.notEqual(now[key], MIAS[key], note);
+          }
+          if (row.ends === 'nora' || row.pick)
+            assert.equal(now.ipAdapterImageFilename, row.has, where);
         }
       });
     }
   }
-  it('nothing changed: the same Cast’s face picture is taken from the server', async () => {
-    const app = await start('older');
-    const there = server.store.get('settings-cache') as { shared: object };
-    server.store.set('settings-cache', {
-      ...there,
-      shared: { ...there.shared, ipAdapterImageFilename: 'mia.png' },
+});
+
+describe('"Merge" in the conflict window, another Cast open on each side', () => {
+  for (const serverIs of ['older', 'newer'] as const) {
+    it(`takes all that is a Cast's from the newer side: the server's settings ${serverIs}`, async () => {
+      const app = await start(serverIs, { activeCharacterId: 'nora', ...NORAS });
+      const there = server.store.get('settings-cache') as { shared: Shared };
+      server.store.set('settings-cache', {
+        ...there,
+        shared: { activeCharacterId: 'mia', ipAdapterImageUrl: '/mia.png', lockedVariationSeed: 'm' },
+      });
+      await app.sync.applyStorageMerge({ 'settings-cache': 'merge' });
+      const sent = server.store.get('settings-cache') as { shared: Shared };
+      for (const now of [shared(app) as Shared, sent.shared]) {
+        const has = (key: string) => now[key];
+        if (serverIs === 'older') {
+          assert.equal(has('activeCharacterId'), 'nora');
+          for (const [key, value] of Object.entries(NORAS)) assert.equal(has(key), value, key);
+          assert.equal(has('ipAdapterImageUrl'), undefined);
+          assert.equal(has('lockedVariationSeed'), undefined);
+        } else {
+          assert.equal(has('activeCharacterId'), 'mia');
+          assert.equal(has('ipAdapterImageUrl'), '/mia.png');
+          assert.equal(has('lockedVariationSeed'), 'm');
+          for (const [key, value] of Object.entries(NORAS)) assert.notEqual(has(key), value, key);
+        }
+      }
     });
-    await startWhile(app, true, () => {});
-    assert.equal(shared(app).ipAdapterImageFilename, 'mia.png');
-  });
+  }
 });

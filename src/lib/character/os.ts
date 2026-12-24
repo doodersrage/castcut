@@ -3,6 +3,7 @@
  * Absorbs identity bundles, session IP-Adapter lock, and Roleplay cast fields.
  */
 
+import { CAST_SETTINGS_FIELDS } from '../settings/cast-fields';
 import {
   BROWSER_STORAGE_HEALTH_EVENT,
   readBrowserValue,
@@ -1022,22 +1023,7 @@ export function applyCharacterRecord(character: CharacterRecord): Partial<Shared
   const previous = shared.activeCharacterId?.trim();
   const switching = Boolean(previous) && previous !== normalized.id;
   const clearPrevious: Partial<SharedToolSettings> = switching
-    ? {
-        activeCharacterDescriptor: undefined,
-        ipAdapterImageFilename: undefined,
-        ipAdapterImageFilenames: undefined,
-        ipAdapterImageUrl: undefined,
-        ipAdapterComfyUrl: undefined,
-        ipAdapterStrength: undefined,
-        ipAdapterModelFilename: undefined,
-        ipAdapterSource: undefined,
-        identityKind: undefined,
-        activeLookId: undefined,
-        lockedWardrobeId: undefined,
-        lockedLocation: undefined,
-        lockedVariationSeed: undefined,
-        alwaysIncludeClothing: undefined,
-      }
+    ? Object.fromEntries(CAST_SETTINGS_FIELDS.map(key => [key, undefined]))
     : {};
   const { ipAdapterImageFilename: _bundleFace, ...bundleRest } = bundlePatch;
   void _bundleFace;

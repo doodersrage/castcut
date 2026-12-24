@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { CAST_SETTINGS_FIELDS } from "../settings/cast-fields";
 import {
   applyServerSessionStack,
   buildLoaderMapDiffSamples,
@@ -7,6 +8,7 @@ import {
   detectStorageConflicts,
   localSessionStackLooksEmpty,
   mergeArraysById,
+  mergeSettingsCache,
   mergeStartupServerSettings,
   suggestMergeChoice,
 } from "./merge";
@@ -154,6 +156,18 @@ describe("applyServerSessionStack", () => {
       assert.deepEqual(taken(here, there), { activeCharacterId: here, ...rest });
   });
 
+  it("takes a loose face picture too when asked, never another Cast's", () => {
+    const taken = (here?: string, there?: string) =>
+      applyServerSessionStack(
+        { shared: { activeCharacterId: here } as Record<string, unknown> },
+        { shared: { activeCharacterId: there, ipAdapterImageFilename: "face.png" } },
+        { looseFace: true },
+      ).shared.ipAdapterImageFilename;
+    for (const [here, there] of [["mia", "mia"], [undefined, "mia"], ["mia", undefined], ["", ""]])
+      assert.equal(taken(here, there), "face.png");
+    assert.equal(taken("nora", "mia"), undefined);
+  });
+
   it("treats a default session as empty", () => {
     assert.equal(localSessionStackLooksEmpty({ model: "qwen-image-2512" }), true);
     assert.equal(
@@ -213,4 +227,51 @@ describe("mergeStartupServerSettings", () => {
     );
     assert.deepEqual(merged.shared, { a: 2, b: 3, c: 4 });
   });
+});
+
+describe("mergeSettingsCache and the open Cast", () => {
+  const mia = {
+    activeCharacterId: "mia",
+    ...Object.fromEntries(CAST_SETTINGS_FIELDS.map((key) => [key, `mia ${key}`])),
+  };
+  const nora = {
+    activeCharacterId: "nora",
+    ipAdapterImageFilename: "nora.png",
+    lockedLocation: "nora-place",
+  };
+  const emptied = {
+    ...Object.fromEntries(CAST_SETTINGS_FIELDS.map((key) => [key, undefined])),
+    ...nora,
+  };
+  type Side = Record<string, unknown>;
+  const merge = (newer: Side, older: Side, newerIs: "here" | "there") => {
+    const [a, b] = [
+      { updatedAt: 2, shared: { ...newer, model: "newer" } as Side },
+      { updatedAt: 1, shared: { ...older, model: "older", detail: "older" } as Side },
+    ];
+    const { model, detail, ...rest } = (
+      newerIs === "here" ? mergeSettingsCache(a, b) : mergeSettingsCache(b, a)
+    ).shared;
+    assert.deepEqual([model, detail], ["newer", "older"]);
+    return JSON.parse(JSON.stringify(rest)) as Side;
+  };
+  for (const newerIs of ["here", "there"] as const) {
+    it(`takes two different Casts' fields whole from the newer side (${newerIs})`, () => {
+      assert.deepEqual(merge(nora, mia, newerIs), nora);
+      assert.deepEqual(merge(emptied, mia, newerIs), nora);
+      assert.deepEqual(merge(mia, nora, newerIs), mia);
+      assert.deepEqual(merge(mia, emptied, newerIs), mia);
+    });
+    it(`fills in as before for the same Cast, or none on one side (newer: ${newerIs})`, () => {
+      const { activeCharacterId: _open, ...loose } = mia;
+      void _open;
+      assert.deepEqual(merge({ activeCharacterId: "mia" }, mia, newerIs), mia);
+      assert.deepEqual(merge({}, mia, newerIs), mia);
+      assert.deepEqual(merge({ activeCharacterId: "mia" }, loose, newerIs), mia);
+      assert.deepEqual(merge({ activeCharacterId: "" }, mia, newerIs), {
+        ...loose,
+        activeCharacterId: "",
+      });
+    });
+  }
 });

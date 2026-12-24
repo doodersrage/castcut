@@ -1,3 +1,4 @@
+import { CAST_SETTINGS_FIELDS } from '../settings/cast-fields';
 import { withMergedToolRecords } from './tool-record-merge';
 
 export type LoaderMapDiffSample = {
@@ -233,20 +234,26 @@ export function localSessionStackLooksEmpty(shared?: Record<string, unknown>): b
 const openCast = (shared: Record<string, unknown>): string =>
   typeof shared.activeCharacterId === 'string' ? shared.activeCharacterId.trim() : '';
 
+const isCastField = (key: string): boolean =>
+  (CAST_SETTINGS_FIELDS as readonly string[]).includes(key);
+
 /**
  * Copy server Generate-session stack fields onto local shared settings. The face picture is its
- * Cast's: the server's is left out when another Cast is open there than here.
+ * Cast's: the server's is left out when another Cast is open there than here. `looseFace` takes it
+ * as well when no Cast is open on one side.
  */
 export function applyServerSessionStack<T extends { shared?: Record<string, unknown> }>(
   local: T,
-  server: { shared?: Record<string, unknown> }
+  server: { shared?: Record<string, unknown> },
+  options: { looseFace?: boolean } = {}
 ): T {
   const serverShared = server.shared ?? {};
   const localShared = local.shared ?? {};
   const nextShared = { ...localShared };
-  const sameCast = openCast(serverShared) === openCast(localShared);
+  const [there, here] = [openCast(serverShared), openCast(localShared)];
+  const takeFace = there === here || (options.looseFace === true && (!there || !here));
   for (const key of SERVER_SESSION_STACK_KEYS) {
-    if (!sameCast && (key === 'identityKind' || key.startsWith('ipAdapter'))) continue;
+    if (!takeFace && isCastField(key)) continue;
     if (serverShared[key] !== undefined) {
       nextShared[key] = serverShared[key];
     }
@@ -336,15 +343,22 @@ export function mergeSettingsCache<
     }
   }
 
+  const [loserShared, winnerShared] = [loser.shared ?? {}, winner.shared ?? {}];
+  const shared: Record<string, unknown> = { ...loserShared, ...winnerShared, ...sharedMaps };
+  // Two different Casts: the newer side's stays open with her own face picture, look, place and
+  // the like. What she has none of isn't filled in from the other Cast.
+  const [lost, won] = [openCast(loserShared), openCast(winnerShared)];
+  if (lost && won && lost !== won) {
+    for (const key of CAST_SETTINGS_FIELDS) {
+      if (winnerShared[key] === undefined) delete shared[key];
+    }
+  }
+
   return {
     ...loser,
     ...winner,
     updatedAt: Math.max(localTime, serverTime) || undefined,
-    shared: {
-      ...(loser.shared ?? {}),
-      ...(winner.shared ?? {}),
-      ...sharedMaps,
-    },
+    shared,
     tools: withMergedToolRecords({ ...(loser.tools ?? {}), ...(winner.tools ?? {}) }, loser.tools),
     ...(installedPlugins ? { installedPlugins } : {}),
   } as T;

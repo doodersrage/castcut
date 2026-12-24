@@ -591,7 +591,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     serverSettings?.shared &&
     localSessionStackLooksEmpty(localSettings.shared as Record<string, unknown>)
   ) {
-    saveSettingsCache(applyServerSessionStack(localSettings, serverSettings));
+    // With no Cast open on one side the server's face picture is nobody else's, unless a Cast was
+    // opened here since the start began.
+    const looseFace =
+      (settingsBeforePull.shared.activeCharacterId ?? '') ===
+      (localSettings.shared.activeCharacterId ?? '');
+    saveSettingsCache(applyServerSessionStack(localSettings, serverSettings, { looseFace }));
   }
 
   const localExtras = collectStudioExtras();
