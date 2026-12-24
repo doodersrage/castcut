@@ -711,6 +711,45 @@ export function calmSexLaughter(beat: string): string {
     .replace(/\b(?:laughing|laughs?)\b/gi, 'amused, lips closed');
 }
 
+function duoVariantPlacement(beat: string, surface: string | null): string | null {
+  const on = (fallback: string) => `the ${surface ?? fallback}`;
+  if (
+    /\bacross\s+the\s+bed\s+edge\b|\bhips\s+at\s+the\s+edge.{0,60}\bstanding\s+on\s+the\s+floor\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view from bed height, wide shot, two separate bodies clearly visible. On the left, the woman lies flat on her back on the bed with ${headRest(surface)} under her head and her bottom right at the edge of the mattress, her knees bent up and feet resting on the mattress edge with her thighs spread wide. On the right, the man stands upright on the floor facing her between her open knees, leaning slightly forward with both hands holding her hips, ${FULL_PENETRATION}. Both faces clearly visible in profile.`;
+  }
+  if (
+    /\b(?:lying\s+on\s+their\s+sides?\s+facing\s+each\s+other|side\s+by\s+side,\s*facing|side-facing\s+sex)\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, both bodies in full frame. The woman and the man lie on their sides on ${on('bed')} facing each other chest to chest, both faces close and clearly visible; her top leg is hooked forward over his hip while his hand holds her waist, ${FULL_PENETRATION}. Four separate legs visible.`;
+  }
+  if (
+    /\bon\s+the\s+(?:kitchen\s+|bathroom\s+|vanity\s+)?counter(?:\s+edge)?\b.{0,80}\b(?:wrapped\s+around|between\s+her\s+knees)\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, both faces in frame. The woman sits upright on the edge of ${on('counter')} with her legs wrapped around his waist, leaning back on her hands behind her; the man stands upright on the floor right between her knees facing her, holding her hips, ${FULL_PENETRATION}.`;
+  }
+  if (/\blap\b.{0,80}\bfacing\s+away\b|\breverse\s+lap\b/i.test(beat)) {
+    return `Three-quarter rear-side view of ${on('chair')}. The man sits upright on the cushion with his back against the backrest, feet on the floor, hands gripping her waist; the woman sits upright on his lap facing away from him, knees bent apart and feet planted near the floor, riding him, ${FULL_PENETRATION}, her back arched and head turned looking back over her shoulder.`;
+  }
+  if (/\blying\s+flat\s+on\s+his\s+stomach\s+between\s+her\s+legs\b|\boral\s+lying\b/i.test(beat)) {
+    return `Side view from bed height, both bodies clearly visible. The woman lies flat on her back on ${on('bed')}, ${headRest(surface)} under her head, her knees bent up and thighs spread wide; the man lies flat on his stomach between her legs facing up at her vulva, licking her, his hands resting on her inner thighs.`;
+  }
+  if (
+    /\blow\s+on\s+(?:her\s+)?elbows\s+and\s+knees\b|\bpuppy\s+pose\b|\bhips\s+raised\s+high\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, two separate bodies clearly visible. The woman kneels low on ${on('bed')} with her chest and forearms resting flat on the surface, back deeply arched and hips raised high; the man kneels upright right behind her hips, gripping her hips with both hands, ${FULL_PENETRATION} from behind. She turns her head to look back over her shoulder.`;
+  }
+  return null;
+}
+
 /** Two-person sex layouts a recipe can place (a map's layout outranks the beat's words). */
 const DRAWN_DUO_LAYOUTS: ReadonlySet<IntimateLayout> = new Set<IntimateLayout>([
   'missionary',
@@ -767,27 +806,31 @@ export function buildRapidDuoRecipe(input: {
   if (!beat) {
     return null;
   }
-  const layout =
-    (input.layout && DRAWN_DUO_LAYOUTS.has(input.layout) ? input.layout : null) ??
-    parseIntimateLayout(beat);
-  if (!layout) {
-    return null;
-  }
-  // Off the bed by its beat or its room, with no furniture named ("oral while leaning back, soap
-  // in hair" in a tiled bathroom): furniture from the room, or the pose sat her on a bed edge in
-  // the bathroom (live 2026-11-20, Castcut_13257).
   const named = rapidDuoSurface(beat);
   const leadMan = input.lead === 'man';
   const partnerNoun = input.partner?.partner.noun ?? (leadMan ? 'woman' : 'man');
   const twoWomen = !leadMan && partnerNoun === 'woman';
   const twoMen = leadMan && partnerNoun === 'man';
+  const rawVariant = !twoWomen && !twoMen ? duoVariantPlacement(beat, named) : null;
+  const layout =
+    (input.layout && DRAWN_DUO_LAYOUTS.has(input.layout) ? input.layout : null) ??
+    parseIntimateLayout(beat);
+  if (!layout && !rawVariant) {
+    return null;
+  }
+  const effectiveLayout: IntimateLayout =
+    layout ??
+    (/\blying\s+flat\s+on\s+his\s+stomach\s+between\s+her\s+legs\b|\boral\s+lying\b/i.test(beat)
+      ? 'oral'
+      : 'missionary');
   // Rapid cannot draw scissoring (seated or lying, it came back odd — user report 2026-10-05):
   // like 69 / face-sit → seated oral, scissors renders as the close missionary pose, which lands
   // (8/8 couple, 4/4 two women side by side). Two men keep their kneeling recipe.
   // Scissoring is drawn as itself again for a couple (2026-10-08): the leg-by-leg wording without
   // the pose map (rapidAdultSkipsPoseGuide) gave real scissoring. Two women keep the side-by-side
   // missionary that tested clean (not re-tested); two men keep their kneeling recipe.
-  const drawn: IntimateLayout = layout === 'scissors' && twoWomen ? 'missionary' : layout;
+  const drawn: IntimateLayout =
+    effectiveLayout === 'scissors' && twoWomen ? 'missionary' : effectiveLayout;
   const place = (on: string | null, roomSeat: boolean) =>
     twoWomen
       ? placementTwoWomen(drawn, beat, on)
@@ -798,15 +841,16 @@ export function buildRapidDuoRecipe(input: {
   // the counter edge") stays.
   const roomSeat =
     !named &&
-    BED_PLACEMENT_RE.test(place(null, false) ?? '') &&
+    BED_PLACEMENT_RE.test(rawVariant ?? place(null, false) ?? '') &&
     intimateSceneIsOffBed(beat, input.setting);
   const surface = roomSeat
     ? soloRoomSurface(
-        DUO_SEATED_LAYOUTS.has(layout) ? 'seated' : 'on_back',
+        DUO_SEATED_LAYOUTS.has(effectiveLayout) ? 'seated' : 'on_back',
         `${beat} ${input.setting ?? ''}`
       )
     : named;
-  const body = place(surface, roomSeat);
+  const variantBody = !twoWomen && !twoMen ? duoVariantPlacement(beat, surface) : null;
+  const body = variantBody ?? place(surface, roomSeat);
   if (!body) {
     return null;
   }
@@ -1061,6 +1105,12 @@ function soloPlacement(
   // No pillow off the bed ("her head on the pillow" on a shower floor).
   const pillow =
     surface && !/\bbed\b/.test(surface) ? 'her head resting back' : 'head on the pillow';
+  if (/\bkneeling\s+naked\s+facing\s+a\s+mirror\b|\bmirror\s+kneel\b/i.test(beat)) {
+    return 'She kneels upright on the floor facing a tall mirror, her back arched, looking back over her shoulder toward the camera so both her face and reflection are visible; one hand rests on her thigh and the other reaches between her thighs.';
+  }
+  if (/\bone\s+foot\s+propped\s+up\s+on\s+the\s+edge\b/i.test(beat)) {
+    return `She sits on ${edgeOf(surface, 'bed')}, leaning back on one hand behind her, one foot flat on the floor and the other knee raised with that foot propped on the edge, thighs open facing the camera — two legs only.`;
+  }
   if (/\bwindowsill\b/i.test(beat)) {
     return 'She sits on the windowsill with her back against the window frame, thighs apart, facing the camera.';
   }

@@ -224,6 +224,42 @@ function twoMenMotion(layout: IntimateLayout | null, beat: string): string {
 }
 
 function layoutMotion(layout: IntimateLayout | null, beat = ''): string {
+  if (
+    /\bacross\s+the\s+bed\s+edge\b|\bhips\s+at\s+the\s+edge.{0,60}\bstanding\s+on\s+the\s+floor\b/i.test(
+      beat
+    )
+  ) {
+    return 'he moves his hips slowly forward and back while standing on the floor at the bed edge, holding her hips steady as she lies on her back with knees bent.';
+  }
+  if (
+    /\b(?:lying\s+on\s+their\s+sides?\s+facing\s+each\s+other|side\s+by\s+side,\s*facing)\b/i.test(
+      beat
+    )
+  ) {
+    return 'slow, gentle rocking together face to face on their sides, one leg resting over his hip, steady breathing.';
+  }
+  if (
+    /\bon\s+the\s+(?:kitchen\s+|bathroom\s+|vanity\s+)?counter(?:\s+edge)?\b.{0,80}\b(?:wrapped\s+around|between\s+her\s+knees)\b/i.test(
+      beat
+    )
+  ) {
+    return 'he moves his hips gently forward and back while standing between her knees, holding her waist as she leans back on the counter.';
+  }
+  if (/\blap\b.{0,80}\bfacing\s+away\b|\breverse\s+lap\b/i.test(beat)) {
+    return 'she moves her hips slowly up and down on his lap facing away, his hands holding her waist steady.';
+  }
+  if (/\blying\s+flat\s+on\s+his\s+stomach\s+between\s+her\s+legs\b/i.test(beat)) {
+    return 'steady gentle oral motion between her thighs, his hands resting on her inner thighs while she breathes softly.';
+  }
+  if (/\blow\s+on\s+(?:her\s+)?elbows\s+and\s+knees\b|\bhips\s+raised\s+high\b/i.test(beat)) {
+    return 'he thrusts smoothly and steadily from behind while she stays low on her elbows and knees with hips raised.';
+  }
+  if (/\bkneeling\s+naked\s+facing\s+a\s+mirror\b|\bmirror\s+kneel\b/i.test(beat)) {
+    return 'slow, subtle swaying while kneeling before the mirror, her hand moving gently between her thighs.';
+  }
+  if (/\bone\s+foot\s+propped\s+up\s+on\s+the\s+edge\b/i.test(beat)) {
+    return 'slow, subtle motion of her hand between her thighs while seated on the edge with one foot propped up.';
+  }
   switch (layout) {
     case 'straddle':
     case 'reverse_straddle':

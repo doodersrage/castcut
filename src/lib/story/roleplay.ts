@@ -2761,6 +2761,48 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
     blurb: (name, _last) =>
       `${name} alone on all fours naked on the bed — hips raised, looking back over her shoulder, one hand reaching back between her thighs, solo.`,
   },
+  // Six additional duo pose variants with distinct Rapid-friendly geometry.
+  {
+    titlePrefix: 'Across the bed edge',
+    blurb: (name, _last) =>
+      `${name} lying on her back on the bed with her hips at the edge, knees bent open; a distinct adult partner standing on the floor between her knees holding her hips — nude, side view.`,
+  },
+  {
+    titlePrefix: 'Side by side, facing',
+    blurb: (name, _last) =>
+      `${name} and a distinct adult partner lying on their sides facing each other chest to chest in bed — one leg hooked over his hip, both faces close and visible, nude.`,
+  },
+  {
+    titlePrefix: 'On the counter',
+    blurb: (name, _last) =>
+      `${name} sitting upright on the kitchen counter edge with her legs wrapped around the waist of a distinct adult partner standing between her knees — hands on her hips, nude.`,
+  },
+  {
+    titlePrefix: 'Lap, facing away',
+    blurb: (name, _last) =>
+      `${name} sitting on the lap of a distinct adult partner in a chair, facing away from him — knees apart, his hands gripping her waist as she rides him, nude.`,
+  },
+  {
+    titlePrefix: 'Between her thighs',
+    blurb: (name, _last) =>
+      `${name} lying flat on her back on the bed, knees bent open; a distinct adult partner lying flat on his stomach between her legs, licking her vulva — oral sex, nude.`,
+  },
+  {
+    titlePrefix: 'Low on elbows',
+    blurb: (name, _last) =>
+      `${name} kneeling low on her elbows and knees with hips raised high on the bed; a distinct adult partner kneeling close behind her, holding her hips — nude, rear-entry.`,
+  },
+  // Two additional solo pose variants.
+  {
+    titlePrefix: 'Mirror kneel',
+    blurb: (name, _last) =>
+      `${name} alone, kneeling naked facing a mirror with her back arched, looking back over her shoulder at her reflection, one hand between her thighs — solo.`,
+  },
+  {
+    titlePrefix: 'One foot propped',
+    blurb: (name, _last) =>
+      `${name} alone, seated naked on the edge of the bed with one foot propped up on the edge, leaning back on one hand, the other hand between her thighs — solo.`,
+  },
 ];
 
 const ROLEPLAY_ENDING_FORKS: RoleplayContinuationFork[] = [
