@@ -159,13 +159,17 @@ import { dayMoodFlavor } from '@/lib/day/mood-flavor';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import {
   dayStillShownImage,
-  dayStillsCachePatch,
   normalizeDaySlots,
   normalizeDaySlotStills,
   upsertDaySlotStill,
   type DaySlotId,
   type DaySlotStill,
 } from '@/lib/day/planner';
+import {
+  sayNarrationNotKept,
+  useKeepOnOwnShort,
+  type NotKept,
+} from '@/hooks/day-planner/useKeepOnOwnShort';
 import { mergeDeliveryProblems } from '@/lib/film/delivery-check';
 import { fitLineToClip } from '@/lib/audio/line-fit-client';
 import { lineSpanCap, roomForSceneBreaks, tightLineTrim } from '@/lib/audio/line-fit';
@@ -2873,27 +2877,43 @@ export function useCutRoom() {
   const wideCache = useRef(new Map<string, string>());
 
   const { updateToolSettings: updateDay } = day;
-  /** Record Day narration lines not yet rendered (kept on the Day's stills, as Day does). */
+  const keepOnOwnShort = useKeepOnOwnShort({
+    tool: 'day',
+    castId: shared.activeCharacterId,
+    mark: day.toolSettings.stillsCharacterId,
+    slots,
+    stillsRef: dayStillsRef,
+    update: updateDay,
+  });
+  /** Reads narration lines not yet read, each kept on its Short. Gives the stills with them. */
+  const readDayNarration = useCallback(
+    async (stills: DaySlotStill[]) => {
+      const notKept: Array<{ label: string; why: NotKept }> = [];
+      const lines = applyDayNarration(unprefixed(bySource.day), slots, stills).missing;
+      for (const { slotId, label, line } of lines) {
+        setStatus(`Recording the narration for ${label}…`);
+        const url = await renderNarrationLine({
+          line,
+          speaker: dayPartnerNoun(dayCast ?? {}) === 'man' ? 'man' : 'woman',
+          voiceSample: castVoiceOf(dayCast?.id)?.sample,
+        }).catch(() => undefined);
+        if (!url) continue;
+        const read = { narrationUrl: url, narrationFor: line };
+        stills = upsertDaySlotStill(stills, { ...read, slotId: slotId as DaySlotId });
+        const why = keepOnOwnShort(slotId as DaySlotId, (_, slot) =>
+          slot.narration?.trim() === line ? read : null
+        );
+        if (why) notKept.push({ label, why });
+      }
+      setStatus(null);
+      return { stills, notKept };
+    },
+    [bySource.day, dayCast, keepOnOwnShort, slots]
+  );
   const recordDayNarration = useCallback(async () => {
-    const lines = applyDayNarration(unprefixed(bySource.day), slots, dayStillsRef.current).missing;
-    for (const { slotId, label, line } of lines) {
-      setStatus(`Recording the narration for ${label}…`);
-      const url = await renderNarrationLine({
-        line,
-        speaker: dayPartnerNoun(dayCast ?? {}) === 'man' ? 'man' : 'woman',
-        voiceSample: castVoiceOf(dayCast?.id)?.sample,
-      }).catch(() => undefined);
-      if (!url) continue;
-      const next = upsertDaySlotStill(dayStillsRef.current, {
-        slotId: slotId as DaySlotId,
-        narrationUrl: url,
-        narrationFor: line,
-      });
-      dayStillsRef.current = next;
-      updateDay(dayStillsCachePatch(next, day.toolSettings.stillsCharacterId));
-    }
-    setStatus(null);
-  }, [bySource.day, dayCast, day.toolSettings.stillsCharacterId, slots, updateDay]);
+    const { notKept } = await readDayNarration(dayStillsRef.current);
+    sayNarrationNotKept(shared.activeCharacterId, notKept, false);
+  }, [readDayNarration, shared.activeCharacterId]);
 
   /**
    * What each shot says happens, in words — its Day slot's beat and place, its Story scene, its
@@ -3015,7 +3035,10 @@ export function useCutRoom() {
       setAssembling(true);
       setError(null);
       setGuideHref(null);
+      let notKept: Array<{ label: string; why: NotKept }> = [];
       try {
+        // (Another Cast's Short can be on the page before the narration is read.)
+        const ownStills = dayStillsRef.current;
         // Widescreen stills: Day's "widescreen film" setting or the Widen option.
         const widen =
           filmShapeOf(cutOptions) === 'wide' &&
@@ -3026,7 +3049,7 @@ export function useCutRoom() {
             const { source, key } = splitCutRoomKey(shot.key);
             const dayStill =
               source === 'day' && !key.includes('#')
-                ? dayStillsRef.current.find(entry => entry.slotId === key)
+                ? ownStills.find(entry => entry.slotId === key)
                 : undefined;
             let wide: string | undefined =
               dayStill?.wideUrl && dayStill.wideFor === shot.url
@@ -3050,16 +3073,16 @@ export function useCutRoom() {
               if (wide) {
                 wideCache.current.set(shot.url, wide);
                 // Kept for the next cut (a long episode widens each still once).
-                if (!dayStill) rememberWideStill(shot.url, wide);
-                if (dayStill) {
-                  const next = upsertDaySlotStill(dayStillsRef.current, {
-                    slotId: dayStill.slotId,
-                    wideUrl: wide,
-                    wideFor: shot.url,
-                  });
-                  dayStillsRef.current = next;
-                  updateDay(dayStillsCachePatch(next, day.toolSettings.stillsCharacterId));
-                }
+                // (Not on a moment with another picture: an older version's, another Short's.)
+                const made = { wideUrl: wide, wideFor: shot.url };
+                const why =
+                  dayStill &&
+                  keepOnOwnShort(dayStill.slotId, still =>
+                    still?.imageUrl === shot.url || dayStillShownImage(still) === shot.url
+                      ? made
+                      : null
+                  );
+                if (!dayStill || (why && why !== 'unreadable')) rememberWideStill(shot.url, wide);
               }
             }
             if (wide) picked[index] = { ...shot, url: wide };
@@ -3067,12 +3090,13 @@ export function useCutRoom() {
         }
         // Narration: Day slots' voice-over (recorded once, kept on the still); Story scenes'
         // written narration, or every scene's first sentence with Narrate on.
-        if (withDay) await recordDayNarration();
+        const read = withDay ? await readDayNarration(ownStills) : null;
+        notKept = read?.notKept ?? [];
         const dayNarrated = new Map(
           applyDayNarration(
             unprefixed(picked.filter(shot => splitCutRoomKey(shot.key).source === 'day')),
             slots,
-            dayStillsRef.current
+            read?.stills ?? ownStills
           ).shots.map(shot => [cutRoomKey('day', shot.key), shot])
         );
         // The lines this cut still needs read, read by the server (stage 1, narration lines): one
@@ -3520,6 +3544,7 @@ export function useCutRoom() {
         };
         if (queueAs) {
           await queueCutFilmRender({ ...assembleInput, label: queueAs });
+          sayNarrationNotKept(shared.activeCharacterId, notKept, true);
           setStatus(
             `${queueAs} is in the render queue — it renders on the server, so this page can be closed; it waits there to download.`
           );
@@ -3527,6 +3552,7 @@ export function useCutRoom() {
           return true;
         }
         const result = await assembleAndStampFilm(assembleInput);
+        sayNarrationNotKept(shared.activeCharacterId, notKept, true);
         downloadFilmBlob(result.blob, result.filename);
         if (result.stemsZip) {
           downloadFilmBlob(
@@ -3659,6 +3685,7 @@ export function useCutRoom() {
         }
         return true;
       } catch (err) {
+        sayNarrationNotKept(shared.activeCharacterId, notKept, false);
         const playbook = resolveFilmFailurePlaybook(
           err instanceof Error ? err.message : 'Could not assemble the film.'
         );
@@ -3679,7 +3706,9 @@ export function useCutRoom() {
       dayCast,
       options,
       readEncodeServer,
-      recordDayNarration,
+      readDayNarration,
+      keepOnOwnShort,
+      shared.activeCharacterId,
       sceneCast,
       filmScriptName,
       shared.activeLookId,
@@ -3689,7 +3718,6 @@ export function useCutRoom() {
       sources,
       story.toolSettings,
       storyName,
-      updateDay,
       refreshRenders,
     ]
   );

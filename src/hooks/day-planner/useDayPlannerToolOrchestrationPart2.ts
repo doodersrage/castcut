@@ -25,6 +25,7 @@ import {
 } from '@/lib/clip/talking-clip-framing-client';
 import { isLtx25Model, normalizeSpokenLine, talkingClipPrompt } from '@/lib/video/ltx25-renderer';
 import { ensureCastVoiceClip } from '@/lib/cast/voice';
+import { sayNarrationNotKept, useKeepOnOwnShort, type NotKept } from './useKeepOnOwnShort';
 import { swapDayForCast } from '@/lib/day/cast-park';
 import { loadDayBoard, shortBoardOf } from '@/lib/day/day-board-client';
 import { swapSceneForCast, type SceneToolCache } from '@/lib/day/scenes';
@@ -72,6 +73,7 @@ import {
   daySlotDefaultLabel,
   type DaySlot,
   type DaySlotId,
+  type DaySlotStill,
   normalizeDayMood,
 } from '@/lib/day/planner';
 import { buildDaySlotClipPrompt, defaultDayClipDirection } from '@/lib/day/clip-direction';
@@ -370,6 +372,15 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     queueAllRef.current = queueAll;
   }, [queueAll]);
 
+  const keepOnOwnShort = useKeepOnOwnShort({
+    tool: sceneMode ? 'scene' : 'day',
+    castId: shared.activeCharacterId,
+    mark: toolSettings.stillsCharacterId,
+    slots,
+    stillsRef,
+    update: updateToolSettings,
+  });
+
   /** The slot's still widened to 16:9 — made once per still and kept on it. */
   const wideStillUrl = useCallback(
     async (slotId: DaySlotId, imageUrl: string): Promise<string | null> => {
@@ -385,21 +396,19 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         characterId: shared.activeCharacterId,
       }).catch(() => null);
       if (!wide) return null;
-      const nextStills = upsertDaySlotStill(stillsRef.current, {
-        slotId,
-        wideUrl: wide,
-        wideFor: imageUrl,
-      });
-      stillsRef.current = nextStills;
-      updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
+      keepOnOwnShort(slotId, still =>
+        still?.imageUrl === imageUrl || dayStillShownImage(still) === imageUrl
+          ? { wideUrl: wide, wideFor: imageUrl }
+          : null
+      );
       return wide;
     },
     [
       actions.sendComfyUi,
+      keepOnOwnShort,
       shared.activeCharacterId,
       shared.model,
       stillsRef,
-      updateToolSettings,
       setFilmStatus,
     ]
   );
@@ -704,18 +713,18 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         characterId: shared.activeCharacterId,
       }).catch(() => null);
       if (!wide) return null;
-      const latest = stillsRef.current.find(entry => entry.slotId === slotId)?.angles ?? [];
-      const nextStills = upsertDaySlotStill(stillsRef.current, {
-        slotId,
-        angles: latest.map(entry =>
-          entry.imageUrl === imageUrl ? { ...entry, wideUrl: wide } : entry
-        ),
-      });
-      stillsRef.current = nextStills;
-      updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
+      keepOnOwnShort(slotId, still =>
+        still?.angles?.some(entry => entry.imageUrl === imageUrl)
+          ? {
+              angles: still.angles.map(entry =>
+                entry.imageUrl === imageUrl ? { ...entry, wideUrl: wide } : entry
+              ),
+            }
+          : null
+      );
       return wide;
     },
-    [actions.sendComfyUi, shared.activeCharacterId, shared.model, stillsRef, updateToolSettings]
+    [actions.sendComfyUi, keepOnOwnShort, shared.activeCharacterId, shared.model, stillsRef]
   );
 
   const addCloseUps = useCallback(
@@ -771,7 +780,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
 
   /** Record narration lines not yet rendered (Cut film, and the Cut preview's Record button). */
   const recordDayNarration = useCallback(
-    async (lines: DayNarrationLine[]) => {
+    async (lines: DayNarrationLine[], stills: DaySlotStill[]) => {
+      const notKept: Array<{ label: string; why: NotKept }> = [];
       for (const { slotId, label, line } of lines) {
         setFilmStatus(`Recording the narration for ${label}…`);
         const url = await renderNarrationLine({
@@ -780,16 +790,16 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           voiceSample: castVoiceOf(character?.id)?.sample,
         }).catch(() => undefined);
         if (!url) continue;
-        const nextStills = upsertDaySlotStill(stillsRef.current, {
-          slotId: slotId as DaySlotId,
-          narrationUrl: url,
-          narrationFor: line,
-        });
-        stillsRef.current = nextStills;
-        updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
+        const read = { narrationUrl: url, narrationFor: line };
+        stills = upsertDaySlotStill(stills, { ...read, slotId: slotId as DaySlotId });
+        const why = keepOnOwnShort(slotId as DaySlotId, (_, slot) =>
+          slot.narration?.trim() === line ? read : null
+        );
+        if (why) notKept.push({ label, why });
       }
+      return { stills, notKept };
     },
-    [character, setFilmStatus, shared.activeCharacterId, stillsRef, updateToolSettings]
+    [character, keepOnOwnShort, setFilmStatus]
   );
 
   const cutDayFilm = useCallback(
@@ -818,6 +828,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         return;
       }
       const name = character?.name?.trim() || 'day';
+      // (Another Cast's Short can be on the page before the narration is read.)
+      const ownStills = stillsRef.current;
       setAssemblingFilm(true);
       // Widescreen film: stills in a 16:9 cut are widened too (clips already start from one).
       if (toolSettings.widescreenFilm === true && filmShapeOf(filmCutOptions) === 'wide') {
@@ -836,8 +848,11 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       }
       // Narration: each slot's voice-over, rendered once per line and kept on the still (the
       // Cut preview records them the same way — recordDayNarration).
-      await recordDayNarration(applyDayNarration(shots, slots, stillsRef.current).missing);
-      shots.splice(0, shots.length, ...applyDayNarration(shots, slots, stillsRef.current).shots);
+      const { stills: narrated, notKept } = await recordDayNarration(
+        applyDayNarration(shots, slots, ownStills).missing,
+        ownStills
+      );
+      shots.splice(0, shots.length, ...applyDayNarration(shots, slots, narrated).shots);
       // "Previously on": a few shots of the season's last episode open this one.
       const recap =
         character && filmCutOptions.previouslyOn !== false
@@ -875,6 +890,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           beatSnap: filmCutOptions.beatSnap,
           onProgress: progress => setFilmStatus(progress.label),
         });
+        sayNarrationNotKept(character?.id, notKept, true, sceneMode ? 'Shot' : 'Short');
         downloadFilmBlob(result.blob, result.filename);
         assembledFilmRef.current = {
           filename: result.filename,
@@ -948,6 +964,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           );
         }
       } catch (err) {
+        sayNarrationNotKept(character?.id, notKept, false, sceneMode ? 'Shot' : 'Short');
         const playbook = resolveFilmFailurePlaybook(
           err instanceof Error ? err.message : 'Could not assemble the film.'
         );
@@ -972,6 +989,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       recordDayNarration,
       setAssemblingFilm,
       setError,
+      sceneMode,
       setFilmNeedsCast,
       setFilmStatus,
     ]
