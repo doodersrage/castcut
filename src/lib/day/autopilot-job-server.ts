@@ -47,7 +47,13 @@ import { resolveSpeakers, type ScriptCastMember } from './script-cast';
 import { partDisplayName, recurringScriptParts } from './script-new-cast';
 import { parseScriptRead, scriptReadDigest, scriptReadAnswered } from './script-read';
 import { scriptBibleForPrompt, type ScriptBible } from './script-bible';
-import { draftShots, shotsForScene, withSceneShots, type PlannedShot } from './script-shots';
+import {
+  draftShots,
+  shotsForScene,
+  shotsMark,
+  withSceneShots,
+  type PlannedShot,
+} from './script-shots';
 import { sceneForShotDraft, writeShotDraft } from './script-shots-server';
 import { serverWriterPost } from './writer-steps-server';
 
@@ -83,6 +89,8 @@ export type AutopilotJob = {
   drafted: number;
   /** Each drafted scene's text as drafted: a scene changed since is drafted again. */
   draftedText: Record<string, string>;
+  /** Marks of the plans made here (shotsMark): shots that match none were changed by you, and stay. */
+  plans?: string[];
   /** Shots planned in all. */
   shots: number;
   /** The recurring parts the page is to make Cast members (as they will be named). */
@@ -235,9 +243,13 @@ export function setAutopilotStepsForTest(next: Steps | null): void {
   steps = next ?? serverSteps;
 }
 
-/** The script as the server holds it now (a page's edits pushed meanwhile included). */
+/**
+ * The script as the server holds it now (a page's edits pushed meanwhile included). Deleted
+ * meanwhile, it stops the job: writing it again would bring it back.
+ */
 function scriptNow(job: Entry, fallback: SavedScript): SavedScript {
   const stored = job.scriptId ? readSceneScript(job.input.scope, job.scriptId) : null;
+  if (job.scriptId && !stored) throw new Error('Its script is gone (deleted?).');
   return (stored && normalizeSavedScript(stored)) || fallback;
 }
 
@@ -418,24 +430,34 @@ async function runSteps(job: Entry): Promise<void> {
     if (job.draftedText[scene.id] !== undefined) continue;
     at(`Planning the shots: scene ${index + 1} of ${parsed.scenes.length}…`);
     let shots: PlannedShot[] = [];
-    let reason: LlmFallbackReason | null = llmOn(llm) ? null : 'off';
-    if (!reason) {
+    // Shots there already are yours: they stay, and the scene isn't planned.
+    const yours = shotsForScene(scriptNow(job, script).shots, scene.id).length > 0;
+    let reason: LlmFallbackReason | null = yours || llmOn(llm) ? null : 'off';
+    if (!yours && !reason) {
       shots = await steps.draft(scene, llm, input.adult).catch(error => {
         reason = llmFailureReason(error);
         return [];
       });
       if (!shots.length) reason ??= 'empty';
     }
+    if (!shots.length) shots = draftShots(scene);
+    // Shots you made, or a change to its text, while it was planned: this plan isn't put in (the
+    // page plans a changed text again).
+    let used = false;
+    script = saveScript(job, script, cache => {
+      const { source, shots: had } = cache.scripts[0]!;
+      const still = parseScript(source).scenes.find(entry => entry.id === scene.id);
+      used =
+        Boolean(still && sceneTextOf(still) === sceneTextOf(scene)) &&
+        !shotsForScene(had, scene.id).length;
+      return used
+        ? setScriptShotsPatch(cache, script!.id, withSceneShots(had, scene.id, shots))
+        : null;
+    });
+    if (used) job.plans?.push(shotsMark(shotsForScene(script.shots, scene.id)));
+    else reason = null;
     tally(SHOT_PLANS, reason);
     if (reason) job.ruledScenes = { ...job.ruledScenes, [scene.id]: reason };
-    if (!shots.length) shots = draftShots(scene);
-    script = saveScript(job, script, cache =>
-      setScriptShotsPatch(
-        cache,
-        script!.id,
-        withSceneShots(cache.scripts[0]?.shots, scene.id, shots)
-      )
-    );
     job.draftedText[scene.id] = sceneTextOf(scene);
     job.drafted += 1;
     job.shots = parsed.scenes.reduce(
@@ -483,6 +505,7 @@ export function startAutopilotJob(input: AutopilotJobStart): AutopilotJob {
     scenes: 0,
     drafted: 0,
     draftedText: {},
+    plans: [],
     shots: 0,
     toCast: [],
     ...(input.fallbacks?.length ? { fallbacks: input.fallbacks } : {}),

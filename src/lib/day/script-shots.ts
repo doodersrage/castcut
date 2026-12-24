@@ -6,6 +6,7 @@
  * into a `SavedScene` with the place, the beat, the line, the camera and the Cast filled in, and
  * links the two both ways (`madeSceneId`; the Scene's `fromScript`). Pure.
  */
+import { shortHash, stableJson } from './shot-hash';
 import { DAY_PARTS, type DayPart } from './parts';
 import type { DaySlot } from './planner';
 import type { CameraShot } from '../pose/camera-shot';
@@ -348,6 +349,12 @@ export function shotsForScene(
   sceneId: string
 ): PlannedShot[] {
   return (shots ?? []).filter(shot => shot.sceneId === sceneId);
+}
+
+/** A scene's shots as a short mark, to see later whether you changed them (its id left out: a new
+ *  heading gives the scene, and so its shots, another). */
+export function shotsMark(shots: readonly PlannedShot[]): string {
+  return shortHash(stableJson(shots.map(({ sceneId: _scene, ...shot }) => shot)));
 }
 
 /** A script scene's shots replaced (the draft, or after an edit); the others kept in order. */
