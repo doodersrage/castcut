@@ -1337,6 +1337,9 @@ export function storyStillPromptSource(input: {
 const EVERYDAY_WARDROBE_CUE =
   /\b(gown|nightgown|dress|sweater|jumper|hoodie|sweatshirt|jacket|blazer|coat|raincoat|trench|parka|cardigan|waistcoat|vest|shirt|t-shirt|tee|blouse|tank\s+top|crop\s+top|camisole|apron|overalls|coveralls|scrubs|uniform|suit|tuxedo|tracksuit|sundress|jumpsuit|romper|robe|kimono|leggings|sweatpants|jeans|trousers|slacks|chinos|shorts|skirt|dressed)\b/i;
 
+const STORY_INTIMATE_WARDROBE_CUE =
+  /\b(corset|bodice|garter|stockings|thigh[- ]?highs?|chemise|lingerie|bra|panties|thong|bodysuit|teddy|lace[- ]?trimmed)\b/i;
+
 /** Clothes for the top half only. */
 const STORY_TOP_ONLY_RE =
   /\b(?:sweater|jumper|hoodie|sweatshirt|jacket|blazer|cardigan|waistcoat|vest|shirt|t-shirt|tee|blouse|tank\s+top|crop\s+top|camisole|top)\b/i;
@@ -1354,14 +1357,20 @@ export function storyPromptNamesClothes(prompt: string): boolean {
  * floral dress"): the clauses of the newest still brief that name clothing. Empty when no still
  * named any.
  */
-export function storyLastOutfitPhrase(story: RoleplayStoryBeat[] | undefined): string {
+export function storyLastOutfitPhrase(
+  story: RoleplayStoryBeat[] | undefined,
+  options?: { includeIntimate?: boolean }
+): string {
+  const matchesWardrobe = (text: string) =>
+    EVERYDAY_WARDROBE_CUE.test(text) ||
+    Boolean(options?.includeIntimate && STORY_INTIMATE_WARDROBE_CUE.test(text));
   for (const beat of [...(story ?? [])].reverse()) {
     const brief = beat.stillBrief?.trim();
-    if (!brief || !EVERYDAY_WARDROBE_CUE.test(brief)) continue;
+    if (!brief || !matchesWardrobe(brief)) continue;
     const clauses = brief
       .split(/\s*(?:[,;.]|—|–|\bas\b|\bwhile\b)\s*/)
       .map(clause => clause.trim())
-      .filter(clause => clause && EVERYDAY_WARDROBE_CUE.test(clause));
+      .filter(clause => clause && matchesWardrobe(clause));
     const phrase = clauses.join(', ').slice(0, 160).trim();
     if (phrase) return phrase;
   }

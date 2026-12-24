@@ -545,11 +545,12 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         return null;
       }
       const outfit = !hasGarmentImage
-        ? storyLastOutfitPhrase([beat]) ||
+        ? storyLastOutfitPhrase([beat], { includeIntimate: true }) ||
           storyLastOutfitPhrase(
-            beat.prompt ? [{ ...beat, stillBrief: roleplayStillBrief(beat.prompt) }] : undefined
+            beat.prompt ? [{ ...beat, stillBrief: roleplayStillBrief(beat.prompt) }] : undefined,
+            { includeIntimate: true }
           ) ||
-          storyLastOutfitPhrase(storyRef.current) ||
+          storyLastOutfitPhrase(storyRef.current, { includeIntimate: true }) ||
           undefined
         : undefined;
       const recipe = buildStoryRapidDuoRecipe({
