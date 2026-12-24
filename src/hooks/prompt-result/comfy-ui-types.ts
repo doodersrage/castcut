@@ -28,6 +28,8 @@ export type SendComfyUiOptions = {
    * queueNotes: a picture past the edit encoder's inputs), once the job is queued.
    */
   onQueueNotes?: (notes: string[]) => void;
+  /** Asked right before the job is posted: on no, nothing is posted and there is no job id. */
+  stillWanted?: () => boolean;
   explicitNegative?: string;
   inputImage?: File | null;
   inputImageFilename?: string;

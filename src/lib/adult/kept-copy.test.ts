@@ -836,7 +836,7 @@ describe('a ZIP or a render held only for the picture check says it is waiting',
       // Both on the shared list, where one mark is kept for what is made from them.
       hold({ ...who, userId: null }, 'known_1.png', 'pending');
       for (const entryId of ['two-1', 'two-2']) {
-        const refused = m.heldServer.refuseHeldZipDownload(who.userId, {
+        const refused = await m.heldServer.refuseHeldZipDownload(who.userId, {
           entries: [{ entryId, urls: [] }],
         });
         assert.equal(refused?.status, 409);
@@ -858,14 +858,14 @@ describe('a ZIP or a render held only for the picture check says it is waiting',
         m.heldServer.refuseHeldZipDownload(who.userId, {
           entries: [{ entryId: 'zip-1', urls: [view('waits_1.png'), view('known_1.png')] }],
         });
-      for (const refused of [film(), archive()]) {
+      for (const refused of [await film(), await archive()]) {
         assert.equal(refused?.status, 409);
         const body = await bodyOf(refused!);
         assert.equal(body.untracedWaiting, 1);
         assert.match(String(body.error), /can't leave the app yet: 1 \w+ is waiting for the picture check/);
       }
       hold(who, 'known_1.png', 'pending');
-      for (const refused of [film(), archive()]) {
+      for (const refused of [await film(), await archive()]) {
         assert.equal(refused?.status, 409);
         const body = await bodyOf(refused!);
         assert.equal(body.untracedWaiting, undefined);

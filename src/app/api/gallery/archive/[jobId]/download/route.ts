@@ -120,9 +120,9 @@ export async function GET(request: Request, context: RouteContext) {
     return apiError('Archive not ready yet.', 409);
   }
 
-  // Checked again as it leaves, against its owner's list: a take withheld since the ZIP was made
-  // holds it; a ZIP made by an earlier version (nothing kept to check) doesn't leave.
-  const held = refuseHeldZipDownload(job.ownerId, job.adultRefs);
+  // Checked again as it leaves: a held take holds it; a ZIP made by an earlier version (nothing
+  // kept to check) doesn't leave.
+  const held = await refuseHeldZipDownload(job.ownerId, job.adultRefs);
   if (held) {
     // Held: this ZIP is done with (make it again). Unreadable (503): it may read on a later try.
     if (held.status === 409) {
