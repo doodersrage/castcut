@@ -28,7 +28,7 @@ import {
 import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
 import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/browser-storage';
 import { pullNamespaceFromServer, resetServerStorageFingerprints } from '../storage/sync';
-import type { RoleplayStoryBeat } from './roleplay';
+import type { RoleplayScene, RoleplayStoryBeat } from './roleplay';
 import {
   getRoleplayLibrarySession,
   loadRoleplayLibrary,
@@ -61,6 +61,7 @@ type Story = {
   updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
   restartStory: () => void;
   undoLastScene: () => Promise<void>;
+  playScene: (scene: RoleplayScene) => Promise<void>;
 };
 let useDesk: Desk, usePhone: Phone, useClears: Clears, useCastHome: CastHome;
 let createRoot: typeof import('react-dom/client').createRoot;
@@ -73,6 +74,8 @@ let undo: (() => void) | null = null;
 let serverAway = false;
 /** The server answers a read once this is done. */
 let serverSlow: Promise<void> | null = null;
+/** The scene writer's answer. */
+let writer: () => Promise<Response> = async () => Response.json({ ok: true });
 let dataDir = '';
 const previousDataDir = process.env.PROMPT_DATA_DIR;
 
@@ -84,6 +87,7 @@ function DeskStory() {
       updateToolSettings: vm.updateToolSettings,
       restartStory: vm.session.restartStory,
       undoLastScene: vm.session.undoLastScene,
+      playScene: vm.sceneFlow.playScene,
     };
   });
   return null;
@@ -100,7 +104,12 @@ function PhoneStory() {
     setScenes: vm.setScenes,
   });
   useEffect(() => {
-    story = { story: reel, updateToolSettings: vm.updateToolSettings, ...clears };
+    story = {
+      story: reel,
+      updateToolSettings: vm.updateToolSettings,
+      playScene: vm.playScene,
+      ...clears,
+    };
   });
   return null;
 }
@@ -360,6 +369,7 @@ before(async () => {
       const { body, headers } = init!;
       return route[method](new Request(url, { method, body, headers }));
     }
+    if (url.pathname === '/api/roleplay') return writer();
     return Response.json({ ok: true });
   }) as typeof fetch;
   await import('../play/features');
@@ -382,6 +392,7 @@ after(() => {
 beforeEach(() => {
   process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
   serverAway = false;
+  writer = async () => Response.json({ ok: true });
   undo = null;
 });
 afterEach(async () => {
@@ -695,6 +706,102 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       openBrowser(full);
       await load();
       assert.deepEqual(wordsOf(saved()), ['the first scene'], 'in another browser');
+    });
+
+    /** Plays a scene; the writer answers when `fail` is called: it couldn't write it. */
+    async function playUnwritten(id: string) {
+      await act(async () =>
+        story!.updateToolSettings({
+          referenceImageFilename: 'plate.png',
+          referenceImageUrl: '/view/plate.png',
+        })
+      );
+      let answer = () => {};
+      writer = () =>
+        new Promise(done => {
+          answer = () => done(Response.json({ error: 'No writer.' }, { status: 500 }));
+        });
+      let playing = Promise.resolve();
+      await act(async () => {
+        playing = story!.playScene({ id, title: 'A door', blurb: 'She opens it.' });
+      });
+      return async () => {
+        answer();
+        await act(async () => playing);
+        await autosave();
+        await push();
+        await wait();
+      };
+    }
+
+    it(`${page}: a first scene that couldn't be written stays away, the next one is saved`, async () => {
+      openBrowser(await begin());
+      await load();
+      await openLink(element, 'lead-5');
+      const saved = () => getRoleplayLibrarySession('cast-lead-5');
+      const fail = await playUnwritten('door');
+      await autosave();
+      assert.deepEqual(wordsOf(saved()), ['She opens it.'], 'listed while it is written');
+      await fail();
+      assert.deepEqual(shown(), [], 'once the writer failed');
+      assert.deepEqual(wordsOf(saved()), []);
+      await reload();
+      await openLink(element, 'lead-5');
+      await autosave();
+      assert.deepEqual(shown(), [], 'after a reload');
+      await act(async () => story!.updateToolSettings({ story: [scene('the next one', 2)] }));
+      await autosave();
+      assert.deepEqual(wordsOf(saved()), ['the next one']);
+    });
+
+    for (const listedFirst of [false, true]) {
+      it(`${page}: a first scene that couldn't be written, the real story arriving ${
+        listedFirst ? 'after' : 'before'
+      } it was listed`, async () => {
+        const full = await begin();
+        openBrowser(await without(full));
+        await openLink(element);
+        const fail = await playUnwritten('door');
+        if (listedFirst) await autosave();
+        await load();
+        await autosave();
+        await push();
+        assert.deepEqual(wordsOf(await onServer()), TOLD, 'on the server while it is written');
+        await fail();
+        assert.deepEqual(shown(), TOLD, 'in Story once the writer failed');
+        await assertKept(full);
+      });
+    }
+
+    it(`${page}: the page left while a first scene is written`, async () => {
+      openBrowser(await begin());
+      await load();
+      await openLink(element, 'lead-5');
+      await playUnwritten('door');
+      await autosave();
+      await reload();
+      await openLink(element, 'lead-5');
+      await autosave();
+      assert.deepEqual(shown(), ['She opens it.'], 'still there to write again');
+      await act(async () => story!.undoLastScene());
+      await autosave();
+      await push();
+      await reload();
+      await openLink(element, 'lead-5');
+      await autosave();
+      assert.deepEqual(shown(), [], 'taken back');
+    });
+
+    it(`${page}: a later scene that couldn't be written, the others stay`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      await open();
+      const fail = await playUnwritten('door');
+      await autosave();
+      assert.equal(wordsOf(listed()).length, 4);
+      await fail();
+      await assertEverywhere(full, TOLD);
     });
 
     it(`${page}: a story of no Cast is saved, bible first`, async () => {

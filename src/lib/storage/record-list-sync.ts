@@ -83,22 +83,27 @@ export function mergeCastSync<C extends Timed>(
   };
 }
 
-const storyScenes = (entry: Timed): number => {
-  const { snapshot, story } = entry as { snapshot?: { story?: unknown }; story?: unknown };
-  const scenes = snapshot ? snapshot.story : story;
-  return Array.isArray(scenes) ? scenes.length : 0;
-};
+/** How much a story holds: 2 scenes, 1 only one still being written, 0 none. */
+export function storyHolds(story: unknown): 0 | 1 | 2 {
+  if (!Array.isArray(story) || story.length === 0) return 0;
+  const beingWritten = (scene: { stillStatus?: unknown; prompt?: unknown } | null) =>
+    scene?.stillStatus === 'writing' && !scene.prompt;
+  return story.every(beingWritten) ? 1 : 2;
+}
 
 /**
- * One story's two copies: the newer, unless it has no scenes, the other has, and they were not
- * begun together. Then the empty one was made by opening the Cast's Story where the story wasn't
- * yet, and never held those scenes. A story a person cleared keeps its `createdAt`.
+ * One story's two copies: the newer, unless it holds less than the other (storyHolds) and they
+ * were not begun together. Then the newer one was made by opening the Cast's Story where the story
+ * wasn't yet, and never held those scenes. A story a person cleared keeps its `createdAt`.
  */
 function newerStory<S extends Timed>(older: S, newer: S): S {
   const begun = (entry: S) => (entry as { createdAt?: unknown }).createdAt;
+  const holds = (entry: S) => {
+    const { snapshot, story } = entry as { snapshot?: { story?: unknown }; story?: unknown };
+    return storyHolds(snapshot ? snapshot.story : story);
+  };
   const together = typeof begun(older) === 'number' && begun(older) === begun(newer);
-  if (together || Boolean(storyScenes(older)) === Boolean(storyScenes(newer))) return newer;
-  return storyScenes(older) ? older : newer;
+  return !together && holds(older) > holds(newer) ? older : newer;
 }
 
 /** Union of two story lists by id, newest copy of each (newerStory); null when neither has any. */

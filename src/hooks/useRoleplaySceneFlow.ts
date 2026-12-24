@@ -22,6 +22,7 @@ import {
 } from '@/lib/story/roleplay';
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
 import { storyHasBeat, storyWithoutUnwrittenBeat } from '@/lib/story/roleplay-story-write';
+import { dropUnwrittenListedScene } from '@/lib/story/roleplay-library';
 import type { RoleplayToolCache } from '@/lib/play/settings';
 import {
   roleplayHandNote,
@@ -201,6 +202,7 @@ export function useRoleplaySceneFlow({
       }
       setPlayingId(scene.id);
       setError(null);
+      const playedIn = sessionRef?.current;
       const playing: RoleplayScene =
         roleplayStoryPhase(storyRef.current) === 'finale' ? { ...scene, kind: 'ending' } : scene;
       const rejectedScenes = rememberRejectedScenes(scenes, playing);
@@ -271,6 +273,7 @@ export function useRoleplaySceneFlow({
           );
         }
       } catch (err) {
+        dropUnwrittenListedScene(playedIn ?? sessionRef?.current, beat);
         updateToolSettings({ story: storyWithoutUnwrittenBeat(storyRef.current, beat) });
         setError(err instanceof Error ? err.message : 'Could not play that scene.');
       } finally {
@@ -287,6 +290,7 @@ export function useRoleplaySceneFlow({
       rememberRejectedScenes,
       requestBody,
       scenes,
+      sessionRef,
       setScenes,
       showHand,
       skipStillForClip,

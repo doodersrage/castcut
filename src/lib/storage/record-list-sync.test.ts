@@ -157,6 +157,18 @@ describe('withMergedRecordLists', () => {
     assert.deepEqual(bothWays(flat, empty(80)), [flat], 'scenes stored without a snapshot');
   });
 
+  it('stories: one whose only scene is still being written gives way to scenes', () => {
+    const told = { id: 'a', createdAt: 5, updatedAt: 10, snapshot: { story: [{ id: 'one' }] } };
+    const scene = { id: 'two', stillStatus: 'writing' };
+    const writing = { id: 'a', createdAt: 80, updatedAt: 90, snapshot: { story: [scene] } };
+    assert.deepEqual(mergeStoryLists([writing], [told]), [told]);
+    assert.deepEqual(mergeStoryLists([told], [writing]), [told]);
+    const written = { ...writing, snapshot: { story: [{ ...scene, prompt: 'a pier' }] } };
+    assert.deepEqual(mergeStoryLists([written], [told]), [written]);
+    const empty = { ...told, createdAt: 95, updatedAt: 99, snapshot: { story: [] } };
+    assert.deepEqual(mergeStoryLists([empty], [writing]), [writing]);
+  });
+
   it('stories: an unreadable entry, or one without an id, is left out on either side', () => {
     const story = { id: 'a', createdAt: 5, updatedAt: 10 };
     const broken = [null, undefined, 'a', { updatedAt: 90 }, { id: '' }, story] as never[];

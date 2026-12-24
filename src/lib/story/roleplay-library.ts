@@ -36,6 +36,8 @@ import {
 } from './roleplay';
 import { normalizeStillPromptCheck } from '../still/prompt-audit';
 import { castIdForStorySession, guardStoryForSession } from './session-guard';
+import { storyHolds } from '../storage/record-list-sync';
+import { storyWithoutUnwrittenBeat } from './roleplay-story-write';
 export const ROLEPLAY_LIBRARY_KEY = 'comfy-prompt-roleplay-library-v1';
 export const ROLEPLAY_LIBRARY_UPDATED_EVENT = 'roleplay-library-updated';
 export const MAX_ROLEPLAY_LIBRARY_SESSIONS = 24;
@@ -500,15 +502,32 @@ export function persistRoleplayLibraryFromCache(
   cache: RoleplayToolCache
 ): { session: RoleplayLibrarySession; cache: RoleplayToolCache } | null {
   const session = snapshotRoleplaySession(cache);
-  if (!session || listedStoryWithScenes(session.snapshot) || isOnlyOpened(session)) {
-    return null;
-  }
+  if (!session || isOnlyOpened(session)) return null;
+  // Nor does one whose only scene is still being written: it may never be.
+  const listed = getRoleplayLibrarySession(session.id)?.snapshot.story;
+  if (storyHolds(listed) > storyHolds(session.snapshot.story)) return null;
   const saved = upsertRoleplayLibrarySession(session);
   upsertCharacterFromRoleplaySession(saved);
   return {
     session: saved,
     cache: { ...cache, ...saved.snapshot, activeSessionId: saved.id },
   };
+}
+
+/** A scene that couldn't be written leaves the listed story too; the others stay. */
+export function dropUnwrittenListedScene(
+  sessionId: string | undefined,
+  beat: Pick<RoleplayStoryBeat, 'id' | 'at'>
+): void {
+  const listed = getRoleplayLibrarySession(sessionId ?? '');
+  const before = listed?.snapshot.story ?? [];
+  const story = storyWithoutUnwrittenBeat(before, beat);
+  if (!listed || story.length === before.length) return;
+  upsertRoleplayLibrarySession({
+    ...listed,
+    updatedAt: Math.max(Date.now(), listed.updatedAt + 1),
+    snapshot: { ...listed.snapshot, story },
+  });
 }
 
 /** A person took every scene out of the open story (Start over): the listed one's go too. */
