@@ -9,6 +9,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.71.1] - 2026-12-24
+
+- fix(short): a take goes through when its Short's script was deleted
+- fix(short,shot): moments a take redraws are saved; a refused take is said
+- fix(short,shot): a late take or clip stays with its own Cast and Shot
+
 ## [v4.71.0] - 2026-12-24
 
 - Release: the unit tests get the same ffmpeg as CI
