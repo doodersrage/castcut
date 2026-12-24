@@ -9,6 +9,24 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.71.0] - 2026-12-24
+
+- Release: the unit tests get the same ffmpeg as CI
+- Kept pictures get the picture check on first use
+- The refused-Gallery test starts no server pushes
+- The save notice counts a refused Gallery change, and another tab can't drop a refused one
+- e2e: find the look box by its role; a label lookup also reads the text in it
+- Keep the run's note out of the shared test helpers
+- A save the browser refuses says so once, with Retry and Export backup
+- Pasted bible: two labels for one field keep both texts, whichever comes first
+- Update bible keeps every line (#646)
+- A loopback ComfyUI in the pool is used when asked for (#633)
+- Runs: read the pool's health before picking a member (#633)
+- Runs: a take's address is the ComfyUI its job ran on (#633)
+- Notes: the Castcut nodes path is a link (#619)
+- Count a pose read the Castcut nodes answer with nothing usable (#620)
+- Scheduled batch: look at the schedule before calling the route
+
 ## [v4.70.3] - 2026-12-23
 
 - e2e: set the pack file again if the page was not ready
