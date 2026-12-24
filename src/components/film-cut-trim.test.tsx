@@ -195,7 +195,7 @@ before(async () => {
     namedExports: {
       ...(await import('../lib/film/cut-media')),
       probeMediaDurationSec: (url: string) =>
-        url === '/a.mp4' ? length.promise : Promise.resolve(12),
+        url === '/a.mp4' ? length.promise : Promise.resolve(url === '/c.mp4' ? 8 : 12),
     },
   });
   ({ createRoot } = await import('react-dom/client'));
@@ -291,5 +291,60 @@ describe('a clip’s trim, typed', () => {
     await act(async () => page.redo());
     await settle();
     assert.equal(shows(), '7');
+  });
+
+  const elsewhere = async (trim: { trimStartSec?: number; trimEndSec?: number }) => {
+    const { options } = page;
+    const shots = { ...options.shotEdits?.shots, [A]: { ...edited(), ...trim } };
+    await act(async () => {
+      ahead += 1000;
+      page.setOptions({ ...options, shotEdits: { ...options.shotEdits, shots } });
+    });
+    await settle();
+  };
+
+  it('Undo while the field is edited: it shows the trim as it is now, and what is typed next counts', async () => {
+    await lengthIs(12);
+    await enter();
+    await put('3');
+    await put('7');
+    await act(async () => page.undo());
+    await settle();
+    assert.equal(shows(), '3');
+    await type('.5');
+    assert.equal(edited()?.trimEndSec, 3.5);
+  });
+
+  it('so does a change from elsewhere, and a length that comes in after it still changes nothing', async () => {
+    await enter();
+    await type('7');
+    await elsewhere({ trimEndSec: 4 });
+    assert.equal(shows(), '4');
+    await elsewhere({ trimEndSec: undefined });
+    assert.equal(shows(), '');
+    await lengthIs(12);
+    assert.equal(shows(), '');
+    await type('5');
+    assert.equal(edited()?.trimEndSec, 5);
+  });
+
+  it('a change of the shot’s other end leaves what is being typed', async () => {
+    await lengthIs(12);
+    await enter();
+    await put('8.');
+    await elsewhere({ trimStartSec: 2 });
+    assert.equal(edited()?.trimStartSec, 2);
+    assert.equal(shows(), '8.');
+  });
+
+  it('another clip on the shot while the field is edited: nothing of the old one stays', async () => {
+    await lengthIs(12);
+    await enter();
+    assert.equal(shows(), '12');
+    const other = scenes.map(scene => ({ ...scene, takes: scene.takes.map(take => ({ ...take, clipUrl: '/c.mp4' })) }));
+    await act(async () => saveToolSettings('scene', { scenes: other } as never));
+    await settle();
+    assert.equal(page.previewShots[0]?.url, '/c.mp4');
+    assert.equal(shows(), '8');
   });
 });
