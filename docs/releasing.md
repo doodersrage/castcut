@@ -6,6 +6,12 @@ Linux day-to-day: recommend the **`.deb`** (links system WebKitGTK). Ship the Ap
 
 The first tagged GitHub Release was [`Initial-Release`](https://github.com/doodersrage/castcut/releases/tag/Initial-Release) (July 2026). Later cuts use semver tags (`v0.2.0`, …) so notes and images stay comparable.
 
+## When to release
+
+At most one release a day, gathering what has merged since the last one. Three kinds of fix don't wait for it: a fix for the adult gate, a security fix, and a fix for lost work.
+
+A release carries at most one data change: a change that moves, rewrites or adds stored fields. The owner agrees to such a release first, with the result of a dry run on a copy and the way back. Every other daily release starts without asking.
+
 ## Cut a release (preferred)
 
 Clone from [github.com/doodersrage/castcut](https://github.com/doodersrage/castcut) (former `llm-prompt-studio` / `comfyui-prompt-studio` URLs redirect here).
