@@ -196,3 +196,47 @@ describe('what is changed while the start waits for the server stays', () => {
     }
   }
 });
+
+describe('a Cast opened while the start waits doesn’t get the last one’s face picture', () => {
+  for (const serverIs of ['older', 'newer'] as const) {
+    for (const own of [undefined, 'nora.png']) {
+      it(`${own ? 'with her own' : 'without one'}: the server's settings ${serverIs}`, async () => {
+        const app = await start(serverIs);
+        const nora = app.cast.getCharacter('nora')!;
+        if (own) {
+          // (Her face picture is her look's.)
+          const looks = nora.looks!.map(look => ({ ...look, ipAdapter: { imageFilename: own } }));
+          app.cast.upsertCharacter({ ...nora, looks });
+        }
+        const there = server.store.get('settings-cache') as { shared: object };
+        server.store.set('settings-cache', {
+          ...there,
+          shared: { ...there.shared, ipAdapterImageFilename: 'mia.png', identityKind: 'pulid' },
+        });
+        await startWhile(app, true, () =>
+          change(app, app.cast.applyCharacterRecord(app.cast.getCharacter('nora')!))
+        );
+        await app.sync.autoPushStorageDebounced();
+        const sent = server.store.get('settings-cache') as { shared: ReturnType<typeof shared> };
+        for (const [where, now] of [
+          ['here', shared(app)],
+          ['on the server', sent.shared],
+        ] as const) {
+          assert.equal(now.activeCharacterId, 'nora', where);
+          assert.equal(now.ipAdapterImageFilename, own, where);
+          assert.notEqual(now.identityKind, 'pulid', where);
+        }
+      });
+    }
+  }
+  it('nothing changed: the same Cast’s face picture is taken from the server', async () => {
+    const app = await start('older');
+    const there = server.store.get('settings-cache') as { shared: object };
+    server.store.set('settings-cache', {
+      ...there,
+      shared: { ...there.shared, ipAdapterImageFilename: 'mia.png' },
+    });
+    await startWhile(app, true, () => {});
+    assert.equal(shared(app).ipAdapterImageFilename, 'mia.png');
+  });
+});

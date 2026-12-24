@@ -230,7 +230,13 @@ export function localSessionStackLooksEmpty(shared?: Record<string, unknown>): b
   return !hasLoras && !hasCurrentLoras && !hasEmbeds && !hasIdentity;
 }
 
-/** Copy server Generate-session stack fields onto local shared settings. */
+const openCast = (shared: Record<string, unknown>): string =>
+  typeof shared.activeCharacterId === 'string' ? shared.activeCharacterId.trim() : '';
+
+/**
+ * Copy server Generate-session stack fields onto local shared settings. The face picture is its
+ * Cast's: the server's is left out when another Cast is open there than here.
+ */
 export function applyServerSessionStack<T extends { shared?: Record<string, unknown> }>(
   local: T,
   server: { shared?: Record<string, unknown> }
@@ -238,7 +244,9 @@ export function applyServerSessionStack<T extends { shared?: Record<string, unkn
   const serverShared = server.shared ?? {};
   const localShared = local.shared ?? {};
   const nextShared = { ...localShared };
+  const sameCast = openCast(serverShared) === openCast(localShared);
   for (const key of SERVER_SESSION_STACK_KEYS) {
+    if (!sameCast && (key === 'identityKind' || key.startsWith('ipAdapter'))) continue;
     if (serverShared[key] !== undefined) {
       nextShared[key] = serverShared[key];
     }

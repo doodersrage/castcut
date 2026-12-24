@@ -132,6 +132,28 @@ describe("applyServerSessionStack", () => {
     assert.equal(merged.tools.generate.prompt, "drafting");
   });
 
+  it("takes the server's face picture only for the same open Cast", () => {
+    const face = {
+      ipAdapterImageFilename: "face.png",
+      ipAdapterImageFilenames: ["face.png"],
+      ipAdapterImageUrl: "/face.png",
+      ipAdapterStrength: 0.9,
+      ipAdapterModelFilename: "model",
+      ipAdapterComfyUrl: "http://comfy",
+      identityKind: "pulid",
+    };
+    const rest = { model: "sdxl", sessionActiveLoraIds: ["skin"], sessionEmbeddingTokens: ["e"] };
+    const taken = (here?: string, there?: string) =>
+      applyServerSessionStack(
+        { shared: { activeCharacterId: here } as Record<string, unknown> },
+        { shared: { activeCharacterId: there, ...face, ...rest } },
+      ).shared;
+    for (const [here, there] of [["mia", "mia"], [undefined, undefined], ["", undefined]])
+      assert.deepEqual(taken(here, there), { activeCharacterId: here, ...face, ...rest });
+    for (const [here, there] of [["nora", "mia"], [undefined, "mia"], ["nora", undefined]])
+      assert.deepEqual(taken(here, there), { activeCharacterId: here, ...rest });
+  });
+
   it("treats a default session as empty", () => {
     assert.equal(localSessionStackLooksEmpty({ model: "qwen-image-2512" }), true);
     assert.equal(
