@@ -29,6 +29,7 @@ import { buildRoleplayRequestBody, type RoleplayApiPayload } from '@/lib/story/r
 import {
   clearRoleplayLibraryBioFromCharacter,
   clearStorySessionBioForCast,
+  isBibleAskedAbout,
   snapshotStoryBioForCast,
   syncRoleplayLibraryBioFromCharacter,
   undoClearBible,
@@ -116,6 +117,12 @@ export default function CharacterBibleSection({
       shownRef.current = null;
     };
   }, [character.id]);
+  /** "Clear the bible?" while it is open: it closes once there is another bible. */
+  const questionRef = useRef<{ still: () => boolean; close: AbortController } | null>(null);
+  useEffect(() => {
+    const question = questionRef.current;
+    if (question && !question.still()) question.close.abort();
+  });
 
   const persistBio = (nextBio: RoleplayBio) => {
     setError(null);
@@ -176,11 +183,22 @@ export default function CharacterBibleSection({
     const storySnapshot = snapshotStoryBioForCast(character.id);
     const castId = character.id;
     let cleared = false;
+    const still = () => isBibleAskedAbout(storySnapshot, previousBio);
+    const close = new AbortController();
+    questionRef.current = { still, close };
+    const loss = castBibleClearLoss({
+      name: character.name,
+      bibleLabel: UI_LABELS.castBibleTab,
+      storyScenes: storySnapshot.open?.scenes ?? 0,
+    });
     void loseWithUndo({
       act: () => {
+        questionRef.current = null;
+        cleared = false;
+        // A new bible came while the question was open: this answer isn't about it.
+        if (!still()) return;
         setError(null);
         setStatus(null);
-        cleared = false;
         const record = clearCharacterBio(castId);
         if (!record) {
           setError('Could not clear the bible — try again.');
@@ -216,11 +234,8 @@ export default function CharacterBibleSection({
         setSavedBio(result.character.bio);
         setStatus(`${UI_LABELS.castBibleTab} put back.`);
       },
-      ...castBibleClearLoss({
-        name: character.name,
-        bibleLabel: UI_LABELS.castBibleTab,
-        storyScenes: storySnapshot.open?.scenes ?? 0,
-      }),
+      text: loss.text,
+      ask: { ...loss.ask, signal: close.signal },
     });
   };
 

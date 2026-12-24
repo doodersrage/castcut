@@ -43,6 +43,7 @@ import {
   getRoleplayLibrarySession,
   loadRoleplayLibrary,
   saveRoleplayLibrary,
+  isBibleAskedAbout,
   snapshotStoryBioForCast,
   syncRoleplayLibraryBioFromCharacter,
   undoClearBible,
@@ -888,6 +889,23 @@ describe('Clear bible on the Cast page', () => {
         check('after a reload');
       });
     }
+
+    it(`${page}: "Clear the bible?" is about the bible there when it was asked`, async () => {
+      await onCastPage();
+      const bio = getCharacter(CAST)!.bio!;
+      const asked = snapshotStoryBioForCast(CAST);
+      await visit(createElement(element));
+      await act(async () =>
+        story!.updateToolSettings({ story: [...story!.story, scene('the harbour', 41)] })
+      );
+      await autosave();
+      assert.ok(isBibleAskedAbout(asked, bio), 'a new scene changes nothing');
+      await act(async () => story!.updateToolSettings({ bio: NEW }));
+      await settled();
+      assert.ok(!isBibleAskedAbout(asked, bio), 'a new bible in Story');
+      await autosave();
+      assert.ok(!isBibleAskedAbout(asked, bio), 'and on the Cast');
+    });
 
     it(`${page}: Undo once the same bible is there again`, async () => {
       await onCastPage();

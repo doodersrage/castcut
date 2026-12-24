@@ -852,6 +852,16 @@ export function snapshotStoryBioForCast(characterId: string): StoryBioSnapshot {
   return snapshot;
 }
 
+/** No other bible since Clear bible was asked about, on the Cast or in the story open on them. */
+export function isBibleAskedAbout(snapshot: StoryBioSnapshot, bio: RoleplayBio): boolean {
+  const text = (value: unknown) => JSON.stringify(normalizeBio(value) ?? value);
+  const open = snapshotStoryBioForCast(snapshot.characterId).open;
+  return (
+    text(getCharacter(snapshot.characterId)?.bio) === text(bio) &&
+    [undefined, text(bio), text(snapshot.open?.bio)].includes(text(open?.bio))
+  );
+}
+
 /**
  * Undo of Clear bible. "replaced" when there is a new bible since, on the Cast or in the story open
  * on them (that one is kept); "gone" when the Cast member is.
