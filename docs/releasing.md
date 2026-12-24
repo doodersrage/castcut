@@ -56,6 +56,10 @@ clean `ubuntu:24.04` container:
   container's own 127.0.0.1:47832, then checks `/api/health` and `/` answer 200;
 - checks the app-data folder, `desktop.log` (with its "Server ready" line) and `server.log` exist
   with no fatal lines;
+- checks a `/usr/bin/node` that isn't Castcut's, put there by hand or by Ubuntu's `nodejs` package, is
+  the same file after the install and after the remove (#468);
+- upgrades from v4.70.2, whose `.deb` still owned `/usr/bin/node` (on a pull request the package under
+  test can be one of those: that is printed as `KNOWN`, and these two checks are skipped);
 - keeps a screenshot of the window, the logs and apt's output as the `deb-smoke` artifact, then
   uninstalls and checks the files are gone.
 

@@ -67,6 +67,14 @@ jobs:
           echo "::error::No .deb on release ${TAG}."
           exit 1
 
+      # The upgrade from a .deb that still owned /usr/bin/node (#468); a fixed tag, not the newest.
+      - name: Download the older .deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v4.70.2 --repo "$GITHUB_REPOSITORY" --pattern '*_amd64.deb' \
+            --dir "$RUNNER_TEMP/deb-old" --clobber
+
       # The official ubuntu:24.04 image from the public ECR mirror: Docker Hub pulls failed on the
       # runners on 2026-12-16 ("authentication required - incorrect username or password").
       - name: Smoke test
@@ -77,6 +85,10 @@ jobs:
           shopt -s nullglob
           debs=("$RUNNER_TEMP"/deb/*.deb)
           [ ${#debs[@]} -eq 1 ] || { echo "::error::Expected one .deb, found ${#debs[@]}."; exit 1; }
+          # A pull request tests a package already released, which can be from before #468.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then export DEB_SMOKE_ALLOW_OLD_NODE=1; fi
+          old=("$RUNNER_TEMP"/deb-old/*.deb)
+          export DEB_SMOKE_OLD_DEB="${old[0]:-}"
           bash scripts/deb-smoke.sh "${debs[0]}" "$RUNNER_TEMP/deb-smoke"
 
       # The window's screenshot, the app's logs and apt's output (no user data: a fresh HOME).
