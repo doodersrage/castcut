@@ -74,7 +74,8 @@ describe('the "no speech" count', () => {
     assert.equal(count.server, 2);
     assert.equal(count.browserOnly, 1);
     assert.equal(count.serverRows, 12);
-    assert.equal(count.browserRows, 3);
+    // Its spans don’t count toward the lines’ limit (#511).
+    assert.equal(count.browserRows, 1);
     assert.equal(count.browserCap, 4000);
     assert.equal(count.serverAvailable, true);
   });

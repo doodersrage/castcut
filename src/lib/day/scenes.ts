@@ -794,19 +794,28 @@ export function withTakeClipRejected(
 
 /**
  * "Use the clip anyway" (To check): take `takeId`'s rejected clip back as its clip, marked as
- * talking ({@link SceneTake.clipTalks}) so Cut ends it before it talks or plays it quiet. The same
- * Scene when the take has no rejected clip (or has a clip). Pure.
+ * talking ({@link SceneTake.clipTalks}) so Cut ends it before it talks or plays it quiet.
+ * `renderJobOf`: the job that rendered a clip whose id names a kept copy (the Gallery knows:
+ * clip/render-job.ts keptCopyRenderJob) — the set-aside clip doesn't hold it, and without it Make
+ * it 30 s carries the clip on as LTX (#383). The same Scene when the take has no rejected clip
+ * (or has a clip). Pure.
  */
-export function withRejectedClipUsed(scene: SavedScene, takeId: string | undefined): SavedScene {
+export function withRejectedClipUsed(
+  scene: SavedScene,
+  takeId: string | undefined,
+  renderJobOf?: (clipPromptId: string) => string | undefined
+): SavedScene {
   const at = takeIndexOf(scene, takeId);
   const take = scene.takes[at];
   const rejected = take?.rejectedClip;
   if (!take || !rejected || take.clipUrl) return scene;
   const { rejectedClip: _rejected, clipFailed: _failed, ...rest } = take;
+  const renderJob = rejected.clipPromptId ? renderJobOf?.(rejected.clipPromptId) : undefined;
   const next: SceneTake = {
     ...rest,
     clipUrl: rejected.clipUrl,
     ...(rejected.clipPromptId ? { clipPromptId: rejected.clipPromptId } : {}),
+    ...(renderJob ? { clipRenderPromptId: renderJob } : {}),
     ...(rejected.chainFrom ? { chainFrom: rejected.chainFrom } : {}),
     ...(rejected.clipLine ? { clipLine: rejected.clipLine } : {}),
     clipTalks: rejected.talksAtSec !== undefined ? { atSec: rejected.talksAtSec } : {},
@@ -2885,10 +2894,16 @@ function settleCheckingTakes(
  * does not own (the plate) are the caller's to clear.
  */
 export function swapSceneForCast(
-  cache: SceneToolCache,
+  stored: SceneToolCache,
   nextCast: string,
   now = Date.now()
 ): Partial<SceneToolCache> {
+  // From a damaged or hand-edited backup (#782): a `scenes` that isn't a list is left alone, and an
+  // empty entry is skipped.
+  if (stored.scenes != null && !Array.isArray(stored.scenes)) return {};
+  const cache = stored.scenes?.some(scene => !scene)
+    ? { ...stored, scenes: stored.scenes.filter(Boolean) }
+    : stored;
   // The open scene already this Cast's (a page loading, the Cast set again): its working copy is
   // seen for the first time — a differing one with no base record is stale (PR #107), not
   // recorded over it.
@@ -2903,7 +2918,7 @@ export function swapSceneForCast(
   const next = mine.find(scene => scene.id === last) ?? mine[0];
   const scenes = next ? withOpenedScene(saved, next) : saved;
   return {
-    ...(scenes !== cache.scenes ? { scenes } : {}),
+    ...(scenes !== stored.scenes ? { scenes } : {}),
     ...(next
       ? { ...openedWorkingPatch(scenes, next), openByCast: openFor(cache, next) }
       : NO_SCENE_PATCH),

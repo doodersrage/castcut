@@ -6,6 +6,8 @@
 
 import type { CutToolCache } from '../film/cut-room';
 import type { FilmGuideToolCache } from './guide-me';
+import { sceneToolWithTakeLists } from '../day/shot-takes-read';
+import { registerToolStoreCodec } from '../settings/cache';
 import { registerToolSchema, type StoredMigration } from '../settings/tool-schema';
 
 export type RoleplayToolCache = {
@@ -387,6 +389,13 @@ export const DEFAULT_MOODBOARD_TOOL_CACHE: MoodboardToolCache = {
 const AS_STORED_IN_3_17: StoredMigration = tool => tool;
 for (const tool of ['roleplay', 'day', 'scene', 'cut'] as const)
   registerToolSchema(tool, { migrations: [AS_STORED_IN_3_17] });
+
+// Every loadToolSettings('scene') reads a Shot saved without its list of takes as one with none
+// (#752), however it got here: at startup, from a restored backup or from the server's copy.
+registerToolStoreCodec('scene', {
+  fromStore: sceneToolWithTakeLists,
+  toStore: settings => settings,
+});
 
 declare module '../settings/cache' {
   interface FeatureToolSettings {

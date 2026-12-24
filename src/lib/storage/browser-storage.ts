@@ -107,6 +107,7 @@ export const RAW_LOCALSTORAGE_KEYS = new Set([
   'castcut-reference-checks-v1',
   'castcut.comfyInventoryFingerprint.v1',
   'castcut-run-lock-v1',
+  'castcut-gallery-copies-waiting-v1',
   'comfy-gallery-manage-v1',
   'comfy-gallery-session-v1',
   'gallery-stacks-v1',
@@ -366,6 +367,18 @@ export function traceBrowserReads<T>(fn: () => T): { value: T; keys: string[] } 
     return { value: fn(), keys: [...keys] };
   } finally {
     readTrace = previous;
+  }
+}
+
+/**
+ * The localStorage copy of a key as any tab last wrote it, where readBrowserValue gives this page's
+ * own. Null for a key with no such copy (IndexedDB only), or with localStorage blocked.
+ */
+export function readBrowserValueOfAnyTab<T>(key: string): T | null {
+  try {
+    return (readLegacyLocalStorageValue(key) as T | undefined) ?? null;
+  } catch {
+    return null;
   }
 }
 

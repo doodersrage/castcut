@@ -35,6 +35,8 @@ const ENV_KEYS = [
   'COMFYUI_POOL',
   'COMFYUI_ALLOW_CLIENT_URL',
   'LLM_API_BASE_URL',
+  'LLM_VISION_MODEL',
+  'PROMPT_NSFW_GENERATOR_ENABLED',
   'NEXT_PUBLIC_PLAYWRIGHT',
   'CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY',
 ] as const;
@@ -417,15 +419,37 @@ describe('the ComfyUI a server run uses', () => {
   });
 });
 
+/** A standing body, 0–1 of the still (OpenPose's 18 points). */
+const STANDING = [
+  [0.5, 0.1], [0.5, 0.2], [0.42, 0.2], [0.4, 0.35], [0.4, 0.48], [0.58, 0.2], [0.6, 0.35], [0.6, 0.48], [0.45, 0.5],
+  [0.45, 0.7], [0.45, 0.9], [0.55, 0.5], [0.55, 0.7], [0.55, 0.9], [0.48, 0.08], [0.52, 0.08], [0.46, 0.09], [0.54, 0.09],
+].map(([x, y]) => ({ x: x!, y: y! }));
+/** DWPose's answer for a 512×768 picture with that many of her in it. */
+const poseJson = (bodies: number) =>
+  JSON.stringify({
+    canvas_width: 512,
+    canvas_height: 768,
+    people: Array.from({ length: bodies }, () => ({
+      pose_keypoints_2d: STANDING.flatMap(point => [point.x * 512, point.y * 768, 1]),
+    })),
+  });
+
 /**
  * #558: two stand-in ComfyUIs, each knowing only the pictures uploaded to it and the jobs posted to
  * it. A run uploads, posts and waits on one of them.
  */
 describe('a run stays on one ComfyUI (#558)', () => {
-  type Host = { inputs: Set<string>; jobs: Set<string>; posted: string[]; refuse?: () => Response; failed?: boolean };
+  type Host = { inputs: Set<string>; jobs: Set<string>; posted: string[]; refuse?: () => Response; failed?: boolean; bodies?: number };
   let hosts: Record<string, Host>;
   /** Every step, as "step host". */
   let steps: string[];
+  /** The pose reads: each job's bodies, and the host each was asked on. */
+  let poseReads: Map<string, number>;
+  let posesReadOn: string[];
+  /** What the stand-in LLM answers every question with; '' is no LLM. */
+  let llmSays: string;
+  /** The picture every host's /view answers with. */
+  let picture: Buffer;
 
   beforeEach(async () => {
     process.env.COMFYUI_POOL = `${COMFY},${SECOND}`;
@@ -434,10 +458,19 @@ describe('a run stays on one ComfyUI (#558)', () => {
     const host = (): Host => ({ inputs: new Set(), jobs: new Set(), posted: [] });
     hosts = { [COMFY]: host(), [SECOND]: host() };
     steps = [];
+    poseReads = new Map();
+    posesReadOn = [];
+    llmSays = '';
+    picture = png;
     let uploads = 0;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const at = hosts[url.origin];
+      if (!at && url.origin === 'http://127.0.0.1:9' && llmSays) {
+        return url.pathname.endsWith('/chat/completions')
+          ? Response.json({ choices: [{ message: { role: 'assistant', content: llmSays } }] })
+          : Response.json({ data: [{ id: 'stand-in-vision' }] });
+      }
       if (!at) {
         return url.pathname === '/icon.svg'
           ? new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } })
@@ -447,6 +480,12 @@ describe('a run stays on one ComfyUI (#558)', () => {
         steps.push(`post ${url.origin}`);
         if (at.refuse) return at.refuse();
         const body = JSON.parse(String(init.body)) as { prompt_id: string };
+        // DWPose on a picture of this host's: how many bodies are in the one it holds.
+        if (JSON.stringify(body).includes('"DWPreprocessor"')) {
+          poseReads.set(body.prompt_id, at.bodies ?? 0);
+          posesReadOn.push(url.origin);
+          return Response.json({ prompt_id: body.prompt_id });
+        }
         at.jobs.add(body.prompt_id);
         at.posted.push(body.prompt_id);
         return Response.json({ prompt_id: body.prompt_id });
@@ -459,6 +498,19 @@ describe('a run stays on one ComfyUI (#558)', () => {
         return Response.json({ name, subfolder: '', type: 'input' });
       }
       const job = /^\/history\/([^/]+)$/.exec(url.pathname)?.[1];
+      if (url.pathname === '/object_info/DWPreprocessor' && at.bodies !== undefined) {
+        return Response.json({
+          DWPreprocessor: { input: { required: { image: ['IMAGE'] }, optional: {} }, output: ['IMAGE'] },
+        });
+      }
+      if (job && poseReads.has(job)) {
+        return Response.json({
+          [job]: {
+            status: { status_str: 'success', completed: true },
+            outputs: { '2': { openpose_json: [poseJson(poseReads.get(job)!)] } },
+          },
+        });
+      }
       if (job) {
         steps.push(`wait ${url.origin}`);
         return Response.json(
@@ -486,7 +538,7 @@ describe('a run stays on one ComfyUI (#558)', () => {
             ? at.inputs.has(name)
             : at.jobs.has(name.replace(/\.png$/, ''));
         return there
-          ? new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } })
+          ? new Response(new Uint8Array(picture), { headers: { 'content-type': 'image/png' } })
           : new Response(null, { status: 404 });
       }
       return new Response(null, { status: 404 });
@@ -618,11 +670,33 @@ describe('a run stays on one ComfyUI (#558)', () => {
     );
   });
 
-  for (const ends of ['kept', 'withheld', 'failed'] as const) {
+  for (const ends of ['kept', 'withheld', 'failed', 'checked'] as const) {
     it(`picked up after a restart on another pool member: its take in flight is waited for where it was sent, and filed there (${ends})`, async () => {
       if (ends === 'kept') checksByWords();
       // No address of its own: the pool's next member at each start.
-      m.bundles.writeRunBundle('global', 'run-1', bundleWith(''));
+      const bundle = bundleWith('');
+      if (ends === 'checked') {
+        // A mood whose adult check reads the pose too, of a picture that isn't one flat colour.
+        picture = await sharp({
+          create: {
+            width: 256,
+            height: 256,
+            channels: 3,
+            background: '#777',
+            noise: { type: 'gaussian', mean: 128, sigma: 60 },
+          },
+        })
+          .png()
+          .toBuffer();
+        for (const host of Object.values(hosts)) host.bodies = 1;
+        process.env.PROMPT_NSFW_GENERATOR_ENABLED = 'true';
+        process.env.LLM_VISION_MODEL = 'stand-in-vision';
+        llmSays = JSON.stringify({ answer: 'yes', confidence: 95, youngest_apparent_age: 35, people: 1 });
+        Object.assign(bundle.settings, { intimateEnabled: true });
+        bundle.page.sceneTool.dayMood = 'intimate';
+        bundle.page.sceneTool.scenes[0]!.dayMood = 'intimate';
+      }
+      m.bundles.writeRunBundle('global', 'run-1', bundle);
       assert.deepEqual(m.service.startServerRun('global', 'run-1', APP), { ok: true, started: true });
       let inFlight: unknown = null;
       await until(() => {
@@ -638,13 +712,20 @@ describe('a run stays on one ComfyUI (#558)', () => {
       const second = first === COMFY ? SECOND : COMFY;
       // The server stopped with the take in flight: what it had saved then, started again.
       steps = [];
+      posesReadOn = [];
       m.patches.writeRunState('global', 'run-1', inFlight as never);
       const before = m.patches.readRunPatches('global', 'run-1').at(-1)!.seq;
       if (ends === 'failed') hosts[first!]!.failed = true;
+      // The other member holds a file of the same name.
+      if (ends === 'checked') hosts[second]!.jobs = new Set(hosts[first!]!.jobs);
       // The next start's pick is the other member.
       const { getComfyUiBaseUrl } = await import('../comfyui/client');
       while (getComfyUiBaseUrl() !== first);
       await runToEnd('global');
+      if (ends === 'checked') {
+        assert.deepEqual([...new Set(posesReadOn)], [first], `not ${second}`);
+        return;
+      }
       assert.deepEqual({ wait: hostsOf('wait'), posted: posted() }, { wait: [first], posted: 0 });
       // The page asks after the take where it says it is: the member it was sent to, not `second`.
       const [take] = m.patches
@@ -657,6 +738,89 @@ describe('a run stays on one ComfyUI (#558)', () => {
       }
     });
   }
+
+  /** Two ComfyUIs that both hold Castcut_00001_.png: a woman standing on COMFY, no one on SECOND. */
+  const sameName = async () => {
+    hosts[COMFY]!.jobs.add('Castcut_00001_');
+    hosts[SECOND]!.jobs.add('Castcut_00001_');
+    hosts[COMFY]!.bodies = 1;
+    hosts[SECOND]!.bodies = 0;
+    // Auto-review asks its other questions too: answered with nothing wrong.
+    process.env.LLM_VISION_MODEL = 'stand-in-vision';
+    llmSays = JSON.stringify({ faceIntegrity: 5, outfitMatch: 5, anatomy: 5, flags: [] });
+    const owners = await import('../comfyui/file-owner-server');
+    await owners.noteQueuedComfyJob('Castcut_00001_', COMFY, '');
+    owners.noteComfyJobOutputs('Castcut_00001_', [
+      { filename: 'Castcut_00001_.png', subfolder: '', type: 'output' },
+    ]);
+  };
+  const view = (comfyUrl?: string) =>
+    `/api/comfyui/view?filename=Castcut_00001_.png&subfolder=&type=output${comfyUrl ? `&comfyUrl=${encodeURIComponent(comfyUrl)}` : ''}`;
+  const takeReport = (autoReviewStills: boolean) =>
+    ({
+      prompt: 'a woman standing at the stove',
+      slot: { id: 'evening', label: 'Evening', location: 'kitchen', sceneHints: 'standing' },
+      toolSettings: { dayMood: 'everyday', redoPoseMisses: true, autoReviewStills },
+      leadNoun: 'woman',
+      plate: null,
+      wardrobeLabel: () => '',
+      poseExpectation: {
+        keypoints: [STANDING],
+        aspect: 512 / 768,
+        style: 'openpose',
+        poseKey: 'stand:1',
+      },
+    }) as never;
+  /** The re-check of a run that is on SECOND now, one check of the take at `imageUrl`. */
+  const recheckOnSecond = async (check: 'pose' | 'review', imageUrl: string) => {
+    m.bundles.writeRunBundle('global', 'run-1', bundleWith(SECOND));
+    const deps = m.recheck.serverRecheckDeps({
+      scope: 'global',
+      runId: 'run-1',
+      appOrigin: APP,
+      isRendering: () => false,
+    });
+    assert.equal(deps.comfyUrl, SECOND);
+    const report = takeReport(check === 'review');
+    const done = await deps.checks[check]!({ imageUrl, sceneId: 's1', report, state: {} as never });
+    return done?.checks;
+  };
+
+  for (const check of ['pose', 'review'] as const) {
+    it(`a re-check on another pool member reads a take's pose where the take is (${check})`, async () => {
+      await sameName();
+      const checks = await recheckOnSecond(check, view(COMFY));
+      assert.deepEqual([...new Set(posesReadOn)], [COMFY]);
+      assert.ok((checks?.pose ?? 0) > 0.9, `her standing: ${JSON.stringify(checks)}`);
+    });
+
+    it(`a take with no address, or one no longer set up: its run's ComfyUI (${check})`, async () => {
+      // Auto-review reads the picture itself first, and an address not set up is never asked.
+      for (const imageUrl of check === 'pose' ? [view(), view(OLD)] : [view()]) {
+        await sameName();
+        posesReadOn = [];
+        await recheckOnSecond(check, imageUrl);
+        assert.deepEqual([...new Set(posesReadOn)], [SECOND], imageUrl);
+      }
+    });
+  }
+
+  it('one ComfyUI: a re-check reads there, however the take names it', async () => {
+    delete process.env.COMFYUI_POOL;
+    for (const imageUrl of [view(), view(COMFY), view(`${COMFY}/`)]) {
+      await sameName();
+      posesReadOn = [];
+      m.bundles.writeRunBundle('global', 'run-1', bundleWith(COMFY));
+      const deps = m.recheck.serverRecheckDeps({
+        scope: 'global',
+        runId: 'run-1',
+        appOrigin: APP,
+        isRendering: () => false,
+      });
+      await deps.checks.pose!({ imageUrl, sceneId: 's1', report: takeReport(false), state: {} as never });
+      assert.deepEqual(posesReadOn, [COMFY], imageUrl);
+    }
+  });
 
   /** The pool members that answer a health read; the others refuse the connection. */
   const poolAnswers = (up: string[]) => {

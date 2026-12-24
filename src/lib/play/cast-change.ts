@@ -6,6 +6,7 @@
 import { swapDayForCast } from '../day/cast-park';
 import { normalizeSavedScenes, swapSceneForCast } from '../day/scenes';
 import { dayBoardFromShort } from '../day/day-as-short';
+import { sceneToolWithTakeLists } from '../day/shot-takes-read';
 import type { ToolSettingsCache } from '../settings/cache';
 
 /**
@@ -49,7 +50,8 @@ export function scrubPlayToolCachesOnCastChange(
       scene: {
         ...next.scene,
         // The open scene is saved under its Cast and the next Cast's newest scene opens.
-        ...swapSceneForCast(next.scene, nextCast),
+        // (These tools come straight from the settings, not through loadToolSettings.)
+        ...swapSceneForCast(sceneToolWithTakeLists(next.scene), nextCast),
         referenceIsolated: false,
         plateIsolateSourceKey: undefined,
         plateIsolateFailedKey: undefined,
