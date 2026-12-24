@@ -149,6 +149,7 @@ export const SHARDS = {
     'sticky-bars.spec.ts',
     'storage-page.spec.ts',
     'story-cast-bleed.spec.ts',
+    'story-link-keeps-cast.spec.ts',
     'ui-audit-fixes.spec.ts',
   ],
 };
