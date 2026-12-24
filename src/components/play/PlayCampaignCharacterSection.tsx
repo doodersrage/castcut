@@ -146,7 +146,7 @@ export default function PlayCampaignCharacterSection({
     const name = draftName.trim() || 'Untitled character';
     setCreating(true);
     try {
-      await createCharacter({
+      const created = await createCharacter({
         name,
         appearance,
         personaId: personaId || undefined,
@@ -154,7 +154,8 @@ export default function PlayCampaignCharacterSection({
         referenceFile,
         marks,
       });
-      resetDraft();
+      // Refused (the Cast is full): what was typed stays.
+      if (created) resetDraft();
     } finally {
       setCreating(false);
     }

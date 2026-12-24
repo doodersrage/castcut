@@ -1,5 +1,6 @@
 'use client';
 
+import { castFullMessage } from '@/lib/character/os';
 import { addCharacterLookPack, lookPacksOf } from '@/lib/play/cast';
 import { getCharacterLookPack } from '@/lib/play/cast';
 import {
@@ -74,7 +75,9 @@ export default function PlayCampaignShareLookPackSection({
               const made = newCastForLookPack(portable, name);
               if (!made) {
                 saveLookPack(portable.pack);
-                setStatus('Look pack staged — could not create a Cast character.');
+                setStatus(
+                  `Look pack staged — could not create a Cast character. ${castFullMessage(name)}`
+                );
                 return;
               }
               const { character: record, lookPackId } = made;

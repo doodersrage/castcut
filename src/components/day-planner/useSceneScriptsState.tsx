@@ -96,7 +96,10 @@ import {
   recurringScriptParts,
   scriptPartExcerpt,
 } from '@/lib/day/script-new-cast';
+import { pushAppToast } from '@/lib/app/toast';
 import {
+  castFullMessage,
+  castHasRoom,
   createBlankCharacter,
   type CharacterRecord,
   getCharacter,
@@ -668,8 +671,14 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     const missed: string[] = [];
     const missedWhy: string[] = [];
     const noPlate: string[] = [];
+    const noRoom: string[] = [];
     for (const speaker of speakers) {
       const name = partDisplayName(speaker);
+      // Asked before the LLM writes them: a part there is no room for (#626).
+      if (!castHasRoom()) {
+        noRoom.push(name);
+        continue;
+      }
       setCasting(`Casting ${name}…`);
       try {
         const response = await fetch('/api/script-episode', {
@@ -736,8 +745,13 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       }
     }
     setCasting(null);
+    if (noRoom.length) {
+      // The autopilot goes on, so its notice too: the note below is on the script only.
+      pushAppToast({ text: castFullMessage(...noRoom), tone: 'warning', ttlMs: 0 });
+    }
     setPrepareNote(
       [
+        noRoom.length ? castFullMessage(...noRoom) : '',
         made.length ? `Cast now: ${made.join(', ')}.` : '',
         noPlate.length
           ? `No plate yet for ${noPlate.join(', ')} — make it on their Cast page (Looks).`

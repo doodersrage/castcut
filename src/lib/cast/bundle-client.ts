@@ -9,6 +9,8 @@
  */
 import { importedEntryAdultMark } from '../gallery/picture-check';
 import {
+  castFullMessage,
+  castHasRoom,
   getCharacter,
   loadCharacters,
   looksOf,
@@ -318,6 +320,7 @@ export function addCastFromBundle(raw: CastBundleData): {
   dressPlates: number;
 } {
   const data = withoutOldComfyHost(raw);
+  if (!castHasRoom()) throw new Error(castFullMessage(data.character.name));
   const existing = loadCharacters();
   const placed = placeImportedCast(
     {
@@ -374,6 +377,8 @@ export async function importCastBundle(
   file: File,
   onProgress: (progress: MediaRestoreProgress) => void
 ): Promise<CastBundleImportResult> {
+  // Before its pictures are uploaded and unpacked; who it is is only known after that.
+  if (!castHasRoom()) throw new Error(castFullMessage(file.name));
   const status = await restorePicturesBackup(file, onProgress);
   if (status.state === 'failed') throw new Error(status.message ?? 'Could not unpack the bundle.');
   const data = parseCastBundleData(status.castData);

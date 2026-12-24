@@ -9,6 +9,8 @@ import {
   activeLook,
   applyCharacterRecord,
   characterFromShared,
+  castFullMessage,
+  castHasRoom,
   getCharacter,
   upsertCharacter,
 } from '@/lib/character/os';
@@ -837,6 +839,9 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
       });
     if (existing) {
       base.id = existing.id;
+    } else if (!castHasRoom()) {
+      setError(castFullMessage(base.name));
+      return;
     }
     base.lockedWardrobeId = wardrobeId;
     const look = activeLook(base);

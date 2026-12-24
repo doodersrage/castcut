@@ -232,6 +232,8 @@ export function mergeMigratedCharacters(input: {
   existing: CharacterRecord[];
   bundles?: CharacterIdentityBundle[];
   roleplaySessions?: RoleplayLibrarySession[];
+  /** Casts that were removed: their sessions take no room from one that is waiting (#626). */
+  removedIds?: readonly string[];
 }): CharacterRecord[] {
   const merged = new Map<string, CharacterRecord>();
   for (const character of input.existing) {
@@ -252,9 +254,13 @@ export function mergeMigratedCharacters(input: {
     merged.set(record.id, record);
   }
 
-  for (const session of input.roleplaySessions ?? []) {
+  // A Story's Cast waits for room (#626): its session stays in Story's library, and it is added on
+  // a later visit. The Casts that are here, and the old bundles (read once), always stay.
+  const newestFirst = [...(input.roleplaySessions ?? [])].sort((a, b) => b.updatedAt - a.updatedAt);
+  for (const session of newestFirst) {
+    if (merged.size >= MAX_CHARACTERS) break;
     const converted = characterFromRoleplaySession(session);
-    if (!converted || merged.has(converted.id)) {
+    if (!converted || merged.has(converted.id) || input.removedIds?.includes(converted.id)) {
       continue;
     }
     // A Cast already owns this session: session "cast-<id>" is owned by Cast "<id>" or by the
@@ -270,9 +276,7 @@ export function mergeMigratedCharacters(input: {
     merged.set(converted.id, converted);
   }
 
-  return [...merged.values()]
-    .sort((left, right) => right.updatedAt - left.updatedAt)
-    .slice(0, MAX_CHARACTERS);
+  return [...merged.values()].sort((left, right) => right.updatedAt - left.updatedAt);
 }
 
 export function migrateCharactersFromLegacy(input: {
@@ -286,6 +290,7 @@ export function migrateCharactersFromLegacy(input: {
       existing: store.characters,
       bundles: firstImport ? input.bundles : [],
       roleplaySessions: input.roleplaySessions,
+      removedIds: store.removedIds,
     }),
     store.removedIds
   );

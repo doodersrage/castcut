@@ -5,6 +5,8 @@
  */
 import {
   activeLook,
+  castFullMessage,
+  castHasRoom,
   getCharacter,
   loadCharacters,
   looksOf,
@@ -393,6 +395,8 @@ export async function importCastFile(file: File): Promise<CastImportResult> {
 
 /** A Cast file already read (a short package carries its Cast so): added here, as above. */
 export async function importCastData(parsed: CastFile): Promise<CastImportResult> {
+  // Before any picture is uploaded or story saved.
+  if (!castHasRoom()) throw new Error(castFullMessage(parsed.character.name));
   const existing = loadCharacters();
   const placed = placeImportedCast(parsed, {
     idTaken: id => existing.some(entry => entry.id === id),

@@ -93,6 +93,7 @@ import { roleplaySceneWritePlan, storyHasBeat } from '@/lib/story/roleplay-story
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import { dispatchWebhook } from '@/lib/settings/webhook-settings';
 import { snapshotRoleplaySession } from '@/lib/story/roleplay-library';
+import { storyCastRefusal } from '@/lib/story/story-cast-room';
 import { syncSharedIdentityToCast, withCastFaceQueueParams } from '@/lib/look/outfit-plate';
 import {
   loadWardrobeGarmentThumbManifest,
@@ -1058,7 +1059,13 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           ttlMs: 20_000,
         });
       }
-      const queueStill = options?.queueStill ?? autoQueue;
+      const wantsStill = options?.queueStill ?? autoQueue;
+      // Its Cast was refused: the text is kept, and nothing is drawn as someone else (#626).
+      const refusal = wantsStill
+        ? storyCastRefusal({ ...toolSettings, bio: nextBio, story: currentStory })
+        : null;
+      if (refusal) setError(refusal);
+      const queueStill = wantsStill && !refusal;
       // Kept when the map's upload fails: the words still say how many people there are.
       let plannedPeople: number | undefined;
       const poseGuide =
@@ -1295,7 +1302,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       shared.model,
       shared.renderRealismMode,
       storyRef,
-      toolSettings.footwear,
+      setError,
+      toolSettings,
       updateToolSettings,
       castRef,
     ]
@@ -1312,6 +1320,11 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     ) => {
       const prompt = beat.prompt?.trim();
       if (!prompt) {
+        return;
+      }
+      const refusal = storyCastRefusal({ ...toolSettings, story: storyRef.current });
+      if (refusal) {
+        setError(refusal);
         return;
       }
       const latest =
@@ -1582,7 +1595,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       resolvePoseGuideForBeat,
       resolveDressPlateForBeat,
       dressAsPlate,
-      toolSettings.footwear,
+      toolSettings,
       roleplayCharacterQueueFields,
       setError,
       shared.model,

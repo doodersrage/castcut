@@ -246,6 +246,9 @@ function starterSlots(): DaySlot[] {
   }).slots;
 }
 
+/** The starter's Cast when no name is given. */
+export const STARTER_CAST_NAME = 'Nova';
+
 /** Seed a starter film campaign and return the Day deep link (auto-queue). */
 export function startStarterPlayFilm(input?: {
   name?: string;
@@ -256,7 +259,7 @@ export function startStarterPlayFilm(input?: {
   const existingId = input?.existingCharacterId?.trim();
   let record = existingId ? getCharacter(existingId) : undefined;
   if (!record) {
-    const name = input?.name?.trim() || 'Nova';
+    const name = input?.name?.trim() || STARTER_CAST_NAME;
     const blank = createBlankCharacter(name);
     upsertCharacter(blank);
     record = getCharacter(blank.id) ?? blank;
