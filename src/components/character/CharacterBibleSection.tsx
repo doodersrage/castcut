@@ -26,6 +26,7 @@ import { castNameKeptNote, saveCharacterBio } from '@/lib/play/cast';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import { FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
 import { buildRoleplayRequestBody, type RoleplayApiPayload } from '@/lib/story/roleplay-play-core';
+import { sayNothingCleared } from '@/lib/story/story-notices';
 import {
   clearRoleplayLibraryBioFromCharacter,
   clearStorySessionBioForCast,
@@ -196,7 +197,10 @@ export default function CharacterBibleSection({
         questionRef.current = null;
         cleared = false;
         // A new bible came while the question was open: this answer isn't about it.
-        if (!still()) return;
+        if (!still()) {
+          sayNothingCleared('bible');
+          return;
+        }
         setError(null);
         setStatus(null);
         const record = clearCharacterBio(castId);

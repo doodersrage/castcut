@@ -31,10 +31,10 @@ export function sayScenesNotKept(text: string, scenes: readonly RoleplayStoryBea
   });
 }
 
-/** A "yes" to a question about a story that has changed since (story-question.ts). */
-export function sayNothingCleared(): void {
+/** A "yes" to a question about a story (story-question.ts) or bible that has changed since. */
+export function sayNothingCleared(what: 'story' | 'bible' = 'story'): void {
   pushSystemTrayMessage({
-    text: 'The story has changed since, so nothing was cleared.',
+    text: `The ${what} has changed since, so nothing was cleared.`,
     ttlMs: 20_000,
     always: true,
   });

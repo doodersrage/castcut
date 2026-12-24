@@ -8,13 +8,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
-import { act, createElement, useEffect, type ReactElement } from 'react';
+import { act, createElement, useEffect, useState, type ReactElement } from 'react';
 import type { Root } from 'react-dom/client';
 import {
   applyCharacterRecordFresh,
   createBlankCharacter,
   getCharacter,
   saveCharacters,
+  subscribeCharacters,
   type CharacterRecord,
 } from '../character/os';
 import { clearCharacterBio, saveCharacterBio } from '../play/cast';
@@ -82,6 +83,7 @@ type Story = {
   startOver: ReturnType<StartOver>;
 };
 let useStartOver: StartOver;
+let BibleSection: typeof import('../../components/character/CharacterBibleSection').default;
 let useDesk: Desk, usePhone: Phone, useClears: Clears, useCastHome: CastHome;
 let createRoot: typeof import('react-dom/client').createRoot;
 let route: typeof import('../../app/api/storage/route');
@@ -460,6 +462,7 @@ before(async () => {
     return Response.json({ ok: true });
   }) as typeof fetch;
   await import('../play/features');
+  BibleSection = (await import('../../components/character/CharacterBibleSection')).default;
   ({ createRoot } = await import('react-dom/client'));
   useDesk = (await import('../../hooks/useRoleplayToolOrchestration')).useRoleplayToolOrchestration;
   usePhone = (await import('../../hooks/useMobilePlayToolOrchestration')).useMobilePlayToolOrchestration;
@@ -716,6 +719,67 @@ describe('Clear bible on the Cast page', () => {
     clearStorySessionBioForCast(id);
     return () => undoClearBible(snapshot, before).outcome;
   }
+  /** The bible section on the Cast page; `press` runs what its button does. */
+  let press = (_testId: string) => {};
+  function BiblePage() {
+    const [character, setCharacter] = useState(() => getCharacter(CAST)!);
+    useEffect(() => subscribeCharacters(() => setCharacter(getCharacter(CAST)!)), []);
+    const page = BibleSection({ character, onUpdated: setCharacter });
+    useEffect(() => {
+      press = testId => {
+        const find = (node: unknown): (() => void) | undefined => {
+          if (Array.isArray(node)) return node.map(find).find(Boolean);
+          const props = (node as ReactElement<Record<string, unknown>> | null)?.props;
+          if (!props) return undefined;
+          return props.testId === testId ? (props.onClick as () => void) : find(props.children);
+        };
+        find(page)!();
+      };
+    });
+    return null;
+  }
+
+  for (const [when, asked, said] of [
+    ['a new bible comes, then yes at once', 'same', true],
+    ['a new bible comes and shows', 'shown', false],
+    ['nothing comes', 'none', false],
+  ] as const) {
+    it(`Clear bible, notifications off, ${when}`, async () => {
+      openBrowser(await begin());
+      await load();
+      rememberToastPreference(false);
+      activate(CAST);
+      await visit(createElement(BiblePage));
+      let yes = () => {};
+      let closed_ = false;
+      answerQuestion = ({ signal }) =>
+        new Promise(done => {
+          yes = () => done(true);
+          signal?.addEventListener('abort', () => {
+            closed_ = true;
+            done(false);
+          });
+        });
+      await act(async () => press('cast-bible-clear'));
+      const written = () => saveCharacterBio(CAST, NEW);
+      if (asked === 'shown') await act(async () => void written());
+      await settled();
+      assert.equal(closed_, asked === 'shown');
+      await act(async () => {
+        yes();
+        if (asked === 'same') written();
+      });
+      await settled();
+      assert.equal(
+        getCharacter(CAST)?.bio?.personality,
+        asked === 'none' ? undefined : 'sings',
+        'the bible'
+      );
+      const text = 'The bible has changed since, so nothing was cleared.';
+      assert.equal([...notices.values()].includes(text), said);
+    });
+  }
+
   const draft = () => loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
   const NEW = { name: NAMES[0]!, look: 'a tall person in a red coat', personality: 'sings' };
 
