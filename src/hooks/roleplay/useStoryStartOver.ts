@@ -2,6 +2,7 @@
 
 import { useCallback, useState, type MutableRefObject } from 'react';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
+import { sayNothingCleared } from '@/lib/story/story-notices';
 import {
   askedStory,
   isAskedStory,
@@ -49,7 +50,11 @@ export function useStoryStartOver({
     (choice: StoryStartOverChoice) => {
       setAsked(null);
       const now = { sessionId: sessionRef.current, story: storyRef.current };
-      if (!asked || !isStillAskedStory(asked, now)) return;
+      if (!asked || choice === 'cancel') return;
+      if (!isStillAskedStory(asked, now)) {
+        sayNothingCleared();
+        return;
+      }
       if (choice === 'keep-bible') {
         clearStory();
         return;

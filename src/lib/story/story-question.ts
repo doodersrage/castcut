@@ -1,6 +1,6 @@
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import { loadToolSettings } from '@/lib/settings/cache';
-import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
+import { MAX_ROLEPLAY_STORY_BEATS, type RoleplayStoryBeat } from '@/lib/story/roleplay';
 import { getRoleplayLibrarySession } from '@/lib/story/roleplay-library';
 
 type SceneRef = Pick<RoleplayStoryBeat, 'id' | 'at'>;
@@ -47,14 +47,21 @@ export function isStillAskedStory(asked: AskedStory, page: OpenStory): boolean {
   );
 }
 
-/** Scenes put back in front of those there now, which stay as they are. */
+/**
+ * Scenes put back in front of those there now, which stay as they are. A story holds only so many:
+ * the ones put back go first, then the newer ones that fit, earliest first. `left` didn't.
+ */
 export function storyWithScenesBack(
   back: readonly RoleplayStoryBeat[],
   now: readonly RoleplayStoryBeat[]
-): RoleplayStoryBeat[] {
+): { story: RoleplayStoryBeat[]; left: RoleplayStoryBeat[] } {
   const isSame = (a: SceneRef) => (b: SceneRef) => a.id === b.id && a.at === b.at;
-  return [
-    ...back.map(scene => now.find(isSame(scene)) ?? scene),
-    ...now.filter((scene, at) => !holds(back, scene) && now.findIndex(isSame(scene)) === at),
-  ];
+  const newer = now
+    .filter((scene, at) => !holds(back, scene) && now.findIndex(isSame(scene)) === at)
+    .sort((a, b) => a.at - b.at);
+  const room = Math.max(0, MAX_ROLEPLAY_STORY_BEATS - back.length);
+  return {
+    story: [...back.map(scene => now.find(isSame(scene)) ?? scene), ...newer.slice(0, room)],
+    left: newer.slice(room),
+  };
 }

@@ -19,6 +19,7 @@ import {
 } from '@/lib/story/roleplay-library';
 import { loadToolSettings } from '@/lib/settings/cache';
 import { storyStartOverUndo } from '@/lib/story/start-over-undo';
+import { sayNothingCleared, sayScenesNotKept } from '@/lib/story/story-notices';
 import {
   askedStory,
   isAskedStory,
@@ -96,10 +97,15 @@ export function useStoryClears({
               ...(loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).story ?? []),
               ...(listed()?.snapshot.story ?? []),
             ];
-            updateToolSettings({
-              story: storyWithScenesBack(previousStory, now),
-              rejectedScenes: previousRejected,
-            });
+            const { story, left } = storyWithScenesBack(previousStory, now);
+            updateToolSettings({ story, rejectedScenes: previousRejected });
+            if (left.length > 0) {
+              const were = left.length === 1 ? 'was' : 'were';
+              sayScenesNotKept(
+                `The story is full, so ${countOf(left.length, 'newer scene')} ${were} not kept.`,
+                left
+              );
+            }
           },
           refuse: text => pushAppToast({ text, tone: 'danger' }),
         }),
@@ -118,7 +124,11 @@ export function useStoryClears({
     const yes = await confirmAction({ ...roleplayUndoSceneQuestion(last.title), signal });
     questionRef.current = null;
     // Another story, or one more scene, came while the question was open.
-    if (!yes || !isStillAskedStory(asked, openStory())) return;
+    if (!yes) return;
+    if (!isStillAskedStory(asked, openStory())) {
+      sayNothingCleared();
+      return;
+    }
     // The reel as it is now: a still that finished while the question was open stays.
     const story = storyRef.current;
     clearListedScenes(sessionRef.current, [last]);

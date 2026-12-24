@@ -157,6 +157,8 @@ function askInPage<T>(
   { signal, ...options }: ConfirmActionOptions & { alternateLabel?: string },
   answers: { confirm: T; cancel: T; alternate?: T }
 ): Promise<T> {
+  // Already gone: the signal wouldn't tell again.
+  if (signal?.aborted) return Promise.resolve(answers.cancel);
   return new Promise<T>(resolve => {
     const host = document.createElement('div');
     host.setAttribute('data-confirm-host', '');
