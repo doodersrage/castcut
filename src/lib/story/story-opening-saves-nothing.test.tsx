@@ -122,6 +122,8 @@ let notSentYet = false;
 let storageOff = false;
 /** What happens to each read of the saved stories; it fails when this throws. */
 let onRead: (() => Promise<void>) | null = null;
+/** Each request takes this long once the list has this Cast's story: a load makes more then. */
+let slowOnceListed = 0;
 /** The server answers a read once this is done. */
 let serverSlow: Promise<void> | null = null;
 /** The scene writer's answer. */
@@ -510,6 +512,7 @@ before(async () => {
     const url = new URL(String(input), 'http://localhost');
     const method = init?.method?.toUpperCase() ?? 'GET';
     if (serverAway) throw new TypeError('Failed to fetch');
+    if (slowOnceListed && listed()) await new Promise(done => setTimeout(done, slowOnceListed));
     if (serverSlow && url.pathname === '/api/storage' && method === 'PUT') await serverSlow;
     if (url.pathname === '/api/health') {
       return Response.json({ storage: { enabled: !storageOff } });
@@ -565,6 +568,7 @@ beforeEach(() => {
   notSentYet = false;
   storageOff = false;
   onRead = null;
+  slowOnceListed = 0;
   writer = async () => Response.json({ ok: true });
   clearSystemTrayMessages();
   notices.clear();
@@ -2448,20 +2452,36 @@ describe("a Cast's first scene waits until the server has said whether there is 
         void (async () => {
           // The first moment a timer could run once the list is written.
           while (!listed()) await new Promise(done => setImmediate(done));
-          saved = true;
           dueSave!();
+          saved = wordsOf(listed()).length;
         })();
       };
-      let saved = false;
+      let saved = 0;
+      slowOnceListed = 40;
       const loading = sync.autoPullStorageIfEmpty();
       await act(async () => void (await loading));
       onRead = null;
+      slowOnceListed = 0;
       await act(async () => asked.forEach(read => read.answer()));
       await autosave();
       await push();
       const words = [...TOLD, 'from the other browser'];
-      assert.ok(saved);
+      assert.equal(saved, 4, 'in the list as the save was due');
       assert.deepEqual(shown(), words);
+      assert.deepEqual(wordsOf(await onServer()), words, 'on the server');
+    });
+
+    it(`${page}: the oldest of 25, a scene added elsewhere is shown, then one goes here: saved`, async () => {
+      await reloaded(addedElsewhere);
+      await visitWhileLoading();
+      await autosave();
+      assert.equal(shown().length, 4);
+      const [, ...rest] = story!.story;
+      await act(async () => story!.updateToolSettings({ story: rest }));
+      await autosave();
+      await push();
+      const words = [...TOLD.slice(1), 'from the other browser'];
+      assert.deepEqual(wordsOf(listed()), words, 'in the list');
       assert.deepEqual(wordsOf(await onServer()), words, 'on the server');
     });
 

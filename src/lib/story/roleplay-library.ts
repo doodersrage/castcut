@@ -523,7 +523,14 @@ export function persistRoleplayLibraryFromCache(
   cache: RoleplayToolCache,
   { autosave = false }: { autosave?: boolean } = {}
 ): { session: RoleplayLibrarySession; cache: RoleplayToolCache } | null {
-  if (autosave && storyWaitsForServer(cache)) return null;
+  if (autosave) {
+    if (storyWaitsForServer(cache)) return null;
+    // A load has put newer scenes in the list and Story hasn't shown them yet.
+    const id = cache.activeSessionId?.trim() ?? '';
+    if (waitedStories.has(id) && newerSavedScenes(cache)) return null;
+    // Caught up: from here on, fewer scenes than the list has are scenes taken out here.
+    waitedStories.delete(id);
+  }
   const session = snapshotRoleplaySession(cache);
   if (!session || isOnlyOpened(session)) return null;
   if (listedStoryToShow(session.snapshot) || isShownUnchanged(session)) return null;
@@ -550,6 +557,9 @@ function writtenMark({ snapshot }: RoleplayLibrarySession): string {
  */
 const serverStories = new Map<string, { session: RoleplayLibrarySession; mark: string } | null>();
 
+/** Stories whose autosave has waited for the server and not run since. In memory only. */
+const waitedStories = new Set<string>();
+
 export function noteServerStory(sessionId: string, found: RoleplayLibrarySession | null): void {
   serverStories.set(sessionId, found && { session: found, mark: markOfDraft(found) });
 }
@@ -557,6 +567,7 @@ export function noteServerStory(sessionId: string, found: RoleplayLibrarySession
 /** As a new page starts. */
 export function resetServerStoriesForTests(): void {
   serverStories.clear();
+  waitedStories.clear();
 }
 
 function markOfDraft(session: RoleplayLibrarySession): string {
@@ -572,7 +583,9 @@ export function storyWaitsForServer(
 ): boolean {
   const id = draft.activeSessionId?.trim();
   if (!id || storyHolds(draft.story) !== 2 || isStoryListComplete()) return false;
-  return !serverStories.has(id) && !getRoleplayLibrarySession(id);
+  const waits = !serverStories.has(id) && !getRoleplayLibrarySession(id);
+  if (waits) waitedStories.add(id);
+  return waits;
 }
 
 /** As the server has it and not in the list: saving it would push another off the list. */
