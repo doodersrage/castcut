@@ -54,7 +54,7 @@ classes written by hand (`design-class`: ui-segmented, ui-chip, ui-text-link, ui
 
 It takes the same counts from main and compares. Nobody keeps a list of counts:
 
-- a count above main's, or an offender in a new file, fails (a renamed file keeps its count);
+- a count above main's, or an offender in a new file, fails (a renamed file keeps its count, if it was counted before);
 - a fix lowers the count for everyone as soon as it is merged;
 - a file or folder in `strict` must be at 0 on every rule, and may not use `Button` at all.
 

@@ -292,13 +292,22 @@ export function report(raised: readonly Raised[], findings: readonly Finding[]):
   return lines;
 }
 
+/** The files the check counts: pages and components, not tests, the look components or `exempt`. */
+function isCounted(file: string, baseline: Baseline): boolean {
+  return (
+    file.startsWith('src/') &&
+    file.endsWith('.tsx') &&
+    !/\.(test|unit)\./.test(file.slice(file.lastIndexOf('/') + 1)) &&
+    !file.startsWith('src/components/ui/') &&
+    !matches(file, baseline.exempt)
+  );
+}
+
 function walkTsx(dir: string, root: string, out: string[]) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) walkTsx(full, root, out);
-    else if (entry.name.endsWith('.tsx') && !/\.(test|unit)\./.test(entry.name)) {
-      out.push(relative(root, full).split(sep).join('/'));
-    }
+    else if (entry.name.endsWith('.tsx')) out.push(relative(root, full).split(sep).join('/'));
   }
 }
 
@@ -307,7 +316,7 @@ export function scanRepo(root: string, baseline: Baseline): Finding[] {
   walkTsx(join(root, 'src'), root, files);
   const findings: Finding[] = [];
   for (const file of files.sort()) {
-    if (file.startsWith('src/components/ui/') || matches(file, baseline.exempt)) continue;
+    if (!isCounted(file, baseline)) continue;
     findings.push(
       ...scanSource(file, readFileSync(join(root, file), 'utf8'), matches(file, baseline.strict))
     );
@@ -338,11 +347,15 @@ export function baseCommit(root: string, asked = process.env.CLICKABLES_BASE?.tr
   }
 }
 
-/** Main's counts for the files counted `now`: an unchanged file has the same, a new one none. */
+/**
+ * Main's counts for the files counted `now`: an unchanged file has the same, a new one none, and so
+ * has one moved here from where the check doesn't count (a test, an exempt file).
+ */
 export function countsAtBase(
   root: string,
   base: string,
-  now: Record<string, Counts>
+  now: Record<string, Counts>,
+  baseline: Baseline
 ): Record<string, Counts> {
   /** Changed files, with their path in `base` (null: not there). */
   const changed = new Map<string, string | null>();
@@ -360,7 +373,7 @@ export function countsAtBase(
   for (const file of Object.keys(now)) {
     const from = changed.get(file);
     if (from === undefined) was[file] = now[file];
-    else if (from) {
+    else if (from && (from === file || isCounted(from, baseline))) {
       const source = git(root, 'show', `${base}:${from}`);
       was[file] = countFindings(scanSource(file, source))[file] ?? {};
     }
@@ -376,7 +389,7 @@ function main() {
   const now = countFindings(findings);
   let raised: Raised[];
   try {
-    raised = compare(baseline, countsAtBase(root, baseCommit(root), now), now);
+    raised = compare(baseline, countsAtBase(root, baseCommit(root), now, baseline), now);
   } catch (error) {
     console.error(`check:clickables: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);

@@ -129,10 +129,9 @@ describe('check-clickables: main read from git', () => {
       env: { PATH: process.env.PATH },
     }).trim();
   const write = (file: string, text: string) => writeFileSync(join(root, 'src', file), text);
-  const raised = (base: string) => {
-    const lists: Baseline = { exempt: [], strict: [] };
+  const raised = (base: string, lists: Baseline = { exempt: [], strict: [] }) => {
     const now = countFindings(scanRepo(root, lists));
-    return compare(lists, countsAtBase(root, base, now), now).map(
+    return compare(lists, countsAtBase(root, base, now, lists), now).map(
       item => `${item.file} ${item.now}/${item.was}`
     );
   };
@@ -160,6 +159,25 @@ describe('check-clickables: main read from git', () => {
     const fixed = git('rev-parse', 'HEAD');
     write('fixed.tsx', `// fixed.tsx\n${RAW}`);
     assert.ok(raised(fixed).includes('src/fixed.tsx 1/0'));
+  });
+
+  it('counts a file moved here from where the check does not look as new', () => {
+    git('checkout', '-qf', 'main');
+    git('clean', '-qfd');
+    mkdirSync(join(root, 'src', 'components', 'ui'), { recursive: true });
+    const from = ['components/ui/Look.tsx', 'Nav.tsx', 'tried.test.tsx'];
+    for (const file of from) write(file, `// ${file}\n${RAW}`);
+    git('add', '.');
+    git('commit', '-qm', 'uncounted');
+    const lists: Baseline = { exempt: ['src/Nav.tsx'], strict: [] };
+    assert.deepEqual(raised('HEAD', lists), []);
+    from.forEach((file, at) => git('mv', `src/${file}`, `src/moved${at}.tsx`));
+    assert.deepEqual(raised('HEAD', lists), [
+      'src/moved0.tsx 1/0',
+      'src/moved1.tsx 1/0',
+      'src/moved2.tsx 1/0',
+    ]);
+    git('reset', '-q', '--hard');
   });
 
   it('fails without a version to compare with, instead of passing', () => {
