@@ -206,12 +206,14 @@ export function withParkedEditsWaiting(input: {
         const { scene: next } = withPendingEdit(scene, edit, { now });
         return scenes.map(entry => (entry === scene ? next : entry));
       }
-      // The moments alone: the mood and the outfit are the Shot's here.
+      // On this Shot, or a loose one as "Keep both" makes: an equal Shot of another script or
+      // moment isn't seen from here. The moments alone: the mood and outfit are the Shot's.
       const beside = sceneOfPendingEdit(scene, edit, now);
       const shot = sceneShotFingerprint({ slot: beside.slot });
       const held = scenes.some(
         entry =>
-          entry.castId === scene.castId &&
+          (entry === scene ||
+            (entry.castId === scene.castId && !entry.fromScript && !entry.fromDaySlot)) &&
           [entry.slot, entry.pendingEdit?.slot].some(
             slot => slot && sceneShotFingerprint({ slot }) === shot
           )

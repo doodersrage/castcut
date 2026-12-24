@@ -509,6 +509,34 @@ describe('the last words typed before another Cast is opened', () => {
     });
   }
 
+  for (const where of ['another script', 'another moment'] as const) {
+    it(`an edit waiting there already, the board’s equal to a Shot of ${where}: still kept beside this one`, async () => {
+      await writtenShort(ada);
+      await writtenShort(bea);
+      await setCard({ poseLayout: 'cook' });
+      await openOnCastPage(ada);
+      const tool = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+      const night = shotsOf(bea).find(scene => scene.fromDaySlot === 'night')!;
+      // (A further Shot of a moment has no card of its own.)
+      const from =
+        where === 'another script'
+          ? { fromScript: { ...night.fromScript!, scriptId: 'other' } }
+          : { fromScript: night.fromScript, fromDaySlot: undefined };
+      const slot = { ...shotOf(bea).slot, poseLayout: 'cook' as const };
+      saveToolSettings('scene', {
+        ...tool,
+        scenes: [...tool.scenes!, { ...shotOf(bea), id: 'other', ...from, slot }],
+      });
+      await waitsOnShot(bea, 'sit', 'short');
+      await wait(SETTLED);
+      assert.equal(shotOf(bea).pendingEdit?.slot.poseLayout, 'sit');
+      const loose = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes!.filter(
+        scene => scene.castId === bea && !scene.fromScript
+      );
+      assert.deepEqual(loose.map(scene => scene.slot.poseLayout), ['cook']);
+    });
+  }
+
   /** On its page, which hasn't written it on the Shot yet. */
   const changeOpenShot = async (id: string, fields: Partial<DaySlot>) => {
     const { openScenePatch } = await import('./scenes');
