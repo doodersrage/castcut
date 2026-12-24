@@ -215,6 +215,56 @@ export const SERVER_SESSION_STACK_KEYS = [
   'ipAdapterComfyUrl',
 ] as const;
 
+/** A Cast's face lock and look, as the settings hold them for the active Cast. */
+const CAST_LOOK_KEYS: readonly string[] = [
+  'activeCharacterDescriptor',
+  'activeLookId',
+  'identityKind',
+  'ipAdapterComfyUrl',
+  'ipAdapterImageFilename',
+  'ipAdapterImageFilenames',
+  'ipAdapterImageUrl',
+  'ipAdapterModelFilename',
+  'ipAdapterSource',
+  'ipAdapterStrength',
+  'alwaysIncludeClothing',
+  'lockedLocation',
+  'lockedVariationSeed',
+  'lockedWardrobeId',
+];
+const CAST_LORA_KEYS: readonly string[] = [
+  'sessionActiveLoraIds',
+  'sessionActiveLoraIdsByModel',
+  'sessionLoraStrengthOverrides',
+  'sessionLoraStrengthOverridesByModel',
+  'sessionEmbeddingTokens',
+];
+
+type Shared = Record<string, unknown>;
+
+/** The active Cast of a copy of the settings; '' for none. */
+function activeCastOf(shared: Shared | undefined): string {
+  const id = shared?.activeCharacterId;
+  return typeof id === 'string' ? id.trim() : '';
+}
+
+export function sameActiveCast(a: Shared | undefined, b: Shared | undefined): boolean {
+  return activeCastOf(a) === activeCastOf(b);
+}
+
+/**
+ * What one copy of the settings may give to merged ones where `castId` is active. A Cast with no
+ * face picture has no field for one, so another Cast's filled the gap (#738). Another Cast's face,
+ * look and LoRAs stay out; of a copy with no Cast, only the face and look do. `from` is the copy
+ * the fields come from, when `shared` is a part of it.
+ */
+function sharedForCast(shared: Shared, castId: string, from: Shared = shared): Shared {
+  const own = activeCastOf(from);
+  if (own === castId) return shared;
+  const drop = own ? [...CAST_LOOK_KEYS, ...CAST_LORA_KEYS] : CAST_LOOK_KEYS;
+  return Object.fromEntries(Object.entries(shared).filter(([key]) => !drop.includes(key)));
+}
+
 export function localSessionStackLooksEmpty(shared?: Record<string, unknown>): boolean {
   const byModel = shared?.sessionActiveLoraIdsByModel as Record<string, unknown> | undefined;
   const hasLoras = Boolean(
@@ -230,13 +280,19 @@ export function localSessionStackLooksEmpty(shared?: Record<string, unknown>): b
   return !hasLoras && !hasCurrentLoras && !hasEmbeds && !hasIdentity;
 }
 
-/** Copy server Generate-session stack fields onto local shared settings. */
+/**
+ * Copy server Generate-session stack fields onto local shared settings, when both have the same
+ * active Cast (or none): they are that Cast's (#738).
+ */
 export function applyServerSessionStack<T extends { shared?: Record<string, unknown> }>(
   local: T,
   server: { shared?: Record<string, unknown> }
 ): T {
   const serverShared = server.shared ?? {};
   const localShared = local.shared ?? {};
+  if (!sameActiveCast(localShared, serverShared)) {
+    return local;
+  }
   const nextShared = { ...localShared };
   for (const key of SERVER_SESSION_STACK_KEYS) {
     if (serverShared[key] !== undefined) {
@@ -264,21 +320,24 @@ export function mergeStartupServerSettings<
       edited[key] = latestShared[key];
     }
   }
-  const merged = applyServerSessionStack(
-    {
-      ...latest,
-      ...server,
-      shared: { ...latestShared, ...(server.shared ?? {}) },
-      // This page's tools, with the record lists in them (Scene's scenes) merged per record —
-      // the server's scenes from another device used to be dropped here, then pushed over.
-      tools: withMergedToolRecords(
-        { ...(server.tools ?? {}), ...(latest.tools ?? {}) },
-        server.tools
-      ),
+  const serverShared = server.shared ?? {};
+  const castId = activeCastOf({ ...latestShared, ...serverShared, ...edited });
+  const merged = {
+    ...latest,
+    ...server,
+    shared: {
+      ...sharedForCast(latestShared, castId),
+      ...sharedForCast(serverShared, castId),
+      ...sharedForCast(edited, castId, latestShared),
     },
-    server
-  );
-  return { ...merged, shared: { ...merged.shared, ...edited } };
+    // This page's tools, with the record lists in them (Scene's scenes) merged per record —
+    // the server's scenes from another device used to be dropped here, then pushed over.
+    tools: withMergedToolRecords(
+      { ...(server.tools ?? {}), ...(latest.tools ?? {}) },
+      server.tools
+    ),
+  };
+  return merged;
 }
 
 export function mergeSettingsCache<
@@ -309,9 +368,12 @@ export function mergeSettingsCache<
   // unconditionally took the local value for any overlapping key regardless of which side was
   // actually more recent, so a stale local edit could silently clobber a newer server change and
   // then get written back as if it were correct.
+  const castId = activeCastOf({ ...(loser.shared ?? {}), ...(winner.shared ?? {}) });
+  const localShared = sharedForCast(local.shared ?? {}, castId);
+  const serverShared = sharedForCast(server.shared ?? {}, castId);
   const mergeMapField = (key: string): Record<string, unknown> | undefined => {
-    const localMap = (local.shared?.[key] ?? {}) as Record<string, unknown>;
-    const serverMap = (server.shared?.[key] ?? {}) as Record<string, unknown>;
+    const localMap = (localShared[key] ?? {}) as Record<string, unknown>;
+    const serverMap = (serverShared[key] ?? {}) as Record<string, unknown>;
     if (Object.keys(localMap).length === 0 && Object.keys(serverMap).length === 0) {
       return undefined;
     }
@@ -333,8 +395,8 @@ export function mergeSettingsCache<
     ...winner,
     updatedAt: Math.max(localTime, serverTime) || undefined,
     shared: {
-      ...(loser.shared ?? {}),
-      ...(winner.shared ?? {}),
+      ...(preferLocal ? serverShared : localShared),
+      ...(preferLocal ? localShared : serverShared),
       ...sharedMaps,
     },
     tools: withMergedToolRecords({ ...(loser.tools ?? {}), ...(winner.tools ?? {}) }, loser.tools),

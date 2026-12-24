@@ -15,7 +15,7 @@ import {
   syncNamespaceToServer,
   withStoragePullMemo,
 } from './sync';
-import { withLocalWritesPreserved } from './browser-storage';
+import { writeBrowserValue, withLocalWritesPreserved } from './browser-storage';
 import {
   clearLocalResetPullFirst,
   isLocalResetPullFirst,
@@ -23,7 +23,12 @@ import {
 } from './reset-pull-first';
 import { initAppDb } from '../app/db-init';
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '../gallery/comfyui-gallery-storage-meta';
-import { loadSettingsCache, saveSettingsCache, type SettingsCache } from '../settings/cache';
+import {
+  loadSettingsCache,
+  saveSettingsCache,
+  SESSION_LORA_PREFS_KEY,
+  type SettingsCache,
+} from '../settings/cache';
 import {
   clearSettingsPushPending,
   isSettingsSyncedWithServer,
@@ -66,6 +71,7 @@ import {
   mergeArraysById,
   mergeSettingsCache,
   mergeStartupServerSettings,
+  sameActiveCast,
   suggestMergeChoice,
   type MergeChoice,
   type StorageNamespaceConflict,
@@ -308,7 +314,7 @@ export async function applyStorageMerge(
     if (choice === 'server' && server) {
       if (namespace === 'settings-cache') {
         // Keep this browser's credentials (settings/secret-fields.ts).
-        saveSettingsCache(settingsWithLocalSecrets(server as SettingsCache, loadSettingsCache()));
+        saveTakenSettings(settingsWithLocalSecrets(server as SettingsCache, loadSettingsCache()));
       } else if (namespace === 'prompt-history') {
         savePromptHistoryStore(server as PromptHistoryEntry[]);
       } else if (server) {
@@ -333,6 +339,7 @@ export async function applyStorageMerge(
           merged.shared = { ...merged.shared, useSystemWorkflows: true };
         }
         if (
+          sameActiveCast(merged.shared, localShared) &&
           localShared?.sessionActiveLoraIdsByModel &&
           Object.keys(localShared.sessionActiveLoraIdsByModel).length > 0 &&
           !localSessionStackLooksEmpty(localShared as Record<string, unknown>)
@@ -348,7 +355,7 @@ export async function applyStorageMerge(
           const stacked = applyServerSessionStack(merged, server as SettingsCache);
           merged.shared = stacked.shared;
         }
-        saveSettingsCache(settingsWithLocalSecrets(merged, local as SettingsCache));
+        saveTakenSettings(settingsWithLocalSecrets(merged, local as SettingsCache));
         await syncNamespaceToServer(namespace, loadSettingsCache());
       } else if (namespace === 'prompt-history') {
         const merged = mergeArraysById(
@@ -553,7 +560,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       const current = loadSettingsCache();
       keptSettingsEdits =
         JSON.stringify(settingsBeforePull.shared ?? {}) !== JSON.stringify(current.shared ?? {});
-      saveSettingsCache(
+      saveTakenSettings(
         settingsWithLocalSecrets(
           mergeStartupServerSettings(settingsBeforePull, current, serverSettings),
           current
@@ -590,7 +597,10 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     serverSettings?.shared &&
     localSessionStackLooksEmpty(localSettings.shared as Record<string, unknown>)
   ) {
-    saveSettingsCache(applyServerSessionStack(localSettings, serverSettings));
+    // Read again: an edit made while this waited for the server is kept, with its own time.
+    saveSettingsCache(applyServerSessionStack(loadSettingsCache(), serverSettings), {
+      keepTime: true,
+    });
   }
 
   const localExtras = collectStudioExtras();
@@ -858,4 +868,17 @@ export function scheduleAutoPushStorage(): void {
       if (!pushTimer) noteSyncPending(false);
     });
   }, delay);
+}
+
+/**
+ * Saves settings that came from the server. The LoRA picks are also kept in a key of their own,
+ * which is laid over the settings each time they are read: with another Cast active now, the
+ * previous Cast's would come back from there (#738).
+ */
+function saveTakenSettings(next: SettingsCache): void {
+  const before = loadSettingsCache().shared;
+  if (before.activeCharacterId?.trim() && !sameActiveCast(before, next.shared)) {
+    writeBrowserValue(SESSION_LORA_PREFS_KEY, {});
+  }
+  saveSettingsCache(next);
 }
