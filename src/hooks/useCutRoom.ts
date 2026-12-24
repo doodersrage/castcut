@@ -1418,6 +1418,8 @@ export function useCutRoom() {
       let leftOut: KeyedShot | undefined;
       /** Shots one of which it may have stood in for: they stay left out. */
       let unclear: string[] = [];
+      /** The one brought back by guess is named. */
+      let guessed = false;
       if (removed?.kind === 'extended' && removed.status === 'ready') {
         const { of } = removed;
         const taken = (entry: string | undefined) =>
@@ -1445,13 +1447,14 @@ export function useCutRoom() {
         const base = standsInFor(key);
         // One left out already played in no shot's place.
         if (plays(key) && !versionsOf(base).some(plays)) back = versionsOf(base).at(-1);
-        else if (plays(key)) {
+        else if (plays(key) && plays(base)) {
           // Its guessed shot plays, so it may have been dragged away from the one it stood in for.
           const copies = extras.filter(extra => extra.kind === 'copy' && extra.of === of);
           const out = [of, ...copies.map(copy => copy.key)].filter(
             entry => order.includes(entry) && !versionsOf(entry).some(plays)
           );
-          if (plays(base) && out.length === 1) back = versionsOf(out[0]!).at(-1);
+          guessed = out.length === 1;
+          if (guessed) back = versionsOf(out[0]!).at(-1);
           else unclear = out;
         }
       } else if (removed?.kind === 'media' && removed.title.endsWith(' (new take)') && plays(key)) {
@@ -1493,10 +1496,13 @@ export function useCutRoom() {
           text: `“${leftOut.title}” stays left out of the film: the shot you removed played in its place.`,
           always: true,
         });
-      const titles = unclear.map(entry => `“${shots.find(shot => shot.key === entry)?.title}”`);
-      if (titles.length)
+      const titled = (entry: string | undefined) =>
+        `“${shots.find(shot => shot.key === entry)?.title}”`;
+      if (guessed || unclear.length)
         pushSystemTrayMessage({
-          text: `Cut can’t tell which shot the one you removed played for, so ${titles.join(' and ')} ${titles.length > 1 ? 'stay' : 'stays'} left out of the film.`,
+          text: guessed
+            ? `${titled(back)} is back in the film, in place of the shot you removed.`
+            : `Cut can’t tell which shot the one you removed played for, so ${unclear.map(titled).join(' and ')} stay left out of the film.`,
           always: true,
         });
     },

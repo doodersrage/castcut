@@ -349,8 +349,37 @@ describe('a longer copy or new take of a shot made on Cut', () => {
         await act(async () => page.removeAdded(made));
         assert.deepEqual(film(), ['one', 'one', 'two']);
         assert.equal(editOf(out)?.include, true);
-        assert.deepEqual(getSystemTrayMessages(), []);
+        assert.deepEqual(getSystemTrayMessages().map(({ text }) => text), [
+          `“${shotOf(out)!.title}” is back in the film, in place of the shot you removed.`,
+        ]);
       });
+
+    it(`${name}: Remove names a duplicate it brings back that was left out by hand`, async () => {
+      world(source);
+      await openCut();
+      let copy = '';
+      await act(async () => void (copy = page.duplicate(first)));
+      const made = await longer(first, 'l1');
+      await edit(first, { include: true });
+      await edit(copy, { include: false });
+      await act(async () => page.removeAdded(made));
+      assert.deepEqual(film(), ['one', 'one', 'two']);
+      const said = getSystemTrayMessages().map(({ text }) => text);
+      assert.deepEqual(said, [`“${shotOf(copy)!.title}” is back in the film, in place of the shot you removed.`]);
+    });
+
+    it(`${name}: Remove brings nothing back, and says nothing, while another longer copy plays`, async () => {
+      world(source);
+      await openCut();
+      let copy = '';
+      await act(async () => void (copy = page.duplicate(first)));
+      await longer(first, 'l1');
+      const made = await longer(first, 'l2');
+      await edit(copy, { include: false });
+      await act(async () => page.removeAdded(made));
+      assert.deepEqual(film(), ['l1', 'two']);
+      assert.deepEqual(getSystemTrayMessages(), []);
+    });
 
     it(`${name}: Remove says so when it isn’t clear which shot comes back`, async () => {
       world(source);
