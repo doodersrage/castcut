@@ -29,7 +29,7 @@ The places it checks:
 | **plate**    | A Cast member's plate or a look's plate, kept stills and standing pictures                                           |
 | **Dressed plate**  | The try-on you kept on a look in Outfit                                                                              |
 | **Room**          | A script scene's room or a Location's picture                                                                        |
-| **Reference**     | Anything else the film holds: a Short still, a Story scene, a Shot's outfit pictures or the clip it continues from    |
+| **Reference**     | Anything else the film holds: a Short still, a Story scene, a season's episode, a Shot's outfit pictures or the clip it continues from |
 
 ### Not used anywhere
 
@@ -47,8 +47,10 @@ selection, the duplicate clean-up and the phone. If the check can't be made, the
 and still lets you choose. Removed files wait in **Recently deleted** for 14 days.
 
 Clean-ups that remove many files at once (the Gallery's size limit, **Purge rest** and **Archive &
-purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates and
-the film's pictures, but not every place listed here.
+purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates, the
+film's pictures and what the episodes of seasons in this browser use, but not every place listed
+here. Seasons stay in the browser you made them in, so a clean-up in another browser can still take
+their files.
 
 **Archive & purge** removes a take only when all its pictures are in the ZIP. A take stays in the
 Gallery when a picture couldn't be read, when the server keeps a picture the Gallery entry doesn't
