@@ -365,7 +365,11 @@ describe('"Merge" in the conflict window, another Cast open on each side', () =>
       const there = server.store.get('settings-cache') as { shared: Shared };
       server.store.set('settings-cache', {
         ...there,
-        shared: { activeCharacterId: 'mia', ipAdapterImageUrl: '/mia.png', lockedVariationSeed: 'm' },
+        shared: {
+          activeCharacterId: 'mia',
+          ipAdapterImageUrl: '/mia.png',
+          lockedVariationSeed: 'm',
+        },
       });
       await app.sync.applyStorageMerge({ 'settings-cache': 'merge' });
       const sent = server.store.get('settings-cache') as { shared: Shared };
@@ -383,6 +387,149 @@ describe('"Merge" in the conflict window, another Cast open on each side', () =>
           for (const [key, value] of Object.entries(NORAS)) assert.notEqual(has(key), value, key);
         }
       }
+    });
+  }
+});
+
+describe('LoRA strengths over a start', () => {
+  const HERS = { bea: { strengthModel: 0.45 } };
+  const ADAS = { ada: { strengthModel: 0.55 } };
+  const BOTH = { ...ADAS, ...HERS };
+  const strengths = (byModel: Shared, open: object = {}) => ({
+    sessionLoraStrengthOverrides: open,
+    sessionLoraStrengthOverridesByModel: byModel,
+  });
+  const own = { sessionActiveLoraIds: ['bea'], sessionActiveLoraIdsByModel: { flux: ['bea'] } };
+  /** The strengths, here and on the server after a push. */
+  async function kept(app: Modules, want: Shared) {
+    await app.sync.autoPushStorageDebounced();
+    const sent = server.store.get('settings-cache') as { shared: Shared };
+    assert.deepEqual(shared(app).sessionLoraStrengthOverridesByModel, want, 'here');
+    assert.deepEqual(sent.shared.sessionLoraStrengthOverridesByModel, want, 'on the server');
+  }
+  function onServer(patch: Shared) {
+    const there = server.store.get('settings-cache') as { shared: Shared };
+    server.store.set('settings-cache', { ...there, shared: { ...there.shared, ...patch } });
+  }
+  const [ONE, OTHER] = ['qwen-image-2512', 'flux-2-klein-9b'] as const;
+  /** What a render on that model is queued with: the active LoRAs and their strengths. */
+  async function rendersWith(model: typeof ONE | typeof OTHER) {
+    const { resolveRuntimeForQueue } = await import('../comfyui/runtime-for-model');
+    const active = resolveRuntimeForQueue(model).loraLibrary?.filter(lora => lora.enabled);
+    return Object.fromEntries((active ?? []).map(lora => [lora.id, lora.strengthModel]));
+  }
+  async function withLibrary() {
+    const { loadComfyUiSettings, saveComfyUiSettings } = await import('../comfyui/settings');
+    const loraLibrary = ['ada', 'bea'].map(id => ({
+      ...{ id, label: id, tokenValue: `${id}.safetensors`, enabled: false },
+      ...{ strengthModel: 1, strengthClip: 1 },
+    }));
+    saveComfyUiSettings({ ...loadComfyUiSettings(), loraLibrary } as never);
+  }
+  const TWO_CASTS = {
+    'one model for both Casts': {
+      there: { model: ONE, ...strengths({ [ONE]: BOTH }, BOTH) },
+      active: { [ONE]: ['ada', 'bea'] },
+      opens: ONE,
+      ends: { [ONE]: BOTH },
+      open: BOTH,
+      renders: [{ ada: 0.55, bea: 0.45 }, {}],
+    },
+    'a model each': {
+      there: { model: ONE, ...strengths({ [ONE]: ADAS, [OTHER]: HERS }, ADAS) },
+      active: { [ONE]: ['ada'], [OTHER]: ['bea'] },
+      opens: OTHER,
+      ends: { [ONE]: ADAS, [OTHER]: HERS },
+      open: HERS,
+      renders: [{ ada: 0.55 }, { bea: 0.45 }],
+    },
+  };
+  for (const serverIs of ['older', 'newer'] as const) {
+    for (const [name, row] of Object.entries(TWO_CASTS)) {
+      for (const browser of ['used', 'new'] as const) {
+        const what = `only the server has them, ${name}, a ${browser} browser`;
+        it(`${what}, another Cast opened with her own face and LoRA: ${serverIs}`, async () => {
+          const app = await start(serverIs, { activeCharacterId: 'mia', model: ONE });
+          if (browser === 'new') app.history.savePromptHistoryStore([]);
+          onServer({
+            ...{ ...MIAS, ...row.there, sessionActiveLoraIds: row.active[ONE] },
+            sessionActiveLoraIdsByModel: row.active,
+          });
+          const ids = (row.active as Record<string, string[]>)[row.opens];
+          await startWhile(app, true, () =>
+            change(app, {
+              ...{ activeCharacterId: 'nora', ...PICKED, model: row.opens },
+              ...{ sessionActiveLoraIds: ids, sessionActiveLoraIdsByModel: { [row.opens]: ids } },
+            })
+          );
+          await kept(app, row.ends);
+          assert.equal(shared(app).activeCharacterId, 'nora');
+          assert.equal(shared(app).model, row.opens);
+          const sent = server.store.get('settings-cache') as { shared: Shared };
+          assert.deepEqual(shared(app).sessionLoraStrengthOverrides, row.open);
+          assert.deepEqual(sent.shared.sessionLoraStrengthOverrides, row.open);
+          await withLibrary();
+          assert.deepEqual(await rendersWith(row.opens), row.renders[row.opens === ONE ? 0 : 1]);
+          if (browser === 'used' && row.opens !== ONE)
+            assert.deepEqual(await rendersWith(ONE), row.renders[0]);
+        });
+      }
+    }
+    it(`only this browser has them: the server's settings ${serverIs}`, async () => {
+      const mine = { ...own, ...strengths({ flux: BOTH }, BOTH) };
+      const app = await start(serverIs, { activeCharacterId: 'mia', model: 'flux', ...mine });
+      onServer(strengths({}));
+      await startWhile(app, true, () => {});
+      await kept(app, { flux: BOTH });
+    });
+    it(`a model's last one cleared in an ordinary session stays cleared: ${serverIs}`, async () => {
+      const mine = { ...own, ...strengths({ flux: HERS }, HERS) };
+      const app = await start(serverIs, { activeCharacterId: 'mia', model: 'flux', ...mine });
+      await startWhile(app, true, () => {});
+      change(app, strengths({}));
+      await kept(app, {});
+      assert.deepEqual(shared(app).sessionLoraStrengthOverrides, {});
+    });
+    it(`the server's older settings have only the flat field, a LoRA picked meanwhile: ${serverIs}`, async () => {
+      const app = await start(serverIs, { activeCharacterId: 'mia', model: ONE });
+      onServer({
+        sessionLoraStrengthOverrides: BOTH,
+        sessionLoraStrengthOverridesByModel: undefined,
+      });
+      await startWhile(app, true, () =>
+        change(app, { ...own, ...strengths({ [OTHER]: HERS }, {}) })
+      );
+      await kept(app, { [ONE]: BOTH, [OTHER]: HERS });
+      assert.deepEqual(shared(app).sessionLoraStrengthOverrides, BOTH);
+    });
+    it(`a model's last one cleared during the wait stays cleared: ${serverIs}`, async () => {
+      const mine = { ...own, ...strengths({ flux: HERS }, HERS) };
+      const app = await start(serverIs, { activeCharacterId: 'mia', model: 'flux', ...mine });
+      await startWhile(app, true, () => change(app, strengths({})));
+      await kept(app, {});
+    });
+    for (const browser of ['used', 'new'] as const) {
+      for (const [what, set] of [
+        ['one of the server’s two changed', { bea: { strengthModel: 0.9 } }],
+        ['one set for another LoRA of the model', { eve: { strengthModel: 0.9 } }],
+      ] as const) {
+        it(`a ${browser} browser without any, ${what}: the others stay: ${serverIs}`, async () => {
+          const app = await start(serverIs, { activeCharacterId: 'mia', model: 'flux' });
+          if (browser === 'new') app.history.savePromptHistoryStore([]);
+          onServer(strengths({ flux: BOTH }, BOTH));
+          await startWhile(app, true, () =>
+            change(app, { ...own, ...strengths({ flux: set }, set) })
+          );
+          await kept(app, { flux: { ...BOTH, ...set } });
+          assert.deepEqual(shared(app).sessionLoraStrengthOverrides, { ...BOTH, ...set });
+        });
+      }
+    }
+    it(`one of a model's two cleared during the wait stays cleared: ${serverIs}`, async () => {
+      const mine = { ...own, ...strengths({ flux: BOTH }, BOTH) };
+      const app = await start(serverIs, { activeCharacterId: 'mia', model: 'flux', ...mine });
+      await startWhile(app, true, () => change(app, strengths({ flux: HERS }, HERS)));
+      await kept(app, { flux: HERS });
     });
   }
 });

@@ -275,3 +275,83 @@ describe("mergeSettingsCache and the open Cast", () => {
     });
   }
 });
+
+describe("mergeSettingsCache and LoRA strengths", () => {
+  const side = (updatedAt: number, byModel: object) => ({
+    updatedAt,
+    shared: { sessionLoraStrengthOverridesByModel: byModel } as Record<string, unknown>,
+  });
+  const merged = (a: ReturnType<typeof side>, b: ReturnType<typeof side>) =>
+    mergeSettingsCache(a, b).shared?.sessionLoraStrengthOverridesByModel;
+  const ada = { ada: { strengthModel: 0.55 } };
+  const bea = { bea: { strengthModel: 0.45 } };
+
+  it("joins them per model, the newer side's for a model both have", () => {
+    const [older, newer] = [side(1, { flux: ada, zimage: ada }), side(2, { flux: bea })];
+    for (const [local, server] of [
+      [older, newer],
+      [newer, older],
+    ])
+      assert.deepEqual(merged(local, server), { flux: bea, zimage: ada });
+  });
+
+  it("an empty map on the newer side doesn't replace the other's", () => {
+    assert.deepEqual(merged(side(2, {}), side(1, { flux: ada })), { flux: ada });
+    assert.deepEqual(merged(side(1, { flux: ada }), side(2, {})), { flux: ada });
+  });
+
+  it("the flat field is the open model's", () => {
+    const flat = { sessionLoraStrengthOverrides: ada };
+    const older = side(1, { flux: ada, zimage: bea });
+    Object.assign(older.shared, { model: "flux", ...flat });
+    const newer = side(2, {});
+    for (const [model, want] of [
+      ["flux", ada],
+      ["zimage", bea],
+      ["sdxl", {}],
+    ] as const) {
+      Object.assign(newer.shared, { model, sessionLoraStrengthOverrides: {} });
+      assert.deepEqual(
+        mergeSettingsCache(newer, older).shared?.sessionLoraStrengthOverrides,
+        want
+      );
+    }
+  });
+
+  it("older settings with only the flat field keep it, as the open model's", () => {
+    const flatOnly = { model: "flux", sessionLoraStrengthOverrides: ada };
+    const other: Record<string, unknown> = {
+      model: "flux",
+      sessionLoraStrengthOverrides: {},
+      sessionLoraStrengthOverridesByModel: { zimage: bea },
+    };
+    for (const empty of [{}, { sessionLoraStrengthOverridesByModel: {} }]) {
+      const a = { updatedAt: 2, shared: { ...flatOnly, ...empty } as Record<string, unknown> };
+      for (const otherAt of [1, 3]) {
+        const b = { updatedAt: otherAt, shared: other };
+        for (const { shared } of [mergeSettingsCache(a, b), mergeSettingsCache(b, a)]) {
+          assert.deepEqual(shared?.sessionLoraStrengthOverrides, ada);
+          assert.deepEqual(shared?.sessionLoraStrengthOverridesByModel, { flux: ada, zimage: bea });
+        }
+      }
+    }
+  });
+
+  it("a map without the open model keeps the flat field of the side that has it open", () => {
+    const x = side(2, { zimage: bea });
+    Object.assign(x.shared, { model: "flux", sessionLoraStrengthOverrides: ada });
+    const y = side(1, { zimage: bea });
+    Object.assign(y.shared, { model: "zimage", sessionLoraStrengthOverrides: bea });
+    const flat = (a: typeof x, b: typeof x) =>
+      mergeSettingsCache(a, b).shared?.sessionLoraStrengthOverrides;
+    assert.deepEqual(flat(x, y), ada);
+    assert.deepEqual(flat(y, x), ada);
+  });
+
+  it("is no difference for the conflict window", () => {
+    assert.deepEqual(
+      detectLoaderMapDivergence(side(1, { flux: ada }).shared, side(1, {}).shared),
+      []
+    );
+  });
+});

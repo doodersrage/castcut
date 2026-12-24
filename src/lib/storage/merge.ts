@@ -261,6 +261,63 @@ export function applyServerSessionStack<T extends { shared?: Record<string, unkn
   return { ...local, shared: nextShared };
 }
 
+const STRENGTHS_KEY = 'sessionLoraStrengthOverridesByModel';
+
+const FLAT_STRENGTHS_KEY = 'sessionLoraStrengthOverrides';
+
+const openModel = (shared: Record<string, unknown>): string =>
+  typeof shared.model === 'string' ? shared.model.trim() : '';
+
+/**
+ * A side's LoRA strengths per model. Settings from before there was a map have only the flat field:
+ * it is the open model's, as loading reads it (settings/cache.ts).
+ */
+function strengthsOf(shared: Record<string, unknown>): Record<string, object> {
+  const byModel = (shared[STRENGTHS_KEY] ?? {}) as Record<string, object>;
+  const flat = (shared[FLAT_STRENGTHS_KEY] ?? {}) as object;
+  const model = openModel(shared);
+  return Object.keys(byModel).length === 0 && model && Object.keys(flat).length > 0
+    ? { [model]: flat }
+    : byModel;
+}
+
+/**
+ * The flat field holds the open model's strengths, whichever side the map came from. With none in
+ * the map: what the side with this model open has there (the first of them counts).
+ */
+function withOpenModelStrengths(
+  shared: Record<string, unknown>,
+  sides: Record<string, unknown>[]
+): Record<string, unknown> {
+  const model = openModel(shared);
+  if (!model || shared[FLAT_STRENGTHS_KEY] === undefined) return shared;
+  const own = sides.find(side => openModel(side) === model)?.[FLAT_STRENGTHS_KEY];
+  const byModel = (shared[STRENGTHS_KEY] ?? {}) as Record<string, object>;
+  return { ...shared, [FLAT_STRENGTHS_KEY]: byModel[model] ?? own ?? {} };
+}
+
+/**
+ * LoRA strengths changed here during a start's wait (`before` is from before it), put onto the
+ * joined map. A model that had none here: joined with the server's per LoRA, for nothing was cleared
+ * here and the server's others are only missing. A model whose last one was cleared: gone.
+ */
+function withStrengthsOfWait(
+  joined: object,
+  before: Record<string, unknown>,
+  latest: Record<string, unknown>,
+  server: Record<string, unknown>
+): Record<string, object> {
+  const [had, has, there] = [strengthsOf(before), strengthsOf(latest), strengthsOf(server)];
+  const next = { ...joined } as Record<string, object>;
+  for (const model of Object.keys(has)) {
+    if (!had[model]) next[model] = { ...there[model], ...has[model] };
+  }
+  for (const model of Object.keys(had)) {
+    if (!has[model]) delete next[model];
+  }
+  return next;
+}
+
 /**
  * A fresh profile's startup pull of the server's settings: the server's fields win and local
  * tools win — except shared fields changed on this page while the pull was in flight (a toggle
@@ -279,6 +336,18 @@ export function mergeStartupServerSettings<
       edited[key] = latestShared[key];
     }
   }
+  if (edited[STRENGTHS_KEY]) {
+    const serverShared = server.shared ?? {};
+    edited[STRENGTHS_KEY] = withStrengthsOfWait(
+      {
+        ...strengthsOf(serverShared),
+        ...(edited[STRENGTHS_KEY] as object),
+      },
+      beforeShared,
+      latestShared,
+      serverShared
+    );
+  }
   const merged = applyServerSessionStack(
     {
       ...latest,
@@ -293,7 +362,13 @@ export function mergeStartupServerSettings<
     },
     server
   );
-  return { ...merged, shared: { ...merged.shared, ...edited } };
+  return {
+    ...merged,
+    shared: withOpenModelStrengths({ ...merged.shared, ...edited }, [
+      latestShared,
+      server.shared ?? {},
+    ]),
+  };
 }
 
 export function mergeSettingsCache<
@@ -303,7 +378,7 @@ export function mergeSettingsCache<
     tools?: object;
     installedPlugins?: Array<{ id: string; updatedAt?: number } & Record<string, unknown>>;
   },
->(local: T, server: T): T {
+>(local: T, server: T, options: { beforeWait?: Record<string, unknown> } = {}): T {
   const localTime = local.updatedAt ?? 0;
   const serverTime = server.updatedAt ?? 0;
   const preferLocal = localTime >= serverTime;
@@ -344,6 +419,17 @@ export function mergeSettingsCache<
   }
 
   const [loserShared, winnerShared] = [loser.shared ?? {}, winner.shared ?? {}];
+  // The LoRA strengths as the active LoRAs: per model. Beside the list, not in it: the list is also
+  // what the conflict window compares and names.
+  const joined = { ...strengthsOf(loserShared), ...strengthsOf(winnerShared) };
+  const [localShared, serverShared] = [local.shared ?? {}, server.shared ?? {}];
+  const strengths = options.beforeWait
+    ? withStrengthsOfWait(joined, options.beforeWait, localShared, serverShared)
+    : joined;
+  if (options.beforeWait || Object.keys(strengths).length > 0) {
+    sharedMaps[STRENGTHS_KEY] = strengths;
+  }
+
   const shared: Record<string, unknown> = { ...loserShared, ...winnerShared, ...sharedMaps };
   // Two different Casts: the newer side's stays open with her own face picture, look, place and
   // the like. What she has none of isn't filled in from the other Cast.
@@ -358,7 +444,10 @@ export function mergeSettingsCache<
     ...loser,
     ...winner,
     updatedAt: Math.max(localTime, serverTime) || undefined,
-    shared,
+    shared: withOpenModelStrengths(
+      shared,
+      options.beforeWait ? [localShared, serverShared] : [winnerShared, loserShared]
+    ),
     tools: withMergedToolRecords({ ...(loser.tools ?? {}), ...(winner.tools ?? {}) }, loser.tools),
     ...(installedPlugins ? { installedPlugins } : {}),
   } as T;
