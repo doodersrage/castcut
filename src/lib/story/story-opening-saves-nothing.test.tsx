@@ -1628,6 +1628,95 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       });
     }
 
+    for (const [count, own] of [
+      [11, false],
+      [12, false],
+      [12, true],
+    ] as const) {
+      it(`${page}: Start over with ${count} scenes, a new ${own ? 'typed ' : ''}one, then Undo`, async () => {
+        openBrowser(await begin());
+        await load();
+        await open();
+        const old = Array.from({ length: count }, (_, at) => `scene number ${at + 1}`);
+        await act(async () =>
+          story!.updateToolSettings({ story: old.map((words, at) => scene(words, at + 1)) })
+        );
+        await autosave();
+        await act(async () => story!.restartStory());
+        const added = { ...scene('She opens it.', 50), id: own ? 'own-1' : 'door' };
+        await act(async () => story!.updateToolSettings({ story: [added] }));
+        await autosave();
+        await act(async () => undo!());
+        await autosave();
+        const words = count === 11 ? [...old, 'She opens it.'] : old;
+        assert.deepEqual(shown(), words);
+        assert.deepEqual(wordsOf(listed()), words);
+        const full_ = 'The story is full, so 1 newer scene was not kept.';
+        const told = getSystemTrayMessages().filter(({ text }) => text.startsWith(full_));
+        assert.deepEqual(
+          told.map(({ text }) => text),
+          count === 11 ? [] : [own ? full_ + MINE : full_]
+        );
+        if (own) assert.equal(told[0]?.buttons?.[0]?.label, 'Copy text');
+        await push();
+        await reload();
+        await open();
+        await autosave();
+        assert.deepEqual(shown(), words, 'after a reload');
+      });
+    }
+
+    const REFUSED = 'The story has changed since, so nothing was cleared.';
+    const refused = () => [...notices.values()].filter(text => text === REFUSED).length;
+    for (const question of ['Start over', 'Undo the last scene'] as const) {
+      it(`${page}: "${question}?", a scene only in the list since, then yes`, async () => {
+        openBrowser(await begin());
+        await load();
+        await open();
+        let yes = () => {};
+        answerQuestion = () => new Promise(done => (yes = () => done(true)));
+        await act(async () => {
+          if (question === 'Start over') story!.startOver.ask();
+          else void story!.undoLastScene();
+        });
+        const now = listed()!;
+        const words = [...TOLD, 'from the other browser'];
+        await act(async () =>
+          saveRoleplayLibrary([
+            {
+              ...now,
+              updatedAt: Date.now() + 1,
+              snapshot: {
+                ...now.snapshot,
+                story: [...now.snapshot.story!, scene('from the other browser', 50)],
+              },
+            },
+            ...loadRoleplayLibrary().filter(entry => entry.id !== SESSION),
+          ])
+        );
+        assert.deepEqual(shown(), TOLD, 'not on the page yet');
+        await act(async () => {
+          if (question === 'Start over') story!.startOver.resolve('keep-bible');
+          else yes();
+        });
+        await settled();
+        assert.deepEqual(shown(), TOLD);
+        assert.deepEqual(wordsOf(listed()), words, 'nothing was cleared');
+        assert.equal(refused(), 1);
+      });
+    }
+
+    it(`${page}: a question that closes by itself says nothing`, async () => {
+      openBrowser(await begin());
+      await load();
+      await open();
+      await act(async () => story!.startOver.ask());
+      await act(async () => story!.updateToolSettings(withOne('the harbour')));
+      await act(async () => story!.startOver.resolve('cancel'));
+      assert.ok(!story!.startOver.open);
+      assert.equal(refused(), 0);
+    });
+
     it(`${page}: Start over, a scene from another browser, then Undo`, async () => {
       openBrowser(await begin());
       await load();
