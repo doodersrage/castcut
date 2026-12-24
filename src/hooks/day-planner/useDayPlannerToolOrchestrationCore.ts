@@ -268,6 +268,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     toolSettings: storedToolSettings,
     updateShared,
     updateToolSettings: storeToolSettings,
+    rereadToolSettings,
     updateStoredToolSettings,
   } = useCachedSettings(
     // Scene's settings are a Day's working fields plus its saved scenes (SceneToolCache extends
@@ -1893,6 +1894,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     shared,
     toolSettings,
     updateShared,
+    rereadToolSettings,
     updateToolSettings,
     updateSwitchesByHand,
     output,
