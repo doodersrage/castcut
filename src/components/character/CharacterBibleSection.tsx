@@ -110,16 +110,18 @@ export default function CharacterBibleSection({
     setSavedBio(character.bio);
   }
   const bio = savedBio ?? character.bio;
+  /** "Clear the bible?" while it is open: it closes once there is another bible or Cast. */
+  const questionRef = useRef<{ still: () => boolean; close: AbortController } | null>(null);
   /** The Cast member this section shows; none once it is closed. An Undo can come later. */
   const shownRef = useRef<string | null>(null);
   useEffect(() => {
     shownRef.current = character.id;
     return () => {
       shownRef.current = null;
+      questionRef.current?.close.abort();
+      questionRef.current = null;
     };
   }, [character.id]);
-  /** "Clear the bible?" while it is open: it closes once there is another bible. */
-  const questionRef = useRef<{ still: () => boolean; close: AbortController } | null>(null);
   useEffect(() => {
     const question = questionRef.current;
     if (question && !question.still()) question.close.abort();

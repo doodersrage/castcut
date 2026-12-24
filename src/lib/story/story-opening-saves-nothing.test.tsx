@@ -721,10 +721,25 @@ describe('Clear bible on the Cast page', () => {
   }
   /** The bible section on the Cast page; `press` runs what its button does. */
   let press = (_testId: string) => {};
+  let show = (_id: string) => {};
   function BiblePage() {
+    const [id, setId] = useState(CAST);
     const [character, setCharacter] = useState(() => getCharacter(CAST)!);
-    useEffect(() => subscribeCharacters(() => setCharacter(getCharacter(CAST)!)), []);
-    const page = BibleSection({ character, onUpdated: setCharacter });
+    useEffect(() => {
+      show = next => {
+        setId(next);
+        setCharacter(getCharacter(next)!);
+      };
+      return subscribeCharacters(() => setCharacter(getCharacter(id)!));
+    }, [id]);
+    const page = BibleSection({
+      character,
+      // As the Cast page does: the updated Cast is the active one.
+      onUpdated: record => {
+        setCharacter(record);
+        activate(record.id);
+      },
+    });
     useEffect(() => {
       press = testId => {
         const find = (node: unknown): (() => void) | undefined => {
@@ -777,6 +792,41 @@ describe('Clear bible on the Cast page', () => {
       );
       const text = 'The bible has changed since, so nothing was cleared.';
       assert.equal([...notices.values()].includes(text), said);
+    });
+  }
+
+  for (const [how, go] of [
+    ['the page is left', leave],
+    ['another Cast is shown', () => act(async () => show('lead-5'))],
+  ] as const) {
+    it(`Clear bible, notifications off, ${how} while the question is open`, async () => {
+      openBrowser(await begin());
+      await load();
+      rememberToastPreference(false);
+      activate(CAST);
+      await visit(createElement(BiblePage));
+      const before = getCharacter(CAST)?.bio;
+      assert.ok(before);
+      let yes = () => {};
+      let closed_ = false;
+      answerQuestion = ({ signal }) =>
+        new Promise(done => {
+          yes = () => done(true);
+          signal?.addEventListener('abort', () => {
+            closed_ = true;
+            done(false);
+          });
+        });
+      await act(async () => press('cast-bible-clear'));
+      await settled();
+      assert.equal(closed_, false);
+      await go();
+      activate('lead-5');
+      await act(async () => yes());
+      await settled();
+      assert.deepEqual(getCharacter(CAST)?.bio, before, 'the bible is still there');
+      assert.equal(loadSettingsCache().shared.activeCharacterId, 'lead-5', 'the active Cast');
+      assert.equal(closed_, true, 'the question is closed');
     });
   }
 
