@@ -69,7 +69,7 @@ Permissions, settings, check results, addresses, which program to run and where 
 ## Keeping pull requests from colliding
 
 - Do not edit `CHANGELOG.md` or the version in `package.json` in a feature or fix branch. The release step writes both.
-- Do not hand-edit generated files. Regenerate them with their script as the last step before merge.
+- Do not hand-edit generated files or shared baseline files that have a script. Regenerate them with it as the last step before merge.
 - Rebase or merge from main once, when the change is ready, not after every other merge.
 - Keep stacked branches to two deep. Land the base first.
 - Docs-only and test-only changes say so in the pull request title.
@@ -77,7 +77,7 @@ Permissions, settings, check results, addresses, which program to run and where 
 ## Releases
 
 - One release a day at most, gathering what merged. It needs no question, unless it carries a data change.
-- A fix for the gate, for security or for lost work releases the same day.
+- A gate or security fix releases at once. A fix for lost work can release the same day. If one carries a data change, it still needs the owner's OK first.
 - Follow the `release` skill. A release is done when the image and installers are confirmed.
 
 ## Finding and fixing
