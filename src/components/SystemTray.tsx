@@ -300,13 +300,20 @@ export default function SystemTray() {
   // Floats just above whatever bar is pinned to the bottom (see useBottomDockRef) — the old
   // fixed 5.5rem lift covered the mobile Queue button when a tool's bar grew, and the Play
   // kiosk nav on desktop.
+  // On a phone it moves there at once: sliding, it lay over a bar that had just come up, and took
+  // the taps meant for the bar's buttons (#751).
   // On document.body, so Z_INDEX.tray (90) counts against the sheets (70–78) there: inside the
   // app shell's stacking context (z-1) an open sheet covered the notices and their Undo.
   return (
     <ModalPortal>
       <div
         ref={rootRef}
-        className={`pointer-events-none fixed right-4 flex w-[min(24rem,calc(100vw-2rem))] flex-col ui-tray-stack transition-[bottom] duration-200 ${
+        className={`pointer-events-none fixed right-4 flex w-[min(24rem,calc(100vw-2rem))] flex-col ui-tray-stack md:transition-[bottom] md:duration-200 ${
+          // Phones: every notice at once ("+N") scrolls in its own box, so it leaves the page room.
+          showAllNotices && !expanded
+            ? 'max-md:max-h-[40dvh] max-md:overflow-y-auto max-md:[&>*]:shrink-0 '
+            : ''
+        }${
           modalOpen
             ? // Off the open sheet's footer and close button: the top on a phone (a bottom
               // sheet), bottom-left over the backdrop on desk (a sheet on the right).
