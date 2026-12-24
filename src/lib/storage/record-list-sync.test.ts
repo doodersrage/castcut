@@ -131,6 +131,42 @@ describe('withMergedRecordLists', () => {
       { id: 'a', updatedAt: 9 },
     ]);
   });
+
+  it('stories: an empty one never replaces scenes it was not begun with, on either side', () => {
+    const story = [{ id: 'one' }];
+    const told = { id: 'a', createdAt: 5, updatedAt: 10, snapshot: { story } };
+    const empty = (createdAt?: number) => ({
+      id: 'a',
+      ...(createdAt === undefined ? {} : { createdAt }),
+      updatedAt: 90,
+      snapshot: { story: [] },
+    });
+    const { createdAt: _begun, ...undated } = told;
+    void _begun;
+    const bothWays = (one: { id: string }, other: { id: string }) => {
+      const merged = mergeStoryLists<{ id: string }>([one], [other]);
+      assert.deepEqual(mergeStoryLists<{ id: string }>([other], [one]), merged);
+      return merged;
+    };
+    assert.deepEqual(bothWays(told, empty(80)), [told], 'begun later');
+    assert.deepEqual(bothWays(told, empty(1)), [told], 'begun earlier');
+    assert.deepEqual(bothWays(told, empty()), [told], 'the empty one says nothing');
+    assert.deepEqual(bothWays(undated, empty(80)), [undated], 'the one with scenes says nothing');
+    assert.deepEqual(bothWays(undated, empty()), [undated], 'neither says');
+    const flat = { id: 'a', createdAt: 5, updatedAt: 10, story };
+    assert.deepEqual(bothWays(flat, empty(80)), [flat], 'scenes stored without a snapshot');
+  });
+
+  it('stories: one a person cleared, and one with newer scenes, still win', () => {
+    const story = [{ id: 'one' }];
+    const told = { id: 'a', createdAt: 5, updatedAt: 10, snapshot: { story } };
+    const cleared = { ...told, updatedAt: 90, snapshot: { story: [] } };
+    assert.deepEqual(mergeStoryLists([told], [cleared]), [cleared]);
+    assert.deepEqual(mergeStoryLists([cleared], [told]), [cleared]);
+    const other = { ...told, createdAt: 80, updatedAt: 90 };
+    assert.deepEqual(mergeStoryLists([told], [other]), [other]);
+    assert.deepEqual(mergeStoryLists([other], [told]), [other]);
+  });
 });
 
 describe('record lists (outfits, shoes, poses, packs, dress plates, workflows)', () => {

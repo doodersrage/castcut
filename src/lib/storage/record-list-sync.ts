@@ -78,15 +78,40 @@ export function mergeCastSync<C extends Timed>(
   };
 }
 
-/** Union of two story lists by id, newest copy of each; null when neither side has any. */
+const storyScenes = (entry: Timed): number => {
+  const { snapshot, story } = entry as { snapshot?: { story?: unknown }; story?: unknown };
+  const scenes = snapshot ? snapshot.story : story;
+  return Array.isArray(scenes) ? scenes.length : 0;
+};
+
+/**
+ * One story's two copies: the newer, unless it has no scenes, the other has, and they were not
+ * begun together. Then the empty one was made by opening the Cast's Story where the story wasn't
+ * yet, and never held those scenes. A story a person cleared keeps its `createdAt`.
+ */
+function newerStory<S extends Timed>(older: S, newer: S): S {
+  const begun = (entry: S) => (entry as { createdAt?: unknown }).createdAt;
+  const together = typeof begun(older) === 'number' && begun(older) === begun(newer);
+  if (together || Boolean(storyScenes(older)) === Boolean(storyScenes(newer))) return newer;
+  return storyScenes(older) ? older : newer;
+}
+
+/** Union of two story lists by id, newest copy of each (newerStory); null when neither has any. */
 export function mergeStoryLists<S extends Timed>(
   local: S[] | undefined,
   server: S[] | undefined
 ): S[] | null {
   if (!local?.length && !server?.length) return null;
-  return [...newestById([server, local]).values()].sort(
-    (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
-  );
+  const byId = new Map<string, S>();
+  for (const entry of [...(server ?? []), ...(local ?? [])]) {
+    const other = byId.get(entry.id);
+    const isNewer = !other || (entry.updatedAt ?? 0) >= (other.updatedAt ?? 0);
+    byId.set(
+      entry.id,
+      !other ? entry : isNewer ? newerStory(other, entry) : newerStory(entry, other)
+    );
+  }
+  return [...byId.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
 /**
