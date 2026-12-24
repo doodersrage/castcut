@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/Button';
 import { TextArea } from '@/components/ui/Field';
 import type { RoleplayScene } from '@/lib/story/roleplay';
 
-/** Typed and not sent: kept while the box is away (a saved story that is over has none). */
-let unsent = '';
+/** Typed and not sent, by story: kept while the box is away (a saved story that is over has none). */
+let unsent: Readonly<Record<string, string>> = {};
 
 /** A typed scene as a scene card: the first words are its title. */
 export function ownSceneFromText(text: string): RoleplayScene | null {
@@ -26,11 +26,14 @@ export function ownSceneFromText(text: string): RoleplayScene | null {
  * a story could only go where the writer offered.
  */
 export default function StoryOwnScene({
+  storyId = '',
   disabled,
   waiting,
   ending,
   onPlay,
 }: {
+  /** The open story: what is typed belongs to it. */
+  storyId?: string;
   disabled?: boolean;
   /** Can be typed, not sent yet: a first scene waits (useStoryFirstScene). */
   waiting?: boolean;
@@ -39,10 +42,11 @@ export default function StoryOwnScene({
   /** False: not taken, the text stays. */
   onPlay: (scene: RoleplayScene) => boolean | void;
 }) {
-  const [text, setText] = useState(unsent);
+  const [typed, setTyped] = useState(unsent);
+  const text = typed[storyId] ?? '';
   const type = (next: string) => {
-    unsent = next;
-    setText(next);
+    unsent = { ...unsent, [storyId]: next };
+    setTyped(unsent);
   };
   const scene = ownSceneFromText(text);
   return (

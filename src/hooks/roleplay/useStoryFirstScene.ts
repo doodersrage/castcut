@@ -38,6 +38,8 @@ function countRequest(question: Question, by: 1 | -1): void {
 }
 
 export type StoryFirstScene = {
+  /** The open story. */
+  storyId: string;
   /** A first scene can't be written yet. */
   waiting: boolean;
   /** What to say about it, if anything. */
@@ -194,5 +196,11 @@ export function useStoryFirstScene({
       : known === 'no-answer'
         ? `Couldn't check the server for ${whose} saved story. You can't write a first scene yet, so that a saved story isn't replaced.`
         : null;
-  return { waiting, line, tryAgain: waiting && known === 'no-answer' ? tryAgain : null, waits };
+  return {
+    storyId: id,
+    waiting,
+    line,
+    tryAgain: waiting && known === 'no-answer' ? tryAgain : null,
+    waits,
+  };
 }

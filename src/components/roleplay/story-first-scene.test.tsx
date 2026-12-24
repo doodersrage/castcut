@@ -75,6 +75,26 @@ describe("Story's ways to a first scene while the server is asked", () => {
     assert.equal(box({ onPlay: () => {} }).text.value, '', 'empty once it is taken');
   });
 
+  it("another Cast's story doesn't show or send the words typed for this one", () => {
+    const [mine, other] = ['cast-nora', 'cast-ada'];
+    const sent: RoleplayScene[] = [];
+    const onPlay = (scene: RoleplayScene) => void sent.push(scene);
+    type(box({ storyId: mine, onPlay }).text, 'She misses the last ferry');
+
+    const there = box({ storyId: other, onPlay });
+    assert.equal(there.text.value, '');
+    assert.equal(there.play.disabled, true);
+    press(there.play);
+    assert.deepEqual(sent, []);
+    type(there.text, 'He opens the shop');
+
+    assert.equal(box({ storyId: mine, onPlay }).text.value, 'She misses the last ferry', 'back');
+    press(box({ storyId: mine, onPlay }).play);
+    assert.equal(sent.length, 1);
+    assert.equal(box({ storyId: mine, onPlay }).text.value, '');
+    assert.equal(box({ storyId: other, onPlay }).text.value, 'He opens the shop', 'still there');
+  });
+
   it('Roll, the cards and the write-in are off; the settings stay on', () => {
     const draw = (waiting: boolean) =>
       renderToStaticMarkup(
@@ -86,6 +106,7 @@ describe("Story's ways to a first scene while the server is asked", () => {
           bioPresent: true,
           scenes: [{ id: 'door', title: 'A door', blurb: 'She opens it.' }],
           firstScene: {
+            storyId: 'cast-ada',
             waiting,
             line: waiting ? "Looking for Nora's saved story…" : null,
             tryAgain: null,
@@ -107,7 +128,7 @@ describe("Story's ways to a first scene while the server is asked", () => {
   it('Try again is there when the server did not answer', () => {
     let asked = 0;
     const note = StoryFirstSceneNote({
-      firstScene: { waiting: true, line: 'No answer', tryAgain: () => (asked += 1), waits: () => true },
+      firstScene: { storyId: 'cast-ada', waiting: true, line: 'No answer', tryAgain: () => (asked += 1), waits: () => true },
     });
     press(propsOf(note, 'story-first-scene-again')!);
     assert.equal(asked, 1);

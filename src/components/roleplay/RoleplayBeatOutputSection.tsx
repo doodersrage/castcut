@@ -205,6 +205,7 @@ export default function RoleplayBeatOutputSection({
     bioPresent && !rollBlocked ? (
       <StoryOwnScene
         disabled={busy}
+        storyId={firstScene?.storyId}
         waiting={firstScene?.waiting}
         ending={storyProgress.phase === 'finale'}
         onPlay={scene => (firstScene?.waits() ? false : onPlayScene(scene))}

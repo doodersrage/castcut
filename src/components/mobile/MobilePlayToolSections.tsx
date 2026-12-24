@@ -523,6 +523,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
         {pinned.has('write-in') ? (
           <StoryOwnScene
             disabled={playingId !== null || busy}
+            storyId={firstScene.storyId}
             waiting={firstScene.waiting}
             ending={storyProgress.phase === 'finale'}
             onPlay={scene => (firstScene.waits() ? false : void playScene(scene))}
