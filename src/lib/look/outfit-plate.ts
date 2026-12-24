@@ -1,9 +1,12 @@
+import { pushAppToast } from '../app/toast';
 import { castMarksPlateLine } from '../cast/marks';
 import { castFaceQueueParamsBase, syncSharedIdentityToCast } from '@/lib/character/identity';
 import {
   activeLook,
+  castSyncSnapshot,
   createLookId,
   getCharacter,
+  loadCharacters,
   upsertCharacter,
   withNewPlateLook,
   type CharacterRecord,
@@ -398,7 +401,7 @@ export function clearCharacterBodyPlate(characterId?: string | null): boolean {
   const hasBodyPlate = Boolean(look.reference || character.reference);
   if (!hasBodyPlate) {
     const previous = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
-    if (!fittingHasSessionPlate(previous) && !previous.pendingOutfitPlatePromptId?.trim()) {
+    if (!fittingHasSessionPlate(previous) && !hasPendingPlateOf(previous, id)) {
       return false;
     }
     saveToolSettings('fitting', {
@@ -408,9 +411,7 @@ export function clearCharacterBodyPlate(characterId?: string | null): boolean {
       referenceOriginalUrl: undefined,
       referenceOriginalFilename: undefined,
       referenceIsolated: false,
-      pendingOutfitPlatePromptId: undefined,
-      pendingOutfitPlateCharacterId: undefined,
-      pendingOutfitPlateLookId: undefined,
+      ...withoutPendingPlateOf(previous, id),
       suppressAutoPlateSeed: true,
     });
     return true;
@@ -434,9 +435,7 @@ export function clearCharacterBodyPlate(characterId?: string | null): boolean {
     referenceOriginalUrl: undefined,
     referenceOriginalFilename: undefined,
     referenceIsolated: false,
-    pendingOutfitPlatePromptId: undefined,
-    pendingOutfitPlateCharacterId: undefined,
-    pendingOutfitPlateLookId: undefined,
+    ...withoutPendingPlateOf(previous, id),
     suppressAutoPlateSeed: true,
   });
   return true;
@@ -474,8 +473,7 @@ export function clearCharacterLookPlate(characterId?: string | null): boolean {
     )
   );
   const previous = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
-  const hasFitting =
-    fittingHasSessionPlate(previous) || Boolean(previous.pendingOutfitPlatePromptId?.trim());
+  const hasFitting = fittingHasSessionPlate(previous) || hasPendingPlateOf(previous, id);
 
   if (!hasReference && !hasFace && !hasFitting) {
     return false;
@@ -503,9 +501,7 @@ export function clearCharacterLookPlate(characterId?: string | null): boolean {
     referenceOriginalUrl: undefined,
     referenceOriginalFilename: undefined,
     referenceIsolated: false,
-    pendingOutfitPlatePromptId: undefined,
-    pendingOutfitPlateCharacterId: undefined,
-    pendingOutfitPlateLookId: undefined,
+    ...withoutPendingPlateOf(previous, id),
     suppressAutoPlateSeed: true,
   });
   return true;
@@ -528,6 +524,32 @@ function resolveTileImageUrl(source: { imageUrl?: string; filename?: string }): 
     }).find(url => url.includes('/api/comfyui/view?')) ||
     collectIsolateSourceUrls({ filename, comfyUrl })[0]
   );
+}
+
+/** A plate job is waiting that isn't another Cast's: this Cast's, or one with no owner. */
+function hasPendingPlateOf(fitting: FittingToolCache, characterId: string): boolean {
+  const owner = fitting.pendingOutfitPlateCharacterId?.trim();
+  return Boolean(fitting.pendingOutfitPlatePromptId?.trim()) && (!owner || owner === characterId);
+}
+
+/**
+ * This Cast's plate job goes (a new plate is here, or theirs was cleared); another Cast's is still
+ * on its way (#741).
+ */
+export function withoutPendingPlateOf(
+  fitting: FittingToolCache,
+  characterId: string
+): Pick<
+  FittingToolCache,
+  'pendingOutfitPlatePromptId' | 'pendingOutfitPlateCharacterId' | 'pendingOutfitPlateLookId'
+> {
+  const owner = fitting.pendingOutfitPlateCharacterId?.trim();
+  const others = Boolean(owner) && owner !== characterId;
+  return {
+    pendingOutfitPlatePromptId: others ? fitting.pendingOutfitPlatePromptId : undefined,
+    pendingOutfitPlateCharacterId: others ? owner : undefined,
+    pendingOutfitPlateLookId: others ? fitting.pendingOutfitPlateLookId : undefined,
+  };
 }
 
 /** Write Outfit session plate + Cast character reference so Fitting auto-picks it up. */
@@ -593,9 +615,7 @@ export function assignOutfitPlateToCastAndFitting(input: {
     const fitting = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
     saveToolSettings('fitting', {
       ...fitting,
-      pendingOutfitPlatePromptId: undefined,
-      pendingOutfitPlateCharacterId: undefined,
-      pendingOutfitPlateLookId: undefined,
+      ...withoutPendingPlateOf(fitting, characterId),
     });
     return getCharacter(characterId) ?? null;
   }
@@ -645,9 +665,7 @@ export function assignOutfitPlateToCastAndFitting(input: {
   if (input.syncFitting === false) {
     saveToolSettings('fitting', {
       ...previous,
-      pendingOutfitPlatePromptId: undefined,
-      pendingOutfitPlateCharacterId: undefined,
-      pendingOutfitPlateLookId: undefined,
+      ...withoutPendingPlateOf(previous, characterId),
     });
     return getCharacter(characterId) ?? null;
   }
@@ -660,9 +678,7 @@ export function assignOutfitPlateToCastAndFitting(input: {
     referenceOriginalUrl: imageUrl,
     referenceOriginalFilename: filename,
     // Cancel in-flight Look→Outfit extract so a late still cannot clobber this plate.
-    pendingOutfitPlatePromptId: undefined,
-    pendingOutfitPlateCharacterId: undefined,
-    pendingOutfitPlateLookId: undefined,
+    ...withoutPendingPlateOf(previous, characterId),
     suppressAutoPlateSeed: false,
   });
 
@@ -696,6 +712,7 @@ export function setPendingOutfitPlatePromptId(
 export function findCompletedOutfitPlateStill(promptId: string): {
   imageUrl: string;
   filename?: string;
+  characterId?: string;
 } | null {
   const id = promptId.trim();
   if (!id) {
@@ -715,7 +732,7 @@ export function findCompletedOutfitPlateStill(promptId: string): {
     (index >= 0 ? download.filename[index] : download.filename[0])?.trim() ||
     entry.images[0]?.filename?.trim() ||
     undefined;
-  return { imageUrl, filename };
+  return { imageUrl, filename, characterId: entry.characterId?.trim() || undefined };
 }
 
 /**
@@ -797,9 +814,7 @@ export async function ensureOutfitPlateAfterLook(input: {
       referenceImageFilename: undefined,
       referenceOriginalUrl: undefined,
       referenceOriginalFilename: undefined,
-      pendingOutfitPlatePromptId: undefined,
-      pendingOutfitPlateCharacterId: undefined,
-      pendingOutfitPlateLookId: undefined,
+      ...withoutPendingPlateOf(fitting, characterId),
       // Block Fitting auto-seed from a stale Cast plate until the queued still attaches.
       suppressAutoPlateSeed: true,
     };
@@ -813,7 +828,7 @@ export async function ensureOutfitPlateAfterLook(input: {
   if (
     !forceNewPlate &&
     fittingHasSessionPlate(fitting) &&
-    !fitting.pendingOutfitPlatePromptId?.trim()
+    !hasPendingPlateOf(fitting, characterId)
   ) {
     return 'skipped';
   }
@@ -1122,7 +1137,33 @@ export function tryAttachPendingOutfitPlate(characterId?: string): boolean {
     return false;
   }
   const activeId = characterId?.trim() || '';
-  const owner = fitting.pendingOutfitPlateCharacterId?.trim() || activeId;
+  // A job saved before 2.1.1 has no owner: its Gallery entry names the Cast it was queued for.
+  const owner = fitting.pendingOutfitPlateCharacterId?.trim() || still.characterId || '';
+  if (owner ? !getCharacter(owner) : activeId) {
+    if (
+      owner ? !castSyncSnapshot().characterRemovedIds.includes(owner) : !loadCharacters().length
+    ) {
+      // Not removed, only not here yet (the Cast list syncs apart from the settings): the next
+      // Gallery update tries again.
+      return false;
+    }
+    // No Cast to give it to, and never the active one (#741). Cleared first, so it is said once.
+    saveToolSettings('fitting', {
+      ...fitting,
+      pendingOutfitPlatePromptId: undefined,
+      pendingOutfitPlateCharacterId: undefined,
+      pendingOutfitPlateLookId: undefined,
+    });
+    pushAppToast({
+      text: owner
+        ? 'A plate is done, but its Cast is no longer there. The picture is in the Gallery.'
+        : 'A plate is done, but Castcut can’t tell whose it is. The picture is in the Gallery.',
+      tone: 'warning',
+      href: '/gallery',
+      ttlMs: 0,
+    });
+    return false;
+  }
   if (owner) {
     const syncFitting = !activeId || owner === activeId;
     assignOutfitPlateToCastAndFitting({

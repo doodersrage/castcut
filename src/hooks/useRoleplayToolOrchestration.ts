@@ -19,8 +19,7 @@ import { useRoleplayWardrobe } from '@/hooks/useRoleplayWardrobe';
 import { useStoryBeatEdit } from '@/hooks/roleplay/useStoryBeatEdit';
 import { useStorySessionGuard } from '@/hooks/roleplay/useStorySessionGuard';
 import { getComfyModelDefinition } from '@/lib/comfy-models/client';
-import { getCharacter } from '@/lib/character/os';
-import { roleplayLookPlateFieldsFromCharacter } from '@/lib/fitting/room';
+import { useDeskStoryCastPhoto } from '@/hooks/roleplay/useStoryCastPhoto';
 import { getReformatTargetModel } from '@/lib/edit/reformat-target';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import {
@@ -71,7 +70,7 @@ export function useRoleplayToolOrchestration() {
   const setScenesState = scenesState[1];
   const clearScenes = useCallback(() => setScenesState([]), [setScenesState]);
   // One Cast's scenes never land in another Cast's session (story-session-guard.ts).
-  const { updateToolSettings, sessionRef } = useStorySessionGuard({
+  const { updateToolSettings, sessionRef, openStoryRef } = useStorySessionGuard({
     activeSessionId: toolSettings.activeSessionId,
     storyRef,
     updateToolSettings: updateToolSettingsUnguarded,
@@ -85,10 +84,9 @@ export function useRoleplayToolOrchestration() {
   });
 
   useRoleplayLibraryPersist({ mounted, toolSettings, updateToolSettings });
-  useRoleplayLookPackDeepLink({
+  const replacedCastRef = useRoleplayLookPackDeepLink({
     mounted,
     activeCharacterId: shared.activeCharacterId,
-    activeSessionId: toolSettings.activeSessionId,
     updateShared,
     updateToolSettings,
     onMessage: message => setError(message),
@@ -101,45 +99,16 @@ export function useRoleplayToolOrchestration() {
     toolSettings,
     updateToolSettings,
     setError,
+    openStoryRef,
   });
 
-  // After Cast switch, Play scrub clears Story refs — reseed From-photo from the new Cast. A photo
-  // of another Cast is re-seeded too: one Cast's Story kept another's cutout (UI review
-  // 2026-10-08) because only an empty photo was filled.
-  const seededCastRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!mounted) {
-      return;
-    }
-    const characterId = shared.activeCharacterId?.trim();
-    if (!characterId) {
-      return;
-    }
-    const previousCast = seededCastRef.current;
-    seededCastRef.current = characterId;
-    const hasPhoto = Boolean(
-      toolSettings.referenceImageUrl?.trim() || toolSettings.referenceImageFilename?.trim()
-    );
-    const owner = toolSettings.referenceCharacterId?.trim();
-    const otherCast =
-      (Boolean(owner) && owner !== characterId) ||
-      (Boolean(previousCast) && previousCast !== characterId);
-    if (hasPhoto && !otherCast) {
-      return;
-    }
-    const fields = roleplayLookPlateFieldsFromCharacter(getCharacter(characterId));
-    if (!fields) {
-      return;
-    }
-    updateToolSettings(fields);
-  }, [
+  useDeskStoryCastPhoto({
     mounted,
-    shared.activeCharacterId,
-    toolSettings.referenceCharacterId,
-    toolSettings.referenceImageFilename,
-    toolSettings.referenceImageUrl,
+    activeCharacterId: shared.activeCharacterId,
+    replacedCastRef,
+    toolSettings,
     updateToolSettings,
-  ]);
+  });
 
   useSeedToolDraft(mounted, {
     toolKey: TOOL_ID,

@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
+import { newLateStoryPlateMediaId } from '../gallery/media-client';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
@@ -1051,6 +1052,35 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
         'plate'
       );
     });
+
+    // A Story photo finished on the page, and one finished while another story is open (#741).
+    for (const id of ['session-plate-story', newLateStoryPlateMediaId()]) {
+      it(`${mode}: ${id.replace(/late-.*/, 'late-…')} is held, shown and let go the same way`, async () => {
+        const who = as(mode);
+        const url = `/api/gallery/media/${id}?variant=original`;
+        const { GET } = await import('../../app/api/gallery/media/[id]/route');
+        const shown = async () =>
+          (
+            await GET(
+              new Request(`http://castcut.test${url}`, {
+                ...(who.cookie ? { headers: { cookie: who.cookie } } : {}),
+              }),
+              { params: Promise.resolve({ id }) }
+            )
+          ).status;
+        // Its own bytes, not read yet: with no source named, and with a clean one.
+        await savePlate(who, id, withText(png, 'plate', id), '');
+        assert.equal(await shown(), 200, 'its owner sees it in the app, as a photo just picked');
+        assert.deepEqual(await exits(url, who, false), ALL_STAY);
+        await savePlate(who, id, withText(png, 'plate', `${id} again`), view(STILL));
+        assert.deepEqual(await exits(url, who, false), ALL_STAY);
+        // The picture it was cut from is withheld: it is not shown any more either.
+        holdSource(who, STILL, 'withheld');
+        assert.equal(m.heldServer.adultHeldIndexFor(who.userId).held({ entryId: id }), true);
+        assert.equal(await shown(), 404);
+        assert.deepEqual(await exits(url, who, false), ALL_STAY);
+      });
+    }
 
     it(`${mode}: a plate is checked itself even when the page sends what it was made from`, async () => {
       const who = as(mode);

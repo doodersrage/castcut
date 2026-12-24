@@ -4,6 +4,8 @@ import {
   cacheBustIdentityMediaUrl,
   durableGalleryOriginalUrl,
   durableGalleryThumbUrl,
+  isLateStoryPlateUrl,
+  newLateStoryPlateMediaId,
   castPlateMediaId,
   IDENTITY_MEDIA_URL,
   isDurableGalleryMediaUrl,
@@ -106,5 +108,28 @@ describe('durable media URLs with a batch index', () => {
 
   it('still matches isDurableGalleryMediaUrl once cache-busted with an index', () => {
     assert.equal(isDurableGalleryMediaUrl(durableGalleryOriginalUrl('job-1', 1)), true);
+  });
+});
+
+describe('a Story photo that came late has its own file (#741)', () => {
+  it('a safe name, another one each time, also on a page without randomUUID', () => {
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!;
+    const names = [newLateStoryPlateMediaId(), newLateStoryPlateMediaId()];
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {} });
+    try {
+      names.push(newLateStoryPlateMediaId(), newLateStoryPlateMediaId());
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', own);
+    }
+    for (const name of names) assert.match(name, /^session-plate-story-late-[a-z0-9-]{8,60}$/);
+    assert.equal(new Set(names).size, 4);
+  });
+
+  it('is known by its address, and the other plates are not', () => {
+    const at = (id: string) => `/api/gallery/media/${id}?variant=original&v=3`;
+    assert.equal(isLateStoryPlateUrl(at(newLateStoryPlateMediaId())), true);
+    for (const id of ['session-plate-story', 'session-plate-story-1f2e', 'cast-plate-late-1'])
+      assert.equal(isLateStoryPlateUrl(at(id)), false);
+    assert.equal(isLateStoryPlateUrl(undefined), false);
   });
 });

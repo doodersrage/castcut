@@ -283,6 +283,26 @@ export function sessionPlateMediaId(slot: 'fitting' | 'day' | 'story'): string {
   return `session-plate-${slot}`;
 }
 
+const LATE_STORY_PLATE = `${sessionPlateMediaId('story')}-late-`;
+
+/**
+ * A Story photo finished while another story is open: a file of its own each time, since the
+ * session plate is what the open one shows, and a branched story keeps the address it was given.
+ * The name says it came late (isLateStoryPlateUrl); the story finds it by its stored address.
+ */
+export function newLateStoryPlateMediaId(): string {
+  // No randomUUID on a page served over plain http.
+  const random =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  return `${LATE_STORY_PLATE}${random}`;
+}
+
+export function isLateStoryPlateUrl(url: string | undefined): boolean {
+  return Boolean(url?.split('?')[0]?.split('/').pop()?.startsWith(LATE_STORY_PLATE));
+}
+
 function cacheBustOwnedPlateUrl(url: string): string {
   const [path, query = ''] = url.split('?');
   const params = new URLSearchParams(query);

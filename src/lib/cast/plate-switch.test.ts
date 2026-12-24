@@ -490,7 +490,11 @@ describe('a plate still rendering when the look changes', async () => {
       undefined
     );
     assert.equal(pendingPlateAfterSwitch(job, 'c1').pendingOutfitPlatePromptId, undefined);
-    assert.equal(pendingPlateAfterSwitch(job, 'c2', 'look-a').pendingOutfitPlatePromptId, undefined);
+  });
+  it('stays as it is when another Cast changes looks (#741)', () => {
+    const kept = { ...job, pendingOutfitPlateLookId: 'look-x' };
+    assert.deepEqual(pendingPlateAfterSwitch(kept, 'c2', 'look-a', ['look-a']), kept);
+    assert.deepEqual(pendingPlateAfterSwitch(kept, 'c2'), kept);
   });
 });
 

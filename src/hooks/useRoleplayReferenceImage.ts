@@ -1,14 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useGalleryHandoff } from '@/hooks/useGalleryHandoff';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import {
   cacheBustIdentityMediaUrl,
   IDENTITY_MEDIA_URL,
   isIdentityMediaUrl,
-  persistOwnedPlateImage,
-  sessionPlateMediaId,
 } from '@/lib/gallery/media-client';
 import {
   collectIsolateSourceUrls,
@@ -25,6 +23,15 @@ import {
   normalizeRoleplayPlayAs,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
+import {
+  finishStoryPhoto,
+  sameStory,
+  sayLatePhotoFailed,
+  startStoryPhoto,
+  storyPhotoIsOpen,
+  type OpenStory,
+  type StoryPhotoRun,
+} from '@/lib/story/late-photo';
 import { resolveLocalImageFile, scanStillWithVision } from '@/lib/vision/still-scan-client';
 import type { SharedToolSettings } from '@/lib/settings/cache';
 import type { RoleplayToolCache } from '@/lib/play/settings';
@@ -41,7 +48,6 @@ type UseRoleplayReferenceImageOptions = {
   story: RoleplayStoryBeat[];
   shared: Pick<
     SharedToolSettings,
-    | 'activeCharacterId'
     | 'model'
     | 'detail'
     | 'sessionLlmTemperature'
@@ -54,6 +60,7 @@ type UseRoleplayReferenceImageOptions = {
   >;
   toolSettings: Pick<
     RoleplayToolCache,
+    | 'activeSessionId'
     | 'playAs'
     | 'isolateSubject'
     | 'referenceImageUrl'
@@ -65,7 +72,17 @@ type UseRoleplayReferenceImageOptions = {
   >;
   updateToolSettings: (partial: Partial<RoleplayToolCache>) => void;
   setError: (message: string | null) => void;
+  openStoryRef: RefObject<OpenStory>;
 };
+
+type PhotoRun = StoryPhotoRun & { superseded?: boolean };
+
+/** The photos being made for this story are not wanted any more. */
+function supersede(runs: PhotoRun[], story: OpenStory): void {
+  for (const run of runs) {
+    if (sameStory(run.story, story)) run.superseded = true;
+  }
+}
 
 export function useRoleplayReferenceImage({
   mounted,
@@ -74,13 +91,15 @@ export function useRoleplayReferenceImage({
   toolSettings,
   updateToolSettings,
   setError,
+  openStoryRef,
 }: UseRoleplayReferenceImageOptions) {
   const [referencePreviewUrl, setReferencePreviewUrl] = useState<string | null>(null);
   const [referenceUploading, setReferenceUploading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [isolateStatus, setIsolateStatus] = useState<string | null>(null);
-  const isolateGenRef = useRef(0);
-  const autoIsolateAttemptedRef = useRef(false);
+  /** The photos being made: a newer one replaces another for the same story only. */
+  const runsRef = useRef<PhotoRun[]>([]);
+  const autoIsolateAttemptedRef = useRef<OpenStory | false>(false);
 
   const playAs = normalizeRoleplayPlayAs(toolSettings.playAs);
   const referenceImageUrl = toolSettings.referenceImageUrl?.trim() || '';
@@ -110,6 +129,17 @@ export function useRoleplayReferenceImage({
     });
   }, []);
 
+  // Another story opened: the last one's photo, and what was said of it, go with it.
+  const openSessionId = toolSettings.activeSessionId || undefined;
+  const shownStoryRef = useRef<OpenStory | null>(null);
+  useEffect(() => {
+    const shown = shownStoryRef.current;
+    shownStoryRef.current = openStoryRef.current;
+    if (!shown || shown === openStoryRef.current) return;
+    clearReferencePreview();
+    setIsolateStatus(null);
+  }, [clearReferencePreview, openSessionId, openStoryRef]);
+
   const applyReference = useCallback(
     async (input: RoleplayReferenceApplyInput) => {
       const imageUrl = input.imageUrl?.trim() || '';
@@ -118,8 +148,12 @@ export function useRoleplayReferenceImage({
         throw new Error('Choose a photo or a gallery still first.');
       }
       const shouldIsolate = input.isolate ?? isolateSubject;
-      isolateGenRef.current += 1;
-      const gen = isolateGenRef.current;
+      const run: PhotoRun = startStoryPhoto(openStoryRef.current, toolSettings);
+      supersede(runsRef.current, run.story);
+      runsRef.current.push(run);
+      const superseded = () => run.superseded === true;
+      const isLatest = () => runsRef.current.at(-1) === run;
+      const isOpen = () => storyPhotoIsOpen(run, openStoryRef.current);
       setReferenceUploading(true);
       setIsolateStatus(null);
       setError(null);
@@ -154,7 +188,7 @@ export function useRoleplayReferenceImage({
               lastModified: Date.now(),
             });
           })());
-        if (gen !== isolateGenRef.current) {
+        if (superseded()) {
           return;
         }
         const originalUploaded = await resolveQueueInputImage({
@@ -163,7 +197,7 @@ export function useRoleplayReferenceImage({
           filename: originalName,
           model: shared.model,
         });
-        if (gen !== isolateGenRef.current) {
+        if (superseded()) {
           return;
         }
         const originalFilename = originalUploaded?.filename?.trim();
@@ -181,122 +215,127 @@ export function useRoleplayReferenceImage({
           }).find(url => url.includes('/api/comfyui/view?')) ?? '';
         const originalUrl = incomingDurable || originalViewUrl || imageUrl;
 
-        let queueFilename = originalFilename;
-        let queueUrl = originalUrl;
-        let isolated = false;
-
-        if (!shouldIsolate) {
-          const originalDurable = await persistOwnedPlateImage({
-            madeFrom: imageUrl,
-            mediaId: sessionPlateMediaId('story'),
-            file: sourceFile,
-            filename: originalFilename,
-          });
-          if (gen !== isolateGenRef.current) {
-            return;
-          }
-          queueUrl = originalDurable || originalUrl;
-        } else {
-          setIsolateStatus('Isolating subject on white…');
+        const viewUrlOf = (filename: string) =>
+          collectIsolateSourceUrls({ filename, comfyUrl }).find(url =>
+            url.includes('/api/comfyui/view?')
+          ) ?? '';
+        let cutout: File | null = null;
+        let cutoutFilename = '';
+        if (shouldIsolate) {
+          if (isOpen()) setIsolateStatus('Isolating subject on white…');
           try {
-            const cutout = await isolateSubjectOnWhite(sourceFile, originalName);
-            if (gen !== isolateGenRef.current) {
+            const made = await isolateSubjectOnWhite(sourceFile, originalName);
+            if (superseded()) {
               return;
             }
-            const cutoutUploaded = await resolveQueueInputImage({
-              file: cutout,
+            const uploaded = await resolveQueueInputImage({
+              file: made,
               sourceUrl,
-              filename: cutout.name,
+              filename: made.name,
               model: shared.model,
             });
-            const cutoutFilename = cutoutUploaded?.filename?.trim();
+            cutoutFilename = uploaded?.filename?.trim() ?? '';
             if (!cutoutFilename) {
               throw new Error('Cut-out upload did not return a filename.');
             }
-            const cutoutDurable = await persistOwnedPlateImage({
-              madeFrom: imageUrl,
-              mediaId: sessionPlateMediaId('story'),
-              file: cutout,
-              filename: cutoutFilename,
-            });
-            if (gen !== isolateGenRef.current) {
+            cutout = made;
+          } catch (err) {
+            if (superseded()) {
               return;
             }
-            const cutoutPreview = URL.createObjectURL(cutout);
-            setReferencePreviewUrl(previous => {
-              if (previous?.startsWith('blob:') && previous !== cutoutPreview) {
-                URL.revokeObjectURL(previous);
-              }
-              return cutoutPreview;
-            });
-            queueFilename = cutoutFilename;
-            queueUrl = cutoutDurable || cutoutPreview;
-            isolated = true;
-          } catch (err) {
-            isolated = false;
-            setIsolateStatus(null);
-            setError(
+            const message =
               err instanceof Error
                 ? `${err.message} ${ISOLATE_QUEUE_BLOCKED_MESSAGE}`
-                : ISOLATE_QUEUE_BLOCKED_MESSAGE
-            );
-            const originalDurable = await persistOwnedPlateImage({
-              madeFrom: imageUrl,
-              mediaId: sessionPlateMediaId('story'),
-              file: sourceFile,
-              filename: originalFilename,
-            });
-            queueUrl = originalDurable || originalUrl;
+                : ISOLATE_QUEUE_BLOCKED_MESSAGE;
+            if (isOpen()) {
+              setIsolateStatus(null);
+              setError(message);
+            } else {
+              void sayLatePhotoFailed(message);
+            }
           }
         }
 
-        if (gen !== isolateGenRef.current) {
+        const isolated = cutout !== null;
+        const cutoutPreview = cutout ? URL.createObjectURL(cutout) : '';
+        let shownUrl = '';
+        const done = await finishStoryPhoto({
+          run,
+          open: () => openStoryRef.current,
+          superseded,
+          updateToolSettings: patch => {
+            shownUrl = patch.referenceImageUrl ?? '';
+            updateToolSettings(patch);
+          },
+          file: cutout ?? sourceFile,
+          filename: cutout ? cutoutFilename : originalFilename,
+          viewUrl: cutout
+            ? viewUrlOf(cutoutFilename)
+            : originalUrl.startsWith('blob:')
+              ? originalViewUrl
+              : originalUrl,
+          pageUrl: () => cutoutPreview || originalUrl,
+          madeFrom: imageUrl,
+          fields: {
+            playAs: 'photo',
+            isolateSubject: shouldIsolate,
+            referenceOriginalFilename: originalFilename,
+            referenceOriginalUrl: originalUrl.startsWith('blob:')
+              ? incomingDurable || originalViewUrl
+              : originalUrl,
+            referenceIsolated: isolated,
+          },
+        });
+        if (done !== 'open') {
+          if (cutoutPreview) URL.revokeObjectURL(cutoutPreview);
           return;
         }
-        if (isolated && localPreview?.startsWith('blob:')) {
-          URL.revokeObjectURL(localPreview);
-        }
-        updateToolSettings({
-          playAs: 'photo',
-          isolateSubject: shouldIsolate,
-          referenceOriginalFilename: originalFilename,
-          referenceOriginalUrl: originalUrl.startsWith('blob:')
-            ? incomingDurable || originalViewUrl
-            : originalUrl,
-          referenceImageFilename: queueFilename,
-          referenceImageUrl: queueUrl,
-          referenceIsolated: isolated,
-          referenceCharacterId: shared.activeCharacterId?.trim() || undefined,
-        });
-        if (!isolated && !queueUrl.startsWith('blob:')) {
-          setReferencePreviewUrl(cacheBustIdentityMediaUrl(queueUrl));
+        if (cutoutPreview || !shownUrl.startsWith('blob:')) {
+          const preview = cutoutPreview || cacheBustIdentityMediaUrl(shownUrl);
+          setReferencePreviewUrl(previous => {
+            if (previous?.startsWith('blob:') && previous !== preview) {
+              URL.revokeObjectURL(previous);
+            }
+            return preview;
+          });
         }
         setIsolateStatus(isolated ? 'Subject isolated on white.' : null);
       } catch (err) {
-        if (gen !== isolateGenRef.current) {
+        if (superseded()) {
+          return;
+        }
+        if (!isOpen()) {
+          void sayLatePhotoFailed(
+            err instanceof Error ? err.message : 'Could not isolate that photo.'
+          );
           return;
         }
         clearReferencePreview();
         setIsolateStatus(null);
         throw err;
       } finally {
-        if (gen === isolateGenRef.current) {
+        if (isLatest()) {
           setReferenceUploading(false);
         }
+        runsRef.current = runsRef.current.filter(other => other !== run);
       }
     },
     [
       clearReferencePreview,
       isolateSubject,
+      openStoryRef,
       setError,
-      shared.activeCharacterId,
       shared.model,
+      toolSettings,
       updateToolSettings,
     ]
   );
 
   const clearReference = useCallback(() => {
+    // One still being made for this story must not bring a photo back.
+    supersede(runsRef.current, openStoryRef.current);
     clearReferencePreview();
+    setIsolateStatus(null);
     updateToolSettings({
       playAs: 'text',
       referenceImageUrl: '',
@@ -305,7 +344,7 @@ export function useRoleplayReferenceImage({
       referenceOriginalFilename: '',
       referenceIsolated: false,
     });
-  }, [clearReferencePreview, updateToolSettings]);
+  }, [clearReferencePreview, openStoryRef, updateToolSettings]);
 
   const applyGalleryHandoff = useCallback(
     (handoff: {
@@ -324,7 +363,8 @@ export function useRoleplayReferenceImage({
     [applyReference, setError]
   );
 
-  useGalleryHandoff('roleplay', applyGalleryHandoff);
+  // Once the page knows which story is open.
+  useGalleryHandoff('roleplay', applyGalleryHandoff, { ready: mounted });
 
   const scanWithVision = useCallback(async () => {
     const preview = referencePreviewUrl || referenceImageUrl;
@@ -378,10 +418,12 @@ export function useRoleplayReferenceImage({
       autoIsolateAttemptedRef.current = false;
       return;
     }
-    if (autoIsolateAttemptedRef.current) {
+    const story = openStoryRef.current;
+    // Once per story; and not in the pass that opens another one, which still has the last photo.
+    if (autoIsolateAttemptedRef.current === story || story.sessionId !== openSessionId) {
       return;
     }
-    autoIsolateAttemptedRef.current = true;
+    autoIsolateAttemptedRef.current = story;
     void applyReference({
       imageUrl: originalUrl || IDENTITY_MEDIA_URL,
       filename: originalFilename || 'roleplay-ref.png',
@@ -393,6 +435,8 @@ export function useRoleplayReferenceImage({
     applyReference,
     isolateSubject,
     mounted,
+    openSessionId,
+    openStoryRef,
     playAs,
     referenceImageFilename,
     referenceImageUrl,

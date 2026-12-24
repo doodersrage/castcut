@@ -299,3 +299,112 @@ test.describe('an imported Cast whose bible has the original’s name', () => {
     expect(await castNames(page)).toEqual(both);
   });
 });
+
+/**
+ * A photo is still being cut out when another Cast is opened (#741). The cut-out went into that
+ * Cast's story. It belongs to the one it was started for, and is there when that one opens again.
+ */
+for (const [where, path] of [
+  ['desk', '/story'],
+  ['phone', '/m/story'],
+] as const) {
+  test(`${where} Story: a cut-out done after the Cast changed goes to its own story`, async ({
+    page,
+  }) => {
+    const [ALDOUS, BRIONY] = ['e2e-late-aldous', 'e2e-late-briony'];
+    if (where === 'phone') await page.setViewportSize({ width: 390, height: 844 });
+    let uploads = 0;
+    await page.route('**/api/comfyui/upload', route =>
+      route.fulfill({ json: { name: `e2e-late-${(uploads += 1)}.png` } })
+    );
+    let asked = 0;
+    let finish = () => {};
+    const finished = new Promise<void>(resolve => (finish = resolve));
+    await page.route('**/api/isolate-subject', async route => {
+      asked += 1;
+      await finished;
+      await route.fulfill({
+        contentType: 'image/png',
+        body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          'base64'
+        ),
+      });
+    });
+    const now = Date.now();
+    await seedSettingsCacheOnNextLoad(
+      page,
+      {
+        shared: { activeCharacterId: ALDOUS },
+        characters: {
+          version: 1,
+          characters: [
+            castRecord(ALDOUS, 'Aldous', 'green raincoat, tall', now),
+            castRecord(BRIONY, 'Briony', 'silver plait, short', now),
+          ],
+          removedIds: [],
+        },
+        tools: {
+          roleplay: {
+            activeSessionId: `cast-${ALDOUS}`,
+            characterName: 'Aldous',
+            bio: { name: 'Aldous', look: 'green raincoat, tall', personality: 'calm' },
+            tone: 'cozy',
+            content: 'pg13',
+            playAs: 'photo',
+            isolateSubject: true,
+            referenceIsolated: false,
+            referenceImageUrl: '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp',
+            referenceImageFilename: 'holiday.webp',
+            story: [],
+          },
+        },
+      },
+      { once: true }
+    );
+
+    const LATE = 'session-plate-story-late-';
+    type Photo = { referenceImageUrl?: string };
+    const openPhoto = async () =>
+      ((await readKv(page, TOOLS_KEY)) as { tools?: { roleplay?: Photo } } | null)?.tools?.roleplay
+        ?.referenceImageUrl ?? '';
+    const savedPhoto = async (castId: string) => {
+      const library = ((await readKv(page, LIBRARY_KEY)) ?? []) as {
+        id: string;
+        snapshot: Photo;
+      }[];
+      return library.find(entry => entry.id === `cast-${castId}`)?.snapshot.referenceImageUrl ?? '';
+    };
+    // As a link in the app does: the page is not loaded again, so the cut-out goes on.
+    const follow = async (url: string) => {
+      await page.evaluate(to => {
+        const w = window as unknown as { next: { router: { push(url: string): void } } };
+        w.next.router.push(to);
+      }, url);
+      await page.waitForURL(`**${url}`);
+    };
+    const openStoryOf = async (castId: string) => {
+      await follow(`/characters/${castId}`);
+      await follow(`${path}?character=${castId}`);
+      await expect
+        .poll(async () => (await liveStory(page)).sessionId, { timeout: 30_000 })
+        .toBe(`cast-${castId}`);
+    };
+    const cutout = page.locator(`img[src*="${LATE}"]`);
+
+    await gotoStable(page, path);
+    await dismissBlockingOverlays(page);
+    await expect.poll(() => asked, { timeout: 30_000 }).toBeGreaterThan(0);
+    await openStoryOf(BRIONY);
+    finish();
+
+    await expect.poll(() => savedPhoto(ALDOUS), { timeout: 30_000 }).toContain(LATE);
+    expect(await openPhoto()).toBe('');
+    expect(await savedPhoto(BRIONY)).toBe('');
+    await expect(cutout).toHaveCount(0);
+
+    await openStoryOf(ALDOUS);
+    await expect(cutout.first()).toBeVisible({ timeout: 30_000 });
+    await expect.poll(openPhoto).toContain(LATE);
+  });
+}

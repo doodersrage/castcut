@@ -670,8 +670,9 @@ describe('scenes: the open scene follows the engine', () => {
       assert.equal(opened.plateIsolateSourceKey, undefined);
     });
 
-    it('a plate stored at Day’s shared address with no original named is not taken for another picture', () => {
-      const shared = '/api/gallery/media/session-plate-day?variant=original';
+    for (const file of ['session-plate-day', 'session-plate-story-late-1f2e'])
+    it(`a plate at an owned address (${file}) with no original named is not taken for another picture`, () => {
+      const shared = `/api/gallery/media/${file}?variant=original`;
       const page = {
         plateImageUrl: shared,
         plateCharacterId: 'nora',

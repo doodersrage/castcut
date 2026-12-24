@@ -22,7 +22,8 @@ import {
   stripDemographicCuesFromStyle,
   styleNotesForLookPlate,
 } from './outfit-plate';
-import { createBlankCharacter, getCharacter, upsertCharacter, activeLook } from '../character/os';
+import { createBlankCharacter, getCharacter, loadCharacters, removeCharacter, saveCharacters, upsertCharacter, activeLook } from '../character/os';
+import { getSystemTrayMessages } from '../app/system-tray-messages';
 import { saveComfyGallery, type ComfyGalleryEntry } from '../gallery/comfyui-gallery';
 import { loadSettingsCache, loadToolSettings, saveSettingsCache, saveToolSettings } from '../settings/cache';
 import { DEFAULT_FITTING_TOOL_CACHE } from '../play/settings';
@@ -632,6 +633,131 @@ describe('look-outfit-plate', () => {
     assert.equal(fitting.referenceImageUrl, 'https://example.com/recent.jpg');
     assert.equal(fitting.pendingOutfitPlatePromptId, undefined);
     assert.equal(fitting.pendingOutfitPlateCharacterId, undefined);
+  });
+
+  describe('a finished plate, and whose it is (#741)', () => {
+    const finished = (more: Partial<ComfyGalleryEntry> = {}): ComfyGalleryEntry => ({
+      id: 'plate-entry',
+      promptId: 'plate-job',
+      prompt: 'look plate',
+      comfyUrl: 'http://127.0.0.1:8188',
+      status: 'completed',
+      queuedAt: Date.now(),
+      images: [{ filename: 'new-plate.png', subfolder: '', type: 'output' }],
+      ...more,
+    });
+    /** Aldous asked for a plate, Briony is the active Cast now. */
+    function waiting(owner: string | undefined, entry: ComfyGalleryEntry) {
+      installMemoryWindow();
+      const [aldous, briony] = [createBlankCharacter('Aldous'), createBlankCharacter('Briony')];
+      upsertCharacter(aldous);
+      upsertCharacter(briony);
+      saveComfyGallery([entry], { syncRemote: false });
+      saveToolSettings('fitting', {
+        ...loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE),
+        pendingOutfitPlatePromptId: 'plate-job',
+        pendingOutfitPlateCharacterId: owner,
+      });
+      saveSettingsCache({
+        ...loadSettingsCache(),
+        shared: { ...loadSettingsCache().shared, activeCharacterId: briony.id },
+      });
+      return { aldous, briony };
+    }
+    const ownedBy = (owner: string) =>
+      saveToolSettings('fitting', {
+        ...loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE),
+        pendingOutfitPlateCharacterId: owner,
+      });
+    const pending = () =>
+      loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE).pendingOutfitPlatePromptId;
+    const notices = () => getSystemTrayMessages().map(notice => notice.text);
+
+    it('no owner with the job (saved before 2.1.1): the Cast its Gallery entry names', () => {
+      const cast = waiting(undefined, finished());
+      saveComfyGallery([finished({ characterId: cast.aldous.id })], { syncRemote: false });
+      assert.equal(tryAttachPendingOutfitPlate(cast.briony.id), false);
+      assert.match(getCharacter(cast.aldous.id)?.reference?.originalUrl ?? '', /new-plate/);
+      assert.equal(getCharacter(cast.briony.id)?.reference, undefined);
+      assert.equal(pending(), undefined);
+    });
+
+    for (const [what, removed] of [
+      ['no owner anywhere', false],
+      ['its Cast was removed', true],
+    ] as const) {
+      it(`${what}: no Cast gets it, it stays in the Gallery, and that is said once`, () => {
+        const { aldous, briony } = waiting(undefined, finished());
+        if (removed) {
+          ownedBy(aldous.id);
+          removeCharacter(aldous.id);
+        }
+        const before = notices().length;
+        assert.equal(tryAttachPendingOutfitPlate(briony.id), false);
+        assert.equal(tryAttachPendingOutfitPlate(briony.id), false);
+        assert.equal(getCharacter(briony.id)?.reference, undefined);
+        const fitting = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
+        assert.equal(fitting.referenceImageUrl, undefined);
+        assert.equal(pending(), undefined);
+        const said = notices().slice(before);
+        assert.equal(said.length, 1);
+        assert.match(said[0]!, /Gallery/);
+      });
+    }
+
+    it('its Cast has not arrived in this browser yet: the plate waits for them', () => {
+      const { aldous, briony } = waiting('char-later', finished());
+      const before = notices().length;
+      for (const here of [[], [aldous, briony]]) {
+        saveCharacters(here);
+        assert.equal(tryAttachPendingOutfitPlate(briony.id), false);
+        assert.equal(pending(), 'plate-job');
+      }
+      assert.equal(notices().length, before);
+      upsertCharacter({ ...createBlankCharacter('Later'), id: 'char-later' });
+      tryAttachPendingOutfitPlate(briony.id);
+      assert.match(getCharacter('char-later')?.reference?.originalUrl ?? '', /new-plate/);
+      assert.equal(getCharacter(briony.id)?.reference, undefined);
+    });
+
+    it('another Cast’s new plate does not cancel it', () => {
+      const { aldous, briony } = waiting(undefined, finished());
+      ownedBy(aldous.id);
+      assignOutfitPlateToCastAndFitting({
+        characterId: briony.id,
+        imageUrl: 'https://example.com/briony.jpg',
+        filename: 'briony.jpg',
+      });
+      assert.equal(pending(), 'plate-job');
+      tryAttachPendingOutfitPlate(briony.id);
+      assert.match(getCharacter(aldous.id)?.reference?.originalUrl ?? '', /new-plate/);
+      assert.match(getCharacter(briony.id)?.reference?.originalUrl ?? '', /briony/);
+    });
+
+    const picture = { originalUrl: 'https://example.com/old.jpg', originalFilename: 'old.jpg' };
+    for (const [what, clear] of [
+      ['Clear plate', clearCharacterLookPlate],
+      ['the clear before a new Look plate', clearCharacterBodyPlate],
+    ] as const) {
+      for (const plate of ['a plate', 'no plate'] as const) {
+        it(`${what}, on a Cast with ${plate}: another Cast’s job goes on, its own goes`, () => {
+          const { aldous, briony } = waiting(undefined, finished());
+          if (plate === 'a plate') upsertCharacter({ ...briony, reference: picture });
+          ownedBy(aldous.id);
+          clear(briony.id);
+          assert.equal(pending(), 'plate-job');
+          tryAttachPendingOutfitPlate(briony.id);
+          assert.match(getCharacter(aldous.id)?.reference?.originalUrl ?? '', /new-plate/);
+          assert.equal(getCharacter(briony.id)?.reference, undefined);
+
+          waiting(undefined, finished());
+          const [cast] = loadCharacters();
+          ownedBy(cast!.id);
+          clear(cast!.id);
+          assert.equal(pending(), undefined);
+        });
+      }
+    }
   });
 
   it('Cast home Generate plate: renders for a chosen look with its note, swaps the plate only when it lands', async () => {
