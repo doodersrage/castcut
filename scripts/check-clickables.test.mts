@@ -126,7 +126,7 @@ describe('check-clickables: main read from git', () => {
       cwd: root,
       encoding: 'utf8',
       // A git hook's own repository must not be the one these commands write to.
-      env: { PATH: process.env.PATH },
+      env: { PATH: process.env.PATH, NODE_ENV: process.env.NODE_ENV },
     }).trim();
   const write = (file: string, text: string) => writeFileSync(join(root, 'src', file), text);
   const raised = (base: string, lists: Baseline = { exempt: [], strict: [] }) => {
