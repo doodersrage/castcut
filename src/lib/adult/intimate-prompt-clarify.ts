@@ -739,9 +739,9 @@ export function intimateTextImpliesAct(text: string | null | undefined): boolean
   }
   return (
     INTIMATE_ACT_CUE.test(sample) ||
-    /\b(sex|fuck|nude\s+sex|vagina|penis|throat|elevator)\b/i.test(sample) ||
-    // A bare "collarbone" is no act: a mouth close to it in the same sentence is, or a second person.
-    /\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b[^.!?\n]{0,32}\bcollarbone\b|\bcollarbone\b[^.!?\n]{0,32}\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b/i.test(
+    /\b(sex|fuck|nude\s+sex|vagina|penis|elevator)\b/i.test(sample) ||
+    // Bare "collarbone" / "throat" is no act: a mouth/cup close to it in the same sentence is, or a second person.
+    /\b(tongue|lick(?:s|ing)?|laps?|lips|mouth|cups?)\b[^.!?\n]{0,32}\b(?:collarbone|throat)\b|\b(?:collarbone|throat)\b[^.!?\n]{0,32}\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b/i.test(
       sample
     ) ||
     (/\bcollarbone\b/i.test(sample) &&
