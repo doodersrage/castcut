@@ -1,7 +1,7 @@
 'use client';
 
 import { shotLineInScene } from '@/lib/day/script-edit';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { DangerAction } from '@/components/ui/clickables';
 import { confirmLoss, loseWithUndo } from '@/components/ui/confirm-loss';
@@ -59,6 +59,7 @@ export default function SceneScriptShots({
   scene,
   sceneIndex,
   shots,
+  shotsNow,
   scenes,
   onShots,
   masterMark,
@@ -78,6 +79,8 @@ export default function SceneScriptShots({
   sceneIndex: number;
   /** This script scene's shots. */
   shots: readonly PlannedShot[];
+  /** The same as stored now: a question or an Undo comes after a wait. */
+  shotsNow: () => readonly PlannedShot[];
   /** Every shot of the script (a split's new id is one none of them has). */
   scriptShots?: readonly PlannedShot[];
   /** The Cast's Scenes, to show what each shot became. */
@@ -108,21 +111,17 @@ export default function SceneScriptShots({
   const number = scene.number ?? String(sceneIndex + 1);
   const change = (id: string, patch: Partial<PlannedShot>) =>
     onShots(shots.map(shot => (shot.id === id ? { ...shot, ...patch } : shot)));
-  const shotsRef = useRef(shots);
-  useEffect(() => {
-    shotsRef.current = shots;
-  }, [shots]);
   const remove = async (shot: PlannedShot, made: boolean, label: string) => {
     if (made) {
       if (!(await confirmLoss(MADE_SHOT_REMOVE_QUESTION))) return;
-      onShots(removePlannedShotAt(shotsRef.current, shot.id).next);
+      onShots(removePlannedShotAt(shotsNow(), shot.id).next);
       return;
     }
-    const { index } = removePlannedShotAt(shotsRef.current, shot.id);
+    const { index } = removePlannedShotAt(shotsNow(), shot.id);
     if (index < 0) return;
     void loseWithUndo({
-      act: () => onShots(removePlannedShotAt(shotsRef.current, shot.id).next),
-      undo: () => onShots(restorePlannedShotAt(shotsRef.current, shot, index)),
+      act: () => onShots(removePlannedShotAt(shotsNow(), shot.id).next),
+      undo: () => onShots(restorePlannedShotAt(shotsNow(), shot, index)),
       ...plannedShotRemoveLoss(label),
     });
   };
