@@ -8,8 +8,10 @@ import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement, useEffect, useRef } from 'react';
 import { useDayShortSync } from '../../components/day-planner/useDayShortSync';
 import { clearSystemTrayMessages, getSystemTrayMessages } from '../../lib/app/system-tray-messages';
+import { loadComfyUiSettings, saveComfyUiSettings } from '../../lib/comfyui/settings';
 import { createBlankCharacter, saveCharacters } from '../../lib/character/os';
 import { saveDayAsShort } from '../../lib/day/scene-links';
+import { loadComfyGallery, saveComfyGallery } from '../../lib/gallery/comfyui-gallery';
 import {
   DEFAULT_DAY_TOOL_CACHE,
   type DayToolCache,
@@ -36,6 +38,10 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (QUEUES.test(url)) sent.push(String(init?.body));
   // (A real answer takes a while: the page shows the new board meanwhile.)
   await new Promise(done => setTimeout(done, 5));
+  if (QUEUES.test(url)) return new Response(JSON.stringify({ promptId: `job-${sent.length}` }));
+  // (The check of the workflow before each job.)
+  if (url.endsWith('/api/comfyui/preview'))
+    return new Response('{"ok":true,"workflowSource":"minimal","workflowJson":"{}"}');
   if (url.includes('/api/health')) return new Response('{"comfyui":{"ok":true}}');
   if (!url.includes('day-premise')) return new Response('{}');
   calls += 1;
@@ -50,9 +56,11 @@ let calls = 0;
 let gate: Promise<void> | undefined;
 /** Whether the LLM answers. */
 let llm = true;
+/** Whether a film was cut. */
+let cut = false;
 /** What the stills sent to be made say. */
 let sent: string[] = [];
-const QUEUES = /\/api\/comfyui(\/preview)?$/;
+const QUEUES = /\/api\/comfyui$/;
 
 type Short = ReturnType<
   typeof import('../useDayPlannerToolOrchestration').useDayPlannerToolOrchestration
@@ -75,6 +83,7 @@ function ShortPage() {
     updateDay: vm.updateToolSettings,
   } as unknown as Parameters<typeof useDayShortSync>[0]);
   show(vm);
+  cut ||= vm.assemblingFilm;
   // Cut's "Start tomorrow on Day" (useDayPlannerSectionsState.tsx).
   const { startTomorrow } = vm;
   const asked = useRef(false);
@@ -181,6 +190,10 @@ beforeEach(async () => {
   resetBrowserStorageCache();
   sent = [];
   calls = 0;
+  cut = false;
+  saveComfyGallery([]);
+  // (Without live progress, whose connection a job waits for.)
+  saveComfyUiSettings({ ...loadComfyUiSettings(), useWebSocketProgress: false });
   gate = undefined;
   llm = true;
   visit('');
@@ -218,7 +231,7 @@ const link = (cast: string) => {
 
 
 const notices = () =>
-  getSystemTrayMessages().flatMap(({ text }) => (/^Workflow preview/.test(text) ? [] : [text]));
+  getSystemTrayMessages().flatMap(({ text }) => (/^Queued to ComfyUI/.test(text) ? [] : [text]));
 /** The address the page is opened with. */
 const visit = (search: string) => Object.assign(window.location, { search });
 /** A click, as in a browser (`act` holds back what the page shows), until nothing has been sent for a while. */
@@ -352,4 +365,72 @@ describe('a press that makes a new board sends its stills', () => {
     sentIsTheBoard();
     for (const body of sent) assert.match(body, /LATE 2/);
   });
+
+  /** These are made now, and in the Gallery. */
+  const land = (...made: string[]) => {
+    const entries = made.map(id => ({
+      ...{ id: `entry-${id}`, promptId: id, prompt: 'x', status: 'completed', createdAt: Date.now() },
+      images: [{ filename: `${id}.png`, subfolder: '', type: 'output' }],
+      imageUrls: [`/${id}.png`],
+    }));
+    saveComfyGallery([...loadComfyGallery(), ...entries] as never);
+    window.dispatchEvent(new Event('comfyui-gallery-updated'));
+  };
+  /** The old Short's take and clip, still being made, are done now. */
+  const landLate = () => land('late-take', 'late-clip');
+  const making = () => {
+    const [first, second, ...rest] = day().stills!;
+    board({
+      stills: [
+        { slotId: first!.slotId, status: 'queued', promptId: 'late-take' },
+        { ...second!, clipPromptId: 'late-clip', clipStatus: 'queued', clipUrl: undefined },
+        ...rest,
+      ],
+    });
+  };
+  const late = () => JSON.stringify(day().stills).match(/\/?late-(take|clip)[^"]*\.png/g) ?? [];
+  it('a take and a clip that are done go on the Short they were made for', async () => {
+    await start(making, landLate, true);
+    assert.equal(late().length, 2);
+  });
+  const GAPS: Array<[string, () => unknown]> = [
+    ['just before the press', () => (landLate(), next())],
+    ['once the new Short is made', async () => (await short.startTomorrow(), landLate())],
+    [
+      'once its first still is sent',
+      async () => {
+        await short.startTomorrow();
+        while (!sent.length) await new Promise(done => setTimeout(done, 1));
+        landLate();
+      },
+    ],
+  ];
+  for (const [when, pressed] of GAPS)
+    it(`the old Short’s take and clip, done ${when}, don’t go on the new one`, async () => {
+      await start(making, pressed, true);
+      assert.deepEqual(late(), []);
+      sentIsTheBoard();
+    });
+
+  const CUTS: Array<[string, () => unknown, boolean]> = [
+    ['its stills are done: it is cut', () => land('job-1', 'job-2', 'job-3', 'job-4'), true],
+    ['another Cast is opened: that one’s Short is not cut', other, false],
+  ];
+  /** Waits for so many stills to be sent, and a moment more once they all are. */
+  const until = async (count: number) => {
+    while (sent.length < count) await new Promise(done => setTimeout(done, 1));
+    if (count === ids.length) await new Promise(done => setTimeout(done, 200));
+  };
+  for (const [what, then, cuts] of CUTS)
+    for (const count of cuts ? [ids.length] : [1, ids.length])
+      it(`${count} sent, and ${what}`, async () => {
+        board({ parkedDays: { nora: { ...plan('nora'), at: 1 } } as never });
+        const pressed = async () => {
+          await short.startTomorrow();
+          await until(count);
+          then();
+        };
+        await start(none, pressed, true);
+        assert.equal(cut, cuts);
+      });
 });

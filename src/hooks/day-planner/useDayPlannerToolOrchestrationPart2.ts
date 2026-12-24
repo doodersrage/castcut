@@ -1384,7 +1384,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         if (!pageOpenRef.current || newBoardRef.current !== board) return;
         if (!board.same()) return over();
         void queueAllRef.current().finally(() => {
-          pendingAutoCutRef.current = true;
+          // (Another Short is open by now: its film isn't this one's to cut.)
+          if (board.same()) pendingAutoCutRef.current = true;
           over();
         });
       }, 0);
