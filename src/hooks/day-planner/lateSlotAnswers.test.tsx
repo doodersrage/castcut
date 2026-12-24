@@ -11,11 +11,13 @@ import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../../lib/play
 import {
   loadSettingsCache,
   loadToolSettings,
+  saveSettingsCache,
   saveSharedSettings,
   saveToolSettings,
 } from '../../lib/settings/cache';
-import { resetBrowserStorageCache } from '../../lib/storage/browser-storage';
+import { removeBrowserKey, resetBrowserStorageCache } from '../../lib/storage/browser-storage';
 import { clearSystemTrayMessages, getSystemTrayMessages, rememberToastPreference } from '../../lib/app/system-tray-messages';
+import { createBlankCharacter, upsertCharacter } from '../../lib/character/os';
 import type { DaySlot, DaySlotId } from '../../lib/day/planner';
 import type { RoleplayStoryBeat } from '../../lib/story/roleplay';
 
@@ -246,6 +248,13 @@ const seed = (extra: Record<string, unknown> = {}) => {
     ...extra,
   } as never);
 };
+/** The settings can't be read just now: all of them, or only the tools'. */
+const vanish = (which: 'all' | 'tools') => {
+  if (which === 'tools') saveSettingsCache({ ...loadSettingsCache(), tools: {} });
+  else
+    for (const part of ['', '-tools', '-plugins', '-maps'])
+      removeBrowserKey(`comfy-prompt-tool-settings${part}-v1`);
+};
 /** A still makes the Short its Cast's: it is put away when another Cast is picked. */
 const STILL = {
   stills: [{ slotId: 'morning', status: 'completed', promptId: 'p1', imageUrl: '/one.png' }],
@@ -406,6 +415,31 @@ describe('an answer that takes a while goes onto its own moment', () => {
           );
         });
       }
+
+      for (const which of ['all', 'tools'] as const)
+        for (const edit of [false, true])
+          it(`${which} settings unread just then${edit ? ', an edit waiting' : ''}: the line says that, not that another Short is open`, async () => {
+            upsertCharacter({ ...createBlankCharacter('Mara'), id: 'cast-a' });
+            seed(STILL);
+            await open('night');
+            await field.ask();
+            await act(async () => {
+              vanish(which);
+              if (edit) page.updateSlot('morning', { sceneHints: 'makes coffee' });
+              answer.resolve(field.value);
+            });
+            await settle();
+            assert.equal(stored('morning')?.sceneHints, edit ? 'makes coffee' : undefined);
+            // (An edit saves the whole board: with the Cast still known, the answer lands on it.)
+            const lands = edit && which === 'tools';
+            assert.equal(field.read(stored('night')) === field.landed, lands);
+            assert.deepEqual(
+              [...cardLines(), ...notices()],
+              lands ? [] : [
+                `This Short couldn’t be read just now, so the new ${field.word} for Night wasn’t used.`,
+              ]
+            );
+          });
 
       it('the page left: it lands on the stored Short, edits kept', async () => {
         seed(STILL);
@@ -728,6 +762,21 @@ describe('an answer that takes a while goes onto its own moment', () => {
       assert.equal(working()?.[0]?.id, 'morning');
       assert.equal(working()?.[0]?.sceneHints, 'wakes');
       assert.equal(working()?.[0]?.line, 'New words.');
+    });
+
+    it('the settings unread just then, an edit waiting or not: the line says that', async () => {
+      for (const edit of [false, true]) {
+      await leave();
+      answer = Promise.withResolvers();
+      await openShot();
+      vanish('all');
+      if (edit) await act(async () => void page.updateSlot('night', { sceneHints: 'typed' }));
+      await answered('New words.');
+      assert.equal(working()?.[0]?.line, undefined);
+      assert.deepEqual(cardLines(), [
+        'This Shot couldn’t be read just now, so the new line for Night wasn’t used.',
+      ]);
+      }
     });
 
     it('another Shot opened: nothing written, and the card says so', async () => {

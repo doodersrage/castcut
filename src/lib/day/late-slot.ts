@@ -31,24 +31,37 @@ type Side = { owner: ReturnType<typeof lateSlotOwner>; slot: DaySlot | undefined
 
 const WORDS = { line: 'line', replyLine: 'reply', narration: 'narration', posePhoto: 'pose' };
 
-/** Why the answer isn't used, in a line to show; null = it goes on. */
-export function lateSlotRefusal(then: Side, now: Side, patch: Partial<DaySlot>): string | null {
+/**
+ * Why the answer isn't used, in a line to show; null = it goes on. `unread`: the settings
+ * weren't there just then, so `now` is the defaults, and what differs says nothing about the Short.
+ */
+export function lateSlotRefusal(
+  then: Side,
+  now: Side,
+  patch: Partial<DaySlot>,
+  unread = false
+): string | null {
   // The place's name only goes into empty Setting words: they don't count as changed.
   const keys = (Object.keys(patch) as (keyof DaySlot)[]).filter(key => key !== 'location');
   const word = WORDS[keys[0] as keyof typeof WORDS] ?? 'place';
   const label = then.slot?.label;
+  const what = 'scriptId' in then.owner ? 'Short' : 'Shot';
+  const notUsed = (why: string) =>
+    unread && [then.owner.id, ''].includes(now.owner.id)
+      ? `This ${what} couldn’t be read just now, so the new ${word} for ${label} wasn’t used.`
+      : why;
   // No link at the press and one now: the same Short, just saved.
   const linked = then.owner.scriptId;
   // The same Cast open, and the board as much theirs as it was (one marked wrong stays usable).
   const same = then.owner.id === now.owner.id && then.owner.theirs === now.owner.theirs;
   if (!same || (linked && linked !== now.owner.scriptId))
-    return `Another ${'scriptId' in then.owner ? 'Short' : 'Shot'} is open now, so the new ${word} for ${label} wasn’t used.`;
+    return notUsed(`Another ${what} is open now, so the new ${word} for ${label} wasn’t used.`);
   const newlyLinked = !linked && Boolean(now.owner.scriptId);
   if (!now.slot || (then.slot && momentReplaced(then.slot, now.slot, newlyLinked)))
-    return `${label} was removed or has changed, so its new ${word} wasn’t used.`;
+    return notUsed(`${label} was removed or has changed, so its new ${word} wasn’t used.`);
   const unchanged = (key: keyof DaySlot) =>
     JSON.stringify(then.slot?.[key] || null) === JSON.stringify(now.slot?.[key] || null);
   return keys.every(unchanged)
     ? null
-    : `The ${word} for ${label} was changed meanwhile, so the new one wasn’t used.`;
+    : notUsed(`The ${word} for ${label} was changed meanwhile, so the new one wasn’t used.`);
 }

@@ -4,6 +4,7 @@ import { shotPeople } from '@/lib/day/shot-mood-line';
 import { normalizeDayClipVideoSettings } from '@/lib/day/clip-engine';
 import {
   DEFAULT_VIDEO_TOOL_CACHE,
+  loadSettingsCache,
   loadToolSettings,
   notifySettingsCacheUpdated,
   saveToolSettings,
@@ -798,6 +799,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         slot: slots.find(slot => slot.id === slotId),
       };
       let refusal: string | null = null;
+      const nothingStored = !loadSettingsCache().tools[sceneMode ? 'scene' : 'day'];
       updateStoredToolSettings((stored, { activeCharacterId }) => {
         const all = sceneMode
           ? [sceneSlotOf(stored.slots)]
@@ -805,7 +807,13 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         // A Shot is one slot, whatever time of day it was moved to meanwhile.
         const slot = sceneMode ? all[0] : all.find(entry => entry.id === slotId);
         const now = { owner: lateSlotOwner(stored, activeCharacterId, sceneMode), slot };
-        refusal = lateSlotRefusal(then, now, patchOf(slot ?? { id: slotId, label: '' }));
+        // An edit saved meanwhile puts the defaults there: no Cast and no Shots, with none removed.
+        const { scenes, removedSceneAt } = stored as SceneToolCache;
+        const lost = sceneMode
+          ? !scenes?.length && !removedSceneAt?.[then.owner.id]
+          : Boolean(getCharacter(then.owner.id));
+        const unread = nothingStored || (!now.owner.id && lost);
+        refusal = lateSlotRefusal(then, now, patchOf(slot ?? { id: slotId, label: '' }), unread);
         return refusal ? null : put(all, slot?.id);
       });
       return refusal;
