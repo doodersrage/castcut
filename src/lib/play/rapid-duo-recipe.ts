@@ -771,6 +771,54 @@ function duoVariantPlacement(beat: string, surface: string | null): string | nul
   if (/\breverse\s+lean\b|\bhands\s+braced\s+forward\s+on\s+his\s+knees\b/i.test(beat)) {
     return `Three-quarter rear-side view, wide shot. The man lies flat on his back on ${on('bed')}, ${headRest(surface)} under his head, knees slightly bent; the woman straddles his hips facing away toward his feet, leaning forward with both hands braced on his knees, back arched and buttocks raised facing the camera, ${FULL_PENETRATION}. She turns her head to look back over her shoulder.`;
   }
+  if (/\blegs\s+on\s+shoulders\b|\blegs\s+extended\s+high\s+over\s+the\s+shoulders\b/i.test(beat)) {
+    return `Side view, wide shot, both faces visible. The woman lies flat on her back on ${on('bed')}, ${headRest(surface)} under her head, both legs extended straight up high against his chest and over his shoulders; the man kneels upright between her hips leaning slightly forward holding her thighs, ${FULL_PENETRATION}.`;
+  }
+  if (/\bclose\s+missionary\b|\bankles\s+hooked\s+low\s+behind\b/i.test(beat)) {
+    return `Side view from bed height, wide shot, two separate bodies with clear outlines. The woman lies on her back on ${on('bed')}, ${headRest(surface)} under her head, her knees bent up open on either side of him with her feet flat on the mattress. The man kneels low between her open legs, supporting his upper body on straight arms with both palms on the mattress beside her shoulders, leaning forward with his hips pressed to hers, ${FULL_PENETRATION}. Both faces clearly visible and separate.`;
+  }
+  if (/\bdesk\s+back\b|\bacross\s+a\s+wooden\s+desk\b/i.test(beat)) {
+    return `Side view, full-body shot, both faces visible. The woman lies flat on her back across a wooden desk with her bottom right at the desk edge, her knees bent open and feet resting near the edge; the man stands upright on the floor between her knees facing her, holding her hips with both hands, ${FULL_PENETRATION}.`;
+  }
+  if (/\breverse\s+wall\b|\bstanding\s+facing\s+a\s+wall\s+with\s+both\s+palms\b/i.test(beat)) {
+    return `Side view, full-body shot. Both stand on the floor: the woman faces a plain wall with both palms braced flat against it, back arched and hips pushed back; the man stands close behind her holding her waist with both hands, ${FULL_PENETRATION} from behind. She turns her head to look back over her shoulder.`;
+  }
+  if (
+    /\bstanding\s+leg\s+up\b|\bstanding\s+chest\s+to\s+chest.{0,40}\bknees?\s+lifted\s+high\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, full-body shot, both faces close in profile. Both stand upright on the floor facing each other chest to chest: the woman rests both arms around his neck with one foot flat on the floor and her other knee lifted high against his hip; the man holds her lifted thigh under the knee with one arm and her lower back with the other, ${FULL_PENETRATION}.`;
+  }
+  if (/\bkneel\s+bj\b|\bkneeling\s+on\s+the\s+floor\s+between\s+the\s+open\s+knees\b/i.test(beat)) {
+    return `Side view, two separate bodies clearly visible. The man sits upright on ${surface && !/floor/i.test(surface) ? edgeOf(surface, 'bed') : 'the edge of the bed'}, feet flat on the floor and knees open, leaning back slightly on one hand; the woman kneels upright on the floor between his knees facing him, her head in profile with her mouth on his erect penis, one hand on his thigh and the other wrapping the base.`;
+  }
+  if (
+    /\bstand\s+bj\b|\bkneeling\s+on\s+the\s+floor\s+in\s+front\s+of.{0,40}\bstanding\s+upright\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, wide shot, two separate people. On the right, a tall man stands upright on the floor facing left, his hands relaxed at his sides. On the left, a woman kneels low sitting back on her heels on the floor facing right, her face positioned low at his groin and hip level (well below his waist and stomach), her mouth on his erect penis extending from between his thighs, both hands gripping his thighs. Clear distance between both heads.`;
+  }
+  if (/\bcowgirl\s+chest\s+down\b|\bchest\s+pressed\s+flat\s+against\s+his\s+chest\b/i.test(beat)) {
+    return `Side view, wide shot, both faces close in profile. The man lies flat on his back on ${on('bed')}, ${headRest(surface)} under his head, legs stretched out; the woman straddles his hips facing him and leans all the way down chest to chest with her arms wrapped around his neck and her knees bent beside his waist, ${FULL_PENETRATION}.`;
+  }
+  if (/\bprone\s+spoon\b|\blying\s+flat\s+along\s+her\s+back\s+propped\b/i.test(beat)) {
+    return `Side view, wide shot, two separate bodies clearly visible. The woman lies flat on her stomach on ${on('bed')}, legs stretched straight out, cheek turned toward the camera on ${headRest(surface)}; the man lies flat on top of her back propped slightly on his forearms beside her shoulders, hips pressed tightly to her buttocks, ${FULL_PENETRATION} from behind.`;
+  }
+  if (/\bchair\s+straddle\b|\bin\s+an\s+armless\s+chair\b/i.test(beat)) {
+    return `Side view of an armless wooden chair, both faces close. The man sits upright on the chair seat with feet planted flat on the floor and arms holding her lower back; the woman sits upright straddling his lap facing him, leaning close chest to chest with her arms around his neck and knees hooked tightly around his hips, ${FULL_PENETRATION}.`;
+  }
+  if (
+    /\bcouch\s+edge\s+rear\b|\bchest\s+down\s+on\s+the\s+cushion\s+and\s+hips\s+lifted\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, two separate bodies clearly visible. The woman kneels on a couch seat with her chest resting down on the cushion and hips lifted right at the couch edge; the man stands upright on the floor close behind her gripping her hips with both hands, ${FULL_PENETRATION} from behind. She turns her head to look back over her shoulder.`;
+  }
+  if (/\blotus\b|\bsitting\s+upright\s+cross-legged\s+facing\b/i.test(beat)) {
+    return `Side view, wide shot, both faces close in profile. The man sits upright cross-legged on ${on('bed')} with both arms wrapped firmly around her back; the woman sits upright facing him chest to chest on his lap with her thighs wrapped around his hips and arms around his shoulders, ${FULL_PENETRATION}.`;
+  }
   return null;
 }
 
@@ -844,7 +892,9 @@ export function buildRapidDuoRecipe(input: {
   }
   const effectiveLayout: IntimateLayout =
     layout ??
-    (/\blying\s+flat\s+on\s+his\s+stomach\s+between\s+her\s+legs\b|\boral\s+lying\b/i.test(beat)
+    (/\blying\s+flat\s+on\s+his\s+stomach\s+between\s+her\s+legs\b|\boral\s+lying\b|\bkneel\s+bj\b|\bstand\s+bj\b/i.test(
+      beat
+    )
       ? 'oral'
       : 'missionary');
   // Rapid cannot draw scissoring (seated or lying, it came back odd — user report 2026-10-05):
@@ -1129,6 +1179,18 @@ function soloPlacement(
   // No pillow off the bed ("her head on the pillow" on a shower floor).
   const pillow =
     surface && !/\bbed\b/.test(surface) ? 'her head resting back' : 'head on the pillow';
+  if (/\bsolo\s+squat\b|\bin\s+a\s+low\s+squat\s+naked\b/i.test(beat)) {
+    return 'Front three-quarter view. She squats low on the rug with her knees wide apart and feet planted flat on the floor, leaning forward slightly with one hand braced on the rug and her other hand between her thighs, facing the camera — two legs only.';
+  }
+  if (/\bsolo\s+puppy\b|\bchest\s+and\s+forearms\s+flat\s+on\s+the\s+mattress\b/i.test(beat)) {
+    return `Three-quarter rear-side view. She kneels low on ${on('bed')} with her chest and forearms resting flat on the mattress, back deeply arched and hips raised high, turning her head to look back over her shoulder toward the camera — two legs only.`;
+  }
+  if (/\bsolo\s+chair\s+recline\b|\bone\s+leg\s+draped\s+over\s+the\s+armrest\b/i.test(beat)) {
+    return 'Front three-quarter view. She sits deep in a cushioned armchair leaning back against the backrest, one foot on the floor and her other leg draped loosely over the chair armrest, thighs open facing the camera; one hand rests on the armrest and her other hand is between her thighs — two legs only.';
+  }
+  if (/\bsolo\s+bath\s+edge\b|\btiled\s+edge\s+of\s+a\s+bathtub\b/i.test(beat)) {
+    return 'Front three-quarter view inside a steamy tiled bathroom. She sits on the tiled edge of a full bathtub leaning back on one hand behind her, knees apart with both feet flat on the bathroom floor, her other hand between her thighs, facing the camera — warm steam rising from the tub beside her.';
+  }
   if (/\bback\s+spread\b|\bknees\s+bent\s+wide\s+open\b/i.test(beat)) {
     return `High three-quarter view. She lies flat on her back on ${on('bed')}, ${pillow}, both knees bent wide open and feet resting on the mattress, facing the camera — two legs only. One hand rests lightly on her chest and her other hand is between her thighs, her fingers on her vulva.`;
   }

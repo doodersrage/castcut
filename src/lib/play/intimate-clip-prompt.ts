@@ -290,6 +290,30 @@ function layoutMotion(layout: IntimateLayout | null, beat = ''): string {
   if (/\bwall\s+arch\b|\bboth\s+palms\s+braced\s+high\s+on\s+it\b/i.test(beat)) {
     return 'subtle swaying of her hips and breathing while standing with both palms braced high on the wall.';
   }
+  if (/\blegs\s+on\s+shoulders\b|\bkneel\s+bj\b|\bstand\s+bj\b|\blotus\b/i.test(beat)) {
+    return 'slow, gentle rhythmic motion keeping the exact position and head placement of the first frame.';
+  }
+  if (
+    /\bclose\s+missionary\b|\bdesk\s+back\b|\bcowgirl\s+chest\s+down\b|\bchair\s+straddle\b/i.test(
+      beat
+    )
+  ) {
+    return 'slow, steady rhythmic hip motion chest to chest, both bodies staying closely connected in frame.';
+  }
+  if (
+    /\breverse\s+wall\b|\bstanding\s+leg\s+up\b|\bprone\s+spoon\b|\bcouch\s+edge\s+rear\b/i.test(
+      beat
+    )
+  ) {
+    return 'steady, gentle rhythmic motion from behind while both bodies hold the exact stance of the first frame.';
+  }
+  if (
+    /\bsolo\s+squat\b|\bsolo\s+puppy\b|\bsolo\s+chair\s+recline\b|\bsolo\s+bath\s+edge\b/i.test(
+      beat
+    )
+  ) {
+    return 'slow, subtle motion of her hand between her thighs while holding the exact pose of the first frame.';
+  }
   switch (layout) {
     case 'straddle':
     case 'reverse_straddle':

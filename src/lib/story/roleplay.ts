@@ -2844,6 +2844,87 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
     blurb: (name, _last) =>
       `${name} alone, standing naked facing a wall with both palms braced high on it, back arched and hips pushed back, looking back over her shoulder — wall arch, solo.`,
   },
+  // Batch 3: comprehensive classic positions (12 duo + 4 solo).
+  {
+    titlePrefix: 'Legs on shoulders',
+    blurb: (name, _last) =>
+      `${name} lying on her back in bed with both legs extended high over the shoulders of a distinct adult partner kneeling between her hips — legs on shoulders, nude.`,
+  },
+  {
+    titlePrefix: 'Close missionary',
+    blurb: (name, _last) =>
+      `${name} lying flat on her back in bed with her ankles hooked low behind the thighs of a distinct adult partner pressed chest to chest on top — close missionary, nude.`,
+  },
+  {
+    titlePrefix: 'Across the desk',
+    blurb: (name, _last) =>
+      `${name} lying on her back across a wooden desk with her hips at the edge; a distinct adult partner standing upright between her knees holding her hips — desk back, nude.`,
+  },
+  {
+    titlePrefix: 'Hands on the wall behind',
+    blurb: (name, _last) =>
+      `${name} standing facing a wall with both palms braced flat against it, hips pushed back; a distinct adult partner standing close behind her holding her waist — reverse wall, nude.`,
+  },
+  {
+    titlePrefix: 'Standing, knee lifted',
+    blurb: (name, _last) =>
+      `${name} standing chest to chest with a distinct adult partner, one of her knees lifted high in his forearm — standing leg up, nude.`,
+  },
+  {
+    titlePrefix: 'Kneeling before him',
+    blurb: (name, _last) =>
+      `${name} kneeling on the floor between the open knees of a distinct adult partner seated upright on the bed edge, mouth on his penis — kneel bj, nude.`,
+  },
+  {
+    titlePrefix: 'On her knees standing',
+    blurb: (name, _last) =>
+      `${name} kneeling on the floor in front of a distinct adult partner standing upright facing her, mouth on his penis — stand bj, nude.`,
+  },
+  {
+    titlePrefix: 'Chest down on top',
+    blurb: (name, _last) =>
+      `${name} straddling a distinct adult partner in bed with her chest pressed flat against his chest, arms around his neck and knees beside his hips — cowgirl chest down, nude.`,
+  },
+  {
+    titlePrefix: 'Prone weight on her',
+    blurb: (name, _last) =>
+      `${name} lying flat on her stomach in bed; a distinct adult partner lying flat along her back propped on his forearms — prone spoon, nude.`,
+  },
+  {
+    titlePrefix: 'Straddling the chair',
+    blurb: (name, _last) =>
+      `${name} sitting upright straddling a distinct adult partner's lap in an armless chair, leaning forward chest to chest with knees hooked tightly around his hips — chair straddle, nude.`,
+  },
+  {
+    titlePrefix: 'Over the couch arm',
+    blurb: (name, _last) =>
+      `${name} kneeling on a couch seat with chest down on the cushion and hips lifted; a distinct adult partner standing on the floor behind her holding her hips — couch edge rear, nude.`,
+  },
+  {
+    titlePrefix: 'Lotus embrace',
+    blurb: (name, _last) =>
+      `${name} sitting upright cross-legged facing a distinct adult partner in bed, his arms wrapped tight around her back and her thighs wrapped over his hips — lotus, nude.`,
+  },
+  {
+    titlePrefix: 'Low squat',
+    blurb: (name, _last) =>
+      `${name} alone in a low squat naked on the rug facing the camera, knees wide apart, one hand braced on the floor and the other between her thighs — solo squat, solo.`,
+  },
+  {
+    titlePrefix: 'Chest down solo',
+    blurb: (name, _last) =>
+      `${name} alone kneeling low on the bed with chest and forearms flat on the mattress, hips raised high, looking back over her shoulder — solo puppy, solo.`,
+  },
+  {
+    titlePrefix: 'Over the armchair',
+    blurb: (name, _last) =>
+      `${name} alone seated deep in an armchair leaning back, one leg draped over the armrest and thighs open facing the camera — solo chair recline, solo.`,
+  },
+  {
+    titlePrefix: 'By the bath edge',
+    blurb: (name, _last) =>
+      `${name} alone seated nude on the tiled edge of a bathtub, leaning back on one hand with thighs open and warm steam rising from the water — solo bath edge, solo.`,
+  },
 ];
 
 const ROLEPLAY_ENDING_FORKS: RoleplayContinuationFork[] = [
