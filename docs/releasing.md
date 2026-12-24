@@ -24,7 +24,8 @@ Clone from [github.com/doodersrage/castcut](https://github.com/doodersrage/castc
      while CI is still running; see below)
    - runs lint, unit tests, and `next build`
    - bumps `package.json` / `package-lock.json` and pushes `Release vX.Y.Z` plus tag `vX.Y.Z`
-   - creates the GitHub Release with generated notes
+   - writes the `CHANGELOG.md` section: the notes in [`changelog.d/`](../changelog.d/README.md) first, then the commits; the note files are deleted in the same commit
+   - creates the GitHub Release with those notes, followed by GitHub's generated list
    - builds and pushes `ghcr.io/doodersrage/castcut:X.Y.Z` and `:latest` (`:latest` only for the newest tag)
    - runs the image upgrade check (below) on the pushed image
    - builds desktop installers and attaches them to the GitHub Release
@@ -269,7 +270,7 @@ The script (`scripts/screenshots.mts`, Playwright) seeds a demo install into the
 
 ## Notes
 
-- GitHub auto-generates the changelog from commits since the previous **published** release (today that is `Initial-Release` until the next cut).
+- GitHub generates the list under "What's Changed" from the pull requests since the previous published release. The notes above it come from `changelog.d/`. A dry run prints the section without changing anything.
 - Source zip/tarball attachments are added by GitHub; there is no npm publish (`private`: true).
 - Playwright e2e is not part of the release job: CI runs it on `main`, and the release's first
   step (`scripts/ci-status.mjs`) refuses a commit whose CI run failed, was cancelled, or never

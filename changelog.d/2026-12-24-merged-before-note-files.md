@@ -1,0 +1,15 @@
+- After you update, reload every open Castcut tab: a tab still on the older version can undo changes.
+- Starting up: what you change while the page is still loading from the server is kept.
+- Two tabs: a change made in the other tab is no longer missed, and Castcut says when it's open in another tab (#803, #723).
+- Shot: words typed on one Shot no longer end up on the next one (#834). Damaged saved values no longer crash the page (#752, #782).
+- Script: Make Cast and the autopilot keep the edits you make while they work (#807).
+- Places: a place keeps your edits while its picture is made (#808).
+- Cut: a trim you type is no longer replaced by the clip's length, and a score or file that arrives later keeps the options you changed meanwhile.
+- Cast: Re-cut says what it leaves out before it starts (#780), and pasting a bible says what it left out (#650).
+- Story: the built-in still prompt is never empty when the draft has words (#651).
+- Gallery: a picture deleted in one tab stays deleted in the others (#677), clean-ups keep what your seasons use (#691), and a take's kept copy is made even when the server refuses it at first (#635).
+- Make it 30 s: it says when a part with no line speaks or wasn't checked (#391), and a kept clip keeps its engine (#383).
+- Runs: Castcut says how many of a run's notes had no room (#618). An unreadable batch schedule is reported, and never starts a second batch (#668).
+- Saving: work with many accented or non-Latin letters is no longer refused by the browser.
+- Phone: a notice no longer covers the bar at the bottom of Shot.
+- Linux .deb: the installer leaves the system's own Node.js alone (#468).
