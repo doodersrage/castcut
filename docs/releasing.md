@@ -25,6 +25,19 @@ Clone from [github.com/doodersrage/castcut](https://github.com/doodersrage/castc
 
 Use **dry run** to print the next version without tagging.
 
+After the release, run the script for this release and merge the changed file with a pull request:
+
+```bash
+git fetch --tags
+node scripts/saved-by-older-releases.mjs vX.Y.Z
+```
+
+It saves made-up lists with the new release's own code and adds them to
+`src/lib/__fixtures__/saved-by-older-releases.json`, so a test keeps checking that later versions
+still read them. It prints the lists the release doesn't name. If a list was there in the release
+before, its storage key has changed: add the new key to `scripts/save-as-release.mts`. If it prints
+an error, the file is left as it was.
+
 If the GitHub Release was created but Docker/desktop did not run (for example `gh release create` hit a GitHub 503), re-run Actions → Release with **existing_tag** set to `vX.Y.Z`. That skips the version bump and publishes installers and the container image for the tag that already exists.
 
 To rebuild only the desktop installers of a tag (for example a missing `.dmg`), also set **only** to `desktop`. That skips the checks, the release notes and the container image, and rebuilds every installer (`.dmg`, `.deb`, `.AppImage`, `.exe`), replacing the ones already on the GitHub Release. The container image's `:latest` only moves when the tag being published is the newest `vX.Y.Z` tag, and its `X.Y` tag only when the tag is the newest patch of that minor line, so republishing an older tag never points either back at it.
