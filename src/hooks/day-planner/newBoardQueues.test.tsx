@@ -35,7 +35,17 @@ mock.module('next/navigation', {
 });
 /** When a timer without a wait runs: before React shows a change (1), between that and its effects (2), after both. */
 let turns = 1;
-const answer = async (input: RequestInfo | URL, init?: RequestInit) => {
+/** Requests without an answer yet. */
+let underWay = 0;
+const answer = async (...request: Parameters<typeof reply>) => {
+  underWay += 1;
+  try {
+    return await reply(...request);
+  } finally {
+    underWay -= 1;
+  }
+};
+const reply = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
   if (QUEUES.test(url)) sent.push(String(init?.body));
   // (A real answer takes a while: the page shows the new board meanwhile.)
@@ -249,17 +259,39 @@ const notices = () =>
   getSystemTrayMessages().flatMap(({ text }) => (/^Queued to ComfyUI/.test(text) ? [] : [text]));
 /** The address the page is opened with. */
 const visit = (search: string) => Object.assign(window.location, { search });
-/** A click, as in a browser (`act` holds back what the page shows), until nothing has been sent for a while. */
+/** What the page is doing, by what it shows and what its address still asks for: null when nothing. */
+const shortWorks = (search: string) => {
+  if (short.busy) return 'busy';
+  if (short.writingTomorrow) return 'writing the next day';
+  if (short.assemblingFilm) return 'cutting a film';
+  if (/queueing/.test(short.filmStatus ?? '')) return short.filmStatus;
+  return /[?&](remix|autoqueue)=1/.test(search) ? `asked for by its address, ${search}` : null;
+};
+/**
+ * Waits until the page has done what it was asked, and does nothing for 8 ticks on end, however slow
+ * the machine is: that nothing was sent says nothing while it is still at work. Fails after 15 s.
+ */
+const untilDone = async (works: () => string | null, tick: () => Promise<unknown>) => {
+  const end = performance.now() + 15_000;
+  for (let quiet = 0; quiet < 8; quiet += 1) {
+    await tick();
+    const now = works();
+    if (now) quiet = -1;
+    assert.ok(!now || performance.now() < end, `After 15 s the page is still at work: ${now}`);
+  }
+};
+const soon = (ms = 20) => new Promise<void>(done => void setTimeout(done, ms));
+/** (A page that was left shows nothing any more.) */
+const works = () => (underWay ? 'a request is under way' : root && shortWorks(window.location.search));
+/** A click, as in a browser (`act` holds back what the page shows), until it is over and all is done. */
 const press = async (run: () => unknown) => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
   try {
     Object.assign(window, { event: { type: 'click' } });
-    void run();
+    let pressing = true;
+    const over = Promise.resolve(run()).finally(() => (pressing = false));
     Object.assign(window, { event: undefined });
-    for (let quiet = 0, seen = 0; quiet < 40; quiet += 1) {
-      await new Promise(done => setTimeout(done, 20));
-      if (sent.length !== seen) [seen, quiet] = [sent.length, 0];
-    }
+    await Promise.all([over, untilDone(() => (pressing ? 'the press isn’t over' : works()), soon)]);
   } finally {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   }
@@ -361,14 +393,17 @@ describe('a press that makes a new board sends its stills', () => {
         assert.deepEqual(notices(), said);
         assert.equal(short.filmStatus, null);
       });
+  const goAway = () => {
+    root!.unmount();
+    root = null;
+  };
   const LEAVES: Array<[string, () => unknown]> = [
-    ['as soon as it is made', async () => (await short.startTomorrow(), root!.unmount())],
-    ['while it is written', whileWriting(() => root!.unmount())],
+    ['as soon as it is made', async () => (await short.startTomorrow(), goAway())],
+    ['while it is written', whileWriting(() => goAway())],
   ];
   for (const [when, pressed] of LEAVES)
     it(`the page left ${when}: nothing is sent`, async () => {
       await start(none, pressed, true);
-      root = null;
       assert.equal(sent.length, 0);
       assert.deepEqual(notices(), []);
     });
@@ -433,10 +468,14 @@ describe('a press that makes a new board sends its stills', () => {
     ['its stills are done: it is cut', () => land('job-1', 'job-2', 'job-3', 'job-4'), true],
     ['another Cast is opened: that one’s Short is not cut', other, false],
   ];
-  /** Waits for so many stills to be sent, and a moment more once they all are. */
+  /** Waits for so many stills to be sent, and once they all are, until the page is done. */
   const until = async (count: number) => {
-    while (sent.length < count) await new Promise(done => setTimeout(done, 1));
-    if (count === ids.length) await new Promise(done => setTimeout(done, 200));
+    const end = performance.now() + 15_000;
+    while (sent.length < count) {
+      assert.ok(performance.now() < end, `After 15 s only ${sent.length} of ${count} are sent`);
+      await soon(1);
+    }
+    if (count === ids.length) await untilDone(works, soon);
   };
   for (const [what, then, cuts] of CUTS)
     for (const count of cuts ? [ids.length] : [1, ids.length])

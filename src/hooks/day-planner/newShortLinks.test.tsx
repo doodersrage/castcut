@@ -30,6 +30,8 @@ let sent = 0;
 let comfyUp = false;
 /** Holds the answer to whether ComfyUI is there. */
 let health: Promise<void> | undefined;
+/** The test holds something back that the link waits for. */
+let held = false;
 /** The films Short cut by itself: the pictures of each. */
 let films: string[][] = [];
 /** The same one on every draw, as Next's is. */
@@ -85,6 +87,28 @@ function ShortPage() {
 }
 const wait = (ms: number) =>
   act(async () => void (await new Promise(done => setTimeout(done, ms))));
+/** What the page is doing, by what it shows and what its address still asks for: null when nothing. */
+const shortWorks = (search: string) => {
+  if (short.busy) return 'busy';
+  if (short.writingTomorrow) return 'writing the next day';
+  if (short.assemblingFilm) return 'cutting a film';
+  if (/queueing/.test(short.filmStatus ?? '')) return short.filmStatus;
+  return /[?&](remix|autoqueue)=1/.test(search) ? `asked for by its address, ${search}` : null;
+};
+/**
+ * Waits until the page has done what it was asked, and does nothing for 8 ticks on end, however slow
+ * the machine is: that nothing was sent says nothing while it is still at work. Fails after 15 s.
+ */
+const untilDone = async (works: () => string | null, tick: () => Promise<unknown>) => {
+  const end = performance.now() + 15_000;
+  for (let quiet = 0; quiet < 8; quiet += 1) {
+    await tick();
+    const now = works();
+    if (now) quiet = -1;
+    assert.ok(!now || performance.now() < end, `After 15 s the page is still at work: ${now}`);
+  }
+};
+const done = () => untilDone(() => shortWorks(held ? '' : address.search), () => wait(20));
 async function open(href = `${address.pathname}${address.search}`) {
   go(href);
   const container = Object.assign(new EventTarget(), {
@@ -96,7 +120,7 @@ async function open(href = `${address.pathname}${address.search}`) {
   });
   root = createRoot(container as never);
   await act(async () => root!.render(createElement(ShortPage)));
-  await wait(150);
+  await done();
 }
 async function leave() {
   await act(async () => root?.unmount());
@@ -168,6 +192,7 @@ beforeEach(async () => {
   films = [];
   comfyUp = false;
   health = undefined;
+  held = false;
   saveCharacters(['ada', 'bea'].map(id => ({ ...createBlankCharacter(id), id, name: id })));
   saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: 'ada' });
   saveToolSettings('day', {
@@ -206,7 +231,7 @@ for (const path of ['/day', '/m/day']) {
             await wait(SYNCED);
             for (let times = 0; times < 2; times += 1) {
               await reload();
-              await wait(60);
+              await done();
               assert.deepEqual([words(), sent], [made, jobs]);
             }
             assert.deepEqual(query(), { character: 'ada', from: 'look', autocut: '1' });
@@ -220,24 +245,28 @@ for (const path of ['/day', '/m/day']) {
     it('opened again before ComfyUI has answered: the same short', async () => {
       const answer = Promise.withResolvers<void>();
       health = answer.promise;
+      held = true;
       await open(link('remix=1&autoqueue=1'));
       await type('typed after');
       const made = words();
       await reload();
       assert.deepEqual(words(), made);
+      held = false;
       await act(async () => answer.resolve());
-      await wait(60);
+      await done();
       assert.deepEqual([words(), sent], [made, 0]);
     });
 
     it('another page opened before its stills are queued: that page’s address stays', async () => {
       const answer = Promise.withResolvers<void>();
       health = answer.promise;
+      held = true;
       comfyUp = true;
       await open(link('remix=1&autoqueue=1'));
       go('/cut?from=day');
+      held = false;
       await act(async () => answer.resolve());
-      await wait(100);
+      await done();
       assert.ok(sent > 0);
       assert.deepEqual([address.pathname, address.search], ['/cut', '?from=day']);
     });
@@ -258,10 +287,10 @@ for (const path of ['/day', '/m/day']) {
     for (const ask of ['autocut=1', 'starter=1'])
       it(`${ask}, every still there: the film is cut once`, async () => {
         await open(`${path}?character=ada&${ask}`);
-        await wait(100);
+        await done();
         assert.deepEqual(films, [['/old-morning.png', '/old-night.png']]);
         await reload();
-        await wait(100);
+        await done();
         assert.equal(films.length, 1);
         assert.deepEqual(query(), { character: 'ada' });
       });
@@ -271,10 +300,10 @@ for (const path of ['/day', '/m/day']) {
       assert.equal(films.length, 0);
       const stills = MOMENTS.map(slotId => ({ slotId, status: 'completed' as const, promptId: `new-${slotId}`, imageUrl: `/new-${slotId}.png` }));
       await act(async () => short.updateToolSettings({ stills, stillsCharacterId: 'ada' }));
-      await wait(100);
+      await done();
       assert.deepEqual(films, [['/new-morning.png', '/new-night.png']]);
       await reload();
-      await wait(100);
+      await done();
       assert.equal(films.length, 1);
     });
   });
@@ -407,6 +436,7 @@ describe('A link’s stills are for the Short it opened', () => {
           beasShort();
           const answer = Promise.withResolvers<void>();
           health = answer.promise;
+          held = true;
           comfyUp = up;
           await open(`${path}?character=ada&${ask}&autoqueue=1`);
           return answer.resolve;
@@ -417,8 +447,9 @@ describe('A link’s stills are for the Short it opened', () => {
           await act(async () => short.updateShared({ activeCharacterId: 'bea' }));
           await wait(50);
           assert.deepEqual(shows(), BEAS_BOARD);
+          held = false;
           await act(async () => answer());
-          await wait(100);
+          await done();
           assert.deepEqual([shows(), sent], [BEAS_BOARD, 0]);
           assert.equal('autoqueue' in query(), false);
           assert.doesNotMatch(short.filmStatus ?? '', /offline/);
@@ -442,20 +473,22 @@ describe('A link’s stills are for the Short it opened', () => {
       })
     );
     saveToolSettings('day', { isolateSubject: true });
+    held = true;
     comfyUp = true;
     await open('/day?character=ada&starter=1&autoqueue=1');
     assert.equal(query().autoqueue, '1');
     await act(async () => short.updateShared({ activeCharacterId: 'bea' }));
     await wait(50);
     assert.deepEqual([shows(), sent, 'autoqueue' in query()], [BEAS_BOARD, 0, false]);
+    held = false;
     await act(async () => short.remixSameLookDay());
-    await wait(100);
+    await done();
     assert.ok(sent > 0);
     const stills = MOMENTS.map(slotId => ({
       ...{ slotId, status: 'completed' as const, promptId: `new-${slotId}`, imageUrl: `/new-${slotId}.png` },
     }));
     await act(async () => short.updateToolSettings({ stills, stillsCharacterId: 'bea' }));
-    await wait(100);
+    await done();
     assert.deepEqual(films, [['/new-morning.png', '/new-night.png']]);
   });
 
@@ -464,7 +497,7 @@ describe('A link’s stills are for the Short it opened', () => {
       beasShort();
       comfyUp = true;
       await open(`/day?character=bea&${ask}&autoqueue=1`);
-      await wait(100);
+      await done();
       assert.ok(sent > 0);
       assert.deepEqual(films, []);
       assert.equal(words().some(text => text.startsWith('old')), false);
