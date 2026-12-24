@@ -1,0 +1,355 @@
+/**
+ * A press that first makes a new board and then asks for its stills (Next short, Same look, a theme,
+ * Queue day filling in blanks): the stills are sent, and they are the new board's. The real page runs
+ * here; only the LLM's and ComfyUI's answers are stood in for.
+ */
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it, mock } from 'node:test';
+import { act, createElement, useEffect, useRef } from 'react';
+import { useDayShortSync } from '../../components/day-planner/useDayShortSync';
+import { clearSystemTrayMessages, getSystemTrayMessages } from '../../lib/app/system-tray-messages';
+import { createBlankCharacter, saveCharacters } from '../../lib/character/os';
+import { saveDayAsShort } from '../../lib/day/scene-links';
+import {
+  DEFAULT_DAY_TOOL_CACHE,
+  type DayToolCache,
+} from '../../lib/play/settings';
+import {
+  loadSettingsCache,
+  loadToolSettings,
+  saveSharedSettings,
+  saveToolSettings,
+} from '../../lib/settings/cache';
+import { resetBrowserStorageCache } from '../../lib/storage/browser-storage';
+
+mock.module('next/navigation', {
+  namedExports: {
+    useRouter: () => ({ push() {}, replace() {}, prefetch() {} }),
+    usePathname: () => '/day',
+    useSearchParams: () => new URLSearchParams(),
+  },
+});
+/** When a timer without a wait runs: before React shows a change (1), between that and its effects (2), after both. */
+let turns = 1;
+const answer = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (QUEUES.test(url)) sent.push(String(init?.body));
+  // (A real answer takes a while: the page shows the new board meanwhile.)
+  await new Promise(done => setTimeout(done, 5));
+  if (url.includes('/api/health')) return new Response('{"comfyui":{"ok":true}}');
+  if (!url.includes('day-premise')) return new Response('{}');
+  calls += 1;
+  await gate;
+  if (!llm) return new Response('{}', { status: 500 });
+  const { slotIds = [] } = JSON.parse(String(init?.body)) as { slotIds?: string[] };
+  const beats = slotIds.map(id => ({ slotId: id, slot: id, setting: 'late place', beat: `LATE ${calls} ${id}` }));
+  return new Response(JSON.stringify({ beats }));
+};
+/** How often the LLM was asked, and what its answer waits for. */
+let calls = 0;
+let gate: Promise<void> | undefined;
+/** Whether the LLM answers. */
+let llm = true;
+/** What the stills sent to be made say. */
+let sent: string[] = [];
+const QUEUES = /\/api\/comfyui(\/preview)?$/;
+
+type Short = ReturnType<
+  typeof import('../useDayPlannerToolOrchestration').useDayPlannerToolOrchestration
+>;
+let useShort: typeof import('../useDayPlannerToolOrchestration').useDayPlannerToolOrchestration;
+let createRoot: typeof import('react-dom/client').createRoot;
+let root: ReturnType<typeof createRoot> | null = null;
+let short: Short;
+const show = (vm: Short) => void (short = vm);
+/** Short, with what keeps a linked one in step with its script. */
+function ShortPage() {
+  const vm = useShort('day');
+  const { activeCharacterId: id } = vm.shared;
+  useDayShortSync({
+    character: id ? { id, name: id } : null,
+    toolSettings: vm.toolSettings,
+    slots: vm.slots,
+    stills: vm.stills,
+    link: vm.toolSettings.shortLink,
+    updateDay: vm.updateToolSettings,
+  } as unknown as Parameters<typeof useDayShortSync>[0]);
+  show(vm);
+  // Cut's "Start tomorrow on Day" (useDayPlannerSectionsState.tsx).
+  const { startTomorrow } = vm;
+  const asked = useRef(false);
+  useEffect(() => {
+    if (id && !asked.current && window.location.search === '?tomorrow=1') {
+      asked.current = true;
+      void startTomorrow();
+    }
+  }, [id, startTomorrow]);
+  return null;
+}
+
+const wait = (ms: number) => act(async () => void (await new Promise(done => setTimeout(done, ms))));
+const settle = () => wait(20);
+async function open(inAct = true) {
+  const container = Object.assign(new EventTarget(), {
+    nodeType: 1,
+    nodeName: 'DIV',
+    tagName: 'DIV',
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    ownerDocument: document,
+  });
+  root = createRoot(container as never);
+  if (!inAct) {
+    root.render(createElement(ShortPage));
+    return void (await new Promise(done => setTimeout(done, 50)));
+  }
+  await act(async () => root!.render(createElement(ShortPage)));
+  await settle();
+}
+async function leave() {
+  await act(async () => root?.unmount());
+  root = null;
+}
+
+const ids = ['morning', 'afternoon', 'evening', 'night'];
+const plan = (cast: string) => ({
+  dayLength: ids.length,
+  slots: ids.map(id => ({ id, label: id, location: 'kitchen', sceneHints: `${cast} makes tea, ${id}` })),
+  stills: ids.map(id => ({
+    slotId: id,
+    status: 'completed',
+    promptId: `take-${cast}-${id}`,
+    imageUrl: `/${cast}-${id}.png`,
+    clipPromptId: `clip-${cast}-${id}`,
+    clipUrl: `/${cast}-${id}.mp4`,
+    clipStatus: 'completed',
+  })),
+});
+const day = () => loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+const activate = (id: string) =>
+  saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: id });
+before(async () => {
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+    clear: () => kept.clear(),
+  };
+  const view = Object.assign(new EventTarget(), {
+    localStorage: storage,
+    sessionStorage: { ...storage, getItem: () => null, setItem: () => undefined },
+    location: { pathname: '/day', search: '', href: 'http://localhost/day' },
+    navigator,
+    HTMLIFrameElement: class {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    setTimeout: (run: () => void, ms?: number) => setTimeout(run, ms).unref(),
+    setInterval: (run: () => void, ms?: number) => setInterval(run, ms).unref(),
+    clearTimeout,
+    clearInterval,
+  });
+  const page = Object.assign(new EventTarget(), {
+    nodeType: 9,
+    nodeName: '#document',
+    defaultView: view,
+    activeElement: null,
+    visibilityState: 'visible',
+    documentElement: { style: {}, dataset: {} },
+    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+  });
+  Object.assign(view, { window: view, document: page });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: page });
+  // (An open channel to other tabs would keep the test process running.)
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
+  globalThis.fetch = answer as typeof fetch;
+  const [later, soon] = [globalThis.setTimeout, globalThis.setImmediate];
+  const inTurns = (count: number, run: () => void) =>
+    void soon(() => (count > 1 ? inTurns(count - 1, run) : run()));
+  mock.method(globalThis, 'setTimeout', (run: () => void, ms?: number) => {
+    if (!ms) inTurns(turns, run);
+    return later(ms ? run : () => {}, ms || 1);
+  });
+  // What a Cast change does to the stored Short, as the app has it.
+  await import('../../lib/play/features');
+  ({ createRoot } = await import('react-dom/client'));
+  useShort = (await import('../useDayPlannerToolOrchestration')).useDayPlannerToolOrchestration;
+});
+
+beforeEach(async () => {
+  await leave();
+  window.localStorage.clear();
+  resetBrowserStorageCache();
+  sent = [];
+  calls = 0;
+  gate = undefined;
+  llm = true;
+  visit('');
+  turns = 1;
+  clearSystemTrayMessages();
+  saveCharacters(['mia', 'nora'].map(id => ({ ...createBlankCharacter(id), id, name: id })));
+  activate('mia');
+  saveToolSettings('day', {
+    ...DEFAULT_DAY_TOOL_CACHE,
+    ...plan('mia'),
+    stillsCharacterId: 'mia',
+    // (Next short asks the LLM only when there is a day before to follow.)
+    dayThread: { premise: 'a week away', yesterday: ['mia packs'] },
+    parkedDays: { nora: { ...plan('nora'), at: 1 } },
+  } as unknown as DayToolCache);
+});
+after(leave);
+
+/** A Cast's Short, linked to a script made from it. */
+const link = (cast: string) => {
+  const own = day().stillsCharacterId === cast;
+  const short = own ? day() : { ...DEFAULT_DAY_TOOL_CACHE, ...day().parkedDays![cast] };
+  const made = saveDayAsShort({
+    day: { ...short, stillsCharacterId: cast },
+    castId: cast,
+    leadName: cast,
+  });
+  assert.ok('link' in made);
+  const linked = { ...short, shortLink: made.link };
+  saveToolSettings(
+    'day',
+    (own ? linked : { parkedDays: { ...day().parkedDays, [cast]: linked } }) as never
+  );
+};
+
+
+const notices = () =>
+  getSystemTrayMessages().flatMap(({ text }) => (/^Workflow preview/.test(text) ? [] : [text]));
+/** The address the page is opened with. */
+const visit = (search: string) => Object.assign(window.location, { search });
+/** A click, as in a browser (`act` holds back what the page shows), until nothing has been sent for a while. */
+const press = async (run: () => unknown) => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
+  try {
+    Object.assign(window, { event: { type: 'click' } });
+    void run();
+    Object.assign(window, { event: undefined });
+    for (let quiet = 0, seen = 0; quiet < 40; quiet += 1) {
+      await new Promise(done => setTimeout(done, 20));
+      if (sent.length !== seen) [seen, quiet] = [sent.length, 0];
+    }
+  } finally {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  }
+  await settle();
+};
+const board = (change: Partial<DayToolCache>) => saveToolSettings('day', change as never);
+const event = () => board({ dayEvent: { place: 'an old hall', time: 'night' } as never });
+const blank = () =>
+  board({ slots: day().slots!.map(slot => ({ ...slot, location: '', sceneHints: '' })) });
+const next = () => short.startTomorrow();
+const same = () => short.remixSameLookDay();
+const all = () => short.queueAll();
+const none = () => {};
+const visited = (search: string) => () => void visit(search);
+/** What is pressed, what is there before it, and whether the board before it is the one that stays. */
+const CASES: Array<[string, () => void, () => unknown, boolean?]> = [
+  ['Next short', none, next],
+  ['Next short, no LLM', () => void (llm = false), next],
+  ['Next short after one event', event, next],
+  ['Next short, asked for on Cut', visited('?tomorrow=1'), none],
+  ['Same look', none, same],
+  ['Same look, after a wait', none, async () => (await Promise.resolve(), same())],
+  [
+    'Same look, its script let go of',
+    none,
+    async () => {
+      await Promise.resolve();
+      short.updateToolSettings({ shortLink: undefined });
+      same();
+    },
+  ],
+  ['a theme', none, () => short.remixThemeDay('rainy-day')],
+  ['Quick stills', none, all, true],
+  ['Quick stills, blanks filled in', blank, all],
+  ['a starter film', visited('?starter=1&autoqueue=1'), none, true],
+];
+const start = async (given: () => void, pressed: () => unknown, linked: boolean) => {
+  if (linked) link('mia');
+  given();
+  // (Out of `act`: the page itself presses in some.)
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
+  await open(false);
+  await press(pressed);
+};
+/** One job for each moment of the board that is open now, with that moment's words. */
+const sentIsTheBoard = () => {
+  assert.equal(sent.length, ids.length, 'one still for each moment');
+  for (const { id, sceneHints } of day().slots!)
+    assert.equal(sent.filter(body => body.includes(sceneHints!)).length, 1, `${id}: ${sceneHints}`);
+};
+describe('a press that makes a new board sends its stills', () => {
+  for (const [name, given, pressed, stays] of CASES)
+    for (const linked of [false, true])
+      for (const at of [1, 2, 3])
+        it(`${name}${linked ? ', with a script' : ''} (${at})`, async () => {
+          turns = at;
+          await start(given, pressed, linked);
+          const old = sent.filter(body => body.includes('mia makes tea')).length;
+          if (process.env.PROBE)
+            console.log(`ROW|${name}|${linked}|${at}|${sent.length}|${old} old|${notices().join(' ')}`);
+          assert.deepEqual(notices(), []);
+          sentIsTheBoard();
+          assert.doesNotMatch(short.filmStatus ?? '', /queueing/);
+          assert.equal(old, stays ? ids.length : 0, 'of the board that is open now');
+        });
+
+  const other = () => short.updateShared({ activeCharacterId: 'nora' });
+  /** Presses Next short, and does `meanwhile` while the LLM writes. */
+  const whileWriting = (meanwhile: () => unknown) => async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    gate = promise;
+    const pressed = short.startTomorrow();
+    while (!calls) await new Promise(done => setTimeout(done, 5));
+    await meanwhile();
+    await new Promise(done => setTimeout(done, 40));
+    resolve();
+    await pressed;
+  };
+  const SWITCHES: Array<[string, () => unknown, string[]]> = [
+    ['as soon as it is made', async () => (await short.startTomorrow(), other()), []],
+    [
+      'while it is written',
+      whileWriting(other),
+      ['mia’s Short isn’t open any more, so the next short wasn’t made.'],
+    ],
+  ];
+  for (const [when, pressed, said] of SWITCHES)
+    for (const linked of [false, true])
+      it(`another Cast opened ${when}: nothing lands there${linked ? ', with a script' : ''}`, async () => {
+        board({ parkedDays: { nora: { ...plan('nora'), at: 1 } } as never });
+        await start(none, pressed, linked);
+        assert.equal(loadSettingsCache().shared.activeCharacterId, 'nora');
+        const { slots, stills } = day();
+        assert.deepEqual(slots!.map(slot => slot.sceneHints), ids.map(id => `nora makes tea, ${id}`));
+        assert.deepEqual(stills!.map(still => still.imageUrl), ids.map(id => `/nora-${id}.png`));
+        assert.equal(sent.length, 0);
+        assert.deepEqual(notices(), said);
+        assert.equal(short.filmStatus, null);
+      });
+  const LEAVES: Array<[string, () => unknown]> = [
+    ['as soon as it is made', async () => (await short.startTomorrow(), root!.unmount())],
+    ['while it is written', whileWriting(() => root!.unmount())],
+  ];
+  for (const [when, pressed] of LEAVES)
+    it(`the page left ${when}: nothing is sent`, async () => {
+      await start(none, pressed, true);
+      root = null;
+      assert.equal(sent.length, 0);
+      assert.deepEqual(notices(), []);
+    });
+  it('pressed twice at once: one set of stills', async () => {
+    await start(none, () => (void next(), next()), true);
+    sentIsTheBoard();
+  });
+  it('pressed again as soon as it is made: the second Short’s stills only', async () => {
+    await start(none, async () => (await short.startTomorrow(), next()), true);
+    assert.equal(calls, 2);
+    sentIsTheBoard();
+    for (const body of sent) assert.match(body, /LATE 2/);
+  });
+});

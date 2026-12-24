@@ -48,6 +48,7 @@ import { bringBackSetAsideDayPatch, dayEpisodeSnapshot } from '@/lib/day/episode
 import { dayPosterSubtitle, loadPlaySeriesStore, nextDayFilmTitleCard } from '@/lib/play/series';
 import { runDayAnimate } from '@/hooks/day-planner/day-animate-run';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { pushAppToast } from '@/lib/app/toast';
 import {
   assembleAndStampFilm,
@@ -1352,6 +1353,45 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     }
   }, [assembledFilmRef, setError, setFilmStatus]);
 
+  /** The newest board a press made, while the page is open: only its stills are queued. */
+  const newBoardRef = useRef<ReturnType<typeof pressBoard> | null>(null);
+  const pageOpenRef = useRef(false);
+  useEffect(() => {
+    pageOpenRef.current = true;
+    return () => {
+      pageOpenRef.current = false;
+    };
+  }, []);
+  /** Opens a new board (a press that makes one: Next short, Same look), and queues its stills. */
+  const queueNewBoard = useCallback(
+    (made: Parameters<typeof updateToolSettings>[0], status: string) => {
+      stillsRef.current = [];
+      setFilmStatus(status);
+      // On the page before its stills are asked for: they go by the board that is open there, and
+      // one that changes after that is another Short to them (pressed-board.ts).
+      flushSync(() => updateToolSettings(made));
+      const board = pressBoard();
+      newBoardRef.current = board;
+      setFirstCutCelebrate(false);
+      setError(null);
+      autoCutRef.current = false;
+      pendingAutoCutRef.current = false;
+      starterAutoQueueRef.current = false;
+      const over = () => setFilmStatus(now => (now === status ? null : now));
+      // Next macrotask, so `queueAllRef` has the new board's slots and mood too.
+      setTimeout(() => {
+        // (Pressed again: that one queues.)
+        if (!pageOpenRef.current || newBoardRef.current !== board) return;
+        if (!board.same()) return over();
+        void queueAllRef.current().finally(() => {
+          pendingAutoCutRef.current = true;
+          over();
+        });
+      }, 0);
+    },
+    [pressBoard, setError, setFilmStatus, stillsRef, updateToolSettings]
+  );
+
   const runRemixDay = useCallback(
     (applyOptions: { kind?: DayRemixKind; themeId?: string | null }, status: string) => {
       if (!character?.id) {
@@ -1361,33 +1401,22 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       applyRemixDayFilmState(applyOptions);
       dayThemeRef.current = dayThemeById(applyOptions.themeId)?.label;
       const next = loadDayBoard();
-      stillsRef.current = [];
-      updateToolSettings({
-        // A new Day is a whole day again (One event ends with its Day).
-        slots: next.dayEvent
-          ? clearDayEventSlots(next.slots ?? [], daySlotDefaultLabel)
-          : next.slots,
-        dayEvent: undefined,
-        dayMood: next.dayMood,
-        ...dayStillsCachePatch([], undefined),
-        notes: next.notes,
-        lookNotesWaiting: undefined,
-      });
-      setFirstCutCelebrate(false);
-      setFilmStatus(status);
-      setError(null);
-      autoCutRef.current = false;
-      pendingAutoCutRef.current = false;
-      starterAutoQueueRef.current = false;
-      // Deferred to the next macrotask so the tool-settings commit above has landed and
-      // `queueAllRef` points at a `queueAll` that sees the new slots and mood.
-      setTimeout(() => {
-        void queueAllRef.current().finally(() => {
-          pendingAutoCutRef.current = true;
-        });
-      }, 0);
+      queueNewBoard(
+        {
+          // A new Day is a whole day again (One event ends with its Day).
+          slots: next.dayEvent
+            ? clearDayEventSlots(next.slots ?? [], daySlotDefaultLabel)
+            : next.slots,
+          dayEvent: undefined,
+          dayMood: next.dayMood,
+          ...dayStillsCachePatch([], undefined),
+          notes: next.notes,
+          lookNotesWaiting: undefined,
+        },
+        status
+      );
     },
-    [character?.id, setError, setFilmStatus, stillsRef, updateToolSettings]
+    [character?.id, queueNewBoard, setError]
   );
 
   // Tomorrow: the next episode of this Cast's season, written to follow on from this Day.
@@ -1402,6 +1431,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     if (writingTomorrow) return;
     const thread = nextDayThread(toolSettings.dayThread, slots);
     const yesterday = thread?.yesterday ?? [];
+    const board = pressBoard();
     let beats: DayPremiseBeat[] | null = null;
     setWritingTomorrow(true);
     if (dayPremiseAvailable(toolSettings.dayMood) && yesterday.length > 0) {
@@ -1419,6 +1449,15 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         // LLM off or no usable beats: Day's own fresh picks below.
         beats = null;
       }
+    } else {
+      // Out of the effect that asks for it from Cut (?tomorrow=1): flushSync does nothing in one.
+      await null;
+    }
+    // (Another Cast or Short is open by now: this one's next day isn't written over it.)
+    if (!board.same()) {
+      setWritingTomorrow(false);
+      setFilmStatus(null);
+      return board.say('next short', false);
     }
     const nextSlots = planTomorrowSlots(slots, {
       beats,
@@ -1428,46 +1467,36 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       allowCompanions: toolSettings.allowCompanions === true,
     });
     const episode = nextDayFilmTitleCard(loadPlaySeriesStore(), castId, castName).subtitle;
-    stillsRef.current = [];
-    updateToolSettings({
-      slots: toolSettings.dayEvent ? clearDayEventSlots(nextSlots, daySlotDefaultLabel) : nextSlots,
-      dayThread: thread,
-      dayEvent: undefined,
-      // A new short: the next day is not this one's script (kept in step both ways, it took the
-      // old short's kept stills back and wrote the new moments over it). Its first edit — this —
-      // makes the new one (useDayShortSync).
-      shortLink: undefined,
-      ...dayStillsCachePatch([], undefined),
-    });
     setWritingTomorrow(false);
-    setFirstCutCelebrate(false);
-    setError(null);
-    setFilmStatus(
+    queueNewBoard(
+      {
+        slots: toolSettings.dayEvent
+          ? clearDayEventSlots(nextSlots, daySlotDefaultLabel)
+          : nextSlots,
+        dayThread: thread,
+        dayEvent: undefined,
+        // A new short: the next day is not this one's script (kept in step both ways, it took the
+        // old short's kept stills back and wrote the new moments over it). Its first edit — this —
+        // makes the new one (useDayShortSync).
+        shortLink: undefined,
+        ...dayStillsCachePatch([], undefined),
+      },
       `${episode} — ${beats ? 'the next day, following on' : 'a fresh day'}; queueing stills…`
     );
-    autoCutRef.current = false;
-    pendingAutoCutRef.current = false;
-    starterAutoQueueRef.current = false;
-    // Next macrotask, so queueAll sees the new slots (as Same look, new short).
-    setTimeout(() => {
-      void queueAllRef.current().finally(() => {
-        pendingAutoCutRef.current = true;
-      });
-    }, 0);
   }, [
     castId,
     castName,
+    pressBoard,
+    queueNewBoard,
     setError,
     setFilmStatus,
     shared,
     slots,
-    stillsRef,
     toolSettings.allowCompanions,
     toolSettings.dayEvent,
     toolSettings.dayMood,
     toolSettings.dayThread,
     toolSettings.intimateMix,
-    updateToolSettings,
     writingTomorrow,
   ]);
 
