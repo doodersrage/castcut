@@ -76,28 +76,25 @@ export function insertAtClamped<T>(
 }
 
 /**
- * Clear bible's Undo notice and notices-off question. Story's reel (its story and rejected
- * scenes) is emptied too when Story is open on this Cast member, so it is named, with counts.
+ * Clear bible's Undo notice and notices-off question. Only the bible goes; the scenes of a story
+ * open on this Cast member stay, and both say so.
  */
 export function castBibleClearLoss(input: {
   name: string;
   bibleLabel: string;
-  /** Scenes in Story's reel when Story is open on this Cast member; null when it isn't. */
-  storyReel: { story: number; rejected: number } | null;
+  /** Scenes in Story when it is open on this Cast member; 0 when it isn't. */
+  storyScenes: number;
 }): { text: string; ask: LossQuestionInput } {
   const name = input.name.trim() || 'this character';
-  const story = Math.max(0, Math.floor(input.storyReel?.story ?? 0));
-  const rejected = Math.max(0, Math.floor(input.storyReel?.rejected ?? 0));
-  const reel = story + rejected > 0;
+  const scenes = Math.max(0, Math.floor(input.storyScenes));
+  const stay = `The ${countOf(scenes, 'scene')} in Story ${scenes === 1 ? 'stays' : 'stay'}`;
   return castUndoLoss({
-    text: reel
-      ? `${input.bibleLabel} cleared, and the Story reel emptied (its story and rejected scenes)`
-      : `${input.bibleLabel} cleared`,
+    text: scenes ? `${input.bibleLabel} cleared. ${stay}` : `${input.bibleLabel} cleared`,
     what: 'Clear',
-    lost: reel
-      ? `${name}’s bible, and the Story reel open on them: its story and rejected scenes (${countOf(story, 'story scene')}, ${countOf(rejected, 'rejected scene')})`
-      : `${name}’s bible`,
-    kept: 'Their looks and Gallery stills stay.',
+    lost: `${name}’s bible`,
+    kept: scenes
+      ? 'Their looks, Gallery stills and Story scenes stay. To clear the scenes, use Start over in Story.'
+      : 'Their looks and Gallery stills stay.',
     confirmLabel: 'Clear bible',
     testId: 'cast-bible-clear-question',
   });

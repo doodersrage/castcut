@@ -17,6 +17,7 @@ import {
   saveCharacters,
   type CharacterRecord,
 } from '../character/os';
+import { clearCharacterBio, saveCharacterBio } from '../play/cast';
 import {
   clearSystemTrayMessages,
   getSystemTrayMessages,
@@ -37,9 +38,14 @@ import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/bro
 import { pullNamespaceFromServer, resetServerStorageFingerprints } from '../storage/sync';
 import type { RoleplayScene, RoleplayStoryBeat } from './roleplay';
 import {
+  clearRoleplayLibraryBioFromCharacter,
+  clearStorySessionBioForCast,
   getRoleplayLibrarySession,
   loadRoleplayLibrary,
+  restoreStoryBioForCast,
   saveRoleplayLibrary,
+  snapshotStoryBioForCast,
+  syncRoleplayLibraryBioFromCharacter,
   type RoleplayLibrarySession,
 } from './roleplay-library';
 
@@ -630,6 +636,111 @@ describe('opening a Cast whose story this browser lacks', () => {
     assert.deepEqual(wordsOf(listed()), TOLD, 'here');
     assert.deepEqual(wordsOf(await onServer()), TOLD, 'on the server');
   });
+});
+
+describe('Clear bible on the Cast page', () => {
+  /** What the button does, and its Undo (CharacterBibleSection). */
+  function clearBible() {
+    const before = getCharacter(CAST)!.bio!;
+    const snapshot = snapshotStoryBioForCast(CAST);
+    const record = clearCharacterBio(CAST)!;
+    clearRoleplayLibraryBioFromCharacter(record);
+    clearStorySessionBioForCast(CAST);
+    return () => {
+      saveCharacterBio(CAST, before);
+      restoreStoryBioForCast(snapshot);
+    };
+  }
+  const draft = () => loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+  const NEW = { name: NAMES[0]!, look: 'a tall person in a red coat', personality: 'sings' };
+
+  for (const [page, element] of [
+    ['desk', DeskStory],
+    ['phone', PhoneStory],
+  ] as const) {
+    async function onCastPage() {
+      openBrowser(await begin());
+      await load();
+      await openLink(element);
+      await act(async () => story!.updateToolSettings({ rejectedScenes: [scene('no', 9)] }));
+      await autosave();
+      await leave();
+    }
+    async function assertScenes(words: string[], personality: string | undefined, when: string) {
+      await autosave();
+      await push();
+      assert.deepEqual(shown(), words, `in Story ${when}`);
+      assert.deepEqual(wordsOf(listed()), words, `in the list ${when}`);
+      assert.deepEqual(wordsOf(await onServer()), words, `on the server ${when}`);
+      assert.equal(getCharacter(CAST)?.bio?.personality, personality, `the Cast's bible ${when}`);
+      assert.equal(draft().bio?.personality, personality, `Story's bible ${when}`);
+    }
+
+    it(`${page}: the scenes stay, the bible stays gone`, async () => {
+      await onCastPage();
+      clearBible();
+      assert.deepEqual(
+        draft().story?.map(beat => beat.blurb),
+        TOLD
+      );
+      assert.equal(draft().rejectedScenes?.length, 1);
+      await visit(createElement(element));
+      await assertScenes(TOLD, undefined, 'at once');
+      await act(async () => story!.updateToolSettings({ extraHints: 'rain' }));
+      await assertScenes(TOLD, undefined, 'after another save');
+      await reload();
+      await openLink(element);
+      await assertScenes(TOLD, undefined, 'after a reload');
+    });
+
+    it(`${page}: then a new bible on the Cast page, and a scene`, async () => {
+      await onCastPage();
+      clearBible();
+      await visit(createElement(element));
+      await autosave();
+      await leave();
+      syncRoleplayLibraryBioFromCharacter(saveCharacterBio(CAST, NEW)!);
+      await openLink(element);
+      await assertScenes(TOLD, 'sings', 'with the new bible');
+      await act(async () =>
+        story!.updateToolSettings({ story: [...story!.story, scene('a new one', 20)] })
+      );
+      await assertScenes([...TOLD, 'a new one'], 'sings', 'with a new scene');
+    });
+
+    it(`${page}: Undo after a scene was added`, async () => {
+      await onCastPage();
+      const putBack = clearBible();
+      await visit(createElement(element));
+      await act(async () =>
+        story!.updateToolSettings({ story: [...story!.story, scene('a new one', 20)] })
+      );
+      await autosave();
+      await act(async () => putBack());
+      await assertScenes([...TOLD, 'a new one'], 'counts twice', 'after Undo');
+      await reload();
+      await openLink(element);
+      await assertScenes([...TOLD, 'a new one'], 'counts twice', 'after a reload');
+    });
+
+    it(`${page}: Start over with a new bible begins with the opening scene`, async () => {
+      openBrowser(await begin());
+      await load();
+      await openLink(element);
+      await act(async () =>
+        story!.updateToolSettings({
+          referenceImageFilename: 'plate.png',
+          referenceImageUrl: '/view/plate.png',
+        })
+      );
+      writer = async () => Response.json({ bio: NEW, prompt: 'a pier', scenes: [] });
+      await act(async () => story!.writeBio());
+      await autosave();
+      assert.equal(shown().length, 1);
+      assert.equal(TOLD.includes(shown()[0]!), false);
+      await assertScenes(shown(), 'sings', 'after Start over');
+    });
+  }
 });
 
 describe('what a person clears stays cleared, what they write is saved', () => {

@@ -194,22 +194,26 @@ describe('restoreListItem (remove-one Undo puts it back into the list as it is n
 });
 
 describe('castBibleClearLoss', () => {
-  it('names the Story reel it empties (story and rejected scenes), with counts', () => {
+  it('says that the scenes in Story stay', () => {
+    const loss = (storyScenes: number) =>
+      castBibleClearLoss({ name: 'Wren', bibleLabel: 'Character bible', storyScenes });
+    assert.equal(loss(3).text, 'Character bible cleared. The 3 scenes in Story stay');
+    assert.equal(loss(1).text, 'Character bible cleared. The 1 scene in Story stays');
+    assert.deepEqual([loss(3).ask.lost].flat(), ['Wren’s bible']);
+    assert.match(
+      lossQuestion(loss(3).ask).body ?? '',
+      /Story scenes stay\. To clear the scenes, use Start over in Story\./
+    );
+  });
+
+  it('says nothing of Story when it is not open on them, or has no scenes', () => {
     const loss = castBibleClearLoss({
       name: 'Wren',
       bibleLabel: 'Character bible',
-      storyReel: { story: 3, rejected: 1 },
+      storyScenes: 0,
     });
-    assert.match(loss.text, /Story reel emptied \(its story and rejected scenes\)/);
-    assert.match(lossQuestion(loss.ask).title, /Story reel/);
-    assert.match(loss.ask.lost.join(' '), /3 story scenes, 1 rejected scene/);
-  });
-
-  it('says nothing of Story when Story is not open on them, or its reel is empty', () => {
-    for (const storyReel of [null, { story: 0, rejected: 0 }]) {
-      const loss = castBibleClearLoss({ name: 'Wren', bibleLabel: 'Character bible', storyReel });
-      assert.equal(loss.text, 'Character bible cleared');
-      assert.doesNotMatch(loss.ask.lost.join(' '), /Story/);
-    }
+    assert.equal(loss.text, 'Character bible cleared');
+    assert.match(lossQuestion(loss.ask).body ?? '', /Their looks and Gallery stills stay\./);
+    assert.doesNotMatch(JSON.stringify(loss.ask), /Story/);
   });
 });

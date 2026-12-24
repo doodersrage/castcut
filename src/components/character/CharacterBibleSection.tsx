@@ -166,7 +166,6 @@ export default function CharacterBibleSection({
     if (!previousBio) return;
     const storySnapshot = snapshotStoryBioForCast(character.id);
     const castId = character.id;
-    const reel = storySnapshot.activeCache;
     let cleared = false;
     void loseWithUndo({
       act: () => {
@@ -200,9 +199,7 @@ export default function CharacterBibleSection({
       ...castBibleClearLoss({
         name: character.name,
         bibleLabel: UI_LABELS.castBibleTab,
-        storyReel: reel
-          ? { story: reel.story?.length ?? 0, rejected: reel.rejectedScenes?.length ?? 0 }
-          : null,
+        storyScenes: storySnapshot.open?.scenes ?? 0,
       }),
     });
   };
