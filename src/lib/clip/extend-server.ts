@@ -7,6 +7,7 @@
 import { linkToolOutput } from '@/lib/adult/tool-output-server';
 import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
+import { CLIP_AUDIO_FORMAT_ARGS } from './audio-args';
 import { writeClipSource } from './clip-source-server';
 import {
   frameStats,
@@ -1488,6 +1489,31 @@ async function voiceClipPitch(
 /** How far a wordless part that still speaks after its retries is turned down (dB). */
 const WORDLESS_DUCK_DB = -24;
 
+/** ffmpeg's arguments turning a wordless part's sound down to the room; same picture. */
+export function wordlessQuietArgs(source: string, out: string): string[] {
+  return [
+    '-y',
+    '-v',
+    'error',
+    '-i',
+    source,
+    '-map',
+    '0',
+    '-c:v',
+    'copy',
+    '-af',
+    `volume=${WORDLESS_DUCK_DB}dB`,
+    '-c:a',
+    'aac',
+    '-b:a',
+    PIECE_AUDIO_BITRATE,
+    ...CLIP_AUDIO_FORMAT_ARGS,
+    '-f',
+    'mp4',
+    out,
+  ];
+}
+
 /** Times a part with a hard cut is rendered again, and what a cut is. */
 const CUT_RETRIES = 2;
 const CUT_RATIO = 7;
@@ -2793,26 +2819,7 @@ export async function extendClip(
       // A wordless part still speaking after its retries: turned down to the room, so it says
       // nothing you can hear instead of garble (its sounds go down with it).
       if (wordlessPart && lineWrong) {
-        await run(ffmpeg, [
-          '-y',
-          '-v',
-          'error',
-          '-i',
-          at(`seg${k}.bin`),
-          '-map',
-          '0',
-          '-c:v',
-          'copy',
-          '-af',
-          `volume=${WORDLESS_DUCK_DB}dB`,
-          '-c:a',
-          'aac',
-          '-b:a',
-          PIECE_AUDIO_BITRATE,
-          '-f',
-          'mp4',
-          at(`seg${k}-quiet.bin`),
-        ])
+        await run(ffmpeg, wordlessQuietArgs(at(`seg${k}.bin`), at(`seg${k}-quiet.bin`)))
           .then(() => fs.rename(at(`seg${k}-quiet.bin`), at(`seg${k}.bin`)))
           .catch(() => undefined);
       }

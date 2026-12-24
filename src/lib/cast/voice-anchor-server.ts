@@ -8,6 +8,7 @@ import { promises as fs } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { transcribeInComfy } from '../comfyui/comfy-utility-graph-server';
+import { CLIP_AUDIO_FORMAT_ARGS } from '../clip/audio-args';
 import { voiceAnchorWindow, VOICE_ANCHOR_MIN_DB } from '../clip/extend';
 import { H3_VOICE_CLIP_FRAMES } from '../engine/h3-renderer';
 import { randomUUID } from 'node:crypto';
@@ -54,6 +55,36 @@ export async function voiceAnchorWords(baseUrl: string, clip: string): Promise<s
   return words.trim();
 }
 
+/** ffmpeg's arguments cutting the voice clip out of `clip`, from `startSec`. */
+export function voiceAnchorCutArgs(clip: string, startSec: number, out: string): string[] {
+  const seconds = H3_VOICE_CLIP_FRAMES / 24;
+  return [
+    '-y',
+    '-v',
+    'error',
+    '-ss',
+    startSec.toFixed(3),
+    '-i',
+    clip,
+    '-frames:v',
+    String(H3_VOICE_CLIP_FRAMES),
+    '-vf',
+    'scale=-2:512',
+    '-af',
+    `afade=t=in:d=${ANCHOR_FADE_SEC},afade=t=out:st=${(seconds - ANCHOR_FADE_SEC).toFixed(3)}:d=${ANCHOR_FADE_SEC}`,
+    '-c:v',
+    'libx264',
+    '-crf',
+    '12',
+    '-c:a',
+    'aac',
+    '-b:a',
+    AUDIO_BITRATE,
+    ...CLIP_AUDIO_FORMAT_ARGS,
+    out,
+  ];
+}
+
 /** The voice clip of `clip` (a local file) uploaded to ComfyUI; null when it barely speaks. */
 export async function voiceAnchorClip(input: {
   ffmpeg: string;
@@ -81,30 +112,7 @@ export async function voiceAnchorClip(input: {
   const seconds = H3_VOICE_CLIP_FRAMES / 24;
   const loudest = voiceAnchorWindow(samples, rate, seconds);
   if (loudest.db < VOICE_ANCHOR_MIN_DB) return null;
-  await run(input.ffmpeg, [
-    '-y',
-    '-v',
-    'error',
-    '-ss',
-    loudest.start.toFixed(3),
-    '-i',
-    input.clip,
-    '-frames:v',
-    String(H3_VOICE_CLIP_FRAMES),
-    '-vf',
-    'scale=-2:512',
-    '-af',
-    `afade=t=in:d=${ANCHOR_FADE_SEC},afade=t=out:st=${(seconds - ANCHOR_FADE_SEC).toFixed(3)}:d=${ANCHOR_FADE_SEC}`,
-    '-c:v',
-    'libx264',
-    '-crf',
-    '12',
-    '-c:a',
-    'aac',
-    '-b:a',
-    AUDIO_BITRATE,
-    input.out,
-  ]);
+  await run(input.ffmpeg, voiceAnchorCutArgs(input.clip, loudest.start, input.out));
   const uploaded = await uploadComfyInputContent({
     baseUrl: input.baseUrl,
     bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ input.out)),

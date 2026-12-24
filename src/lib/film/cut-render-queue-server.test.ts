@@ -118,6 +118,19 @@ describe('cut render queue on the server', () => {
     assert.equal((await second.get(entry.id))!.status, 'done');
   });
 
+  it('a stuck encode that was ended fails its render, and the next one goes on (#756)', async () => {
+    fail = 'ffmpeg stopped making progress';
+    const queue = createCutRenderQueue(deps());
+    const first = await queue.add({ label: 'A', filename: 'a', request: { shots }, userId: null });
+    const second = await queue.add({ label: 'B', filename: 'b', request: { shots }, userId: null });
+    while ((await queue.get(first.id))!.status !== 'error') {
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    fail = '';
+    await queue.idle();
+    assert.equal((await queue.get(second.id))!.status, 'done');
+  });
+
   it('a failed encode says why; removing takes the files too; a running one stays', async () => {
     fail = 'ffmpeg exited 1';
     const queue = createCutRenderQueue(deps());

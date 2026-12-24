@@ -11,7 +11,15 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { clipTrimWindow } from '../clip/trim';
 import type { CutRecipe } from '../video/cut-recipe';
-import { buildEdl, buildFcpxml, buildSrt, NLE_FPS, nleReadme, type NleShot } from './nle-export';
+import {
+  buildEdl,
+  buildFcpxml,
+  buildSrt,
+  NLE_FPS,
+  nleMusicArgs,
+  nleReadme,
+  type NleShot,
+} from './nle-export';
 import { createZipFileFromDiskPaths, type ZipDiskEntry } from '../gallery/zip-stream';
 import { DEFAULT_STILL_HOLD_SEC } from '../media/kind';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
@@ -199,19 +207,10 @@ async function buildInto(
       const source = path.join(/* turbopackIgnore: true */ dir, 'music.src');
       await fs.writeFile(source, fetched.buffer);
       const file = 'media/music.m4a';
-      const encoded = await run(ffmpeg, [
-        '-y',
-        '-v',
-        'error',
-        '-i',
-        source,
-        '-vn',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '256k',
-        path.join(/* turbopackIgnore: true */ dir, file),
-      ]);
+      const encoded = await run(
+        ffmpeg,
+        nleMusicArgs(source, path.join(/* turbopackIgnore: true */ dir, file))
+      );
       await fs.rm(source, { force: true });
       const durationSec =
         encoded.code === 0

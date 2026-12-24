@@ -8,28 +8,19 @@ import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl, type ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
+import { runEncode } from '../server/encode-run-server';
 import { runHeavyComfyGraph } from '../server/heavy-graph-server';
 import { buildLtx25DubGraph, LTX25_DUB_SAVE_NODE } from '../video/ltx25-renderer';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { throwIfCancelled, type ClipJobContext } from './clip-jobs-server';
 import { ffmpegFailureMessage } from './clip-jobs';
-import { soundEffectFrames, soundEffectPrompt } from './sound-effect';
+import { soundEffectAudioArgs, soundEffectFrames, soundEffectPrompt } from './sound-effect';
 
-function run(bin: string, args: string[], signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], signal });
-    let stderr = '';
-    child.stderr.on('data', chunk => {
-      stderr += String(chunk);
-    });
-    child.on('error', reject);
-    child.on('close', code =>
-      code === 0 ? resolve() : reject(new Error(ffmpegFailureMessage(stderr, code)))
-    );
-  });
+async function run(bin: string, args: string[], signal?: AbortSignal): Promise<void> {
+  const { code, stderr } = await runEncode(bin, args, signal);
+  if (code !== 0) throw new Error(ffmpegFailureMessage(stderr, code));
 }
 
 export async function makeSoundEffect(input: {
@@ -116,7 +107,7 @@ export async function makeSoundEffect(input: {
     const clip = path.join(/* turbopackIgnore: true */ dir, 'sound.mp4');
     await fs.writeFile(/* turbopackIgnore: true */ clip, new Uint8Array(await view.arrayBuffer()));
     const audio = path.join(/* turbopackIgnore: true */ dir, 'sound.m4a');
-    await run(ffmpeg, ['-y', '-i', clip, '-vn', '-c:a', 'aac', '-b:a', '192k', audio], signal);
+    await run(ffmpeg, soundEffectAudioArgs(clip, audio), signal);
     const kept = await uploadComfyInputContent({
       baseUrl,
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ audio)),
