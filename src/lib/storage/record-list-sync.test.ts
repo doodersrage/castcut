@@ -157,6 +157,14 @@ describe('withMergedRecordLists', () => {
     assert.deepEqual(bothWays(flat, empty(80)), [flat], 'scenes stored without a snapshot');
   });
 
+  it('stories: an unreadable entry, or one without an id, is left out on either side', () => {
+    const story = { id: 'a', createdAt: 5, updatedAt: 10 };
+    const broken = [null, undefined, 'a', { updatedAt: 90 }, { id: '' }, story] as never[];
+    assert.deepEqual(mergeStoryLists(broken, undefined), [story], 'incoming');
+    assert.deepEqual(mergeStoryLists(undefined, broken), [story], 'stored');
+    assert.deepEqual(mergeStoryLists([story], broken), [story], 'both');
+  });
+
   it('stories: one a person cleared, and one with newer scenes, still win', () => {
     const story = [{ id: 'one' }];
     const told = { id: 'a', createdAt: 5, updatedAt: 10, snapshot: { story } };

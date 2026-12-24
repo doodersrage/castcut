@@ -28,15 +28,20 @@ export type MergedCast<C extends Timed> = {
   characterRemovedAt: Record<string, number>;
 };
 
-function newestById<T extends Timed>(lists: Array<T[] | undefined>): Map<string, T> {
+function newestById<T extends Timed>(
+  lists: Array<T[] | undefined>,
+  pick: (older: T, newer: T) => T = (_older, newer) => newer
+): Map<string, T> {
   const byId = new Map<string, T>();
   for (const list of lists) {
     for (const entry of list ?? []) {
       if (!entry || typeof entry.id !== 'string' || !entry.id) continue;
       const existing = byId.get(entry.id);
-      if (!existing || (entry.updatedAt ?? 0) >= (existing.updatedAt ?? 0)) {
-        byId.set(entry.id, entry);
-      }
+      const isNewer = !existing || (entry.updatedAt ?? 0) >= (existing.updatedAt ?? 0);
+      byId.set(
+        entry.id,
+        !existing ? entry : isNewer ? pick(existing, entry) : pick(entry, existing)
+      );
     }
   }
   return byId;
@@ -102,16 +107,9 @@ export function mergeStoryLists<S extends Timed>(
   server: S[] | undefined
 ): S[] | null {
   if (!local?.length && !server?.length) return null;
-  const byId = new Map<string, S>();
-  for (const entry of [...(server ?? []), ...(local ?? [])]) {
-    const other = byId.get(entry.id);
-    const isNewer = !other || (entry.updatedAt ?? 0) >= (other.updatedAt ?? 0);
-    byId.set(
-      entry.id,
-      !other ? entry : isNewer ? newerStory(other, entry) : newerStory(entry, other)
-    );
-  }
-  return [...byId.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  return [...newestById([server, local], newerStory).values()].sort(
+    (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+  );
 }
 
 /**
