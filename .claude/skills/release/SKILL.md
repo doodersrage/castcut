@@ -15,7 +15,8 @@ The full guide is `docs/releasing.md`. A release publishes a GitHub Release, the
 - **At once, also on a day that had its release:** a fix for the adult gate, a security fix, or a
   fix for lost work. Prepare a gate or security fix privately and run the full checks on that commit
   before it is public. Open the pull request in neutral words, then merge and release at once. The
-  details follow only after the image and installers are confirmed.
+  details are published only after the image and installers are confirmed, and the owner is told
+  when they are.
 - **At most one data change per release** (anything that moves, rewrites or adds stored fields; see
   the `saved-data-changes` skill). A release that carries one needs the owner's OK first: say what
   changes, what the dry run on a copy showed, and the way back.

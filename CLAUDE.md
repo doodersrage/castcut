@@ -82,7 +82,7 @@ Permissions, settings, check results, addresses, which program to run and where 
 
 ## Finding and fixing
 
-- A session that is looking for problems files issues. It does not also fix them. If a bug loses work or weakens the gate, tell the coordinator at once: it goes to the top of the list. A weakness in the gate or in security is told privately, never in a public issue.
+- A session that is looking for problems files issues. It does not also fix them. If a bug loses work or weakens the gate, tell the coordinator at once: it goes to the top of the list. A weakness in the gate or in security goes into a private GitHub advisory, with a message to the coordinator at once. The public issue list gets nothing until the fix is released.
 - The coordinator ranks and de-duplicates issues. Order: adult gate, then data loss, then wrong films, then everything else.
 - No more than three fix branches open per agent. Finish before starting.
 - The reviewer reads every change to the gate, saved data, server trust or releases. Wording, contrast and docs changes merge on green checks.
@@ -104,7 +104,7 @@ Ask, and record the question in the open-decisions file named in `CLAUDE.local.m
 - changes to the owner's machine settings
 - a choice between two looks or two sounds
 
-The reviewer decides what else is unclear. Everything else: decide, do it, and say what you decided and why in the pull request. When you do ask, give a recommendation and complete options. Never leave a blank for the owner to fill in. Gather questions into one message rather than one at a time.
+The reviewer decides what else is unclear, and when security details are published: never before the release image and installers are confirmed, and the owner is told when it happens. Everything else: decide, do it, and say what you decided and why in the pull request. When you do ask, give a recommendation and complete options. Never leave a blank for the owner to fill in. Gather questions into one message rather than one at a time.
 
 ## Done means
 
