@@ -28,6 +28,7 @@ import {
   takeAsStill,
   withPendingEdit,
   sceneRevised,
+  sceneRewritten,
   sceneWorkingBaseOf,
   upsertScene,
   type SavedScene,
@@ -587,9 +588,10 @@ export function dayAsShort(input: {
   // In the script's order (Cut and the run read shots in order).
   const order = new Map(parsed.scenes.map((scene, at) => [scene.id, at]));
   shots.sort((a, b) => (order.get(a.sceneId) ?? 0) - (order.get(b.sceneId) ?? 0));
-  // A Scene it changed is a save of it: one revision on (Scene revision design, step 1).
+  // A Scene it changed is a save of it: one revision on (Scene revision design, step 1). One it
+  // wrote again as it was isn't: it keeps its time (#716).
   const revised = [...scenes, ...alongside].map(scene =>
-    sceneRevised(
+    sceneRewritten(
       prior?.scenes.find(entry => entry.id === scene.id),
       scene
     )
