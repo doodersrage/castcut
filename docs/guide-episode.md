@@ -124,7 +124,7 @@ the run and the cut go on without it.
 **If the page is closed before the run starts**, the server finishes its steps and stops there,
 with a notice: _One click needed: make … a Cast member_ (or _start rendering “…”_). Rendering
 hasn't begun. The notice opens the script, with its shot count, running time and read-through
-notes. Read it, change it if you like (a scene you change is planned again when you start), then
+notes. Read it, change it if you like (a scene whose text you change is planned again when you start; planned shots you change stay), then
 click **Make … and start the run** (or **Start the run**). **Don't render it** leaves the script as
 it is. The same panel shows on Script for this Cast until you choose.
 

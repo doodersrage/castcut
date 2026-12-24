@@ -7,6 +7,12 @@
 import assert from 'node:assert/strict';
 import { before, beforeEach, describe, it, mock } from 'node:test';
 import * as realReact from 'react';
+import { DEFAULT_EPISODE_AUTOPILOT } from '../../lib/day/episode-autopilot';
+import { SCENE_SCRIPTS_CHANGED_EVENT } from '../../lib/day/scene-script-store';
+import { loadSceneScriptStore } from '../../lib/day/scene-script-store-client';
+import { setScriptShotsPatch } from '../../lib/day/scene-scripts';
+import { draftShots, shotsForScene } from '../../lib/day/script-shots';
+import { parseScript } from '../../lib/script/parse';
 import type { DaySlot } from '../../lib/day/planner';
 import type { SavedScene, SceneTake, SceneToolCache } from '../../lib/day/scenes';
 
@@ -94,6 +100,7 @@ const hooks = {
   },
   useMemo: memo,
   useCallback: (fn: unknown, deps: readonly unknown[]) => memo(() => fn, deps),
+  useSyncExternalStore: (_subscribe: unknown, get: () => unknown) => get(),
   useEffect(run: () => unknown, deps?: readonly unknown[]) {
     const hook = current.hook();
     if (deps && same(hook.deps, deps)) return;
@@ -146,6 +153,8 @@ let modules: {
   cache: typeof import('../../lib/settings/cache');
   storage: typeof import('../../lib/storage/browser-storage');
   trash: typeof import('../../lib/gallery/trash');
+  script: typeof import('../../components/day-planner/useSceneScriptsState');
+  scriptStore: typeof import('./useSceneScripts');
 };
 before(async () => {
   modules = {
@@ -156,6 +165,8 @@ before(async () => {
     cache: await import('../../lib/settings/cache'),
     storage: await import('../../lib/storage/browser-storage'),
     trash: await import('../../lib/gallery/trash'),
+    script: await import('../../components/day-planner/useSceneScriptsState'),
+    scriptStore: await import('./useSceneScripts'),
   };
 });
 
@@ -218,7 +229,13 @@ function installWindow() {
       },
       removeEventListener: (type: string, listener: () => void) =>
         void windowListeners.get(type)?.delete(listener),
-      dispatchEvent: () => true,
+      dispatchEvent: (event: Event) => {
+        if (event.type === SCENE_SCRIPTS_CHANGED_EVENT)
+          for (const run of windowListeners.get(event.type) ?? []) run();
+        return true;
+      },
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout,
     },
   });
   modules.storage.resetBrowserStorageCache();
@@ -696,5 +713,154 @@ describe('Remove a take works on the Shots as they are after the question', () =
     await root.settle();
     assert.deepEqual(takeIds(storedShot('close')), ['c1']);
     assert.equal(modules.trash.loadTrash().length, 1);
+  });
+});
+
+describe('the autopilot starts its run on the Shots as stored then (#807)', () => {
+  const SOURCE = 'INT. CAFE - DAY\n\nNORA\nMorning.\n\nEXT. HARBOUR - DUSK\n\nNORA\nRough out there.\n';
+  const [cafe] = parseScript(SOURCE).scenes;
+  let started: Array<{ items: Array<{ sceneId: string }> }> = [];
+
+  /** Script's page: the Shots, the script store and Script's own state, all real. */
+  function openScriptPage() {
+    return new Root(() => {
+      const settings = modules.settings.useCachedSettings('scene', { scenes: [] } as never);
+      const cache = settings.toolSettings as SceneToolCache;
+      const page = modules.page.useScenePage({
+        mounted: settings.mounted,
+        toolSettings: cache,
+        updateToolSettings: settings.updateToolSettings,
+        stillsRef: hooks.useRef([]),
+        character: { id: castNow },
+        stills: cache.stills ?? [],
+        slots: cache.slots?.length ? cache.slots : [SLOT],
+        shared: settings.shared,
+      } as never);
+      const scripts = modules.scriptStore.useSceneScripts({
+        mounted: settings.mounted,
+        toolSettings: cache as never,
+        updateToolSettings: settings.updateToolSettings as never,
+      });
+      const script = modules.script.useSceneScriptsState({
+        castId: CAST,
+        cast: [],
+        cache: scripts.cache,
+        update: scripts.update,
+        scenes: page.castScenes,
+        makeScene: page.makeSceneFrom as never,
+        openScene: page.openScene,
+        prepareRun: page.prepareRun,
+        scenesNow: page.scenesNow,
+        llmBody: { llmEnabled: true },
+        onStartRun: run => {
+          started.push(run);
+          page.updateRun(run);
+        },
+      });
+      return { page, script, update: settings.updateToolSettings as (patch: object) => void };
+    });
+  }
+  type ScriptPage = ReturnType<typeof openScriptPage>;
+  const script = () => loadSceneScriptStore().scripts[0]!;
+
+  /** The autopilot run from the page's first render, `act` done while the second scene is planned. */
+  async function run(act: (root: ScriptPage) => void | Promise<void>, scenes?: SavedScene[]) {
+    if (scenes) save({ scenes, activeSceneId: 'close' });
+    started = [];
+    const root = openScriptPage();
+    root.render();
+    root.effects();
+    await root.settle();
+    mock.method(globalThis, 'fetch', async (url: unknown, init?: { body?: string }) => {
+      if (String(url) !== '/api/script-shots') return new Response('{}', { status: 503 });
+      const { scene } = JSON.parse(init!.body!);
+      if (scene.heading.startsWith('EXT.')) {
+        await root.settle();
+        await act(root);
+      }
+      return new Response(JSON.stringify({ shots: draftShots(scene) }));
+    });
+    await root.out.script.runAutopilot(SOURCE, { ...DEFAULT_EPISODE_AUTOPILOT, makeCast: false });
+    await root.settle();
+    return root;
+  }
+  const planned = () => script().shots!.length;
+  const made = () => stored().filter(scene => scene.fromScript?.scriptId === script().id);
+
+  it('nothing changed: each planned shot is made once, and the run has them all', async () => {
+    const root = await run(() => {}, shots());
+    assert.equal(made().length, planned());
+    assert.equal(stored().length, planned() + 3);
+    assert.equal(started[0]!.items.length, planned());
+    assert.ok(script().shots!.every(entry => stored().some(scene => scene.id === entry.madeSceneId)));
+    assert.deepEqual(root.out.page.scenes, stored(), 'the screen shows what is stored');
+    assert.equal(root.out.page.run?.items.length, planned());
+  });
+
+  it('someone with no Shots yet: the run is made', async () => {
+    await run(() => {});
+    assert.equal(started.length, 1);
+    assert.equal(stored().length, planned());
+  });
+
+  it('Shots edited, added and deleted meanwhile, on this page or another, stay so', async () => {
+    await run(async root => {
+      root.out.page.renameScene('other', 'Renamed');
+      await root.settle();
+      save({ scenes: [...stored().filter(scene => scene.id !== 'wide'), shot('new', 'Added')] });
+      await root.settle();
+    }, shots());
+    assert.equal(started.length, 1);
+    assert.equal(storedShot('other')!.name, 'Renamed');
+    assert.equal(storedShot('new')?.name, 'Added');
+    assert.equal(storedShot('wide'), undefined);
+    assert.equal(made().length, planned());
+  });
+
+  it('another Shot opened meanwhile: neither takes the other’s shot', async () => {
+    await run(async root => {
+      root.out.page.openScene('other');
+      await root.settle();
+    }, shots());
+    assert.equal(modules.cache.loadSettingsCache().tools.scene!.activeSceneId, 'other');
+    for (const id of ['close', 'other']) {
+      assert.equal(storedShot(id)!.slot.sceneHints, `beat of ${id}`);
+      assert.equal(storedShot(id)!.pendingEdit, undefined);
+    }
+  });
+
+  it('a planned shot made a Shot meanwhile isn’t made twice', async () => {
+    let id: string | null = null;
+    await run(root => {
+      const [first] = shotsForScene(script().shots, cafe!.id);
+      id = root.out.page.makeSceneFrom(
+        {
+          name: 'By hand',
+          slot: SLOT,
+          fromScript: { scriptId: script().id, sceneId: cafe!.id, shotId: first!.id },
+        },
+        sceneId =>
+          setScriptShotsPatch(
+            { scripts: [script()] },
+            script().id,
+            script().shots!.map(entry =>
+              entry.id === first!.id ? { ...entry, madeSceneId: sceneId } : entry
+            )
+          )
+      );
+    }, shots());
+    assert.equal(storedShot(id!)?.name, 'By hand');
+    assert.equal(made().length, planned());
+    assert.equal(started[0]!.items.filter(item => item.sceneId === id).length, 1);
+  });
+
+  it('the Shots can’t be read: no run, nothing written, and it says so', async () => {
+    const root = await run(() => {
+      modules.cache.saveToolSettings('scene', { scenes: undefined } as never, { notify: false });
+    }, shots());
+    assert.equal(started.length, 0);
+    assert.equal(modules.cache.loadSettingsCache().tools.scene?.scenes, undefined);
+    assert.match(String(root.out.script.prepareNote), /Shots couldn’t be read just then/);
+    assert.match(String(root.out.script.autopilotNote), /the run could not be prepared/);
   });
 });

@@ -135,6 +135,7 @@ export function SceneScriptPart({
           makeScene={page.makeSceneFrom}
           openScene={openScene ?? page.openScene}
           prepareRun={page.prepareRun}
+          scenesNow={page.scenesNow}
           llmBody={sharedLlmRequestBody(vm.shared)}
           sendComfyUi={vm.actions.sendComfyUi}
           onStartRun={onStartRun}

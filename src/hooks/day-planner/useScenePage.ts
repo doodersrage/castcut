@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { keepShortCardOf } from '@/lib/day/day-board-client';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
-import type { DayToolCache } from '@/lib/play/settings';
+import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '@/lib/play/settings';
+import { dayMoodFlavor } from '@/lib/day/mood-flavor';
 import { pushAppToast } from '@/lib/app/toast';
 import { dayPartOf, type DayPart } from '@/lib/day/parts';
 import { daySlotDefaultLabel, type DaySlotId } from '@/lib/day/planner';
@@ -78,7 +79,7 @@ import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { unkeptTakeRemoveLoss } from '@/lib/day/shot-loss';
 import { addToTrash, sceneTakeTrashItem, takeFromTrash } from '@/lib/gallery/trash';
-import { loadSettingsCache } from '@/lib/settings/cache';
+import { loadSettingsCache, loadToolSettings } from '@/lib/settings/cache';
 
 type DayEngineView = ReturnType<typeof useDayPlannerToolOrchestration>;
 
@@ -277,6 +278,11 @@ export function useScenePage(
   useEffect(() => {
     latest.current = { cache, scenes };
   }, [cache, scenes]);
+  /** storedScenes, and none for someone who has no Shots yet (the store then has no list). */
+  const scenesNow = useCallback(
+    (): SavedScene[] | null => storedScenes() ?? (latest.current.scenes.length ? null : []),
+    [storedScenes]
+  );
   const [continuing, setContinuing] = useState(false);
 
   /**
@@ -370,7 +376,8 @@ export function useScenePage(
 
   /**
    * Prepare a run (M5 W3): a script's planned shots made into Scenes — not opened, nothing
-   * rendered — linked both ways, and the run over the script's Scenes saved, in one write.
+   * rendered — linked both ways, and the run over the script's Scenes saved, in one write. On the
+   * Shots and settings as stored now: the autopilot asks minutes after the render it is from.
    */
   const prepareRun = useCallback(
     (
@@ -380,9 +387,13 @@ export function useScenePage(
       onlySceneId?: string
     ): { created: number; run: SceneRun } | null => {
       if (!castId || script.castId !== castId) return null;
+      const stored = scenesNow();
+      if (!stored) return null;
       const now = Date.now();
-      const settled = settleWorking(cache, now, { from: pageFrom });
-      const saved = settled.scenes ?? cache.scenes ?? [];
+      const settings = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+      const page = { ...settings, dayMood: dayMoodFlavor(settings), scenes: stored };
+      const settled = settleWorking(page, now, { from: pageFrom });
+      const saved = settled.scenes ?? stored;
       // The script's mood (its Short's, when it is one), never the open Shot's (audit A5).
       const short = shortMoodOfScript(loadDayForScenes(), castId, script.id);
       const created = made.map(({ shot, draft }, index) =>
@@ -400,7 +411,7 @@ export function useScenePage(
               othersInFrame: draft.othersInFrame,
             },
           }),
-          outfit: cache as Record<string, unknown>,
+          outfit: page as Record<string, unknown>,
           // Distinct times keep their order (and ids) apart.
           now: now + index,
         })
@@ -424,7 +435,8 @@ export function useScenePage(
         now,
         ...(onlySceneId ? { onlySceneId } : {}),
       });
-      write({ ...(settled.working ?? {}), scenes: allScenes, run });
+      writeStored(allScenes);
+      write({ ...(settled.working ?? {}), run });
       // Its shots now name their Scenes (scripts keep their own store: scene-script-store.ts).
       applySceneScriptsPatch({
         scripts: loadSceneScriptStore().scripts.map(entry =>
@@ -433,7 +445,7 @@ export function useScenePage(
       });
       return { created: created.length, run };
     },
-    [cache, castId, pageFrom, write]
+    [castId, pageFrom, scenesNow, write, writeStored]
   );
   /**
    * What the server did on a run it renders (FINISHING_PLAN Phase 3; day/run-loop-server.ts): its
@@ -894,6 +906,7 @@ export function useScenePage(
     continuing,
     makeSceneFrom,
     prepareRun,
+    scenesNow,
     updateRun,
     applyServerPatch,
     run: cache.run && cache.run.castId === castId ? normalizeSceneRun(cache.run) : undefined,

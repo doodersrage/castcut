@@ -97,8 +97,8 @@ export function AutopilotPanel({
             {review.shots} shots planned
             {time ? ` · about ${clockOf(time.seconds)} running time` : ''}
             {notes ? ` · ${notes} note${notes === 1 ? '' : 's'} from the read-through` : ''}. Read
-            it first if you like (Read it through, below): change a scene and its shots are planned
-            again when you start.
+            it first if you like (Read it through, below): change a scene’s text and its shots are
+            planned again when you start; shots you changed stay.
           </p>
           <div className="flex flex-wrap gap-2">
             <MainButton size="sm" testId="script-autopilot-go" onClick={onGo}>

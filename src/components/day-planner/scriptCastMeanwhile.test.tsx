@@ -23,8 +23,10 @@ import {
   applySceneScriptsPatch,
   loadSceneScriptStore,
 } from '../../lib/day/scene-script-store-client';
-import { draftShots } from '../../lib/day/script-shots';
-import { loadCharacters } from '../../lib/character/os';
+import { draftShots, shotsMark } from '../../lib/day/script-shots';
+import { editedScript } from '../../lib/day/script-edit';
+import { sceneTextOf } from '../../lib/day/episode-autopilot';
+import { createBlankCharacter, loadCharacters, upsertCharacter } from '../../lib/character/os';
 import { DEFAULT_FITTING_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../../lib/play/settings';
 import { loadSettingsCache, loadToolSettings, saveToolSettings } from '../../lib/settings/cache';
 import { parseScript } from '../../lib/script/parse';
@@ -158,6 +160,8 @@ function installWindow() {
       location: { pathname: '/script', search: '?script=a', href: 'http://localhost/script' },
       setTimeout: globalThis.setTimeout,
       clearTimeout: globalThis.clearTimeout,
+      setInterval: globalThis.setInterval,
+      clearInterval: globalThis.clearInterval,
       addEventListener: (name: string, run: () => void) => void listeners.push([name, run]),
       removeEventListener: () => undefined,
       dispatchEvent: (event: Event) => {
@@ -324,6 +328,12 @@ describe('what you change on Script while it waits stays (#807)', () => {
     change({ scripts: [seed('a', 'Act one'), seed('b', 'Other')] });
     sent = [];
   });
+  /** A new page and store within a test, once the last one's saves are answered. */
+  const fresh = async () => {
+    await new Promise(resolve => setTimeout(resolve, 5));
+    installWindow();
+    change({ scripts: [seed('a', 'Act one')] });
+  };
   const makeCast = async (over?: Record<string, unknown>) => {
     const page = await openScript(over);
     await page().s.makeCast(PARTS);
@@ -605,35 +615,188 @@ describe('what you change on Script while it waits stays (#807)', () => {
       assert.ok(started[0]!.planNotes!.some(note => /not in the script: Tommy/.test(note)));
     });
 
-    it('a scene renamed while it is planned is named in the run’s notes, and not counted', async () => {
-      const page = await openScript(over);
-      whilePlanning = heading => {
-        // The other scene: the LLM fails, so the rules plan it.
-        if (heading.startsWith('INT. CAFE')) throw new Error('the model stopped');
-        if (heading.startsWith('EXT. HARBOUR'))
-          text(SOURCE.replace('EXT. HARBOUR - DUSK', 'EXT. PIER - DUSK'));
-      };
-      await page().s.runAutopilot(SOURCE, pilot);
-      assert.equal(started.length, 1);
-      const [left, plans, ...rest] = started[0]!.planNotes!;
-      assert.equal(
-        left,
-        'Not in this run: 1 of 2 scenes, with no planned shots. Plan the shots on Script, then prepare a run: EXT. PIER - DUSK.'
+    const PIER = SOURCE.replace('EXT. HARBOUR - DUSK', 'EXT. PIER - DUSK');
+    const EVENING = SOURCE.replace('Morning.', 'Evening.');
+    const [cafeId, harbourId] = parseScript(SOURCE).scenes.map(scene => scene.id) as [string, string];
+    const pierId = parseScript(PIER).scenes[1]!.id;
+    const shotsOf = (from: SavedScript | null | undefined, id: string) =>
+      (from?.shots ?? []).filter(shot => shot.sceneId === id);
+    const linesOf = (from: SavedScript | null, id: string) =>
+      shotsOf(from, id).flatMap(shot => (shot.line ? [shot.line] : []));
+    /** The text changed as the page changes it: shots move with their scenes. */
+    const edit = (source: string) => {
+      const was = kept()!;
+      const { script: next } = editedScript(was, parseScript(was.source), source, {
+        parse: parseScript,
+        madeSceneIds: new Set(),
+      });
+      change({ scripts: stored().scripts.map(entry => (entry.id === was.id ? next : entry)) });
+    };
+    const mine = (id: string) => [{ ...draftShots(parseScript(SOURCE).scenes[0]!)[0]!, id: `${id}~mine`, sceneId: id, action: 'Mine' }];
+    const setShots = (id: string, shots: ReturnType<typeof draftShots>) =>
+      change(
+        setScriptShotsPatch(stored(), kept()!.id, [
+          ...(kept()!.shots ?? []).filter(shot => shot.sceneId !== id),
+          ...shots,
+        ])
       );
-      assert.match(plans!, /^Shot plans: 1 scene planned by the rules/);
-      assert.deepEqual(rest, []);
-      assert.match(page().s.autopilotNote!, /Not in this run: 1 of 2 scenes/);
+    /** The headings planned, and `run` once, while the `heading` one is. */
+    let headings: string[] = [];
+    const during = (heading: string, run: () => void) => {
+      headings = [];
+      let ready = true;
+      whilePlanning = at => {
+        headings.push(at.split(' ')[1]!);
+        if (!ready || !at.includes(heading)) return;
+        ready = false;
+        run();
+      };
+    };
+    const go = async (noCast = true) => {
+      const page = await openScript(over);
+      await page().s.runAutopilot(SOURCE, noCast ? { ...pilot, makeCast: false } : pilot);
+      return page().s;
+    };
+
+    it('nothing changed: each scene is asked for once, in order, with no notes', async () => {
+      during('nowhere', () => {});
+      const s = await go();
+      assert.deepEqual(headings, ['CAFE', 'HARBOUR']);
+      assert.equal(started[0]!.planNotes, undefined);
+      assert.match(s.autopilotNote!, /^The run has started: 0 shots, one at a time\./);
+      assert.deepEqual(ran!.shots, parseScript(SOURCE).scenes.flatMap(scene => draftShots(scene)));
     });
 
-    it('every scene renamed while it is planned: no run, and it says why', async () => {
+    it('the text changed before its turn, during it and after it: planned from the text now', async () => {
+      for (const [at, source, asked] of [
+        ['CAFE', EDITED, ['CAFE', 'HARBOUR']],
+        ['HARBOUR', EDITED, ['CAFE', 'HARBOUR', 'HARBOUR']],
+        ['HARBOUR', EVENING, ['CAFE', 'HARBOUR', 'CAFE']],
+      ] as const) {
+        await fresh();
+        during(at, () => edit(source));
+        await go();
+        assert.deepEqual(headings, asked);
+        const parsed = parseScript(source);
+        assert.deepEqual(ran!.shots, parsed.scenes.flatMap(scene => draftShots(scene)));
+      }
+    });
+
+    it('a heading changed while its scene is planned, or after: the scene is planned again', async () => {
+      const BAKERY = SOURCE.replace('INT. CAFE', 'INT. BAKERY');
+      for (const [source, asked] of [
+        [PIER, ['CAFE', 'HARBOUR', 'PIER']],
+        [BAKERY, ['CAFE', 'HARBOUR', 'BAKERY']],
+      ] as const) {
+        await fresh();
+        started.length = 0;
+        during('HARBOUR', () => edit(source));
+        await go();
+        assert.deepEqual([...headings].sort(), [...asked].sort());
+        assert.equal(started[0]!.planNotes, undefined, 'nothing left out');
+        for (const scene of parseScript(source).scenes)
+          assert.deepEqual(shotsOf(ran, scene.id), draftShots(scene));
+      }
+    });
+
+    it('the first of two equal headings removed: its id is the other’s now, planned from its text', async () => {
+      const twice = `${SOURCE}\nINT. CAFE - DAY\n\nNORA\nClosing up.\n`;
+      during('HARBOUR', () => edit(twice.slice(twice.indexOf('EXT. HARBOUR'))));
       const page = await openScript(over);
-      whilePlanning = heading => {
-        if (heading.startsWith('EXT. HARBOUR'))
-          text(SOURCE.replace('INT. CAFE', 'INT. BAKERY').replace('EXT. HARBOUR', 'EXT. PIER'));
+      await page().s.runAutopilot(twice, { ...pilot, makeCast: false });
+      assert.deepEqual(linesOf(ran, cafeId), ['Closing up.']);
+    });
+
+    it('two headings that give one id: planned once, and it ends', async () => {
+      const heading = `INT. CAFE - DAY - 2`;
+      const same = `${SOURCE}\n${heading}\n\nNORA\nOne.\n\nINT. CAFE - DAY\n\nNORA\nTwo.\n`;
+      const ids = parseScript(same).scenes.map(scene => scene.id);
+      assert.equal(new Set(ids).size, ids.length - 1, 'one id twice');
+      during('nowhere', () => {});
+      const page = await openScript(over);
+      await page().s.runAutopilot(same, { ...pilot, makeCast: false });
+      assert.equal(headings.length, 3);
+      assert.equal(started.length, 1);
+    });
+
+    it('text that keeps changing: it stops, and says so', async () => {
+      let n = 0;
+      whilePlanning = () => {
+        n += 1;
+        edit(SOURCE.replace('Morning.', `Morning ${n}.`));
       };
-      await page().s.runAutopilot(SOURCE, pilot);
+      const s = await go();
+      assert.ok(n > 5 && n < 15, `${n} asked`);
       assert.equal(started.length, 0);
-      assert.match(page().s.autopilotNote!, /no scene in the script has planned shots/);
+      assert.equal(
+        s.autopilotNote,
+        'The autopilot stopped: the script’s text kept changing while its shots were planned — go on by hand from here.'
+      );
+    });
+
+    it('planned shots you change before, during and after their scene’s turn stay', async () => {
+      for (const [at, id] of [
+        ['CAFE', harbourId],
+        ['HARBOUR', harbourId],
+        ['HARBOUR', cafeId],
+      ] as const) {
+        await fresh();
+        during(at, () => setShots(id, mine(id)));
+        await go();
+        assert.deepEqual(shotsOf(ran, id).map(shot => shot.action), ['Mine'], `${at} ${id}`);
+        const other = id === cafeId ? harbourId : cafeId;
+        assert.ok(shotsOf(ran, other).length > 1, 'the other scene is planned');
+      }
+    });
+
+    it('planned shots you changed stay when the text changes after', async () => {
+      during('HARBOUR', () => {
+        setShots(cafeId, mine(cafeId));
+        edit(EVENING);
+      });
+      await go();
+      assert.deepEqual(shotsOf(ran, cafeId).map(shot => shot.action), ['Mine']);
+      assert.deepEqual(headings, ['CAFE', 'HARBOUR']);
+    });
+
+    it('a scene whose shots you removed stays without, and the run’s notes name it', async () => {
+      during('HARBOUR', () => setShots(cafeId, []));
+      const s = await go();
+      const note =
+        'Not in this run: 1 of 2 scenes, with no planned shots. Plan the shots on Script, then prepare a run: INT. CAFE - DAY.';
+      assert.deepEqual(started[0]!.planNotes, [note]);
+      assert.ok(s.autopilotNote!.includes(note));
+    });
+
+    it('no scene with planned shots left: no run, and it says why', async () => {
+      during('HARBOUR', () => {
+        setShots(cafeId, []);
+        edit(SOURCE.slice(0, SOURCE.indexOf('EXT. HARBOUR')));
+      });
+      const s = await go();
+      assert.equal(started.length, 0);
+      assert.match(s.autopilotNote!, /no scene in the script has planned shots/);
+    });
+
+    it('a scene the rules planned, planned again by the LLM, isn’t counted as the rules’', async () => {
+      let fail = true;
+      whilePlanning = heading => {
+        if (heading.includes('CAFE') && fail) {
+          fail = false;
+          throw new Error('the model stopped');
+        }
+        if (heading.includes('HARBOUR')) edit(EVENING);
+      };
+      await go();
+      assert.equal(started[0]!.planNotes, undefined);
+    });
+
+    it('the script deleted while its shots are planned: it stays deleted, no run', async () => {
+      during('HARBOUR', () => change(removeScriptPatch(stored(), kept()!.id)));
+      const s = await go();
+      assert.equal(kept(), undefined);
+      assert.equal(started.length, 0);
+      assert.match(s.autopilotNote!, /was deleted or archived/);
     });
 
     it('its script deleted: no run, and it says why', async () => {
@@ -655,7 +818,7 @@ describe('what you change on Script while it waits stays (#807)', () => {
     });
 
     describe('going on from the server’s steps', () => {
-      const go = async () => {
+      const go = async (job: Record<string, unknown> = {}, from = seed('made', 'Made there')) => {
         serverJob = {
           id: 'job',
           status: 'ready',
@@ -665,8 +828,9 @@ describe('what you change on Script while it waits stays (#807)', () => {
           scenes: 2,
           toCast: [],
           draftedText: {},
+          ...job,
         };
-        serverScript = seed('made', 'Made there');
+        serverScript = from;
         const page = await openScript(over);
         page().s.followAutopilot('job');
         await new Promise(resolve => setTimeout(resolve, 5));
@@ -675,6 +839,69 @@ describe('what you change on Script while it waits stays (#807)', () => {
         await new Promise(resolve => setTimeout(resolve, 50));
         return page().s;
       };
+      const planned = (source = SOURCE) => {
+        const { scenes } = parseScript(source);
+        return {
+          script: { ...seed('made', 'Made there', source), shots: scenes.flatMap(draftShots) },
+          job: {
+            draftedText: Object.fromEntries(scenes.map(scene => [scene.id, sceneTextOf(scene)])),
+            plans: scenes.map(scene => shotsMark(draftShots(scene))),
+          },
+        };
+      };
+
+      it('changed since on the server’s copy: the text is planned again, your shots stay', async () => {
+        const { script: made, job } = planned();
+        const source = EDITED.replace('Morning.', 'Evening.');
+        const shots = [...mine(cafeId), ...shotsOf(made, harbourId)];
+        during('nowhere', () => {});
+        await go(job, { ...made, source, shots });
+        assert.deepEqual(headings, ['HARBOUR']);
+        assert.deepEqual(shotsOf(ran, cafeId).map(shot => shot.action), ['Mine']);
+        assert.ok(linesOf(ran, harbourId).includes('Calm out there tonight.'));
+      });
+
+      it('a job from before plans were marked: a changed text is planned again', async () => {
+        const { script: made, job } = planned();
+        during('nowhere', () => {});
+        await go({ draftedText: job.draftedText }, { ...made, source: EDITED });
+        assert.deepEqual(headings, ['HARBOUR']);
+      });
+
+      it('changes while it waits for the voices: the text planned again, your shots kept', async () => {
+        for (const [act, asked] of [
+          [() => {}, []],
+          [() => edit(EDITED), ['HARBOUR']],
+          [() => edit(PIER), ['PIER']],
+          [() => setShots(harbourId, mine(harbourId)), []],
+        ] as const) {
+          await fresh();
+          const tommy = createBlankCharacter('Tommy');
+          upsertCharacter(tommy);
+          const { script: made, job } = planned();
+          during('nowhere', () => {});
+          started.length = 0;
+          const s = await go(
+            {
+              ...job,
+              pilot: { ...pilot, makeCast: false, animate: 'all' },
+              voices: [{ id: tommy.id, name: 'Tommy' }],
+            },
+            made
+          );
+          assert.equal(started.length, 0, 'it waits');
+          act();
+          s.answerGivenVoices(true);
+          await new Promise(resolve => setTimeout(resolve, 50));
+          assert.equal(started.length, 1);
+          assert.equal(started[0]!.planNotes, undefined);
+          assert.deepEqual(headings, asked);
+          if (asked[0] === 'PIER') assert.ok(shotsOf(ran, pierId).length);
+          if (asked[0] === 'HARBOUR')
+            assert.ok(linesOf(ran, harbourId).includes('Calm out there tonight.'));
+        }
+        assert.deepEqual(shotsOf(ran, harbourId).map(shot => shot.action), ['Mine']);
+      });
 
       it('takes its script in beside one added meanwhile', async () => {
         whileServer = url => {

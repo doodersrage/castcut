@@ -34,6 +34,7 @@ import {
   autopilotMinutesBeforeRun,
   autopilotRun,
   partsToConfirm,
+  sceneTextOf,
   scenesInRun,
   scenesToRedraft,
   type EpisodeAutopilot,
@@ -63,6 +64,7 @@ import {
   draftShots,
   shotSceneDraft,
   shotsForScene,
+  shotsMark,
   withSceneShots,
   type ShotSceneDraft,
 } from '@/lib/day/script-shots';
@@ -91,7 +93,7 @@ import { parseScript, type ParsedScript, type ScriptScene } from '@/lib/script/p
 import { resolveSpeakers, speakerKey, type ScriptCastMember } from '@/lib/day/script-cast';
 import { castVoiceOf } from '@/lib/cast/voice';
 import { membersToVoice, voiceGivenNoteFor, voicesWaitBeforeRun } from '@/lib/cast/voice-given';
-import { normalizeSavedScenes } from '@/lib/day/scenes';
+import { normalizeSavedScenes, scenesForCast } from '@/lib/day/scenes';
 import { giveBaseVoices } from '@/lib/film/base-voices-client';
 import { useLocations } from '@/components/location/useLocations';
 import type { SavedScript } from '@/lib/day/scene-scripts';
@@ -124,6 +126,9 @@ export const storedScripts = (): ScriptsCache => scriptsCacheOf(loadSceneScriptS
 export const storedScript = (id: string): SavedScript | null =>
   storedScripts().scripts?.find(entry => entry.id === id) ?? null;
 
+/** How often the text may change under the autopilot's planning before it stops and says so. */
+const PLAN_AGAIN_MAX = 10;
+
 export type SceneScriptsProps = {
   /** Start a prepared run as given (the episode autopilot's, its settings on it). */
   onStartRun?: (run: SceneRun, options?: { wideStills?: boolean }) => void;
@@ -152,6 +157,8 @@ export type SceneScriptsProps = {
     made: Array<{ shot: PlannedShot; draft: ShotSceneDraft }>,
     onlySceneId?: string
   ) => { created: number; run: SceneRun } | null;
+  /** The Shots as stored now, every Cast's (null: they can't be read); unset: `scenes`. */
+  scenesNow?: () => SavedScene[] | null;
   /** The LLM settings a request carries (Draft with the LLM); unset: that button is not shown. */
   llmBody?: Record<string, unknown>;
   /**
@@ -177,6 +184,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     makeScene,
     openScene,
     prepareRun,
+    scenesNow,
     llmBody,
     sendComfyUi,
     onStartRun,
@@ -838,6 +846,13 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   const prepareFor = (script: SavedScript, parsed: ParsedScript, onlySceneId?: string) => {
     if (!prepareRun) return null;
     const open = script;
+    // The Shots as stored now: the autopilot gets here long after this render.
+    const stored = scenesNow ? scenesNow() : props.scenes;
+    if (!stored) {
+      setPrepareNote('Your Shots couldn’t be read just then: no run was prepared. Try again.');
+      return null;
+    }
+    const scenes = scenesForCast(stored, castId);
     // The Cast as it is now: members made since the page drew (Make … Cast) included.
     const castNow: ScriptCastMember[] = loadCharacters().map(member => ({
       id: member.id,
@@ -906,18 +921,22 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       ...(member.traits?.sex ? { sex: member.traits.sex } : {}),
     }));
 
+  /** The plans the autopilot made (shotsMark): a scene's shots that match none are yours. */
+  const plansRef = useRef(new Set<string>());
+
   /**
    * The episode autopilot from a kept script on (episode-autopilot.ts): confirm Who's who, make the
    * recurring parts Cast, draft the scenes' shots (every scene, or only those the server didn't or
    * that changed since), prepare the run and start it with the episode settings. Each step writes
-   * onto the script as stored then. The page's own steps, and the page going on from the server's.
+   * onto the script as stored then: a scene whose text changes is planned again, and planned shots
+   * you change stay. The page's own steps, and the page going on from the server's.
    */
   const autopilotOnward = async (
     script: SavedScript,
     pilot: EpisodeAutopilot,
     /** The server's steps: where its LLM gave up (the job's fallbacks, its rules-planned scenes). */
     fromServer?: Pick<AutopilotJob, 'fallbacks' | 'ruledScenes'> &
-      Partial<Pick<AutopilotJob, 'id' | 'voices' | 'draftedText'>>
+      Partial<Pick<AutopilotJob, 'id' | 'voices' | 'draftedText' | 'plans'>>
   ): Promise<{ started: SceneRun; notes: string[] }> => {
     // No silent fallbacks: every scene the rules plan, every part not cast — counted, and why.
     const ruled: Record<string, LlmFallbackReason> = { ...fromServer?.ruledScenes };
@@ -930,7 +949,13 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       if (!stored) throw new Error(`“${script.name}” was deleted or archived`);
       return stored;
     };
-    let parsed = parseScript(now().source);
+    const parsedNow = () => parseScript(now().source);
+    const shotsOf = (sceneId: string) => shotsForScene(now().shots, sceneId);
+    let parsed = parsedNow();
+    // A job from before plans were marked: its shots count as the autopilot's.
+    for (const mark of fromServer?.plans ??
+      parsed.scenes.map(scene => shotsMark(shotsOf(scene.id))))
+      plansRef.current.add(mark);
     const speakers = () =>
       resolveSpeakers(
         parsed.scenes.flatMap(scene => scene.speakers),
@@ -957,28 +982,59 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         }
       );
     }
-    // The text as it is after the casting: that is what gets planned.
-    parsed = parseScript(now().source);
-    const toDraft = scenesToRedraft(parsed, fromServer?.draftedText ?? {});
-    for (const [index, scene] of toDraft.entries()) {
-      setAutopilotNote(`Planning the shots: scene ${index + 1} of ${toDraft.length}…`);
-      let shots: PlannedShot[] = [];
-      let reason: LlmFallbackReason | null = llmBody ? null : 'off';
-      if (llmBody) {
-        shots = await requestShotDraft(scene, llmBody, {
-          adult: adultAllowed && scriptMoodIsAdult(now().mood),
-        }).catch(error => {
-          reason = llmFailureReason(error);
-          return [];
-        });
-        if (!shots.length) reason ??= 'empty';
+    const plannedText: Record<string, string> = { ...fromServer?.draftedText };
+    let done = 0;
+    let changes = 0;
+    // Every scene whose text now has no plan, one at a time, until none is left.
+    const planShots = async () => {
+      let before = Infinity;
+      for (;;) {
+        // An edit made in this moment is stored first.
+        await new Promise(resolve => window.setTimeout(resolve, 0));
+        const { scenes: all } = parsedNow();
+        // Two scenes with one id share its shots: the first is the one the run renders.
+        const own = all.filter((scene, at) => all.findIndex(one => one.id === scene.id) === at);
+        const left = scenesToRedraft({ scenes: own }, plannedText);
+        // No fewer than before: the text changed meanwhile.
+        if (left.length >= before) changes += 1;
+        before = left.length;
+        const [scene] = left;
+        if (!scene) return;
+        if (changes > PLAN_AGAIN_MAX)
+          throw new Error('the script’s text kept changing while its shots were planned');
+        const mark = shotsMark(shotsOf(scene.id));
+        const yours = shotsOf(scene.id).length > 0 && !plansRef.current.has(mark);
+        let shots: PlannedShot[] = [];
+        let reason: LlmFallbackReason | null = llmBody ? null : 'off';
+        if (!yours) {
+          setAutopilotNote(`Planning the shots: scene ${done + 1} of ${done + left.length}…`);
+          if (llmBody) {
+            shots = await requestShotDraft(scene, llmBody, {
+              adult: adultAllowed && scriptMoodIsAdult(now().mood),
+            }).catch(error => {
+              reason = llmFailureReason(error);
+              return [];
+            });
+            if (!shots.length) reason ??= 'empty';
+          }
+          // Its text changed while it was planned: this plan doesn't fit it.
+          const still = parsedNow().scenes.find(entry => entry.id === scene.id);
+          if (!still || sceneTextOf(still) !== sceneTextOf(scene)) continue;
+        }
+        done += 1;
+        plannedText[scene.id] = sceneTextOf(scene);
+        delete ruled[scene.id];
+        // Shots you changed, here or while it was planned, stay.
+        if (yours || shotsMark(shotsOf(scene.id)) !== mark) continue;
+        if (reason) ruled[scene.id] = reason;
+        if (!shots.length) shots = draftShots(scene);
+        const planned = withSceneShots(now().shots, scene.id, shots);
+        apply(setScriptShotsPatch(storedScripts(), script.id, planned));
+        plansRef.current.add(shotsMark(shotsOf(scene.id)));
       }
-      if (reason) ruled[scene.id] = reason;
-      else delete ruled[scene.id];
-      if (!shots.length) shots = draftShots(scene);
-      const planned = withSceneShots(now().shots, scene.id, shots);
-      apply(setScriptShotsPatch(storedScripts(), script.id, planned));
-    }
+    };
+    await planShots();
+    parsed = parsedNow();
     // Voices before the run (stage 1, 2026-12-07): a Cast member in the script who speaks and has
     // no kept voice is given the base voice Cut would give them (the same function, line and
     // seed), so their talking clips and their read lines speak in the same voice — and the server
@@ -1040,9 +1096,11 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       // cut is read again — its lines' keys name the voice).
       setGivenVoices({ ids: listed, waiting: false });
     }
-    // The scenes as they are now: one with no planned shots (its heading changed while the shots
-    // were planned, say) isn't in the run, and the notes name it.
-    parsed = parseScript(now().source);
+    // The text may have changed while the voices waited.
+    await planShots();
+    // The scenes as they are now: one with no planned shots (you removed them, say) isn't in the
+    // run, and the notes name it.
+    parsed = parsedNow();
     const { planned, note: notInRun } = scenesInRun(parsed.scenes, now().shots);
     if (!planned.length) throw new Error('no scene in the script has planned shots');
     const shotPlans = tallyFromOutcomes(
