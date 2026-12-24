@@ -1416,6 +1416,8 @@ export function useCutRoom() {
       let back: string | undefined;
       /** The added shot a new take stood in for: it stays left out. */
       let leftOut: KeyedShot | undefined;
+      /** Shots one of which it may have stood in for: they stay left out. */
+      let unclear: string[] = [];
       if (removed?.kind === 'extended' && removed.status === 'ready') {
         const { of } = removed;
         const taken = (entry: string | undefined) =>
@@ -1433,12 +1435,25 @@ export function useCutRoom() {
           const copy = extras.find(extra => extra.key === order[at]);
           return copy?.kind === 'copy' && copy.of === of ? copy.key : of;
         };
+        /** `base` and the takes and longer copies standing in for it, newest last. */
+        const versionsOf = (base: string) => [
+          base,
+          ...extras.flatMap(extra =>
+            taken(extra.key) && standsInFor(extra.key) === base ? [extra.key] : []
+          ),
+        ];
         const base = standsInFor(key);
-        const others = extras.flatMap(extra =>
-          taken(extra.key) && standsInFor(extra.key) === base ? [extra.key] : []
-        );
         // One left out already played in no shot's place.
-        if (plays(key) && ![base, ...others].some(plays)) back = others.at(-1) ?? base;
+        if (plays(key) && !versionsOf(base).some(plays)) back = versionsOf(base).at(-1);
+        else if (plays(key)) {
+          // Its guessed shot plays, so it may have been dragged away from the one it stood in for.
+          const copies = extras.filter(extra => extra.kind === 'copy' && extra.of === of);
+          const out = [of, ...copies.map(copy => copy.key)].filter(
+            entry => order.includes(entry) && !versionsOf(entry).some(plays)
+          );
+          if (plays(base) && out.length === 1) back = versionsOf(out[0]!).at(-1);
+          else unclear = out;
+        }
       } else if (removed?.kind === 'media' && removed.title.endsWith(' (new take)') && plays(key)) {
         // Known by its title only, and titles repeat: none is named when two have it.
         const of = removed.title.replace(/ \([^(]*\)$/, '');
@@ -1476,6 +1491,12 @@ export function useCutRoom() {
       if (leftOut)
         pushSystemTrayMessage({
           text: `“${leftOut.title}” stays left out of the film: the shot you removed played in its place.`,
+          always: true,
+        });
+      const titles = unclear.map(entry => `“${shots.find(shot => shot.key === entry)?.title}”`);
+      if (titles.length)
+        pushSystemTrayMessage({
+          text: `Cut can’t tell which shot the one you removed played for, so ${titles.join(' and ')} ${titles.length > 1 ? 'stay' : 'stays'} left out of the film.`,
           always: true,
         });
     },
@@ -2010,8 +2031,13 @@ export function useCutRoom() {
               ...edits,
               shots: {
                 ...edits?.shots,
-                // The longer copy keeps the original's place and settings; the original sits out.
-                [key]: { ...edits?.shots?.[found.of], include: true, trimEndSec: undefined },
+                // It keeps the original's place and settings; the original sits out. Only a new take
+                // keeps the end trim: the seconds a longer copy adds are past it.
+                [key]: {
+                  ...edits?.shots?.[found.of],
+                  include: true,
+                  ...(found.take ? {} : { trimEndSec: undefined }),
+                },
                 [found.of]: { ...edits?.shots?.[found.of], include: false },
               },
             },

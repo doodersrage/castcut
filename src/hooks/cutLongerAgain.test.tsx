@@ -210,6 +210,13 @@ async function edit(key: string, patch: object) {
     page.setOptions({ ...options, shotEdits: { ...options.shotEdits, order: listed(), shots } })
   );
 }
+/** Drags shot `key` to `place` in the list. */
+async function drag(key: string, place: number) {
+  const { options } = page;
+  const order = listed().filter(entry => entry !== key);
+  order.splice(place, 0, key);
+  await act(async () => page.setOptions({ ...options, shotEdits: { ...options.shotEdits, order } }));
+}
 /** Presses Make longer on `key`; the longer clip, `name`, is ready unless it `waits`. */
 async function longer(key: string, name: string, waiting = false) {
   await act(async () => void page.extendClip(key, 4));
@@ -322,6 +329,61 @@ describe('a longer copy or new take of a shot made on Cut', () => {
       assert.deepEqual(film(), ['one', 't1', 'two']);
       assert.deepEqual(editOf(first), was);
       assert.equal(editOf(again)?.trimStartSec, 1);
+    });
+  }
+
+  for (const [name, source, first] of SOURCES) {
+    for (const [what, original, place] of [
+      ['the original’s longer copy, dragged behind the duplicate', true, 2],
+      ['the duplicate’s longer copy, dragged to the front', false, 0],
+    ] as const)
+      it(`${name}: Remove on ${what}, brings back the one left out`, async () => {
+        world(source);
+        await openCut();
+        let copy = '';
+        await act(async () => void (copy = page.duplicate(first)));
+        const out = original ? first : copy;
+        const made = await longer(out, 'l1');
+        await drag(made, place);
+        assert.equal(film().filter(shot => shot === 'l1').length, 1);
+        await act(async () => page.removeAdded(made));
+        assert.deepEqual(film(), ['one', 'one', 'two']);
+        assert.equal(editOf(out)?.include, true);
+        assert.deepEqual(getSystemTrayMessages(), []);
+      });
+
+    it(`${name}: Remove says so when it isn’t clear which shot comes back`, async () => {
+      world(source);
+      await openCut();
+      let copy = '';
+      let other = '';
+      await act(async () => void (other = page.duplicate(first)));
+      await act(async () => void (copy = page.duplicate(first)));
+      const made = await longer(first, 'l1');
+      // The original and one duplicate are left out; the longer copy is behind the other one.
+      await edit(other, { include: false });
+      await drag(made, 3);
+      await drag(copy, 2);
+      const was = film().filter(shot => shot !== 'l1');
+      await act(async () => page.removeAdded(made));
+      assert.deepEqual(film(), was);
+      assert.match(getSystemTrayMessages().at(-1)?.text ?? '', /can’t tell which.*” and “.*stay left out/);
+      await act(async () => page.undo());
+      assert.equal(film().length, 3);
+    });
+
+    it(`${name}: of the middle of three pieces: a new take ends where it did`, async () => {
+      world(source);
+      await openCut();
+      await act(async () => page.split(first, 1));
+      const middle = last().key;
+      await act(async () => page.split(middle, 2));
+      const made = await take(middle, 't1');
+      assert.deepEqual(film(), ['one', 't1', 'one', 'two']);
+      const { trimStartSec, trimEndSec } = editOf(made)!;
+      assert.deepEqual([trimStartSec, trimEndSec], [1, 2]);
+      // The seconds a longer copy adds are past that end.
+      assert.equal(editOf(await longer(middle, 'l1'))!.trimEndSec, undefined);
     });
   }
 
