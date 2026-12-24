@@ -38,6 +38,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useRouter } from 'next/navigation';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
 import {
+  landPlan,
+  registerShortPage,
+  sayPlanNotLanded,
+  startPlan,
+} from '@/lib/day/late-take-client';
+import { planWords } from '@/lib/day/late-take';
+import {
   lookNotesPatch,
   shortSwitchAsks,
   shortSwitchPick,
@@ -257,11 +264,21 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     toolSettings: storedToolSettings,
     updateShared,
     updateToolSettings: storeToolSettings,
+    rereadToolSettings,
+    flushToolSettings,
   } = useCachedSettings(
     // Scene's settings are a Day's working fields plus its saved scenes (SceneToolCache extends
     // DayToolCache), so the engine below reads and writes them the same way.
     (sceneMode ? 'scene' : 'day') as 'day',
     sceneMode ? DEFAULT_SCENE_TOOL_CACHE : DEFAULT_DAY_TOOL_CACHE
+  );
+  // A plan that comes late is saved past this page (late-take-client.ts), and shown here.
+  useEffect(
+    () =>
+      sceneMode
+        ? undefined
+        : registerShortPage({ flush: flushToolSettings, show: rereadToolSettings }),
+    [flushToolSettings, rereadToolSettings, sceneMode]
   );
   // Short's quality switches live in Scene's settings, which every run reads (settings-parity
   // B2, short-scene-switches.ts): Short reads and writes them there; one Short and Scene set
@@ -1570,7 +1587,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
 
   // Day from an idea: the LLM writes one beat + room per slot from the player's premise.
   const writeDayFromIdea = useCallback(
-    async (premise: string): Promise<number> => {
+    async (premise: string): Promise<number | null> => {
+      const target = startPlan(shared.activeCharacterId);
       const beats = await requestDayPremiseBeats({
         premise,
         slotIds: slots.map(slot => slot.id),
@@ -1585,56 +1603,69 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         ...(toolSettings.intimatePlayful ? { playful: true } : {}),
         llmBody: sharedLlmRequestBody(shared),
       });
-      // A whole day from an idea leaves an event (the toggle alone left it on underneath).
-      const whole = slotsForWholeDay(slots, toolSettings.dayEvent, daySlotDefaultLabel);
-      updateToolSettings({
-        slots: applyDayPremiseBeats(whole.slots, beats),
-        ...(whole.leaves ? { dayEvent: undefined } : {}),
-        // Tomorrow keeps following the idea.
-        dayThread: normalizeDayThread({
-          ...normalizeDayThread(toolSettings.dayThread),
-          premise: premise.trim(),
-        }),
-      });
-      return beats.length;
+      const answer = landPlan(
+        target,
+        now => {
+          // A whole day from an idea leaves an event (the toggle alone left it on underneath).
+          const whole = slotsForWholeDay(now.slots, now.day.dayEvent, daySlotDefaultLabel);
+          return {
+            slots: applyDayPremiseBeats(whole.slots, beats),
+            ...(whole.leaves ? { dayEvent: undefined } : {}),
+            // Tomorrow keeps following the idea.
+            dayThread: normalizeDayThread({
+              ...normalizeDayThread(now.day.dayThread),
+              premise: premise.trim(),
+            }),
+          };
+        },
+        beats.map(beat => beat.slotId as DaySlotId)
+      );
+      if (answer === 'written') return beats.length;
+      const what = "the short from your idea wasn't kept";
+      sayPlanNotLanded(target, answer, what, planWords(beats));
+      return null;
     },
     [
       shared,
       slots,
       toolSettings.allowCompanions,
-      toolSettings.dayEvent,
       toolSettings.dayMood,
-      toolSettings.dayThread,
       toolSettings.intimateMix,
       toolSettings.intimatePlayful,
-      updateToolSettings,
     ]
   );
 
   // One event: the LLM writes consecutive moments of one event in one place (day-event.ts).
   const writeDayEvent = useCallback(
-    async (event: string): Promise<number> => {
+    async (event: string): Promise<number | null> => {
+      const target = startPlan(shared.activeCharacterId);
       const plan = await requestDayEventPlan({
         event,
         count: slots.length,
         llmBody: sharedLlmRequestBody(shared),
       });
-      // The Day's own scenes, for Back to a whole day — kept from before the first event, not
-      // from an event written over another.
-      const current = normalizeDayEvent(toolSettings.dayEvent);
-      updateToolSettings({
-        slots: applyDayEventPlan(slots, plan),
-        dayEvent: normalizeDayEvent({
-          text: event,
-          place: plan.place,
-          time: plan.time,
-          before: current ? current.before : dayEventBefore(slots),
-          props: plan.props,
-        }),
+      const answer = landPlan(target, now => {
+        const all = orderDaySlots(now.slots, now.day.slotOrder);
+        // The Day's own scenes, for Back to a whole day — kept from before the first event, not
+        // from an event written over another.
+        const current = normalizeDayEvent(now.day.dayEvent);
+        return {
+          slots: applyDayEventPlan(all, plan),
+          dayEvent: normalizeDayEvent({
+            text: event,
+            place: plan.place,
+            time: plan.time,
+            before: current ? current.before : dayEventBefore(all),
+            props: plan.props,
+          }),
+        };
       });
-      return plan.moments.length;
+      if (answer === 'written') return plan.moments.length;
+      const words = planWords(plan.moments.map(({ beat }) => ({ beat, setting: plan.place })));
+      sayPlanNotLanded(target, answer, "the event wasn't kept", words);
+      return null;
     },
-    [shared, slots, toolSettings.dayEvent, updateToolSettings]
+    [shared, slots.length]
   );
 
   const leaveDayEvent = useCallback(() => {
