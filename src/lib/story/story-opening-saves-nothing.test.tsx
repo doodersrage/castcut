@@ -62,6 +62,7 @@ const NAMES = Array.from({ length: 25 }, (_, index) => `Lead ${index}`);
 type Desk = typeof import('../../hooks/useRoleplayToolOrchestration').useRoleplayToolOrchestration;
 type Phone = typeof import('../../hooks/useMobilePlayToolOrchestration').useMobilePlayToolOrchestration;
 type Clears = typeof import('../../hooks/roleplay/useStoryClears').useStoryClears;
+type StartOver = typeof import('../../hooks/roleplay/useStoryStartOver').useStoryStartOver;
 type CastHome = typeof import('../../hooks/useCharacterHomeOrchestration').useCharacterHomeOrchestration;
 type Story = {
   story: RoleplayStoryBeat[];
@@ -70,7 +71,10 @@ type Story = {
   undoLastScene: () => Promise<void>;
   playScene: (scene: RoleplayScene) => Promise<void>;
   writeBio: () => Promise<void>;
+  /** "Start the story over?". */
+  startOver: ReturnType<StartOver>;
 };
+let useStartOver: StartOver;
 let useDesk: Desk, usePhone: Phone, useClears: Clears, useCastHome: CastHome;
 let createRoot: typeof import('react-dom/client').createRoot;
 let route: typeof import('../../app/api/storage/route');
@@ -79,6 +83,8 @@ let root: Root | null = null;
 let story: Story | null = null;
 let castHome: ReturnType<CastHome> | null = null;
 let undo: (() => void) | null = null;
+/** The answer to a yes / no question; `signal` closes it. */
+let answerQuestion: (options: { signal?: AbortSignal }) => Promise<boolean> = async () => true;
 let serverAway = false;
 /** The server answers a read once this is done. */
 let serverSlow: Promise<void> | null = null;
@@ -94,6 +100,16 @@ const previousDataDir = process.env.PROMPT_DATA_DIR;
 
 function DeskStory() {
   const vm = useDesk();
+  const startOver = useStartOver({
+    clearStory: vm.session.restartStory,
+    clearScenes: () => vm.sceneFlow.setScenes([]),
+    writeBio: vm.bioFlow.writeBio,
+    leadName: vm.toolSettings.characterName,
+    sessionId: vm.toolSettings.activeSessionId,
+    story: vm.story,
+    sessionRef: vm.sessionRef,
+    storyRef: vm.storyRef,
+  });
   useEffect(() => {
     story = {
       story: vm.story,
@@ -102,6 +118,7 @@ function DeskStory() {
       undoLastScene: vm.session.undoLastScene,
       playScene: vm.sceneFlow.playScene,
       writeBio: vm.bioFlow.writeBio,
+      startOver,
     };
   });
   return null;
@@ -117,12 +134,23 @@ function PhoneStory() {
     updateToolSettings: vm.updateToolSettings,
     setScenes: vm.setScenes,
   });
+  const startOver = useStartOver({
+    clearStory: clears.restartStory,
+    clearScenes: () => vm.setScenes([]),
+    writeBio: vm.writeBio,
+    leadName: toolSettings.characterName,
+    sessionId: toolSettings.activeSessionId,
+    story: reel,
+    sessionRef,
+    storyRef,
+  });
   useEffect(() => {
     story = {
       story: reel,
       updateToolSettings: vm.updateToolSettings,
       playScene: vm.playScene,
       writeBio: vm.writeBio,
+      startOver,
       ...clears,
     };
   });
@@ -137,12 +165,34 @@ function CastPage() {
   return null;
 }
 
-const wait = (ms = 10) =>
+const wait = (ms: number) =>
   act(async () => {
     await new Promise(done => setTimeout(done, ms));
   });
-/** Longer than Story's autosave (900 ms). */
-const autosave = () => wait(120);
+/** The page's timers still to fire, with their time, and its requests to storage under way. */
+const timers = new Map<unknown, number>();
+let requests = 0;
+/** Until `done`, however slow this computer is. */
+async function until(done: () => boolean, what: string) {
+  const end = Date.now() + 20_000;
+  while (!done()) {
+    if (Date.now() > end) assert.fail(`never came: ${what}`);
+    await wait(5);
+  }
+}
+/** Until nothing is under way: no request, and no page timer of up to `ms` left to fire. */
+async function settled(ms = 100) {
+  for (let quiet = 0; quiet < 3; quiet += 1) {
+    await wait(5);
+    await until(() => {
+      if (requests === 0 && ![...timers.values()].some(time => time <= ms)) return true;
+      quiet = 0;
+      return false;
+    }, 'a quiet page');
+  }
+}
+/** Story's autosave (900 ms) is through. */
+const autosave = () => settled(1000);
 
 async function leave() {
   const open = root;
@@ -164,7 +214,7 @@ async function visit(page: ReactElement, search = '') {
   });
   root = createRoot(element as unknown as Element);
   await act(async () => root!.render(page));
-  await wait(20);
+  await settled();
   window.location.search = '';
 }
 
@@ -191,9 +241,19 @@ function openBrowser(data: Browser = new Map()) {
     navigator,
     HTMLIFrameElement: class {},
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-    setTimeout: (run: () => void, ms = 0) => setTimeout(run, ms / FAST).unref(),
+    setTimeout: (run: () => void, ms = 0) => {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        run();
+      }, ms / FAST).unref();
+      timers.set(timer, ms);
+      return timer;
+    },
     setInterval: (run: () => void, ms?: number) => setInterval(run, ms).unref(),
-    clearTimeout,
+    clearTimeout: (timer: NodeJS.Timeout) => {
+      timers.delete(timer);
+      clearTimeout(timer);
+    },
     clearInterval,
   });
   const doc = Object.assign(new EventTarget(), {
@@ -225,7 +285,7 @@ async function closed(): Promise<Browser> {
 }
 const load = async () => {
   await act(async () => void (await sync.autoPullStorageIfEmpty()));
-  await wait(30);
+  await settled();
 };
 const push = () => act(async () => void (await sync.autoPushStorageDebounced()));
 async function reload() {
@@ -361,7 +421,7 @@ before(async () => {
   const { default: _dialog, ...dialog } = await import('../../components/ui/ConfirmDialog');
   void _dialog;
   mock.module('../../components/ui/ConfirmDialog', {
-    namedExports: { ...dialog, confirmAction: async () => true },
+    namedExports: { ...dialog, confirmAction: (options: { signal?: AbortSignal }) => answerQuestion(options) },
   });
   const notice = await import('../app/undo-notice');
   mock.module('../app/undo-notice', {
@@ -382,7 +442,12 @@ before(async () => {
     if (url.pathname === '/api/health') return Response.json({ storage: { enabled: true } });
     if (url.pathname === '/api/storage' && (method === 'POST' || method === 'PUT')) {
       const { body, headers } = init!;
-      return route[method](new Request(url, { method, body, headers }));
+      requests += 1;
+      try {
+        return await route[method](new Request(url, { method, body, headers }));
+      } finally {
+        requests -= 1;
+      }
     }
     if (url.pathname === '/api/roleplay') return writer();
     return Response.json({ ok: true });
@@ -392,6 +457,7 @@ before(async () => {
   useDesk = (await import('../../hooks/useRoleplayToolOrchestration')).useRoleplayToolOrchestration;
   usePhone = (await import('../../hooks/useMobilePlayToolOrchestration')).useMobilePlayToolOrchestration;
   useClears = (await import('../../hooks/roleplay/useStoryClears')).useStoryClears;
+  useStartOver = (await import('../../hooks/roleplay/useStoryStartOver')).useStoryStartOver;
   useCastHome = (await import('../../hooks/useCharacterHomeOrchestration')).useCharacterHomeOrchestration;
 });
 
@@ -411,6 +477,7 @@ beforeEach(() => {
   clearSystemTrayMessages();
   notices.clear();
   undo = null;
+  answerQuestion = async () => true;
 });
 afterEach(async () => {
   await leave();
@@ -502,7 +569,7 @@ describe('opening a Cast whose story this browser lacks', () => {
       let answer = () => {};
       serverSlow = new Promise(done => (answer = done));
       const loading = sync.autoPullStorageIfEmpty();
-      await wait();
+      await settled();
       saveRoleplayLibrary(
         loadRoleplayLibrary().map(entry =>
           entry.id === 'cast-lead-1' ? { ...entry, updatedAt: Date.now() } : entry
@@ -512,7 +579,7 @@ describe('opening a Cast whose story this browser lacks', () => {
       answer();
       serverSlow = null;
       await act(async () => void (await loading));
-      await wait(30);
+      await settled();
       const inStory = shown();
       await assertKept(full);
       assert.deepEqual(inStory, TOLD, 'in Story once the load is done');
@@ -674,7 +741,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       await load();
       await open();
       await act(async () => story!.restartStory());
-      await wait();
+      await settled();
       await reload();
       await open();
       await autosave();
@@ -700,7 +767,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       await open();
       for (let left = TOLD.length; left > 0; left -= 1) {
         await act(async () => story!.undoLastScene());
-        await wait();
+        await settled();
       }
       await autosave();
       await assertEverywhere(full, []);
@@ -752,7 +819,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
         await act(async () => playing);
         await autosave();
         await push();
-        await wait();
+        await settled();
       };
     }
 
@@ -866,8 +933,8 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       await autosave();
       await act(async () => undo!());
       await autosave();
-      assert.deepEqual(shown(), TOLD);
-      assert.deepEqual(wordsOf(listed()), TOLD);
+      assert.deepEqual(shown(), [...TOLD, 'a new one'], 'the new one stays');
+      assert.deepEqual(wordsOf(listed()), [...TOLD, 'a new one']);
     });
 
     for (const notices_ of ['on', 'off'] as const) {
@@ -903,7 +970,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
         if (notices_ === 'on') {
           Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
           messages()[0]!.buttons![0]!.onClick();
-          await wait();
+          await settled();
           assert.ok([...notices.values()].includes('Could not copy to clipboard.'));
           assert.equal(messages().length, 1, 'when it could not be copied');
           if (before) Object.defineProperty(navigator, 'clipboard', before);
@@ -949,7 +1016,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
         story!.updateToolSettings({ story: [unwritten('own-2', 'my other words', 43)] })
       );
       await act(async () => saveRoleplayLibrary([savedStory(0), ...loadRoleplayLibrary()]));
-      await wait();
+      await settled();
       const kept = getSystemTrayMessages().map(message => message.text);
       assert.ok(kept.includes(first), kept.join('\n'));
       assert.ok(kept.includes(`${AGAIN} Your words: “my other words”`), kept.join('\n'));
@@ -1078,16 +1145,15 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       let asked = 0;
       writer = () =>
         !asked++
-          ? Promise.resolve(Response.json({ bio: NEW }))
+          ? // Longer than a fixed wait would allow for.
+            new Promise(done => setTimeout(() => done(Response.json({ bio: NEW })), 150))
           : fails
             ? Promise.resolve(Response.json({ error: 'No writer.' }, { status: 500 }))
             : new Promise(() => {});
-      await act(async () => {
-        void story!.writeBio();
-        await new Promise(done => setTimeout(done, 20));
-      });
+      await act(async () => void story!.writeBio());
+      await until(() => shown().length === 1, 'the new opening scene');
+      if (fails) await until(() => asked > 1 && story!.story[0]?.stillStatus === 'error', 'its error');
       const opening = shown();
-      assert.equal(opening.length, 1);
       await openLink(element, 'lead-2');
       await autosave();
       await open();
@@ -1136,6 +1202,200 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       const id = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).activeSessionId;
       assert.equal(loadRoleplayLibrary()[0]!.id, id);
       assert.equal(getCharacter(`char-rp-${id}`)?.name, 'Nobody Yet');
+    });
+
+    const stuck = (words: string): RoleplayStoryBeat => ({
+      ...scene(words, 40),
+      id: 'door',
+      stillStatus: 'error',
+    });
+    /** The saved story here only once it is loaded; one scene in Story was never written. */
+    async function oneStuck() {
+      const full = await begin();
+      openBrowser(await without(full));
+      await openLink(element);
+      await act(async () => story!.updateToolSettings({ story: [stuck('She opens it.')] }));
+      await ready();
+      return full;
+    }
+    const withOne = (words: string) => ({ story: [...story!.story, scene(words, 41)] });
+    let written = 0;
+    const bibleWriter = () => {
+      written = 0;
+      writer = async () => {
+        written += 1;
+        return Response.json({ bio: NEW, prompt: 'a pier', scenes: [] });
+      };
+    };
+
+    for (const choice of ['keep-bible', 'new-bible'] as const) {
+      it(`${page}: "Start the story over?" (${choice}) for one scene, the saved story comes`, async () => {
+        const full = await oneStuck();
+        bibleWriter();
+        await act(async () => story!.startOver.ask());
+        assert.ok(story!.startOver.open);
+        const { resolve } = story!.startOver;
+        await load();
+        assert.deepEqual(shown(), TOLD);
+        assert.ok(!story!.startOver.open, 'the question is closed');
+        // The click that was already on its way, and one on the page as it is now.
+        await act(async () => resolve(choice));
+        await act(async () => story!.startOver.resolve(choice));
+        await autosave();
+        assert.equal(written, 0);
+        assert.deepEqual(shown(), TOLD);
+        await assertEverywhere(full, TOLD);
+      });
+
+      it(`${page}: "Start the story over?" (${choice}), answered as the saved story comes`, async () => {
+        const full = await oneStuck();
+        bibleWriter();
+        await act(async () => story!.startOver.ask());
+        await act(async () => {
+          saveRoleplayLibrary([savedStory(0), ...loadRoleplayLibrary()]);
+          story!.startOver.resolve(choice);
+        });
+        await autosave();
+        assert.equal(written, 0);
+        assert.deepEqual(shown(), TOLD);
+        await assertEverywhere(full, TOLD);
+      });
+
+      it(`${page}: "Start the story over?" (${choice}), a scene is added`, async () => {
+        openBrowser(await begin());
+        await load();
+        await open();
+        await ready();
+        bibleWriter();
+        await act(async () => story!.startOver.ask());
+        const { resolve } = story!.startOver;
+        await act(async () => story!.updateToolSettings(withOne('the harbour')));
+        assert.ok(!story!.startOver.open);
+        await act(async () => resolve(choice));
+        await autosave();
+        assert.equal(written, 0);
+        assert.deepEqual(shown(), [...TOLD, 'the harbour']);
+      });
+
+      it(`${page}: "Start the story over?" (${choice}), a still, a clip and a text get ready`, async () => {
+        openBrowser(await begin());
+        await load();
+        await open();
+        await ready();
+        bibleWriter();
+        await act(async () => story!.startOver.ask());
+        await act(async () =>
+          story!.updateToolSettings({
+            story: story!.story.map((beat, at) => ({
+              ...beat,
+              ...[
+                { imageUrl: '/view/still.png', stillStatus: 'completed' as const },
+                { clipUrl: '/view/clip.mp4', clipStatus: 'completed' as const },
+                { blurb: 'the last ferry, late', prompt: 'a ferry' },
+              ][at],
+            })),
+          })
+        );
+        await autosave();
+        assert.ok(story!.startOver.open, 'still asked');
+        await act(async () => story!.startOver.resolve(choice));
+        await autosave();
+        if (choice === 'keep-bible') assert.deepEqual(shown(), []);
+        else {
+          await until(() => shown().length === 1, 'the new opening scene');
+          assert.ok(!TOLD.includes(shown()[0]!));
+        }
+      });
+    }
+
+    it(`${page}: a new bible is being written, the saved story comes`, async () => {
+      const full = await oneStuck();
+      let answer = (_: Response) => {};
+      writer = () => new Promise(done => (answer = done));
+      await act(async () => void story!.writeBio());
+      await load();
+      assert.deepEqual(shown(), TOLD);
+      await act(async () => answer(Response.json({ bio: NEW })));
+      await autosave();
+      assert.deepEqual(shown(), TOLD);
+      assert.equal(getCharacter(CAST)?.bio?.personality, 'counts twice');
+      await assertEverywhere(full, TOLD);
+    });
+
+    it(`${page}: Start over, a new bible is being written, then Undo`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      await open();
+      await ready();
+      await act(async () => story!.restartStory());
+      let answer = (_: Response) => {};
+      writer = () => new Promise(done => (answer = done));
+      await act(async () => void story!.writeBio());
+      await act(async () => undo!());
+      assert.deepEqual(shown(), TOLD);
+      await act(async () => answer(Response.json({ bio: NEW })));
+      await autosave();
+      assert.deepEqual(shown(), TOLD);
+      assert.equal(getCharacter(CAST)?.bio?.personality, 'counts twice');
+      await assertEverywhere(full, TOLD);
+    });
+
+    for (const [what, change, words] of [
+      ['the saved story comes', 'load', TOLD],
+      ['a scene is added', 'add', ['She opens it.', 'the harbour']],
+      ['its still gets ready', 'still', []],
+    ] as const) {
+      it(`${page}: "Undo the last scene?", ${what}`, async () => {
+        await oneStuck();
+        let closed_ = false;
+        let yes = () => {};
+        answerQuestion = ({ signal }) =>
+          new Promise(done => {
+            signal?.addEventListener('abort', () => (closed_ = true));
+            yes = () => done(true);
+          });
+        await act(async () => void story!.undoLastScene());
+        if (change === 'load') await load();
+        if (change === 'add') {
+          await act(async () => story!.updateToolSettings(withOne('the harbour')));
+        }
+        if (change === 'still') {
+          await act(async () =>
+            story!.updateToolSettings({
+              story: [{ ...story!.story[0]!, imageUrl: '/view/still.png', stillStatus: 'completed' }],
+            })
+          );
+        }
+        await settled();
+        assert.equal(closed_, change !== 'still', 'the question');
+        await act(async () => yes());
+        await autosave();
+        assert.deepEqual(shown(), words);
+      });
+    }
+
+    it(`${page}: Start over, a scene from another browser, then Undo`, async () => {
+      openBrowser(await begin());
+      await load();
+      await open();
+      await act(async () => story!.restartStory());
+      await autosave();
+      const now = listed()!;
+      await act(async () =>
+        saveRoleplayLibrary([
+          {
+            ...now,
+            updatedAt: Date.now() + 1,
+            snapshot: { ...now.snapshot, story: [scene('from the other browser', 50)] },
+          },
+          ...loadRoleplayLibrary().filter(entry => entry.id !== SESSION),
+        ])
+      );
+      await act(async () => undo!());
+      await autosave();
+      assert.deepEqual(shown(), [...TOLD, 'from the other browser']);
+      assert.deepEqual(wordsOf(listed()), [...TOLD, 'from the other browser']);
     });
   }
 });

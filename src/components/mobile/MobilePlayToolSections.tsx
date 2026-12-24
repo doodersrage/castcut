@@ -147,6 +147,10 @@ export default function MobilePlayToolSections({ description: _description, ...v
     writeBio,
     leadName:
       toolSettings.characterName?.trim() || (castId ? getCharacter(castId)?.name?.trim() : ''),
+    sessionId: toolSettings.activeSessionId,
+    story,
+    sessionRef,
+    storyRef,
   });
   const startStoryOver = startOver.ask;
   // "Retry flagged" / "Retry them first": a scene whose text was edited has no still prompt to
@@ -277,7 +281,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
     <div className="space-y-4" data-testid="mobile-play">
       <StoryStartOverDialog
         open={startOver.open}
-        sceneCount={story.length}
+        sceneCount={startOver.sceneCount}
         leadName={bio?.name}
         onResolve={startOver.resolve}
       />
