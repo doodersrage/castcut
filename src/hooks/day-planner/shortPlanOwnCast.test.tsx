@@ -693,6 +693,21 @@ describe('The Short that asked is still open', () => {
     assert.match(dialogue.note ?? '', /^1 moment changed meanwhile, so its new dialogue wasn't/);
   });
 
+  it('dialogue: a line typed on one moment and words on another are both said', async () => {
+    link('mia');
+    await open();
+    await settle();
+    const job = await start(JOBS.dialogue);
+    await act(async () => short.updateSlot('afternoon', { sceneHints: 'mia reads' }));
+    await type({ line: 'My own line.' });
+    await finish(job);
+    assert.deepEqual(shortOf('mia').lines, [LINE, undefined, 'My own line.']);
+    assert.equal(
+      dialogue.note,
+      "1 moment keeps the line you typed. 1 moment changed meanwhile, so its new dialogue wasn't kept."
+    );
+  });
+
   for (const page of ['open', 'left and opened again'])
     it(`an idea written while dialogue is being written, the page ${page}: the idea's words stay`, async () => {
       link('mia');

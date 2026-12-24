@@ -297,11 +297,14 @@ export function useShortDialogue(input: { character: CharacterRecord | null | un
           ? `${failed} moment${failed === 1 ? '' : 's'} kept without dialogue — Write it again, or write ${failed === 1 ? 'it' : 'them'} on Script.`
           : stopped
             ? 'Stopped — the moments written so far keep their dialogue.'
-            : typed
-              ? `${typed} moment${typed === 1 ? ' keeps the line' : 's keep the lines'} you typed.`
-              : changed
-                ? `${changed} moment${changed === 1 ? '' : 's'} changed meanwhile, so ${changed === 1 ? 'its' : 'their'} new dialogue wasn't kept.`
-                : null,
+            : [
+                typed &&
+                  `${typed} moment${typed === 1 ? ' keeps the line' : 's keep the lines'} you typed.`,
+                changed &&
+                  `${changed} moment${changed === 1 ? '' : 's'} changed meanwhile, so ${changed === 1 ? 'its' : 'their'} new dialogue wasn't kept.`,
+              ]
+                .filter(Boolean)
+                .join(' ') || null,
       });
     },
     [character]
