@@ -1606,9 +1606,14 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       return;
     }
     const params = new URLSearchParams(window.location.search);
-    const jumpIn =
-      params.get('starter') === '1' || params.get('remix') === '1' || params.get('autocut') === '1';
-    if (!jumpIn || params.get('autoqueue') !== '1') {
+    const jumpIn = params.get('starter') === '1' || params.get('autocut') === '1';
+    // A new short asked for (remix=1) goes on the page first, which runs this again.
+    if (!jumpIn || params.get('remix') === '1' || params.get('autoqueue') !== '1') {
+      return;
+    }
+    // The link's Cast is still being opened: the stills let go of below would be the last one's.
+    const linked = params.get('character')?.trim();
+    if (linked && linked !== castId && getCharacter(linked)) {
       return;
     }
     // Wait for isolate-on-white so Image 1 is the cutout, not the busy Keep.
@@ -1625,6 +1630,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     pendingAutoCutRef.current = false;
     markComfyQueueIntent();
     void (async () => {
+      // (A Cast just opened has its own Short on the page by then.)
+      await new Promise(done => setTimeout(done, 0));
+      const board = pressBoard();
       let comfyOk = false;
       try {
         const response = await fetch('/api/health');
@@ -1633,6 +1641,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       } catch {
         comfyOk = false;
       }
+      // Another Cast, Short or page is open by now: nothing was asked for there.
+      if (!pageOpenRef.current || !board.same()) return;
       if (!comfyOk) {
         setFilmStatus(
           'ComfyUI is offline — tap Demo stills to practice Cut, or Heal from the banner.'
@@ -1642,15 +1652,17 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       void import('@/lib/server/local-observability').then(({ noteStarterDayQueueMetric }) => {
         noteStarterDayQueueMetric();
       });
-      await queueAll().finally(() => {
-        // Not when the film has been cut already, nor on a page opened since.
-        if (!autoCutRef.current) changePageAddress({ autocut: '1' }, page);
-      });
+      // As the page draws it now: the one this began with has the words of that moment.
+      await queueAllRef.current();
+      // Not when the film has been cut already, nor on a page opened since.
+      if (!autoCutRef.current) changePageAddress({ autocut: '1' }, page);
     })();
   }, [
+    castId,
     isolatePending,
     isolateSubject,
     mounted,
+    pressBoard,
     queueAll,
     setFilmStatus,
     stillsRef,
@@ -1670,8 +1682,11 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     if (typeof window === 'undefined') {
       return;
     }
-    // (Not remix=1: until that is used up, the stills are the last short's.)
+    // Until a new short or its stills have been asked for, those here are the last short's.
     const params = new URLSearchParams(window.location.search);
+    if (params.get('remix') === '1' || params.get('autoqueue') === '1') {
+      return;
+    }
     const shouldAutoCut =
       pendingAutoCutRef.current || params.get('starter') === '1' || params.get('autocut') === '1';
     if (!shouldAutoCut) {

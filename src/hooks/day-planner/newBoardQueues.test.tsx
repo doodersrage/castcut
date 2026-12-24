@@ -283,6 +283,8 @@ const CASES: Array<[string, () => void, () => unknown, boolean?]> = [
   ['a theme', none, () => short.remixThemeDay('rainy-day')],
   ['Quick stills', none, all, true],
   ['Quick stills, blanks filled in', blank, all],
+  ['Same look, by a link', visited('?remix=1&autoqueue=1'), none],
+  ['a theme, by a link', visited('?remix=1&theme=workday&autoqueue=1'), none],
   ['a starter film', visited('?starter=1&autoqueue=1'), none, true],
 ];
 const start = async (given: () => void, pressed: () => unknown, linked: boolean) => {

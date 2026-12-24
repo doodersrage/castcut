@@ -380,3 +380,69 @@ describe('A new short leaves the last one’s script as it is', () => {
     assert.deepEqual(words().sort(), ['old afternoon', 'old morning', 'old night']);
   });
 });
+
+const BEAS = MOMENTS.map(id => ({ id, label: id, location: 'hall', sceneHints: `bea ${id}` }));
+const beasShort = () =>
+  saveToolSettings('day', {
+    parkedDays: {
+      bea: {
+        slots: BEAS,
+        dayLength: BEAS.length,
+        stills: BEAS.map(({ id: slotId }) => ({
+          ...{ slotId, status: 'completed', promptId: `bea-${slotId}`, imageUrl: `/bea-${slotId}.png` },
+        })),
+        at: 1,
+      },
+    },
+  } as never);
+const shows = () => [words(), short.stills.map(still => still.imageUrl)];
+const BEAS_BOARD = [BEAS.map(slot => slot.sceneHints), MOMENTS.map(id => `/bea-${id}.png`)];
+describe('A link’s stills are for the Short it opened', () => {
+  for (const path of ['/day', '/m/day'])
+    for (const ask of ['starter=1', 'remix=1'])
+      for (const up of [true, false]) {
+        const begin = async () => {
+          beasShort();
+          const answer = Promise.withResolvers<void>();
+          health = answer.promise;
+          comfyUp = up;
+          await open(`${path}?character=ada&${ask}&autoqueue=1`);
+          return answer.resolve;
+        };
+        const what = `${path}, ${ask}, ComfyUI ${up ? 'on' : 'off'}`;
+        it(`${what}: another Cast opened before it answers keeps their Short`, async () => {
+          const answer = await begin();
+          await act(async () => short.updateShared({ activeCharacterId: 'bea' }));
+          await wait(50);
+          assert.deepEqual(shows(), BEAS_BOARD);
+          await act(async () => answer());
+          await wait(100);
+          assert.deepEqual([shows(), sent], [BEAS_BOARD, 0]);
+          assert.equal('autoqueue' in query(), false);
+          assert.doesNotMatch(short.filmStatus ?? '', /offline/);
+        });
+        it(`${what}: the page left before it answers sends nothing`, async () => {
+          const answer = await begin();
+          await leave();
+          answer();
+          await new Promise(done => setTimeout(done, 100));
+          assert.equal(sent, 0);
+        });
+      }
+
+  for (const ask of ['starter=1', 'remix=1'])
+    it(`${ask} for a Cast that isn’t open yet: theirs are made, the open one’s Short stays`, async () => {
+      beasShort();
+      comfyUp = true;
+      await open(`/day?character=bea&${ask}&autoqueue=1`);
+      await wait(100);
+      assert.ok(sent > 0);
+      assert.deepEqual(films, []);
+      assert.equal(words().some(text => text.startsWith('old')), false);
+      const adas = day().parkedDays?.ada;
+      assert.deepEqual(
+        [adas?.slots?.map(slot => slot.sceneHints), adas?.stills?.map(still => still.imageUrl)],
+        [MOMENTS.map(id => `old ${id}`), MOMENTS.map(id => `/old-${id}.png`)]
+      );
+    });
+});
