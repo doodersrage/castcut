@@ -392,6 +392,12 @@ export type SaveSettingsOptions = {
    * Cross-tab sync still runs after IndexedDB flush.
    */
   notify?: boolean;
+  /**
+   * A save the app makes by itself at a start (a stored shape brought up to date, the server's
+   * LoRAs taken over): the settings keep the time they had. With the current time an old copy
+   * looked newer than the server's and replaced it (#716).
+   */
+  keepTime?: boolean;
 };
 function repairSystemWorkflowsFromOnboarding(shared: SharedToolSettings): {
   shared: SharedToolSettings;
@@ -1751,16 +1757,18 @@ export function loadSettingsCache(): SettingsCache {
     if (migrated.changed && typeof window !== 'undefined') {
       scheduleAfterCommit(() => {
         if (settingsSaveGeneration !== loadGeneration) return;
-        saveSettingsCache({ shared, tools: migrated.tools, installedPlugins });
+        saveSettingsCache(
+          { shared, tools: migrated.tools, installedPlugins, updatedAt: parsed.updatedAt },
+          { keepTime: true }
+        );
       });
     } else if (repair.repaired && typeof window !== 'undefined') {
       scheduleAfterCommit(() => {
         if (settingsSaveGeneration !== loadGeneration) return;
-        saveSettingsCache({
-          shared,
-          tools: migrated.tools,
-          installedPlugins,
-        });
+        saveSettingsCache(
+          { shared, tools: migrated.tools, installedPlugins, updatedAt: parsed.updatedAt },
+          { keepTime: true }
+        );
         void flushBrowserStorageNowWithTimeout();
       });
     } else if (
@@ -1826,7 +1834,7 @@ export function saveSettingsCache(cache: SettingsCache, options?: SaveSettingsOp
   const stamped: SettingsCache = {
     ...cache,
     tools: cache.tools ? dropDeadToolSettingsFields(cache.tools).tools : cache.tools,
-    updatedAt: Date.now(),
+    updatedAt: options?.keepTime ? cache.updatedAt : Date.now(),
   };
   applySystemWorkflowsSidecar(stamped.shared);
   // Before any async storage: a navigation right after this save must still reach the server.

@@ -590,7 +590,10 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     serverSettings?.shared &&
     localSessionStackLooksEmpty(localSettings.shared as Record<string, unknown>)
   ) {
-    saveSettingsCache(applyServerSessionStack(localSettings, serverSettings));
+    // Read again: an edit made while this waited for the server is kept, with its own time.
+    saveSettingsCache(applyServerSessionStack(loadSettingsCache(), serverSettings), {
+      keepTime: true,
+    });
   }
 
   const localExtras = collectStudioExtras();
