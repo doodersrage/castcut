@@ -1,5 +1,6 @@
 'use client';
 
+import StoryClearButton, { StoryClearNote } from '@/components/roleplay/StoryClearButton';
 import StoryFirstSceneNote from '@/components/roleplay/StoryFirstSceneNote';
 import StoryOwnScene from '@/components/roleplay/StoryOwnScene';
 import type { StoryFirstScene } from '@/hooks/roleplay/useStoryFirstScene';
@@ -130,6 +131,8 @@ export default function RoleplayBeatOutputSection({
   mainAction = null,
 }: RoleplayBeatOutputSectionProps) {
   const rollBlocked = Boolean(queueBlockReason) || !bioPresent;
+  /** Also while the server is asked for a saved story. */
+  const busyScenes = busy || Boolean(firstScene?.waiting);
   const showIntimateMix =
     Boolean(onIntimateMixChange) && content != null && isRoleplayAdultContent(content);
   const mix = normalizeDayIntimateMix(intimateMix);
@@ -277,7 +280,7 @@ export default function RoleplayBeatOutputSection({
       ) : null}
       {option.has('start-over') ? (
         <div className="border-t border-[var(--border-subtle)] pt-3">
-          <Button
+          <StoryClearButton
             variant="danger-text"
             size="sm"
             disabled={busy}
@@ -289,7 +292,7 @@ export default function RoleplayBeatOutputSection({
             }}
           >
             Start the story over…
-          </Button>
+          </StoryClearButton>
           <span className="type-caption ml-2 text-[var(--text-muted)]">
             Asks first. Clears the {storyBeatCount} scene{storyBeatCount === 1 ? '' : 's'} from the
             reel.
@@ -331,7 +334,7 @@ export default function RoleplayBeatOutputSection({
             variant={mainAction === 'roll-scenes' ? 'primary' : 'secondary'}
             loading={scenesLoading}
             loadingLabel="Rolling scenes"
-            disabled={rollBlocked || busy || firstScene?.waiting}
+            disabled={rollBlocked || busyScenes}
             data-testid="story-roll-scenes"
             title="R"
             onClick={onRollScenes}
@@ -347,7 +350,7 @@ export default function RoleplayBeatOutputSection({
         {/* Mid-story there was no way back to the first scene: rerolling only replaced the
             next four cards. Start over is in Story options, away from Undo (item 2). */}
         {pinned.has('undo') && onUndoLastScene ? (
-          <Button
+          <StoryClearButton
             variant="ghost"
             size="sm"
             disabled={busy}
@@ -356,7 +359,7 @@ export default function RoleplayBeatOutputSection({
             onClick={onUndoLastScene}
           >
             Undo last scene
-          </Button>
+          </StoryClearButton>
         ) : null}
         {panel.options.length > 0 ? (
           <StoryOptionsToggle
@@ -368,6 +371,7 @@ export default function RoleplayBeatOutputSection({
         {composer ? optionsPanel : null}
       </div>
       {firstScene ? <StoryFirstSceneNote firstScene={firstScene} /> : null}
+      <StoryClearNote />
       {queueBlockReason ? (
         <p className="type-caption text-[var(--text-muted)]" data-testid="story-queue-block-reason">
           {queueBlockReason}
@@ -386,7 +390,7 @@ export default function RoleplayBeatOutputSection({
               selected={playingId === scene.id}
               key={scene.id}
               type="button"
-              disabled={busy || firstScene?.waiting}
+              disabled={busyScenes}
               onClick={() => onPlayScene(scene)}
               title={composer ? `${scene.title} (${sceneIndex + 1})` : undefined}
               data-testid="story-scene-card"

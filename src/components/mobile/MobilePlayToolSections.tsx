@@ -1,6 +1,7 @@
 'use client';
 
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
+import StoryClearButton, { StoryClearNote } from '@/components/roleplay/StoryClearButton';
 import StoryFirstSceneNote from '@/components/roleplay/StoryFirstSceneNote';
 import StoryOwnScene from '@/components/roleplay/StoryOwnScene';
 import { storyMainAction, storyRenderBusy } from '@/lib/play/story-main-action';
@@ -479,6 +480,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
           </Button>
         ) : null}
         <StoryFirstSceneNote firstScene={firstScene} />
+        <StoryClearNote />
         {queueBlockReason ? (
           <p
             className="type-caption text-[var(--text-muted)]"
@@ -531,7 +533,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
         ) : null}
         <div className={pinned.has('undo') ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}>
           {pinned.has('undo') ? (
-            <Button
+            <StoryClearButton
               variant="ghost"
               disabled={busy}
               data-testid="story-undo-scene"
@@ -539,7 +541,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
               className="justify-center"
             >
               Undo last scene
-            </Button>
+            </StoryClearButton>
           ) : null}
           {panel.options.length > 0 ? (
             <StoryOptionsToggle
@@ -632,14 +634,14 @@ export default function MobilePlayToolSections({ description: _description, ...v
           ) : null}
           {optionItems.has('start-over') ? (
             <div className="space-y-1 border-t border-[var(--border-subtle)] pt-3">
-              <Button
+              <StoryClearButton
                 variant="danger-text"
                 disabled={busy}
                 data-testid="story-start-over"
                 onClick={startStoryOver}
               >
                 Start the story over…
-              </Button>
+              </StoryClearButton>
               <p className="type-caption text-[var(--text-muted)]">
                 Asks first. Clears the {story.length} scene{story.length === 1 ? '' : 's'} from the
                 reel.

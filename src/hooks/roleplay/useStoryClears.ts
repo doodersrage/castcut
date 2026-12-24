@@ -18,7 +18,7 @@ import {
   storedStorySessionId,
 } from '@/lib/story/roleplay-library';
 import { loadToolSettings } from '@/lib/settings/cache';
-import { mayClearStory } from '@/lib/story/may-clear-story';
+import { endStoryClearWait, mayClearStory, storyClearWaits } from '@/lib/story/may-clear-story';
 import { storyStartOverUndo } from '@/lib/story/start-over-undo';
 import { sayNothingCleared, sayScenesNotKept } from '@/lib/story/story-notices';
 import {
@@ -50,6 +50,7 @@ export function useStoryClears({
     openRef.current = true;
     return () => {
       openRef.current = false;
+      endStoryClearWait();
     };
   }, []);
   /** None once the page is left, so nothing is cleared then. */
@@ -67,9 +68,10 @@ export function useStoryClears({
     [sessionRef, storyRef]
   );
   useEffect(() => {
-    // Every render, once the page has its new story: is another one behind the question?
-    if (!questionRef.current) return;
+    // Every render, once the page has its new story: is another one behind the question or the wait?
+    if (!questionRef.current && !storyClearWaits()) return;
     scheduleAfterCommit(() => {
+      if (openRef.current) endStoryClearWait(sessionRef.current);
       const question = questionRef.current;
       if (question && !isAskedStory(question.asked, openStory())) question.close.abort();
     });
@@ -83,6 +85,9 @@ export function useStoryClears({
     const clearedOn = sessionRef.current;
     const clearedAt = Date.now();
     const listed = () => getRoleplayLibrarySession(clearedOn ?? '');
+    // The draft first: then Story sees it is empty and shows scenes that stay in the list.
+    updateToolSettings({ story: [], rejectedScenes: [] });
+    setScenes([]);
     const othersStay = clearListedScenes(clearedOn, previousStory);
     const begun = listed()?.createdAt;
     /** The saved story shown since is another one, begun elsewhere: Undo must not replace it. */
@@ -90,8 +95,6 @@ export function useStoryClears({
       const now = listed();
       return othersStay || Boolean(now && now.createdAt !== begun && now.createdAt < clearedAt);
     };
-    updateToolSettings({ story: [], rejectedScenes: [] });
-    setScenes([]);
     if (previousStory.length > 0) {
       undoNotice({
         text: `Cleared ${countOf(previousStory.length, 'scene')} from the story`,
@@ -122,15 +125,13 @@ export function useStoryClears({
     }
   }, [rejectedScenes, sessionRef, setScenes, storyRef, updateToolSettings]);
   const restartStory = useCallback(() => {
-    const may = mayClearStory(storyIfOpen);
-    if (may === true) clearNow();
-    else void may.then(yes => yes && clearNow());
+    void mayClearStory(storyIfOpen, clearNow);
   }, [clearNow, storyIfOpen]);
 
   /** Take the last scene back out of the reel — the step before it is open again. */
   const undoLastScene = useCallback(async () => {
     const last = storyRef.current[storyRef.current.length - 1];
-    if (!last) return;
+    if (!last || storyClearWaits()) return;
     const asked = askedStory(openStory());
     const close = new AbortController();
     questionRef.current = { asked, close };
@@ -143,14 +144,15 @@ export function useStoryClears({
       sayNothingCleared();
       return;
     }
-    if (!(await mayClearStory(storyIfOpen))) return;
-    // The reel as it is now: a still that finished while the question was open stays.
-    const story = storyRef.current;
-    clearListedScenes(sessionRef.current, [last]);
-    updateToolSettings({
-      story: story.filter(scene => scene.id !== last.id || scene.at !== last.at),
+    await mayClearStory(storyIfOpen, () => {
+      // The reel as it is now: a still that finished while the question was open stays.
+      const story = storyRef.current;
+      updateToolSettings({
+        story: story.filter(scene => scene.id !== last.id || scene.at !== last.at),
+      });
+      clearListedScenes(sessionRef.current, [last]);
+      setScenes([]);
     });
-    setScenes([]);
   }, [openStory, sessionRef, setScenes, storyIfOpen, storyRef, updateToolSettings]);
 
   return { restartStory, undoLastScene };

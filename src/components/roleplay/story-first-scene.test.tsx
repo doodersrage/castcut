@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { endStoryClearWait, mayClearStory } from '@/lib/story/may-clear-story';
 import type { RoleplayScene } from '@/lib/story/roleplay';
 import RoleplayBeatOutputSection, {
   type RoleplayBeatOutputSectionProps,
 } from './RoleplayBeatOutputSection';
+import { StoryClearNote } from './StoryClearButton';
 import StoryFirstSceneNote from './StoryFirstSceneNote';
+import { StoryEndLine } from './StoryOptions';
 import StoryOwnScene from './StoryOwnScene';
 
 type Props = Record<string, unknown> & { children?: unknown };
@@ -132,5 +135,72 @@ describe("Story's ways to a first scene while the server is asked", () => {
     });
     press(propsOf(note, 'story-first-scene-again')!);
     assert.equal(asked, 1);
+  });
+
+  it('Start over and Undo last scene are off while one waits, and keep the focus', async () => {
+    const draw = () =>
+      renderToStaticMarkup(
+        createElement(RoleplayBeatOutputSection, {
+          storyProgress: { phase: 'open', rollLabel: 'Roll scenes', rerollLabel: 'Roll again' },
+          beatOutput: 'still',
+          autoQueue: true,
+          busy: false,
+          bioPresent: true,
+          storyBeatCount: 3,
+          scenes: [],
+          onRestartStory: () => {},
+          onUndoLastScene: () => {},
+        } as unknown as RoleplayBeatOutputSectionProps)
+      ) + renderToStaticMarkup(createElement(StoryEndLine, { onStartOver: () => {} }));
+    const buttons = ['story-undo-scene', 'story-end-start-over'];
+    const { window: before, fetch: realFetch } = globalThis;
+    Object.assign(globalThis, {
+      window: Object.assign(new EventTarget(), {
+        localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+        setTimeout: (run: () => void) => setTimeout(run, 0),
+        clearTimeout,
+      }),
+      fetch: () => new Promise(() => {}),
+    });
+    try {
+      const story = [{ id: 'one', at: 1, title: 'One', blurb: 'the pier' }];
+      const cleared = mayClearStory(() => ({ sessionId: 'cast-ada', story }));
+      for (const id of buttons) {
+        assert.match(tag(draw(), id), / aria-disabled="true"/, id);
+        assert.ok(!isOff(draw(), id), `${id} can hold the focus`);
+      }
+      endStoryClearWait();
+      assert.equal(await cleared, false);
+      for (const id of buttons) assert.doesNotMatch(tag(draw(), id), / aria-disabled="/, id);
+      assert.ok(!draw().includes('story-clear-waits'));
+    } finally {
+      Object.assign(globalThis, { window: before, fetch: realFetch });
+    }
+  });
+
+  it('the line for it is one a screen reader says', async () => {
+    const { window: before, fetch: realFetch } = globalThis;
+    Object.assign(globalThis, {
+      window: Object.assign(new EventTarget(), {
+        localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+        setTimeout: (run: () => void, ms: number) => setTimeout(run, ms === 500 ? 0 : ms).unref(),
+        clearTimeout,
+      }),
+      fetch: () => new Promise(() => {}),
+    });
+    try {
+      const story = [{ id: 'one', at: 1, title: 'One', blurb: 'the pier' }];
+      const cleared = mayClearStory(() => ({ sessionId: 'cast-ada', story }));
+      const draw = () => renderToStaticMarkup(createElement(StoryClearNote));
+      assert.equal(draw(), '');
+      await new Promise(done => setTimeout(done, 20));
+      assert.match(tag(draw(), 'story-clear-waits'), /role="status"/);
+      assert.match(draw(), /Looking for .* saved story/);
+      endStoryClearWait();
+      assert.equal(await cleared, false);
+      assert.equal(draw(), '');
+    } finally {
+      Object.assign(globalThis, { window: before, fetch: realFetch });
+    }
   });
 });

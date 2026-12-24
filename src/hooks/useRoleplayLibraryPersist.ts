@@ -5,6 +5,7 @@ import { applyCharacterRecord } from '@/lib/character/os';
 import { upsertCharacterFromRoleplaySession } from '@/lib/play/cast';
 import { loadSettingsCache, saveSharedSettings } from '@/lib/settings/cache';
 import { type RoleplayToolCache } from '@/lib/play/settings';
+import { giveUnsentSceneTextItsStory } from '@/lib/story/own-scene-text';
 import { persistRoleplayLibraryFromCache } from '@/lib/story/roleplay-library';
 
 type UseRoleplayLibraryPersistOptions = {
@@ -44,6 +45,9 @@ export function useRoleplayLibraryPersist({
         persisted.cache.activeSessionId &&
         persisted.cache.activeSessionId !== toolSettings.activeSessionId
       ) {
+        if (!toolSettings.activeSessionId) {
+          giveUnsentSceneTextItsStory(persisted.cache.activeSessionId);
+        }
         updateToolSettings({ activeSessionId: persisted.cache.activeSessionId });
       }
     }, 900);

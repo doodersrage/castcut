@@ -9,6 +9,7 @@ import {
 } from '@/lib/character/os';
 import { roleplayLookPlateFieldsFromCharacter } from '@/lib/fitting/room';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { giveUnsentSceneTextItsStory } from '@/lib/story/own-scene-text';
 import { useRoleplayFilmActions } from '@/hooks/useRoleplayFilmActions';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
 import { useStoryFirstScene } from '@/hooks/roleplay/useStoryFirstScene';
@@ -170,6 +171,9 @@ export function useMobilePlayToolOrchestrationCore() {
         persisted.cache.activeSessionId &&
         persisted.cache.activeSessionId !== toolSettings.activeSessionId
       ) {
+        if (!toolSettings.activeSessionId) {
+          giveUnsentSceneTextItsStory(persisted.cache.activeSessionId);
+        }
         updateToolSettings({ activeSessionId: persisted.cache.activeSessionId });
       }
     }, 900);

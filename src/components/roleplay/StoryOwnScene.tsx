@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/Button';
 import { TextArea } from '@/components/ui/Field';
+import {
+  keepUnsentSceneText,
+  subscribeUnsentSceneText,
+  unsentSceneText,
+} from '@/lib/story/own-scene-text';
 import type { RoleplayScene } from '@/lib/story/roleplay';
-
-/** Typed and not sent, by story: kept while the box is away (a saved story that is over has none). */
-let unsent: Readonly<Record<string, string>> = {};
 
 /** A typed scene as a scene card: the first words are its title. */
 export function ownSceneFromText(text: string): RoleplayScene | null {
@@ -42,12 +44,9 @@ export default function StoryOwnScene({
   /** False: not taken, the text stays. */
   onPlay: (scene: RoleplayScene) => boolean | void;
 }) {
-  const [typed, setTyped] = useState(unsent);
-  const text = typed[storyId] ?? '';
-  const type = (next: string) => {
-    unsent = { ...unsent, [storyId]: next };
-    setTyped(unsent);
-  };
+  const kept = () => unsentSceneText(storyId);
+  const text = useSyncExternalStore(subscribeUnsentSceneText, kept, kept);
+  const type = (next: string) => keepUnsentSceneText(storyId, next);
   const scene = ownSceneFromText(text);
   return (
     <details

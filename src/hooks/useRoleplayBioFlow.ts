@@ -23,7 +23,7 @@ import {
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
-import { mayClearStory } from '@/lib/story/may-clear-story';
+import { mayClearStory, storyClearWaits } from '@/lib/story/may-clear-story';
 import { clearListedScenes } from '@/lib/story/roleplay-library';
 import { storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { askedStory, isStillAskedStory } from '@/lib/story/story-question';
@@ -192,20 +192,19 @@ export function useRoleplayBioFlow({
       /** Starting over for the same Cast lead: the new bible keeps this name. */
       characterName?: string;
     }) => {
-      if (firstSceneWaits?.()) return;
+      if (firstSceneWaits?.() || storyClearWaits()) return;
       if (playAsResolved === 'photo' && !hasReferenceImage) {
         setError(referenceMissingMessage);
         return;
       }
       const open = () => ({ sessionId: sessionRef?.current, story: storyRef.current });
-      setBioLoading(true);
-      if (!(await mayClearStory(open))) {
-        setBioLoading(false);
-        return;
-      }
-      setError(null);
       const writtenFor = sessionRef?.current;
-      const asked = askedStory({ sessionId: writtenFor, story: storyRef.current });
+      // The scenes the person saw as they asked, also when the server's answer is waited for.
+      const asked = askedStory(open());
+      const may = mayClearStory(open);
+      if (may !== true && !(await may)) return;
+      setBioLoading(true);
+      setError(null);
       try {
         const response = await fetch('/api/roleplay', {
           method: 'POST',
