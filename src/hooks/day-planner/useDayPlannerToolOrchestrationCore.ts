@@ -8,7 +8,9 @@ import {
   loadToolSettings,
   notifySettingsCacheUpdated,
   saveToolSettings,
+  SETTINGS_CACHE_KEY,
 } from '@/lib/settings/cache';
+import { readBrowserValue } from '@/lib/storage/browser-storage';
 import { loadLocations } from '@/lib/location/records';
 import { loadPoseLibrary } from '@/lib/pose/library';
 import { useKeeperStandIn } from '@/hooks/fitting-room/useKeeperStandIn';
@@ -340,8 +342,13 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       sceneCacheRef.current.scenes?.find(scene => scene.id === sceneCacheRef.current.activeSceneId)
         ?.fromScript
     );
+  /** An edit was saved with no settings there: what is stored since is the defaults, no Cast. */
+  const overNothingRef = useRef(false);
   const updateToolSettings = useCallback(
     (partial: Parameters<typeof storeToolSettings>[0]) => {
+      const chosen = loadSettingsCache().shared.activeCharacterId;
+      overNothingRef.current =
+        !readBrowserValue(SETTINGS_CACHE_KEY) || (overNothingRef.current && !chosen);
       const patch =
         sceneMode && partial.slots
           ? { ...partial, slots: sceneSlotsPatch(partial.slots, sceneSlotsRef.current) }
@@ -799,7 +806,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         slot: slots.find(slot => slot.id === slotId),
       };
       let refusal: string | null = null;
-      const nothingStored = !loadSettingsCache().tools[sceneMode ? 'scene' : 'day'];
+      const gone = !readBrowserValue(SETTINGS_CACHE_KEY);
+      const toolGone = !loadSettingsCache().tools[sceneMode ? 'scene' : 'day'];
       updateStoredToolSettings((stored, { activeCharacterId }) => {
         const all = sceneMode
           ? [sceneSlotOf(stored.slots)]
@@ -807,12 +815,11 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         // A Shot is one slot, whatever time of day it was moved to meanwhile.
         const slot = sceneMode ? all[0] : all.find(entry => entry.id === slotId);
         const now = { owner: lateSlotOwner(stored, activeCharacterId, sceneMode), slot };
-        // An edit saved meanwhile puts the defaults there: no Cast and no Shots, with none removed.
-        const { scenes, removedSceneAt } = stored as SceneToolCache;
-        const lost = sceneMode
-          ? !scenes?.length && !removedSceneAt?.[then.owner.id]
-          : Boolean(getCharacter(then.owner.id));
-        const unread = nothingStored || (!now.owner.id && lost);
+        // No Cast, with the settings there, is a Cast you put down: not one that can't be read.
+        const unread =
+          gone ||
+          (overNothingRef.current && !now.owner.id) ||
+          (toolGone && (sceneMode || now.owner.id === then.owner.id));
         refusal = lateSlotRefusal(then, now, patchOf(slot ?? { id: slotId, label: '' }), unread);
         return refusal ? null : put(all, slot?.id);
       });

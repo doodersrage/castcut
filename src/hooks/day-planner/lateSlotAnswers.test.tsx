@@ -416,6 +416,25 @@ describe('an answer that takes a while goes onto its own moment', () => {
         });
       }
 
+      for (const [name, stored] of [
+        ['', true],
+        [', a Short never stored', false],
+      ] as const)
+        it(`the Cast put down${name}: that isn’t settings that can’t be read`, async () => {
+          upsertCharacter({ ...createBlankCharacter('Mara'), id: 'cast-a' });
+          seed(STILL);
+          await open('night');
+          await field.ask();
+          if (!stored) vanish('tools');
+          await act(async () => page.updateShared({ activeCharacterId: undefined }));
+          await settle();
+          await answered(field.value);
+          assert.deepEqual(
+            [...cardLines(), ...notices()],
+            [`Another Short is open now, so the new ${field.word} for Night wasn’t used.`]
+          );
+        });
+
       for (const which of ['all', 'tools'] as const)
         for (const edit of [false, true])
           it(`${which} settings unread just then${edit ? ', an edit waiting' : ''}: the line says that, not that another Short is open`, async () => {
@@ -738,7 +757,7 @@ describe('an answer that takes a while goes onto its own moment', () => {
       createdAt: 1,
       updatedAt: 1,
     });
-    const openShot = async () => {
+    const openShot = async (ask = () => press('day-slot-line-suggest')) => {
       saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: 'cast-a' });
       const scenes = [shot('one', 'looks out'), shot('two', 'sleeps')];
       saveToolSettings('scene', {
@@ -748,7 +767,12 @@ describe('an answer that takes a while goes onto its own moment', () => {
         slots: [scenes[0]!.slot],
       } as never);
       await open('night', 'scene');
-      await press('day-slot-line-suggest');
+      // (A reply is asked for a line.)
+      if (ask === FIELDS[1]!.ask) {
+        await act(async () => void page.updateSlot('night', { line: 'Hello.' }));
+        await settle();
+      }
+      await ask();
     };
     const working = () => loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).slots;
 
@@ -778,6 +802,26 @@ describe('an answer that takes a while goes onto its own moment', () => {
       ]);
       }
     });
+
+    for (const field of FIELDS)
+      it(`the Cast put down, or no Shot open (${field.name}): that isn’t settings that can’t be read`, async () => {
+        for (const change of [
+          () => page.updateShared({ activeCharacterId: undefined }),
+          () => page.updateToolSettings({ activeSceneId: undefined, scenes: [] } as never),
+        ]) {
+          await leave();
+          clearSystemTrayMessages();
+          answer = Promise.withResolvers();
+          await openShot(field.ask);
+          await act(async () => change());
+          await settle();
+          await answered(field.value);
+          assert.deepEqual(
+            [...cardLines(), ...notices()],
+            [`Another Shot is open now, so the new ${field.word} for Night wasn’t used.`]
+          );
+        }
+      });
 
     it('another Shot opened: nothing written, and the card says so', async () => {
       await openShot();
