@@ -362,6 +362,11 @@ export function mergeStartupServerSettings<
     },
     server
   );
+  // Also when the server has them only in the flat field: this browser's empty one doesn't count.
+  const serverStrengths = strengthsOf(server.shared ?? {});
+  if (!edited[STRENGTHS_KEY] && Object.keys(serverStrengths).length > 0) {
+    edited[STRENGTHS_KEY] = serverStrengths;
+  }
   return {
     ...merged,
     shared: withOpenModelStrengths({ ...merged.shared, ...edited }, [

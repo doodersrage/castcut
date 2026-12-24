@@ -482,6 +482,17 @@ describe('LoRA strengths over a start', () => {
       await startWhile(app, true, () => {});
       await kept(app, { flux: BOTH });
     });
+    it(`a new browser, the server's older settings have only the flat field: ${serverIs}`, async () => {
+      const app = await start(serverIs, { activeCharacterId: 'mia', model: ONE });
+      app.history.savePromptHistoryStore([]);
+      onServer({
+        sessionLoraStrengthOverrides: BOTH,
+        sessionLoraStrengthOverridesByModel: undefined,
+      });
+      await startWhile(app, true, () => {});
+      await kept(app, { [ONE]: BOTH });
+      assert.deepEqual(shared(app).sessionLoraStrengthOverrides, BOTH);
+    });
     it(`a model's last one cleared in an ordinary session stays cleared: ${serverIs}`, async () => {
       const mine = { ...own, ...strengths({ flux: HERS }, HERS) };
       const app = await start(serverIs, { activeCharacterId: 'mia', model: 'flux', ...mine });

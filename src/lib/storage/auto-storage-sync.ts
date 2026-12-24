@@ -410,7 +410,15 @@ export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
  * retry keeps local writes made since `at` and reads settings edits against `settingsBeforePull`
  * (the user goes on editing while the pushes are held). Cleared once a pull succeeds.
  */
-type HeldSince = { at: number; settingsBeforePull: SettingsCache };
+type HeldSince = {
+  at: number;
+  settingsBeforePull: SettingsCache;
+  /**
+   * The settings as stored when the first try began. `settingsBeforePull` is read before browser
+   * storage is ready and can be the defaults; only the merge of the settings needs the stored ones.
+   */
+  storedBeforePull?: SettingsCache;
+};
 let heldSince: HeldSince | null = null;
 /** The try running now (set as it starts). */
 let thisTry: HeldSince | null = null;
@@ -462,8 +470,11 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   // every edit since the first failed try (#411).
   const pullStartedAt = heldSince?.at ?? Date.now();
   const settingsBeforePull = heldSince?.settingsBeforePull ?? loadSettingsCache();
-  thisTry = { at: pullStartedAt, settingsBeforePull };
+  const tryNow: HeldSince = { at: pullStartedAt, settingsBeforePull };
+  thisTry = tryNow;
   await initAppDb();
+  const storedBeforePull = heldSince?.storedBeforePull ?? loadSettingsCache();
+  tryNow.storedBeforePull = storedBeforePull;
   const health = await fetch('/api/health')
     .then(response => response.json())
     .catch(() => null);
@@ -651,7 +662,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       choices[conflict.namespace as StorageNamespace] = suggestMergeChoice(conflict);
     }
   }
-  const result = await applyStorageMerge(choices, settingsBeforePull);
+  const result = await applyStorageMerge(choices, storedBeforePull);
   return {
     synced: result.synced,
     conflicts: [],
