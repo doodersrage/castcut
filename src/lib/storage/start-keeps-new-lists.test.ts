@@ -398,6 +398,24 @@ describe('the server’s history can’t be read as the page starts', () => {
     });
   });
 
+  for (const other of [false, true]) {
+    it(`a used browser${other ? ' whose settings differ too' : ''}: another device’s entries stay`, async () => {
+      await setUp({ pictures: [picture('theirs')], history: [line('line')] });
+      const { settings, sync } = await modules();
+      if (other) {
+        settings.saveToolSettings('day', { dayMood: 'before' } as never);
+        await settleSync();
+        sync.cancelScheduledAutoPush();
+      } else {
+        server.store.set('settings-cache', settings.loadSettingsCache());
+      }
+      await historyUnread({
+        pictures: ['new', 'starred*', 'theirs'],
+        history: ['line', 'new', 'starred-line*'],
+      });
+    });
+  }
+
   it('nothing made: the history is here once it can be read', async () => {
     await setUp({});
     const m = await modules();

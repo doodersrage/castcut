@@ -639,7 +639,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     return { synced: [], conflicts: [], skipped: false, pulledIntoEmpty: galleryPull.changed };
   }
 
-  const conflicts = await probeStorageConflicts();
+  // Unread, the server's history looks empty, and this browser's would replace it.
+  historyUnread = !(await pullNamespaceFromServerResult('prompt-history', loadPromptHistoryStore()))
+    .ok;
+  const conflicts = (await probeStorageConflicts()).filter(
+    conflict => !(historyUnread && conflict.namespace === 'prompt-history')
+  );
   if (conflicts.length === 0) {
     // Still push extras/settings so durable prefs stay backed up even without conflicts.
     await autoPushStorageDebounced();
@@ -664,6 +669,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     }
   }
   const result = await applyStorageMerge(choices);
+  if (historyUnread) scheduleAutoPushStorage();
   return {
     synced: result.synced,
     conflicts: [],
