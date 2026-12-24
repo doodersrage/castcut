@@ -4408,6 +4408,78 @@ for (const [width, height, notice] of [
   });
 }
 
+// The notice first, then the bar: it slid to its place above the bar over 200 ms, and lay on the
+// bar's buttons meanwhile (#751). Measured from the bar's first frame on, inside the page.
+test('phone: a Shot bar that comes up under a notice is clear of it from its first frame (#751)', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 780 },
+    isMobile: true,
+    hasTouch: true,
+    storageState: undefined,
+  });
+  const page = await context.newPage();
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+  await stubComfyQueue(page);
+  await page.route('**/api/notices?**', route =>
+    route.fulfill({
+      json: { notices: [{ key: 'e2e-751-bar', title: TALL_NOTICE, at: Date.now() }], seq: 1 },
+    })
+  );
+  // No shot yet, so no bar.
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: { scene: { isolateSubject: false } },
+  });
+  await gotoStable(page, `/m/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('scene-empty')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('scene-new')).toBeEnabled();
+  const notice = page.getByTestId('system-tray').getByTestId('tray-notice');
+  await expect(notice.getByText(TALL_NOTICE)).toBeVisible({ timeout: 20_000 });
+  // Held, as under a pointer: it doesn't fade meanwhile.
+  await notice.dispatchEvent('pointerover');
+  // At rest: its own way in is over.
+  await notice.evaluate(el =>
+    Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished))
+  );
+
+  // New shot brings the bar. Pressed and watched in one step, so no frame of the bar is missed.
+  const seen = await page.evaluate(async () => {
+    const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const barBefore = Boolean(find('scene-action-bar'));
+    const rest = find('tray-notice')!.getBoundingClientRect();
+    const frames: Array<{ gap: number | null; barTop: number; barBottom: number }> = [];
+    find('scene-new')!.click();
+    const giveUp = performance.now() + 15_000;
+    while (frames.length < 30 && performance.now() < giveUp) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const bar = find('scene-action-bar')?.getBoundingClientRect();
+      if (!bar) continue;
+      const over = find('tray-notice')?.getBoundingClientRect();
+      frames.push({
+        gap: over ? Math.round(bar.top - over.bottom) : null,
+        barTop: bar.top,
+        barBottom: bar.bottom,
+      });
+    }
+    return { barBefore, restTop: rest.top, restBottom: rest.bottom, frames };
+  });
+
+  // The notice was up first, and the bar came up where it lay.
+  expect(seen.barBefore).toBe(false);
+  expect(seen.frames).toHaveLength(30);
+  expect(seen.frames[0]!.barTop).toBeLessThan(seen.restBottom);
+  expect(seen.frames[0]!.barBottom).toBeGreaterThan(seen.restTop);
+  // In every frame the notice is there and lies above the bar.
+  expect(seen.frames.filter(frame => frame.gap === null || frame.gap < 0)).toEqual([]);
+  expect(await barControlsCovered(page, ['scene-action-edit', 'scene-queue-take'])).toEqual([]);
+  await context.close();
+});
+
 test('queue: the Scene page’s jobs are labelled Scene, not Day', async ({ page }) => {
   const scene = sceneWithTakes();
   await seedSettingsCacheOnNextLoad(page, {
