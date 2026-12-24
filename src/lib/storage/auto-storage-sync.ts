@@ -566,11 +566,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     if (serverSettings?.shared) {
       // Settings changed on this page while the pulls ran are kept (mergeStartupServerSettings).
       const current = loadSettingsCache();
-      keptSettingsEdits =
-        JSON.stringify(settingsBeforePull.shared ?? {}) !== JSON.stringify(current.shared ?? {});
+      keptSettingsEdits = [settingsBeforePull, storedBeforePull].some(
+        before => JSON.stringify(before.shared ?? {}) !== JSON.stringify(current.shared ?? {})
+      );
       saveSettingsCache(
         settingsWithLocalSecrets(
-          mergeStartupServerSettings(settingsBeforePull, current, serverSettings),
+          mergeStartupServerSettings(settingsBeforePull, current, serverSettings, storedBeforePull),
           current
         )
       );

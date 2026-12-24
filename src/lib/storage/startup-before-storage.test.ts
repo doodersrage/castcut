@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
+import type { SettingsCache } from '../settings/cache';
 import { installSyncTestBrowser, settleSync, type SyncTestServer } from './sync-test-browser';
 
 /**
@@ -149,4 +150,101 @@ describe('a start that begins before browser storage is ready', () => {
       assert.deepEqual(strengthsHere(), { b: { strengthModel: 0.4 } });
     });
   }
+
+  /**
+   * No history and no Gallery here, so the server's settings are taken as in an empty browser. What
+   * this browser had stored counts as its own as long as it wasn't read before the start.
+   */
+  describe('in a browser that has made no pictures', () => {
+    const a = (strengthModel: number) => ({ a: { strengthModel } });
+    const b = { b: { strengthModel: 0.4 } };
+    const [mine, theirs] = [{ a: 0.55, b: 0.4 }, { a: 0.55, b: 0.4, c: 0.7 }];
+    const c = { c: { strengthModel: 0.7 } };
+    /** What is done in the wait, and the strengths that must be there after it. */
+    const DONE: Array<[string, object | null, object]> = [
+      ['one of two cleared', strengths({ b: 0.4 }), { ...b, ...c }],
+      ['both cleared', { sessionLoraStrengthOverrides: {}, sessionLoraStrengthOverridesByModel: {} }, c],
+      ['one changed', strengths({ a: 0.9, b: 0.4 }), { ...a(0.9), ...b, ...c }],
+      ['nothing', null, { ...a(0.55), ...b, ...c }],
+    ];
+    const flatOnly = (settings: object) => {
+      const { shared } = settings as { shared: Record<string, unknown> };
+      delete shared.sessionLoraStrengthOverridesByModel;
+    };
+    for (const [what, done, want] of DONE) {
+      for (const at of [5 * MINUTE, -20 * MINUTE]) {
+        for (const flat of [false, true]) {
+          const which = `${at > 0 ? 'newer' : 'older'}${flat ? ', with only the older flat field' : ''}`;
+          it(`${what} during the wait, the server's settings ${which}`, async () => {
+            const answer = await reopened(mine, theirs, at);
+            const row = kv.get('comfy-prompt-tool-settings-v1');
+            const sidecar = kv.get('comfy-session-lora-prefs-v1') as Record<string, unknown>;
+            if (flat) {
+              flatOnly(row as object);
+              flatOnly(server.store.get('settings-cache') as object);
+              delete sidecar.sessionLoraStrengthOverridesByModel;
+            }
+            await emptied(answer, () => done && change(done));
+            for (const [where, shared] of [
+              ['here', cache.loadSettingsCache().shared],
+              ['on the server', (server.store.get('settings-cache') as SettingsCache).shared],
+            ] as const) {
+              assert.deepEqual(shared.sessionLoraStrengthOverridesByModel?.flux, want, where);
+              assert.deepEqual(shared.sessionLoraStrengthOverrides, want, where);
+            }
+          });
+        }
+      }
+    }
+
+    it('its own Cast, board and model stay, with a strength cleared in the wait', async () => {
+      const own = { activeCharacterId: 'mia', model: 'flux', detail: 'rich' };
+      const board = { slots: [{ id: 'morning', label: 'Morning', sceneHints: 'never sent' }] };
+      change(own);
+      cache.saveToolSettings('day' as never, board as never);
+      const answer = await reopened(mine, theirs, 5 * MINUTE);
+      const there = server.store.get('settings-cache') as SettingsCache;
+      Object.assign(there.shared, { activeCharacterId: 'nora', detail: 'concise' });
+      there.tools = { day: { slots: [{ ...board.slots[0], sceneHints: 'theirs' }] } } as never;
+      await emptied(answer, () => change(strengths({ b: 0.4 })));
+      for (const { shared, tools } of [
+        cache.loadSettingsCache(),
+        server.store.get('settings-cache') as SettingsCache,
+      ]) {
+        const { activeCharacterId, model, detail } = shared;
+        assert.deepEqual({ activeCharacterId, model, detail }, own);
+        assert.equal((tools as unknown as { day: typeof board }).day.slots[0]?.sceneHints, 'never sent');
+      }
+    });
+
+    /** The start, `during` run once storage is ready; then the push that follows. */
+    async function emptied(answer: () => void, during: () => void) {
+      kv.delete('comfy-prompt-tool-history-v1');
+      window.localStorage.removeItem('comfy-prompt-tool-history-v1');
+      let go = () => {};
+      const reply = globalThis.fetch;
+      const held = new Promise<void>(done => (go = done));
+      let asked = () => {};
+      const waiting = new Promise<void>(done => (asked = done));
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT' && String(input).includes('namespace=studio-extras')) {
+          asked();
+          await held;
+        }
+        return reply(input, init);
+      }) as typeof fetch;
+      const start = sync.autoPullStorageIfEmpty();
+      await settleSync();
+      answer();
+      await waiting;
+      assert.equal(history.loadPromptHistoryStore().length, 0);
+      during();
+      go();
+      const result = await start;
+      globalThis.fetch = reply;
+      assert.ok(result.pulledIntoEmpty, 'taken as an empty browser');
+      await sync.autoPushStorageDebounced();
+      await settleSync();
+    }
+  });
 });

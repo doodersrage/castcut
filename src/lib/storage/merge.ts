@@ -318,16 +318,36 @@ function withStrengthsOfWait(
   return next;
 }
 
+/** Without the LoRA strengths this browser had in `stored` and has no more in `latest`. */
+function withoutCleared(
+  strengths: Record<string, object>,
+  stored: Record<string, unknown>,
+  latest: Record<string, unknown>
+): Record<string, object> {
+  const [had, has] = [strengthsOf(stored), strengthsOf(latest)];
+  const next = { ...strengths };
+  for (const [model, before] of Object.entries(had)) {
+    const cleared = Object.keys(before).filter(id => !(id in (has[model] ?? {})));
+    if (!cleared.length || !next[model]) continue;
+    const left = Object.entries(next[model]).filter(([id]) => !cleared.includes(id));
+    if (left.length) next[model] = Object.fromEntries(left);
+    else delete next[model];
+  }
+  return next;
+}
+
 /**
  * A fresh profile's startup pull of the server's settings: the server's fields win and local
  * tools win — except shared fields changed on this page while the pull was in flight (a toggle
  * flipped in the first seconds, which the pull put back to the server's value; with a big gallery
  * to pull first the window is seconds long). `before` is local as the pull started, `latest` as
- * it lands.
+ * it lands. `before` can be the defaults, read before browser storage was ready: then all that was
+ * stored here counts as changed and stays. A LoRA strength cleared meanwhile shows only against
+ * `stored`, the settings this browser had.
  */
 export function mergeStartupServerSettings<
   T extends { shared?: Record<string, unknown>; tools?: object },
->(before: T, latest: T, server: T): T {
+>(before: T, latest: T, server: T, stored: T = before): T {
   const beforeShared = before.shared ?? {};
   const latestShared = latest.shared ?? {};
   const edited: Record<string, unknown> = {};
@@ -366,6 +386,10 @@ export function mergeStartupServerSettings<
   const serverStrengths = strengthsOf(server.shared ?? {});
   if (!edited[STRENGTHS_KEY] && Object.keys(serverStrengths).length > 0) {
     edited[STRENGTHS_KEY] = serverStrengths;
+  }
+  if (edited[STRENGTHS_KEY]) {
+    const strengths = edited[STRENGTHS_KEY] as Record<string, object>;
+    edited[STRENGTHS_KEY] = withoutCleared(strengths, stored.shared ?? {}, latestShared);
   }
   return {
     ...merged,
