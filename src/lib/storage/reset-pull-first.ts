@@ -12,6 +12,8 @@ import { clearHeldEdits, startHeldEdits } from './held-edits';
  * that pull writes the server's history and Gallery here first, so a page that leaves before the
  * rest arrives leaves a browser that no longer looks empty — and the next start must still take
  * the server's copy first. It is cleared when a pull completes.
+ * The history and the Gallery are merged by that start, not replaced: here they hold only what the
+ * server gave and what was made since.
  *
  * Raw localStorage (listed in browser-storage's RAW_LOCALSTORAGE_KEYS): it must be there on the
  * very next load, before IndexedDB has hydrated.
