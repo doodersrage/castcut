@@ -331,8 +331,10 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
         shared: SharedToolSettings
       ) => Partial<NonNullable<ToolSettingsCache[K]>> | null
     ) => {
-      flushPendingSharedPersist();
+      // The edits first: saving a Cast change swaps the stored board, and they belong to
+      // the board they were made on.
       flushPendingToolPersist();
+      flushPendingSharedPersist();
       const defaults = defaultsRef.current ?? ({} as NonNullable<ToolSettingsCache[K]>);
       const partial = change(loadToolSettings(toolKey, defaults), loadSettingsCache().shared);
       if (!partial) return;

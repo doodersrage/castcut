@@ -507,6 +507,28 @@ describe('an answer that takes a while goes onto its own moment', () => {
     });
   });
 
+  it('an edit and a Cast change not saved yet: the edit stays on the board it was made on', async () => {
+    const theirs = { id: 'morning', label: 'Morning', sceneHints: 'waters plants' };
+    seed({
+      ...STILL,
+      parkedDays: { 'cast-b': { at: 1, dayLength: 3, stills: STILL.stills, slots: [theirs] } },
+    });
+    await open('night');
+    await press('day-slot-line-suggest');
+    await act(async () => {
+      page.updateSlot('morning', { sceneHints: 'makes coffee' });
+      page.updateShared({ activeCharacterId: 'cast-b' });
+      root!.unmount();
+      root = null;
+      answer.resolve('New words.');
+    });
+    await settle();
+    assert.equal(stored('morning')?.sceneHints, 'waters plants');
+    assert.equal(stored('night')?.line, undefined);
+    const away = day().parkedDays?.['cast-a']?.slots;
+    assert.equal(away?.find(slot => slot.id === 'morning')?.sceneHints, 'makes coffee');
+  });
+
   it('notices turned off: an unused answer is still said once the card is closed', async () => {
     seed();
     await open('night');
