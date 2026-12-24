@@ -9,7 +9,9 @@
 - Story: the built-in still prompt is never empty when the draft has words (#651).
 - Gallery: a picture deleted in one tab stays deleted in the others (#677), clean-ups keep what your seasons use (#691), and a take's kept copy is made even when the server refuses it at first (#635).
 - Make it 30 s: it says when a part with no line speaks or wasn't checked (#391), and a kept clip keeps its engine (#383).
-- Runs: Castcut says how many of a run's notes had no room (#618). An unreadable batch schedule is reported, and never starts a second batch (#668).
+- Runs: Castcut says how many of a run's notes had no room (#618). An unreadable batch schedule is reported, and a long batch is no longer started a second time while it runs (#668). With several ComfyUIs, a take's pose is read from the one that has its picture.
 - Saving: work with many accented or non-Latin letters is no longer refused by the browser.
 - Phone: a notice no longer covers the bar at the bottom of Shot.
 - Linux .deb: the installer leaves the system's own Node.js alone (#468).
+- Narration: an old "no speech" result is no longer pushed out by lines read since (#511).
+- Short: saved again without a change, it no longer counts as newer than an edit made in another browser (#716).

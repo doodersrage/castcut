@@ -31,7 +31,7 @@ export function bulletsOf(text) {
   let open = false;
   for (const line of text.split('\n')) {
     const words = line.trim();
-    if (!words || words.startsWith('#')) {
+    if (!words || /^#{1,6}\s/.test(words)) {
       open = false;
     } else if (/^[-*] /.test(words)) {
       bullets.push(words.slice(2).trim());
@@ -60,8 +60,8 @@ const list = bullets => bullets.map(bullet => `- ${bullet}`).join('\n');
 
 export function releaseSection(version, date, notes, commits) {
   const parts = [`## [v${version}] - ${date}`];
-  if (notes.length) parts.push(list(notes));
-  if (notes.length && commits.length) parts.push(COMMITS);
+  // The heading ends the notes, also when no commit follows (notesOfSection).
+  if (notes.length) parts.push(list(notes), COMMITS);
   if (commits.length) parts.push(list(commits));
   return `${parts.join('\n\n')}\n`;
 }

@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { bulletsOf, noteFiles, notesOfSection } from './update-changelog.mjs';
+import { bulletsOf, noteFiles, notesOfSection, releaseSection } from './update-changelog.mjs';
 
 const REPO = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -16,6 +16,14 @@ describe('update-changelog: a note file', () => {
       bulletsOf('# Short\n\n- One line.\n- A line that\n  goes on.\n\nNo dash,\ntwo lines.\n'),
       ['One line.', 'A line that goes on.', 'No dash, two lines.']
     );
+  });
+
+  it('keeps a line that starts with an issue number', () => {
+    assert.deepEqual(bulletsOf('- Kept: #12 and\n#44 too.\n- #918 starts it.\n\n#7 alone.\n'), [
+      'Kept: #12 and #44 too.',
+      '#918 starts it.',
+      '#7 alone.',
+    ]);
   });
 
   it('says something, in this repository', () => {
@@ -83,6 +91,11 @@ describe('update-changelog: a release', () => {
     assert.equal(notesOfSection(changelog(), '1.1'), '', 'not a longer version by its start');
   });
 
+  it('gives the notes also when the section has no commits', () => {
+    const section = releaseSection('2.0.0', '2026-01-02', ['Only a note.'], []);
+    assert.equal(notesOfSection(`# Changelog\n\n${section}\n${OLD}`, '2.0.0'), '- Only a note.');
+  });
+
   it('lists the commits alone when nobody left a note, as before', () => {
     commit('Release v1.1.0');
     commit('ci: faster');
@@ -108,5 +121,15 @@ describe('update-changelog: a release', () => {
     );
     assert.equal(run('1.2.0').status, 0);
     assert.match(changelog(), /## \[Unreleased\]\n\n## \[v1\.2\.0\] - [\d-]+\n\n- By hand\.\n- Cut: third\.\n/);
+  });
+
+  it('takes signs a shell or a replacement would read as they are', () => {
+    commit('Release v1.2.0');
+    const odd = 'Costs $5, $& and $1, 100 %s, "quoted" and `$(touch made)`.';
+    note('d.md', `- ${odd}\n`);
+    assert.equal(run('1.3.0').status, 0);
+    assert.ok(changelog().includes(`\n- ${odd}\n`));
+    assert.equal(run('1.3.0', '--notes').stdout, `- ${odd}\n`);
+    assert.ok(!existsSync(join(root, 'made')));
   });
 });
