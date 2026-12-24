@@ -52,6 +52,7 @@ import { bringBackSetAsideDayPatch, dayEpisodeSnapshot } from '@/lib/day/episode
 import { dayPosterSubtitle, loadPlaySeriesStore, nextDayFilmTitleCard } from '@/lib/play/series';
 import { runDayAnimate } from '@/hooks/day-planner/day-animate-run';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { pushAppToast } from '@/lib/app/toast';
 import {
   assembleAndStampFilm,
@@ -1304,7 +1305,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       dayThemeRef.current = dayThemeById(applyOptions.themeId)?.label;
       const next = loadDayBoard();
       stillsRef.current = [];
-      updateToolSettings({
+      const made: Parameters<typeof updateToolSettings>[0] = {
         // A new Day is a whole day again (One event ends with its Day).
         slots: next.dayEvent
           ? clearDayEventSlots(next.slots ?? [], daySlotDefaultLabel)
@@ -1314,7 +1315,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         ...dayStillsCachePatch([], undefined),
         notes: next.notes,
         lookNotesWaiting: undefined,
-      });
+      };
+      // On the page before its stills are queued, as Next short.
+      flushSync(() => updateToolSettings(made));
       setFirstCutCelebrate(false);
       setFilmStatus(status);
       setError(null);
@@ -1367,26 +1370,32 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         // LLM off or no usable beats: Day's own fresh picks below.
         beats = null;
       }
+    } else {
+      // Out of the effect that asks for it from Cut (?tomorrow=1): flushSync does nothing in one.
+      await null;
     }
-    const answer = landPlan(target, now => {
-      const nextSlots = planTomorrowSlots(now.slots, {
-        beats,
-        yesterday,
-        dayMood: toolSettings.dayMood,
-        intimateMix: toolSettings.intimateMix,
-        allowCompanions: toolSettings.allowCompanions === true,
+    // On the page before its stills are queued: queueAll reads the words, event and mood there.
+    const land = () =>
+      landPlan(target, now => {
+        const nextSlots = planTomorrowSlots(now.slots, {
+          beats,
+          yesterday,
+          dayMood: toolSettings.dayMood,
+          intimateMix: toolSettings.intimateMix,
+          allowCompanions: toolSettings.allowCompanions === true,
+        });
+        return {
+          slots: now.day.dayEvent ? clearDayEventSlots(nextSlots, daySlotDefaultLabel) : nextSlots,
+          dayThread: thread,
+          dayEvent: undefined,
+          // A new short: the next day is not this one's script (kept in step both ways, it took the
+          // old short's kept stills back and wrote the new moments over it). Its first edit — this —
+          // makes the new one (useDayShortSync).
+          shortLink: undefined,
+          ...dayStillsCachePatch([], undefined),
+        };
       });
-      return {
-        slots: now.day.dayEvent ? clearDayEventSlots(nextSlots, daySlotDefaultLabel) : nextSlots,
-        dayThread: thread,
-        dayEvent: undefined,
-        // A new short: the next day is not this one's script (kept in step both ways, it took the
-        // old short's kept stills back and wrote the new moments over it). Its first edit — this —
-        // makes the new one (useDayShortSync).
-        shortLink: undefined,
-        ...dayStillsCachePatch([], undefined),
-      };
-    });
+    const answer = flushSync(land);
     setWritingTomorrow(false);
     if (answer !== 'written') {
       const words = beats ? planWords(beats) : undefined;

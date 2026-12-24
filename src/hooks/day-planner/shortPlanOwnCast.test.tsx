@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { useCachedSettings } from '../useCachedSettings';
 import { useDayShortSync } from '../../components/day-planner/useDayShortSync';
 import { clearSystemTrayMessages, getSystemTrayMessages } from '../../lib/app/system-tray-messages';
@@ -40,6 +41,8 @@ mock.module('next/navigation', {
 /** What was asked of the server, and the LLM's answers, each held back until the test lets it go. */
 let asked: string[] = [];
 let held: Array<() => void> = [];
+/** When a timer without a wait runs: before React shows a change (1), between that and its effects (2), after both. */
+let turns = 1;
 /** Moments the LLM leaves out of its answer. */
 let left: string[] = [];
 const TOOLS_KEY = 'comfy-prompt-tool-settings-tools-v1';
@@ -47,6 +50,7 @@ const LINE = 'LATE line of mia.';
 const answer = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
   asked.push(url);
+  if (QUEUES.test(url)) sent.push(String(init?.body));
   if (!/day-premise|day-event|script-episode/.test(url)) return new Response('{}');
   const { slotIds = [] } = JSON.parse(String(init?.body)) as { slotIds?: string[] };
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -63,6 +67,8 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit) => {
 };
 /** Stills sent to be made. */
 const queued = () => asked.filter(url => QUEUES.test(url));
+/** What each of them says. */
+let sent: string[] = [];
 const QUEUES = /\/api\/comfyui(\/preview)?$/;
 
 type Short = ReturnType<
@@ -189,9 +195,13 @@ before(async () => {
   // (An open channel to other tabs would keep the test process running.)
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
   globalThis.fetch = answer as typeof fetch;
-  // Next short queues its stills in the next task: give the page time to show the plan first.
-  const later = globalThis.setTimeout;
-  mock.method(globalThis, 'setTimeout', (run: () => void, ms?: number) => later(run, ms || 60));
+  const [later, soon] = [globalThis.setTimeout, globalThis.setImmediate];
+  const inTurns = (count: number, run: () => void) =>
+    void soon(() => (count > 1 ? inTurns(count - 1, run) : run()));
+  mock.method(globalThis, 'setTimeout', (run: () => void, ms?: number) => {
+    if (!ms) inTurns(turns, run);
+    return later(ms ? run : () => {}, ms || 1);
+  });
   // What a Cast change does to the stored Short, as the app has it.
   await import('../../lib/play/features');
   ({ createRoot } = await import('react-dom/client'));
@@ -204,8 +214,10 @@ beforeEach(async () => {
   window.localStorage.clear();
   resetBrowserStorageCache();
   asked = [];
+  sent = [];
   held = [];
   left = [];
+  turns = 1;
   clearSystemTrayMessages();
   saveCharacters(['mia', 'nora'].map(id => ({ ...createBlankCharacter(id), id, name: id })));
   activate('mia');
@@ -448,6 +460,107 @@ describe('The Short that asked is still open', () => {
     assert.deepEqual(notices(), []);
     assert.ok(queued().length, 'its stills are asked for');
   });
+
+  const TURNS = { first: 1, 'after the page shows it, before its effects': 2, last: 6 };
+  for (const [when, at] of Object.entries(TURNS)) {
+    for (const before of ['3 moments', '4 moments', 'one event'])
+      it(`the next short after ${before}, its stills queued ${when}: they are made from it, and it stays`, async () => {
+        turns = at;
+        const all = before === '4 moments' ? [...ids, 'evening'] : ids;
+        const [slot, still] = [plan('mia').slots[0]!, plan('mia').stills[0]!];
+        const event = {
+          ...{ text: 'a birthday', place: 'kitchen', time: 'night' },
+          ...{ props: ['a red balloon'], before: plan('mia').slots },
+        };
+        saveToolSettings('day', {
+          ...day(),
+          dayLength: all.length,
+          slots: all.map(id => ({ ...slot, id, label: id })),
+          stills: all.map(slotId => ({ ...still, slotId })),
+          ...(before === 'one event' ? { dayEvent: event } : {}),
+        } as never);
+        link('mia');
+        await open();
+        await settle();
+        await finish(await start(JOBS['the next short']));
+        for (const id of all)
+          assert.ok(sent.some(body => body.includes(`LATE ${id} of mia`)), `${id}: a still`);
+        for (const body of sent) assert.doesNotMatch(body, /mia makes tea|balloon/);
+        for (const wait of [settle, synced]) {
+          await wait();
+          const slots = day().slots!.filter(({ id }) => all.includes(id));
+          for (const { id, sceneHints } of slots) assert.equal(sceneHints, `LATE ${id} of mia`);
+          assert.equal(slots.length, all.length);
+          assert.equal(day().dayEvent, undefined);
+        }
+      });
+    it(`same look, new short, its stills queued ${when}: they are made from it, and it stays`, async () => {
+      turns = at;
+      link('mia');
+      await open();
+      await settle();
+      Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
+      // (As a press: React shows what it changed at once.)
+      flushSync(() => short.remixSameLookDay());
+      for (let tries = 0; tries < 40; tries += 1) await new Promise(done => setTimeout(done, 20));
+      Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+      await settle();
+      assert.ok(sent.length, 'its stills are asked for');
+      for (const body of sent) assert.doesNotMatch(body, /mia makes tea/);
+      assert.ok(!shortOf('mia').words.includes('mia makes tea'));
+    });
+  }
+
+  // Cut's link to it (?tomorrow=1) asks in an effect; with no beat to follow, no LLM is asked.
+  for (const swap of [false, true])
+    it(`the next short from Cut, without the LLM${swap ? ', another Cast opened at once: nothing lands on their Short' : ': its stills are made from it'}`, async () => {
+      const slots = plan('mia').slots.map(slot => ({ ...slot, location: 'old hut', sceneHints: '' }));
+      saveToolSettings('day', { ...day(), slots, dayThread: undefined } as never);
+      ['mia', 'nora'].forEach(link);
+      const was = shortOf('nora');
+      const said = mock.method(console, 'error', () => {});
+      let job: Promise<unknown> | undefined;
+      const Page = () => {
+        const page = ShortPage();
+        useEffect(() => {
+          if (job || !short.character?.id) return;
+          job = short.startTomorrow();
+          if (swap) short.updateShared({ activeCharacterId: 'nora' });
+        });
+        return page;
+      };
+      Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
+      const container = { ...{ nodeType: 1, nodeName: 'DIV', tagName: 'DIV' }, ownerDocument: document };
+      root = createRoot(
+        Object.assign(new EventTarget(), container, {
+          namespaceURI: 'http://www.w3.org/1999/xhtml',
+        }) as never
+      );
+      root.render(createElement(Page));
+      for (let tries = 0; tries < 40; tries += 1) await new Promise(done => setTimeout(done, 20));
+      await job;
+      Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+      await settle();
+      const errors = said.mock.calls.map(({ arguments: [text] }) => String(text));
+      said.mock.restore();
+      assert.deepEqual(errors.filter(text => /flushSync|lifecycle/.test(text)), []);
+      if (swap) {
+        assert.deepEqual(shortOf('nora'), was);
+        assert.ok(day().parkedDays!.mia!.slots!.every(slot => slot.location === 'old hut'));
+        assert.equal(sent.length, 0);
+        assert.deepEqual(notices(), [
+          "mia's Short isn't open any more, so the next short wasn't kept.",
+        ]);
+      } else {
+        assert.ok(sent.length, 'its stills are asked for');
+        for (const body of sent) assert.doesNotMatch(body, /old hut/);
+        for (const { location, sceneHints } of day().slots!) {
+          assert.notEqual(location, 'old hut');
+          assert.ok(sceneHints);
+        }
+      }
+      assert.ok(!held.length, 'the LLM is not asked');
+    });
 
   it('dialogue goes on its cards', async () => {
     link('mia');
