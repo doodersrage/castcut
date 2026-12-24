@@ -5,11 +5,12 @@ import CastMoodBoard from '@/components/character/CastMoodBoard';
 import { FILM_STYLES, normalizeFilmStyle } from '@/lib/character/film-style';
 import dynamic from 'next/dynamic';
 import { castBibleWriterAppearance, clearCharacterBio } from '@/lib/play/cast';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import RoleplayBibleEditor from '@/components/RoleplayBibleEditor';
 import { Button } from '@/components/ui/Button';
 import { DangerAction } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
+import { pushAppToast } from '@/lib/app/toast';
 import { castBibleClearLoss } from '@/lib/character/cast-loss';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import { ToolSection, accentFocusClass } from '@/components/ui/ToolPageShell';
@@ -28,9 +29,9 @@ import { buildRoleplayRequestBody, type RoleplayApiPayload } from '@/lib/story/r
 import {
   clearRoleplayLibraryBioFromCharacter,
   clearStorySessionBioForCast,
-  restoreStoryBioForCast,
   snapshotStoryBioForCast,
   syncRoleplayLibraryBioFromCharacter,
+  undoClearBible,
 } from '@/lib/story/roleplay-library';
 import {
   formatRoleplayBio,
@@ -107,6 +108,14 @@ export default function CharacterBibleSection({
     setSavedBio(character.bio);
   }
   const bio = savedBio ?? character.bio;
+  /** The Cast member this section shows; none once it is closed. An Undo can come later. */
+  const shownRef = useRef<string | null>(null);
+  useEffect(() => {
+    shownRef.current = character.id;
+    return () => {
+      shownRef.current = null;
+    };
+  }, [character.id]);
 
   const persistBio = (nextBio: RoleplayBio) => {
     setError(null);
@@ -188,12 +197,23 @@ export default function CharacterBibleSection({
       // Nothing was cleared (the error shows): no Undo notice.
       succeeded: () => cleared,
       undo: () => {
-        const saved = saveCharacterBio(castId, previousBio);
-        restoreStoryBioForCast(storySnapshot);
-        if (saved?.bio) {
-          setSavedBio(saved.bio);
-          onUpdated?.(saved);
+        const result = undoClearBible(storySnapshot, previousBio);
+        if (result.outcome !== 'restored') {
+          pushAppToast({
+            text:
+              result.outcome === 'replaced'
+                ? `Couldn't put the old bible back: ${character.name} has a new bible since.`
+                : `Couldn't put the bible back: ${character.name} was deleted since.`,
+            tone: 'danger',
+          });
+          return;
         }
+        // Another Cast member opened meanwhile stays the open one.
+        if (loadSettingsCache().shared.activeCharacterId?.trim() === castId) {
+          onUpdated?.(result.character);
+        }
+        if (shownRef.current !== castId) return;
+        setSavedBio(result.character.bio);
         setStatus(`${UI_LABELS.castBibleTab} put back.`);
       },
       ...castBibleClearLoss({

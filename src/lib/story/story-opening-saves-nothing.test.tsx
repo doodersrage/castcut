@@ -42,10 +42,10 @@ import {
   clearStorySessionBioForCast,
   getRoleplayLibrarySession,
   loadRoleplayLibrary,
-  restoreStoryBioForCast,
   saveRoleplayLibrary,
   snapshotStoryBioForCast,
   syncRoleplayLibraryBioFromCharacter,
+  undoClearBible,
   type RoleplayLibrarySession,
 } from './roleplay-library';
 
@@ -646,10 +646,7 @@ describe('Clear bible on the Cast page', () => {
     const record = clearCharacterBio(CAST)!;
     clearRoleplayLibraryBioFromCharacter(record);
     clearStorySessionBioForCast(CAST);
-    return () => {
-      saveCharacterBio(CAST, before);
-      restoreStoryBioForCast(snapshot);
-    };
+    return () => undoClearBible(snapshot, before).outcome;
   }
   const draft = () => loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
   const NEW = { name: NAMES[0]!, look: 'a tall person in a red coat', personality: 'sings' };
@@ -707,6 +704,88 @@ describe('Clear bible on the Cast page', () => {
       );
       await assertScenes([...TOLD, 'a new one'], 'sings', 'with a new scene');
     });
+
+    /** The Cast's bible here, in the list and on the server, whatever Story holds open. */
+    async function assertBible(personality: string | undefined, when: string) {
+      await push();
+      const extras = await pullNamespaceFromServer<{ characters?: CharacterRecord[] }>(
+        'studio-extras'
+      );
+      assert.equal(getCharacter(CAST)?.bio?.personality, personality, `the Cast's ${when}`);
+      assert.equal(listed()?.snapshot.bio?.personality, personality, `in the list ${when}`);
+      assert.equal(
+        extras?.characters?.find(entry => entry.id === CAST)?.bio?.personality,
+        personality,
+        `on the server ${when}`
+      );
+      assert.equal((await onServer())?.snapshot.bio?.personality, personality, `its story ${when}`);
+      assert.deepEqual(wordsOf(listed()), TOLD, `the scenes ${when}`);
+    }
+
+    it(`${page}: then a new bible, and another Cast opened before Story`, async () => {
+      await onCastPage();
+      clearBible();
+      syncRoleplayLibraryBioFromCharacter(saveCharacterBio(CAST, NEW)!);
+      await openLink(element, 'lead-2');
+      await autosave();
+      await assertBible('sings', 'with another Cast open');
+      await openLink(element);
+      await assertScenes(TOLD, 'sings', 'back again');
+      await reload();
+      await assertBible('sings', 'after a reload');
+    });
+
+    it(`${page}: then a new bible while Story is open in a second tab`, async () => {
+      await onCastPage();
+      clearBible();
+      await visit(createElement(element));
+      await autosave();
+      syncRoleplayLibraryBioFromCharacter(saveCharacterBio(CAST, NEW)!);
+      await act(async () => story!.updateToolSettings({ extraHints: 'rain' }));
+      await autosave();
+      await assertBible('sings', "after the other tab's save");
+      await openLink(element, 'lead-2');
+      await autosave();
+      await assertBible('sings', 'with another Cast open there');
+    });
+
+    it(`${page}: nothing new written, another Cast opened and back, the bible stays gone`, async () => {
+      const full = await begin();
+      await onCastPage();
+      clearBible();
+      await openLink(element, 'lead-2');
+      await autosave();
+      await assertBible(undefined, 'with another Cast open');
+      await openLink(element);
+      await act(async () => story!.updateToolSettings({ extraHints: 'rain' }));
+      await assertScenes(TOLD, undefined, 'back again');
+      await reload();
+      await assertBible(undefined, 'after a reload');
+      await closed();
+      openBrowser(full);
+      await load();
+      await openLink(element);
+      await autosave();
+      await assertBible(undefined, 'in another browser');
+    });
+
+    for (const where of ['Cast page', 'Story, not saved yet'] as const) {
+      it(`${page}: Undo once there is a new bible (${where}) keeps the new one`, async () => {
+        await onCastPage();
+        const putBack = clearBible();
+        if (where === 'Cast page') {
+          syncRoleplayLibraryBioFromCharacter(saveCharacterBio(CAST, NEW)!);
+          assert.equal(putBack(), 'replaced');
+          await assertBible('sings', 'after Undo');
+        }
+        await visit(createElement(element));
+        if (where !== 'Cast page') {
+          await act(async () => story!.updateToolSettings({ bio: NEW }));
+          assert.equal(putBack(), 'replaced');
+        }
+        await assertScenes(TOLD, 'sings', 'after Undo');
+      });
+    }
 
     it(`${page}: Undo after a scene was added`, async () => {
       await onCastPage();
