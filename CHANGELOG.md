@@ -9,6 +9,15 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.71.2] - 2026-12-24
+
+- Fix Story solo/duo locks and pose-guide mismatches (#872)
+- Two tabs open: a change put back as the page starts isn't undone by an older read (#846)
+- Two tabs open: an emptied database, or one unread settings row, keeps this tab's settings (#846)
+- Two tabs test: its Shots as the app saves them
+- Two tabs open: of two messages at once, the later one counts
+- Two tabs open: keep this tab's settings until the new ones are read
+
 ## [v4.71.1] - 2026-12-24
 
 - fix(short): a take goes through when its Short's script was deleted
