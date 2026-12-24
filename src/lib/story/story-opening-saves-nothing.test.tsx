@@ -1,0 +1,716 @@
+/**
+ * Opening Story never replaces a saved story with an empty one. The real desk and phone Story hooks
+ * with their autosaves, this browser's storage read back as after a reload, the startup load, and
+ * the server's own save and read. All names are made up.
+ */
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { act, createElement, useEffect, type ReactElement } from 'react';
+import type { Root } from 'react-dom/client';
+import {
+  applyCharacterRecordFresh,
+  createBlankCharacter,
+  getCharacter,
+  saveCharacters,
+  type CharacterRecord,
+} from '../character/os';
+import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '../play/settings';
+import { savePromptHistoryStore } from '../prompt/history';
+import {
+  invalidateSettingsCache,
+  loadSettingsCache,
+  loadToolSettings,
+  saveSharedSettings,
+} from '../settings/cache';
+import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
+import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/browser-storage';
+import { pullNamespaceFromServer, resetServerStorageFingerprints } from '../storage/sync';
+import type { RoleplayStoryBeat } from './roleplay';
+import {
+  getRoleplayLibrarySession,
+  loadRoleplayLibrary,
+  saveRoleplayLibrary,
+  type RoleplayLibrarySession,
+} from './roleplay-library';
+
+const went: string[] = [];
+const router = { push: (href: string) => void went.push(href), replace() {}, prefetch() {} };
+mock.module('next/navigation', {
+  namedExports: {
+    useRouter: () => router,
+    usePathname: () => '/story',
+    useSearchParams: () => new URLSearchParams(),
+  },
+});
+
+/** Story's timers run this many times faster. */
+const FAST = 20;
+const CAST = 'lead-0';
+const SESSION = `cast-${CAST}`;
+const NAMES = Array.from({ length: 25 }, (_, index) => `Lead ${index}`);
+
+type Desk = typeof import('../../hooks/useRoleplayToolOrchestration').useRoleplayToolOrchestration;
+type Phone = typeof import('../../hooks/useMobilePlayToolOrchestration').useMobilePlayToolOrchestration;
+type Clears = typeof import('../../hooks/roleplay/useStoryClears').useStoryClears;
+type CastHome = typeof import('../../hooks/useCharacterHomeOrchestration').useCharacterHomeOrchestration;
+type Story = {
+  story: RoleplayStoryBeat[];
+  updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
+  restartStory: () => void;
+  undoLastScene: () => Promise<void>;
+};
+let useDesk: Desk, usePhone: Phone, useClears: Clears, useCastHome: CastHome;
+let createRoot: typeof import('react-dom/client').createRoot;
+let route: typeof import('../../app/api/storage/route');
+let sync: typeof import('../storage/auto-storage-sync');
+let root: Root | null = null;
+let story: Story | null = null;
+let castHome: ReturnType<CastHome> | null = null;
+let undo: (() => void) | null = null;
+let serverAway = false;
+/** The server answers a read once this is done. */
+let serverSlow: Promise<void> | null = null;
+let dataDir = '';
+const previousDataDir = process.env.PROMPT_DATA_DIR;
+
+function DeskStory() {
+  const vm = useDesk();
+  useEffect(() => {
+    story = {
+      story: vm.story,
+      updateToolSettings: vm.updateToolSettings,
+      restartStory: vm.session.restartStory,
+      undoLastScene: vm.session.undoLastScene,
+    };
+  });
+  return null;
+}
+
+/** The phone page's hooks, joined as MobilePlayToolSections joins them. */
+function PhoneStory() {
+  const { story: reel, storyRef, sessionRef, toolSettings, ...vm } = usePhone();
+  const clears = useClears({
+    storyRef,
+    sessionRef,
+    rejectedScenes: toolSettings.rejectedScenes,
+    updateToolSettings: vm.updateToolSettings,
+    setScenes: vm.setScenes,
+  });
+  useEffect(() => {
+    story = { story: reel, updateToolSettings: vm.updateToolSettings, ...clears };
+  });
+  return null;
+}
+
+function CastPage() {
+  const vm = useCastHome(CAST);
+  useEffect(() => {
+    castHome = vm;
+  });
+  return null;
+}
+
+const wait = (ms = 10) =>
+  act(async () => {
+    await new Promise(done => setTimeout(done, ms));
+  });
+/** Longer than Story's autosave (900 ms). */
+const autosave = () => wait(120);
+
+async function leave() {
+  const open = root;
+  root = null;
+  story = null;
+  castHome = null;
+  if (open) await act(async () => open.unmount());
+}
+
+async function visit(page: ReactElement, search = '') {
+  await leave();
+  window.location.search = search;
+  const element = Object.assign(new EventTarget(), {
+    nodeType: 1,
+    nodeName: 'DIV',
+    tagName: 'DIV',
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    ownerDocument: document,
+  });
+  root = createRoot(element as unknown as Element);
+  await act(async () => root!.render(page));
+  await wait(20);
+  window.location.search = '';
+}
+
+type Browser = Map<string, string>;
+let kept: Browser = new Map();
+
+/** Opens a browser holding `data`, as a new page does. */
+function openBrowser(data: Browser = new Map()) {
+  kept = new Map(data);
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, String(value)),
+    removeItem: (key: string) => void kept.delete(key),
+    clear: () => kept.clear(),
+    key: (index: number) => [...kept.keys()][index] ?? null,
+    get length() {
+      return kept.size;
+    },
+  };
+  const view = Object.assign(new EventTarget(), {
+    localStorage: storage,
+    sessionStorage: { ...storage, getItem: () => null, setItem: () => undefined },
+    location: { pathname: '/story', search: '', href: 'http://localhost/story' },
+    navigator,
+    HTMLIFrameElement: class {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    setTimeout: (run: () => void, ms = 0) => setTimeout(run, ms / FAST).unref(),
+    setInterval: (run: () => void, ms?: number) => setInterval(run, ms).unref(),
+    clearTimeout,
+    clearInterval,
+  });
+  const doc = Object.assign(new EventTarget(), {
+    nodeType: 9,
+    nodeName: '#document',
+    defaultView: view,
+    activeElement: null,
+    visibilityState: 'visible',
+    documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
+    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+  });
+  Object.assign(view, { window: view, document: doc });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
+  sync.cancelScheduledAutoPush();
+  sync.resetStartupPullRetryForTests();
+  markSettingsNotSyncedWithServer();
+  resetServerStorageFingerprints();
+  resetBrowserStorageCache();
+  invalidateSettingsCache();
+}
+
+/** Leaves the page; what this browser holds then. */
+async function closed(): Promise<Browser> {
+  await leave();
+  sync.cancelScheduledAutoPush();
+  await flushBrowserStorageNow();
+  return new Map(kept);
+}
+const load = async () => {
+  await act(async () => void (await sync.autoPullStorageIfEmpty()));
+  await wait(30);
+};
+const push = () => act(async () => void (await sync.autoPushStorageDebounced()));
+async function reload() {
+  openBrowser(await closed());
+  await load();
+}
+
+const scene = (words: string, at: number): RoleplayStoryBeat => ({
+  id: `scene-${at}`,
+  title: `Scene ${at}`,
+  blurb: words,
+  at,
+});
+const listed = () => getRoleplayLibrarySession(SESSION);
+const wordsOf = (entry: { snapshot?: { story?: RoleplayStoryBeat[] } } | null | undefined) =>
+  (entry?.snapshot?.story ?? []).map(beat => beat.blurb);
+const shown = () => story!.story.map(beat => beat.blurb);
+async function onServer() {
+  const extras = await pullNamespaceFromServer<{ roleplayLibrary?: RoleplayLibrarySession[] }>(
+    'studio-extras'
+  );
+  return extras?.roleplayLibrary?.find(entry => entry.id === SESSION);
+}
+const TOLD = ['the pier at dawn', 'the letter', 'the last ferry'];
+
+const lead = (index: number): CharacterRecord => ({
+  ...createBlankCharacter(NAMES[index]!),
+  id: `lead-${index}`,
+  characterName: NAMES[index]!,
+  descriptor: 'a tall person in a grey coat',
+  bio: { name: NAMES[index]!, look: 'a tall person in a grey coat', personality: 'counts twice' },
+  updatedAt: 1000 + index,
+});
+const savedStory = (index: number): RoleplayLibrarySession => ({
+  id: `cast-lead-${index}`,
+  createdAt: 5000 + index,
+  updatedAt: 100_000 + index,
+  title: NAMES[index]!,
+  beatCount: 3,
+  snapshot: {
+    ...DEFAULT_ROLEPLAY_TOOL_CACHE,
+    activeSessionId: `cast-lead-${index}`,
+    characterName: NAMES[index]!,
+    bio: lead(index).bio,
+    story: TOLD.map((words, at) => scene(index ? `${words} ${index}` : words, at + 1)),
+  },
+});
+const activate = (id: string) =>
+  saveSharedSettings({
+    ...loadSettingsCache().shared,
+    ...applyCharacterRecordFresh(getCharacter(id)!),
+  });
+
+/** A browser with `count` stories, all on the server, and the Casts. The browser, closed. */
+async function begin(count = 4, cast: Partial<CharacterRecord> = {}): Promise<Browser> {
+  openBrowser();
+  // Not an empty browser: its start merges the server's lists into its own.
+  savePromptHistoryStore([
+    { id: 'p', tool: 'flux', prompt: 'a pier', model: 'flux', timestamp: 1 } as never,
+  ]);
+  saveCharacters(NAMES.map((_, index) => ({ ...lead(index), ...(index ? {} : cast) })));
+  saveRoleplayLibrary(Array.from({ length: count }, (_, index) => savedStory(index)));
+  activate(count > 1 ? 'lead-1' : CAST);
+  await load();
+  await push();
+  assert.deepEqual(wordsOf(await onServer()), TOLD);
+  return closed();
+}
+
+/** The same browser without this Cast's story: made elsewhere, or lost here. */
+async function without(full: Browser): Promise<Browser> {
+  openBrowser(full);
+  saveRoleplayLibrary(loadRoleplayLibrary().filter(entry => entry.id !== SESSION));
+  return closed();
+}
+
+/**
+ * A link to a Cast's story, that Cast active. With another one active Story goes back to it (#643);
+ * what a link does to the saved story then has its own test.
+ */
+const openLink = (page: () => null, id = CAST) => {
+  activate(id);
+  return visit(createElement(page), `?character=${id}`);
+};
+
+/** Each way to open this Cast's story. */
+const WAYS: Record<string, () => Promise<void>> = {
+  'desk, a link': () => openLink(DeskStory),
+  'desk, the menu': async () => {
+    activate(CAST);
+    await visit(createElement(DeskStory));
+  },
+  'phone, a link': () => openLink(PhoneStory),
+  'phone, the menu': async () => {
+    activate(CAST);
+    await visit(createElement(PhoneStory));
+  },
+  'Continue on the Cast page': async () => {
+    await visit(createElement(CastPage));
+    await act(async () => castHome!.continueRoleplay());
+    assert.equal(went.at(-1), `/story?character=${CAST}`);
+    await openLink(DeskStory);
+  },
+};
+
+/** The server and a second browser that had the story still have it, and Story here shows it. */
+async function assertKept(full: Browser) {
+  await autosave();
+  await push();
+  assert.deepEqual(wordsOf(await onServer()), TOLD, 'on the server');
+  await reload();
+  await openLink(DeskStory);
+  await autosave();
+  await push();
+  assert.deepEqual(shown(), TOLD, 'in Story after a reload');
+  assert.deepEqual(wordsOf(await onServer()), TOLD, 'on the server after a second visit');
+  await closed();
+  openBrowser(full);
+  await load();
+  assert.deepEqual(wordsOf(listed()), TOLD, 'in the browser that had it');
+}
+
+// The page's timers are unref'd; a save that waits on one must not end the run.
+let awake: ReturnType<typeof setInterval>;
+
+before(async () => {
+  awake = setInterval(() => undefined, 1000);
+  dataDir = mkdtempSync(join(tmpdir(), 'castcut-story-opening-'));
+  process.env.PROMPT_DATA_DIR = dataDir;
+  sync = await import('../storage/auto-storage-sync');
+  openBrowser();
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
+  const { default: _dialog, ...dialog } = await import('../../components/ui/ConfirmDialog');
+  void _dialog;
+  mock.module('../../components/ui/ConfirmDialog', {
+    namedExports: { ...dialog, confirmAction: async () => true },
+  });
+  const notice = await import('../app/undo-notice');
+  mock.module('../app/undo-notice', {
+    namedExports: {
+      ...notice,
+      undoNotice: (input: { undo: () => void }) => {
+        undo = input.undo;
+        return true;
+      },
+    },
+  });
+  route = await import('../../app/api/storage/route');
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    const method = init?.method?.toUpperCase() ?? 'GET';
+    if (serverAway) throw new TypeError('Failed to fetch');
+    if (serverSlow && url.pathname === '/api/storage' && method === 'PUT') await serverSlow;
+    if (url.pathname === '/api/health') return Response.json({ storage: { enabled: true } });
+    if (url.pathname === '/api/storage' && (method === 'POST' || method === 'PUT')) {
+      const { body, headers } = init!;
+      return route[method](new Request(url, { method, body, headers }));
+    }
+    return Response.json({ ok: true });
+  }) as typeof fetch;
+  await import('../play/features');
+  ({ createRoot } = await import('react-dom/client'));
+  useDesk = (await import('../../hooks/useRoleplayToolOrchestration')).useRoleplayToolOrchestration;
+  usePhone = (await import('../../hooks/useMobilePlayToolOrchestration')).useMobilePlayToolOrchestration;
+  useClears = (await import('../../hooks/roleplay/useStoryClears')).useStoryClears;
+  useCastHome = (await import('../../hooks/useCharacterHomeOrchestration')).useCharacterHomeOrchestration;
+});
+
+after(() => {
+  clearInterval(awake);
+  sync.cancelScheduledAutoPush();
+  sync.resetStartupPullRetryForTests();
+  if (previousDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
+  else process.env.PROMPT_DATA_DIR = previousDataDir;
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
+  serverAway = false;
+  undo = null;
+});
+afterEach(async () => {
+  await leave();
+  sync.cancelScheduledAutoPush();
+});
+
+describe('opening a Cast whose story this browser lacks', () => {
+  for (const [way, open] of Object.entries(WAYS)) {
+    it(`${way}: before the startup load, which ends before Story saves`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      await open();
+      await load();
+      const inStory = shown();
+      await assertKept(full);
+      assert.deepEqual(inStory, TOLD, 'in Story once the load is done');
+    });
+
+    it(`${way}: before the startup load, which ends after Story saved`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      await open();
+      await autosave();
+      await load();
+      const inStory = shown();
+      await assertKept(full);
+      assert.deepEqual(inStory, TOLD, 'in Story once the load is done');
+    });
+
+    it(`${way}: the server away, then back`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      serverAway = true;
+      await load();
+      await open();
+      await autosave();
+      serverAway = false;
+      await load();
+      const inStory = shown();
+      await assertKept(full);
+      assert.deepEqual(inStory, TOLD, 'in Story once the server is back');
+    });
+
+    it(`${way}: an empty draft left from an earlier visit`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      serverAway = true;
+      await open();
+      await autosave();
+      openBrowser(await closed());
+      serverAway = false;
+      await open();
+      await autosave();
+      await load();
+      const inStory = shown();
+      await assertKept(full);
+      assert.deepEqual(inStory, TOLD, 'in Story once the load is done');
+    });
+  }
+
+  for (const way of ['desk, a link', 'phone, a link']) {
+    it(`${way}: the list changed after the load (an older backup put back)`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      saveRoleplayLibrary(loadRoleplayLibrary().filter(entry => entry.id !== SESSION));
+      await WAYS[way]!();
+      await assertKept(full);
+    });
+
+    it(`${way}: the oldest of 25 stories, 24 kept here`, async () => {
+      const full = await begin(24);
+      openBrowser(full);
+      await load();
+      saveRoleplayLibrary([savedStory(24), ...loadRoleplayLibrary()]);
+      await push();
+      assert.equal(listed(), null, 'the oldest is not in this browser');
+      await WAYS[way]!();
+      await autosave();
+      await push();
+      assert.deepEqual(wordsOf(await onServer()), TOLD);
+      assert.equal(loadRoleplayLibrary().length, 24);
+      assert.ok(getRoleplayLibrarySession('cast-lead-1'), 'the next oldest is still here');
+    });
+
+    it(`${way}: another Cast's scene written while the load runs`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      let answer = () => {};
+      serverSlow = new Promise(done => (answer = done));
+      const loading = sync.autoPullStorageIfEmpty();
+      await wait();
+      saveRoleplayLibrary(
+        loadRoleplayLibrary().map(entry =>
+          entry.id === 'cast-lead-1' ? { ...entry, updatedAt: Date.now() } : entry
+        )
+      );
+      await WAYS[way]!();
+      answer();
+      serverSlow = null;
+      await act(async () => void (await loading));
+      await wait(30);
+      const inStory = shown();
+      await assertKept(full);
+      assert.deepEqual(inStory, TOLD, 'in Story once the load is done');
+    });
+
+    it(`${way}, while another Cast is active`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      await visit(
+        createElement(way.startsWith('desk') ? DeskStory : PhoneStory),
+        `?character=${CAST}`
+      );
+      await autosave();
+      await load();
+      await assertKept(full);
+    });
+
+    for (const [what, cast] of [
+      ['no bible', { bio: undefined }],
+      ['a bible with no personality', { bio: { name: 'Lead 0', look: 'grey', personality: '' } }],
+    ] as const) {
+      it(`${way}: a Cast with ${what}`, async () => {
+        const full = await begin(4, cast);
+        openBrowser(await without(full));
+        const before = JSON.stringify(getCharacter(CAST)!.bio);
+        await WAYS[way]!();
+        await autosave();
+        assert.equal(JSON.stringify(getCharacter(CAST)!.bio), before, 'its bible is as it was');
+        await load();
+        await assertKept(full);
+      });
+    }
+
+    it(`${way}: another Cast opened from the empty story`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      await WAYS[way]!();
+      await act(async () =>
+        saveSharedSettings({
+          ...loadSettingsCache().shared,
+          ...applyCharacterRecordFresh(getCharacter('lead-2')!),
+        })
+      );
+      await autosave();
+      await load();
+      await assertKept(full);
+    });
+
+    it(`${way}: its bible changed, no scene written`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      await WAYS[way]!();
+      await act(async () =>
+        story!.updateToolSettings({
+          bio: { name: 'Lead 0', look: 'in a red coat', personality: 'counts once' },
+        })
+      );
+      await autosave();
+      assert.equal(getCharacter(CAST)!.bio?.look, 'in a red coat', 'the bible is on the Cast');
+      await load();
+      await assertKept(full);
+    });
+  }
+
+  it('a Cast that Story made, its story not here', async () => {
+    const made = 'char-rp-told';
+    openBrowser();
+    savePromptHistoryStore([
+      { id: 'p', tool: 'flux', prompt: 'a pier', model: 'flux', timestamp: 1 } as never,
+    ]);
+    saveCharacters([{ ...lead(0), id: made }, lead(1)]);
+    const saved = savedStory(0);
+    saveRoleplayLibrary([
+      { ...saved, id: 'told', snapshot: { ...saved.snapshot, activeSessionId: 'told' } },
+      savedStory(1),
+    ]);
+    activate('lead-1');
+    await load();
+    await push();
+    saveRoleplayLibrary(loadRoleplayLibrary().filter(entry => entry.id !== 'told'));
+    openBrowser(await closed());
+    await openLink(DeskStory, made);
+    await autosave();
+    assert.equal(getRoleplayLibrarySession('told'), null, 'nothing is saved');
+    await load();
+    assert.deepEqual(shown(), TOLD);
+    await autosave();
+    await push();
+    const extras = await pullNamespaceFromServer<{ roleplayLibrary?: RoleplayLibrarySession[] }>(
+      'studio-extras'
+    );
+    assert.deepEqual(wordsOf(extras?.roleplayLibrary?.find(entry => entry.id === 'told')), TOLD);
+  });
+
+  it('a browser that still has the scenes repairs a server that holds the empty story', async () => {
+    const full = await begin();
+    // The server as an earlier version left it: the empty story over the scenes.
+    process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
+    const { snapshot, ...rest } = savedStory(0);
+    const empty = { ...rest, createdAt: 9000, updatedAt: 900_000 };
+    await route.POST(
+      new Request('http://localhost/api/storage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          namespace: 'studio-extras',
+          data: { roleplayLibrary: [{ ...empty, snapshot: { ...snapshot, story: [] } }] },
+        }),
+      })
+    );
+    assert.deepEqual(wordsOf(await onServer()), []);
+    openBrowser(full);
+    await load();
+    await push();
+    assert.deepEqual(wordsOf(listed()), TOLD, 'here');
+    assert.deepEqual(wordsOf(await onServer()), TOLD, 'on the server');
+  });
+});
+
+describe('what a person clears stays cleared, what they write is saved', () => {
+  for (const [page, element] of [
+    ['desk', DeskStory],
+    ['phone', PhoneStory],
+  ] as const) {
+    const open = () => openLink(element);
+    /** Here after a reload, on the server, and in a browser that had it before. */
+    async function assertEverywhere(full: Browser, words: string[]) {
+      await push();
+      assert.deepEqual(wordsOf(await onServer()), words, 'on the server');
+      await reload();
+      await open();
+      await autosave();
+      assert.deepEqual(shown(), words, 'after a reload');
+      await push();
+      await closed();
+      openBrowser(full);
+      await load();
+      assert.deepEqual(wordsOf(listed()), words, 'in another browser');
+      await open();
+      await autosave();
+      await push();
+      assert.deepEqual(shown(), words, 'in Story there');
+      assert.deepEqual(wordsOf(await onServer()), words, 'on the server after that');
+    }
+
+    it(`${page}: Start over`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      await open();
+      await act(async () => story!.restartStory());
+      await autosave();
+      await assertEverywhere(full, []);
+    });
+
+    it(`${page}: Start over, the page left at once`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      await open();
+      await act(async () => story!.restartStory());
+      await wait();
+      await reload();
+      await open();
+      await autosave();
+      assert.deepEqual(shown(), []);
+    });
+
+    it(`${page}: Start over, then Undo`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      await open();
+      await act(async () => story!.restartStory());
+      await autosave();
+      await act(async () => undo!());
+      await autosave();
+      await assertEverywhere(full, TOLD);
+    });
+
+    it(`${page}: the only scene taken back`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      await open();
+      for (let left = TOLD.length; left > 0; left -= 1) {
+        await act(async () => story!.undoLastScene());
+        await wait();
+      }
+      await autosave();
+      await assertEverywhere(full, []);
+    });
+
+    it(`${page}: a new Cast's first scene`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      await openLink(element, 'lead-5');
+      await autosave();
+      await act(async () =>
+        story!.updateToolSettings({ story: [scene('the first scene', 1)] })
+      );
+      await autosave();
+      const saved = () => getRoleplayLibrarySession('cast-lead-5');
+      assert.deepEqual(wordsOf(saved()), ['the first scene']);
+      await push();
+      await closed();
+      openBrowser(full);
+      await load();
+      assert.deepEqual(wordsOf(saved()), ['the first scene'], 'in another browser');
+    });
+
+    it(`${page}: a story of no Cast is saved, bible first`, async () => {
+      openBrowser();
+      await load();
+      await visit(createElement(element));
+      await act(async () =>
+        story!.updateToolSettings({
+          bio: { name: 'Nobody Yet', look: 'in a blue hat', personality: 'curious' },
+        })
+      );
+      await autosave();
+      assert.equal(loadRoleplayLibrary().length, 1);
+      const id = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).activeSessionId;
+      assert.equal(loadRoleplayLibrary()[0]!.id, id);
+      assert.equal(getCharacter(`char-rp-${id}`)?.name, 'Nobody Yet');
+    });
+  }
+});

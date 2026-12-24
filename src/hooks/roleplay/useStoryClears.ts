@@ -11,7 +11,7 @@ import {
   type RoleplayScene,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
-import { storedStorySessionId } from '@/lib/story/roleplay-library';
+import { clearListedStoryScenes, storedStorySessionId } from '@/lib/story/roleplay-library';
 import { storyStartOverUndo } from '@/lib/story/start-over-undo';
 
 /** The buttons that take scenes out of the story, for desk and phone Story. */
@@ -35,6 +35,7 @@ export function useStoryClears({
     const previousRejected = structuredClone(rejectedScenes ?? []);
     // The story cleared: Undo puts it back only while this session is still the open one.
     const clearedOn = sessionRef.current;
+    clearListedStoryScenes(clearedOn);
     updateToolSettings({ story: [], rejectedScenes: [] });
     setScenes([]);
     if (previousStory.length > 0) {
@@ -60,9 +61,10 @@ export function useStoryClears({
     // The reel as it is now: a still that finished while the question was open stays.
     const story = storyRef.current;
     if (story.length === 0) return;
+    if (story.length === 1) clearListedStoryScenes(sessionRef.current);
     updateToolSettings({ story: story.slice(0, -1) });
     setScenes([]);
-  }, [setScenes, storyRef, updateToolSettings]);
+  }, [sessionRef, setScenes, storyRef, updateToolSettings]);
 
   return { restartStory, undoLastScene };
 }

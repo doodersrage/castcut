@@ -1,7 +1,7 @@
 'use client';
 
 import { realKitId } from '@/lib/fitting/outfit-handoff';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { roleplayWatchPlaylist } from '@/lib/film/character-film';
 import {
   applyCharacterRecord,
@@ -15,6 +15,8 @@ import { storySeedFromDay } from '@/lib/day/story-seed';
 import { roleplayLookPlateFieldsFromCharacter } from '@/lib/fitting/room';
 import { applyLookPackToRoleplaySettings, loadLookPack, saveLookPack } from '@/lib/look/pack';
 import {
+  ROLEPLAY_LIBRARY_UPDATED_EVENT,
+  listedStoryWithScenes,
   persistRoleplayLibraryFromCache,
   resolveRoleplayContinueFromCharacter,
   startNewRoleplaySession,
@@ -27,6 +29,8 @@ import { castIdForStorySession, storyHasOtherCastBeats } from '@/lib/story/sessi
 import { loadSettingsCache, loadToolSettings, type SharedToolSettings } from '@/lib/settings/cache';
 import { loadDayBoard } from '@/lib/day/day-board-client';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '@/lib/play/settings';
+import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
+import { subscribeSyncStatus } from '@/lib/storage/sync-status';
 
 type UseRoleplayLookPackDeepLinkOptions = {
   mounted: boolean;
@@ -59,7 +63,11 @@ function bindStoryToCast(
   if (!shouldSyncRoleplaySessionToCharacter(characterId, options.activeSessionId)) {
     // Same Cast session — still refresh bible/persona from Cast (source of truth).
     updateShared(applyCharacterRecord(record));
-    updateToolSettings(withRoleplayCacheFromCastCharacter(liveStory, record));
+    const listed = listedStoryWithScenes(liveStory);
+    const saved = listed ? resolveRoleplayContinueFromCharacter(characterId) : null;
+    updateToolSettings(
+      saved?.ok ? saved.cache : withRoleplayCacheFromCastCharacter(liveStory, record)
+    );
     return;
   }
   const expectedSession = roleplayLibraryIdForCharacter(characterId);
@@ -243,6 +251,28 @@ export function useRoleplayLookPackDeepLink({
     updateShared,
     updateToolSettings,
   ]);
+
+  // The startup load can bring the open Cast's story in after Story opened an empty one for it.
+  const showListedStory = useCallback(() => {
+    const id = boundCastRef.current;
+    const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+    if (!id || draft.activeSessionId !== roleplayLibraryIdForCharacter(id)) return;
+    if (!listedStoryWithScenes(draft)) return;
+    const saved = resolveRoleplayContinueFromCharacter(id);
+    if (saved.ok) updateToolSettings(saved.cache);
+  }, [updateToolSettings]);
+  useEffect(() => {
+    if (!mounted) return;
+    // After the page's own edits are stored: a scene written this moment is not replaced.
+    const check = () => scheduleAfterCommit(showListedStory);
+    // A load writes the list without its event; every load ends in the sync status.
+    const stop = subscribeSyncStatus(check);
+    window.addEventListener(ROLEPLAY_LIBRARY_UPDATED_EVENT, check);
+    return () => {
+      stop();
+      window.removeEventListener(ROLEPLAY_LIBRARY_UPDATED_EVENT, check);
+    };
+  }, [mounted, showListedStory]);
 
   // The active Cast can change after the page opened: picked on another tab, or (on a fresh
   // browser or a phone) arriving from the server a moment after the first render, when this page
