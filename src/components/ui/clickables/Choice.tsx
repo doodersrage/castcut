@@ -52,6 +52,7 @@ export function Choice<T extends string>({
   options,
   size = 'md',
   busy = false,
+  steps = false,
   className = '',
   testId,
   'aria-label': ariaLabel,
@@ -63,6 +64,8 @@ export function Choice<T extends string>({
   size?: 'md' | 'sm';
   /** Something is working: every value waits (disabled) until it is done. */
   busy?: boolean;
+  /** An ordered scale (less to more): one connected row of equal steps, wrapping when narrow. */
+  steps?: boolean;
   /** Layout only. */
   className?: string;
   testId?: string;
@@ -82,6 +85,7 @@ export function Choice<T extends string>({
       aria-labelledby={ariaLabelledBy}
       data-testid={testId}
       data-size={size}
+      data-steps={steps || undefined}
       className={`ui-pick ${className}`.trim()}
     >
       {options.map((option, index) => {

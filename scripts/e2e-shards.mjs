@@ -100,6 +100,7 @@ export const SHARDS = {
     'accessibility.spec.ts',
     'address-not-configured.spec.ts',
     'auth-queue-inpaint.spec.ts',
+    'cast-appearance.spec.ts',
     'cast-bible.spec.ts',
     'comfy-abandoned-request.spec.ts',
     'cut-picked-toolbar.spec.ts',

@@ -4108,6 +4108,26 @@ html[data-theme='light'] {
     min-height: 1.75rem;
     padding: 0 0.6rem;
   }
+  /* An ordered scale: equal steps joined edge to edge, a line between them. Each step's line is
+     its own left edge, one pixel into the step before; the row clips the first one. */
+  .ui-pick[data-steps] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .ui-pick[data-steps] .ui-pick-item {
+    flex: 1 1 auto;
+    min-height: 2.75rem;
+    border-radius: 0;
+    box-shadow:
+      -1px 0 0 var(--border-default),
+      0 -1px 0 var(--border-default);
+  }
+  .ui-pick[data-steps] .ui-pick-item.ui-focus.ui-focus:focus-visible {
+    outline-offset: -3px;
+  }
   .ui-pick-item:disabled {
     cursor: not-allowed;
     opacity: 0.45;
@@ -4191,6 +4211,27 @@ html[data-theme='light'] {
    friends, above) are unlayered, and an unlayered rule beats any rule in a layer whatever its
    specificity. Inside @layer components these lost: DangerAction showed the ghost's blue, and a
    greyed control took the normal hover. */
+
+/* Line 4 inside a sentence (CardAction on="text"): the text's own size, with room for the hover fill
+   that the margin takes back, so the words and commas keep their normal gaps. On a touch screen
+   each word is 44 px both ways and nothing overlaps. */
+.ui-btn-ghost.ui-in-text {
+  min-height: 1.75rem;
+  margin: 0 -0.25rem;
+  padding: 0 0.25rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: inherit;
+  line-height: inherit;
+}
+@media (pointer: coarse) {
+  .ui-btn-ghost.ui-in-text {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    margin: 0;
+    padding: 0;
+  }
+}
 
 /* Line 6: delete or lose work. A small text action in red (the card action's shape). */
 .ui-btn-ghost.ui-danger-action {

@@ -5,18 +5,18 @@ approved the rule on 2026-12-11 (UI round two, item 3, with lines 8–10 added).
 shared component in `src/components/ui/clickables/`. `scripts/check-clickables.mts` (part of
 `npm run lint`) fails when a page draws a clickable outside them (see "The check" below).
 
-| Line | Kind                        | Look                                                                                                                                     | Component                                                      |
-| ---- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| 1    | Go to another page          | Blue underlined text ending in "→"                                                                                                       | `NavLink` (`before` runs a save first; false stays)            |
-| 2    | The page's main step        | The one solid button, picked per state (one-main-action)                                                                                 | `MainButton`                                                   |
-| 3    | The page's other steps      | Grey bordered button                                                                                                                     | `StepButton`                                                   |
-| 4    | Act on this card or row     | Small blue text, no underline, fills on hover; over a picture the overlay look; ✕ ↑ ↓ as icon buttons. Rarer ones in the card's "⋯" menu | `CardAction` (`on="picture"`, `icon`)                          |
-| 5    | Jump within the page        | A "Jump to" row of grey text items starting with "↓"                                                                                     | `JumpRow`, `JumpLink`                                          |
-| 6    | Delete or lose work         | Red text; asks first naming what is lost and how many, or offers Undo. Never solid, never blue. On a card, in the "⋯" menu               | `DangerAction` (`confirm` or `undo`; the types refuse neither) |
-| 7    | Toggle or filter            | A bordered pill that fills when on                                                                                                       | `ToggleChip`                                                   |
-| 8    | Tabs (switch what is shown) | Text on a full-width rule; the picked tab bolder with an accent bar                                                                      | `Tabs`, `TabLinks` (each tab its own address)                  |
-| 9    | Can't apply right now       | Greyed in its own kind's look, the reason on hover, keyboard focus or tap. Never hidden, never a sentence below                          | `disabledReason` on every component                            |
-| 10   | Every clickable             | A visible focus ring (`--focus-ring`, 3:1 or more) and a tap area of at least 44 px on touch screens                                     | built into every component (`.ui-focus`, `.ui-hit`)            |
+| Line | Kind                        | Look                                                                                                                                                                            | Component                                                      |
+| ---- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 1    | Go to another page          | Blue underlined text ending in "→"                                                                                                                                              | `NavLink` (`before` runs a save first; false stays)            |
+| 2    | The page's main step        | The one solid button, picked per state (one-main-action)                                                                                                                        | `MainButton`                                                   |
+| 3    | The page's other steps      | Grey bordered button                                                                                                                                                            | `StepButton`                                                   |
+| 4    | Act on this card or row     | Small blue text, no underline, fills on hover; over a picture the overlay look, inside a sentence the text's own size; ✕ ↑ ↓ as icon buttons. Rarer ones in the card's "⋯" menu | `CardAction` (`on="picture"`, `on="text"`, `icon`)             |
+| 5    | Jump within the page        | A "Jump to" row of grey text items starting with "↓"                                                                                                                            | `JumpRow`, `JumpLink`                                          |
+| 6    | Delete or lose work         | Red text; asks first naming what is lost and how many, or offers Undo. Never solid, never blue. On a card, in the "⋯" menu                                                      | `DangerAction` (`confirm` or `undo`; the types refuse neither) |
+| 7    | Toggle or filter            | A bordered pill that fills when on                                                                                                                                              | `ToggleChip`                                                   |
+| 8    | Tabs (switch what is shown) | Text on a full-width rule; the picked tab bolder with an accent bar                                                                                                             | `Tabs`, `TabLinks` (each tab its own address)                  |
+| 9    | Can't apply right now       | Greyed in its own kind's look, the reason on hover, keyboard focus or tap. Never hidden, never a sentence below                                                                 | `disabledReason` on every component                            |
+| 10   | Every clickable             | A visible focus ring (`--focus-ring`, 3:1 or more) and a tap area of at least 44 px on touch screens                                                                            | built into every component (`.ui-focus`, `.ui-hit`)            |
 
 ## Rules of use
 
@@ -36,7 +36,7 @@ These have their own components and still get the ring and the hit area:
 
 - menu entries (`ActionMenu`, `ShotCardMenu`), whatever they do;
 - value pickers: `Choice` (a segmented row, role=radiogroup; the picked value raised with a
-  border, never a solid fill). Not chips, because several chips can be on at once;
+  border, never a solid fill; `steps` joins an ordered scale into one row). Not chips, because several chips can be on at once;
 - switches and checkboxes (`.ui-switch`, form fields), steppers (− / +);
 - a dialog's own buttons (`ConfirmDialog`'s Cancel and its red answer), sheet Done / Close;
 - picture tiles (`plain`), list rows (`row`), a player's Play (`filled`), and player, timeline,

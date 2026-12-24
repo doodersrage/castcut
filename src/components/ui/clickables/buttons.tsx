@@ -193,7 +193,8 @@ export function StepOrMain({
 
 /**
  * Line 4: act on this card or row (blue text, no underline, fills on hover), inside the card.
- * `on="picture"` for a button over a picture. With `icon`, an icon-only button whose
+ * `on="picture"` for a button over a picture, `on="text"` for a word inside a sentence (sized as the
+ * text around it). With `icon`, an icon-only button whose
  * `aria-label` is `label`. Rarer card actions go in the card's "⋯" menu.
  */
 export function CardAction({
@@ -206,7 +207,7 @@ export function CardAction({
   /** The words (and the icon button's accessible name). */
   label: string;
   icon?: ReactNode;
-  on?: 'card' | 'picture';
+  on?: 'card' | 'picture' | 'text';
   /** Shown instead of `label` (a count, a short form); `label` stays the name. */
   children?: ReactNode;
 }) {
@@ -219,7 +220,13 @@ export function CardAction({
   }
   const named = children !== undefined && children !== null ? { 'aria-label': label } : {};
   return (
-    <LookButton look={on === 'picture' ? 'overlay' : 'ghost'} size="sm" {...named} {...props}>
+    <LookButton
+      look={on === 'picture' ? 'overlay' : 'ghost'}
+      size="sm"
+      lookClassName={on === 'text' ? 'ui-in-text' : ''}
+      {...named}
+      {...props}
+    >
       {children ?? label}
     </LookButton>
   );
