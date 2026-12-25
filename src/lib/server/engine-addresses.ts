@@ -106,11 +106,11 @@ export class SavedAddressesUnreadableError extends Error {
   }
 }
 
-/** Before a change: throws when the saved list is there but isn't one this version can read. */
-function assertSavedReadable(): void {
-  if (!isServerStorageEnabled() || !kvKeyExists('global', STORE_KEY)) return;
+/** False when the saved list is there but isn't one this version can read (it reads as empty). */
+export function savedEngineAddressesReadable(): boolean {
+  if (!isServerStorageEnabled() || !kvKeyExists('global', STORE_KEY)) return true;
   const stored = readKv<unknown>('global', STORE_KEY);
-  const readable =
+  return (
     typeof stored === 'object' &&
     stored !== null &&
     !Array.isArray(stored) &&
@@ -118,8 +118,13 @@ function assertSavedReadable(): void {
     ENGINE_ADDRESS_KINDS.every(kind => {
       const list = (stored as Partial<Record<EngineAddressKind, unknown>>)[kind];
       return list === undefined || Array.isArray(list);
-    });
-  if (!readable) throw new SavedAddressesUnreadableError();
+    })
+  );
+}
+
+/** Before a change: throws when the saved list can't be read. */
+function assertSavedReadable(): void {
+  if (!savedEngineAddressesReadable()) throw new SavedAddressesUnreadableError();
 }
 
 function readSaved(): SavedAddresses {

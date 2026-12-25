@@ -25,9 +25,13 @@ import {
   readRunWatchState,
   requeuedJobOf,
 } from '@/lib/sqlite/run-watch-jobs';
-import { isConfiguredComfyUiAddress } from '@/lib/server/engine-addresses';
+import {
+  isConfiguredComfyUiAddress,
+  savedEngineAddressesReadable,
+} from '@/lib/server/engine-addresses';
 import { readSceneRun, readSceneRuns, writeSceneRun } from '@/lib/sqlite/scene-runs';
-import { runOwnerRefusal } from '@/lib/auth/run-owner-server';
+import { addServerNotice } from '@/lib/sqlite/server-notices';
+import { ownerOfRunScope, runOwnerRefusal } from '@/lib/auth/run-owner-server';
 import { getStudioDb } from '@/lib/sqlite/studio-db';
 import { comfyJobOwners } from '@/lib/sqlite/comfy-file-owners';
 import { noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
@@ -168,26 +172,46 @@ const RUN_LOG_KEPT = 200;
 
 type TakeOwner = { runId: string; sceneId: string; scope: string };
 
-/** A lost job not sent again for its account: said once in the server's log and in What it did. */
+/** A lost job not sent again for its account: said once in the server's log and in the run's record. */
 function notSentAgain(promptId: string, owner: TakeOwner, why: string, now: number) {
   const detail = `ComfyUI lost ${promptId}; not queued again: ${why}.`;
   console.warn(`[run-watch] ${owner.runId} (${owner.scope}): ${detail}`);
   noteInRun(owner, detail, now);
 }
 
-/** Said by this process already: a page that saves its copy of the run may drop the line. */
+/** Take and reason said by this process already: a page that saves its copy of the run drops the line. */
 const addressGoneNoted = new Set<string>();
 
 /**
- * A take on a ComfyUI address no longer set isn't asked about or sent again: said once per job in
- * What it did, without the address (that is in the server's log).
+ * A take on a ComfyUI address this server isn't configured with isn't asked about or sent again.
+ * Said in the app as a notice, once per run and reason, to the run's account; and once per take
+ * and reason in the run's record on the server, which the page doesn't read. Neither names the
+ * address (that is in the server's log).
  */
 function noteAddressGone(promptId: string, owner: TakeOwner, comfyUrl: string, now: number) {
-  if (addressGoneNoted.has(promptId)) return;
-  addressGoneNoted.add(promptId);
-  const detail = `Take ${promptId} isn’t followed: its ComfyUI address is no longer set in Settings. Add it there again and Castcut looks for the take again.`;
-  const log = (readSceneRun(owner.scope, owner.runId) as { log?: unknown } | null)?.log;
-  if (Array.isArray(log) && log.some(entry => entry?.detail === detail)) return;
+  const unreadable = !savedEngineAddressesReadable();
+  const noted = `${promptId}:${unreadable ? 'unreadable' : 'unset'}`;
+  if (addressGoneNoted.has(noted)) return;
+  addressGoneNoted.add(noted);
+  const run = readSceneRun(owner.scope, owner.runId) as { label?: unknown; log?: unknown } | null;
+  const label = typeof run?.label === 'string' ? run.label.trim() : '';
+  addServerNotice({
+    key: `run-watch-address:${owner.scope}:${owner.runId}:${unreadable ? 'unreadable' : 'unset'}`,
+    owner: ownerOfRunScope(owner.scope),
+    title: `Some takes of ${label ? `the run “${label}”` : 'this run'} aren’t followed: ${
+      unreadable
+        ? 'the saved engine addresses can’t be read.'
+        : 'their ComfyUI address is no longer set in Settings.'
+    }`,
+    body: unreadable
+      ? 'Restore a backup of Castcut’s data, or set the address where Castcut is started (COMFYUI_API_URL or COMFYUI_POOL), and Castcut looks for them again.'
+      : 'Add it there again and Castcut looks for them again.',
+    tone: 'danger',
+  });
+  const detail = unreadable
+    ? `Take ${promptId} isn’t followed: the saved engine addresses can’t be read.`
+    : `Take ${promptId} isn’t followed: its ComfyUI address is no longer set in Settings. Add it there again and Castcut looks for the take again.`;
+  if (Array.isArray(run?.log) && run.log.some(entry => entry?.detail === detail)) return;
   console.warn(`[run-watch] ${owner.runId} (${owner.scope}): ${detail} (${comfyUrl})`);
   noteInRun(owner, detail, now);
 }
