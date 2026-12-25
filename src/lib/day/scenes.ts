@@ -439,9 +439,6 @@ export function recordSceneJobs(
   return added.length ? [...list, ...added].slice(-SCENE_JOB_LOG_LIMIT) : list;
 }
 
-/** Removed take ids a scene remembers (newest kept). */
-export const SCENE_REMOVED_TAKES_LIMIT = 200;
-
 /** Takes kept per scene (the kept take always stays). Older ones stay in the Gallery. */
 export const SCENE_TAKE_LIMIT = 24;
 /**
@@ -1593,10 +1590,11 @@ function continuationField(value: unknown): Pick<SavedScene, 'continuesFrom'> {
   };
 }
 
+/** The removed take ids a scene remembers: all of them, as an old copy can come back (#790). */
 function removedTakesField(value: unknown): Pick<SavedScene, 'removedTakeIds'> {
   const ids = [
     ...new Set((Array.isArray(value) ? value : []).map(id => text(id, 160)).filter(Boolean)),
-  ].slice(-SCENE_REMOVED_TAKES_LIMIT);
+  ];
   return ids.length ? { removedTakeIds: ids } : {};
 }
 
@@ -2561,6 +2559,19 @@ function shotFromServerRun(
 }
 
 /**
+ * A Scene with a deletion on record and not saved since, as the merge decides it
+ * (tool-record-merge.ts): one saved again after its deletion stands. Pure.
+ */
+export function sceneIsDeleted(
+  cache: Pick<SceneToolCache, 'scenes' | 'removedSceneAt'>,
+  id: string
+): boolean {
+  const at = cache.removedSceneAt?.[id];
+  const saved = cache.scenes?.find(scene => scene.id === id);
+  return at !== undefined && (!saved || saved.updatedAt <= at);
+}
+
+/**
  * A server run's Scene applied on the page (useScenePage.applyServerPatch): `scenes` with it
  * merged ({@link sceneFromServerRun}), and — when it is the open one — the card's new fields.
  * The card always takes the run's takes and stills; it takes the Scene's shot (and its base
@@ -2583,6 +2594,10 @@ export function serverScenePatch(
   runKept?: string;
 } {
   const page = scenes.find(scene => scene.id === server.id);
+  // Deleted here while its take rendered: the run's later copy doesn't put it back (#790).
+  if (!page && cache.removedSceneAt?.[server.id] !== undefined) {
+    return { scenes: [...scenes], working: null, decision: 'none' };
+  }
   // A side you swapped for its script scene (Short's card, scriptSides `set`) stands.
   const sideKey = screenSideKey(page?.fromScript ?? server.fromScript);
   const swapped = sideKey ? sceneScriptSides(cache.scriptSides)[sideKey] : undefined;
@@ -2668,9 +2683,9 @@ export type RunSentCopy = { take?: string; base: SceneRunBase };
  * hand); what only the run changed stays the run's; its takes, clips and checks stay. Both
  * changed the shot: the saved shot renders (the run's copy never waits on a choice). Its
  * pending edit (a version waiting for your choice) is not taken: the saved version renders, and
- * `versionWaiting` says one waits. `scene: null`: the Scene was deleted (its tombstone, or gone
- * from the saved Scenes). The run's copy, the same object, when nothing differs or no copy it
- * sent can be told apart (the page is still catching up). A `sent` copy with no `own` (a run
+ * `versionWaiting` says one waits. `scene: null`: the Scene was deleted (gone from the saved
+ * Scenes, or not saved since its tombstone). The run's copy, the same object, when nothing
+ * differs or no copy it sent can be told apart (the page is still catching up). A `sent` copy with no `own` (a run
  * state saved before 2026-12-07): read against the run's copy as it is now, the saved Scene
  * winning wherever they differ. Pure.
  */
@@ -2680,9 +2695,8 @@ export function runSceneFromSaved(
   sent: readonly RunSentCopy[],
   now = Date.now()
 ): { scene: SavedScene | null; versionWaiting: boolean } {
-  if (saved.removedSceneAt?.[run.id] !== undefined) return { scene: null, versionWaiting: false };
   const mine = (saved.scenes ?? []).find(scene => scene.id === run.id);
-  if (!mine) return { scene: null, versionWaiting: false };
+  if (!mine || sceneIsDeleted(saved, run.id)) return { scene: null, versionWaiting: false };
   const versionWaiting = Boolean(mine.pendingEdit);
   const removed = new Set(mine.removedTakeIds ?? []);
   const holds = (id: string) => removed.has(id) || mine.takes.some(take => take.id === id);
@@ -3007,8 +3021,11 @@ export function deleteScenePatch(
 ): Partial<SceneToolCache> {
   const target = cache.scenes?.find(scene => scene.id === sceneId);
   const scenes = removeScene(cache.scenes, sceneId);
-  // Another device's copy of it does not bring it back (R6).
-  const removedSceneAt = { ...(cache.removedSceneAt ?? {}), [sceneId]: now };
+  // Another device's copy of it does not bring it back (R6), nor one saved by a clock ahead.
+  const removedSceneAt = {
+    ...(cache.removedSceneAt ?? {}),
+    [sceneId]: Math.max(now, (target?.updatedAt ?? 0) + 1),
+  };
   if (cache.activeSceneId !== sceneId) return { scenes, removedSceneAt };
   const next = target ? scenesForCast(scenes, target.castId)[0] : undefined;
   const after = next ? withOpenedScene(scenes, next) : scenes;

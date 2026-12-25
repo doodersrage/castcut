@@ -308,6 +308,128 @@ describe('3b: a server run renders the current Scene', () => {
     }
   });
 
+  // #790: marks stay for good, so a mark alone no longer means deleted.
+  it('a Scene deleted, then saved again: rendered; one not saved since its deletion: skipped', async () => {
+    for (const [savedAt, outcome] of [
+      [6, 'landed'],
+      [5, 'skipped'],
+      [1, 'skipped'],
+    ] as const) {
+      const { bundle, deps, queued, started } = await harness();
+      const saved = started.map(entry =>
+        entry.id === 's2' ? { ...entry, updatedAt: savedAt } : entry
+      );
+      await withFetch(deps.fetchImpl, async () => {
+        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+        const state = serverRunState(bundle as never)!;
+        const run = await runSceneRunOnServer(bundle as never, state, {
+          ...deps,
+          savedScenes: () => ({ stamp: 10, scenes: saved, removedSceneAt: { s2: 5 } }),
+        } as never);
+        assert.deepEqual(run?.outcomes, { s1: 'landed', s2: outcome }, `saved at ${savedAt}`);
+        assert.equal(stills(queued).length, outcome === 'landed' ? 2 : 1);
+      });
+    }
+  });
+
+  /**
+   * Both Shots rendered; the Window deleted on the page while its take renders (`heard`: the
+   * deletion reached the server before the take landed). `again`: saved again since, by hand.
+   */
+  async function deletedWhileRendering(options: { heard: boolean; again?: boolean }) {
+    const { bundle, deps, queued, patches, started } = await harness();
+    const { deleteScenePatch, serverScenePatch } = await import('./scenes');
+    type Tool = import('./scenes').SceneToolCache;
+    let page: Tool = { scenes: started, activeSceneId: 's1' };
+    let applied = 0;
+    const catchUp = (tool: Tool) => {
+      for (const patch of patches.slice(applied)) {
+        if (!patch.scene) continue;
+        const next = serverScenePatch(tool, tool.scenes ?? [], patch.scene, patch.sceneBase);
+        tool = { ...tool, scenes: next.scenes, ...(next.working ?? {}) };
+      }
+      return tool;
+    };
+    let atDeletion: Tool | null = null;
+    let deletedAt = 0;
+    const run = await withFetch(deps.fetchImpl, async () => {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      return runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        savedScenes: () =>
+          options.heard && atDeletion
+            ? { stamp: 11, scenes: page.scenes, removedSceneAt: page.removedSceneAt }
+            : { stamp: 10, scenes: started, removedSceneAt: {} },
+        jobStatus: async (promptId: string) => {
+          // The Window's still is the second one queued.
+          if (!atDeletion && stills(queued).length === 2) {
+            page = catchUp(page);
+            applied = patches.length;
+            atDeletion = page;
+            deletedAt = Date.now() - 1;
+            const window = page.scenes!.find(entry => entry.id === 's2')!;
+            page = { ...page, ...deleteScenePatch(page, 's2', deletedAt) };
+            deletedAt = page.removedSceneAt!.s2!;
+            if (options.again) {
+              const back = { ...window, name: 'Back', updatedAt: deletedAt + 1 };
+              page = { ...page, scenes: [...page.scenes!, back] };
+            }
+            // The take lands later than the deletion, by the clock.
+            await new Promise(resolve => setTimeout(resolve, 5));
+          }
+          return jobDone(promptId);
+        },
+      } as never);
+    });
+    assert.ok(atDeletion, 'deleted while it rendered');
+    const late = patches.slice(applied);
+    return { run, late, page: catchUp(page), other: catchUp(atDeletion), deletedAt };
+  }
+
+  it('a Shot deleted while its take renders stays gone; the run’s other Shot has its take', async () => {
+    const { withMergedSettingsRecords } = await import('../storage/tool-record-merge');
+    const { runSceneFromSaved } = await import('./scenes');
+    for (const heard of [false, true]) {
+      const { run, late, page, other, deletedAt } = await deletedWhileRendering({ heard });
+      const say = heard ? 'the server knew' : 'the server had not heard yet';
+      assert.equal(run?.state, 'done', say);
+      const sent = late.find(patch => patch.scene?.id === 's2')?.scene;
+      // Not heard yet: the run's late copy is newer than the deletion, and the page refuses it.
+      assert.equal(Boolean(sent && sent.updatedAt > deletedAt), !heard, say);
+      assert.ok(
+        late.some(patch => (patch as { takes?: unknown[] }).takes?.length),
+        `${say}: its picture still goes to the Gallery`
+      );
+      assert.deepEqual(page.scenes?.map(entry => entry.id), ['s1'], say);
+      assert.equal(page.scenes![0]!.takes.length, 1, `${say}: the Kitchen has its take`);
+      const server = withMergedSettingsRecords(
+        { tools: { scene: page } },
+        { tools: { scene: { scenes: [scene('s1', 'Kitchen', ''), scene('s2', 'Window', '')] } } }
+      ).tools.scene;
+      assert.deepEqual(server.scenes?.map(entry => entry.id), ['s1'], say);
+      const next = runSceneFromSaved(scene('s2', 'Window', ''), server, []);
+      assert.equal(next.scene, null, `${say}: the next run skips it`);
+      // Another browser that hasn't heard of the deletion doesn't bring it back either.
+      if (heard) {
+        const merged = withMergedSettingsRecords(
+          { tools: { scene: other } },
+          { tools: { scene: server } }
+        ).tools.scene;
+        assert.deepEqual(merged.scenes?.map(entry => entry.id), ['s1'], 'another browser');
+      }
+    }
+  });
+
+  it('a Shot deleted while its take renders, then saved again by hand, gets its take', async () => {
+    for (const heard of [false, true]) {
+      const { page } = await deletedWhileRendering({ heard, again: true });
+      const back = page.scenes?.find(entry => entry.id === 's2');
+      assert.equal(back?.name, 'Back', `heard: ${heard}`);
+      assert.equal(back?.takes.length, 1, `heard: ${heard}`);
+    }
+  });
+
   it('no saved copy since Start (none, or older than the bundle): the run’s own copy, as before', async () => {
     const { bundle, deps, queued } = await harness(tool => {
       tool.run.items = [{ sceneId: 's1', include: true }];
