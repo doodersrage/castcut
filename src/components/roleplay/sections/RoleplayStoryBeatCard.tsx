@@ -34,6 +34,7 @@ import StillPromptCheckNote from '@/components/StillPromptCheckNote';
 import { ADULT_GATE_WITHHELD_MESSAGE } from '@/lib/adult/adult-appearance-gate';
 import OpenInComfyButton from '@/components/OpenInComfyButton';
 import StoryBeatSheet from '@/components/roleplay/sections/StoryBeatSheet';
+import { storyBeatKey as mediaSceneKey } from '@/lib/play/pose-targets';
 import { useStoryBeatEditActions } from '@/components/roleplay/StoryBeatEditContext';
 import {
   storyBeatAwaitsRewrite,
@@ -132,7 +133,8 @@ export function RoleplayStoryBeatCard({
   const jobProgress = useClipJobProgress('story');
   const [sketchOpen, setSketchOpen] = useState(false);
   const media = edit?.media;
-  const mediaBusyHere = media?.busy?.key === storyBeatKey(beat);
+  // The media tools name a scene their own way, also in the jobs they keep.
+  const mediaBusyHere = media?.busy?.key === mediaSceneKey(beat);
   const runMedia = (work: Promise<string | null>, done: string) => {
     setMediaNote(null);
     void work.then(error => setMediaNote(error ?? done));
@@ -647,7 +649,7 @@ export function RoleplayStoryBeatCard({
               data-testid="story-beat-media-note"
             >
               {mediaBusyHere
-                ? `Working on it… ${jobProgress[storyBeatKey(beat)] ? `— ${jobProgress[storyBeatKey(beat)]}` : '(a few minutes)'}`
+                ? `Working on it… ${jobProgress[mediaSceneKey(beat)] ? `— ${jobProgress[mediaSceneKey(beat)]}` : '(a few minutes)'}`
                 : mediaNote}
             </p>
           ) : null}
