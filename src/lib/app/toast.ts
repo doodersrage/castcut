@@ -66,19 +66,26 @@ export function toastHeldMax(input: { text: string; count?: number }): string | 
   });
 }
 
+/** " · 3 waiting until ComfyUI is idle" for a bulk summary; empty when none wait. */
+export function jobsWaitingPart(waiting = 0): string {
+  return waiting > 0 ? ` · ${waiting} waiting until ComfyUI is idle` : '';
+}
+
 /** One summary message for bulk gallery/queue ops (avoids per-item noise). */
 export function toastBulkQueueSummary(input: {
   label: string;
   queued: number;
   failed: number;
   skipped?: number;
+  /** Held until ComfyUI is idle: not in `queued`. */
+  waiting?: number;
 }): string | null {
   const skippedPart = typeof input.skipped === 'number' ? ` · ${input.skipped} skipped` : '';
-  const text = `${input.label} · ${input.queued} queued${skippedPart} · ${input.failed} failed`;
+  const text = `${input.label} · ${input.queued} queued${jobsWaitingPart(input.waiting)}${skippedPart} · ${input.failed} failed`;
   if (input.failed > 0) {
     return toastQueueOutcome({ ok: false, text, href: '/queue' });
   }
-  if (input.queued === 0) {
+  if (input.queued === 0 && !input.waiting) {
     return pushSystemTrayMessage({
       text,
       tone: 'warning',
