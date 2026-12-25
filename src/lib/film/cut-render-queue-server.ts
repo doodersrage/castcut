@@ -154,7 +154,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
     const gone = new Set(expiredCutRenders(current, deps.now()));
     if (gone.size === 0) return;
     for (const entry of current) if (gone.has(entry.id)) await removeFiles(entry);
-    list = current.filter(entry => !gone.has(entry.id));
+    list = (list ?? current).filter(entry => !gone.has(entry.id));
     await save();
   }
 
@@ -301,7 +301,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
         ...(input.origin ? { origin: input.origin } : {}),
         adultRefs: adultFilmRefsOf(input.request.shots, input.request.logo?.url),
       };
-      list = [...current, entry];
+      list = [...(list ?? current), entry];
       await save();
       void pump();
       return entry;
