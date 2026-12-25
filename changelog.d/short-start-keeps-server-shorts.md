@@ -7,3 +7,5 @@
   makes a second one.
 - Short: "Bring back the short you had" and "Open this Day again" also keep a Short that has only
   words.
+- Short: when a Short's script can't be loaded, Short says so and tries again by itself. Your change
+  stays on the cards until then.

@@ -39,6 +39,10 @@ import { startPhase, subscribeSyncStatus } from '@/lib/storage/sync-status';
 const SYNC_AFTER_MS = 1500;
 /** How long a first short waits for the server's answer. */
 const START_WAIT_MS = 60_000;
+/** A script that couldn't be asked for is asked for again this often. */
+const ASK_AGAIN_MS = 30_000;
+const NOT_LOADED =
+  "This Short's script couldn't be loaded, so your change is only on its cards for now. It will be tried again by itself.";
 /** A card's edit into its Scene: soon, once typing pauses. */
 const EDIT_INTO_SCENES_MS = 250;
 
@@ -289,19 +293,37 @@ export function useDayShortSync(input: {
       baseline?.castId === castId &&
       baseline.print !== dayPrint);
   // Not before the start is over: the server may have this Cast's Short, and its script.
-  const make = edited && (start !== 'waiting' || waited);
+  const started = start !== 'waiting' || waited;
   // Linked to a script that isn't in this browser: a new one only once the server says it is gone.
-  // Otherwise it is brought here, and takes the edit. No answer: asked again at the next edit.
-  const [answer, setAnswer] = useState<{ id: string; gone: boolean } | null>(null);
-  const ask = scriptId && !(answer?.id === scriptId && answer.gone) ? scriptId : '';
+  // Otherwise it is brought here, and takes the edit (one made on an earlier visit too).
+  const [answer, setAnswer] = useState<{ id: string; found: boolean | null } | null>(null);
+  const answered = answer?.id === scriptId ? answer.found : undefined;
+  const waits = edited || Boolean(dayPrint && link?.fingerprint !== dayPrint);
+  const ask = started && !script && waits && answered !== false ? scriptId : '';
+  useEffect(() => {
+    if (!ask) return;
+    let asking = false;
+    const run = async () => {
+      if (asking) return;
+      asking = true;
+      setAnswer({ id: ask, found: await bringSceneScript(ask) });
+      asking = false;
+    };
+    const first = window.setTimeout(run, SYNC_AFTER_MS);
+    const again = window.setInterval(run, ASK_AGAIN_MS);
+    window.addEventListener('online', run);
+    window.addEventListener('focus', run);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(again);
+      window.removeEventListener('online', run);
+      window.removeEventListener('focus', run);
+    };
+  }, [ask]);
+  const make = started && edited && !ask;
   useEffect(() => {
     if (!make) return;
-    const timer = window.setTimeout(async () => {
-      if (ask) {
-        const found = await bringSceneScript(ask);
-        if (found !== null) setAnswer({ id: ask, gone: !found });
-        return;
-      }
+    const timer = window.setTimeout(() => {
       const { day: now, updateDay: update, leadName } = latest.current;
       const result = saveDayAsShort({ day: now, castId, leadName });
       const noted = [...new Set([...(now.shortLinkedFor ?? []), castId])];
@@ -315,11 +337,11 @@ export function useDayShortSync(input: {
       }
     }, SYNC_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, [ask, castId, dayPrint, make]);
+  }, [castId, dayPrint, make]);
 
   return {
     scriptName: script?.name ?? null,
-    autoError: script ? null : autoError,
+    autoError: script ? null : ask && answered === null ? NOT_LOADED : autoError,
     cardless,
   };
 }

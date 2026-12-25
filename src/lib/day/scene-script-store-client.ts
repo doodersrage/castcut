@@ -278,11 +278,14 @@ export async function restoreArchivedSceneScript(
 
 /**
  * One script the server keeps, brought here when this browser lacks it. False: the server has it
- * no more, or archived (storage off: this browser's copy is the only one). Null: no answer.
+ * no more, or archived (storage off: this browser's copy is the only one). Null: no answer in 10 s.
+ * Deleted in this browser: gone, without asking.
  */
 export async function bringSceneScript(id: string): Promise<boolean | null> {
+  if (loadSceneScriptStore().removedAt[id] !== undefined) return false;
   try {
-    const response = await fetch(`/api/scene-scripts?id=${encodeURIComponent(id)}`);
+    const signal = AbortSignal.timeout(10_000);
+    const response = await fetch(`/api/scene-scripts?id=${encodeURIComponent(id)}`, { signal });
     const body = (await response.json()) as { script?: unknown; error?: string };
     if (!response.ok) {
       const off = body.error?.startsWith('Server storage disabled');

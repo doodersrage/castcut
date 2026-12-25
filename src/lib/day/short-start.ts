@@ -4,7 +4,11 @@
  * one: taken over the server's, it lost every Short there. The server's day is the base, and what
  * was made on this page meanwhile is put beside it.
  */
-import { pushSystemTrayMessage } from '../app/system-tray-messages';
+import {
+  dismissSystemTrayMessage,
+  getSystemTrayMessages,
+  pushSystemTrayMessage,
+} from '../app/system-tray-messages';
 import { getCharacter } from '../character/os';
 import { scrubPlayToolCachesOnCastChange } from '../play/cast-change';
 import { DEFAULT_DAY_TOOL_CACHE, type DayToolCache } from '../play/settings';
@@ -125,18 +129,29 @@ registerStartJoin((merged, sides, onlyFirst) => {
   return tools;
 });
 
+/** The notices {@link sayWords} left: one for a Cast, unless a later one lacks some of its words. */
+let said: Array<{ id: string | null; cast: string; lines: string[] }> = [];
+/** All of `lines` are in `all` (a line typed on holds what it was). */
+const holds = (all: string[], lines: string[]) =>
+  lines.every(line => all.some(other => other.includes(line)));
+
 /** A Short made here that found no room beside the server's: its words, until they are taken. */
 function sayWords(cast: string, day: Day, whole = false) {
-  const words = (day.slots ?? [])
-    .flatMap(slot => MOMENT_TEXTS.map(text => slot[text]).filter(Boolean))
-    .join('\n');
+  const lines = (day.slots ?? []).flatMap(slot => MOMENT_TEXTS.flatMap(text => slot[text] || []));
+  const words = lines.join('\n');
+  const open = getSystemTrayMessages().map(({ id }) => id);
+  said = said.filter(({ id }) => id && open.includes(id));
+  const mine = said.filter(notice => notice.cast === cast);
+  if (!whole && mine.some(notice => holds(notice.lines, lines))) return;
+  for (const { id, lines: old } of mine) if (id && holds(lines, old)) dismissSystemTrayMessage(id);
   const shown = whole || words.length <= 80 ? words : `${words.slice(0, 80)}…`;
   const copy = async () => navigator.clipboard.writeText(words);
-  pushSystemTrayMessage({
+  const id = pushSystemTrayMessage({
     text: `Your saved shorts have loaded, and there was no room for the one you wrote here before that for ${getCharacter(cast)?.name || 'this Cast'}. Copy its words to keep them: “${shown}”`,
     tone: 'warning',
     ttlMs: 0,
     always: true,
     buttons: [{ label: 'Copy', onClick: () => void copy().catch(() => sayWords(cast, day, true)) }],
   });
+  said.push({ id, cast, lines });
 }
