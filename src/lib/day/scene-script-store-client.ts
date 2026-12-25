@@ -42,47 +42,147 @@ const changed = (before: SceneScriptStore, after: SceneScriptStore) => {
   return changes.put.length > 0 || changes.remove.length > 0;
 };
 
-async function send(changes: ReturnType<typeof sceneScriptChanges>): Promise<boolean> {
-  let ok = true;
-  for (const script of changes.put) {
-    try {
-      const response = await fetch('/api/scene-scripts', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ script }),
-      });
-      if (!response.ok) {
-        ok = false;
-        continue;
-      }
+/**
+ * Scripts whose save or deletion did not reach the server, until one does: what was sent last (a
+ * later send that worked takes it off the list, an earlier one does not), and whether the server
+ * refused it. In memory only: the next page load compares every script with the server's anyway.
+ */
+const unsent = new Map<string, { sent: number; refused: boolean }>();
+/** The last send of each script that worked, and how many are on their way or next in line. */
+const delivered = new Map<string, number>();
+const onTheWay = new Map<string, number>();
+let sends = 0;
+
+/** The pauses before a failed script is sent again by itself. After the last: see retryUnsent. */
+const RETRY_PAUSES_MS = [5_000, 15_000, 45_000, 120_000, 300_000];
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retries = 0;
+let listening = false;
+
+/**
+ * A 4xx is the server's answer, and asking again brings the same one. Not so when it was busy
+ * (408, 429) or the sign-in had run out (401): then it goes once signed in again.
+ */
+const isRefusal = (status: number) =>
+  status >= 400 && status < 500 && ![401, 408, 429].includes(status);
+
+/** A send of this script lined up: its number, in the order the copies were made. */
+function lineUp(id: string): number {
+  onTheWay.set(id, (onTheWay.get(id) ?? 0) + 1);
+  return ++sends;
+}
+
+/** One request for one script; what came of it noted. */
+async function sendOne(id: string, sent: number, request: () => Promise<Response>): Promise<void> {
+  let refused = false;
+  let ok = false;
+  try {
+    const response = await request();
+    ok = response.ok;
+    refused = isRefusal(response.status);
+  } catch {
+    // Out of reach: noted below.
+  }
+  const left = (onTheWay.get(id) ?? 1) - 1;
+  if (left > 0) onTheWay.set(id, left);
+  else onTheWay.delete(id);
+  if (ok) {
+    delivered.set(id, Math.max(delivered.get(id) ?? 0, sent));
+    if ((unsent.get(id)?.sent ?? Infinity) < sent) unsent.delete(id);
+  } else if (sent > (delivered.get(id) ?? 0) && sent > (unsent.get(id)?.sent ?? 0)) {
+    unsent.set(id, { sent, refused });
+  }
+}
+
+const sendScript = (script: SavedScript, sent = lineUp(script.id)) =>
+  sendOne(script.id, sent, async () => {
+    const response = await fetch('/api/scene-scripts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ script }),
+    });
+    if (response.ok) {
       // The server kept a newer copy, or deleted it since: that wins here too.
       const current = loadSceneScriptStore();
       const answered = withServerAnswer(current, script.id, await response.json());
       if (changed(current, answered)) saveSceneScriptStore(answered);
-    } catch {
-      ok = false;
     }
-  }
-  for (const { id, at } of changes.remove) {
-    try {
-      const params = new URLSearchParams({ id, at: String(at) });
-      const response = await fetch(`/api/scene-scripts?${params.toString()}`, { method: 'DELETE' });
-      if (!response.ok) ok = false;
-    } catch {
-      ok = false;
-    }
-  }
-  return ok;
+    return response;
+  });
+
+const sendRemoval = (id: string, at: number, sent = lineUp(id)) =>
+  sendOne(id, sent, () => {
+    const params = new URLSearchParams({ id, at: String(at) });
+    return fetch(`/api/scene-scripts?${params.toString()}`, { method: 'DELETE' });
+  });
+
+async function send(changes: ReturnType<typeof sceneScriptChanges>): Promise<void> {
+  // All lined up first, so that a retry meanwhile leaves them alone.
+  const put = changes.put.map(script => ({ script, sent: lineUp(script.id) }));
+  const remove = changes.remove.map(entry => ({ ...entry, sent: lineUp(entry.id) }));
+  for (const { script, sent } of put) await sendScript(script, sent);
+  for (const { id, at, sent } of remove) await sendRemoval(id, at, sent);
+  scheduleRetry();
 }
 
-/** A Script-section patch saved here, and its scripts sent to the server. */
+/**
+ * The scripts that did not reach the server, sent as they are now: one changed since goes with
+ * its change, one deleted since as deleted, one no longer here (archived, or this browser's copy
+ * cleared) not at all. One on its way already is left alone. `refusedToo`: also those the server
+ * refused, which are only tried again with a save.
+ */
+async function retryUnsent(refusedToo = false): Promise<void> {
+  for (const [id, { refused }] of [...unsent]) {
+    if (!unsent.has(id) || onTheWay.has(id) || (refused && !refusedToo)) continue;
+    const { scripts, removedAt } = loadSceneScriptStore();
+    const script = scripts.find(entry => entry.id === id);
+    if (script) await sendScript(script);
+    else if (removedAt[id] !== undefined) await sendRemoval(id, removedAt[id]);
+    else unsent.delete(id);
+  }
+  scheduleRetry();
+}
+
+/** The next try by itself, while something waits for one and there are pauses left. */
+function scheduleRetry(): void {
+  if (!unsent.size) {
+    retries = 0;
+    return;
+  }
+  if (!listening) {
+    listening = true;
+    // Back at the window, or back online: whatever is still waiting, also after the last pause.
+    window.addEventListener('focus', () => void retryUnsent());
+    window.addEventListener('online', () => void retryUnsent());
+  }
+  if (retryTimer || ![...unsent.values()].some(entry => !entry.refused)) return;
+  const pause = RETRY_PAUSES_MS[retries];
+  if (pause === undefined) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    retries += 1;
+    void retryUnsent();
+  }, pause);
+}
+
+/**
+ * A Script-section patch saved here, and its scripts sent to the server — with those that did not
+ * reach it before, also when the patch itself changes nothing.
+ */
 export function applySceneScriptsPatch(patch: ScriptsCache): void {
   const before = loadSceneScriptStore();
   const after = withScriptsPatch(before, patch);
   const changes = sceneScriptChanges(before, after);
-  if (!changes.put.length && !changes.remove.length) return;
-  saveSceneScriptStore(after);
-  void send(changes);
+  if (changes.put.length || changes.remove.length) {
+    saveSceneScriptStore(after);
+    void send(changes);
+  }
+  if (!unsent.size) return;
+  // A save starts the pauses over.
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  retries = 0;
+  void retryUnsent(true);
 }
 
 /**
