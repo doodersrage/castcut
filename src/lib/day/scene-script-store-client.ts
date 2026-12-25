@@ -177,6 +177,7 @@ export function applySceneScriptsPatch(patch: ScriptsCache): void {
     saveSceneScriptStore(after);
     void send(changes);
   }
+  void sendWhatServerLacks();
   if (!unsent.size) return;
   // A save starts the pauses over.
   if (retryTimer) clearTimeout(retryTimer);
@@ -275,6 +276,78 @@ export async function restoreArchivedSceneScript(
   }
 }
 
+/** The scripts here were compared with the server's in this page load, or are being so now. */
+let compared = false;
+let comparing = false;
+
+/** The server's scripts, or null when it is off or out of reach. */
+async function serverStore(): Promise<SceneScriptStore | null> {
+  comparing = true;
+  try {
+    const response = await fetch('/api/scene-scripts');
+    if (!response.ok) return null;
+    const store = normalizeSceneScriptStore(await response.json());
+    compared = true;
+    return store;
+  } catch {
+    return null;
+  } finally {
+    comparing = false;
+  }
+}
+
+/** Whether sign-in is off, as the server says; null when it gives no clear answer. */
+async function signInIsOff(): Promise<boolean | null> {
+  try {
+    const response = await fetch('/api/auth/session', { cache: 'no-store' });
+    if (!response.ok) return null;
+    const { authEnabled } = (await response.json()) as { authEnabled?: unknown };
+    return typeof authEnabled === 'boolean' ? !authEnabled : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Without the scripts on their way, or delivered since `since`. */
+function notSentSince(
+  changes: ReturnType<typeof sceneScriptChanges>,
+  since: number
+): ReturnType<typeof sceneScriptChanges> {
+  const left = ({ id }: { id: string }) => !onTheWay.has(id) && (delivered.get(id) ?? 0) <= since;
+  return { put: changes.put.filter(left), remove: changes.remove.filter(left) };
+}
+
+/**
+ * With the first save of a page load: what did not reach the server before the page was closed is
+ * sent, also from a page that does not sync when it opens (Short). Scripts the server has a newer
+ * copy of wait for syncSceneScriptsWithServer, and those in `unsent` for their retry. Only with
+ * sign-in off; otherwise Script, Shot and Cut send it when they open. Without an answer now, the
+ * next save asks again.
+ */
+async function sendWhatServerLacks(): Promise<void> {
+  if (compared || comparing) return;
+  comparing = true;
+  const off = await signInIsOff();
+  if (!off) {
+    // Sign-in on: nothing more to ask in this page load.
+    compared = off === false;
+    comparing = false;
+    return;
+  }
+  const since = sends;
+  const server = await serverStore();
+  if (!server) return;
+  const merged = mergeSceneScriptStores(loadSceneScriptStore(), server);
+  const held = new Map(server.scripts.map(script => [script.id, script.updatedAt]));
+  const changes = notSentSince(sceneScriptChanges(server, merged), since);
+  await send({
+    put: changes.put.filter(
+      script => !unsent.has(script.id) && (held.get(script.id) ?? 0) < script.updatedAt
+    ),
+    remove: changes.remove.filter(({ id }) => !unsent.has(id)),
+  });
+}
+
 let synced: Promise<void> | null = null;
 
 /**
@@ -283,18 +356,13 @@ let synced: Promise<void> | null = null;
  */
 export function syncSceneScriptsWithServer(): Promise<void> {
   synced ??= (async () => {
-    let server: SceneScriptStore;
-    try {
-      const response = await fetch('/api/scene-scripts');
-      if (!response.ok) return;
-      server = normalizeSceneScriptStore(await response.json());
-    } catch {
-      return;
-    }
+    const since = sends;
+    const server = await serverStore();
+    if (!server) return;
     const local = loadSceneScriptStore();
     const merged = mergeSceneScriptStores(local, server);
     if (changed(local, merged)) saveSceneScriptStore(merged);
-    await send(sceneScriptChanges(server, merged));
+    await send(notSentSince(sceneScriptChanges(server, merged), since));
   })();
   return synced;
 }
