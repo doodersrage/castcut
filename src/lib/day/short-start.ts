@@ -16,28 +16,10 @@ import { registerStartJoin, type SettingsSide, type StartJoin } from '../storage
 import { PARKED_FIELDS, type ParkedDay } from './cast-park';
 import { wholeDayBoard } from './day-board-store';
 import { MOMENT_TEXTS, OTHER_COPY } from './episode-snapshot';
-import { daySlotDefaultLabel, normalizeDaySlots, normalizeDaySlotStills } from './planner';
+import { madeIn } from './made-in';
 import { normalizeSavedScenes, type SavedScene } from './scenes';
 
 type Day = Partial<DayToolCache>;
-
-/** What a moment has without anyone making it. */
-const EMPTY_SLOT_KEYS = ['id', 'label', 'timeOfDay', 'wardrobeAuto', 'sceneHintsDay'];
-
-/** What was made in a Short (read whole). Empty moments, defaults and `shortLinkedFor` are not. */
-function madeIn(day: Day): unknown[] {
-  const slots = normalizeDaySlots(day.slots, day.dayLength).filter(
-    ({ wardrobeId, ...slot }) =>
-      (wardrobeId && !slot.wardrobeAuto) ||
-      ![slot.id, slot.timeOfDay ?? slot.id].map(daySlotDefaultLabel).includes(slot.label) ||
-      Object.entries(slot).some(([key, value]) => value && !EMPTY_SLOT_KEYS.includes(key))
-  );
-  const stills = normalizeDaySlotStills(day.stills).filter(
-    still => Object.values(still).filter(Boolean).length > 1
-  );
-  const rest = [day.shortLink?.scriptId, day.dayEvent, day.dayThread];
-  return [...slots, ...stills, ...rest.filter(Boolean)];
-}
 
 /** A side's Shorts by Cast as stored, the board's first, each with what was made in it. */
 function shortsOf({ shared, tools }: SettingsSide, openCast: string, scenes: SavedScene[]) {

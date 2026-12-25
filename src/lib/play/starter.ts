@@ -255,6 +255,7 @@ export function startStarterPlayFilm(input?: {
 }): PlayStarterResult {
   const existingId = input?.existingCharacterId?.trim();
   let record = existingId ? getCharacter(existingId) : undefined;
+  const newLead = !record;
   if (!record) {
     const name = input?.name?.trim() || 'Nova';
     const blank = createBlankCharacter(name);
@@ -288,20 +289,26 @@ export function startStarterPlayFilm(input?: {
     slots: starterSlots(),
     // Clear prior Day stills/clips so auto-cut cannot reuse the last run's film.
     stills: [],
-    stillsCharacterId: undefined,
+    // The lead's: opened after this, it isn't put away as the last Cast's.
+    stillsCharacterId: record.id,
     // A starter board is no short's: left on it, the old short's link had the board's write-
     // through put the starter's moments into that short's script (report 2026-12-10).
     shortLink: undefined,
     notes: STARTER_DAY_NOTE,
     lookNotesWaiting: undefined,
   };
+  const leadPatch = applyCharacterRecordFresh(record);
+  const openLead = () =>
+    saveSharedSettings({
+      ...loadSettingsCache().shared,
+      ...leadPatch,
+    });
+  // Opening a Cast puts the board away as the last Cast's Short. A new lead is opened first, so
+  // that is their own one, not the starter's moments (#690). A lead you already have is opened
+  // after: opened first, their put-away Short would come back only to be replaced, unasked.
+  if (newLead) openLead();
   saveToolSettings('day', dayCache);
-
-  const patch = applyCharacterRecordFresh(record);
-  saveSharedSettings({
-    ...loadSettingsCache().shared,
-    ...patch,
-  });
+  if (!newLead) openLead();
 
   // Jump straight to Day — Look/Outfit are optional polish after the first film.
   savePlayCampaignState({

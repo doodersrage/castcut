@@ -1208,6 +1208,36 @@ describe('The Short page, open before the server’s settings are here', () => {
     assert.deepEqual(getSystemTrayMessages(), []);
   });
 
+  for (const hasOne of [false, true])
+    it(`the first words of a Cast ${hasOne ? 'with a saved Short' : 'without a Short'}, another Cast picked while the answer is on its way: they stay hers`, async () => {
+      casts();
+      await serverHas(SERVER_DAY);
+      const cast = hasOne ? 'bea' : 'dee';
+      // This browser has a put-away Short already: the one that would take the place of the words.
+      saveToolSettings('day', { ...board(), parkedDays: { cy: away('cy') } } as never);
+      await startWhile(async () => {
+        pick(cast);
+        await openShort();
+        await type('her first words');
+        await pass(1800);
+        assert.equal(scripts().length, 0, 'no script yet');
+        await act(async () => short.updateShared({ activeCharacterId: 'cy' }));
+        await pass(300);
+        assert.deepEqual(words(board()), ['cy reads', 'cy sleeps']);
+        assert.deepEqual(words(board().parkedDays?.[cast]), ['her first words']);
+      });
+      await pass(2500);
+      for (const side of [board(), (await onServer()).tools.day]) {
+        assert.deepEqual(words(side.parkedDays?.[cast]), ['her first words']);
+        assert.deepEqual(words(side), ['cy reads', 'cy sleeps']);
+        assert.deepEqual(words(side.parkedDays?.ada), ['ada reads', 'ada sleeps']);
+        assert.deepEqual(words(side.setAsideDay), hasOne ? ['bea reads', 'bea sleeps'] : []);
+      }
+      await act(async () => short.updateShared({ activeCharacterId: cast }));
+      await pass(300);
+      assert.deepEqual(short.slots.map(entry => entry.sceneHints).filter(Boolean), ['her first words']);
+    });
+
   it('typing goes on while the answer comes: all of it stays, the saved Short is kept aside once', async () => {
     casts();
     await serverHas(SERVER_DAY);
