@@ -1,5 +1,9 @@
 - Short: opening it in a new or reset browser before your saved work has loaded no longer replaces
-  your saved Shorts with an empty one. This also holds when the first try to load fails.
+  your saved Shorts with an empty one. This also holds when the first try to load fails, and when
+  you are still typing as it arrives.
 - Short: what you write before your saved work has loaded stays. If the same Cast already has a
   different saved Short, that one is kept aside, and Short says so.
-- Short: while your saved work loads, no second script is made for a Short that already has one.
+- Short: the first change to a saved Short in a new browser goes into its own script. It no longer
+  makes a second one.
+- Short: "Bring back the short you had" and "Open this Day again" also keep a Short that has only
+  words.

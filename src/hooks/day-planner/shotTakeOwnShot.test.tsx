@@ -300,6 +300,9 @@ before(async () => {
       await made;
       return Response.json({ lines: IDS_OF_DUB.map(id => `dubbed ${id}`) });
     }
+    // The scripts that are gone here are gone on the server too.
+    if (String(url).includes('/api/scene-scripts?id='))
+      return Response.json({ error: 'No such script.' }, { status: 404 });
     if (!String(url).includes('type=clothing-options')) return new Response('{}');
     await catalogLoads.promise;
     return Response.json({ options: KITS });

@@ -11,7 +11,7 @@ import { DEFAULT_DAY_TOOL_CACHE, type DayToolCache } from '../play/settings';
 import { registerStartJoin, type SettingsSide, type StartJoin } from '../storage/merge';
 import { PARKED_FIELDS, type ParkedDay } from './cast-park';
 import { wholeDayBoard } from './day-board-store';
-import { OTHER_COPY } from './episode-snapshot';
+import { MOMENT_TEXTS, OTHER_COPY } from './episode-snapshot';
 import { daySlotDefaultLabel, normalizeDaySlots, normalizeDaySlotStills } from './planner';
 import { normalizeSavedScenes, type SavedScene } from './scenes';
 
@@ -117,6 +117,9 @@ let arrived = false;
 export const boardArrived = (): boolean => arrived;
 
 registerStartJoin((merged, sides, onlyFirst) => {
+  // Another tool's late save: Short's settings aren't in it.
+  const { day } = sides.server.tools ?? {};
+  if (day && day === sides.page.tools?.day) return merged.tools;
   const tools = joinShorts(merged, sides, onlyFirst);
   arrived = JSON.stringify(tools?.day?.slots) !== JSON.stringify(sides.page.tools?.day?.slots);
   return tools;
@@ -124,16 +127,8 @@ registerStartJoin((merged, sides, onlyFirst) => {
 
 /** A Short made here that found no room beside the server's: its words, until they are taken. */
 function sayWords(cast: string, day: Day, whole = false) {
-  const texts = [
-    'location',
-    'sceneHints',
-    'line',
-    'replyLine',
-    'partnerLine',
-    'narration',
-  ] as const;
   const words = (day.slots ?? [])
-    .flatMap(slot => texts.map(text => slot[text]).filter(Boolean))
+    .flatMap(slot => MOMENT_TEXTS.map(text => slot[text]).filter(Boolean))
     .join('\n');
   const shown = whole || words.length <= 80 ? words : `${words.slice(0, 80)}…`;
   const copy = async () => navigator.clipboard.writeText(words);

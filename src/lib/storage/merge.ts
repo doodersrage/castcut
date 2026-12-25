@@ -353,6 +353,13 @@ export type StartJoin = (
 let startJoin: StartJoin = merged => merged.tools;
 export const registerStartJoin = (join: StartJoin): void => void (startJoin = join);
 
+let joined = 0;
+const joinAtStart: StartJoin = (...sides) => ((joined += 1), startJoin(...sides));
+/** Counts the answers joined: a page drawn before the last one is behind what is stored. */
+export const startsJoined = (): number => joined;
+/** A save from such a page: `before` is what it had drawn, so only its own change counts. */
+export const joinLateSave: StartJoin = (...sides) => startJoin(...sides);
+
 /**
  * A fresh profile's startup pull of the server's settings: the server's fields win and local
  * tools win — except shared fields changed on this page while the pull was in flight (a toggle
@@ -408,14 +415,14 @@ export function mergeStartupServerSettings<
     const strengths = edited[STRENGTHS_KEY] as Record<string, object>;
     edited[STRENGTHS_KEY] = withoutCleared(strengths, stored.shared ?? {}, latestShared);
   }
-  const joined = {
+  const settings = {
     ...merged,
     shared: withOpenModelStrengths({ ...merged.shared, ...edited }, [
       latestShared,
       server.shared ?? {},
     ]),
   };
-  return { ...joined, tools: startJoin(joined, { before: stored, page: latest, server }) };
+  return { ...settings, tools: joinAtStart(settings, { before: stored, page: latest, server }) };
 }
 
 export function mergeSettingsCache<
@@ -500,5 +507,5 @@ export function mergeSettingsCache<
   } as T;
   if (!options.beforeWait) return merged;
   const sides = { before: options.beforeWait, page: local, server };
-  return { ...merged, tools: startJoin(merged, sides, true) };
+  return { ...merged, tools: joinAtStart(merged, sides, true) };
 }

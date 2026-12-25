@@ -12,9 +12,14 @@ import { act, createElement } from 'react';
 import type { Root } from 'react-dom/client';
 import { dismissSystemTrayMessage, getSystemTrayMessages } from '@/lib/app/system-tray-messages';
 import { createBlankCharacter, saveCharacters } from '@/lib/character/os';
+import { dayMoodFlavor } from '@/lib/day/mood-flavor';
 import { normalizeDayShortLink, saveDayAsShort } from '@/lib/day/scene-links';
-import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
-import { DEFAULT_DAY_TOOL_CACHE, type DayToolCache } from '@/lib/play/settings';
+import type { SavedScript } from '@/lib/day/scene-scripts';
+import { bringSceneScript, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
+import { normalizeSavedScenes } from '@/lib/day/scenes';
+import { boardArrived } from '@/lib/day/short-start';
+import { DEFAULT_DAY_TOOL_CACHE, type DayToolCache, type SceneToolCache } from '@/lib/play/settings';
+import { wholeDayBoard } from '@/lib/day/day-board-store';
 import { savePromptHistoryStore } from '@/lib/prompt/history';
 import {
   invalidateSettingsCache,
@@ -26,7 +31,8 @@ import {
 import { markSettingsNotSyncedWithServer } from '@/lib/settings/push-flush';
 import { resetBrowserStorageCache } from '@/lib/storage/browser-storage';
 import { clearAllLocalPromptData } from '@/lib/storage/local-data-reset';
-import { resetSyncStatus } from '@/lib/storage/sync-status';
+import { joinLateSave } from '@/lib/storage/merge';
+import { getSyncStatus, resetSyncStatus, startPhase } from '@/lib/storage/sync-status';
 import { useDayShortSync } from '@/components/day-planner/useDayShortSync';
 
 const router = { push() {}, replace() {}, prefetch() {} };
@@ -43,6 +49,7 @@ type ShortHook =
 let useShort: ShortHook;
 let createRoot: typeof import('react-dom/client').createRoot;
 let route: typeof import('@/app/api/storage/route');
+let scriptRoute: typeof import('@/app/api/scene-scripts/route');
 let sync: typeof import('@/lib/storage/auto-storage-sync');
 let pulls: typeof import('@/lib/storage/sync');
 let root: Root | null = null;
@@ -54,6 +61,12 @@ let storageOn = true;
 let settingsFail = false;
 /** What a minute's wait takes here. */
 let minute = 60_000;
+/** How the server answers for its scripts. */
+let scriptsAnswer: 'answers' | 'fails' | 'never' | 'late' = 'answers';
+/** What the page asked the server's scripts for. */
+let scriptsAsked: string[] = [];
+/** A field on the page holds typed text that isn't saved yet. */
+let fieldUnsaved = false;
 /** The server takes this long over each save. */
 let slowSaves = 0;
 /** The settings answer waits for this. */
@@ -127,12 +140,15 @@ function newBrowser() {
     clearTimeout,
     clearInterval,
   });
+  scriptsAnswer = 'answers';
+  scriptsAsked = [];
+  fieldUnsaved = false;
   const doc = Object.assign(new EventTarget(), {
     nodeType: 9,
     nodeName: '#document',
     defaultView: view,
     activeElement: null,
-    querySelector: () => null,
+    querySelector: () => (fieldUnsaved ? {} : null),
     visibilityState: 'visible',
     documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
     createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
@@ -162,9 +178,21 @@ before(async () => {
   pulls = await import('@/lib/storage/sync');
   newBrowser();
   route = await import('@/app/api/storage/route');
+  scriptRoute = await import('@/app/api/scene-scripts/route');
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
     const method = init?.method?.toUpperCase() ?? 'GET';
+    if (url.pathname === '/api/scene-scripts') {
+      if (method === 'GET') scriptsAsked.push(url.search);
+      if (scriptsAnswer === 'fails') return Response.json({ error: 'Busy' }, { status: 503 });
+      if (scriptsAnswer === 'never') await new Promise(() => {});
+      const server = process.env.PROMPT_DATA_DIR;
+      if (scriptsAnswer === 'late') await new Promise(done => setTimeout(done, 1500));
+      // Sent in the row before: not to this row's server.
+      if (server !== process.env.PROMPT_DATA_DIR) return Response.json({}, { status: 503 });
+      const { body, headers } = init ?? {};
+      return scriptRoute[method as 'GET'](new Request(url, { method, body, headers }));
+    }
     if (url.pathname === '/api/health') return Response.json({ storage: { enabled: storageOn } });
     if (url.pathname === '/api/storage' && (method === 'POST' || method === 'PUT')) {
       if (method === 'PUT' && url.searchParams.get('namespace') === 'settings-cache') {
@@ -608,11 +636,11 @@ describe('The Short page, open before the server’s settings are here', () => {
   const scripts = () => loadSceneScriptStore().scripts.filter(script => script.castId === 'ada');
 
   /** Made in another browser, with its script, and saved on the server. */
-  async function madeElsewhere() {
+  async function madeElsewhere(own: object = {}) {
     casts();
     pick('ada');
-    saveToolSettings('day', { ...SERVER_DAY, shortLink: undefined } as never);
-    const made = saveDayAsShort({ day: board(), castId: 'ada', leadName: 'ada' });
+    saveToolSettings('day', { ...SERVER_DAY, shortLink: undefined, ...own } as never);
+    const made = saveDayAsShort({ day: { ...board(), dayMood: dayMoodFlavor(board()) }, castId: 'ada', leadName: 'ada' });
     assert.ok('link' in made);
     saveToolSettings('day', { shortLink: made.link });
     await sync.autoPullStorageIfEmpty();
@@ -622,10 +650,24 @@ describe('The Short page, open before the server’s settings are here', () => {
     newBrowser();
     casts();
     assert.equal(scripts().length, 0);
+    return onServerScripts();
+  }
+
+  /** What the server keeps of Ada's scripts and Shots, and which script the Short is linked to. */
+  async function onServerScripts() {
+    const answer = await scriptRoute.GET(new Request('http://localhost/api/scene-scripts'));
+    const kept = ((await answer.json()) as { scripts: SavedScript[] }).scripts;
+    const { tools } = await onServer();
+    const shots = (tools as { scene?: { scenes?: unknown[] } }).scene?.scenes ?? [];
+    return {
+      scripts: kept.map(script => [script.id, script.shots?.length]),
+      shots: shots.length,
+      link: tools.day.shortLink?.scriptId,
+    };
   }
 
   it('shows the server’s board once it is here, and nothing puts the empty one back', async () => {
-    await madeElsewhere();
+    const made = await madeElsewhere();
     const saved = (await onServer()).tools.day;
     await startWhile(async () => {
       pick('ada');
@@ -645,8 +687,84 @@ describe('The Short page, open before the server’s settings are here', () => {
     assert.equal(day.shortLink?.scriptId, saved.shortLink?.scriptId);
     assert.deepEqual([...(day.shortLinkedFor ?? [])].sort(), ['ada', 'bea', 'cy']);
     assert.deepEqual([day.notes, day.dayClipExtraSeconds], ['typed later', 4]);
-    // (Short doesn't load the script itself; it makes no second one.)
-    assert.equal(scripts().length, 0);
+    assert.equal(made.shots, 2);
+    assert.deepEqual(await onServerScripts(), made);
+  });
+
+  for (const [what, own] of [
+    ['a mood it reads as another', { dayMood: 'intimate', intimatePlayful: true }],
+    ['moments in its own order', { slotOrder: ['night', 'morning'] }],
+  ] as const)
+    it(`the page draws the saved Short with ${what}: same script, link and Shots`, async () => {
+      const made = await madeElsewhere(own);
+      await startWhile(async () => {
+        pick('ada');
+        await openShort();
+        await pass(700);
+      });
+      await pass(3000);
+      await sync.autoPushStorageDebounced();
+      assert.deepEqual(await onServerScripts(), made);
+      assert.equal(made.scripts.length, 1);
+      assert.equal(scripts().length, 0);
+    });
+
+  for (const way of ['late', 'fails', 'never', 'answers'] as const)
+    it(`the saved Short is changed here, its script ${way === 'answers' ? 'is gone on the server: it gets one new one' : `isn’t here and the answer for it ${way === 'late' ? 'is late: the change goes into it' : `${way === 'fails' ? 'fails' : 'never comes'}: no new one is made`}`}`, async () => {
+      minute = 300;
+      const made = await madeElsewhere();
+      if (way === 'answers') {
+        const gone = new URLSearchParams({ id: made.link!, at: String(Date.now() + 1000) });
+        await scriptRoute.DELETE(
+          new Request(`http://localhost/api/scene-scripts?${gone}`, { method: 'DELETE' })
+        );
+      }
+      scriptsAnswer = way;
+      await startWhile(async () => {
+        pick('ada');
+        await openShort();
+        await pass(700);
+      });
+      await pass(1000);
+      await type('changed here');
+      await pass(way === 'late' ? 6000 : 3500);
+      await sync.autoPushStorageDebounced();
+      const after = await onServerScripts();
+      assert.deepEqual(words(board()), ['changed here', 'ada sleeps']);
+      // One change: asked once, and for this script only.
+      assert.deepEqual(scriptsAsked, [`?id=${made.link}`]);
+      if (way === 'answers') {
+        assert.equal(after.scripts.length, 1);
+        assert.notEqual(after.link, made.link);
+        assert.equal(after.link, after.scripts[0]![0]);
+        return;
+      }
+      assert.deepEqual(after, made);
+      assert.equal(scripts().length, way === 'late' ? 1 : 0);
+      if (way === 'late') assert.match(JSON.stringify(scripts()[0]), /changed here/);
+    });
+
+  it('a script the server is asked for: gone, or no answer', async () => {
+    const real = globalThis.fetch;
+    const answers: Array<[() => Response, boolean | null]> = [
+      [() => Response.json({ error: 'No such script.' }, { status: 404 }), false],
+      [() => Response.json({ error: 'Server storage disabled. Set PROMPT_DATA_DIR.' }, { status: 503 }), false],
+      [() => Response.json({ error: 'Busy' }, { status: 503 }), null],
+      [() => Response.json({ error: 'Sign in required.' }, { status: 401 }), null],
+      [() => Response.json({ error: 'Blocked' }, { status: 403 }), null],
+      [() => Response.json({ error: 'Failed' }, { status: 500 }), null],
+      [() => new Response('<html>', { status: 404 }), null],
+      [() => Response.json({}), null],
+      [() => { throw new TypeError('Failed to fetch'); }, null],
+    ];
+    try {
+      for (const [answer, expected] of answers) {
+        globalThis.fetch = (async () => answer()) as typeof fetch;
+        assert.equal(await bringSceneScript('ada-script'), expected, String(answer));
+      }
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 
   it('makes no script during the wait', async () => {
@@ -674,14 +792,99 @@ describe('The Short page, open before the server’s settings are here', () => {
     assert.equal(scripts().length, 1);
   });
 
+  for (const how of ['a line typed but not left', 'the first key right after picking the Cast'])
+    for (const taken of [false, true])
+      it(`${how} when the answer comes${taken ? ', a Short already kept aside' : ''}: the saved Short and the line are both there`, async () => {
+        casts();
+        const kept = { ...away('cy'), castId: 'cy', reason: 'x', ownLink: true };
+        await serverHas(taken ? { ...SERVER_DAY, setAsideDay: kept } : SERVER_DAY);
+        const inField = how.startsWith('a line');
+        await startWhile(async () => {
+          await openShort();
+          await pass(700);
+          await act(async () => short.updateShared({ activeCharacterId: 'ada' }));
+          fieldUnsaved = inField;
+        });
+        if (inField) await pass(1500);
+        assert.deepEqual(short.slots.map(entry => entry.sceneHints).filter(Boolean), []);
+        await act(async () => short.updateSlot(short.slots[0]!.id, { line: 'typed line' }));
+        fieldUnsaved = false;
+        await pass(3000);
+        await sync.autoPushStorageDebounced();
+        const { tools } = await onServer();
+        const { scene } = tools as { scene?: SceneToolCache };
+        // A Short with its script is stored slim: its words are in its Shots.
+        const day = wholeDayBoard(tools.day, normalizeSavedScenes(scene?.scenes));
+        for (const side of [day, board()]) {
+          const lines = (side.slots ?? []).map(entry => entry.line).filter(Boolean);
+          assert.deepEqual(lines, taken ? [] : ['typed line']);
+          const saved = taken ? side : side.setAsideDay;
+          assert.deepEqual([words(saved), pictures(saved)], [['ada reads', 'ada sleeps'], ['/view/ada.png']]);
+          assert.equal(side.setAsideDay?.castId, taken ? 'cy' : 'ada');
+          assert.deepEqual(Object.keys(side.parkedDays ?? {}).sort(), ['bea', 'cy']);
+        }
+        assert.deepEqual(getSystemTrayMessages().map(({ text }) => /typed line/.test(text)), taken ? [true] : []);
+        assert.deepEqual(short.slots.map(entry => entry.sceneHints).filter(Boolean), words(board()));
+      });
+
+  it('typing goes on while the answer comes: all of it stays, the saved Short is kept aside once', async () => {
+    casts();
+    await serverHas(SERVER_DAY);
+    await startWhile(async () => {
+      pick('ada');
+      await openShort();
+      await type('typed');
+    });
+    for (const text of ['typed h', 'typed he', 'typed her', 'typed here']) await type(text);
+    await pass(2500);
+    assert.deepEqual(words(board()), ['typed here']);
+    assert.deepEqual(words(board().setAsideDay), ['ada reads', 'ada sleeps']);
+    assert.deepEqual(getSystemTrayMessages(), []);
+    assert.equal(scripts().length, 1);
+  });
+
+  it('a setting changed on a page that hasn’t drawn the answer yet: only that one changes', async () => {
+    casts();
+    await serverHas({ ...SERVER_DAY, isolateSubject: false });
+    await startWhile(async () => {
+      pick('ada');
+      await openShort();
+      fieldUnsaved = true;
+    });
+    await act(async () => short.updateToolSettings({ notes: 'typed', slots: short.slots }));
+    await pass(700);
+    const { day } = (await onServer()).tools;
+    assert.deepEqual([words(board()), pictures(board())], [words(day), pictures(day)]);
+    assert.deepEqual([board().notes, board().isolateSubject, board().dayClipExtraSeconds], ['typed', false, 4]);
+    fieldUnsaved = false;
+    await pass(1500);
+    assert.deepEqual(short.slots.map(entry => entry.sceneHints), ['ada reads', 'ada sleeps']);
+    assert.equal(board().setAsideDay, undefined);
+  });
+
+  it('Shot’s settings saved from the same page don’t take back that a Short arrived', async () => {
+    casts();
+    await serverHas(SERVER_DAY);
+    await startWhile(() => pick('ada'));
+    assert.equal(boardArrived(), true);
+    const server = loadSettingsCache();
+    const page = { ...server, tools: { ...server.tools, scene: { notes: 'typed' } as SceneToolCache } };
+    assert.deepEqual(joinLateSave(page, { before: server, page, server }), page.tools);
+    assert.equal(boardArrived(), true);
+  });
+
   it('an answer that never comes: a first Short gets its script after a minute', async () => {
     casts();
     minute = 300;
     pick('ada');
     await openShort();
     await type('typed here');
+    const status = getSyncStatus();
     await pass(2500);
     assert.equal(scripts().length, 1);
+    // The rest of the app isn't told that the load failed.
+    assert.deepEqual([startPhase(), getSyncStatus().pullFailedAt], ['waiting', status.pullFailedAt]);
+    assert.equal(status.pullFailedAt, undefined);
   });
 
   it('an answer after that minute: the script made meanwhile stays the only one, the saved Short is kept aside', async () => {
@@ -694,6 +897,7 @@ describe('The Short page, open before the server’s settings are here', () => {
       await type('typed here');
       await pass(2500);
       assert.equal(scripts().length, 1);
+      assert.deepEqual([startPhase(), getSyncStatus().pullFailedAt], ['waiting', undefined]);
     });
     await pass(2500);
     assert.equal(scripts().length, 1);

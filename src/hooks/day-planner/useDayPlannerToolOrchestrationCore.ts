@@ -125,7 +125,6 @@ import {
   nextDaySlotToEdit,
   normalizeDayIntimateMix,
   normalizeDayMood,
-  dayMoodFlavor,
   dayMoodWithPlayful,
   migrateDayMoodFields,
   normalizeDaySlotStills,
@@ -142,6 +141,7 @@ import {
   type DaySlotId,
   setDayAvoidedBeatsSource,
 } from '@/lib/day/planner';
+import { withMoodFlavor } from '@/lib/day/mood-flavor';
 import { resolveDayPlate, resolveDayQueueIdentityPlate } from '@/lib/day/plate';
 
 import { dayOutfitBlock } from '@/lib/day/auto-kit';
@@ -310,8 +310,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           ...shortSwitchValues(storedToolSettings, sceneSwitches),
         } as typeof storedToolSettings)
       : storedToolSettings;
-    const flavor = dayMoodFlavor(read);
-    return flavor === read.dayMood ? read : { ...read, dayMood: flavor };
+    return withMoodFlavor(read);
   }, [sceneSwitches, storedToolSettings]);
   // A scene is one slot: Day's helpers below hand back a whole Day's slots (sceneSlotsPatch).
   const sceneSlotsRef = useRef(storedToolSettings.slots);

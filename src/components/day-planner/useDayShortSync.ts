@@ -22,13 +22,18 @@ import {
   dayStillsFromShort,
   shortSceneCachePatch,
 } from '@/lib/day/day-as-short';
-import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
+import {
+  applySceneScriptsPatch,
+  bringSceneScript,
+  loadSceneScriptStore,
+} from '@/lib/day/scene-script-store-client';
 import { shortMomentsOf, shortSlotOrder } from '@/lib/day/short-moments';
 import { saveDayAsShort, type DayShortLink } from '@/lib/day/scene-links';
 import { storedDayStills } from '@/lib/day/day-board-store';
 import { shortPageSyncing } from '@/lib/day/short-write-through';
+import { withMoodFlavor } from '@/lib/day/mood-flavor';
 import { boardArrived } from '@/lib/day/short-start';
-import { noteStartupPull, startPhase, subscribeSyncStatus } from '@/lib/storage/sync-status';
+import { startPhase, subscribeSyncStatus } from '@/lib/storage/sync-status';
 
 /** How long the board is left alone before its edits go into the short. */
 const SYNC_AFTER_MS = 1500;
@@ -259,16 +264,17 @@ export function useDayShortSync(input: {
   if (script && castId && (known?.start !== start || known.print !== null)) {
     setBaseline({ castId, start, print: null });
   } else if (!script && castId && known?.start !== start) {
-    const stored = () => dayShortFingerprint(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE));
+    const stored = () =>
+      dayShortFingerprint(withMoodFlavor(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE)));
     const print = !known ? dayPrint : boardArrived() ? stored() : known.print;
     setBaseline({ castId, start, print });
   }
   // A request that never answers, or a start that never came: not waited for longer than this.
+  const [waited, setWaited] = useState(false);
   useEffect(() => {
-    if (start !== 'waiting') return;
-    const timer = window.setTimeout(() => noteStartupPull(false), START_WAIT_MS);
+    const timer = window.setTimeout(() => setWaited(true), START_WAIT_MS);
     return () => window.clearTimeout(timer);
-  }, [start]);
+  }, []);
   // Step 4c (2026-11-08): every Short with moments has its short — one opened without one gets
   // it once (its Cast noted, so a short deleted on Script isn't made back by opening Short).
   // Only a Short that never had a short for this Cast: one linked to a short since deleted (or
@@ -283,10 +289,19 @@ export function useDayShortSync(input: {
       baseline?.castId === castId &&
       baseline.print !== dayPrint);
   // Not before the start is over: the server may have this Cast's Short, and its script.
-  const make = edited && start !== 'waiting';
+  const make = edited && (start !== 'waiting' || waited);
+  // Linked to a script that isn't in this browser: a new one only once the server says it is gone.
+  // Otherwise it is brought here, and takes the edit. No answer: asked again at the next edit.
+  const [answer, setAnswer] = useState<{ id: string; gone: boolean } | null>(null);
+  const ask = scriptId && !(answer?.id === scriptId && answer.gone) ? scriptId : '';
   useEffect(() => {
     if (!make) return;
-    const timer = window.setTimeout(() => {
+    const timer = window.setTimeout(async () => {
+      if (ask) {
+        const found = await bringSceneScript(ask);
+        if (found !== null) setAnswer({ id: ask, gone: !found });
+        return;
+      }
       const { day: now, updateDay: update, leadName } = latest.current;
       const result = saveDayAsShort({ day: now, castId, leadName });
       const noted = [...new Set([...(now.shortLinkedFor ?? []), castId])];
@@ -300,7 +315,7 @@ export function useDayShortSync(input: {
       }
     }, SYNC_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, [castId, dayPrint, make]);
+  }, [ask, castId, dayPrint, make]);
 
   return {
     scriptName: script?.name ?? null,

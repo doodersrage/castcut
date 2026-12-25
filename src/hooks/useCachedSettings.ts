@@ -20,6 +20,7 @@ import {
 import { loadToolContext, saveToolContext } from '@/lib/app/tool-context-memory';
 import { COMFY_MODEL_IDS, type ComfyImageModel } from '@/lib/comfy-models/client';
 import { sanitizePreferEditToolModel, stillImageToolModel } from '@/lib/queue/tool-model';
+import { joinLateSave, startsJoined } from '@/lib/storage/merge';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 
 /** Skip cache→React reloads briefly after local edits so typing is not clobbered. */
@@ -102,6 +103,8 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
   const sharedPersistScheduledRef = useRef(false);
   const toolPersistScheduledRef = useRef(false);
   const suppressExternalRefreshUntilRef = useRef(0);
+  /** The tool as this page has it from the store, its own saves included, and as of which start. */
+  const drawnRef = useRef({ start: 0, tool: toolDefaults });
   const [mounted, setMounted] = useState(false);
   const [shared, setShared] = useState<SharedToolSettings>(DEFAULT_SHARED_SETTINGS);
   const [toolSettings, setToolSettings] = useState<NonNullable<ToolSettingsCache[K]>>(
@@ -171,6 +174,11 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
     [flushPendingSharedPersist]
   );
 
+  const drawTool = useCallback((tool: NonNullable<ToolSettingsCache[K]>) => {
+    drawnRef.current = { start: startsJoined(), tool };
+    setToolSettings(tool);
+  }, []);
+
   const flushPendingToolPersist = useCallback(() => {
     const batch = pendingPersistToolRef.current;
     pendingPersistToolRef.current = null;
@@ -182,8 +190,23 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
       ...loadToolSettings(toolKey, defaults),
       ...batch,
     } as NonNullable<ToolSettingsCache[K]>;
+    const { start, tool: before } = drawnRef.current;
+    const page = { ...before, ...batch };
+    drawnRef.current = { start, tool: page };
+    // A start's answer came and isn't drawn yet (a line being typed holds that back): what this
+    // page still shows must not go over it.
+    if (start !== startsJoined()) {
+      const { shared, tools } = loadSettingsCache();
+      const side = (tool: object) => ({ shared, tools: { ...tools, [toolKey]: tool } });
+      const server = { shared, tools };
+      const sides = { before: side(before), page: side(page), server };
+      const joined = joinLateSave(side(next), sides)?.[toolKey];
+      saveToolSettings(toolKey, joined ?? next, { notify: false });
+      if (!typedTextUnsaved()) drawTool(loadToolSettings(toolKey, defaults));
+      return;
+    }
     saveToolSettings(toolKey, next, { notify: false });
-  }, [toolKey]);
+  }, [drawTool, toolKey]);
 
   const queueToolPersist = useCallback(
     (partial: Partial<NonNullable<ToolSettingsCache[K]>>) => {
@@ -256,7 +279,7 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
       // Always replace React defaults with hydrated settings. Pre-hydrate edits
       // are held in pending* refs and merged above — never block hydrate.
       setShared(nextShared);
-      setToolSettings(nextTool);
+      drawTool(nextTool);
       hydratedRef.current = true;
       setMounted(true);
     });
@@ -264,7 +287,7 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
     return () => {
       cancelled = true;
     };
-  }, [toolKey]);
+  }, [drawTool, toolKey]);
 
   useEffect(() => {
     let closed = false;
@@ -295,7 +318,7 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
         heldRefresh = null;
         const cache = loadSettingsCache();
         setShared(applyToolContext(cache.shared, String(toolKey)));
-        setToolSettings(loadToolSettings(toolKey, defaultsRef.current));
+        drawTool(loadToolSettings(toolKey, defaultsRef.current));
       });
     };
     const refresh = () => look(false);
@@ -305,7 +328,7 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
       if (heldRefresh) clearTimeout(heldRefresh);
       window.removeEventListener(SETTINGS_CACHE_UPDATED_EVENT, refresh);
     };
-  }, [hasPendingLocalWrites, toolKey]);
+  }, [drawTool, hasPendingLocalWrites, toolKey]);
 
   const updateShared = useCallback(
     (partial: Partial<SharedToolSettings>) => {
@@ -377,6 +400,7 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
       if (!partial) return;
       markLocalEdit();
       setToolSettings(previous => ({ ...previous, ...partial }));
+      drawnRef.current.tool = { ...drawnRef.current.tool, ...partial };
       saveToolSettings(toolKey, { ...loadToolSettings(toolKey, defaults), ...partial });
     },
     [flushPendingSharedPersist, flushPendingToolPersist, markLocalEdit, toolKey]
