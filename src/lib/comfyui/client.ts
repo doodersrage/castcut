@@ -1142,12 +1142,18 @@ export async function queuePromptToComfyUi(
     // the app gives the job; not kept, nothing is sent. Diffusers names its jobs itself, so there
     // it is kept as soon as the id is known and before the job is recorded as the owner's; not
     // kept, the job isn't the owner's and its outputs get the picture check.
-    const { prepareGraphJobSources, recordGraphJobSources } =
+    const { JobSourceNotChecked, prepareGraphJobSources, recordGraphJobSources } =
       await import('./graph-job-sources-server');
-    const jobSources = await prepareGraphJobSources(activePromptBody.prompt, {
-      comfyUrl: config.apiUrl,
-      reader: fileReader,
-    });
+    let jobSources: Awaited<ReturnType<typeof prepareGraphJobSources>>;
+    try {
+      jobSources = await prepareGraphJobSources(activePromptBody.prompt, {
+        comfyUrl: config.apiUrl,
+        reader: fileReader,
+      });
+    } catch (error) {
+      if (!(error instanceof JobSourceNotChecked)) throw error;
+      return { ok: false, error: error.message, comfyUrl: config.apiUrl };
+    }
     const keepJobSources = async (
       promptId: string | undefined,
       knownOutputs: readonly string[] = []

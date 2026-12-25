@@ -16,6 +16,7 @@ import {
   ISOLATE_QUEUE_BLOCKED_MESSAGE,
   loadImageBlobFromUrls,
 } from '@/lib/edit/isolate-subject';
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
 import { adultHeldIndexFromEntries } from '@/lib/gallery/adult-check';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
@@ -233,6 +234,8 @@ export function useRoleplayReferenceImage({
             queueUrl = cutoutDurable || cutoutPreview;
             isolated = true;
           } catch (err) {
+            // Refused because of the picture itself: the page keeps what it has.
+            if (err instanceof UploadSourceRefused) throw err;
             isolated = false;
             setIsolateStatus(null);
             setError(
@@ -315,7 +318,7 @@ export function useRoleplayReferenceImage({
     }) => {
       void applyReference({
         file: handoff.file,
-        imageUrl: handoff.previewUrl || handoff.payload.imageUrl,
+        imageUrl: handoff.payload.imageUrl || handoff.previewUrl || undefined,
         filename: handoff.payload.imageFilename,
       }).catch(err => {
         setError(err instanceof Error ? err.message : 'Could not use that still.');

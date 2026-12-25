@@ -39,6 +39,7 @@ import {
   onAdultReleaseAsked,
   raiseAdultHold,
   readAdultHeldRegister,
+  sealAdultHold,
 } from '@/lib/sqlite/adult-held';
 import { readGalleryEntries, readGalleryEntryById } from '@/lib/sqlite/gallery';
 import {
@@ -370,6 +371,31 @@ async function judgeSource(
   return found;
 }
 
+/**
+ * A take stays held: the hashes of its pictures, as just read, go with its hold (sealAdultHold). A
+ * kept copy goes under the take's first file. `hashed`: the hold has a picture's hash; without one
+ * it takes the first picture's.
+ */
+function keepPictures(
+  owner: string,
+  id: string,
+  named: readonly ComfyFileRef[],
+  sources: readonly Source[],
+  hashed: boolean
+): void {
+  const firstFile = named[0];
+  if (!firstFile) return;
+  sealAdultHold(
+    owner || null,
+    id,
+    sources.map(({ file, sha256 }) => ({
+      file: file ?? firstFile,
+      sha256,
+      first: !hashed && file === firstFile,
+    }))
+  );
+}
+
 async function releaseOne(item: Item): Promise<void> {
   const owner = item.owner;
   const register = readAdultHeldRegister(owner || null);
@@ -445,12 +471,15 @@ async function releaseOne(item: Item): Promise<void> {
       ],
       h: sources[0]!.sha256,
     });
+    if (!isClip) keepPictures(owner, recordId ?? entryId, named, sources, true);
     console.info(`[adult-release] a take was withheld by the server's own check`);
     return;
   }
   const waiting = results.find(found => found.state !== 'clear');
   if (waiting) {
     console.info(`[adult-release] a hold stays: ${waiting.why}`);
+    if (recordId && record && !isClip)
+      keepPictures(owner, recordId, named, sources, Boolean(record.h));
     if (waiting.why === GATE_BARE_PENDING_WHY) noticeBareReview(owner, entryId);
     return;
   }

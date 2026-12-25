@@ -7,6 +7,7 @@
 
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import { galleryEntryPrimaryViewUrl } from '@/lib/gallery/comfyui-gallery';
+import { IDENTITY_MEDIA_URL } from '@/lib/gallery/media-client';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import { getCharacter, setLookPlateStance, type CharacterRecord } from '@/lib/character/os';
 import { castMarkEditPhrases } from '@/lib/cast/marks';
@@ -18,6 +19,7 @@ import { resolveFittingPlateFromCharacter, type FittingPlate } from '@/lib/fitti
 import type { ComfyImageModel } from '@/lib/comfy-models/client';
 import { collectIsolateSourceUrls, loadImageBlobFromUrls } from '@/lib/edit/isolate-subject';
 import { applyCastLookPlateFromSource } from '@/lib/look/outfit-plate';
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { plateStanceKey } from '@/lib/plate/stance';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
 import { isSystemWorkflowSupportedModel } from '@/lib/workflow/system-workflow-runtime';
@@ -286,23 +288,39 @@ type SendComfyUi = (
   options?: SendComfyUiOptions
 ) => Promise<string | undefined | void>;
 
+/** The picture a plate names couldn't be loaded: nothing was copied or made. */
+class PlatePictureNotLoaded extends Error {}
+
 /** Upload the current plate to Comfy input so the edit (and Undo) have a stable filename. */
 export async function snapshotPlate(
   plate: FittingPlate,
   model: string | undefined
 ): Promise<CastPlateSnapshot> {
   const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
-  const blob = await loadImageBlobFromUrls(
-    collectIsolateSourceUrls({
-      imageUrl: plate.imageUrl,
-      filename: plate.filename,
-      comfyUrl,
-    })
-  );
+  // The address it was really read from (it may be a fallback): the server links the copy to it.
+  let sourceUrl: string | undefined;
+  // A picture that is named is the one meant: when it can't be loaded, nothing is made from the
+  // stored lock photo in its place. (A blob: address names nothing once its page is gone.)
+  const named = plate.filename?.trim() || plate.imageUrl?.trim().replace(/^blob:.*/i, '');
+  const urls = collectIsolateSourceUrls({
+    imageUrl: plate.imageUrl,
+    filename: plate.filename,
+    comfyUrl,
+  }).filter(url => !named || url !== IDENTITY_MEDIA_URL || url === named);
+  const blob = await loadImageBlobFromUrls(urls, url => {
+    sourceUrl = url;
+  }).catch((error: unknown) => {
+    if (!named) throw error;
+    const why = /\(HTTP \d+\)/.exec(error instanceof Error ? error.message : '')?.[0];
+    throw new PlatePictureNotLoaded(
+      `The picture couldn’t be loaded${why ? ` ${why}` : ''}, so nothing was made from it.`
+    );
+  });
   const name = `cast-plate-before-prepare-${Date.now()}.png`;
   const uploaded = await resolveQueueInputImage({
     file: new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
     filename: name,
+    sourceUrl,
     model,
   });
   const filename = uploaded?.filename?.trim();
@@ -358,6 +376,7 @@ export async function prepareCastPlate(input: {
   try {
     before = await snapshotPlate(input.plate, input.model);
   } catch (err) {
+    if (err instanceof UploadSourceRefused || err instanceof PlatePictureNotLoaded) throw err;
     const detail =
       err instanceof Error && err.message !== 'fetch failed' ? ` (${err.message})` : '';
     throw new Error(`Could not send the plate to ComfyUI — is it running?${detail}`);
@@ -416,6 +435,7 @@ export async function prepareCastPlate(input: {
   const result = await applyCastLookPlateFromSource({
     characterId: input.characterId,
     file,
+    sourceUrl: resultUrl,
     isolate: false,
     alreadyIsolated: onWhite,
     model: input.model,

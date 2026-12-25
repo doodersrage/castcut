@@ -1177,6 +1177,8 @@ export function adultHeldIndex(
     if (list) list.push(mark);
     else keys.set(key, [mark]);
   };
+  /** Marks on a take with several files. */
+  const several = new Set<AdultHeldMark>();
   // A link's mark says why its source is held when it says nothing itself (its source may be in
   // another of these registers: a kept copy's link, and the shared hold on the file it copies).
   const whyOf = new Map<string, string>();
@@ -1198,11 +1200,13 @@ export function adultHeldIndex(
         ...(record.h ? { h: record.h } : {}),
         ...(why ? { why } : {}),
       };
+      if (record.k.filter(key => key.startsWith('f:')).length > 1) several.add(mark);
       add(`e:${id}`, mark);
       if (record.p) add(`p:${record.p}`, mark);
       for (const key of record.k) add(key, mark);
-      if (record.h) {
-        add(`h:${record.h}`, mark);
+      if (record.h) add(`h:${record.h}`, mark);
+      // Its own content hash, or a linked one (a take's further pictures).
+      if (record.h || record.k.some(key => key.startsWith('h:'))) {
         hashes += 1;
         if (owner !== undefined) hashOwners.add(owner);
       }
@@ -1215,8 +1219,9 @@ export function adultHeldIndex(
     for (const key of [...adultRefKeys(ref), ...(sha ? [`h:${sha}`] : [])]) {
       for (const mark of keys.get(key) ?? []) {
         // Recorded under this name for other bytes: a new picture now carries the name — that
-        // mark is not about it (it goes through the gate as new).
-        if (key.startsWith('f:') && sha && mark.h && mark.h !== sha) continue;
+        // mark is not about it (it goes through the gate as new). Only when the mark names one
+        // file: with several, its one hash is the first's, and says nothing of the others.
+        if (key.startsWith('f:') && sha && mark.h && mark.h !== sha && !several.has(mark)) continue;
         if (!found.includes(mark)) found.push(mark);
       }
     }

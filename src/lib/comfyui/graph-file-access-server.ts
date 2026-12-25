@@ -172,6 +172,8 @@ const ADDRESS_NODE_CLASS = /(url|http|web|download|fetch)/i;
 export type GraphJobSources = {
   /** The pictures and clips it loads from ComfyUI by name: its output follows each one's holds. */
   files: ComfyFileRef[];
+  /** Of those, the ones only an unknown loader names: they may be no ComfyUI file at all. */
+  guessed?: ComfyFileRef[];
   /**
    * It also loads something the app can't follow (LoadImageFromUrl, an unknown loader given a
    * file, a folder or an address, a name no ComfyUI file can have): its output gets the picture
@@ -193,8 +195,10 @@ export function graphJobSources(
   graph: Record<string, unknown> | null | undefined
 ): GraphJobSources {
   const files = new Map<string, ComfyFileRef>();
+  const guesses = new Map<string, ComfyFileRef>();
   let ownCheck = false;
-  const add = (ref: ComfyFileRef) => files.set(`${ref.type}/${ref.subfolder}/${ref.filename}`, ref);
+  const add = (ref: ComfyFileRef, to = files) =>
+    to.set(`${ref.type}/${ref.subfolder}/${ref.filename}`, ref);
   for (const node of Object.values(graph ?? {})) {
     if (!node || typeof node !== 'object') continue;
     const { class_type: classType, inputs } = node as {
@@ -237,7 +241,7 @@ export function graphJobSources(
         ownCheck = true;
       } else if (ADDRESS.test(raw) || MEDIA_NAME.test(raw)) {
         const ref = ADDRESS.test(raw) ? null : annotatedNameRef(raw);
-        if (ref) add(ref);
+        if (ref) add(ref, guesses);
         ownCheck = true;
       } else if (mediaLoader) {
         // A media loader by its name given a folder, a bare name, a base64 string: fail closed.
@@ -245,7 +249,12 @@ export function graphJobSources(
       }
     }
   }
-  return { files: [...files.values()], ownCheck };
+  const guessed = [...guesses].filter(([key]) => !files.has(key)).map(([, ref]) => ref);
+  return {
+    files: [...files.values(), ...guessed],
+    ...(guessed.length ? { guessed } : {}),
+    ownCheck,
+  };
 }
 
 /**
