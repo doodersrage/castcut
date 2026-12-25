@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 import { ensureStudioWorkspace } from './helpers/gallery';
+import { putAppKv } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
@@ -133,6 +134,78 @@ test('desk Gallery: Not used anywhere, and removing a used file names every plac
   await expect(warning).toBeVisible({ timeout: 15_000 });
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect(usedCard).toHaveCount(0);
+});
+
+// Seasons are only in this browser: the server's answer names no use (#691).
+test('desk Gallery: a season’s still counts as used, and removing it names the episode', async ({
+  page,
+}) => {
+  await ensureStudioWorkspace(page);
+  await page.route(/\/api\/gallery\/usage(?:\?.*)?$/, route =>
+    route.fulfill({
+      json: {
+        available: true,
+        complete: true,
+        sources: ['films', 'cast-plates', 'play'],
+        failed: [],
+        records: [],
+      },
+    })
+  );
+  await seed(page);
+  const now = Date.now();
+  // From a static page: no app page open that could write or hold the database.
+  await page.goto('/manifest.json');
+  await putAppKv(page, {
+    'play-series-v1': {
+      version: 1,
+      series: [
+        {
+          id: 's1',
+          characterId: 'e2e-season',
+          title: 'Season Lead · Season 1',
+          createdAt: now,
+          updatedAt: now,
+          episodes: [
+            {
+              id: 'e1',
+              cutAt: now,
+              filename: 'e2e-season-film.webm',
+              day: {
+                slots: [],
+                stills: [{ slotId: 'morning', promptId: USED.promptId, status: 'completed' }],
+              },
+            },
+          ],
+        },
+      ],
+    },
+  });
+  await gotoStable(page, '/gallery');
+  await dismissBlockingOverlays(page);
+  await page.waitForLoadState('networkidle');
+
+  const seasonCard = page.getByRole('article').filter({ hasText: USED.prompt });
+  const looseCard = page.getByRole('article').filter({ hasText: LOOSE.prompt });
+  await expect(seasonCard).toHaveCount(1, { timeout: 15_000 });
+
+  await page.getByTestId('gallery-filter-unused').click();
+  await expect(page.getByTestId('gallery-unused-note')).toContainText('Files no Shot, Cut version');
+  await expect(looseCard).toHaveCount(1);
+  await expect(seasonCard).toHaveCount(0);
+  await page.getByTestId('gallery-filter-unused').click();
+  await expect(seasonCard).toHaveCount(1);
+
+  await seasonCard.getByTestId('gallery-card-menu').click();
+  await page.getByRole('menuitem', { name: 'Remove from gallery' }).click();
+  const warning = page.getByTestId('gallery-remove-used');
+  await expect(warning.getByTestId('gallery-remove-use')).toHaveText(
+    ['Reference · Season Lead · Season 1, episode 1'],
+    { timeout: 15_000 }
+  );
+  await page.getByTestId('confirm-dialog-cancel').click();
+  await expect(warning).toHaveCount(0);
+  await expect(seasonCard).toHaveCount(1);
 });
 
 test('desk Gallery: when the check fails, removing says so and still offers both', async ({

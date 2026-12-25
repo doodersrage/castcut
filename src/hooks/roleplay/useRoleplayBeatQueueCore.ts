@@ -2,7 +2,12 @@
 
 import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit';
 import { withStoryPlaceLead } from '@/lib/story/place-lead';
-import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
+import {
+  storyPartnerLook,
+  storyPartnerNounFromCast,
+  storyTwoPeopleLine,
+  stripStoryTwoPeopleLine,
+} from '@/lib/story/two-people';
 import {
   storyClothedCoupleFits,
   storyCompanionRating,
@@ -53,7 +58,9 @@ import {
   buildStoryRapidDuoRecipe,
   buildStoryRapidSoloRecipe,
   dayWalkingDuoSkipsPoseGuide,
+  normalizeSecondPersonBeat,
   rapidAdultSkipsPoseGuide,
+  stripMomentDialogueAndThoughts,
 } from '@/lib/play/rapid-duo-recipe';
 import { buildKleinSpoonRecipe, kleinSpoonRecipeApplies } from '@/lib/play/klein-duo-recipe';
 import { customPoseOffPlate } from '@/lib/pose/custom-pose-engine';
@@ -84,6 +91,7 @@ import {
   type RoleplayBio,
   type RoleplayContentId,
   type RoleplayStoryBeat,
+  roleplayStoryFactsFor,
 } from '@/lib/story/roleplay';
 import type { RoleplayBeatOutput } from '@/lib/story/roleplay-film';
 import { withStoryAdultAges } from '@/lib/story/adult-ages';
@@ -325,7 +333,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     }
   }, [openedAt, storyRef, toolSettings.story, updateToolSettings]);
 
-  const storyFactsText = toolSettings.storyFacts?.text;
+  const storyFactsText = roleplayStoryFactsFor(toolSettings.storyFacts, toolSettings.story);
   const dressForRating = useCallback(
     (prompt: string, headcount?: number) => {
       if (adult) return prompt;
@@ -475,8 +483,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const hasPoseGuide = Boolean(
         stillOpts?.inputImageFilenames?.[2]?.trim() || stillOpts?.inputImageUrls?.[2]
       );
-      const setting =
-        castRef.current.setting?.trim() || beat.stillBrief?.trim().slice(0, 160) || undefined;
+      // Only the setting the person entered may override the scene's own furniture — never stillBrief.
+      const setting = castRef.current.setting?.trim() || undefined;
       const descriptor =
         getCharacter(castRef.current.activeCharacterId?.trim() || '')?.descriptor?.trim() ||
         undefined;
@@ -514,10 +522,18 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
       }
       const queueModel = stillOpts?.queueModel ?? shared.model;
+      const beatLayout = parseIntimateLayout(beat.blurb);
+      const beatHasPartner =
+        /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+you\b|\byour\s+(?:cock|dick|penis|shaft|balls|ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone|hands?|fingers?|arms?|legs?|face|eyes|mouth)\b|\b(?:eyes|gaze)\s+locked\s+on\s+yours\b/i.test(
+          beat.blurb ?? ''
+        ) ||
+        (!leadIsMan() &&
+          /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+him\b|\bhis\s+(?:cock|dick|penis|shaft|balls|ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone|hands?|fingers?|arms?|legs?|face|eyes|mouth)\b|\b(?:eyes|gaze)\s+locked\s+on\s+his\b|\bwaits?\s+for\s+him\b/i.test(
+            beat.blurb ?? ''
+          ));
       const isSoloBeat =
-        toolSettings.intimateMix === 'solo' ||
-        guideLayout === 'solo' ||
-        parseIntimateLayout(beat.blurb) === 'solo';
+        beatLayout === 'solo' ||
+        (!beatHasPartner && (toolSettings.intimateMix === 'solo' || guideLayout === 'solo'));
       if (isSoloBeat) {
         const soloRecipe = buildStoryRapidSoloRecipe({
           model: queueModel,
@@ -532,13 +548,28 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           return extra?.trim() ? `${soloRecipe} ${extra.trim()}` : soloRecipe;
         }
       }
+      // Never send a two-person sex recipe when the drawn pose guide only has one skeleton.
+      if (clothed?.people === 1) {
+        return null;
+      }
       const outfit = !hasGarmentImage
-        ? storyLastOutfitPhrase([beat]) ||
+        ? storyLastOutfitPhrase([beat], { includeIntimate: true }) ||
           storyLastOutfitPhrase(
-            beat.prompt ? [{ ...beat, stillBrief: roleplayStillBrief(beat.prompt) }] : undefined
+            beat.prompt ? [{ ...beat, stillBrief: roleplayStillBrief(beat.prompt) }] : undefined,
+            { includeIntimate: true }
           ) ||
-          storyLastOutfitPhrase(storyRef.current) ||
+          storyLastOutfitPhrase(storyRef.current, { includeIntimate: true }) ||
           undefined
+        : undefined;
+      const activeCast = getCharacter(castRef.current.activeCharacterId?.trim() || '');
+      const partnerNoun = !leadIsMan()
+        ? storyPartnerNounFromCast(beat.blurb, activeCast, getCharacter)
+        : null;
+      // Seed from the Cast lead rather than story[0].id so removing the first scene never changes him.
+      const partnerSeedKey =
+        castRef.current.activeCharacterId?.trim() || castRef.current.leadName?.trim() || 'story';
+      const partnerDescriptor = !leadIsMan()
+        ? storyPartnerLook(beat.blurb, partnerSeedKey, partnerNoun) || undefined
         : undefined;
       const recipe = buildStoryRapidDuoRecipe({
         model: queueModel,
@@ -551,11 +582,25 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         lead: leadIsMan() ? 'man' : 'woman',
         setting,
         descriptor,
+        partnerDescriptor,
+        partnerNoun,
         outfit,
       });
       return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
     },
     [adult, companions, shared.model, toolSettings.intimateMix]
+  );
+
+  const storyCleanedFallbackBlurb = useCallback(
+    (blurb: string, count: number | undefined) =>
+      adult
+        ? stripMomentDialogueAndThoughts(
+            (count ?? 1) >= 2
+              ? normalizeSecondPersonBeat(blurb, leadIsMan() ? 'man' : 'woman')
+              : blurb
+          ) || blurb
+        : blurb,
+    [adult]
   );
 
   // Story's clothed stills start from the full reference plate on every engine, so the dressed
@@ -1060,7 +1105,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const people = poseGuide?.prompt.headcount ?? plannedPeople;
       const promptSource = storyStillPromptSource({
         llmPrompt: data.prompt,
-        blurb: beat.blurb,
+        blurb: storyCleanedFallbackBlurb(beat.blurb, people),
         title: beat.title,
         adult,
         guideLayout:
@@ -1382,7 +1427,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           stripOutfitLeadLines(
             storyStillPromptSource({
               llmPrompt: prompt,
-              blurb: latest.blurb,
+              blurb: storyCleanedFallbackBlurb(latest.blurb, people),
               title: latest.title,
               adult,
               guideLayout:

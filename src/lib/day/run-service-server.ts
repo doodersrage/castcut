@@ -19,7 +19,12 @@ import { readGalleryPromptByPromptId } from '@/lib/sqlite/gallery';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { serverStillWords, stillWordsMissedNote } from './run-still-words-server';
 import { claimRunLease, releaseRunLease } from '@/lib/sqlite/scene-run-leases';
-import { readServerRunBundle, runComfyUrl, runJobComfyUrl } from './run-comfy-address-server';
+import {
+  pictureComfyUrl,
+  readServerRunBundle,
+  runComfyUrlAtStart,
+  runJobComfyUrl,
+} from './run-comfy-address-server';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
 import { markJobLanded, markJobSeen } from '@/lib/sqlite/run-watch-jobs';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
@@ -372,7 +377,7 @@ async function renderOnServer(
   appOrigin: string,
   packFallbacks: ReadonlyMap<string, number>
 ): Promise<SceneRun | null> {
-  const comfyUrl = runComfyUrl(bundle);
+  const comfyUrl = await runComfyUrlAtStart(bundle);
   // The models of the ComfyUI this run renders on — not the server's default one (2026-12-03: a
   // run whose ComfyUI differed from the server's had no inventory, and a Shot pinned to
   // Qwen-Image 2.1 rendered on Edit 2511).
@@ -484,7 +489,7 @@ async function renderOnServer(
           clothed,
           anatomy: anatomy ?? null,
           comfyImageUrl: imageUrl,
-          comfyUrl,
+          comfyUrl: pictureComfyUrl(imageUrl, comfyUrl),
         });
         // The server's own verdict on these bytes (P3): this run knows the take's mood, so the
         // bare-skin question is settled either way (asked on a clothed mood, allowed otherwise).

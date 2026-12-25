@@ -547,3 +547,50 @@ test('low space before a run: warns with the numbers, Start stays', async ({ pag
   await expect(warning).toContainText('can still go ahead');
   await expect(page.getByTestId('scene-run-start')).toBeEnabled();
 });
+
+// #642. The store refuses on command; nothing is filled.
+test('a save the browser refuses shows one notice, with Retry and Export backup', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args) {
+      if ((window as unknown as { refuseSaves?: boolean }).refuseSaves) {
+        throw new DOMException('refused by the test', 'QuotaExceededError');
+      }
+      return put.apply(this, args);
+    };
+  });
+  const refuse = (on: boolean) =>
+    page.evaluate(value => {
+      (window as unknown as { refuseSaves?: boolean }).refuseSaves = value;
+    }, on);
+  await gotoStable(page, '/settings?tab=data');
+  await dismissBlockingOverlays(page);
+  const toggle = page.getByTestId('settings-gallery-backups');
+  await expect(toggle).toBeVisible({ timeout: 45_000 });
+  const notice = page.getByTestId('tray-notice').filter({ hasText: 'couldn’t save' });
+  await expect(notice).toHaveCount(0);
+
+  await refuse(true);
+  await expect(async () => {
+    await toggle.click();
+    await expect(notice).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
+  await toggle.click();
+  await page.waitForTimeout(1_000);
+  await expect(notice).toHaveCount(1);
+
+  const download = page.waitForEvent('download');
+  await notice.getByRole('button', { name: 'Export backup' }).click();
+  expect((await download).suggestedFilename()).toMatch(/backup/);
+  await expect(notice).toBeVisible();
+
+  await notice.getByRole('button', { name: 'Retry' }).click();
+  const still = page.getByTestId('tray-notice').filter({ hasText: 'Still not saved' });
+  await expect(still).toBeVisible();
+  await refuse(false);
+  await still.getByRole('button', { name: 'Retry' }).click();
+  await expect(still).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+});

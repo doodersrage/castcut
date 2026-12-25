@@ -2,8 +2,8 @@
 #
 # Install a Castcut Linux .deb without clobbering system /usr/bin/node.
 #
-# Stock Tauri .deb packages put the Node sidecar at /usr/bin/node, which breaks
-# Arch/Fedora hosts that already ship Node. This script relocates the app binary
+# Older Castcut .debs put their Node at /usr/bin/node, which breaks hosts that
+# already ship Node; newer ones call it castcut-node. This script relocates the app binary
 # and sidecar under /usr/lib/Castcut (or legacy /usr/lib/PromptStudio) and only
 # symlinks `prompt-studio`.
 #
@@ -59,7 +59,14 @@ if [[ -n "$LIB_SRC" ]]; then
   cp -a "$LIB_SRC"/. /usr/lib/Castcut/
 fi
 install -m755 usr/bin/prompt-studio /usr/lib/Castcut/prompt-studio
-install -m755 usr/bin/node /usr/lib/Castcut/node
+# The app looks beside itself for the name its version uses.
+if [[ -f usr/bin/castcut-node ]]; then
+  NODE_NAME=castcut-node
+  rm -f /usr/lib/Castcut/node
+else
+  NODE_NAME=node
+fi
+install -m755 "usr/bin/$NODE_NAME" "/usr/lib/Castcut/$NODE_NAME"
 ln -sfn /usr/lib/Castcut/prompt-studio /usr/bin/prompt-studio
 
 if [[ -d usr/share/applications ]]; then
@@ -73,7 +80,7 @@ fi
 
 echo "Installed Castcut from $(basename "$DEB")."
 echo "  binary: /usr/lib/Castcut/prompt-studio"
-echo "  node:   /usr/lib/Castcut/node (sidecar; system node untouched)"
+echo "  node:   /usr/lib/Castcut/$NODE_NAME (sidecar; system node untouched)"
 echo "  link:   /usr/bin/prompt-studio"
 echo
 echo "Launch: prompt-studio"

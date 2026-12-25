@@ -17,6 +17,7 @@ import {
   withPoseGuideEditPrompt,
   type PoseGuideStylePreference,
 } from '@/lib/pose/guide-prompt';
+import { sceneNamesUnknownGarment } from '@/lib/play/rapid-duo-recipe';
 import {
   isLegacyAdultMetaBlurb,
   intimateTextDefaultsToNude,
@@ -1128,12 +1129,16 @@ export function storyBeatOmitsGarmentPackshot(
   if (layout && KEEP_GARMENT_INTIMATE_LAYOUTS.has(layout)) {
     return false;
   }
-  if (intimateTextDefaultsToNude(haystack)) {
+  if (intimateTextDefaultsToNude(haystack) && !sceneNamesUnknownGarment(haystack)) {
     return true;
   }
   // Adult beats that explicitly say nude/naked without wardrobe words (e.g. solo shower/window,
   // threesome, morning-after) drop the garment packshot too — otherwise Image 2 dresses them.
-  return /\b(?:nude|naked)\b/i.test(haystack) && !intimateTextMentionsWardrobe(haystack);
+  return (
+    /\b(?:nude|naked)\b/i.test(haystack) &&
+    !intimateTextMentionsWardrobe(haystack) &&
+    !sceneNamesUnknownGarment(haystack)
+  );
 }
 
 /** Cap IP-Adapter when Image 3 intimate layouts need body freedom (face stays). */
@@ -1337,6 +1342,9 @@ export function storyStillPromptSource(input: {
 const EVERYDAY_WARDROBE_CUE =
   /\b(gown|nightgown|dress|sweater|jumper|hoodie|sweatshirt|jacket|blazer|coat|raincoat|trench|parka|cardigan|waistcoat|vest|shirt|t-shirt|tee|blouse|tank\s+top|crop\s+top|camisole|apron|overalls|coveralls|scrubs|uniform|suit|tuxedo|tracksuit|sundress|jumpsuit|romper|robe|kimono|leggings|sweatpants|jeans|trousers|slacks|chinos|shorts|skirt|dressed)\b/i;
 
+const STORY_INTIMATE_WARDROBE_CUE =
+  /\b(corset|bodice|garter|stockings|thigh[- ]?highs?|chemise|lingerie|bra|panties|thong|bodysuit|teddy|lace[- ]?trimmed)\b/i;
+
 /** Clothes for the top half only. */
 const STORY_TOP_ONLY_RE =
   /\b(?:sweater|jumper|hoodie|sweatshirt|jacket|blazer|cardigan|waistcoat|vest|shirt|t-shirt|tee|blouse|tank\s+top|crop\s+top|camisole|top)\b/i;
@@ -1354,14 +1362,20 @@ export function storyPromptNamesClothes(prompt: string): boolean {
  * floral dress"): the clauses of the newest still brief that name clothing. Empty when no still
  * named any.
  */
-export function storyLastOutfitPhrase(story: RoleplayStoryBeat[] | undefined): string {
+export function storyLastOutfitPhrase(
+  story: RoleplayStoryBeat[] | undefined,
+  options?: { includeIntimate?: boolean }
+): string {
+  const matchesWardrobe = (text: string) =>
+    EVERYDAY_WARDROBE_CUE.test(text) ||
+    Boolean(options?.includeIntimate && STORY_INTIMATE_WARDROBE_CUE.test(text));
   for (const beat of [...(story ?? [])].reverse()) {
     const brief = beat.stillBrief?.trim();
-    if (!brief || !EVERYDAY_WARDROBE_CUE.test(brief)) continue;
+    if (!brief || !matchesWardrobe(brief)) continue;
     const clauses = brief
       .split(/\s*(?:[,;.]|—|–|\bas\b|\bwhile\b)\s*/)
       .map(clause => clause.trim())
-      .filter(clause => clause && EVERYDAY_WARDROBE_CUE.test(clause));
+      .filter(clause => clause && matchesWardrobe(clause));
     const phrase = clauses.join(', ').slice(0, 160).trim();
     if (phrase) return phrase;
   }
@@ -1690,54 +1704,177 @@ export function isRoleplayBioComplete(bio: Partial<RoleplayBio> | null | undefin
   return Boolean(bio?.name?.trim() && bio.look?.trim() && bio.personality?.trim());
 }
 
+type BibleField = 'name' | 'look' | 'personality' | 'catchphrase';
+
+const BIBLE_LABELS: Record<string, BibleField> = {
+  name: 'name',
+  character: 'name',
+  look: 'look',
+  appearance: 'look',
+  personality: 'personality',
+  bio: 'personality',
+  catchphrase: 'catchphrase',
+  phrase: 'catchphrase',
+};
+
+/** "Look: …" at the start of a line: plain, in bold or italics, in a heading, or in a list. */
+const BIBLE_LABEL_LINE =
+  /^\s*(?:(?:[-+*•–]|\d{1,2}[.)])\s+)?(?:#{1,6}\s*)?([*_]{0,3})[ \t]*(name|character|look|appearance|personality|bio|catchphrase|phrase)[ \t]*([*_]{0,3})[ \t]*:(.*)$/i;
+
+/** A label line's field name and what follows it, without the marks around them. */
+function bibleLabelLine(line: string): { label: string; text: string } | null {
+  const match = BIBLE_LABEL_LINE.exec(line);
+  if (!match) return null;
+  const [, opened, label, closed, after] = match;
+  let text = after;
+  // Opened and not closed before the colon: closed right after it, or at the line's end.
+  if (opened && !closed) {
+    if (text.startsWith(opened)) text = text.slice(opened.length);
+    else if (text.trimEnd().endsWith(opened)) text = text.trimEnd().slice(0, -opened.length);
+  }
+  return { label: label.toLowerCase(), text: text.replace(/^[ \t]+/, '') };
+}
+
+/** A writer's opening words, not the character: "Here is the bible:", "# Mara", "Sure!". */
+const isBibleLeadIn = (line: string) =>
+  /^\s*#/.test(line) ||
+  /:[\s*_]*$/.test(line) ||
+  /^\s*(?:(?:sure|certainly|of course|okay)[!,.]|here(?:['’]s| is)\b)/i.test(line);
+
+/**
+ * A pasted bible, the user's or a model's: labelled fields, each with every line up to the next
+ * label, or plain paragraphs (name, look, then personality). "Appearance:" beside "Look:" (and
+ * "Bio:", "Phrase:") adds to that field, in the order written. The same label a second time is
+ * part of the text it stands in.
+ *
+ * Lines with no field of their own (before the first label, or under the name) go at the end of
+ * the personality. `leftOut` is what found no place: a writer's opening words, and the whole
+ * name when it was too long to keep (#650).
+ */
+export function readPastedRoleplayBio(
+  text: string,
+  fallbackName?: string | null
+): { bio: RoleplayBio; leftOut: string[] } | null {
+  const trimmed = text.replace(/\r\n?/g, '\n').trim();
+  if (!trimmed) {
+    return null;
+  }
+  const found: Record<BibleField, string> = {
+    name: '',
+    look: '',
+    personality: '',
+    catchphrase: '',
+  };
+  const loose: string[] = [];
+  const opening: string[] = [];
+  let field: BibleField | null = null;
+  const seen = new Set<string>();
+  for (const line of trimmed.split('\n')) {
+    const match = bibleLabelLine(line);
+    const label = match?.label ?? '';
+    const labelled = match && !seen.has(label) ? BIBLE_LABELS[label] : null;
+    const named = found.name.trim();
+    if (match && labelled === 'name' && (!named || (label === 'name' && field === 'name'))) {
+      // One line, and "Name:" outranks a "Character:" above it, which is kept as a note.
+      if (named && named !== match.text.trim()) loose.push(`Character: ${named}`);
+      found.name = match.text;
+      field = 'name';
+    } else if (match && labelled && labelled !== 'name') {
+      const before = found[labelled].trim();
+      // A second name for the field keeps its label ("Appearance: …" after "Look: …").
+      found[labelled] = before
+        ? `${before}\n${label === labelled ? match.text : line}`
+        : match.text;
+      field = labelled;
+    } else if (!field) {
+      opening.push(line);
+    } else if (field === 'name' && named) {
+      // After the name's own line.
+      loose.push(line);
+    } else {
+      found[field] += `\n${line}`;
+    }
+    if (labelled) seen.add(label);
+  }
+  let name = found.name.trim();
+  let look = found.look.trim();
+  let personality = found.personality.trim();
+  const catchphrase = found.catchphrase.trim();
+  const splitAt = (value: string, gap: RegExp): [string, string] => {
+    const cut = gap.exec(value);
+    return cut
+      ? [value.slice(0, cut.index).trim(), value.slice(cut.index + cut[0].length).trim()]
+      : [value, ''];
+  };
+  const blankLine = /\n\s*\n/;
+  // Before "Name:", a writer's opening words. Without that label the first line is the name.
+  const leadIn = name ? opening.filter(isBibleLeadIn) : [];
+  const kept = opening.filter(line => !leadIn.includes(line));
+  let rest = `\n${[...(kept.some(line => line.trim()) ? kept : []), ...loose].join('\n')}`;
+  if (!name) {
+    [name] = splitAt(rest.trim(), /\n/);
+    rest = rest.trim().slice(name.length);
+  }
+  // A blank line under the name: written in paragraphs, so each keeps its lines. Else by line.
+  const paragraphs = /^[ \t]*\n[ \t]*\n/.test(rest) && blankLine.test(rest.trim());
+  rest = rest.trim();
+  if (!look) {
+    [look, rest] = personality ? [rest, ''] : splitAt(rest, paragraphs ? blankLine : /\n/);
+  }
+  if (!personality) {
+    // No label for it: what is left, or what follows the look's first line.
+    if (!rest) [look, rest] = splitAt(look, /\n/);
+    personality = rest;
+  }
+  const written = name.replace(/\s+/g, ' ');
+  name = normalizeRoleplayCharacterName(name || fallbackName);
+  if (!name || !look || !personality) {
+    return null;
+  }
+  const hasWords = (line: string) => /[\p{L}\p{N}]/u.test(line);
+  if (rest !== personality && hasWords(rest)) {
+    // Rules between the parts ("---") say nothing.
+    const lines = rest.split('\n').filter(line => !line.trim() || hasWords(line));
+    personality += `\n${lines.join('\n').trim()}`;
+  }
+  const leftOut = [...leadIn, written.length > name.length ? written : '']
+    .map(line => line.trim())
+    .filter(hasWords);
+  return {
+    bio: { name, look, personality, ...(catchphrase ? { catchphrase } : {}) },
+    leftOut,
+  };
+}
+
 export function parseRoleplayBioFromText(
   text: string,
   fallbackName?: string | null
 ): RoleplayBio | null {
-  const trimmed = text.trim();
-  if (!trimmed) {
-    return null;
-  }
-  const labeled = (label: string): string => {
-    const match = trimmed.match(new RegExp(`^${label}\\s*:\\s*(.+)$`, 'im'));
-    return match?.[1]?.trim() ?? '';
+  return readPastedRoleplayBio(text, fallbackName)?.bio ?? null;
+}
+
+/**
+ * The bible the editor's four fields hold. A field still as it was stored is handed back exactly
+ * as stored; an edited one keeps every line. Null until it has a name, look and personality.
+ */
+export function roleplayBioFromFields(
+  fields: Required<RoleplayBio>,
+  stored?: RoleplayBio | null,
+  fallbackName?: string | null
+): RoleplayBio | null {
+  const text = (value: string, before: string | undefined) =>
+    value === before ? value : value.trim();
+  const catchphrase = text(fields.catchphrase, stored?.catchphrase);
+  const bio: RoleplayBio = {
+    name:
+      fields.name.trim() && fields.name === stored?.name
+        ? fields.name
+        : normalizeRoleplayCharacterName(fields.name.trim() || fallbackName),
+    look: text(fields.look, stored?.look),
+    personality: text(fields.personality, stored?.personality),
+    ...(catchphrase ? { catchphrase } : {}),
   };
-  let name = labeled('name') || labeled('character');
-  let look = labeled('look') || labeled('appearance');
-  let personality = labeled('personality') || labeled('bio');
-  const catchphrase = labeled('catchphrase') || labeled('phrase');
-  if (!name || !look || !personality) {
-    const lines = trimmed
-      .split(/\n+/)
-      .map(line =>
-        line.replace(/^(name|look|appearance|personality|bio|catchphrase)\s*:\s*/i, '').trim()
-      )
-      .filter(Boolean);
-    if (!name) {
-      name = lines[0] ?? '';
-    }
-    if (!look) {
-      look = lines[1] ?? '';
-    }
-    if (!personality) {
-      personality = lines
-        .slice(name && look ? 2 : 1)
-        .join(' ')
-        .trim();
-    }
-  }
-  name = normalizeRoleplayCharacterName(name || fallbackName);
-  look = look.trim();
-  personality = personality.trim();
-  if (!name || !look || !personality) {
-    return null;
-  }
-  return {
-    name,
-    look: look.slice(0, 800),
-    personality: personality.slice(0, 800),
-    ...(catchphrase ? { catchphrase: catchphrase.slice(0, 160) } : {}),
-  };
+  return isRoleplayBioComplete(bio) ? bio : null;
 }
 
 export function formatRoleplayBio(bio: RoleplayBio): string {
@@ -2628,6 +2765,170 @@ const ROLEPLAY_ADULT_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
     titlePrefix: 'All fours solo',
     blurb: (name, _last) =>
       `${name} alone on all fours naked on the bed — hips raised, looking back over her shoulder, one hand reaching back between her thighs, solo.`,
+  },
+  // Six additional duo pose variants with distinct Rapid-friendly geometry.
+  {
+    titlePrefix: 'Across the bed edge',
+    blurb: (name, _last) =>
+      `${name} lying on her back on the bed with her hips at the edge, knees bent open; a distinct adult partner standing on the floor between her knees holding her hips — nude, side view.`,
+  },
+  {
+    titlePrefix: 'Side by side, facing',
+    blurb: (name, _last) =>
+      `${name} and a distinct adult partner lying on their sides facing each other chest to chest in bed — one leg hooked over his hip, both faces close and visible, nude.`,
+  },
+  {
+    titlePrefix: 'On the counter',
+    blurb: (name, _last) =>
+      `${name} sitting upright on the kitchen counter edge with her legs wrapped around the waist of a distinct adult partner standing between her knees — hands on her hips, nude.`,
+  },
+  {
+    titlePrefix: 'Lap, facing away',
+    blurb: (name, _last) =>
+      `${name} sitting on the lap of a distinct adult partner in a chair, facing away from him — knees apart, his hands gripping her waist as she rides him, nude.`,
+  },
+  {
+    titlePrefix: 'Between her thighs',
+    blurb: (name, _last) =>
+      `${name} lying flat on her back on the bed, knees bent open; a distinct adult partner lying flat on his stomach between her legs, licking her vulva — oral sex, nude.`,
+  },
+  {
+    titlePrefix: 'Low on elbows',
+    blurb: (name, _last) =>
+      `${name} kneeling low on her elbows and knees with hips raised high on the bed; a distinct adult partner kneeling close behind her, holding her hips — nude, rear-entry.`,
+  },
+  // Two additional solo pose variants.
+  {
+    titlePrefix: 'Mirror kneel',
+    blurb: (name, _last) =>
+      `${name} alone, kneeling naked facing a mirror with her back arched, looking back over her shoulder at her reflection, one hand between her thighs — solo.`,
+  },
+  {
+    titlePrefix: 'One foot propped',
+    blurb: (name, _last) =>
+      `${name} alone, seated naked on the edge of the bed with one foot propped up on the edge, leaning back on one hand, the other hand between her thighs — solo.`,
+  },
+  // Batch 2: six additional duo pose variants and two solo pose variants.
+  {
+    titlePrefix: 'Leaning back on top',
+    blurb: (name, _last) =>
+      `${name} straddling a distinct adult partner on the bed facing him, leaning back on both hands braced behind her with chest arched and head tipped back — reclined straddle, nude.`,
+  },
+  {
+    titlePrefix: 'Over the chair back',
+    blurb: (name, _last) =>
+      `${name} standing bent forward gripping the backrest of a wooden chair; a distinct adult partner standing upright behind her holding her hips — chair bent, nude.`,
+  },
+  {
+    titlePrefix: 'Against the couch cushions',
+    blurb: (name, _last) =>
+      `${name} kneeling on a couch seat facing the backrest with both hands braced on the top cushions, hips pushed back; a distinct adult partner kneeling behind her on the seat — couch kneel, nude.`,
+  },
+  {
+    titlePrefix: 'Top leg lifted',
+    blurb: (name, _last) =>
+      `${name} lying partially on her side on the bed angled toward him; a distinct adult partner kneeling beside her hips holding her top leg raised over his hip — side lifted, nude.`,
+  },
+  {
+    titlePrefix: 'Under the shower',
+    blurb: (name, _last) =>
+      `${name} and a distinct adult partner standing wet against tiled shower walls under running water, chest to chest with one of her knees lifted around his hip — shower wall, nude.`,
+  },
+  {
+    titlePrefix: 'Reverse lean forward',
+    blurb: (name, _last) =>
+      `${name} straddling a distinct adult partner on the bed facing away, hands braced forward on his knees with her back arched toward the camera — reverse lean, nude.`,
+  },
+  {
+    titlePrefix: 'Knees wide on her back',
+    blurb: (name, _last) =>
+      `${name} alone, lying flat on her back on the bed with knees bent wide open, one hand resting on her chest and the other between her thighs — back spread, solo.`,
+  },
+  {
+    titlePrefix: 'Hands high on the wall',
+    blurb: (name, _last) =>
+      `${name} alone, standing naked facing a wall with both palms braced high on it, back arched and hips pushed back, looking back over her shoulder — wall arch, solo.`,
+  },
+  // Batch 3: comprehensive classic positions (12 duo + 4 solo).
+  {
+    titlePrefix: 'Legs on shoulders',
+    blurb: (name, _last) =>
+      `${name} lying on her back in bed with both legs extended high over the shoulders of a distinct adult partner kneeling between her hips — legs on shoulders, nude.`,
+  },
+  {
+    titlePrefix: 'Close missionary',
+    blurb: (name, _last) =>
+      `${name} lying flat on her back in bed with her ankles hooked low behind the thighs of a distinct adult partner pressed chest to chest on top — close missionary, nude.`,
+  },
+  {
+    titlePrefix: 'Across the desk',
+    blurb: (name, _last) =>
+      `${name} lying on her back across a wooden desk with her hips at the edge; a distinct adult partner standing upright between her knees holding her hips — desk back, nude.`,
+  },
+  {
+    titlePrefix: 'Hands on the wall behind',
+    blurb: (name, _last) =>
+      `${name} standing facing a wall with both palms braced flat against it, hips pushed back; a distinct adult partner standing close behind her holding her waist — reverse wall, nude.`,
+  },
+  {
+    titlePrefix: 'Standing, knee lifted',
+    blurb: (name, _last) =>
+      `${name} standing chest to chest with a distinct adult partner, one of her knees lifted high in his forearm — standing leg up, nude.`,
+  },
+  {
+    titlePrefix: 'Kneeling before him',
+    blurb: (name, _last) =>
+      `${name} kneeling on the floor between the open knees of a distinct adult partner seated upright on the bed edge, mouth on his penis — kneel bj, nude.`,
+  },
+  {
+    titlePrefix: 'On her knees standing',
+    blurb: (name, _last) =>
+      `${name} kneeling on the floor in front of a distinct adult partner standing upright facing her, mouth on his penis — stand bj, nude.`,
+  },
+  {
+    titlePrefix: 'Chest down on top',
+    blurb: (name, _last) =>
+      `${name} straddling a distinct adult partner in bed with her chest pressed flat against his chest, arms around his neck and knees beside his hips — cowgirl chest down, nude.`,
+  },
+  {
+    titlePrefix: 'Prone weight on her',
+    blurb: (name, _last) =>
+      `${name} lying flat on her stomach in bed; a distinct adult partner lying flat along her back propped on his forearms — prone spoon, nude.`,
+  },
+  {
+    titlePrefix: 'Straddling the chair',
+    blurb: (name, _last) =>
+      `${name} sitting upright straddling a distinct adult partner's lap in an armless chair, leaning forward chest to chest with knees hooked tightly around his hips — chair straddle, nude.`,
+  },
+  {
+    titlePrefix: 'Over the couch arm',
+    blurb: (name, _last) =>
+      `${name} kneeling on a couch seat with chest down on the cushion and hips lifted; a distinct adult partner standing on the floor behind her holding her hips — couch edge rear, nude.`,
+  },
+  {
+    titlePrefix: 'Lotus embrace',
+    blurb: (name, _last) =>
+      `${name} sitting upright cross-legged facing a distinct adult partner in bed, his arms wrapped tight around her back and her thighs wrapped over his hips — lotus, nude.`,
+  },
+  {
+    titlePrefix: 'Low squat',
+    blurb: (name, _last) =>
+      `${name} alone in a low squat naked on the rug facing the camera, knees wide apart, one hand braced on the floor and the other between her thighs — solo squat, solo.`,
+  },
+  {
+    titlePrefix: 'Chest down solo',
+    blurb: (name, _last) =>
+      `${name} alone kneeling low on the bed with chest and forearms flat on the mattress, hips raised high, looking back over her shoulder — solo puppy, solo.`,
+  },
+  {
+    titlePrefix: 'Over the armchair',
+    blurb: (name, _last) =>
+      `${name} alone seated deep in an armchair leaning back, one leg draped over the armrest and thighs open facing the camera — solo chair recline, solo.`,
+  },
+  {
+    titlePrefix: 'By the bath edge',
+    blurb: (name, _last) =>
+      `${name} alone seated nude on the tiled edge of a bathtub, leaning back on one hand with thighs open and warm steam rising from the water — solo bath edge, solo.`,
   },
 ];
 

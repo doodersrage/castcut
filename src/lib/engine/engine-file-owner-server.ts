@@ -44,7 +44,7 @@ import { adultFileNeedsOwnCheck, linkAdultJobOutputs } from '@/lib/sqlite/adult-
 export type OwnedEngineId =
   'diffusers' | 'fal' | 'replicate' | 'luma' | 'runway' | 'openai' | 'gemini' | 'grok';
 
-const OWNED_ENGINES: ReadonlySet<string> = new Set<OwnedEngineId>([
+export const OWNED_ENGINE_IDS: readonly OwnedEngineId[] = [
   'diffusers',
   'fal',
   'replicate',
@@ -53,7 +53,8 @@ const OWNED_ENGINES: ReadonlySet<string> = new Set<OwnedEngineId>([
   'openai',
   'gemini',
   'grok',
-]);
+];
+const OWNED_ENGINES: ReadonlySet<string> = new Set(OWNED_ENGINE_IDS);
 
 export function isOwnedEngineId(value: string | null | undefined): value is OwnedEngineId {
   return Boolean(value && OWNED_ENGINES.has(value));

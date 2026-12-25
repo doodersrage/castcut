@@ -45,6 +45,11 @@ export async function renderedMenus() {
         syncLoaderMapsFromComfyInventory: () => {},
       })
     ),
+    castcutNodesPanel: text(
+      await render('@/components/settings/panels/SettingsCastcutNodesPanel', {
+        setStatus: () => {},
+      })
+    ),
   };
 }
 

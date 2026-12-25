@@ -5,7 +5,7 @@
  * room tone / ambience track looped under the whole film at its own level.
  */
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { FilmCutOptionsValue } from '@/components/FilmCutOptionsControls';
 import { Button } from '@/components/ui/Button';
 import {
@@ -32,7 +32,7 @@ export default function CutSoundControls({
   testIdPrefix,
 }: {
   value: FilmCutOptionsValue;
-  onChange: (next: FilmCutOptionsValue) => void;
+  onChange: Dispatch<SetStateAction<FilmCutOptionsValue>>;
   disabled?: boolean;
   hasBed: boolean;
   testIdPrefix: string;
@@ -233,7 +233,12 @@ export default function CutSoundControls({
           setBusy(true);
           setError(null);
           void resolveFilmAudioBedFromFile(file)
-            .then(resolved => patch({ ambienceUrl: resolved.url, ambienceName: resolved.label }))
+            .then(resolved =>
+              onChange(now => ({
+                ...now,
+                sound: { ...now.sound, ambienceUrl: resolved.url, ambienceName: resolved.label },
+              }))
+            )
             .catch(err =>
               setError(err instanceof Error ? err.message : 'Could not use that audio file.')
             )

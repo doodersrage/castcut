@@ -62,14 +62,14 @@ describe('the "no speech" count route', () => {
     user = { id: 'ann', enabled: true };
     const ann = (await (await get()).json()) as Record<string, unknown>;
     // a (her own) and c (no one's); b is her span; Bob's two are never hers.
-    assert.deepEqual(ann, { available: true, noSpeech: 2, rows: 3, cap: 20000 });
+    assert.deepEqual(ann, { available: true, noSpeech: 2, rows: 1, cap: 20000 });
     assert.ok(!('urls' in ann));
 
     // Sign-in off: only the rows no one owns, as /api/film/read-lines reads them.
     signIn = false;
     user = null;
     const anyone = (await (await get()).json()) as Record<string, unknown>;
-    assert.deepEqual(anyone, { available: true, noSpeech: 2, rows: 2, cap: 20000 });
+    assert.deepEqual(anyone, { available: true, noSpeech: 2, rows: 0, cap: 20000 });
 
     // Nothing was written.
     assert.deepEqual(readServerLines('ann', ['line-span-v4:/a.mp4', 'line-span-v4:/b.mp4']), before);

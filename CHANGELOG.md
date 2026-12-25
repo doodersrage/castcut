@@ -9,6 +9,186 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.71.6] - 2026-12-25
+
+- Without sign-in, a script change that didn't reach the server is sent again with the next save after the page is opened anew, also when only Short is used (#925). With sign-in, open Script or Shot once, as before.
+- A change to a script is kept when this computer's clock is behind. Before, the old words could come back from the server a moment later.
+- Script: saving a scene you have open for editing no longer writes over words that changed in the meantime, or over another scene with the same heading. It says why, and what you typed stays in the box. Opening another script while a scene was being edited could save the text into that script's scene with the same heading; it no longer does (#945).
+- Cast, Outfit, Story, Short and Film: when a picture can't be used or loaded, a new plate, cut-out or close-up stops and says why, and your current picture stays. Films and review links also say why a shot can't go.
+- Film: "Stop link" says a review link is stopped only when it is. If it could not be stopped, or the links could not be checked, the page says so.
+
+### Commits
+
+- Pictures made from another picture name where they came from
+- fix(script): an open scene editor stays with its script, and with its scene (#945)
+- fix(script): a scene of a script that is gone isn't reported as saved (#945)
+- test(script): the server's copy is read with its type (#939)
+- test(script): the sign-in row passes the full type check
+- fix(script): a script brought back from its file stays after a deletion at the same time (#939)
+- fix(script): saving a scene never writes over words changed while it was open
+- fix(script): a change to a script is never older than the copy it was made from (#939)
+- fix(script): send a script change again after the page is opened anew
+
+## [v4.71.5] - 2026-12-25
+
+- After you update, reload every open Castcut tab: a tab still on the older version can undo changes.
+- Starting up: what you change while the page is still loading from the server is kept.
+- Two tabs: a change made in the other tab is no longer missed, and Castcut says when it's open in another tab (#803, #723).
+- Shot: words typed on one Shot no longer end up on the next one (#834). Damaged saved values no longer crash the page (#752, #782).
+- Script: Make Cast and the autopilot keep the edits you make while they work (#807).
+- Places: a place keeps your edits while its picture is made (#808).
+- Cut: a trim you type is no longer replaced by the clip's length, and a score or file that arrives later keeps the options you changed meanwhile.
+- Cast: Re-cut says what it leaves out before it starts (#780), and pasting a bible says what it left out (#650).
+- Story: the built-in still prompt is never empty when the draft has words (#651).
+- Gallery: a picture deleted in one tab stays deleted in the others (#677), clean-ups keep what your seasons use (#691), and a take's kept copy is made even when the server refuses it at first (#635).
+- Make it 30 s: it says when a part with no line speaks or wasn't checked (#391), and a kept clip keeps its engine (#383).
+- Runs: Castcut says how many of a run's notes had no room (#618). An unreadable batch schedule is reported, and a long batch is no longer started a second time while it runs (#668). With several ComfyUIs, a take's pose is read from the one that has its picture.
+- Saving: work with many accented or non-Latin letters is no longer refused by the browser.
+- Phone: a notice no longer covers the bar at the bottom of Shot.
+- Linux .deb: the installer leaves the system's own Node.js alone (#468).
+- Narration: an old "no speech" result is no longer pushed out by lines read since (#511).
+- Short: saved again without a change, it no longer counts as newer than an edit made in another browser (#716).
+- Shot: Shoot from the masters, removing a take, its Undo and Restore keep the edits you make meanwhile (#809).
+- Short: words you type on another moment while "Write it" is running are kept (#911).
+- Short: when "Write it" finishes a moment just as you type on a card, its new line now stays, and so does what you typed. Two quick edits on two cards are both kept too.
+
+### Commits
+
+- test(short): type on one card while the others are being written
+- fix(script): send a script again when it did not reach the server
+- Revert "Polish Story duo recipes" (#915): it comes back once its text changes are fixed
+- Polish Story duo recipes: strip dialogue, keep off-bed rooms, accessory-only clothes, partner consistency (#915)
+- docs: link the notes' README where the docs site can follow it
+- fix(short): keep the written line when a key lands before the redraw
+- ci: release notes keep lines that start with an issue number; the missing notes
+- ci: notes for a release come from one small file per pull request
+- test(short): the made-up page of the "Write it" rows can be searched
+- fix(short): count a landed line as written, not as your change
+- fix(short): keep what you type while "Write it" is writing
+- test: clickables: give the git helper's environment its full type
+- docs: standing rules: where a gate or security finding goes, and when its details are published
+- docs: standing rules: gate and security fixes at once, lost work can go the same day
+- docs: the owner's standing rules for every agent session
+- ci: clickables: find main in a run started by hand, and count files moved out of tests as new
+- ci: count hand-made clickables against main instead of a list kept by hand
+- test: give the stand-in pages a querySelector
+- Short: a write into its script gives a new time only to what it changed (#716)
+- CI: a new browser test file gets its machine by itself
+- Start: a LoRA strength cleared before storage was read stays cleared
+- Docs: one release a day at most, gathering what merged
+- Phone: a notice is clear of the Shot bar as soon as the bar comes up (#751)
+- Start: LoRA strengths in the older flat field, and before storage is ready
+- Start: LoRA strengths only one side has are kept
+- Start: another Cast's face, look and place no longer fill in
+- Start: the server's face picture only for the same Cast
+- Start: leave the settings merge as it was
+- Start: keep what is changed while it waits for the server (part of #716)
+- Cut: a trim field being edited follows Undo and other changes of that trim
+- Cut: the trim test's page takes either form of a list change
+- Cut: a clip's trim field keeps what is typed when the clip's length comes in late
+- fix(cut): a score, music, ambience, logo, LUT or shot picture keeps the options changed meanwhile
+- fix(shot): words typed on one Shot stay off the next one at the same time of day
+- Shot saves: older effects and unreadable settings don't lose a cut
+- fix(script): an LLM draft, a removed shot and its Undo use the stored script
+- fix(script): name the scenes an autopilot run leaves out, and count honestly
+- Remove a take works on the Shot as it is after the question
+- fix(script): Make Cast keeps what you change on Script while it waits
+- Shoot from the masters adds its cuts to the Shots as they are now
+- Remove picture: a new picture that arrives while it asks stays (#808)
+- Two tabs: a Story scene's form holds the late refresh until it is saved (#803)
+- Two tabs open: typed text React holds also makes a waiting change wait
+- fix(locations): a place's picture keeps edits made while it was made
+- Two tabs open: a change from the other tab is no longer missed
+- fix(shot): damaged Shots no longer crash Queue labels or a Cast change (#782)
+- Re-cut says what it leaves out before it starts, and offers Open Cut
+- fix(shot): a saved Shot with no list of takes reads as one with none (#752)
+- Older releases' lists: name the ones a release doesn't know, write nothing after an error (#736)
+- Other tab notice: the shared Button, and its test opens Film view after signing in (#723)
+- Tests: lists saved by every older release still load whole (#736)
+- Other tab notice: one "Still not saved" message, and no guard the app doesn't need (#723)
+- Ask for a reload once the other tab is gone (#723)
+- Say when Castcut is open in another tab (#723)
+- Make it 30 s: a part with no line that speaks, or wasn't checked, is said (#391)
+- Gallery: a 404 is tried again and said, and a held take keeps its place in the list (#635)
+- Gallery: a picture deleted in one tab stays deleted in the others (#677)
+- Film build: test the closing fade of a film with no raise (#375)
+- Gallery: a take's kept copy is made even when the server refuses it at first (#635)
+- Gallery: where a file is used waits for this browser's saved work
+- Linux .deb: leave the system's /usr/bin/node alone (#468)
+- Gallery: the short kept aside by "Open this short again" counts as in use
+- Gallery: what a Short's season uses counts as in use
+- A save with many accented or non-Latin letters is no longer refused by the browser
+- fix(runs): read a take's pose on the ComfyUI that has its picture
+- A pasted name that was cut is listed whole, not by its last letters (#650)
+- Scheduled batch: say an unreadable schedule, and never start a second one
+- Use the clip anyway: a kept copy gets its render job back, so Make it 30 s keeps its engine
+- The built-in still prompt is never empty for a short look (#651)
+- The left-out note goes with its Cast and its save (#650)
+- A pasted bible keeps its lines, or says which it left out (#650)
+- Runs: say how many notes had no room (#618)
+- A talking clip's speech span is no longer pushed out by lines read since (#511)
+
+## [v4.71.4] - 2026-12-24
+
+- fix(short): opening another Cast keeps every Short put away
+
+## [v4.71.3] - 2026-12-24
+
+- test(short): press only once the page has its Cast
+- test(short): wait for the page's own sign, not for silence
+- fix(short): a new Short in a theme's mood is cut once its stills are done
+- test(short): the new board's Cast is always a woman
+- fix(short): a link's stills are only asked for on the Short it opened
+- fix(short): Same look, new short leaves the last short's script alone
+- fix(short): a film asked for isn't cut from the Short opened after it
+- fix(short): a new Short's film is cut only while that Short is open
+- fix(short): a link that starts something does it once
+- fix(short): Next short queues its new moments' stills
+- Story: a clip follows its story's rating
+
+## [v4.71.2] - 2026-12-24
+
+- Fix Story solo/duo locks and pose-guide mismatches (#872)
+- Two tabs open: a change put back as the page starts isn't undone by an older read (#846)
+- Two tabs open: an emptied database, or one unread settings row, keeps this tab's settings (#846)
+- Two tabs test: its Shots as the app saves them
+- Two tabs open: of two messages at once, the later one counts
+- Two tabs open: keep this tab's settings until the new ones are read
+
+## [v4.71.1] - 2026-12-24
+
+- fix(short): a take goes through when its Short's script was deleted
+- fix(short,shot): moments a take redraws are saved; a refused take is said
+- fix(short,shot): a late take or clip stays with its own Cast and Shot
+
+## [v4.71.0] - 2026-12-24
+
+- Release: the unit tests get the same ffmpeg as CI
+- Kept pictures get the picture check on first use
+- The refused-Gallery test starts no server pushes
+- The save notice counts a refused Gallery change, and another tab can't drop a refused one
+- e2e: find the look box by its role; a label lookup also reads the text in it
+- Keep the run's note out of the shared test helpers
+- A save the browser refuses says so once, with Retry and Export backup
+- Pasted bible: two labels for one field keep both texts, whichever comes first
+- Update bible keeps every line (#646)
+- A loopback ComfyUI in the pool is used when asked for (#633)
+- Runs: read the pool's health before picking a member (#633)
+- Runs: a take's address is the ComfyUI its job ran on (#633)
+- Notes: the Castcut nodes path is a link (#619)
+- Count a pose read the Castcut nodes answer with nothing usable (#620)
+- Scheduled batch: look at the schedule before calling the route
+
+## [v4.70.3] - 2026-12-23
+
+- e2e: set the pack file again if the page was not ready
+- A look pack imported with no Cast picked goes onto the Cast made for it
+- Start the background picture check inside the server, and say when it fails
+- Keep the name line with the bible's code, outside the shared core
+- Say when a Cast keeps its name because another Cast has the bible's
+- Runs: upload, send and wait on one ComfyUI (#558)
+- Sync: test that a held page sends nothing before a pull succeeds (#411)
+
 ## [v4.70.2] - 2026-12-23
 
 - Import: say what a taken name does now

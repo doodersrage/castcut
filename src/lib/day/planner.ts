@@ -565,6 +565,33 @@ export function clearDaySlotLine(slot: DaySlot): DaySlot {
   return { ...rest, lineClearedByApp: clipLineWordsHash(rest) };
 }
 
+/**
+ * What `next` changes in `was`, put onto the slots as they are `now`: what was edited since stays.
+ * `whole`: a slot takes all of its change or none (an outfit and how it was picked).
+ */
+export function withDaySlotChanges(
+  now: DaySlot[],
+  was: ReadonlyArray<DaySlot>,
+  next: ReadonlyArray<DaySlot>,
+  whole = false
+): DaySlot[] {
+  return now.map(slot => {
+    const from = was.find(entry => entry.id === slot.id);
+    const to = next.find(entry => entry.id === slot.id);
+    if (!from || !to || from === to) return slot;
+    const same = (a: DaySlot, b: DaySlot, key: keyof DaySlot) =>
+      JSON.stringify(a[key]) === JSON.stringify(b[key]);
+    const changed = (Object.keys({ ...from, ...to }) as Array<keyof DaySlot>).filter(
+      key => !same(from, to, key)
+    );
+    const free = changed.filter(key => same(slot, from, key));
+    if (!free.length || (whole && free.length < changed.length)) return slot;
+    const merged = { ...slot, ...Object.fromEntries(free.map(key => [key, to[key]])) };
+    for (const key of free) if (merged[key] === undefined) delete merged[key];
+    return merged;
+  });
+}
+
 export type DaySlotStillStatus = 'queued' | 'running' | 'completed' | 'error';
 
 export type DaySlotClipStatus = 'queued' | 'running' | 'completed' | 'error';

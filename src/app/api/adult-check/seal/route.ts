@@ -3,11 +3,29 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
-import { readAdultSeals, recordAdultSeals, sealOneForPage } from '@/lib/gallery/adult-seal-server';
+import {
+  readAdultSeals,
+  recordAdultSeals,
+  sealOneForPage,
+  sha256Hex,
+} from '@/lib/gallery/adult-seal-server';
 import { adultRegisterUnreadableMessage } from '@/lib/gallery/adult-check';
-import { isAdultRegisterUnreadable, reportAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
-import type { AdultSealEntry, AdultSealResult } from '@/lib/gallery/adult-seal';
-import { adultFileKey, type GalleryAdultCheck } from '@/lib/gallery/adult-check';
+import {
+  isAdultRegisterUnreadable,
+  reportAdultRegisterUnreadable,
+  sealAdultHold,
+} from '@/lib/sqlite/adult-held';
+import {
+  ADULT_SEAL_PICTURES_MAX,
+  type AdultSealEntry,
+  type AdultSealResult,
+} from '@/lib/gallery/adult-seal';
+import {
+  adultFileKey,
+  normalizeAdultSha256,
+  type GalleryAdultCheck,
+} from '@/lib/gallery/adult-check';
+import { readGalleryThumbFile } from '@/lib/gallery/media-store';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 
 export const runtime = 'nodejs';
@@ -42,7 +60,9 @@ export async function GET(request: Request) {
 
 /**
  * The page's seal round: for its entries whose adult mark has no content hash, hash ComfyUI's
- * file now and judge it by the rollout's rule (adult-seal.ts) — `{ results }` by entry id.
+ * file now and judge it by the rollout's rule (adult-seal.ts) — `{ results }` by entry id. A take
+ * of several pictures whose mark has its hash: its further pictures only, and no result. `done`:
+ * the takes whose pictures were all asked for (a missing one too) and whose hold was found.
  */
 export async function POST(request: Request) {
   const owner = requestOwner(request);
@@ -51,6 +71,9 @@ export async function POST(request: Request) {
   const items = Array.isArray(body.items) ? body.items.slice(0, MAX_ITEMS) : [];
   const results: Record<string, AdultSealResult> = {};
   const missing: Record<string, { id: string; m: number }> = {};
+  const read = new Map<string, Parameters<typeof sealAdultHold>[2][number][]>();
+  const answered = new Set<string>();
+  const done: string[] = [];
   for (const raw of items) {
     const item = raw as {
       id?: unknown;
@@ -61,7 +84,16 @@ export async function POST(request: Request) {
       images?: unknown;
     };
     if (typeof item.id !== 'string' || !item.id.trim() || !item.adultCheck) continue;
-    const first = Array.isArray(item.images) ? (item.images[0] as Record<string, unknown>) : null;
+    const pictures = (Array.isArray(item.images) ? item.images : [])
+      .slice(0, ADULT_SEAL_PICTURES_MAX)
+      .map(raw => {
+        const image = (raw ?? {}) as Record<string, unknown>;
+        return {
+          filename: typeof image.filename === 'string' ? image.filename : undefined,
+          subfolder: typeof image.subfolder === 'string' ? image.subfolder : undefined,
+          type: typeof image.type === 'string' ? image.type : undefined,
+        };
+      });
     const entry: AdultSealEntry = {
       id: item.id,
       status: typeof item.status === 'string' ? item.status : undefined,
@@ -70,16 +102,10 @@ export async function POST(request: Request) {
         state: item.adultCheck.state,
         at: Number(item.adultCheck.at) || 0,
       },
-      images: first
-        ? [
-            {
-              filename: typeof first.filename === 'string' ? first.filename : undefined,
-              subfolder: typeof first.subfolder === 'string' ? first.subfolder : undefined,
-              type: typeof first.type === 'string' ? first.type : undefined,
-            },
-          ]
-        : [],
+      images: pictures.slice(0, 1),
     };
+    const furtherOnly = normalizeAdultSha256(item.adultCheck.sha256) !== null;
+    if (furtherOnly && (entry.adultCheck!.state === 'passed' || pictures.length < 2)) continue;
     let baseUrl: string;
     try {
       baseUrl = getComfyUiBaseUrl(
@@ -91,16 +117,50 @@ export async function POST(request: Request) {
       continue;
     }
     try {
-      const sealed = await sealOneForPage(baseUrl, entry);
-      if (!sealed) continue;
-      results[entry.id] = sealed.result;
-      const key = sealed.missing ? adultFileKey(entry.images![0]!) : null;
-      if (key && sealed.missing) missing[key] = sealed.missing;
+      read.set(entry.id, []);
+      // Unchanged since its mark: this is the picture the hold is about.
+      const unchanged = (result: AdultSealResult, at: number) => {
+        if (result.c !== 'sealed' || !result.h) return;
+        const known = read.get(entry.id) ?? [];
+        const file = pictures[at]!;
+        // Its small copy in the Gallery is the same picture under other bytes.
+        const small = readGalleryThumbFile({ userId: owner.userId, entryId: entry.id, index: at });
+        read.set(entry.id, [
+          ...known,
+          { file, sha256: result.h, first: at === 0 },
+          ...(small ? [{ file, sha256: sha256Hex(small.buffer), first: false }] : []),
+        ]);
+      };
+      if (!furtherOnly) {
+        const sealed = await sealOneForPage(baseUrl, entry);
+        if (!sealed) continue;
+        results[entry.id] = sealed.result;
+        unchanged(sealed.result, 0);
+        const key = sealed.missing ? adultFileKey(entry.images![0]!) : null;
+        if (key && sealed.missing) missing[key] = sealed.missing;
+      }
+      // The take's further pictures, by the same rule: they are held with it (sealAdultHold).
+      for (let at = 1; at < pictures.length; at += 1) {
+        const further = await sealOneForPage(baseUrl, { ...entry, images: [pictures[at]!] });
+        if (further) unchanged(further.result, at);
+      }
+      answered.add(entry.id);
     } catch {
-      // ComfyUI didn't answer: tried again next round
+      // ComfyUI didn't answer: tried again next round. What was read of a take is kept above; the
+      // take itself is not answered, so the page asks about it again.
+      delete results[entry.id];
     }
   }
   if (isServerStorageEnabled()) {
+    for (const [id, pictures] of read) {
+      try {
+        if (sealAdultHold(owner.userId, id, pictures) && answered.has(id)) done.push(id);
+      } catch (error) {
+        // Said by sealAdultHold; the page's next push brings the hash.
+        if (!isAdultRegisterUnreadable(error))
+          console.error('[adult-check] hold not sealed:', error);
+      }
+    }
     try {
       recordAdultSeals(owner.userId, results, missing);
     } catch (error) {
@@ -110,7 +170,7 @@ export async function POST(request: Request) {
       }
     }
   }
-  return apiJson({ results });
+  return apiJson({ results, done });
 }
 
 export function PUT() {

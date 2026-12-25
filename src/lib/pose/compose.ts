@@ -134,6 +134,19 @@ export function composeWrittenPose(input: {
   };
 }
 
+function poseBodyContradictsText(body: NonNullable<ScenePoseSpec['body']>, text: string): boolean {
+  const cues: Record<'stand' | 'sit' | 'kneel' | 'lie', RegExp> = {
+    stand: /\b(?:stands?|standing)\b/i,
+    sit: /\b(?:sits?|sitting|seated)\b/i,
+    kneel: /\b(?:kneels?|kneeling)\b/i,
+    lie: /\b(?:lies?|lying|sprawled)\b/i,
+  };
+  if (!(body in cues)) return false;
+  const own = cues[body as keyof typeof cues];
+  if (own.test(text)) return false;
+  return Object.entries(cues).some(([other, re]) => other !== body && re.test(text));
+}
+
 /**
  * The composed pose for a scene, when one applies: the writer described limbs, named no layout
  * or sex act, the scene is one person, and the player has not picked or drawn a pose of their
@@ -153,5 +166,10 @@ export function composedPoseForScene(input: {
   if (countPoseGuidePeople(input.sceneText, { sexVocabulary: false }) > 1) return null;
   // The words name an action the pose list has (a wave, cooking): that tested pose is drawn.
   if (parseSocialLayout(input.sceneText)) return null;
+  // Don't draw a composed skeleton whose body contradicts explicit posture words in the scene
+  // (live 2026-12-23: pose.body='sit' on standing/kneeling beats wrote "POSE FIRST: she is seated").
+  if (pose.body && input.sceneText && poseBodyContradictsText(pose.body, input.sceneText)) {
+    return null;
+  }
   return composeWrittenPose({ body: pose.body, limbs: pose.limbs, possessive: input.possessive });
 }

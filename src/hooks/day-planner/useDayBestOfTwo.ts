@@ -275,6 +275,7 @@ export function useDayBestOfTwo(
           `${target.label}: second take for the pose (first ${Math.round(decision.firstScore * 100)}%).`
         );
         await queueSlot(target, {
+          redo: true,
           keepTake: bestOfTwoFirstTake(current, shown, decision.firstScore),
         });
       } catch (error) {

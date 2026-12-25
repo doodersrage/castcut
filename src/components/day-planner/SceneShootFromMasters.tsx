@@ -99,6 +99,7 @@ export default function SceneShootFromMasters({
     const made: Array<{
       sceneId: string;
       take: { id: string; imageUrl: string } & ReturnType<typeof masterCutMadeFrom>;
+      from: SavedScene;
     }> = [];
     const failed: string[] = [];
     const heldBack: string[] = [];
@@ -130,18 +131,31 @@ export default function SceneShootFromMasters({
           imageUrl: `/api/comfyui/view?${view.toString()}`,
           ...target.madeFrom,
         },
+        from: target.scene,
       });
     }
     // Kept as the run's (the user's answer 2026-12-08): a cut is made again when its master
     // changes, until you keep one by hand.
-    page.keepNewTakes(made, 'run');
+    const { gone, beside, unread } = page.keepNewTakes(made, 'run');
     setBusy(null);
     setNoDetail(heldBack);
-    const heldNames = list
-      .filter(target => heldBack.includes(target.scene.id))
-      .map(target => target.scene.name.split(' ')[0]);
+    const namesOf = (ids: string[]) =>
+      list
+        .filter(target => ids.includes(target.scene.id))
+        .map(target => target.scene.name.split(' ')[0]);
+    const heldNames = namesOf(heldBack);
+    const kept = unread ? 0 : made.length - gone.length - beside.length;
     setNote(
-      `${made.length} shot${made.length === 1 ? '' : 's'} cut from their masters and kept` +
+      `${kept} shot${kept === 1 ? '' : 's'} cut from their masters and kept` +
+        (beside.length
+          ? ` · ${beside.length} cut and added beside the take you kept meanwhile (${namesOf(beside).join(', ')})`
+          : '') +
+        (gone.length
+          ? ` · ${gone.length} cut but deleted meanwhile, and not brought back (${namesOf(gone).join(', ')}): the picture is in ComfyUI’s output folder`
+          : '') +
+        (unread && made.length
+          ? ` · ${made.length} cut but not added, because your Shots couldn’t be read just then: the pictures are in ComfyUI’s output folder`
+          : '') +
         (heldNames.length
           ? ` · ${heldNames.length} not cut: their master has no detail-pass settings (${heldNames.join(', ')}) — a plain cut is softer`
           : '') +

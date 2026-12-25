@@ -11,8 +11,9 @@
 
 import { refreshPictureCheckReady } from './picture-check-ready-server';
 import { adultFileKey } from '@/lib/gallery/adult-check';
-import { recordAdultHeldFile } from '@/lib/sqlite/adult-held';
+import { adultFileKeyNeedsFullCheck, recordAdultHeldFile } from '@/lib/sqlite/adult-held';
 import { SERVER_CHECK_HOLD_WHY } from './untraced-waiting';
+import { addServerNotice } from '@/lib/sqlite/server-notices';
 import { settlePictureCheckIntents } from '@/lib/sqlite/picture-check-intents';
 import {
   readComfyFileCheck,
@@ -26,8 +27,8 @@ import { nudityClassifierEnabled } from './nudity-classifier';
 import { UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
 import { checkUntracedFile, type UntracedFileVerdict } from './untraced-file-check';
 import {
-  fileJobIds,
-  gateFileKey,
+  fileJobIdsByKey,
+  gateKeyOf,
   jobGraphRating,
   readGateVerdict,
   writeGateVerdict,
@@ -37,10 +38,11 @@ import {
  * An app-queued job's output whose graph (as the server sent it) has adult words: the gate was
  * needed, so only a gate verdict lets it go (P3 ruling 5). Never throws (no: false).
  */
-function gateNeededFor(file: ComfyFileRef, engine?: string | null): boolean {
+export function gateNeededFor(fileKey: string, engine?: string | null): boolean {
   if (engine?.trim()) return false;
+  if (adultFileKeyNeedsFullCheck(fileKey)) return true;
   try {
-    return fileJobIds(file).some(id => jobGraphRating(id) === 'adult');
+    return fileJobIdsByKey(fileKey).some(id => jobGraphRating(id) === 'adult');
   } catch {
     return false;
   }
@@ -48,6 +50,8 @@ function gateNeededFor(file: ComfyFileRef, engine?: string | null): boolean {
 
 /** Files waiting for their read; more are held and read on a later open. */
 const QUEUE_MAX = 200;
+/** A check's reason until its first answer. */
+const NEVER_READ = 'waiting for the picture check';
 /** Bytes kept with a waiting file up to this size; a bigger file is fetched again when read. */
 const KEEP_BYTES_MAX = 8 * 1024 * 1024;
 
@@ -112,13 +116,56 @@ type Waiting = {
   needsGate?: boolean;
   /** A job's output the app queued (its hold says it waits for the server's check). */
   traced?: boolean;
-  /** Called once its check has run (or the queue was cleared). */
+  /** The accounts it is a kept picture of ('' without sign-in): told if it is withheld. */
+  keptBy: Set<string>;
+  /** A second look (the last read gave no final answer): when that answer was. */
+  answeredAt?: number;
+  /** Called once its check has run, it lost its place, or the queue was cleared. */
   onDone?: () => void;
 };
 
 const queue: Waiting[] = [];
-const waiting = new Set<string>();
+const waiting = new Map<string, Waiting>();
 let draining: Promise<void> | null = null;
+
+/**
+ * The next to read: files never read as they came, then second looks, longest-ago answer first.
+ * A whole library is asked about in the same order each time: without this the same second looks
+ * take every place, and the files behind them are never read.
+ */
+function takeNext(): Waiting | undefined {
+  let next = 0;
+  for (let at = 1; at < queue.length && queue[next]!.answeredAt !== undefined; at += 1) {
+    if ((queue[at]!.answeredAt ?? -1) < queue[next]!.answeredAt!) next = at;
+  }
+  return queue.splice(next, 1)[0];
+}
+
+/**
+ * Is there a place? In a full queue the second look answered last gives up its own to a file never
+ * read, or to one answered before it. It stays held, and the next ask may queue it again.
+ */
+function placeFor(answeredAt: number | undefined): boolean {
+  if (queue.length < QUEUE_MAX) return true;
+  let last = 0;
+  queue.forEach((item, at) => {
+    if ((item.answeredAt ?? -1) > (queue[last]!.answeredAt ?? -1)) last = at;
+  });
+  const lost = queue[last]!;
+  if (lost.answeredAt === undefined || (answeredAt ?? -1) >= lost.answeredAt) return false;
+  queue.splice(last, 1);
+  waiting.delete(lost.id);
+  try {
+    const known = readComfyFileCheck(lost.checkKey, lost.sha256);
+    if (known?.state === 'pending') {
+      writeComfyFileCheck(lost.checkKey, lost.sha256, 'pending', known.reason, lost.answeredAt);
+    }
+  } catch {
+    // asked about again after the retry time
+  }
+  lost.onDone?.();
+  return true;
+}
 
 /**
  * The register's record id of an untraced file. Another engine's output (Fal, Luma, Diffusers…)
@@ -160,7 +207,7 @@ export function untracedHoldFailureCount(): number {
  * (the first, every 100th, and when the reason changes) and thrown, so nothing is served on it.
  */
 function hold(
-  item: Pick<Waiting, 'file' | 'holdId'> & { traced?: boolean },
+  item: Pick<Waiting, 'file' | 'fileKey' | 'holdId'> & { traced?: boolean },
   state: 'pending' | 'withheld' | null,
   sha256: string
 ) {
@@ -170,7 +217,7 @@ function hold(
     recordAdultHeldFile(
       '',
       item.holdId,
-      { file: item.file, sha256 },
+      { file: item.file, fileKey: item.fileKey, sha256 },
       state,
       state === 'pending' && item.traced ? SERVER_CHECK_HOLD_WHY : undefined
     );
@@ -193,6 +240,11 @@ function hold(
  */
 export function ensureUntracedFileCheck(input: {
   file: ComfyFileRef;
+  /**
+   * The key of the file these bytes are a copy of, when only its key is known (a kept copy's link:
+   * kept-copy-server.ts): checked, held and let go as that file, not as `file`.
+   */
+  fileKey?: string;
   sha256: string;
   mime?: string;
   load: () => Promise<Uint8Array>;
@@ -210,10 +262,14 @@ export function ensureUntracedFileCheck(input: {
   onDone?: () => void;
   /** An output of a job the app queued, checked before it first leaves (P3 ruling 5). */
   traced?: boolean;
+  /** Only the gate lets it go, whatever the file's own job says (a copy of a job's output). */
+  needsGate?: boolean;
+  /** A kept picture: whose it is ('' without sign-in), told if its check withholds it. */
+  keptBy?: string;
 }): ComfyFileCheckState {
   // Switched off: nothing reads it and nothing holds it (the owner rule still applies).
   if (!nudityClassifierEnabled()) return 'clear';
-  const fileKey = adultFileKey(input.file);
+  const fileKey = input.fileKey ?? adultFileKey(input.file);
   if (!fileKey || !input.sha256) return 'pending';
   const now = input.now ?? Date.now();
   const holdId = untracedHoldId(fileKey, input.engine);
@@ -225,18 +281,22 @@ export function ensureUntracedFileCheck(input: {
   } catch {
     known = null;
   }
-  const needsGate = gateNeededFor(input.file, input.engine);
+  const needsGate = input.needsGate === true || gateNeededFor(fileKey, input.engine);
   if (needsGate) {
     // A clean picture read isn't enough: only the gate's own verdict on these bytes.
-    const gate = readGateVerdict(gateFileKey(input.file), input.sha256);
+    const gate = readGateVerdict(gateKeyOf(fileKey), input.sha256);
     if (gate?.state === 'withheld' || known?.state === 'withheld') return 'withheld';
     if (gate?.state === 'clear' && (gate.asked.has('age') || gate.asked.has('frames'))) {
       return 'clear';
     }
-    if (known?.state === 'clear') known = { ...known, state: 'pending' };
+    if (known?.state === 'clear') known = { ...known, state: 'pending', reason: NEVER_READ };
   }
   if (known && known.state !== 'pending') return known.state;
-  if (waiting.has(id)) return 'pending';
+  const running = waiting.get(id);
+  if (running) {
+    if (input.keptBy !== undefined) running.keptBy.add(input.keptBy);
+    return 'pending';
+  }
   if (known && !input.requeue && now - known.at < UNTRACED_RETRY_AFTER_MS) return 'pending';
   const file = {
     filename: input.file.filename?.trim() ?? '',
@@ -245,15 +305,25 @@ export function ensureUntracedFileCheck(input: {
   };
   // Held from this moment, before the reader sends a byte; a hold that can't be written throws
   // (UntracedHoldFailed), and the reader doesn't send it.
-  hold({ file, holdId, traced: input.traced === true }, 'pending', input.sha256);
+  hold({ file, fileKey, holdId, traced: input.traced === true }, 'pending', input.sha256);
+  // No room for it now: held all the same, and queued by the next ask, not after the retry time.
+  // An earlier answer is kept with its reason: only its time changes, so a restart still knows it.
+  const answered = known && known.reason !== NEVER_READ ? known : null;
+  const full = !placeFor(answered?.at);
+  if (full && answered) return 'pending';
   try {
-    writeComfyFileCheck(checkKey, input.sha256, 'pending', 'waiting for the picture check', now);
+    writeComfyFileCheck(
+      checkKey,
+      input.sha256,
+      'pending',
+      answered ? answered.reason : NEVER_READ,
+      full ? now - UNTRACED_RETRY_AFTER_MS : now
+    );
   } catch {
     // read again on the next open
   }
-  if (queue.length >= QUEUE_MAX) return 'pending';
-  waiting.add(id);
-  queue.push({
+  if (full) return 'pending';
+  const item: Waiting = {
     id,
     file,
     fileKey,
@@ -265,8 +335,12 @@ export function ensureUntracedFileCheck(input: {
     ...(input.read ? { read: input.read } : {}),
     ...(needsGate ? { needsGate: true } : {}),
     ...(input.traced ? { traced: true } : {}),
+    ...(answered ? { answeredAt: answered.at } : {}),
+    keptBy: new Set(input.keptBy !== undefined ? [input.keptBy] : []),
     ...(input.onDone ? { onDone: input.onDone } : {}),
-  });
+  };
+  waiting.set(id, item);
+  queue.push(item);
   // Said with what waits (picture-check-ready-server.ts).
   if (!testDeps) void refreshPictureCheckReady();
   draining ??= drain().finally(() => {
@@ -303,7 +377,7 @@ export async function untracedChecksIdle(): Promise<void> {
 
 async function drain(): Promise<void> {
   const deps = await resolveDeps();
-  for (let item = queue.shift(); item; item = queue.shift()) {
+  for (let item = takeNext(); item; item = takeNext()) {
     try {
       await runOne(item, deps);
     } catch (error) {
@@ -313,6 +387,19 @@ async function drain(): Promise<void> {
       item.onDone?.();
     }
   }
+}
+
+/** Said once a day to the account whose kept pictures the check withheld. */
+function noticeKeptWithheld(owner: string): void {
+  addServerNotice({
+    key: `kept-withheld:${owner}:${new Date().toISOString().slice(0, 10)}`,
+    owner,
+    title: 'Kept pictures were withheld',
+    body:
+      "The picture check didn't pass them, so they aren't shown or sent out. " +
+      'The files are still on the server. A Pictures backup says how many.',
+    tone: 'danger',
+  });
 }
 
 async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedFileVerdict> {
@@ -333,8 +420,8 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
   try {
     writeComfyFileCheck(item.checkKey, item.sha256, verdict.state, verdict.reason);
     // The gate's own pass (or a plain fail) is kept as a gate verdict too (P3).
-    const gateKey = gateFileKey(item.file);
-    if (gateKey && (verdict.gated || verdict.state === 'withheld')) {
+    const gateKey = gateKeyOf(item.fileKey);
+    if (verdict.gated || verdict.state === 'withheld') {
       writeGateVerdict(gateKey, item.sha256, verdict.state, ['age'], verdict.reason);
     }
   } catch {
@@ -342,6 +429,7 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
   }
   // A Gallery picture an MCP client asked for waits on this answer: withheld holds its entry.
   settlePictureCheckIntents(item.checkKey, item.sha256, verdict.state);
+  if (verdict.state === 'withheld') for (const owner of item.keptBy) noticeKeptWithheld(owner);
   if (verdict.state !== 'clear') {
     deps.log(`[file-owner] an untraced file is ${verdict.state}: ${verdict.reason}`);
   }

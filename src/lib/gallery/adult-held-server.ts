@@ -41,6 +41,7 @@ import {
   adultHoldAllIndex,
   adultParentLookup,
   adultRegisterUnreadableMessage,
+  adultUnreadShotMessage,
   type AdultFilmRefs,
   type AdultHeldIndex,
   type AdultMediaRef,
@@ -104,6 +105,7 @@ export function refuseAdultHeldShots(
   ending?: string
 ): Response | null {
   if (index.unreadable) return unreadableRefusal(what);
+  if (index.unread) return apiError(adultUnreadShotMessage(what), 503);
   const held = adultHeldShots(shots, index);
   const extraHeld = extra.filter(ref => index.size > 0 && index.held(ref)).length;
   if (held.length === 0 && extraHeld === 0) return null;
@@ -155,17 +157,42 @@ export function refuseAdultHeldShots(
   );
 }
 
+/** adultHeldIndexFor with every other list's word on these shots (adult/shared-lists-server.ts). */
+export async function adultHeldIndexForShots(
+  userId: string | null | undefined,
+  shots: readonly AdultShotLike[],
+  extra: readonly AdultMediaRef[] = []
+): Promise<AdultHeldIndex> {
+  const { withEveryList } = await import('@/lib/adult/shared-lists-server');
+  return withEveryList(adultHeldIndexFor(userId), userId, [
+    ...shots.flatMap(shot => adultShotRefs(shot)),
+    ...extra,
+  ]);
+}
+
+/** refuseAdultHeldShots for this account's film, package or project, by every list. */
+export async function refuseHeldShotsFor(
+  userId: string | null | undefined,
+  shots: readonly AdultShotLike[],
+  what = 'film',
+  extra: readonly AdultMediaRef[] = [],
+  ending?: string
+): Promise<Response | null> {
+  const index = await adultHeldIndexForShots(userId, shots, extra);
+  return refuseAdultHeldShots(index, shots, what, extra, ending);
+}
+
 /**
- * A finished film (a film job's, a Cut render's) about to be downloaded: checked again against
- * its owner's list, whoever asks, so a shot withheld since the encode holds it. A film kept
- * without its shot list (made by an earlier version) can't be checked, so it doesn't leave (409);
- * an unreadable list gives 503. Null when it may go.
+ * A finished film (a film job's, a Cut render's) about to be downloaded: checked again as it
+ * leaves, for its owner, whoever asks. A film kept without its shot list (made by an earlier
+ * version) can't be checked, so it doesn't leave (409); an unreadable list gives 503. Null when
+ * it may go.
  */
-export function refuseHeldFilmDownload(
+export async function refuseHeldFilmDownload(
   owner: string | null | undefined,
   refs: AdultFilmRefs | null | undefined,
   kind: 'film' | 'editor package' = 'film'
-): Response | null {
+): Promise<Response | null> {
   if (!refs || refs.shots.length === 0) {
     return apiError(
       kind === 'film'
@@ -174,8 +201,8 @@ export function refuseHeldFilmDownload(
       409
     );
   }
-  return refuseAdultHeldShots(
-    adultHeldIndexFor(owner),
+  return refuseHeldShotsFor(
+    owner,
     refs.shots,
     kind,
     [{ url: refs.logo }],
@@ -210,14 +237,14 @@ export function normalizeAdultZipRefs(value: unknown): AdultZipRefs | null {
 }
 
 /**
- * A Gallery ZIP about to be downloaded: its takes checked again against its owner's list, so one
- * withheld since the ZIP was made holds it (409, make it again). A ZIP kept without its list (an
+ * A Gallery ZIP about to be downloaded: its takes checked again, so a held one holds it (409,
+ * make it again). A ZIP kept without its list (an
  * earlier version) doesn't leave (409); an unreadable list gives 503. Null when it may go.
  */
-export function refuseHeldZipDownload(
+export async function refuseHeldZipDownload(
   owner: string | null | undefined,
   refs: AdultZipRefs | null | undefined
-): Response | null {
+): Promise<Response | null> {
   const kept = normalizeAdultZipRefs(refs);
   if (!kept) {
     return apiError(
@@ -225,12 +252,13 @@ export function refuseHeldZipDownload(
       409
     );
   }
-  const index = adultHeldIndexFor(owner);
-  if (index.unreadable) return unreadableRefusal('ZIP');
   const refsOf = (entry: AdultZipRefs['entries'][number]): AdultMediaRef[] => [
     { entryId: entry.entryId, ...(entry.promptId ? { promptId: entry.promptId } : {}) },
     ...entry.urls.map(url => ({ url })),
   ];
+  const index = await adultHeldIndexForShots(owner, [], kept.entries.flatMap(refsOf));
+  if (index.unreadable) return unreadableRefusal('ZIP');
+  if (index.unread) return apiError(adultUnreadShotMessage('ZIP', 'picture'), 503);
   const heldEntries = kept.entries.filter(entry => refsOf(entry).some(ref => index.held(ref)));
   const held = heldEntries.length;
   if (held === 0) return null;
@@ -273,7 +301,7 @@ export function refuseHeldZipDownload(
  * A kept film (a Gallery entry) about to be shared: refused when the film is held, or when the
  * cut it keeps (its recipe on the server's copy) has a shot that is. Null when it may go.
  */
-export function adultHeldFilmRefusal(
+export async function adultHeldFilmRefusal(
   userId: string | null | undefined,
   entryId: string,
   what = 'film',
@@ -281,11 +309,11 @@ export function adultHeldFilmRefusal(
     index?: AdultHeldIndex;
     readEntries?: (owner: string) => readonly ComfyGalleryEntry[];
   } = {}
-): Response | null {
-  const index = deps.index ?? adultHeldIndexFor(userId);
+): Promise<Response | null> {
+  let index = deps.index ?? adultHeldIndexFor(userId);
   if (index.unreadable) return unreadableRefusal(what);
-  if (index.size === 0) return null;
-  if (index.held({ entryId })) {
+  const filmHeld = () => {
+    if (!index.held({ entryId })) return null;
     if (adultLegacyFilmCount(index, [{ entryId }]) > 0) {
       return apiError(
         `This ${what} can't be made: ${adultLegacyFilmNote(index, [{ entryId }])}`,
@@ -297,7 +325,9 @@ export function adultHeldFilmRefusal(
       `This ${what} can't be made: the film is withheld or holds a shot the adult check hasn't passed.`,
       409
     );
-  }
+  };
+  const own = filmHeld();
+  if (own) return own;
   let shots: readonly AdultShotLike[] = [];
   try {
     const read = deps.readEntries
@@ -311,7 +341,9 @@ export function adultHeldFilmRefusal(
     reportAdultRegisterUnreadable(error, 'a film about to be shared');
     return unreadableRefusal(what);
   }
-  return refuseAdultHeldShots(index, shots, what);
+  if (!deps.index) index = await adultHeldIndexForShots(userId, shots, [{ entryId }]);
+  if (index.unreadable || index.unread) return refuseAdultHeldShots(index, shots, what);
+  return filmHeld() ?? refuseAdultHeldShots(index, shots, what);
 }
 
 /**
@@ -419,12 +451,12 @@ export async function refuseAdultHeldCloudUpload(
   if (!refs.some(ref => index.held(ref))) {
     // A file no one could be traced to, or a tool's result with no link to its source (or a
     // Phantom shot): goes only once its picture check let it go (untraced-egress-server.ts).
-    const { mayBeUntracedAddress, untracedAddressLeaving } =
+    const { isReadBeforeLeaving, untracedAddressLeaving } =
       await import('@/lib/adult/untraced-egress-server');
     const owner = deps.userId !== undefined ? deps.userId : await requestUserId(request);
     for (const ref of refs) {
       const url = ref.url?.startsWith('/view?') ? `/api/comfyui${ref.url}` : ref.url;
-      if (!url || !mayBeUntracedAddress(url)) continue;
+      if (!url || !isReadBeforeLeaving(url)) continue;
       const read = await untracedAddressLeaving(url, { userId: owner });
       if (read === 'waiting') {
         await refreshPictureCheckReady();

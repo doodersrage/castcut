@@ -93,6 +93,12 @@ describe("trimPromptToMaxChars", () => {
 });
 
 describe("sanitizeQwenPrompt", () => {
+  it("never drops a draft with the padding added to it (#651)", () => {
+    const draft = "a red coat, gold-rim glasses, a satchel, soft natural light";
+    assert.equal(sanitizeQwenPrompt(draft, "balanced", "the harbour", "flux-dev"), draft);
+    assert.equal(sanitizeQwenPrompt("", "balanced", "", "flux-dev"), "");
+  });
+
   it("trims Rapid Edit prompts at a sentence boundary, never mid-word", () => {
     const draft =
       "Lana spins in a sunlit kitchen, a wooden spoon held like a mic. She wears a sparkly neon apron over a striped tee. Flour clouds float around her, one leg kicked high while the other anchors her spin near the sink, bright daylight streaming through the window behind her, catching dust motes in gold rays over the counters and the open cookbook.";

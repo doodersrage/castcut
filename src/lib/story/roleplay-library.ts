@@ -636,6 +636,7 @@ export function startNewRoleplaySession(current: RoleplayToolCache): RoleplayToo
     bio: undefined,
     story: [],
     rejectedScenes: [],
+    storyFacts: undefined,
     activeSessionId: undefined,
   };
 }
@@ -786,6 +787,15 @@ export function withRoleplayCacheFromCastCharacter(
   return next;
 }
 
+/**
+ * When a stored story last changed, after only its bible did (from the Cast page). Stories merge
+ * whole, by this time: "now" put this browser's scenes over ones added since in another browser
+ * (#671). A moment after this copy's own time, the bible reaches the browsers that have the same
+ * scenes, and a copy with newer ones still wins. Its older bible does no harm there: Story opens
+ * with the Cast's.
+ */
+const storyTimeForBible = (stored: RoleplayLibrarySession): number => stored.updatedAt + 1;
+
 /** Keep the Cast-linked Story library session in sync after a Cast bible edit. */
 export function syncRoleplayLibraryBioFromCharacter(character: CharacterRecord): void {
   const sessionId = roleplayLibraryIdForCharacter(character.id);
@@ -798,7 +808,7 @@ export function syncRoleplayLibraryBioFromCharacter(character: CharacterRecord):
   }
   upsertRoleplayLibrarySession({
     ...existing,
-    updatedAt: Date.now(),
+    updatedAt: storyTimeForBible(existing),
     title: character.bio.name,
     snapshot: {
       ...existing.snapshot,
@@ -826,7 +836,13 @@ export function clearStorySessionBioForCast(characterId: string): void {
     ? sessionId === roleplayLibraryIdForCharacter(id)
     : loadSettingsCache().shared.activeCharacterId?.trim() === id;
   if (!onThisCast) return;
-  saveToolSettings('roleplay', { ...cache, bio: undefined, story: [], rejectedScenes: [] });
+  saveToolSettings('roleplay', {
+    ...cache,
+    bio: undefined,
+    story: [],
+    rejectedScenes: [],
+    storyFacts: undefined,
+  });
 }
 
 export type StoryBioSnapshot = {
@@ -863,9 +879,14 @@ export function snapshotStoryBioForCast(characterId: string): StoryBioSnapshot {
 /** Restore the active Story session and library entry captured before Clear bible. */
 export function restoreStoryBioForCast(snapshot: StoryBioSnapshot): void {
   if (snapshot.librarySession) {
+    // Only the bible was cleared, so only it goes back: the scenes stay as they are now.
+    const { id, title, snapshot: before } = snapshot.librarySession;
+    const stored = getRoleplayLibrarySession(id) ?? snapshot.librarySession;
     upsertRoleplayLibrarySession({
-      ...snapshot.librarySession,
-      updatedAt: Math.max(Date.now(), snapshot.librarySession.updatedAt + 1),
+      ...stored,
+      updatedAt: storyTimeForBible(stored),
+      title,
+      snapshot: { ...stored.snapshot, bio: before.bio },
     });
   }
   if (snapshot.activeCache) {
@@ -892,7 +913,7 @@ export function clearRoleplayLibraryBioFromCharacter(character: CharacterRecord)
   }
   upsertRoleplayLibrarySession({
     ...existing,
-    updatedAt: Date.now(),
+    updatedAt: storyTimeForBible(existing),
     snapshot: {
       ...existing.snapshot,
       bio: undefined,

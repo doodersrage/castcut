@@ -52,7 +52,15 @@ import {
   roleplayClipTakes,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
-import { buildIntimateClipPrompt } from '@/lib/play/intimate-clip-prompt';
+import {
+  buildIntimateClipPrompt,
+  clipAccessoryFromStill,
+  clipFromNudeStill,
+  stripClipWardrobeMentions,
+} from '@/lib/play/intimate-clip-prompt';
+import { stripMomentDialogueAndThoughts } from '@/lib/play/rapid-duo-recipe';
+import { storyPartnerNounFromCast } from '@/lib/story/two-people';
+import { getCharacter } from '@/lib/character/os';
 import { parseIntimateLayout } from '@/lib/day/pose-guide';
 import {
   looksLikeVideoUrl,
@@ -273,11 +281,28 @@ export function useRoleplayBeatQueuePart2(
         sharedModel: shared.model,
         video: clipVideo,
       });
+      const renderedStillPrompt = parentEntry?.prompt || latest.prompt || '';
+      const stillIsNude = clipFromNudeStill(renderedStillPrompt, adultStory);
+      const stillKeepOnly = adultStory ? clipAccessoryFromStill(renderedStillPrompt) : null;
+      const activeCast = getCharacter(core.castRef.current.activeCharacterId?.trim() || '');
+      const clipPartnerNoun = adultStory
+        ? storyPartnerNounFromCast(clipBeat, activeCast, getCharacter)
+        : null;
+      const clipTwoWomen = clipPartnerNoun === 'woman';
+      const cleanedClipBeat = adultStory
+        ? stripMomentDialogueAndThoughts(clipBeat) || clipBeat
+        : clipBeat;
       let prompt = '';
-      if (adultStory && intimateLayout) {
-        prompt = buildIntimateClipPrompt(clipBeat, 4, { ageLine: stillAgeLine });
+      if (adultStory && (intimateLayout || adultDuo)) {
+        prompt = buildIntimateClipPrompt(cleanedClipBeat, 4, {
+          ageLine: stillAgeLine,
+          nude: stillIsNude,
+          twoWomen: clipTwoWomen,
+          keepOnly: stillKeepOnly?.item ?? null,
+        });
       } else {
-        prompt = (stripStillPromptForClip(latest.prompt) || latest.blurb || '').trim();
+        const rawMotion = (stripStillPromptForClip(latest.prompt) || latest.blurb || '').trim();
+        prompt = stillIsNude ? stripClipWardrobeMentions(rawMotion) || rawMotion : rawMotion;
         try {
           const response = await fetch('/api/video-prompt', {
             method: 'POST',
@@ -292,7 +317,9 @@ export function useRoleplayBeatQueuePart2(
           });
           const data = (await response.json()) as { prompt?: string };
           if (data.prompt?.trim()) {
-            prompt = data.prompt.trim();
+            prompt = stillIsNude
+              ? stripClipWardrobeMentions(data.prompt.trim()) || data.prompt.trim()
+              : data.prompt.trim();
           }
         } catch {
           /* use beat prompt */
@@ -300,6 +327,16 @@ export function useRoleplayBeatQueuePart2(
         // A clip from an adult still names the same ages as the still (adult-age-safeguard.ts).
         if (stillAgeLine) {
           prompt = withAdultAgeLine(neutralizeYouthWords(prompt), stillAgeLine);
+        }
+        if (stillKeepOnly && !/\bShe keeps only\b/i.test(prompt)) {
+          const partnerClause = stillKeepOnly.partner
+            ? `; ${stillKeepOnly.partner} is nude`
+            : clipTwoWomen
+              ? '; her girlfriend is nude'
+              : '';
+          prompt = `${prompt} She keeps only ${stillKeepOnly.item}${partnerClause}, as in the first frame.`;
+        } else if (stillIsNude && !/\bcompletely nude\b/i.test(prompt)) {
+          prompt = `${prompt} Stays completely nude as in the first frame.`;
         }
       }
 

@@ -267,4 +267,45 @@ describe('the server’s run watch (Phase 3, step 3): close the page, kill Comfy
     assert.equal(await requeueLostJob('srv-2', { runId: 'run-s', sceneId: 's1', scope: 'global' }), 'q-2');
     assert.deepEqual(sent, [[`${COMFY}/prompt`, 'manual']]);
   });
+
+  it('notes once in the run log when a lost take’s ComfyUI address is not configured', async () => {
+    const { readSceneRun } = await import('@/lib/sqlite/scene-runs');
+    const unconfigured = 'http://10.0.0.99:8188';
+    writeSceneRun('global', {
+      id: 'run-unconf',
+      castId: 'mara',
+      items: [],
+      state: 'handed',
+      handOff: { sceneIds: ['s1'], handed: { s1: 'srv-unconf' } },
+      updatedAt: 100,
+    });
+    recordSubmittedGraph({
+      promptId: 'srv-unconf',
+      comfyUrl: unconfigured,
+      graph: { '1': { class_type: 'Take', inputs: {} } },
+    });
+    markJobSeen('srv-unconf', { runId: 'run-unconf', sceneId: 's1', comfyUrl: unconfigured });
+    let sends = 0;
+    const warnings = console.warn;
+    console.warn = () => {};
+    try {
+      const owner = { runId: 'run-unconf', sceneId: 's1', scope: 'global' };
+      const deps = {
+        submit: async () => {
+          sends += 1;
+          return 'never';
+        },
+        now: () => 200,
+      };
+      assert.equal(await requeueLostJob('srv-unconf', owner, deps), null);
+      assert.equal(await requeueLostJob('srv-unconf', owner, deps), null);
+    } finally {
+      console.warn = warnings;
+    }
+    assert.equal(sends, 0);
+    const run = readSceneRun('global', 'run-unconf') as { log?: Array<{ event?: string; detail?: string }> } | null;
+    assert.equal(run?.log?.length, 1);
+    assert.equal(run?.log?.[0]?.event, 'failed');
+    assert.match(run?.log?.[0]?.detail ?? '', /not configured/);
+  });
 });

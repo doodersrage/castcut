@@ -6,7 +6,7 @@ import { useLocations, useSharedLocations } from '@/components/location/useLocat
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
 import type { DaySlot, DaySlotId } from '@/lib/day/planner';
 import { emptyPlacePhoto } from '@/lib/location/empty-photo-client';
-import { locationFromSetting, saveLocation } from '@/lib/location/records';
+import { keepLocationPhoto, locationFromSetting, saveLocation } from '@/lib/location/records';
 
 /**
  * A photo of the place beside the Setting (Day and Scene): kept on the shot's location — a new
@@ -49,7 +49,10 @@ export default function SettingPhotoField({
       );
       if (location) {
         // Every shot set there gets the new photo (the place's picture, as in Locations).
-        saveLocation({ ...location, photo: kept.photo });
+        if (keepLocationPhoto(location.id, kept.photo) === 'gone') {
+          setNote(null);
+          throw new Error(`The photo wasn't kept: ${location.name} was deleted meanwhile.`);
+        }
       } else {
         const created = saveLocation(locationFromSetting(slot.location, kept.photo, taken));
         if (!created) throw new Error('The place could not be kept.');
