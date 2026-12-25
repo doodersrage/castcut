@@ -127,6 +127,7 @@ export const SHARDS = {
     'workflow-heal-auth.spec.ts',
   ],
   6: [
+    'cast-many-looks.spec.ts',
     'cast-own-locations.spec.ts',
     'castcut-nodes.spec.ts',
     'clip-parity.spec.ts',

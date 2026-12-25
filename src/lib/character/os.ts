@@ -45,7 +45,6 @@ import { setSessionLoraIdsForModel } from '../model/lora-map';
 export const CHARACTERS_KEY = 'comfy-prompt-characters-v1';
 export const CHARACTERS_UPDATED_EVENT = 'prompt-studio-characters-updated';
 export const MAX_CHARACTERS = 48;
-export const MAX_LOOKS = 24;
 export const MAX_LOOK_PACKS = 16;
 
 /**
@@ -711,12 +710,12 @@ export function applyLookFields(character: CharacterRecord, look: CharacterLook)
   };
 }
 
+/** Every look of a Cast, newest first: none is left out, however many there are (#764). */
 export function looksOf(character: CharacterRecord): CharacterLook[] {
   if (character.looks?.length) {
     const filtered = character.looks
       .filter(look => look && look.id && readName(look.name))
-      .sort((left, right) => right.createdAt - left.createdAt)
-      .slice(0, MAX_LOOKS);
+      .sort((left, right) => right.createdAt - left.createdAt);
     // Corrupt/legacy rows can leave a non-empty looks array that filters to
     // nothing — never return [] or activeLook / normalize will throw.
     if (filtered.length > 0) {
@@ -1303,7 +1302,7 @@ function mergeCharacterUpdate(prev: CharacterRecord, incoming: CharacterRecord):
   };
   const nextLooks = looks.some(look => look.id === nextLook.id)
     ? looks.map(look => (look.id === nextLook.id ? nextLook : look))
-    : [nextLook, ...looks].slice(0, MAX_LOOKS);
+    : [nextLook, ...looks];
   return normalizeCharacterRecord({
     ...prev,
     ...incoming,
@@ -1437,10 +1436,7 @@ export function addLookFromShared(
     characterFromShared(shared, { name: character.name, hints: shared.activeCharacterDescriptor }),
     lookName || `Look ${looksOf(character).length + 1}`
   );
-  const looks = [look, ...looksOf(character).filter(entry => entry.id !== look.id)].slice(
-    0,
-    MAX_LOOKS
-  );
+  const looks = [look, ...looksOf(character).filter(entry => entry.id !== look.id)];
   upsertCharacter(
     applyLookFields(
       {
@@ -1489,8 +1485,7 @@ export function withNewPlateLook(
         }
       : {}),
   };
-  // The new plate leads, so the look cap never cuts it.
-  const nextLooks = [look, ...looks.filter(entry => entry.id !== look.id)].slice(0, MAX_LOOKS);
+  const nextLooks = [look, ...looks.filter(entry => entry.id !== look.id)];
   return applyLookFields({ ...character, looks: nextLooks, updatedAt: Date.now() }, look);
 }
 
