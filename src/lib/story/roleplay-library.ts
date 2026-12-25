@@ -872,17 +872,26 @@ export function undoClearBible(
 ): { outcome: 'restored'; character: CharacterRecord } | { outcome: 'replaced' | 'gone' } {
   const id = snapshot.characterId;
   const cast = getCharacter(id);
-  const open = snapshotStoryBioForCast(id).open;
+  const { open, saved } = snapshotStoryBioForCast(id);
   // The one Story makes up for a Cast without a bible, or the old one again, is no new one.
   const text = (value: unknown) => JSON.stringify(normalizeBio(value) ?? value);
   const known = [text(bio), text(cast && bibleMadeFor({ ...cast, bio: undefined }))];
-  if ([cast?.bio, open?.bio].some(now => now && !known.includes(text(now)))) {
+  // A story saved since the clear has its bible looked at too.
+  const savedSince = snapshot.saved ? undefined : saved;
+  if ([cast?.bio, open?.bio, savedSince?.bio].some(now => now && !known.includes(text(now)))) {
     return { outcome: 'replaced' };
   }
   const character = saveCharacterBio(id, bio);
   if (!character) return { outcome: 'gone' };
-  // Story opened on them since the clear gets it too: its save would put the made-up one back.
-  restoreStoryBioForCast({ ...snapshot, open: snapshot.open ?? (open && { ...open, bio }) });
+  // Where the story had none, and in one opened or saved since the clear, it is this one: Story's
+  // save would put the made-up one back.
+  const put = <T extends { bio?: RoleplayBio }>(story: T | undefined) =>
+    story && { ...story, bio: story.bio ?? bio };
+  restoreStoryBioForCast({
+    characterId: id,
+    open: put(snapshot.open ?? (open && { ...open, bio })),
+    saved: put(snapshot.saved ?? (savedSince && { ...savedSince, bio })),
+  });
   return { outcome: 'restored', character };
 }
 

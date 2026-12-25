@@ -272,6 +272,7 @@ function openBrowser(data: Browser = new Map()) {
     nodeName: '#document',
     defaultView: view,
     activeElement: null,
+    querySelector: () => null,
     visibilityState: 'visible',
     documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
     createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
@@ -461,6 +462,7 @@ before(async () => {
       }
     }
     if (url.pathname === '/api/roleplay') return writer();
+    if (url.pathname === '/api/lint') return Response.json({ issues: [] });
     return Response.json({ ok: true });
   }) as typeof fetch;
   await import('../play/features');
@@ -712,6 +714,7 @@ describe('opening a Cast whose story this browser lacks', () => {
 });
 
 describe('Clear bible on the Cast page', () => {
+  afterEach(() => (saveFast = FAST));
   /** What the button does, and its Undo (CharacterBibleSection). */
   function clearBible(id = CAST) {
     const before = getCharacter(id)!.bio!;
@@ -1005,6 +1008,209 @@ describe('Clear bible on the Cast page', () => {
         check('after a reload');
       });
     }
+
+    /** In short steps: the page shows a change only when a step ends. */
+    async function pause(ms: number) {
+      for (const end = Date.now() + ms; Date.now() < end;) await wait(10);
+    }
+    /** Story's own save is through. Not until the page is quiet: desk Story saves on and on (#734). */
+    const storySaved = () => pause(saveFast === FAST ? 200 : 1200);
+    const PLATE = { referenceImageFilename: 'plate.png', referenceImageUrl: '/view/plate.png' };
+    /** Plays a scene, with Story at its real speed; the writer answers once `finish` is called. */
+    async function beginScene() {
+      await act(async () => story!.updateToolSettings(PLATE));
+      saveFast = 1;
+      let answer = () => {};
+      const written = new Promise<void>(done => (answer = done));
+      writer = async () => {
+        await written;
+        return Response.json({ prompt: 'a pier', scenes: [] });
+      };
+      let playing = Promise.resolve();
+      await act(async () => {
+        playing = story!.playScene({ id: 'door', title: 'A door', blurb: 'She opens it.' });
+      });
+      return () =>
+        act(async () => {
+          answer();
+          await playing;
+        });
+    }
+
+    for (const made of ['Story makes up', 'written in Story'] as const) {
+      it(`${page}: a Cast without a bible, the first scene finishes: the one ${made} is kept`, async () => {
+        openBrowser(await begin());
+        await load();
+        clearCharacterBio('lead-5');
+        await openLink(element, 'lead-5');
+        const written = made === 'written in Story';
+        if (written) {
+          await act(async () => story!.updateToolSettings({ ...PLATE, bio: undefined }));
+          writer = async () => Response.json({ bio: NEW, prompt: 'a pier', scenes: [] });
+          await act(async () => story!.writeBio());
+        } else {
+          await (await beginScene())();
+        }
+        await storySaved();
+        await push();
+        await reload();
+        await openLink(element, 'lead-5');
+        await storySaved();
+        assert.equal(story!.story[0]?.prompt?.includes('a pier'), true, 'the scene was written');
+        const personality = written ? 'sings' : 'to be discovered';
+        assert.equal(getCharacter('lead-5')?.bio?.personality, personality, "the Cast's");
+        assert.equal(draft().bio?.personality, personality, "Story's");
+        const saved = getRoleplayLibrarySession('cast-lead-5');
+        assert.equal(saved?.snapshot.bio?.personality, personality, 'the saved one');
+      });
+    }
+
+    it(`${page}: a bible typed in Story while a scene is written stays when it finishes`, async () => {
+      await onCastPage();
+      await openLink(element);
+      const finish = await beginScene();
+      await act(async () => story!.updateToolSettings({ bio: NEW }));
+      await pause(1200);
+      await finish();
+      assert.equal(story!.story.at(-1)?.prompt?.includes('a pier'), true, 'the scene was written');
+      for (const when of ['once saved', 'after a reload']) {
+        await storySaved();
+        assert.deepEqual(draft().bio, NEW, `Story's ${when}`);
+        assert.deepEqual(getCharacter(CAST)?.bio, NEW, `the Cast's ${when}`);
+        assert.deepEqual(listed()?.snapshot.bio, NEW, `the saved one ${when}`);
+        assert.deepEqual(shown(), [...TOLD, 'She opens it.'], `the scenes ${when}`);
+        if (when === 'once saved') {
+          await push();
+          await reload();
+          await openLink(element);
+        }
+      }
+    });
+
+    describe(`${page}: Clear bible on the active Cast, Story never opened before`, () => {
+      const ID = 'lead-5';
+      const OLD = { name: 'Captain Five', look: 'in a blue coat', personality: 'counts twice' };
+      const saved = () => getRoleplayLibrarySession(`cast-${ID}`);
+      /** Cleared with the section's own button, then Story opened, with a first scene or not. */
+      async function clearedThenStory(first: boolean) {
+        openBrowser(await begin());
+        await load();
+        rememberToastPreference(true);
+        saveCharacterBio(ID, OLD);
+        activate(ID);
+        assert.equal(draft().activeSessionId, undefined, 'Story was never opened');
+        await visit(createElement(BiblePage));
+        await act(async () => show(ID));
+        await act(async () => press('cast-bible-clear'));
+        assert.equal(getCharacter(ID)?.bio, undefined);
+        assert.ok(undo, 'Undo is offered');
+        await openLink(element, ID);
+        if (first) {
+          await act(async () => story!.updateToolSettings({ story: [scene('a first scene', 1)] }));
+        }
+        await storySaved();
+        assert.equal(draft().bio?.personality, 'to be discovered', 'what Story makes up');
+        assert.equal(saved()?.snapshot.bio?.personality, first ? 'to be discovered' : undefined);
+        // An open page takes no change from elsewhere for half a second after its own edit.
+        await pause(600);
+      }
+      /** The bible on the Cast, in its saved story and in Story, and the scenes. */
+      function assertAll(bio: typeof OLD, words: string[], when: string) {
+        assert.deepEqual(getCharacter(ID)?.bio, bio, `the Cast's ${when}`);
+        assert.deepEqual(draft().bio, bio, `Story's ${when}`);
+        assert.deepEqual(shown(), words, `the scenes ${when}`);
+        assert.deepEqual(saved()?.snapshot.bio, words.length ? bio : undefined, `the saved one ${when}`);
+        assert.deepEqual(wordsOf(saved()), words, `the saved scenes ${when}`);
+      }
+      async function assertStays(bio: typeof OLD, words: string[]) {
+        await storySaved();
+        assertAll(bio, words, "after Story's save");
+        await act(async () => story!.updateToolSettings({ extraHints: 'rain' }));
+        await storySaved();
+        assertAll(bio, words, 'after another save');
+        await push();
+        await reload();
+        await openLink(element, ID);
+        await storySaved();
+        assertAll(bio, words, 'after a reload');
+      }
+      const refused = () =>
+        [...notices.values()].some(text => text.startsWith("Couldn't put the old bible back"));
+
+      for (const words of [['a first scene'], []]) {
+        const scenes = words.length ? 'a first scene written' : 'no scene';
+        it(`${scenes}, then Undo: the old bible is back everywhere`, async () => {
+          await clearedThenStory(words.length > 0);
+          await act(async () => undo!());
+          assertAll(OLD, words, 'at once');
+          await assertStays(OLD, words);
+          assert.equal(refused(), false);
+        });
+
+        it(`${scenes}, a new bible in Story, then Undo: the new one stays`, async () => {
+          await clearedThenStory(words.length > 0);
+          await act(async () => story!.updateToolSettings({ bio: NEW }));
+          await act(async () => undo!());
+          assert.equal(refused(), true, 'it is said');
+          await storySaved();
+          assert.deepEqual(getCharacter(ID)?.bio, NEW);
+          assert.deepEqual(draft().bio, NEW);
+          assert.deepEqual(saved()?.snapshot.bio, NEW);
+        });
+      }
+
+      for (const [when, ms] of [
+        ['at once', 100],
+        ['once Story has saved it', 1500],
+      ] as const) {
+        it(`a scene still being written at Undo, ${when}, and finished 2 s later`, async () => {
+          await clearedThenStory(false);
+          const finish = await beginScene();
+          await pause(ms);
+          await act(async () => undo!());
+          await pause(2000);
+          assert.equal(story!.story[0]?.stillStatus, 'writing');
+          await finish();
+          assert.notEqual(story!.story[0]?.stillStatus, 'writing');
+          await assertStays(OLD, ['She opens it.']);
+        });
+      }
+
+      it('a new bible written in Story after Undo is on the Cast', async () => {
+        await clearedThenStory(true);
+        await act(async () => undo!());
+        await storySaved();
+        await act(async () => story!.updateToolSettings({ bio: NEW }));
+        await assertStays(NEW, ['a first scene']);
+      });
+
+      it('a new bible on the Cast page, then Undo: the new one stays', async () => {
+        await clearedThenStory(true);
+        await leave();
+        syncRoleplayLibraryBioFromCharacter(saveCharacterBio(ID, NEW)!);
+        await act(async () => undo!());
+        assert.equal(refused(), true, 'it is said');
+        await openLink(element, ID);
+        await assertStays(NEW, ['a first scene']);
+      });
+
+      it("another Cast's story open, then Undo: that one stays as it is", async () => {
+        await clearedThenStory(true);
+        await openLink(element, 'lead-2');
+        await storySaved();
+        const other = () =>
+          structuredClone([draft(), getCharacter('lead-2'), getRoleplayLibrarySession('cast-lead-2')]);
+        const before = other();
+        await act(async () => undo!());
+        assert.deepEqual(other(), before, 'at once');
+        assert.equal(loadSettingsCache().shared.activeCharacterId, 'lead-2');
+        assert.deepEqual(getCharacter(ID)?.bio, OLD, "the Cast's");
+        assert.deepEqual(saved()?.snapshot.bio, OLD, 'the saved one');
+        await storySaved();
+        await openLink(element, ID);
+        await assertStays(OLD, ['a first scene']);
+      });
+    });
 
     it(`${page}: "Clear the bible?" is about the bible there when it was asked`, async () => {
       await onCastPage();
