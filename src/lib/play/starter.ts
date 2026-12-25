@@ -16,6 +16,7 @@ import {
   normalizeDaySlots,
   type DaySlot,
 } from '../day/planner';
+import { pushSystemTrayMessage } from '../app/system-tray-messages';
 import { loadDayBoard } from '../day/day-board-client';
 import {
   isAppWrittenDayNote,
@@ -246,6 +247,14 @@ function starterSlots(): DaySlot[] {
   }).slots;
 }
 
+/** A Cast you have already, not the open one, whose own Short is put away: opening them opens it. */
+export function starterOpensTheirShort(existingCharacterId?: string): boolean {
+  const id = existingCharacterId?.trim();
+  if (!id || !getCharacter(id)) return false;
+  if (id === loadSettingsCache().shared.activeCharacterId?.trim()) return false;
+  return Boolean(loadDayBoard().parkedDays?.[id]);
+}
+
 /** Seed a starter film campaign and return the Day deep link (auto-queue). */
 export function startStarterPlayFilm(input?: {
   name?: string;
@@ -256,6 +265,20 @@ export function startStarterPlayFilm(input?: {
   const existingId = input?.existingCharacterId?.trim();
   let record = existingId ? getCharacter(existingId) : undefined;
   const newLead = !record;
+  if (record && starterOpensTheirShort(record.id)) {
+    // Opened as any Cast is, and nothing else: the starter's Look alone (from=look) would write
+    // over their moments, and its address would ask for stills and a film (#777).
+    saveSharedSettings({
+      ...loadSettingsCache().shared,
+      ...applyCharacterRecordFresh(record),
+    });
+    pushSystemTrayMessage({
+      text: `${record.name} already had a Short, so it was opened instead. The starter film was not made.`,
+      always: true,
+    });
+    const href = `/day?${new URLSearchParams({ character: record.id })}`;
+    return { characterId: record.id, characterName: record.name, href };
+  }
   if (!record) {
     const name = input?.name?.trim() || 'Nova';
     const blank = createBlankCharacter(name);
@@ -304,8 +327,8 @@ export function startStarterPlayFilm(input?: {
       ...leadPatch,
     });
   // Opening a Cast puts the board away as the last Cast's Short. A new lead is opened first, so
-  // that is their own one, not the starter's moments (#690). A lead you already have is opened
-  // after: opened first, their put-away Short would come back only to be replaced, unasked.
+  // that is their own one, not the starter's moments (#690). A lead you already have has no Short
+  // put away here (above) and is opened after: the board the question named is the one replaced.
   if (newLead) openLead();
   saveToolSettings('day', dayCache);
   if (!newLead) openLead();
