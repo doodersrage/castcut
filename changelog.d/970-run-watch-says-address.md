@@ -1,0 +1,2 @@
+- Scene runs: when a take is on a ComfyUI address that is no longer set in Settings, the run says so once under What it did, for finished takes as well as lost ones, and goes on with the take once the address is added again (#970).
+- Settings: if the saved ComfyUI, Diffusers and trainer addresses can't be read, saving another one is refused with a reason instead of replacing them all (#970).

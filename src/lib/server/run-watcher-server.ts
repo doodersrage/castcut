@@ -96,14 +96,8 @@ export async function requeueLostJob(
   const graph = readSubmittedGraph(promptId);
   if (!graph) return null;
   if (graph.comfyUrl && !isConfiguredComfyUiAddress(graph.comfyUrl)) {
-    // Stay unclaimed so the job can still be queued again if the address is configured later,
-    // and note the refusal once in the run log ("What it did").
-    const why = `its ComfyUI address (${graph.comfyUrl}) is not configured`;
-    const detail = `ComfyUI lost ${promptId}; not queued again: ${why}.`;
-    const run = readSceneRun(owner.scope, owner.runId) as
-      (Record<string, unknown> & { log?: Array<{ detail?: unknown }>; updatedAt: number }) | null;
-    const alreadyNoted = Array.isArray(run?.log) && run.log.some(entry => entry?.detail === detail);
-    if (!alreadyNoted) notSentAgain(promptId, owner, why, now);
+    // Stays unclaimed, so the job can still be queued again once the address is set again.
+    noteAddressGone(promptId, owner, graph.comfyUrl, now);
     return null;
   }
   if (!claimJobRequeue(promptId, now)) return null;
@@ -172,15 +166,33 @@ export async function requeueLostJob(
 /** RUN_LOG_MAX (day/scene-run.ts, Play's): the newest log lines a run keeps. */
 const RUN_LOG_KEPT = 200;
 
+type TakeOwner = { runId: string; sceneId: string; scope: string };
+
 /** A lost job not sent again for its account: said once in the server's log and in What it did. */
-function notSentAgain(
-  promptId: string,
-  owner: { runId: string; sceneId: string; scope: string },
-  why: string,
-  now: number
-) {
+function notSentAgain(promptId: string, owner: TakeOwner, why: string, now: number) {
   const detail = `ComfyUI lost ${promptId}; not queued again: ${why}.`;
   console.warn(`[run-watch] ${owner.runId} (${owner.scope}): ${detail}`);
+  noteInRun(owner, detail, now);
+}
+
+/** Said by this process already: a page that saves its copy of the run may drop the line. */
+const addressGoneNoted = new Set<string>();
+
+/**
+ * A take on a ComfyUI address no longer set isn't asked about or sent again: said once per job in
+ * What it did, without the address (that is in the server's log).
+ */
+function noteAddressGone(promptId: string, owner: TakeOwner, comfyUrl: string, now: number) {
+  if (addressGoneNoted.has(promptId)) return;
+  addressGoneNoted.add(promptId);
+  const detail = `Take ${promptId} isn’t followed: its ComfyUI address is no longer set in Settings. Add it there again and Castcut looks for the take again.`;
+  const log = (readSceneRun(owner.scope, owner.runId) as { log?: unknown } | null)?.log;
+  if (Array.isArray(log) && log.some(entry => entry?.detail === detail)) return;
+  console.warn(`[run-watch] ${owner.runId} (${owner.scope}): ${detail} (${comfyUrl})`);
+  noteInRun(owner, detail, now);
+}
+
+function noteInRun(owner: TakeOwner, detail: string, now: number) {
   try {
     const run = readSceneRun(owner.scope, owner.runId) as
       (Record<string, unknown> & { log?: unknown; updatedAt: number }) | null;
@@ -193,7 +205,7 @@ function notSentAgain(
       updatedAt: at,
     });
   } catch (error) {
-    console.error(`[run-watch] ${owner.runId}: could not note the job not sent again:`, error);
+    console.error(`[run-watch] ${owner.runId}: could not note this in the run: ${detail}`, error);
   }
 }
 
@@ -215,8 +227,9 @@ export async function tickRunWatcher(deps: RunWatchDeps = {}): Promise<RunWatchT
     .filter(
       ({ run }) => run.state === 'handed' && now - run.updatedAt < WATCH_RUNS_UPDATED_WITHIN_MS
     );
-  const runs = watched.map(({ run }) => run);
-  const takes = runs.flatMap(run => runTakesOut(run));
+  const takes = watched.flatMap(({ scope, run }) =>
+    runTakesOut(run).map(take => ({ ...take, scope }))
+  );
   if (!takes.length) return tick;
   const state = readRunWatchState(takes.map(take => take.promptId));
   // Each take's job now (through its re-queues), asked once.
@@ -227,6 +240,10 @@ export async function tickRunWatcher(deps: RunWatchDeps = {}): Promise<RunWatchT
     for (let hops = 0; state.requeued.has(id) && hops < 8; hops += 1) id = state.requeued.get(id)!;
     if (jobs.has(id) || state.landed.has(id)) continue;
     const comfyUrl = readSubmittedGraph(id)?.comfyUrl;
+    if (comfyUrl && !isConfiguredComfyUiAddress(comfyUrl)) {
+      noteAddressGone(id, take, comfyUrl, now);
+      continue;
+    }
     try {
       const answer = await status(id, comfyUrl);
       const job = jobOf(answer);

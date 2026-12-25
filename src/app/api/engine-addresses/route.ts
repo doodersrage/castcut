@@ -6,6 +6,7 @@ import {
   ENGINE_ADDRESS_KINDS,
   forgetEngineAddress,
   savedEngineAddresses,
+  SavedAddressesUnreadableError,
   saveEngineAddress,
   type EngineAddressKind,
 } from '@/lib/server/engine-addresses';
@@ -62,14 +63,15 @@ async function change(request: Request, action: 'save' | 'forget') {
   if (!kind || !url.trim()) {
     return apiError('Send { kind: "comfyui" | "diffusers" | "trainer", url }.', 400);
   }
-  if (action === 'forget') {
-    const removed = forgetEngineAddress(kind, url);
-    return apiJson({ ok: true, removed, ...listing() });
-  }
   try {
+    if (action === 'forget') {
+      const removed = forgetEngineAddress(kind, url);
+      return apiJson({ ok: true, removed, ...listing() });
+    }
     const saved = saveEngineAddress(kind, url);
     return apiJson({ ok: true, ...saved, ...listing() });
   } catch (error) {
+    if (error instanceof SavedAddressesUnreadableError) return apiError(error.message, 409);
     return apiError(error instanceof Error ? error.message : 'Invalid address.', 400);
   }
 }

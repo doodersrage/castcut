@@ -24,7 +24,7 @@ import {
   isAddressInList,
 } from './url-safety';
 import { isServerStorageEnabled } from '../storage/server-storage';
-import { readKv, writeKv } from '../sqlite/kv';
+import { kvKeyExists, readKv, writeKv } from '../sqlite/kv';
 import { DEFAULT_DIFFUSERS_API_URL } from '../engine/diffusers-default';
 
 export type EngineAddressKind = 'comfyui' | 'diffusers' | 'trainer';
@@ -96,6 +96,32 @@ type SavedAddresses = Record<EngineAddressKind, string[]>;
 const emptySaved = (): SavedAddresses => ({ comfyui: [], diffusers: [], trainer: [] });
 let memorySaved: SavedAddresses = emptySaved();
 
+/** The saved list is there but can't be read: a save would replace addresses no one has seen. */
+export class SavedAddressesUnreadableError extends Error {
+  constructor() {
+    super(
+      'The saved engine addresses can’t be read, so nothing was changed: saving now would replace them. Restore a backup of Castcut’s data, or set the address where Castcut is started (COMFYUI_API_URL, DIFFUSERS_API_URL or TRAINER_URL).'
+    );
+    this.name = 'SavedAddressesUnreadableError';
+  }
+}
+
+/** Before a change: throws when the saved list is there but isn't one this version can read. */
+function assertSavedReadable(): void {
+  if (!isServerStorageEnabled() || !kvKeyExists('global', STORE_KEY)) return;
+  const stored = readKv<unknown>('global', STORE_KEY);
+  const readable =
+    typeof stored === 'object' &&
+    stored !== null &&
+    !Array.isArray(stored) &&
+    // A kind not in the store yet reads as an empty list.
+    ENGINE_ADDRESS_KINDS.every(kind => {
+      const list = (stored as Partial<Record<EngineAddressKind, unknown>>)[kind];
+      return list === undefined || Array.isArray(list);
+    });
+  if (!readable) throw new SavedAddressesUnreadableError();
+}
+
 function readSaved(): SavedAddresses {
   if (!isServerStorageEnabled()) {
     return memorySaved;
@@ -131,7 +157,10 @@ export function cleanEngineAddress(raw: string): string | null {
   return canonicalServiceAddress(trimmed) ? trimmed : null;
 }
 
-/** Save an address as configured. Throws on one that is not a plain http(s) address. */
+/**
+ * Save an address as configured. Throws on one that is not a plain http(s) address, and when the
+ * saved list can't be read.
+ */
 export function saveEngineAddress(
   kind: EngineAddressKind,
   raw: string
@@ -142,6 +171,7 @@ export function saveEngineAddress(
   }
   // Private and loopback hosts are what engines live on; cloud metadata hosts are never saved.
   assertSafeHttpUrl(address, { allowPrivate: true });
+  assertSavedReadable();
   const saved = readSaved();
   const wanted = canonicalServiceAddress(address);
   const kept = saved[kind].filter(entry => canonicalServiceAddress(entry) !== wanted);
@@ -152,9 +182,13 @@ export function saveEngineAddress(
   return { address, persisted };
 }
 
-/** Forget an address saved through Settings (env and pool addresses stay configured). */
+/**
+ * Forget an address saved through Settings (env and pool addresses stay configured). Throws when
+ * the saved list can't be read.
+ */
 export function forgetEngineAddress(kind: EngineAddressKind, raw: string): boolean {
   const wanted = canonicalServiceAddress(raw);
+  assertSavedReadable();
   const saved = readSaved();
   const kept = saved[kind].filter(entry => canonicalServiceAddress(entry) !== wanted);
   if (kept.length === saved[kind].length) {

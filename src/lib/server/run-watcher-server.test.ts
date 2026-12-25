@@ -306,6 +306,68 @@ describe('the server’s run watch (Phase 3, step 3): close the page, kill Comfy
     const run = readSceneRun('global', 'run-unconf') as { log?: Array<{ event?: string; detail?: string }> } | null;
     assert.equal(run?.log?.length, 1);
     assert.equal(run?.log?.[0]?.event, 'failed');
-    assert.match(run?.log?.[0]?.detail ?? '', /not configured/);
+    assert.match(run?.log?.[0]?.detail ?? '', /its ComfyUI address is no longer set in Settings/);
+    assert.equal(run?.log?.[0]?.detail?.includes('10.0.0.99'), false);
+  });
+
+  it('a watched take whose ComfyUI address is no longer set: said once, not asked, followed again once it is set (#970)', async () => {
+    const { readSceneRun } = await import('@/lib/sqlite/scene-runs');
+    const { saveEngineAddress } = await import('./engine-addresses');
+    const gone = 'http://10.0.0.98:8188';
+    const handed = { s1: 'gone-done', s2: 'gone-lost', s3: 'here' };
+    writeSceneRun('global', {
+      id: 'run-gone',
+      castId: 'mara',
+      items: [],
+      state: 'handed',
+      handOff: { sceneIds: Object.keys(handed), handed },
+      updatedAt: Date.now(),
+    });
+    for (const id of Object.values(handed))
+      recordSubmittedGraph({
+        promptId: id,
+        comfyUrl: id === 'here' ? COMFY : gone,
+        graph: { '1': { class_type: 'Take', inputs: { id } } },
+      });
+    markJobSeen('gone-lost', { runId: 'run-gone', sceneId: 's2', comfyUrl: gone });
+    const comfy = fakeComfy();
+    comfy.jobs.set('gone-done', 'completed').set('here', 'running');
+    const asked: string[] = [];
+    const deps = {
+      status: (id: string) => {
+        asked.push(id);
+        return comfy.status(id);
+      },
+      submit: comfy.submit,
+    };
+    const lines = () =>
+      (readSceneRun('global', 'run-gone') as { log?: Array<{ sceneId?: string; detail?: string }> } | null)?.log ?? [];
+    const said: string[] = [];
+    const warnings = console.warn;
+    console.warn = (...args: unknown[]) => void said.push(args.join(' '));
+    try {
+      await tickRunWatcher(deps);
+      await tickRunWatcher(deps);
+      assert.deepEqual([...new Set(asked)], ['here'], 'the others go on, and nothing is asked there');
+      assert.deepEqual(lines().map(line => line.sceneId), ['s1', 's2'], 'one line a take after two ticks');
+      for (const line of lines()) {
+        assert.match(line.detail ?? '', /its ComfyUI address is no longer set in Settings/);
+        assert.equal(line.detail?.includes('10.0.0.98'), false, 'the address is for the server’s console');
+      }
+      assert.equal(said.filter(line => line.includes(gone)).length, 2);
+
+      // The page saves its own copy of the run, without the lines: not said again every minute.
+      const run = readSceneRun('global', 'run-gone')!;
+      writeSceneRun('global', { ...run, log: [], updatedAt: run.updatedAt + 1 });
+      await tickRunWatcher(deps);
+      assert.equal(lines().length, 0);
+    } finally {
+      console.warn = warnings;
+    }
+
+    saveEngineAddress('comfyui', gone);
+    const back = await tickRunWatcher(deps);
+    assert.deepEqual([back.landed, back.requeued], [1, 1]);
+    assert.equal((await watchedPromptStatus('gone-done', undefined, comfy.status)).status, 'completed');
   });
 });
