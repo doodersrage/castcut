@@ -3,7 +3,12 @@ import { describe, it } from 'node:test';
 import { roleplayWatchPlaylist } from '../film/character-film';
 import type { FilmPlaylistShot } from '../media/kind';
 import type { RoleplayStoryBeat } from './roleplay';
-import { holdForNarration, storyNarrationLine, storyPreviouslyOnShots } from './film';
+import {
+  holdForNarration,
+  storyNarrationLine,
+  storyPreviouslyOnShots,
+  storyVoiceOver,
+} from './film';
 
 const beat = (id: string, extra: Partial<RoleplayStoryBeat> = {}): RoleplayStoryBeat =>
   ({
@@ -21,6 +26,10 @@ describe('Story film', () => {
   it('narrates a scene with its first sentence, not a talking scene', () => {
     assert.equal(storyNarrationLine(beat('a')), 'She steps off the night train into the rain.');
     assert.equal(storyNarrationLine(beat('a', { line: 'Hi there.' })), '');
+    assert.equal(storyVoiceOver(beat('a'), false), '', 'nothing written, Narrate off');
+    assert.equal(storyVoiceOver(beat('a'), true), storyNarrationLine(beat('a')));
+    assert.equal(storyVoiceOver(beat('a', { narration: ' It rained. ' }), false), 'It rained.');
+    assert.equal(storyVoiceOver(beat('a', { narration: 'It rained.', line: 'Hi.' }), false), '');
     const long = storyNarrationLine(
       beat('b', {
         blurb:

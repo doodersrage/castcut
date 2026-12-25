@@ -4,8 +4,10 @@
  *   moves the timing — at a straight cut next to a clip with sound the export cuts 2 frames on
  *   each side, the monitor keeps them (it plans unknown as no sound).
  * - Notice B: a clip known to have sound that the mix couldn't fetch or decode here.
+ * - Notice C: the sounds the film has that the mix never plays (#509 review).
  */
 import type { FilmPlaylistShot } from '../media/kind';
+import { cutTrackGain, heardEffects, type CutSoundOptions } from '../video/cut-sound';
 import { previewTimeline } from './cut-preview';
 
 /**
@@ -75,4 +77,24 @@ export function mixUnplayedSoundNote(numbers: readonly number[]): string | null 
   return n.more === 0
     ? `Shot ${n.first}'s sound couldn't play here, so the mix leaves it out; the film still has it.`
     : `Shot ${n.first} and ${n.more} more couldn't play their sound here, so the mix leaves them out; the film still has them.`;
+}
+
+/**
+ * Notice C in Preview the mix's status: what this film has beside the music and the clips' own
+ * sound, which is all the mix plays. Muted sounds aren't in the film, so aren't named; null for none.
+ */
+export function mixLeftOutNote(input: {
+  sound?: CutSoundOptions;
+  /** A shot of the cut has a voice-over: narration, a still's line read, a description. */
+  narrated: boolean;
+}): string | null {
+  const { sound } = input;
+  const effects = cutTrackGain(sound, 'effects') ? heardEffects(sound) : [];
+  const left = [
+    input.narrated && cutTrackGain(sound, 'narration') ? 'narration' : '',
+    sound?.ambienceUrl?.trim() && cutTrackGain(sound, 'ambience') ? 'ambience' : '',
+    effects.some(effect => !effect.duck) ? 'effects' : '',
+    effects.some(effect => effect.duck) ? 'music by scene' : '',
+  ].filter(Boolean);
+  return left.length ? `Not in this preview: ${left.join(', ')}` : null;
 }

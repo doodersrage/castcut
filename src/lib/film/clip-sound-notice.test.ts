@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  mixLeftOutNote,
   mixUncheckedSoundNote,
   mixUnplayedSoundNote,
   monitorUncheckedSoundNotice,
@@ -105,5 +106,39 @@ describe('g. Notice B: a clip with sound the mix couldn’t play here', () => {
       "Shot 3 and 2 more couldn't play their sound here, so the mix leaves them out; the film still has them."
     );
     assert.equal(mixUnplayedSoundNote([]), null);
+  });
+});
+
+describe('h. Notice C: what the film has that the mix never plays (#509 review)', () => {
+  const effect = (id: string, more: object = {}) => ({ id, url: `/${id}.wav`, atSec: 1, ...more });
+
+  it('names only what the cut has', () => {
+    assert.equal(mixLeftOutNote({ narrated: false }), null);
+    assert.equal(mixLeftOutNote({ narrated: true }), 'Not in this preview: narration');
+    assert.equal(
+      mixLeftOutNote({
+        narrated: true,
+        sound: { ambienceUrl: '/rain.wav', effects: [effect('door'), effect('cue', { duck: true })] },
+      }),
+      'Not in this preview: narration, ambience, effects, music by scene'
+    );
+  });
+
+  it('leaves out what is muted: the film has none of it either', () => {
+    assert.equal(
+      mixLeftOutNote({
+        narrated: true,
+        sound: {
+          ambienceUrl: '/rain.wav',
+          effects: [effect('door')],
+          mutedTracks: ['narration', 'ambience', 'effects'],
+        },
+      }),
+      null
+    );
+    assert.equal(
+      mixLeftOutNote({ narrated: false, sound: { effects: [effect('door', { muted: true })] } }),
+      null
+    );
   });
 });

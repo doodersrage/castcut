@@ -37,6 +37,15 @@ export function storyNarrationLine(
   return `${clipped.replace(/[,;—\s]+$/, '')}.`;
 }
 
+/** A scene's voice-over in a cut: with Narrate on, {@link storyNarrationLine}; else only what is written. */
+export function storyVoiceOver(
+  beat: Pick<RoleplayStoryBeat, 'blurb' | 'line' | 'narration'>,
+  narrateAll: boolean
+): string {
+  if (narrateAll) return storyNarrationLine(beat);
+  return beat.line?.trim() ? '' : (beat.narration?.trim() ?? '');
+}
+
 /** A narrated still holds at least as long as its line (else it ran into the next shot). */
 export function holdForNarration<T extends FilmPlaylistShot>(shot: T, line: string): T {
   if (shot.kind !== 'still' || !line) return shot;
