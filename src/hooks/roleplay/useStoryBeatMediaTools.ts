@@ -1,6 +1,7 @@
 'use client';
 
 import type { ClipRestyleChoice } from '@/lib/clip/restyle-open';
+import { sayIfSceneGone } from '@/hooks/roleplay/story-page-left';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { getCharacter } from '@/lib/character/os';
@@ -196,6 +197,7 @@ export function useStoryBeatMediaTools({
       setBusy({ key: storyBeatKey(latest), tool });
       try {
         const patch = await work(latest);
+        sayIfSceneGone(storyRef, latest);
         const now = latestOf(beat) ?? latest;
         updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, now, patch(now)) });
         return null;
@@ -393,6 +395,7 @@ export function useStoryBeatMediaTools({
         sourcePromptId: latest.promptId,
       };
       const kept = await keepStillInGallery({ ...keep, url });
+      sayIfSceneGone(storyRef, latest);
       const now = latestOf(beat) ?? latest;
       try {
         const patch = madeStillPatch(now, 'the sketch', kept, keep);

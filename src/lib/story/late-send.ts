@@ -62,6 +62,16 @@ export function sayStoryNotUpdated(title: string): void {
   say(`Another story was opened, so “${title}” was not updated.`);
 }
 
+/** A job's scene was taken out of its story while the job ran. */
+export function sayStorySceneGone(title: string): void {
+  say(`“${title}” is no longer in the story, so it was not updated.`);
+}
+
+/** A scene's words were changed while others were written for it. */
+export function sayStoryWordsNotUsed(title: string): void {
+  say(`“${title}” was changed meanwhile, so the words written for it were not used.`);
+}
+
 /** Clips the page would have started by itself, or after the one before. */
 export function sayStoryClipsNotStarted(titles: readonly string[]): void {
   say(

@@ -146,6 +146,7 @@ before(async () => {
     const storyRef = useRef(toolSettings.story) as { current: RoleplayToolCache['story'] };
     const { updateToolSettings } = useStorySessionGuard({
       activeSessionId: toolSettings.activeSessionId,
+      mounted,
       storyRef: storyRef as Parameters<typeof useStorySessionGuard>[0]['storyRef'],
       updateToolSettings: settings.updateToolSettings,
     });
