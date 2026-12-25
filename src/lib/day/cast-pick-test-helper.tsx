@@ -188,6 +188,8 @@ export function withTheApp() {
     useShort = (await import('../../hooks/useDayPlannerToolOrchestration'))
       .useDayPlannerToolOrchestration;
     sync = await import('../storage/auto-storage-sync');
+    // The app's start is over: only then does a Short get its first script.
+    (await import('../storage/sync-status')).noteStartupPull(true);
   });
 
   after(async () => {

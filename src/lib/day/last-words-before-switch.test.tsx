@@ -149,6 +149,7 @@ function installBrowser() {
     nodeName: '#document',
     defaultView: view,
     activeElement: null,
+    querySelector: () => null,
     visibilityState: 'visible',
     documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
     createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
@@ -180,6 +181,8 @@ before(async () => {
   ({ createRoot } = await import('react-dom/client'));
   useShort = (await import('../../hooks/useDayPlannerToolOrchestration')).useDayPlannerToolOrchestration;
   sync = await import('../storage/auto-storage-sync');
+  // The app's start is over: only then does a Short get its first script.
+  (await import('../storage/sync-status')).noteStartupPull(true);
 });
 
 after(async () => {
