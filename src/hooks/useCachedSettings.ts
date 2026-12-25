@@ -388,11 +388,11 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
    */
   const rereadToolSettings = useCallback(() => {
     if (!hydratedRef.current) return;
-    setToolSettings({
-      ...loadToolSettings(toolKey, defaultsRef.current),
-      ...(pendingPersistToolRef.current ?? {}),
-    } as NonNullable<ToolSettingsCache[K]>);
-  }, [toolKey]);
+    const stored = loadToolSettings(toolKey, defaultsRef.current);
+    drawTool(stored);
+    const waiting = pendingPersistToolRef.current;
+    if (waiting) setToolSettings({ ...stored, ...waiting } as NonNullable<ToolSettingsCache[K]>);
+  }, [drawTool, toolKey]);
 
   /**
    * A change worked out from the settings as stored now, edits still waiting to be saved included:

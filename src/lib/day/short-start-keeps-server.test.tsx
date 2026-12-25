@@ -1181,6 +1181,33 @@ describe('The Short page, open before the server’s settings are here', () => {
         assert.deepEqual(short.slots.map(entry => entry.sceneHints).filter(Boolean), words(board()));
       });
 
+  it('another Cast picked while the answer waits for a typed line, then a card typed on: her pictures and link stay', async () => {
+    casts();
+    const shortLink = { castId: 'bea', scriptId: 'bea-script', fingerprint: 'f', syncedAt: 1 };
+    const { bea, cy } = SERVER_DAY.parkedDays;
+    await serverHas({ ...SERVER_DAY, parkedDays: { bea: { ...bea, shortLink }, cy } });
+    await startWhile(async () => {
+      await openShort();
+      await pass(700);
+      await act(async () => short.updateShared({ activeCharacterId: 'ada' }));
+      fieldUnsaved = true;
+    });
+    assert.deepEqual(short.slots.map(entry => entry.sceneHints).filter(Boolean), [], 'not drawn yet');
+    await act(async () => short.updateShared({ activeCharacterId: 'bea' }));
+    await pass(100);
+    await act(async () => short.updateSlot('morning' as never, { sceneHints: 'bea typed' }));
+    await pass(300);
+    for (const day of [board(), { ...short.toolSettings, slots: short.slots, stills: short.stills }]) {
+      assert.deepEqual([words(day), pictures(day)], [['bea typed', 'bea sleeps'], ['/view/bea.png']]);
+      assert.equal(day.shortLink?.scriptId, 'bea-script');
+    }
+    assert.deepEqual([words(board().parkedDays?.ada), pictures(board().parkedDays?.ada)], [['ada reads', 'ada sleeps'], ['/view/ada.png']]);
+    assert.equal(board().parkedDays?.ada?.shortLink?.scriptId, 'ada-script');
+    assert.deepEqual(json(board().parkedDays?.cy), json(cy));
+    assert.equal(board().setAsideDay, undefined);
+    assert.deepEqual(getSystemTrayMessages(), []);
+  });
+
   it('typing goes on while the answer comes: all of it stays, the saved Short is kept aside once', async () => {
     casts();
     await serverHas(SERVER_DAY);
