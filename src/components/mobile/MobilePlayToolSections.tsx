@@ -5,14 +5,10 @@ import StoryOwnScene from '@/components/roleplay/StoryOwnScene';
 import { storyMainAction, storyRenderBusy } from '@/lib/play/story-main-action';
 import { StoryBeatEditProvider } from '@/components/roleplay/StoryBeatEditContext';
 import StoryScenePoseFigure from '@/components/roleplay/StoryScenePoseFigure';
-import { countOf } from '@/lib/app/loss-question';
-import { undoNotice } from '@/lib/app/undo-notice';
-import { pushAppToast } from '@/lib/app/toast';
-import { storyStartOverUndo } from '@/lib/story/start-over-undo';
-import { storedStorySessionId } from '@/lib/story/roleplay-library';
 import StoryStartOverDialog from '@/components/roleplay/StoryStartOverDialog';
 import { storyBeatAwaitsRewrite } from '@/hooks/roleplay/story-beat-edit';
 import { useStoryScenePoses } from '@/hooks/roleplay/useStoryScenePoses';
+import { useStoryClears } from '@/hooks/roleplay/useStoryClears';
 import { useStoryStartOver } from '@/hooks/roleplay/useStoryStartOver';
 import { RoleplayCastToneSettingSection } from '@/components/roleplay/sections/RoleplayCastToneSettingSection';
 import { useNsfwGeneratorStatus } from '@/hooks/useNsfwGeneratorEnabled';
@@ -57,7 +53,7 @@ import {
   getServerCharactersSnapshot,
   subscribeCharacters,
 } from '@/lib/character/os';
-import { roleplayUndoSceneQuestion, type RoleplayStoryBeat } from '@/lib/story/roleplay';
+import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
 import { storyCompanionRating } from '@/lib/story/scene-people';
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
 import {
@@ -65,7 +61,6 @@ import {
   loadToolSettings,
   saveToolSettings,
 } from '@/lib/settings/cache';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
 
 type ViewModel = ReturnType<typeof useMobilePlayToolOrchestration>;
 type Props = ViewModel & { description: string };
@@ -124,17 +119,14 @@ export default function MobilePlayToolSections({ description: _description, ...v
   } = vm;
 
   const { softAdvance, cancelSoftAdvance } = usePlaySoftAdvance({ mobile: true });
-  // As desk Story: the reel as it is now (a still that just finished is not put back).
-  const undoLastScene = async () => {
-    const last = storyRef.current[storyRef.current.length - 1];
-    if (!last || !(await confirmAction(roleplayUndoSceneQuestion(last.title)))) {
-      return;
-    }
-    const current = storyRef.current;
-    if (current.length === 0) return;
-    updateToolSettings({ story: current.slice(0, -1) });
-    setScenes([]);
-  };
+  // As desk Story.
+  const { restartStory, undoLastScene } = useStoryClears({
+    storyRef,
+    sessionRef,
+    rejectedScenes: toolSettings.rejectedScenes,
+    updateToolSettings,
+    setScenes,
+  });
   const { ready: adultGateReady } = useNsfwGeneratorStatus();
   // The active Cast lead (as desktop Story does). Gating on the Cast of a cut film told every
   // phone player "Story needs a Cast lead" until a film was cut.
@@ -150,30 +142,15 @@ export default function MobilePlayToolSections({ description: _description, ...v
   const castId = activeCastId && castRoster.length > 0 ? getCharacter(activeCastId)?.id || '' : '';
   // Asked in the page, as on desk: keep the bible, or have a new one written for this lead.
   const startOver = useStoryStartOver({
-    clearStory: () => {
-      const previousStory = structuredClone(storyRef.current);
-      const previousRejected = structuredClone(toolSettings.rejectedScenes ?? []);
-      // The story cleared: Undo puts it back only while this session is still the open one.
-      const clearedOn = sessionRef.current;
-      updateToolSettings({ story: [], rejectedScenes: [] });
-      setScenes([]);
-      if (previousStory.length > 0) {
-        undoNotice({
-          text: `Cleared ${countOf(previousStory.length, 'scene')} from the story`,
-          undo: storyStartOverUndo({
-            clearedOn,
-            openSessions: () => [sessionRef.current, storedStorySessionId()],
-            restore: () =>
-              updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
-            refuse: text => pushAppToast({ text, tone: 'danger' }),
-          }),
-        });
-      }
-    },
+    clearStory: restartStory,
     clearScenes: () => setScenes([]),
     writeBio,
     leadName:
       toolSettings.characterName?.trim() || (castId ? getCharacter(castId)?.name?.trim() : ''),
+    sessionId: toolSettings.activeSessionId,
+    story,
+    sessionRef,
+    storyRef,
   });
   const startStoryOver = startOver.ask;
   // "Retry flagged" / "Retry them first": a scene whose text was edited has no still prompt to
@@ -304,7 +281,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
     <div className="space-y-4" data-testid="mobile-play">
       <StoryStartOverDialog
         open={startOver.open}
-        sceneCount={story.length}
+        sceneCount={startOver.sceneCount}
         leadName={bio?.name}
         onResolve={startOver.resolve}
       />

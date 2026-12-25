@@ -221,6 +221,26 @@ test.describe('an imported Cast whose bible has the original’s name', () => {
           ],
           removedIds: [],
         },
+        // A scene written for the import: a story that was only opened is not saved.
+        tools: {
+          roleplay: {
+            activeSessionId: `cast-${IMPORT}`,
+            characterName: 'Wren',
+            bio: { name: 'Wren', look: 'ink coat, short hair', personality: 'calm' },
+            playAs: 'bio',
+            story: [
+              {
+                id: 'a-door-appears-1',
+                at: now - 60_000,
+                kind: 'plot',
+                title: 'A door appears',
+                blurb: 'Wren finds a door on the pier.',
+                stillStatus: 'completed',
+                imageUrl: '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp',
+              },
+            ],
+          },
+        },
       },
       { once: true }
     );
