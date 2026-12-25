@@ -577,7 +577,7 @@ describe('A link that opens another Cast with an outfit or a look', () => {
         // With no outfit brought, one the app picked has nothing to differ from.
         const none = 'wardrobeId' in look;
         assert.deepEqual(short.differingSlotIds, none ? ['morning'] : [...MOMENTS]);
-        const notice = { shown: short.handoffKeptSlotIds, saved: day().outfitHandoffKept };
-        assert.deepEqual({ said, ...notice }, { said: status, shown: [], saved: undefined });
+        assert.deepEqual([short.handoffKeptSlotIds, day().outfitHandoffKept], [[], undefined], 'the notice');
+        assert.equal(said, status, 'the status line');
       });
 });
