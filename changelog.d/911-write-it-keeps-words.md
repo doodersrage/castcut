@@ -1,1 +1,0 @@
-- Short: words you type on another moment while "Write it" is running are kept (#911).

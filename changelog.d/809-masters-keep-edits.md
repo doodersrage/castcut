@@ -1,1 +1,0 @@
-- Shot: Shoot from the masters, removing a take, its Undo and Restore keep the edits you make meanwhile (#809).
