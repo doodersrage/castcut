@@ -62,10 +62,11 @@ export function useStorySessionGuard(input: {
           next = { ...patch, story: guarded.story };
         }
       }
+      // A whole draft: what else runs in this step reads its scenes, not the ones it replaced.
+      if ('activeSessionId' in patch && next.story) {
+        storyRef.current = next.story;
+      }
       if (switching) {
-        if (next.story) {
-          storyRef.current = next.story;
-        }
         // A story getting its first id (the library save) is the same story.
         if (previous && sessionRef.current) onSessionChangeRef.current?.();
       }

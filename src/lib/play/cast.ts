@@ -328,6 +328,8 @@ export function upsertCharacterFromRoleplaySession(
     upsertCharacter({
       ...converted,
       id: prev.id,
+      // A session without a bible takes none away: Clear bible does.
+      bio: converted.bio ?? prev.bio,
       looks: looksOf(prev),
       loraLibraryIds: prev.loraLibraryIds,
       loraTriggerPhrases: prev.loraTriggerPhrases,

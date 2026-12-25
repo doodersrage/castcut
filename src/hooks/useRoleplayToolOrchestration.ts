@@ -320,6 +320,7 @@ export function useRoleplayToolOrchestration() {
     selectedModel,
     lastPrompt,
     busy,
+    sessionRef,
     reference,
     film,
     beatQueue,

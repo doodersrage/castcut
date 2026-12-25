@@ -122,6 +122,8 @@ export type ConfirmActionOptions = {
   /** Only the Cancel button (nothing to confirm): resolves false when closed. */
   hideConfirm?: boolean;
   testId?: string;
+  /** Closes the question as Cancel does: what it asks about is no longer there. */
+  signal?: AbortSignal;
 };
 
 function HostedConfirm<T>({
@@ -152,28 +154,29 @@ function HostedConfirm<T>({
 }
 
 function askInPage<T>(
-  options: ConfirmActionOptions & { alternateLabel?: string },
+  { signal, ...options }: ConfirmActionOptions & { alternateLabel?: string },
   answers: { confirm: T; cancel: T; alternate?: T }
 ): Promise<T> {
+  // Already gone: the signal wouldn't tell again.
+  if (signal?.aborted) return Promise.resolve(answers.cancel);
   return new Promise<T>(resolve => {
     const host = document.createElement('div');
     host.setAttribute('data-confirm-host', '');
     document.body.appendChild(host);
     const root = createRoot(host);
-    root.render(
-      <HostedConfirm
-        options={options}
-        answers={answers}
-        onDone={answer => {
-          resolve(answer);
-          // Unmount after this click finishes: focus goes back to the opener on the way out.
-          window.setTimeout(() => {
-            root.unmount();
-            host.remove();
-          }, 0);
-        }}
-      />
-    );
+    let done = false;
+    const close = (answer: T) => {
+      if (done) return;
+      done = true;
+      resolve(answer);
+      // Unmount after this click finishes: focus goes back to the opener on the way out.
+      window.setTimeout(() => {
+        root.unmount();
+        host.remove();
+      }, 0);
+    };
+    signal?.addEventListener('abort', () => close(answers.cancel), { once: true });
+    root.render(<HostedConfirm options={options} answers={answers} onDone={close} />);
   });
 }
 

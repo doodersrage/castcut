@@ -8,7 +8,7 @@ import { normalizeSpokenLine, normalizeSpokenLineTone } from '../video/ltx25-ren
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
 import { getCharacter, type CharacterRecord } from '../character/os';
 import { castBibleLook } from '../play/cast';
-import { upsertCharacterFromRoleplaySession } from '../play/cast';
+import { saveCharacterBio, upsertCharacterFromRoleplaySession } from '../play/cast';
 import { withRoleplayLookPlateFromCast } from '../fitting/room';
 import { resolvePlayLoopEntryCharacterId } from '../play/campaign';
 import { loadSettingsCache, loadToolSettings, saveToolSettings } from '../settings/cache';
@@ -35,7 +35,9 @@ import {
   type RoleplayStoryBeat,
 } from './roleplay';
 import { normalizeStillPromptCheck } from '../still/prompt-audit';
-import { guardStoryForSession } from './session-guard';
+import { castIdForStorySession, guardStoryForSession } from './session-guard';
+import { storyHolds } from '../storage/record-list-sync';
+import { storyWithoutUnwrittenBeat } from './roleplay-story-write';
 export const ROLEPLAY_LIBRARY_KEY = 'comfy-prompt-roleplay-library-v1';
 export const ROLEPLAY_LIBRARY_UPDATED_EVENT = 'roleplay-library-updated';
 export const MAX_ROLEPLAY_LIBRARY_SESSIONS = 24;
@@ -408,6 +410,16 @@ export function saveRoleplayLibrary(sessions: RoleplayLibrarySession[]): void {
   notifyRoleplayLibraryUpdated();
 }
 
+/** The Cast a session belongs to: its own record, else the copy an older version made. */
+function castOfSession(sessionId: string): CharacterRecord | undefined {
+  const castId = castIdForStorySession(sessionId);
+  return (castId ? getCharacter(castId) : undefined) ?? getCharacter(`char-rp-${sessionId}`);
+}
+
+/**
+ * The draft as a library session. One without a bible (cleared on the Cast page) has the Cast's:
+ * a bible written there since is not lost to Story's save. Only Clear bible removes one.
+ */
 export function snapshotRoleplaySession(
   cache: RoleplayToolCache,
   id?: string
@@ -422,12 +434,13 @@ export function snapshotRoleplaySession(
   const sessionId = snapshot.activeSessionId?.trim() || `roleplay-${crypto.randomUUID()}`;
   const existing = loadRoleplayLibrary().find(entry => entry.id === sessionId);
   const now = Date.now();
+  const bio = snapshot.bio ?? castOfSession(sessionId)?.bio;
   return normalizeRoleplayLibrarySession({
     id: sessionId,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
-    title: roleplaySessionTitle(snapshot),
-    snapshot: { ...snapshot, activeSessionId: sessionId },
+    title: roleplaySessionTitle({ ...snapshot, bio }),
+    snapshot: { ...snapshot, bio, activeSessionId: sessionId },
   });
 }
 
@@ -467,19 +480,101 @@ export function storedStorySessionId(): string | undefined {
   );
 }
 
+const hasScenes = (story: RoleplayStoryBeat[] | undefined) => Boolean(story?.length);
+
+type SceneRef = Pick<RoleplayStoryBeat, 'id' | 'at'>;
+const isSameScene = (a: SceneRef, b: SceneRef) => a.id === b.id && a.at === b.at;
+
+/**
+ * The listed story to show instead of this draft: one the person hasn't seen (none of the draft's
+ * scenes are in it), while nothing in the draft is written yet. Null: the draft is right.
+ */
+export function listedStoryToShow(
+  draft: Pick<RoleplayToolCache, 'activeSessionId' | 'story'>
+): RoleplayLibrarySession | null {
+  const listed = getRoleplayLibrarySession(draft.activeSessionId ?? '');
+  const story = listed?.snapshot.story;
+  if (!listed || !story || !hasScenes(story) || storyHolds(draft.story) === 2) return null;
+  const seen = draft.story?.some(scene => story.some(entry => isSameScene(entry, scene)));
+  return seen ? null : listed;
+}
+
+/** A draft with no scene and just the bible Story made from its Cast: opened, nothing written. */
+function isOnlyOpened(session: RoleplayLibrarySession): boolean {
+  if (hasScenes(session.snapshot.story) || getRoleplayLibrarySession(session.id)) return false;
+  const cast = castOfSession(session.id);
+  const made = cast && storyMadeFromCast(cast);
+  return (
+    Boolean(made) &&
+    JSON.stringify(normalizeRoleplayLibrarySnapshot(made)?.bio) ===
+      JSON.stringify(session.snapshot.bio)
+  );
+}
+
+/**
+ * Story's own saves: the autosave, and the draft it leaves for another Cast's. A story that was
+ * only opened is not saved, and one without a written scene never replaces a listed one the person
+ * hasn't seen (listedStoryToShow): stories merge whole, by time.
+ */
 export function persistRoleplayLibraryFromCache(
   cache: RoleplayToolCache
 ): { session: RoleplayLibrarySession; cache: RoleplayToolCache } | null {
   const session = snapshotRoleplaySession(cache);
-  if (!session) {
-    return null;
-  }
+  if (!session || isOnlyOpened(session)) return null;
+  if (listedStoryToShow(session.snapshot)) return null;
   const saved = upsertRoleplayLibrarySession(session);
   upsertCharacterFromRoleplaySession(saved);
   return {
     session: saved,
     cache: { ...cache, ...saved.snapshot, activeSessionId: saved.id },
   };
+}
+
+function saveListedScenes(listed: RoleplayLibrarySession, story: RoleplayStoryBeat[]): void {
+  if (story.length !== listed.snapshot.story?.length) {
+    upsertRoleplayLibrarySession({
+      ...listed,
+      updatedAt: Math.max(Date.now(), listed.updatedAt + 1),
+      snapshot: {
+        ...listed.snapshot,
+        story,
+        ...(story.length === 0 ? { rejectedScenes: [] } : {}),
+      },
+    });
+  }
+}
+
+/**
+ * A scene that couldn't be written leaves the listed story too; the others stay. `sessionId` is
+ * the story it was begun in; one that had no id yet is found by the scene.
+ */
+export function dropUnwrittenListedScene(sessionId: string | undefined, beat: SceneRef): void {
+  const listed = sessionId
+    ? getRoleplayLibrarySession(sessionId)
+    : loadRoleplayLibrary().find(entry =>
+        entry.snapshot.story?.some(scene => isSameScene(scene, beat))
+      );
+  if (listed) {
+    saveListedScenes(listed, storyWithoutUnwrittenBeat(listed.snapshot.story ?? [], beat));
+  }
+}
+
+/**
+ * A person took these scenes out of the open story (Start over, Undo last scene): they leave the
+ * listed one too. Scenes the person hasn't seen stay, and Story shows them; true when there are any.
+ */
+export function clearListedScenes(
+  sessionId: string | undefined,
+  seen: readonly SceneRef[]
+): boolean {
+  const listed = getRoleplayLibrarySession(sessionId ?? '');
+  if (!listed) return false;
+  const kept = (listed.snapshot.story ?? []).filter(
+    entry => !seen.some(scene => isSameScene(entry, scene))
+  );
+  saveListedScenes(listed, kept);
+  if (kept.length > 0) notifyRoleplayLibraryUpdated();
+  return kept.length > 0;
 }
 
 export function deleteRoleplayLibrarySession(id: string): void {
@@ -578,6 +673,24 @@ export function shouldSyncRoleplaySessionToCharacter(
   return (activeSessionId?.trim() || '') !== expected;
 }
 
+/** The bible Story opens with for a Cast: their own, with what is missing made up. */
+function bibleMadeFor(character: CharacterRecord): RoleplayBio | null {
+  const name =
+    character.characterName?.trim() || character.bio?.name?.trim() || character.name?.trim() || '';
+  if (!name) return null;
+  const catchphrase = character.bio?.catchphrase?.trim();
+  return {
+    name,
+    look:
+      castBibleLook(character) ||
+      character.descriptor?.trim() ||
+      character.looks?.[0]?.descriptor?.trim() ||
+      'a character',
+    personality: character.bio?.personality?.trim() || 'to be discovered',
+    ...(catchphrase ? { catchphrase } : {}),
+  };
+}
+
 /** Rebuild a Roleplay library session from Cast fields when the library entry aged out. */
 export function synthesizeRoleplaySessionFromCharacter(
   characterId: string
@@ -594,30 +707,16 @@ export function synthesizeRoleplaySessionFromCharacter(
   if (!character) {
     return null;
   }
-  const name =
-    character.characterName?.trim() || character.bio?.name?.trim() || character.name?.trim() || '';
-  const look =
-    castBibleLook(character) ||
-    character.descriptor?.trim() ||
-    character.looks?.[0]?.descriptor?.trim() ||
-    'a character';
-  if (!name) {
+  const bio = bibleMadeFor(character);
+  if (!bio) {
     return null;
   }
-  const bio = {
-    name,
-    look,
-    personality: character.bio?.personality?.trim() || 'to be discovered',
-    ...(character.bio?.catchphrase?.trim()
-      ? { catchphrase: character.bio.catchphrase.trim() }
-      : {}),
-  };
   const cache: RoleplayToolCache = {
     ...DEFAULT_ROLEPLAY_TOOL_CACHE,
     // Cast → Story should queue stills/clips; Play Make defaults autoQueue off elsewhere.
     autoQueue: true,
     activeSessionId: sessionId,
-    characterName: name,
+    characterName: bio.name,
     bio,
     personaId: character.personaId || DEFAULT_ROLEPLAY_TOOL_CACHE.personaId,
     customPersona: character.customPersona,
@@ -634,7 +733,7 @@ export function synthesizeRoleplaySessionFromCharacter(
   const now = Date.now();
   return normalizeRoleplayLibrarySession({
     id: sessionId,
-    createdAt: character.updatedAt || now,
+    createdAt: now,
     updatedAt: now,
     title: roleplaySessionTitle(snapshot),
     snapshot: { ...snapshot, activeSessionId: sessionId },
@@ -710,7 +809,7 @@ export function syncRoleplayLibraryBioFromCharacter(character: CharacterRecord):
  * Clear the bible Story holds open for a Cast (Cast → Clear bible): when Story is on that Cast's
  * session, or on no session while that Cast is the active one. Matched by the active Cast alone,
  * Story left on this Cast while another was picked on Film kept the bible, and its next autosave
- * wrote it back onto the Cast.
+ * wrote it back onto the Cast. The scenes stay: Start over in Story clears them.
  */
 export function clearStorySessionBioForCast(characterId: string): void {
   const id = characterId.trim();
@@ -721,16 +820,18 @@ export function clearStorySessionBioForCast(characterId: string): void {
     ? sessionId === roleplayLibraryIdForCharacter(id)
     : loadSettingsCache().shared.activeCharacterId?.trim() === id;
   if (!onThisCast) return;
-  saveToolSettings('roleplay', { ...cache, bio: undefined, story: [], rejectedScenes: [] });
+  saveToolSettings('roleplay', { ...cache, bio: undefined });
 }
 
 export type StoryBioSnapshot = {
   characterId: string;
-  activeCache?: Pick<RoleplayToolCache, 'bio' | 'story' | 'rejectedScenes'>;
-  librarySession?: RoleplayLibrarySession;
+  /** Story open on this Cast: its bible, and how many scenes it has. */
+  open?: { bio?: RoleplayBio; scenes: number };
+  /** The bible of the Cast's saved story. */
+  saved?: { sessionId: string; bio?: RoleplayBio };
 };
 
-/** Capture a Cast's active Story session and library entry before Clear bible so Undo can restore both. */
+/** The bible the Cast's story holds, open and saved, taken before Clear bible for its Undo. */
 export function snapshotStoryBioForCast(characterId: string): StoryBioSnapshot {
   const id = characterId.trim();
   const snapshot: StoryBioSnapshot = { characterId: id };
@@ -741,36 +842,68 @@ export function snapshotStoryBioForCast(characterId: string): StoryBioSnapshot {
     ? sessionId === roleplayLibraryIdForCharacter(id)
     : loadSettingsCache().shared.activeCharacterId?.trim() === id;
   if (onThisCast) {
-    snapshot.activeCache = {
-      bio: cache.bio ? structuredClone(cache.bio) : undefined,
-      story: structuredClone(cache.story),
-      rejectedScenes: structuredClone(cache.rejectedScenes),
-    };
+    snapshot.open = { bio: structuredClone(cache.bio), scenes: cache.story?.length ?? 0 };
   }
   const linkedId = roleplayLibraryIdForCharacter(id);
   const existing = linkedId ? getRoleplayLibrarySession(linkedId) : null;
   if (existing) {
-    snapshot.librarySession = structuredClone(existing);
+    snapshot.saved = { sessionId: existing.id, bio: structuredClone(existing.snapshot.bio) };
   }
   return snapshot;
 }
 
-/** Restore the active Story session and library entry captured before Clear bible. */
+/** No other bible since Clear bible was asked about, on the Cast or in the story open on them. */
+export function isBibleAskedAbout(snapshot: StoryBioSnapshot, bio: RoleplayBio): boolean {
+  const text = (value: unknown) => JSON.stringify(normalizeBio(value) ?? value);
+  const open = snapshotStoryBioForCast(snapshot.characterId).open;
+  return (
+    text(getCharacter(snapshot.characterId)?.bio) === text(bio) &&
+    [undefined, text(bio), text(snapshot.open?.bio)].includes(text(open?.bio))
+  );
+}
+
+/**
+ * Undo of Clear bible. "replaced" when there is a new bible since, on the Cast or in the story open
+ * on them (that one is kept); "gone" when the Cast member is.
+ */
+export function undoClearBible(
+  snapshot: StoryBioSnapshot,
+  bio: RoleplayBio
+): { outcome: 'restored'; character: CharacterRecord } | { outcome: 'replaced' | 'gone' } {
+  const id = snapshot.characterId;
+  const cast = getCharacter(id);
+  const open = snapshotStoryBioForCast(id).open;
+  // The one Story makes up for a Cast without a bible, or the old one again, is no new one.
+  const text = (value: unknown) => JSON.stringify(normalizeBio(value) ?? value);
+  const known = [text(bio), text(cast && bibleMadeFor({ ...cast, bio: undefined }))];
+  if ([cast?.bio, open?.bio].some(now => now && !known.includes(text(now)))) {
+    return { outcome: 'replaced' };
+  }
+  const character = saveCharacterBio(id, bio);
+  if (!character) return { outcome: 'gone' };
+  // Story opened on them since the clear gets it too: its save would put the made-up one back.
+  restoreStoryBioForCast({ ...snapshot, open: snapshot.open ?? (open && { ...open, bio }) });
+  return { outcome: 'restored', character };
+}
+
+/** Only the bible goes back. The scenes stay as they are now. */
 export function restoreStoryBioForCast(snapshot: StoryBioSnapshot): void {
-  if (snapshot.librarySession) {
+  const saved = getRoleplayLibrarySession(snapshot.saved?.sessionId ?? '');
+  if (saved) {
     upsertRoleplayLibrarySession({
-      ...snapshot.librarySession,
-      updatedAt: Math.max(Date.now(), snapshot.librarySession.updatedAt + 1),
+      ...saved,
+      updatedAt: Math.max(Date.now(), saved.updatedAt + 1),
+      snapshot: { ...saved.snapshot, bio: snapshot.saved?.bio },
     });
   }
-  if (snapshot.activeCache) {
+  if (snapshot.open) {
     const cache = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
     const sessionId = cache.activeSessionId?.trim();
     const onThisCast = sessionId
       ? sessionId === roleplayLibraryIdForCharacter(snapshot.characterId)
       : loadSettingsCache().shared.activeCharacterId?.trim() === snapshot.characterId;
     if (onThisCast) {
-      saveToolSettings('roleplay', { ...cache, ...snapshot.activeCache });
+      saveToolSettings('roleplay', { ...cache, bio: snapshot.open.bio });
     }
   }
 }
@@ -793,6 +926,25 @@ export function clearRoleplayLibraryBioFromCharacter(character: CharacterRecord)
       bio: undefined,
     },
   });
+}
+
+/** The draft Story opens for a Cast: its story, with the Cast's own bible, Part and picture. */
+function storyDraftForCast(
+  session: RoleplayLibrarySession,
+  character: CharacterRecord
+): RoleplayToolCache {
+  return withRoleplayLookPlateFromCast(
+    withRoleplayCacheFromCastCharacter(
+      { ...applyRoleplayLibrarySession(session), autoQueue: true },
+      character
+    ),
+    character
+  );
+}
+
+function storyMadeFromCast(character: CharacterRecord): RoleplayToolCache | null {
+  const session = synthesizeRoleplaySessionFromCharacter(character.id);
+  return session && storyDraftForCast(session, character);
 }
 
 /** Continue in Roleplay from any Cast character — synthesize from Cast when the library session is gone. */
@@ -820,29 +972,14 @@ export function resolveRoleplayContinueFromCharacter(
   if (sessionId) {
     const session = getRoleplayLibrarySession(sessionId);
     if (session) {
-      const cache = withRoleplayCacheFromCastCharacter(
-        { ...applyRoleplayLibrarySession(session), autoQueue: true },
-        character
-      );
-      return {
-        ok: true,
-        session,
-        cache: withRoleplayLookPlateFromCast(cache, character),
-      };
+      return { ok: true, session, cache: storyDraftForCast(session, character) };
     }
   }
   const synthesized = synthesizeRoleplaySessionFromCharacter(key);
   if (synthesized) {
-    const saved = upsertRoleplayLibrarySession(synthesized);
-    const cache = withRoleplayCacheFromCastCharacter(
-      { ...applyRoleplayLibrarySession(saved), autoQueue: true },
-      character
-    );
-    return {
-      ok: true,
-      session: saved,
-      cache: withRoleplayLookPlateFromCast(cache, character),
-    };
+    // Not saved: opening writes nothing. This browser may not have the Cast's story yet, and an
+    // empty one saved now would replace it everywhere.
+    return { ok: true, session: synthesized, cache: storyDraftForCast(synthesized, character) };
   }
   return {
     ok: false,
