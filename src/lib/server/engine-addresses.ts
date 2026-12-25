@@ -95,24 +95,20 @@ type SavedAddresses = Record<EngineAddressKind, string[]>;
 
 const emptySaved = (): SavedAddresses => ({ comfyui: [], diffusers: [], trainer: [] });
 let memorySaved: SavedAddresses = emptySaved();
-let storedCache: SavedAddresses | null = null;
 
 function readSaved(): SavedAddresses {
   if (!isServerStorageEnabled()) {
     return memorySaved;
   }
-  if (!storedCache) {
-    const stored = readKv<Partial<Record<EngineAddressKind, unknown>>>('global', STORE_KEY);
-    const next = emptySaved();
-    for (const kind of ENGINE_ADDRESS_KINDS) {
-      const list = stored?.[kind];
-      next[kind] = Array.isArray(list)
-        ? list.filter((entry): entry is string => typeof entry === 'string')
-        : [];
-    }
-    storedCache = next;
+  const stored = readKv<Partial<Record<EngineAddressKind, unknown>>>('global', STORE_KEY);
+  const next = emptySaved();
+  for (const kind of ENGINE_ADDRESS_KINDS) {
+    const list = stored?.[kind];
+    next[kind] = Array.isArray(list)
+      ? list.filter((entry): entry is string => typeof entry === 'string')
+      : [];
   }
-  return storedCache;
+  return next;
 }
 
 function writeSaved(next: SavedAddresses): boolean {
@@ -121,7 +117,6 @@ function writeSaved(next: SavedAddresses): boolean {
     return false;
   }
   writeKv('global', STORE_KEY, next);
-  storedCache = next;
   return true;
 }
 
@@ -205,10 +200,9 @@ export function configuredComfyUiPoolExtras(
   return extras.filter(entry => typeof entry === 'string' && isConfiguredComfyUiAddress(entry));
 }
 
-/** Tests only: forget the saved lists kept in memory and the store cache. */
+/** Tests only: forget the saved lists kept in memory. */
 export function resetEngineAddressesForTests(): void {
   memorySaved = emptySaved();
-  storedCache = null;
 }
 
 /**
