@@ -729,6 +729,8 @@ describe('what you change on Script while it waits stays (#807)', () => {
 describe('a script last changed on a computer whose clock runs ahead (#939)', () => {
   const settle = () => new Promise(resolve => setTimeout(resolve, 20));
   const LAST = Date.now() + 3_600_000;
+  /** What the server holds now. */
+  const held = (): SavedScript | null => kept?.script ?? null;
   beforeEach(async () => {
     clicks = {};
     kept = null;
@@ -738,7 +740,7 @@ describe('a script last changed on a computer whose clock runs ahead (#939)', ()
     kept = { script: null, removedAt: 0 };
     change({ scripts: [coffee] });
     await settle();
-    assert.equal(kept.script!.updatedAt, LAST);
+    assert.equal(held()!.updatedAt, LAST);
   });
   after(() => {
     kept = null;
@@ -750,13 +752,13 @@ describe('a script last changed on a computer whose clock runs ahead (#939)', ()
     await page().s.remove();
     await settle();
     assert.equal(script(), undefined);
-    assert.equal(kept!.script, null);
+    assert.equal(held(), null);
     await page().s.restore(readScriptArchive(file, LEAD)!);
     await settle();
     await syncSceneScriptsWithServer();
     await settle();
     assert.equal(script()?.source, SOURCE);
-    assert.equal(kept!.script?.source, SOURCE);
+    assert.equal(held()?.source, SOURCE);
   });
 
   it('shots left out, and Undo: each is the newer one, here and on the server', async () => {
@@ -767,11 +769,11 @@ describe('a script last changed on a computer whose clock runs ahead (#939)', ()
     leaveOut([all[0]!.id]);
     await settle();
     assert.equal(script()!.shots?.length ?? 0, all.length - 1);
-    assert.equal(kept!.script!.shots?.length ?? 0, all.length - 1);
+    assert.equal(held()!.shots?.length ?? 0, all.length - 1);
     draw();
     clicks['script-reimport-undo']!();
     await settle();
     assert.equal(script()!.shots!.length, all.length);
-    assert.equal(kept!.script!.shots?.length, all.length);
+    assert.equal(held()!.shots?.length, all.length);
   });
 });
