@@ -54,7 +54,7 @@ export default function UnsavedSceneTexts({
           testId="script-unsaved-discard"
           confirm={{
             what: 'Discard',
-            lost: [`what you typed for “${heading}”`],
+            lost: [`what you typed for “${heading}” in “${script}”`],
             kept: 'The script stays as it is.',
             confirmLabel: 'Discard text',
             testId: 'script-unsaved-discard-question',

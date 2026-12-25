@@ -387,7 +387,8 @@ describe('a scene’s editor open on Script while the script changes', () => {
       assert.equal(find('script-unsaved-text').length, 1);
       answer = true;
       await press(one('script-unsaved-discard'));
-      assert.deepEqual([find('script-unsaved-text').length, asked.length], [0, 2]);
+      const question = 'what you typed for “INT. KITCHEN - DAY” in “Act”';
+      assert.deepEqual([find('script-unsaved-text').length, asked], [0, [question, question]]);
       assert.equal(loadSceneScriptStore().scripts.map(entry => entry.source).join(), now);
     });
 
@@ -494,6 +495,9 @@ describe('a scene’s editor open on Script while the script changes', () => {
         loadSceneScriptStore().scripts.map(entry => entry.source),
         [written(ONE, ATTIC), source]
       );
+      const kept = one('script-unsaved-text');
+      assert.match(kept.textContent, /typed for “INT\. KITCHEN - DAY” in “Act”/);
+      assert.equal(props(all(kept).find(node => node.nodeName === 'TEXTAREA')!).value, MINE);
     });
 
   for (const [what, change] of [
