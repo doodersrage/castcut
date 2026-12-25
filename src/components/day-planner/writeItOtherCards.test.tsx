@@ -178,7 +178,12 @@ const type = (index: number, words: string) =>
 const says = (line: string, cue = 'MARA') => `\n${cue}\n${line}\n`;
 
 /** The writer's answer for a moment: under its heading, with its line. */
-async function land(index: number, justBefore?: () => void, spoken = says(LINES[index]!)) {
+async function land(
+  index: number,
+  justBefore?: () => void,
+  spoken = says(LINES[index]!),
+  beforeRedraw?: () => void
+) {
   const at = asked.findIndex(waiting => waiting.index === index);
   assert.ok(at >= 0, `the writer was asked for scene ${index}`);
   const [entry] = asked.splice(at, 1);
@@ -186,6 +191,12 @@ async function land(index: number, justBefore?: () => void, spoken = says(LINES[
   await act(async () => {
     justBefore?.();
     entry!.land(`${heading}\n\nShe waits by the boats.\n${spoken}`);
+    if (!beforeRedraw) return;
+    // Until it is in the script, not a moment longer: the page hasn't drawn it yet.
+    for (let turn = 0; turn < 200 && !script().source.includes(LINES[index]!); turn += 1)
+      await new Promise(done => setImmediate(done));
+    assert.equal(short.slots[index]!.line, undefined, 'not drawn yet');
+    beforeRedraw();
   });
   await act(async () => {
     await new Promise(done => setTimeout(done, 20));
@@ -317,6 +328,30 @@ describe('"Write it" while the cards are typed on', () => {
     await begin();
     await land(1, () => type(0, WORDS));
     await stays('morning', WORDS);
+  });
+
+  for (const [at, slotId, card] of [
+    [0, 'morning', 'another card'],
+    [1, 'night', 'the landed card'],
+  ] as const)
+    it(`keeps a key pressed on ${card} before the page shows the landed scene`, async () => {
+      await begin();
+      await land(1, undefined, undefined, () => type(at, WORDS));
+      await stays(slotId, WORDS);
+    });
+
+  it('keeps two quick edits on two cards', async () => {
+    await begin();
+    await land(1);
+    await pass(1700);
+    const second = 'She rows home alone.';
+    await act(async () => {
+      type(0, WORDS);
+      type(1, second);
+    });
+    await stays('morning', WORDS);
+    assert.equal(short.slots[1]!.sceneHints, second);
+    assert.ok(script().source.includes(second));
   });
 
   it('asks nothing and writes nothing again when nothing was typed', async () => {
