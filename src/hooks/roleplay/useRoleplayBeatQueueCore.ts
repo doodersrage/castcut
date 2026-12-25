@@ -84,6 +84,7 @@ import {
   type RoleplayBio,
   type RoleplayContentId,
   type RoleplayStoryBeat,
+  roleplayStoryFactsFor,
 } from '@/lib/story/roleplay';
 import type { RoleplayBeatOutput } from '@/lib/story/roleplay-film';
 import { withStoryAdultAges } from '@/lib/story/adult-ages';
@@ -325,7 +326,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     }
   }, [openedAt, storyRef, toolSettings.story, updateToolSettings]);
 
-  const storyFactsText = toolSettings.storyFacts?.text;
+  const storyFactsText = roleplayStoryFactsFor(toolSettings.storyFacts, toolSettings.story);
   const dressForRating = useCallback(
     (prompt: string, headcount?: number) => {
       if (adult) return prompt;
