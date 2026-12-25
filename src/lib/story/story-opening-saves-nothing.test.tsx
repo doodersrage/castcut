@@ -276,6 +276,7 @@ function openBrowser(data: Browser = new Map()) {
     nodeName: '#document',
     defaultView: view,
     activeElement: null,
+    querySelector: () => null,
     visibilityState: 'visible',
     documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
     createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),

@@ -6,6 +6,7 @@ import { usePhoneStoryCastPhoto } from '@/hooks/roleplay/useStoryCastPhoto';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRoleplayFilmActions } from '@/hooks/useRoleplayFilmActions';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
+import { useStoryAutosave } from '@/hooks/useRoleplayLibraryPersist';
 import { useStorySessionGuard } from '@/hooks/roleplay/useStorySessionGuard';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { useRoleplayBeatQueue } from '@/hooks/useRoleplayBeatQueue';
@@ -144,18 +145,16 @@ export function useMobilePlayToolOrchestrationCore() {
     bioName: bio?.name,
   });
 
-  useEffect(() => {
-    if (!mounted) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      const persisted = saveOpenStory(toolSettings);
-      if (persisted && persisted.session.id !== toolSettings.activeSessionId) {
+  const saveStory = useCallback(
+    (draft: typeof toolSettings) => {
+      const persisted = saveOpenStory(draft);
+      if (persisted && persisted.session.id !== draft.activeSessionId) {
         updateToolSettings({ activeSessionId: persisted.session.id });
       }
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [mounted, toolSettings, updateToolSettings]);
+    },
+    [updateToolSettings]
+  );
+  useStoryAutosave(mounted, toolSettings, saveStory);
 
   const referenceImageUrl = toolSettings.referenceImageUrl?.trim() || '';
   const referenceImageFilename = toolSettings.referenceImageFilename?.trim() || '';

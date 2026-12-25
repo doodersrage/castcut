@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { applyCharacterRecord, type CharacterRecord } from '@/lib/character/os';
 import { loadSettingsCache, saveSharedSettings } from '@/lib/settings/cache';
 import { type RoleplayToolCache } from '@/lib/play/settings';
@@ -23,17 +23,47 @@ export function saveCastSettings(character: CharacterRecord): void {
   if (JSON.stringify(next) !== JSON.stringify(shared)) saveSharedSettings(next);
 }
 
+/**
+ * Saves the draft 0.9 s after it last changed, or at once when the page is left first: opened again,
+ * Story takes the Cast's fields, and the last words typed were not on it yet.
+ */
+export function useStoryAutosave(
+  mounted: boolean,
+  toolSettings: RoleplayToolCache,
+  save: (draft: RoleplayToolCache) => void
+): void {
+  const waiting = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!mounted) {
+      return;
+    }
+    const run = () => {
+      waiting.current = null;
+      save(toolSettings);
+    };
+    waiting.current = run;
+    const timer = window.setTimeout(run, 900);
+    return () => window.clearTimeout(timer);
+  }, [mounted, toolSettings, save]);
+  useEffect(() => {
+    const leave = () => waiting.current?.();
+    // First of the listeners: another keeps what isn't stored yet for the next start.
+    window.addEventListener('pagehide', leave, true);
+    return () => {
+      window.removeEventListener('pagehide', leave, true);
+      leave();
+    };
+  }, []);
+}
+
 export function useRoleplayLibraryPersist({
   mounted,
   toolSettings,
   updateToolSettings,
 }: UseRoleplayLibraryPersistOptions) {
-  useEffect(() => {
-    if (!mounted) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      const persisted = saveOpenStory(toolSettings);
+  const save = useCallback(
+    (draft: RoleplayToolCache) => {
+      const persisted = saveOpenStory(draft);
       if (!persisted) {
         return;
       }
@@ -47,10 +77,11 @@ export function useRoleplayLibraryPersist({
       if (character && (!activeCastId || activeCastId === character.id)) {
         saveCastSettings(character);
       }
-      if (persisted.session.id !== toolSettings.activeSessionId) {
+      if (persisted.session.id !== draft.activeSessionId) {
         updateToolSettings({ activeSessionId: persisted.session.id });
       }
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [mounted, toolSettings, updateToolSettings]);
+    },
+    [updateToolSettings]
+  );
+  useStoryAutosave(mounted, toolSettings, save);
 }

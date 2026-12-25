@@ -8,6 +8,7 @@ import { normalizeSpokenLine, normalizeSpokenLineTone } from '../video/ltx25-ren
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
 import {
   castHasPicture,
+  castSyncSnapshot,
   getCharacter,
   loadCharacters,
   roleplaySessionIdForCast,
@@ -579,6 +580,12 @@ function castOfStorySession(sessionId: string): CharacterRecord | undefined {
   return owners.find(cast => !cast.id.startsWith('char-rp-')) ?? owners[0];
 }
 
+function castOfStoryWasRemoved(sessionId: string): boolean {
+  return castSyncSnapshot().characterRemovedIds.some(
+    id => roleplaySessionIdForCast(id) === sessionId
+  );
+}
+
 /** Said of a Cast nobody has described yet, so that its story can open. */
 const STAND_IN_PERSONALITY = 'to be discovered';
 
@@ -629,7 +636,8 @@ export function noteStoryOpened(draft: RoleplayToolCache | null): void {
  * hasn't seen (listedStoryToShow): stories merge whole, by time. The Cast gets only what changed
  * since Story opened it: opening a page is not an edit, and the draft can hold stand-in text, a look
  * pack's setting, or an older bible than the Cast's (#643). The one gap it fills is a missing bible
- * (storyBibleFills). A story with no Cast yet is saved with one, as before.
+ * (storyBibleFills). A story with no Cast yet is saved with one, as before; a Cast that was removed
+ * meanwhile stays removed (#734).
  */
 export function saveOpenStory(
   draft: RoleplayToolCache
@@ -638,17 +646,25 @@ export function saveOpenStory(
   if (!story || listedStoryToShow(story.snapshot)) {
     return null;
   }
+  const cast = castOfStorySession(story.id);
+  const removed = !cast && castOfStoryWasRemoved(story.id);
+  // A Cast made in Story takes its story along when it is removed. The open draft stays.
+  if (removed && !getRoleplayLibrarySession(story.id)) {
+    return null;
+  }
   // A setting changed before the first scene still goes to the Cast.
   const onlyOpened = isOnlyOpened(story);
   if (onlyOpened && openedStory?.sessionId !== story.id) {
     return null;
   }
   const session = onlyOpened ? story : upsertRoleplayLibrarySession(story);
-  const cast = castOfStorySession(session.id);
   // Another session than the one opened: the person picked it in the story library.
   if (!cast || (openedStory && openedStory.sessionId !== session.id)) {
-    const saved = upsertCharacterFromRoleplaySession(session);
-    noteStoryOpened(session.snapshot);
+    const saved = removed ? undefined : upsertCharacterFromRoleplaySession(session);
+    // What was typed since the Cast was removed is still to be saved to it, should it come back.
+    if (!removed || openedStory?.sessionId !== session.id) {
+      noteStoryOpened(session.snapshot);
+    }
     return { session, cast: saved };
   }
   const opened = openedStory?.snapshot;
