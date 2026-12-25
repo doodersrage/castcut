@@ -89,6 +89,10 @@ describe("held-max-queue", () => {
       tool: "generate",
       qualityProfile: "max",
     });
+    assert.ok(upscale);
+    assert.ok(moire);
+    assert.ok(refine);
+    assert.ok(generate);
 
     const listed = listHeldMaxJobs();
     assert.equal(listed.length, 4);
@@ -159,11 +163,14 @@ describe("held-max-queue", () => {
     } = await import("./held-max-queue");
     const a = holdMaxGenerateJob({ prompt: "a", model: "m" });
     const b = holdMaxGenerateJob({ prompt: "b", model: "m" });
+    assert.ok(a);
+    assert.ok(b);
     const cleared = listHeldMaxJobs();
     clearHeldMaxJobs();
     assert.deepEqual(listHeldMaxJobs(), []);
     // A job held during the Undo window must survive the Undo.
     const c = holdMaxGenerateJob({ prompt: "c", model: "m" });
+    assert.ok(c);
     assert.equal(restoreClearedHeldMaxJobs(cleared), "restored");
     assert.deepEqual(
       listHeldMaxJobs().map(job => job.id),
