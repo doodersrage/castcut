@@ -4,6 +4,7 @@
  * character cost you the Day you were cutting. Switching away now parks the plan and stills
  * under their Cast; switching back puts them back.
  */
+import { keptOutfitHasPhoto, slotsForOutfitPhoto } from '../fitting/outfit-handoff';
 import type { DayToolCache } from '../play/settings';
 
 /** The part of Day that belongs to one Cast. */
@@ -46,6 +47,8 @@ const PARKED_FIELDS = [
  * The Day after the active Cast changes from `previousCast` to `nextCast`: the current Day is
  * parked under its owner (when it has stills) and the next Cast's parked Day, if any, comes back.
  * Every other Cast's stays parked, however many there are (#690).
+ * With none to come back, the next Cast takes the cards over: dressed for the Day's clothing photo
+ * as any card is, and no longer the last Cast's Short. Parked before that, that Short stays as it was.
  * Fields this does not own (plate, stills owner) are the caller's to clear.
  */
 export function swapDayForCast(
@@ -81,6 +84,12 @@ export function swapDayForCast(
   } else {
     patch.stills = [];
     patch.stillsCharacterId = undefined;
+    const link = day.shortLink;
+    // Whose cards they were isn't known, or they are the next Cast's own: left as they are.
+    if (owner && owner !== next && link?.castId !== next) {
+      if (day.slots) patch.slots = slotsForOutfitPhoto(day.slots, keptOutfitHasPhoto(day));
+      if (link) patch.shortLink = undefined;
+    }
   }
   return patch;
 }

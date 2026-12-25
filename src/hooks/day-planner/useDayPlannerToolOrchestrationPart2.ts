@@ -277,13 +277,13 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           )
             return;
           const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
-          const stills = normalizeDaySlotStills(day.stills);
-          // Older data: the saved board is still another Cast's.
-          if (holdsAnotherCasts(day, stills, nextId)) {
+          // Older data: the saved board is still another Cast's. (As saved: a moment with no picture
+          // reads as an empty one, which is nobody's.)
+          if (holdsAnotherCasts(day, day.stills ?? [], nextId)) {
             clearStills(day, day.stillsCharacterId?.trim() || '');
             return;
           }
-          stillsRef.current = stills;
+          stillsRef.current = normalizeDaySlotStills(day.stills);
           rereadToolSettings();
         });
       }
