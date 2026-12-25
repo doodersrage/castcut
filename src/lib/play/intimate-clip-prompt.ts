@@ -248,6 +248,96 @@ function twoMenMotion(layout: IntimateLayout | null, beat: string): string {
 }
 
 function layoutMotion(layout: IntimateLayout | null, beat = ''): string {
+  if (
+    /\bacross\s+the\s+bed\s+edge\b|\bhips\s+at\s+the\s+edge.{0,60}\bstanding\s+on\s+the\s+floor\b/i.test(
+      beat
+    )
+  ) {
+    return 'he moves his hips slowly forward and back while standing on the floor at the bed edge, holding her hips steady as she lies on her back with knees bent.';
+  }
+  if (
+    /\b(?:lying\s+on\s+their\s+sides?\s+facing\s+each\s+other|side\s+by\s+side,\s*facing)\b/i.test(
+      beat
+    )
+  ) {
+    return 'slow, gentle rocking together face to face on their sides, one leg resting over his hip, steady breathing.';
+  }
+  if (
+    /\bon\s+the\s+(?:kitchen\s+|bathroom\s+|vanity\s+)?counter(?:\s+edge)?\b.{0,80}\b(?:wrapped\s+around|between\s+her\s+knees)\b/i.test(
+      beat
+    )
+  ) {
+    return 'he moves his hips gently forward and back while standing between her knees, holding her waist as she leans back on the counter.';
+  }
+  if (/\blap\b.{0,80}\bfacing\s+away\b|\breverse\s+lap\b/i.test(beat)) {
+    return 'she moves her hips slowly up and down on his lap facing away, his hands holding her waist steady.';
+  }
+  if (/\blying\s+flat\s+on\s+his\s+stomach\s+between\s+her\s+legs\b/i.test(beat)) {
+    return 'steady gentle oral motion between her thighs, his hands resting on her inner thighs while she breathes softly.';
+  }
+  if (/\blow\s+on\s+(?:her\s+)?elbows\s+and\s+knees\b|\bhips\s+raised\s+high\b/i.test(beat)) {
+    return 'he thrusts smoothly and steadily from behind while she stays low on her elbows and knees with hips raised.';
+  }
+  if (/\bkneeling\s+naked\s+facing\s+a\s+mirror\b|\bmirror\s+kneel\b/i.test(beat)) {
+    return 'slow, subtle swaying while kneeling before the mirror, her hand moving gently between her thighs.';
+  }
+  if (/\bone\s+foot\s+propped\s+up\s+on\s+the\s+edge\b/i.test(beat)) {
+    return 'slow, subtle motion of her hand between her thighs while seated on the edge with one foot propped up.';
+  }
+  if (
+    /\breclined\s+straddle\b|\bleaning\s+back\s+on\s+both\s+hands\s+braced\s+behind\s+her\b/i.test(
+      beat
+    )
+  ) {
+    return 'she rocks her hips slowly on top of him while leaning back on both hands, chest arched and steady.';
+  }
+  if (/\bchair\s+bent\b|\bgripping\s+the\s+backrest\s+of\s+a\s+wooden\s+chair\b/i.test(beat)) {
+    return 'he thrusts smoothly from behind while she stays bent forward gripping the chair backrest steady.';
+  }
+  if (
+    /\bcouch\s+kneel\b|\bkneeling\s+on\s+a\s+couch\s+seat\s+facing\s+the\s+backrest\b/i.test(beat)
+  ) {
+    return 'he moves his hips steadily from behind while she kneels facing the couch cushions with hands braced.';
+  }
+  if (/\bside\s+lifted\b|\bholding\s+her\s+top\s+leg\s+raised\s+over\s+his\s+hip\b/i.test(beat)) {
+    return 'steady rhythmic motion as he kneels beside her hips holding her top leg raised over his hip.';
+  }
+  if (/\bshower\s+wall\b|\bstanding\s+wet\s+against\s+tiled\s+shower\s+walls\b/i.test(beat)) {
+    return 'gentle standing motion against the tiled shower wall as warm water runs steadily over their skin.';
+  }
+  if (/\breverse\s+lean\b|\bhands\s+braced\s+forward\s+on\s+his\s+knees\b/i.test(beat)) {
+    return 'she rocks her hips slowly facing away with both hands braced forward on his knees, back arched.';
+  }
+  if (/\bback\s+spread\b|\bknees\s+bent\s+wide\s+open\b/i.test(beat)) {
+    return 'slow, gentle motion of her hand between her thighs while lying flat on her back with knees bent wide.';
+  }
+  if (/\bwall\s+arch\b|\bboth\s+palms\s+braced\s+high\s+on\s+it\b/i.test(beat)) {
+    return 'subtle swaying of her hips and breathing while standing with both palms braced high on the wall.';
+  }
+  if (/\blegs\s+on\s+shoulders\b|\bkneel\s+bj\b|\bstand\s+bj\b|\blotus\b/i.test(beat)) {
+    return 'slow, gentle rhythmic motion keeping the exact position and head placement of the first frame.';
+  }
+  if (
+    /\bclose\s+missionary\b|\bdesk\s+back\b|\bcowgirl\s+chest\s+down\b|\bchair\s+straddle\b/i.test(
+      beat
+    )
+  ) {
+    return 'slow, steady rhythmic hip motion chest to chest, both bodies staying closely connected in frame.';
+  }
+  if (
+    /\breverse\s+wall\b|\bstanding\s+leg\s+up\b|\bprone\s+spoon\b|\bcouch\s+edge\s+rear\b/i.test(
+      beat
+    )
+  ) {
+    return 'steady, gentle rhythmic motion from behind while both bodies hold the exact stance of the first frame.';
+  }
+  if (
+    /\bsolo\s+squat\b|\bsolo\s+puppy\b|\bsolo\s+chair\s+recline\b|\bsolo\s+bath\s+edge\b/i.test(
+      beat
+    )
+  ) {
+    return 'slow, subtle motion of her hand between her thighs while holding the exact pose of the first frame.';
+  }
   switch (layout) {
     case 'straddle':
     case 'reverse_straddle':
