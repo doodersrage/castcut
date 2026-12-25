@@ -9,6 +9,26 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.71.6] - 2026-12-25
+
+- Without sign-in, a script change that didn't reach the server is sent again with the next save after the page is opened anew, also when only Short is used (#925). With sign-in, open Script or Shot once, as before.
+- A change to a script is kept when this computer's clock is behind. Before, the old words could come back from the server a moment later.
+- Script: saving a scene you have open for editing no longer writes over words that changed in the meantime, or over another scene with the same heading. It says why, and what you typed stays in the box. Opening another script while a scene was being edited could save the text into that script's scene with the same heading; it no longer does (#945).
+- Cast, Outfit, Story, Short and Film: when a picture can't be used or loaded, a new plate, cut-out or close-up stops and says why, and your current picture stays. Films and review links also say why a shot can't go.
+- Film: "Stop link" says a review link is stopped only when it is. If it could not be stopped, or the links could not be checked, the page says so.
+
+### Commits
+
+- Pictures made from another picture name where they came from
+- fix(script): an open scene editor stays with its script, and with its scene (#945)
+- fix(script): a scene of a script that is gone isn't reported as saved (#945)
+- test(script): the server's copy is read with its type (#939)
+- test(script): the sign-in row passes the full type check
+- fix(script): a script brought back from its file stays after a deletion at the same time (#939)
+- fix(script): saving a scene never writes over words changed while it was open
+- fix(script): a change to a script is never older than the copy it was made from (#939)
+- fix(script): send a script change again after the page is opened anew
+
 ## [v4.71.5] - 2026-12-25
 
 - After you update, reload every open Castcut tab: a tab still on the older version can undo changes.

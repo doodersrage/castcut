@@ -44,6 +44,7 @@ import { serverFacePlateOps } from './face-plate-ops-server';
 import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
 import { checkPoseOnServer, serverPoseCheckTools } from './run-pose-check-server';
+import { readBestOfTwoOnServer, serverBestOfTwoTools } from './run-best-of-two-server';
 import { reviewServerTake } from './run-review-server';
 import { runLlmOptions, runServerAnimate } from './run-animate-server';
 import { freeVramAfterMaxSteps } from './run-free-vram-server';
@@ -842,6 +843,14 @@ async function renderOnServer(
           shared: bundle.queue!.shared,
           ledger: now.poseRedo ?? {},
           tools: serverPoseCheckTools({ io, comfyUrl }),
+        }),
+      // Best of two for hard poses (the run's Auto-review off), as the page pairs its stills.
+      readBestOfTwo: ({ imageUrl, report }) =>
+        readBestOfTwoOnServer({
+          imageUrl,
+          report,
+          shared: bundle.queue!.shared,
+          tools: serverBestOfTwoTools({ io, comfyUrl }),
         }),
       // Each Scene re-read as saved before it renders or animates (3b): the shot as it is now,
       // the take you keep — from this scope's settings, once written after the run's bundle.

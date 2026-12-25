@@ -298,10 +298,10 @@ export function usePromptResultComfyUiQueueSingle(
         });
 
         if (engineAdapter.id === 'comfyui' && effectiveQualityProfile === 'max') {
-          const { holdMaxGenerateJob, shouldHoldMaxUntilIdle } =
+          const { heldMaxFullMessage, holdMaxGenerateJob, shouldHoldMaxUntilIdle } =
             await import('@/lib/queue/held-max-queue');
           if (await shouldHoldMaxUntilIdle()) {
-            holdMaxGenerateJob({
+            const held = holdMaxGenerateJob({
               prompt: faceRefPrompt,
               negativePrompt,
               model: queueModel,
@@ -310,6 +310,10 @@ export function usePromptResultComfyUiQueueSingle(
               comfy: runtime,
               qualityProfile: 'max',
             });
+            if (!held) {
+              setComfyUiStatus(heldMaxFullMessage(1));
+              return;
+            }
             setComfyUiStatus('Max held until ComfyUI queue is idle (Queue → Orchestration).');
             toastHeldMax({ text: 'Max job held until ComfyUI is idle' });
             return;

@@ -167,6 +167,30 @@ describe('the ComfyUI address a request names', () => {
     assert.equal(perUserComfyUiUrlRefusal('http://localhost:27942'), null);
     assert.match(perUserComfyUiUrlRefusal('http://10.0.0.5:8188') ?? '', /is not one this server/);
   });
+
+  it('sees addresses added or removed in the store by another module copy', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { closeStudioDb } = await import('../sqlite/studio-db');
+    const { writeKv } = await import('../sqlite/kv');
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-eng-addr-'));
+    try {
+      closeStudioDb();
+      process.env.PROMPT_DATA_DIR = tempDir;
+      resetEngineAddressesForTests();
+      const added = 'http://10.0.0.42:8188';
+      // Prime this module copy's view before the other copy writes.
+      assert.equal(isConfiguredComfyUiAddress(added), false);
+      writeKv('global', 'engine-addresses', { comfyui: [added], diffusers: [], trainer: [] });
+      assert.equal(isConfiguredComfyUiAddress(added), true);
+      writeKv('global', 'engine-addresses', { comfyui: [], diffusers: [], trainer: [] });
+      assert.equal(isConfiguredComfyUiAddress(added), false);
+    } finally {
+      closeStudioDb();
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the Diffusers address a request names', () => {

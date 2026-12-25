@@ -1,1 +1,0 @@
-- A change to a script is kept when this computer's clock is behind. Before, the old words could come back from the server a moment later.

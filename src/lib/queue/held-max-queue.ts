@@ -3,6 +3,7 @@ import type { ComfyUiRuntimeConfig, WorkflowParamValues } from '../comfyui/confi
 import type { QueueQualityProfile } from './quality-profile';
 import { normalizeQueueQualityProfile } from './quality-profile';
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import { pushSystemTrayMessage } from '../app/system-tray-messages';
 
 const STORAGE_KEY = 'prompt-studio.held-max-jobs.v1';
 
@@ -51,14 +52,30 @@ function readJobs(): HeldMaxJob[] {
   return Array.isArray(parsed) ? parsed : [];
 }
 
+/** Message shown when the waiting-for-idle list is full and a job isn't added. */
+export function heldMaxFullMessage(skippedCount = 1): string {
+  const which =
+    skippedCount === 1 ? 'This job wasn’t added.' : `${skippedCount} job(s) weren’t added.`;
+  return `All ${HELD_MAX_JOBS_LIMIT} waiting-for-idle slots are full. ${which} Open Queue → Orchestration to run or clear waiting jobs.`;
+}
+
+function notifyHeldMaxFull(skippedCount = 1): void {
+  if (typeof window === 'undefined') return;
+  pushSystemTrayMessage({
+    text: heldMaxFullMessage(skippedCount),
+    tone: 'danger',
+    href: '/queue',
+    ttlMs: 0,
+  });
+}
+
 function writeJobs(jobs: HeldMaxJob[]): void {
   if (typeof window === 'undefined') {
     return;
   }
-  // Jobs are appended to the end (see holdMaxGalleryEnhance/holdMaxGenerate below), so keeping
-  // the *last* 40 keeps the newest ones; slice(0, 40) was keeping the oldest and silently
-  // dropping every job queued past the cap.
-  writeBrowserValue(STORAGE_KEY, jobs.slice(-HELD_MAX_JOBS_LIMIT));
+  // Never slice off the oldest entry: callers refuse new jobs when at HELD_MAX_JOBS_LIMIT,
+  // and synced lists longer than the limit stay whole (#959).
+  writeBrowserValue(STORAGE_KEY, jobs);
   emitHeldMaxUpdated();
 }
 
@@ -75,7 +92,12 @@ export function holdMaxGalleryEnhance(input: {
   entry: Pick<ComfyGalleryEntry, 'id' | 'model' | 'tool'>;
   kind: 'upscale' | 'moire' | 'refine';
   qualityProfile: Extract<QueueQualityProfile, 'final' | 'max'>;
-}): HeldMaxGalleryJob {
+}): HeldMaxGalleryJob | null {
+  const existing = readJobs();
+  if (existing.length >= HELD_MAX_JOBS_LIMIT) {
+    notifyHeldMaxFull(1);
+    return null;
+  }
   const job: HeldMaxGalleryJob = {
     id: `held-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     createdAt: Date.now(),
@@ -84,19 +106,27 @@ export function holdMaxGalleryEnhance(input: {
     qualityProfile: input.qualityProfile,
     label: input.entry.model ?? input.entry.tool ?? input.entry.id.slice(0, 8),
   };
-  writeJobs([...readJobs(), job]);
+  writeJobs([...existing, job]);
   return job;
 }
 
-export function holdMaxGenerateJob(input: {
-  prompt: string;
-  negativePrompt?: string;
-  model: string;
-  tool?: string;
-  params?: WorkflowParamValues;
-  comfy?: ComfyUiRuntimeConfig;
-  qualityProfile?: Extract<QueueQualityProfile, 'final' | 'max'>;
-}): HeldMaxGenerateJob {
+function appendHeldMaxGenerateJob(
+  input: {
+    prompt: string;
+    negativePrompt?: string;
+    model: string;
+    tool?: string;
+    params?: WorkflowParamValues;
+    comfy?: ComfyUiRuntimeConfig;
+    qualityProfile?: Extract<QueueQualityProfile, 'final' | 'max'>;
+  },
+  notify: boolean
+): HeldMaxGenerateJob | null {
+  const existing = readJobs();
+  if (existing.length >= HELD_MAX_JOBS_LIMIT) {
+    if (notify) notifyHeldMaxFull(1);
+    return null;
+  }
   const job: HeldMaxGenerateJob = {
     id: `held-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     createdAt: Date.now(),
@@ -110,13 +140,25 @@ export function holdMaxGenerateJob(input: {
     params: input.params,
     comfy: input.comfy,
   };
-  writeJobs([...readJobs(), job]);
+  writeJobs([...existing, job]);
   return job;
+}
+
+export function holdMaxGenerateJob(input: {
+  prompt: string;
+  negativePrompt?: string;
+  model: string;
+  tool?: string;
+  params?: WorkflowParamValues;
+  comfy?: ComfyUiRuntimeConfig;
+  qualityProfile?: Extract<QueueQualityProfile, 'final' | 'max'>;
+}): HeldMaxGenerateJob | null {
+  return appendHeldMaxGenerateJob(input, true);
 }
 
 /**
  * When Hold Max is on and the Comfy queue is busy, park Max generate jobs.
- * Returns held count (0 = proceed to queue normally).
+ * Returns held count (0 = proceed to queue normally, unless `skipped > 0` because the list is full).
  */
 export async function maybeHoldMaxGenerateJobs(input: {
   profile?: QueueQualityProfile;
@@ -128,7 +170,7 @@ export async function maybeHoldMaxGenerateJobs(input: {
     params?: WorkflowParamValues;
     comfy?: ComfyUiRuntimeConfig;
   }>;
-}): Promise<{ held: boolean; count: number }> {
+}): Promise<{ held: boolean; count: number; skipped?: number }> {
   if (normalizeQueueQualityProfile(input.profile) !== 'max') {
     return { held: false, count: 0 };
   }
@@ -138,13 +180,21 @@ export async function maybeHoldMaxGenerateJobs(input: {
   if (!(await shouldHoldMaxUntilIdle())) {
     return { held: false, count: 0 };
   }
+  let added = 0;
+  let skipped = 0;
   for (const job of input.jobs) {
-    holdMaxGenerateJob({
-      ...job,
-      qualityProfile: 'max',
-    });
+    const kept = appendHeldMaxGenerateJob(
+      {
+        ...job,
+        qualityProfile: 'max',
+      },
+      false
+    );
+    if (kept) added += 1;
+    else skipped += 1;
   }
-  return { held: true, count: input.jobs.length };
+  if (skipped > 0) notifyHeldMaxFull(skipped);
+  return skipped > 0 ? { held: true, count: added, skipped } : { held: true, count: added };
 }
 
 export function removeHeldMaxJob(id: string): void {

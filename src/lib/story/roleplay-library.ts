@@ -6,7 +6,13 @@ import {
 } from '@/lib/day/pose-guide';
 import { normalizeSpokenLine, normalizeSpokenLineTone } from '../video/ltx25-renderer';
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
-import { getCharacter, type CharacterRecord } from '../character/os';
+import {
+  castHasPicture,
+  getCharacter,
+  loadCharacters,
+  roleplaySessionIdForCast,
+  type CharacterRecord,
+} from '../character/os';
 import { castBibleLook } from '../play/cast';
 import { upsertCharacterFromRoleplaySession } from '../play/cast';
 import { withRoleplayLookPlateFromCast } from '../fitting/room';
@@ -482,6 +488,105 @@ export function persistRoleplayLibraryFromCache(
   };
 }
 
+/** The Cast a Story session belongs to: its own record before a copy an older version made. */
+function castOfStorySession(sessionId: string): CharacterRecord | undefined {
+  const owners = loadCharacters().filter(cast => roleplaySessionIdForCast(cast.id) === sessionId);
+  return owners.find(cast => !cast.id.startsWith('char-rp-')) ?? owners[0];
+}
+
+/** Said of a Cast nobody has described yet, so that its story can open. */
+const STAND_IN_PERSONALITY = 'to be discovered';
+
+/**
+ * A Cast with no bible takes the one its own story already holds. Never a stand-in one, and never
+ * one written for another name.
+ */
+function storyBibleFills(cast: CharacterRecord, bio: RoleplayBio | undefined): boolean {
+  const name = bio?.name?.trim().toLowerCase();
+  return (
+    !cast.bio &&
+    isRoleplayBioComplete(bio) &&
+    bio?.personality.trim() !== STAND_IN_PERSONALITY &&
+    [cast.name, cast.characterName].some(own => own?.trim().toLowerCase() === name)
+  );
+}
+
+/** What a Story save writes onto the session's Cast. Its looks and pictures stay the Cast's own. */
+const STORY_CAST_FIELDS = [
+  'bio',
+  'characterName',
+  'personaId',
+  'customPersona',
+  'setting',
+  'tone',
+  'content',
+  'playAs',
+] as const;
+
+/** Story's draft as the page opened it, or last saved it: null until the page has opened one. */
+let openedStory: { sessionId: string | undefined; snapshot: RoleplayToolCache | null } | null =
+  null;
+
+/**
+ * Story opened this draft (a link, a visit, a Cast switch): what is in it so far is not an edit.
+ * Null: no draft is open, so a save keeps the Cast as it is.
+ */
+export function noteStoryOpened(draft: RoleplayToolCache | null): void {
+  openedStory = draft && {
+    sessionId: draft.activeSessionId?.trim() || undefined,
+    snapshot: normalizeRoleplayLibrarySnapshot(draft),
+  };
+}
+
+/**
+ * Story's own save (the autosave, and the draft it leaves for another Cast's). The session always
+ * goes to the library. Its Cast gets only what changed since Story opened it: opening a page is
+ * not an edit, and the draft can hold stand-in text, a look pack's setting, or an older bible than
+ * the Cast's (#643). The one gap it fills is a missing bible (storyBibleFills). A story with no Cast yet is saved with one, as before.
+ */
+export function saveOpenStory(
+  draft: RoleplayToolCache
+): { session: RoleplayLibrarySession; cast: CharacterRecord | undefined } | null {
+  const snapshot = snapshotRoleplaySession(draft);
+  if (!snapshot) {
+    return null;
+  }
+  const session = upsertRoleplayLibrarySession(snapshot);
+  const cast = castOfStorySession(session.id);
+  // Another session than the one opened: the person picked it in the story library.
+  if (!cast || (openedStory && openedStory.sessionId !== session.id)) {
+    const saved = upsertCharacterFromRoleplaySession(session);
+    noteStoryOpened(session.snapshot);
+    return { session, cast: saved };
+  }
+  const opened = openedStory?.snapshot;
+  const edited = openedStory
+    ? STORY_CAST_FIELDS.filter(
+        field =>
+          JSON.stringify(session.snapshot[field]) !== JSON.stringify(opened?.[field]) ||
+          (field === 'bio' && storyBibleFills(cast, session.snapshot.bio))
+      )
+    : [];
+  // Story turns to From photo by itself for a Cast with a plate.
+  const castEdits = edited.filter(
+    field => !(field === 'playAs' && session.snapshot.playAs === 'photo' && castHasPicture(cast))
+  );
+  if (castEdits.length === 0) {
+    return { session, cast };
+  }
+  const kept = Object.fromEntries(
+    STORY_CAST_FIELDS.filter(field => !castEdits.includes(field)).map(field => [field, cast[field]])
+  );
+  const renamed = castEdits.includes('bio') || castEdits.includes('characterName');
+  const saved = upsertCharacterFromRoleplaySession({
+    ...session,
+    title: renamed ? session.title : cast.name,
+    snapshot: { ...session.snapshot, ...kept },
+  });
+  noteStoryOpened(session.snapshot);
+  return { session, cast: saved };
+}
+
 export function deleteRoleplayLibrarySession(id: string): void {
   const key = id.trim();
   if (!key) {
@@ -531,6 +636,7 @@ export function startNewRoleplaySession(current: RoleplayToolCache): RoleplayToo
     bio: undefined,
     story: [],
     rejectedScenes: [],
+    storyFacts: undefined,
     activeSessionId: undefined,
   };
 }
@@ -607,7 +713,7 @@ export function synthesizeRoleplaySessionFromCharacter(
   const bio = {
     name,
     look,
-    personality: character.bio?.personality?.trim() || 'to be discovered',
+    personality: character.bio?.personality?.trim() || STAND_IN_PERSONALITY,
     ...(character.bio?.catchphrase?.trim()
       ? { catchphrase: character.bio.catchphrase.trim() }
       : {}),
@@ -681,6 +787,15 @@ export function withRoleplayCacheFromCastCharacter(
   return next;
 }
 
+/**
+ * When a stored story last changed, after only its bible did (from the Cast page). Stories merge
+ * whole, by this time: "now" put this browser's scenes over ones added since in another browser
+ * (#671). A moment after this copy's own time, the bible reaches the browsers that have the same
+ * scenes, and a copy with newer ones still wins. Its older bible does no harm there: Story opens
+ * with the Cast's.
+ */
+const storyTimeForBible = (stored: RoleplayLibrarySession): number => stored.updatedAt + 1;
+
 /** Keep the Cast-linked Story library session in sync after a Cast bible edit. */
 export function syncRoleplayLibraryBioFromCharacter(character: CharacterRecord): void {
   const sessionId = roleplayLibraryIdForCharacter(character.id);
@@ -693,7 +808,7 @@ export function syncRoleplayLibraryBioFromCharacter(character: CharacterRecord):
   }
   upsertRoleplayLibrarySession({
     ...existing,
-    updatedAt: Date.now(),
+    updatedAt: storyTimeForBible(existing),
     title: character.bio.name,
     snapshot: {
       ...existing.snapshot,
@@ -721,7 +836,13 @@ export function clearStorySessionBioForCast(characterId: string): void {
     ? sessionId === roleplayLibraryIdForCharacter(id)
     : loadSettingsCache().shared.activeCharacterId?.trim() === id;
   if (!onThisCast) return;
-  saveToolSettings('roleplay', { ...cache, bio: undefined, story: [], rejectedScenes: [] });
+  saveToolSettings('roleplay', {
+    ...cache,
+    bio: undefined,
+    story: [],
+    rejectedScenes: [],
+    storyFacts: undefined,
+  });
 }
 
 export type StoryBioSnapshot = {
@@ -758,9 +879,14 @@ export function snapshotStoryBioForCast(characterId: string): StoryBioSnapshot {
 /** Restore the active Story session and library entry captured before Clear bible. */
 export function restoreStoryBioForCast(snapshot: StoryBioSnapshot): void {
   if (snapshot.librarySession) {
+    // Only the bible was cleared, so only it goes back: the scenes stay as they are now.
+    const { id, title, snapshot: before } = snapshot.librarySession;
+    const stored = getRoleplayLibrarySession(id) ?? snapshot.librarySession;
     upsertRoleplayLibrarySession({
-      ...snapshot.librarySession,
-      updatedAt: Math.max(Date.now(), snapshot.librarySession.updatedAt + 1),
+      ...stored,
+      updatedAt: storyTimeForBible(stored),
+      title,
+      snapshot: { ...stored.snapshot, bio: before.bio },
     });
   }
   if (snapshot.activeCache) {
@@ -787,7 +913,7 @@ export function clearRoleplayLibraryBioFromCharacter(character: CharacterRecord)
   }
   upsertRoleplayLibrarySession({
     ...existing,
-    updatedAt: Date.now(),
+    updatedAt: storyTimeForBible(existing),
     snapshot: {
       ...existing.snapshot,
       bio: undefined,

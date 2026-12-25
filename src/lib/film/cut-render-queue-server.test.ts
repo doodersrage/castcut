@@ -194,4 +194,70 @@ describe('cut render queue on the server', () => {
     assert.equal(plainDone!.progress, CUT_RENDER_READY);
     assert.equal(cutRenderSoundNote(plainDone!), null);
   });
+
+  it('keeps both renders when two are added at the same moment (#969)', async () => {
+    busy = true;
+    const queue = createCutRenderQueue(deps());
+    const [a, b] = await Promise.all([
+      queue.add({ label: 'A', filename: 'a', request: { shots }, userId: null }),
+      queue.add({ label: 'B', filename: 'b', request: { shots }, userId: null }),
+    ]);
+    const entries = await queue.list();
+    assert.deepEqual(
+      entries.map(entry => entry.id).sort(),
+      [a.id, b.id].sort()
+    );
+    queue.close();
+    busy = false;
+  });
+
+  it('keeps a render’s done state when it finishes while another is being added (#969)', async () => {
+    const queue = createCutRenderQueue(deps());
+    const first = await queue.add({ label: 'First', filename: 'first', request: { shots }, userId: null });
+    // Let the first render start before adding the second.
+    while ((await queue.get(first.id))?.status !== 'running') {
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    const fsp = fs.promises;
+    const realWriteFile = fsp.writeFile;
+    let releaseSecondWrite!: () => void;
+    let secondWriteEntered!: () => void;
+    const secondEntered = new Promise<void>(resolve => {
+      secondWriteEntered = resolve;
+    });
+    const gate = new Promise<void>(resolve => {
+      releaseSecondWrite = resolve;
+    });
+    let paused = false;
+    fsp.writeFile = (async (...args: Parameters<typeof fsp.writeFile>) => {
+      const target = String(args[0]);
+      if (!paused && target.endsWith('.json') && !target.endsWith('queue.json.tmp')) {
+        paused = true;
+        secondWriteEntered();
+        await gate;
+      }
+      return realWriteFile.apply(fsp, args);
+    }) as typeof fsp.writeFile;
+    try {
+      const addingSecond = queue.add({
+        label: 'Second',
+        filename: 'second',
+        request: { shots },
+        userId: null,
+      });
+      await secondEntered;
+      // Wait for the first render to finish while the second add is suspended on its snapshot write.
+      while ((await queue.get(first.id))?.status !== 'done') {
+        await new Promise(resolve => setTimeout(resolve, 2));
+      }
+      releaseSecondWrite();
+      const second = await addingSecond;
+      assert.equal((await queue.get(first.id))?.status, 'done');
+      assert.ok(await queue.get(second.id));
+    } finally {
+      fsp.writeFile = realWriteFile;
+      queue.close();
+      await queue.idle();
+    }
+  });
 });
