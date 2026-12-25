@@ -594,7 +594,10 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   /** An archived script's file, brought back (asked first at 12 scripts), and opened. */
   const restore = async (script: SavedScript) => {
     if (!storedScript(script.id) && !(await roomForScript())) return;
-    update(addScriptPatch(storedScripts(), script));
+    // Later than its deletion too: of the same time, the deletion would take it away again.
+    const removedAt = loadSceneScriptStore().removedAt[script.id] ?? 0;
+    const updatedAt = Math.max(script.updatedAt, removedAt + 1);
+    update(addScriptPatch(storedScripts(), { ...script, updatedAt }));
     setDraft(null);
     setError(null);
     setOpenId(script.id);

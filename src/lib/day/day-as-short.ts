@@ -35,7 +35,7 @@ import {
   type SceneTake,
   type SceneToolCache,
 } from './scenes';
-import { createScript, type SavedScript } from './scene-scripts';
+import { createScript, scriptChangedAt, type SavedScript } from './scene-scripts';
 import { sceneShowsOthers, type PlannedShot } from './script-shots';
 import type { ScriptScene } from '../script/parse';
 import type { DaySlotId } from './planner';
@@ -351,7 +351,7 @@ export function dayAsShort(input: {
         ...prior.script,
         source: fresh.source,
         ...(mood ? { mood } : {}),
-        updatedAt: now,
+        updatedAt: scriptChangedAt(prior.script, now),
       }
     : fresh;
   const parsed = parseScript(source);
@@ -1230,6 +1230,6 @@ export function shortScriptWithCard(
           ),
         }
       : {}),
-    updatedAt: now,
+    updatedAt: scriptChangedAt(script, now),
   };
 }

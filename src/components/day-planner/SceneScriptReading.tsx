@@ -3,7 +3,11 @@
 import { useCallback, useMemo } from 'react';
 import ScriptBiblePanel from '@/components/day-planner/ScriptBiblePanel';
 import ScriptWardrobePanel from '@/components/day-planner/ScriptWardrobePanel';
-import { setScriptBiblePatch, setScriptReadNotesPatch } from '@/lib/day/scene-scripts';
+import {
+  scriptChangedAt,
+  setScriptBiblePatch,
+  setScriptReadNotesPatch,
+} from '@/lib/day/scene-scripts';
 import ScriptReadPanel from '@/components/day-planner/ScriptReadPanel';
 import TableReadPanel from '@/components/day-planner/TableReadPanel';
 import ScriptCostPanel from '@/components/day-planner/ScriptCostPanel';
@@ -267,7 +271,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                 const next = {
                   ...rest,
                   ...(kept.length ? { shots: kept } : {}),
-                  updatedAt: Date.now(),
+                  updatedAt: scriptChangedAt(open),
                 };
                 update({
                   scripts: (cache.scripts ?? []).map(script =>
@@ -395,7 +399,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                 variant="ghost"
                 data-testid="script-reimport-undo"
                 onClick={() => {
-                  const restored = { ...reimportUndo.before, updatedAt: Date.now() };
+                  const restored = { ...reimportUndo.before, updatedAt: scriptChangedAt(open) };
                   update({
                     scripts: (cache.scripts ?? []).map(script =>
                       script.id === restored.id ? restored : script
