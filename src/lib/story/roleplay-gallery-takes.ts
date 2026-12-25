@@ -169,6 +169,24 @@ export function roleplayStoryPromptIds(story: RoleplayStoryBeat[] | undefined): 
   return ids;
 }
 
+/** The empty place of a still whose words are being written: no job and no picture yet. */
+function isStillBeingWritten(take: RoleplayStillTake): boolean {
+  return take.stillStatus === 'writing' && !take.promptId?.trim() && !take.imageUrl?.trim();
+}
+
+/** Which of a scene's stills is still being written, whether it's the one shown or not; -1: none. */
+export function writingRoleplayStillIndex(beat: RoleplayStoryBeat): number {
+  return roleplayStillTakes(beat).findLastIndex(isStillBeingWritten);
+}
+
+/** A still is being written and has the scene's last place: another one has no room. */
+export function noRoomBesideWrittenStill(beat: RoleplayStoryBeat): boolean {
+  return (
+    writingRoleplayStillIndex(beat) >= 0 &&
+    roleplayStillTakes(beat).length >= MAX_ROLEPLAY_STILL_TAKES
+  );
+}
+
 export function roleplayStillHasInFlightTake(beat: RoleplayStoryBeat): boolean {
   return roleplayStillTakes(beat).some(
     take =>
@@ -228,13 +246,14 @@ export function beginRoleplayStillRetryPatch(beat: RoleplayStoryBeat): Partial<R
 /**
  * "Fix an area" used on a beat (fix-area.ts): the fixed picture joins the beat's takes and is
  * shown, pinned; the picture it was made from stays a take, so the take picker undoes it.
+ * `beat` is the scene as it is now: a still written meanwhile keeps its place.
  */
 export function addRoleplayFixedTakePatch(
   beat: RoleplayStoryBeat,
   fixed: { promptId: string; imageUrl: string }
 ): Partial<RoleplayStoryBeat> {
-  const previous = roleplayStillTakes(beat).filter(take =>
-    Boolean(take.promptId?.trim() || take.imageUrl?.trim())
+  const previous = roleplayStillTakes(beat).filter(
+    take => Boolean(take.promptId?.trim() || take.imageUrl?.trim()) || isStillBeingWritten(take)
   );
   const take: RoleplayStillTake = {
     promptId: fixed.promptId,
@@ -497,6 +516,22 @@ export function roleplayStillQueueResultPatch(
     };
   }
   const index = roleplayStillTakeIndex(beat);
+  const writing = writingRoleplayStillIndex(beat);
+  const shown = takes[index]!;
+  if (
+    writing !== index &&
+    (writing >= 0 || (shown.stillStatus === 'completed' && shown.imageUrl))
+  ) {
+    // Another still was picked, or made from an earlier one, while this one was written: that one
+    // stays shown, and this one joins it. If it wasn't sent, its empty place goes.
+    const stillTakes = takes.filter((_, takeIndex) => takeIndex !== writing);
+    if (promptId) stillTakes.splice(writing < 0 ? takes.length : writing, 0, nextTake);
+    return {
+      stillTakes,
+      stillTakeIndex: stillTakes.indexOf(shown),
+      ...activeFieldsFromTake(shown),
+    };
+  }
   const nextTakes = takes.map((take, takeIndex) =>
     takeIndex === index ? { ...take, promptId, stillStatus: status } : take
   );

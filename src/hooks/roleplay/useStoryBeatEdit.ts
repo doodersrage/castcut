@@ -39,6 +39,7 @@ import {
 } from '@/lib/video/ltx25-renderer';
 import {
   storyBeatKey,
+  noteStillWrittenHere,
   storyBeatRewriteRevertPatch,
   storyBeatRewriteStartPatch,
   storyBeatScene,
@@ -194,6 +195,7 @@ export function useStoryBeatEdit({
       rewritingRef.current = key;
       setRewritingKey(key);
       setError(null);
+      noteStillWrittenHere(latest);
       const startPatch = storyBeatRewriteStartPatch(latest);
       updateToolSettings({
         story: patchRoleplayStoryBeat(storyRef.current, latest, startPatch),
@@ -211,13 +213,16 @@ export function useStoryBeatEdit({
         });
       } catch (err) {
         // Nothing was sent: show the earlier still again rather than an empty failed take.
-        updateToolSettings({
-          story: patchRoleplayStoryBeat(
-            storyRef.current,
-            latest,
-            storyBeatRewriteRevertPatch(latest)
-          ),
-        });
+        const now = storyRef.current.find(entry => storyBeatKey(entry) === key);
+        if (now) {
+          updateToolSettings({
+            story: patchRoleplayStoryBeat(
+              storyRef.current,
+              now,
+              storyBeatRewriteRevertPatch(latest, now)
+            ),
+          });
+        }
         setError(err instanceof Error ? err.message : 'Could not write that scene again.');
       } finally {
         rewritingRef.current = null;

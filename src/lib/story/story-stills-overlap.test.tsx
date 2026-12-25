@@ -1,0 +1,897 @@
+/**
+ * Two stills of one scene made at the same time: both stay on the scene. The real desk and phone
+ * Story hooks with their autosaves, this browser's storage read back as after a reload, and the
+ * server's own save and read; the writer and the renderer are stand-ins. All names are made up.
+ */
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { act, createElement, useEffect, useMemo, type ReactElement } from 'react';
+import type { Root } from 'react-dom/client';
+import {
+  applyCharacterRecordFresh,
+  createBlankCharacter,
+  getCharacter,
+  saveCharacters,
+  type CharacterRecord,
+} from '../character/os';
+import { getSystemTrayMessages } from '../app/system-tray-messages';
+import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '../play/settings';
+import { storyBeatKey as sceneKey } from '../play/pose-targets';
+import { savePromptHistoryStore } from '../prompt/history';
+import { loadComfyGallery, saveComfyGallery } from '../gallery/comfyui-gallery';
+import {
+  forgetStillsWrittenHereForTest,
+  storyBeatAwaitsRewrite,
+  storyBeatTextLocked,
+} from '../../hooks/roleplay/story-beat-edit';
+import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
+import {
+  invalidateSettingsCache,
+  loadSettingsCache,
+  loadToolSettings,
+  saveSharedSettings,
+} from '../settings/cache';
+import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
+import { flushBrowserStorageNow, resetBrowserStorageCache, writeBrowserValue } from '../storage/browser-storage';
+import { pullNamespaceFromServer, resetServerStorageFingerprints } from '../storage/sync';
+import {
+  patchRoleplayStoryBeat,
+  roleplayClipTakes,
+  roleplayStillTakes,
+  withRoleplayTakeChecks,
+  type RoleplayStoryBeat,
+} from './roleplay';
+import {
+  getRoleplayLibrarySession,
+  saveRoleplayLibrary,
+  type RoleplayLibrarySession,
+} from './roleplay-library';
+
+const router = { push() {}, replace() {}, prefetch() {} };
+mock.module('next/navigation', {
+  namedExports: {
+    useRouter: () => router,
+    usePathname: () => '/story',
+    useSearchParams: () => new URLSearchParams(),
+  },
+});
+
+/** Story's timers run this many times faster. */
+const FAST = 20;
+const CAST = 'lead-0';
+const SESSION = `cast-${CAST}`;
+const NAMES = ['Lead 0', 'Lead 1'];
+
+type Desk = typeof import('../../hooks/useRoleplayToolOrchestration').useRoleplayToolOrchestration;
+type Phone = typeof import('../../hooks/useMobilePlayToolOrchestration').useMobilePlayToolOrchestration;
+type Story = {
+  story: RoleplayStoryBeat[];
+  updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
+  beatEdit: ReturnType<Desk>['beatEdit'];
+  queueBeat: ReturnType<Desk>['beatQueue']['queueBeat'];
+  pickStill: (beat: RoleplayStoryBeat, index: number) => void;
+  error: string | null;
+};
+let useDesk: Desk, usePhone: Phone;
+let createRoot: typeof import('react-dom/client').createRoot;
+let route: typeof import('../../app/api/storage/route');
+let sync: typeof import('../storage/auto-storage-sync');
+let root: Root | null = null;
+let story: Story | null = null;
+/** The scene writer's answer. */
+let writer: (body: Record<string, unknown>) => Promise<Response> = async () =>
+  Response.json({ ok: true });
+/** Answers of the row's own, by path. */
+const answers = new Map<string, (body: Record<string, unknown>) => Promise<Response>>();
+/** The job number of the next send, once it is given. */
+let sender: () => Promise<string | undefined> = async () => 'job-1';
+let dataDir = '';
+let keeps = 0;
+const previousDataDir = process.env.PROMPT_DATA_DIR;
+
+function DeskStory() {
+  const vm = useDesk();
+  useEffect(() => {
+    story = {
+      story: vm.story,
+      updateToolSettings: vm.updateToolSettings,
+      beatEdit: vm.beatEdit,
+      queueBeat: vm.beatQueue.queueBeat,
+      pickStill: vm.session.selectStillTake,
+      error: vm.error,
+    };
+  });
+  return null;
+}
+
+/** The phone page's hooks, joined as MobilePlayToolSections joins them. */
+function PhoneStory() {
+  const { story: reel, ...vm } = usePhone();
+  useEffect(() => {
+    story = {
+      story: reel,
+      updateToolSettings: vm.updateToolSettings,
+      beatEdit: vm.beatEdit,
+      queueBeat: vm.queueBeat,
+      pickStill: vm.selectStillTake,
+      error: vm.error,
+    };
+  });
+  return null;
+}
+
+const wait = (ms: number) =>
+  act(async () => {
+    await new Promise(done => setTimeout(done, ms));
+  });
+/** The page's timers still to fire, with their time, and its requests to storage under way. */
+const timers = new Map<unknown, number>();
+let requests = 0;
+/** Until `done`, however slow this computer is. */
+async function until(done: () => boolean, what: string) {
+  const end = Date.now() + 20_000;
+  while (!done()) {
+    if (Date.now() > end) assert.fail(`never came: ${what}`);
+    await wait(5);
+  }
+}
+/** Until nothing is under way: no request, and no page timer of up to `ms` left to fire. */
+async function settled(ms = 100) {
+  for (let quiet = 0; quiet < 3; quiet += 1) {
+    await wait(5);
+    await until(() => {
+      if (requests === 0 && ![...timers.values()].some(time => time <= ms)) return true;
+      quiet = 0;
+      return false;
+    }, 'a quiet page');
+  }
+}
+/** Story's autosave (900 ms) is through. */
+const autosave = async () => {
+  // Timed, not until quiet: an open Story may save again and again.
+  await wait(Math.max(100, 1500 / FAST));
+  await settled();
+};
+
+async function leave() {
+  const open = root;
+  root = null;
+  story = null;
+  if (open) await act(async () => open.unmount());
+}
+
+async function visit(page: ReactElement, search = '') {
+  await leave();
+  window.location.search = search;
+  const element = Object.assign(new EventTarget(), {
+    nodeType: 1,
+    nodeName: 'DIV',
+    tagName: 'DIV',
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    ownerDocument: document,
+  });
+  root = createRoot(element as unknown as Element);
+  await act(async () => root!.render(page));
+  await settled();
+  window.location.search = '';
+}
+
+type Browser = Map<string, string>;
+let kept: Browser = new Map();
+
+/** Opens a browser holding `data`, as a new page does. */
+function openBrowser(data: Browser = new Map()) {
+  kept = new Map(data);
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, String(value)),
+    removeItem: (key: string) => void kept.delete(key),
+    clear: () => kept.clear(),
+    key: (index: number) => [...kept.keys()][index] ?? null,
+    get length() {
+      return kept.size;
+    },
+  };
+  const view = Object.assign(new EventTarget(), {
+    localStorage: storage,
+    sessionStorage: { ...storage, getItem: () => null, setItem: () => undefined },
+    location: { pathname: '/story', search: '', href: 'http://localhost/story' },
+    navigator,
+    HTMLIFrameElement: class {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    setTimeout: (run: () => void, ms = 0) => {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        run();
+      }, ms / FAST).unref();
+      timers.set(timer, ms);
+      return timer;
+    },
+    setInterval: (run: () => void, ms?: number) => setInterval(run, (ms ?? 0) / FAST).unref(),
+    clearTimeout: (timer: NodeJS.Timeout) => {
+      timers.delete(timer);
+      clearTimeout(timer);
+    },
+    clearInterval,
+  });
+  const doc = Object.assign(new EventTarget(), {
+    nodeType: 9,
+    nodeName: '#document',
+    defaultView: view,
+    activeElement: null,
+    visibilityState: 'visible',
+    documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+  });
+  Object.assign(view, { window: view, document: doc });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
+  sync.cancelScheduledAutoPush();
+  sync.resetStartupPullRetryForTests();
+  markSettingsNotSyncedWithServer();
+  resetServerStorageFingerprints();
+  resetBrowserStorageCache();
+  invalidateSettingsCache();
+}
+
+/** Leaves the page; what this browser holds then. */
+async function closed(): Promise<Browser> {
+  await leave();
+  sync.cancelScheduledAutoPush();
+  await flushBrowserStorageNow();
+  return new Map(kept);
+}
+const load = async () => {
+  await act(async () => void (await sync.autoPullStorageIfEmpty()));
+  await settled();
+};
+const push = () => act(async () => void (await sync.autoPushStorageDebounced()));
+async function reload() {
+  openBrowser(await closed());
+  await load();
+}
+
+const scene = (words: string, at: number): RoleplayStoryBeat => ({
+  id: `scene-${at}`,
+  title: `Scene ${at}`,
+  blurb: words,
+  at,
+});
+const listed = () => getRoleplayLibrarySession(SESSION);
+const wordsOf = (entry: { snapshot?: { story?: RoleplayStoryBeat[] } } | null | undefined) =>
+  (entry?.snapshot?.story ?? []).map(beat => beat.blurb);
+async function onServer() {
+  const extras = await pullNamespaceFromServer<{ roleplayLibrary?: RoleplayLibrarySession[] }>(
+    'studio-extras'
+  );
+  return extras?.roleplayLibrary?.find(entry => entry.id === SESSION);
+}
+
+const lead = (index: number): CharacterRecord => ({
+  ...createBlankCharacter(NAMES[index]!),
+  id: `lead-${index}`,
+  characterName: NAMES[index]!,
+  descriptor: 'a tall person in a grey coat',
+  bio: { name: NAMES[index]!, look: 'a tall person in a grey coat', personality: 'counts twice' },
+  updatedAt: 1000 + index,
+});
+const savedStory = (index: number): RoleplayLibrarySession => ({
+  id: `cast-lead-${index}`,
+  createdAt: 5000 + index,
+  updatedAt: 100_000 + index,
+  title: NAMES[index]!,
+  beatCount: OLD.length,
+  snapshot: {
+    ...DEFAULT_ROLEPLAY_TOOL_CACHE,
+    activeSessionId: `cast-lead-${index}`,
+    characterName: NAMES[index]!,
+    bio: lead(index).bio,
+  },
+});
+const activate = (id: string) =>
+  saveSharedSettings({
+    ...loadSettingsCache().shared,
+    ...applyCharacterRecordFresh(getCharacter(id)!),
+  });
+
+/**
+ * A link to a Cast's story, that Cast active. With another one active Story goes back to it (#643);
+ * what a link does to the saved story then has its own test.
+ */
+const openLink = (page: () => null, id = CAST) => {
+  activate(id);
+  return visit(createElement(page), `?character=${id}`);
+};
+
+// The page's timers are unref'd; a save that waits on one must not end the run.
+let awake: ReturnType<typeof setInterval>;
+
+before(async () => {
+  awake = setInterval(() => undefined, 1000);
+  dataDir = mkdtempSync(join(tmpdir(), 'castcut-story-stills-'));
+  process.env.PROMPT_DATA_DIR = dataDir;
+  sync = await import('../storage/auto-storage-sync');
+  openBrowser();
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
+  const { usePromptResultActions: useActions } = await import('../../hooks/usePromptResultActions');
+  mock.module('../../hooks/usePromptResultActions', {
+    namedExports: {
+      usePromptResultActions: (config: never) => {
+        const real = useActions(config);
+        return useMemo(
+          () => ({
+            ...real,
+            finalizePrompt: async (words: string) => words,
+            sendComfyUi: async () => {
+              const id = await sender();
+              if (id && !loadComfyGallery().some(entry => entry.promptId === id)) addMade(id, 'pending');
+              return id;
+            },
+          }),
+          [real]
+        );
+      },
+    },
+  });
+  route = await import('../../app/api/storage/route');
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    const method = init?.method?.toUpperCase() ?? 'GET';
+    if (url.pathname === '/api/health') return Response.json({ storage: { enabled: true } });
+    if (url.pathname === '/api/storage' && (method === 'POST' || method === 'PUT')) {
+      const { body, headers } = init!;
+      requests += 1;
+      try {
+        return await route[method](new Request(url, { method, body, headers }));
+      } finally {
+        requests -= 1;
+      }
+    }
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+    if (url.pathname === '/api/roleplay') return writer(body);
+    const answer = answers.get(url.pathname);
+    if (answer) return answer(body);
+    if (url.pathname === '/api/gallery/media/persist')
+      return Response.json({ url: '/t', path: 't', originalUrl: `/kept-${(keeps += 1)}`, originalPath: 'o' });
+    if (/^\/(made|raw)/.test(url.pathname)) return new Response(new Blob(['x']));
+    return Response.json({ ok: true });
+  }) as typeof fetch;
+  await import('../play/features');
+  ({ createRoot } = await import('react-dom/client'));
+  useDesk = (await import('../../hooks/useRoleplayToolOrchestration')).useRoleplayToolOrchestration;
+  usePhone = (await import('../../hooks/useMobilePlayToolOrchestration')).useMobilePlayToolOrchestration;
+});
+
+after(() => {
+  clearInterval(awake);
+  sync.cancelScheduledAutoPush();
+  sync.resetStartupPullRetryForTests();
+  if (previousDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
+  else process.env.PROMPT_DATA_DIR = previousDataDir;
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
+  writer = async () => Response.json({ ok: true });
+  sender = async () => 'job-1';
+  answers.clear();
+});
+afterEach(async () => {
+  await leave();
+  sync.cancelScheduledAutoPush();
+});
+
+const OLD = ['the pier at dawn', 'the letter'];
+const NEW = 'the pier at night, typed after coming back';
+const PAGES = [['desk', DeskStory], ['phone', PhoneStory]] as const;
+/** A file the renderer made, in the Gallery. */
+function addMade(id: string, status: 'pending' | 'completed', more: Partial<ComfyGalleryEntry> = {}) {
+  const video = id.includes('clip');
+  saveComfyGallery([
+    {
+      id: `entry-${id}`,
+      promptId: id,
+      prompt: 'A photo.',
+      tool: 'roleplay',
+      comfyUrl: 'http://127.0.0.1:8188',
+      queuedAt: Date.now(),
+      status,
+      images:
+        status === 'completed'
+          ? [{ filename: `${id}.${video ? 'mp4' : 'png'}`, subfolder: '', type: 'output', ...(video ? { format: 'video/mp4' } : {}) }]
+          : [],
+      ...more,
+    } as ComfyGalleryEntry,
+    ...loadComfyGallery().filter(entry => entry.promptId !== id),
+  ]);
+}
+/** Its address, as the Gallery gives it. */
+const viewOf = (id: string) =>
+  `/api/comfyui/view?filename=${id}.${id.includes('clip') ? 'mp4' : 'png'}&subfolder=&type=output&comfyUrl=http%3A%2F%2F127.0.0.1%3A8188`;
+type More = Partial<RoleplayStoryBeat>;
+const told = (words: string[], of: string, more: More[] = []) =>
+  words.map((text, at) => ({
+    ...scene(text, at + 1),
+    id: `${of}-${at}`,
+    castId: of,
+    prompt: `A photo of ${text}.`,
+    stillStatus: 'completed',
+    promptId: `${of}-still-${at}`,
+    imageUrl: viewOf(`${of}-still-${at}`),
+    ...(at === 1
+      ? { clipPromptId: `${of}-clip-1`, clipUrl: viewOf(`${of}-clip-1`), clipStatus: 'completed' }
+      : {}),
+    ...more[at],
+  })) as RoleplayStoryBeat[];
+
+/** Ada's story open on `page`, saved everywhere; Bea has `beas`. */
+async function begun(page: () => null, options: { beas?: string[]; more?: More[]; settings?: Partial<RoleplayToolCache> } = {}) {
+  openBrowser();
+  savePromptHistoryStore([
+    { id: 'p', tool: 'flux', prompt: 'a pier', model: 'flux', timestamp: 1 } as never,
+  ]);
+  saveCharacters([lead(0), lead(1)]);
+  const saved = (index: number, words: string[], more?: More[]) => {
+    const entry = savedStory(index);
+    const of = `lead-${index}`;
+    const story = told(words, of, more);
+    for (const beat of story) {
+      for (const take of roleplayStillTakes(beat)) if (take.promptId && take.stillStatus === 'completed') addMade(take.promptId, 'completed');
+      for (const take of roleplayClipTakes(beat)) if (take.clipPromptId && take.clipStatus === 'completed') addMade(take.clipPromptId, 'completed');
+    }
+    return {
+      ...entry,
+      snapshot: {
+        ...entry.snapshot,
+        autoQueue: false,
+        ...(page === PhoneStory
+          ? { playAs: 'photo', isolateSubject: false, referenceIsolated: true, referenceImageUrl: '/plate.png', referenceImageFilename: 'plate.png', referenceCharacterId: of }
+          : {}),
+        beatOutput: 'still',
+        story,
+        ...options.settings,
+      },
+    } as RoleplayLibrarySession;
+  };
+  saveRoleplayLibrary([
+    saved(0, OLD, options.more),
+    ...(options.beas?.length ? [saved(1, options.beas)] : []),
+  ]);
+  activate(CAST);
+  await load();
+  await push();
+  await openLink(page);
+  await autosave();
+  await act(async () => story!.updateToolSettings({ autoQueue: false }));
+  await autosave();
+  await push();
+  assert.deepEqual(wordsOf(await onServer()), OLD);
+}
+const draftNow = () => loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+type Places = { shown: RoleplayStoryBeat[] | null; draft: RoleplayStoryBeat[]; list: RoleplayStoryBeat[]; server: RoleplayStoryBeat[] };
+const brief = (beat: RoleplayStoryBeat) =>
+  `${beat.blurb} [${beat.stillStatus ?? '-'}: ${roleplayStillTakes(beat).map(t => (t.promptId ?? t.stillStatus) + (t.promptId === beat.promptId ? '*' : ''))} | ${beat.clipStatus ?? '-'}: ${roleplayClipTakes(beat).map(t => (t.clipPromptId ?? t.clipStatus) + (t.clipPromptId === beat.clipPromptId ? '*' : ''))}]`;
+async function look(): Promise<Places> {
+  await flushBrowserStorageNow();
+  const draft = draftNow();
+  const places = {
+    shown: story ? structuredClone(story.story) : null,
+    draft: draft.activeSessionId === SESSION || !draft.activeSessionId ? (draft.story ?? []) : [],
+    list: listed()?.snapshot.story ?? [],
+    server: (await onServer())?.snapshot.story ?? [],
+  };
+  return places;
+}
+/** Long enough for what an open page looks at every second, and for its save. */
+async function fiveSeconds() {
+  await wait(5000 / FAST);
+  await autosave();
+  await push();
+}
+/** Right after, once Story has saved, and after a reload. */
+async function looks(page: () => null, check: (places: Places, when: string) => void, options: { reopen?: boolean } = {}) {
+  const wrong: string[] = [];
+  const note = (places: Places, when: string) => {
+    try {
+      check(places, when);
+    } catch (error) {
+      wrong.push(`${when}: ${(error as Error).message.split('\n').slice(0, 14).join('\n')}`);
+    }
+  };
+  await push();
+  const now = await look();
+  // An open Story saves to the list 0.9 s later.
+  note(story ? ({ shown: now.shown, draft: now.draft, list: null, server: null } as never) : now, 'right after');
+  await fiveSeconds();
+  note(await look(), '5 s later');
+  await reload();
+  if (options.reopen !== false) {
+    await openLink(page);
+    await autosave();
+    await push();
+  }
+  note(await look(), 'after a reload');
+  assert.equal(wrong.length, 0, wrong.join('\n'));
+}
+function held<T>() {
+  let open!: (value: T) => void;
+  const answer = new Promise<T>(done => (open = done));
+  return { answer, open };
+}
+const second = () => story!.story.find(beat => beat.id === `${CAST}-1`)!;
+
+const stills = (beat: RoleplayStoryBeat) =>
+  roleplayStillTakes(beat).map(take => take.promptId ?? '');
+const inAll = (places: Places) =>
+  Object.entries(places).filter(([, beats]) => beats !== null) as [string, RoleplayStoryBeat[]][];
+const OWN = `${CAST}-still-1`;
+
+/** What makes a still from the scene's still. Started, and ended by `end()`. */
+const TOOLS: Record<string, () => { done: Promise<unknown>; end: () => void }> = {
+  upscale: () => {
+    const big = held<Response>();
+    const job = { id: 'up-1', tool: 'upscale', status: 'running', done: 0, total: 1, note: '', startedAt: 1 };
+    answers.set('/api/still/upscale', async () => Response.json({ job }));
+    answers.set('/api/clip/jobs', () => big.answer.then(answer => answer.clone()));
+    return {
+      done: story!.beatEdit.media.upscale(second()),
+      end: () =>
+        big.open(Response.json({ job: { ...job, status: 'completed', url: '/made-big.png' } })),
+    };
+  },
+  relight: () => {
+    const lit = held<Response>();
+    answers.set('/api/still/relight', () => lit.answer);
+    return {
+      done: story!.beatEdit.media.relight(second(), 'dusk'),
+      end: () => lit.open(Response.json({ url: '/made-lit.png' })),
+    };
+  },
+  sketch: () => {
+    const file = held<void>();
+    answers.set('/api/gallery/media/persist', async () => {
+      await file.answer;
+      keeps += 1;
+      return Response.json({ url: '/t', path: 't', originalUrl: `/kept-${keeps}`, originalPath: 'o' });
+    });
+    return {
+      done: story!.beatEdit.media.applySketch(second(), '/made-sketch.png'),
+      end: () => file.open(),
+    };
+  },
+};
+/** Its still on the scene, known by its job's name. */
+const made = (tool: string, beat: RoleplayStoryBeat) =>
+  stills(beat).find(id => id.startsWith(`${tool}-`));
+
+async function startTool(tool: string) {
+  let run!: ReturnType<(typeof TOOLS)[string]>;
+  let over = false;
+  let said: unknown;
+  await act(async () => {
+    run = TOOLS[tool]!();
+    void run.done.then(note => (said = note)).finally(() => (over = true));
+  });
+  await settled();
+  /** What the scene's card says once it ends: null when the still is on the scene. */
+  return async (fits = true) => {
+    await act(async () => run.end());
+    await until(() => over, `the end of ${tool}`);
+    await settled();
+    // The Gallery is done with the picture it was given.
+    await act(async () =>
+      saveComfyGallery(
+        loadComfyGallery().map(({ adultCheck: _done, ...entry }) => entry as ComfyGalleryEntry)
+      )
+    );
+    await settled();
+    assert.equal(Boolean(made(tool, second())), fits, `${tool} on the scene as it ends`);
+    return said;
+  };
+}
+/** The scene's words are changed and "Write and queue again" is pressed; the writer is asked. */
+async function rewrite() {
+  await act(async () =>
+    assert.ok(story!.beatEdit.saveBeatText(second(), { title: second().title, blurb: NEW }))
+  );
+  assert.ok(storyBeatAwaitsRewrite(second()), 'the button is there');
+  const words = held<Response>();
+  writer = () => words.answer;
+  sender = async () => 'job-new';
+  let over = false;
+  await act(async () => void story!.beatEdit.rewriteBeat(second()).finally(() => (over = true)));
+  await settled();
+  assert.equal(second().stillStatus, 'writing');
+  return async (works: boolean) => {
+    await act(async () =>
+      words.open(
+        works
+          ? Response.json({ prompt: 'She reads, soft light.' })
+          : Response.json({ error: 'No writer.' }, { status: 500 })
+      )
+    );
+    await until(() => over, 'the end of the writing');
+    await settled();
+  };
+}
+/** "Play another still", until its job number is there. */
+async function another() {
+  const job = held<string>();
+  sender = () => job.answer;
+  let over = false;
+  await act(async () => void story!.queueBeat(second(), { retry: true }).finally(() => (over = true)));
+  await settled();
+  assert.equal(second().stillStatus, 'writing');
+  return async () => {
+    await act(async () => job.open('job-new'));
+    await until(() => over, 'the job number');
+    await settled();
+  };
+}
+const finished = async () => {
+  await act(async () => addMade('job-new', 'completed'));
+  await settled();
+};
+const eight = Array.from({ length: 8 }, (_, at) => ({
+  promptId: `old-${at}`,
+  imageUrl: viewOf(`old-${at}`),
+  stillStatus: 'completed' as const,
+}));
+const withStills = (count: number): More[] => [
+  {},
+  {
+    stillTakes: eight.slice(0, count),
+    stillTakeIndex: count - 1,
+    promptId: `old-${count - 1}`,
+    imageUrl: viewOf(`old-${count - 1}`),
+  },
+];
+/** On the page, in the draft, in the list and on the server; later; and after a reload. */
+const everywhere = (page: () => null, check: (beat: RoleplayStoryBeat, where: string) => void) =>
+  looks(page, places => {
+    for (const [where, beats] of inAll(places))
+      check(beats[1]!, `${where}: ${brief(beats[1]!)}`);
+  });
+
+for (const [name, page] of PAGES)
+  describe(`${name} Story: two stills of one scene at the same time`, () => {
+    for (const tool of Object.keys(TOOLS)) {
+      for (const works of [true, false])
+        it(`${tool} ends while the scene is written again; the writing ${works ? 'works' : 'fails'}`, async () => {
+          await begun(page);
+          const end = await startTool(tool);
+          const written = await rewrite();
+          await end();
+          assert.ok(storyBeatTextLocked(second()), 'still being written');
+          await written(works);
+          if (works) await finished();
+          await everywhere(page, (beat, where) => {
+            assert.deepEqual(
+              stills(beat).map(id => (id === made(tool, beat) ? tool : id)).sort(),
+              [OWN, ...(works ? ['job-new'] : []), tool].sort(),
+              where
+            );
+            assert.equal(beat.promptId, made(tool, beat), `the last one made is shown, ${where}`);
+            assert.equal(beat.stillStatus, 'completed', where);
+            assert.equal(storyBeatAwaitsRewrite(beat), !works, where);
+            assert.equal(storyBeatTextLocked(beat), false, where);
+          });
+        });
+      for (const how of ['written again', 'another still'])
+        it(`${tool} ends after a new still is there: ${how}`, async () => {
+          await begun(page);
+          const end = await startTool(tool);
+          if (how === 'another still') await (await another())();
+          else await (await rewrite())(true);
+          await finished();
+          assert.deepEqual(stills(second()), [OWN, 'job-new']);
+          await end();
+          await everywhere(page, (beat, where) =>
+            assert.deepEqual(stills(beat), [OWN, 'job-new', made(tool, beat)], where)
+          );
+        });
+      it(`${tool} ends while another still is sent`, async () => {
+        await begun(page);
+        const end = await startTool(tool);
+        const send = await another();
+        await end();
+        await send();
+        await finished();
+        await everywhere(page, (beat, where) =>
+          assert.deepEqual(stills(beat), [OWN, 'job-new', made(tool, beat)], where)
+        );
+      });
+    }
+
+    for (const works of [true, false])
+      it(`a still picked while the scene is written; the writing ${works ? 'works' : 'fails'}`, async () => {
+        await begun(page, { more: withStills(2) });
+        const written = await rewrite();
+        await act(async () => story!.pickStill(second(), 0));
+        assert.equal(second().promptId, 'old-0');
+        await written(works);
+        if (works) await finished();
+        await everywhere(page, (beat, where) => {
+          assert.equal(beat.promptId, 'old-0', where);
+          assert.equal(beat.stillTakePinned, true, where);
+          assert.deepEqual(stills(beat), ['old-0', 'old-1', ...(works ? ['job-new'] : [])], where);
+        });
+      });
+
+    it('a face score that comes while the scene is written; the writing fails', async () => {
+      await begun(page, { more: withStills(2) });
+      const written = await rewrite();
+      const faceMatch = { imageUrl: viewOf('old-0'), similarity: 0.61 } as never;
+      await act(async () =>
+        story!.updateToolSettings({
+          story: patchRoleplayStoryBeat(story!.story, second(), {
+            stillTakes: withRoleplayTakeChecks(second(), viewOf('old-0'), { faceMatch }),
+          }),
+        })
+      );
+      await written(false);
+      await everywhere(page, (beat, where) => {
+        assert.equal(beat.promptId, 'old-1', where);
+        const [first, last] = roleplayStillTakes(beat);
+        assert.equal(first?.faceMatch?.similarity, 0.61, where);
+        assert.equal(last?.promptId, 'old-1', where);
+      });
+    });
+
+    it('eight stills, and the writing fails: all eight are back', async () => {
+      await begun(page, { more: withStills(8) });
+      await (await rewrite())(false);
+      await everywhere(page, (beat, where) => {
+        assert.deepEqual(stills(beat), eight.map(take => take.promptId), where);
+        assert.equal(beat.promptId, 'old-7', where);
+      });
+    });
+
+    const SAID: Record<string, string> = {
+      upscale: 'the upscaled one',
+      relight: 'the relit one',
+      sketch: 'the sketch',
+    };
+    for (const tool of Object.keys(TOOLS))
+      for (const works of [true, false])
+        it(`a scene of eight, ${tool} ends while it is written again; the writing ${works ? 'works' : 'fails'}`, async () => {
+          await begun(page, { more: withStills(8) });
+          const end = await startTool(tool);
+          const written = await rewrite();
+          const before = stills(second());
+          assert.equal(
+            await end(false),
+            `“Scene 2” already has 8 stills, so ${SAID[tool]} was not added to the scene.`
+          );
+          assert.deepEqual(stills(second()), before, 'nothing dropped out');
+          await written(works);
+          if (works) await finished();
+          await everywhere(page, (beat, where) => {
+            const all = eight.map(take => take.promptId);
+            // The new still takes the place of the oldest, as ever (#938).
+            assert.deepEqual(stills(beat), works ? [...all.slice(1), 'job-new'] : all, where);
+            assert.equal(beat.promptId, works ? 'job-new' : 'old-7', where);
+            assert.equal(storyBeatTextLocked(beat), false, where);
+          });
+          assert.equal(story!.beatEdit.media.busy, null);
+        });
+
+    it('six stills: the upscaled and the new one both fit', async () => {
+      await begun(page, { more: withStills(6) });
+      const end = await startTool('upscale');
+      const written = await rewrite();
+      assert.equal(await end(), null);
+      await written(true);
+      await finished();
+      await everywhere(page, (beat, where) =>
+        assert.deepEqual(
+          stills(beat),
+          [...eight.slice(0, 6).map(take => take.promptId), 'job-new', made('upscale', beat)],
+          where
+        )
+      );
+    });
+
+    it('seven stills: the new one has the last place', async () => {
+      await begun(page, { more: withStills(7) });
+      const end = await startTool('upscale');
+      const written = await rewrite();
+      assert.match(String(await end(false)), /already has 8 stills/);
+      await written(true);
+      await finished();
+      await everywhere(page, (beat, where) =>
+        assert.deepEqual(
+          stills(beat),
+          [...eight.slice(0, 7).map(take => take.promptId), 'job-new'],
+          where
+        )
+      );
+    });
+
+    for (const count of [1, 8])
+      it(`an upscale kept while its page was gone, ${count} stills, the scene being written again`, async () => {
+        await begun(page, { more: withStills(count) });
+        const source = second().imageUrl!;
+        const written = await rewrite();
+        await act(async () => {
+          writeBrowserValue('castcut-clip-jobs-v1', [
+            {
+              jobId: 'up-9',
+              tool: 'upscale',
+              label: 'Upscale to 4K',
+              body: null,
+              keep: { media: 'still', kind: 'upscale', prompt: 'Upscale to 4K', tool: 'roleplay' },
+              owner: { feature: 'story', ref: sceneKey(second()) },
+              source,
+              state: 'kept',
+              kept: { url: '/kept-up.png', promptId: 'upscale-9' },
+              at: Date.now(),
+            },
+          ]);
+          window.dispatchEvent(new Event('castcut-clip-jobs-updated'));
+        });
+        await settled();
+        const old = eight.slice(0, count).map(take => take.promptId);
+        const said = getSystemTrayMessages().filter(entry => /already has 8 stills/.test(entry.text));
+        assert.equal(said.length, count === 8 ? 1 : 0, 'said once, only when it has no room');
+        await written(false);
+        await everywhere(page, (beat, where) =>
+          assert.deepEqual(stills(beat), count === 8 ? old : [...old, 'upscale-9'], where)
+        );
+      });
+
+    it('Story left and opened again while the scene is written, after an upscale ended', async () => {
+      await begun(page);
+      const end = await startTool('upscale');
+      await rewrite();
+      await end();
+      await fiveSeconds();
+      await leave();
+      await openLink(page);
+      await autosave();
+      assert.ok(storyBeatTextLocked(second()), 'this tab still writes it');
+    });
+
+    it('a job under way behind another still stays after a reload', async () => {
+      const slow = `job-slow-${name}`;
+      await begun(page, { more: withStills(2) });
+      const written = await rewrite();
+      sender = async () => slow;
+      await written(true);
+      await act(async () => story!.pickStill(second(), 0));
+      assert.ok(storyBeatTextLocked(second()), 'its job is under way');
+      await fiveSeconds();
+      forgetStillsWrittenHereForTest();
+      await reload();
+      await openLink(page);
+      await autosave();
+      assert.deepEqual(stills(second()), ['old-0', 'old-1', slow]);
+      assert.ok(storyBeatTextLocked(second()), 'still under way');
+      await act(async () => addMade(slow, 'completed'));
+      await settled();
+      assert.deepEqual(stills(second()), ['old-0', 'old-1', slow]);
+      assert.equal(second().promptId, 'old-0', 'the one picked stays shown');
+      assert.equal(storyBeatTextLocked(second()), false);
+    });
+
+    it('the page is closed while the scene is written, after an upscale ended', async () => {
+      await begun(page);
+      const end = await startTool('upscale');
+      await rewrite();
+      await end();
+      await fiveSeconds();
+      forgetStillsWrittenHereForTest();
+      await reload();
+      await openLink(page);
+      await autosave();
+      assert.equal(storyBeatTextLocked(second()), false, brief(second()));
+      assert.ok(storyBeatAwaitsRewrite(second()), 'it can be written again');
+      assert.deepEqual(stills(second()), [OWN, made('upscale', second())]);
+    });
+  });

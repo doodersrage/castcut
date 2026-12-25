@@ -1,6 +1,9 @@
 'use client';
 
-import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit';
+import {
+  noteStillWrittenHere,
+  releaseInterruptedStoryWrites,
+} from '@/hooks/roleplay/story-beat-edit';
 import { withStoryPlaceLead } from '@/lib/story/place-lead';
 import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
 import {
@@ -1251,9 +1254,13 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           surface: 'story',
           replaces: beat.imageUrl?.trim() ? beat.promptId : null,
         });
+        // The scene's stills as they are now: another one may have come while this was written.
+        const now = options?.liveStory
+          ? storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at)
+          : undefined;
         stillPatch = {
           ...stillPatch,
-          ...roleplayStillQueueResultPatch({ ...beat, prompt }, promptId),
+          ...roleplayStillQueueResultPatch(now ?? { ...beat, prompt }, promptId),
           promptCheck,
           referenceNote,
           ...(poseGuide?.imageUrl ? { poseGuideUrl: poseGuide.imageUrl } : {}),
@@ -1319,6 +1326,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
       const retry = options?.retry === true || canRetryRoleplayStill(latest);
       setError(null);
+      noteStillWrittenHere(latest);
       const startPatch = retry
         ? beginRoleplayStillRetryPatch(latest)
         : { stillStatus: 'writing' as const };
