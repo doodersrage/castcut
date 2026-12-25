@@ -158,6 +158,8 @@ export function useRoleplayLookPackDeepLink({
 }: UseRoleplayLookPackDeepLinkOptions) {
   const deepLinkHandled = useRef(false);
   const boundCastRef = useRef<string | null>(null);
+  /** The active Cast a link replaced, until the page's state has the linked one. */
+  const replacedCastRef = useRef<string | null>(null);
   // The Cast list can load a moment after the page. Binding Story to the active Cast before it
   // had loaded found no record, gave up for good, and left the previous lead's bible and picture
   // in place under the new lead's name ("Continue as Pemble" with Mateo active).
@@ -201,6 +203,8 @@ export function useRoleplayLookPackDeepLink({
         }
       } else {
         boundCastRef.current = characterId;
+        const active = activeCharacterId?.trim() || null;
+        replacedCastRef.current = active === characterId ? null : active;
         bindStoryToCast(record, {
           activeSessionId,
           fromQuery: Boolean(queryCharacterId),
@@ -308,7 +312,12 @@ export function useRoleplayLookPackDeepLink({
       return;
     }
     const id = activeCharacterId?.trim();
-    if (!id || id === boundCastRef.current) {
+    if (id === boundCastRef.current) {
+      replacedCastRef.current = null;
+    }
+    // The Cast the link above has just replaced: this render still has it as the active one.
+    // Binding it opened Story for that Cast instead of the linked one (#643, #686).
+    if (!id || id === boundCastRef.current || id === replacedCastRef.current) {
       return;
     }
     const record = getCharacter(id);
@@ -316,6 +325,7 @@ export function useRoleplayLookPackDeepLink({
       return;
     }
     boundCastRef.current = id;
+    replacedCastRef.current = null;
     bindStoryToCast(record, {
       activeSessionId,
       fromQuery: false,
