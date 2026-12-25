@@ -798,12 +798,13 @@ export function withTakeClipRejected(
  * `renderJobOf`: the job that rendered a clip whose id names a kept copy (the Gallery knows:
  * clip/render-job.ts keptCopyRenderJob) — the set-aside clip doesn't hold it, and without it Make
  * it 30 s carries the clip on as LTX (#383). The same Scene when the take has no rejected clip
- * (or has a clip). Pure.
+ * (or has a clip). Your choice, so the Shot gets its time: an older copy doesn't undo it. Pure.
  */
 export function withRejectedClipUsed(
   scene: SavedScene,
   takeId: string | undefined,
-  renderJobOf?: (clipPromptId: string) => string | undefined
+  renderJobOf?: (clipPromptId: string) => string | undefined,
+  now = Date.now()
 ): SavedScene {
   const at = takeIndexOf(scene, takeId);
   const take = scene.takes[at];
@@ -820,20 +821,26 @@ export function withRejectedClipUsed(
     ...(rejected.clipLine ? { clipLine: rejected.clipLine } : {}),
     clipTalks: rejected.talksAtSec !== undefined ? { atSec: rejected.talksAtSec } : {},
   };
-  return { ...scene, takes: scene.takes.map((other, index) => (index === at ? next : other)) };
+  const takes = scene.takes.map((other, index) => (index === at ? next : other));
+  return { ...scene, takes, updatedAt: now };
 }
 
 /**
  * "Make another" (To check): take `takeId`'s rejected clip let go, so a run animates the shot
  * again (continuous-take.ts keptClipNeeded leaves a take with one alone). The same Scene when it
- * has none. Pure.
+ * has none; else the Shot gets its time, as above. Pure.
  */
-export function withRejectedClipDropped(scene: SavedScene, takeId: string | undefined): SavedScene {
+export function withRejectedClipDropped(
+  scene: SavedScene,
+  takeId: string | undefined,
+  now = Date.now()
+): SavedScene {
   const at = takeIndexOf(scene, takeId);
   const take = scene.takes[at];
   if (!take?.rejectedClip) return scene;
   const { rejectedClip: _rejected, ...rest } = take;
-  return { ...scene, takes: scene.takes.map((other, index) => (index === at ? rest : other)) };
+  const takes = scene.takes.map((other, index) => (index === at ? rest : other));
+  return { ...scene, takes, updatedAt: now };
 }
 
 /**
