@@ -85,8 +85,16 @@ function ShortPage() {
   });
   return null;
 }
-const wait = (ms: number) =>
-  act(async () => void (await new Promise(done => setTimeout(done, ms))));
+const waitOnce = (ms: number) =>
+  act(async () => {
+    await new Promise(done => setTimeout(done, ms));
+  });
+/** In short steps: the page draws what a timer set only at the end of each. */
+const wait = async (ms: number) => {
+  const until = Date.now() + ms;
+  do await waitOnce(Math.min(200, Math.max(1, until - Date.now())));
+  while (Date.now() < until);
+};
 /** What the page is doing, by what it shows and what its address still asks for: null when nothing. */
 const shortWorks = (search: string) => {
   if (!short.character) return 'loading its Cast';

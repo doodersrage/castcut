@@ -30,6 +30,7 @@ import {
 } from '../play/settings';
 import type { ParkedDay } from './cast-park';
 import type { DaySlot } from './planner';
+import { SCENE_SCRIPTS_CHANGED_EVENT } from './scene-script-store';
 import { applySceneScriptsPatch, loadSceneScriptStore } from './scene-script-store-client';
 import { normalizeDayShortLink, saveDayAsShort } from './scene-links';
 import {
@@ -91,10 +92,16 @@ function ShortPage() {
   return null;
 }
 
-const wait = (ms = 50) =>
+const waitOnce = (ms: number) =>
   act(async () => {
     await new Promise(done => setTimeout(done, ms));
   });
+/** In short steps: the page draws what a timer set only at the end of each. */
+const wait = async (ms = 50) => {
+  const until = Date.now() + ms;
+  do await waitOnce(Math.min(200, Math.max(1, until - Date.now())));
+  while (Date.now() < until);
+};
 
 async function leave() {
   const open = root;
@@ -327,6 +334,27 @@ const SETTLED = 1800;
 
 /** Every wait these rows were made for; a normal run takes one of each kind. */
 const EVERY_WAIT = process.env.CAST_PICK_EVERY_WAIT === '1';
+
+/** Every save of the settings and scripts from now on, announced or not. */
+function countSaves() {
+  let saves = 0;
+  const saved = () => void (saves += 1);
+  const names = [SETTINGS_CACHE_UPDATED_EVENT, SCENE_SCRIPTS_CHANGED_EVENT];
+  for (const name of names) window.addEventListener(name, saved);
+  const { localStorage } = window;
+  const { setItem } = localStorage;
+  localStorage.setItem = (key, value) => {
+    if (/tool-settings|scene-scripts/.test(key)) saved();
+    setItem.call(localStorage, key, value);
+  };
+  return {
+    now: () => saves,
+    stop: () => {
+      for (const name of names) window.removeEventListener(name, saved);
+      localStorage.setItem = setItem;
+    },
+  };
+}
 
 describe('a Cast picked on Short', () => {
   beforeEach(async () => {
@@ -569,6 +597,22 @@ describe('a Cast picked on Short', () => {
         openAndWhole(bea, 'opened again', typed(bea));
         putAwayWhole(ada, 'Bea opened again');
       });
+
+  it('after the last change with Short open, saving comes to an end', async () => {
+    await openOnBea();
+    await wait(SETTLED);
+    const saves = countSaves();
+    try {
+      await act(async () => type());
+      await wait(2 * SETTLED);
+      const settled = saves.now();
+      assert.ok(settled > 0, 'the change was saved');
+      await wait(3 * SETTLED);
+      assert.equal(saves.now(), settled, 'no more saves');
+    } finally {
+      saves.stop();
+    }
+  });
 
   it('words typed right after the pick are the opened Cast’s', async () => {
     await openOnBea();

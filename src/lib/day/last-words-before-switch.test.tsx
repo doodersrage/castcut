@@ -24,6 +24,7 @@ import {
 import type { ParkedDay } from './cast-park';
 import type { DaySlot } from './planner';
 import { normalizeDayShortLink, saveDayAsShort } from './scene-links';
+import { SCENE_SCRIPTS_CHANGED_EVENT } from './scene-script-store';
 import { loadSceneScriptStore } from './scene-script-store-client';
 import {
   invalidateSettingsCache,
@@ -31,6 +32,7 @@ import {
   loadToolSettings,
   saveSharedSettings,
   saveToolSettings,
+  SETTINGS_CACHE_UPDATED_EVENT,
 } from '../settings/cache';
 import ShortScriptWatcher from '../../components/play/ShortScriptWatcher';
 import { useDayShortSync } from '../../components/day-planner/useDayShortSync';
@@ -76,10 +78,16 @@ function ShortPage() {
 
 /** The app's own timers, and the waits for them, run this much faster. */
 const FASTER = 5;
-const wait = (ms = 50) =>
+const waitOnce = (ms: number) =>
   act(async () => {
     await new Promise(done => setTimeout(done, ms / FASTER));
   });
+/** In short steps: the page draws what a timer set only at the end of each. */
+const wait = async (ms = 50) => {
+  const until = Date.now() + ms / FASTER;
+  do await waitOnce(Math.min(200, Math.max(1, (until - Date.now()) * FASTER)));
+  while (Date.now() < until);
+};
 
 async function leave() {
   const open = root;
@@ -294,6 +302,27 @@ const openNext = async (next: (typeof NEXT)[number], on: 'Short' | 'the Cast pag
   }
 };
 
+/** Every save of the settings and scripts from now on, announced or not. */
+function countSaves() {
+  let saves = 0;
+  const saved = () => void (saves += 1);
+  const names = [SETTINGS_CACHE_UPDATED_EVENT, SCENE_SCRIPTS_CHANGED_EVENT];
+  for (const name of names) window.addEventListener(name, saved);
+  const { localStorage } = window;
+  const { setItem } = localStorage;
+  localStorage.setItem = (key, value) => {
+    if (/tool-settings|scene-scripts/.test(key)) saved();
+    setItem.call(localStorage, key, value);
+  };
+  return {
+    now: () => saves,
+    stop: () => {
+      for (const name of names) window.removeEventListener(name, saved);
+      localStorage.setItem = setItem;
+    },
+  };
+}
+
 describe('the last words typed before another Cast is opened', () => {
   beforeEach(async () => {
     process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
@@ -312,6 +341,24 @@ describe('the last words typed before another Cast is opened', () => {
     await act(async () => app?.unmount());
     app = null;
     sync.cancelScheduledAutoPush();
+  });
+
+  it('after the last change with Short open, saving comes to an end', async () => {
+    await writtenShort(ada);
+    await writtenShort(bea);
+    await onShort();
+    await wait(SETTLED);
+    const saves = countSaves();
+    try {
+      await typeOnShort(0, 'bea walks');
+      await wait(2 * SETTLED);
+      const settled = saves.now();
+      assert.ok(settled > 0, 'the change was saved');
+      await wait(3 * SETTLED);
+      assert.equal(saves.now(), settled, 'no more saves');
+    } finally {
+      saves.stop();
+    }
   });
 
   for (const on of ['Short', 'the Cast page'] as const)
