@@ -36,6 +36,7 @@ import { engineFileUntraced, isOwnedEngineId } from '@/lib/engine/engine-file-ow
 import { isComfyFileRefused, type ComfyReader } from '@/lib/comfyui/file-read-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
+import { adultFileChecksActive } from '@/lib/gallery/adult-seal-server';
 import { fetchFilmShotBytes } from '@/lib/video/shot-fetch';
 import { keptMediaOf } from './kept-media-address';
 import {
@@ -90,6 +91,21 @@ export function mayBeUntracedAddress(raw: string | null | undefined): boolean {
   return false;
 }
 
+/** Another engine's file while anything is held: only its content tells whether it is a copy. */
+function isMarkableEngineAddress(raw: string): boolean {
+  try {
+    const url = new URL(raw, 'http://castcut.local');
+    return isOwnedEngineId(engineOfViewPath(url.pathname)) && adultFileChecksActive();
+  } catch {
+    return false;
+  }
+}
+
+/** Is this address read before it leaves, its name on no list saying enough? */
+export function isReadBeforeLeaving(url: string): boolean {
+  return mayBeUntracedAddress(url) || isMarkableEngineAddress(url);
+}
+
 export { isOwnUploadAddress } from './tool-output-check';
 export { untracedWaitingMessage } from './untraced-waiting';
 
@@ -107,8 +123,7 @@ async function keptVerdict(
 }
 
 /**
- * May this address leave, read as the route will read it (its entry's kept copy first)? 'adult'
- * only for a kept copy: any other read's refusal is the route's own.
+ * May this address leave, read as the route will read it (its entry's kept copy first)?
  */
 async function leavingVerdict(
   url: string,
@@ -131,11 +146,13 @@ async function leavingVerdict(
     if (next === 'adult') return 'adult';
     if (next === 'waiting') verdict = 'waiting';
   }
-  if (verdict !== 'go' || !mayBeUntracedAddress(url)) return verdict;
+  if (verdict !== 'go' || !isReadBeforeLeaving(url)) {
+    return verdict;
+  }
   const read = await untracedAddressLeaving(url, who);
-  if (pageAsk) return read;
-  // Refused for its owner or its mark, gone, unreachable: the route's own read answers it.
-  return read === 'waiting' ? 'waiting' : 'go';
+  // Not to be had (someone else's, gone, unreachable): the route's own read answers it. Withheld
+  // is said here: one told only by its content is on no list by its name.
+  return read === 'unread' && !pageAsk ? 'go' : read;
 }
 
 /**
@@ -289,11 +306,14 @@ export async function untracedFilmShareRefusal(
 
 /** How long a review link's answer is kept (its film's shots are read to give it). */
 export const REVIEW_SHARE_ANSWER_MS = 60_000;
+/** What an open review link says once its film, or a shot of it, is withheld. */
+export const REVIEW_WITHHELD_MESSAGE = 'This film is withheld and can no longer be shared.';
 const reviewAnswers = new Map<string, { at: number; refused: Response | null }>();
 
 /**
  * untracedFilmShareRefusal for a public review link: the answer kept for a minute per film, so a
  * player's many requests (each range of the video) don't read every such shot again each time.
+ * 409: a shot waits for its check. 410: one is withheld. 503: the film couldn't be read.
  */
 export async function untracedReviewRefusal(
   ownerId: string | null | undefined,
@@ -303,7 +323,11 @@ export async function untracedReviewRefusal(
   const key = `${ownerId ?? ''}\u0000${entryId}`;
   const known = reviewAnswers.get(key);
   if (known && now - known.at < REVIEW_SHARE_ANSWER_MS) return known.refused?.clone() ?? null;
-  const refused = await untracedFilmShareRefusal(ownerId, entryId);
+  let refused = await untracedFilmShareRefusal(ownerId, entryId);
+  if (refused?.status === 409) {
+    const said = (await refused.clone().json()) as { untracedWaiting?: number };
+    if (!said.untracedWaiting) refused = apiError(REVIEW_WITHHELD_MESSAGE, 410);
+  }
   // A film that couldn't be read is asked about again next time (not kept).
   if (refused?.status !== 503) {
     if (reviewAnswers.size > 500) reviewAnswers.clear();

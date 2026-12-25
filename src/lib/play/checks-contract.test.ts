@@ -12,13 +12,18 @@
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
+import { checkPoseOnServer, serverPoseCheckTools } from '../day/run-pose-check-server';
+import { takeFaceMatchMemo } from '../day/run-face-match-server';
+import { locateFaceInComfy, locateFacesInComfy } from '../face/locate-server';
 import { measureFaceMatchInComfy } from '../face/match-server';
 import { decideTryOnReview } from '../fitting/tryon-review';
 import { checkLookPlate } from '../plate/check';
 import { detectPoseInComfyStill } from '../pose/detect-server';
 import { reviewPlaySlotStill } from './slot-review-server';
 import { saveEngineAddress } from '../server/engine-addresses';
+
+mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
 type NodeDef = {
   input: { required: Record<string, unknown[]>; optional?: Record<string, unknown[]> };
@@ -52,6 +57,10 @@ const NODES: Record<string, NodeDef> = {
       },
     },
     output: ['ANALYSIS_MODELS'],
+  },
+  FaceBoundingBox: {
+    input: { required: { analysis_models: ['ANALYSIS_MODELS'], image: ['IMAGE'] } },
+    output: ['IMAGE', 'INT', 'INT', 'INT', 'INT'],
   },
   FaceEmbedDistance: {
     input: {
@@ -144,6 +153,10 @@ function startFake(options: { installed: string[]; chatReply: (system: string) =
         : json(200, {});
     }
     if (url.pathname === '/view') {
+      if (url.searchParams.get('filename')?.startsWith('unreadable')) {
+        response.writeHead(500);
+        return response.end();
+      }
       response.writeHead(200, { 'Content-Type': 'image/png' });
       return response.end(PNG);
     }
@@ -238,6 +251,11 @@ describe('Play checks against a fake ComfyUI + vision LLM', () => {
   };
 
   before(async () => {
+    // The pictures' own check reads clean, no model asked.
+    const { setUntracedCheckDepsForTests } = await import('../adult/untraced-file-check-server');
+    setUntracedCheckDepsForTests({
+      classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+    });
     fullUrl = await listen(full.server);
     bareUrl = await listen(bare.server);
     // Configured addresses: the server contacts no other (engine-addresses.ts).
@@ -289,6 +307,56 @@ describe('Play checks against a fake ComfyUI + vision LLM', () => {
     assert.ok(Math.abs(result.similarity - 0.72) < 1e-9);
     // The try-on review turns that into the Compare card line.
     assert.deepEqual(decideTryOnReview({ imageUrl: 'x', faceMatch: result.similarity }).notes, []);
+  });
+
+  it("a picture that can't be read: every check says it could not check, once, and nothing is sent", async () => {
+    const unread = '/api/comfyui/view?filename=unreadable.png&subfolder=&type=input';
+    const sent = full.recorded.graphs.length;
+    const notSent = /not sent: couldn't check the picture/;
+    await assert.rejects(detectPoseInComfyStill({ imageUrl: unread, comfyUrl: fullUrl }), notSent);
+    for (const [referenceUrl, imageUrl] of [
+      [unread, STILL],
+      [STILL, unread],
+    ] as const) {
+      // One reading per take: the review reads the failure the run's checks got, never a pass.
+      const measure = takeFaceMatchMemo();
+      const first = measure({ referenceUrl, imageUrl, comfyUrl: fullUrl });
+      await assert.rejects(first, notSent);
+      assert.equal(measure({ referenceUrl, imageUrl, comfyUrl: fullUrl }), first);
+    }
+    await assert.rejects(
+      locateFaceInComfy({ imageUrl: unread, width: 1024, height: 1024, comfyUrl: fullUrl }),
+      notSent
+    );
+    await assert.rejects(
+      locateFacesInComfy({ imageName: 'unreadable.png', comfyUrl: fullUrl, throwOnFailure: true }),
+      notSent
+    );
+    // A run's take: its pose is listed as not checked, and no redo is asked for.
+    const checked = await checkPoseOnServer({
+      imageUrl: unread,
+      sceneId: 's1',
+      take: 'job-1',
+      report: {
+        prompt: 'a woman standing',
+        slot: { id: 's1', label: 'One', sceneHints: 'standing' },
+        toolSettings: { redoPoseMisses: true },
+        leadNoun: 'woman',
+        poseExpectation: {
+          keypoints: portraitKeypoints(),
+          aspect: 1,
+          style: 'openpose',
+          poseKey: 'stand:1',
+        },
+      } as never,
+      shared: {},
+      ledger: {},
+      tools: serverPoseCheckTools({ io: { loadBlob: async () => new Blob([PNG]) }, comfyUrl: fullUrl }),
+    });
+    assert.equal(checked.redo, null);
+    assert.equal(checked.checks.pose, undefined, 'no pose reading');
+    assert.equal(checked.checks.unchecked?.[0]?.check, 'pose');
+    assert.equal(full.recorded.graphs.length, sent, 'nothing reached ComfyUI');
   });
 
   it('parses the slot review the Outfit Auto-review sends', async () => {

@@ -333,6 +333,7 @@ describe('the one pass over saved data and the adult check’s records', () => {
         m.held.ADULT_LINKS_KEY,
         m.held.ADULT_JOB_SOURCES_KEY,
         m.held.ADULT_OWN_CHECK_KEY,
+        m.held.ADULT_FULL_CHECK_KEY,
         m.owners.COMFY_INPUT_SHA_KEY,
         m.seal.SEALS_KEY,
         m.seal.ROLLOUT_KEY,
@@ -341,6 +342,7 @@ describe('the one pass over saved data and the adult check’s records', () => {
     // A job's or a file's own row under one of them is skipped too.
     assert.equal(m.owners.isAdultCheckRecordKey(`${m.held.ADULT_JOB_SOURCES_KEY}:job-1`), true);
     assert.equal(m.owners.isAdultCheckRecordKey(`${m.held.ADULT_OWN_CHECK_KEY}:f:0123`), true);
+    assert.equal(m.owners.isAdultCheckRecordKey(`${m.held.ADULT_FULL_CHECK_KEY}:f:0123`), true);
     assert.equal(m.owners.isAdultCheckRecordKey(`${m.owners.COMFY_INPUT_SHA_KEY}:f:0123`), true);
     assert.equal(m.owners.isAdultCheckRecordKey('gallery-entries'), false);
     assert.equal(m.owners.ADULT_HELD_REGISTER_KEY, m.held.ADULT_HELD_KEY);

@@ -67,7 +67,7 @@ export async function fetchEngineOutputBuffer(asked: {
       subfolder: input.subfolder,
       type: input.type,
     })
-      ? { engine: engineId, contentType, load, leaving: input.leaving === true }
+      ? { engine: engineId, contentType, load }
       : null;
 
   if (engineId === 'fal' || engineId === 'replicate') {
@@ -99,7 +99,8 @@ export async function fetchEngineOutputBuffer(asked: {
         const again = await readCloud();
         if (!again) throw new Error('the file is gone');
         return again.bytes;
-      })
+      }),
+      input.leaving === true
     );
     return { buffer: Buffer.from(file.bytes), contentType: file.mimeType };
   }
@@ -124,7 +125,8 @@ export async function fetchEngineOutputBuffer(asked: {
         const again = await readLlm();
         if (!again) throw new Error('the file is gone');
         return again.bytes;
-      })
+      }),
+      input.leaving === true
     );
     return { buffer: Buffer.from(file.bytes), contentType: file.mimeType };
   }
@@ -150,7 +152,8 @@ export async function fetchEngineOutputBuffer(asked: {
         const again = await fetch(upstream.toString(), { signal: AbortSignal.timeout(30_000) });
         if (!again.ok) throw new Error(`Diffusers view returned HTTP ${again.status}`);
         return new Uint8Array(await again.arrayBuffer());
-      })
+      }),
+      input.leaving === true
     );
     return {
       buffer,

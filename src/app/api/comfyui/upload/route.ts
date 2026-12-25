@@ -9,34 +9,12 @@ import {
   type MaskOriginalRefused,
 } from '@/lib/comfyui/mask-original-server';
 import { ADULT_REGISTER_UNREADABLE } from '@/lib/gallery/adult-check';
-import { resolveRequestUser } from '@/lib/auth/access';
-import { isAuthEnabled } from '@/lib/auth/store';
-
-/**
- * The picture a page-made upload names as its source, read as this user may have it, for its link
- * (a Day crop or plate: adult/page-made-names.ts). A link only adds a hold — the upload gets its
- * own picture check either way (tool-output-check.ts) — so one that can't be read, or isn't this
- * user's, is left unlinked rather than refused.
- */
-async function namedSourceOf(
-  request: Request,
-  sourceUrl: string | undefined
-): Promise<{ url: string; bytes: Uint8Array; owner: string | null } | null> {
-  const url = sourceUrl?.trim();
-  if (!url || /^(?:blob|data):/i.test(url)) return null;
-  try {
-    const owner = isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null;
-    const { fetchFilmShotBytes } = await import('@/lib/video/shot-fetch');
-    const read = await fetchFilmShotBytes({
-      url,
-      userId: owner,
-      requestOrigin: new URL(request.url).origin,
-    });
-    return { url, bytes: new Uint8Array(read.buffer), owner };
-  } catch {
-    return null;
-  }
-}
+import {
+  linkNamedSource,
+  namedSourceOf,
+  namedSourceRefusal,
+  type NamedSource,
+} from '@/lib/adult/named-source-server';
 
 export const runtime = 'nodejs';
 
@@ -60,8 +38,12 @@ export async function POST(request: Request) {
       return apiError(error instanceof Error ? error.message : 'Invalid ComfyUI URL.', 400);
     }
 
-    const source =
-      incoming.kind === 'mask' ? null : await namedSourceOf(request, incoming.sourceUrl);
+    // A mask names its own source (its original, judged below).
+    const source: NamedSource =
+      incoming.kind === 'mask'
+        ? { kind: 'none' }
+        : await namedSourceOf(request, incoming.sourceUrl);
+    if (source.kind === 'refused') return namedSourceRefusal(source.why);
 
     let uploaded;
     try {
@@ -87,11 +69,15 @@ export async function POST(request: Request) {
       throw error;
     }
 
-    if (source) {
-      const { linkToolOutput } = await import('@/lib/adult/tool-output-server');
-      linkToolOutput(source.owner, { url: source.url, bytes: source.bytes }, [
-        { filename: uploaded.name, subfolder: uploaded.subfolder, type: uploaded.type },
-      ]);
+    if (
+      source.kind !== 'none' &&
+      !linkNamedSource(source, {
+        filename: uploaded.name,
+        subfolder: uploaded.subfolder,
+        type: uploaded.type,
+      })
+    ) {
+      return namedSourceRefusal('unchecked');
     }
 
     return apiJson({

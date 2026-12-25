@@ -451,12 +451,12 @@ export async function refuseAdultHeldCloudUpload(
   if (!refs.some(ref => index.held(ref))) {
     // A file no one could be traced to, or a tool's result with no link to its source (or a
     // Phantom shot): goes only once its picture check let it go (untraced-egress-server.ts).
-    const { mayBeUntracedAddress, untracedAddressLeaving } =
+    const { isReadBeforeLeaving, untracedAddressLeaving } =
       await import('@/lib/adult/untraced-egress-server');
     const owner = deps.userId !== undefined ? deps.userId : await requestUserId(request);
     for (const ref of refs) {
       const url = ref.url?.startsWith('/view?') ? `/api/comfyui${ref.url}` : ref.url;
-      if (!url || !mayBeUntracedAddress(url)) continue;
+      if (!url || !isReadBeforeLeaving(url)) continue;
       const read = await untracedAddressLeaving(url, { userId: owner });
       if (read === 'waiting') {
         await refreshPictureCheckReady();

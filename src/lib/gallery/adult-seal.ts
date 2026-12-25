@@ -45,6 +45,9 @@ import {
  */
 export const ADULT_SEAL_CLOCK_TOLERANCE_MS = 2 * 60_000;
 
+/** A take's pictures read in one seal round (a batch has fewer). */
+export const ADULT_SEAL_PICTURES_MAX = 16;
+
 export type AdultSealCase =
   /** Already has its hash: nothing to do. */
   | 'already'

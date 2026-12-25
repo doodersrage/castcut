@@ -125,6 +125,10 @@ export function useFittingMarksCheck(
           );
         } catch (error) {
           console.warn('Outfit marks check skipped:', error);
+          // Said, as Day and Story do: a copy refused by the adult check is one reason.
+          input.setSaveStatus(
+            `Her marks: the check stopped, the try-on is unchanged. ${error instanceof Error ? error.message : String(error)}`
+          );
         }
       })();
     },

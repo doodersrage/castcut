@@ -19,6 +19,7 @@ import {
   loadImageBlobFromUrls,
   normalizeIsolateSubject,
 } from '@/lib/edit/isolate-subject';
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import type { DayToolCache } from '@/lib/play/settings';
@@ -143,13 +144,17 @@ export function useDayPlateIsolate(input: {
       try {
         const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
         const originalName = originalFilename || `day-plate-${Date.now()}.png`;
+        let sourceUrl = originalUrl;
         const sourceFile = await (async () => {
           const blob = await loadImageBlobFromUrls(
             collectIsolateSourceUrls({
               imageUrl: originalUrl,
               filename: originalName,
               comfyUrl,
-            })
+            }),
+            url => {
+              sourceUrl = url;
+            }
           );
           return new File([blob], originalName, {
             type: blob.type || 'image/png',
@@ -163,6 +168,7 @@ export function useDayPlateIsolate(input: {
         const originalUploaded = await resolveQueueInputImage({
           tool: 'day',
           file: sourceFile,
+          sourceUrl,
           filename: originalName,
           model: model ?? undefined,
         });
@@ -210,6 +216,7 @@ export function useDayPlateIsolate(input: {
             const cutoutUploaded = await resolveQueueInputImage({
               tool: 'day',
               file: cutout,
+              sourceUrl,
               filename: cutout.name,
               model: model ?? undefined,
             });
@@ -237,6 +244,8 @@ export function useDayPlateIsolate(input: {
             queueUrl = cutoutDurable || cutoutPreview;
             isolated = true;
           } catch (err) {
+            // Refused because of the picture itself: the page keeps what it has.
+            if (err instanceof UploadSourceRefused) throw err;
             isolated = false;
             failed = true;
             setIsolateStatus(null);
