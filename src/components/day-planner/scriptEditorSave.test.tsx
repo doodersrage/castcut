@@ -1,18 +1,18 @@
 /**
  * "Edit this scene" on Script, with the script changed on the same page while the editor is open:
- * Save never writes over words that weren't there when the editor was opened. The real Script
- * section, drawn, its own buttons pressed; the LLM is a stand-in.
+ * Save never writes over words that weren't there when the editor was opened, and an editor that
+ * goes leaves what was typed in it on the page. The real Script section, drawn, its own buttons pressed; the LLM is a stand-in.
  */
 import assert from 'node:assert/strict';
 import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement } from 'react';
 import type { Root } from 'react-dom/client';
-import { createScript } from '../../lib/day/scene-scripts';
+import { createScript, type SavedScript } from '../../lib/day/scene-scripts';
 import {
   applySceneScriptsPatch,
   loadSceneScriptStore,
 } from '../../lib/day/scene-script-store-client';
-import { SCENE_SCRIPTS_KEY } from '../../lib/day/scene-script-store';
+import { SCENE_SCRIPTS_CHANGED_EVENT, SCENE_SCRIPTS_KEY } from '../../lib/day/scene-script-store';
 import { parseScript } from '../../lib/script/parse';
 import { resetBrowserStorageCache, writeBrowserValue } from '../../lib/storage/browser-storage';
 
@@ -344,6 +344,72 @@ describe('a scene’s editor open on Script while the script changes', () => {
       await fixNote();
       assert.equal(says()[1], ATTIC[1]);
     });
+
+  const FAR = `EXT. ROOF - DAY\n\n${ONE[1]}`;
+  /** Another tab's version of the store arrives here. */
+  const otherTab = async (scripts: SavedScript[], removedAt: Record<string, number> = {}) => {
+    writeBrowserValue(SCENE_SCRIPTS_KEY, { version: 1, scripts, removedAt });
+    await act(async () => void window.dispatchEvent(new Event(SCENE_SCRIPTS_CHANGED_EVENT)));
+    await settle();
+  };
+  for (const [what, scenes, leave] of [
+    ['an equal heading before it is saved as another', [ONE, TWO, ATTIC], () => edit(0, FAR).then(() => save(0))],
+    ['Import a new version without its scene', [TWO, ATTIC], () => importNew(written(ATTIC))],
+    ['its script opened no more', [TWO, ATTIC], () => press(one('script-open-a'))],
+    ['the storyboard shown', [TWO, ATTIC], () => press(one('script-board-toggle'))],
+    ['its scene folded', [TWO, ATTIC], async () => {
+      const place = all(page).find(node => node.nodeName === 'DETAILS' && node.open)!;
+      place.open = false;
+      await act(async () => props(place).onToggle!({ currentTarget: place, target: place }));
+      await settle();
+    }],
+    ['its heading changed in another tab', [TWO, ATTIC], () => {
+      const source = written(['EXT. ROOF - DAY', TWO[1]], ATTIC);
+      return otherTab([{ ...script(), source, updatedAt: 2000 }]);
+    }],
+    ['its script deleted in another tab', [TWO, ATTIC], () => otherTab([], { a: 2000 })],
+    ['its script archived in another tab, so off the list here', [TWO, ATTIC], () => otherTab([])],
+  ] as [string, Scene[], () => Promise<void>][])
+    it(`typed text stays on the page: ${what}`, async () => {
+      await openPage(...scenes);
+      await edit(scenes.indexOf(TWO), MINE);
+      await leave();
+      assert.equal(find('script-scene-text').length, 0, 'the editor is gone');
+      const now = loadSceneScriptStore().scripts.map(entry => entry.source).join();
+      const kept = find('script-unsaved-text');
+      assert.equal(kept.length, 1);
+      assert.match(kept[0]!.textContent, /typed for “INT\. KITCHEN - DAY” in “Act”/);
+      assert.equal(props(all(kept[0]!).find(node => node.nodeName === 'TEXTAREA')!).value, MINE);
+      assert.ok(!now.includes('TYPED'), 'it is put into no scene');
+      asked = [];
+      answer = false;
+      await press(one('script-unsaved-discard'));
+      assert.equal(find('script-unsaved-text').length, 1);
+      answer = true;
+      await press(one('script-unsaved-discard'));
+      assert.deepEqual([find('script-unsaved-text').length, asked.length], [0, 2]);
+      assert.equal(loadSceneScriptStore().scripts.map(entry => entry.source).join(), now);
+    });
+
+  it('Undo of a changed heading: what was typed since stays on the page', async () => {
+    await openPage(ONE, ATTIC);
+    await edit(0, FAR);
+    await save(0);
+    await edit(0, `EXT. ROOF - DAY\n\nTYPED here.`);
+    await undo();
+    assert.match(one('script-unsaved-text').textContent, /typed for “EXT\. ROOF - DAY”/);
+  });
+
+  it('nothing is left over: saved with a new heading, cancelled, or nothing typed', async () => {
+    await openPage(ONE, TWO, ATTIC);
+    await edit(0, FAR);
+    await save(0);
+    await edit(1, MINE);
+    await cancel();
+    await press((await scene(1))('script-scene-edit-'));
+    await importNew(written(ATTIC));
+    assert.equal(find('script-unsaved-text').length, 0);
+  });
 
   it('changed in the script but not drawn here yet', async () => {
     await openPage(ONE, ATTIC);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { DangerAction } from '@/components/ui/clickables';
 import { FieldError, FieldLabel, TextInput } from '@/components/ui/Field';
@@ -21,13 +21,15 @@ const AREA =
  * the new one editable, and nothing changes until Save. Saved, it goes in as Import a new version
  * does — the scene's shots, Shots and takes stay with it — and Undo puts the script back. A scene
  * changed in the script while it is open here isn't written over: Save says so, the text stays, and
- * replacing the new words is asked first.
+ * replacing the new words is asked first. If the editor goes with typed text in it, `onUnsaved`
+ * gets the text.
  */
 export default function ScriptSceneEditor({
   sceneId,
   text: current,
   opened,
   onSave,
+  onUnsaved,
   onRewrite,
 }: {
   sceneId: string;
@@ -37,6 +39,8 @@ export default function ScriptSceneEditor({
   opened: OpenedScene;
   /** Saved over the scene as it was opened; or why not. */
   onSave: (next: string, opened: OpenedScene) => SceneEditRefused | null;
+  /** The editor went without Save or Cancel, with this typed in it for the scene it was opened on. */
+  onUnsaved: (text: string, opened: OpenedScene) => void;
   /** The writer's version to an instruction (LLM on); throws with what went wrong. */
   onRewrite?: (instruction: string) => Promise<string>;
 }) {
@@ -49,6 +53,13 @@ export default function ScriptSceneEditor({
   const [error, setError] = useState('');
   const [base, setBase] = useState(opened);
   const [refused, setRefused] = useState<SceneEditRefused | null>(null);
+  const changed = draft.replace(/\s+$/, '') !== base.text;
+  // What would be lost if the editor went now, and whom to give it to.
+  const unsaved = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    unsaved.current = editing && changed && draft.trim() ? () => onUnsaved(draft, base) : null;
+  });
+  useEffect(() => () => unsaved.current?.(), []);
 
   if (!editing) {
     return (
@@ -84,9 +95,12 @@ export default function ScriptSceneEditor({
     }
   };
 
-  const changed = draft.replace(/\s+$/, '') !== base.text;
   const save = (over: OpenedScene) => {
+    // Saving can take the editor away itself (a new heading): that text is saved.
+    const kept = unsaved.current;
+    unsaved.current = null;
     const why = onSave(draft, over);
+    if (why) unsaved.current = kept;
     setRefused(why);
     if (!why) setEditing(false);
   };
