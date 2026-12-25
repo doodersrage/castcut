@@ -1,0 +1,1 @@
+- Short: when "Write it" finishes a moment just as you type on a card, its new line now stays, and so does what you typed. Two quick edits on two cards are both kept too.

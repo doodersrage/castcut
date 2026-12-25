@@ -178,7 +178,12 @@ const type = (index: number, words: string) =>
 const says = (line: string, cue = 'MARA') => `\n${cue}\n${line}\n`;
 
 /** The writer's answer for a moment: under its heading, with its line. */
-async function land(index: number, justBefore?: () => void, spoken = says(LINES[index]!)) {
+async function land(
+  index: number,
+  justBefore?: () => void,
+  spoken = says(LINES[index]!),
+  beforeRedraw?: () => void
+) {
   const at = asked.findIndex(waiting => waiting.index === index);
   assert.ok(at >= 0, `the writer was asked for scene ${index}`);
   const [entry] = asked.splice(at, 1);
@@ -186,6 +191,12 @@ async function land(index: number, justBefore?: () => void, spoken = says(LINES[
   await act(async () => {
     justBefore?.();
     entry!.land(`${heading}\n\nShe waits by the boats.\n${spoken}`);
+    if (!beforeRedraw) return;
+    // Until it is in the script, not a moment longer: the page hasn't drawn it yet.
+    for (let turn = 0; turn < 200 && !script().source.includes(LINES[index]!); turn += 1)
+      await new Promise(done => setImmediate(done));
+    assert.equal(short.slots[index]!.line, undefined, 'not drawn yet');
+    beforeRedraw();
   });
   await act(async () => {
     await new Promise(done => setTimeout(done, 20));
@@ -243,19 +254,24 @@ describe('"Write it" while the cards are typed on', () => {
   });
 
   /** Opens a Cast member with a written Short of two moments, in step. */
-  const makeShort = (castId: string, name: string, lines: string[] = []) => {
+  const makeShort = (
+    castId: string,
+    name: string,
+    lines: string[] = [],
+    ids: string[] = ['morning', 'night']
+  ) => {
     saveSharedSettings({
       ...loadSettingsCache().shared,
       ...applyCharacterRecord(getCharacter(castId)!),
     });
-    const slots = ['morning', 'night'].map((id, at) => ({
+    const slots = ids.map((id, at) => ({
       id,
       label: id,
       location: 'harbour',
       sceneHints: castId === MARA ? `Waits in the ${id}.` : `${name} sails in the ${id}.`,
       line: lines[at],
     })) as never;
-    saveToolSettings('day', { ...board(), slots, dayLength: 2, stills: [], shortLink: undefined });
+    saveToolSettings('day', { ...board(), slots, dayLength: ids.length, stills: [], shortLink: undefined });
     const made = saveDayAsShort({ day: board(), castId, leadName: name });
     assert.ok('link' in made);
     saveToolSettings('day', { ...board(), shortLink: made.link });
@@ -296,6 +312,61 @@ describe('"Write it" while the cards are typed on', () => {
     assert.deepEqual(written, [0, 1], 'each scene written once');
   };
 
+  // Typed on one card while others land: a key on its way before the page has drawn the landing.
+  for (const turns of [0, 3, 20])
+    it(`keeps every written line while another card is typed on (${turns})`, async () => {
+      const ids = ['morning', 'afternoon', 'evening', 'night'];
+      const lines = [...LINES, 'Bring the red lamp.', 'We sleep on deck.'];
+      const typed = 'She counts the lanterns twice, then the ropes.';
+      let length = 0;
+      const key = () => type(0, typed.slice(0, (length += 1)));
+      const keys = async (count: number) => {
+        for (let at = 0; at < count; at += 1) {
+          await act(async () => key());
+          await pass(110);
+        }
+      };
+      const turn = async (count: number) => {
+        for (let at = 0; at < count; at += 1) await new Promise(done => setImmediate(done));
+      };
+      const answer = async (index: number) => {
+        for (let wait = 0; wait < 100 && asked[0]?.index !== index; wait += 1) await pass(10);
+        const entry = asked.shift();
+        assert.equal(entry?.index, index);
+        const heading = script().source.match(/^(INT|EXT)\b.*$/gm)![index]!;
+        entry!.land(`${heading}\n\nShe waits by the boats.\n${says(lines[index]!)}`);
+      };
+      makeShort(MARA, 'Mara', [], ids);
+      await openApp();
+      await pass(1700);
+      await act(async () => void writer.write('A harbour town.'));
+      await act(async () => answer(0));
+      await keys(5);
+      for (const index of [1, 2]) {
+        await act(async () => {
+          await answer(index);
+          await turn(turns);
+          key();
+          await turn(40);
+          key();
+        });
+        await keys(5);
+      }
+      await act(async () => type(0, typed));
+      await act(async () => answer(3));
+      const all = () => ({
+        lines: lines.map(line => script().source.split(line).length - 1),
+        cards: short.slots.map(slot => slot.line),
+        shots: ids.map(id => shots().find(scene => scene.fromDaySlot === id)?.slot.line),
+        typed: [short.slots[0]!.sceneHints, script().source.includes(typed)],
+      });
+      const kept = { lines: [1, 1, 1, 1], cards: lines, shots: lines, typed: [typed, true] };
+      await pass(3500);
+      assert.deepEqual(all(), kept);
+      await reload();
+      assert.deepEqual(all(), kept, 'after a reload');
+    });
+
   for (const before of [100, 600]) {
     it(`keeps words typed on another card ${before} ms before a scene lands`, async () => {
       await begin();
@@ -317,6 +388,30 @@ describe('"Write it" while the cards are typed on', () => {
     await begin();
     await land(1, () => type(0, WORDS));
     await stays('morning', WORDS);
+  });
+
+  for (const [at, slotId, card] of [
+    [0, 'morning', 'another card'],
+    [1, 'night', 'the landed card'],
+  ] as const)
+    it(`keeps a key pressed on ${card} before the page shows the landed scene`, async () => {
+      await begin();
+      await land(1, undefined, undefined, () => type(at, WORDS));
+      await stays(slotId, WORDS);
+    });
+
+  it('keeps two quick edits on two cards', async () => {
+    await begin();
+    await land(1);
+    await pass(1700);
+    const second = 'She rows home alone.';
+    await act(async () => {
+      type(0, WORDS);
+      type(1, second);
+    });
+    await stays('morning', WORDS);
+    assert.equal(short.slots[1]!.sceneHints, second);
+    assert.ok(script().source.includes(second));
   });
 
   it('asks nothing and writes nothing again when nothing was typed', async () => {
