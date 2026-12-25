@@ -24,7 +24,9 @@ mock.module('../settings/cache', {
 mock.module('../play/settings', {
   namedExports: { DEFAULT_DAY_TOOL_CACHE: {}, DEFAULT_SCENE_TOOL_CACHE: {} },
 });
-mock.module('./scenes', { namedExports: { normalizeSavedScenes: () => [] } });
+mock.module('./scenes', {
+  namedExports: { normalizeSavedScenes: () => [], settleWorking: () => ({ scenes: null }) },
+});
 mock.module('../character/os', { namedExports: { loadCharacters: () => [] } });
 mock.module('./day-as-short', {
   namedExports: {
@@ -32,14 +34,20 @@ mock.module('./day-as-short', {
     // A slim board's moments, from its short.
     dayMomentsFromShort: (board: Board) =>
       board.slim ? [{ id: 'night', location: 'bathroom', sceneHints: 'runs a bath' }] : null,
+    syncedSlotOf: () => undefined,
   },
 });
+mock.module('./day-board-merge', {
+  namedExports: { isSlimSlot: (slot: object | undefined) => Object.keys(slot ?? {}).join() === 'id' },
+});
+mock.module('./short-cards', { namedExports: { shortCardsOfRemovedScenes: () => null } });
 mock.module('./scene-script-store-client', {
   namedExports: { loadSceneScriptStore: () => ({ scripts }) },
 });
 mock.module('./scene-links', {
   namedExports: {
     saveDayAsShort: (input: { day: Board; castId: string; link: Record<string, unknown> }) => {
+      if (input.castId === 'broken') throw new Error('not saved');
       shortsWritten.push({
         castId: input.castId,
         stillsCharacterId: input.day.stillsCharacterId,
@@ -61,6 +69,21 @@ describe('parked boards into their shorts', () => {
     shortsWritten.length = 0;
     scripts = [];
     day = {};
+  });
+
+  it('one that can’t be written doesn’t keep the others out, and is reported', async () => {
+    const { writeParkedBoardsIntoShorts } = await import('./short-write-through');
+    scripts = [
+      { id: 'short-broken', castId: 'broken' },
+      { id: 'short-bea', castId: 'bea' },
+    ];
+    day = { parkedDays: { broken: parked('broken', 'new', 'old'), bea: parked('bea', 'new', 'old') } };
+    assert.deepEqual(writeParkedBoardsIntoShorts(), [
+      { wrote: false, why: 'error', error: 'not saved' },
+      { wrote: true, scriptId: 'short-bea' },
+    ]);
+    assert.equal(day.parkedDays!.bea!.shortLink!.fingerprint, 'new');
+    assert.equal(day.parkedDays!.broken!.shortLink!.fingerprint, 'old');
   });
 
   it('a parked board ahead of its short is written in, as its own Cast’s board', async () => {
