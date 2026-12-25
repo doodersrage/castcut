@@ -225,9 +225,9 @@ export function useRoleplayBioFlow({
         }
         const now = { sessionId: sessionRef?.current, story: storyRef.current };
         if (leftRef.current && askedCast) {
-          const saved = saveLateBible(askedCast, data.bio);
-          if (!saved || !isStillAskedStory(asked, now)) {
-            sayLateBible(askedCast.name, saved);
+          const outcome = saveLateBible(askedCast, data.bio);
+          if (outcome !== 'saved' || !isStillAskedStory(asked, now)) {
+            sayLateBible(askedCast.name, outcome);
             return;
           }
         }

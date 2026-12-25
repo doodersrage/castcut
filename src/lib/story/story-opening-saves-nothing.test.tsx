@@ -20,6 +20,7 @@ import {
   type CharacterRecord,
 } from '../character/os';
 import { saveCastSettings } from '../../hooks/useRoleplayLibraryPersist';
+import { forgetCastWithStorySession } from '../character/cast-remove';
 import { clearCharacterBio, saveCharacterBio } from '../play/cast';
 import {
   clearSystemTrayMessages,
@@ -1683,6 +1684,39 @@ describe('what a person clears stays cleared, what they write is saved', () => {
           }
         }
       });
+
+    it(`${page}: a new bible arrives after leaving Story, its Cast was removed by then`, async () => {
+      openBrowser(await begin());
+      await load();
+      await open();
+      await ready();
+      await autosave();
+      notices.clear();
+      let answer = (_: Response) => {};
+      writer = () => new Promise(done => (answer = done));
+      await act(async () => void story!.writeBio());
+      await leave();
+      forgetCastWithStorySession(CAST);
+      await act(async () => answer(Response.json({ bio: NEW })));
+      await autosave();
+      assert.deepEqual(
+        [...notices.values()].filter(text => text.includes('new')),
+        [`${NAMES[0]} is no longer in your Cast, so the new bible was not used.`]
+      );
+      for (const when of ['', ', after a reload']) {
+        if (when) await reload();
+        await push();
+        assert.equal(getCharacter(CAST), undefined, `the Cast stays removed${when}`);
+        const extras = await pullNamespaceFromServer<{ characters?: CharacterRecord[] }>(
+          'studio-extras'
+        );
+        assert.equal(
+          extras?.characters?.some(entry => entry.id === CAST),
+          false,
+          `on the server${when}`
+        );
+      }
+    });
 
     it(`${page}: Start over with a new bible that couldn't be written`, async () => {
       const full = await begin();

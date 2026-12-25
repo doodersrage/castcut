@@ -935,15 +935,20 @@ export function syncRoleplayLibraryBioFromCharacter(character: CharacterRecord):
 
 /**
  * A new bible asked for in Story that was ready after Story was left goes to the Cast it was asked
- * for, if that Cast still has the bible it had then. Whether it was saved.
+ * for, if that Cast still has the bible it had then.
  */
-export function saveLateBible(asked: CharacterRecord, bio: RoleplayBio): boolean {
+export function saveLateBible(
+  asked: CharacterRecord,
+  bio: RoleplayBio
+): 'saved' | 'changed' | 'gone' {
   const text = (value: unknown) => JSON.stringify(normalizeBio(value) ?? null);
   const now = getCharacter(asked.id);
-  if (!now || text(now.bio) !== text(asked.bio)) return false;
+  if (!now) return 'gone';
+  if (text(now.bio) !== text(asked.bio)) return 'changed';
   const saved = saveCharacterBio(asked.id, bio);
-  if (saved) syncRoleplayLibraryBioFromCharacter(saved);
-  return Boolean(saved);
+  if (!saved) return 'gone';
+  syncRoleplayLibraryBioFromCharacter(saved);
+  return 'saved';
 }
 
 /**

@@ -1,1 +1,1 @@
-- Story: a new bible that is ready only after you left Story is saved on the Cast it was asked for, unless that Cast has another bible by then. A message says so when the scenes stay as they were.
+- Story: you can now leave Story while a new bible is being written: it is saved on the Cast it was asked for, unless that Cast has another bible by then. Keep Castcut open until it is done.
