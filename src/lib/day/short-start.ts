@@ -99,7 +99,8 @@ const joinShorts: StartJoin = ({ shared, tools = {} }, sides, onlyFirst) => {
   delete parked[openCast];
   // Nothing made here for the open Cast: the server's, unless it was emptied here.
   const bare = page.owner === openCast && !page.shorts.has(openCast);
-  if (bare && builtOn(openCast)) board = page.board;
+  // Not after an earlier start: this browser's data may have been cleared since.
+  if (bare && !sides.last && builtOn(openCast)) board = page.board;
   board ??= server.owner === openCast ? server.board : bare ? page.board : {};
   // Another Cast's pictures go as on any change of Cast.
   const base =

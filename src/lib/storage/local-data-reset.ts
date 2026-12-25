@@ -15,6 +15,7 @@ import { COMFY_WORKFLOW_PRESETS_KEY } from '../comfyui/workflow-presets';
 import { USER_TEMPLATES_KEY } from '../user/templates';
 import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
 import { withSuppressedDurableSyncPush } from './browser-storage';
+import { forgetLastStart } from './merge';
 import { markLocalResetPullFirst } from './reset-pull-first';
 
 /**
@@ -33,6 +34,7 @@ export function clearAllLocalPromptData(): void {
   markSettingsNotSyncedWithServer();
   // And the next start takes the server's copy before it pushes anything (reset-pull-first.ts).
   markLocalResetPullFirst({ reset: true });
+  forgetLastStart();
   withSuppressedDurableSyncPush(() => {
     saveLocationBlocklist([]);
     saveSettingsCache({ shared: DEFAULT_SHARED_SETTINGS, tools: {} });

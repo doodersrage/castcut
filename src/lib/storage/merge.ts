@@ -356,7 +356,7 @@ export const registerStartJoin = (join: StartJoin): void => void (startJoin = jo
 
 let joined = 0;
 let last: SettingsSide | undefined;
-/** For tests: a page just loaded. */
+/** This browser's data was cleared: what it holds next isn't made from that copy. */
 export const forgetLastStart = (): void => void (last = undefined);
 const joinAtStart: StartJoin = (merged, sides, onlyFirst) => {
   joined += 1;

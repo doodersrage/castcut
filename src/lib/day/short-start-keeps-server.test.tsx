@@ -35,6 +35,7 @@ import { markSettingsNotSyncedWithServer } from '@/lib/settings/push-flush';
 import { resetBrowserStorageCache } from '@/lib/storage/browser-storage';
 import { clearAllLocalPromptData } from '@/lib/storage/local-data-reset';
 import { joinLateSave, mergeStartupServerSettings } from '@/lib/storage/merge';
+import { markLocalResetPullFirst } from '@/lib/storage/reset-pull-first';
 import { getSyncStatus, resetSyncStatus, startPhase } from '@/lib/storage/sync-status';
 import { useDayShortSync } from '@/components/day-planner/useDayShortSync';
 
@@ -755,6 +756,28 @@ describe('A second start on what the first one joined', () => {
     }
     assert.deepEqual(notices(), []);
   });
+
+  for (const cleared of ['Reset local data', 'cleared in another tab'])
+    it(`${cleared} on a page that has had its start, then another one: every Short and setting is as saved`, async () => {
+      casts();
+      await serverHas(SERVER_DAY);
+      await startWhile(() => pick('ada'));
+      const saved = (await onServer()).tools.day;
+      if (cleared === 'Reset local data') clearAllLocalPromptData();
+      else {
+        saveSettingsCache({ shared: {}, tools: {} } as never);
+        markLocalResetPullFirst({ reset: true });
+        markSettingsNotSyncedWithServer();
+      }
+      await startWhile(() => {
+        pick('ada');
+        // Short saves its defaults with the note, unless the clearing was elsewhere.
+        if (cleared === 'Reset local data') pageSaves(NOTE);
+      });
+      const { day } = (await onServer()).tools;
+      assert.deepEqual(sorted(day), sorted(saved));
+      assert.deepEqual([words(board()), board().notes], [['ada reads', 'ada sleeps'], 'saved notes']);
+    });
 
   it('a Short with only an outfit and no room for it: the notice says so and has no empty Copy', async () => {
     casts();
