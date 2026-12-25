@@ -26,6 +26,7 @@ import {
   subscribeSystemTrayMessages,
   type SystemTrayMessage,
 } from '../app/system-tray-messages';
+import { saveComfyGallery } from '../gallery/comfyui-gallery';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '../play/settings';
 import { savePromptHistoryStore } from '../prompt/history';
 import {
@@ -38,7 +39,7 @@ import {
 import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
 import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/browser-storage';
 import { pullNamespaceFromServer, resetServerStorageFingerprints } from '../storage/sync';
-import type { RoleplayScene, RoleplayStoryBeat } from './roleplay';
+import { patchRoleplayStoryBeat, type RoleplayScene, type RoleplayStoryBeat } from './roleplay';
 import {
   clearRoleplayLibraryBioFromCharacter,
   clearStorySessionBioForCast,
@@ -86,6 +87,11 @@ type Story = {
   rewrite: (scene: RoleplayStoryBeat) => Promise<void>;
   still: (scene: RoleplayStoryBeat) => Promise<void>;
   clip: (scene: RoleplayStoryBeat) => Promise<void>;
+  saveLine: (scene: RoleplayStoryBeat, line: string) => void;
+  saveText: (scene: RoleplayStoryBeat, text: { title: string; blurb: string }) => void;
+  /** The story as it is now, changed. */
+  change: (next: (now: RoleplayStoryBeat[]) => RoleplayStoryBeat[]) => void;
+  bio?: RoleplayToolCache['bio'];
   /** "Start the story over?". */
   startOver: ReturnType<StartOver>;
 };
@@ -113,6 +119,8 @@ const notices = new Map<string, string>();
 subscribeSystemTrayMessages(() => {
   for (const { id, text } of getSystemTrayMessages() as SystemTrayMessage[]) notices.set(id, text);
 });
+/** The clip writer's answer. */
+let clipWriter: () => Promise<Response> = async () => Response.json({ ok: true });
 let dataDir = '';
 const previousDataDir = process.env.PROMPT_DATA_DIR;
 
@@ -139,6 +147,10 @@ function DeskStory() {
       rewrite: vm.beatEdit.rewriteBeat,
       still: beat => vm.beatQueue.queueBeat(beat, { retry: true }),
       clip: beat => vm.beatQueue.queueBeatMotion(beat, { retry: true }),
+      saveLine: vm.beatEdit.saveBeatLine,
+      saveText: vm.beatEdit.saveBeatText,
+      change: next => vm.updateToolSettings({ story: next(vm.storyRef.current) }),
+      bio: vm.toolSettings.bio,
       startOver,
     };
   });
@@ -174,6 +186,10 @@ function PhoneStory() {
       rewrite: vm.beatEdit.rewriteBeat,
       still: beat => vm.queueBeat(beat, { retry: true }),
       clip: async beat => void vm.retryClip(beat),
+      saveLine: vm.beatEdit.saveBeatLine,
+      saveText: vm.beatEdit.saveBeatText,
+      change: next => vm.updateToolSettings({ story: next(storyRef.current) }),
+      bio: toolSettings.bio,
       startOver,
       ...clears,
     };
@@ -334,6 +350,12 @@ async function onServer() {
   );
   return extras?.roleplayLibrary?.find(entry => entry.id === SESSION);
 }
+const OLD_TAKE = {
+  promptId: 'old',
+  imageUrl: '/view/old.png',
+  stillStatus: 'completed' as const,
+};
+const NEW_TAKE = { ...OLD_TAKE, promptId: 'new', imageUrl: '/view/new.png' };
 const TOLD = ['the pier at dawn', 'the letter', 'the last ferry'];
 
 const lead = (index: number): CharacterRecord => ({
@@ -473,7 +495,9 @@ before(async () => {
     const method = init?.method?.toUpperCase() ?? 'GET';
     if (serverAway) throw new TypeError('Failed to fetch');
     if (serverSlow && url.pathname === '/api/storage' && method === 'PUT') await serverSlow;
-    if (url.pathname === '/api/health') return Response.json({ storage: { enabled: true } });
+    if (url.pathname === '/api/health') {
+      return Response.json({ storage: { enabled: true }, comfyui: { ok: true } });
+    }
     if (url.pathname === '/api/storage' && (method === 'POST' || method === 'PUT')) {
       const { body, headers } = init!;
       requests += 1;
@@ -484,6 +508,7 @@ before(async () => {
       }
     }
     if (url.pathname === '/api/roleplay') return writer();
+    if (url.pathname === '/api/video-prompt') return clipWriter();
     if (url.pathname === '/api/lint') return Response.json({ issues: [] });
     return Response.json({ ok: true });
   }) as typeof fetch;
@@ -511,6 +536,7 @@ beforeEach(() => {
   serverAway = false;
   writer = async () => Response.json({ ok: true });
   sender = null;
+  clipWriter = async () => Response.json({ ok: true });
   clearSystemTrayMessages();
   notices.clear();
   undo = null;
@@ -518,6 +544,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await leave();
+  saveComfyGallery([], { syncRemote: false });
   sync.cancelScheduledAutoPush();
 });
 
@@ -2195,13 +2222,24 @@ describe('a job ends after Story was left', () => {
             prompt: 'a pier',
             stillStatus: 'completed' as const,
             imageUrl: '/view/still.png',
+            // Each has its clip: none starts by itself.
+            clipStatus: 'completed' as const,
+            clipUrl: '/view/clip.mp4',
           }));
           const bio = hers ? herBible : entry.snapshot.bio;
           const cast = { referenceCharacterId: hers ? 'lead-1' : CAST };
           return {
             ...entry,
             updatedAt: Date.now(),
-            snapshot: { ...entry.snapshot, ...photo, ...cast, autoQueue: false, bio, story },
+            snapshot: {
+              ...entry.snapshot,
+              ...photo,
+              ...cast,
+              autoQueue: false,
+              beatOutput: 'still',
+              bio,
+              story,
+            },
           };
         })
       );
@@ -2283,6 +2321,186 @@ describe('a job ends after Story was left', () => {
         await assertCardAdded();
       });
     }
+
+    it(`${page}: clips that start together in the open story each keep their job number`, async () => {
+      await begun();
+      let sends = 0;
+      clipWriter = async () => Response.json({ prompt: 'she turns' });
+      sender = async () => `job-${(sends += 1)}`;
+      const all = story!.story.map(beat => ({ ...beat, clipStatus: undefined, clipUrl: undefined }));
+      await act(async () =>
+        story!.updateToolSettings({ autoQueue: true, beatOutput: 'clip', story: all })
+      );
+      await until(() => sends === TOLD.length, 'the clips');
+      await wait(200);
+      const numbers = story!.story.map(beat => beat.clipPromptId);
+      assert.deepEqual([...numbers].sort(), ['job-1', 'job-2', 'job-3']);
+      assert.equal(sends, TOLD.length, 'once each');
+    });
+
+    for (const what of ['still', 'clip'] as const) {
+      const number = (beat: RoleplayStoryBeat) =>
+        what === 'still' ? beat.promptId : beat.clipPromptId;
+      const press = (at: number) => story![what](story!.story[at]!);
+      /** What the Gallery knows of the first scene's job. */
+      const inGallery = (done: boolean) =>
+        saveComfyGallery(
+          [
+            {
+              id: 'gallery-1',
+              promptId: 'job-1',
+              prompt: 'a pier',
+              tool: 'roleplay',
+              model: 'flux',
+              status: done ? 'completed' : 'running',
+              comfyUrl: 'http://comfy',
+              createdAt: 1,
+              images: done ? [{ filename: 'out-1.png', type: 'output', subfolder: '' }] : [],
+            } as never,
+          ],
+          { syncRemote: false }
+        );
+
+      it(`${page}: three ${what}s whose jobs are taken in the same moment each keep their number`, async () => {
+        await begun();
+        clipWriter = async () => Response.json({ prompt: 'she turns' });
+        let sends = 0;
+        let taken = () => {};
+        const all = new Promise<void>(done => (taken = done));
+        sender = async () => {
+          const mine = (sends += 1);
+          await all;
+          return `job-${mine}`;
+        };
+        const runs: Promise<void>[] = [];
+        for (const at of TOLD.keys()) {
+          await act(async () => void runs.push(press(at)));
+          await until(() => sends === at + 1, 'the job');
+        }
+        await act(async () => {
+          taken();
+          await Promise.all(runs);
+        });
+        await wait(200);
+        assert.deepEqual(story!.story.map(number), ['job-1', 'job-2', 'job-3']);
+      });
+
+      it(`${page}: a ${what} that is done as the next one's job is taken: both are kept`, async () => {
+        await begun();
+        clipWriter = async () => Response.json({ prompt: 'she turns' });
+        sender = async () => 'job-1';
+        await act(async () => press(0));
+        await until(() => Boolean(number(story!.story[0]!)), 'the first job');
+        await act(async () => inGallery(false));
+        let taken: (() => void) | undefined;
+        sender = () => new Promise(done => (taken = () => done('job-2')));
+        let run!: Promise<void>;
+        await act(async () => void (run = press(1)));
+        await until(() => Boolean(taken), 'the second job');
+        await act(async () => {
+          taken!();
+          await run;
+          inGallery(true);
+        });
+        await wait(200);
+        const [first, second] = story!.story as [RoleplayStoryBeat, RoleplayStoryBeat];
+        assert.equal(what === 'still' ? first.stillStatus : first.clipStatus, 'completed');
+        assert.match((what === 'still' ? first.imageUrl : first.clipUrl) ?? '', /out-1/);
+        assert.equal(number(second), 'job-2');
+      });
+    }
+
+    const second = (patch: Partial<RoleplayStoryBeat>) => (now: RoleplayStoryBeat[]) =>
+      patchRoleplayStoryBeat(now, now[1]!, patch);
+    /** What a person changes while a clip is on its way, and how it shows that it stayed. */
+    const CHANGES: Record<string, [() => void | Promise<void>, () => unknown, unknown]> = {
+      "a scene's line emptied": [
+        () => story!.saveLine(story!.story[1]!, ''),
+        () => story!.story[1]!.line,
+        undefined,
+      ],
+      'an earlier still taken out': [
+        () => story!.change(second({ stillTakes: [NEW_TAKE], stillTakeIndex: 0 })),
+        () => story!.story[1]!.stillTakes?.map(take => take.imageUrl),
+        [NEW_TAKE.imageUrl],
+      ],
+      "a scene's words written anew": [
+        () => story!.saveText(story!.story[1]!, { title: 'The note', blurb: 'the short note' }),
+        () => [story!.story[1]!.title, story!.story[1]!.blurb],
+        ['The note', 'the short note'],
+      ],
+      'a scene moved': [
+        () => story!.change(([one, two, three]) => [one!, three!, two!]),
+        () => shown(),
+        [TOLD[0], TOLD[2], TOLD[1]],
+      ],
+      'the last scene taken back': [
+        () => story!.undoLastScene(),
+        () => shown(),
+        TOLD.slice(0, 2),
+      ],
+      'the bible typed': [
+        () => story!.updateToolSettings({ bio: { ...story!.bio!, look: 'a red coat' } }),
+        () => story!.bio?.look,
+        'a red coat',
+      ],
+    };
+    for (const [what, [change, now, wanted]] of Object.entries(CHANGES)) {
+      for (const first of ['the change', "the clip's job"] as const) {
+        it(`${page}: ${what} in the moment a clip's job is taken, ${first} first: both stay`, async () => {
+          await begun();
+          clipWriter = async () => Response.json({ prompt: 'she turns' });
+          await act(async () => {
+            story!.change(second({ line: 'Not yet.', stillTakes: [OLD_TAKE, NEW_TAKE], stillTakeIndex: 1 }));
+          });
+          let taken: (() => void) | undefined;
+          sender = () => new Promise(done => (taken = () => done('job-1')));
+          let run!: Promise<void>;
+          await act(async () => void (run = story!.clip(story!.story[0]!)));
+          await until(() => Boolean(taken), 'the job');
+          await act(async () => {
+            const changes = async () => void (await change());
+            const lands = async () => {
+              taken!();
+              await run;
+            };
+            for (const step of first === 'the change' ? [changes, lands] : [lands, changes])
+              await step();
+          });
+          await wait(200);
+          assert.deepEqual(now(), wanted);
+          assert.equal(story!.story[0]!.clipPromptId, 'job-1');
+          await autosave();
+          await reload();
+          await openLink(element);
+          assert.deepEqual(now(), wanted, 'after a reload');
+          assert.equal(story!.story[0]!.clipPromptId, 'job-1', 'after a reload');
+        });
+      }
+    }
+
+    it(`${page}: a scene's still and clip whose jobs are taken in the same moment: it keeps both`, async () => {
+      await begun();
+      clipWriter = async () => Response.json({ prompt: 'she turns' });
+      const taken: (() => void)[] = [];
+      sender = () =>
+        new Promise(done => {
+          const mine = taken.length ? 'still-1' : 'clip-1';
+          taken.push(() => done(mine));
+        });
+      const runs: Promise<void>[] = [];
+      await act(async () => void runs.push(story!.clip(story!.story[0]!)));
+      await until(() => taken.length === 1, 'the clip');
+      await act(async () => void runs.push(story!.still(story!.story[0]!)));
+      await until(() => taken.length === 2, 'the still');
+      await act(async () => {
+        for (const done of taken) done();
+        await Promise.all(runs);
+      });
+      await wait(200);
+      assert.equal(story!.story[0]!.clipPromptId, 'clip-1');
+      assert.equal(story!.story[0]!.promptId, 'still-1');
+    });
 
     // Sending the still makes the first Cast the active one, and the page goes to her story (#920).
     for (const [what, start] of [

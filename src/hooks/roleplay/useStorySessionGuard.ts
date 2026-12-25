@@ -129,8 +129,9 @@ export function useStorySessionGuard(input: {
           next = { ...patch, story: guarded.story };
         }
       }
-      // A whole draft: what else runs in this step reads its scenes, not the ones it replaced.
-      if ('activeSessionId' in patch && next.story) {
+      // What else runs in this step reads these scenes, not the ones they replaced: jobs of several
+      // scenes can end together.
+      if (next.story) {
         storyRef.current = next.story;
       }
       if (switching) {
