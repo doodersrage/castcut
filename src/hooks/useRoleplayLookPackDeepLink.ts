@@ -79,7 +79,9 @@ function bindStoryToCast(
   const { updateShared, updateToolSettings } = options;
   const characterId = record.id;
   const liveStory = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
-  if (!shouldSyncRoleplaySessionToCharacter(characterId, options.activeSessionId)) {
+  // Asked of the stored draft, the one changed below. The page's own session can be an older one: this
+  // Cast's bible then went onto another Cast's draft, and with the next save onto that Cast (#643).
+  if (!shouldSyncRoleplaySessionToCharacter(characterId, liveStory.activeSessionId)) {
     // Same Cast session — still refresh bible/persona from Cast (source of truth).
     updateShared(applyCharacterRecord(record));
     const saved = listedStoryToShow(liveStory)
