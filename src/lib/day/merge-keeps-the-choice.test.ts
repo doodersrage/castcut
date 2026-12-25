@@ -14,6 +14,8 @@ import {
   createScene,
   keepSceneTake,
   normalizeSavedScenes,
+  removeSceneTake,
+  restoreSceneTake,
   sceneCutShots,
   type SavedScene,
   type SceneKeeper,
@@ -158,6 +160,26 @@ describe('no choice comes back that isn’t one', () => {
       assert.equal(joined(odd, changed(shot, 3000, WORDS), count <= 200).keptTakeId, undefined);
     });
   }
+
+  it('a removed take stays removed, by its job’s id too', () => {
+    const removed = removeSceneTake(chosen('new', 2000, 'hand'), 'new', 3000);
+    assert.deepEqual(removed.removedTakeIds, [take('new').promptId]);
+    const scene = joined(chosen('new', 2500, 'hand'), removed);
+    assert.deepEqual(scene.takes, []);
+    assert.equal(scene.keptTakeId, undefined);
+  });
+
+  it('a take removed and put back stays, chosen as it was', () => {
+    const removed = removeSceneTake(chosen('new', 1500, 'hand'), 'new', 1600);
+    const back = restoreSceneTake(removed, take('new'), { keep: true, now: 2000 })!;
+    assert.notEqual(back.takeId, 'new');
+    // Its old id stays on the removed list, and is its job's.
+    assert.deepEqual(back.scene.removedTakeIds, ['new']);
+    const scene = joined(back.scene, changed(shot, 3000, WORDS));
+    assert.deepEqual(scene.takes.map(({ id, promptId }) => [id, promptId]), [[back.takeId, 'new']]);
+    assert.equal(scene.keptTakeId, back.takeId);
+    assert.deepEqual(film(scene), ['/view/new.png']);
+  });
 
   for (const [when, at] of [['after', 2500], ['at the time of', 2000]] as const)
     it(`the Shot was deleted ${when} the choice and made again`, () => {
