@@ -161,21 +161,22 @@ function storyOn(sessionId: string) {
 }
 
 describe('restoreStoryBioForCast', () => {
-  it("puts back the bible, story and rejected scenes Clear bible emptied on this Cast's Story", () => {
+  it("puts back the bible Clear bible took from this Cast's Story, the scenes untouched", () => {
     withMockLocalStorage(() => {
       storyOn('cast-cast-story');
       const snapshot = snapshotStoryBioForCast('cast-story');
-      assert.ok(snapshot.activeCache);
+      assert.equal(snapshot.open?.scenes, 2);
       clearStorySessionBioForCast('cast-story');
       const cleared = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
       assert.equal(cleared.bio, undefined);
-      assert.equal(cleared.story?.length ?? 0, 0);
+      assert.equal(cleared.story?.length, 2);
+      saveToolSettings('roleplay', { ...cleared, story: [...cleared.story!, scene('since')] });
       restoreStoryBioForCast(snapshot);
       const back = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
       assert.equal(back.bio?.name, 'Wren');
       assert.deepEqual(
         (back.story ?? []).map(item => item.id),
-        ['one', 'two']
+        ['one', 'two', 'since']
       );
       assert.deepEqual(
         (back.rejectedScenes ?? []).map(item => item.id),

@@ -1273,7 +1273,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         beat,
         stillPatch
       );
-      updateToolSettings({ bio: nextBio, story: nextStory });
+      // Not the bible: it may have been changed, or put back, while the scene was written.
+      updateToolSettings({ story: nextStory });
       return nextStory;
     },
     [
