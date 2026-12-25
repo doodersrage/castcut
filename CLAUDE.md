@@ -68,7 +68,7 @@ Permissions, settings, check results, addresses, which program to run and where 
 
 ## Keeping pull requests from colliding
 
-- Do not edit `CHANGELOG.md` or the version in `package.json` in a feature or fix branch. The release step writes both.
+- Do not edit `CHANGELOG.md` or the version in `package.json` in a feature or fix branch. Add one note file under `changelog.d/` instead, if the change is something people notice. The release step gathers the notes and sets the version.
 - Do not hand-edit generated files or shared baseline files that have a script. Regenerate them with it as the last step before merge.
 - Rebase or merge from main once, when the change is ready, not after every other merge.
 - Keep stacked branches to two deep. Land the base first.

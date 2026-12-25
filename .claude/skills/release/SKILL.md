@@ -34,7 +34,7 @@ The full guide is `docs/releasing.md`. A release publishes a GitHub Release, the
    gh run watch "$(gh run list --workflow release.yml -L1 --json databaseId -q '.[0].databaseId')"
    ```
    It bumps `package.json`/`package-lock.json`, commits `Release vX.Y.Z` with the tag, writes the
-   CHANGELOG entry, creates the release, and builds the image and installers.
+   CHANGELOG entry (the notes in `changelog.d/` first, then the commits), creates the release, and builds the image and installers.
 4. If the GitHub Release exists but Docker or desktop didn't publish, re-run with
    `-f existing_tag=vX.Y.Z`.
 5. A release is done when the image upgrade check and the .deb smoke test are green and every

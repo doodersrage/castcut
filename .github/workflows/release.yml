@@ -150,12 +150,13 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Next version: v${VERSION}"
           if [ "$DRY_RUN" = "true" ]; then
-            echo "Dry run — not committing or tagging."
+            echo "Dry run — not committing or tagging. The changelog section would be:"
+            node scripts/update-changelog.mjs "$VERSION" --preview
             git checkout -- package.json package-lock.json
             exit 0
           fi
           node scripts/update-changelog.mjs "$VERSION"
-          git add package.json package-lock.json CHANGELOG.md
+          git add package.json package-lock.json CHANGELOG.md changelog.d
           git commit -m "Release v${VERSION}"
           git tag "v${VERSION}"
           git pull --rebase origin "${GITHUB_REF_NAME}"
@@ -224,6 +225,14 @@ jobs:
 
           \`latest\` tracks the newest release. Configuration: [docs/configuration.md](https://github.com/${{ github.repository }}/blob/main/docs/configuration.md). Desktop: [docs/desktop.md](https://github.com/${{ github.repository }}/blob/main/docs/desktop.md). Cutting releases: [docs/releasing.md](https://github.com/${{ github.repository }}/blob/main/docs/releasing.md).
           EOF
+          # What the pull requests noted for this version (changelog.d/README.md), if anything. The
+          # tag is out by now, so unreadable notes must not stop the release.
+          NOTES="$(node scripts/update-changelog.mjs "$VERSION" --notes || echo '')"
+          if [ -n "$NOTES" ]; then
+            printf '## What is new\n\n%s\n\n' "$NOTES" | cat - /tmp/release-preamble.md > /tmp/release-notes.md
+          else
+            cp /tmp/release-preamble.md /tmp/release-notes.md
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release ${TAG} already exists — leaving notes unchanged."
             exit 0
@@ -231,7 +240,7 @@ jobs:
           for attempt in 1 2 3 4 5; do
             if gh release create "$TAG" \
               --title "Castcut ${TAG}" \
-              --notes-file /tmp/release-preamble.md \
+              --notes-file /tmp/release-notes.md \
               --generate-notes; then
               exit 0
             fi
