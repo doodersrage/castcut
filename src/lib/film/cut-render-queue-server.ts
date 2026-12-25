@@ -7,6 +7,8 @@
  *   until it has rendered.
  * - `<id>.mp4` / `<id>.mov`, `<id>-stems.zip`: what it made, kept for CUT_RENDER_KEEP_MS (a week)
  *   after it finished, or until removed in Cut.
+ * - `<id>-job.json`: the job that made it (film-job.ts), kept with the film, so it can be made
+ *   again (POST /api/cut/renders `{ rebuild }`).
  *
  * A render waits while another film encode runs (a Cut film, a reel), so two never fight over the
  * CPU. A restart starts a render that was running again from its snapshot.
@@ -37,6 +39,7 @@ import {
   normalizeCutRenders,
   type CutRender,
 } from './cut-render-queue';
+import { filmJobText, normalizeFilmJobRecord, type FilmJobRecord } from '../video/film-job';
 
 export type CutRenderQueueDeps = {
   /** The folder the queue lives in. */
@@ -73,7 +76,14 @@ export type CutRenderQueue = ReturnType<typeof createCutRenderQueue>;
 
 /** The files a render may have in the queue's folder. */
 function renderFileNames(entry: CutRender): string[] {
-  return [`${entry.id}.json`, `${entry.id}.mp4`, `${entry.id}.mov`, `${entry.id}-stems.zip`];
+  return [
+    `${entry.id}.json`,
+    `${entry.id}.mp4`,
+    `${entry.id}.mov`,
+    `${entry.id}-stems.zip`,
+    // The job it was made from (film-job.ts): removed and measured with the render.
+    `${entry.id}-job.json`,
+  ];
 }
 
 export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
@@ -87,6 +97,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
   const file = (name: string) => path.join(/* turbopackIgnore: true */ deps.dir(), name);
   const indexFile = () => file('queue.json');
   const requestFile = (id: string) => file(`${id}.json`);
+  const jobFile = (id: string) => file(`${id}-job.json`);
 
   async function load(): Promise<CutRender[]> {
     if (list) return list;
@@ -159,7 +170,11 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
   }
 
   /** Move a finished job's film into the queue's folder (copy when it is on another disk). */
-  async function keepOutput(entry: CutRender, job: FilmAssembleJob): Promise<void> {
+  async function keepOutput(
+    entry: CutRender,
+    job: FilmAssembleJob,
+    input: StartFilmAssembleInput
+  ): Promise<void> {
     const extension = job.extension === 'mov' ? 'mov' : 'mp4';
     const target = file(`${entry.id}.${extension}`);
     if (!job.outputRelativePath) throw new Error('The encode finished without a film.');
@@ -172,6 +187,14 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
     const stems = deps.stems(job.id);
     if (stems) await fs.writeFile(file(`${entry.id}-stems.zip`), stems);
     const { size } = await fs.stat(target);
+    // The job that made it, beside it (never fails the render: without it, it can't be rebuilt).
+    const text = filmJobText(input, deps.now());
+    const hasJob = text
+      ? await fs
+          .writeFile(jobFile(entry.id), text)
+          .then(() => true)
+          .catch(() => false)
+      : false;
     patch(entry.id, {
       status: 'done',
       ratio: 1,
@@ -181,6 +204,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
       extension,
       byteLength: size,
       ...(stems ? { hasStems: true } : {}),
+      ...(hasJob ? { hasJob: true } : {}),
     });
   }
 
@@ -192,11 +216,12 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
       const input = JSON.parse(
         await fs.readFile(requestFile(entry.id), 'utf8')
       ) as StartFilmAssembleInput;
-      const started = await deps.start({
+      const ran: StartFilmAssembleInput = {
         ...input,
         requestOrigin: entry.origin ?? input.requestOrigin,
         userId: entry.userId ?? null,
-      });
+      };
+      const started = await deps.start(ran);
       jobId = started.id;
       encodes.add(jobId);
       for (;;) {
@@ -205,7 +230,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
         if (!job) throw new Error('The encode was lost on the server.');
         if (job.status === 'error') throw new Error(job.error || 'The film encode failed.');
         if (job.status === 'completed') {
-          await keepOutput(entry, job);
+          await keepOutput(entry, job, ran);
           deps.notify({
             key: `render:${entry.id}`,
             owner: entry.userId,
@@ -316,6 +341,17 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
     },
 
     get,
+
+    /** The job a finished render was made from; null for one made before jobs were kept. */
+    async job(id: string): Promise<FilmJobRecord | null> {
+      const entry = await get(id);
+      if (!entry || entry.status !== 'done' || !entry.hasJob) return null;
+      try {
+        return normalizeFilmJobRecord(JSON.parse(await fs.readFile(jobFile(id), 'utf8')));
+      } catch {
+        return null;
+      }
+    },
 
     /** The queue as it stands, read only: nothing swept, nothing started (the jobs status). */
     async peek(): Promise<CutRender[]> {
