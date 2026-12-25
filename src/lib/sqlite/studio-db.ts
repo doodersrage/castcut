@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { resolvePromptDataDir } from '@/lib/prompt/data-paths';
 import { importLegacyJsonFiles } from './json-import';
 
@@ -407,6 +407,67 @@ export function withStudioTransaction<T>(fn: (db: DatabaseSync) => T): T {
     }
     throw error;
   }
+}
+
+/**
+ * Read, change and write as one step, in one transaction.
+ * A caller already in a transaction is joined (what `fn` wrote is undone alone when it throws).
+ * `fn` must not wait (no promise).
+ */
+export function inStudioWrite<T>(fn: () => T): T {
+  const db = getStudioDb();
+  if (!db.isTransaction) return withStudioTransaction(fn);
+  db.exec('SAVEPOINT studio_write');
+  try {
+    const result = fn();
+    db.exec('RELEASE studio_write');
+    return result;
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK TO studio_write');
+      db.exec('RELEASE studio_write');
+    } catch {
+      // The outer transaction was rolled back already.
+    }
+    throw error;
+  }
+}
+
+/** Is a transaction open here? What is read now may still be undone: never keep it in memory. */
+export function studioDbInTransaction(): boolean {
+  return getStudioDb().isTransaction;
+}
+
+const stampReaders = new WeakMap<
+  DatabaseSync,
+  { id: number; others: StatementSync; own: StatementSync }
+>();
+let stampIds = 0;
+
+/**
+ * Changes whenever anything was written to the database: by this connection (`total_changes()`) or
+ * by another one (`data_version`). For what is kept in memory: take it
+ * before reading; while it stays the same, nothing read since has changed. Throws when it can't
+ * be read.
+ */
+export function studioDbStamp(): string {
+  const db = getStudioDb();
+  let reader = stampReaders.get(db);
+  if (!reader) {
+    stampIds += 1;
+    reader = {
+      id: stampIds,
+      others: db.prepare('PRAGMA data_version'),
+      own: db.prepare('SELECT total_changes() AS changes'),
+    };
+    stampReaders.set(db, reader);
+  }
+  const others = reader.others.get() as { data_version?: number } | undefined;
+  const own = reader.own.get() as { changes?: number } | undefined;
+  if (typeof others?.data_version !== 'number' || typeof own?.changes !== 'number') {
+    throw new Error('the database did not say whether it changed');
+  }
+  return `${reader.id}:${others.data_version}:${own.changes}`;
 }
 
 export function getSchemaMeta(key: string): string | null {

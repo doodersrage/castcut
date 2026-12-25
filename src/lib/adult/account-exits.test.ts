@@ -911,6 +911,7 @@ describe('kept pictures with several accounts', () => {
     assert.equal(await upload(bob), 'go');
     mark('alice', 'withheld', sha(), OTHER);
     assert.equal(await upload(bob), 'adult');
+    mark('alice', null, sha(), OTHER);
     mark('alice', 'pending', sha(), OTHER);
     assert.equal(await upload(bob), 'waiting');
     assert.equal(await upload(bob, Buffer.concat([PICTURE, Buffer.from('other')])), 'go');

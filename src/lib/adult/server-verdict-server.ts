@@ -29,7 +29,12 @@ import {
 } from '@/lib/sqlite/comfy-file-owners';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
 import { readSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
-import { getStudioDb } from '@/lib/sqlite/studio-db';
+import {
+  getStudioDb,
+  inStudioWrite,
+  studioDbInTransaction,
+  studioDbStamp,
+} from '@/lib/sqlite/studio-db';
 import { adultCheckSignals } from './adult-check-needed';
 import {
   ADULT_GATE_MIN_APPARENT_AGE,
@@ -93,6 +98,23 @@ export function readGateVerdict(key: string | null, sha256: string | null): Gate
   }
 }
 
+/**
+ * Write a check's result for these bytes. A stored 'withheld' is kept: false. Throws when it
+ * can't be written.
+ */
+export function writeFileCheckUnlessWithheld(
+  key: string,
+  sha256: string,
+  state: ComfyFileCheckState,
+  why: string | null
+): boolean {
+  return inStudioWrite(() => {
+    if (state !== 'withheld' && readComfyFileCheck(key, sha256)?.state === 'withheld') return false;
+    writeComfyFileCheck(key, sha256, state, why);
+    return true;
+  });
+}
+
 /** Write a gate verdict (the server's own read only). Throws when it can't be written. */
 export function writeGateVerdict(
   key: string,
@@ -103,8 +125,7 @@ export function writeGateVerdict(
 ): void {
   // A withheld verdict on these bytes sticks: asking again (a vision answer can differ) never
   // turns it into a pass.
-  if (state !== 'withheld' && readComfyFileCheck(key, sha256)?.state === 'withheld') return;
-  writeComfyFileCheck(key, sha256, state, encodeReason(asked, why));
+  if (!writeFileCheckUnlessWithheld(key, sha256, state, encodeReason(asked, why))) return;
   bumpServerVerdictGeneration();
 }
 
@@ -113,8 +134,7 @@ export function writeGateVerdict(
  * Never over a withheld verdict on the same bytes. Throws when the store can't be written.
  */
 export function writePictureClear(fileKey: string, sha256: string, why: string): void {
-  if (readComfyFileCheck(fileKey, sha256)?.state === 'withheld') return;
-  writeComfyFileCheck(fileKey, sha256, 'clear', why);
+  writeFileCheckUnlessWithheld(fileKey, sha256, 'clear', why);
 }
 
 /** The picture check's verdict (bare key) on these bytes; null: none. Never throws. */
@@ -152,9 +172,27 @@ export function markEntryConfirmed(
   bumpServerVerdictGeneration();
 }
 
-/** Changes whenever the server writes a gate verdict or a marker (the computed holds redo). */
 let verdictGeneration = 0;
+let markersSeen: { stamp: string; markers: string } | null = null;
+/**
+ * Changes whenever the server writes a gate verdict or a marker (the computed holds redo): the
+ * stored markers are counted (markers are only ever added). Throws when the rows can't be read.
+ */
 export function serverVerdictGeneration(): number {
+  const stamp = studioDbStamp();
+  if (markersSeen?.stamp === stamp) return verdictGeneration;
+  const row = getStudioDb()
+    .prepare(
+      `SELECT COUNT(*) AS count, MAX(rowid) AS last FROM comfy_file_checks
+       WHERE file_key >= ? AND file_key < ?`
+    )
+    .get(`${GATE}e:`, `${GATE}e;`) as { count: number; last: number | null };
+  const markers = `${row.count} ${row.last ?? ''}`;
+  const changed = markersSeen?.markers !== markers;
+  if (changed) verdictGeneration += 1;
+  // Rows a transaction still open has written may be undone: looked at again after it.
+  if (!studioDbInTransaction()) markersSeen = { stamp, markers };
+  else if (changed) markersSeen = null;
   return verdictGeneration;
 }
 export function bumpServerVerdictGeneration(): void {

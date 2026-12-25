@@ -31,6 +31,7 @@ import {
   gateKeyOf,
   jobGraphRating,
   readGateVerdict,
+  writeFileCheckUnlessWithheld,
   writeGateVerdict,
 } from './server-verdict-server';
 
@@ -210,11 +211,11 @@ function hold(
   item: Pick<Waiting, 'file' | 'fileKey' | 'holdId'> & { traced?: boolean },
   state: 'pending' | 'withheld' | null,
   sha256: string
-) {
+): boolean {
   try {
     // '' : the shared register — held for every user's routes out. An output of a job the app
     // queued says so (its waiting is said as the server's picture check, not as untraced).
-    recordAdultHeldFile(
+    return recordAdultHeldFile(
       '',
       item.holdId,
       { file: item.file, fileKey: item.fileKey, sha256 },
@@ -405,8 +406,12 @@ function noticeKeptWithheld(owner: string): void {
 async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedFileVerdict> {
   let bytes: Promise<Uint8Array> | null = null;
   const fileBytes = () => (bytes ??= item.load());
-  const verdict = await checkUntracedFile({
-    hold: (state, sha256) => hold(item, state, sha256 ?? item.sha256),
+  // Only the hold this check was about is taken off (recordAdultHeldFile).
+  let stays = false;
+  const checked = await checkUntracedFile({
+    hold: (state, sha256) => {
+      if (!hold(item, state, sha256 ?? item.sha256)) stays = true;
+    },
     classify: async () => item.read ?? deps.classify(await fileBytes()),
     gate: async frames => {
       const data = await fileBytes();
@@ -417,8 +422,15 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
     passes: deps.passes,
     ...(item.needsGate ? { needsGate: true } : {}),
   });
+  let verdict: UntracedFileVerdict =
+    stays && checked.state === 'clear'
+      ? { state: 'pending', reason: 'its hold changed while it was checked', read: checked.read }
+      : checked;
   try {
-    writeComfyFileCheck(item.checkKey, item.sha256, verdict.state, verdict.reason);
+    // A stored 'withheld' for these bytes has the last word.
+    if (!writeFileCheckUnlessWithheld(item.checkKey, item.sha256, verdict.state, verdict.reason)) {
+      verdict = { state: 'withheld', reason: 'another check withheld it', read: checked.read };
+    }
     // The gate's own pass (or a plain fail) is kept as a gate verdict too (P3).
     const gateKey = gateKeyOf(item.fileKey);
     if (verdict.gated || verdict.state === 'withheld') {

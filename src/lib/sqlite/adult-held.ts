@@ -43,7 +43,13 @@ import {
 } from '@/lib/gallery/adult-check';
 import { kvKeyExists, kvScopeForUser, writeKv } from './kv';
 import { addServerNotice } from './server-notices';
-import { decodeJson, getStudioDb } from './studio-db';
+import {
+  decodeJson,
+  getStudioDb,
+  inStudioWrite,
+  studioDbInTransaction,
+  studioDbStamp,
+} from './studio-db';
 import {
   entryConfirmed,
   jobGraphRating,
@@ -173,11 +179,38 @@ function readRowStrict(scope: string, key: string): { json?: unknown } | undefin
   }
 }
 
+/** The database's stamp (studio-db.ts). One that can't be read: AdultRegisterUnreadable. */
+function stampOf(scope: string): string {
+  try {
+    return studioDbStamp();
+  } catch (error) {
+    throw new AdultRegisterUnreadable(scope, 'query-failed', error);
+  }
+}
+
+/**
+ * One write of this list: the rows are read, changed and written in one database transaction.
+ */
+function oneWrite<T>(owner: string | null | undefined, write: () => T): T {
+  let started = false;
+  try {
+    return inStudioWrite(() => {
+      started = true;
+      return write();
+    });
+  } catch (error) {
+    if (started) throw error;
+    throw new AdultRegisterUnreadable(ownerScope(owner), 'query-failed', error);
+  }
+}
+
 /**
  * Read on every media request (a Gallery grid asks for hundreds of thumbnails): kept in memory per
- * data folder and owner, dropped when a push writes it. A failure is never kept.
+ * data folder and owner, with the stored text it was read from. Once anything was written to the
+ * database, the row is read again and compared. A failure is never kept, nor what a
+ * transaction still open has written.
  */
-const cache = new Map<string, AdultHeldRegister>();
+const cache = new Map<string, { stamp: string; json: unknown; register: AdultHeldRegister }>();
 const cacheKey = (owner: string | null | undefined) =>
   `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${ownerScope(owner)}`;
 
@@ -187,13 +220,18 @@ const cacheKey = (owner: string | null | undefined) =>
  */
 export function readAdultHeldRegister(owner: string | null | undefined): AdultHeldRegister {
   const key = cacheKey(owner);
-  const cached = cache.get(key);
-  if (cached) return cached;
   const scope = ownerScope(owner);
+  const stamp = stampOf(scope);
+  const known = cache.get(key);
+  if (known?.stamp === stamp) return known.register;
   const row = readRowStrict(scope, ADULT_HELD_KEY);
   const register =
-    row === undefined ? emptyAdultHeldRegister() : decodeAdultHeldRow(scope, row.json);
-  cache.set(key, register);
+    known && known.json === row?.json
+      ? known.register
+      : row === undefined
+        ? emptyAdultHeldRegister()
+        : decodeAdultHeldRow(scope, row.json);
+  if (!studioDbInTransaction()) cache.set(key, { stamp, json: row?.json, register });
   return register;
 }
 
@@ -207,6 +245,7 @@ export function resetAdultHeldRegisterCache(): void {
   computedCache.clear();
   legacyJobSources.clear();
   allOwners = null;
+  galleryRowsSeen = null;
   unreadableReads = 0;
   lastLoggedReason = '';
   noticedKeys.clear();
@@ -216,6 +255,30 @@ export function resetAdultHeldRegisterCache(): void {
 
 /** Bumped whenever the Gallery rows change (sqlite/gallery.ts): the films are worked out again. */
 let galleryGeneration = 0;
+let galleryRowsSeen: { stamp: string; rows: string } | null = null;
+
+/**
+ * galleryGeneration, compared with the stored rows. A
+ * written row always gets the highest rowid (they are only ever replaced or deleted), so how many
+ * there are and the last one written say whether any changed. Throws when they can't be read.
+ */
+function galleryRowsGeneration(): number {
+  const stamp = studioDbStamp();
+  if (galleryRowsSeen?.stamp === stamp) return galleryGeneration;
+  const last = getStudioDb()
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM gallery_entries) AS count, rowid AS id, updated_at, json
+       FROM gallery_entries ORDER BY rowid DESC LIMIT 1`
+    )
+    .get() as { count: number; id: number; updated_at: number; json: string } | undefined;
+  const rows = last ? [last.count, last.id, last.updated_at, last.json].join(' ') : '';
+  const changed = galleryRowsSeen?.rows !== rows;
+  if (changed) galleryGeneration += 1;
+  // Rows a transaction still open has written may be undone: looked at again after it.
+  if (!studioDbInTransaction()) galleryRowsSeen = { stamp, rows };
+  else if (changed) galleryRowsSeen = null;
+  return galleryGeneration;
+}
 const legacyCache = new Map<string, { generation: number; register: AdultHeldRegister }>();
 
 /** The Gallery rows changed (a push, a removal): what is held as "could not check" is redone. */
@@ -258,15 +321,15 @@ export function galleryRowNamesFile(
   for (const owner of scopes) {
     const cacheId = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${owner}`;
     let known = namedFilesCache.get(cacheId);
-    if (!known || known.generation !== galleryGeneration) {
-      const generation = galleryGeneration;
+    const generation = galleryRowsGeneration();
+    if (!known || known.generation !== generation) {
       const keys = new Set<string>();
       for (const row of galleryRows(owner)) {
         for (const key of adultMediaKeys(row as Parameters<typeof adultMediaKeys>[0]))
           keys.add(key);
       }
       known = { generation, keys };
-      namedFilesCache.set(cacheId, known);
+      if (!studioDbInTransaction()) namedFilesCache.set(cacheId, known);
     }
     if (known.keys.has(fileKey)) return true;
   }
@@ -299,10 +362,12 @@ export function adultLegacyFilmRegisterFor(owner: string | null | undefined): Ad
   const trimmed = owner?.trim() ?? '';
   const rowOwner = trimmed === '_global' ? '' : trimmed;
   const key = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${rowOwner}`;
-  const known = legacyCache.get(key);
-  if (known && known.generation === galleryGeneration) return known.register;
+  let generation: number;
   let register: AdultHeldRegister;
   try {
+    generation = galleryRowsGeneration();
+    const known = legacyCache.get(key);
+    if (known && known.generation === generation) return known.register;
     if (failNextLegacyRead) {
       failNextLegacyRead = false;
       throw new Error('test: the read failed');
@@ -319,7 +384,7 @@ export function adultLegacyFilmRegisterFor(owner: string | null | undefined): Ad
   } catch (error) {
     throw new AdultRegisterUnreadable(ownerScope(rowOwner), 'query-failed', error);
   }
-  legacyCache.set(key, { generation: galleryGeneration, register });
+  if (!studioDbInTransaction()) legacyCache.set(key, { generation, register });
   noticeComputedHolds(rowOwner, register);
   return register;
 }
@@ -358,13 +423,16 @@ export function adultUnconfirmedPassRegisterFor(
   const trimmed = owner?.trim() ?? '';
   const rowOwner = trimmed === '_global' ? '' : trimmed;
   const key = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${rowOwner}`;
-  const verdicts = serverVerdictGeneration();
-  const known = unconfirmedCache.get(key);
-  if (known && known.generation === galleryGeneration && known.verdicts === verdicts) {
-    return known.register;
-  }
+  let generation: number;
+  let verdicts: number;
   let register: AdultHeldRegister = emptyAdultHeldRegister();
   try {
+    generation = galleryRowsGeneration();
+    verdicts = serverVerdictGeneration();
+    const known = unconfirmedCache.get(key);
+    if (known && known.generation === generation && known.verdicts === verdicts) {
+      return known.register;
+    }
     const rows = galleryRows(rowOwner);
     const roots = new Set(
       rows
@@ -412,7 +480,7 @@ export function adultUnconfirmedPassRegisterFor(
   } catch (error) {
     throw new AdultRegisterUnreadable(ownerScope(rowOwner), 'query-failed', error);
   }
-  unconfirmedCache.set(key, { generation: galleryGeneration, verdicts, register });
+  if (!studioDbInTransaction()) unconfirmedCache.set(key, { generation, verdicts, register });
   return register;
 }
 
@@ -485,23 +553,42 @@ let allOwners: {
   dir: string;
   generation: number;
   verdicts: number;
+  stamp: string;
+  /** The stored lists it was worked out from. */
+  rows: Array<{ scope: string; json?: unknown }>;
   index: AdultHeldIndex;
 } | null = null;
 
 export function adultHeldIndexAllOwners(): AdultHeldIndex {
   const dir = process.env.PROMPT_DATA_DIR ?? '';
-  if (
-    allOwners?.dir === dir &&
-    allOwners.generation === galleryGeneration &&
-    allOwners.verdicts === serverVerdictGeneration()
-  ) {
-    return allOwners.index;
-  }
+  const stamp = stampOf('*');
+  let generation: number;
+  let verdicts: number;
   let rows: Array<{ scope: string; json?: unknown }>;
   try {
+    generation = galleryRowsGeneration();
+    verdicts = serverVerdictGeneration();
+    const known =
+      allOwners?.dir === dir &&
+      allOwners.generation === generation &&
+      allOwners.verdicts === verdicts
+        ? allOwners
+        : null;
+    if (known?.stamp === stamp) return known.index;
     rows = getStudioDb()
-      .prepare('SELECT scope, json FROM kv WHERE key = ?')
+      .prepare('SELECT scope, json FROM kv WHERE key = ? ORDER BY scope')
       .all(ADULT_HELD_KEY) as Array<{ scope: string; json?: unknown }>;
+    if (
+      known &&
+      known.rows.length === rows.length &&
+      rows.every((row, at) => {
+        const before = known.rows[at]!;
+        return before.scope === row.scope && before.json === row.json;
+      })
+    ) {
+      if (!studioDbInTransaction()) known.stamp = stamp;
+      return known.index;
+    }
   } catch (error) {
     throw new AdultRegisterUnreadable('*', 'query-failed', error);
   }
@@ -540,12 +627,9 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
   }
   const base = adultHeldIndex(...owned);
   if (unreadable.length > 0) return adultHoldAllIndex(unreadable, base);
-  allOwners = {
-    dir,
-    generation: galleryGeneration,
-    verdicts: serverVerdictGeneration(),
-    index: base,
-  };
+  if (!studioDbInTransaction()) {
+    allOwners = { dir, generation, verdicts, stamp, rows, index: base };
+  }
   return base;
 }
 
@@ -671,7 +755,7 @@ function readAdultDerivedLinks(owner: string | null | undefined): AdultDerivedLi
   return normalizeAdultDerivedLinks(raw);
 }
 
-/** Write `next` (its links applied) when it differs from what was read. */
+/** Write `next` (its links applied) when it differs from what was read. Only inside oneWrite. */
 function writeAdultHeldRegister(
   owner: string | null | undefined,
   previous: AdultHeldRegister,
@@ -680,9 +764,8 @@ function writeAdultHeldRegister(
 ): AdultHeldRegister {
   const linked = withAdultDerivedLinks(next, links);
   if (JSON.stringify(linked.entries) === JSON.stringify(previous.entries)) return previous;
+  // Memory reads the row again once it is committed (readAdultHeldRegister).
   writeKv(ownerScope(owner), ADULT_HELD_KEY, linked);
-  cache.set(cacheKey(owner), linked);
-  allOwners = null;
   return linked;
 }
 
@@ -695,8 +778,8 @@ function writeAdultHeldRegister(
 function recordAdultHeldPushUnreported(
   owner: string | null | undefined,
   pushed: readonly AdultMarked[]
-): void {
-  if (pushed.length === 0) return;
+): AdultReleaseAsk[] {
+  if (pushed.length === 0) return [];
   const previous = readAdultHeldRegister(owner);
   // Picture strength only when the server's own record of the job (the graph it sent) shows no
   // adult signal: a page's `classify` mark alone never sets it (P3 ruling 2).
@@ -728,6 +811,15 @@ function recordAdultHeldPushUnreported(
   }
   if (linksChanged) writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
   writeAdultHeldRegister(owner, previous, next, links);
+  return asks;
+}
+
+const recordPushedHolds = reported('a gallery push', recordAdultHeldPushUnreported);
+export function recordAdultHeldPush(
+  owner: string | null | undefined,
+  pushed: readonly AdultMarked[]
+): void {
+  const asks = recordPushedHolds(owner, pushed);
   // The page asked for these to be lifted: only the server's release step decides.
   if (asks.length > 0) {
     const who = owner?.trim() === '_global' ? '' : (owner?.trim() ?? '');
@@ -796,19 +888,30 @@ export function askHeldRecordRelease(userId: string | null | undefined, recordId
 
 /**
  * The server's release step lifts holds (P3): these records and what follows them (`from`) come
- * off. Only adult-release-server.ts calls this, on its own verdict. Throws when the register
- * can't be read or written.
+ * off. Only adult-release-server.ts calls this, on its own verdict. `judged`: the list as it was
+ * when that check began. When one of them changed since,
+ * nothing is lifted: false. Throws when the register can't be read or written.
  */
-export function liftAdultHolds(owner: string | null | undefined, ids: readonly string[]): void {
-  const previous = readAdultHeldRegister(owner);
-  const entries = { ...previous.entries };
-  for (const id of ids) {
-    delete entries[id];
-    for (const [other, record] of Object.entries(entries)) {
-      if (record.from === id) delete entries[other];
+export function liftAdultHolds(
+  owner: string | null | undefined,
+  ids: readonly string[],
+  judged: AdultHeldRegister
+): boolean {
+  return oneWrite(owner, () => {
+    const previous = readAdultHeldRegister(owner);
+    const same = (id: string) =>
+      JSON.stringify(previous.entries[id]) === JSON.stringify(judged.entries[id]);
+    if (!ids.every(same)) return false;
+    const entries = { ...previous.entries };
+    for (const id of ids) {
+      delete entries[id];
+      for (const [other, record] of Object.entries(entries)) {
+        if (record.from === id && same(other)) delete entries[other];
+      }
     }
-  }
-  writeAdultHeldRegister(owner, previous, { v: 1, entries });
+    writeAdultHeldRegister(owner, previous, { v: 1, entries });
+    return true;
+  });
 }
 
 /**
@@ -820,23 +923,25 @@ export function raiseAdultHold(
   id: string,
   record: { p?: string; k: string[]; h?: string }
 ): void {
-  const previous = readAdultHeldRegister(owner);
-  const old = previous.entries[id];
-  const next: AdultHeldRegister = {
-    v: 1,
-    entries: {
-      ...previous.entries,
-      [id]: {
-        ...(old ?? {}),
-        ...(record.p ? { p: record.p } : {}),
-        ...(record.h && !old?.h ? { h: record.h } : {}),
-        k: [...new Set([...(old?.k ?? []), ...record.k])],
-        s: 'withheld',
-        t: Date.now(),
+  oneWrite(owner, () => {
+    const previous = readAdultHeldRegister(owner);
+    const old = previous.entries[id];
+    const next: AdultHeldRegister = {
+      v: 1,
+      entries: {
+        ...previous.entries,
+        [id]: {
+          ...(old ?? {}),
+          ...(record.p ? { p: record.p } : {}),
+          ...(record.h && !old?.h ? { h: record.h } : {}),
+          k: [...new Set([...(old?.k ?? []), ...record.k])],
+          s: 'withheld',
+          t: Date.now(),
+        },
       },
-    },
-  };
-  writeAdultHeldRegister(owner, previous, next);
+    };
+    writeAdultHeldRegister(owner, previous, next);
+  });
 }
 
 /**
@@ -987,13 +1092,19 @@ function recordAdultHeldClipUnreported(
 ): void {
   const key = adultFileKey(clip.file);
   if (!key) return;
-  recordAdultHeldFile(owner, adultServerClipRecordId(key), clip, state);
+  if (!recordAdultHeldFile(owner, adultServerClipRecordId(key), clip, state)) {
+    throw new Error('its hold was changed meanwhile and stays');
+  }
 }
+
+/** The holds last written here (recordAdultHeldFile), as stored: only those are taken off. */
+const ownHolds = new Map<string, string>();
 
 /**
  * One file held under its own record id (a server run's clip, an untraced ComfyUI file —
  * untraced-file-check-server.ts): 'pending' / 'withheld' under its file key and content hash, or
- * taken off (null).
+ * taken off (null). It is taken off only while it is still the
+ * hold written here for these bytes (else false). 'withheld' stays for the same bytes.
  */
 export function recordAdultHeldFile(
   owner: string | null | undefined,
@@ -1008,25 +1119,42 @@ export function recordAdultHeldFile(
   state: 'pending' | 'withheld' | null,
   /** Why it is held (the record's `r`), when it says more than its id. */
   why?: string
-): void {
+): boolean {
   const key = clip.fileKey ?? adultFileKey(clip.file);
-  if (!key || !id) return;
-  const previous = readAdultHeldRegister(owner);
-  const entries = { ...previous.entries };
-  if (state) {
-    const h = normalizeAdultSha256(clip.sha256);
-    entries[id] = {
-      ...(clip.promptId ? { p: clip.promptId } : {}),
-      ...(h ? { h } : {}),
-      k: [key],
-      s: state,
-      t: Date.now(),
-      ...(why ? { r: why } : {}),
-    };
-  } else {
-    delete entries[id];
-  }
-  writeAdultHeldRegister(owner, previous, { v: 1, entries });
+  if (!key || !id) return true;
+  const own = `${cacheKey(owner)}\u0000${id}`;
+  const h = normalizeAdultSha256(clip.sha256);
+  const written = oneWrite(owner, () => {
+    const previous = readAdultHeldRegister(owner);
+    const entries = { ...previous.entries };
+    const old = entries[id];
+    const sameBytes = !h || !old?.h || old.h === h;
+    if (state) {
+      if (state === 'pending' && old?.s === 'withheld' && sameBytes) return null;
+      entries[id] = {
+        ...(clip.promptId ? { p: clip.promptId } : {}),
+        ...(h ? { h } : {}),
+        k: [key],
+        s: state,
+        t: Date.now(),
+        ...(why ? { r: why } : {}),
+      };
+    } else if (old) {
+      // Other bytes under the name are held now: their own check decides that hold.
+      if (!sameBytes) return null;
+      if (ownHolds.get(own) !== JSON.stringify(old)) return false;
+      delete entries[id];
+      ownHolds.delete(own);
+    }
+    writeAdultHeldRegister(owner, previous, { v: 1, entries });
+    if (!state) return null;
+    // As it reads back (normalizeAdultHeldRegister orders its fields).
+    return JSON.stringify(
+      normalizeAdultHeldRegister({ v: 1, entries: { [id]: entries[id] } }).entries[id]
+    );
+  });
+  if (written) ownHolds.set(own, written);
+  return written !== false;
 }
 
 /**
@@ -1066,21 +1194,23 @@ export function recordAdultPictureCheckHold(
   if (fileKey) keys.add(fileKey);
   const h = normalizeAdultSha256(checked.sha256);
   const promptId = entry.promptId?.trim();
-  const previous = readAdultHeldRegister(owner);
-  const next: AdultHeldRegister = {
-    v: 1,
-    entries: {
-      ...previous.entries,
-      [adultPictureCheckRecordId(id)]: {
-        ...(promptId ? { p: promptId } : {}),
-        ...(h ? { h } : {}),
-        k: [...keys],
-        s: 'withheld',
-        t: Date.now(),
+  oneWrite(owner, () => {
+    const previous = readAdultHeldRegister(owner);
+    const next: AdultHeldRegister = {
+      v: 1,
+      entries: {
+        ...previous.entries,
+        [adultPictureCheckRecordId(id)]: {
+          ...(promptId ? { p: promptId } : {}),
+          ...(h ? { h } : {}),
+          k: [...keys],
+          s: 'withheld',
+          t: Date.now(),
+        },
       },
-    },
-  };
-  writeAdultHeldRegister(owner, previous, next);
+    };
+    writeAdultHeldRegister(owner, previous, next);
+  });
 }
 
 /**
@@ -1137,11 +1267,14 @@ function recordAdultKeptFilmUnreported(
   }
 }
 
-/** A writer's failed read is logged and noticed, then thrown to its caller (nothing written). */
-function reported<A extends unknown[], R>(where: string, write: (...args: A) => R) {
+/**
+ * One write (oneWrite). A writer's failed read is logged and noticed, then thrown to its caller
+ * (nothing written). `reads`: it writes nothing itself.
+ */
+function reported<A extends unknown[], R>(where: string, write: (...args: A) => R, reads = false) {
   return (...args: A): R => {
     try {
-      return write(...args);
+      return reads ? write(...args) : oneWrite(null, () => write(...args));
     } catch (error) {
       if (isAdultRegisterUnreadable(error)) reportAdultRegisterUnreadable(error, where);
       throw error;
@@ -1552,7 +1685,6 @@ export const recordAdultJobSources = reported('a tool job', recordAdultJobSource
 export const linkAdultJobOutputs = reported("a tool job's result", linkAdultJobOutputsUnreported);
 
 export const sealAdultHold = reported('the seal of a hold', sealAdultHoldUnreported);
-export const recordAdultHeldPush = reported('a gallery push', recordAdultHeldPushUnreported);
 export const recordAdultKeptCopy = reported('a kept copy', recordAdultKeptCopyUnreported);
 export const recordAdultMadeCopy = reported('a saved result', recordAdultMadeCopyUnreported);
 export const recordAdultHeldDerived = reported(
@@ -1572,5 +1704,6 @@ export const assertAdultRecordReadable = reported(
   (owner: string | null | undefined): void => {
     adultHeldIndexForUser(owner);
     readAdultDerivedLinks(owner);
-  }
+  },
+  true
 );

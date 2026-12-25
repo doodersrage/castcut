@@ -11,6 +11,7 @@ import { recordAdultPictureCheckHold } from './adult-held';
 import { readComfyFileCheck } from './comfy-file-owners';
 import { readGalleryEntries, readGalleryEntryById } from './gallery';
 import { readKv, writeKv } from './kv';
+import { inStudioWrite } from './studio-db';
 
 const SCOPE = 'global';
 const KEY = 'picture-check-intents';
@@ -65,12 +66,14 @@ function read(): Stored {
 
 /** Keep the intent to hold this entry if its check withholds it. Throws when it can't be kept. */
 export function recordPictureCheckIntent(intent: Omit<PictureCheckIntent, 't'>): void {
-  const stored = read();
-  const key = keyOf(intent.owner, intent.entryId);
-  const known = stored.intents[key];
-  if (known && known.checkKey === intent.checkKey && known.sha256 === intent.sha256) return;
-  stored.intents[key] = { ...intent, t: Date.now() };
-  writeKv(SCOPE, KEY, stored);
+  inStudioWrite(() => {
+    const stored = read();
+    const key = keyOf(intent.owner, intent.entryId);
+    const known = stored.intents[key];
+    if (known && known.checkKey === intent.checkKey && known.sha256 === intent.sha256) return;
+    stored.intents[key] = { ...intent, t: Date.now() };
+    writeKv(SCOPE, KEY, stored);
+  });
 }
 
 /** Every intent kept. */
@@ -130,6 +133,12 @@ export function holdPictureCheckedEntry(
  * at start-up or on the next ask). Returns those still kept, of these. Never throws.
  */
 function settle(
+  matches: (intent: PictureCheckIntent) => 'withheld' | 'clear' | 'keep'
+): PictureCheckIntent[] {
+  return inStudioWrite(() => settleStored(read(), matches));
+}
+
+function settleStored(
   stored: Stored,
   matches: (intent: PictureCheckIntent) => 'withheld' | 'clear' | 'keep'
 ): PictureCheckIntent[] {
@@ -164,8 +173,7 @@ export function settlePictureCheckIntents(
   state: 'clear' | 'pending' | 'withheld'
 ): void {
   try {
-    const stored = read();
-    settle(stored, intent =>
+    settle(intent =>
       intent.checkKey === checkKey && intent.sha256 === sha256 && state !== 'pending'
         ? state
         : 'keep'
@@ -182,12 +190,11 @@ export function settlePictureCheckIntents(
  */
 export function reapplyPictureCheckIntents(resume: (intent: PictureCheckIntent) => boolean): void {
   try {
-    const stored = read();
-    const waiting = settle(stored, intent => {
+    const waiting = settle(intent => {
       const state = readComfyFileCheck(intent.checkKey, intent.sha256)?.state;
       return state === 'withheld' || state === 'clear' ? state : 'keep';
     });
-    let dropped = false;
+    const gone: PictureCheckIntent[] = [];
     for (const intent of waiting) {
       let found = true;
       try {
@@ -195,11 +202,20 @@ export function reapplyPictureCheckIntents(resume: (intent: PictureCheckIntent) 
       } catch (error) {
         console.error('[file-owner] a picture check could not be started again:', error);
       }
-      if (found) continue;
-      delete stored.intents[keyOf(intent.owner, intent.entryId)];
-      dropped = true;
+      if (!found) gone.push(intent);
     }
-    if (dropped) writeKv(SCOPE, KEY, stored);
+    if (gone.length === 0) return;
+    inStudioWrite(() => {
+      const stored = read();
+      for (const intent of gone) {
+        const key = keyOf(intent.owner, intent.entryId);
+        // Only the one that was looked at is removed.
+        if (JSON.stringify(stored.intents[key]) === JSON.stringify(intent)) {
+          delete stored.intents[key];
+        }
+      }
+      writeKv(SCOPE, KEY, stored);
+    });
   } catch (error) {
     console.error('[file-owner] picture check intents could not be read again:', error);
   }

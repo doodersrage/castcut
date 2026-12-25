@@ -1,1 +1,1 @@
-- Scene runs: ComfyUI addresses added or removed in Settings now take effect immediately for background run watching as well, and a lost take whose ComfyUI address isn't configured notes why once in the run log.
+- Scene runs: ComfyUI addresses added or removed in Settings now take effect immediately for background run watching as well.
