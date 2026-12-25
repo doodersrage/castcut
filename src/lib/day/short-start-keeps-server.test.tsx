@@ -684,6 +684,28 @@ describe('The Short page, open before the server’s settings are here', () => {
     assert.equal(scripts().length, 1);
   });
 
+  it('an answer after that minute: the script made meanwhile stays the only one, the saved Short is kept aside', async () => {
+    casts();
+    await serverHas(SERVER_DAY);
+    minute = 300;
+    pick('ada');
+    await startWhile(async () => {
+      await openShort();
+      await type('typed here');
+      await pass(2500);
+      assert.equal(scripts().length, 1);
+    });
+    await pass(2500);
+    assert.equal(scripts().length, 1);
+    const { day } = (await onServer()).tools;
+    for (const side of [day, board()]) {
+      assert.equal(side.shortLink?.scriptId, scripts()[0]!.id);
+      assert.deepEqual(words(side.setAsideDay), ['ada reads', 'ada sleeps']);
+      assert.deepEqual(sorted(side.parkedDays as never), sorted(SERVER_DAY.parkedDays as never));
+    }
+    assert.deepEqual(words(board()), ['typed here']);
+  });
+
   it('a Short that arrives before the start is over gets no new script, with own work here', async () => {
     casts();
     savePromptHistoryStore([
