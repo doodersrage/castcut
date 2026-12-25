@@ -1930,6 +1930,58 @@ describe('Story left open, at real speed', () => {
     });
   }
 
+  for (const [page, element] of PAGES) {
+    const settled = async () => {
+      openBrowser(await begin());
+      await load();
+      await openLink(element);
+      await wait(1500);
+    };
+    /** Another part of the app saving the settings as they are. */
+    const elsewhere = () => act(async () => saveSharedSettings({ ...loadSettingsCache().shared }));
+
+    it(`${page}: the settings saved elsewhere, it saves none itself`, async () => {
+      await settled();
+      await elsewhere();
+      await wait(1200);
+      assert.deepEqual((await watch(3000)).saves, []);
+    });
+
+    it(`${page}: another Cast's story opened after it, it saves no settings`, async () => {
+      await settled();
+      await leave();
+      await openLink(element, 'lead-1');
+      await wait(1500);
+      await elsewhere();
+      await wait(1200);
+      assert.deepEqual((await watch(3000)).saves, []);
+    });
+
+    it(`${page}: only the list of stories written again, it saves no settings`, async () => {
+      await settled();
+      await act(async () =>
+        saveRoleplayLibrary(loadRoleplayLibrary().map(entry => ({ ...entry })))
+      );
+      assert.deepEqual((await watch(3000)).saves, []);
+    });
+
+    it(`${page}: a setting changed just before its own save stays`, async () => {
+      await settled();
+      const { autoFixRules } = loadSettingsCache().shared;
+      const bio = { ...lead(0).bio!, look: 'a tall person in a red coat' };
+      await act(async () => story!.updateToolSettings({ bio }));
+      await wait(850);
+      // Not announced: the page doesn't know of it.
+      saveSharedSettings(
+        { ...loadSettingsCache().shared, autoFixRules: !autoFixRules },
+        { notify: false }
+      );
+      await wait(1200);
+      assert.equal(loadSettingsCache().shared.autoFixRules, !autoFixRules);
+      assert.equal(getCharacter(CAST)!.bio?.look, bio.look);
+    });
+  }
+
   // The desk page alone writes the Cast's fields.
   it("desk: another browser's newer settings are taken in, not replaced", async t => {
     const clock = Date.now;
