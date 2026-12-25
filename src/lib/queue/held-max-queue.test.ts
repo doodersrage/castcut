@@ -205,4 +205,57 @@ describe("held-max-queue", () => {
       before
     );
   });
+
+  it("refuses a 41st job without dropping any of the 40 waiting jobs (#959)", async () => {
+    const {
+      HELD_MAX_JOBS_LIMIT,
+      holdMaxGalleryEnhance,
+      holdMaxGenerateJob,
+      listHeldMaxJobs,
+    } = await import("./held-max-queue");
+    const { getSystemTrayMessages, clearSystemTrayMessages } = await import(
+      "../app/system-tray-messages"
+    );
+    clearSystemTrayMessages();
+    for (let i = 0; i < HELD_MAX_JOBS_LIMIT; i += 1) {
+      assert.ok(holdMaxGenerateJob({ prompt: `job-${i}`, model: "m" }));
+    }
+    const before = listHeldMaxJobs().map(job => job.id);
+    assert.equal(before.length, HELD_MAX_JOBS_LIMIT);
+
+    // 41st generate job and gallery enhance job are both refused.
+    assert.equal(holdMaxGenerateJob({ prompt: "job-41", model: "m" }), null);
+    assert.equal(
+      holdMaxGalleryEnhance({
+        entry: { id: "entry-41", model: "m", tool: "generate" },
+        kind: "upscale",
+        qualityProfile: "max",
+      }),
+      null
+    );
+    assert.deepEqual(
+      listHeldMaxJobs().map(job => job.id),
+      before
+    );
+    const notices = getSystemTrayMessages();
+    assert.ok(notices.some(n => /full/i.test(n.text) && /wasn’t added|wasn't added/i.test(n.text)));
+  });
+
+  it("replaceHeldMaxJobs keeps all jobs when a sync has more than the limit (#959)", async () => {
+    const { HELD_MAX_JOBS_LIMIT, listHeldMaxJobs, replaceHeldMaxJobs } = await import(
+      "./held-max-queue"
+    );
+    const synced = Array.from({ length: HELD_MAX_JOBS_LIMIT + 3 }, (_, i) => ({
+      id: `sync-${i}`,
+      createdAt: i,
+      kind: "generate" as const,
+      qualityProfile: "max" as const,
+      label: `sync-${i}`,
+      prompt: `prompt-${i}`,
+      model: "m",
+    }));
+    replaceHeldMaxJobs(synced);
+    assert.equal(listHeldMaxJobs().length, HELD_MAX_JOBS_LIMIT + 3);
+    assert.equal(listHeldMaxJobs()[0]?.id, "sync-0");
+  });
 });
