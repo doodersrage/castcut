@@ -1,7 +1,7 @@
 /**
  * "My poses": skeletons the player dragged into shape (or read from a photo) and saved by name,
  * reusable on any Day slot, Story beat or Outfit try-on. Synced like saved clothing
- * (studio-extras).
+ * (studio-extras). The list has no limit: one more never pushes out another (#765).
  */
 
 import {
@@ -17,7 +17,6 @@ import { trackRecordListWrite } from '../storage/record-tombstones';
 
 export const MY_POSES_STORAGE_KEY = 'comfy-my-poses-v1';
 export const MY_POSES_CHANGED_EVENT = 'comfy-my-poses-changed';
-export const MY_POSES_LIMIT = 40;
 
 export type MyPose = {
   id: string;
@@ -82,20 +81,16 @@ export function loadMyPoses(): MyPose[] {
   try {
     const parsed = readBrowserValue<unknown>(MY_POSES_STORAGE_KEY);
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map(normalizeMyPose)
-      .filter((entry): entry is MyPose => Boolean(entry))
-      .slice(0, MY_POSES_LIMIT);
+    return parsed.map(normalizeMyPose).filter((entry): entry is MyPose => Boolean(entry));
   } catch {
     return [];
   }
 }
 
 function writeAll(entries: MyPose[], options: { fromSync?: boolean } = {}): MyPose[] {
-  const limited = entries.slice(0, MY_POSES_LIMIT);
   const next = options.fromSync
-    ? limited
-    : trackRecordListWrite(recordListSpec('myPoses'), loadMyPoses(), limited);
+    ? entries
+    : trackRecordListWrite(recordListSpec('myPoses'), loadMyPoses(), entries);
   if (typeof window !== 'undefined') {
     try {
       writeBrowserValue(MY_POSES_STORAGE_KEY, next);
@@ -121,13 +116,11 @@ export function removeMyPose(id: string): void {
 
 /**
  * Put a removed saved pose back at `index` (clamped) in the list as it is now. 'present' when it
- * is already there. 'full' when the list is at MY_POSES_LIMIT: nothing is written, since the write
- * would push out (and mark deleted) another pose; the caller says so (review 2026-12-18).
+ * is already there.
  */
-export function restoreMyPose(entry: MyPose, index = 0): 'restored' | 'present' | 'full' {
+export function restoreMyPose(entry: MyPose, index = 0): 'restored' | 'present' {
   const existing = loadMyPoses();
   if (existing.some(item => item.id === entry.id)) return 'present';
-  if (existing.length >= MY_POSES_LIMIT) return 'full';
   const at = Math.max(0, Math.min(index, existing.length));
   writeAll([...existing.slice(0, at), entry, ...existing.slice(at)]);
   return 'restored';

@@ -4,7 +4,8 @@
  * outfits or Cast. Using one puts that plan on the Day's slots (Day's Undo takes it back); the
  * stills already made stay, as for any plan edit. Kept in browser storage and synced with the rest
  * of the studio data (studio-extras `dayTemplates`, merged record by record across devices, a
- * deletion travelling too), so they are on every device and the phone. Pure, but for load / save.
+ * deletion travelling too), so they are on every device and the phone. The list has no limit: one
+ * more never pushes out another (#765). Pure, but for load / save.
  */
 
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
@@ -14,7 +15,6 @@ import type { DaySlot } from './planner';
 
 export const DAY_TEMPLATES_KEY = 'day-templates';
 export const DAY_TEMPLATES_CHANGED_EVENT = 'day-templates-changed';
-const MAX_TEMPLATES = 40;
 
 const PLAN_FIELDS = [
   'label',
@@ -81,16 +81,14 @@ export function applyDayTemplate(slots: readonly DaySlot[], template: DayTemplat
 
 export function normalizeDayTemplates(value: unknown): DayTemplate[] {
   if (!Array.isArray(value)) return [];
-  return value
-    .filter(
-      (entry): entry is DayTemplate =>
-        Boolean(entry) &&
-        typeof (entry as DayTemplate).id === 'string' &&
-        typeof (entry as DayTemplate).name === 'string' &&
-        Array.isArray((entry as DayTemplate).slots) &&
-        (entry as DayTemplate).slots.length > 0
-    )
-    .slice(0, MAX_TEMPLATES);
+  return value.filter(
+    (entry): entry is DayTemplate =>
+      Boolean(entry) &&
+      typeof (entry as DayTemplate).id === 'string' &&
+      typeof (entry as DayTemplate).name === 'string' &&
+      Array.isArray((entry as DayTemplate).slots) &&
+      (entry as DayTemplate).slots.length > 0
+  );
 }
 
 export function loadDayTemplates(): DayTemplate[] {
@@ -106,12 +104,11 @@ function writeTemplates(
   list: DayTemplate[],
   options: { fromSync?: boolean; restoredId?: string } = {}
 ): DayTemplate[] {
-  const limited = list.slice(0, MAX_TEMPLATES);
   // A change made here is stamped and a removal remembered, so the merge on another device keeps
   // the newest copy and the deletion; one that comes from sync is taken as it is.
   const stamped = options.fromSync
-    ? limited
-    : trackRecordListWrite(recordListSpec('dayTemplates'), loadDayTemplates(), limited);
+    ? list
+    : trackRecordListWrite(recordListSpec('dayTemplates'), loadDayTemplates(), list);
   const next = options.restoredId
     ? stampedAfterDeletion(
         stamped,
