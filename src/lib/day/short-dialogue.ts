@@ -13,7 +13,7 @@ import { dayMomentHeading } from './day-as-short';
 import type { EpisodeCastMember, EpisodeOutline } from './episode-writer';
 import { normalizeDaySlots, type DaySlot, type DaySlotId } from './planner';
 import { sceneRevised, type SavedScene } from './scenes';
-import type { SavedScript } from './scene-scripts';
+import { scriptChangedAt, type SavedScript } from './scene-scripts';
 import { replannedMomentShots } from './short-scene-edit';
 import { shortMomentsOf } from './short-moments';
 import { oneSlipApart } from './name-slip';
@@ -297,7 +297,13 @@ export function withMomentDialogue(input: {
       castMap[cueOf(person.name)] = person.castId;
   }
   return {
-    script: { ...input.script, source, shots, castMap, updatedAt: now },
+    script: {
+      ...input.script,
+      source,
+      shots,
+      castMap,
+      updatedAt: scriptChangedAt(input.script, now),
+    },
     scenes,
     ...(line ? { line } : {}),
   };

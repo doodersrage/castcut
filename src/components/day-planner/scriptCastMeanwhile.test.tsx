@@ -14,6 +14,7 @@ import {
   removeScriptPatch,
   renameScriptPatch,
   SCRIPTS_PER_CAST,
+  scriptChangedAt,
   setScriptCastPatch,
   setScriptShotsPatch,
   type SavedScript,
@@ -570,7 +571,9 @@ describe('what you change on Script while it waits stays (#807)', () => {
     const text = (source: string) =>
       change({
         scripts: stored().scripts.map(entry =>
-          entry.id === kept()?.id ? { ...entry, source, updatedAt: Date.now() } : entry
+          entry.id === kept()?.id
+            ? { ...entry, source, updatedAt: scriptChangedAt(entry) }
+            : entry
         ),
       });
 

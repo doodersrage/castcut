@@ -68,7 +68,7 @@ import {
   withRunKeptByHand,
   type SceneRun,
 } from '@/lib/day/scene-run';
-import type { SavedScript } from '@/lib/day/scene-scripts';
+import { scriptChangedAt, type SavedScript } from '@/lib/day/scene-scripts';
 import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { newShotMood, shortMoodOfScript } from '@/lib/day/new-shot-mood';
 import { type PlannedShot, type ShotSceneDraft } from '@/lib/day/script-shots';
@@ -413,7 +413,7 @@ export function useScenePage(
               ),
             }
           : {}),
-        updatedAt: now,
+        updatedAt: scriptChangedAt(script, now),
       };
       const run = runFromScript({
         script: nextScript,
