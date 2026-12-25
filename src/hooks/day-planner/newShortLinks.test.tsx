@@ -538,46 +538,56 @@ describe('A link that opens another Cast with an outfit or a look', () => {
         if (ask.includes('look')) assert.match(day().notes ?? '', /dreamy/);
       });
 
-  // The opened Cast's cards: one outfit picked by hand, one the app picked. The notice is Ada's.
-  const DRESSED = BEAS.map((slot, at) => ({
-    ...slot,
-    ...(at ? { wardrobeId: 'kit-auto', wardrobeAuto: true } : { wardrobeId: 'kit-hand', outfitByHand: true }),
-  }));
-  const KEEP = 'The moments keep their own clothes.';
-  for (const path of ['/day', '/m/day'])
-    for (const [ask, look, status] of [
-      ['wardrobe=kit-red', {}, null],
-      ['from=look', {}, `Outfit and notes set. ${KEEP}`],
-      ['from=look', { wardrobeId: undefined }, `Notes set. ${KEEP}`],
-      ['from=look', { locationNotes: '', moodNotes: '' }, `Outfit set. ${KEEP}`],
-    ] as const)
-      it(`${path}, ${ask}${status ? `, “${status}”` : ''}: their outfits stay, and nothing is said of the last Cast’s`, async () => {
-        beasShort();
-        saveToolSettings('day', {
-          slots: MOMENTS.map(id => ({ id, label: id, location: 'kitchen', sceneHints: `old ${id}`, wardrobeId: 'kit-hand', outfitByHand: true })),
-          outfitHandoffKept: { slotIds: [...MOMENTS], at: 1 },
-          parkedDays: { bea: { ...day().parkedDays!.bea!, slots: DRESSED } },
-        } as never);
-        const session = window.sessionStorage as { getItem: (key: string) => string | null };
-        const before = session.getItem;
-        let said: string | null = '';
-        session.getItem = key => (/look/i.test(key) ? JSON.stringify({ ...LOOK, ...look }) : null);
-        try {
-          await open(`${path}?character=bea&${ask}`);
-          said = short.filmStatus;
-          await wait(SYNCED);
-        } finally {
-          session.getItem = before;
-        }
-        for (const slots of [short.slots, day().slots!])
-          assert.deepEqual(
-            slots.map(slot => [slot.sceneHints, slot.wardrobeId]),
-            DRESSED.map(slot => [slot.sceneHints, slot.wardrobeId])
-          );
-        // With no outfit brought, one the app picked has nothing to differ from.
-        const none = 'wardrobeId' in look;
-        assert.deepEqual(short.differingSlotIds, none ? ['morning'] : [...MOMENTS]);
-        assert.deepEqual([short.handoffKeptSlotIds, day().outfitHandoffKept], [[], undefined], 'the notice');
-        assert.equal(said, status, 'the status line');
+  // The opened Cast's cards: one outfit picked by hand, and one the app picked or none at all.
+  const HAND = { wardrobeId: 'kit-hand', outfitByHand: true };
+  const KEEP = 'Moments with clothes of their own keep them.';
+  const openDressed = async (href: string, look: object, night: object, oldNotice: boolean) => {
+    const cards = BEAS.map((slot, at) => ({ ...slot, ...(at ? night : HAND) }));
+    beasShort();
+    saveToolSettings('day', {
+      slots: MOMENTS.map(id => ({ id, label: id, location: 'kitchen', sceneHints: `old ${id}`, ...HAND })),
+      // The notice is about Ada's cards.
+      ...(oldNotice ? { outfitHandoffKept: { slotIds: [...MOMENTS], at: 1 } } : {}),
+      parkedDays: { bea: { ...day().parkedDays!.bea!, slots: cards } },
+    } as never);
+    const session = window.sessionStorage as { getItem: (key: string) => string | null };
+    const before = session.getItem;
+    session.getItem = key => (/look/i.test(key) ? JSON.stringify({ ...LOOK, ...look }) : null);
+    let said: string | null;
+    try {
+      await open(href);
+      said = short.filmStatus;
+      await wait(SYNCED);
+    } finally {
+      session.getItem = before;
+    }
+    const worn = (slots: { sceneHints?: string; wardrobeId?: string }[]) =>
+      slots.map(slot => [slot.sceneHints, slot.wardrobeId]);
+    for (const slots of [short.slots, day().slots!]) assert.deepEqual(worn(slots), worn(cards));
+    return said;
+  };
+  const AUTO = { wardrobeId: 'kit-auto', wardrobeAuto: true };
+  for (const path of ['/day', '/m/day']) {
+    const link = `${path}?character=bea&`;
+    for (const ask of ['wardrobe=kit-red', 'from=look'])
+      it(`${link}${ask}: their outfits stay, and the notice about the last Cast’s cards goes`, async () => {
+        await openDressed(link + ask, {}, AUTO, true);
+        assert.deepEqual(short.differingSlotIds, [...MOMENTS]);
+        assert.deepEqual([short.handoffKeptSlotIds, day().outfitHandoffKept], [[], undefined]);
       });
+    for (const [look, status] of [
+      [{}, 'Outfit and notes set.'],
+      [{ wardrobeId: undefined }, 'Notes set.'],
+      [{ locationNotes: '', moodNotes: '' }, 'Outfit set.'],
+    ] as const)
+      it(`${link}from=look: their outfits stay, and it says “${status}”`, async () => {
+        assert.equal(await openDressed(`${link}from=look`, look, AUTO, false), `${status} ${KEEP}`);
+      });
+    for (const ask of ['wardrobe=kit-red', 'from=look'])
+      it(`${link}${ask}: a card with no outfit of its own wears the one brought`, async () => {
+        await openDressed(link + ask, {}, {}, false);
+        assert.equal(loadSettingsCache().shared.lockedWardrobeId, 'kit-red');
+        assert.deepEqual(short.differingSlotIds, ['morning']);
+      });
+  }
 });

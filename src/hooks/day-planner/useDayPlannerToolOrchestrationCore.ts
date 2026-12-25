@@ -908,7 +908,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           !('lookNotesWaiting' in notesPatch && notesPatch.lookNotesWaiting === true);
         const brought = [dayKit && 'outfit', notesSet && 'notes'].filter(Boolean).join(' and ');
         const leftAsTheyAre = brought
-          ? `${brought[0]!.toUpperCase()}${brought.slice(1)} set. The moments keep their own clothes.`
+          ? `${brought[0]!.toUpperCase()}${brought.slice(1)} set. Moments with clothes of their own keep them.`
           : null;
         scheduleAfterCommit(() =>
           setFilmStatus(
