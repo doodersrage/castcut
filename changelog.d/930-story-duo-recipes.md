@@ -1,1 +1,0 @@
-- Story: adult duo stills and clips keep named clothes (including unknown garments and partner clothes), keep signs and ordinary text intact when stripping spoken dialogue, keep the same partner look across beats, and match accessory-only outfits between still and clip (#930).

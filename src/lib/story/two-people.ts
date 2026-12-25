@@ -8,7 +8,6 @@
  * photo: she and … — <his look>, in his own different clothes — are both fully in frame" — 8/8.
  */
 import { pickCompanionLook } from '../day/clothed-lead';
-import { dayPartnerNoun, type DayPartnerNoun } from '../day/partner';
 import { sceneNamesGroup } from '../pose/scene-group';
 import { storySceneIsRomantic } from './cast-lines';
 import { storyCompanionRating } from './scene-people';
@@ -109,69 +108,4 @@ const STORY_TWO_PEOPLE_LINE_RE =
 
 export function stripStoryTwoPeopleLine(prompt: string): string {
   return prompt.replace(STORY_TWO_PEOPLE_LINE_RE, '');
-}
-
-const AGE_CLAUSE_RE =
-  /\s+in\s+(?:his|her|their)\s+(?:early\s+|mid[- ]|late\s+)?(?:twenties|thirties|forties|fifties|sixties|20s|30s|40s|50s|60s)\b/gi;
-
-const MALE_OWNED_WOMAN_RE = /\b(?:his|whose|a\s+man['’]s)\s+(?:wife|girlfriend|fianc[eé]e)\b/gi;
-
-/** Single shared word list for detecting a woman partner in a Story/recipe scene. */
-export const WOMAN_PARTNER_RE =
-  /\b(?:girlfriend|wife|fianc[eé]e|female\s+partner|two\s+women|she\s+and\s+another\s+woman|another\s+woman|her\s+woman|the\s+woman\s+(?:above|under|below|behind|beside|riding|on\s+top\s+of|between)\s+her|lesbian)\b/i;
-
-export function sceneNamesWomanPartner(text: string | null | undefined): boolean {
-  const sample = (text ?? '').replace(MALE_OWNED_WOMAN_RE, ' ');
-  return WOMAN_PARTNER_RE.test(sample);
-}
-
-/**
- * Determine the partner's noun from related Cast records first (matched by name in the scene),
- * then from the shared `sceneNamesWomanPartner` word list. Returns null when unclear.
- */
-export function storyPartnerNounFromCast(
-  scene: string | null | undefined,
-  cast:
-    { relationships?: ReadonlyArray<{ castId: string; kind?: string }> | null } | null | undefined,
-  lookup: (
-    castId: string
-  ) =>
-    | { name?: string; descriptor?: string; hints?: string; traits?: { sex?: string } | null }
-    | null
-    | undefined
-): DayPartnerNoun | null {
-  const sample = scene?.trim() ?? '';
-  if (!sample) return null;
-  for (const rel of cast?.relationships ?? []) {
-    const member = lookup(rel.castId);
-    const name = member?.name?.trim();
-    if (!name) continue;
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(`\\b${escaped}\\b`, 'i').test(sample)) {
-      const noun = dayPartnerNoun(member ?? {});
-      if (noun === 'woman' || noun === 'man') return noun;
-    }
-  }
-  if (sceneNamesWomanPartner(sample)) return 'woman';
-  return null;
-}
-
-/**
- * Shared seeded partner look for adult Story duo recipes (reuses pickCompanionLook so one story
- * keeps the same man across beats). Age words are stripped so they never fight the age safeguard,
- * and no look is returned when the partner is a woman.
- */
-export function storyPartnerLook(
-  scene: string | null | undefined,
-  seedKey: string,
-  partnerNoun?: DayPartnerNoun | null
-): string {
-  if (partnerNoun === 'woman' || sceneNamesWomanPartner(scene)) {
-    return '';
-  }
-  const raw = pickCompanionLook('man', true, seededRandom(seedKey));
-  return raw
-    .replace(AGE_CLAUSE_RE, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
 }
