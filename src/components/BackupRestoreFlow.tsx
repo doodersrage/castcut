@@ -10,6 +10,7 @@ import {
   type BackupCompareRow,
   type BackupSummary,
 } from '@/lib/storage/backup-preview';
+import { whenBrowserStorageReady } from '@/lib/storage/browser-storage';
 import type { StudioBackup } from '@/lib/storage/studio-backup';
 
 type Pending = {
@@ -34,7 +35,8 @@ export default function BackupRestoreFlow({
   label?: string;
   className?: string;
   testId?: string;
-  onRestored: (message: string) => void;
+  /** `notes`: what the restore could not add. They are in `message` too. */
+  onRestored: (message: string, notes: string[]) => void;
   onError?: (message: string) => void;
 }) {
   const [pending, setPending] = useState<Pending | null>(null);
@@ -42,6 +44,9 @@ export default function BackupRestoreFlow({
 
   const readFile = async (file: File) => {
     try {
+      // What is here loads just after the page appears. Read before that, the seasons here look
+      // like none, and a restore would put the file's list in their place.
+      await whenBrowserStorageReady();
       const { exportStudioBackup, parseStudioBackupFile } =
         await import('@/lib/storage/studio-backup');
       const backup = parseStudioBackupFile(await file.text());
@@ -65,12 +70,16 @@ export default function BackupRestoreFlow({
       const { downloadStudioBackup, importStudioBackup } =
         await import('@/lib/storage/studio-backup');
       if (keepCopy) downloadStudioBackup();
-      importStudioBackup(pending.backup);
+      const notes = importStudioBackup(pending.backup);
       setPending(null);
       onRestored(
-        keepCopy
-          ? 'Backup restored — a copy of what was here downloaded first. Reload to finish.'
-          : 'Backup restored. Reload to finish.'
+        [
+          keepCopy
+            ? 'Backup restored — a copy of what was here downloaded first. Reload to finish.'
+            : 'Backup restored. Reload to finish.',
+          ...notes,
+        ].join(' '),
+        notes
       );
     } catch (error) {
       onError?.(error instanceof Error ? error.message : 'Could not restore that backup.');

@@ -10,8 +10,12 @@ export type ComfyFileRef = { filename: string; subfolder: string; type: ComfyFil
 
 export const MEDIA_BACKUP_MAX_COMFY_FILES = 20_000;
 
-/** Backup sections that are not worth scanning (renders are copied separately; logs). */
-const SKIPPED_KEYS = new Set(['comfyGallery', 'history', 'webhookLog']);
+/**
+ * Backup sections that are not worth scanning (renders are copied separately; logs). `parts` is
+ * what features add (Short's seasons, #675): an episode names its film by Gallery file name, which
+ * reads here as a ComfyUI upload that doesn't exist.
+ */
+const SKIPPED_KEYS = new Set(['comfyGallery', 'history', 'webhookLog', 'parts']);
 
 function asType(value: unknown): ComfyFileType | null {
   return value === 'input' || value === 'output' || value === 'temp' ? value : null;

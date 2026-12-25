@@ -175,7 +175,7 @@ Settings → Overview (**Move to a new machine**) or Settings → Data or Profil
 - **Export backup** downloads `prompt-studio-backup-*.json` (backup **v5**).
 - **Import backup** on the other browser, then **reload**.
 
-v5 includes history, settings cache, gallery entries, ComfyUI settings and workflow JSON, projects, recipes, webhooks, avoided tokens, **and `extras`** (gallery ELO, saved views, appearance, keyboard shortcuts, plugin registry, and the rest of `studio-extras`). Older v1–v4 files still import; v4 now restores Comfy settings/gallery that were previously skipped.
+v5 includes history, settings cache, gallery entries, ComfyUI settings and workflow JSON, projects, recipes, webhooks, avoided tokens, **and `extras`** (gallery ELO, saved views, appearance, keyboard shortcuts, plugin registry, and the rest of `studio-extras`). It also holds Short's seasons. Importing adds them to the ones already there: a season or an episode that is only in this browser stays. Older v1–v4 files still import; v4 now restores Comfy settings/gallery that were previously skipped.
 
 This file is **local browser state**. It does not include server auth users, SMTP passwords, or files under `PROMPT_DATA_DIR`.
 

@@ -22,7 +22,8 @@ import { clearPlayCampaignState, PLAY_CAMPAIGN_KEY } from './campaign';
 import { clearLookPack, loadLookPack, LOOK_PACK_KEY } from '../look/pack';
 import { PLAY_METRICS_KEY, savePlayMetrics } from './metrics';
 import { registerLocalDataReset } from '../storage/local-data-reset';
-import { registerBackupSettingsContributor } from '../storage/studio-backup';
+import { registerBackupPart, registerBackupSettingsContributor } from '../storage/studio-backup';
+import { PLAY_SERIES_BACKUP } from './series';
 import { SCENE_SCRIPTS_KEY } from '../day/scene-script-store';
 import { clearLocalSceneScripts, settingsWithSceneScripts } from '../day/scene-script-store-client';
 import { registerResumeCta } from '../app/empty-cta';
@@ -108,6 +109,7 @@ registerLocalDataReset('scene-scripts', {
   keys: [SCENE_SCRIPTS_KEY],
   clear: clearLocalSceneScripts,
 });
+registerBackupPart('playSeries', PLAY_SERIES_BACKUP);
 registerBackupSettingsContributor('scene-scripts', settingsWithSceneScripts);
 
 registerLocalDataReset('play', {
