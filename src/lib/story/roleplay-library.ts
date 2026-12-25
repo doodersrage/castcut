@@ -748,6 +748,13 @@ export function withRoleplayCacheFromCastCharacter(
   if (!character) {
     return cache;
   }
+  // Another Cast's story: its next save would put this bible on that Cast.
+  if (
+    castIdForStorySession(cache.activeSessionId) &&
+    cache.activeSessionId?.trim() !== roleplayLibraryIdForCharacter(character.id)
+  ) {
+    return cache;
+  }
   const next: RoleplayToolCache = { ...cache };
   if (character.bio && isRoleplayBioComplete(character.bio)) {
     const look = castBibleLook(character) ?? character.bio.look;
