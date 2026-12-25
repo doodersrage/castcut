@@ -33,6 +33,7 @@ import {
   sceneCardBusy,
   sceneCutNote,
   sceneCutUse,
+  sceneKeptBy,
   sceneSlotAt,
   scenesForCast,
   setSceneTakeReview,
@@ -111,33 +112,66 @@ export function useScenePage(
   const stillPromptId = still?.promptId;
   const [note, setNote] = useState<string | null>(null);
 
+  // Saves on the stored Scenes (writeStored), counted, so an effect left over from a render before
+  // one doesn't put its older list back: it runs again with the render that has the save.
+  const [storedWrites, setStoredWrites] = useState(0);
+  const storedWritesRef = useRef(0);
+
   // The Scenes as last written, for server patches applied one after another (applyServerPatch).
   const serverScenesRef = useRef(scenes);
   useEffect(() => {
-    serverScenesRef.current = scenes;
-  }, [scenes]);
+    if (storedWrites === storedWritesRef.current) serverScenesRef.current = scenes;
+  }, [scenes, storedWrites]);
   // The run's record as last written, the same way (its keptByHand carried patch to patch).
   const serverRunRef = useRef(cache.run);
   useEffect(() => {
     serverRunRef.current = cache.run;
   }, [cache.run]);
 
+  const unsavedScenesRef = useRef<SavedScene[] | null>(null);
   const write = useCallback(
     (patch: Partial<SceneToolCache>) => {
       if (patch.stills) stillsRef.current = patch.stills;
       updateToolSettings(patch as Partial<DayToolCache>);
+      const { scenes: unsaved } = patch;
+      if (!unsaved) return;
+      // Stored a microtask from now (useCachedSettings, queued just before this one).
+      unsavedScenesRef.current = unsaved;
+      scheduleAfterCommit(() => {
+        if (unsavedScenesRef.current === unsaved) unsavedScenesRef.current = null;
+      });
     },
     [stillsRef, updateToolSettings]
+  );
+
+  /**
+   * The Scenes as they are now, for work that waited (a cut, a question): this page's last save
+   * when it isn't stored yet, else the store. Change them by id, and save with writeStored. Null
+   * when the store has no list to read (settings not loaded): that says nothing of any Shot.
+   */
+  const storedScenes = useCallback((): SavedScene[] | null => {
+    if (unsavedScenesRef.current) return unsavedScenesRef.current;
+    const list = loadSettingsCache().tools.scene?.scenes;
+    return Array.isArray(list) ? normalizeSavedScenes(list) : null;
+  }, []);
+  const writeStored = useCallback(
+    (next: SavedScene[]) => {
+      storedWritesRef.current += 1;
+      setStoredWrites(storedWritesRef.current);
+      serverScenesRef.current = next;
+      write({ scenes: next });
+    },
+    [write]
   );
 
   // The open scene belongs to the active Cast: another Cast's scene (the Cast changed on another
   // page) is saved and this Cast's newest opens; none → the page offers New scene.
   useEffect(() => {
-    if (!mounted || !castId) return;
+    if (!mounted || !castId || storedWrites !== storedWritesRef.current) return;
     const open = scenes.find(scene => scene.id === cache.activeSceneId);
     const mismatch = cache.activeSceneId ? !open || open.castId !== castId : castScenes.length > 0;
     if (mismatch) write(swapSceneForCast({ ...cache, scenes }, castId));
-  }, [cache, castId, castScenes.length, mounted, scenes, write]);
+  }, [cache, castId, castScenes.length, mounted, scenes, storedWrites, write]);
 
   // Keep the open scene in step with the engine: the shot as edited, the mood, takes that land —
   // by the revision rule (Scene revision design, step 2; scenes.ts reconcileWorking): a copy
@@ -149,7 +183,7 @@ export function useScenePage(
   // away, 2026-12-07), and with no working copy at all the scene's shot goes on the card.
   const checkedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!mounted || !active) return;
+    if (!mounted || !active || storedWrites !== storedWritesRef.current) return;
     const firstSeen = checkedRef.current !== active.id;
     checkedRef.current = active.id;
     if (firstSeen && !hasWorkingSlot(cache.slots)) {
@@ -167,7 +201,7 @@ export function useScenePage(
     }
     if (jobLog !== cache.jobLog) patch.jobLog = jobLog;
     if (Object.keys(patch).length) write(patch);
-  }, [active, cache, mounted, pageFrom, scenes, still, write]);
+  }, [active, cache, mounted, pageFrom, scenes, still, storedWrites, write]);
 
   // Shots with two versions waiting (a clashing edit, SavedScene.pendingEdit): this Cast's.
   const twoVersions = useMemo(() => castScenes.filter(scene => scene.pendingEdit), [castScenes]);
@@ -207,13 +241,14 @@ export function useScenePage(
   useEffect(() => {
     if (!mounted) return;
     const settle = () => {
+      if (storedWrites !== storedWritesRef.current) return;
       const next = settleChecks(scenes);
       if (next !== scenes) write({ scenes: next });
     };
     settle();
     window.addEventListener(COMFYUI_GALLERY_UPDATED_EVENT, settle);
     return () => window.removeEventListener(COMFYUI_GALLERY_UPDATED_EVENT, settle);
-  }, [mounted, scenes, settleChecks, write]);
+  }, [mounted, scenes, settleChecks, storedWrites, write]);
 
   const newScene = useCallback(() => {
     if (!castId) return;
@@ -595,7 +630,10 @@ export function useScenePage(
   /**
    * Takes made outside a render (cut from their scene's master), each added and kept — by `by`:
    * Shoot from the masters keeps its cuts as the run's (`run`, the user's answer 2026-12-08), so a
-   * run may cut them again when the master changes; you keep by hand.
+   * run may cut them again when the master changes; you keep by hand. Added to the Shots as they
+   * are now: a Shot deleted meanwhile stays deleted (`gone`), and a take you kept by hand since
+   * `from` stays kept, the new one beside it (`beside`). `unread`: the Shots couldn't be read, and
+   * nothing was added.
    */
   const keepNewTakes = useCallback(
     (
@@ -603,17 +641,35 @@ export function useScenePage(
         sceneId: string;
         /** With what a cut was made from (take-made-from.ts masterCutMadeFrom), when known. */
         take: Parameters<typeof withKeptNewTake>[1];
+        /** The Shot as it was when the work started. */
+        from: Pick<SavedScene, 'keptTakeId' | 'keptBy'>;
       }>,
       by: SceneKeeper = 'hand'
-    ) => {
-      let next = scenes;
-      for (const { sceneId, take } of made) {
+    ): { gone: string[]; beside: string[]; unread?: true } => {
+      const stored = storedScenes();
+      if (!stored) return { gone: [], beside: [], unread: true };
+      let next = stored;
+      const gone: string[] = [];
+      const beside: string[] = [];
+      for (const { sceneId, take, from } of made) {
         const scene = next.find(entry => entry.id === sceneId);
-        if (scene) next = upsertScene(next, withKeptNewTake(scene, take, Date.now(), by));
+        if (!scene) {
+          gone.push(sceneId);
+          continue;
+        }
+        const { keptTakeId, keptBy } = scene;
+        const chosenSince =
+          by === 'run' &&
+          sceneKeptBy(scene) === 'hand' &&
+          (keptTakeId !== from.keptTakeId || sceneKeptBy(from) !== 'hand');
+        if (chosenSince) beside.push(sceneId);
+        const added = withKeptNewTake(scene, take, Date.now(), by);
+        next = upsertScene(next, chosenSince ? { ...added, keptTakeId, keptBy } : added);
       }
-      if (next !== scenes) write({ scenes: next });
+      if (next !== stored) writeStored(next);
+      return { gone, beside };
     },
-    [scenes, write]
+    [storedScenes, writeStored]
   );
 
   /** Approve or reject a take, or make it a candidate again (M7 T3). Cut is untouched. */
@@ -699,16 +755,36 @@ export function useScenePage(
     []
   );
 
-  const restoreTakeRef = useRef<(trashId: string) => boolean>(() => false);
+  const restoreTakeRef = useRef<(trashId: string) => string | null>(() => null);
   const removeTake = useCallback(
     async (takeId: string) => {
       if (!active) return;
       const index = active.takes.findIndex(take => take.id === takeId);
       const take = active.takes[index];
       if (!take) return;
-      const wasKept = take.id === active.keptTakeId;
+      const sceneId = active.id;
+      let removeId = takeId;
+      let trashId = '';
+      // From the Shot as it is when it goes: after the question, edits and takes may have come in.
+      const act = () => {
+        const stored = storedScenes() ?? [];
+        const scene = stored.find(entry => entry.id === sceneId);
+        const at = scene ? scene.takes.findIndex(entry => entry.id === removeId) : -1;
+        if (!scene || at < 0) return;
+        const trashItem = sceneTakeTrashItem({
+          take: scene.takes[at]!,
+          sceneId,
+          sceneName: scene.name,
+          index: at,
+          wasKept: removeId === scene.keptTakeId,
+          castId: scene.castId,
+        });
+        trashId = trashItem.id;
+        addToTrash([trashItem]);
+        writeStored(upsertScene(stored, removeSceneTake(scene, removeId)));
+      };
       // The kept take is what Cut and Make it move use: ask first (R7). Others act with Undo.
-      if (wasKept) {
+      if (take.id === active.keptTakeId) {
         const ok = await confirmAction({
           title: `Remove the kept take (take ${index + 1})?`,
           body: [
@@ -721,47 +797,27 @@ export function useScenePage(
           tone: 'danger',
           testId: 'scene-remove-kept-confirm',
         });
-        if (!ok) return;
-        addToTrash([
-          sceneTakeTrashItem({
-            take,
-            sceneId: active.id,
-            sceneName: active.name,
-            index,
-            wasKept: true,
-            castId: active.castId,
-          }),
-        ]);
-        write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
+        if (ok) act();
         return;
       }
-      const trashItem = sceneTakeTrashItem({
-        take,
-        sceneId: active.id,
-        sceneName: active.name,
-        index,
-        wasKept: false,
-        castId: active.castId,
-      });
       void loseWithUndo({
-        act: () => {
-          addToTrash([trashItem]);
-          write({ scenes: upsertScene(scenes, removeSceneTake(active, takeId)) });
-        },
+        act,
         undo: () => {
-          restoreTakeRef.current(trashItem.id);
+          // Back under a new id: the one to remove when it asks after all.
+          if (trashId) removeId = restoreTakeRef.current(trashId) ?? removeId;
         },
         ...unkeptTakeRemoveLoss(index + 1),
       });
     },
-    [active, cutNoteFor, scenes, write]
+    [active, cutNoteFor, storedScenes, writeStored]
   );
 
-  /** Put a removed take back from the trash, where it stood (kept again if it was). */
+  /** Put a removed take back from the trash, where it stood (kept again if it was): its new id. */
   const restoreTake = useCallback(
-    (trashId: string): boolean => {
+    (trashId: string): string | null => {
       const item = takeFromTrash(trashId);
-      const scene = item?.sceneId ? scenes.find(entry => entry.id === item.sceneId) : undefined;
+      const stored = storedScenes() ?? [];
+      const scene = item?.sceneId ? stored.find(entry => entry.id === item.sceneId) : undefined;
       const restored =
         item && scene
           ? restoreSceneTake(scene, item.take, { index: item.index, keep: item.wasKept })
@@ -769,12 +825,12 @@ export function useScenePage(
       if (!item || !restored) {
         if (item) addToTrash([item]);
         setNote('That take could not be put back — its shot is gone.');
-        return false;
+        return null;
       }
-      write({ scenes: upsertScene(scenes, restored.scene) });
-      return true;
+      writeStored(upsertScene(stored, restored.scene));
+      return restored.takeId;
     },
-    [scenes, write]
+    [storedScenes, writeStored]
   );
   useEffect(() => {
     restoreTakeRef.current = restoreTake;
