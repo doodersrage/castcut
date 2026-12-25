@@ -451,6 +451,51 @@ describe('a scene’s editor open on Script while the script changes', () => {
     assert.equal(find('script-scene-text').length, 0);
   });
 
+  const SECOND: Scene = ['INT. KITCHEN - DAY 2', 'THREE sings.'];
+  async function openSharedId() {
+    await openPage(ONE, TWO, SECOND, ATTIC);
+    const ids = parseScript(script().source).scenes.map(entry => entry.id);
+    assert.equal(ids[1], ids[2], 'the second and the third are known by one id');
+  }
+  it('two scenes known by one id: each is saved in its own place', async () => {
+    await openSharedId();
+    await press((await scene(2))('script-scene-edit-'));
+    assert.ok(props((await scene(2))('script-scene-save')).disabled, 'nothing to save yet');
+    await type((await scene(2))('script-scene-text'), `${SECOND[0]}\n\nTYPED here.`);
+    await save(2);
+    assert.deepEqual(says(), [ONE[1], TWO[1], 'TYPED here.', ATTIC[1]]);
+    await edit(1, MINE);
+    await save(1);
+    assert.deepEqual(says(), [ONE[1], 'TYPED here.', 'TYPED here.', ATTIC[1]]);
+    assert.equal(find('script-scene-refused').length, 0);
+  });
+  it('two scenes known by one id, the second changed meanwhile: only that one is refused', async () => {
+    await openSharedId();
+    await edit(1, MINE);
+    await edit(2, `${SECOND[0]}\n\nTYPED too.`);
+    await importNew(written(ONE, [KITCHEN, 'THEIRS pours tea.'], SECOND, ATTIC));
+    await refused(1, false);
+    await save(2);
+    assert.deepEqual(says(), [ONE[1], 'THEIRS pours tea.', 'TYPED too.', ATTIC[1]]);
+  });
+
+  for (const words of ['BEN reads.', ONE[1]])
+    it(`another script opened, its scene with that heading says “${words}”`, async () => {
+      await openPage(ONE, ATTIC);
+      const source = written([KITCHEN, words], ATTIC);
+      const other = createScript({ id: 'b', castId: LEAD, name: 'Other', source, now: 1000 })!;
+      await act(async () => void applySceneScriptsPatch({ scripts: [script(), other] }));
+      await settle();
+      await edit(0, MINE);
+      await press(one('script-open-b'));
+      assert.ok((await scene(0))('script-scene-edit-'), 'no editor is open in it');
+      assert.equal(find('script-scene-text').length, 0);
+      assert.deepEqual(
+        loadSceneScriptStore().scripts.map(entry => entry.source),
+        [written(ONE, ATTIC), source]
+      );
+    });
+
   for (const [what, change] of [
     ['Undo', undo],
     ['Import a new version', () => importNew(written(TWO, ATTIC))],

@@ -494,6 +494,8 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                   <>
                     {/* Edit in place (Script brief item 3): the edit goes in as a new version does. */}
                     <ScriptSceneEditor
+                      // Another script's scene can have the same id: its editor is a new one.
+                      key={open.id}
                       sceneId={scene.id}
                       text={sceneSource(open.source, scene)}
                       opened={openedScene(open.source, openParsed, scene)}

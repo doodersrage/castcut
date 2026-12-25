@@ -1,1 +1,1 @@
-- Script: saving a scene you have open for editing no longer writes over words that changed in the meantime, or over another scene with the same heading. It says why, and what you typed stays in the box (#945).
+- Script: saving a scene you have open for editing no longer writes over words that changed in the meantime, or over another scene with the same heading. It says why, and what you typed stays in the box. Opening another script while a scene was being edited could save the text into that script's scene with the same heading; it no longer does (#945).
