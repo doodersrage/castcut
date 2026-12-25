@@ -1,5 +1,6 @@
 'use client';
 
+import { sayIfSceneGone } from '@/hooks/roleplay/story-page-left';
 import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import {
@@ -559,6 +560,7 @@ export function useRoleplayBeatQueuePart2(
         landResult(latest, {}, { what: 'clip', state, promptId, continues });
         return;
       }
+      sayIfSceneGone(storyRef, latest);
       const after = storyRef.current.find(
         entry => entry.id === latest.id && entry.at === latest.at
       ) ?? {

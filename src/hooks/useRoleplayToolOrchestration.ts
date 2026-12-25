@@ -74,6 +74,7 @@ export function useRoleplayToolOrchestration() {
   const { updateToolSettings, sessionRef } = useStorySessionGuard({
     activeSessionId: toolSettings.activeSessionId,
     storyRef,
+    mounted,
     updateToolSettings: updateToolSettingsUnguarded,
     onSessionChange: clearScenes,
   });

@@ -108,6 +108,7 @@ export function useMobilePlayToolOrchestrationCore() {
   const { updateToolSettings, sessionRef } = useStorySessionGuard({
     activeSessionId: toolSettings.activeSessionId,
     storyRef,
+    mounted,
     updateToolSettings: updateToolSettingsUnguarded,
     onSessionChange: clearScenes,
   });

@@ -59,7 +59,7 @@ import {
 } from '@/lib/story/late-send';
 import { withoutUnsentStillTake } from '@/lib/story/roleplay-gallery-takes';
 import { saveListedSceneResult, type SceneResult } from '@/lib/story/roleplay-library';
-import { anotherStoryStored } from '@/hooks/roleplay/useStorySessionGuard';
+import { anotherStoryStored, sayIfSceneGone } from '@/hooks/roleplay/story-page-left';
 import {
   buildRoleplayQueueStillOptions,
   resolveStoryAdultQueueModel,
@@ -1079,7 +1079,10 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         if (!saved && result.state !== 'waits') sayStoryNotUpdated(began.title.trim());
         return Boolean(saved);
       }
-      if (!storyHasBeat(storyRef.current, began)) return false;
+      if (!storyHasBeat(storyRef.current, began)) {
+        sayIfSceneGone(storyRef, began);
+        return false;
+      }
       updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, began, patch) });
       return true;
     },
@@ -1191,6 +1194,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       // Taken back or started over while it was written: queue nothing, save nothing (the bible
       // too may have been replaced since).
       if (options?.liveStory && !storyHasBeat(storyRef.current, beat) && !isElsewhere(beat)) {
+        sayIfSceneGone(storyRef, beat);
         return storyRef.current;
       }
       rememberDraftFields({
@@ -1356,6 +1360,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         return storyRef.current;
       }
       if (options?.liveStory && !storyHasBeat(storyRef.current, beat)) {
+        sayIfSceneGone(storyRef, beat);
         return storyRef.current;
       }
       const nextStory = patchRoleplayStoryBeat(
@@ -1731,6 +1736,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           landResult(latest, {}, { what: 'still', state, promptId });
           return;
         }
+        sayIfSceneGone(storyRef, latest);
         const after = storyRef.current.find(
           entry => entry.id === latest.id && entry.at === latest.at
         ) ?? {
