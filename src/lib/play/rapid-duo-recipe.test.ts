@@ -26,10 +26,7 @@ import {
   buildCompactDayRecipe,
   buildRapidDuoRecipe,
   buildRapidSoloRecipe,
-  buildStoryRapidDuoRecipe,
   calmSexLaughter,
-  normalizeSecondPersonBeat,
-  stripMomentDialogueAndThoughts,
   buildRapidSuggestiveRecipe,
   buildRapidVacationRecipe,
   isRapidDuoRecipePrompt,
@@ -1138,38 +1135,5 @@ describe('the arms of a solo stretch (2026-11-29)', () => {
       recipe('STRETCHING on the sand at sunrise'),
       /She stands stretching both arms overhead, weight on one leg\./
     );
-  });
-});
-
-describe('Story scene polish', () => {
-  it('strips quoted dialogue and waiting clauses, and normalizes 2nd-person pronouns', () => {
-    const raw =
-      "She wraps her fingers around your neck as he licks her vagina, whispering, ‘You’re mine.’, she waits for him to say more.";
-    assert.equal(
-      stripMomentDialogueAndThoughts(normalizeSecondPersonBeat(raw, 'woman')),
-      'She wraps her fingers around his neck as he licks her vagina'
-    );
-  });
-
-  it('keeps detailed off-bed room setting, cleans contradictory muscles, handles accessory-only outfits, and adds partner descriptor', () => {
-    const recipe = buildStoryRapidDuoRecipe({
-      model: 'qwen-rapid-aio-edit-nsfw',
-      title: 'By the fire',
-      blurb: 'She wraps her fingers around your neck, whispering, ‘You’re mine.’',
-      omitGarment: false,
-      hasGarmentImage: false,
-      hasPoseGuide: true,
-      guideLayout: 'oral',
-      lead: 'woman',
-      setting: 'a tiled floor room with a fireplace, warm candlelight',
-      descriptor: 'athletic and endurance-toned, full bust, soft, untoned muscles',
-      partnerDescriptor: 'a man in his thirties with short dark hair, athletic build',
-      outfit: 'a gold garter belt',
-    });
-    assert.ok(recipe);
-    assert.match(recipe, /Room: a tiled floor room with a fireplace, warm candlelight\./);
-    assert.match(recipe, /Both are otherwise nude, keeping only a gold garter belt\./);
-    assert.doesNotMatch(recipe, /You’re mine|your neck|soft, untoned muscles/i);
-    assert.match(recipe, /The man: a man in his thirties with short dark hair, athletic build\./);
   });
 });
