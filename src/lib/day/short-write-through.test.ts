@@ -8,12 +8,14 @@ import { beforeEach, describe, it, mock } from 'node:test';
 
 type Board = Record<string, unknown> & { fp?: string; shortLink?: Record<string, unknown> };
 let day: Record<string, unknown> & { parkedDays?: Record<string, Board> } = {};
+let open: string | undefined = 'ada';
 let scripts: Array<{ id: string; castId: string }> = [];
 const saved: Array<Record<string, unknown>> = [];
 const shortsWritten: Array<{ castId: string; stillsCharacterId: unknown; slots?: unknown }> = [];
 
 mock.module('../settings/cache', {
   namedExports: {
+    loadSettingsCache: () => ({ shared: { activeCharacterId: open } }),
     loadToolSettings: () => day,
     saveToolSettings: (_tool: string, patch: Record<string, unknown>) => {
       day = { ...day, ...patch };
@@ -69,6 +71,7 @@ describe('parked boards into their shorts', () => {
     shortsWritten.length = 0;
     scripts = [];
     day = {};
+    open = 'ada';
   });
 
   it('one that can’t be written doesn’t keep the others out, and is reported', async () => {
@@ -135,5 +138,21 @@ describe('parked boards into their shorts', () => {
     assert.deepEqual(writeBoardIntoShort(), { wrote: false, why: 'short not here' });
     scripts = [{ id: 'short-ada', castId: 'ada' }];
     assert.equal(writeBoardIntoShort().wrote, true);
+  });
+
+  it('a board linked to another Cast’s short than the open one’s is never written into it', async () => {
+    const { writeBoardIntoShort } = await import('./short-write-through');
+    scripts = [{ id: 'short-ada', castId: 'ada' }];
+    for (const stillsCharacterId of [undefined, 'ada']) {
+      day = { ...parked('ada', 'new', 'old'), stillsCharacterId };
+      for (const other of ['bea', '', undefined]) {
+        open = other;
+        assert.deepEqual(writeBoardIntoShort(), { wrote: false, why: 'another cast' });
+      }
+      assert.equal(shortsWritten.length, 0);
+      open = 'ada';
+      assert.equal(writeBoardIntoShort().wrote, true);
+      shortsWritten.length = 0;
+    }
   });
 });

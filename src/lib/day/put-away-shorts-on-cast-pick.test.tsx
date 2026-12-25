@@ -10,7 +10,8 @@ import { flushSync } from 'react-dom';
 import { applyCharacterRecord, applyCharacterRecordFresh, getCharacter } from '../character/os';
 import type { ParkedDay } from './cast-park';
 import { loadSettingsCache, saveToolSettings } from '../settings/cache';
-import { short, pictured, wait, onShort, board, saveShared, pickOnShort, made, picture, writtenShort, picturesIn, openAndWhole, putAwayWhole, savedElsewhere, takeLands, withLate, reload, SETTLED, countSaves, openOnBea, typed, type, ada, bea, cid, withTheApp } from './cast-pick-test-helper';
+import { loadSceneScriptStore } from './scene-script-store-client';
+import { castId, leave, short, pictured, wait, onShort, board, saveShared, pickOnShort, made, picture, writtenShort, picturesIn, openAndWhole, putAwayWhole, savedElsewhere, takeLands, withLate, reload, SETTLED, countSaves, openOnBea, typed, type, ada, bea, cid, withTheApp } from './cast-pick-test-helper';
 
 describe('a Cast picked on Short', () => {
   withTheApp();
@@ -254,4 +255,78 @@ describe('a Cast picked on Short', () => {
     openAndWhole(bea, 'opened again');
     putAwayWhole(ada, 'Bea opened again', typed(ada));
   });
+
+  /** She has no Short. */
+  const dee = castId(0);
+  const scriptOf = (id: string) =>
+    JSON.stringify(loadSceneScriptStore().scripts.filter(entry => entry.castId === id));
+  /** From now on: whether Bea's script was sent to the server. */
+  function watchBeasScript() {
+    const { fetch } = globalThis;
+    let sent = 0;
+    globalThis.fetch = (input, init) => {
+      if (String(input).includes('/api/scene-scripts') && String(init?.body).includes(made.get(bea)!.script))
+        sent += 1;
+      return fetch(input, init);
+    };
+    return { sent: () => sent, stop: () => void (globalThis.fetch = fetch) };
+  }
+  /** Away from Short: the first card's words. */
+  const typeElsewhere = () =>
+    act(async () => {
+      const slots = board().slots!.map((slot, index) =>
+        index ? slot : { ...slot, sceneHints: 'typed last' }
+      );
+      saveToolSettings('day', { ...board(), slots });
+    });
+  const openElsewhere = async (id: string | undefined) => {
+    await leave();
+    const none = { activeCharacterId: undefined, activeLookId: undefined };
+    await saveShared(id ? applyCharacterRecord(getCharacter(id)!) : none);
+    await wait();
+  };
+
+  for (const on of ['Short', 'the Cast page'])
+    for (const hasPicture of [true, false])
+      it(`a Cast without a Short picked on ${on}, Bea’s has ${hasPicture ? 'a' : 'no'} picture: Bea’s script isn’t linked, changed or sent`, async () => {
+        await openOnBea({ [bea]: hasPicture });
+        const script = scriptOf(bea);
+        const watch = watchBeasScript();
+        try {
+          if (on === 'Short') await pickOnShort(dee);
+          else await openElsewhere(dee);
+          assert.equal(board().shortLink, undefined);
+          putAwayWhole(bea, 'at once');
+          if (on === 'Short') await act(async () => type());
+          else await typeElsewhere();
+          await wait(2 * SETTLED);
+          assert.equal(board().slots?.[0]?.sceneHints, 'typed last');
+          assert.notEqual(board().shortLink?.castId, bea);
+          assert.equal(scriptOf(bea) === script, true, 'Bea’s script is as it was');
+          assert.equal(watch.sent(), 0);
+          putAwayWhole(bea, 'later');
+        } finally {
+          watch.stop();
+        }
+      });
+
+  for (const open of [dee, undefined])
+    it(`Bea’s link left on the board by an earlier version, ${open ? 'a Cast without a Short' : 'no Cast'} open: what is typed doesn’t go into Bea’s script`, async () => {
+      await openOnBea();
+      const { shortLink } = board();
+      const script = scriptOf(bea);
+      await openElsewhere(open);
+      saveToolSettings('day', { ...board(), shortLink });
+      const watch = watchBeasScript();
+      try {
+        await typeElsewhere();
+        await wait(2 * SETTLED);
+        assert.equal(board().slots?.[0]?.sceneHints, 'typed last');
+        assert.equal(scriptOf(bea) === script, true, 'Bea’s script is as it was');
+        assert.equal(watch.sent(), 0);
+        putAwayWhole(bea, 'later');
+      } finally {
+        watch.stop();
+      }
+    });
 });

@@ -8,12 +8,12 @@
  * would (saveDayAsShort: each card's own fields only, the rest of the script kept).
  *
  * Not while Short's own sync is mounted (it does the same, on its own timer), not for a board
- * whose stills are another Cast's, and never makes a short (that is still the board's first edit
- * on Short).
+ * whose stills or short are another Cast's, and never makes a short (that is still the board's
+ * first edit on Short).
  */
 import { loadCharacters } from '../character/os';
 import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
-import { loadToolSettings, saveToolSettings } from '../settings/cache';
+import { loadSettingsCache, loadToolSettings, saveToolSettings } from '../settings/cache';
 import { dayShortFingerprint } from './day-as-short';
 import { parkedMoments, withParkedEditsWaiting } from './parked-moments';
 import { normalizeSavedScenes, settleWorking } from './scenes';
@@ -139,6 +139,10 @@ export function writeBoardIntoShort(): BoardWriteThrough {
   // The board's stills are another Cast's (the board was swapped): its link isn't theirs.
   const owner = day.stillsCharacterId?.trim();
   if (owner && owner !== castId) return { wrote: false, why: 'another cast' };
+  // Nor is its short, when another Cast is open, or none: an earlier release left the last Cast's
+  // link on the board of one without a Short, and what was typed there went into their script.
+  if (castId !== loadSettingsCache().shared.activeCharacterId?.trim())
+    return { wrote: false, why: 'another cast' };
   if (dayShortFingerprint(day) === link.fingerprint) return { wrote: false, why: 'in step' };
   if (!shortIsHere(link, castId)) return { wrote: false, why: 'short not here' };
   const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
