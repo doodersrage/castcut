@@ -21,6 +21,10 @@ import {
 import { pushAppToast } from '@/lib/app/toast';
 import { castVideoReferences } from '@/lib/character/plate';
 import { getCharacter } from '@/lib/character/os';
+import { useStoryTakeRemoval } from '@/hooks/roleplay/useStoryTakeRemoval';
+import { storyBeatKey as mediaSceneKey } from '@/lib/play/pose-targets';
+import { saySceneTake, sceneTakeNotAdded } from '@/lib/story/scene-take-notices';
+import { SCENE_FULL, sceneAtWork, sceneFull, type SceneTakeKind } from '@/lib/story/scene-takes';
 import {
   useStoryBeatMediaTools,
   type StoryBeatMediaTools,
@@ -63,6 +67,8 @@ import type { RoleplayToolCache } from '@/lib/play/settings';
 
 type UseStoryBeatEditOptions = {
   storyRef: MutableRefObject<RoleplayStoryBeat[]>;
+  /** The session Story is on now (useStorySessionGuard). */
+  sessionRef: MutableRefObject<string | undefined>;
   /** The story as rendered — watched for silent clips with a line (automatic Add voice). */
   story?: RoleplayStoryBeat[];
   updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
@@ -119,6 +125,10 @@ export type StoryBeatEditActions = {
   rewriteBeat: (beat: RoleplayStoryBeat) => Promise<void>;
   /** The scene being written again, if any (see `storyBeatKey`). */
   rewritingKey: string | null;
+  /** "Remove this still" / "Remove this clip": the shown one goes, with an Undo. */
+  removeTake: (beat: RoleplayStoryBeat, kind: SceneTakeKind) => Promise<void>;
+  /** Something is being made on the scene: nothing is removed until it is done. */
+  atWork: (beat: RoleplayStoryBeat) => boolean;
 };
 
 /**
@@ -132,6 +142,7 @@ function beatClipIdentity(beat: RoleplayStoryBeat): string {
 }
 export function useStoryBeatEdit({
   storyRef,
+  sessionRef,
   story,
   updateToolSettings,
   bio,
@@ -190,6 +201,10 @@ export function useStoryBeatEdit({
       }
       if (referenceMissingMessage) {
         setError(referenceMissingMessage);
+        return;
+      }
+      if (sceneFull(latest, 'still')) {
+        setError(SCENE_FULL.still);
         return;
       }
       const key = storyBeatKey(latest);
@@ -292,6 +307,7 @@ export function useStoryBeatEdit({
       const latest = storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at);
       const clipUrl = latest?.clipStatus === 'completed' ? latest.clipUrl?.trim() : '';
       if (!latest || !clipUrl) return 'This scene has no finished clip.';
+      if (sceneFull(latest, 'clip')) return SCENE_FULL.clip;
       setVoicingKey(storyBeatKey(latest));
       try {
         const url = await requestClipVoice({
@@ -309,15 +325,26 @@ export function useStoryBeatEdit({
         if (!now || !same) {
           return 'The clip changed while its voice was being made — try again.';
         }
-        const kept = await keepClipInGallery({
-          url,
-          kind: 'voice',
-          prompt: `Add voice · ${now.title}`,
-          tool: 'roleplay',
-          sourcePromptId: now.clipPromptId,
-        });
+        const keep = () =>
+          keepClipInGallery({
+            url,
+            kind: 'voice',
+            prompt: `Add voice · ${now.title}`,
+            tool: 'roleplay',
+            sourcePromptId: now.clipPromptId,
+          });
+        const kept = await keep();
         const after =
           storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? now;
+        if (sceneFull(after, 'clip')) {
+          return sceneTakeNotAdded({
+            title: after.title,
+            kind: 'clip',
+            what: 'the one with sound',
+            promptId: kept.promptId,
+            saveAgain: async () => (await keep()).promptId,
+          });
+        }
         updateToolSettings({
           story: patchRoleplayStoryBeat(storyRef.current, after, {
             clipUrl: kept.url,
@@ -414,17 +441,30 @@ export function useStoryBeatEdit({
         if (job.faceDropped?.trim())
           pushAppToast({ text: job.faceDropped.trim(), tone: 'warning' });
         const queueNotes = extendGalleryQueueNotes(job);
-        const kept = await keepClipInGallery({
-          url: job.url!,
-          kind: 'extend',
-          prompt: `Make it 30 s · ${now.title}`,
-          tool: 'roleplay',
-          sourcePromptId: now.clipPromptId,
-          // A part's keyframe that failed every draft (M12 T3): a finding on the clip; one a
-          // check couldn't look at: unchecked, with why — never clean.
-          ...(keyframeChecks ? { checks: keyframeChecks } : {}),
-          ...(queueNotes ? { queueNotes } : {}),
-        });
+        const keep = () =>
+          keepClipInGallery({
+            url: job.url!,
+            kind: 'extend',
+            prompt: `Make it 30 s · ${now.title}`,
+            tool: 'roleplay',
+            sourcePromptId: now.clipPromptId,
+            // A part's keyframe that failed every draft (M12 T3): a finding on the clip; one a
+            // check couldn't look at: unchecked, with why — never clean.
+            ...(keyframeChecks ? { checks: keyframeChecks } : {}),
+            ...(queueNotes ? { queueNotes } : {}),
+          });
+        const kept = await keep();
+        const after = storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at);
+        if (after && sceneFull(after, 'clip')) {
+          patchBeat(beat, { extendJobId: undefined });
+          return sceneTakeNotAdded({
+            title: after.title,
+            kind: 'clip',
+            what: 'the longer one',
+            promptId: kept.promptId,
+            saveAgain: async () => (await keep()).promptId,
+          });
+        }
         patchBeat(beat, {
           clipUrl: kept.url,
           clipPromptId: kept.promptId,
@@ -446,6 +486,8 @@ export function useStoryBeatEdit({
     async (beat: RoleplayStoryBeat, choice?: ClipExtendChoice): Promise<string | null> => {
       const request = extendRequestFor(beat);
       if (!request) return 'This scene has no finished clip.';
+      const latest = storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at);
+      if (latest && sceneFull(latest, 'clip')) return SCENE_FULL.clip;
       if (watchingExtendRef.current) return 'Already making a clip longer — one at a time.';
       try {
         const job = await startClipExtend(
@@ -502,12 +544,29 @@ export function useStoryBeatEdit({
       if (entry.extendJobId) continue;
       if (!clipUrlIsAnimatedImage(clipUrl, { promptId: entry.clipPromptId })) continue;
       triedVoiceRef.current.add(clipUrl);
+      if (sceneFull(entry, 'clip')) {
+        saySceneTake(
+          `“${entry.title}” already has 8 clips, so the sound was not added. Remove one, then press Add sound.`
+        );
+        continue;
+      }
       void voiceBeatClip(entry);
       return;
     }
   }, [story, voiceBeatClip, voicingKey]);
 
   const media = useStoryBeatMediaTools({ storyRef, updateToolSettings });
+
+  const toolAt = media.busy?.key;
+  const extendingKey = extending?.key;
+  const atWork = useCallback(
+    (beat: RoleplayStoryBeat) =>
+      sceneAtWork(beat) ||
+      toolAt === mediaSceneKey(beat) ||
+      [voicingKey, extendingKey, rewritingKey].includes(storyBeatKey(beat)),
+    [extendingKey, rewritingKey, toolAt, voicingKey]
+  );
+  const removeTake = useStoryTakeRemoval({ storyRef, sessionRef, updateToolSettings, atWork });
 
   // One object per change: it is a context value, and every card in the reel reads it.
   return useMemo(
@@ -527,6 +586,8 @@ export function useStoryBeatEdit({
       extendResult,
       rewriteBeat,
       rewritingKey,
+      removeTake,
+      atWork,
     }),
     [
       media,
@@ -536,6 +597,8 @@ export function useStoryBeatEdit({
       extendResult,
       rewriteBeat,
       rewritingKey,
+      removeTake,
+      atWork,
       saveBeatLine,
       saveBeatLineFullFrame,
       saveBeatLineTone,

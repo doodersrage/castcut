@@ -179,14 +179,6 @@ export function writingRoleplayStillIndex(beat: RoleplayStoryBeat): number {
   return roleplayStillTakes(beat).findLastIndex(isStillBeingWritten);
 }
 
-/** A still is being written and has the scene's last place: another one has no room. */
-export function noRoomBesideWrittenStill(beat: RoleplayStoryBeat): boolean {
-  return (
-    writingRoleplayStillIndex(beat) >= 0 &&
-    roleplayStillTakes(beat).length >= MAX_ROLEPLAY_STILL_TAKES
-  );
-}
-
 export function roleplayStillHasInFlightTake(beat: RoleplayStoryBeat): boolean {
   return roleplayStillTakes(beat).some(
     take =>
@@ -225,12 +217,13 @@ export function selectRoleplayStillTakePatch(
   };
 }
 
+/** Nothing on a full scene: none of its stills goes for a new one (scene-takes.ts says so). */
 export function beginRoleplayStillRetryPatch(beat: RoleplayStoryBeat): Partial<RoleplayStoryBeat> {
   const previous = roleplayStillTakes(beat).filter(take =>
     Boolean(take.promptId?.trim() || take.imageUrl?.trim())
   );
-  const capped = previous.slice(-(MAX_ROLEPLAY_STILL_TAKES - 1));
-  const nextTakes: RoleplayStillTake[] = [...capped, { stillStatus: 'writing' }];
+  if (previous.length >= MAX_ROLEPLAY_STILL_TAKES) return {};
+  const nextTakes: RoleplayStillTake[] = [...previous, { stillStatus: 'writing' }];
   return {
     stillTakes: nextTakes,
     stillTakeIndex: nextTakes.length - 1,
@@ -246,7 +239,8 @@ export function beginRoleplayStillRetryPatch(beat: RoleplayStoryBeat): Partial<R
 /**
  * "Fix an area" used on a beat (fix-area.ts): the fixed picture joins the beat's takes and is
  * shown, pinned; the picture it was made from stays a take, so the take picker undoes it.
- * `beat` is the scene as it is now: a still written meanwhile keeps its place.
+ * `beat` is the scene as it is now: a still written meanwhile keeps its place. Nothing on a full
+ * scene.
  */
 export function addRoleplayFixedTakePatch(
   beat: RoleplayStoryBeat,
@@ -255,12 +249,13 @@ export function addRoleplayFixedTakePatch(
   const previous = roleplayStillTakes(beat).filter(
     take => Boolean(take.promptId?.trim() || take.imageUrl?.trim()) || isStillBeingWritten(take)
   );
+  if (previous.length >= MAX_ROLEPLAY_STILL_TAKES) return {};
   const take: RoleplayStillTake = {
     promptId: fixed.promptId,
     imageUrl: fixed.imageUrl,
     stillStatus: 'completed',
   };
-  const nextTakes = [...previous.slice(-(MAX_ROLEPLAY_STILL_TAKES - 1)), take];
+  const nextTakes = [...previous, take];
   return {
     stillTakes: nextTakes,
     stillTakeIndex: nextTakes.length - 1,
@@ -451,12 +446,13 @@ export function selectRoleplayClipTakePatch(
   };
 }
 
+/** Nothing on a full scene, as with a still. */
 export function beginRoleplayClipRetryPatch(beat: RoleplayStoryBeat): Partial<RoleplayStoryBeat> {
   const previous = roleplayClipTakes(beat).filter(take =>
     Boolean(take.clipPromptId?.trim() || take.clipUrl?.trim())
   );
-  const capped = previous.slice(-(MAX_ROLEPLAY_CLIP_TAKES - 1));
-  const nextTakes: RoleplayClipTake[] = [...capped, { clipStatus: 'writing' }];
+  if (previous.length >= MAX_ROLEPLAY_CLIP_TAKES) return {};
+  const nextTakes: RoleplayClipTake[] = [...previous, { clipStatus: 'writing' }];
   return {
     clipTakes: nextTakes,
     clipTakeIndex: nextTakes.length - 1,

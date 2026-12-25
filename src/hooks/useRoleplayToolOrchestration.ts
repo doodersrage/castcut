@@ -256,6 +256,7 @@ export function useRoleplayToolOrchestration() {
 
   const beatEdit = useStoryBeatEdit({
     storyRef,
+    sessionRef,
     story: toolSettings.story,
     updateToolSettings,
     bio,

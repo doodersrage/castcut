@@ -1,0 +1,2 @@
+- Story: making another still or clip on a scene that has eight no longer drops the oldest one. The scene says that it is full, and nothing is made.
+- Story: "Remove this still" and "Remove this clip" in a scene's ⋯ menu, with Undo. They stay in the Gallery.

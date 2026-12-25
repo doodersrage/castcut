@@ -7,6 +7,7 @@ import { clipUrlIsVideo } from '@/lib/clip/media-kind';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import ShotCardMenu, {
+  SHOT_CARD_DANGER_MENU_ITEM_CLASS,
   SHOT_CARD_MENU_ITEM_CLASS,
   ShotCardMenuGroup,
 } from '@/components/ui/ShotCardMenu';
@@ -35,6 +36,7 @@ import { ADULT_GATE_WITHHELD_MESSAGE } from '@/lib/adult/adult-appearance-gate';
 import OpenInComfyButton from '@/components/OpenInComfyButton';
 import StoryBeatSheet from '@/components/roleplay/sections/StoryBeatSheet';
 import { storyBeatKey as mediaSceneKey } from '@/lib/play/pose-targets';
+import { SCENE_AT_WORK, SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
 import { useStoryBeatEditActions } from '@/components/roleplay/StoryBeatEditContext';
 import {
   storyBeatAwaitsRewrite,
@@ -92,6 +94,11 @@ type Props = {
     >
   ) => void;
 };
+
+/** Why entries of the menu are off, for a phone too: it shows no tooltip. */
+const MenuNote = ({ children }: { children: ReactNode }) => (
+  <p className="type-caption max-w-56 px-2 py-1 text-[var(--text-muted)]">{children}</p>
+);
 
 /**
  * One scene in the reel: its frame (tap for full size; prev / next takes), title, text, the
@@ -152,6 +159,8 @@ export function RoleplayStoryBeatCard({
   // The job in flight was sent with the text as it was — it cannot change underneath it.
   const textLocked = storyBeatTextLocked(beat) || rewriting;
   const awaitsRewrite = storyBeatAwaitsRewrite(beat);
+  const stillsFull = sceneFull(beat, 'still');
+  const clipsFull = sceneFull(beat, 'clip');
   const hasStill = takes.some(take => take.imageUrl?.trim() || take.promptId?.trim());
   const poseMatch = storyPoseMatchLabel(beat, DEFAULT_MIN_POSE_MATCH);
   const faceMatch = storyFaceMatchLabel(beat, {
@@ -204,6 +213,10 @@ export function RoleplayStoryBeatCard({
   // The shown take's exact graph can go to ComfyUI's editor once it has rendered.
   const comfyPromptId =
     beat.stillStatus === 'completed' && beat.promptId?.trim() ? beat.promptId.trim() : '';
+  const waitToRemove = Boolean(edit?.atWork(beat) || closeUpsBusy);
+  // Also the still behind a clip: with eight of them nothing else could make room.
+  const canRemoveStill = Boolean(edit && takes.length > 0);
+  const canRemoveClip = Boolean(edit && clipTakes.length > 0);
   const openSheet = () => setSheetOpen(true);
   const stillTools = Boolean(
     media && beat.stillStatus === 'completed' && beat.imageUrl?.trim() && !withheld
@@ -281,8 +294,8 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy}
-                  title="Play another still with a new seed"
+                  disabled={busy || stillsFull}
+                  title={stillsFull ? SCENE_FULL.still : 'Play another still with a new seed'}
                   data-testid="story-beat-retry"
                   onClick={() => onRetry?.(beat)}
                 >
@@ -293,14 +306,16 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy}
-                  title="Play another clip with a new seed"
+                  disabled={busy || clipsFull}
+                  title={clipsFull ? SCENE_FULL.clip : 'Play another clip with a new seed'}
                   data-testid="story-beat-retry-clip"
                   onClick={() => onRetryClip?.(beat)}
                 >
                   Play another clip
                 </button>
               ) : null}
+              {stillsFull ? <MenuNote>{SCENE_FULL.still}</MenuNote> : null}
+              {clipsFull ? <MenuNote>{SCENE_FULL.clip}</MenuNote> : null}
             </ShotCardMenuGroup>
             <ShotCardMenuGroup label="Touch up the still">
               {onFixArea &&
@@ -311,7 +326,12 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  title="Paint over a wrong hand, a stray object or a glitch and redraw only that area."
+                  disabled={stillsFull}
+                  title={
+                    stillsFull
+                      ? SCENE_FULL.still
+                      : 'Paint over a wrong hand, a stray object or a glitch and redraw only that area.'
+                  }
                   data-testid="story-beat-fix-area"
                   onClick={() => onFixArea(beat)}
                 >
@@ -322,6 +342,8 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
+                  disabled={stillsFull}
+                  title={stillsFull ? SCENE_FULL.still : undefined}
                   data-testid="story-beat-sketch"
                   onClick={() => setSketchOpen(true)}
                 >
@@ -332,7 +354,8 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null}
+                  disabled={busy || media.busy !== null || stillsFull}
+                  title={stillsFull ? SCENE_FULL.still : undefined}
                   data-testid="story-beat-relight"
                   onClick={() => setMediaSheet('relight')}
                 >
@@ -343,7 +366,8 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null}
+                  disabled={busy || media.busy !== null || stillsFull}
+                  title={stillsFull ? SCENE_FULL.still : undefined}
                   data-testid="story-beat-upscale"
                   onClick={() =>
                     runMedia(
@@ -387,7 +411,8 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null}
+                  disabled={busy || media.busy !== null || clipsFull}
+                  title={clipsFull ? SCENE_FULL.clip : undefined}
                   data-testid="story-beat-moves"
                   onClick={() => setMediaSheet('moves')}
                 >
@@ -398,8 +423,12 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null}
-                  title="Pose a few beats on the 3D body (or pick ready-made moves): the scene's person acts them out."
+                  disabled={busy || media.busy !== null || clipsFull}
+                  title={
+                    clipsFull
+                      ? SCENE_FULL.clip
+                      : "Pose a few beats on the 3D body (or pick ready-made moves): the scene's person acts them out."
+                  }
                   data-testid="story-beat-director"
                   onClick={() => setDirecting(true)}
                 >
@@ -410,7 +439,8 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null}
+                  disabled={busy || media.busy !== null || clipsFull}
+                  title={clipsFull ? SCENE_FULL.clip : undefined}
                   data-testid="story-beat-dance"
                   onClick={() => setMediaSheet('dance')}
                 >
@@ -421,7 +451,8 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null}
+                  disabled={busy || media.busy !== null || clipsFull}
+                  title={clipsFull ? SCENE_FULL.clip : undefined}
                   data-testid="story-beat-lip-sync"
                   onClick={() => setMediaSheet('lip-sync')}
                 >
@@ -447,7 +478,8 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null}
+                  disabled={busy || media.busy !== null || clipsFull}
+                  title={clipsFull ? SCENE_FULL.clip : undefined}
                   data-testid="story-beat-finish"
                   onClick={() =>
                     runMedia(media.finish(beat), 'Done — the clip is sharper and smoother.')
@@ -460,8 +492,12 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null}
-                  title="Re-render the clip at low strength on WAN 2.2 for real skin, water and detail; motion and framing stay — several minutes."
+                  disabled={busy || media.busy !== null || clipsFull}
+                  title={
+                    clipsFull
+                      ? SCENE_FULL.clip
+                      : 'Re-render the clip at low strength on WAN 2.2 for real skin, water and detail; motion and framing stay — several minutes.'
+                  }
                   data-testid="story-beat-realism"
                   onClick={() =>
                     runMedia(
@@ -477,8 +513,12 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null}
-                  title="Repaint the clip in a look (anime, film noir… or your own words); its scene and motion stay — several minutes."
+                  disabled={busy || media.busy !== null || clipsFull}
+                  title={
+                    clipsFull
+                      ? SCENE_FULL.clip
+                      : 'Repaint the clip in a look (anime, film noir… or your own words); its scene and motion stay — several minutes.'
+                  }
                   data-testid="story-beat-restyle"
                   onClick={() =>
                     openClipRestyle({
@@ -498,8 +538,12 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || Boolean(edit.extending)}
-                  title="Carry this clip on to about 30 seconds: what happens next is written from the scene and rendered in parts that continue from each other (a few minutes)."
+                  disabled={busy || Boolean(edit.extending) || clipsFull}
+                  title={
+                    clipsFull
+                      ? SCENE_FULL.clip
+                      : 'Carry this clip on to about 30 seconds: what happens next is written from the scene and rendered in parts that continue from each other (a few minutes).'
+                  }
                   data-testid="story-beat-extend"
                   onClick={() => setExtendSheetOpen(true)}
                 >
@@ -515,8 +559,12 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || Boolean(edit.voicingKey)}
-                  title="Give this silent clip its sound — breathing, moans, the room — with the picture as it is. No words: the picture cannot move the lips."
+                  disabled={busy || Boolean(edit.voicingKey) || clipsFull}
+                  title={
+                    clipsFull
+                      ? SCENE_FULL.clip
+                      : 'Give this silent clip its sound — breathing, moans, the room — with the picture as it is. No words: the picture cannot move the lips.'
+                  }
                   data-testid="story-beat-add-voice"
                   onClick={() => {
                     void edit
@@ -559,6 +607,35 @@ export function RoleplayStoryBeatCard({
                   className={SHOT_CARD_MENU_ITEM_CLASS}
                   testId="story-beat-open-in-comfy"
                 />
+              ) : null}
+            </ShotCardMenuGroup>
+            <ShotCardMenuGroup>
+              {edit && canRemoveStill ? (
+                <button
+                  type="button"
+                  className={SHOT_CARD_DANGER_MENU_ITEM_CLASS}
+                  disabled={busy || waitToRemove}
+                  title={waitToRemove ? SCENE_AT_WORK : undefined}
+                  data-testid="story-beat-remove-still"
+                  onClick={() => void edit.removeTake(beat, 'still')}
+                >
+                  Remove this still
+                </button>
+              ) : null}
+              {edit && canRemoveClip ? (
+                <button
+                  type="button"
+                  className={SHOT_CARD_DANGER_MENU_ITEM_CLASS}
+                  disabled={busy || waitToRemove}
+                  title={waitToRemove ? SCENE_AT_WORK : undefined}
+                  data-testid="story-beat-remove-clip"
+                  onClick={() => void edit.removeTake(beat, 'clip')}
+                >
+                  Remove this clip
+                </button>
+              ) : null}
+              {waitToRemove && (canRemoveStill || canRemoveClip) ? (
+                <MenuNote>{SCENE_AT_WORK}</MenuNote>
               ) : null}
             </ShotCardMenuGroup>
           </ShotCardMenu>
@@ -722,12 +799,15 @@ export function RoleplayStoryBeatCard({
                 variant="secondary"
                 loading={rewriting}
                 loadingLabel="Writing the scene again"
-                disabled={busy || textLocked}
+                disabled={busy || textLocked || stillsFull}
                 data-testid="story-beat-rewrite-button"
                 onClick={() => void edit.rewriteBeat(beat)}
               >
                 Write and queue again
               </Button>
+              {stillsFull && !textLocked ? (
+                <p className="type-caption text-[var(--text-muted)]">{SCENE_FULL.still}</p>
+              ) : null}
             </div>
           ) : null}
           {beat.stillTakeAutoPicked && takes.length > 1 ? (

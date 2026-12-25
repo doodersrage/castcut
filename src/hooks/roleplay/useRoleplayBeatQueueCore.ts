@@ -96,6 +96,7 @@ import type { CharacterAgeBand } from '@/lib/character/appearance';
 import { roleplaySceneWritePlan, storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import { dispatchWebhook } from '@/lib/settings/webhook-settings';
+import { SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
 import { snapshotRoleplaySession } from '@/lib/story/roleplay-library';
 import { syncSharedIdentityToCast, withCastFaceQueueParams } from '@/lib/look/outfit-plate';
 import {
@@ -1326,6 +1327,10 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const latest =
         storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
       const retry = options?.retry === true || canRetryRoleplayStill(latest);
+      if (retry && sceneFull(latest, 'still')) {
+        setError(SCENE_FULL.still);
+        return;
+      }
       setError(null);
       noteStillWrittenHere(latest);
       const startPatch = retry

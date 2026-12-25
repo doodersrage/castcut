@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
+import { sceneFull } from '@/lib/story/scene-takes';
 import { STORY_CHECK_THRESHOLDS, storyFlaggedBeats } from '@/lib/story/roleplay-pose-check';
 
 /**
@@ -40,7 +41,9 @@ export default function StoryRetryFlagged({
           void (async () => {
             try {
               // Sequential — the queue is single-flight.
-              for (const beat of flagged) {
+              // Full scenes last: what they say about it would go when the next one starts.
+              const full = (beat: RoleplayStoryBeat) => Number(sceneFull(beat, 'still'));
+              for (const beat of [...flagged].sort((a, b) => full(a) - full(b))) {
                 await onRetry(beat);
               }
             } finally {

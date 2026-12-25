@@ -41,6 +41,7 @@ import {
   loadSettingsCache,
   loadToolSettings,
 } from '@/lib/settings/cache';
+import { SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
 import { storyClipEngineFor, storyClipWriterModel } from '@/lib/story/clip-engine';
 import {
   beginRoleplayClipRetryPatch,
@@ -116,6 +117,10 @@ export function useRoleplayBeatQueuePart2(
       const latest =
         storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
       const retry = motionOptions?.retry === true;
+      if (retry && sceneFull(latest, 'clip')) {
+        setError(SCENE_FULL.clip);
+        return;
+      }
       const stillUrl = lastCompletedRoleplayStillUrl(latest) || latest.imageUrl?.trim() || '';
       const source =
         retry || !motionOptions?.source
