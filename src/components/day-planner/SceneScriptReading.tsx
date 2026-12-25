@@ -17,7 +17,13 @@ import type { PlannedShot } from '@/lib/day/script-shots';
 import { tableReadVoices } from '@/lib/day/table-read';
 import { castVoiceIsBase, castVoiceOf } from '@/lib/cast/voice';
 import ScriptSceneEditor from '@/components/day-planner/ScriptSceneEditor';
-import { editedScript, sceneSource, withSceneSource } from '@/lib/day/script-edit';
+import {
+  editedScript,
+  openedScene,
+  sceneSource,
+  sceneToSave,
+  withSceneSource,
+} from '@/lib/day/script-edit';
 import { parseScript } from '@/lib/script/parse';
 import { scriptBibleBeforeScene, scriptBibleForPrompt } from '@/lib/day/script-bible';
 import { decideFinding, undecideFinding } from '@/lib/checks/finding-decisions';
@@ -480,23 +486,30 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                     <ScriptSceneEditor
                       sceneId={scene.id}
                       text={sceneSource(open.source, scene)}
-                      onSave={text => {
+                      opened={openedScene(open.source, openParsed, scene)}
+                      onSave={(text, opened) => {
+                        // Onto the script as stored now: this page may not have drawn it yet.
+                        const now = storedScript(open.id) ?? open;
+                        const nowParsed = parseScript(now.source);
+                        const target = sceneToSave(now.source, nowParsed, scene.id, opened);
+                        if ('reason' in target) return target;
                         const { script: next } = editedScript(
-                          open,
-                          openParsed,
-                          withSceneSource(open.source, scene, text),
+                          now,
+                          nowParsed,
+                          withSceneSource(now.source, target, text),
                           { parse: parseScript, madeSceneIds }
                         );
                         update({
-                          scripts: (cache.scripts ?? []).map(script =>
+                          scripts: (storedScripts().scripts ?? []).map(script =>
                             script.id === open.id ? next : script
                           ),
                         });
                         setReimportUndo({
-                          before: open,
+                          before: now,
                           applied: next,
                           label: `Scene ${sceneIndex + 1} is changed.`,
                         });
+                        return null;
                       }}
                       {...(llmBody
                         ? {

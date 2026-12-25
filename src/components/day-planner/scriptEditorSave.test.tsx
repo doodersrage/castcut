@@ -1,0 +1,390 @@
+/**
+ * "Edit this scene" on Script, with the script changed on the same page while the editor is open:
+ * Save never writes over words that weren't there when the editor was opened. The real Script
+ * section, drawn, its own buttons pressed; the LLM is a stand-in.
+ */
+import assert from 'node:assert/strict';
+import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { act, createElement } from 'react';
+import type { Root } from 'react-dom/client';
+import { createScript } from '../../lib/day/scene-scripts';
+import {
+  applySceneScriptsPatch,
+  loadSceneScriptStore,
+} from '../../lib/day/scene-script-store-client';
+import { parseScript } from '../../lib/script/parse';
+import { resetBrowserStorageCache } from '../../lib/storage/browser-storage';
+
+type Props = Record<string, unknown> & { [key: `on${string}`]: ((event: unknown) => void) | undefined };
+/** As much of an element as the page draws on. */
+class Node extends EventTarget {
+  nodeType = 1;
+  childNodes: Node[] = [];
+  parentNode: Node | null = null;
+  attributes: Record<string, unknown> = {};
+  style = { setProperty() {} };
+  namespaceURI = 'http://www.w3.org/1999/xhtml';
+  nodeValue = '';
+  open = false;
+  constructor(
+    public nodeName: string,
+    public ownerDocument: unknown
+  ) {
+    super();
+  }
+  get tagName() {
+    return this.nodeName;
+  }
+  get textContent(): string {
+    return this.nodeValue + this.childNodes.map(child => child.textContent).join('');
+  }
+  set textContent(text: string) {
+    this.childNodes = [];
+    this.nodeValue = text;
+  }
+  setAttribute(name: string, value: unknown) {
+    this.attributes[name] = value;
+  }
+  removeAttribute(name: string) {
+    delete this.attributes[name];
+  }
+  getAttribute(name: string) {
+    return this.attributes[name] ?? null;
+  }
+  hasAttribute(name: string) {
+    return name in this.attributes;
+  }
+  insertBefore(child: Node, next: Node | null) {
+    child.parentNode?.removeChild(child);
+    this.childNodes.splice(next ? this.childNodes.indexOf(next) : this.childNodes.length, 0, child);
+    child.parentNode = this;
+    return child;
+  }
+  appendChild(child: Node) {
+    return this.insertBefore(child, null);
+  }
+  removeChild(child: Node) {
+    this.childNodes = this.childNodes.filter(one => one !== child);
+    child.parentNode = null;
+    return child;
+  }
+  get firstChild(): Node | null {
+    return this.childNodes[0] ?? null;
+  }
+  get lastChild(): Node | null {
+    return this.childNodes.at(-1) ?? null;
+  }
+  contains() {
+    return false;
+  }
+  focus() {}
+  scrollIntoView() {}
+  querySelector() {
+    return null;
+  }
+  querySelectorAll() {
+    return [];
+  }
+  get options() {
+    return all(this).filter(node => node.nodeName === 'OPTION');
+  }
+  getBoundingClientRect() {
+    return { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 };
+  }
+}
+
+const LEAD = 'lead-1';
+const KITCHEN = 'INT. KITCHEN - DAY';
+type Scene = readonly [heading: string, words: string];
+const ONE: Scene = [KITCHEN, 'ONE pours coffee.'];
+const TWO: Scene = [KITCHEN, 'TWO waits.'];
+const ATTIC: Scene = ['INT. ATTIC - NIGHT', 'Rain.'];
+const written = (...scenes: Scene[]) =>
+  scenes.map(([heading, words]) => `${heading}\n\n${words}\n`).join('\n');
+
+let asked: string[] = [];
+let answer = true;
+let fixed = '';
+mock.module('@/components/ui/confirm-loss', {
+  namedExports: {
+    confirmLoss: async (question: { lost: string[] }) => {
+      asked.push(question.lost.join());
+      return answer;
+    },
+    loseWithUndo: async (input: { act: () => void }) => (input.act(), true),
+  },
+});
+
+let page: Node;
+let root: Root;
+let createRoot: typeof import('react-dom/client').createRoot;
+let Section: typeof import('./SceneScripts').SceneScriptsSection;
+
+const all = (node: Node): Node[] => [node, ...node.childNodes.flatMap(all)];
+const props = (node: Node) =>
+  (node as unknown as Record<string, Props>)[
+    Object.keys(node).find(key => key.startsWith('__reactProps$')) ?? ''
+  ] ?? ({} as Props);
+const find = (id: string) => all(page).filter(node => props(node)['data-testid'] === id);
+const one = (id: string) => {
+  const [found] = find(id);
+  assert.ok(found, `${id} is on the page`);
+  return found;
+};
+const settle = () => act(async () => void (await new Promise(done => setTimeout(done, 20))));
+const press = async (node: Node) => {
+  assert.ok(!props(node).disabled, `${String(props(node)['data-testid'])} can be pressed`);
+  await act(async () => props(node).onClick!({ preventDefault() {}, stopPropagation() {} }));
+  await settle();
+};
+const type = (node: Node, value: string) =>
+  act(async () => props(node).onChange!({ target: { value }, currentTarget: { value } }));
+
+/** The nth scene on the page, unfolded; what is in it. */
+async function scene(at: number) {
+  const place = all(page).filter(
+    node => node.nodeName === 'DETAILS' && /^script-scene-/.test(String(props(node)['data-testid']))
+  )[at]!;
+  if (!place.open) {
+    place.open = true;
+    await act(async () => props(place).onToggle!({ currentTarget: place, target: place }));
+  }
+  return (id: string) =>
+    all(place).find(node => String(props(node)['data-testid'] ?? '').startsWith(id))!;
+}
+async function edit(at: number, text: string) {
+  await press((await scene(at))('script-scene-edit-'));
+  await type((await scene(at))('script-scene-text'), text);
+}
+const save = async (at: number) => press((await scene(at))('script-scene-save'));
+const cancel = () =>
+  press(all(page).find(node => node.nodeName === 'BUTTON' && node.textContent === 'Cancel')!);
+async function importNew(source: string) {
+  await press(one('script-reimport-open'));
+  await type(one('script-reimport-text'), source);
+  await press(one('script-reimport-apply'));
+}
+const undo = () => press(one('script-reimport-undo'));
+
+const script = () => loadSceneScriptStore().scripts.find(entry => entry.id === 'a')!;
+const says = () =>
+  parseScript(script().source).scenes.map(entry =>
+    entry.elements.map(element => element.text).join(' ')
+  );
+
+async function openPage(...scenes: Scene[]) {
+  const made = createScript({ id: 'a', castId: LEAD, name: 'Act', source: written(...scenes), now: 1000 })!;
+  applySceneScriptsPatch({ scripts: [made] });
+  const toolSettings = {};
+  await act(async () =>
+    root.render(
+      createElement(Section, {
+        castId: LEAD,
+        cast: [],
+        scenes: [],
+        makeScene: () => null,
+        openScene: () => {},
+        llmBody: { llmEnabled: true },
+        sceneTool: { mounted: true, toolSettings, updateToolSettings: () => {} },
+      })
+    )
+  );
+  await settle();
+}
+
+before(async () => {
+  const document = Object.assign(new EventTarget(), {
+    nodeType: 9,
+    nodeName: '#document',
+    activeElement: null as unknown,
+    visibilityState: 'visible',
+    documentElement: { style: {}, dataset: {} },
+    createElement: (name: string): Node => new Node(name.toUpperCase(), document),
+    createElementNS: (_: string, name: string): Node => new Node(name, document),
+    createTextNode: (text: string): Node =>
+      Object.assign(new Node('#text', document), { nodeType: 3, nodeValue: text }),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: () => null,
+  });
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  };
+  const window = Object.assign(new EventTarget(), {
+    document,
+    localStorage: storage,
+    sessionStorage: { ...storage, getItem: () => null, setItem: () => {} },
+    location: { href: 'http://localhost/script?script=a', pathname: '/script', search: '?script=a' },
+    history: { replaceState() {} },
+    HTMLIFrameElement: class {},
+    navigator,
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+    requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
+    cancelAnimationFrame: clearTimeout,
+  });
+  Object.assign(document, { defaultView: window, body: new Node('BODY', document) });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: window });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: document });
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST' && url === '/api/script-episode') return Response.json({ text: fixed });
+    // The server keeps what it is sent.
+    if (init?.method === 'POST' && url === '/api/scene-scripts')
+      return Response.json({ script: JSON.parse(String(init.body)).script });
+    return new Response('{}', { status: 503 });
+  }) as typeof fetch;
+  ({ createRoot } = await import('react-dom/client'));
+  ({ SceneScriptsSection: Section } = await import('./SceneScripts'));
+});
+
+describe('a scene’s editor open on Script while the script changes', () => {
+  beforeEach(() => {
+    asked = [];
+    answer = true;
+    window.localStorage.removeItem('castcut-scene-scripts-v1');
+    resetBrowserStorageCache();
+    page = document.createElement('div') as unknown as Node;
+    root = createRoot(page as unknown as Element);
+  });
+  afterEach(() => act(async () => root.unmount()));
+
+  const MINE = `${KITCHEN}\n\nTYPED here.`;
+  /** Save is refused: the script is as it was, the text and why are there, and what may follow. */
+  async function refused(at: number, replace: boolean) {
+    const now = script().source;
+    await save(at);
+    assert.equal(script().source, now, 'nothing is written over');
+    const within = await scene(at);
+    assert.equal(props(within('script-scene-text')).value, MINE);
+    const why = within('script-scene-refused').textContent;
+    assert.match(why, /^Not saved: .*“INT\. KITCHEN - DAY”.*What you typed is still in the box/);
+    assert.equal(find('script-scene-replace').length, replace ? 1 : 0);
+  }
+
+  it('Undo gives another scene the heading it was opened on', async () => {
+    await openPage(ONE, TWO, ATTIC);
+    await edit(0, `EXT. ROOF - DAY\n\n${ONE[1]}`);
+    await save(0);
+    await edit(1, MINE);
+    await undo();
+    assert.deepEqual(says(), [ONE[1], TWO[1], ATTIC[1]]);
+    await refused(0, false);
+  });
+
+  for (const [what, scenes, at] of [
+    ['without the first of two with one heading', [TWO, ATTIC], 0],
+    ['with those two the other way round', [TWO, ONE, ATTIC], 0],
+    ['with one more of that heading first', [[KITCHEN, 'ZERO sleeps.'], ONE, TWO, ATTIC], 1],
+  ] as [string, Scene[], number][])
+    it(`Import a new version ${what}`, async () => {
+      await openPage(ONE, TWO, ATTIC);
+      await edit(at, MINE);
+      await importNew(written(...scenes));
+      assert.deepEqual(says(), scenes.map(([, words]) => words));
+      await refused(at, false);
+    });
+
+  it('another scene saved with one more scene of that heading in its text', async () => {
+    await openPage(ONE, TWO, ATTIC);
+    await edit(1, MINE);
+    await edit(0, written(ONE, [KITCHEN, 'ZERO sleeps.']));
+    await save(0);
+    assert.deepEqual(says(), [ONE[1], 'ZERO sleeps.', TWO[1], ATTIC[1]]);
+    await refused(1, false);
+  });
+
+  it('Import a new version changes the scene itself: replaced only when said so, and Undo brings it back', async () => {
+    await openPage(ONE, ATTIC);
+    await edit(0, MINE);
+    await importNew(written([KITCHEN, 'THEIRS pours tea.'], ATTIC));
+    asked = [];
+    await refused(0, true);
+    assert.match((await scene(0))('script-scene-refused').textContent, /THEIRS pours tea\./);
+    answer = false;
+    await press(one('script-scene-replace'));
+    assert.deepEqual([says()[0], asked.length], ['THEIRS pours tea.', 1]);
+    answer = true;
+    await press(one('script-scene-replace'));
+    assert.equal(says()[0], 'TYPED here.');
+    await undo();
+    assert.equal(says()[0], 'THEIRS pours tea.');
+  });
+
+  const NOTED = 'Mara feels sad and remembers her childhood.';
+  async function fixNote() {
+    fixed = written([KITCHEN, 'FIXED looks at a photo.']);
+    const fix = all(page).find(
+      node => node.nodeName === 'BUTTON' && /Fix with the LLM/.test(node.textContent)
+    );
+    assert.ok(fix, 'a note to fix');
+    await press(fix);
+    await press(one('script-reimport-apply'));
+    assert.equal(says()[0], 'FIXED looks at a photo.');
+  }
+  it('“Fix with the LLM” changes the scene itself', async () => {
+    await openPage([KITCHEN, NOTED], ATTIC);
+    await edit(0, MINE);
+    await fixNote();
+    await refused(0, true);
+  });
+  for (const first of ['saved', 'cancelled'])
+    it(`every open editor ${first} before “Fix with the LLM”: no words are written over`, async () => {
+      await openPage([KITCHEN, NOTED], ATTIC);
+      await edit(0, `${KITCHEN}\n\n${NOTED} TYPED.`);
+      if (first === 'saved') await save(0);
+      else await cancel();
+      assert.equal(says()[0], first === 'saved' ? `${NOTED} TYPED.` : NOTED);
+      assert.equal(find('script-scene-text').length, 0);
+      await fixNote();
+      assert.equal(says()[1], ATTIC[1]);
+    });
+
+  it('changed in the script but not drawn here yet', async () => {
+    await openPage(ONE, ATTIC);
+    await edit(0, MINE);
+    const saving = props((await scene(0))('script-scene-save')).onClick!;
+    await act(async () => {
+      const source = written([KITCHEN, 'THEIRS pours tea.'], ATTIC);
+      applySceneScriptsPatch({ scripts: [{ ...script(), source, updatedAt: Date.now() }] });
+      saving({});
+    });
+    assert.equal(says()[0], 'THEIRS pours tea.');
+  });
+
+  it('nothing changed, or only another scene: it is saved, and again, without a question', async () => {
+    await openPage(ONE, TWO, ATTIC);
+    await edit(0, MINE);
+    await edit(2, `${ATTIC[0]}\n\nSnow.`);
+    await save(2);
+    await save(0);
+    assert.deepEqual(says(), ['TYPED here.', TWO[1], 'Snow.']);
+    await edit(0, `${KITCHEN}\n\nTYPED again.`);
+    await save(0);
+    assert.deepEqual([says(), asked], [['TYPED again.', TWO[1], 'Snow.'], []]);
+    assert.equal(find('script-scene-text').length, 0);
+  });
+
+  for (const [what, change] of [
+    ['Undo', undo],
+    ['Import a new version', () => importNew(written(TWO, ATTIC))],
+  ] as const)
+    for (const first of ['saved', 'cancelled'])
+      it(`every open editor ${first} before ${what}: no words are written over`, async () => {
+        await openPage(ONE, TWO, ATTIC);
+        await edit(0, `EXT. ROOF - DAY\n\n${ONE[1]}`);
+        await save(0);
+        await edit(1, MINE);
+        if (first === 'saved') await save(1);
+        else await cancel();
+        assert.equal(find('script-scene-text').length, 0);
+        await change();
+        const expected = what === 'Undo' ? [ONE[1], TWO[1], ATTIC[1]] : [TWO[1], ATTIC[1]];
+        if (what === 'Undo' && first === 'saved') expected.splice(0, 2, ONE[1], TWO[1]);
+        assert.deepEqual(says(), expected);
+      });
+});

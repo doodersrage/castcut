@@ -42,6 +42,47 @@ export function withSceneSource(
   ].join('\n');
 }
 
+/** A scene as its editor opened it: its lines, and whether no other scene has its heading. */
+export type OpenedScene = { text: string; heading: string; alone: boolean };
+
+export function openedScene(source: string, parsed: ParsedScript, scene: ScriptScene): OpenedScene {
+  const named = (other: ScriptScene) => other.heading.trim().toLowerCase();
+  return {
+    text: sceneSource(source, scene).trimEnd(),
+    heading: scene.heading,
+    alone: parsed.scenes.every(
+      other => other === scene || (other.id !== scene.id && named(other) !== named(scene))
+    ),
+  };
+}
+
+/** Why an edit isn't saved. `now`: the scene's words in the script, when it is surely that scene. */
+export type SceneEditRefused = { reason: string; now?: OpenedScene };
+
+/**
+ * The scene with this id says what its editor was opened on, or why the edit isn't saved: its words
+ * were changed meanwhile, or the id is another scene's now (of two with the same heading, the
+ * second takes the first one's when that goes).
+ */
+export function sceneToSave(
+  source: string,
+  parsed: ParsedScript,
+  sceneId: string,
+  opened: OpenedScene
+): ScriptScene | SceneEditRefused {
+  const scene = parsed.scenes.find(entry => entry.id === sceneId);
+  const now = scene && openedScene(source, parsed, scene);
+  if (scene && now?.text === opened.text) return scene;
+  if (now && now.alone && opened.alone && now.heading === opened.heading)
+    return {
+      reason: `Not saved: “${opened.heading}” was changed since you opened it here. What you typed is still in the box.`,
+      now,
+    };
+  return {
+    reason: `Not saved: you typed this for “${opened.heading}”, and the script was changed since, so it isn’t clear which scene that is now. What you typed is still in the box: copy it, press Cancel, and paste it into the right scene.`,
+  };
+}
+
 /**
  * The script with its new text, as Import a new version applies it: shots move with their scenes;
  * a scene the edit removed keeps its shots, listed as no longer in the script (none dropped).
