@@ -28,6 +28,8 @@ import {
 } from '../wardrobe/clothed-coverage';
 import { stripNegatedClauses } from '../prompt/negated-clauses';
 import { intimateSceneIsOffBed } from '../adult/intimate-prompt-clarify';
+import { isAdultContentPrompt } from '../adult/adult-age-safeguard';
+import { sceneNamesWomanPartner } from '../story/two-people';
 import { poseSurfaces, sceneSurfaces, sceneVenue, surfaceFitsVenue } from '../scene/surface';
 import {
   isFloorSurface,
@@ -83,8 +85,164 @@ export function recipeBodyDescriptor(descriptor: string | null | undefined): str
 }
 
 function descriptorLine(descriptor: string | null | undefined): string | null {
-  const body = recipeBodyDescriptor(descriptor);
+  let body = recipeBodyDescriptor(descriptor);
+  // Saved Cast descriptors occasionally contradict themselves ("athletic and endurance-toned …,
+  // soft, untoned muscles") — drop the soft/untoned phrase only when an affirmative (not negated
+  // or past-tense: "no longer", "not", "once") athletic/toned build is named.
+  if (
+    /(?<!\b(?:no\s+longer|not|once)\s+)\b(?:athletic|toned|muscular|endurance-toned)\b/i.test(body)
+  ) {
+    body = body
+      .replace(/,?\s*\bsoft,\s*untoned\s+muscles\b/gi, '')
+      .replace(/,?\s*\buntoned\s+muscles\b/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/,\s*$/g, '')
+      .trim();
+  }
   return body ? `The woman: ${body}.` : null;
+}
+
+/**
+ * Strip spoken dialogue quotes (only when a speech verb belongs to the quote) and waiting words
+ * (only when no `to + verb` follows, keeping the subject, place and posture):
+ * - Single quotes open only after start/whitespace/opening punctuation and close before
+ *   whitespace/punctuation/end, keeping contractions ("She's") and possessives ("lover's", "dancers'").
+ * - Signs, labels, screens, titles, tattoos and inch marks (6'2", 5'4") are untouched.
+ * - "sighs", "breathes", and "gasps" are NEVER removed without an attached quote.
+ * - Never downgrades an adult prompt to non-adult (safety: returns original if rating flips).
+ */
+export function stripMomentDialogueAndThoughts(text: string): string {
+  const original = text.trim();
+  if (!original) return '';
+
+  const SPEECH_VERB =
+    '(?:whisper(?:s|ed|ing)?|murmur(?:s|ed|ing)?|say(?:s|ing)?|tell(?:s|ing)?|ask(?:s|ed|ing)?|repli(?:es|ed)|replying|mutter(?:s|ed|ing)?|call(?:s|ed|ing)?\\s+out)';
+  const Q_OPEN_DBL = '(?:“|")';
+  const Q_CLOSE_DBL = '(?:”|")';
+  const Q_DBL = `(?:“[^”]*”|"[^"]*")`;
+  // Single quotes: only open at start/whitespace/opening punctuation, close at whitespace/punct/end.
+  // Never match inch marks right after digits (6'2").
+  const Q_SGL = `(?:‘(?:[^’]|’(?=[a-zA-Z]))*’|'(?:[^']|'(?=[a-zA-Z]))*')`;
+
+  let out = original;
+
+  // Pattern A: trailing speech tag — `"Come here," she says,` or `'Don't stop,' he murmurs,`
+  out = out.replace(
+    new RegExp(
+      `(?:^|(?<=[\\s,;—–.!?]))(?:${Q_DBL}|(?<!\\w)${Q_SGL}(?=[\\s)\\],;:.!?—–]|$))\\s*,?\\s*(?:she|he|they)\\s+${SPEECH_VERB}\\b\\s*[,;—–]?`,
+      'gi'
+    ),
+    ''
+  );
+  // Pattern B: leading speech verb — `whispering, ‘You’re mine.’` / `she says 'don't stop'`
+  out = out.replace(
+    new RegExp(
+      `[,;—–]?\\s*(?:(?:she|he|they)\\s+)?\\b${SPEECH_VERB}\\b\\s*[,;:]?\\s*(?:${Q_DBL}|${Q_SGL}(?=[\\s)\\],;:.!?—–]|$))`,
+      'gi'
+    ),
+    ''
+  );
+  // Unused placeholders kept documented for clarity.
+  void Q_OPEN_DBL;
+  void Q_CLOSE_DBL;
+
+  // Trim only the waiting words, keeping the subject ("She is on the bed...").
+  // Skip when "to" + verb follows ("waits for the train to leave", "waiting for him to come home").
+  out = out.replace(
+    /\b(she|he)\s+waits?\s+for\s+(?:him|her|them|you|the\s+[^,.!?;—–]+?)(?=\s+(?:on|in|by|at|near|beside|under|with|against|from)\b|,|;|\.|!|\?|$)(?!\s+to\b)/gi,
+    (match, subj: string) => {
+      if (/\bto\s+[a-z]+/i.test(match)) return match;
+      return `${subj[0]!.toUpperCase()}${subj.slice(1).toLowerCase()} is`;
+    }
+  );
+  out = out.replace(
+    /\bwaiting\s+for\s+(?:him|her|them|you|the\s+[^,.!?;—–]+?)(?=\s+(?:on|in|by|at|near|beside|under|with|against|from)\b|,|;|\.|!|\?|$)(?!\s+to\b)/gi,
+    match => (/\bto\s+[a-z]+/i.test(match) ? match : '')
+  );
+
+  // If no dialogue or waiting text was removed, return the original untouched (preserves trailing period).
+  if (out === original) {
+    return original;
+  }
+
+  out = out
+    .replace(/\s+,/g, ',')
+    .replace(/,\s*,+/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s,;—–.]+|[\s,;—–.]+$/g, '')
+    .trim();
+
+  if (out && /^[a-z]/.test(out) && /^[A-Z]/.test(original)) {
+    out = out[0]!.toUpperCase() + out.slice(1);
+  }
+
+  // Must leave a meaningful clause (at least 3 words with a subject/verb); else keep original.
+  if (!out || out.split(/\s+/).length < 3) {
+    return original;
+  }
+  // Safety: never let cleaning drop an adult prompt below isAdultContentPrompt.
+  if (isAdultContentPrompt(original) && !isAdultContentPrompt(out)) {
+    return original;
+  }
+  return out;
+}
+
+const PARTNER_VERB_RE =
+  /\b(drags?|pulls?|pins?|pushes?|lifts?|guides?|holds?|kisses?|watches?|mounts?|rides?|straddles?|grabs?|grips?|presses?|turns?|leads?|brings?|draws?|touches?|strokes?|licks?|fucks?)\s+you\b(?!\s+both\b)/gi;
+const PARTNER_PREP_RE =
+  /\b(for|with|against|at|to|on|over|beneath|under|beside|behind|near|facing|into)\s+you\b(?!\s+both\b)/gi;
+const PARTNER_BODY_POSSESSIVE_RE =
+  /\byour\s+(neck|hips?|waist|ribs?|spine|chest|throat|shoulders?|back|thighs?|hands?|fingers?|arms?|legs?|ears?|lips?|body|face|hair|voice|knees?|breath|eyes?|skin|collarbone|cock|dick|penis|shaft|balls)\b/gi;
+
+const THIRD_PERSON_VERBS: Record<string, string> = {
+  pull: 'pulls',
+  hold: 'holds',
+  lift: 'lifts',
+  drag: 'drags',
+  push: 'pushes',
+  kiss: 'kisses',
+  press: 'presses',
+  grab: 'grabs',
+  grip: 'grips',
+  guide: 'guides',
+  pin: 'pins',
+  turn: 'turns',
+  lead: 'leads',
+  watch: 'watches',
+  touch: 'touches',
+  stroke: 'strokes',
+  take: 'takes',
+  lay: 'lays',
+  move: 'moves',
+  wrap: 'wraps',
+  lean: 'leans',
+  slide: 'slides',
+  brush: 'brushes',
+  trace: 'traces',
+};
+
+/**
+ * Convert 2nd-person Story prose to 3rd-person ONLY where "you"/"your" clearly refers to the
+ * male partner. Conjugates common subject verbs ("You pull" -> "He pulls"), leaves "you both"
+ * alone, and changes nothing when a woman partner is named, lead is a man, or meaning is unclear.
+ */
+export function normalizeSecondPersonBeat(text: string, lead: DayPartnerNoun = 'woman'): string {
+  if (lead === 'man' || sceneNamesWomanPartner(text)) return text;
+  return text
+    .replace(
+      /(^|[.!?]\s+)(You|you)\s+([a-z]+)\b/g,
+      (match, prefix: string, pronoun: string, verb: string) => {
+        if (verb.toLowerCase() === 'both') return match;
+        const conj = THIRD_PERSON_VERBS[verb.toLowerCase()];
+        if (!conj) return match;
+        const he = pronoun[0] === 'Y' ? 'He' : 'he';
+        return `${prefix}${he} ${conj}`;
+      }
+    )
+    .replace(PARTNER_VERB_RE, '$1 him')
+    .replace(PARTNER_PREP_RE, '$1 him')
+    .replace(PARTNER_BODY_POSSESSIVE_RE, 'his $1')
+    .replace(/\byourself\b/gi, 'himself');
 }
 
 /** 69 / face-sit wording — Rapid renders these beats as seated oral (recipe + guide). */
@@ -575,11 +733,117 @@ function nudeKeeping(items: readonly string[]): string {
 const HER_CLOTHES_PUSHED_OPEN =
   'Her clothes stay on, pushed open as the beat says — her bare breasts and bare vulva showing; he is completely nude, his bare chest and penis.';
 
+const ACCESSORY_ITEM_RE =
+  /^(?:garter(?:\s+belt|\s+strap)?s?|stockings|thigh[- ]?highs?|heels|high\s+heels|stiletto\s+heels|boots|collar|chain|harness|belt|bracelet|necklace|earrings?|rings?|watch|anklet|choker)s?$/i;
+
+const LEADING_ITEM_MODIFIER_RE =
+  /^(?:(?:a|an|the|her|his|their|my|some|only|wearing|draped\s+in|in|pair\s+of|matching|strappy|gold|silver|black|white|red|crimson|burgundy|ivory|blue|green|pink|dark|deep|light|sheer|silk|satin|lace|velvet|leather|metallic|shiny|thin|wide)\s+)+/i;
+
+/** Strip leading "still in", "draped in", "wearing only", "wearing", "in", "wears" from an outfit phrase. */
+export function stripLeadingOutfitVerb(outfit: string | null | undefined): string {
+  return (outfit ?? '')
+    .trim()
+    .replace(/^(?:(?:still|half)\s+)?(?:draped|dressed|wrapped)\s+in\s+/i, '')
+    .replace(/^(?:wearing|wears)\s+(?:only\s+)?/i, '')
+    .replace(/^(?:still\s+)?in\s+(?:only\s+)?/i, '')
+    .replace(/^only\s+/i, '')
+    .trim();
+}
+
+const WORN_SPAN_RE =
+  /\b(?:(?:still\s+)?in|wearing(?:\s+only)?|wears(?:\s+only)?|draped\s+in|dressed\s+in)\s+([^,;.!?—–]+)/gi;
+const AROUND_HIPS_SPAN_RE =
+  /\b((?:a|an|the|her|his)\s+[a-z][\w-]{1,22}(?:\s+[a-z][\w-]{1,22})?)\s+(?:around\s+(?:her|his)\s+(?:hips?|waist|shoulders?|neck|chest|torso|body)|still\s+on)\b/gi;
+const BODY_PART_NOUN_RE =
+  /^(?:(?:a|an|the|her|his|their)\s+)?(?:fingers?|hands?|arms?|legs?|thighs?|calves|knees?|feet|lips?|tongue|mouth|hair|head|chest|breasts?|body|eyes?|breath|voice|hips?|waist|back|shoulders?|neck)\b/i;
+
+function extractWornSpans(text: string): string[] {
+  const spans: string[] = [];
+  for (const re of [WORN_SPAN_RE, AROUND_HIPS_SPAN_RE]) {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      const span = m[1]?.trim();
+      if (span) spans.push(span);
+    }
+  }
+  return spans;
+}
+
+function itemIsAccessory(item: string): boolean {
+  const core = stripLeadingOutfitVerb(item)
+    .replace(/[.!?]+$/g, '')
+    .replace(LEADING_ITEM_MODIFIER_RE, '')
+    .trim();
+  return Boolean(core) && ACCESSORY_ITEM_RE.test(core);
+}
+
+/**
+ * True when the scene text names something worn (by her or the partner) that is NOT on the
+ * accessory list (e.g. kimono, sarong, jumper, tracksuit, poncho, swimsuit, uniform).
+ */
+export function sceneNamesUnknownGarment(text: string | null | undefined): boolean {
+  const sample = text?.trim() ?? '';
+  if (!sample) return false;
+  for (const span of extractWornSpans(sample)) {
+    if (BODY_PART_NOUN_RE.test(span)) continue;
+    // Ignore non-clothing idioms like "in the dark", "in bed", "in her room", "in silence", etc.
+    if (
+      /^(?:the\s+)?(?:bed|dark|dim|shadow|light|sunlight|candlelight|firelight|moonlight|morning|afternoon|evening|night|room|hallway|kitchen|bathroom|shower|tub|water|steam|front|back|profile|frame|silence|mid-?air|anticipation|haste|time|place|love|awe|pain|pleasure|tears|sweat|view|focus|reach|depth|sheets|arms|lap|hands|thighs|waist|hips)\b/i.test(
+        span
+      )
+    ) {
+      continue;
+    }
+    const items = span
+      .split(/\s*(?:,|;|\/|\+|\band\b|\bwith\b|\bover\b|\bunder\b)\s*/i)
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (items.some(item => !itemIsAccessory(item))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True ONLY when every named item in `outfit` AND every worn item in `fullSceneText` (by her or
+ * the partner) is unambiguously on the accessory list. Anything unknown returns false so clothes
+ * are never stripped.
+ */
+export function isAccessoryOnlyOutfit(
+  outfit: string | null | undefined,
+  fullSceneText?: string | null
+): boolean {
+  const raw = stripLeadingOutfitVerb(outfit);
+  if (!raw) return false;
+  const items = raw
+    .split(/\s*(?:,|;|\/|\+|\band\b|\bwith\b|\bover\b|\bunder\b)\s*/i)
+    .map(part => part.replace(/[.!?]+$/g, '').trim())
+    .filter(Boolean);
+  if (!items.length || !items.every(itemIsAccessory)) {
+    return false;
+  }
+  if (fullSceneText && sceneNamesUnknownGarment(fullSceneText)) {
+    return false;
+  }
+  return true;
+}
+
 /** Clothed sex ("clothes open"): name the outfit image, or Image 1's underwear plate wins. */
-function clothedLine(outfitImage: RecipeImage | null | undefined, outfit?: string | null): string {
-  const named = outfit?.trim();
+function clothedLine(
+  outfitImage: RecipeImage | null | undefined,
+  outfit?: string | null,
+  options?: { twoWomen?: boolean; fullText?: string; knowManPartner?: boolean }
+): string {
+  const named = stripLeadingOutfitVerb(outfit);
   if (outfitImage) {
     return `She wears the outfit from the ${outfitImage} image, pushed open: top pulled up over her bare breasts, bottoms pulled down around her thighs; his trousers open. Only that outfit — the first image's underwear is not worn.`;
+  }
+  if (isAccessoryOnlyOutfit(named, options?.fullText)) {
+    if (options?.twoWomen) return `She keeps only ${named}; her girlfriend is nude.`;
+    if (options?.knowManPartner !== false) return `She keeps only ${named}; he is nude.`;
+    return `She keeps only ${named}.`;
   }
   return named
     ? `She wears ${named}, pushed open or pulled aside for the act; his trousers open.`
@@ -602,7 +866,7 @@ function recipeRoom(
     Boolean(
       surface && !/^(?:(?:unmade |rumpled |hotel )?(?:bed|daybed)|bed edge|sheets)$/i.test(surface)
     ) ||
-    /\b(?:bathroom|kitchen|hallway|hotel|office|laundry|living[- ]room|shower|fridge|car|balcony|elevator|windowsill|couch|sofa|doorway|bathtub|tub|patio|terrace|rooftop|garden|street|sidewalk|neon|bar|shop\s+window)\b/i.test(
+    /\b(?:bathroom|kitchen|hallway|hotel|office|laundry|living[- ]room|shower|fridge|car|balcony|elevator|windowsill|couch|sofa|doorway|bathtub|tub|patio|terrace|rooftop|garden|street|sidewalk|neon|bar|shop\s+window|desk|table|counter|vanity|chair|armchair|rug|floor|bench|library)\b/i.test(
       beat
     );
   // A bed beat under a bed-less room ("on her back on the bed" + "steamy bathroom") paints both.
@@ -699,6 +963,8 @@ export function buildRapidDuoRecipe(input: {
   partner?: { partner: DayPartner; image: RecipeImage } | null;
   /** The Cast lead (default a woman). A man lead takes the man's place, or two-men layouts. */
   lead?: DayPartnerNoun;
+  /** Two women without a Cast partner face image attached (Story). */
+  twoWomen?: boolean;
   /**
    * The sex layout the pose map draws, when it is known and differs from the beat's words (Story:
    * the writer's structured pose draws the map, the blurb is prose). Words and map then agree.
@@ -721,7 +987,7 @@ export function buildRapidDuoRecipe(input: {
   const named = rapidDuoSurface(beat);
   const leadMan = input.lead === 'man';
   const partnerNoun = input.partner?.partner.noun ?? (leadMan ? 'woman' : 'man');
-  const twoWomen = !leadMan && partnerNoun === 'woman';
+  const twoWomen = input.twoWomen === true || (!leadMan && partnerNoun === 'woman');
   const twoMen = leadMan && partnerNoun === 'man';
   // Rapid cannot draw scissoring (seated or lying, it came back odd — user report 2026-10-05):
   // like 69 / face-sit → seated oral, scissors renders as the close missionary pose, which lands
@@ -790,13 +1056,13 @@ export function buildRapidDuoRecipe(input: {
       ? twoMen
         ? 'Clothes pushed open as the beat says: both men with shirts open and trousers pulled down.'
         : twoWomen
-          ? clothedLine(input.outfitImage, input.outfit).replace(
-              /his trousers open/,
-              "her girlfriend's clothes pushed open too"
-            )
+          ? clothedLine(input.outfitImage, input.outfit, {
+              twoWomen: true,
+              fullText: beat,
+            }).replace(/his trousers open/, "her girlfriend's clothes pushed open too")
           : input.clothedHerOnly
             ? HER_CLOTHES_PUSHED_OPEN
-            : clothedLine(input.outfitImage, input.outfit)
+            : clothedLine(input.outfitImage, input.outfit, { fullText: beat })
       : twoWomen
         ? NUDE_TWO_WOMEN
         : twoMen
@@ -869,18 +1135,27 @@ export function buildStoryRapidDuoRecipe(input: {
   setting?: string | null;
   /** Cast physical descriptor for consistent body build across beats. */
   descriptor?: string | null;
+  /** Persistent 1-line partner descriptor across duo Story beats. */
+  partnerDescriptor?: string | null;
+  /** Partner noun when resolved from Cast relationships or shared woman-partner helper. */
+  partnerNoun?: DayPartnerNoun | null;
   /** Clothed only (when no garment image): outfit wording from the Story beat's brief. */
   outfit?: string | null;
 }): string | null {
   if (!isQwenRapidAioModel(input.model ?? undefined)) {
     return null;
   }
-  const beat = input.blurb?.trim() || input.title?.trim();
-  if (!beat) {
+  const rawBeat = input.blurb?.trim() || input.title?.trim();
+  if (!rawBeat) {
     return null;
   }
+  const namesWomanPartner = input.partnerNoun === 'woman' || sceneNamesWomanPartner(rawBeat);
+  const beat =
+    stripMomentDialogueAndThoughts(
+      namesWomanPartner ? rawBeat : normalizeSecondPersonBeat(rawBeat, input.lead ?? 'woman')
+    ) || rawBeat;
   const outfitImage: RecipeImage | null = input.hasGarmentImage ? 'second' : null;
-  return buildRapidDuoRecipe({
+  const base = buildRapidDuoRecipe({
     beat,
     nude: input.omitGarment,
     outfitImage,
@@ -888,10 +1163,15 @@ export function buildStoryRapidDuoRecipe(input: {
     // The encoder packs images in order — no packshot means the guide is the second image.
     poseGuide: input.hasPoseGuide ? (outfitImage ? 'third' : 'second') : false,
     lead: input.lead,
+    twoWomen: namesWomanPartner && input.lead !== 'man',
     setting: input.setting,
     descriptor: input.descriptor,
     layout: input.hasPoseGuide ? (input.guideLayout as IntimateLayout | null | undefined) : null,
   });
+  const partner = input.partnerDescriptor?.trim();
+  return base && partner && !namesWomanPartner
+    ? `${base} The man: ${partner.replace(/\.+$/, '')}.`
+    : base;
 }
 
 /**

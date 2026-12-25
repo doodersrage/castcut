@@ -17,6 +17,7 @@ import {
   withPoseGuideEditPrompt,
   type PoseGuideStylePreference,
 } from '@/lib/pose/guide-prompt';
+import { sceneNamesUnknownGarment } from '@/lib/play/rapid-duo-recipe';
 import {
   isLegacyAdultMetaBlurb,
   intimateTextDefaultsToNude,
@@ -1128,12 +1129,16 @@ export function storyBeatOmitsGarmentPackshot(
   if (layout && KEEP_GARMENT_INTIMATE_LAYOUTS.has(layout)) {
     return false;
   }
-  if (intimateTextDefaultsToNude(haystack)) {
+  if (intimateTextDefaultsToNude(haystack) && !sceneNamesUnknownGarment(haystack)) {
     return true;
   }
   // Adult beats that explicitly say nude/naked without wardrobe words (e.g. solo shower/window,
   // threesome, morning-after) drop the garment packshot too — otherwise Image 2 dresses them.
-  return /\b(?:nude|naked)\b/i.test(haystack) && !intimateTextMentionsWardrobe(haystack);
+  return (
+    /\b(?:nude|naked)\b/i.test(haystack) &&
+    !intimateTextMentionsWardrobe(haystack) &&
+    !sceneNamesUnknownGarment(haystack)
+  );
 }
 
 /** Cap IP-Adapter when Image 3 intimate layouts need body freedom (face stays). */

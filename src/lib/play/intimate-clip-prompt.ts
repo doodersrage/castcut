@@ -41,9 +41,25 @@ export function stripClipWardrobeMentions(text: string): string {
  */
 export function clipFromNudeStill(stillPrompt: string, adultStory: boolean): boolean {
   if (!adultStory || /\bImplied nudity only:/i.test(stillPrompt)) return false;
-  return /(?<!\b(?:not|never|isn['’]t|aren['’]t)\s+)\b(?:completely nude|fully nude|zero fabric on (?:either|her|his) body|bare skin only)\b/i.test(
+  return /(?<!\b(?:not|never|isn['’]t|aren['’]t)\s+)\b(?:completely nude|fully nude|zero fabric on (?:either|her|his) body|bare skin only|he is nude|her girlfriend is nude)\b/i.test(
     stillPrompt
   );
+}
+
+/** Extract the exact accessory-only phrase from a still prompt ("She keeps only X; he/her girlfriend is nude."). */
+export function clipAccessoryFromStill(stillPrompt: string): {
+  item: string;
+  partner: 'he' | 'her girlfriend' | null;
+} | null {
+  const match = stillPrompt.match(
+    /\bShe keeps only ([^;.]+?)(?:;\s*(he|her girlfriend) is nude)?\./i
+  );
+  if (!match?.[1]?.trim()) return null;
+  const partnerRaw = match[2]?.toLowerCase();
+  return {
+    item: match[1].trim(),
+    partner: partnerRaw === 'he' ? 'he' : partnerRaw === 'her girlfriend' ? 'her girlfriend' : null,
+  };
 }
 
 export function buildIntimateClipPrompt(
@@ -59,6 +75,8 @@ export function buildIntimateClipPrompt(
     ageLine?: string | null;
     /** Frame 1 was rendered completely nude — strip stale garment clauses and keep it nude. */
     nude?: boolean;
+    /** Frame 1 kept only this accessory on her while he is nude ("a gold garter belt"). */
+    keepOnly?: string | null;
   }
 ): string {
   const twoWomen = options?.twoWomen === true;
@@ -77,7 +95,10 @@ export function buildIntimateClipPrompt(
     )
     // Scissors stills render as missionary (two men: kneeling) — don't ask the clip for scissoring.
     .replace(/\bscissor(?:ing|ed|s)?(?:\s+(?:position|pose|style))?\b/gi, 'making love');
-  const act = options?.nude ? stripClipWardrobeMentions(rawAct) || rawAct : rawAct;
+  const keepOnly = options?.keepOnly?.trim() || null;
+  // Do NOT strip dialogue/thoughts inside buildIntimateClipPrompt — Short's typed text must stay
+  // unchanged; Story cleans its own beat before calling this helper.
+  const act = options?.nude && !keepOnly ? stripClipWardrobeMentions(rawAct) || rawAct : rawAct;
   const layout = parseIntimateLayout(beat);
   const solo = layout === 'solo';
   const ageLine =
@@ -89,11 +110,15 @@ export function buildIntimateClipPrompt(
     // Every person's adult age, right after the scene (WAN runs at CFG 1: the positive says it).
     ageLine,
     `Motion: ${twoWomen ? twoWomenMotion(layout, beat) : twoMen ? twoMenMotion(layout, beat) : layoutMotion(layout, beat)}`,
-    options?.nude
-      ? solo
-        ? 'She stays completely nude as in the first frame.'
-        : 'Both stay completely nude as in the first frame.'
-      : '',
+    keepOnly
+      ? twoWomen
+        ? `She keeps only ${keepOnly}; her girlfriend is nude, as in the first frame.`
+        : `She keeps only ${keepOnly}; he is nude, as in the first frame.`
+      : options?.nude
+        ? solo
+          ? 'She stays completely nude as in the first frame.'
+          : 'Both stay completely nude as in the first frame.'
+        : '',
     solo
       ? 'Her body keeps the exact pose and position of the first frame the whole time — she does not turn around, stand up, or leave the frame.'
       : 'Both bodies keep the exact pose and position of the first frame the whole time — nobody turns around, stands up, slides away, or leaves the frame.',

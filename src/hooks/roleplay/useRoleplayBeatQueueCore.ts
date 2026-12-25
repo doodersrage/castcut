@@ -2,7 +2,12 @@
 
 import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit';
 import { withStoryPlaceLead } from '@/lib/story/place-lead';
-import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
+import {
+  storyPartnerLook,
+  storyPartnerNounFromCast,
+  storyTwoPeopleLine,
+  stripStoryTwoPeopleLine,
+} from '@/lib/story/two-people';
 import {
   storyClothedCoupleFits,
   storyCompanionRating,
@@ -53,7 +58,9 @@ import {
   buildStoryRapidDuoRecipe,
   buildStoryRapidSoloRecipe,
   dayWalkingDuoSkipsPoseGuide,
+  normalizeSecondPersonBeat,
   rapidAdultSkipsPoseGuide,
+  stripMomentDialogueAndThoughts,
 } from '@/lib/play/rapid-duo-recipe';
 import { buildKleinSpoonRecipe, kleinSpoonRecipeApplies } from '@/lib/play/klein-duo-recipe';
 import { customPoseOffPlate } from '@/lib/pose/custom-pose-engine';
@@ -476,8 +483,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const hasPoseGuide = Boolean(
         stillOpts?.inputImageFilenames?.[2]?.trim() || stillOpts?.inputImageUrls?.[2]
       );
-      const setting =
-        castRef.current.setting?.trim() || beat.stillBrief?.trim().slice(0, 160) || undefined;
+      // Only the setting the person entered may override the scene's own furniture — never stillBrief.
+      const setting = castRef.current.setting?.trim() || undefined;
       const descriptor =
         getCharacter(castRef.current.activeCharacterId?.trim() || '')?.descriptor?.trim() ||
         undefined;
@@ -554,6 +561,16 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           storyLastOutfitPhrase(storyRef.current, { includeIntimate: true }) ||
           undefined
         : undefined;
+      const activeCast = getCharacter(castRef.current.activeCharacterId?.trim() || '');
+      const partnerNoun = !leadIsMan()
+        ? storyPartnerNounFromCast(beat.blurb, activeCast, getCharacter)
+        : null;
+      // Seed from the Cast lead rather than story[0].id so removing the first scene never changes him.
+      const partnerSeedKey =
+        castRef.current.activeCharacterId?.trim() || castRef.current.leadName?.trim() || 'story';
+      const partnerDescriptor = !leadIsMan()
+        ? storyPartnerLook(beat.blurb, partnerSeedKey, partnerNoun) || undefined
+        : undefined;
       const recipe = buildStoryRapidDuoRecipe({
         model: queueModel,
         title: beat.title,
@@ -565,11 +582,25 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         lead: leadIsMan() ? 'man' : 'woman',
         setting,
         descriptor,
+        partnerDescriptor,
+        partnerNoun,
         outfit,
       });
       return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
     },
     [adult, companions, shared.model, toolSettings.intimateMix]
+  );
+
+  const storyCleanedFallbackBlurb = useCallback(
+    (blurb: string, count: number | undefined) =>
+      adult
+        ? stripMomentDialogueAndThoughts(
+            (count ?? 1) >= 2
+              ? normalizeSecondPersonBeat(blurb, leadIsMan() ? 'man' : 'woman')
+              : blurb
+          ) || blurb
+        : blurb,
+    [adult]
   );
 
   // Story's clothed stills start from the full reference plate on every engine, so the dressed
@@ -1074,7 +1105,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const people = poseGuide?.prompt.headcount ?? plannedPeople;
       const promptSource = storyStillPromptSource({
         llmPrompt: data.prompt,
-        blurb: beat.blurb,
+        blurb: storyCleanedFallbackBlurb(beat.blurb, people),
         title: beat.title,
         adult,
         guideLayout:
@@ -1396,7 +1427,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           stripOutfitLeadLines(
             storyStillPromptSource({
               llmPrompt: prompt,
-              blurb: latest.blurb,
+              blurb: storyCleanedFallbackBlurb(latest.blurb, people),
               title: latest.title,
               adult,
               guideLayout:
