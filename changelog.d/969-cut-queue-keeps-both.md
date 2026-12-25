@@ -1,0 +1,1 @@
+- Cut: two renders added to the queue at the same moment are both kept, and a render that finishes while another is being added is shown as finished, so the next one starts. If the queue can't be saved, for example because the disk is full, Castcut says so, and the next save is tried again; until now every later save was skipped without a word (#969).
