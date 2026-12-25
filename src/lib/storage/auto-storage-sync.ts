@@ -699,9 +699,25 @@ export function replacedOnLoad(
 }
 
 export async function autoPushStorageDebounced(): Promise<void> {
+  // This push sends what a waiting retry would, and schedules its own if it fails.
+  cancelAutoPushRetry();
+  try {
+    await pushStorage();
+  } finally {
+    notePushEnded();
+  }
+}
+
+async function pushStorage(): Promise<void> {
   const health = await fetch('/api/health')
-    .then(response => response.json())
+    .then(response => (response.ok ? response.json() : null))
     .catch(() => null);
+  // Refused (too many requests, a restart) or unreachable is no answer about storage: tried again
+  // in a minute, as a failed push is (#636). Before, the changes waited for the next save.
+  if (!health) {
+    scheduleAutoPushRetry();
+    return;
+  }
   if (!(health as { storage?: { enabled?: boolean } } | null)?.storage?.enabled) {
     return;
   }
@@ -769,6 +785,17 @@ function scheduleAutoPushRetry(): void {
   }, PUSH_RETRY_MS);
 }
 
+/** Drop the waiting retry: a push that starts now sends what it would have. */
+function cancelAutoPushRetry(): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+}
+
+/** A push has ended: nothing waits, unless another is scheduled or this one is tried again. */
+function notePushEnded(): void {
+  if (!pushTimer && !retryTimer) noteSyncPending(false);
+}
+
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 /** When the first write since the last push was scheduled. */
 let pushPendingSince: number | null = null;
@@ -804,9 +831,7 @@ export function flushAutoPushStorage(): void {
       extras: collectStudioExtras,
     }),
     autoPushStorageDebounced(),
-  ]).finally(() => {
-    if (!pushTimer) noteSyncPending(false);
-  });
+  ]).finally(notePushEnded);
 }
 
 /**
@@ -854,9 +879,8 @@ function listenForPageHide(): void {
  */
 export function cancelScheduledAutoPush(): void {
   if (pushTimer) clearTimeout(pushTimer);
-  if (retryTimer) clearTimeout(retryTimer);
   pushTimer = null;
-  retryTimer = null;
+  cancelAutoPushRetry();
   pushPendingSince = null;
   noteSyncPending(false);
 }
@@ -876,8 +900,6 @@ export function scheduleAutoPushStorage(): void {
   pushTimer = setTimeout(() => {
     pushTimer = null;
     pushPendingSince = null;
-    void autoPushStorageDebounced().finally(() => {
-      if (!pushTimer) noteSyncPending(false);
-    });
+    void autoPushStorageDebounced().finally(notePushEnded);
   }, delay);
 }
