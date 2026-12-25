@@ -302,23 +302,32 @@ const openNext = async (next: (typeof NEXT)[number], on: 'Short' | 'the Cast pag
   }
 };
 
-/** Every save of the settings and scripts from now on, announced or not. */
+/** The sync's own "still to send" note: written once more some seconds after the last save. */
+const SYNC_NOTE = 'comfy-prompt-sync-status-v1';
+/** From now on: every write to the browser's storage, every save announced or sent; the note apart. */
 function countSaves() {
-  let saves = 0;
-  const saved = () => void (saves += 1);
+  const count = { saves: 0, notes: 0 };
+  const saved = () => void (count.saves += 1);
   const names = [SETTINGS_CACHE_UPDATED_EVENT, SCENE_SCRIPTS_CHANGED_EVENT];
   for (const name of names) window.addEventListener(name, saved);
   const { localStorage } = window;
   const { setItem } = localStorage;
   localStorage.setItem = (key, value) => {
-    if (/tool-settings|scene-scripts/.test(key)) saved();
+    if (key === SYNC_NOTE) count.notes += 1;
+    else saved();
     setItem.call(localStorage, key, value);
   };
+  const { fetch } = globalThis;
+  globalThis.fetch = (input, init) => {
+    if (init?.method && init.method.toUpperCase() !== 'GET') saved();
+    return fetch(input, init);
+  };
   return {
-    now: () => saves,
+    now: () => ({ ...count }),
     stop: () => {
       for (const name of names) window.removeEventListener(name, saved);
       localStorage.setItem = setItem;
+      globalThis.fetch = fetch;
     },
   };
 }
@@ -353,9 +362,11 @@ describe('the last words typed before another Cast is opened', () => {
       await typeOnShort(0, 'bea walks');
       await wait(2 * SETTLED);
       const settled = saves.now();
-      assert.ok(settled > 0, 'the change was saved');
+      assert.ok(settled.saves > 0, 'the change was saved');
       await wait(3 * SETTLED);
-      assert.equal(saves.now(), settled, 'no more saves');
+      const end = saves.now();
+      assert.equal(end.saves, settled.saves, 'no more saves');
+      assert.ok(end.notes <= 3, `the sync’s note written ${end.notes} times`);
     } finally {
       saves.stop();
     }
