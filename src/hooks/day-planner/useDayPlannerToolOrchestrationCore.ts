@@ -866,9 +866,14 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     if (dayKit) {
       updateShared({ lockedWardrobeId: dayKit });
     }
-    if (wardrobeId && !pack && cardsAreTheirs) {
+    // Theirs left as they are, the notice about the last Cast's cards goes: it isn't about these.
+    const handedPatch = (
+      slots: DaySlot[],
+      outfitHandoffKept: typeof toolSettings.outfitHandoffKept
+    ) => (cardsAreTheirs ? { slots, outfitHandoffKept } : { outfitHandoffKept: undefined });
+    if (wardrobeId && !pack) {
       const handed = handOff(normalizeDaySlots(toolSettings.slots));
-      updateToolSettings({ slots: handed.slots, outfitHandoffKept: handed.outfitHandoffKept });
+      updateToolSettings(handedPatch(handed.slots, handed.outfitHandoffKept));
     }
     if (fromLook) {
       // Keep the session pack for Roleplay handoff; Roleplay clears on apply.
@@ -883,26 +888,35 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           allowCompanions: toolSettings.allowCompanions === true,
           keepSettings: sceneMode,
         });
+        // A Look with no notes leaves the notes alone: the ones read here can be Scene's.
+        const notesPatch = sceneMode
+          ? notes
+            ? { notes }
+            : {}
+          : lookNotesPatch(
+              notes,
+              storedToolSettings,
+              loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
+            );
         updateToolSettings({
-          ...(cardsAreTheirs
-            ? { slots: moodAligned.slots, outfitHandoffKept: handed.outfitHandoffKept }
-            : {}),
-          // A Look with no notes leaves the notes alone: the ones read here can be Scene's.
-          ...(sceneMode
-            ? notes
-              ? { notes }
-              : {}
-            : lookNotesPatch(
-                notes,
-                storedToolSettings,
-                loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
-              )),
+          ...handedPatch(moodAligned.slots, handed.outfitHandoffKept),
+          ...notesPatch,
         });
+        // What came with it, when the cards stay as they are (notes asked about first aren't set yet).
+        const notesSet =
+          'notes' in notesPatch &&
+          !('lookNotesWaiting' in notesPatch && notesPatch.lookNotesWaiting === true);
+        const brought = [dayKit && 'outfit', notesSet && 'notes'].filter(Boolean).join(' and ');
+        const leftAsTheyAre = brought
+          ? `${brought[0]!.toUpperCase()}${brought.slice(1)} set. The moments keep their own clothes.`
+          : null;
         scheduleAfterCommit(() =>
           setFilmStatus(
-            moodAligned.changed
-              ? 'Applied Look pack to the moments · refreshed adult Setting/Beat.'
-              : 'Applied Look pack to the moments.'
+            !cardsAreTheirs
+              ? leftAsTheyAre
+              : moodAligned.changed
+                ? 'Applied Look pack to the moments · refreshed adult Setting/Beat.'
+                : 'Applied Look pack to the moments.'
           )
         );
       }
