@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DangerAction, StepButton } from '@/components/ui/clickables';
+import { pushAppToast } from '@/lib/app/toast';
 
 /** What was typed in a scene's editor that closed without Save or Cancel. */
 export type UnsavedSceneText = { id: number; script: string; heading: string; text: string };
@@ -19,6 +20,15 @@ export default function UnsavedSceneTexts({
   onDiscard: (id: number) => void;
 }) {
   const [copied, setCopied] = useState<{ id: number; ok: boolean } | null>(null);
+  // The box can be far above the scene that was just folded: a notice says where the text is.
+  const told = useRef(-1);
+  useEffect(() => {
+    for (const { id, heading } of texts) {
+      if (id <= told.current) continue;
+      told.current = id;
+      pushAppToast({ text: `What you typed for “${heading}” is kept at the top of Script.` });
+    }
+  }, [texts]);
   return texts.map(({ id, script, heading, text }) => (
     <div
       key={id}

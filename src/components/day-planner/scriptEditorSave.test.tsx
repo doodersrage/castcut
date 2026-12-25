@@ -104,6 +104,7 @@ const written = (...scenes: Scene[]) =>
   scenes.map(([heading, words]) => `${heading}\n\n${words}\n`).join('\n');
 
 let asked: string[] = [];
+let notices: string[] = [];
 let answer = true;
 let fixed = '';
 mock.module('@/components/ui/confirm-loss', {
@@ -239,6 +240,10 @@ before(async () => {
       return Response.json({ script: JSON.parse(String(init.body)).script });
     return new Response('{}', { status: 503 });
   }) as typeof fetch;
+  const toast = await import('@/lib/app/toast');
+  mock.module('@/lib/app/toast', {
+    namedExports: { ...toast, pushAppToast: ({ text }: { text: string }) => (notices.push(text), null) },
+  });
   ({ createRoot } = await import('react-dom/client'));
   ({ SceneScriptsSection: Section } = await import('./SceneScripts'));
 });
@@ -246,6 +251,7 @@ before(async () => {
 describe('a scene’s editor open on Script while the script changes', () => {
   beforeEach(() => {
     asked = [];
+    notices = [];
     answer = true;
     window.localStorage.removeItem('castcut-scene-scripts-v1');
     resetBrowserStorageCache();
@@ -345,6 +351,7 @@ describe('a scene’s editor open on Script while the script changes', () => {
       assert.equal(says()[1], ATTIC[1]);
     });
 
+  const KEPT = 'What you typed for “INT. KITCHEN - DAY” is kept at the top of Script.';
   const FAR = `EXT. ROOF - DAY\n\n${ONE[1]}`;
   /** Another tab's version of the store arrives here. */
   const otherTab = async (scripts: SavedScript[], removedAt: Record<string, number> = {}) => {
@@ -381,6 +388,7 @@ describe('a scene’s editor open on Script while the script changes', () => {
       assert.match(kept[0]!.textContent, /typed for “INT\. KITCHEN - DAY” in “Act”/);
       assert.equal(props(all(kept[0]!).find(node => node.nodeName === 'TEXTAREA')!).value, MINE);
       assert.ok(!now.includes('TYPED'), 'it is put into no scene');
+      assert.deepEqual(notices, [KEPT]);
       asked = [];
       answer = false;
       await press(one('script-unsaved-discard'));
@@ -410,6 +418,14 @@ describe('a scene’s editor open on Script while the script changes', () => {
     await press((await scene(1))('script-scene-edit-'));
     await importNew(written(ATTIC));
     assert.equal(find('script-unsaved-text').length, 0);
+    assert.deepEqual(notices, []);
+  });
+
+  it('Script left with typed text: no notice says it is kept', async () => {
+    await openPage(ONE, ATTIC);
+    await edit(0, MINE);
+    await act(async () => root.unmount());
+    assert.deepEqual(notices, []);
   });
 
   it('changed in the script but not drawn here yet', async () => {
@@ -480,6 +496,17 @@ describe('a scene’s editor open on Script while the script changes', () => {
     assert.deepEqual(says(), [ONE[1], 'THEIRS pours tea.', 'TYPED too.', ATTIC[1]]);
   });
 
+  for (const [what, second] of [
+    ['both changed meanwhile', [[KITCHEN, 'THEIRS pours tea.']]],
+    ['the one that was open removed, the other changed', []],
+  ] as [string, Scene[]][])
+    it(`two scenes known by one id, ${what}: refused, never replaced`, async () => {
+      await openSharedId();
+      await edit(1, MINE);
+      await importNew(written(ONE, ...second, [SECOND[0], 'THEIRS sings.'], ATTIC));
+      await refused(1, false);
+    });
+
   for (const words of ['BEN reads.', ONE[1]])
     it(`another script opened, its scene with that heading says “${words}”`, async () => {
       await openPage(ONE, ATTIC);
@@ -496,6 +523,7 @@ describe('a scene’s editor open on Script while the script changes', () => {
         [written(ONE, ATTIC), source]
       );
       const kept = one('script-unsaved-text');
+      assert.deepEqual(notices, [KEPT]);
       assert.match(kept.textContent, /typed for “INT\. KITCHEN - DAY” in “Act”/);
       assert.equal(props(all(kept).find(node => node.nodeName === 'TEXTAREA')!).value, MINE);
     });
