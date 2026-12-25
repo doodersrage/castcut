@@ -173,7 +173,7 @@ export function holdMaxGenerateJob(input: {
 /**
  * When Hold Max is on and the Comfy queue is busy, park Max generate jobs.
  * Returns held count (0 = proceed to queue normally, unless `skipped > 0` because the list is full).
- * The caller says what was skipped, once for all its jobs: notifyHeldMaxFull.
+ * The caller says what was skipped, once for all its jobs: notifyHeldMaxFull, or its own error.
  */
 export async function maybeHoldMaxGenerateJobs(input: {
   profile?: QueueQualityProfile;

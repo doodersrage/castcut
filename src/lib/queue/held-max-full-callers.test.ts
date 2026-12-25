@@ -227,13 +227,13 @@ describe('waiting-for-idle jobs when the list is full (#959)', () => {
     assert.deepEqual(notices(), []);
   });
 
-  it('a recipe with the list full stops with the reason', async () => {
+  it('a recipe with the list full stops with the reason, said once', async () => {
     fill(40);
     const { runPromptRecipeSteps } = await import('../prompt/recipes');
     await assert.rejects(runPromptRecipeSteps(PROMPT, ['queue'], 'sdxl'), {
       message: `Queue failed: ${held.heldMaxFullMessage(1)}`,
     });
-    assert.deepEqual(notices(), [held.heldMaxFullMessage(1)]);
+    assert.deepEqual(notices(), [], 'the recipe’s own error says it, once');
   });
 
   it('a scheduled batch: the webhook gives what waits and what wasn’t added', async () => {
