@@ -6,6 +6,12 @@ Linux day-to-day: recommend the **`.deb`** (links system WebKitGTK). Ship the Ap
 
 The first tagged GitHub Release was [`Initial-Release`](https://github.com/doodersrage/castcut/releases/tag/Initial-Release) (July 2026). Later cuts use semver tags (`v0.2.0`, …) so notes and images stay comparable.
 
+## When to release
+
+At most one release a day, gathering what has merged since the last one. Three kinds of fix don't wait for it: a fix for the adult gate, a security fix, and a fix for lost work.
+
+A release carries at most one data change: a change that moves, rewrites or adds stored fields. The owner agrees to such a release first, with the result of a dry run on a copy and the way back. Every other daily release starts without asking.
+
 ## Cut a release (preferred)
 
 Clone from [github.com/doodersrage/castcut](https://github.com/doodersrage/castcut) (former `llm-prompt-studio` / `comfyui-prompt-studio` URLs redirect here).
@@ -18,12 +24,26 @@ Clone from [github.com/doodersrage/castcut](https://github.com/doodersrage/castc
      while CI is still running; see below)
    - runs lint, unit tests, and `next build`
    - bumps `package.json` / `package-lock.json` and pushes `Release vX.Y.Z` plus tag `vX.Y.Z`
-   - creates the GitHub Release with generated notes
+   - writes the `CHANGELOG.md` section: the notes in [`changelog.d/`](https://github.com/doodersrage/castcut/blob/main/changelog.d/README.md) first, then the commits; the note files are deleted in the same commit
+   - creates the GitHub Release with those notes, followed by GitHub's generated list
    - builds and pushes `ghcr.io/doodersrage/castcut:X.Y.Z` and `:latest` (`:latest` only for the newest tag)
    - runs the image upgrade check (below) on the pushed image
    - builds desktop installers and attaches them to the GitHub Release
 
 Use **dry run** to print the next version without tagging.
+
+After the release, run the script for this release and merge the changed file with a pull request:
+
+```bash
+git fetch --tags
+node scripts/saved-by-older-releases.mjs vX.Y.Z
+```
+
+It saves made-up lists with the new release's own code and adds them to
+`src/lib/__fixtures__/saved-by-older-releases.json`, so a test keeps checking that later versions
+still read them. It prints the lists the release doesn't name. If a list was there in the release
+before, its storage key has changed: add the new key to `scripts/save-as-release.mts`. If it prints
+an error, the file is left as it was.
 
 If the GitHub Release was created but Docker/desktop did not run (for example `gh release create` hit a GitHub 503), re-run Actions → Release with **existing_tag** set to `vX.Y.Z`. That skips the version bump and publishes installers and the container image for the tag that already exists.
 
@@ -43,6 +63,10 @@ clean `ubuntu:24.04` container:
   container's own 127.0.0.1:47832, then checks `/api/health` and `/` answer 200;
 - checks the app-data folder, `desktop.log` (with its "Server ready" line) and `server.log` exist
   with no fatal lines;
+- checks a `/usr/bin/node` that isn't Castcut's, put there by hand or by Ubuntu's `nodejs` package, is
+  the same file after the install and after the remove (#468);
+- upgrades from v4.70.2, whose `.deb` still owned `/usr/bin/node` (on a pull request the package under
+  test can be one of those: that is printed as `KNOWN`, and these two checks are skipped);
 - keeps a screenshot of the window, the logs and apt's output as the `deb-smoke` artifact, then
   uninstalls and checks the files are gone.
 
@@ -246,7 +270,7 @@ The script (`scripts/screenshots.mts`, Playwright) seeds a demo install into the
 
 ## Notes
 
-- GitHub auto-generates the changelog from commits since the previous **published** release (today that is `Initial-Release` until the next cut).
+- GitHub generates the list under "What's Changed" from the pull requests since the previous published release. The notes above it come from `changelog.d/`. A dry run prints the section without changing anything.
 - Source zip/tarball attachments are added by GitHub; there is no npm publish (`private`: true).
 - Playwright e2e is not part of the release job: CI runs it on `main`, and the release's first
   step (`scripts/ci-status.mjs`) refuses a commit whose CI run failed, was cancelled, or never

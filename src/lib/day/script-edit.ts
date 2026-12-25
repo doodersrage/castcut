@@ -42,6 +42,49 @@ export function withSceneSource(
   ].join('\n');
 }
 
+/** A scene as its editor opened it: its lines, and whether no other scene has its heading. */
+export type OpenedScene = { text: string; heading: string; alone: boolean };
+
+export function openedScene(source: string, parsed: ParsedScript, scene: ScriptScene): OpenedScene {
+  const named = (other: ScriptScene) => other.heading.trim().toLowerCase();
+  return {
+    text: sceneSource(source, scene).trimEnd(),
+    heading: scene.heading,
+    alone: parsed.scenes.every(
+      other => other === scene || (other.id !== scene.id && named(other) !== named(scene))
+    ),
+  };
+}
+
+/** Why an edit isn't saved. `now`: the scene's words in the script, when it is surely that scene. */
+export type SceneEditRefused = { reason: string; now?: OpenedScene };
+
+/**
+ * The scene with this id says what its editor was opened on, or why the edit isn't saved: its words
+ * were changed meanwhile, or the id is another scene's now (of two with the same heading, the
+ * second takes the first one's when that goes).
+ */
+export function sceneToSave(
+  source: string,
+  parsed: ParsedScript,
+  sceneId: string,
+  opened: OpenedScene
+): ScriptScene | SceneEditRefused {
+  // Two can share an id ("KITCHEN" twice and "KITCHEN 2"): the one that says what was opened.
+  const named = parsed.scenes.filter(entry => entry.id === sceneId);
+  const same = named.find(entry => openedScene(source, parsed, entry).text === opened.text);
+  if (same) return same;
+  const now = named[0] && openedScene(source, parsed, named[0]);
+  if (now && now.alone && opened.alone && now.heading === opened.heading)
+    return {
+      reason: `Not saved: “${opened.heading}” was changed since you opened it here. What you typed is still in the box.`,
+      now,
+    };
+  return {
+    reason: `Not saved: you typed this for “${opened.heading}”, and the script was changed since, so it isn’t clear which scene that is now. What you typed is still in the box: copy it, press Cancel, and paste it into the right scene.`,
+  };
+}
+
 /**
  * The script with its new text, as Import a new version applies it: shots move with their scenes;
  * a scene the edit removed keeps its shots, listed as no longer in the script (none dropped).

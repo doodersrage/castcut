@@ -142,6 +142,11 @@ class StandInComfy {
           this.running = id && targeted ? this.running.filter(entry => entry !== id) : [];
           return json(200, {});
         }
+        // The picture its graphs load is there (a job whose picture can't be read isn't sent).
+        if (req.method === 'GET' && url.pathname === '/view') {
+          res.writeHead(200, { 'content-type': 'image/png' });
+          return res.end(Buffer.from('a picture'));
+        }
         if (url.pathname === '/models/checkpoints') {
           return json(200, ['Qwen-Rapid-AIO-NSFW-v23.safetensors']);
         }
@@ -213,6 +218,11 @@ before(async () => {
   ({ measureFaceMatchInComfy } = await import('../face/match-server'));
   ({ locateFaceInComfy } = await import('../face/locate-server'));
   ({ castcutFallbackCounts } = await import('../castcut/routes-server'));
+  // That picture's own check: read as clean here, no model asked.
+  const { setUntracedCheckDepsForTests } = await import('../adult/untraced-file-check-server');
+  setUntracedCheckDepsForTests({
+    classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+  });
 });
 
 after(() => {

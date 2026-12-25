@@ -355,6 +355,11 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       onPage.current = false;
     };
   }, []);
+  // Latest slots, also before the page has drawn them: Queue day runs every slot in one callback,
+  // whose `slots` never sees the kit the slot before it just picked; and a key pressed right after
+  // "Write it" landed a scene must not put the card back without its line.
+  const latestSlotsRef = useRef<DaySlot[]>([]);
+  const { dayLength: storedLength, slotOrder: storedOrder } = storedToolSettings;
   const updateToolSettings = useCallback(
     (partial: Parameters<typeof storeToolSettings>[0]) => {
       // Another Cast's stills, late: they would go over the open Short's, and mark it as theirs.
@@ -365,9 +370,15 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         sceneMode && partial.slots
           ? { ...partial, slots: sceneSlotsPatch(partial.slots, sceneSlotsRef.current) }
           : partial;
+      if (!sceneMode && patch.slots) {
+        latestSlotsRef.current = orderDaySlots(
+          normalizeDaySlots(patch.slots, patch.dayLength ?? storedLength),
+          patch.slotOrder ?? storedOrder
+        );
+      }
       storeToolSettings(migrateDayMoodFields(patch));
     },
-    [sceneMode, sharedRef, storeToolSettings]
+    [sceneMode, sharedRef, storeToolSettings, storedLength, storedOrder]
   );
   const startShotTake = useShotTake(
     sceneCacheRef,
@@ -547,9 +558,6 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           ),
     [sceneMode, toolSettings.dayLength, toolSettings.slotOrder, toolSettings.slots]
   );
-  // Latest slots for the outfit arc: Queue day runs every slot in one callback, whose `slots`
-  // never sees the kit the slot before it just picked.
-  const latestSlotsRef = useRef(slots);
   latestSlotsRef.current = slots;
   const stills = useMemo(
     () => normalizeDaySlotStills(toolSettings.stills, slots),
@@ -806,10 +814,12 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   const updateSlot = useCallback(
     (slotId: DaySlotId, patch: Partial<DaySlot>) => {
       updateToolSettings({
-        slots: slots.map(slot => (slot.id === slotId ? { ...slot, ...patch } : slot)),
+        slots: latestSlotsRef.current.map(slot =>
+          slot.id === slotId ? { ...slot, ...patch } : slot
+        ),
       });
     },
-    [slots, updateToolSettings]
+    [updateToolSettings]
   );
 
   useEffect(() => {

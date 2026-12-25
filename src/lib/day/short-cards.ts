@@ -22,7 +22,7 @@ import {
   type DaySlotId,
 } from './planner';
 import { sceneFromDaySlot, sceneRevised, type SavedScene } from './scenes';
-import type { SavedScript } from './scene-scripts';
+import { scriptChangedAt, type SavedScript } from './scene-scripts';
 import { parseScript } from '../script/parse';
 import { cueOf } from './short-dialogue';
 import { shortMomentsOf, shortSlotOrder, type ShortMoment } from './short-moments';
@@ -202,7 +202,9 @@ export function shortCardsForScriptScenes(input: {
   if (!changed.length) return null;
 
   const shotsMoved = shots.some((shot, at) => shot !== script.shots?.[at]);
-  const nextScript: SavedScript = shotsMoved ? { ...script, shots, updatedAt: now } : script;
+  const nextScript: SavedScript = shotsMoved
+    ? { ...script, shots, updatedAt: scriptChangedAt(script, now) }
+    : script;
   const byId = new Map(changed.map(scene => [scene.id, scene]));
   const scenesNow = [
     ...input.scenes.map(scene => byId.get(scene.id) ?? scene),

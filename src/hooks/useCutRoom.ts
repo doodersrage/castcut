@@ -36,7 +36,15 @@ import { startClipExtend, waitForClipExtend } from '@/lib/clip/extend';
 import type { CutGeneratedStatus } from '@/lib/video/cut-generate';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { spokenLineHeat } from '@/lib/audio/spoken-line';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type SetStateAction,
+} from 'react';
 import {
   DEFAULT_FILM_CUT_OPTIONS,
   type FilmCutOptionsValue,
@@ -1034,7 +1042,8 @@ export function useCutRoom() {
     [updateCut]
   );
   const setOptions = useCallback(
-    (next: FilmCutOptionsValue) => commitEdit({ options: next }),
+    (next: SetStateAction<FilmCutOptionsValue>) =>
+      commitEdit({ options: typeof next === 'function' ? next(stateRef.current.options) : next }),
     [commitEdit]
   );
   const undo = useCallback(() => {

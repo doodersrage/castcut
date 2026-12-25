@@ -540,4 +540,14 @@ describe('saving an unchanged story', () => {
       assert.equal(kept.updatedAt, 100);
     });
   });
+
+  it('startNewRoleplaySession explicitly clears storyFacts so old summaries cannot leak', () => {
+    const next = startNewRoleplaySession(
+      sampleCache({
+        storyFacts: { text: 'Who: old companion.', throughAt: 12345 },
+      })
+    );
+    assert.equal('storyFacts' in next, true);
+    assert.equal(next.storyFacts, undefined);
+  });
 });

@@ -11,6 +11,7 @@
 import { RUN_MAX_TAKES, type SceneRun } from './scene-run';
 import { EPISODE_REDO_MAX, type EpisodeRunAuto } from './episode-run';
 import type { SpeakerResolution } from './script-cast';
+import type { PlannedShot } from './script-shots';
 import type { ParsedScript, ScriptScene } from '@/lib/script/parse';
 
 export type EpisodeAutopilot = {
@@ -121,6 +122,25 @@ export function scenesToRedraft(
   draftedText: Record<string, string>
 ): ScriptScene[] {
   return parsed.scenes.filter(scene => draftedText[scene.id] !== sceneTextOf(scene));
+}
+
+/** The scenes a run of the script renders (those with planned shots), and a note naming the rest. */
+export function scenesInRun(
+  scenes: readonly ScriptScene[],
+  shots: readonly PlannedShot[] | undefined
+): { planned: ScriptScene[]; note: string[] } {
+  const planned = scenes.filter(scene => shots?.some(shot => shot.sceneId === scene.id));
+  const left = scenes.flatMap((scene, at) =>
+    planned.includes(scene) ? [] : [scene.heading || `scene ${at + 1}`]
+  );
+  if (!left.length) return { planned, note: [] };
+  const names = [...left.slice(0, 3), ...(left.length > 3 ? [`and ${left.length - 3} more`] : [])];
+  return {
+    planned,
+    note: [
+      `Not in this run: ${left.length} of ${scenes.length} scenes, with no planned shots. Plan the shots on Script, then prepare a run: ${names.join('; ')}.`,
+    ],
+  };
 }
 
 /** About how long the LLM takes to draft one scene's shots (local model, 2026-11 runs: 23–39 s). */

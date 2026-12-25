@@ -1,6 +1,6 @@
 /**
  * The renders the film uses (R1b, M0 audit 2026-10-25): every Scene take, every Day slot's still
- * and clip (also on a Day parked under another Cast), every Story beat's takes (the open story
+ * and clip (also on a Day parked under another Cast, or kept aside), every Story beat's takes (the open story
  * and the saved ones), the shots added in Cut and the media its shots are pinned to (its versions
  * too). Their Gallery entries keep
  * their stored graph and stay through the local cap and Archive & purge
@@ -36,7 +36,7 @@ export function referenceValuesIn(value: unknown, into: string[] = [], depth = 0
 }
 
 type ProductionData = {
-  day?: { stills?: unknown; parkedDays?: unknown } | null;
+  day?: { stills?: unknown; parkedDays?: unknown; setAsideDay?: unknown } | null;
   scene?: { scenes?: unknown; stills?: unknown } | null;
   story?: unknown;
   cut?: { extras?: unknown; versions?: unknown; options?: unknown } | null;
@@ -48,6 +48,8 @@ export function productionReferenceValues(data: ProductionData): string[] {
   const out: string[] = [];
   referenceValuesIn(data.day?.stills, out);
   referenceValuesIn(data.day?.parkedDays, out);
+  // The short "Open this short again" replaced, until it is brought back or let go.
+  referenceValuesIn(data.day?.setAsideDay, out);
   referenceValuesIn(data.scene?.scenes, out);
   referenceValuesIn(data.scene?.stills, out);
   referenceValuesIn(data.story, out);

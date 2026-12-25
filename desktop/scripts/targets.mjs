@@ -59,7 +59,13 @@ export function nodeDistForTarget(rustTarget) {
   };
 }
 
+/**
+ * The file Tauri's externalBin expects. The .deb installs it in /usr/bin under its name without the
+ * target: "castcut-node" on Linux (tauri.linux.conf.json), so the package never owns or replaces the
+ * system's /usr/bin/node (#468). Elsewhere it lands inside the app's own folder.
+ */
 export function sidecarBinaryName(rustTarget) {
   const dist = nodeDistForTarget(rustTarget);
+  if (dist.platform === 'linux') return `castcut-node-${rustTarget}`;
   return dist.binary === 'node.exe' ? `node-${rustTarget}.exe` : `node-${rustTarget}`;
 }

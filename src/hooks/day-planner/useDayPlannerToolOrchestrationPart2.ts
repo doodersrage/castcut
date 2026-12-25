@@ -48,6 +48,8 @@ import { bringBackSetAsideDayPatch, dayEpisodeSnapshot } from '@/lib/day/episode
 import { dayPosterSubtitle, loadPlaySeriesStore, nextDayFilmTitleCard } from '@/lib/play/series';
 import { runDayAnimate } from '@/hooks/day-planner/day-animate-run';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { changePageAddress } from '@/lib/app/page-address';
 import { pushAppToast } from '@/lib/app/toast';
 import {
   assembleAndStampFilm,
@@ -96,7 +98,7 @@ import { applyRemixDayFilmState, remixNewOutfitHref } from '@/lib/play/starter';
 import { dayThemeById, type DayRemixKind } from '@/lib/play/remix';
 import { recordDayFilmEpisode } from '@/lib/play/series';
 import { exportFilmPoster, pickPosterStillUrl } from '@/lib/film/poster';
-import { dayToolHref, dayToolPathname, toMobileStudioHref } from '@/lib/app/mobile-studio';
+import { dayToolPathname, toMobileStudioHref } from '@/lib/app/mobile-studio';
 import { markComfyQueueIntent } from '@/lib/comfyui/comfy-setup-intent';
 import { planAppBurst } from '@/lib/comfyui/comfy-model-turn';
 import { buildDemoDayStills } from '@/lib/film/welcome-sample-film';
@@ -183,6 +185,11 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
   const autoCutRef = useRef(false);
   const pendingAutoCutRef = useRef(false);
   const prevCharacterIdRef = useRef<string | undefined>(undefined);
+  /** The film asked for was the last Short's: the one that opens now isn't cut for it. */
+  const dropAutoCut = useCallback(() => {
+    pendingAutoCutRef.current = false;
+    changePageAddress({ starter: undefined, autocut: undefined, autoqueue: undefined });
+  }, []);
 
   // Day stills are cached by slot only — drop them when Cast changes (on this
   // page or elsewhere) so progress never keeps the previous character's face.
@@ -224,6 +231,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     // and clearing then wiped the stills just pulled (and saved the empty list back).
     if (prevId === undefined || prevId !== nextId) {
       prevCharacterIdRef.current = nextId;
+      // (A link that opens its own Cast asks for that one's.)
+      const linked = new URLSearchParams(window.location.search).get('character')?.trim();
+      if (prevId && linked !== nextId) dropAutoCut();
       // Returning to Day after Cast changed off-page (or legacy unowned stills/plates).
       const hasStalePlate = Boolean(
         toolSettings.plateImageUrl?.trim() ||
@@ -244,6 +254,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     }
   }, [
     assembledFilmRef,
+    dropAutoCut,
     mounted,
     sceneMode,
     setFilmStatus,
@@ -253,8 +264,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     updateToolSettings,
   ]);
 
+  /** Queues every moment's still. Whether its Short is still the open one when that is over. */
   const queueAll = useCallback(
-    async (options?: { qualityProfile?: 'draft' | 'final' | 'max' }) => {
+    async (options?: { qualityProfile?: 'draft' | 'final' | 'max' }): Promise<boolean> => {
       setBusy(true);
       setError(null);
       // One "jobs finished" email for the whole Day, when its last still lands — not one per
@@ -329,7 +341,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             // The last moment's ending as its end picture: the last clip moves into it.
             if (slot.id === queueSlots.at(-1)?.id) await queueEventEnding(slot);
           });
-          return;
+          return board.same();
         }
         // Model-aware queue: a mixed Day (Rapid SFW clothed + NSFW nude stills, 2511 handing
         // nude stills to Rapid, 2.1 handing clothed duos to Rapid) runs each engine's stills
@@ -356,6 +368,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             asked: queueSlots,
           })
         );
+        return board.same();
       } finally {
         releaseEmail();
         setBusy(false);
@@ -1166,9 +1179,10 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
   const bringBackSetAsideDay = useCallback(() => {
     const patch = bringBackSetAsideDayPatch(toolSettings);
     if (!patch) return;
+    dropAutoCut();
     stillsRef.current = patch.stills ?? [];
     updateToolSettings(patch);
-  }, [stillsRef, toolSettings, updateToolSettings]);
+  }, [dropAutoCut, stillsRef, toolSettings, updateToolSettings]);
   // The set-aside short as it is now, for an Undo that runs after later renders.
   const setAsideDayRef = useRef(toolSettings.setAsideDay);
   useEffect(() => {
@@ -1352,6 +1366,48 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     }
   }, [assembledFilmRef, setError, setFilmStatus]);
 
+  /** The newest board a press made, while the page is open: only its stills are queued. */
+  const newBoardRef = useRef<ReturnType<typeof pressBoard> | null>(null);
+  const pageOpenRef = useRef(false);
+  useEffect(() => {
+    pageOpenRef.current = true;
+    return () => {
+      pageOpenRef.current = false;
+    };
+  }, []);
+  /** Opens a new board (a press that makes one: Next short, Same look), and queues its stills. */
+  const queueNewBoard = useCallback(
+    (made: Parameters<typeof updateToolSettings>[0], status: string) => {
+      stillsRef.current = [];
+      setFilmStatus(status);
+      // On the page before its stills are asked for: they go by the board that is open there, and
+      // one that changes after that is another Short to them (pressed-board.ts).
+      flushSync(() => updateToolSettings(made));
+      const board = pressBoard();
+      newBoardRef.current = board;
+      setFirstCutCelebrate(false);
+      setError(null);
+      autoCutRef.current = false;
+      pendingAutoCutRef.current = false;
+      starterAutoQueueRef.current = false;
+      const over = () => setFilmStatus(now => (now === status ? null : now));
+      // Next macrotask, so `queueAllRef` has the new board's slots and mood too.
+      setTimeout(() => {
+        // (Pressed again: that one queues.)
+        if (!pageOpenRef.current || newBoardRef.current !== board) return;
+        if (!board.same()) return over();
+        void queueAllRef
+          .current()
+          .then(open => {
+            // (Another Short is open by now: its film isn't this one's to cut.)
+            if (open) pendingAutoCutRef.current = true;
+          })
+          .finally(over);
+      }, 0);
+    },
+    [pressBoard, setError, setFilmStatus, stillsRef, updateToolSettings]
+  );
+
   const runRemixDay = useCallback(
     (applyOptions: { kind?: DayRemixKind; themeId?: string | null }, status: string) => {
       if (!character?.id) {
@@ -1361,33 +1417,24 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       applyRemixDayFilmState(applyOptions);
       dayThemeRef.current = dayThemeById(applyOptions.themeId)?.label;
       const next = loadDayBoard();
-      stillsRef.current = [];
-      updateToolSettings({
-        // A new Day is a whole day again (One event ends with its Day).
-        slots: next.dayEvent
-          ? clearDayEventSlots(next.slots ?? [], daySlotDefaultLabel)
-          : next.slots,
-        dayEvent: undefined,
-        dayMood: next.dayMood,
-        ...dayStillsCachePatch([], undefined),
-        notes: next.notes,
-        lookNotesWaiting: undefined,
-      });
-      setFirstCutCelebrate(false);
-      setFilmStatus(status);
-      setError(null);
-      autoCutRef.current = false;
-      pendingAutoCutRef.current = false;
-      starterAutoQueueRef.current = false;
-      // Deferred to the next macrotask so the tool-settings commit above has landed and
-      // `queueAllRef` points at a `queueAll` that sees the new slots and mood.
-      setTimeout(() => {
-        void queueAllRef.current().finally(() => {
-          pendingAutoCutRef.current = true;
-        });
-      }, 0);
+      queueNewBoard(
+        {
+          // A new Day is a whole day again (One event ends with its Day).
+          slots: next.dayEvent
+            ? clearDayEventSlots(next.slots ?? [], daySlotDefaultLabel)
+            : next.slots,
+          dayEvent: undefined,
+          dayMood: next.dayMood,
+          ...dayStillsCachePatch([], undefined),
+          notes: next.notes,
+          lookNotesWaiting: undefined,
+          // A short of its own (applyRemixDayFilmState).
+          shortLink: undefined,
+        },
+        status
+      );
     },
-    [character?.id, setError, setFilmStatus, stillsRef, updateToolSettings]
+    [character?.id, queueNewBoard, setError]
   );
 
   // Tomorrow: the next episode of this Cast's season, written to follow on from this Day.
@@ -1402,6 +1449,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     if (writingTomorrow) return;
     const thread = nextDayThread(toolSettings.dayThread, slots);
     const yesterday = thread?.yesterday ?? [];
+    const board = pressBoard();
     let beats: DayPremiseBeat[] | null = null;
     setWritingTomorrow(true);
     if (dayPremiseAvailable(toolSettings.dayMood) && yesterday.length > 0) {
@@ -1419,6 +1467,15 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         // LLM off or no usable beats: Day's own fresh picks below.
         beats = null;
       }
+    } else {
+      // Out of the effect that asks for it from Cut (?tomorrow=1): flushSync does nothing in one.
+      await null;
+    }
+    // (Another Cast or Short is open by now: this one's next day isn't written over it.)
+    if (!board.same()) {
+      setWritingTomorrow(false);
+      setFilmStatus(null);
+      return board.say('next short', false);
     }
     const nextSlots = planTomorrowSlots(slots, {
       beats,
@@ -1428,46 +1485,36 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       allowCompanions: toolSettings.allowCompanions === true,
     });
     const episode = nextDayFilmTitleCard(loadPlaySeriesStore(), castId, castName).subtitle;
-    stillsRef.current = [];
-    updateToolSettings({
-      slots: toolSettings.dayEvent ? clearDayEventSlots(nextSlots, daySlotDefaultLabel) : nextSlots,
-      dayThread: thread,
-      dayEvent: undefined,
-      // A new short: the next day is not this one's script (kept in step both ways, it took the
-      // old short's kept stills back and wrote the new moments over it). Its first edit — this —
-      // makes the new one (useDayShortSync).
-      shortLink: undefined,
-      ...dayStillsCachePatch([], undefined),
-    });
     setWritingTomorrow(false);
-    setFirstCutCelebrate(false);
-    setError(null);
-    setFilmStatus(
+    queueNewBoard(
+      {
+        slots: toolSettings.dayEvent
+          ? clearDayEventSlots(nextSlots, daySlotDefaultLabel)
+          : nextSlots,
+        dayThread: thread,
+        dayEvent: undefined,
+        // A new short: the next day is not this one's script (kept in step both ways, it took the
+        // old short's kept stills back and wrote the new moments over it). Its first edit — this —
+        // makes the new one (useDayShortSync).
+        shortLink: undefined,
+        ...dayStillsCachePatch([], undefined),
+      },
       `${episode} — ${beats ? 'the next day, following on' : 'a fresh day'}; queueing stills…`
     );
-    autoCutRef.current = false;
-    pendingAutoCutRef.current = false;
-    starterAutoQueueRef.current = false;
-    // Next macrotask, so queueAll sees the new slots (as Same look, new short).
-    setTimeout(() => {
-      void queueAllRef.current().finally(() => {
-        pendingAutoCutRef.current = true;
-      });
-    }, 0);
   }, [
     castId,
     castName,
+    pressBoard,
+    queueNewBoard,
     setError,
     setFilmStatus,
     shared,
     slots,
-    stillsRef,
     toolSettings.allowCompanions,
     toolSettings.dayEvent,
     toolSettings.dayMood,
     toolSettings.dayThread,
     toolSettings.intimateMix,
-    updateToolSettings,
     writingTomorrow,
   ]);
 
@@ -1536,21 +1583,28 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         return;
       }
       const theme = dayThemeById(params.get('theme'));
+      // Used up before anything is made: whatever comes next, a reload makes no new short.
+      changePageAddress({ remix: undefined, theme: undefined, autocut: '1' });
       applyRemixDayFilmState(theme ? { kind: 'theme', themeId: theme.id } : undefined);
       dayThemeRef.current = theme?.label;
       const next = loadDayBoard();
       stillsRef.current = [];
-      updateToolSettings({
-        // A new Day is a whole day again (One event ends with its Day).
-        slots: next.dayEvent
-          ? clearDayEventSlots(next.slots ?? [], daySlotDefaultLabel)
-          : next.slots,
-        dayEvent: undefined,
-        dayMood: next.dayMood,
-        ...dayStillsCachePatch([], undefined),
-        notes: next.notes,
-        lookNotesWaiting: undefined,
-      });
+      // On the page at once: its stills are asked for as soon as the address says so.
+      flushSync(() =>
+        updateToolSettings({
+          // A new Day is a whole day again (One event ends with its Day).
+          slots: next.dayEvent
+            ? clearDayEventSlots(next.slots ?? [], daySlotDefaultLabel)
+            : next.slots,
+          dayEvent: undefined,
+          dayMood: next.dayMood,
+          ...dayStillsCachePatch([], undefined),
+          notes: next.notes,
+          lookNotesWaiting: undefined,
+          // A short of its own (applyRemixDayFilmState).
+          shortLink: undefined,
+        })
+      );
       setFirstCutCelebrate(false);
       setFilmStatus(
         theme
@@ -1558,25 +1612,25 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           : 'Same look · new short — ready for fresh stills.'
       );
       autoCutRef.current = false;
-      params.delete('remix');
-      params.delete('theme');
-      params.set('autocut', '1');
-      const nextQuery = params.toString();
-      router.replace(dayToolHref(nextQuery));
     });
     return () => {
       cancelled = true;
     };
-  }, [mounted, router, setFilmStatus, stillsRef, updateToolSettings]);
+  }, [mounted, setFilmStatus, stillsRef, updateToolSettings]);
 
   useEffect(() => {
     if (!mounted || starterAutoQueueRef.current || typeof window === 'undefined') {
       return;
     }
     const params = new URLSearchParams(window.location.search);
-    const jumpIn =
-      params.get('starter') === '1' || params.get('remix') === '1' || params.get('autocut') === '1';
-    if (!jumpIn || params.get('autoqueue') !== '1') {
+    const jumpIn = params.get('starter') === '1' || params.get('autocut') === '1';
+    // A new short asked for (remix=1) goes on the page first, which runs this again.
+    if (!jumpIn || params.get('remix') === '1' || params.get('autoqueue') !== '1') {
+      return;
+    }
+    // The link's Cast is still being opened: the stills let go of below would be the last one's.
+    const linked = params.get('character')?.trim();
+    if (linked && linked !== castId && getCharacter(linked)) {
       return;
     }
     // Wait for isolate-on-white so Image 1 is the cutout, not the busy Keep.
@@ -1584,6 +1638,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       return;
     }
     starterAutoQueueRef.current = true;
+    const page = window.location.pathname;
+    changePageAddress({ autoqueue: undefined });
     // Drop cached stills/clips before queueing so auto-cut cannot fire on the last film.
     stillsRef.current = [];
     updateToolSettings(dayStillsCachePatch([], undefined));
@@ -1591,6 +1647,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     pendingAutoCutRef.current = false;
     markComfyQueueIntent();
     void (async () => {
+      // (A Cast just opened has its own Short on the page by then.)
+      await new Promise(done => setTimeout(done, 0));
+      const board = pressBoard();
       let comfyOk = false;
       try {
         const response = await fetch('/api/health');
@@ -1599,31 +1658,29 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       } catch {
         comfyOk = false;
       }
+      // Another Cast, Short or page is open by now: nothing was asked for there.
+      if (!pageOpenRef.current || !board.same()) return;
       if (!comfyOk) {
         setFilmStatus(
           'ComfyUI is offline — tap Demo stills to practice Cut, or Heal from the banner.'
         );
-        params.delete('autoqueue');
-        const next = params.toString();
-        router.replace(dayToolHref(next));
         return;
       }
       void import('@/lib/server/local-observability').then(({ noteStarterDayQueueMetric }) => {
         noteStarterDayQueueMetric();
       });
-      await queueAll().finally(() => {
-        params.delete('autoqueue');
-        params.set('autocut', '1');
-        const next = params.toString();
-        router.replace(dayToolHref(next));
-      });
+      // As the page draws it now: the one this began with has the words of that moment.
+      const open = await queueAllRef.current();
+      // Not when another Short is open by now, its film is cut already, or another page is open.
+      if (open && !autoCutRef.current) changePageAddress({ autocut: '1' }, page);
     })();
   }, [
+    castId,
     isolatePending,
     isolateSubject,
     mounted,
+    pressBoard,
     queueAll,
-    router,
     setFilmStatus,
     stillsRef,
     updateToolSettings,
@@ -1635,25 +1692,33 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       return;
     }
     const completed = stills.filter(entry => entry.status === 'completed' && entry.imageUrl).length;
-    if (completed < Math.max(1, slots.length)) {
+    // (None in the ref: the last short's, let go by the effects above for a new one's.)
+    if (completed < Math.max(1, slots.length) || stillsRef.current.length === 0) {
       return;
     }
     if (typeof window === 'undefined') {
       return;
     }
+    // Until a new short or its stills have been asked for, those here are the last short's.
     const params = new URLSearchParams(window.location.search);
+    if (params.get('remix') === '1' || params.get('autoqueue') === '1') {
+      return;
+    }
+    // (The queueing of another Cast's Short can ask for its film late, with that Cast in the address.)
+    const linked = params.get('character')?.trim();
     const shouldAutoCut =
       pendingAutoCutRef.current ||
-      params.get('starter') === '1' ||
-      params.get('autocut') === '1' ||
-      params.get('remix') === '1';
+      ((!linked || linked === shared.activeCharacterId) &&
+        (params.get('starter') === '1' || params.get('autocut') === '1'));
     if (!shouldAutoCut) {
       return;
     }
     autoCutRef.current = true;
     pendingAutoCutRef.current = false;
+    // Once: a reload doesn't cut the same short again.
+    changePageAddress({ starter: undefined, autocut: undefined });
     void cutDayFilm();
-  }, [slots, assemblingFilm, cutDayFilm, mounted, stills]);
+  }, [slots, assemblingFilm, cutDayFilm, mounted, shared.activeCharacterId, stills, stillsRef]);
 
   const completedShotCount = watchPlaylist.length;
   const fittingWardrobe = (activeSlot.wardrobeId || shared.lockedWardrobeId || '').trim();

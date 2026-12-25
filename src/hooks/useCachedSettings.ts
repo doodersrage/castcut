@@ -24,6 +24,24 @@ import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 
 /** Skip cache→React reloads briefly after local edits so typing is not clobbered. */
 const LOCAL_EDIT_REFRESH_GUARD_MS = 500;
+
+/**
+ * Text typed in the focused field and not saved yet. A `defaultValue` field saves when left; one
+ * React controls always has `value` as its default, so its component says it (`data-unsaved-text`).
+ * A form says it for its fields until its button saves them, wherever the focus is.
+ */
+function typedTextUnsaved(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (document.querySelector('form[data-unsaved-text]')) return true;
+  const active = document.activeElement;
+  const field = (active ?? {}) as Partial<HTMLInputElement>;
+  if (field.getAttribute?.('data-unsaved-text')) return true;
+  const { type, value, defaultValue, validity } = field;
+  // Text fields only: a checkbox's value is "on". A half-typed number's is "" (badInput).
+  if (!/^(text|textarea|number|search|url|email|tel)$/.test(type ?? '')) return false;
+  return value !== defaultValue || validity?.badInput === true;
+}
+
 /** Mood/mix chip flips must win disk races (HMR remount / soft-advance Day handoff). */
 const DAY_MOOD_FLUSH_KEYS = new Set(['dayMood', 'intimateMix', 'intimatePlayful']);
 
@@ -249,25 +267,44 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
   }, [toolKey]);
 
   useEffect(() => {
-    const refresh = () => {
+    let closed = false;
+    let heldRefresh: ReturnType<typeof setTimeout> | null = null;
+    const look = (held: boolean) => {
       if (!hydratedRef.current) {
         return;
       }
       scheduleAfterCommit(() => {
-        if (!hydratedRef.current) {
+        if (closed || !hydratedRef.current) {
           return;
         }
-        // Do not clobber controlled inputs while the user is typing / saving.
-        if (hasPendingLocalWrites() || Date.now() < suppressExternalRefreshUntilRef.current) {
+        // Do not clobber controlled inputs while the user is typing / saving. The change may be
+        // another tab's, told once: look again when the guard ends (one look, however many held).
+        const guardLeft = suppressExternalRefreshUntilRef.current - Date.now();
+        if (hasPendingLocalWrites() || guardLeft > 0 || (held && typedTextUnsaved())) {
+          heldRefresh ??= setTimeout(
+            () => {
+              heldRefresh = null;
+              look(true);
+            },
+            guardLeft > 0 ? guardLeft : LOCAL_EDIT_REFRESH_GUARD_MS
+          );
           return;
         }
+        // This look takes in a held one too.
+        if (heldRefresh) clearTimeout(heldRefresh);
+        heldRefresh = null;
         const cache = loadSettingsCache();
         setShared(applyToolContext(cache.shared, String(toolKey)));
         setToolSettings(loadToolSettings(toolKey, defaultsRef.current));
       });
     };
+    const refresh = () => look(false);
     window.addEventListener(SETTINGS_CACHE_UPDATED_EVENT, refresh);
-    return () => window.removeEventListener(SETTINGS_CACHE_UPDATED_EVENT, refresh);
+    return () => {
+      closed = true;
+      if (heldRefresh) clearTimeout(heldRefresh);
+      window.removeEventListener(SETTINGS_CACHE_UPDATED_EVENT, refresh);
+    };
   }, [hasPendingLocalWrites, toolKey]);
 
   const updateShared = useCallback(

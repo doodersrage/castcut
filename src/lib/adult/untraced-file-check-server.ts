@@ -11,7 +11,7 @@
 
 import { refreshPictureCheckReady } from './picture-check-ready-server';
 import { adultFileKey } from '@/lib/gallery/adult-check';
-import { recordAdultHeldFile } from '@/lib/sqlite/adult-held';
+import { adultFileKeyNeedsFullCheck, recordAdultHeldFile } from '@/lib/sqlite/adult-held';
 import { SERVER_CHECK_HOLD_WHY } from './untraced-waiting';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
 import { settlePictureCheckIntents } from '@/lib/sqlite/picture-check-intents';
@@ -40,6 +40,7 @@ import {
  */
 export function gateNeededFor(fileKey: string, engine?: string | null): boolean {
   if (engine?.trim()) return false;
+  if (adultFileKeyNeedsFullCheck(fileKey)) return true;
   try {
     return fileJobIdsByKey(fileKey).some(id => jobGraphRating(id) === 'adult');
   } catch {

@@ -95,7 +95,17 @@ export async function requeueLostJob(
   const now = deps.now?.() ?? Date.now();
   const graph = readSubmittedGraph(promptId);
   if (!graph) return null;
-  if (graph.comfyUrl && !isConfiguredComfyUiAddress(graph.comfyUrl)) return null;
+  if (graph.comfyUrl && !isConfiguredComfyUiAddress(graph.comfyUrl)) {
+    // Stay unclaimed so the job can still be queued again if the address is configured later,
+    // and note the refusal once in the run log ("What it did").
+    const why = `its ComfyUI address (${graph.comfyUrl}) is not configured`;
+    const detail = `ComfyUI lost ${promptId}; not queued again: ${why}.`;
+    const run = readSceneRun(owner.scope, owner.runId) as
+      (Record<string, unknown> & { log?: Array<{ detail?: unknown }>; updatedAt: number }) | null;
+    const alreadyNoted = Array.isArray(run?.log) && run.log.some(entry => entry?.detail === detail);
+    if (!alreadyNoted) notSentAgain(promptId, owner, why, now);
+    return null;
+  }
   if (!claimJobRequeue(promptId, now)) return null;
   // The run's account may no longer have ComfyUI work done for it (auth/run-owner-server.ts): the
   // claim is kept, so the job is never sent again, and the run says why.

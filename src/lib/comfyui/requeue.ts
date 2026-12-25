@@ -72,6 +72,7 @@ import {
 } from './settings';
 import {
   fetchComfyQueueIdle,
+  heldMaxFullMessage,
   holdMaxGalleryEnhance,
   holdMaxGenerateJob,
   shouldHoldMaxUntilIdle,
@@ -209,12 +210,16 @@ async function resolveEnhanceQualityProfile(input: {
     if (shared.holdMaxUntilIdle) {
       const idle = await fetchComfyQueueIdle();
       if (!idle) {
-        holdMaxGalleryEnhance({
+        const held = holdMaxGalleryEnhance({
           entry: input.entry,
           kind: input.kind,
           qualityProfile: 'max',
         });
-        input.onStatus?.('Max held until ComfyUI queue is idle (Queue → Orchestration).');
+        input.onStatus?.(
+          held
+            ? 'Max held until ComfyUI queue is idle (Queue → Orchestration).'
+            : heldMaxFullMessage(1)
+        );
         return { action: 'hold' };
       }
     }
@@ -1652,7 +1657,7 @@ export async function requeueComfyJob(input: RequeueComfyJobInput): Promise<Requ
   }
 
   if (effectiveQualityProfile === 'max' && (await shouldHoldMaxUntilIdle())) {
-    holdMaxGenerateJob({
+    const held = holdMaxGenerateJob({
       prompt: input.prompt.trim(),
       negativePrompt,
       model: String(model),
@@ -1661,6 +1666,11 @@ export async function requeueComfyJob(input: RequeueComfyJobInput): Promise<Requ
       comfy: comfyRuntime,
       qualityProfile: 'max',
     });
+    if (!held) {
+      const error = heldMaxFullMessage(1);
+      input.onStatus?.(error);
+      return { ok: false, error };
+    }
     input.onStatus?.('Max held until ComfyUI queue is idle (Queue → Orchestration).');
     return { ok: true, held: true, vramDowngraded: vramGuard.downgraded };
   }

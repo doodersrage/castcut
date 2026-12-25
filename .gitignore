@@ -95,6 +95,8 @@ services/
 .claude/worktrees/
 .claude/scheduled_tasks.lock
 .claude/settings.local.json
+# Paths and names of one machine (CLAUDE.md names it)
+CLAUDE.local.md
 
 # Real Cast names for scripts/check-private-names.mts (never committed)
 .private-names

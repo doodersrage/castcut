@@ -205,9 +205,11 @@ function comfyFileContentVerdict(
     const userId = reader?.kind === 'user' ? reader.id : null;
     // Whose the file is when the adult record can't be read: sign-in off, the local user's.
     const ownedBy = isAuthEnabled() ? {} : { ownedBy: null };
-    return adultFileVerdict(userId, { file, sha256, ...ownedBy }).verdict === 'serve'
-      ? 'serve'
-      : 'adult';
+    const { verdict, marked } = adultFileVerdict(userId, { file, sha256, ...ownedBy });
+    if (verdict !== 'serve') return 'adult';
+    // Its owner may see a picture that waits for its check; it (or a copy, told by its content)
+    // doesn't leave until then.
+    return context.leaving && marked ? 'waiting' : 'serve';
   } catch (error) {
     console.error('[file-owner] a file read could not be judged:', error);
     return 'adult';
@@ -281,9 +283,9 @@ export function assertEngineFileServable(
     contentType?: string | null;
     /** Its bytes again, for a check that runs after a big file's bytes were let go. */
     load?: () => Promise<Uint8Array>;
-    /** Read to leave the app: refused ('waiting') until its picture check let it go. */
-    leaving?: boolean;
-  } | null
+  } | null,
+  /** Read to leave the app: refused ('waiting') until every check on its content let it go. */
+  leaving = false
 ): void {
   if (isAuthEnabled() && !reader) throw new ComfyFileRefused('owner');
   // No owner record (made before Castcut kept who made engine files): an unknown source — held
@@ -302,25 +304,24 @@ export function assertEngineFileServable(
       engine: untraced.engine,
     });
     if (state === 'unheld') throw new ComfyFileRefused('adult');
-    if (untraced.leaving && state === 'withheld') throw new ComfyFileRefused('adult');
-    if (untraced.leaving && state === 'pending') throw new ComfyFileRefused('waiting');
+    if (leaving && state === 'withheld') throw new ComfyFileRefused('adult');
+    if (leaving && state === 'pending') throw new ComfyFileRefused('waiting');
   }
-  let allowed = false;
+  let verdict: ReturnType<typeof adultFileVerdict> | null = null;
   try {
     if (!adultFileChecksActive()) return;
     const userId = reader?.kind === 'user' ? reader.id : null;
     const ownedBy = isAuthEnabled() ? {} : { ownedBy: null };
-    allowed =
-      adultFileVerdict(userId, {
-        file: { filename: file.filename, subfolder: file.subfolder, type: file.type || 'output' },
-        sha256: sha256Hex(bytes),
-        ...ownedBy,
-      }).verdict === 'serve';
+    verdict = adultFileVerdict(userId, {
+      file: { filename: file.filename, subfolder: file.subfolder, type: file.type || 'output' },
+      sha256: sha256Hex(bytes),
+      ...ownedBy,
+    });
   } catch (error) {
     console.error('[file-owner] an engine file read could not be judged:', error);
-    allowed = false;
   }
-  if (!allowed) throw new ComfyFileRefused('adult');
+  if (verdict?.verdict !== 'serve') throw new ComfyFileRefused('adult');
+  if (leaving && verdict.marked) throw new ComfyFileRefused('waiting');
 }
 
 /** Is this the address of a ComfyUI the server is configured with? Never throws. */

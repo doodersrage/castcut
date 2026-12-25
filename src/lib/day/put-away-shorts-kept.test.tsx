@@ -64,14 +64,13 @@ function ShortPage() {
 
 /** Story's part that opens the Cast its link names. */
 function StoryPage() {
-  const { mounted, shared, toolSettings, updateShared, updateToolSettings } = useCachedSettings(
+  const { mounted, shared, updateShared, updateToolSettings } = useCachedSettings(
     'roleplay',
     DEFAULT_ROLEPLAY_TOOL_CACHE
   );
   useRoleplayLookPackDeepLink({
     mounted,
     activeCharacterId: shared.activeCharacterId,
-    activeSessionId: toolSettings.activeSessionId,
     updateShared,
     updateToolSettings,
   });
@@ -142,6 +141,7 @@ function installBrowser() {
     nodeName: '#document',
     defaultView: view,
     activeElement: null,
+    querySelector: () => null,
     visibilityState: 'visible',
     documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
     createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),

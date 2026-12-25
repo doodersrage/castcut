@@ -86,13 +86,15 @@ export function buildPlayJobIndex(input: {
     if (key) index.set(key, { tool: 'scene', name, kind });
   };
   for (const job of scene?.jobLog ?? []) sceneRef(job.promptId, job.scene, job.kind);
-  for (const saved of scene?.scenes ?? []) {
-    for (const take of saved.takes ?? []) {
+  // (Straight from the settings: a damaged backup may hold something else than these lists, #782.)
+  const shots = Array.isArray(scene?.scenes) ? scene.scenes.filter(Boolean) : [];
+  for (const saved of shots) {
+    for (const take of Array.isArray(saved.takes) ? saved.takes : []) {
       sceneRef(take.promptId, saved.name, 'still');
       sceneRef(take.clipPromptId, saved.name, 'clip');
     }
   }
-  const open = scene?.scenes?.find(entry => entry.id === scene.activeSceneId);
+  const open = shots.find(entry => entry.id === scene?.activeSceneId);
   if (open) {
     for (const still of scene?.stills ?? []) {
       sceneRef(still.promptId, open.name, 'still');

@@ -80,6 +80,17 @@ function durationSec(file: string): number {
   );
 }
 
+/** The closing fade (1 s): the last 0.4 s at least 6 dB under the same sound before the fade. */
+function assertClosingFade(film: string): void {
+  const end = durationSec(film);
+  const held = levelDb(film, end - 2, end - 1.2);
+  const tail = levelDb(film, end - 0.4, end);
+  assert.ok(
+    tail <= held - 6,
+    `the film's last 0.4 s at ${tail.toFixed(1)} dB against ${held.toFixed(1)} dB before the fade`
+  );
+}
+
 describe('a film with a windowed, limited raise on a middle shot', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
   const files = [
     clip('spoken', `${tone(0.5, 220, 0.3, 3.7)}+${room}`),
@@ -115,14 +126,7 @@ describe('a film with a windowed, limited raise on a middle shot', { skip: !hasF
     const result = await encodeFilmPlaylistServer(shots, { resolution: '720p', crossfadeSec: 0 });
     const film = path.join(root, 'film.mp4');
     writeFileSync(film, result.buffer);
-    const end = durationSec(film);
-    // The closing fade (1 s): the last 0.4 s at least 6 dB under the same sound before the fade.
-    const held = levelDb(film, end - 2, end - 1.2);
-    const tail = levelDb(film, end - 0.4, end);
-    assert.ok(
-      tail <= held - 6,
-      `the film's last 0.4 s at ${tail.toFixed(1)} dB against ${held.toFixed(1)} dB before the fade`
-    );
+    assertClosingFade(film);
 
     // The film's graph for the same shots: the shared shot's sound, as it goes into the mix.
     const graph = buildFilterComplex({
@@ -153,4 +157,31 @@ describe('a film with a windowed, limited raise on a middle shot', { skip: !hasF
     assert.equal(run.status, 0, run.stderr.slice(-2000));
     assert.equal(first, '0', `the shared shot's first frame is at pts ${first}`);
   });
+});
+
+/**
+ * One film in many lost its closing fade with no raise at all (#375): the lines' mix could lose its
+ * timestamps when its first input ended, depending on which shot's sound arrived first. So several
+ * builds, each with the first shot's sound ending at another point.
+ */
+describe('a film with no raise', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
+  const last = clip('plain-last', `${tone(0.5, 220, 0.1, 4)}+${room}`);
+  const middle = clip('plain-middle', `${tone(0.5, 220, 0.3, 3.7)}+${room}`);
+  const url = (file: string) =>
+    `data:video/mp4;base64,${readFileSync(file).toString('base64')}`;
+
+  for (const [build, endSec] of [4, 3.1, 2.3, 1.7].entries()) {
+    it(`keeps the closing fade (first shot ${endSec} s)`, async () => {
+      const { encodeFilmPlaylistServer } = await import('./server-encode');
+      const shots = [
+        { title: 'One', kind: 'clip' as const, spoken: 'You came.', url: url(middle), trimEndSec: endSec },
+        { title: 'Two', kind: 'clip' as const, spoken: 'I did.', url: url(middle) },
+        { title: 'Three', kind: 'clip' as const, spoken: 'I knew you would.', url: url(last) },
+      ];
+      const result = await encodeFilmPlaylistServer(shots, { resolution: '720p', crossfadeSec: 0 });
+      const film = path.join(root, `plain-${build}.mp4`);
+      writeFileSync(film, result.buffer);
+      assertClosingFade(film);
+    });
+  }
 });

@@ -6,7 +6,6 @@ import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '@/lib/play/settings
 import { loadSettingsCache, loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { loadDayBoard } from '@/lib/day/day-board-client';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
-import { dayShortFingerprint } from '@/lib/day/day-as-short';
 import { dayMoodTone, episodeSceneTail } from '@/lib/day/episode-writer';
 import { SCENE_EDITOR_DEFAULT, checkWrittenScene } from '@/lib/day/scene-check';
 import { episodeCastAbout } from '@/lib/day/episode-cast';
@@ -16,7 +15,7 @@ import { addScriptPatch } from '@/lib/day/scene-scripts';
 import { scriptsCacheOf } from '@/lib/day/scene-script-store';
 import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { saveDayAsShort } from '@/lib/day/scene-links';
-import { normalizeDaySlots } from '@/lib/day/planner';
+import { normalizeDaySlots, type DaySlot, type DaySlotId } from '@/lib/day/planner';
 import {
   momentDialogueOutline,
   momentPeople,
@@ -38,6 +37,29 @@ const asPerson = (member: CharacterRecord | null | undefined): MomentPerson | nu
         ...(member.traits?.sex ? { sex: member.traits.sex } : {}),
       }
     : null;
+
+/**
+ * A link's fingerprint with one moment's line changed, everything else as the short last took it.
+ * One that can't be read stays as it is: the board goes into its short again.
+ */
+function fingerprintWithLine(
+  fingerprint: string,
+  slotId: DaySlotId,
+  line: string | undefined
+): string {
+  const end = fingerprint.lastIndexOf(']') + 1;
+  try {
+    const rows = JSON.parse(fingerprint.slice(0, end)) as Array<[DaySlot, string]>;
+    const next = rows.map(([slot, still]) =>
+      slot.id === slotId
+        ? [normalizeDaySlots([{ ...slot, line }]).find(entry => entry.id === slotId), still]
+        : [slot, still]
+    );
+    return JSON.stringify(next) + fingerprint.slice(end);
+  } catch {
+    return fingerprint;
+  }
+}
 
 /**
  * Write it, with dialogue (Step 5c): after the cards have their beats, each moment's scene is
@@ -208,18 +230,23 @@ export function useShortDialogue(input: {
           ...(open ? { slots: [open.slot], workingBase: sceneWorkingBaseOf(open) } : {}),
         });
         // The card says her first line; the link moves with it, so the board doesn't write the
-        // scene back over itself.
-        day = loadDayBoard();
-        const slots = normalizeDaySlots(day.slots, day.dayLength).map(entry =>
-          entry.id === slotId ? { ...entry, line: result.line } : entry
-        );
-        link = {
-          ...link,
-          fingerprint: dayShortFingerprint({ ...day, slots }),
-          syncedAt: result.script.updatedAt,
-        };
-        updateDay({ slots, shortLink: link });
-        day = { ...day, slots, shortLink: link };
+        // scene back over itself. Only that line: an edit still waiting to go in (typed on
+        // another card, or on this one) waits as before, or it never reached the script.
+        const board = loadDayBoard();
+        const stored = board.shortLink;
+        // Another Short is on the board by now: its cards and link are its own.
+        if (stored?.scriptId === link.scriptId) {
+          const slots = normalizeDaySlots(board.slots, board.dayLength).map(entry =>
+            entry.id === slotId ? { ...entry, line: result.line } : entry
+          );
+          link = {
+            ...stored,
+            fingerprint: fingerprintWithLine(stored.fingerprint, slotId, result.line),
+            syncedAt: result.script.updatedAt,
+          };
+          updateDay({ slots, shortLink: link });
+          day = { ...board, slots, shortLink: link };
+        }
         before = episodeSceneTail(text);
         earlier.push(text);
       }

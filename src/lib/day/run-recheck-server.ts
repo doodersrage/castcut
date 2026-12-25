@@ -22,7 +22,7 @@
  *   next start) and the run says so.
  */
 import { runCheckLlmOptions } from './run-check-llm-server';
-import { readServerRunBundle, runComfyUrl } from './run-comfy-address-server';
+import { pictureComfyUrl, readServerRunBundle, runComfyUrl } from './run-comfy-address-server';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
@@ -658,7 +658,7 @@ export function serverRecheckDeps(input: {
           imageUrl,
           report,
           shared,
-          comfyUrl,
+          comfyUrl: pictureComfyUrl(imageUrl, comfyUrl),
           io,
           locations: bundle?.page?.locations ?? [],
           rerollsUsed: slotRerollsUsed(state.review?.ledger ?? {}, sceneId),
@@ -674,14 +674,14 @@ export function serverRecheckDeps(input: {
           report,
           shared,
           ledger: state.poseRedo ?? {},
-          tools: serverPoseCheckTools({ io, comfyUrl }),
+          tools: serverPoseCheckTools({ io, comfyUrl: pictureComfyUrl(imageUrl, comfyUrl) }),
         });
       },
       realism: ({ imageUrl }) =>
         checkStillRealismAndPlace({
           imageUrl,
           ...(shared ? { shared } : {}),
-          ask: serverReviewChecks({ io, comfyUrl }).askGesture,
+          ask: serverReviewChecks({ io, comfyUrl: pictureComfyUrl(imageUrl, comfyUrl) }).askGesture,
         }),
       drift: ({ clipUrl }) =>
         clipDrift({ url: clipUrl, llm, requestOrigin: appOrigin, userId }).catch(notRun),

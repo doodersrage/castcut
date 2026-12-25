@@ -556,7 +556,12 @@ export default function CutRoom() {
       holdsLocked={(vm.options.length ?? 'shots') !== 'shots'}
       disabled={busy}
       testIdPrefix="cut"
-      onChange={shotEdits => vm.setOptions({ ...vm.options, shotEdits })}
+      onChange={next =>
+        vm.setOptions(now => ({
+          ...now,
+          shotEdits: typeof next === 'function' ? next(now.shotEdits) : next,
+        }))
+      }
       onPickCutawayClip={setCutawayKey}
       matchToKey={vm.options.matchToKey}
       onMatchTo={key =>
@@ -2017,6 +2022,7 @@ export default function CutRoom() {
                         </p>
                         <FilmRecutPanel
                           entry={entry}
+                          inCut
                           characterName={vm.dayCast?.name || vm.storyName || 'Cast'}
                         />
                         {url ? <FilmLoudness url={url} entryId={entry.id} /> : null}

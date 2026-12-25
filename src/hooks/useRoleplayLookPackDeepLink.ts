@@ -1,7 +1,7 @@
 'use client';
 
 import { realKitId } from '@/lib/fitting/outfit-handoff';
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import { roleplayWatchPlaylist } from '@/lib/film/character-film';
 import {
   applyCharacterRecord,
@@ -17,10 +17,11 @@ import { applyLookPackToRoleplaySettings, loadLookPack, saveLookPack } from '@/l
 import {
   ROLEPLAY_LIBRARY_UPDATED_EVENT,
   listedStoryToShow,
-  persistRoleplayLibraryFromCache,
+  noteStoryOpened,
   resolveRoleplayContinueFromCharacter,
   startNewRoleplaySession,
   roleplayLibraryIdForCharacter,
+  saveOpenStory,
   shouldSyncRoleplaySessionToCharacter,
   withRoleplayCacheFromCastCharacter,
 } from '@/lib/story/roleplay-library';
@@ -36,7 +37,6 @@ import { subscribeSyncStatus } from '@/lib/storage/sync-status';
 type UseRoleplayLookPackDeepLinkOptions = {
   mounted: boolean;
   activeCharacterId?: string | null;
-  activeSessionId?: string | null;
   updateShared: (patch: Partial<SharedToolSettings>) => void;
   updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
   onMessage?: (message: string) => void;
@@ -61,6 +61,30 @@ function sayUnwrittenSceneGone(
 }
 
 /**
+ * What a Cast change clears from the stored draft (scrubPlayToolCachesOnCastChange), when it is
+ * this Cast's: null with no photo, or with one marked as another Cast's.
+ */
+function draftPhoto(
+  draft: Partial<RoleplayToolCache>,
+  characterId: string
+): Partial<RoleplayToolCache> | null {
+  const owner = draft.referenceCharacterId?.trim();
+  if (owner && owner !== characterId) {
+    return null;
+  }
+  if (!draft.referenceImageUrl?.trim() && !draft.referenceImageFilename?.trim()) {
+    return null;
+  }
+  return {
+    referenceIsolated: draft.referenceIsolated,
+    referenceImageUrl: draft.referenceImageUrl,
+    referenceImageFilename: draft.referenceImageFilename,
+    referenceOriginalUrl: draft.referenceOriginalUrl,
+    referenceOriginalFilename: draft.referenceOriginalFilename,
+  };
+}
+
+/**
  * Point Story at a Cast lead: its own library session (or one made from the Cast), its bible,
  * Part and picture. A reel in progress for this lead is kept; a reel that belongs to another lead
  * is saved to the library first and replaced, so the new lead never inherits the old one's bible
@@ -69,26 +93,36 @@ function sayUnwrittenSceneGone(
 function bindStoryToCast(
   record: NonNullable<ReturnType<typeof getCharacter>>,
   options: {
-    activeSessionId?: string | null;
     fromQuery: boolean;
     updateShared: (patch: Partial<SharedToolSettings>) => void;
     updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
     onMessage?: (message: string) => void;
   }
 ): void {
-  const { updateShared, updateToolSettings } = options;
+  const { updateShared } = options;
+  // The draft is stored at once, the Cast change a moment later, and that clears the photo of the
+  // stored draft: the page showed the picture and a reload had none. So the photo goes in again,
+  // queued behind the Cast change (#643).
+  const openDraft = (draft: Partial<RoleplayToolCache>) => {
+    updateShared(applyCharacterRecord(record));
+    options.updateToolSettings(draft);
+    const photo = draftPhoto(draft, record.id);
+    if (photo) {
+      options.updateToolSettings(photo);
+    }
+  };
   const characterId = record.id;
   const liveStory = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
-  if (!shouldSyncRoleplaySessionToCharacter(characterId, options.activeSessionId)) {
+  // Asked of the stored draft, the one patched below, never of the page's state: a bind earlier in
+  // the same pass can have stored another Cast's draft already, and this one's bible went onto that
+  // Cast's session and, with the autosave, onto its record (#643).
+  if (!shouldSyncRoleplaySessionToCharacter(characterId, liveStory.activeSessionId)) {
     // Same Cast session — still refresh bible/persona from Cast (source of truth).
-    updateShared(applyCharacterRecord(record));
     const saved = listedStoryToShow(liveStory)
       ? resolveRoleplayContinueFromCharacter(characterId)
       : null;
     if (saved?.ok) sayUnwrittenSceneGone(liveStory, record);
-    updateToolSettings(
-      saved?.ok ? saved.cache : withRoleplayCacheFromCastCharacter(liveStory, record)
-    );
+    openDraft(saved?.ok ? saved.cache : withRoleplayCacheFromCastCharacter(liveStory, record));
     return;
   }
   const expectedSession = roleplayLibraryIdForCharacter(characterId);
@@ -112,7 +146,7 @@ function bindStoryToCast(
     if (listedStoryToShow(liveStory)) {
       sayUnwrittenSceneGone(liveStory, getCharacter(liveCastId ?? ''), true);
     }
-    persistRoleplayLibraryFromCache(liveStory);
+    saveOpenStory(liveStory);
   }
   const result = resolveRoleplayContinueFromCharacter(characterId);
   if (result.ok) {
@@ -120,19 +154,18 @@ function bindStoryToCast(
     // synthesize-from-Cast returns bio-only with an empty story.
     const liveHasReel =
       !liveIsAnotherLead && roleplayWatchPlaylist(liveStory.story ?? []).length > 0;
+    // Not the "fresh" variant (openDraft): binding the Cast that is already active must keep its
+    // face lock and strength (they were cleared on every Story visit); a switch clears them anyway.
     if (liveHasReel) {
       const sessionId =
         result.cache.activeSessionId ?? expectedSession ?? liveStory.activeSessionId;
-      updateToolSettings({
+      openDraft({
         ...withRoleplayCacheFromCastCharacter(liveStory, record),
         activeSessionId: sessionId,
       });
     } else {
-      updateToolSettings(result.cache);
+      openDraft(result.cache);
     }
-    // Not the "fresh" variant: binding the Cast that is already active must keep its face lock
-    // and strength (they were cleared on every Story visit); a switch clears them anyway.
-    updateShared(applyCharacterRecord(record));
     return;
   }
   const base = liveIsAnotherLead
@@ -140,24 +173,35 @@ function bindStoryToCast(
     : liveStory;
   if (options.fromQuery) {
     options.onMessage?.(result.message);
-    updateShared(applyCharacterRecord(record));
-  } else {
-    // Nav entry: still bind shared Cast identity even if Story bio can’t synthesize yet.
-    updateShared(applyCharacterRecord(record));
   }
-  updateToolSettings(withRoleplayCacheFromCastCharacter(base, record));
+  // Nav entry: still bind shared Cast identity even if Story bio can’t synthesize yet.
+  openDraft(withRoleplayCacheFromCastCharacter(base, record));
 }
 
+/** `updateToolSettings`, and the draft as it stands with every patch sent through it so far. */
+function draftPatches(update: (patch: Partial<RoleplayToolCache>) => void) {
+  let draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+  return {
+    updateToolSettings: (patch: Partial<RoleplayToolCache>) => {
+      draft = { ...draft, ...patch };
+      update(patch);
+    },
+    opened: () => draft,
+  };
+}
+
+/** Returns the active Cast a link has just replaced: the page must not act for that one. */
 export function useRoleplayLookPackDeepLink({
   mounted,
   activeCharacterId,
-  activeSessionId,
   updateShared,
-  updateToolSettings,
+  updateToolSettings: updateDraft,
   onMessage,
-}: UseRoleplayLookPackDeepLinkOptions) {
+}: UseRoleplayLookPackDeepLinkOptions): RefObject<string | null> {
   const deepLinkHandled = useRef(false);
   const boundCastRef = useRef<string | null>(null);
+  /** The active Cast a link replaced, until the page's state has the linked one. */
+  const replacedCastRef = useRef<string | null>(null);
   // The Cast list can load a moment after the page. Binding Story to the active Cast before it
   // had loaded found no record, gave up for good, and left the previous lead's bible and picture
   // in place under the new lead's name ("Continue as Pemble" with Mateo active).
@@ -179,6 +223,8 @@ export function useRoleplayLookPackDeepLink({
       return;
     }
     deepLinkHandled.current = true;
+    const { updateToolSettings, opened } = draftPatches(updateDraft);
+    noteStoryOpened(null);
     // 'custom-garment' (a clothing-photo try-on) is not a kit.
     const wardrobeId = realKitId(params.get('wardrobe')) || undefined;
     const lookPackId = params.get('lookPack')?.trim();
@@ -201,8 +247,9 @@ export function useRoleplayLookPackDeepLink({
         }
       } else {
         boundCastRef.current = characterId;
+        const active = activeCharacterId?.trim() || null;
+        replacedCastRef.current = active === characterId ? null : active;
         bindStoryToCast(record, {
-          activeSessionId,
           fromQuery: Boolean(queryCharacterId),
           updateShared,
           updateToolSettings,
@@ -266,15 +313,8 @@ export function useRoleplayLookPackDeepLink({
         }
       }
     }
-  }, [
-    mounted,
-    activeCharacterId,
-    activeSessionId,
-    castRoster,
-    onMessage,
-    updateShared,
-    updateToolSettings,
-  ]);
+    noteStoryOpened(opened());
+  }, [mounted, activeCharacterId, castRoster, onMessage, updateDraft, updateShared]);
 
   // The startup load can bring the open Cast's story in after Story opened an empty one for it.
   const showListedStory = useCallback(() => {
@@ -285,8 +325,10 @@ export function useRoleplayLookPackDeepLink({
     const saved = resolveRoleplayContinueFromCharacter(id);
     if (!saved.ok) return;
     sayUnwrittenSceneGone(draft, getCharacter(id));
-    updateToolSettings(saved.cache);
-  }, [updateToolSettings]);
+    updateDraft(saved.cache);
+    // It is what Story opened now, not an edit.
+    noteStoryOpened({ ...draft, ...saved.cache });
+  }, [updateDraft]);
   useEffect(() => {
     if (!mounted) return;
     // After the page's own edits are stored: a scene written this moment is not replaced.
@@ -308,7 +350,12 @@ export function useRoleplayLookPackDeepLink({
       return;
     }
     const id = activeCharacterId?.trim();
-    if (!id || id === boundCastRef.current) {
+    if (id === boundCastRef.current) {
+      replacedCastRef.current = null;
+    }
+    // The Cast the link above has just replaced: this render still has it as the active one.
+    // Binding it opened Story for that Cast instead of the linked one (#643).
+    if (!id || id === boundCastRef.current || id === replacedCastRef.current) {
       return;
     }
     const record = getCharacter(id);
@@ -316,20 +363,15 @@ export function useRoleplayLookPackDeepLink({
       return;
     }
     boundCastRef.current = id;
+    replacedCastRef.current = null;
+    const { updateToolSettings, opened } = draftPatches(updateDraft);
     bindStoryToCast(record, {
-      activeSessionId,
       fromQuery: false,
       updateShared,
       updateToolSettings,
       onMessage,
     });
-  }, [
-    mounted,
-    activeCharacterId,
-    activeSessionId,
-    castRoster,
-    onMessage,
-    updateShared,
-    updateToolSettings,
-  ]);
+    noteStoryOpened(opened());
+  }, [mounted, activeCharacterId, castRoster, onMessage, updateDraft, updateShared]);
+  return replacedCastRef;
 }

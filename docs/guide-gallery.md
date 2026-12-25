@@ -5,6 +5,14 @@ phone): stills, clips, finished films, sound and 3D files. This guide covers wha
 knows about the film. For the full list of what the Gallery does, see
 [Features → Gallery](features.md#gallery).
 
+## Castcut's own copies {#kept-copies}
+
+The Gallery saves its own copy of each finished take, so the take is still there if ComfyUI deletes
+its output. Copies are made a few at a time while a Castcut page is open. If you close the page
+first, the next one you open in the same browser makes the rest. If some can't be made, one notice
+says how many, with **Try again**. You can turn the copies off in **Settings** under **Gallery
+backups**.
+
 ## Where a file is used {#where-used}
 
 A file in the Gallery is often part of the film: a take on a Shot, the kept take Cut plays, a
@@ -29,7 +37,7 @@ The places it checks:
 | **plate**    | A Cast member's plate or a look's plate, kept stills and standing pictures                                           |
 | **Dressed plate**  | The try-on you kept on a look in Outfit                                                                              |
 | **Room**          | A script scene's room or a Location's picture                                                                        |
-| **Reference**     | Anything else the film holds: a Short still, a Story scene, a Shot's outfit pictures or the clip it continues from    |
+| **Reference**     | Anything else the film holds: a Short still, a Story scene, a season's episode, a Shot's outfit pictures or the clip it continues from |
 
 ### Not used anywhere
 
@@ -47,8 +55,10 @@ selection, the duplicate clean-up and the phone. If the check can't be made, the
 and still lets you choose. Removed files wait in **Recently deleted** for 14 days.
 
 Clean-ups that remove many files at once (the Gallery's size limit, **Purge rest** and **Archive &
-purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates and
-the film's pictures, but not every place listed here.
+purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates, the
+film's pictures and what the episodes of seasons in this browser use, but not every place listed
+here. Seasons stay in the browser you made them in, so a clean-up in another browser can still take
+their files.
 
 **Archive & purge** removes a take only when all its pictures are in the ZIP. A take stays in the
 Gallery when a picture couldn't be read, when the server keeps a picture the Gallery entry doesn't

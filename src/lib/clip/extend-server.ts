@@ -93,6 +93,7 @@ import {
   extendRestoreSkippedNote,
   type ExtendRestoreSkip,
   type ExtendRestoreReport,
+  type WordlessPartNote,
 } from './extend';
 import {
   hearSoundLine,
@@ -1405,9 +1406,15 @@ export async function partHeardWrong(
     return { wrong };
   }
   // Loudness first: a quiet part holds no voice, and needs no ComfyUI call.
-  // (No sound read at all is no voice: quiet, as before.)
   const loudest = await loudestDb(ffmpeg, file);
-  if (loudest === null || !(loudest > WORDLESS_SPEECH_DB)) return { wrong: false };
+  if (loudest === null) {
+    // No sound track holds no voice; one that couldn't be read wasn't checked (#391).
+    const read = await probe(ffmpeg, file).catch(() => null);
+    return read && !read.audio
+      ? { wrong: false }
+      : { wrong: false, unheard: 'its sound couldn’t be read' };
+  }
+  if (!(loudest > WORDLESS_SPEECH_DB)) return { wrong: false };
   const hearing = await heardOrWhy();
   if ('unheard' in hearing) return { wrong: false, unheard: hearing.unheard };
   const wrong = wordlessSpeaks(hearing.heard, loudest);
@@ -1907,8 +1914,9 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
 
 /**
  * A job as the journal keeps it (sqlite/server-jobs.ts): its stored shape, without the live
- * answer's linesHeardWrong and linesUnheard (#240), shotUnread (#417), engineFallback (#389),
- * voiceFallback (#418) and the restore counts (#373), so no stored job record gains a field.
+ * answer's linesHeardWrong and linesUnheard (#240), wordlessParts (#391), shotUnread (#417),
+ * engineFallback (#389), voiceFallback (#418) and the restore counts (#373), so no stored job
+ * record gains a field.
  */
 export function storedExtendJob(
   job: ClipExtendJob
@@ -1916,6 +1924,7 @@ export function storedExtendJob(
   ClipExtendJob,
   | 'linesHeardWrong'
   | 'linesUnheard'
+  | 'wordlessParts'
   | 'partsHardCut'
   | 'shotUnread'
   | 'engineFallback'
@@ -1926,6 +1935,7 @@ export function storedExtendJob(
   const {
     linesHeardWrong: _heard,
     linesUnheard: _unheard,
+    wordlessParts: _wordless,
     partsHardCut: _hardCut,
     shotUnread: _shot,
     engineFallback: _engine,
@@ -1952,13 +1962,13 @@ export function extendJobNotice(job: ClipExtendJob): {
       tone: 'danger',
     };
   }
-  if (job.linesHeardWrong?.length || job.linesUnheard?.length) {
+  if (job.linesHeardWrong?.length || job.linesUnheard?.length || job.wordlessParts?.length) {
     return {
       // Never said as if it passed (#240): which part still says something else, or couldn't
       // be heard.
       title: 'Your longer clip is ready — check what it says',
       body: [
-        extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard),
+        extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard, job.wordlessParts),
         extendPartsHardCutNote(job.partsHardCut),
         job.shotUnread?.trim() ?? '',
         job.engineFallback?.trim() ?? '',
@@ -2046,6 +2056,7 @@ export async function extendClip(
   linesHeardWrong?: string[];
   partsHardCut?: number[];
   linesUnheard?: string[];
+  wordlessParts?: WordlessPartNote[];
   shotUnread?: string;
   engineFallback?: string;
   faceDropped?: string;
@@ -2276,6 +2287,8 @@ export async function extendClip(
     const partsHardCut: number[] = [];
     // Parts that couldn't be heard at all, and why (#240): listed like linesHeardWrong.
     const linesUnheard: string[] = [];
+    // Parts with no line that spoke, or couldn't be checked for speech (#391).
+    const wordlessParts: WordlessPartNote[] = [];
     // Parts kept from a redo made without the face picture (#443), and whether each says its line.
     const withoutFace: Array<{ part: number; lineRight: boolean }> = [];
     const keyframeMisses: string[] = [];
@@ -2705,6 +2718,11 @@ export async function extendClip(
                 { voiceClipWords: partClipWords, lines: partLines, promptText: partPromptText }
               ).catch((): PartHearingVerdict => ({ wrong: false, unheard: 'the hearing failed' }))
             : null;
+        if (hearing?.unheard) {
+          console.info(
+            `[extend] part ${k + 1}/${renders}, render ${render}/${CUT_RETRIES + 1}: couldn’t be heard (${hearing.unheard}) — line ${JSON.stringify(partLine.slice(0, 160))}`
+          );
+        }
         // Its words and its voice, apart: a part wrong only for the voice is said as that.
         const wordsWrong = Boolean(!cut && hearing?.wrong);
         const otherVoice =
@@ -2786,14 +2804,21 @@ export async function extendClip(
         if (keptTry.cut) {
           partsHardCut.push(extendPartNumber(k));
         }
-        if (unheard) {
+        if (wordlessPart) {
+          // One that spoke is said below, with whether turning it down worked. A cut one was never
+          // listened to.
+          const why = unheard || (keptTry.cut ? 'it still has a hard cut' : '');
+          if (!lineWrong && why) {
+            wordlessParts.push({ part: extendPartNumber(k), state: 'unchecked', why });
+          }
+        } else if (unheard) {
           linesUnheard.push(`part ${extendPartNumber(k)}: couldn’t be heard — ${unheard}`);
         }
       }
       // A wordless part still speaking after its retries: turned down to the room, so it says
       // nothing you can hear instead of garble (its sounds go down with it).
       if (wordlessPart && lineWrong) {
-        await run(ffmpeg, [
+        const lowered = await run(ffmpeg, [
           '-y',
           '-v',
           'error',
@@ -2814,7 +2839,20 @@ export async function extendClip(
           at(`seg${k}-quiet.bin`),
         ])
           .then(() => fs.rename(at(`seg${k}-quiet.bin`), at(`seg${k}.bin`)))
-          .catch(() => undefined);
+          .then(() => true)
+          .catch((error: unknown) => {
+            console.warn(`[extend] part ${k + 1}/${renders}: turning it down failed`, error);
+            return false;
+          });
+        if (lowered) {
+          console.info(`[extend] part ${k + 1}/${renders}: no line but it spoke, turned down`);
+        }
+        const said = keptTry?.wordsWrong ? keptTry.heard.trim().slice(0, 120) : '';
+        wordlessParts.push({
+          part: extendPartNumber(k),
+          state: lowered ? 'lowered' : 'loud',
+          ...(said ? { heard: said } : {}),
+        });
       }
       // The segment's colours matched at the seam: its first frame shows what the frame it started
       // from shows (WAN / H3: that frame; LTX: the tail's first frame), so the difference is only
@@ -2967,6 +3005,7 @@ export async function extendClip(
       ...(linesHeardWrong.length ? { linesHeardWrong } : {}),
       ...(partsHardCut.length ? { partsHardCut } : {}),
       ...(linesUnheard.length ? { linesUnheard } : {}),
+      ...(wordlessParts.length ? { wordlessParts } : {}),
       ...(shotUnread ? { shotUnread } : {}),
       ...(engineFallback ? { engineFallback } : {}),
       ...(withoutFace.length ? { faceDropped: extendWithoutFaceNote(withoutFace) } : {}),

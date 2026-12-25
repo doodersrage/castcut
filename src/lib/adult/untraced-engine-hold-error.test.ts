@@ -84,7 +84,8 @@ describe('an untraced engine output whose hold can’t be written', () => {
             { kind: 'local' },
             { filename: `${JOB}.mp4`, subfolder: '' },
             new Uint8Array([1, 2, 3]),
-            { engine: 'diffusers', contentType: 'video/mp4', leaving }
+            { engine: 'diffusers', contentType: 'video/mp4' },
+            leaving
           ),
         (error: unknown) => readServer.isComfyFileRefused(error) && error.reason === 'adult'
       );

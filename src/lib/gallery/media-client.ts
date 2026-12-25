@@ -60,6 +60,7 @@ export function resolveDurableGalleryStillUrl(entry: {
 
 type PersistResponse = {
   skipped?: boolean;
+  reason?: string;
   url?: string;
   originalUrl?: string;
   path?: string;
@@ -78,19 +79,30 @@ async function readPersistResponse(response: Response): Promise<PersistResponse 
   }
 }
 
-type PersistedImageResult = {
-  thumbUrl: string | null;
-  originalUrl: string | null;
-  /** Server-relative storage path (e.g. `gallery-media/{owner}/{id}/original-2`) — accurate per index. */
-  thumbPath: string | null;
-  originalPath: string | null;
-};
+export type GalleryMediaCopyResult =
+  /** Server-relative storage paths (e.g. `gallery-media/{owner}/{id}/original-2`). */
+  | { status: 'kept'; thumbPath: string | null; originalPath: string }
+  /** Nothing to keep: server storage is off, or the file is over the size limit. */
+  | { status: 'off' }
+  /** Too many requests: after `retryAfterMs`, when the server named it. */
+  | { status: 'refused'; retryAfterMs?: number }
+  /**
+   * `again`: it may work later (ComfyUI or the server not answering, signed out, or a 404: with
+   * sign-in on the server also says that for a moment, until the file's owner is recorded).
+   */
+  | { status: 'failed'; again: boolean };
 
-async function persistGalleryMediaImage(
+/**
+ * Pull one output of a take (image or video, any engine) into durable storage under
+ * PROMPT_DATA_DIR, so the gallery survives the source engine cleaning up its own output history.
+ * Stills also get a small webp thumb; video, audio, and mesh output is stored as-is (sharp can't
+ * resize those). When it is sent and tried again: kept-copies.ts.
+ */
+export async function postGalleryMediaCopy(
   entry: Pick<ComfyGalleryEntry, 'id' | 'promptId' | 'comfyUrl' | 'engineId'>,
   image: { filename: string; subfolder?: string; type?: string; format?: string },
   index: number
-): Promise<PersistedImageResult | null> {
+): Promise<GalleryMediaCopyResult> {
   try {
     const response = await fetch('/api/gallery/media/persist', {
       method: 'POST',
@@ -109,66 +121,25 @@ async function persistGalleryMediaImage(
         engineId: entry.engineId,
       }),
     });
-    const data = await readPersistResponse(response);
-    if (!data || data.skipped || !data.originalPath) {
-      return null;
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get('retry-after'));
+      return seconds > 0 && Number.isFinite(seconds)
+        ? { status: 'refused', retryAfterMs: seconds * 1000 }
+        : { status: 'refused' };
     }
-    return {
-      thumbUrl: data.url ?? null,
-      originalUrl: data.originalUrl ?? null,
-      thumbPath: data.path ?? null,
-      originalPath: data.originalPath ?? null,
-    };
+    if (!response.ok) {
+      const { status } = response;
+      return { status: 'failed', again: status >= 500 || status === 401 || status === 404 };
+    }
+    const data = await readPersistResponse(response);
+    if (data?.originalPath) {
+      return { status: 'kept', thumbPath: data.path ?? null, originalPath: data.originalPath };
+    }
+    if (data?.skipped && data.reason !== 'not-available') return { status: 'off' };
+    return { status: 'failed', again: true };
   } catch {
-    return null;
+    return { status: 'failed', again: true };
   }
-}
-
-/**
- * Best-effort: pull every output in the entry (image or video, any engine)
- * into durable storage under PROMPT_DATA_DIR so the gallery survives the
- * source engine cleaning up its own output history — including every frame
- * of a multi-image batch, not just the first. Stills also get a small webp
- * thumb; video, audio, and mesh output is stored as-is (sharp can't resize
- * those). Called once, right after a job completes — see comfyui-gallery-client.ts.
- *
- * Returns arrays parallel to `entry.images` (`null` at an index means that
- * output wasn't persisted — the gallery keeps using the live engine proxy
- * for it). `thumbPaths`/`originalPaths` are the accurate server-relative
- * storage paths (for `ComfyGalleryEntry.durableThumbPaths`/
- * `durableOriginalPaths`); `thumbUrls`/`originalUrls` are ready-to-render
- * URLs. Each image is persisted independently so one failure/skip doesn't
- * block the rest of the batch.
- */
-export async function persistGalleryMedia(
-  entry: Pick<ComfyGalleryEntry, 'id' | 'promptId' | 'comfyUrl' | 'engineId' | 'images'>
-): Promise<{
-  thumbUrls: (string | null)[];
-  originalUrls: (string | null)[];
-  thumbPaths: (string | null)[];
-  originalPaths: (string | null)[];
-} | null> {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-  const images = entry.images ?? [];
-  if (images.length === 0 || !images[0]?.filename?.trim()) {
-    return null;
-  }
-  const results = await Promise.all(
-    images.map((image, index) =>
-      image?.filename?.trim() ? persistGalleryMediaImage(entry, image, index) : null
-    )
-  );
-  if (results.every(result => !result)) {
-    return null;
-  }
-  return {
-    thumbUrls: results.map(result => result?.thumbUrl ?? null),
-    originalUrls: results.map(result => result?.originalUrl ?? null),
-    thumbPaths: results.map(result => result?.thumbPath ?? null),
-    originalPaths: results.map(result => result?.originalPath ?? null),
-  };
 }
 
 /** Persist a user-picked still as the durable original + thumb for a gallery id. */

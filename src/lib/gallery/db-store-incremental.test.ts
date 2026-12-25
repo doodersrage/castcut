@@ -17,6 +17,7 @@ mock.module('../storage/browser-storage', {
     isGallerySaveRefused: () => false,
     noteGallerySave: () => {},
     readBrowserValue: () => null,
+    readBrowserValueOfAnyTab: () => null,
     writeBrowserValue: () => {},
     removeBrowserKey: () => {},
   },

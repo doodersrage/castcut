@@ -715,6 +715,92 @@ describe('opening a Cast whose story this browser lacks', () => {
   });
 });
 
+describe("each of Story's own saves keeps the saved story", () => {
+  for (const [who, page, save] of [
+    ['the desk page', DeskStory, autosave],
+    ['the phone page', PhoneStory, autosave],
+    ["a link to another Cast's story", DeskStory, () => openLink(DeskStory, 'lead-2')],
+  ] as const) {
+    it(`${who}: a story only opened, the saved one not here yet`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      await openLink(page);
+      assert.deepEqual(shown(), []);
+      await save();
+      assert.equal(listed(), null, 'opening it saves nothing');
+      await push();
+      assert.deepEqual(wordsOf(await onServer()), TOLD, 'on the server');
+      await load();
+      await assertKept(full);
+    });
+
+    it(`${who}: a story with no scene, the saved one here`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      await openLink(page);
+      await autosave();
+      const bio = { ...lead(0).bio!, personality: 'sings' };
+      await act(async () => story!.updateToolSettings({ story: [], bio }));
+      await save();
+      assert.deepEqual(wordsOf(listed()), TOLD, 'in the list');
+      await push();
+      assert.deepEqual(wordsOf(await onServer()), TOLD, 'on the server');
+      await assertKept(full);
+    });
+  }
+});
+
+describe('what Story opens is not an edit, what a person changes is', () => {
+  for (const [name, page] of [
+    ['desk', DeskStory],
+    ['phone', PhoneStory],
+  ] as const) {
+    it(`${name}: the saved story arrives after Story opened an empty one`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      saveRoleplayLibrary(
+        loadRoleplayLibrary().map(entry =>
+          entry.id === SESSION
+            ? {
+                ...entry,
+                updatedAt: entry.updatedAt + 1,
+                snapshot: { ...entry.snapshot, setting: 'a night train' },
+              }
+            : entry
+        )
+      );
+      await push();
+      openBrowser(await without(await closed()));
+      const before = getCharacter(CAST)?.setting;
+      assert.notEqual(before, 'a night train');
+      await openLink(page);
+      await load();
+      await settled();
+      assert.deepEqual(shown(), TOLD);
+      await autosave();
+      assert.equal(getCharacter(CAST)?.setting, before, 'the Cast');
+    });
+
+    it(`${name}: a setting typed before the first scene`, async () => {
+      openBrowser(await begin());
+      await load();
+      await openLink(page, 'lead-5');
+      await autosave();
+      await act(async () => story!.updateToolSettings({ setting: 'a night train' }));
+      await autosave();
+      await openLink(page, 'lead-2');
+      await autosave();
+      await openLink(page, 'lead-5');
+      assert.equal(
+        loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).setting,
+        'a night train'
+      );
+    });
+  }
+});
+
 describe('Clear bible on the Cast page', () => {
   /** What the button does, and its Undo (CharacterBibleSection). */
   function clearBible(id = CAST) {

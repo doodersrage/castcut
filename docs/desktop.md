@@ -1,6 +1,6 @@
 # Desktop app
 
-Castcut can ship as a **Tauri** window on macOS, Windows, and Linux. The installer bundles the Next.js standalone server and a Node 22 runtime. It does **not** bundle ComfyUI or model weights.
+Castcut can ship as a **Tauri** window on macOS, Windows, and Linux. The installer bundles the Next.js standalone server and a Node 24 runtime. It does **not** bundle ComfyUI or model weights.
 
 ## Install
 
@@ -16,9 +16,18 @@ Linux installers use the name `Castcut` (legacy releases used `PromptStudio`). T
 
 On Arch/Fedora/other rolling distros, prefer the **`.deb`**: it links your system WebKitGTK (GPU Skia). The AppImage bundles an older Ubuntu WebKit that often falls back to CPU painting and feels sluggish even when it launches cleanly.
 
-### Install the `.deb` on Arch (without clobbering Node)
+### The `.deb` and your own Node
 
-Stock Tauri `.deb` packages also drop a Node sidecar at `/usr/bin/node`. Prefer the in-repo installer:
+The `.deb` brings its own Node as `/usr/bin/castcut-node` and leaves `/usr/bin/node` alone. Older versions installed it as `/usr/bin/node`. To see whether yours did, run `dpkg -S /usr/bin/node` before updating: it answers `castcut`. Those versions:
+
+- didn't install beside the `nodejs` package. The newer `.deb` does.
+- replaced a `/usr/bin/node` you had put there yourself, or the package's own if you forced the install.
+
+Updating from one of them removes `/usr/bin/node`, even if you have put your own back there since. If you need `node` afterwards, install it again. With the `nodejs` package: `sudo apt install --reinstall nodejs`.
+
+### Install the `.deb` on Arch
+
+Arch has no `dpkg`; use the in-repo installer:
 
 ```bash
 sudo ./desktop/scripts/install-from-deb.sh ~/Downloads/Castcut_*_amd64.deb
@@ -38,7 +47,7 @@ First desktop launch opens **Settings → ComfyUI → Connection** and auto-runs
 
 Adult Roleplay ratings and the Adult generator plugin are **on** in desktop builds (`PROMPT_NSFW_GENERATOR_ENABLED` and `NEXT_PUBLIC_PROMPT_NSFW_GENERATOR_ENABLED`). Rebuild with those flags unset to ship a locked build. Web/Docker stays env-gated. See [configuration](configuration.md).
 
-If the window stays on “Starting the local server…”, the splash shows the error. Check `desktop.log` and `server.log` in the app-data folder (Linux: `~/.local/share/app.promptstudio.desktop`; macOS: `~/Library/Application Support/app.promptstudio.desktop`). The bundled Node binary is named `node-<target-triple>` (for example `node-aarch64-apple-darwin`); the server files live under `Contents/Resources/resources/server`.
+If the window stays on “Starting the local server…”, the splash shows the error. Check `desktop.log` and `server.log` in the app-data folder (Linux: `~/.local/share/app.promptstudio.desktop`; macOS: `~/Library/Application Support/app.promptstudio.desktop`). The bundled Node binary is named `node` (`castcut-node` on Linux); the server files live under `Contents/Resources/resources/server`.
 
 ### Linux notes
 

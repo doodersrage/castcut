@@ -1,3 +1,6 @@
 {
-  "productName": "Castcut"
+  "productName": "Castcut",
+  "bundle": {
+    "externalBin": ["binaries/castcut-node"]
+  }
 }

@@ -2,10 +2,9 @@
 
 import { useEffect } from 'react';
 import { applyCharacterRecord, type CharacterRecord } from '@/lib/character/os';
-import { upsertCharacterFromRoleplaySession } from '@/lib/play/cast';
 import { loadSettingsCache, saveSharedSettings } from '@/lib/settings/cache';
 import { type RoleplayToolCache } from '@/lib/play/settings';
-import { persistRoleplayLibraryFromCache } from '@/lib/story/roleplay-library';
+import { saveOpenStory } from '@/lib/story/roleplay-library';
 
 type UseRoleplayLibraryPersistOptions = {
   mounted: boolean;
@@ -34,11 +33,11 @@ export function useRoleplayLibraryPersist({
       return;
     }
     const timer = window.setTimeout(() => {
-      const persisted = persistRoleplayLibraryFromCache(toolSettings);
+      const persisted = saveOpenStory(toolSettings);
       if (!persisted) {
         return;
       }
-      const character = upsertCharacterFromRoleplaySession(persisted.session);
+      const character = persisted.cast;
       const shared = loadSettingsCache().shared;
       const activeCastId = shared.activeCharacterId?.trim();
       // Keep the Cast record in step with its Story session, but only make it the active Cast
@@ -48,11 +47,8 @@ export function useRoleplayLibraryPersist({
       if (character && (!activeCastId || activeCastId === character.id)) {
         saveCastSettings(character);
       }
-      if (
-        persisted.cache.activeSessionId &&
-        persisted.cache.activeSessionId !== toolSettings.activeSessionId
-      ) {
-        updateToolSettings({ activeSessionId: persisted.cache.activeSessionId });
+      if (persisted.session.id !== toolSettings.activeSessionId) {
+        updateToolSettings({ activeSessionId: persisted.session.id });
       }
     }, 900);
     return () => window.clearTimeout(timer);

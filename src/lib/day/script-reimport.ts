@@ -7,7 +7,7 @@
  * only shots that are still just planned can go, and only when you say so. Pure.
  */
 import type { ParsedScript, ScriptScene } from '../script/parse';
-import type { SavedScript } from './scene-scripts';
+import { scriptChangedAt, type SavedScript } from './scene-scripts';
 import type { PlannedShot } from './script-shots';
 
 export type ReimportStatus = 'same' | 'changed' | 'new' | 'removed';
@@ -144,7 +144,7 @@ export function applyReimport(
     ...base,
     source,
     ...(shots.length ? { shots } : {}),
-    updatedAt: options.now ?? Date.now(),
+    updatedAt: scriptChangedAt(script, options.now),
   };
 }
 

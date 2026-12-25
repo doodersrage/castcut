@@ -263,7 +263,13 @@ before(async () => {
   const view = Object.assign(new EventTarget(), {
     localStorage: storage,
     sessionStorage: { ...storage, getItem: () => null, setItem: () => undefined },
-    location: { pathname: '/scene', search: '', href: 'http://localhost/scene' },
+    location: { pathname: '/scene', search: '', hash: '', href: 'http://localhost/scene' },
+    history: {
+      replaceState: (_state: unknown, _title: string, href: string) => {
+        const { search } = new URL(href, 'http://localhost');
+        Object.assign(window.location, { search });
+      },
+    },
     navigator,
     HTMLIFrameElement: class {},
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -277,6 +283,7 @@ before(async () => {
     nodeName: '#document',
     defaultView: view,
     activeElement: null,
+    querySelector: () => null,
     visibilityState: 'visible',
     documentElement: { style: {}, dataset: {} },
     createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),

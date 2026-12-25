@@ -38,9 +38,13 @@ describe('the scheduled batch’s tick, sign-in on and no token (#632)', async (
   const { writeServerStorage } = await import('../storage/server-storage');
   const { resetOwnRouteNoticesForTest } = await import('../server/own-call-notice-server');
   const { register } = await import('../../instrumentation');
+  const { getStudioDb } = await import('../sqlite/studio-db');
+  const { POST: runRoute } = await import('../../app/api/scheduled-batch/run/route');
 
   let adminId = '';
   let calls: string[] = [];
+  /** Routes answered by the test itself, past the sign-in gate. */
+  let answers: Record<string, (request: Request) => Promise<Response>> = {};
   const restores: Array<() => void> = [];
 
   beforeEach(() => {
@@ -57,12 +61,18 @@ describe('the scheduled batch’s tick, sign-in on and no token (#632)', async (
     resetOwnRouteNoticesForTest();
     adminId = auth.createFirstAdmin({ username: 'admin', password: 'StrongPassword123!' }).id;
     calls = [];
+    answers = {};
     const fetched = mock.method(
       globalThis,
       'fetch',
       async (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(input instanceof Request ? input.url : String(input));
         if (url.origin !== APP) return new Response(null, { status: 404 });
+        const own = answers[url.pathname];
+        if (own) {
+          calls.push(url.pathname);
+          return own(new Request(url, init));
+        }
         const answer = proxy(new NextRequest(url, { method: init?.method ?? 'GET' }));
         calls.push(`${url.pathname} ${answer.status}`);
         return answer;
@@ -114,8 +124,9 @@ describe('the scheduled batch’s tick, sign-in on and no token (#632)', async (
     }
   };
 
-  const titles = () =>
-    readServerNotices({ owner: adminId, admin: true, sinceAt: 0 }).notices.map(n => n.title);
+  const notices = () =>
+    readServerNotices({ owner: adminId, admin: true, sinceAt: 0 }).notices.map(n => [n.title, n.body]);
+  const titles = () => notices().map(([title]) => title);
 
   it('nothing scheduled: nothing asked, nothing said', async () => {
     await tickTwice();
@@ -145,5 +156,89 @@ describe('the scheduled batch’s tick, sign-in on and no token (#632)', async (
     process.env.SERVER_SCHEDULED_BATCH = 'true';
     await tickTwice();
     assert.deepEqual(titles(), ["The scheduled batch didn't run"]);
+  });
+
+  it('a schedule record with broken JSON: said, with what to do, and left as it is', async () => {
+    writeServerStorage('scheduled-batch', { schedulerEnabled: true, intervalMinutes: 60 });
+    const broken = '{"schedulerEnabled":true,"interv';
+    getStudioDb().prepare("UPDATE kv SET json = ? WHERE key = 'scheduled-batch'").run(broken);
+    await tickTwice();
+    assert.deepEqual(calls, []);
+    assert.deepEqual(notices(), [
+      [
+        "The scheduled batch didn't run",
+        'The saved batch schedule is damaged and can’t be read, so no batch will start. Open Settings → Automation → Scheduled batch, switch on “Enable headless server batch” again, and check the options there.',
+      ],
+    ]);
+    const row = getStudioDb().prepare("SELECT json FROM kv WHERE key = 'scheduled-batch'").get();
+    assert.equal((row as { json: string }).json, broken);
+  });
+
+  it('a database that can’t be read: said, in plain words', async () => {
+    writeServerStorage('scheduled-batch', { schedulerEnabled: true, intervalMinutes: 60 });
+    const tick = await startServer();
+    getStudioDb().exec('ALTER TABLE kv RENAME TO kv_gone');
+    tick();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.deepEqual(calls, []);
+    assert.deepEqual(notices(), [
+      [
+        "The scheduled batch didn't run",
+        'Castcut couldn’t read the batch schedule from its database, so it can’t tell whether a batch is due. It looks again every minute. If this comes back after a restart, check that the disk with the data folder works and isn’t full. (no such table: kv)',
+      ],
+    ]);
+  });
+
+  describe('a batch still running when the call to it gives up (#668)', () => {
+    /** A due batch whose one prompt takes until `finish`; its call gives up at once. */
+    const slowBatch = () => {
+      process.env.PROMPT_API_TOKEN = 'test-token-0123456789abcdef';
+      writeServerStorage('scheduled-batch', {
+        schedulerEnabled: true,
+        intervalMinutes: 60,
+        profile: { target: 'random-scene', count: 1 },
+      });
+      const running: Array<Promise<Response>> = [];
+      let finish: (answer: Response) => void = () => undefined;
+      const scene = new Promise<Response>(resolve => (finish = resolve));
+      answers['/api/random-scene'] = async () => (await scene).clone();
+      answers['/api/scheduled-batch/run'] = async request => {
+        running.push(runRoute(request));
+        await new Promise(resolve => setTimeout(resolve, 100));
+        throw new TypeError('fetch failed');
+      };
+      return { running, finish: (answer: Response) => finish(answer) };
+    };
+    const started = () => calls.filter(call => call === '/api/random-scene').length;
+
+    it('no second batch, and no notice that it didn’t run', async () => {
+      const { running, finish } = slowBatch();
+      await tickTwice();
+      assert.equal(started(), 1, 'one batch started');
+      assert.deepEqual(titles(), []);
+      finish(Response.json({ prompt: 'A quiet harbour at dawn.' }));
+      const answered = await Promise.all(running);
+      assert.deepEqual(
+        await Promise.all(answered.map(async answer => (await answer.json()).prompts)),
+        [['A quiet harbour at dawn.']]
+      );
+      assert.deepEqual(titles(), []);
+    });
+
+    it('that fails later: said then, and the next tick tries again', async () => {
+      const { running, finish } = slowBatch();
+      const tick = await startServer();
+      tick();
+      await new Promise(resolve => setTimeout(resolve, 300));
+      assert.deepEqual(titles(), []);
+      finish(new Response('The writer is out.', { status: 503 }));
+      await Promise.all(running);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      assert.deepEqual(titles(), ["The scheduled batch didn't run"]);
+      tick();
+      await new Promise(resolve => setTimeout(resolve, 300));
+      assert.equal(started(), 2);
+      await Promise.all(running);
+    });
   });
 });

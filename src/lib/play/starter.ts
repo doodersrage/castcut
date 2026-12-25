@@ -356,6 +356,9 @@ export function applyRemixDayFilmState(options?: {
     stillsCharacterId: undefined,
     // The note below replaces a Look's notes still waiting for a pick (short-scene-switches.ts).
     lookNotesWaiting: undefined,
+    // Another short than the one whose script this is, which keeps its words, shots and stills.
+    // (The same short in a new outfit stays its script's.)
+    ...(kind === 'new-outfit' ? {} : { shortLink: undefined }),
   };
 
   if (kind === 'new-outfit') {

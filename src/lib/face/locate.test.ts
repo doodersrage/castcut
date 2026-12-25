@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import { largestFaceBox, mapRotatedFaceBox, parseFaceBoxLists } from './locate';
 import { buildFaceLocateGraph, locateFacesInComfy } from './locate-server';
 import { computeFaceBoxCropRect, computePortraitFaceCropRect } from './portrait-face-crop';
 import { saveEngineAddress } from '../server/engine-addresses';
+
+mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
 describe('face-locate', () => {
   it('reads FaceBoundingBox lists shown one string per face or as one JSON list', () => {

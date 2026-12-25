@@ -15,6 +15,7 @@ const removeBrowserKey = mock.fn((key: string) => {
 mock.module("../storage/browser-storage", {
   namedExports: {
     readBrowserValue,
+    readBrowserValueOfAnyTab: () => null,
     writeBrowserValue,
     removeBrowserKey,
     isGallerySaveRefused: () => false,
