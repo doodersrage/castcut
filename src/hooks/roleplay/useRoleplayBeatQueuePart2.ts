@@ -41,6 +41,8 @@ import {
   loadSettingsCache,
   loadToolSettings,
 } from '@/lib/settings/cache';
+import { saySentNotAdded } from '@/lib/story/scene-take-notices';
+import { SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
 import { storyClipEngineFor, storyClipWriterModel } from '@/lib/story/clip-engine';
 import {
   beginRoleplayClipRetryPatch,
@@ -147,6 +149,10 @@ export function useRoleplayBeatQueuePart2(
       const latest =
         storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
       const retry = motionOptions?.retry === true;
+      if (retry && sceneFull(latest, 'clip')) {
+        setError(SCENE_FULL.clip);
+        return;
+      }
       const stillUrl = lastCompletedRoleplayStillUrl(latest) || latest.imageUrl?.trim() || '';
       const source =
         retry || !motionOptions?.source
@@ -182,7 +188,14 @@ export function useRoleplayBeatQueuePart2(
         if (auto) {
           // As before it was started, so it starts when its story is opened again.
           autoClipQueuedRef.current.delete(autoKey);
-          landResult(latest, { clipStatus: undefined }, { what: 'clip', state: 'waits' });
+          const now = storyRef.current.find(
+            entry => entry.id === latest.id && entry.at === latest.at
+          );
+          const marked = now?.clipStatus === 'writing' && !now.clipPromptId?.trim();
+          landResult(latest, marked ? { clipStatus: undefined } : {}, {
+            what: 'clip',
+            state: 'waits',
+          });
           sayNotStarted(latest, send);
           return;
         }
@@ -540,8 +553,10 @@ export function useRoleplayBeatQueuePart2(
         setError(continueClipPathRanMessage(continuePath));
       }
 
+      const continues = !retry && source?.fromClip ? latest.clipPromptId?.trim() : undefined;
       if (isElsewhere(latest)) {
-        landResult(latest, {}, { what: 'clip', state: promptId ? 'sent' : 'failed', promptId });
+        const state = promptId ? 'sent' : 'failed';
+        landResult(latest, {}, { what: 'clip', state, promptId, continues });
         return;
       }
       const after = storyRef.current.find(
@@ -550,13 +565,12 @@ export function useRoleplayBeatQueuePart2(
         ...latest,
         ...startPatch,
       };
-      updateToolSettings({
-        story: patchRoleplayStoryBeat(
-          storyRef.current,
-          latest,
-          roleplayClipQueueResultPatch(after, promptId)
-        ),
-      });
+      const patch = roleplayClipQueueResultPatch(after, promptId, continues);
+      if (Object.keys(patch).length === 0) {
+        if (promptId) saySentNotAdded(after.title, 'clip');
+        return;
+      }
+      updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, latest, patch) });
     },
     [
       actions,

@@ -1,6 +1,11 @@
 'use client';
 
-import { releaseInterruptedStoryWrites, storyBeatKey } from '@/hooks/roleplay/story-beat-edit';
+import {
+  noteStillWrittenHere,
+  releaseInterruptedStoryWrites,
+  stillWriteEnded,
+  storyBeatKey,
+} from '@/hooks/roleplay/story-beat-edit';
 import { withStoryPlaceLead } from '@/lib/story/place-lead';
 import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
 import {
@@ -104,6 +109,8 @@ import type { CharacterAgeBand } from '@/lib/character/appearance';
 import { roleplaySceneWritePlan, storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import { dispatchWebhook } from '@/lib/settings/webhook-settings';
+import { saySentNotAdded } from '@/lib/story/scene-take-notices';
+import { SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
 import { snapshotRoleplaySession } from '@/lib/story/roleplay-library';
 import { syncSharedIdentityToCast, withCastFaceQueueParams } from '@/lib/look/outfit-plate';
 import {
@@ -1068,8 +1075,9 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     (began: RoleplayStoryBeat, patch: Partial<RoleplayStoryBeat>, result: SceneResult) => {
       if (isElsewhere(began)) {
         const saved = saveListedSceneResult(toolSettings.activeSessionId, began, result);
+        if (saved === 'full') saySentNotAdded(began.title.trim(), result.what);
         if (!saved && result.state !== 'waits') sayStoryNotUpdated(began.title.trim());
-        return saved;
+        return Boolean(saved);
       }
       if (!storyHasBeat(storyRef.current, began)) return false;
       updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, began, patch) });
@@ -1113,6 +1121,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         });
       }
       const queueStill = options?.queueStill ?? autoQueue;
+      let sentId: string | undefined;
       // Kept when the map's upload fails: the words still say how many people there are.
       let plannedPeople: number | undefined;
       // Not sent: the words are kept as for a still that isn't asked for.
@@ -1313,9 +1322,19 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           surface: 'story',
           replaces: beat.imageUrl?.trim() ? beat.promptId : null,
         });
+        // The scene's stills as they are now: another one may have come while this was written.
+        sentId = promptId;
+        const now = options?.liveStory
+          ? storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at)
+          : undefined;
+        const queued = roleplayStillQueueResultPatch(now ?? { ...beat, prompt }, promptId);
+        if (now && Object.keys(queued).length === 0 && !isElsewhere(beat)) {
+          if (promptId) saySentNotAdded(now.title, 'still');
+          return storyRef.current;
+        }
         stillPatch = {
           ...stillPatch,
-          ...roleplayStillQueueResultPatch({ ...beat, prompt }, promptId),
+          ...queued,
           promptCheck,
           referenceNote,
           ...(poseGuide?.imageUrl ? { poseGuideUrl: poseGuide.imageUrl } : {}),
@@ -1328,11 +1347,10 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         stillPatch = { ...stillPatch, stillStatus: undefined };
       }
       if (isElsewhere(beat)) {
-        const promptId = stillPatch.promptId;
         landResult(beat, stillPatch, {
           what: 'still',
-          state: promptId ? 'sent' : queueStill ? 'failed' : 'not asked',
-          promptId,
+          state: sentId ? 'sent' : queueStill ? 'failed' : 'not asked',
+          promptId: sentId,
           words: send.words,
         });
         return storyRef.current;
@@ -1402,12 +1420,14 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         const notSent = err instanceof StoryNotSentError;
         // Its story isn't open any more: what was written for it is kept there.
         if (!notSent && !(send.words && isElsewhere(beat))) throw err;
+        const now =
+          storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
         const failed = {
           ...send.words,
           textEdited: undefined,
           stillWriteInterrupted: undefined,
           promptCheck: undefined,
-          ...roleplayStillQueueResultPatch({ ...beat, ...send.words }, undefined),
+          ...roleplayStillQueueResultPatch({ ...now, ...send.words }, undefined),
         };
         const landed = landResult(beat, failed, {
           what: 'still',
@@ -1442,6 +1462,10 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const latest =
         storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
       const retry = options?.retry === true || canRetryRoleplayStill(latest);
+      if (retry && sceneFull(latest, 'still')) {
+        setError(SCENE_FULL.still);
+        return;
+      }
       // The page makes this one again by itself; the others were asked for.
       const pressed = options?.strongAgeLine !== true;
       const send: StorySend = {
@@ -1456,6 +1480,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         return;
       }
       setError(null);
+      noteStillWrittenHere(latest);
       const startPatch = retry
         ? beginRoleplayStillRetryPatch(latest)
         : { stillStatus: 'writing' as const };
@@ -1695,36 +1720,46 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
             { what: 'still', state: pressed ? 'failed' : 'waits' }
           );
           if (landed) sayStoryNotSent(latest.title.trim(), 'still');
+          stillWriteEnded(latest);
           return;
         }
         setError(err instanceof Error ? err.message : 'Could not queue a still.');
       }
-      if (isElsewhere(latest)) {
-        const state = promptId ? 'sent' : 'failed';
-        landResult(latest, {}, { what: 'still', state, promptId });
-        return;
-      }
-      const after = storyRef.current.find(
-        entry => entry.id === latest.id && entry.at === latest.at
-      ) ?? {
-        ...latest,
-        ...startPatch,
-      };
-      updateToolSettings({
-        story: patchRoleplayStoryBeat(storyRef.current, latest, {
-          ...roleplayStillQueueResultPatch(after, promptId),
-          promptCheck,
-          referenceNote,
-          ...(poseGuideUrl
-            ? { poseGuideUrl }
-            : poseGuideExpectBase?.wordsOnly
-              ? { poseGuideUrl: undefined }
+      try {
+        if (isElsewhere(latest)) {
+          const state = promptId ? 'sent' : 'failed';
+          landResult(latest, {}, { what: 'still', state, promptId });
+          return;
+        }
+        const after = storyRef.current.find(
+          entry => entry.id === latest.id && entry.at === latest.at
+        ) ?? {
+          ...latest,
+          ...startPatch,
+        };
+        const patch = roleplayStillQueueResultPatch(after, promptId);
+        if (Object.keys(patch).length === 0) {
+          if (promptId) saySentNotAdded(after.title, 'still');
+          return;
+        }
+        updateToolSettings({
+          story: patchRoleplayStoryBeat(storyRef.current, latest, {
+            ...patch,
+            promptCheck,
+            referenceNote,
+            ...(poseGuideUrl
+              ? { poseGuideUrl }
+              : poseGuideExpectBase?.wordsOnly
+                ? { poseGuideUrl: undefined }
+                : {}),
+            ...(poseGuideExpectBase && promptId
+              ? { poseGuideExpect: { ...poseGuideExpectBase, promptId } }
               : {}),
-          ...(poseGuideExpectBase && promptId
-            ? { poseGuideExpect: { ...poseGuideExpectBase, promptId } }
-            : {}),
-        }),
-      });
+          }),
+        });
+      } finally {
+        stillWriteEnded(latest);
+      }
     },
     [
       actions,

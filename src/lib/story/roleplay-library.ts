@@ -37,7 +37,10 @@ import {
 import {
   roleplayClipQueueResultPatch,
   roleplayStillQueueResultPatch,
+  roleplayClipTakes,
+  roleplayStillTakes,
   withoutUnsentStillTake,
+  writingRoleplayStillIndex,
 } from './roleplay-gallery-takes';
 import { scheduleAfterCommit } from '../batch/schedule-after-commit';
 import { normalizeStillPromptCheck } from '../still/prompt-audit';
@@ -571,20 +574,23 @@ export type SceneResult = {
   /** sent: its job number is `promptId`; failed: nothing was sent; waits: as before it began. */
   state: 'sent' | 'failed' | 'waits' | 'not asked';
   promptId?: string;
+  /** The clip a "Continue" goes on from. */
+  continues?: string;
   /** What was written for it. */
   words?: Pick<RoleplayStoryBeat, 'prompt' | 'stillBrief'>;
 };
 
 /**
- * The scene with the result of a job begun on it, or null when it isn't waiting for that job any
- * more: it has a job number, or its text was changed since. Only the scene's words, state, job
- * number and take are touched, and the take is the scene's own of now.
+ * The scene with the result of a job begun on it. Only its words, state, job number and take are
+ * touched, and the take is worked out from the scene's own of now, so what was made there since
+ * stays. 'full': it was filled meanwhile. Null: its text was changed, it has the result, or nothing
+ * waits for it.
  */
 function sceneWithResult(
   now: RoleplayStoryBeat | undefined,
   began: RoleplayStoryBeat,
-  { what, state, promptId, words }: SceneResult
-): RoleplayStoryBeat | null {
+  { what, state, promptId, continues, words }: SceneResult
+): RoleplayStoryBeat | 'full' | null {
   const text = (beat: RoleplayStoryBeat) =>
     JSON.stringify([
       readString(beat.title, 80),
@@ -592,18 +598,30 @@ function sceneWithResult(
       readString(beat.prompt, 4000),
     ]);
   if (!now || text(now) !== text(began)) return null;
+  const isNew = (id: string | undefined) => !promptId || id?.trim() !== promptId;
   if (what === 'clip') {
-    if (now.clipStatus !== 'writing' || now.clipPromptId?.trim()) return null;
-    return {
-      ...now,
-      ...(state === 'waits'
-        ? { clipStatus: undefined }
-        : roleplayClipQueueResultPatch(now, promptId)),
-    };
+    const takes = roleplayClipTakes(now);
+    if (!takes.every(take => isNew(take.clipPromptId))) return null;
+    const waits = now.clipStatus === 'writing' && !now.clipPromptId?.trim();
+    if (state === 'waits') return waits ? { ...now, clipStatus: undefined } : null;
+    const writing = takes.some(take => take.clipStatus === 'writing');
+    if (!writing && !(state === 'sent' && takes.length > 0)) return null;
+    const patch = roleplayClipQueueResultPatch(now, promptId, continues);
+    return state === 'sent' && Object.keys(patch).length === 0 ? 'full' : { ...now, ...patch };
   }
+  const takes = roleplayStillTakes(now);
+  if (!takes.every(take => isNew(take.promptId))) return null;
   // Interrupted: the story was opened and left again while its words were written.
   const interrupted = now.stillStatus === 'error' && now.stillWriteInterrupted === true;
-  if ((now.stillStatus !== 'writing' && !interrupted) || now.promptId?.trim()) return null;
+  const writing = writingRoleplayStillIndex(now) >= 0 || (interrupted && !now.promptId?.trim());
+  if (!writing && !(state === 'sent' && takes.length > 0)) return null;
+  const patch =
+    state === 'waits'
+      ? withoutUnsentStillTake(now)
+      : state === 'not asked'
+        ? { stillStatus: undefined }
+        : roleplayStillQueueResultPatch(now, promptId);
+  if (state === 'sent' && Object.keys(patch).length === 0) return 'full';
   return {
     ...now,
     ...(words
@@ -614,28 +632,25 @@ function sceneWithResult(
           stillWriteInterrupted: undefined,
         }
       : {}),
-    ...(state === 'waits'
-      ? withoutUnsentStillTake(now)
-      : state === 'not asked'
-        ? { stillStatus: undefined }
-        : roleplayStillQueueResultPatch(now, promptId)),
+    ...patch,
   };
 }
 
 /**
  * A job of a story that isn't open any more has ended: its result goes on its own scene in the
  * listed story, as that story is now. The story's time moves on by the least there is, so a change
- * made elsewhere since wins over this one. Whether it was saved.
+ * made elsewhere since wins over this one. Whether it was saved; 'full': the scene has no room.
  */
 export function saveListedSceneResult(
   sessionId: string | undefined,
   began: RoleplayStoryBeat,
   result: SceneResult
-): boolean {
+): boolean | 'full' {
   const withResult = (story: RoleplayStoryBeat[] | undefined) => {
     const now = story?.find(scene => isSameScene(scene, began));
     const next = sceneWithResult(now, began, result);
-    return next ? story!.map(scene => (scene === now ? next : scene)) : null;
+    if (next === 'full' || !next) return next;
+    return story!.map(scene => (scene === now ? next : scene));
   };
   const library = loadRoleplayLibrary();
   const listed = library.find(entry =>
@@ -645,6 +660,7 @@ export function saveListedSceneResult(
   );
   const story = withResult(listed?.snapshot.story);
   if (!listed || !story) return false;
+  if (story === 'full') return 'full';
   saveRoleplayLibrary(
     library.map(entry =>
       entry === listed
@@ -656,7 +672,7 @@ export function saveListedSceneResult(
   scheduleAfterCommit(() => {
     const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
     const opened = draft.activeSessionId === listed.id ? withResult(draft.story) : null;
-    if (opened) saveToolSettings('roleplay', { ...draft, story: opened });
+    if (opened && opened !== 'full') saveToolSettings('roleplay', { ...draft, story: opened });
   });
   return true;
 }

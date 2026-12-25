@@ -1,10 +1,15 @@
 'use client';
 
 import { Children, type ReactNode } from 'react';
-import ActionMenu, { ACTION_MENU_ITEM_CLASS } from '@/components/ui/ActionMenu';
+import ActionMenu, {
+  ACTION_MENU_DANGER_ITEM_CLASS,
+  ACTION_MENU_ITEM_CLASS,
+} from '@/components/ui/ActionMenu';
 
 /** Menu item class for a shot card's ⋯ menu — left-aligned ghost button or link. */
 export const SHOT_CARD_MENU_ITEM_CLASS = ACTION_MENU_ITEM_CLASS;
+/** The same for an entry that takes something away: red. */
+export const SHOT_CARD_DANGER_MENU_ITEM_CLASS = ACTION_MENU_DANGER_ITEM_CLASS;
 
 /**
  * The one overflow menu a shot card carries (Day slot cards; Story beat and Outfit compare

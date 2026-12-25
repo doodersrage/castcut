@@ -1,0 +1,1 @@
+- Story: a scene's card says "Working on it…" again while Upscale, Relight or a clip tool works on it.

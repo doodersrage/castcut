@@ -60,6 +60,13 @@ import {
 
 const went: string[] = [];
 const router = { push: (href: string) => void went.push(href), replace() {}, prefetch() {} };
+// There is no video element here to read a frame from.
+mock.module('../video/last-frame', {
+  namedExports: {
+    extractVideoLastFrame: async () => new Blob(['frame'], { type: 'image/jpeg' }),
+    extractVideoFirstFrame: async () => new Blob(['frame'], { type: 'image/jpeg' }),
+  },
+});
 mock.module('next/navigation', {
   namedExports: {
     useRouter: () => router,
@@ -97,6 +104,8 @@ type Story = {
   /** The story as it is now, changed. */
   change: (next: (now: RoleplayStoryBeat[]) => RoleplayStoryBeat[]) => void;
   bio?: RoleplayToolCache['bio'];
+  /** "Continue" on its clip. */
+  extendClip: (beat: RoleplayStoryBeat) => void;
   /** "Start the story over?". */
   startOver: ReturnType<StartOver>;
   /** "Retry N flagged". */
@@ -180,6 +189,7 @@ function DeskStory() {
       rewrite: vm.beatEdit.rewriteBeat,
       still: beat => vm.beatQueue.queueBeat(beat, { retry: true }),
       clip: beat => vm.beatQueue.queueBeatMotion(beat, { retry: true }),
+      extendClip: vm.extendBeat,
       saveLine: vm.beatEdit.saveBeatLine,
       saveText: vm.beatEdit.saveBeatText,
       change: next => vm.updateToolSettings({ story: next(vm.storyRef.current) }),
@@ -228,6 +238,7 @@ function PhoneStory() {
       rewrite: vm.beatEdit.rewriteBeat,
       still: beat => vm.queueBeat(beat, { retry: true }),
       clip: async beat => void vm.retryClip(beat),
+      extendClip: vm.extendBeat,
       saveLine: vm.beatEdit.saveBeatLine,
       saveText: vm.beatEdit.saveBeatText,
       change: next => vm.updateToolSettings({ story: next(storyRef.current) }),
@@ -3320,6 +3331,118 @@ describe('a job ends after Story was left', () => {
           assert.deepEqual([...now(), ...told()], [said(ADA_OWN)]);
         });
       }
+
+      // Another browser made more for the scene while this page's send was under way.
+      const more = (what: 'still' | 'clip', count: number): Partial<RoleplayStoryBeat> => {
+        const last = `${what}-${count - 1}`;
+        const all = Array.from({ length: count }, (_, at) => `${what}-${at}`);
+        return what === 'still'
+          ? {
+              stillTakes: all.map(id => ({
+                promptId: id,
+                imageUrl: `/view/${id}.png`,
+                stillStatus: 'completed' as const,
+              })),
+              stillTakeIndex: count - 1,
+              promptId: last,
+              imageUrl: `/view/${last}.png`,
+              stillStatus: 'completed',
+            }
+          : {
+              clipTakes: all.map(id => ({
+                clipPromptId: id,
+                clipUrl: `/view/${id}.mp4`,
+                clipStatus: 'completed' as const,
+              })),
+              clipTakeIndex: count - 1,
+              clipPromptId: last,
+              clipUrl: `/view/${last}.mp4`,
+              clipStatus: 'completed',
+            };
+      };
+      const idsOf = (what: 'still' | 'clip', beat: RoleplayStoryBeat | undefined) =>
+        what === 'still'
+          ? beat?.stillTakes?.map(take => take.promptId)
+          : beat?.clipTakes?.map(take => take.clipPromptId);
+      const notAdded = () => [...notices.values()].filter(text => text.includes('was not added'));
+      const fill = (what: 'still' | 'clip', count: number) =>
+        listOnly(all =>
+          all.map(beat => (beat.blurb === ADA_OWN ? { ...beat, ...more(what, count) } : beat))
+        );
+      for (const what of ['still', 'clip'] as const)
+        for (const count of [8, 3])
+          it(`${page}: a ${what} sent, its story left, the scene has ${count} ${what}s since`, async () => {
+            await open();
+            const finish = await starts(JOBS[`a ${what} is sent`]!);
+            await autosave();
+            await openLink(element, 'lead-1');
+            await readAgain();
+            await act(async () => fill(what, count));
+            const send = sender!;
+            sender = async () => {
+              sends += 1;
+              return send();
+            };
+            const before = JSON.stringify(listed());
+            const there = idsOf(what, listedScene(ADA_OWN))!;
+            assert.equal(there.length, count);
+            await finish();
+            await readAgain();
+            const title = listedScene(ADA_OWN)!.title;
+            if (count === 8) assert.equal(JSON.stringify(listed()), before);
+            const expected = count === 8 ? there : [...there, `job-${what}`];
+            assert.deepEqual(
+              notAdded(),
+              count === 8
+                ? [
+                    `“${title}” already has 8 ${what}s, so the new one was not added to the scene. It will be in the Gallery when it's finished.`,
+                  ]
+                : []
+            );
+            assert.deepEqual([...now(), ...told()], []);
+            await push();
+            const check = (beat: RoleplayStoryBeat | undefined, where: string) => {
+              assert.deepEqual(idsOf(what, beat), expected, where);
+              const shownOne = what === 'still' ? beat?.promptId : beat?.clipPromptId;
+              assert.equal(shownOne, there.at(-1), `the shown one stays, ${where}`);
+            };
+            check(listedScene(ADA_OWN), 'here');
+            const server = (await savedOnServer(SESSION))?.snapshot.story;
+            check(server?.find(beat => beat.blurb === ADA_OWN), 'on the server');
+            await openLink(element);
+            await wait(1500);
+            assert.equal(sends, 0, 'not sent again');
+            check(second(), 'its story opened again');
+          });
+
+      it(`${page}: Continue on one of eight clips, its story left: it takes that clip's place`, async () => {
+        await open();
+        await act(async () =>
+          story!.updateToolSettings({
+            story: story!.story.map(beat =>
+              beat.blurb === ADA_OWN ? { ...beat, ...more('clip', 8) } : beat
+            ),
+          })
+        );
+        await autosave();
+        const all = idsOf('clip', second())!;
+        const job = held(written);
+        let asked = false;
+        sender = () => {
+          asked = true;
+          return job.answer().then(() => 'job-clip');
+        };
+        await act(async () => story!.extendClip(second()));
+        await until(() => asked, 'the send');
+        await autosave();
+        await openLink(element, 'lead-1');
+        await readAgain();
+        await act(async () => fill('clip', 8));
+        await act(async () => job.end());
+        await readAgain();
+        assert.deepEqual(idsOf('clip', listedScene(ADA_OWN)), [...all.slice(0, 7), 'job-clip']);
+        assert.deepEqual([...notAdded(), ...now(), ...told()], []);
+      });
 
       it(`${page}: a still and a clip that finish meanwhile are on their scenes`, async () => {
         await open();

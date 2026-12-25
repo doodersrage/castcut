@@ -91,6 +91,7 @@ export function useMobilePlayToolOrchestrationPart2(ctx: MobilePlayToolOrchestra
   // Edit a scene in the reel and write its still again — the same hook desk Story uses.
   const beatEdit = useStoryBeatEdit({
     storyRef,
+    sessionRef,
     updateToolSettings,
     bio,
     requestBody,
