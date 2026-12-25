@@ -1,0 +1,2 @@
+- Story: an upscaled, relit or sketched still is no longer lost when a new still for the same scene is made at the same time, and the new one isn't lost either.
+- Story: if a scene gets its eighth still while another one is being made from it, that other one isn't added, and the page says so.

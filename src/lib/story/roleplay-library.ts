@@ -41,8 +41,17 @@ import {
   type RoleplayBio,
   type RoleplayStoryBeat,
 } from './roleplay';
+import {
+  roleplayClipQueueResultPatch,
+  roleplayStillQueueResultPatch,
+  roleplayClipTakes,
+  roleplayStillTakes,
+  withoutUnsentStillTake,
+  writingRoleplayStillIndex,
+} from './roleplay-gallery-takes';
+import { scheduleAfterCommit } from '../batch/schedule-after-commit';
 import { normalizeStillPromptCheck } from '../still/prompt-audit';
-import { guardStoryForSession } from './session-guard';
+import { castIdForStorySession, guardStoryForSession } from './session-guard';
 import { storyHolds } from '../storage/record-list-sync';
 import { storyWithoutUnwrittenBeat } from './roleplay-story-write';
 export const ROLEPLAY_LIBRARY_KEY = 'comfy-prompt-roleplay-library-v1';
@@ -556,6 +565,115 @@ export function dropUnwrittenListedScene(sessionId: string | undefined, beat: Sc
   }
 }
 
+/** How a scene's still or clip ended. */
+export type SceneResult = {
+  what: 'still' | 'clip';
+  /** sent: its job number is `promptId`; failed: nothing was sent; waits: as before it began. */
+  state: 'sent' | 'failed' | 'waits' | 'not asked';
+  promptId?: string;
+  /** The clip a "Continue" goes on from. */
+  continues?: string;
+  /** What was written for it. */
+  words?: Pick<RoleplayStoryBeat, 'prompt' | 'stillBrief'>;
+};
+
+/**
+ * The scene with the result of a job begun on it. Only its words, state, job number and take are
+ * touched, and the take is worked out from the scene's own of now, so what was made there since
+ * stays. 'full': it was filled meanwhile. Null: its text was changed, it has the result, or nothing
+ * waits for it.
+ */
+function sceneWithResult(
+  now: RoleplayStoryBeat | undefined,
+  began: RoleplayStoryBeat,
+  { what, state, promptId, continues, words }: SceneResult
+): RoleplayStoryBeat | 'full' | null {
+  const text = (beat: RoleplayStoryBeat) =>
+    JSON.stringify([
+      readString(beat.title, 80),
+      readString(beat.blurb, 400),
+      readString(beat.prompt, 4000),
+    ]);
+  if (!now || text(now) !== text(began)) return null;
+  const isNew = (id: string | undefined) => !promptId || id?.trim() !== promptId;
+  if (what === 'clip') {
+    const takes = roleplayClipTakes(now);
+    if (!takes.every(take => isNew(take.clipPromptId))) return null;
+    const waits = now.clipStatus === 'writing' && !now.clipPromptId?.trim();
+    if (state === 'waits') return waits ? { ...now, clipStatus: undefined } : null;
+    const writing = takes.some(take => take.clipStatus === 'writing');
+    if (!writing && !(state === 'sent' && takes.length > 0)) return null;
+    const patch = roleplayClipQueueResultPatch(now, promptId, continues);
+    return state === 'sent' && Object.keys(patch).length === 0 ? 'full' : { ...now, ...patch };
+  }
+  const takes = roleplayStillTakes(now);
+  if (!takes.every(take => isNew(take.promptId))) return null;
+  // Interrupted: the story was opened and left again while its words were written.
+  const interrupted = now.stillStatus === 'error' && now.stillWriteInterrupted === true;
+  const writing = writingRoleplayStillIndex(now) >= 0 || (interrupted && !now.promptId?.trim());
+  if (!writing && !(state === 'sent' && takes.length > 0)) return null;
+  const patch =
+    state === 'waits'
+      ? withoutUnsentStillTake(now)
+      : state === 'not asked'
+        ? { stillStatus: undefined }
+        : roleplayStillQueueResultPatch(now, promptId);
+  if (state === 'sent' && Object.keys(patch).length === 0) return 'full';
+  return {
+    ...now,
+    ...(words
+      ? {
+          prompt: words.prompt,
+          ...(words.stillBrief ? { stillBrief: words.stillBrief } : {}),
+          textEdited: undefined,
+          stillWriteInterrupted: undefined,
+        }
+      : {}),
+    ...patch,
+  };
+}
+
+/**
+ * A job of a story that isn't open any more has ended: its result goes on its own scene in the
+ * listed story, as that story is now. The story's time moves on by the least there is, so a change
+ * made elsewhere since wins over this one. Whether it was saved; 'full': the scene has no room.
+ */
+export function saveListedSceneResult(
+  sessionId: string | undefined,
+  began: RoleplayStoryBeat,
+  result: SceneResult
+): boolean | 'full' {
+  const withResult = (story: RoleplayStoryBeat[] | undefined) => {
+    const now = story?.find(scene => isSameScene(scene, began));
+    const next = sceneWithResult(now, began, result);
+    if (next === 'full' || !next) return next;
+    return story!.map(scene => (scene === now ? next : scene));
+  };
+  const library = loadRoleplayLibrary();
+  const listed = library.find(entry =>
+    sessionId
+      ? entry.id === sessionId
+      : entry.snapshot.story?.some(scene => isSameScene(scene, began))
+  );
+  const story = withResult(listed?.snapshot.story);
+  if (!listed || !story) return false;
+  if (story === 'full') return 'full';
+  saveRoleplayLibrary(
+    library.map(entry =>
+      entry === listed
+        ? { ...listed, updatedAt: listed.updatedAt + 1, snapshot: { ...listed.snapshot, story } }
+        : entry
+    )
+  );
+  // The story may have been opened from the list just before: the draft gets the result too.
+  scheduleAfterCommit(() => {
+    const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+    const opened = draft.activeSessionId === listed.id ? withResult(draft.story) : null;
+    if (opened && opened !== 'full') saveToolSettings('roleplay', { ...draft, story: opened });
+  });
+  return true;
+}
+
 /**
  * A person took these scenes out of the open story (Start over, Undo last scene): they leave the
  * listed one too. Scenes the person hasn't seen stay, and Story shows them; true when there are any.
@@ -867,6 +985,13 @@ export function withRoleplayCacheFromCastCharacter(
   if (!character) {
     return cache;
   }
+  // Another Cast's story: its next save would put this bible on that Cast.
+  if (
+    castIdForStorySession(cache.activeSessionId) &&
+    cache.activeSessionId?.trim() !== roleplayLibraryIdForCharacter(character.id)
+  ) {
+    return cache;
+  }
   const next: RoleplayToolCache = { ...cache };
   if (character.bio && isRoleplayBioComplete(character.bio)) {
     const look = castBibleLook(character) ?? character.bio.look;
@@ -1018,17 +1143,26 @@ export function undoClearBible(
 ): { outcome: 'restored'; character: CharacterRecord } | { outcome: 'replaced' | 'gone' } {
   const id = snapshot.characterId;
   const cast = getCharacter(id);
-  const open = snapshotStoryBioForCast(id).open;
+  const { open, saved } = snapshotStoryBioForCast(id);
   // The one Story makes up for a Cast without a bible, or the old one again, is no new one.
   const text = (value: unknown) => JSON.stringify(normalizeBio(value) ?? value);
   const known = [text(bio), text(cast && bibleMadeFor({ ...cast, bio: undefined }))];
-  if ([cast?.bio, open?.bio].some(now => now && !known.includes(text(now)))) {
+  // A story saved since the clear has its bible looked at too.
+  const savedSince = snapshot.saved ? undefined : saved;
+  if ([cast?.bio, open?.bio, savedSince?.bio].some(now => now && !known.includes(text(now)))) {
     return { outcome: 'replaced' };
   }
   const character = saveCharacterBio(id, bio);
   if (!character) return { outcome: 'gone' };
-  // Story opened on them since the clear gets it too: its save would put the made-up one back.
-  restoreStoryBioForCast({ ...snapshot, open: snapshot.open ?? (open && { ...open, bio }) });
+  // Where the story had none, and in one opened or saved since the clear, it is this one: Story's
+  // save would put the made-up one back.
+  const put = <T extends { bio?: RoleplayBio }>(story: T | undefined) =>
+    story && { ...story, bio: story.bio ?? bio };
+  restoreStoryBioForCast({
+    characterId: id,
+    open: put(snapshot.open ?? (open && { ...open, bio })),
+    saved: put(snapshot.saved ?? (savedSince && { ...savedSince, bio })),
+  });
   return { outcome: 'restored', character };
 }
 

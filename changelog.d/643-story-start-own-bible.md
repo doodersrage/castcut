@@ -1,0 +1,1 @@
+- Story: opening it for one Cast can no longer give that Cast the bible of the one that was open before.
