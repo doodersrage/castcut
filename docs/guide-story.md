@@ -51,6 +51,10 @@ Grouped in the order a scene is worked on, like Short's:
 | **Make it move** | Animate still (or Text to video) · Copy moves from a video… · Direct a move… · Dance to music… · Lip-sync to a recording… |
 | **The clip** | Extend clip (or Continue) · Sharpen & smooth clip · **Make more realistic** · Make it 30 s · Add sound · Use this voice |
 | *(bottom)* | Copy prompt · Open in ComfyUI |
+| *(last, in red)* | Remove this still · Remove this clip |
+
+A scene keeps eight stills and eight clips. When it has them, nothing that would add another one
+starts: remove one first. A removed one stays in the Gallery, and the notice has an Undo.
 
 Each item shows only when it can be used, and a group with nothing in it is left out. The
 finishing tools are described in [Finishing tools](finishing-tools.md).
