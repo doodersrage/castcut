@@ -42,7 +42,7 @@ const START_WAIT_MS = 60_000;
 /** A script that couldn't be asked for is asked for again this often. */
 const ASK_AGAIN_MS = 30_000;
 const NOT_LOADED =
-  "This Short's script couldn't be loaded, so your change is only on its cards for now. It will be tried again by itself.";
+  "This Short's script couldn't be loaded. What you change here stays on its cards for now. It will be tried again by itself.";
 /** A card's edit into its Scene: soon, once typing pauses. */
 const EDIT_INTO_SCENES_MS = 250;
 

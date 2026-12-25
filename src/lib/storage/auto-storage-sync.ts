@@ -62,6 +62,7 @@ import {
   detectLoaderMapDivergence,
   applyServerSessionStack,
   detectStorageConflicts,
+  forgetLastStart,
   localSessionStackLooksEmpty,
   mergeArraysById,
   mergeSettingsCache,
@@ -462,6 +463,7 @@ function scheduleStartupPullRetry(): void {
 export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELAYS_MS): void {
   cancelStartupPullRetry();
   heldSince = null;
+  forgetLastStart();
   startupPullRetryDelaysMs = delaysMs.length ? delaysMs : STARTUP_PULL_RETRY_DELAYS_MS;
 }
 

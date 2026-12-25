@@ -57,8 +57,10 @@ function shortsOf({ shared, tools }: SettingsSide, openCast: string, scenes: Sav
 const joinShorts: StartJoin = ({ shared, tools = {} }, sides, onlyFirst) => {
   const openCast = shared?.activeCharacterId?.trim() ?? '';
   const scenes = normalizeSavedScenes(tools.scene?.scenes);
-  const before = shortsOf(sides.before, openCast, scenes);
-  if (!sides.server.tools?.day || (onlyFirst && before.shorts.size)) return tools;
+  if (!sides.server.tools?.day) return tools;
+  if (onlyFirst && shortsOf(sides.before, openCast, scenes).shorts.size) return tools;
+  // After an earlier start on this page, what is here was made from the server's copy of then.
+  const before = shortsOf(sides.last ?? sides.before, openCast, scenes);
   const page = shortsOf(sides.page, openCast, scenes);
   const server = shortsOf(sides.server, openCast, scenes);
   // Put away: as stored, but a board that leaves the page is read whole, as on any change of Cast.
@@ -68,13 +70,23 @@ const joinShorts: StartJoin = ({ shared, tools = {} }, sides, onlyFirst) => {
   if (open && server.owner !== openCast) parked[server.owner] = away(open.short);
   let board = server.shorts.get(openCast)?.short;
   let aside = server.day.setAsideDay ?? page.day.setAsideDay;
-  // The server's is as this browser had it: what is here now was made from it.
+  /** The server's Short for this Cast is the one kept aside in `day`. */
+  const keptIn = (kept: DayToolCache['setAsideDay'], cast: string) =>
+    kept?.castId === cast &&
+    JSON.stringify(madeIn(wholeDayBoard(kept, scenes))) === server.shorts.get(cast)?.made;
+  // The server's is as this browser had it: what is here now was made from it. Not when an earlier
+  // start kept it aside for one made here, and it wouldn't be aside any more.
   const builtOn = (cast: string) =>
-    before.shorts.has(cast) && before.shorts.get(cast)!.made === server.shorts.get(cast)?.made;
+    before.shorts.has(cast) &&
+    before.shorts.get(cast)!.made === server.shorts.get(cast)?.made &&
+    (keptIn(aside, cast) || !keptIn(page.day.setAsideDay, cast));
   for (const [cast, mine] of page.shorts) {
     const theirs = server.shorts.get(cast);
     if (theirs?.made === mine.made && !(cast === openCast && builtOn(cast))) continue;
-    if (theirs && !builtOn(cast)) {
+    // Not changed here since that earlier start, but on the server: the server's.
+    if (theirs && !builtOn(cast) && sides.last && before.shorts.get(cast)?.made === mine.made)
+      continue;
+    if (theirs && !builtOn(cast) && !keptIn(aside, cast)) {
       if (aside) {
         sayWords(cast, wholeDayBoard(mine.short, scenes));
         continue;
@@ -145,13 +157,19 @@ function sayWords(cast: string, day: Day, whole = false) {
   if (!whole && mine.some(notice => holds(notice.lines, lines))) return;
   for (const { id, lines: old } of mine) if (id && holds(lines, old)) dismissSystemTrayMessage(id);
   const shown = whole || words.length <= 80 ? words : `${words.slice(0, 80)}…`;
+  const name = getCharacter(cast)?.name || 'this Cast';
+  const start = 'Your saved shorts have loaded, and there was no room for the one you';
   const copy = async () => navigator.clipboard.writeText(words);
   const id = pushSystemTrayMessage({
-    text: `Your saved shorts have loaded, and there was no room for the one you wrote here before that for ${getCharacter(cast)?.name || 'this Cast'}. Copy its words to keep them: “${shown}”`,
+    text: words
+      ? `${start} wrote here before that for ${name}. Copy its words to keep them: “${shown}”`
+      : `${start} made here before that for ${name}. It was without words, and couldn't be kept.`,
     tone: 'warning',
     ttlMs: 0,
     always: true,
-    buttons: [{ label: 'Copy', onClick: () => void copy().catch(() => sayWords(cast, day, true)) }],
+    buttons: words
+      ? [{ label: 'Copy', onClick: () => void copy().catch(() => sayWords(cast, day, true)) }]
+      : [],
   });
   said.push({ id, cast, lines });
 }

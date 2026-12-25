@@ -343,10 +343,11 @@ export type SettingsSide = { shared?: Partial<SharedToolSettings>; tools?: ToolS
 /**
  * Puts what this page saved during a start's wait beside the server's (day/short-start.ts):
  * registered, as storage never imports a feature. `onlyFirst`: only where this browser had none.
+ * `last`: the server's copy that an earlier start on this page joined; what is here was made from it.
  */
 export type StartJoin = (
   merged: SettingsSide,
-  sides: Record<'before' | 'page' | 'server', SettingsSide>,
+  sides: Record<'before' | 'page' | 'server', SettingsSide> & { last?: SettingsSide },
   onlyFirst?: boolean
 ) => ToolSettingsCache | undefined;
 
@@ -354,7 +355,15 @@ let startJoin: StartJoin = merged => merged.tools;
 export const registerStartJoin = (join: StartJoin): void => void (startJoin = join);
 
 let joined = 0;
-const joinAtStart: StartJoin = (...sides) => ((joined += 1), startJoin(...sides));
+let last: SettingsSide | undefined;
+/** For tests: a page just loaded. */
+export const forgetLastStart = (): void => void (last = undefined);
+const joinAtStart: StartJoin = (merged, sides, onlyFirst) => {
+  joined += 1;
+  const withLast = { ...sides, last };
+  last = sides.server;
+  return startJoin(merged, withLast, onlyFirst);
+};
 /** Counts the answers joined: a page drawn before the last one is behind what is stored. */
 export const startsJoined = (): number => joined;
 /** A save from such a page: `before` is what it had drawn, so only its own change counts. */

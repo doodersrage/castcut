@@ -19,6 +19,7 @@ import { scriptsCacheOf } from '@/lib/day/scene-script-store';
 import { applySceneScriptsPatch, bringSceneScript, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { normalizeSavedScenes } from '@/lib/day/scenes';
 import { boardArrived } from '@/lib/day/short-start';
+import { writeBoardIntoShort } from '@/lib/day/short-write-through';
 import { DEFAULT_DAY_TOOL_CACHE, type DayToolCache, type SceneToolCache } from '@/lib/play/settings';
 import { wholeDayBoard } from '@/lib/day/day-board-store';
 import { savePromptHistoryStore } from '@/lib/prompt/history';
@@ -26,13 +27,14 @@ import {
   invalidateSettingsCache,
   loadSettingsCache,
   loadToolSettings,
+  saveSettingsCache,
   saveSharedSettings,
   saveToolSettings,
 } from '@/lib/settings/cache';
 import { markSettingsNotSyncedWithServer } from '@/lib/settings/push-flush';
 import { resetBrowserStorageCache } from '@/lib/storage/browser-storage';
 import { clearAllLocalPromptData } from '@/lib/storage/local-data-reset';
-import { joinLateSave } from '@/lib/storage/merge';
+import { joinLateSave, mergeStartupServerSettings } from '@/lib/storage/merge';
 import { getSyncStatus, resetSyncStatus, startPhase } from '@/lib/storage/sync-status';
 import { useDayShortSync } from '@/components/day-planner/useDayShortSync';
 
@@ -62,6 +64,8 @@ const previousDataDir = process.env.PROMPT_DATA_DIR;
 
 let storageOn = true;
 let settingsFail = false;
+/** The Cast and stories can't be read: the start is only half done, and tried again. */
+let extrasFail = false;
 /** What a minute's wait takes here. */
 let minute = 60_000;
 /** How the server answers for its scripts. */
@@ -208,6 +212,8 @@ before(async () => {
     }
     if (url.pathname === '/api/health') return Response.json({ storage: { enabled: storageOn } });
     if (url.pathname === '/api/storage' && (method === 'POST' || method === 'PUT')) {
+      if (method === 'PUT' && url.searchParams.get('namespace') === 'studio-extras' && extrasFail)
+        return Response.json({}, { status: 503 });
       if (method === 'PUT' && url.searchParams.get('namespace') === 'settings-cache') {
         if (settingsFail) return Response.json({}, { status: 503 });
         asked();
@@ -237,6 +243,7 @@ beforeEach(() => {
   process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
   storageOn = true;
   settingsFail = false;
+  extrasFail = false;
   minute = 60_000;
   halfMinute = 30_000;
   slowSaves = 0;
@@ -644,6 +651,128 @@ describe('What a start does as before', () => {
   });
 });
 
+describe('A second start on what the first one joined', () => {
+  const KEPT = { ...away('cy'), castId: 'cy', reason: 'x', ownLink: true };
+  const notices = () => getSystemTrayMessages().map(({ text }) => text);
+  const lines = (day: Partial<DayToolCache> | undefined) =>
+    (day?.slots ?? []).map(entry => entry.line).filter(Boolean);
+  /** The settings arrive, the Cast and stories don't. */
+  async function halfStart(during: () => unknown) {
+    extrasFail = true;
+    await startWhile(during);
+    extrasFail = false;
+    assert.equal(getSyncStatus().pullFailedAt !== undefined, true);
+  }
+  const typed = () => {
+    pick('ada');
+    pageSaves(TYPED);
+  };
+  const editSaved = () =>
+    saveToolSettings('day', { ...board(), slots: [slot('morning', 'edited here'), slot('night', 'ada sleeps')] });
+
+  for (const then of ['tried again', 'reloaded after half a start', 'reloaded before the push arrived', 'a second tab'])
+    it(`a typed Short, ${then}: it stays open, the saved one is kept aside once`, async () => {
+      casts();
+      await serverHas(SERVER_DAY);
+      const empty = loadSettingsCache();
+      if (then === 'tried again' || then === 'reloaded after half a start') await halfStart(typed);
+      else {
+        // Its push never arrives.
+        slowSaves = 300;
+        let answer = () => {};
+        held = new Promise(done => (answer = done));
+        const waiting = new Promise<void>(done => (asked = done));
+        const start = sync.autoPullStorageIfEmpty();
+        await waiting;
+        typed();
+        answer();
+        await start;
+        slowSaves = 0;
+      }
+      assert.deepEqual([words(board()), words(board().setAsideDay)], [['typed here'], ['ada reads', 'ada sleeps']]);
+      if (then !== 'tried again') newPage();
+      if (then === 'a second tab') {
+        const server = (await onServer()) as never;
+        saveSettingsCache(mergeStartupServerSettings(empty as never, loadSettingsCache() as never, server, empty as never));
+      } else await startWhile(() => {});
+      for (const day of then === 'a second tab' ? [board()] : [board(), (await onServer()).tools.day]) {
+        assert.deepEqual(words(day), ['typed here']);
+        assert.deepEqual([words(day.setAsideDay), pictures(day.setAsideDay)], [['ada reads', 'ada sleeps'], ['/view/ada.png']]);
+        assert.equal(day.setAsideDay?.castId, 'ada');
+        assert.deepEqual(Object.keys(day.parkedDays ?? {}).sort(), ['bea', 'cy']);
+      }
+      assert.deepEqual(notices(), []);
+    });
+
+  for (const taken of [false, true])
+    it(`the saved Short edited between two tries${taken ? ', a Short already kept aside' : ''}: the edit stays, nothing more is kept aside`, async () => {
+      casts();
+      await serverHas(taken ? { ...SERVER_DAY, setAsideDay: KEPT } : SERVER_DAY);
+      await halfStart(() => {
+        pick('ada');
+        pageSaves(NOTE);
+      });
+      assert.deepEqual(words(board()), ['ada reads', 'ada sleeps']);
+      editSaved();
+      await startWhile(() => {});
+      for (const day of [board(), (await onServer()).tools.day]) {
+        assert.deepEqual([words(day), pictures(day)], [['edited here', 'ada sleeps'], ['/view/ada.png']]);
+        assert.equal(day.setAsideDay?.castId, taken ? 'cy' : undefined);
+        assert.deepEqual(Object.keys(day.parkedDays ?? {}).sort(), ['bea', 'cy']);
+      }
+      assert.deepEqual(notices(), []);
+    });
+
+  it('the place aside is taken on the server between two tries: the saved Short stays, the typed words are in a notice', async () => {
+    casts();
+    await serverHas(SERVER_DAY);
+    await halfStart(typed);
+    const saved = await onServer();
+    await store('settings-cache', { ...saved, tools: { ...saved.tools, day: { ...saved.tools.day, setAsideDay: KEPT } } });
+    await startWhile(() => {});
+    for (const day of [board(), (await onServer()).tools.day]) {
+      assert.deepEqual([words(day), pictures(day)], [['ada reads', 'ada sleeps'], ['/view/ada.png']]);
+      assert.equal(day.setAsideDay?.castId, 'cy');
+    }
+    assert.deepEqual(notices().map(text => /typed here/.test(text)), [true]);
+  });
+
+  it('changed in another browser between two tries, not here: the newer one is taken, nothing is kept aside', async () => {
+    casts();
+    await serverHas(SERVER_DAY);
+    await halfStart(() => {
+      pick('ada');
+      pageSaves(NOTE);
+    });
+    const saved = await onServer();
+    const { day } = saved.tools;
+    const newer = { slots: [slot('morning', 'changed elsewhere')], parkedDays: { ...day.parkedDays, bea: { ...away('bea'), slots: [slot('morning', 'bea elsewhere')] } } };
+    await store('settings-cache', { ...saved, tools: { ...saved.tools, day: { ...day, ...newer } } });
+    await startWhile(() => {});
+    for (const now of [board(), (await onServer()).tools.day]) {
+      assert.deepEqual([words(now), words(now.parkedDays?.bea)], [['changed elsewhere'], ['bea elsewhere']]);
+      assert.equal(now.setAsideDay, undefined);
+    }
+    assert.deepEqual(notices(), []);
+  });
+
+  it('a Short with only an outfit and no room for it: the notice says so and has no empty Copy', async () => {
+    casts();
+    await serverHas({ ...SERVER_DAY, setAsideDay: KEPT });
+    await startWhile(() => {
+      pick('ada');
+      pageSaves({ slots: [{ id: 'morning', label: 'Morning', wardrobeId: 'red-dress' }], dayLength: 3, ...NOTE });
+    });
+    assert.deepEqual(words(board()), ['ada reads', 'ada sleeps']);
+    assert.deepEqual(lines(board()), []);
+    const [notice, ...more] = getSystemTrayMessages();
+    assert.equal(more.length, 0);
+    assert.match(notice!.text, /without words.*couldn't be kept/);
+    assert.doesNotMatch(notice!.text, /Copy|“”/);
+    assert.equal(notice!.buttons?.length ?? 0, 0);
+  });
+});
+
 describe('The Short page, open before the server’s settings are here', () => {
   const type = (text: string) =>
     act(async () => short.updateSlot(short.slots[0]!.id, { location: 'kitchen', sceneHints: text }));
@@ -761,7 +890,7 @@ describe('The Short page, open before the server’s settings are here', () => {
     });
 
   const NOT_LOADED =
-    "This Short's script couldn't be loaded, so your change is only on its cards for now. It will be tried again by itself.";
+    "This Short's script couldn't be loaded. What you change here stays on its cards for now. It will be tried again by itself.";
 
   /** The saved Short is here, its script isn't, and one card was changed. */
   async function changedWithoutScript(answer: typeof scriptsAnswer) {
@@ -813,6 +942,36 @@ describe('The Short page, open before the server’s settings are here', () => {
       await pass(3000);
       assert.equal(scriptsAsked.length, asked);
     });
+
+  it('Intimate and Playful, last written into its script with Short closed, no answer about it: what is said is true', async () => {
+    casts();
+    pick('ada');
+    saveToolSettings('day', { ...SERVER_DAY, shortLink: undefined, dayMood: 'intimate', intimatePlayful: true } as never);
+    const made = saveDayAsShort({ day: { ...board(), dayMood: dayMoodFlavor(board()) }, castId: 'ada', leadName: 'ada' });
+    assert.ok('link' in made);
+    saveToolSettings('day', { shortLink: made.link });
+    // A line sent to the card from another page, and the app-wide writer.
+    saveToolSettings('day', {
+      slots: board().slots.map((card, index) => (index ? card : { ...card, line: 'sent from Shot' })),
+    });
+    assert.equal(writeBoardIntoShort().wrote, true);
+    await sync.autoPullStorageIfEmpty();
+    await sync.autoPushStorageDebounced();
+    await store('settings-cache', { ...(await onServer()), updatedAt: Date.now() - DAY_AGO });
+    newBrowser();
+    casts();
+    const before = await onServerScripts();
+    await startWhile(() => pick('ada'));
+    scriptsAnswer = 'offline';
+    await openShort();
+    await pass(2500);
+    // Nothing was changed here: it may say that the script isn't here, not that a change waits.
+    assert.equal(said, NOT_LOADED);
+    assert.doesNotMatch(String(said), /your change/i);
+    assert.equal(scripts().length, 0);
+    await sync.autoPushStorageDebounced();
+    assert.deepEqual(await onServerScripts(), before);
+  });
 
   it('Short left and opened again with the change still waiting: asked again by itself', async () => {
     const made = await changedWithoutScript('offline');
