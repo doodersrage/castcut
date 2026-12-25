@@ -24,7 +24,7 @@ Clone from [github.com/doodersrage/castcut](https://github.com/doodersrage/castc
      while CI is still running; see below)
    - runs lint, unit tests, and `next build`
    - bumps `package.json` / `package-lock.json` and pushes `Release vX.Y.Z` plus tag `vX.Y.Z`
-   - writes the `CHANGELOG.md` section: the notes in [`changelog.d/`](../changelog.d/README.md) first, then the commits; the note files are deleted in the same commit
+   - writes the `CHANGELOG.md` section: the notes in [`changelog.d/`](https://github.com/doodersrage/castcut/blob/main/changelog.d/README.md) first, then the commits; the note files are deleted in the same commit
    - creates the GitHub Release with those notes, followed by GitHub's generated list
    - builds and pushes `ghcr.io/doodersrage/castcut:X.Y.Z` and `:latest` (`:latest` only for the newest tag)
    - runs the image upgrade check (below) on the pushed image
