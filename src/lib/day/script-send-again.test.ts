@@ -21,10 +21,16 @@ const script = (id: string, updatedAt: number, name: string): SavedScript => ({
 
 let client: Client;
 let calls: Call[] = [];
+/** How often the server was asked for all its scripts. */
+let asked = 0;
 let held: Map<string, SavedScript>;
 let removed: Map<string, number>;
 /** What the server answers with: ok, a status, away, or a promise to wait for first. */
 let server: { status?: number; away?: boolean; wait?: Promise<void> } = {};
+/** What the server says about sign-in: off, on, or nothing clear. */
+let signIn: unknown = { authEnabled: false };
+/** How often it was asked. */
+let signInAsked = 0;
 let atOnce = 0;
 let mostAtOnce = 0;
 let load = 0;
@@ -41,6 +47,17 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
   const params = new URL(url, 'http://localhost').searchParams;
   const sent = method === 'POST' ? (JSON.parse(String(init?.body)).script as SavedScript) : null;
   const id = sent?.id ?? params.get('id') ?? '';
+  if (url.startsWith('/api/auth/session')) {
+    signInAsked += 1;
+    if (server.away) throw new TypeError('Failed to fetch');
+    return json(signIn);
+  }
+  if (method === 'GET') {
+    asked += 1;
+    if (server.away) throw new TypeError('Failed to fetch');
+    if (server.status) return json({ error: 'no' }, server.status);
+    return json({ scripts: [...held.values()].filter(kept => !kept.archivedAt), removedAt: Object.fromEntries(removed) });
+  }
   calls.push({
     method,
     id,
@@ -77,6 +94,22 @@ const save = async (...next: SavedScript[]) => {
   client.applySceneScriptsPatch({ scripts: next });
   await settle();
 };
+/**
+ * The page closed and opened again: the scripts stay in the browser, what was in memory goes, and
+ * so do the closed page's timers and listeners (they sent its script a second time here).
+ */
+const openAgain = async () => {
+  mock.timers.reset();
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const { localStorage } = globalThis.window;
+  globalThis.window = Object.assign(new EventTarget(), {
+    localStorage,
+  }) as unknown as Window & typeof globalThis;
+  load += 1;
+  client = (await import(`./scene-script-store-client?load=${load}`)) as Client;
+  calls = [];
+  asked = 0;
+};
 /** A save as Short makes one when only a pose changed: every script as it is. */
 const saveNothingNew = () => save(...scripts());
 const names = (id: string) => calls.filter(call => call.id === id).map(call => call.name);
@@ -94,9 +127,12 @@ describe('a script that did not reach the server', () => {
     }) as unknown as Window & typeof globalThis;
     globalThis.fetch = ((url: string, init?: RequestInit) => answer(url, init)) as typeof fetch;
     calls = [];
+    asked = 0;
     held = new Map();
     removed = new Map();
     server = {};
+    signIn = { authEnabled: false };
+    signInAsked = 0;
     atOnce = 0;
     mostAtOnce = 0;
     // A page load of its own: the list of what waits is in memory.
@@ -292,4 +328,249 @@ describe('a script that did not reach the server', () => {
     await later(600_000);
     assert.deepEqual(calls, []);
   });
+
+  it('goes after the page was closed and opened again, with a save that changes nothing', async () => {
+    server = { away: true };
+    await save(script('a', 10, 'New words'));
+    server = {};
+    await openAgain();
+    await saveNothingNew();
+    assert.equal(held.get('a')?.name, 'New words');
+    assert.deepEqual(names('a'), ['New words']);
+    await saveNothingNew();
+    await later(600_000);
+    assert.equal(calls.length, 1);
+    assert.equal(asked, 1);
+  });
+
+  it('goes then with a later save, if the server was still away for the first', async () => {
+    server = { away: true };
+    await save(script('a', 10, 'New words'));
+    await openAgain();
+    await saveNothingNew();
+    server = {};
+    await saveNothingNew();
+    assert.equal(held.get('a')?.name, 'New words');
+  });
+
+  it('a deletion goes after opening again too', async () => {
+    await save(script('a', 10, 'One'));
+    server = { away: true };
+    client.applySceneScriptsPatch({ scripts: [], removedScriptAt: { a: 30 } });
+    await settle();
+    server = {};
+    await openAgain();
+    await saveNothingNew();
+    assert.deepEqual(calls, [{ method: 'DELETE', id: 'a', at: 30 }]);
+    assert.equal(held.has('a'), false);
+  });
+
+  it('that first save sends nothing the server has the same or newer', async () => {
+    await save(script('a', 10, 'Here'), script('b', 11, 'The same'));
+    held.set('a', script('a', 20, 'From the other browser'));
+    held.set('c', script('c', 5, 'Only there'));
+    await openAgain();
+    await saveNothingNew();
+    assert.deepEqual(calls, []);
+    assert.deepEqual(
+      scripts().map(entry => entry.name),
+      ['Here', 'The same']
+    );
+    assert.equal(held.get('a')?.name, 'From the other browser');
+  });
+
+  it('a changed script goes once with the first save, not again for the comparison', async () => {
+    await save(script('a', 10, 'One'));
+    await openAgain();
+    await save(script('a', 20, 'One, changed'));
+    await settle();
+    assert.deepEqual(names('a'), ['One, changed']);
+  });
+
+  it('the sync at opening and a save meanwhile send a script once', async () => {
+    server = { away: true };
+    await save(script('a', 10, 'New words'));
+    server = {};
+    await openAgain();
+    const opening = client.syncSceneScriptsWithServer();
+    await saveNothingNew();
+    await opening;
+    assert.deepEqual(names('a'), ['New words']);
+    assert.equal(asked, 1);
+  });
+
+  it('a restored script goes as a script, though it was deleted before', async () => {
+    await save(script('a', 10, 'One'));
+    client.applySceneScriptsPatch({ scripts: [], removedScriptAt: { a: 30 } });
+    await settle();
+    server = { away: true };
+    await save(script('a', 40, 'One, back'));
+    assert.equal(client.loadSceneScriptStore().removedAt.a, 30);
+    server = {};
+    calls = [];
+    await later(5_000);
+    assert.deepEqual(calls, [{ method: 'POST', id: 'a', name: 'One, back' }]);
+    assert.equal(held.get('a')?.name, 'One, back');
+  });
+
+  it('is there for another browser, so its later change does not replace it', async () => {
+    await save(script('a', 10, 'One'));
+    server = { away: true };
+    await save(script('a', 20, 'New words'));
+    server = {};
+    await openAgain();
+    await saveNothingNew();
+    // The other browser opens now, and changes something else in the script it finds.
+    held.set('a', { ...held.get('a')!, updatedAt: 30, source: 'EXT. PIER - DAY\n' });
+    await openAgain();
+    await client.syncSceneScriptsWithServer();
+    assert.deepEqual(
+      scripts().map(entry => [entry.name, entry.source]),
+      [['New words', 'EXT. PIER - DAY\n']]
+    );
+    assert.equal(held.get('a')?.name, 'New words');
+  });
+
+  it('one deleted or archived elsewhere since stays so after opening again', async () => {
+    await save(script('a', 10, 'Deleted'), script('b', 10, 'Archived'));
+    held.delete('a');
+    removed.set('a', 20);
+    held.set('b', { ...script('b', 20, 'Archived'), archivedAt: 20 });
+    await openAgain();
+    await saveNothingNew();
+    assert.equal(held.has('a'), false);
+    assert.equal(held.get('b')?.archivedAt, 20);
+    assert.deepEqual(names('a'), []);
+  });
+
+  /** A change that did not reach the server, and the page opened again. */
+  const notSentThenOpenAgain = async () => {
+    server = { away: true };
+    await save(script('a', 10, 'New words'));
+    server = {};
+    await openAgain();
+    signInAsked = 0;
+  };
+
+  it('sign-in off: the first save after opening again sends it', async () => {
+    await notSentThenOpenAgain();
+    signIn = { authEnabled: false, user: null };
+    await saveNothingNew();
+    assert.deepEqual(names('a'), ['New words']);
+  });
+
+  it('sign-in on: a save sends only what it changes, as before', async () => {
+    await notSentThenOpenAgain();
+    signIn = { authEnabled: true, user: { id: 'u1' } };
+    await saveNothingNew();
+    await saveNothingNew();
+    assert.deepEqual(calls, []);
+    assert.equal(asked, 0);
+    assert.equal(signInAsked, 1);
+    await save(...scripts(), script('b', 20, 'Another'));
+    assert.deepEqual(
+      calls.map(call => call.id),
+      ['b']
+    );
+    assert.equal(scripts().find(entry => entry.id === 'a')?.name, 'New words');
+    // Script opens: at once, as before.
+    await client.syncSceneScriptsWithServer();
+    assert.deepEqual(names('a'), ['New words']);
+  });
+
+  it('sign-in on: one that fails in this page load is tried again after a pause', async () => {
+    signIn = { authEnabled: true, user: { id: 'u1' } };
+    server = { away: true };
+    await save(script('a', 10, 'New words'));
+    server = {};
+    calls = [];
+    await later(5_000);
+    assert.deepEqual(names('a'), ['New words']);
+  });
+
+  for (const [when, pauses] of [
+    ['before the next pause', []],
+    ['after the last pause', [5_000, 15_000, 45_000, 120_000, 300_000]],
+  ] as const)
+    it(`Script opened in the same page load, ${when}: sent at once, and once`, async () => {
+      server = { away: true };
+      await save(script('a', 10, 'New words'));
+      for (const pause of pauses) await later(pause);
+      server = {};
+      calls = [];
+      await client.syncSceneScriptsWithServer();
+      await settle();
+      assert.deepEqual(names('a'), ['New words']);
+      await later(600_000);
+      assert.equal(calls.length, 1);
+    });
+
+  it('compared with the server, but the send failed: the retry sends it', async () => {
+    await notSentThenOpenAgain();
+    const { fetch } = globalThis;
+    // The server answers what it is asked, but takes nothing yet.
+    globalThis.fetch = ((url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : fetch(url, init)) as typeof fetch;
+    await saveNothingNew();
+    assert.equal(asked, 1);
+    assert.equal(held.has('a'), false);
+    globalThis.fetch = fetch;
+    await later(5_000);
+    assert.deepEqual(names('a'), ['New words']);
+  });
+
+  for (const [what, unclear] of [
+    ['without the field', {}],
+    ['with another value', { authEnabled: 'no' }],
+  ] as const)
+    it(`an answer about sign-in ${what}: sent with the save after a clear one`, async () => {
+      await notSentThenOpenAgain();
+      signIn = unclear;
+      await saveNothingNew();
+      assert.deepEqual(calls, []);
+      assert.equal(asked, 0);
+      signIn = { authEnabled: false };
+      await saveNothingNew();
+      assert.deepEqual(names('a'), ['New words']);
+    });
+
+  const SOURCE =
+    'INT. KITCHEN - DAY\n\nMara pours coffee.\n\nEXT. PIER - DAY\n\nMara waits.\n\nINT. ATTIC - NIGHT\n\nRain.\n';
+  const MINE = SOURCE.replace('pours coffee', 'burns the toast');
+  for (const [where, from, to] of [
+    ['a third scene', 'Rain.', 'Snow.'],
+    ['the same scene', 'Mara pours', 'Mara slowly pours'],
+    ['the heading of a scene', 'EXT. PIER', 'EXT. HARBOUR'],
+  ] as const) {
+    it(`another browser opened after that save changes ${where}: both changes stay`, async () => {
+      await save({ ...script('a', 10, 'One'), source: SOURCE });
+      server = { away: true };
+      await save({ ...script('a', 20, 'One'), source: MINE });
+      server = {};
+      await openAgain();
+      await saveNothingNew();
+      const found = held.get('a')!;
+      const theirs = found.source.replace(from.replace('pours', 'burns'), to.replace('pours', 'burns'));
+      assert.notEqual(theirs, found.source);
+      held.set('a', { ...found, source: theirs, updatedAt: 30 });
+      await openAgain();
+      await client.syncSceneScriptsWithServer();
+      assert.ok(scripts()[0]!.source.includes('the toast'));
+      assert.equal(scripts()[0]!.source, theirs);
+    });
+
+    it(`a newer copy there with ${where} changed: that save leaves both where they are`, async () => {
+      await save({ ...script('a', 10, 'One'), source: SOURCE });
+      server = { away: true };
+      await save({ ...script('a', 20, 'One'), source: MINE });
+      server = {};
+      const theirs = SOURCE.replace(from, to);
+      held.set('a', { ...script('a', 30, 'One'), source: theirs });
+      await openAgain();
+      await saveNothingNew();
+      await later(10_000);
+      assert.equal(scripts()[0]!.source, MINE);
+      assert.equal(held.get('a')?.source, theirs);
+    });
+  }
 });
