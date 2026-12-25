@@ -31,6 +31,7 @@ import {
 } from '@/hooks/roleplay/useStoryBeatMediaTools';
 import type { ClipExtendChoice } from '@/components/ClipExtendSheet';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { activeStoryCastId } from '@/lib/story/late-send';
 import { clipUrlIsAnimatedImage } from '@/lib/clip/media-kind';
 import { requestClipVoice } from '@/lib/clip/voice';
 import { spokenLineHeat } from '@/lib/audio/spoken-line';
@@ -82,7 +83,7 @@ type UseStoryBeatEditOptions = {
     beat: RoleplayStoryBeat,
     bio: RoleplayBio,
     writingStory: RoleplayStoryBeat[],
-    options: { queueStill: boolean; liveStory: boolean }
+    options: { queueStill: boolean; liveStory: boolean; askedCast: string | null }
   ) => Promise<RoleplayStoryBeat[]>;
   /** Why a still cannot be written right now (no photo / plate), as picking a card says it. */
   referenceMissingMessage: string | null;
@@ -207,6 +208,7 @@ export function useStoryBeatEdit({
         setError(SCENE_FULL.still);
         return;
       }
+      const askedCast = activeStoryCastId() ?? null;
       const key = storyBeatKey(latest);
       rewritingRef.current = key;
       setRewritingKey(key);
@@ -226,6 +228,7 @@ export function useStoryBeatEdit({
         await commitStill(data, { ...latest, ...startPatch }, bio, storyRef.current, {
           queueStill: true,
           liveStory: true,
+          askedCast,
         });
       } catch (err) {
         // Nothing was sent: show the earlier still again rather than an empty failed take.

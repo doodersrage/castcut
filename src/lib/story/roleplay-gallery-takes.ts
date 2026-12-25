@@ -217,6 +217,22 @@ export function selectRoleplayStillTakePatch(
   };
 }
 
+/** A still made again wasn't sent: its empty take goes, and the one before it shows. */
+export function withoutUnsentStillTake(beat: RoleplayStoryBeat): Partial<RoleplayStoryBeat> {
+  const takes = roleplayStillTakes(beat);
+  const made = takes.filter(take => Boolean(take.promptId?.trim() || take.imageUrl?.trim()));
+  if (made.length === 0) return { stillStatus: undefined };
+  const shown = made.indexOf(takes[roleplayStillTakeIndex(beat)]!);
+  return selectRoleplayStillTakePatch(
+    {
+      ...beat,
+      ...activeFieldsFromTake(made[shown < 0 ? made.length - 1 : shown]!),
+      stillTakes: made,
+    },
+    shown < 0 ? made.length - 1 : shown
+  );
+}
+
 /** Nothing on a full scene: none of its stills goes for a new one (scene-takes.ts says so). */
 export function beginRoleplayStillRetryPatch(beat: RoleplayStoryBeat): Partial<RoleplayStoryBeat> {
   const previous = roleplayStillTakes(beat).filter(take =>

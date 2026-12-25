@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { sendStoryScenes } from '@/lib/story/late-send';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
 import { sceneFull } from '@/lib/story/scene-takes';
 import { STORY_CHECK_THRESHOLDS, storyFlaggedBeats } from '@/lib/story/roleplay-pose-check';
@@ -11,11 +12,13 @@ import { STORY_CHECK_THRESHOLDS, storyFlaggedBeats } from '@/lib/story/roleplay-
  * order — the beat cards already suggest Retry for each; this does them all in one tap.
  */
 export default function StoryRetryFlagged({
+  sessionId,
   story,
   busy = false,
   fullWidth = false,
   onRetry,
 }: {
+  sessionId: string | undefined;
   story: RoleplayStoryBeat[];
   busy?: boolean;
   fullWidth?: boolean;
@@ -43,9 +46,8 @@ export default function StoryRetryFlagged({
               // Sequential — the queue is single-flight.
               // Full scenes last: what they say about it would go when the next one starts.
               const full = (beat: RoleplayStoryBeat) => Number(sceneFull(beat, 'still'));
-              for (const beat of [...flagged].sort((a, b) => full(a) - full(b))) {
-                await onRetry(beat);
-              }
+              const inOrder = [...flagged].sort((a, b) => full(a) - full(b));
+              await sendStoryScenes(sessionId, inOrder, onRetry, 'still');
             } finally {
               setRunning(false);
             }

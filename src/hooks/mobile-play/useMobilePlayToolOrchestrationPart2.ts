@@ -1,5 +1,6 @@
 'use client';
 
+import { sendStoryScenes } from '@/lib/story/late-send';
 import { useCallback, useMemo } from 'react';
 import {
   patchRoleplayStoryBeat,
@@ -73,16 +74,17 @@ export function useMobilePlayToolOrchestrationPart2(ctx: MobilePlayToolOrchestra
   const { rollScenes, playScene, scenesLoading, scenesNote, playingId } = sceneFlow;
 
   const animateAllReady = useCallback(async () => {
-    for (const beat of story) {
-      if (
-        beat.stillStatus === 'completed' &&
-        beat.imageUrl?.trim() &&
-        beat.clipStatus !== 'completed'
-      ) {
-        await beatQueue.queueBeatMotion(beat);
-      }
-    }
-  }, [beatQueue, story]);
+    const ready = story.filter(
+      beat =>
+        beat.stillStatus === 'completed' && beat.imageUrl?.trim() && beat.clipStatus !== 'completed'
+    );
+    await sendStoryScenes(
+      toolSettings.activeSessionId,
+      ready,
+      beat => beatQueue.queueBeatMotion(beat),
+      'clip'
+    );
+  }, [beatQueue, story, toolSettings.activeSessionId]);
 
   const queueBeat = beatQueue.queueBeat;
 

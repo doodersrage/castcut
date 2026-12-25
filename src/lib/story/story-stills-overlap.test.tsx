@@ -879,7 +879,10 @@ for (const [name, page] of PAGES)
         await openLink(page);
         await autosave();
         assert.equal(storyBeatTextLocked(second()), false, brief(second()));
-        assert.ok(storyBeatAwaitsRewrite(second()), 'it can be written again');
+        // Its words are kept when they came; the still isn't sent for a Cast that isn't active.
+        assert.equal(storyBeatAwaitsRewrite(second()), !works, 'it can be written again');
+        assert.equal(Boolean(second().prompt?.includes('She reads, soft light.')), works);
+        assert.equal(texts().filter(text => text.includes('was not sent')).length, works ? 1 : 0);
         assert.deepEqual(stills(second()), [OWN, made('upscale', second())]);
       });
 

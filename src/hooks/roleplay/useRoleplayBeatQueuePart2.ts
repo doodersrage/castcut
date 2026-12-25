@@ -73,6 +73,15 @@ import {
   type VideoContinuePath,
 } from '@/lib/video/clip-mode';
 import { registerContinueStitch } from '@/lib/video/continue-stitch';
+import {
+  activeStoryCastId,
+  assertStorySend,
+  mayStorySend,
+  sayStoryClipsNotStarted,
+  sayStoryNotSent,
+  StoryNotSentError,
+  type StorySend,
+} from '@/lib/story/late-send';
 import type {
   RoleplayBeatQueueCore,
   UseRoleplayBeatQueueOptions,
@@ -94,15 +103,35 @@ export function useRoleplayBeatQueuePart2(
     autoQueue,
     setError,
   } = options;
-  const { roleplayCharacterQueueFields, castRef } = core;
+  const { roleplayCharacterQueueFields, isElsewhere, landResult, castRef } = core;
 
   const autoClipQueuedRef = useRef(new Set<string>());
+  /** Clips not started because another Cast is open: said once for each story and visit. */
+  const notStartedRef = useRef({ told: new Set<string>(), scenes: new Map<string, string>() });
+  const sayNotStarted = useCallback((beat: RoleplayStoryBeat, send: StorySend) => {
+    const { told, scenes } = notStartedRef.current;
+    const story = send.sessionId ?? '';
+    if (told.has(story)) return;
+    scenes.set(`${beat.id}:${beat.at}`, beat.title.trim());
+    if (scenes.size > 1) return;
+    // Those of one moment together. A link makes its Cast the active one just after the page is
+    // there: look again first.
+    window.setTimeout(() => {
+      const titles = [...scenes.values()];
+      scenes.clear();
+      if (mayStorySend(send)) return;
+      told.add(story);
+      sayStoryClipsNotStarted(titles);
+    }, 1000);
+  }, []);
   const queueBeatMotionRef = useRef<
     (
       beat: RoleplayStoryBeat,
       options?: {
         source?: { imageUrl: string; parentPromptId?: string; fromClip: boolean };
         retry?: boolean;
+        /** The page starts it by itself. */
+        auto?: boolean;
       }
     ) => Promise<void>
   >(async () => undefined);
@@ -113,6 +142,8 @@ export function useRoleplayBeatQueuePart2(
       motionOptions?: {
         source?: { imageUrl: string; parentPromptId?: string; fromClip: boolean };
         retry?: boolean;
+        /** The page starts it by itself. */
+        auto?: boolean;
       }
     ) => {
       const latest =
@@ -140,6 +171,42 @@ export function useRoleplayBeatQueuePart2(
         setError('Write a scene prompt, or add a still, before queueing a clip.');
         return;
       }
+
+      const auto = motionOptions?.auto === true;
+      const send: StorySend = {
+        sessionId: toolSettings.activeSessionId,
+        cast: auto ? castRef.current.activeCharacterId?.trim() || undefined : activeStoryCastId(),
+        pressed: !auto,
+      };
+      if (auto && !mayStorySend(send)) {
+        sayNotStarted(latest, send);
+        return;
+      }
+      const autoKey = `${latest.id}:${latest.at}:${latest.imageUrl ?? ''}`;
+      if (auto) autoClipQueuedRef.current.add(autoKey);
+      const notSent = () => {
+        if (auto) {
+          // As before it was started, so it starts when its story is opened again.
+          autoClipQueuedRef.current.delete(autoKey);
+          const now = storyRef.current.find(
+            entry => entry.id === latest.id && entry.at === latest.at
+          );
+          const marked = now?.clipStatus === 'writing' && !now.clipPromptId?.trim();
+          landResult(latest, marked ? { clipStatus: undefined } : {}, {
+            what: 'clip',
+            state: 'waits',
+          });
+          sayNotStarted(latest, send);
+          return;
+        }
+        const now = storyRef.current.find(
+          entry => entry.id === latest.id && entry.at === latest.at
+        ) ?? { ...latest, ...startPatch };
+        const failed = roleplayClipQueueResultPatch(now, undefined);
+        if (landResult(latest, failed, { what: 'clip', state: 'failed' })) {
+          sayStoryNotSent(latest.title.trim(), 'clip');
+        }
+      };
 
       const startPatch = retry
         ? beginRoleplayClipRetryPatch(latest)
@@ -200,20 +267,12 @@ export function useRoleplayBeatQueuePart2(
           inputImageUrl = undefined;
         } catch (err) {
           setError(err instanceof Error ? err.message : 'Could not read the last frame.');
-          updateToolSettings({
-            story: patchRoleplayStoryBeat(
-              storyRef.current,
-              latest,
-              roleplayClipQueueResultPatch(
-                storyRef.current.find(
-                  entry => entry.id === latest.id && entry.at === latest.at
-                ) ?? {
-                  ...latest,
-                  ...startPatch,
-                },
-                undefined
-              )
-            ),
+          const now = storyRef.current.find(
+            entry => entry.id === latest.id && entry.at === latest.at
+          ) ?? { ...latest, ...startPatch };
+          landResult(latest, roleplayClipQueueResultPatch(now, undefined), {
+            what: 'clip',
+            state: 'failed',
           });
           return;
         }
@@ -420,6 +479,7 @@ export function useRoleplayBeatQueuePart2(
 
       let promptId: string | undefined;
       try {
+        assertStorySend(send);
         if (speaking && !conversation) {
           await ensureCastVoiceClip(loadSettingsCache().shared.activeCharacterId).catch(() => null);
         }
@@ -440,6 +500,7 @@ export function useRoleplayBeatQueuePart2(
           videoUrl: useNativeExtend ? extendUrl : undefined,
           qualityProfile: 'final',
           ...roleplayCharacterQueueFields(
+            send,
             undefined,
             speaking
               ? {
@@ -472,7 +533,16 @@ export function useRoleplayBeatQueuePart2(
           ),
         });
       } catch (err) {
+        if (err instanceof StoryNotSentError) {
+          notSent();
+          return;
+        }
         setError(err instanceof Error ? err.message : 'Could not queue that clip.');
+      }
+      // Tried, but not taken (ComfyUI is away), and another Cast is open by now.
+      if (!promptId && auto && !mayStorySend(send)) {
+        notSent();
+        return;
       }
 
       if (promptId && !retry && continuePath === 'stitch' && parentClipUrl) {
@@ -483,13 +553,18 @@ export function useRoleplayBeatQueuePart2(
         setError(continueClipPathRanMessage(continuePath));
       }
 
+      const continues = !retry && source?.fromClip ? latest.clipPromptId?.trim() : undefined;
+      if (isElsewhere(latest)) {
+        const state = promptId ? 'sent' : 'failed';
+        landResult(latest, {}, { what: 'clip', state, promptId, continues });
+        return;
+      }
       const after = storyRef.current.find(
         entry => entry.id === latest.id && entry.at === latest.at
       ) ?? {
         ...latest,
         ...startPatch,
       };
-      const continues = !retry && source?.fromClip ? latest.clipPromptId?.trim() : undefined;
       const patch = roleplayClipQueueResultPatch(after, promptId, continues);
       if (Object.keys(patch).length === 0) {
         if (promptId) saySentNotAdded(after.title, 'clip');
@@ -502,9 +577,13 @@ export function useRoleplayBeatQueuePart2(
       playAs,
       referenceImageUrl,
       roleplayCharacterQueueFields,
+      isElsewhere,
+      landResult,
+      sayNotStarted,
       setError,
       shared.model,
       storyRef,
+      toolSettings.activeSessionId,
       toolSettings.content,
       toolSettings.setting,
       updateToolSettings,
@@ -528,10 +607,17 @@ export function useRoleplayBeatQueuePart2(
       if (autoClipQueuedRef.current.has(key) || !shouldAutoQueueRoleplayClip(beat)) {
         continue;
       }
-      autoClipQueuedRef.current.add(key);
-      void queueBeatMotion(beat);
+      void queueBeatMotion(beat, { auto: true });
     }
-  }, [autoQueue, beatOutput, queueBeatMotion, renderOffline, toolSettings.story]);
+    // The active Cast too: a clip not started for another one starts once its own is active.
+  }, [
+    autoQueue,
+    beatOutput,
+    queueBeatMotion,
+    renderOffline,
+    shared.activeCharacterId,
+    toolSettings.story,
+  ]);
 
   return {
     queueBeatMotion,
