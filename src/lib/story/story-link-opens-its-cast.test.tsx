@@ -480,6 +480,63 @@ for (const [name, page] of [
       }
     });
 
+    it('many Casts, one link after another: each opens its own, and keeps the scene written there', async () => {
+      // With a saved story, with a bible only, and with neither, by turns.
+      const casts = [0, 1, 2, 3, 4, 5, 6];
+      const told = casts.filter(index => index % 3 === 1);
+      openBrowser();
+      savePromptHistoryStore([
+        { id: 'p', tool: 'flux', prompt: 'a pier', model: 'flux', timestamp: 1 } as never,
+      ]);
+      const made = (index: number): CharacterRecord => ({
+        ...createBlankCharacter(`Lead ${index}`),
+        id: `lead-${index}`,
+        characterName: `Lead ${index}`,
+        updatedAt: 1000 + index,
+        ...(index % 3 === 0
+          ? {}
+          : { bio: { name: `Lead ${index}`, look: 'a grey coat', personality: 'counts twice' } }),
+      });
+      saveCharacters(casts.map(made));
+      saveRoleplayLibrary(
+        told.map(index => {
+          const saved = savedStory(1);
+          return {
+            ...saved,
+            id: `cast-lead-${index}`,
+            title: `Lead ${index}`,
+            snapshot: {
+              ...saved.snapshot,
+              activeSessionId: `cast-lead-${index}`,
+              characterName: `Lead ${index}`,
+              bio: made(index).bio!,
+            },
+          };
+        })
+      );
+      activate('lead-0');
+      await load();
+      const seen: string[] = [];
+      for (const index of casts.slice(1)) {
+        await linkTo(page, index);
+        await autosave();
+        const { button, storedCast, draft, storedDraft } = open();
+        seen.push(`${index}: ${button} ${storedCast} ${draft} ${storedDraft}`);
+        await write(`written for ${index}`);
+      }
+      assert.deepEqual(
+        seen,
+        casts
+          .slice(1)
+          .map(i => `${i}: lead-${i} lead-${i} cast-lead-${i} cast-lead-${i}`)
+      );
+      const saved = await stories();
+      assert.deepEqual(
+        Object.fromEntries(Object.entries(saved).map(([id, { words }]) => [id, words])),
+        Object.fromEntries(casts.slice(1).map(i => [`cast-lead-${i}`, [`written for ${i}`]]))
+      );
+    });
+
     it('the Cast in the link is the active one: Story opens it, and still follows a pick', async () => {
       openBrowser(await used({ pictures: true }));
       await load();
