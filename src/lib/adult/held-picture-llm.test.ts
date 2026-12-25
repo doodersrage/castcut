@@ -16,6 +16,7 @@ import sharp from 'sharp';
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
 import { closeStudioDb } from '../sqlite/studio-db';
+import { markEntryConfirmed } from './server-verdict-server';
 import { upsertGalleryEntries } from '../sqlite/gallery';
 import { resetAdultHeldRegisterCache } from '../sqlite/adult-held';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
@@ -114,6 +115,8 @@ beforeEach(() => {
     entry('old', 'unchecked'),
     entry('ok', 'passed', passed),
   ]);
+  // The server's own check confirmed the passed picture (P3: a page's pass alone holds it).
+  markEntryConfirmed('', 'ok', createHash('sha256').update(passed).digest('hex'));
   resetAdultHeldRegisterCache();
   sent = [];
   reply = 'yes';

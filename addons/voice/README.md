@@ -23,6 +23,13 @@ Why: LTX-2.5 in ComfyUI reads a line with a 20 GB transformer and a 14.6 GB text
 
 `VOICE_ENGINE_URL=off` turns it off. Without it, lines are read with LTX in ComfyUI as before.
 
+## The model
+
+The default model is fetched at one fixed Hub revision (`DEFAULT_REVISION` in `server.py`) and
+loaded from that snapshot's folder, never from the repo's latest files. If that revision can't be
+fetched, the line fails with the error; there's no fallback. `VOICE_ENGINE_MODEL` names another
+model (a Hub repo id or a folder), loaded as named; add `VOICE_ENGINE_REVISION` to pin it too.
+
 ## The GPU when idle
 
 It never holds the GPU between jobs. `VOICE_ENGINE_IDLE_SECONDS` (180) after the last line it
@@ -33,7 +40,7 @@ it at once.
 
 ## API
 
-- `GET /health` → `{"ok": true, "model": …, "loaded": bool, "device": …}`
+- `GET /health` → `{"ok": true, "model": …, "revision": …, "loaded": bool, "device": …}`
 - `POST /free` → unload the model now
 - `instruct` on `/speak`: how the line is said ("teasing, a smile in her voice"), read with the
   kept voice (the model's generate() takes a speaker embedding and an instruction together; the

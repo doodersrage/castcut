@@ -19,6 +19,7 @@ import {
 } from '../gallery/media-store';
 import { keptMediaOf } from '../adult/kept-media-address';
 import { pinnedFetch } from '../server/url-safety-server';
+import { engineFileType } from '../engine/engine-view-type';
 import { ownPathUrl, serverOwnOrigin } from '../server/own-origin';
 import { isServerStorageEnabled } from '../storage/server-storage';
 import {
@@ -171,6 +172,17 @@ function directComfyView(parsed: URL): URLSearchParams | 'refused' | null {
   return params;
 }
 
+/** A ComfyUI's or an engine's file by its view address, the app's own or ComfyUI's directly. */
+export function isAppMediaViewAddress(raw: string, pageOrigin?: string | null): boolean {
+  try {
+    const own = ownPathUrl(raw, pageOrigin);
+    if (own) return /^\/api\/[a-z]+\/view\/?$/.test(own.pathname);
+    return directComfyView(new URL(raw)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * An engine's output by its view address (Diffusers and the cloud engines), read in-process: the
  * owner rule and the adult verdict its own view route gives, for `reader`
@@ -185,7 +197,7 @@ async function fetchNamedEngineViewBytes(
 ): Promise<FilmShotFetchResult> {
   const filename = sanitizeComfyViewFilename(searchParams.get('filename') ?? '');
   const subfolder = sanitizeComfyViewSubfolder(searchParams.get('subfolder') ?? '');
-  const type = normalizeComfyViewType(searchParams.get('type') ?? 'output');
+  const type = normalizeComfyViewType(engineFileType(engine, searchParams.get('type') ?? 'output'));
   const promptId = searchParams.get('promptId')?.trim() || undefined;
   // The owner rule its view route gives (engine-file-owner-server.ts), before anything is read or
   // a provider asked: another account's file is refused (ComfyFileRefused), never fetched another
@@ -197,7 +209,7 @@ async function fetchNamedEngineViewBytes(
   // the app, it goes only once that check let it go (file-read-server.ts).
   const untraced = (contentType?: string | null, load?: () => Promise<Uint8Array>) =>
     isOwnedEngineId(engine) && engineFileUntraced(engine, { filename, subfolder, type })
-      ? { engine, contentType: contentType ?? null, ...(load ? { load } : {}), leaving }
+      ? { engine, contentType: contentType ?? null, ...(load ? { load } : {}) }
       : null;
 
   if (engine === 'diffusers') {
@@ -229,7 +241,8 @@ async function fetchNamedEngineViewBytes(
         });
         if (!again.ok) throw new Error(`Diffusers output is gone (${again.status}).`);
         return new Uint8Array(await again.arrayBuffer());
-      })
+      }),
+      leaving
     );
     return {
       buffer: bytes,
@@ -255,7 +268,8 @@ async function fetchNamedEngineViewBytes(
       reader,
       { filename, subfolder },
       file.bytes,
-      untraced(file.mimeType, reread)
+      untraced(file.mimeType, reread),
+      leaving
     );
     return { buffer: Buffer.from(file.bytes), contentType: file.mimeType, filenameHint: filename };
   }
@@ -281,7 +295,8 @@ async function fetchNamedEngineViewBytes(
       reader,
       { filename, subfolder },
       file.bytes,
-      untraced(file.mimeType, reread)
+      untraced(file.mimeType, reread),
+      leaving
     );
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }
@@ -307,7 +322,8 @@ async function fetchNamedEngineViewBytes(
       reader,
       { filename, subfolder },
       file.bytes,
-      untraced(file.mimeType, reread)
+      untraced(file.mimeType, reread),
+      leaving
     );
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }
@@ -333,7 +349,8 @@ async function fetchNamedEngineViewBytes(
       reader,
       { filename, subfolder },
       file.bytes,
-      untraced(file.mimeType, reread)
+      untraced(file.mimeType, reread),
+      leaving
     );
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }
@@ -359,7 +376,8 @@ async function fetchNamedEngineViewBytes(
       reader,
       { filename, subfolder },
       file.bytes,
-      untraced(file.mimeType, reread)
+      untraced(file.mimeType, reread),
+      leaving
     );
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }

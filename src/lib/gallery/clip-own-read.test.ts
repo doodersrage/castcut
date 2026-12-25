@@ -50,6 +50,7 @@ import { closeStudioDb } from '../sqlite/studio-db';
 import { upsertGalleryEntries } from '../sqlite/gallery';
 import { adultHeldIndexForUser, resetAdultHeldRegisterCache } from '../sqlite/adult-held';
 import { adultFileVerdict } from './adult-seal-server';
+import { serverConfirmed } from '../adult/server-release-test-helper';
 
 // A server-only module: imported after the mock above.
 let frameReplyPasses: typeof import('../adult/clip-frame-gate-server').frameReplyPasses;
@@ -300,6 +301,8 @@ describe('while held, it leaves by no route', () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-clip-own-read-'));
     process.env.PROMPT_DATA_DIR = tempDir;
     upsertGalleryEntries('', galleryEntriesForSync(GALLERY));
+    // P3: the still's pass was confirmed by the server's own check.
+    serverConfirmed('', 'ok');
   });
   afterEach(() => {
     closeStudioDb();
@@ -396,6 +399,8 @@ describe('while held, it leaves by no route', () => {
 
   it('media: its kept copy is not served to anyone but its owner', async () => {
     upsertGalleryEntries('owner-1', galleryEntriesForSync(GALLERY));
+    // P3: the still's pass was confirmed by the server's own check.
+    serverConfirmed('owner-1', 'ok');
     resetAdultHeldRegisterCache();
     assert.equal(adultFileVerdict('someone-else', { entryId: 'clip-ok' }).verdict, 'refuse');
     assert.equal(adultFileVerdict('owner-1', { entryId: 'clip-ok' }).verdict, 'serve');

@@ -100,6 +100,8 @@ export function buildPlayChecksReadiness(input: {
     wordsOnly?: boolean;
     loaded: boolean;
     backend: string | null;
+    /** Why the reads run on onnxruntime-web rather than onnxruntime-node (absent otherwise). */
+    backendWhy?: string;
     lastError?: string;
     /**
      * The model files (nudity-classifier-server nudityModelStatus). Missing on an older server:
@@ -305,7 +307,7 @@ function pictureCheckReadiness(
   return {
     ready: true,
     detail: picture.loaded
-      ? `every still and clip is read (${picture.backend}; model ${where}, integrity checked); a flag sends it to the adult check. ${PICTURE_CHECK_RATES}`
+      ? `every still and clip is read (${picture.backend}${picture.backendWhy ? ` — ${picture.backendWhy}` : ''}; model ${where}, integrity checked); a flag sends it to the adult check. ${PICTURE_CHECK_RATES}`
       : `model ${where} and integrity checked; it loads on the first take. ${PICTURE_CHECK_RATES}`,
   };
 }

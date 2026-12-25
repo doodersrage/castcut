@@ -1,36 +1,15 @@
-function resolveInstrumentationBaseUrl(): string {
-  const configured = process.env.PROMPT_API_URL?.trim();
-  if (configured) {
-    return configured.replace(/\/$/, '');
-  }
-  const port = process.env.PORT?.trim() || '47832';
-  return `http://127.0.0.1:${port}`;
-}
+import { postOwnRoute } from './lib/server/own-call';
 
+/** The scheduled batch's tick and user maintenance: POSTs to the server's own routes (own-call.ts). */
 async function postInstrumentationRoute(path: string, body?: unknown): Promise<void> {
-  const headers: Record<string, string> = {};
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  const token = process.env.PROMPT_API_TOKEN?.trim();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  const response = await fetch(`${resolveInstrumentationBaseUrl()}${path}`, {
-    method: 'POST',
-    headers: Object.keys(headers).length > 0 ? headers : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  if (!response.ok) {
-    const message = await response.text().catch(() => response.statusText);
-    throw new Error(`${path} failed (${response.status}): ${message}`);
-  }
+  await postOwnRoute(path, body);
 }
 
 /**
- * Tick cadence for the scheduler wake-up. Actual run spacing is gated inside
- * `/api/scheduled-batch/run` via `shouldRunServerScheduledBatch` / lastRunAt.
+ * Tick cadence for the scheduler wake-up. Actual run spacing is gated by
+ * `shouldRunServerScheduledBatch` / lastRunAt: here before the call (`isDue`, from registerNode),
+ * so nothing is asked, or refused, when nothing is scheduled (#632), and again inside
+ * `/api/scheduled-batch/run`.
  *
  * Important: keep this file free of direct imports of nodemailer / server-storage
  * graphs — Next's instrumentation compile can otherwise try to resolve Node builtins
@@ -38,7 +17,10 @@ async function postInstrumentationRoute(path: string, body?: unknown): Promise<v
  */
 const SERVER_SCHEDULED_BATCH_TICK_MS = 60_000;
 
-function startServerScheduledBatchLoop(): void {
+function startServerScheduledBatchLoop(
+  isDue: () => Promise<boolean>,
+  onError?: (error: unknown) => void
+): void {
   let running = false;
 
   const timer = setInterval(() => {
@@ -46,9 +28,14 @@ function startServerScheduledBatchLoop(): void {
       return;
     }
     running = true;
-    void postInstrumentationRoute('/api/scheduled-batch/run', { gated: true })
+    void (async () => {
+      if (await isDue()) {
+        await postInstrumentationRoute('/api/scheduled-batch/run', { gated: true });
+      }
+    })()
       .catch(error => {
         console.error('[server-scheduled-batch]', error);
+        onError?.(error);
       })
       .finally(() => {
         running = false;
@@ -59,6 +46,13 @@ function startServerScheduledBatchLoop(): void {
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
+    // Play's resume functions, registered before registerNode starts the timer that runs them.
+    // A wiring that fails to load leaves the registry empty, which start-up says (a notice).
+    try {
+      await import('./instrumentation-play');
+    } catch (error) {
+      console.error('[startup] Play start-up wiring failed to load:', error);
+    }
     const { registerNode } = await import('./instrumentation-node');
     await registerNode(startServerScheduledBatchLoop, postInstrumentationRoute);
   }

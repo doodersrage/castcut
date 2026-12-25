@@ -17,9 +17,13 @@ import { execFileSync } from 'node:child_process';
 /**
  * The verdict from a commit's CI runs (GitHub's `workflow_runs`, any order): the latest run
  * decides — a re-run that passed counts, an older green run under a newer red one doesn't.
+ * A cancelled run is passed over while the commit has another: GitHub can start two runs for one
+ * push, and ci.yml's concurrency group stops one of them (not always the older).
  */
 export function ciVerdict(runs) {
-  const latest = [...(runs ?? [])].sort(
+  const all = runs ?? [];
+  const finished = all.filter(run => run.conclusion !== 'cancelled');
+  const latest = [...(finished.length > 0 ? finished : all)].sort(
     (a, b) => Date.parse(b.created_at ?? 0) - Date.parse(a.created_at ?? 0)
   )[0];
   if (!latest) return { state: 'none', detail: 'no CI run for this commit' };

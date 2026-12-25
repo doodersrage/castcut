@@ -12,6 +12,8 @@ export const UI_LABELS = {
   engineSection: 'Engine for Generate & Video',
   /** That tab's Models section (SettingsModelAssetsPanel). */
   modelsSection: 'Models',
+  /** That tab's Castcut nodes section (SettingsCastcutNodesPanel, settings/comfyui-nav.ts). */
+  castcutNodesSection: 'Castcut nodes',
   /** The Models section's download view (ModelsManager). */
   getModels: 'Get models',
   /** The Short page in the app nav (/day). */
@@ -93,6 +95,13 @@ export function getModelsPath(): string {
     UI_LABELS.modelsSection,
     UI_LABELS.getModels,
   ].join(' → ');
+}
+
+/** Where the Castcut nodes are checked and updated: "Settings → ComfyUI → Castcut nodes". */
+export function castcutNodesPath(): string {
+  return [UI_LABELS.settings, UI_LABELS.settingsComfyUiTab, UI_LABELS.castcutNodesSection].join(
+    ' → '
+  );
 }
 
 /** Where the checks' readiness list is: "Settings → Overview → Checks". */

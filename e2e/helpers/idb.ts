@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { SHORT_SCENE_SWITCH_KEYS } from '../../src/lib/day/short-scene-switches';
 
 /**
  * Write app KV rows into Dexie so IDB-authoritative keys survive hydrate.
@@ -128,7 +129,7 @@ export async function seedSettingsCache(
       updatedAt,
     },
     'comfy-prompt-tool-settings-tools-v1': {
-      tools: cache.tools ?? {},
+      tools: withShortSwitchesOnBothSides(cache.tools ?? {}),
       updatedAt,
     },
   };
@@ -143,6 +144,37 @@ export async function seedSettingsCache(
  * the next navigation — avoids pagehide flush from the current page overwriting
  * a mid-session putAppKv seed.
  */
+/**
+ * Short's quality switches live in Scene's settings (settings-parity B2), and Short asks which to
+ * keep when the two are used differently. A seed that sets a switch on one side only gets the same
+ * value on the other, so a spec sees the ask only when it seeds the two differently on purpose
+ * (e2e/short-scene-switches.spec.ts). Seeds that set both are left as they are.
+ */
+export function withShortSwitchesOnBothSides(
+  tools: Record<string, unknown>
+): Record<string, unknown> {
+  const rec = (value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  const day = rec(tools.day);
+  const scene = rec(tools.scene);
+  if (!day && !scene) return tools;
+  const nextDay = { ...(day ?? {}) };
+  const nextScene = { ...(scene ?? {}) };
+  let changed = false;
+  for (const key of SHORT_SCENE_SWITCH_KEYS) {
+    if (key in nextDay && !(key in nextScene)) {
+      nextScene[key] = nextDay[key];
+      changed = true;
+    } else if (key in nextScene && !(key in nextDay)) {
+      nextDay[key] = nextScene[key];
+      changed = true;
+    }
+  }
+  return changed ? { ...tools, day: nextDay, scene: nextScene } : tools;
+}
+
 export async function seedSettingsCacheOnNextLoad(
   page: Page,
   cache: {
@@ -165,7 +197,7 @@ export async function seedSettingsCacheOnNextLoad(
       updatedAt,
     },
     'comfy-prompt-tool-settings-tools-v1': {
-      tools: cache.tools ?? {},
+      tools: withShortSwitchesOnBothSides(cache.tools ?? {}),
       updatedAt,
     },
   };

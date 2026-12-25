@@ -36,6 +36,7 @@ import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore 
 import CharacterOsPicker from '@/components/shared-tool-controls/CharacterOsPicker';
 import FilmWatchPlayer from '@/components/FilmWatchPlayer';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
+import { ShortSceneSwitchesAsk } from '@/components/day-planner/ShortSceneSwitchesAsk';
 import DayAdvancedDrawer, {
   DayQualityStatusLines,
 } from '@/components/day-planner/DayAdvancedDrawer';
@@ -140,6 +141,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
     toolSettings,
     updateShared,
     updateToolSettings,
+    updateSwitchesByHand,
     error,
     setError,
     filmGuideHref,
@@ -344,7 +346,12 @@ export default function MobileDayToolSections(vm: ViewModel) {
   const advancedId = useId();
   const { softAdvance, cancelSoftAdvance } = usePlaySoftAdvance({ mobile: true });
   const sampleShots = useMemo(() => welcomeSampleFilmShots(), []);
-  const quality = useDayQualityPreset({ shared, updateShared, toolSettings, updateToolSettings });
+  const quality = useDayQualityPreset({
+    shared,
+    updateShared,
+    toolSettings,
+    updateToolSettings: updateSwitchesByHand,
+  });
   // The Day's short (DayShort.tsx): Make the short by Queue day, Its short above them.
   const short = useDayShort({
     character,
@@ -1049,6 +1056,13 @@ export default function MobileDayToolSections(vm: ViewModel) {
           twoTakesIntimate={twoTakesIntimate}
           twoTakesOrderStatus={twoTakesOrderStatus}
         />
+        <ShortSceneSwitchesAsk
+          asks={vm.shortSwitches.asks}
+          day={vm.shortSwitches.day}
+          scene={vm.shortSwitches.scene}
+          busy={busy}
+          onPick={vm.shortSwitches.pick}
+        />
         <div {...setup.regionProps('advanced', 'empty:hidden')}>
           {advancedOpen ? (
             <DayAdvancedDrawer
@@ -1088,7 +1102,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
               model={shared.model}
               onSlotsChange={next => updateToolSettings({ slots: next })}
               notes={toolSettings.notes ?? ''}
-              onNotesChange={next => updateToolSettings({ notes: next })}
+              onNotesChange={next => updateSwitchesByHand({ notes: next })}
             />
           ) : null}
         </div>

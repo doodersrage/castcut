@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildVideoPrompt, generateVideoPrompt, parseVideoInitScan } from "./prompt";
+import {
+  buildVideoLlmSystemPrompt,
+  buildVideoPrompt,
+  generateVideoPrompt,
+  parseVideoInitScan,
+} from "./prompt";
 
 describe("video prompt", () => {
   it("composes a template prompt", () => {
@@ -38,5 +43,29 @@ describe("video prompt", () => {
     );
     assert.match(scanned.subject, /cyclist/i);
     assert.match(scanned.motion, /Wheels spin|dollies/i);
+  });
+  it("names H3 and LTX-2.5 to the writer without the picker's notes (#588)", () => {
+    for (const [model, name] of [
+      ["minimax-h3", "MiniMax-H3"],
+      ["ltx-video-2.5", "LTX-2.5"],
+    ] as const) {
+      for (const fromStill of [true, false]) {
+        const system = buildVideoLlmSystemPrompt(model, fromStill);
+        assert.ok(system.startsWith(`You write concise prompts for ${name} text-to-video`), system);
+        assert.doesNotMatch(system, /\(fast\)|best motion|\bsound\b/);
+      }
+    }
+  });
+
+  it("a clip from a still asks for one continuous shot with moving arms (live 2026-12-17)", () => {
+    const fromStill = buildVideoLlmSystemPrompt("minimax-h3", true);
+    assert.match(fromStill, /first frame/);
+    assert.match(fromStill, /Never write a cut/);
+    assert.match(fromStill, /arms, hands, head and body/);
+    assert.doesNotMatch(fromStill, /Keep anatomy stable/);
+    assert.match(fromStill, /never zoom, push in/);
+    const plain = buildVideoLlmSystemPrompt("minimax-h3");
+    assert.doesNotMatch(plain, /first frame/);
+    assert.match(plain, /Keep anatomy stable/);
   });
 });

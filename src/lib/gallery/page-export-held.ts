@@ -18,6 +18,7 @@ import {
 import {
   PICTURE_CHECK_NOT_READY_NOTE,
   UNTRACED_UNREAD_WHY,
+  SERVER_CHECK_WAITING_WHY,
   UNTRACED_WAITING_WHY,
   unaskableLeftOutMessage,
   unreadLeftOutMessage,
@@ -101,8 +102,17 @@ export async function askServerHeld(
   return { held, checkNotReady };
 }
 
-/** Why one item stays out: 'withheld', 'waiting', 'unaskable', or a reason the server works out. */
+/**
+ * Why one item stays out: 'withheld', 'waiting' (a file the app couldn't trace, waiting for its
+ * picture check), 'waiting-server' (a job's output or an old page pass waiting once for the
+ * server's own picture check), 'unaskable', or a reason the server works out.
+ */
 export type HeldReason = string;
+
+/** Either kind of waiting for a picture check (said apart, left out the same way). */
+export function isWaitingReason(reason: HeldReason | null | undefined): boolean {
+  return reason === 'waiting' || reason === 'waiting-server';
+}
 
 /**
  * Of the addresses one item (a take, a still, a clip) would be packed from: why it stays out, or
@@ -126,15 +136,17 @@ export function heldReasonOf(
   const rank = (why: HeldReason | null) =>
     why === null
       ? 0
-      : why === 'waiting'
+      : why === 'waiting-server'
         ? 1
-        : why === 'unread'
-          ? 1.5
-          : why === 'unaskable'
-            ? 2
-            : why === 'withheld'
-              ? 4
-              : 3;
+        : why === 'waiting'
+          ? 1.2
+          : why === 'unread'
+            ? 1.5
+            : why === 'unaskable'
+              ? 2
+              : why === 'withheld'
+                ? 4
+                : 3;
   for (const raw of urls) {
     const url = raw?.trim() ?? '';
     if (!url) continue;
@@ -148,11 +160,13 @@ export function heldReasonOf(
         ? 'withheld'
         : said === UNTRACED_WAITING_WHY
           ? 'waiting'
-          : said === UNTRACED_UNREAD_WHY
-            ? marksOnly.has(url)
-              ? null
-              : 'unread'
-            : said;
+          : said === SERVER_CHECK_WAITING_WHY
+            ? 'waiting-server'
+            : said === UNTRACED_UNREAD_WHY
+              ? marksOnly.has(url)
+                ? null
+                : 'unread'
+              : said;
     }
     if (rank(why) > rank(reason)) reason = why;
   }
@@ -163,6 +177,7 @@ export function heldReasonOf(
 export class LeftOutTally {
   private withheld = 0;
   private waiting = 0;
+  private serverWaiting = 0;
   private unaskable = 0;
   private unread = 0;
   private readonly computed = new Map<string, number>();
@@ -172,6 +187,7 @@ export class LeftOutTally {
     if (count <= 0) return;
     if (reason === 'withheld') this.withheld += count;
     else if (reason === 'waiting') this.waiting += count;
+    else if (reason === 'waiting-server') this.serverWaiting += count;
     else if (reason === 'unaskable') this.unaskable += count;
     else if (reason === 'unread') this.unread += count;
     else this.computed.set(reason, (this.computed.get(reason) ?? 0) + count);
@@ -183,13 +199,13 @@ export class LeftOutTally {
   }
 
   get count(): number {
-    let total = this.withheld + this.waiting + this.unaskable + this.unread;
+    let total = this.withheld + this.waiting + this.serverWaiting + this.unaskable + this.unread;
     for (const count of this.computed.values()) total += count;
     return total;
   }
 
   get waitingCount(): number {
-    return this.waiting;
+    return this.waiting + this.serverWaiting;
   }
 
   /**
@@ -201,7 +217,13 @@ export class LeftOutTally {
     let computed = 0;
     for (const count of this.computed.values()) computed += count;
     const held = this.withheld + computed;
-    const waiting = untracedLeftOutMessage(this.waiting, nouns.waitingNoun ?? 'item');
+    const waiting = untracedLeftOutMessage(
+      this.waiting + this.serverWaiting,
+      nouns.waitingNoun ?? 'item',
+      0,
+      0,
+      this.serverWaiting
+    );
     return [
       held > 0 ? adultHeldLeftOutMessage(held, nouns.noun ?? 'picture') : '',
       adultComputedHoldNote(this.computed),

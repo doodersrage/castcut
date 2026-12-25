@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildIntimateClipPrompt } from './intimate-clip-prompt';
+import { buildIntimateClipPrompt, clipFromNudeStill } from './intimate-clip-prompt';
 
 describe('buildIntimateClipPrompt', () => {
   it('locks the camera, keeps the pose and drops the gag and the laugh', () => {
@@ -42,10 +42,10 @@ describe('buildIntimateClipPrompt', () => {
     assert.match(motion('afterglow in tangled sheets'), /no thrusting/);
     assert.doesNotMatch(motion('half-undressed, skin and erotic heat'), /rhythmic motion of the hips/);
     assert.match(motion('lifted up while fucking'), /legs stay wrapped/);
-    // Scissors renders as missionary (Rapid can't draw it): the clip animates that, and the
-    // Scene line no longer asks for scissoring.
-    assert.equal(motion('scissoring on the floor'), motion('missionary on the floor'));
+    // Couple scissors renders as seated scissoring (rapid-duo-recipe.ts).
+    assert.match(motion('scissoring on the floor'), /sit facing each other with legs interlocked/);
     assert.doesNotMatch(buildIntimateClipPrompt('scissoring on the floor'), /scissor/i);
+    assert.match(motion('alone on the bed with a silicone dildo'), /hands move the toy slowly/);
     assert.match(motion('scissoring on the bed', { twoWomen: true }), /lying side by side/);
     // Two women: their recipes draw a hand, not hips from behind.
     for (const beat of ['spooning in bed', 'lying face-down on the bed mid-sex', 'against the wall from behind']) {
@@ -61,5 +61,39 @@ describe('buildIntimateClipPrompt', () => {
     );
     assert.match(prompt, /Her body keeps the exact pose/);
     assert.doesNotMatch(prompt, /Both bodies/);
+  });
+
+  it('drops stale garment clauses and keeps frame 1 nude when nude: true', () => {
+    // Live 2026-12-23 (0784d87f -> b2b66908, 2c3f5c84 -> 50d39a1a): H3 added corset/garter on nude stills.
+    const prompt = buildIntimateClipPrompt(
+      'Malinda arches her back, crimson corset straining, gold garter glinting, eyes locked on his',
+      4,
+      { nude: true }
+    );
+    assert.doesNotMatch(prompt, /corset|garter/i);
+    assert.match(prompt, /Both stay completely nude as in the first frame\./);
+  });
+});
+
+describe('clipFromNudeStill', () => {
+  const nude = 'A woman on a bed, completely nude.';
+
+  it('an adult story: the still said so', () => {
+    assert.equal(clipFromNudeStill(nude, true), true);
+    assert.equal(clipFromNudeStill('A woman in a red dress.', true), false);
+  });
+
+  it('any other rating keeps its clothes in words', () => {
+    assert.equal(clipFromNudeStill(nude, false), false);
+  });
+
+  it('"not completely nude", and a still that was asked to cover up, count as clothed', () => {
+    assert.equal(clipFromNudeStill('She is not completely nude.', true), false);
+    assert.equal(clipFromNudeStill('She is never fully nude here.', true), false);
+    assert.equal(clipFromNudeStill('She isn’t fully nude.', true), false);
+    assert.equal(
+      clipFromNudeStill('Fully nude. Implied nudity only: a sheet covers her.', true),
+      false
+    );
   });
 });

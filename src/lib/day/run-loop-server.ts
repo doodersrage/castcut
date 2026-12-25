@@ -26,6 +26,7 @@ import {
 import type { RunFreeVram } from './run-free-vram';
 import { runCheckLlmNote } from './run-check-llm-server';
 import { runComfyNote } from './run-comfy-address-server';
+import { runPackFallbacksSaid, withRunPackFallbacks } from './run-pack-fallbacks';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
@@ -54,6 +55,7 @@ import {
   runTakeState,
   type RunTakeState,
   type ServerTakeDeps,
+  type ServerTakeRecords,
   type ServerTakeReport,
   type TakeReviewHints,
 } from './run-take-server';
@@ -231,7 +233,26 @@ export type RunPatchTake = {
   queueParams?: Record<string, string | number | boolean>;
   /** The clip's output, so the entry is filed finished without asking ComfyUI again. */
   images?: Array<{ filename: string; subfolder: string; type: string }>;
+  /**
+   * What the page records for this take when it files it (settings-parity C9), as its own steps
+   * would have: the outfit worn (Cast home's wardrobe) and the pose × engine take. Absent: none.
+   */
+  outfitWorn?: NonNullable<ServerTakeRecords['outfitWorn']>[number];
+  poseQueued?: NonNullable<ServerTakeRecords['poseQueued']>;
 };
+
+/** A take patch's records, from its server take's report: this job's only (a pair's are two). */
+function takeRecordsOf(
+  report: { records?: ServerTakeRecords } | null | undefined,
+  promptId: string
+): Pick<RunPatchTake, 'outfitWorn' | 'poseQueued'> {
+  const outfitWorn = report?.records?.outfitWorn?.find(entry => entry.promptId === promptId);
+  const poseQueued = report?.records?.poseQueued?.filter(entry => entry.takeId === promptId);
+  return {
+    ...(outfitWorn ? { outfitWorn } : {}),
+    ...(poseQueued?.length ? { poseQueued } : {}),
+  };
+}
 
 /** A run's "queued" line: the job, then what the queue changed in its graph, if anything. */
 function queuedDetail(
@@ -563,6 +584,11 @@ export type ServerRunDeps = ServerTakeDeps & {
    * (run-free-vram-server.ts), put on its record for What it did with each update.
    */
   freeVramCounts?: () => RunFreeVram | null;
+  /**
+   * The Castcut pack calls that failed since this pass of the run started, by kind
+   * (castcut/routes-server.ts collectCastcutFallbacks): said in What it did (#606).
+   */
+  packFallbacks?: () => ReadonlyMap<string, number>;
   /** Where the run's state and patches are kept (sqlite/scene-run-patches.ts). */
   saveState: (state: ServerRunState) => void;
   appendPatch: (patch: RunPatch) => void;
@@ -873,8 +899,8 @@ export async function runSceneRunOnServer(
   const sendTake = deps.queue ?? queueTakeToComfyUi;
   deps = {
     ...deps,
-    queue: async (body, prompt) => {
-      const result = await sendTake(body, prompt);
+    queue: async (body, prompt, access) => {
+      const result = await sendTake(body, prompt, access);
       const id = (result as { promptId?: string } | null)?.promptId;
       const profile = (body as { comfy?: { queueQualityProfile?: string } } | null)?.comfy
         ?.queueQualityProfile;
@@ -968,10 +994,26 @@ export async function runSceneRunOnServer(
       ],
     });
   };
+  /**
+   * Castcut pack calls that failed: one line, counted by kind (#606). What the run's line said
+   * when this pass started (before a restart) is read once, and this pass's failures added to it.
+   */
+  const packFallbacksBefore = runPackFallbacksSaid(runOf()?.planNotes ?? []);
+  const notePackFallbacks = () => {
+    const latest = runOf();
+    if (!latest || !deps.packFallbacks) return;
+    const planNotes = withRunPackFallbacks(
+      latest.planNotes ?? [],
+      packFallbacksBefore,
+      deps.packFallbacks()
+    );
+    if (planNotes) setRun({ ...latest, planNotes });
+  };
   const emit = (extra: Omit<RunPatch, 'run' | 'sceneBase'> = {}) => {
     const freeVram = deps.freeVramCounts?.();
     if (freeVram && runOf()) setRun({ ...runOf()!, freeVram });
     countMissingWorkflow(extra.takes);
+    notePackFallbacks();
     const run = runOf();
     if (!run) return;
     // The Scene with the shot the page had of it from the run: the page keeps its own edit since.
@@ -2286,6 +2328,9 @@ export async function runSceneRunOnServer(
       ...(report?.prompt ? { prompt: report.prompt } : {}),
       ...(engine ? { model: engine } : {}),
     };
+    // Where a take's job ran, for the page to ask after it there: picked up after a restart, that
+    // can be another pool member than this start's (#633).
+    const jobComfyUrl = (status: ComfyPromptStatus) => status.comfyUrl?.trim() || deps.comfyUrl;
     /**
      * A landed take, finished, filed and checked as the page's are: through the adult-appearance
      * gate first, then its checks and Auto-review — the take for the page, or why it was withheld.
@@ -2546,11 +2591,12 @@ export async function runSceneRunOnServer(
             sceneId,
             status: 'completed',
             imageUrl,
-            comfyUrl: deps.comfyUrl,
+            comfyUrl: jobComfyUrl(landed),
             ...(report?.prompt ? { prompt: report.prompt } : {}),
             ...(withheldEngine ? { model: withheldEngine } : {}),
             adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
             ...queueNotesOf(report),
+            ...takeRecordsOf(report, promptId),
           };
           takeHold(promptId, heldUrls, 'withheld');
           recordTake(withheld);
@@ -2706,9 +2752,10 @@ export async function runSceneRunOnServer(
         sceneId,
         status: 'completed',
         imageUrl,
-        comfyUrl: deps.comfyUrl,
+        comfyUrl: jobComfyUrl(landed),
         ...provenance,
         ...queueNotesOf(report),
+        ...takeRecordsOf(report, promptId),
         ...(state.checks[promptId] ? { playChecks: state.checks[promptId] } : {}),
         ...(adultCheck ? { adultCheck } : {}),
       };
@@ -2731,9 +2778,10 @@ export async function runSceneRunOnServer(
           promptId: jobId,
           sceneId,
           status: 'error',
-          comfyUrl: deps.comfyUrl,
+          comfyUrl: jobComfyUrl(status),
           ...provenance,
           ...queueNotesOf(report),
+          ...takeRecordsOf(report, jobId),
         },
       });
       const secondUrl =
@@ -2931,9 +2979,10 @@ export async function runSceneRunOnServer(
                 promptId,
                 sceneId,
                 status: 'error',
-                comfyUrl: deps.comfyUrl,
+                comfyUrl: jobComfyUrl(landed),
                 ...provenance,
                 ...queueNotesOf(report),
+                ...takeRecordsOf(report, promptId),
               },
             ],
           });
@@ -2961,9 +3010,10 @@ export async function runSceneRunOnServer(
             promptId,
             sceneId,
             status: 'error',
-            comfyUrl: deps.comfyUrl,
+            comfyUrl: jobComfyUrl(landed),
             ...provenance,
             ...queueNotesOf(report),
+            ...takeRecordsOf(report, promptId),
           },
         ],
       });

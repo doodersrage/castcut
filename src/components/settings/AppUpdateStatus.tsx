@@ -76,9 +76,9 @@ export default function AppUpdateStatus() {
             </a>
           ) : null}
           <p className="mt-2 type-caption text-[var(--tint-info-text)]/80">
-            Linux: prefer the <code className="ui-inline-code">.deb</code> and{' '}
-            <code className="ui-inline-code">desktop/scripts/install-from-deb.sh</code> on Arch so
-            system Node is not overwritten.
+            Linux: prefer the <code className="ui-inline-code">.deb</code>. Arch can&rsquo;t install
+            one itself: use{' '}
+            <code className="ui-inline-code">desktop/scripts/install-from-deb.sh</code> there.
           </p>
         </div>
       ) : state && !state.error ? (

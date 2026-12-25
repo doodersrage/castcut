@@ -21,7 +21,7 @@ import {
   upsertCharacter,
   type CharacterRecord,
 } from '@/lib/character/os';
-import { saveCharacterBio } from '@/lib/play/cast';
+import { castNameKeptNote, saveCharacterBio } from '@/lib/play/cast';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import { FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
 import { buildRoleplayRequestBody, type RoleplayApiPayload } from '@/lib/story/roleplay-play-core';
@@ -94,6 +94,9 @@ export default function CharacterBibleSection({
   const [editorOpen, setEditorOpen] = useState(!character.bio);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Lines of this Cast's pasted bible that found no field, said until its next save (#650). */
+  const [pasteLeftOut, setPasteLeftOut] = useState({ castId: '', lines: [] as string[] });
+  const leftOut = pasteLeftOut.castId === character.id ? pasteLeftOut.lines : [];
   const [rewriting, setRewriting] = useState(false);
   const [describing, setDescribing] = useState(false);
   const [pictureError, setPictureError] = useState<string | null>(null);
@@ -119,7 +122,10 @@ export default function CharacterBibleSection({
     setSavedBio(saved.bio);
     onUpdated?.(saved);
     setEditorOpen(false);
-    setStatus(`${UI_LABELS.castBibleTab} saved on Cast — Story will continue from this.`);
+    setPasteLeftOut({ castId: '', lines: [] });
+    setStatus(
+      `${UI_LABELS.castBibleTab} saved on Cast — Story will continue from this.${castNameKeptNote(character.id)}`
+    );
   };
 
   const castPicture = castReferenceImage(character);
@@ -149,7 +155,9 @@ export default function CharacterBibleSection({
         shared: loadSettingsCache().shared,
       });
       persistBio({ ...bio, look: look.replace(/\.\s*$/, '') });
-      setStatus('Look described from the photo — Story uses it from now on.');
+      setStatus(
+        `Look described from the photo — Story uses it from now on.${castNameKeptNote(character.id)}`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not read the photo.');
     } finally {
@@ -179,6 +187,7 @@ export default function CharacterBibleSection({
         clearStorySessionBioForCast(record.id);
         setSavedBio(undefined);
         setEditorOpen(true);
+        setPasteLeftOut({ castId: '', lines: [] });
         onUpdated?.(record);
         setStatus(`${UI_LABELS.castBibleTab} cleared on Cast.`);
       },
@@ -251,7 +260,9 @@ export default function CharacterBibleSection({
         );
       }
       persistBio(data.bio);
-      setStatus(`${UI_LABELS.castBibleTab} rewritten on Cast — Story will continue from this.`);
+      setStatus(
+        `${UI_LABELS.castBibleTab} rewritten on Cast — Story will continue from this.${castNameKeptNote(character.id)}`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not rewrite the bible.');
     } finally {
@@ -497,6 +508,7 @@ export default function CharacterBibleSection({
                 : `new-${character.id}`
             }
             initial={bio}
+            onLeftOut={lines => setPasteLeftOut({ castId: character.id, lines })}
             characterName={character.characterName || character.name}
             accentClass={accentFocusClass(ACCENT)}
             applyLabel={bio ? 'Update bible' : 'Save bible on Cast'}
@@ -531,6 +543,20 @@ export default function CharacterBibleSection({
         <p className="type-caption mt-2 text-[var(--text-muted)]" data-testid="cast-bible-status">
           {status}
         </p>
+      ) : null}
+      {leftOut.length > 0 ? (
+        <div
+          className="type-caption mt-2 break-words text-[var(--tint-warning-text)]"
+          data-testid="cast-bible-left-out"
+          role="status"
+        >
+          <p>Left out of the bible. Add it with Edit bible if you want it:</p>
+          <ul className="list-disc pl-4">
+            {leftOut.map((line, index) => (
+              <li key={`${index}-${line}`}>{line}</li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {lightbox ? (
         <ImageLightbox

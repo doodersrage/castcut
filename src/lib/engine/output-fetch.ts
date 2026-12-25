@@ -13,6 +13,7 @@ import {
   type ComfyReader,
 } from '../comfyui/file-read-server';
 import { lastModifiedMs } from '../gallery/adult-seal-server';
+import { engineFileType } from './engine-view-type';
 import {
   assertEngineFileOwned,
   engineFileUntraced,
@@ -23,7 +24,7 @@ import {
 
 export type FetchedEngineBuffer = { buffer: Buffer; contentType: string };
 
-export async function fetchEngineOutputBuffer(input: {
+export async function fetchEngineOutputBuffer(asked: {
   engineId?: string;
   engineUrl?: string;
   promptId?: string;
@@ -40,7 +41,8 @@ export async function fetchEngineOutputBuffer(input: {
   /** Read to leave the app: a file no one could be traced to goes only once its check let it go. */
   leaving?: boolean;
 }): Promise<FetchedEngineBuffer | null> {
-  const engineId = input.engineId?.trim() || 'comfyui';
+  const engineId = asked.engineId?.trim() || 'comfyui';
+  const input = { ...asked, type: engineFileType(engineId, asked.type) };
   // Another engine's file: the owner rule its view route gives (engine-file-owner-server.ts),
   // before anything is read or a provider asked. A refusal throws ComfyFileRefused. The file names
   // its job; the prompt id here comes from a Gallery entry, not from the file, so it is judged by
@@ -65,7 +67,7 @@ export async function fetchEngineOutputBuffer(input: {
       subfolder: input.subfolder,
       type: input.type,
     })
-      ? { engine: engineId, contentType, load, leaving: input.leaving === true }
+      ? { engine: engineId, contentType, load }
       : null;
 
   if (engineId === 'fal' || engineId === 'replicate') {
@@ -97,7 +99,8 @@ export async function fetchEngineOutputBuffer(input: {
         const again = await readCloud();
         if (!again) throw new Error('the file is gone');
         return again.bytes;
-      })
+      }),
+      input.leaving === true
     );
     return { buffer: Buffer.from(file.bytes), contentType: file.mimeType };
   }
@@ -122,7 +125,8 @@ export async function fetchEngineOutputBuffer(input: {
         const again = await readLlm();
         if (!again) throw new Error('the file is gone');
         return again.bytes;
-      })
+      }),
+      input.leaving === true
     );
     return { buffer: Buffer.from(file.bytes), contentType: file.mimeType };
   }
@@ -148,7 +152,8 @@ export async function fetchEngineOutputBuffer(input: {
         const again = await fetch(upstream.toString(), { signal: AbortSignal.timeout(30_000) });
         if (!again.ok) throw new Error(`Diffusers view returned HTTP ${again.status}`);
         return new Uint8Array(await again.arrayBuffer());
-      })
+      }),
+      input.leaving === true
     );
     return {
       buffer,

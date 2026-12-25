@@ -49,6 +49,7 @@ import {
   getDefaultPoolBusyThreshold,
   markComfyUiPoolEndpointUnhealthy,
   parseComfyUiPool,
+  parseEnvComfyUiPool,
   resolveComfyUiUrlWithPoolDetailed,
   type ComfyUiPoolRoutingMeta,
 } from './pool';
@@ -59,6 +60,7 @@ import {
 } from '../queue/oom-retry';
 import {
   getComfyUiAllowedHosts,
+  isAddressInList,
   isComfyClientUrlAllowed,
   normalizeSafeHttpUrl,
 } from '../server/url-safety';
@@ -343,12 +345,23 @@ function isLoopbackComfyUrl(raw: string): boolean {
 /**
  * A browser-side 127.0.0.1 / localhost ComfyUI address is the built-in default (gallery entries,
  * old settings). When the server has its own non-loopback COMFYUI_API_URL — the Docker case,
- * where the container's loopback has no ComfyUI — use that instead of the browser's loopback.
+ * where the container's loopback has no ComfyUI — it is read as that instead of the browser's
+ * loopback. Not one listed in COMFYUI_POOL: the server has a ComfyUI there, and asking for it
+ * gives it, not whichever member's turn it is (#633).
  */
+export function isServerDefaultComfyUrl(raw: string): boolean {
+  const envUrl = process.env.COMFYUI_API_URL?.trim();
+  return (
+    Boolean(envUrl) &&
+    isLoopbackComfyUrl(raw) &&
+    !isLoopbackComfyUrl(envUrl!) &&
+    !isAddressInList(raw, parseEnvComfyUiPool())
+  );
+}
+
 function dropLoopbackClientUrl<T extends { apiUrl?: string }>(runtime: T): T {
   const clientUrl = runtime.apiUrl?.trim();
-  const envUrl = process.env.COMFYUI_API_URL?.trim();
-  if (!clientUrl || !envUrl || !isLoopbackComfyUrl(clientUrl) || isLoopbackComfyUrl(envUrl)) {
+  if (!clientUrl || !isServerDefaultComfyUrl(clientUrl)) {
     return runtime;
   }
   return { ...runtime, apiUrl: undefined };
@@ -810,6 +823,8 @@ export async function queuePromptToComfyUi(
      * or the server job's recorded owner: currentComfyReader).
      */
     fileReader?: ComfyReader;
+    /** False: a ComfyUI that is down fails the job; it isn't sent to another pool member. */
+    failover?: boolean;
   }
 ): Promise<ComfyQueueResult> {
   const config = await resolveComfyUiConfigForQueue(runtime);
@@ -818,6 +833,8 @@ export async function queuePromptToComfyUi(
   const runPreflight = options?.preflight !== false;
   const preferDiffusers = options?.preferDiffusers === true;
   const allowComfyFallback = options?.allowComfyFallback !== false;
+  const failoverUrl: typeof resolveDeadHostFailoverUrl = (...args) =>
+    options?.failover === false ? undefined : resolveDeadHostFailoverUrl(...args);
 
   try {
     const objectInfo =
@@ -1125,12 +1142,18 @@ export async function queuePromptToComfyUi(
     // the app gives the job; not kept, nothing is sent. Diffusers names its jobs itself, so there
     // it is kept as soon as the id is known and before the job is recorded as the owner's; not
     // kept, the job isn't the owner's and its outputs get the picture check.
-    const { prepareGraphJobSources, recordGraphJobSources } =
+    const { JobSourceNotChecked, prepareGraphJobSources, recordGraphJobSources } =
       await import('./graph-job-sources-server');
-    const jobSources = await prepareGraphJobSources(activePromptBody.prompt, {
-      comfyUrl: config.apiUrl,
-      reader: fileReader,
-    });
+    let jobSources: Awaited<ReturnType<typeof prepareGraphJobSources>>;
+    try {
+      jobSources = await prepareGraphJobSources(activePromptBody.prompt, {
+        comfyUrl: config.apiUrl,
+        reader: fileReader,
+      });
+    } catch (error) {
+      if (!(error instanceof JobSourceNotChecked)) throw error;
+      return { ok: false, error: error.message, comfyUrl: config.apiUrl };
+    }
     const keepJobSources = async (
       promptId: string | undefined,
       knownOutputs: readonly string[] = []
@@ -1337,7 +1360,7 @@ export async function queuePromptToComfyUi(
       try {
         workflowResponse = await postPrompt(routedUrl);
       } catch (error) {
-        const alt = resolveDeadHostFailoverUrl(routedUrl, runtime, error);
+        const alt = failoverUrl(routedUrl, runtime, error);
         if (!alt) {
           throw error;
         }
@@ -1347,7 +1370,7 @@ export async function queuePromptToComfyUi(
       }
 
       if (!workflowResponse.ok && isDeadHostHttpStatus(workflowResponse.status)) {
-        const alt = resolveDeadHostFailoverUrl(
+        const alt = failoverUrl(
           routedUrl,
           runtime,
           workflowResponse.statusText,
@@ -1444,7 +1467,7 @@ export async function queuePromptToComfyUi(
     try {
       workflowResponse = await postPrompt(routedUrl);
     } catch (error) {
-      const alt = resolveDeadHostFailoverUrl(routedUrl, runtime, error);
+      const alt = failoverUrl(routedUrl, runtime, error);
       if (!alt) {
         throw error;
       }
@@ -1454,7 +1477,7 @@ export async function queuePromptToComfyUi(
     }
 
     if (!workflowResponse.ok && isDeadHostHttpStatus(workflowResponse.status)) {
-      const alt = resolveDeadHostFailoverUrl(
+      const alt = failoverUrl(
         routedUrl,
         runtime,
         workflowResponse.statusText,

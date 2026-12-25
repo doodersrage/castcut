@@ -1,11 +1,12 @@
 /**
  * Links for the places a note names (ui-labels.ts): "Quality → Advanced → Checks" opens the
  * Advanced drawer on the Short or Shot page at its Checks row; "Settings → ComfyUI → Models →
- * Get models" opens Settings on the Models section's download view. NoteText renders the paths
- * in a note as these links; the pages read the params below.
+ * Get models" opens Settings on the Models section's download view; "Settings → ComfyUI → Castcut
+ * nodes" opens Settings on that section. NoteText renders the paths in a note as these links; the
+ * pages read the params below.
  */
 import { settingsComfyUiSectionHref } from '@/lib/settings/comfyui-nav';
-import { bestEngineSwitchPath, getModelsPath } from './ui-labels';
+import { bestEngineSwitchPath, castcutNodesPath, getModelsPath } from './ui-labels';
 
 /** `?advanced=checks` on /day, /scene and their phone pages: the Advanced drawer opens at Checks. */
 export const ADVANCED_PARAM = 'advanced';
@@ -42,6 +43,11 @@ export function getModelsHref(): string {
   return `${settingsComfyUiSectionHref('model-assets')}&${MODELS_VIEW_PARAM}=${MODELS_VIEW_GET}`;
 }
 
+/** Settings → ComfyUI → Castcut nodes. */
+export function castcutNodesHref(): string {
+  return settingsComfyUiSectionHref('castcut-nodes');
+}
+
 export function wantsAdvancedChecks(search: string): boolean {
   return new URLSearchParams(search).get(ADVANCED_PARAM)?.trim() === ADVANCED_CHECKS;
 }
@@ -58,18 +64,19 @@ export function withoutAdvancedParam(pathname: string, search: string, hash = ''
   return `${pathname}${query ? `?${query}` : ''}${hash}`;
 }
 
-export type NoteLinkKind = 'advanced-checks' | 'get-models';
+export type NoteLinkKind = 'advanced-checks' | 'get-models' | 'castcut-nodes';
 export type NotePart = { text: string; link?: NoteLinkKind };
 
 /**
  * A note cut into text and the setting paths it names, found by the menus' own labels: a note
- * naming "Quality → Advanced → Checks" or "Settings → ComfyUI → Models → Get models" gets those
- * words as links; any other note is one plain part.
+ * naming "Quality → Advanced → Checks", "Settings → ComfyUI → Models → Get models" or "Settings →
+ * ComfyUI → Castcut nodes" gets those words as links; any other note is one plain part.
  */
 export function noteParts(text: string): NotePart[] {
   const paths: Array<[string, NoteLinkKind]> = [
     [getModelsPath(), 'get-models'],
     [bestEngineSwitchPath(), 'advanced-checks'],
+    [castcutNodesPath(), 'castcut-nodes'],
   ];
   const parts: NotePart[] = [];
   let rest = text;

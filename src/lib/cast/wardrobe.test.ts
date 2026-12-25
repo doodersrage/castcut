@@ -86,3 +86,35 @@ describe('runway clip direction', async () => {
     assert.match(runwayClipPrompt(true), /^He turns slowly in place.*his whole body/);
   });
 });
+
+describe('Find earlier outfits reads a server run’s stills too (settings-parity C9)', async () => {
+  const { wardrobeFromGallery } = await import('./wardrobe');
+  const words = 'OUTFIT (mandatory): she wears a green linen dress; nothing else.';
+  const entry = (over: Record<string, unknown>) => ({
+    characterId: 'cast-a',
+    prompt: words,
+    promptId: 'job-1',
+    completedAt: 10,
+    ...over,
+  });
+
+  it('a server run’s still (tool day) gives its outfit, words only', () => {
+    const next = wardrobeFromGallery([entry({ tool: 'day' })], 'cast-a');
+    assert.equal(next?.length, 1);
+    assert.deepEqual(next?.[0]?.outfit, { customGarmentDescription: 'a green linen dress' });
+  });
+
+  it('a run’s clip or an edit (tool day, made from another entry) gives nothing', () => {
+    assert.equal(
+      wardrobeFromGallery(
+        [
+          entry({ tool: 'day', derivedKind: 'i2v', parentGalleryEntryId: 'e1' }),
+          entry({ tool: 'day', derivedKind: 'extend', promptId: 'job-2' }),
+          entry({ tool: 'video', promptId: 'job-3' }),
+        ],
+        'cast-a'
+      ),
+      null
+    );
+  });
+});

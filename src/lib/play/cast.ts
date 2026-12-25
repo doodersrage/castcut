@@ -18,6 +18,7 @@ import {
   upsertCharacter,
   readName,
   looksOf,
+  nameIsTaken,
   slugCharacterName,
   roleplaySessionIdForCast,
   MAX_LOOK_PACKS,
@@ -171,6 +172,20 @@ export function restoreCharacterLookPack(
     updatedAt: Date.now(),
   });
   return { character: getCharacter(characterId), outcome: 'restored' };
+}
+
+/**
+ * After a bible is saved: the bible's name is another Cast's, so this Cast kept its own
+ * (upsertCharacter). Said after the save's status line, with the space before it; '' when the Cast
+ * took the name.
+ */
+export function castNameKeptNote(characterId: string): string {
+  const character = getCharacter(characterId);
+  const wanted = readName(character?.bio?.name);
+  if (!character || !wanted) return '';
+  if (slugCharacterName(wanted) === slugCharacterName(character.name)) return '';
+  if (!nameIsTaken(wanted, character.id, loadCharacters())) return '';
+  return ` “${wanted}” is another Cast’s name, so this Cast is still called “${character.name}”.`;
 }
 
 export function characterFromRoleplaySession(
@@ -346,7 +361,7 @@ export function saveCharacterBio(
   // is what Short's writer and every still read: the bible's wording took over Short scenes, and
   // stayed after the bible was cleared. A Cast's look is its Appearance; Story-made Casts get
   // theirs from their session (characterFromRoleplaySession).
-  upsertCharacter({
+  const next: CharacterRecord = {
     ...character,
     name,
     characterName: name,
@@ -357,7 +372,13 @@ export function saveCharacterBio(
       ...(bio.catchphrase?.trim() ? { catchphrase: bio.catchphrase.trim() } : {}),
     },
     looks: looksOf(character),
-  });
+  };
+  // A field handed back as it was stored stays exactly that, spaces and line breaks included.
+  for (const key of ['name', 'look', 'personality', 'catchphrase'] as const) {
+    const stored = character.bio?.[key];
+    if (next.bio && stored?.trim() && bio[key] === stored) next.bio[key] = stored;
+  }
+  upsertCharacter(next);
   return getCharacter(id);
 }
 

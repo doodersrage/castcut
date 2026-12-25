@@ -15,7 +15,6 @@ import {
 } from '@/lib/adult/adult-age-safeguard';
 import { stripStillPromptForClip } from '@/lib/clip/prompt-from-still';
 import {
-  clipEngineForShot,
   ROOM_SOUND_UNDER_TALKING,
   stillHeldGesture,
   stillInMotion,
@@ -26,8 +25,6 @@ import {
   LTX25_TALKING_FULL_FRAME_LONG_SIDE,
   normalizeSpokenLine,
   talkingClipPrompt,
-  dayClipVideoModel,
-  storyClipChoice,
 } from '@/lib/video/ltx25-renderer';
 import { leadIsMan } from '@/hooks/roleplay/useRoleplayBeatQueueCore';
 import { castVoiceSampleFor, ensureCastVoiceClip } from '@/lib/cast/voice';
@@ -44,7 +41,7 @@ import {
   loadSettingsCache,
   loadToolSettings,
 } from '@/lib/settings/cache';
-import { resolvePreferredVideoModel } from '@/lib/queue/tool-model';
+import { storyClipEngineFor, storyClipWriterModel } from '@/lib/story/clip-engine';
 import {
   beginRoleplayClipRetryPatch,
   isRoleplayAdultContent,
@@ -55,7 +52,16 @@ import {
   roleplayClipTakes,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
-import { reinforceIntimateStillPrompt } from '@/lib/adult/intimate-prompt-clarify';
+import {
+  buildIntimateClipPrompt,
+  clipAccessoryFromStill,
+  clipFromNudeStill,
+  stripClipWardrobeMentions,
+} from '@/lib/play/intimate-clip-prompt';
+import { stripMomentDialogueAndThoughts } from '@/lib/play/rapid-duo-recipe';
+import { storyPartnerNounFromCast } from '@/lib/story/two-people';
+import { getCharacter } from '@/lib/character/os';
+import { parseIntimateLayout } from '@/lib/day/pose-guide';
 import {
   looksLikeVideoUrl,
   nextRoleplayMotionKind,
@@ -222,45 +228,18 @@ export function useRoleplayBeatQueuePart2(
         : latest.promptId
           ? loadComfyGallery().find(entry => entry.promptId === latest.promptId)
           : undefined;
-      const videoModel = resolvePreferredVideoModel({
-        toolModel: loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE).model,
-        sharedModel: shared.model,
-      });
       if (!pathNote) {
         setError(null);
       }
       // The still prompt talks to the edit model (Image 1 / Image 3 pose map) — not the clip's.
-      // The intimate locks only on an adult-rated Story: on every clip they gave a solo beach walk
-      // "Two adults… show the sex act" (user report 2026-11-05: "the video was weird").
+      // Explicit adult beats use Short/Day's buildIntimateClipPrompt (locked camera, calm faces,
+      // pose-specific motion) instead of /api/video-prompt + still-image locks, which invented
+      // camera drifts and injected contradictory Image 1 / FOREGROUND / wall-partner boilerplate.
       const adultStory = isRoleplayAdultContent(normalizeRoleplayContent(toolSettings.content));
-      const reinforce = (text: string) =>
-        adultStory ? reinforceIntimateStillPrompt(text) : text.trim();
-      let prompt = reinforce(stripStillPromptForClip(latest.prompt) || latest.blurb || '');
-      try {
-        const response = await fetch('/api/video-prompt', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            subject: latest.title,
-            motion: prompt,
-            model: videoModel,
-            durationSec: 4,
-          }),
-        });
-        const data = (await response.json()) as { prompt?: string };
-        if (data.prompt?.trim()) {
-          prompt = reinforce(data.prompt.trim());
-        }
-      } catch {
-        /* use beat prompt */
-      }
-      // A clip from an adult still names the same ages as the still (adult-age-safeguard.ts);
-      // the queue adds the generic sentence to any other adult clip.
+      const clipBeat =
+        latest.blurb?.trim() || stripStillPromptForClip(latest.prompt) || latest.title || '';
+      const intimateLayout = adultStory ? parseIntimateLayout(clipBeat) : null;
       const stillAgeLine = adultAgeLineIn(parentEntry?.prompt);
-      if (stillAgeLine) {
-        prompt = withAdultAgeLine(neutralizeYouthWords(prompt), stillAgeLine);
-      }
-
       // A spoken line makes a talking clip (LTX-2.5 speaks the quoted words, lip-synced).
       const spokenLine = normalizeSpokenLine(latest.line);
 
@@ -276,10 +255,91 @@ export function useRoleplayBeatQueuePart2(
 
       // LTX-2.5 converts image-to-video clips only, and drifts off two-person sex acts — those
       // (and text-to-video / extend) stay on WAN.
-      const adultDuo = [latest.prompt, parentEntry?.prompt].some(text =>
-        (text ?? '').includes(RAPID_DUO_RECIPE_MARK)
-      );
+      const adultDuo =
+        [latest.prompt, parentEntry?.prompt].some(text =>
+          (text ?? '').includes(RAPID_DUO_RECIPE_MARK)
+        ) ||
+        (adultStory &&
+          Boolean(intimateLayout) &&
+          intimateLayout !== 'solo' &&
+          intimateLayout !== 'undress' &&
+          intimateLayout !== 'afterglow');
       const speaking = Boolean(spokenLine) && queueClipMode === 'i2v' && !adultDuo;
+      // The engine the clip renders on, before its prompt is written: the writer's model follows
+      // it (#588, storyClipWriterModel).
+      const clipVideo = loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE);
+      const clipModel = storyClipEngineFor({
+        clipMode: queueClipMode,
+        adultDuo,
+        speaking,
+        stillPrompts: [latest.prompt, parentEntry?.prompt],
+        sharedModel: shared.model,
+        video: clipVideo,
+      });
+      const writerModel = storyClipWriterModel({
+        clipModel,
+        sharedModel: shared.model,
+        video: clipVideo,
+      });
+      const renderedStillPrompt = parentEntry?.prompt || latest.prompt || '';
+      const stillIsNude = clipFromNudeStill(renderedStillPrompt, adultStory);
+      const stillKeepOnly = adultStory ? clipAccessoryFromStill(renderedStillPrompt) : null;
+      const activeCast = getCharacter(core.castRef.current.activeCharacterId?.trim() || '');
+      const clipPartnerNoun = adultStory
+        ? storyPartnerNounFromCast(clipBeat, activeCast, getCharacter)
+        : null;
+      const clipTwoWomen = clipPartnerNoun === 'woman';
+      const cleanedClipBeat = adultStory
+        ? stripMomentDialogueAndThoughts(clipBeat) || clipBeat
+        : clipBeat;
+      let prompt = '';
+      if (adultStory && (intimateLayout || adultDuo)) {
+        prompt = buildIntimateClipPrompt(cleanedClipBeat, 4, {
+          ageLine: stillAgeLine,
+          nude: stillIsNude,
+          twoWomen: clipTwoWomen,
+          keepOnly: stillKeepOnly?.item ?? null,
+        });
+      } else {
+        const rawMotion = (stripStillPromptForClip(latest.prompt) || latest.blurb || '').trim();
+        prompt = stillIsNude ? stripClipWardrobeMentions(rawMotion) || rawMotion : rawMotion;
+        try {
+          const response = await fetch('/api/video-prompt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              subject: latest.title,
+              motion: prompt,
+              model: writerModel,
+              durationSec: 4,
+              fromStill: hasInit,
+            }),
+          });
+          const data = (await response.json()) as { prompt?: string };
+          if (data.prompt?.trim()) {
+            prompt = stillIsNude
+              ? stripClipWardrobeMentions(data.prompt.trim()) || data.prompt.trim()
+              : data.prompt.trim();
+          }
+        } catch {
+          /* use beat prompt */
+        }
+        // A clip from an adult still names the same ages as the still (adult-age-safeguard.ts).
+        if (stillAgeLine) {
+          prompt = withAdultAgeLine(neutralizeYouthWords(prompt), stillAgeLine);
+        }
+        if (stillKeepOnly && !/\bShe keeps only\b/i.test(prompt)) {
+          const partnerClause = stillKeepOnly.partner
+            ? `; ${stillKeepOnly.partner} is nude`
+            : clipTwoWomen
+              ? '; her girlfriend is nude'
+              : '';
+          prompt = `${prompt} She keeps only ${stillKeepOnly.item}${partnerClause}, as in the first frame.`;
+        } else if (stillIsNude && !/\bcompletely nude\b/i.test(prompt)) {
+          prompt = `${prompt} Stays completely nude as in the first frame.`;
+        }
+      }
+
       // A reply on a two-person still: a one-shot conversation.
       const replyLine = normalizeSpokenLine(latest.replyLine);
       const stillText = parentEntry?.prompt ?? latest.prompt;
@@ -308,26 +368,6 @@ export function useRoleplayBeatQueuePart2(
         );
         if (stillAgeLine) prompt = withAdultAgeLine(prompt, stillAgeLine);
       }
-      // Story clips: the same choices as Day — LTX-2.5 (default), WAN or MiniMax-H3 (Video
-      // `storyClips`). Image-to-video only (H3 starts from a frame here).
-      const storyClipModel = dayClipVideoModel(
-        storyClipChoice(loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE).storyClips),
-        videoModel
-      );
-      const clipModel =
-        queueClipMode === 'i2v'
-          ? clipEngineForShot(storyClipModel, {
-              adultDuo,
-              speaking,
-              clothedSolo: [latest.prompt, parentEntry?.prompt].every(
-                text => stillPromptPeople(text) === 1 && !isAdultContentPrompt(text)
-              ),
-              keepLtxForClothedSolo:
-                loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE).ltxClothedSolo !== false,
-              keepLtxForAdultDuo:
-                loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE).ltxAdultDuo === true,
-            })
-          : clipEngineForShot(videoModel, { adultDuo: true });
       // An adult clip on LTX-2.5 — two-person (Video ltxAdultDuo) or a nude solo still: a calm
       // tempo line, a firmer hold on the still and 1024 (comfyui-config); two-person clips also
       // say the anatomy outright.

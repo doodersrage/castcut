@@ -371,6 +371,23 @@ describe('a Day as a short', () => {
     assert.equal(dayStillsFromShort({ ...day, stillsCharacterId: 'rob' } as DayToolCache, scenes, link), null);
   });
 
+  it('a kept take brought back to the board keeps the dressed plate it was made from', () => {
+    const short = dayAsShort({ day, castId: 'mara', leadName: 'Mara', now: 1 })!;
+    const link = { castId: 'mara', scriptId: short.script.id };
+    const plate = '/api/comfyui/view?filename=dress-plate-1.png&type=input';
+    const scenes = short.scenes.map(scene =>
+      scene.fromDaySlot === 'afternoon'
+        ? {
+            ...scene,
+            takes: [...scene.takes, { id: 'a1', promptId: 'a1', imageUrl: '/a1.png', dressedPlateUrl: plate, at: 2 }],
+            keptTakeId: 'a1',
+          }
+        : scene
+    ) as typeof short.scenes;
+    const stills = dayStillsFromShort(day, scenes, link);
+    assert.equal(stills?.find(still => still.slotId === 'afternoon')?.dressedPlateUrl, plate);
+  });
+
   it('a new still on the card stays there and becomes its Scene’s kept take — no old take, no old clip', () => {
     // Live 2026-11-20: a quick still rendered on a card, and the Scene's old kept take came back
     // onto the card, its clip with it — and Make the short cut that old clip in.

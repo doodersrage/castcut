@@ -54,6 +54,7 @@ if (!hasFfmpeg && process.env.CASTCUT_REQUIRE_FFMPEG === '1') {
 const NEEDS_FFMPEG = { skip: hasFfmpeg ? false : 'ffmpeg is not on the PATH' };
 
 let m: Mods;
+let inputs: typeof import('../comfyui/comfy-input-upload-server');
 let media: { png: Buffer; mp4: Buffer; wav: Buffer };
 let mediaDir = '';
 let tempDir = '';
@@ -65,6 +66,7 @@ let jobs = 0;
 let probes: Array<Array<{ x: number; distance: number }>> = [];
 
 before(async () => {
+  inputs = await import('../comfyui/comfy-input-upload-server');
   // Nothing to wait for between graphs, and no local model to unload.
   const heavy = await import('../server/heavy-graph-server');
   mock.module('../server/heavy-graph-server', {
@@ -237,7 +239,6 @@ beforeEach(() => {
   process.env.COMFYUI_API_URL = COMFY;
   process.env.CASTCUT_EXTEND_KEYFRAMES = 'off';
   comfyFiles = new Map([
-    ...(comfyFiles ?? []),
     [STILL, media.png],
     ['face.png', media.png],
     ['partner.png', media.png],
@@ -245,6 +246,8 @@ beforeEach(() => {
   ]);
   probes = [];
   graphs.clear();
+  // ComfyUI and the database are new each test: what the app wrote before is written again.
+  inputs.forgetKnownComfyInputs();
   globalThis.fetch = comfy as typeof fetch;
   reset();
   // The picture check passes what it reads, with no model.

@@ -89,6 +89,27 @@ describe('system tray messages (the one notice store)', async () => {
     assert.equal(win.events[0]!.type, SYSTEM_TRAY_MESSAGES_EVENT);
   });
 
+  it('newer notices never push out one with its own buttons', () => {
+    installWindow();
+    pushSystemTrayMessage({ text: 'not saved', ttlMs: 0, buttons: [{ label: 'Retry', onClick() {} }] });
+    for (const text of ['one', 'two', 'three', 'four', 'five']) pushSystemTrayMessage({ text });
+    assert.deepEqual(
+      getSystemTrayMessages().map(message => message.text),
+      ['five', 'four', 'three', 'not saved']
+    );
+  });
+
+  it('shows one that must always be seen with notices off, and only that', () => {
+    installWindow();
+    toastPreference = '0';
+    pushSystemTrayMessage({ text: 'queued' });
+    pushSystemTrayMessage({ text: 'not saved', always: true });
+    assert.deepEqual(
+      getSystemTrayMessages().map(message => message.text),
+      ['not saved']
+    );
+  });
+
   it('fades after the TTL, and a 0 TTL is sticky', () => {
     const win = installWindow();
     pushSystemTrayMessage({ text: 'fades' });

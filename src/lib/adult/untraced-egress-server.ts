@@ -21,7 +21,11 @@ import {
   type AdultShotLike,
 } from '@/lib/gallery/adult-check';
 import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
-import { isOwnUploadAddress, ownedFileNeedsPictureCheck } from './tool-output-check';
+import {
+  isOwnUploadAddress,
+  ownedFileNeedsPictureCheck,
+  queuedOutputNeedsLeaveCheck,
+} from './tool-output-check';
 import { readGalleryEntryById } from '@/lib/sqlite/gallery';
 import {
   holdPictureCheckedEntry,
@@ -32,6 +36,7 @@ import { engineFileUntraced, isOwnedEngineId } from '@/lib/engine/engine-file-ow
 import { isComfyFileRefused, type ComfyReader } from '@/lib/comfyui/file-read-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
+import { adultFileChecksActive } from '@/lib/gallery/adult-seal-server';
 import { fetchFilmShotBytes } from '@/lib/video/shot-fetch';
 import { keptMediaOf } from './kept-media-address';
 import {
@@ -39,10 +44,13 @@ import {
   refreshPictureCheckReady,
   withPictureCheckState,
 } from './picture-check-ready-server';
-import { UNTRACED_RETRY_AFTER_MS, untracedWaitingMessage } from './untraced-waiting';
+import {
+  UNTRACED_RETRY_AFTER_MS,
+  untracedWaitingMessage,
+  waitsForServerCheck,
+} from './untraced-waiting';
 import { untracedCheckKey } from './untraced-file-check-server';
-
-const ENGINE_VIEW = /^\/api\/(fal|replicate|runway|luma|diffusers|grok|gemini|openai)\/view\/?$/;
+import { engineFileType, engineOfViewPath } from '../engine/engine-view-type';
 
 /**
  * Might this address name a file no one could be traced to? (An engine view with no owner
@@ -60,26 +68,42 @@ export function mayBeUntracedAddress(raw: string | null | undefined): boolean {
   }
   const filename = url.searchParams.get('filename')?.trim();
   if (!filename) return false;
+  const engine = engineOfViewPath(url.pathname);
   const file = {
     filename,
     subfolder: url.searchParams.get('subfolder') ?? '',
-    type: url.searchParams.get('type')?.trim() || 'output',
+    type: engineFileType(engine, url.searchParams.get('type')?.trim() || 'output'),
   };
   try {
-    const engine = ENGINE_VIEW.exec(url.pathname)?.[1];
     if (engine) return isOwnedEngineId(engine) && engineFileUntraced(engine, file);
     if (/\/view\/?$/.test(url.pathname)) {
       const rows = comfyFileOwners(file);
       if (rows.length === 0 || rows.every(row => row.origin === 'untraced')) return true;
       // An own upload, a tool's result with no link to its source, or a Phantom shot
-      // (tool-output-check.ts).
-      return ownedFileNeedsPictureCheck(file, rows);
+      // (tool-output-check.ts); an app-queued job's output, or one from saved data that no Gallery
+      // row names, until its check let it go (P3).
+      return ownedFileNeedsPictureCheck(file, rows) || queuedOutputNeedsLeaveCheck(file, rows);
     }
   } catch {
     // The owner tables can't be read: read it (below), where the check fails closed.
     return true;
   }
   return false;
+}
+
+/** Another engine's file while anything is held: only its content tells whether it is a copy. */
+function isMarkableEngineAddress(raw: string): boolean {
+  try {
+    const url = new URL(raw, 'http://castcut.local');
+    return isOwnedEngineId(engineOfViewPath(url.pathname)) && adultFileChecksActive();
+  } catch {
+    return false;
+  }
+}
+
+/** Is this address read before it leaves, its name on no list saying enough? */
+export function isReadBeforeLeaving(url: string): boolean {
+  return mayBeUntracedAddress(url) || isMarkableEngineAddress(url);
 }
 
 export { isOwnUploadAddress } from './tool-output-check';
@@ -99,8 +123,7 @@ async function keptVerdict(
 }
 
 /**
- * May this address leave, read as the route will read it (its entry's kept copy first)? 'adult'
- * only for a kept copy: any other read's refusal is the route's own.
+ * May this address leave, read as the route will read it (its entry's kept copy first)?
  */
 async function leavingVerdict(
   url: string,
@@ -123,11 +146,13 @@ async function leavingVerdict(
     if (next === 'adult') return 'adult';
     if (next === 'waiting') verdict = 'waiting';
   }
-  if (verdict !== 'go' || !mayBeUntracedAddress(url)) return verdict;
+  if (verdict !== 'go' || !isReadBeforeLeaving(url)) {
+    return verdict;
+  }
   const read = await untracedAddressLeaving(url, who);
-  if (pageAsk) return read;
-  // Refused for its owner or its mark, gone, unreachable: the route's own read answers it.
-  return read === 'waiting' ? 'waiting' : 'go';
+  // Not to be had (someone else's, gone, unreachable): the route's own read answers it. Withheld
+  // is said here: one told only by its content is on no list by its name.
+  return read === 'unread' && !pageAsk ? 'go' : read;
 }
 
 /**
@@ -162,7 +187,13 @@ export async function untracedAddressLeaving(
 async function judgeShots(
   refs: readonly (AdultShotLike | AdultMediaRef)[],
   who: Asker
-): Promise<{ waiting: number; uploaded: number; imported: number; stays: string[] }> {
+): Promise<{
+  waiting: number;
+  uploaded: number;
+  imported: number;
+  server: number;
+  stays: string[];
+}> {
   const asked = new Map<string, { url: string; entryId: string; title: string }>();
   for (const ref of refs) {
     const shot = ref as AdultShotLike;
@@ -175,7 +206,7 @@ async function judgeShots(
       }
     }
   }
-  const found = { waiting: 0, uploaded: 0, imported: 0, stays: [] as string[] };
+  const found = { waiting: 0, uploaded: 0, imported: 0, server: 0, stays: [] as string[] };
   const { isGalleryImportEntry } = await import('./kept-copy-server');
   for (const { url, entryId, title } of asked.values()) {
     const verdict = await leavingVerdict(url, entryId, who);
@@ -183,6 +214,7 @@ async function judgeShots(
       found.waiting += 1;
       if (!entryId && isOwnUploadAddress(url)) found.uploaded += 1;
       else if (entryId && isGalleryImportEntry(who.userId ?? null, entryId)) found.imported += 1;
+      else if (waitsForServerCheckNow(url, entryId, who)) found.server += 1;
     }
     if (verdict !== 'adult') continue;
     const held = adultHeldIndexFor(who.userId ?? null).held({ url, entryId });
@@ -190,6 +222,21 @@ async function judgeShots(
     if (!held) found.stays.push(title);
   }
   return found;
+}
+
+/**
+ * A shot that waits as a job's output, an old page pass or a kept copy of a take — the server's own
+ * picture check, said as that — not as a file the app couldn't trace. Never throws (no).
+ */
+function waitsForServerCheckNow(url: string, entryId: string, who: Asker): boolean {
+  try {
+    const index = adultHeldIndexFor(who.userId ?? null);
+    const refs = [...(url ? [{ url }] : []), ...(entryId ? [{ entryId }] : [])];
+    const holding = refs.filter(ref => index.held(ref));
+    return holding.length > 0 && holding.every(ref => waitsForServerCheck(index, ref));
+  } catch {
+    return false;
+  }
 }
 
 /** How many of these shots (and extra media) wait for the picture check before they may leave. */
@@ -209,11 +256,13 @@ export async function refuseUntracedWaitingShots(
   who: Asker,
   what = 'film'
 ): Promise<Response | null> {
-  const { waiting, uploaded, imported, stays } = await judgeShots(refs, who);
+  const { waiting, uploaded, imported, server, stays } = await judgeShots(refs, who);
   if (waiting > 0) {
     await refreshPictureCheckReady();
     return apiError(
-      withPictureCheckState(untracedWaitingMessage(waiting, what, 'shot', uploaded, imported)),
+      withPictureCheckState(
+        untracedWaitingMessage(waiting, what, 'shot', uploaded, imported, server)
+      ),
       409,
       {
         untracedWaiting: waiting,
@@ -257,11 +306,14 @@ export async function untracedFilmShareRefusal(
 
 /** How long a review link's answer is kept (its film's shots are read to give it). */
 export const REVIEW_SHARE_ANSWER_MS = 60_000;
+/** What an open review link says once its film, or a shot of it, is withheld. */
+export const REVIEW_WITHHELD_MESSAGE = 'This film is withheld and can no longer be shared.';
 const reviewAnswers = new Map<string, { at: number; refused: Response | null }>();
 
 /**
  * untracedFilmShareRefusal for a public review link: the answer kept for a minute per film, so a
  * player's many requests (each range of the video) don't read every such shot again each time.
+ * 409: a shot waits for its check. 410: one is withheld. 503: the film couldn't be read.
  */
 export async function untracedReviewRefusal(
   ownerId: string | null | undefined,
@@ -271,7 +323,11 @@ export async function untracedReviewRefusal(
   const key = `${ownerId ?? ''}\u0000${entryId}`;
   const known = reviewAnswers.get(key);
   if (known && now - known.at < REVIEW_SHARE_ANSWER_MS) return known.refused?.clone() ?? null;
-  const refused = await untracedFilmShareRefusal(ownerId, entryId);
+  let refused = await untracedFilmShareRefusal(ownerId, entryId);
+  if (refused?.status === 409) {
+    const said = (await refused.clone().json()) as { untracedWaiting?: number };
+    if (!said.untracedWaiting) refused = apiError(REVIEW_WITHHELD_MESSAGE, 410);
+  }
   // A film that couldn't be read is asked about again next time (not kept).
   if (refused?.status !== 503) {
     if (reviewAnswers.size > 500) reviewAnswers.clear();
@@ -333,6 +389,17 @@ export async function keptPictureLeaving(input: {
     await resumePictureCheckIntents(false);
     const index = adultHeldIndexFor(input.userId);
     if (index.unreadable) return 'adult';
+    const selfCheck = {
+      owner: input.userId,
+      entryId: input.entryId,
+      index: input.index ?? 0,
+      source: null,
+      engineId: null,
+      link: false,
+    };
+    // Started with the kept copy's own checks (an app-queued job's output has one too since P3),
+    // so a picture waits for them together, once.
+    if (input.unmarked) keptFileCheck(selfCheck);
     const verdict = await keptCopyLeaving({
       owner: input.userId,
       entryId: input.entryId,
@@ -342,14 +409,7 @@ export async function keptPictureLeaving(input: {
     if (verdict !== 'go' || !input.unmarked) return verdict;
     // Not linked to the entry (recordAdultKeptCopy): while it waits, or once it passes, an ask
     // from outside changes nothing in how a ZIP, a backup or the Gallery judge it.
-    const checked = keptFileCheck({
-      owner: input.userId,
-      entryId: input.entryId,
-      index: input.index ?? 0,
-      source: null,
-      engineId: null,
-      link: false,
-    });
+    const checked = keptFileCheck(selfCheck);
     const state = checked?.state;
     if (state === 'clear') return verdict;
     if (state === 'pending' && checked) {

@@ -36,7 +36,8 @@ export function serverEmptyPlaceSteps(input: {
           front: true,
           comfy: { apiUrl: input.comfyUrl, workflowJson: job.workflowJson, workflowFinal: true },
         },
-        job.prompt
+        job.prompt,
+        { failover: false }
       );
       return {
         ok: queued.ok,

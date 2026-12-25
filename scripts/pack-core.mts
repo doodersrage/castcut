@@ -20,7 +20,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { isPlayLayer, readImports } from '../src/lib/architecture-boundaries';
+import {
+  isPlayLayer,
+  PLAY_COMPOSITION_ROOTS,
+  readImports,
+} from '../src/lib/architecture-boundaries';
 import { coreRouteFiles } from '../src/lib/classic-app';
 
 const root = join(dirname(new URL(import.meta.url).pathname), '..');
@@ -102,6 +106,9 @@ while (queue.length) {
   if (files.has(file)) continue;
   if (isPlayLayer(file, owned)) throw new Error(`The classic app reaches Play: ${file}`);
   files.add(file);
+  // Where Castcut wires Play in (instrumentation-play.ts): the classic app gets an empty stand-in,
+  // never Play's code (written below).
+  if (PLAY_COMPOSITION_ROOTS.has(file)) continue;
   if (!/\.(?:ts|tsx|js|mjs|cjs)$/.test(file)) continue;
   for (const { spec } of readImports(readFileSync(join(root, file), 'utf8'))) {
     const local = resolveLocal(file, spec);
@@ -120,6 +127,15 @@ for (const file of [...files].sort()) {
   mkdirSync(dirname(target), { recursive: true });
   if (!/\.(?:ts|tsx|js|mjs|cjs)$/.test(file)) {
     cpSync(join(root, file), target);
+    continue;
+  }
+  if (PLAY_COMPOSITION_ROOTS.has(file)) {
+    writeFileSync(
+      target,
+      "// Play's start-up wiring: the classic app has no Play, so there is nothing to resume.\n" +
+        "import { declareNoStartupResumes } from './lib/server/startup-resume-registry';\n\n" +
+        'declareNoStartupResumes();\n'
+    );
     continue;
   }
   // `@/x` → a path relative to this file (the consumer has no alias).

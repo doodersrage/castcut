@@ -8,6 +8,7 @@ import { renderStagesOf, type ComfyJobTimings, type RenderStages } from './stage
 import { interpretComfyJobDetail, parseComfyJobList } from './jobs';
 import { noteComfyJobOutputs } from './file-owner-server';
 import { COMFY_RUN_READ_MS } from './read-limits';
+import { castcutRoutes } from '@/lib/castcut/routes-server';
 
 export type ComfyPromptStatus = {
   promptId: string;
@@ -225,6 +226,9 @@ export async function getComfyUiPromptStatus(
 
 /** A finished job's stages from the Castcut node pack (1.9.0+); null without it. */
 async function fetchRenderStages(comfyUrl: string, promptId: string): Promise<RenderStages | null> {
+  // Only asked of a pack that lists the route (its info is cached): a ComfyUI without it would
+  // answer 404 for every finished job.
+  if (!(await castcutRoutes(comfyUrl))?.routes.includes('timings')) return null;
   const timings = await fetchJson(
     `${comfyUrl}/castcut/timings?prompt_id=${encodeURIComponent(promptId)}`,
     2000

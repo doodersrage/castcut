@@ -662,7 +662,7 @@ export async function refuseServerHeldFilmShots(shots: readonly FilmPlaylistShot
   if (stays.length === 0) return;
   const blocked = stays.filter(
     position =>
-      reasons[position] !== 'waiting' &&
+      !held.isWaitingReason(reasons[position]) &&
       reasons[position] !== 'unaskable' &&
       reasons[position] !== 'unread'
   );
@@ -680,8 +680,15 @@ export async function refuseServerHeldFilmShots(shots: readonly FilmPlaylistShot
       `This film can't leave the app yet: ${n === 1 ? "1 shot couldn't" : `${n} shots couldn't`} be checked just now. Try again in a minute.`
     );
   }
-  if (stays.every(position => reasons[position] === 'waiting')) {
-    const said = waiting.untracedWaitingMessage(stays.length, 'film');
+  if (stays.every(position => held.isWaitingReason(reasons[position]))) {
+    const said = waiting.untracedWaitingMessage(
+      stays.length,
+      'film',
+      'shot',
+      0,
+      0,
+      stays.filter(position => reasons[position] === 'waiting-server').length
+    );
     throw new Error(
       answer.checkNotReady ? `${said} ${waiting.PICTURE_CHECK_NOT_READY_NOTE}` : said
     );

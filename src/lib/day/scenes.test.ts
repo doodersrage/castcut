@@ -23,6 +23,7 @@ import {
   setSceneTakeReview,
   setSceneTakeNotes,
   resolveSceneChecks,
+  sceneCheckGallery,
   renderingTakeIdsOf,
   SCENE_TAKE_LIMIT,
   sceneCardBusy,
@@ -788,6 +789,71 @@ describe('scenes: the open scene follows the engine', () => {
     assert.equal(swapSceneForCast({ ...gone, activeSceneId: 'scene-t' }, 'nora', 60).activeSceneId, 'scene-b');
   });
 
+  it('a take keeps the dressed plate it was rendered from, back on the card (H3 Make longer)', () => {
+    const plate = '/api/comfyui/view?filename=dress-plate-1.png&type=input';
+    const scene = recordSceneFromWorking(kitchen(), {
+      slots: [kitchen().slot],
+      stills: [
+        done('p1', {
+          dressedPlateUrl: plate,
+          twoTakes: { promptId: 'p2', status: 'completed', imageUrl: '/view?filename=p2.png' },
+        }),
+      ],
+    });
+    const take = scene.takes[0]!;
+    assert.equal(take.dressedPlateUrl, plate);
+    // The second of two takes was queued from the same plate.
+    assert.equal(scene.takes.find(entry => entry.id === 'p2')?.dressedPlateUrl, plate);
+    // Saved and read back.
+    const read = normalizeSavedScenes([scene])[0]?.takes[0];
+    assert.equal(read?.dressedPlateUrl, plate);
+    // Reopened, a kept-takes run or the previews put it on the card: Make longer shows it.
+    assert.equal(takeAsStill('evening', read!).dressedPlateUrl, plate);
+    // A take saved before it kept one: none, as before.
+    const { dressedPlateUrl: _gone, ...older } = read!;
+    assert.equal(takeAsStill('evening', older).dressedPlateUrl, undefined);
+    // The take shown again without it (an older card) doesn't lose the one it has.
+    const again = recordSceneFromWorking(scene, {
+      slots: [kitchen().slot],
+      stills: [done('p1')],
+    });
+    assert.equal(again.takes[0]?.dressedPlateUrl, plate);
+  });
+
+  it('a take whose clip is a kept copy keeps the job that rendered it (Make it 30 s replays it)', () => {
+    // Voiced or made longer: the clip is a Gallery copy ("extended-…"), not a ComfyUI job.
+    const scene = recordSceneFromWorking(kitchen(), {
+      slots: [kitchen().slot],
+      stills: [
+        done('p1', {
+          clipUrl: '/view?filename=long.mp4',
+          clipStatus: 'completed',
+          clipPromptId: 'extended-abc',
+          clipRenderPromptId: 'wan-job-1',
+        }),
+      ],
+    });
+    const take = scene.takes[0]!;
+    assert.equal(take.clipRenderPromptId, 'wan-job-1');
+    const read = normalizeSavedScenes([scene])[0]?.takes[0];
+    assert.equal(read?.clipRenderPromptId, 'wan-job-1');
+    // Back on the card: Make it 30 s reads this job's graph (WAN / H3), not the copy's (none).
+    const still = takeAsStill('evening', read!);
+    assert.equal(still.clipPromptId, 'extended-abc');
+    assert.equal(still.clipRenderPromptId, 'wan-job-1');
+    // A new clip of its own on the card: the old copy's job doesn't stay with it.
+    const fresh = recordSceneFromWorking(scene, {
+      slots: [kitchen().slot],
+      stills: [
+        done('p1', { clipUrl: '/view?filename=new.mp4', clipStatus: 'completed', clipPromptId: 'wan-job-2' }),
+      ],
+    });
+    assert.equal(fresh.takes[0]?.clipPromptId, 'wan-job-2');
+    assert.equal(fresh.takes[0]?.clipRenderPromptId, undefined);
+    // No clip: no render job.
+    assert.equal(normalizeSavedScenes([{ ...scene, takes: [{ ...take, clipUrl: undefined }] }])[0]?.takes[0]?.clipRenderPromptId, undefined);
+  });
+
   it('a take cut to its close shot goes back on the card as the cut (not the full frame)', () => {
     const cut = '/view?filename=reframe-1.png';
     const scene = recordSceneFromWorking(kitchen(), {
@@ -890,6 +956,37 @@ describe('scenes: the open scene follows the engine', () => {
       random,
     }).slots.find(slot => slot.id === 'night')!;
     assert.equal(solo.location, typed);
+  });
+
+  it('a take made from one still at its check waits with it, and settles as it does', () => {
+    const base = createScene({ castId: 'nora', name: 'Scene 1', id: 'scene-c', now: 10 });
+    // The take has no mark of its own; the still it was made from is two steps up.
+    const gallery = (state: 'pending' | 'passed' | 'withheld') =>
+      sceneCheckGallery(
+        [
+          { id: 'g-take', promptId: 'p-take', status: 'completed', parentGalleryEntryId: 'g-mid' },
+          { id: 'g-mid', promptId: 'p-mid', status: 'completed', parentGalleryEntryId: 'g-still' },
+          {
+            id: 'g-still',
+            promptId: 'p-still',
+            status: 'completed',
+            adultCheck: { state, at: 1 },
+          },
+        ],
+        entry => `/view?filename=${entry.promptId}.png`
+      );
+    for (const field of ['checkingTakeIds', 'renderingTakeIds'] as const) {
+      const scene = { ...base, [field]: ['p-take'] };
+      const waiting = resolveSceneChecks(scene, gallery('pending'), 20);
+      assert.deepEqual(waiting.takes, [], field);
+      assert.deepEqual(waiting.checkingTakeIds, ['p-take'], field);
+      const passed = resolveSceneChecks(waiting, gallery('passed'), 30);
+      assert.deepEqual(passed.takes.map(take => take.id), ['p-take'], field);
+      assert.equal(passed.checkingTakeIds, undefined, field);
+      const withheld = resolveSceneChecks(waiting, gallery('withheld'), 30);
+      assert.deepEqual(withheld.takes, [], field);
+      assert.equal(withheld.checkingTakeIds, undefined, field);
+    }
   });
 
   it('a take at the adult check goes with its scene: switching is not blocked by it', () => {

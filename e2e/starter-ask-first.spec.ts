@@ -76,6 +76,9 @@ test('Starter short asks before replacing a Short with work on it; Cancel keeps 
           { slotId: 'midday', promptId: 'e2e-ask-2', status: 'completed', imageUrl: '/icon.svg' },
         ],
       },
+      // No notes on Scene: the board's own are the ones in use, and the starter would replace them.
+      // (Set here, or the seed helper copies the board's; a note Scene has too isn't lost.)
+      scene: { notes: '' },
       moodboard: {
         tiles: [{ id: 'tile-1', role: 'mood', label: 'warm' }],
         instruction: 'soft morning light',

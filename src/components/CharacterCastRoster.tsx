@@ -9,6 +9,7 @@ import { useCastDressedThumbs } from '@/hooks/useCastDressedThumb';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
+import { Tabs } from '@/components/ui/clickables';
 import { EmptyState } from '@/components/ui/ViewState';
 import { CastImportButton } from '@/components/cast/CastTransferControls';
 import { ToolLayout } from '@/components/ui/ToolPageShell';
@@ -24,6 +25,16 @@ import {
   type CharacterRecord,
 } from '@/lib/character/os';
 import { migrateCharactersFromLegacy } from '@/lib/play/cast';
+import { upsertCharacter } from '@/lib/character/os';
+import {
+  asLead,
+  castGridShows,
+  castSourceScriptOf,
+  isSupportingCast,
+  type CastFilmScope,
+  type CastGridView,
+} from '@/lib/character/role';
+import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { NEW_CAST_MEMBER_HREF, putDownActiveCast } from '@/lib/play/command-actions';
 import { castRosterReadinessLine } from '@/lib/cast/home-status';
 import { playCampaignHref, rosterFilmLead } from '@/lib/play/campaign';
@@ -105,6 +116,30 @@ export default function CharacterCastRoster() {
 
   const filmLead = rosterFilmLead(characters, activeCharacterId);
 
+  // Leads and supporting parts (Cast brief item 5): the grid shows the leads; supporting parts
+  // (made from a script's Who's who) and the film's people are a filter away. A record with no
+  // role is a lead, so nobody made before roles leaves the grid.
+  const [pickedView, setView] = useState<CastGridView>('leads');
+  // The film open on Film: the active Cast's (a supporting part's: the lead its script is for),
+  // with its scripts' Who's who. None picked on Film: no film is open, so "In this film" is greyed.
+  const onFilm = activeCharacterId
+    ? characters.find(entry => entry.id === activeCharacterId)
+    : undefined;
+  const filmLeadId = isSupportingCast(onFilm) ? castSourceScriptOf(onFilm)?.castId : onFilm?.id;
+  // With no film open, "In this film" is greyed: a view picked before the film went shows the leads.
+  const view: CastGridView = pickedView === 'film' && !filmLeadId ? 'leads' : pickedView;
+  const filmScope = useMemo<CastFilmScope>(
+    () => ({ leadId: filmLeadId, scripts: loadSceneScriptStore().scripts }),
+    // The scripts are read again when the Cast changes (a part made Cast changes both).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filmLeadId, characters]
+  );
+  const viewCounts = useMemo(() => {
+    const count = (of: CastGridView) =>
+      characters.filter(character => castGridShows(character, of, filmScope)).length;
+    return { leads: count('leads'), supporting: count('supporting'), film: count('film') };
+  }, [characters, filmScope]);
+
   // Each Cast's films (a badge on the card) — from the Gallery, read once it's loaded.
   const gallery = useSyncExternalStore(subscribeGallery, getGalleryCache, () => EMPTY_GALLERY);
   useEffect(() => {
@@ -126,18 +161,27 @@ export default function CharacterCastRoster() {
   const searchable = characters.length > 4;
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
+    const inView = characters.filter(character => castGridShows(character, view, filmScope));
     const matching = needle
-      ? characters.filter(character =>
+      ? inView.filter(character =>
           [character.name, character.descriptor].some(text => text?.toLowerCase().includes(needle))
         )
-      : [...characters];
+      : inView;
     return matching.sort((a, b) =>
       sort === 'name'
         ? (a.name ?? '').localeCompare(b.name ?? '')
         : (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
     );
-  }, [characters, query, sort]);
+  }, [characters, query, sort, view, filmScope]);
   const dressedThumbs = useCastDressedThumbs(shown);
+  // The search says how many the current tab holds ("Search 3 leads").
+  const viewCount = viewCounts[view];
+  const searchPlaceholder =
+    view === 'supporting'
+      ? `Search ${viewCount} supporting part${viewCount === 1 ? '' : 's'}`
+      : view === 'film'
+        ? `Search ${viewCount} ${viewCount === 1 ? 'person' : 'people'} in this film`
+        : `Search ${viewCount} lead${viewCount === 1 ? '' : 's'}`;
 
   const forgetCharacter = async (id: string) => {
     const character = characters.find(entry => entry.id === id);
@@ -166,6 +210,13 @@ export default function CharacterCastRoster() {
     if (detailsId === id) {
       setDetailsId(null);
     }
+  };
+
+  // "Make a lead": a supporting part joins the leads (its source script stays, as where they began).
+  const makeLead = (id: string) => {
+    const character = characters.find(entry => entry.id === id);
+    if (!character || !isSupportingCast(character)) return;
+    upsertCharacter(asLead(character));
   };
 
   // Film's create form shows while no Cast is picked: put the current one down and open it there.
@@ -262,13 +313,41 @@ export default function CharacterCastRoster() {
         />
       ) : (
         <section className="space-y-3" data-testid="cast-roster" aria-label="Roster">
+          <Tabs
+            size="sm"
+            aria-label="Show"
+            testId="cast-roster-views"
+            value={view}
+            onChange={setView}
+            options={[
+              {
+                value: 'leads',
+                label: 'Leads',
+                count: viewCounts.leads,
+                testId: 'cast-roster-view-leads',
+              },
+              {
+                value: 'supporting',
+                label: 'Supporting',
+                count: viewCounts.supporting,
+                testId: 'cast-roster-view-supporting',
+              },
+              {
+                value: 'film',
+                label: 'In this film',
+                count: viewCounts.film,
+                testId: 'cast-roster-view-film',
+                disabledReason: filmLeadId ? null : 'Open a film on the Film page first.',
+              },
+            ]}
+          />
           {searchable ? (
             <div className="flex flex-wrap items-center gap-2">
               <TextInput
                 type="search"
                 value={query}
                 onChange={event => setQuery(event.target.value)}
-                placeholder={`Search ${characters.length} characters`}
+                placeholder={searchPlaceholder}
                 aria-label="Search characters"
                 className="max-w-xs"
                 data-testid="cast-roster-search"
@@ -364,6 +443,17 @@ export default function CharacterCastRoster() {
                   </Button>
                   <div className="min-w-0 flex-1 space-y-0.5 px-3 pt-2">
                     <p className="type-heading truncate">{character.name}</p>
+                    {isSupportingCast(character) ? (
+                      <p
+                        // Wraps, never cut off: a long script name takes a second line.
+                        className="type-caption break-words text-[var(--text-muted)]"
+                        data-testid={`cast-roster-supporting-${character.id}`}
+                      >
+                        {castSourceScriptOf(character)?.name
+                          ? `Supporting · from ${castSourceScriptOf(character)!.name}`
+                          : 'Supporting'}
+                      </p>
+                    ) : null}
                     <p
                       className={
                         readiness.noPlate
@@ -456,6 +546,16 @@ export default function CharacterCastRoster() {
                       summaryClassName="ui-btn-ghost ui-btn-sm"
                       testId={`cast-roster-more-${character.id}`}
                     >
+                      {isSupportingCast(character) ? (
+                        <button
+                          type="button"
+                          className={ACTION_MENU_ITEM_CLASS}
+                          data-testid={`cast-roster-make-lead-${character.id}`}
+                          onClick={() => makeLead(character.id)}
+                        >
+                          Make a lead
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className={ACTION_MENU_ITEM_CLASS}
@@ -515,7 +615,18 @@ export default function CharacterCastRoster() {
             </li>
           </ul>
           {shown.length === 0 ? (
-            <p className="type-caption text-[var(--text-muted)]">No one matches “{query}”.</p>
+            <p
+              className="type-caption text-[var(--text-muted)]"
+              data-testid="cast-roster-view-empty"
+            >
+              {query.trim()
+                ? `No one here matches “${query}”.`
+                : view === 'supporting'
+                  ? 'No supporting parts yet. Who’s who on a script makes them (Make … Cast).'
+                  : view === 'film'
+                    ? 'No one in this film yet.'
+                    : 'No leads. Supporting parts are under Supporting; Make a lead moves one here.'}
+            </p>
           ) : null}
           <p className="type-caption text-[var(--text-muted)]">
             Import moves a character from another install, or brings back a backup (Export is on

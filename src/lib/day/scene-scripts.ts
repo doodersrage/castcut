@@ -287,6 +287,15 @@ export type ScriptsCache = {
   removedScriptAt?: Record<string, number>;
 };
 
+/**
+ * When a script changed now: never at or before the copy it was changed from. With this computer's
+ * clock behind (or the last change made on one that runs ahead), the server and other browsers
+ * would take the change for the older copy and put the old words back.
+ */
+export function scriptChangedAt(was: Pick<SavedScript, 'updatedAt'>, now = Date.now()): number {
+  return Math.max(now, was.updatedAt + 1);
+}
+
 export function addScriptPatch(
   cache: ScriptsCache,
   script: SavedScript
@@ -308,7 +317,11 @@ export function setScriptReadNotesPatch(
     scripts: scripts.map(script => {
       if (script.id !== id) return script;
       const { readNotes: _was, ...rest } = script;
-      return { ...rest, ...(next.length ? { readNotes: next } : {}), updatedAt: now };
+      return {
+        ...rest,
+        ...(next.length ? { readNotes: next } : {}),
+        updatedAt: scriptChangedAt(script, now),
+      };
     }),
   };
 }
@@ -329,7 +342,7 @@ export function setScriptBiblePatch(
     scripts: scripts.map(script => {
       if (script.id !== id) return script;
       const { bible: _was, ...rest } = script;
-      return { ...rest, ...(next ? { bible: next } : {}), updatedAt: now };
+      return { ...rest, ...(next ? { bible: next } : {}), updatedAt: scriptChangedAt(script, now) };
     }),
   };
 }
@@ -346,7 +359,9 @@ export function renameScriptPatch(
   if (!target || !clean || clean === target.name) return null;
   return {
     scripts: scripts.map(script =>
-      script.id === id ? { ...script, name: clean, updatedAt: now } : script
+      script.id === id
+        ? { ...script, name: clean, updatedAt: scriptChangedAt(script, now) }
+        : script
     ),
   };
 }
@@ -375,7 +390,11 @@ export function setScriptCastPatch(
     const { [key]: _was, ...rest } = script.castMap ?? {};
     const castMap: ScriptCastMap = castId === undefined ? rest : { ...rest, [key]: castId };
     const { castMap: _old, ...base } = script;
-    return { ...base, ...(Object.keys(castMap).length ? { castMap } : {}), updatedAt: now };
+    return {
+      ...base,
+      ...(Object.keys(castMap).length ? { castMap } : {}),
+      updatedAt: scriptChangedAt(script, now),
+    };
   });
 }
 
@@ -393,7 +412,11 @@ export function setScriptPlacePatch(
     const { [key]: _was, ...rest } = script.placeMap ?? {};
     const placeMap: ScriptPlaceMap = choice ? { ...rest, [key]: choice } : rest;
     const { placeMap: _old, ...base } = script;
-    return { ...base, ...(Object.keys(placeMap).length ? { placeMap } : {}), updatedAt: now };
+    return {
+      ...base,
+      ...(Object.keys(placeMap).length ? { placeMap } : {}),
+      updatedAt: scriptChangedAt(script, now),
+    };
   });
 }
 
@@ -407,7 +430,7 @@ export function setScriptShotsPatch(
   return patchScript(cache, id, script => {
     const { shots: _old, ...base } = script;
     const next = normalizePlannedShots(shots);
-    return { ...base, ...(next ? { shots: next } : {}), updatedAt: now };
+    return { ...base, ...(next ? { shots: next } : {}), updatedAt: scriptChangedAt(script, now) };
   });
 }
 
@@ -416,9 +439,14 @@ export function removeScriptPatch(
   id: string,
   now = Date.now()
 ): Required<ScriptsCache> {
+  // Not before the copy it deletes, or that copy comes back as the newer one.
+  const was = cache.scripts?.find(script => script.id === id);
   return {
     scripts: (cache.scripts ?? []).filter(script => script.id !== id),
-    removedScriptAt: { ...(cache.removedScriptAt ?? {}), [id]: now },
+    removedScriptAt: {
+      ...(cache.removedScriptAt ?? {}),
+      [id]: was ? scriptChangedAt(was, now) : now,
+    },
   };
 }
 
@@ -475,5 +503,5 @@ export function readScriptArchive(
   const script = normalizeSavedScript(archive.script, now);
   if (!script || !castId.trim()) return null;
   // A script archived from another Cast comes back as this one's (its Scenes stay theirs).
-  return { ...script, castId: castId.trim(), updatedAt: Math.max(now, script.updatedAt + 1) };
+  return { ...script, castId: castId.trim(), updatedAt: scriptChangedAt(script, now) };
 }

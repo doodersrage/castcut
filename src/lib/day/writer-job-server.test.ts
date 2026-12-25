@@ -148,6 +148,10 @@ describe('the episode writer as a server job (stage 1: the writer off the page)'
       [1, 2]
     );
     assert.equal(resumeWriterJobs(), 0, 'once only');
+    // Resumed as the user who started it (the recorded owner), not as no one or the server.
+    assert.equal(readServerNotices({ owner: 'u1' }).notices.length, 1);
+    assert.equal(readServerNotices({ owner: 'u2' }).notices.length, 0);
+    assert.equal(readServerNotices({ owner: null }).notices.length, 0);
   });
 
   it('never writes the LLM key the page sent, so that job waits for Carry on after a restart', async () => {

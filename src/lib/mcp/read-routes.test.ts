@@ -270,6 +270,9 @@ describe('mcp/read-routes and formatters', async () => {
     put('other-user', 'g5', 500, { prompt: 'red coat private', status: 'completed' });
     // Corrupt JSON row must be skipped safely
     insert.run('', 'g-corrupt', 600, 600, '{not valid json', 600);
+    // P3: g3's pass was confirmed by the server's own check.
+    const { serverConfirmed } = await import('@/lib/adult/server-release-test-helper');
+    serverConfirmed('', 'g3');
 
     const token = createMcpToken({ userId: '', label: 'Gal', scopes: ['read:gallery'] });
     assert.ok('plaintext' in token);
@@ -355,6 +358,9 @@ describe('mcp/read-routes and formatters', async () => {
         'held-source-file': { k: [adultFileKey(heldFile)!], s: 'withheld', t: 1 },
       },
     });
+    // P3: the passed source's pass was confirmed by the server's own check.
+    const { serverConfirmed } = await import('@/lib/adult/server-release-test-helper');
+    serverConfirmed('', 'src-passed');
     resetAdultHeldRegisterCache();
 
     const token = createMcpToken({ userId: '', label: 'Gal', scopes: ['read:gallery'] });

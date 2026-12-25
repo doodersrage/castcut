@@ -14,6 +14,7 @@ import {
   adultHeldIndex,
   emptyAdultHeldRegister,
   nextAdultHeldRegister,
+  nextAdultHeldRegisterWithAsks,
   type AdultHeldRegister,
   type GalleryAdultCheckState,
 } from './adult-check';
@@ -81,11 +82,33 @@ describe('a film’s hold within one Gallery push', () => {
         10
       );
       assert.equal(filmState(before), 'pending', 'held while its clip is');
-      const after = nextAdultHeldRegister(
+      // P3: the push only asks the server to release them; the page's word alone lifts nothing.
+      const pushed = nextAdultHeldRegisterWithAsks(
         before,
         [film(['a'], { byAddress }), clip('a', 'passed')],
         20
       );
+      assert.equal(filmState(pushed.register), 'pending', 'still held on the page’s word');
+      assert.ok(pushed.asks.some(ask => ask.id === 'entry-a'), 'the server is asked about its clip');
+      // The server's own check passes what it was asked about (stood in): its holds, and those
+      // that followed them, come off.
+      const lift = (result: typeof pushed) => {
+        const asked = new Set(result.asks.map(ask => ask.id));
+        return {
+          ...result.register,
+          entries: Object.fromEntries(
+            Object.entries(result.register.entries).filter(
+              ([id, record]) => !asked.has(id) && !asked.has(record.from ?? '')
+            )
+          ),
+        };
+      };
+      const clipLifted = lift(pushed);
+      // The film's own hold is not lifted with its clip's: the next push asks about the film,
+      // and the server checks the film itself (it waits once more), then lets it go.
+      const again = nextAdultHeldRegisterWithAsks(clipLifted, [film(['a'], { byAddress })], 30);
+      assert.ok(again.asks.some(ask => ask.id === 'entry-film'), 'the server is asked about the film');
+      const after = lift(again);
       assert.equal(filmState(after), null);
       assert.equal(after.entries['entry-film'], undefined);
     });

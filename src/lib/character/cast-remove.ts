@@ -10,9 +10,13 @@
 import type { LossQuestionInput } from '../app/loss-question';
 import { castRemoveQuestion } from './cast-loss';
 import {
+  castLinksTo,
+  castRelationshipCount,
   forgetCharacterRecord,
   getCharacter,
+  loadCharacters,
   looksOf,
+  restoreCastLinksTo,
   restoreCharacterRecord,
   roleplayLibraryIdFromCharacter,
   type CharacterRecord,
@@ -35,6 +39,8 @@ export type RemovedCastSnapshot = {
   character: CharacterRecord;
   storySession: unknown | null;
   wasActive: boolean;
+  /** The rest of the Cast's links to them, which the removal takes off (Undo puts them back). */
+  links?: ReturnType<typeof castLinksTo>;
 };
 
 /** Build the K1/K2/K3 counted question from a live `CharacterRecord`. */
@@ -48,6 +54,7 @@ export function castRemoveQuestionFor(character: CharacterRecord): LossQuestionI
     hasBible: Boolean(extras.bio),
     hasVoice: Boolean(extras.voice),
     hasStorySession,
+    relationshipCount: castRelationshipCount(character.id, loadCharacters()),
   });
 }
 
@@ -62,6 +69,7 @@ export function forgetCastWithStorySession(id: string): RemovedCastSnapshot | nu
   const sessionId = roleplayLibraryIdFromCharacter(record.id);
   const existingSession = sessionId ? (storySessionHook?.get(sessionId) ?? null) : null;
   const snapshotSession = existingSession ? structuredClone(existingSession) : null;
+  const links = castLinksTo(record.id);
   const { roleplaySessionId, wasActive } = forgetCharacterRecord(record.id);
   if (roleplaySessionId) {
     storySessionHook?.remove(roleplaySessionId);
@@ -70,6 +78,7 @@ export function forgetCastWithStorySession(id: string): RemovedCastSnapshot | nu
     character: snapshotCharacter,
     storySession: snapshotSession,
     wasActive,
+    ...(links.length ? { links } : {}),
   };
 }
 
@@ -79,6 +88,7 @@ export function restoreCastWithStorySession(
   now = Date.now()
 ): CharacterRecord | undefined {
   const restored = restoreCharacterRecord(snapshot.character, now, snapshot.wasActive);
+  restoreCastLinksTo(snapshot.character.id, snapshot.links ?? [], now);
   if (snapshot.storySession) {
     storySessionHook?.restore(snapshot.storySession, now);
   }

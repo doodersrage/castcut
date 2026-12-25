@@ -175,28 +175,31 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
     slotOrder: core.slots.map(slot => slot.id),
   });
   const flaggedRetryCount = retryPlan.stills.length + retryPlan.clips.length;
-  const { queueSlot, setBusy, slots } = core;
+  const { pressBoard, queueSlot, setBusy, slots } = core;
   const { animateSlot } = part2;
   const retryFlagged = useCallback(async () => {
+    const board = pressBoard(true);
     setBusy(true);
     try {
       // Sequential — sendComfyUi is single-flight (same as Queue day).
-      for (const slotId of retryPlan.stills) {
-        const slot = slots.find(entry => entry.id === slotId);
-        if (slot) {
-          await queueSlot(slot, { manageBusy: false });
-        }
-      }
-      for (const slotId of retryPlan.clips) {
-        const slot = slots.find(entry => entry.id === slotId);
-        if (slot) {
-          await animateSlot(slot, { manageBusy: false });
-        }
-      }
+      const flagged = (ids: ReadonlyArray<string>) => slots.filter(({ id }) => ids.includes(id));
+      const asked = [
+        ...flagged(retryPlan.stills).map(slot => ({ slot, clip: false, label: slot.label })),
+        ...flagged(retryPlan.clips).map(slot => ({
+          slot,
+          clip: true,
+          label: `${slot.label}’s clip`,
+        })),
+      ];
+      await board.inTurn(asked, 'retries', async ({ slot, clip }) =>
+        clip
+          ? (await animateSlot(slot, { manageBusy: false, quiet: true }))?.end
+          : queueSlot(slot, { manageBusy: false, loop: board, asked: slots })
+      );
     } finally {
       setBusy(false);
     }
-  }, [animateSlot, queueSlot, retryPlan.clips, retryPlan.stills, setBusy, slots]);
+  }, [animateSlot, pressBoard, queueSlot, retryPlan.clips, retryPlan.stills, setBusy, slots]);
 
   // Upload a plate from Day: it becomes the Cast's look plate (the same one Outfit and Story
   // use), not a Day-only copy, so identity stays one record.
@@ -495,8 +498,8 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
     widescreenFilm: core.toolSettings.widescreenFilm === true,
     setWidescreenFilm: (next: boolean) => core.updateToolSettings({ widescreenFilm: next }),
     wideStills: stillsAreWide(core.toolSettings),
-    setWideStills: (next: boolean) => core.updateToolSettings({ wideStills: next }),
-    setCheckMarks: (next: boolean) => core.updateToolSettings({ checkMarks: next }),
+    setWideStills: (next: boolean) => core.updateSwitchesByHand({ wideStills: next }),
+    setCheckMarks: (next: boolean) => core.updateSwitchesByHand({ checkMarks: next }),
     adultGateStatus: adultGate.adultGateStatus,
     ...clips,
     ...endPose,

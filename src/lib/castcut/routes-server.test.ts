@@ -475,5 +475,13 @@ describe('Castcut nodes 1.4.0', () => {
       ),
       'Since ComfyUI started: 42 answered without the queue — face match 30 (~520 ms), pose 12 (~412 ms); 1 failed; this app fell back to the queue 2 times.'
     );
+    // Every analyze op the pack counts has a label, not its raw key.
+    assert.equal(
+      describeCastcutUsage(
+        { routes: { 'analyze:duo-counts': { served: 4, errors: 0, avgMs: 900 } } },
+        {}
+      ),
+      'Since ComfyUI started: 4 answered without the queue — two-person counts 4 (~900 ms).'
+    );
   });
 });

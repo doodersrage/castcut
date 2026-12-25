@@ -128,7 +128,11 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
           pushAppToast({ text: job.voiceFallback.trim(), tone: 'warning' });
         }
         // A part that never said its line (#240): said, and on its Gallery checks above.
-        const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
+        const linesHeardWrong = extendLinesHeardWrongNote(
+          job.linesHeardWrong,
+          job.linesUnheard,
+          job.wordlessParts
+        );
         if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
         // A last frame that couldn't be looked at (#417): what the parts were made for, and why.
         if (job.shotUnread?.trim()) pushAppToast({ text: job.shotUnread.trim(), tone: 'warning' });
@@ -137,6 +141,10 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
         if (job.engineFallback?.trim()) {
           pushAppToast({ text: job.engineFallback.trim(), tone: 'warning' });
         }
+        // Parts made again without the face picture after other words (#443): said, and in the
+        // kept clip's notes.
+        if (job.faceDropped?.trim())
+          pushAppToast({ text: job.faceDropped.trim(), tone: 'warning' });
         const queueNotes = extendGalleryQueueNotes(job);
         const kept = await keepClipInGallery({
           url: job.url!,

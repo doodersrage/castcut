@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -135,7 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         needsFirstAdmin?: boolean;
         setupCodeRequired?: boolean;
       };
-      setState({
+      const next: AuthState = {
         loading: false,
         authEnabled: Boolean(data.authEnabled),
         user: data.user,
@@ -149,7 +150,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         impersonatorUsername: data.impersonatorUsername,
         needsFirstAdmin: Boolean(data.needsFirstAdmin),
         setupCodeRequired: Boolean(data.setupCodeRequired),
-      });
+      };
+      // A transition, so a page still loading is not thrown away. The page hydrates after this
+      // provider (it sits in the route's loading boundary); a plain update to a context above it
+      // before then makes React drop the server's page and build it again, silently:
+      // an open menu shut by itself (#613). A transition lets the page hydrate first.
+      startTransition(() => setState(next));
       if (data.authEnabled && data.user) {
         setActiveUserScope({ id: data.user.id, username: data.user.username });
         setUserComfyUiUrlOverride(data.user.comfyUiUrl);
@@ -159,7 +165,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     } catch {
       // A session that was already loaded stays as it was: a failed refresh is not a logout.
-      setState(previous => (previous.loading ? { ...INITIAL, loading: false } : previous));
+      startTransition(() =>
+        setState(previous => (previous.loading ? { ...INITIAL, loading: false } : previous))
+      );
       // Never loaded: keep asking, slowly, so the navigation fills in once the server answers.
       if (!loaded.current && backgroundRetries.current < SESSION_BACKGROUND_RETRIES) {
         backgroundRetries.current += 1;

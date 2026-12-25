@@ -9,6 +9,16 @@ const DEFAULT_MAX_INFLIGHT = 2;
 
 let inFlight = 0;
 
+/**
+ * The calls in flight in the whole process: Next can load this module more than once (route
+ * bundles, instrumentation), and each copy counts its own slots above. Read by background work
+ * that waits for the LLM (isLlmBusyInProcess); the slots themselves stay per copy.
+ */
+const processCount = globalThis as { __castcutLlmInFlight?: number };
+const countInProcess = (by: number) => {
+  processCount.__castcutLlmInFlight = Math.max(0, (processCount.__castcutLlmInFlight ?? 0) + by);
+};
+
 export class LlmBusyError extends Error {
   readonly retryAfterSeconds: number;
 
@@ -32,8 +42,14 @@ export function isLlmBusy(): boolean {
   return inFlight >= getLlmMaxInflight();
 }
 
+/** Are at least a full set of slots taken across the process, whichever copy took them? */
+export function isLlmBusyInProcess(): boolean {
+  return (processCount.__castcutLlmInFlight ?? 0) >= getLlmMaxInflight();
+}
+
 /** Test-only helper to reset module state between test files. */
 export function resetLlmInflightForTests(): void {
+  countInProcess(-inFlight);
   inFlight = 0;
 }
 
@@ -47,12 +63,14 @@ export function acquireLlmSlot(): () => void {
   }
 
   inFlight += 1;
+  countInProcess(1);
   let released = false;
   return () => {
     if (released) {
       return;
     }
     released = true;
+    if (inFlight > 0) countInProcess(-1);
     inFlight = Math.max(0, inFlight - 1);
   };
 }

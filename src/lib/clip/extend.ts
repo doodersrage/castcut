@@ -1170,6 +1170,18 @@ export function extendPartNumber(index: number): number {
   return index + 1;
 }
 
+/** A part with no line that needs a listen (#391). */
+export type WordlessPartNote = {
+  /** 1-based (extendPartNumber). */
+  part: number;
+  /** 'lowered': it spoke and was turned down; 'loud': it spoke and turning it down failed. */
+  state: 'lowered' | 'loud' | 'unchecked';
+  /** What was heard ('lowered', 'loud'); none when only its pitch gave the voice away. */
+  heard?: string;
+  /** Why it wasn't checked ('unchecked'). */
+  why?: string;
+};
+
 /** A new part's keyframe notes (M12 T3): its failed drafts' misses and what wasn't checked. */
 export function keyframeNoteLines(
   index: number,
@@ -1411,6 +1423,12 @@ export type ClipExtendJob = {
    */
   linesUnheard?: string[];
   /**
+   * Parts with no line that spoke, or that couldn't be checked for speech (#391). On the Gallery
+   * checks (clipSpeechMiss) and in the notice, never passed. Live answer only: never journaled
+   * (storedExtendJob).
+   */
+  wordlessParts?: WordlessPartNote[];
+  /**
    * 1-based part numbers that still had a hard cut after every retry (#532). Live answer only:
    * never journaled (storedExtendJob).
    */
@@ -1427,6 +1445,13 @@ export type ClipExtendJob = {
    * a toast and the kept clip's Gallery notes. Live answer only: never journaled (storedExtendJob).
    */
   engineFallback?: string;
+  /**
+   * Parts kept from a redo made without the Cast's face picture (#443), after they said other words
+   * than their line: "Part 2 was made again without the face picture, so it says only its line."
+   * Said in the notice, a toast and the kept clip's Gallery notes. Live answer only: never
+   * journaled (storedExtendJob).
+   */
+  faceDropped?: string;
   /**
    * Why a part's start frame went on without its detail restored (#373): SeedVR2 not installed,
    * ComfyUI couldn't be checked for it, or the restore failed. Once per job, the first reason. Live

@@ -1,4 +1,4 @@
-import { untracedReviewRefusal } from '@/lib/adult/untraced-egress-server';
+import { REVIEW_WITHHELD_MESSAGE, untracedReviewRefusal } from '@/lib/adult/untraced-egress-server';
 import { adultHeldFilmRefusal } from '@/lib/gallery/adult-held-server';
 import { apiError, apiJson } from '@/lib/api/response';
 import { addFilmReviewComment, liveFilmReview } from '@/lib/film/review-store';
@@ -13,8 +13,9 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
   // A shot no one could be traced to waits for its picture check before the film plays here.
   const waiting = await untracedReviewRefusal(review.ownerId, review.entryId);
   if (waiting) {
-    // The film couldn't be read (503): said as it is — the link may play again.
-    if (waiting.status === 503) return waiting;
+    // The film couldn't be read (503): said as it is — the link may play again. A shot of it is
+    // withheld (410): said as that.
+    if (waiting.status === 503 || waiting.status === 410) return waiting;
     return apiError(
       'This film can’t be shared yet: a shot in it is waiting for the picture check.',
       409
@@ -22,11 +23,11 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
   }
   // Withheld since the link was made (a shot of it, or the film): the link stops playing it —
   // its cut's shots read now, so a shot held after the film was cut stops it too.
-  const refused = adultHeldFilmRefusal(review.ownerId, review.entryId, 'review link');
+  const refused = await adultHeldFilmRefusal(review.ownerId, review.entryId, 'review link');
   if (refused) {
     // The adult check record can't be read (503): said as it is — the link may play again.
     if (refused.status === 503) return refused;
-    return apiError('This film is withheld and can no longer be shared.', 410);
+    return apiError(REVIEW_WITHHELD_MESSAGE, 410);
   }
   return apiJson({
     title: review.title,

@@ -3,6 +3,7 @@
  * Absorbs identity bundles, session IP-Adapter lock, and Roleplay cast fields.
  */
 
+import { CAST_SETTINGS_FIELDS } from '../settings/cast-fields';
 import {
   BROWSER_STORAGE_HEALTH_EVENT,
   readBrowserValue,
@@ -15,6 +16,7 @@ import {
 } from './bible-picture';
 import type { CharacterIdentityBundle } from './identity-bundle';
 import { normalizeCastVoiceGivenNote, type CastVoiceGivenNote } from './voice-given-note';
+import { normalizeCastRoleFields, type CastRole, type CastSourceScript } from './role';
 import { normalizePlateStance, type PlateStance } from '../plate/stance';
 import { applyCharacterIdentityBundle, buildCharacterIdentityBundle } from './identity-bundle';
 import { normalizeComposeIdentityKind } from '../prompt/compose-identity-lock';
@@ -116,6 +118,13 @@ export type CharacterRecord = CharacterFeatureFields & {
   filmStyle?: { preset?: string; words?: string };
   /** Reference pictures pinned from the Cast's Gallery (character/mood-board.ts). */
   moodBoard?: Array<{ id: string; url: string; note?: string }>;
+  /**
+   * Lead or supporting part (character/role.ts). Unset: a lead, as every record made before
+   * roles. Who's who's "Make … Cast" makes supporting parts.
+   */
+  castRole?: CastRole;
+  /** The script a supporting part was made from (character/role.ts). */
+  sourceScript?: CastSourceScript;
   ipAdapter?: {
     imageFilename?: string;
     imageFilenames?: string[];
@@ -244,8 +253,11 @@ export type CastRelationKind =
   | 'parent'
   | 'child';
 
-/** What another Cast is to this one (cast-relationships.ts). */
-export type CastRelationship = { castId: string; kind: CastRelationKind };
+/**
+ * What another Cast is to this one (cast-relationships.ts), and an optional one-line note about
+ * the pair ("grew up next door; not speaking since the wedding"). Both sides keep the same note.
+ */
+export type CastRelationship = { castId: string; kind: CastRelationKind; note?: string };
 
 /** An outfit a Day still was queued in (cast-wardrobe.ts). */
 export type CastWornOutfit = {
@@ -758,7 +770,10 @@ export function normalizeCharacterRecord(character: CharacterRecord): CharacterR
     },
     current
   );
-  return characterNormalizers.reduce((record, normalize) => normalize(record), normalized);
+  return characterNormalizers.reduce(
+    (record, normalize) => normalize(record),
+    normalizeCastRoleFields(normalized)
+  );
 }
 
 /** Features tidy their own Cast-record fields (Play: Look packs). Registered at app start. */
@@ -1008,22 +1023,7 @@ export function applyCharacterRecord(character: CharacterRecord): Partial<Shared
   const previous = shared.activeCharacterId?.trim();
   const switching = Boolean(previous) && previous !== normalized.id;
   const clearPrevious: Partial<SharedToolSettings> = switching
-    ? {
-        activeCharacterDescriptor: undefined,
-        ipAdapterImageFilename: undefined,
-        ipAdapterImageFilenames: undefined,
-        ipAdapterImageUrl: undefined,
-        ipAdapterComfyUrl: undefined,
-        ipAdapterStrength: undefined,
-        ipAdapterModelFilename: undefined,
-        ipAdapterSource: undefined,
-        identityKind: undefined,
-        activeLookId: undefined,
-        lockedWardrobeId: undefined,
-        lockedLocation: undefined,
-        lockedVariationSeed: undefined,
-        alwaysIncludeClothing: undefined,
-      }
+    ? Object.fromEntries(CAST_SETTINGS_FIELDS.map(key => [key, undefined]))
     : {};
   const { ipAdapterImageFilename: _bundleFace, ...bundleRest } = bundlePatch;
   void _bundleFace;
@@ -1321,6 +1321,29 @@ function sameCharacterIgnoringTime(a: CharacterRecord, b: CharacterRecord): bool
   return strip(a) === strip(b);
 }
 
+/** The copy an older version made of this Cast under its Story session: the same Cast. */
+const ownOldCopyId = (id: string) => `char-rp-${roleplaySessionIdForCast(id)}`;
+
+/**
+ * Another Cast has this name. A Cast's own old copy is not another one. Story's own Casts
+ * ("char-rp-…") may share a name: two sessions can play characters of the same name.
+ */
+export function nameIsTaken(name: string, id: string, existing: CharacterRecord[]): boolean {
+  if (id.startsWith('char-rp-')) return false;
+  const key = slugCharacterName(name);
+  const ownOldCopy = ownOldCopyId(id);
+  return existing.some(
+    entry => entry.id !== id && entry.id !== ownOldCopy && slugCharacterName(entry.name) === key
+  );
+}
+
+/**
+ * Save one Cast; every other Cast stays. It used to keep one Cast per name by removing the other,
+ * so a bible saved under a name in use (an import, "Wren (imported)" with the bible's "Wren", saved
+ * from Cast or just opened in Story) deleted the Cast that had it, looks and plates included
+ * (2026-12-22). A Cast now keeps its own name when the new one is taken. Only the copy an older
+ * version made of this same Cast ("char-rp-cast-<id>") is still folded into it.
+ */
 export function upsertCharacter(record: CharacterRecord): CharacterRecord[] {
   const name = readName(record.name);
   if (!name) {
@@ -1329,9 +1352,14 @@ export function upsertCharacter(record: CharacterRecord): CharacterRecord[] {
   const id = record.id?.trim() || newCharacterId();
   const existing = loadCharacters();
   const prev = existing.find(entry => entry.id === id);
+  const keepsName =
+    prev !== undefined &&
+    slugCharacterName(prev.name) !== slugCharacterName(name) &&
+    nameIsTaken(name, id, existing);
   const drafted: CharacterRecord = {
     ...record,
     name,
+    ...(keepsName ? { name: prev.name, characterName: prev.characterName } : {}),
     version: 1,
     id,
     updatedAt: Date.now(),
@@ -1345,21 +1373,13 @@ export function upsertCharacter(record: CharacterRecord): CharacterRecord[] {
   if (prev && sameCharacterIgnoringTime(prev, nextRecord)) {
     return existing;
   }
-  const incomingIsRoleplay = nextRecord.id.startsWith('char-rp-');
-  const without = existing.filter(entry => {
-    if (entry.id === nextRecord.id) {
-      return false;
-    }
-    if (slugCharacterName(entry.name) !== slugCharacterName(name)) {
-      return true;
-    }
-    // Distinct Roleplay sessions can share a display name without eating each other.
-    if (incomingIsRoleplay && entry.id.startsWith('char-rp-')) {
-      return true;
-    }
-    return false;
-  });
-  return saveCharacters([nextRecord, ...without]);
+  const ownOldCopy = ownOldCopyId(id);
+  const others = existing.filter(
+    entry =>
+      entry.id !== id &&
+      !(entry.id === ownOldCopy && slugCharacterName(entry.name) === slugCharacterName(name))
+  );
+  return saveCharacters([nextRecord, ...others]);
 }
 
 /**
@@ -1787,19 +1807,92 @@ export function setCharacterTrigger(
   return getCharacter(characterId);
 }
 
+/**
+ * How many of the rest of the Cast are linked to `castId`, on either side (cast-relationships.ts):
+ * removing them removes those links, and the delete confirmation says so first.
+ */
+export function castRelationshipCount(
+  castId: string,
+  cast: readonly Pick<CharacterRecord, 'id' | 'relationships'>[]
+): number {
+  const id = castId.trim();
+  const linkIds = (member: Pick<CharacterRecord, 'relationships'> | undefined) =>
+    (Array.isArray(member?.relationships) ? member.relationships : []).map(link =>
+      typeof link?.castId === 'string' ? link.castId.trim() : ''
+    );
+  const own = new Set(linkIds(cast.find(member => member.id === id)));
+  return cast.filter(
+    member => member.id !== id && (own.has(member.id) || linkIds(member).includes(id))
+  ).length;
+}
+
 export function removeCharacter(id: string): CharacterRecord[] {
   const key = id.trim();
   if (!key) {
     return loadCharacters();
   }
   const store = readStore();
+  // Their links on the rest of the Cast go with them (Cast brief item 2): a sister who was
+  // removed isn't still named to the writers. Those records get a fresh time so the change syncs.
+  const now = Date.now();
   writeStore({
     ...store,
-    characters: store.characters.filter(entry => entry.id !== key),
+    characters: store.characters
+      .filter(entry => entry.id !== key)
+      .map(entry => {
+        const links = Array.isArray(entry.relationships) ? entry.relationships : undefined;
+        if (!links?.some(link => link?.castId === key)) return entry;
+        const kept = links.filter(link => link?.castId !== key);
+        return { ...entry, relationships: kept.length ? kept : undefined, updatedAt: now };
+      }),
     removedIds: uniqueIds([...(store.removedIds ?? []), key]) ?? [key],
-    removedAt: { ...(store.removedAt ?? {}), [key]: Date.now() },
+    removedAt: { ...(store.removedAt ?? {}), [key]: now },
   });
   return loadCharacters();
+}
+
+/**
+ * The rest of the Cast's links to `castId`: what removeCharacter takes off them, kept by a Cast
+ * removal's snapshot so its Undo can put them back (restoreCastLinksTo).
+ */
+export function castLinksTo(castId: string): Array<{ id: string; links: CastRelationship[] }> {
+  const key = castId.trim();
+  if (!key) return [];
+  return loadCharacters().flatMap(entry => {
+    if (entry.id === key || !Array.isArray(entry.relationships)) return [];
+    const links = entry.relationships.filter(link => link?.castId === key);
+    return links.length ? [{ id: entry.id, links: structuredClone(links) }] : [];
+  });
+}
+
+/**
+ * A Cast removal's Undo for its links (castLinksTo): each member still here gets its links to
+ * `castId` back, unless it has one to them again already. Those records get a fresh time so the
+ * change syncs.
+ */
+export function restoreCastLinksTo(
+  castId: string,
+  saved: ReadonlyArray<{ id: string; links: readonly CastRelationship[] }>,
+  now = Date.now()
+): void {
+  const key = castId.trim();
+  if (!key || !saved.length) return;
+  const byId = new Map(saved.map(entry => [entry.id, entry.links]));
+  const store = readStore();
+  let changed = false;
+  const characters = store.characters.map(entry => {
+    const links = byId.get(entry.id);
+    if (!links?.length) return entry;
+    const current = Array.isArray(entry.relationships) ? entry.relationships : [];
+    if (current.some(link => link?.castId === key)) return entry;
+    changed = true;
+    return {
+      ...entry,
+      relationships: [...current, ...links.map(link => ({ ...link }))],
+      updatedAt: Math.max(now, entry.updatedAt + 1),
+    };
+  });
+  if (changed) writeStore({ ...store, characters });
 }
 
 /** Drop a Cast record, remember the id so Roleplay migrate does not bring it back, and clear the session lock. */

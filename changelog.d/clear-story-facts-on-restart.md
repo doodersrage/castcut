@@ -1,0 +1,1 @@
+- Story: restarting a story or clearing a Cast's bible now clears the saved story summary (`storyFacts`), and stale summaries from an earlier story are ignored when writing stills.

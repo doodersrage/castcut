@@ -28,13 +28,14 @@ import {
   takeAsStill,
   withPendingEdit,
   sceneRevised,
+  sceneRewritten,
   sceneWorkingBaseOf,
   upsertScene,
   type SavedScene,
   type SceneTake,
   type SceneToolCache,
 } from './scenes';
-import { createScript, type SavedScript } from './scene-scripts';
+import { createScript, scriptChangedAt, type SavedScript } from './scene-scripts';
 import { sceneShowsOthers, type PlannedShot } from './script-shots';
 import type { ScriptScene } from '../script/parse';
 import type { DaySlotId } from './planner';
@@ -350,7 +351,7 @@ export function dayAsShort(input: {
         ...prior.script,
         source: fresh.source,
         ...(mood ? { mood } : {}),
-        updatedAt: now,
+        updatedAt: scriptChangedAt(prior.script, now),
       }
     : fresh;
   const parsed = parseScript(source);
@@ -447,11 +448,12 @@ export function dayAsShort(input: {
       const withClips = before.takes.map(take => {
         const day = scene.takes.find(entry => entry.id === take.id);
         if (!day?.clipUrl || day.clipUrl === take.clipUrl) return take;
-        const { clipPromptId: _id, chainFrom: _chain, ...rest } = take;
+        const { clipPromptId: _id, clipRenderPromptId: _render, chainFrom: _chain, ...rest } = take;
         return {
           ...rest,
           clipUrl: day.clipUrl,
           ...(day.clipPromptId ? { clipPromptId: day.clipPromptId } : {}),
+          ...(day.clipRenderPromptId ? { clipRenderPromptId: day.clipRenderPromptId } : {}),
           ...(day.chainFrom ? { chainFrom: day.chainFrom } : {}),
         };
       });
@@ -586,9 +588,10 @@ export function dayAsShort(input: {
   // In the script's order (Cut and the run read shots in order).
   const order = new Map(parsed.scenes.map((scene, at) => [scene.id, at]));
   shots.sort((a, b) => (order.get(a.sceneId) ?? 0) - (order.get(b.sceneId) ?? 0));
-  // A Scene it changed is a save of it: one revision on (Scene revision design, step 1).
+  // A Scene it changed is a save of it: one revision on (Scene revision design, step 1). One it
+  // wrote again as it was isn't: it keeps its time (#716).
   const revised = [...scenes, ...alongside].map(scene =>
-    sceneRevised(
+    sceneRewritten(
       prior?.scenes.find(entry => entry.id === scene.id),
       scene
     )
@@ -1227,6 +1230,6 @@ export function shortScriptWithCard(
           ),
         }
       : {}),
-    updatedAt: now,
+    updatedAt: scriptChangedAt(script, now),
   };
 }

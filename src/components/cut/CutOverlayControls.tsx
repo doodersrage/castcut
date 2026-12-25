@@ -5,7 +5,7 @@
  * picture-in-picture (the shot list's "Overlay…").
  */
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { FilmCutOptionsValue } from '@/components/FilmCutOptionsControls';
 import { Button } from '@/components/ui/Button';
 import { OptionRow } from '@/components/cut/CutOptionParts';
@@ -118,7 +118,7 @@ export function CutLogoControl({
   testIdPrefix,
 }: {
   value: FilmCutOptionsValue;
-  onChange: (next: FilmCutOptionsValue) => void;
+  onChange: Dispatch<SetStateAction<FilmCutOptionsValue>>;
   disabled?: boolean;
   testIdPrefix: string;
 }) {
@@ -138,7 +138,7 @@ export function CutLogoControl({
           onError={setError}
           onPicked={(url, name) => {
             setError(null);
-            onChange({ ...value, logoUrl: url, logoName: name });
+            onChange(now => ({ ...now, logoUrl: url, logoName: name }));
           }}
         />
         {logo ? (
@@ -175,12 +175,15 @@ export function CutShotOverlayEditor({
   disabled,
   testId,
   onPatch,
+  onPicture,
   onPickClip,
 }: {
   edit: CutShotEdit | undefined;
   disabled?: boolean;
   testId: string;
   onPatch: (patch: Partial<CutShotEdit>) => void;
+  /** A picture was read (after a wait, so it goes on the shot as it is by then). */
+  onPicture: (url: string) => void;
   /** A moving cutaway: pick a clip (Cut's Gallery picker). */
   onPickClip?: () => void;
 }) {
@@ -222,8 +225,7 @@ export function CutShotOverlayEditor({
           onError={setError}
           onPicked={url => {
             setError(null);
-            // A picture replaces a clip cutaway (and keeps its window).
-            onPatch({ pipUrl: url, pipCorner: edit?.pipCorner ?? 'tr', pipKind: undefined });
+            onPicture(url);
           }}
         />
         {onPickClip ? (

@@ -10,6 +10,7 @@ import {
   normalizeRenderRealismMode,
   type RenderRealismMode,
 } from '@/lib/engine/render-realism';
+import { POSE_GUIDE_BACKGROUND_GROUP_LINE, sceneNamesGroup } from '@/lib/pose/scene-group';
 
 /**
  * Which Image 3 art the pose guide uses.
@@ -372,6 +373,8 @@ export function poseGuidePromptBlock(
     partner?: PoseGuidePartner | null;
     /** Klein multi-figure, clothed moods: the partner's outfit line. */
     partnerOutfit?: string | null;
+    /** The scene names a group beyond the posed figures (scene-group.ts). */
+    backgroundGroup?: boolean;
   }
 ): string {
   // Undefined headcount keeps the legacy duo-aware compact lock (Story).
@@ -388,12 +391,14 @@ export function poseGuidePromptBlock(
         partnerOutfit: options?.partnerOutfit,
       });
     }
-    const lock =
+    const group = options?.backgroundGroup === true && headcount != null;
+    const headLock =
       headcount != null && headcount >= 2
         ? poseGuideOpenPoseMultiLock(headcount, options?.leadPosition)
         : headcount != null
           ? POSE_GUIDE_OPENPOSE_SOLO_LOCK
           : '';
+    const lock = group ? `${headLock} ${POSE_GUIDE_BACKGROUND_GROUP_LINE}` : headLock;
     return [
       POSE_GUIDE_OPENPOSE_EDIT_PROMPT_LINE,
       poseGuideStyleDrawsHands(options?.style) ? POSE_GUIDE_OPENPOSE_HANDS_LINE : '',
@@ -506,6 +511,8 @@ export function withPoseGuideEditPrompt(
     style?: PoseGuideStylePreference;
     leadPosition?: string | null;
     camera?: 'overhead' | 'side' | 'low' | null;
+    /** Story, clothed ratings: a scene naming a group gets the different-faces line. */
+    groupFaces?: boolean;
   }
 ): string {
   const trimmed = prompt.trim();
@@ -596,6 +603,7 @@ function withOpenPoseGuidePrompt(
     camera?: 'overhead' | 'side' | 'low' | null;
     model?: string | null;
     partner?: PoseGuidePartner | null;
+    groupFaces?: boolean;
   }
 ): string {
   // No fresh headcount = nothing new to say (e.g. a requeue): keep the existing keypoint cue.
@@ -621,6 +629,7 @@ function withOpenPoseGuidePrompt(
     camera: options?.camera,
     model: options?.model,
     partner: options?.partner !== undefined ? options.partner : inferPoseGuidePartner(base),
+    backgroundGroup: options?.groupFaces === true && sceneNamesGroup(base),
   });
   return `${base}\n${block}`.trim();
 }

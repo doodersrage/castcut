@@ -29,11 +29,14 @@ export default function StoryBeatTextEditor({
 }) {
   const [title, setTitle] = useState(beat.title);
   const [blurb, setBlurb] = useState(beat.blurb);
+  // On the form: both fields are saved with its button, and rebuilt together.
+  const unsaved = title !== beat.title || blurb !== beat.blurb || undefined;
   const next = normalizeRoleplaySceneText({ title, blurb }, beat.title);
   return (
     <form
       className="space-y-2"
       data-testid="story-beat-editor"
+      data-unsaved-text={unsaved}
       onSubmit={event => {
         event.preventDefault();
         if (next && !disabled && onSave(next)) {

@@ -18,6 +18,7 @@ import {
   recordAdultHeldDerived,
   reportAdultRegisterUnreadable,
 } from '../sqlite/adult-held';
+import { keepServerRunVerdict } from '@/lib/adult/server-verdict-server';
 import { comfyRefFromViewUrl } from '../storage/media-backup-refs';
 import { serverClipAdultCheck, type ServerClipAdultVerdict } from './run-clip-adult';
 
@@ -127,6 +128,23 @@ export async function serverClipLanded(
       : {}),
     passes: frameReplyPasses,
   });
+  // The server's own verdict on the clip's bytes (P3): its gate's pass on frames it picked from
+  // its own read, a plain fail, or a clean read.
+  if (verdict.state !== 'pending' && verdict.read) {
+    const gated = verdict.read.flag !== 'clean';
+    try {
+      keepServerRunVerdict({
+        file: input.clip.file,
+        bytes: await clipBytes(),
+        kind: gated ? 'gate' : 'picture',
+        state: verdict.state,
+        asked: ['frames'],
+        why: verdict.reason,
+      });
+    } catch {
+      // its bytes can't be had now: asked again when it is used
+    }
+  }
   if (!notRecorded) return verdict;
   return {
     ...verdict,

@@ -28,6 +28,8 @@ import {
 } from '../wardrobe/clothed-coverage';
 import { stripNegatedClauses } from '../prompt/negated-clauses';
 import { intimateSceneIsOffBed } from '../adult/intimate-prompt-clarify';
+import { isAdultContentPrompt } from '../adult/adult-age-safeguard';
+import { sceneNamesWomanPartner } from '../story/two-people';
 import { poseSurfaces, sceneSurfaces, sceneVenue, surfaceFitsVenue } from '../scene/surface';
 import {
   isFloorSurface,
@@ -83,13 +85,169 @@ export function recipeBodyDescriptor(descriptor: string | null | undefined): str
 }
 
 function descriptorLine(descriptor: string | null | undefined): string | null {
-  const body = recipeBodyDescriptor(descriptor);
+  let body = recipeBodyDescriptor(descriptor);
+  // Saved Cast descriptors occasionally contradict themselves ("athletic and endurance-toned …,
+  // soft, untoned muscles") — drop the soft/untoned phrase only when an affirmative (not negated
+  // or past-tense: "no longer", "not", "once") athletic/toned build is named.
+  if (
+    /(?<!\b(?:no\s+longer|not|once)\s+)\b(?:athletic|toned|muscular|endurance-toned)\b/i.test(body)
+  ) {
+    body = body
+      .replace(/,?\s*\bsoft,\s*untoned\s+muscles\b/gi, '')
+      .replace(/,?\s*\buntoned\s+muscles\b/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/,\s*$/g, '')
+      .trim();
+  }
   return body ? `The woman: ${body}.` : null;
+}
+
+/**
+ * Strip spoken dialogue quotes (only when a speech verb belongs to the quote) and waiting words
+ * (only when no `to + verb` follows, keeping the subject, place and posture):
+ * - Single quotes open only after start/whitespace/opening punctuation and close before
+ *   whitespace/punctuation/end, keeping contractions ("She's") and possessives ("lover's", "dancers'").
+ * - Signs, labels, screens, titles, tattoos and inch marks (6'2", 5'4") are untouched.
+ * - "sighs", "breathes", and "gasps" are NEVER removed without an attached quote.
+ * - Never downgrades an adult prompt to non-adult (safety: returns original if rating flips).
+ */
+export function stripMomentDialogueAndThoughts(text: string): string {
+  const original = text.trim();
+  if (!original) return '';
+
+  const SPEECH_VERB =
+    '(?:whisper(?:s|ed|ing)?|murmur(?:s|ed|ing)?|say(?:s|ing)?|tell(?:s|ing)?|ask(?:s|ed|ing)?|repli(?:es|ed)|replying|mutter(?:s|ed|ing)?|call(?:s|ed|ing)?\\s+out)';
+  const Q_OPEN_DBL = '(?:“|")';
+  const Q_CLOSE_DBL = '(?:”|")';
+  const Q_DBL = `(?:“[^”]*”|"[^"]*")`;
+  // Single quotes: only open at start/whitespace/opening punctuation, close at whitespace/punct/end.
+  // Never match inch marks right after digits (6'2").
+  const Q_SGL = `(?:‘(?:[^’]|’(?=[a-zA-Z]))*’|'(?:[^']|'(?=[a-zA-Z]))*')`;
+
+  let out = original;
+
+  // Pattern A: trailing speech tag — `"Come here," she says,` or `'Don't stop,' he murmurs,`
+  out = out.replace(
+    new RegExp(
+      `(?:^|(?<=[\\s,;—–.!?]))(?:${Q_DBL}|(?<!\\w)${Q_SGL}(?=[\\s)\\],;:.!?—–]|$))\\s*,?\\s*(?:she|he|they)\\s+${SPEECH_VERB}\\b\\s*[,;—–]?`,
+      'gi'
+    ),
+    ''
+  );
+  // Pattern B: leading speech verb — `whispering, ‘You’re mine.’` / `she says 'don't stop'`
+  out = out.replace(
+    new RegExp(
+      `[,;—–]?\\s*(?:(?:she|he|they)\\s+)?\\b${SPEECH_VERB}\\b\\s*[,;:]?\\s*(?:${Q_DBL}|${Q_SGL}(?=[\\s)\\],;:.!?—–]|$))`,
+      'gi'
+    ),
+    ''
+  );
+  // Unused placeholders kept documented for clarity.
+  void Q_OPEN_DBL;
+  void Q_CLOSE_DBL;
+
+  // Trim only the waiting words, keeping the subject ("She is on the bed...").
+  // Skip when "to" + verb follows ("waits for the train to leave", "waiting for him to come home").
+  out = out.replace(
+    /\b(she|he)\s+waits?\s+for\s+(?:him|her|them|you|the\s+[^,.!?;—–]+?)(?=\s+(?:on|in|by|at|near|beside|under|with|against|from)\b|,|;|\.|!|\?|$)(?!\s+to\b)/gi,
+    (match, subj: string) => {
+      if (/\bto\s+[a-z]+/i.test(match)) return match;
+      return `${subj[0]!.toUpperCase()}${subj.slice(1).toLowerCase()} is`;
+    }
+  );
+  out = out.replace(
+    /\bwaiting\s+for\s+(?:him|her|them|you|the\s+[^,.!?;—–]+?)(?=\s+(?:on|in|by|at|near|beside|under|with|against|from)\b|,|;|\.|!|\?|$)(?!\s+to\b)/gi,
+    match => (/\bto\s+[a-z]+/i.test(match) ? match : '')
+  );
+
+  // If no dialogue or waiting text was removed, return the original untouched (preserves trailing period).
+  if (out === original) {
+    return original;
+  }
+
+  out = out
+    .replace(/\s+,/g, ',')
+    .replace(/,\s*,+/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s,;—–.]+|[\s,;—–.]+$/g, '')
+    .trim();
+
+  if (out && /^[a-z]/.test(out) && /^[A-Z]/.test(original)) {
+    out = out[0]!.toUpperCase() + out.slice(1);
+  }
+
+  // Must leave a meaningful clause (at least 3 words with a subject/verb); else keep original.
+  if (!out || out.split(/\s+/).length < 3) {
+    return original;
+  }
+  // Safety: never let cleaning drop an adult prompt below isAdultContentPrompt.
+  if (isAdultContentPrompt(original) && !isAdultContentPrompt(out)) {
+    return original;
+  }
+  return out;
+}
+
+const PARTNER_VERB_RE =
+  /\b(drags?|pulls?|pins?|pushes?|lifts?|guides?|holds?|kisses?|watches?|mounts?|rides?|straddles?|grabs?|grips?|presses?|turns?|leads?|brings?|draws?|touches?|strokes?|licks?|fucks?)\s+you\b(?!\s+both\b)/gi;
+const PARTNER_PREP_RE =
+  /\b(for|with|against|at|to|on|over|beneath|under|beside|behind|near|facing|into)\s+you\b(?!\s+both\b)/gi;
+const PARTNER_BODY_POSSESSIVE_RE =
+  /\byour\s+(neck|hips?|waist|ribs?|spine|chest|throat|shoulders?|back|thighs?|hands?|fingers?|arms?|legs?|ears?|lips?|body|face|hair|voice|knees?|breath|eyes?|skin|collarbone|cock|dick|penis|shaft|balls)\b/gi;
+
+const THIRD_PERSON_VERBS: Record<string, string> = {
+  pull: 'pulls',
+  hold: 'holds',
+  lift: 'lifts',
+  drag: 'drags',
+  push: 'pushes',
+  kiss: 'kisses',
+  press: 'presses',
+  grab: 'grabs',
+  grip: 'grips',
+  guide: 'guides',
+  pin: 'pins',
+  turn: 'turns',
+  lead: 'leads',
+  watch: 'watches',
+  touch: 'touches',
+  stroke: 'strokes',
+  take: 'takes',
+  lay: 'lays',
+  move: 'moves',
+  wrap: 'wraps',
+  lean: 'leans',
+  slide: 'slides',
+  brush: 'brushes',
+  trace: 'traces',
+};
+
+/**
+ * Convert 2nd-person Story prose to 3rd-person ONLY where "you"/"your" clearly refers to the
+ * male partner. Conjugates common subject verbs ("You pull" -> "He pulls"), leaves "you both"
+ * alone, and changes nothing when a woman partner is named, lead is a man, or meaning is unclear.
+ */
+export function normalizeSecondPersonBeat(text: string, lead: DayPartnerNoun = 'woman'): string {
+  if (lead === 'man' || sceneNamesWomanPartner(text)) return text;
+  return text
+    .replace(
+      /(^|[.!?]\s+)(You|you)\s+([a-z]+)\b/g,
+      (match, prefix: string, pronoun: string, verb: string) => {
+        if (verb.toLowerCase() === 'both') return match;
+        const conj = THIRD_PERSON_VERBS[verb.toLowerCase()];
+        if (!conj) return match;
+        const he = pronoun[0] === 'Y' ? 'He' : 'he';
+        return `${prefix}${he} ${conj}`;
+      }
+    )
+    .replace(PARTNER_VERB_RE, '$1 him')
+    .replace(PARTNER_PREP_RE, '$1 him')
+    .replace(PARTNER_BODY_POSSESSIVE_RE, 'his $1')
+    .replace(/\byourself\b/gi, 'himself');
 }
 
 /** 69 / face-sit wording — Rapid renders these beats as seated oral (recipe + guide). */
 export const RAPID_ORAL_FALLBACK_RE =
-  /\b(?:sixty[- ]nine|69|face[- ]sitting(?:\s+(?:a|her)\s+partner)?|sitting\s+on\s+(?:his|her|their|her girlfriend's|his boyfriend's)\s+face)\b/gi;
+  /\b(?:sixty[- ]nine|69|mutual\s+oral|head[- ]to[- ]crotch|face[- ]?sit(?:ting|s)?(?:\s+(?:a|her|his)\s+partner)?|(?:sitting|sits?)\s+on\s+(?:his|her|their|her\s+girlfriend's|his\s+boyfriend's)\s+face)\b/gi;
 
 export {
   isRapidDuoRecipePrompt,
@@ -117,9 +275,13 @@ function edgeOf(surface: string | null, fallback: string): string {
   return `the edge of the ${seat}`;
 }
 
-/** Where a lying head rests: a cushion on a couch, else a pillow. */
+/** Where a lying head rests: a cushion on a couch, the pillow on a bed, else the surface itself. */
 function headRest(surface: string | null): string {
-  return isCouchSurface(surface) ? 'a cushion' : 'the pillow';
+  if (isCouchSurface(surface)) return 'a cushion';
+  if (surface && !/\b(?:bed|mattress|sheets)\b/i.test(surface)) {
+    return /^the\s+/i.test(surface) ? surface : `the ${surface}`;
+  }
+  return 'the pillow';
 }
 
 function isCouchSurface(surface: string | null): boolean {
@@ -185,19 +347,26 @@ function placement(
       return `Side view, wide shot, both faces in frame. The man lies flat on his back along ${on('bed')}, his head on ${headRest(surface)} and his legs stretched out straight; the woman sits upright on top of him, straddling his hips: ${isCouchSurface(surface) ? `her near leg hanging down off the front of ${on('couch')}, that foot on the floor` : `her near knee on ${on('bed')} beside his hip`}, her other knee on the far side of his body, her thighs over his hips and her bottom resting on his pelvis, riding him, ${FULL_PENETRATION}; her hands on his chest, his hands holding her waist, looking down at his face.`;
     case 'reverse_straddle':
       return `Reverse cowgirl, camera in front of the woman. The woman is closest to the camera, facing the lens, sitting on the lap of the man who sits back on ${on('couch')} behind her; her back rests against his chest, legs spread, riding him, ${FULL_PENETRATION}; his face is behind her shoulder and his hands on her hips.`;
-    case 'bent':
+    case 'bent': {
       // A rug or floor is no edge to bend over ("stands bent forward over the rug"): on all fours
       // there, as the bent map draws an unsupported bend (hands down, rear partner kneeling).
-      return isFloorSurface(surface)
-        ? `The woman is on all fours on ${on('floor')}, hips raised, back arched; the man kneels close behind her holding her hips, ${FULL_PENETRATION} from behind. She looks back over her shoulder.`
+      // Same when the beat itself says "hands and knees" / "all fours".
+      const allFours =
+        isFloorSurface(surface) ||
+        /\b(?:on\s+(?:her|his|their)\s+)?hands\s+and\s+knees\b|\ball\s+fours\b/i.test(beat);
+      const onAllFours = surface ? on('floor') : 'the bed';
+      return allFours
+        ? `The woman is on all fours on ${onAllFours}, hips raised, back arched; the man kneels close behind her holding her hips, ${FULL_PENETRATION} from behind. She looks back over her shoulder.`
         : `The woman stands bent forward over ${on('bed edge')}, hands braced on it, hips pushed back; the man stands close behind her holding her hips, ${FULL_PENETRATION} from behind. She looks back over her shoulder.`;
+    }
     case 'standing':
       // Story's standing guide is two upright bodies side by side — say how they join.
       return `Both stand. The woman leans forward with her hands braced on ${on('wall')}, hips pushed back; the man stands close behind her holding her hips, ${FULL_PENETRATION} from behind; she looks back over her shoulder.`;
     case 'prone':
       // The side-view map can't say which way she faces: face-up 2/3 (03092). Back and buttocks
-      // up, breasts in the sheets (as the solo prone line) → face-down 3/3 (2026-10-07).
-      return `The woman lies flat on her stomach on ${on('bed')}, seen from the side: her bare back and buttocks up, her breasts pressed into the sheets, her face turned toward the camera on the pillow; the man lies on top of her back, his chest over her back, propped up on his arms, ${FULL_PENETRATION} from behind.`;
+      // up with the partner kneeling low behind her hips (live A/B: face-down-b) avoids tangled
+      // torsos and breast-visibility contradictions.
+      return `Side view, wide shot, two separate bodies clearly visible. The woman lies flat on her stomach on ${on('bed')}, her bare back and buttocks facing up, her cheek resting on ${headRest(surface)} turned toward the camera; the man kneels low right behind her hips, leaning his torso forward over her back with his hands gripping her waist, ${FULL_PENETRATION} from behind.`;
     case 'spoon':
       // "Lifts her top leg … his hand holding it up" put the leg straight up at the ceiling 3/3
       // (03082); the knee drawn forward stayed natural 3/3, the act still in view (2026-10-07).
@@ -270,8 +439,9 @@ function placement(
       return `Side view, both bodies in profile, exactly two people. The woman and the man kneel upright on ${on('bed')} facing each other, chest to chest: her thighs astride his, her knees on ${on('bed')} either side of his hips, ${FULL_PENETRATION}; her arms around his neck, his hands on her hips; their faces close, both in profile.`;
     case 'lap':
       // Front-on, Rapid turned her to the camera and buried him under her 3/3 (03085); side view
-      // with both faces in profile kept them chest to chest 3/3 (2026-10-07).
-      return `Side view of ${on('chair')}. The man sits in it, his face in profile; the woman sits on his lap facing him, chest to chest, straddling him with her knees on either side of his hips, riding him, ${FULL_PENETRATION}, her arms around his neck — her face in profile too, his whole body visible under her.`;
+      // with his back on the backrest, feet on the floor, his hands on her hips, and her shins
+      // down along the cushion (live A/B: lap-a) reads most naturally.
+      return `Side view of ${on('chair')}. The man sits upright on the cushion with his back against the backrest, his feet on the floor, his hands holding her hips; the woman sits upright on his lap facing him chest to chest, straddling his thighs with her knees beside his waist and her shins down along the cushion, riding him, ${FULL_PENETRATION}, her arms resting around his shoulders, both faces close in profile.`;
     default:
       return null;
   }
@@ -514,6 +684,8 @@ const NUDE_TWO_MEN =
 export const HER_ANATOMY = "She has a woman's body and a woman's genitals: a vulva.";
 export const DUO_ANATOMY =
   "She has a woman's body and a woman's genitals, a vulva; the only penis in the picture is his, entering her.";
+const DUO_ANATOMY_NON_PENETRATION =
+  "She has a woman's body and a woman's genitals, a vulva; the only penis in the picture is his.";
 const TWO_WOMEN_ANATOMY = "Both have women's bodies and women's genitals: vulvas.";
 
 export const DUO_SWEAT =
@@ -521,6 +693,8 @@ export const DUO_SWEAT =
 
 const NUDE =
   'Both are completely nude — her bare breasts with nipples visible and bare vulva, his bare chest and penis; zero fabric on either body.';
+const NUDE_PRONE =
+  'Both are completely nude — her bare back, buttocks and hips, his bare torso and penis; zero fabric on either body.';
 
 /**
  * What a duo beat keeps on (the user: Intimate duo beats name clothes — "dress pushed up",
@@ -559,10 +733,120 @@ function nudeKeeping(items: readonly string[]): string {
 const HER_CLOTHES_PUSHED_OPEN =
   'Her clothes stay on, pushed open as the beat says — her bare breasts and bare vulva showing; he is completely nude, his bare chest and penis.';
 
+const ACCESSORY_ITEM_RE =
+  /^(?:garter(?:\s+belt|\s+strap)?s?|stockings|thigh[- ]?highs?|heels|high\s+heels|stiletto\s+heels|boots|collar|chain|harness|belt|bracelet|necklace|earrings?|rings?|watch|anklet|choker)s?$/i;
+
+const LEADING_ITEM_MODIFIER_RE =
+  /^(?:(?:a|an|the|her|his|their|my|some|only|wearing|draped\s+in|in|pair\s+of|matching|strappy|gold|silver|black|white|red|crimson|burgundy|ivory|blue|green|pink|dark|deep|light|sheer|silk|satin|lace|velvet|leather|metallic|shiny|thin|wide)\s+)+/i;
+
+/** Strip leading "still in", "draped in", "wearing only", "wearing", "in", "wears" from an outfit phrase. */
+export function stripLeadingOutfitVerb(outfit: string | null | undefined): string {
+  return (outfit ?? '')
+    .trim()
+    .replace(/^(?:(?:still|half)\s+)?(?:draped|dressed|wrapped)\s+in\s+/i, '')
+    .replace(/^(?:wearing|wears)\s+(?:only\s+)?/i, '')
+    .replace(/^(?:still\s+)?in\s+(?:only\s+)?/i, '')
+    .replace(/^only\s+/i, '')
+    .trim();
+}
+
+const WORN_SPAN_RE =
+  /\b(?:(?:still\s+)?in|wearing(?:\s+only)?|wears(?:\s+only)?|draped\s+in|dressed\s+in)\s+([^,;.!?—–]+)/gi;
+const AROUND_HIPS_SPAN_RE =
+  /\b((?:a|an|the|her|his)\s+[a-z][\w-]{1,22}(?:\s+[a-z][\w-]{1,22})?)\s+(?:around\s+(?:her|his)\s+(?:hips?|waist|shoulders?|neck|chest|torso|body)|still\s+on)\b/gi;
+const BODY_PART_NOUN_RE =
+  /^(?:(?:a|an|the|her|his|their)\s+)?(?:fingers?|hands?|arms?|legs?|thighs?|calves|knees?|feet|lips?|tongue|mouth|hair|head|chest|breasts?|body|eyes?|breath|voice|hips?|waist|back|shoulders?|neck)\b/i;
+
+function extractWornSpans(text: string): string[] {
+  const spans: string[] = [];
+  for (const re of [WORN_SPAN_RE, AROUND_HIPS_SPAN_RE]) {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      const span = m[1]?.trim();
+      if (span) spans.push(span);
+    }
+  }
+  return spans;
+}
+
+function itemIsAccessory(item: string): boolean {
+  const core = stripLeadingOutfitVerb(item)
+    .replace(/[.!?]+$/g, '')
+    .replace(LEADING_ITEM_MODIFIER_RE, '')
+    .trim();
+  return Boolean(core) && ACCESSORY_ITEM_RE.test(core);
+}
+
+/**
+ * True when the scene text names something worn (by her or the partner) that is NOT on the
+ * accessory list (e.g. kimono, sarong, jumper, tracksuit, poncho, swimsuit, uniform).
+ */
+export function sceneNamesUnknownGarment(text: string | null | undefined): boolean {
+  const sample = text?.trim() ?? '';
+  if (!sample) return false;
+  for (const span of extractWornSpans(sample)) {
+    if (BODY_PART_NOUN_RE.test(span)) continue;
+    // Ignore non-clothing idioms like "in the dark", "in bed", "in her room", "in silence", etc.
+    if (
+      /^(?:the\s+)?(?:bed|dark|dim|shadow|light|sunlight|candlelight|firelight|moonlight|morning|afternoon|evening|night|room|hallway|kitchen|bathroom|shower|tub|water|steam|front|back|profile|frame|silence|mid-?air|anticipation|haste|time|place|love|awe|pain|pleasure|tears|sweat|view|focus|reach|depth|sheets|arms|lap|hands|thighs|waist|hips)\b/i.test(
+        span
+      )
+    ) {
+      continue;
+    }
+    const items = span
+      .split(/\s*(?:,|;|\/|\+|\band\b|\bwith\b|\bover\b|\bunder\b)\s*/i)
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (items.some(item => !itemIsAccessory(item))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True ONLY when every named item in `outfit` AND every worn item in `fullSceneText` (by her or
+ * the partner) is unambiguously on the accessory list. Anything unknown returns false so clothes
+ * are never stripped.
+ */
+export function isAccessoryOnlyOutfit(
+  outfit: string | null | undefined,
+  fullSceneText?: string | null
+): boolean {
+  const raw = stripLeadingOutfitVerb(outfit);
+  if (!raw) return false;
+  const items = raw
+    .split(/\s*(?:,|;|\/|\+|\band\b|\bwith\b|\bover\b|\bunder\b)\s*/i)
+    .map(part => part.replace(/[.!?]+$/g, '').trim())
+    .filter(Boolean);
+  if (!items.length || !items.every(itemIsAccessory)) {
+    return false;
+  }
+  if (fullSceneText && sceneNamesUnknownGarment(fullSceneText)) {
+    return false;
+  }
+  return true;
+}
+
 /** Clothed sex ("clothes open"): name the outfit image, or Image 1's underwear plate wins. */
-function clothedLine(outfitImage: RecipeImage | null | undefined): string {
-  return outfitImage
-    ? `She wears the outfit from the ${outfitImage} image, pushed open: top pulled up over her bare breasts, bottoms pulled down around her thighs; his trousers open. Only that outfit — the first image's underwear is not worn.`
+function clothedLine(
+  outfitImage: RecipeImage | null | undefined,
+  outfit?: string | null,
+  options?: { twoWomen?: boolean; fullText?: string; knowManPartner?: boolean }
+): string {
+  const named = stripLeadingOutfitVerb(outfit);
+  if (outfitImage) {
+    return `She wears the outfit from the ${outfitImage} image, pushed open: top pulled up over her bare breasts, bottoms pulled down around her thighs; his trousers open. Only that outfit — the first image's underwear is not worn.`;
+  }
+  if (isAccessoryOnlyOutfit(named, options?.fullText)) {
+    if (options?.twoWomen) return `She keeps only ${named}; her girlfriend is nude.`;
+    if (options?.knowManPartner !== false) return `She keeps only ${named}; he is nude.`;
+    return `She keeps only ${named}.`;
+  }
+  return named
+    ? `She wears ${named}, pushed open or pulled aside for the act; his trousers open.`
     : 'Clothes pushed open as the beat says: her top pulled up over her bare breasts and bottoms pulled down around her thighs; his trousers open.';
 }
 
@@ -582,7 +866,7 @@ function recipeRoom(
     Boolean(
       surface && !/^(?:(?:unmade |rumpled |hotel )?(?:bed|daybed)|bed edge|sheets)$/i.test(surface)
     ) ||
-    /\b(?:bathroom|kitchen|hallway|hotel|office|laundry|living[- ]room|shower|fridge|car|balcony|elevator|windowsill|couch|sofa|doorway|bathtub|tub|patio|terrace|rooftop|garden|street|sidewalk|neon|bar|shop\s+window)\b/i.test(
+    /\b(?:bathroom|kitchen|hallway|hotel|office|laundry|living[- ]room|shower|fridge|car|balcony|elevator|windowsill|couch|sofa|doorway|bathtub|tub|patio|terrace|rooftop|garden|street|sidewalk|neon|bar|shop\s+window|desk|table|counter|vanity|chair|armchair|rug|floor|bench|library)\b/i.test(
       beat
     );
   // A bed beat under a bed-less room ("on her back on the bed" + "steamy bathroom") paints both.
@@ -633,6 +917,117 @@ export function calmSexLaughter(beat: string): string {
     .replace(/\b(?:laughing|laughs?)\b/gi, 'amused, lips closed');
 }
 
+function duoVariantPlacement(beat: string, surface: string | null): string | null {
+  const on = (fallback: string) => `the ${surface ?? fallback}`;
+  if (
+    /\bacross\s+the\s+bed\s+edge\b|\bhips\s+at\s+the\s+edge.{0,60}\bstanding\s+on\s+the\s+floor\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view from bed height, wide shot, two separate bodies clearly visible. On the left, the woman lies flat on her back on the bed with ${headRest(surface)} under her head and her bottom right at the edge of the mattress, her knees bent up and feet resting on the mattress edge with her thighs spread wide. On the right, the man stands upright on the floor facing her between her open knees, leaning slightly forward with both hands holding her hips, ${FULL_PENETRATION}. Both faces clearly visible in profile.`;
+  }
+  if (
+    /\b(?:lying\s+on\s+their\s+sides?\s+facing\s+each\s+other|side\s+by\s+side,\s*facing|side-facing\s+sex)\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, both bodies in full frame. The woman and the man lie on their sides on ${on('bed')} facing each other chest to chest, both faces close and clearly visible; her top leg is hooked forward over his hip while his hand holds her waist, ${FULL_PENETRATION}. Four separate legs visible.`;
+  }
+  if (
+    /\bon\s+the\s+(?:kitchen\s+|bathroom\s+|vanity\s+)?counter(?:\s+edge)?\b.{0,80}\b(?:wrapped\s+around|between\s+her\s+knees)\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, both faces in frame. The woman sits upright on the edge of ${on('counter')} with her legs wrapped around his waist, leaning back on her hands behind her; the man stands upright on the floor right between her knees facing her, holding her hips, ${FULL_PENETRATION}.`;
+  }
+  if (/\blap\b.{0,80}\bfacing\s+away\b|\breverse\s+lap\b/i.test(beat)) {
+    return `Three-quarter rear-side view of ${on('chair')}. The man sits upright on the cushion with his back against the backrest, feet on the floor, hands gripping her waist; the woman sits upright on his lap facing away from him, knees bent apart and feet planted near the floor, riding him, ${FULL_PENETRATION}, her back arched and head turned looking back over her shoulder.`;
+  }
+  if (/\blying\s+flat\s+on\s+his\s+stomach\s+between\s+her\s+legs\b|\boral\s+lying\b/i.test(beat)) {
+    return `Side view from bed height, both bodies clearly visible. The woman lies flat on her back on ${on('bed')}, ${headRest(surface)} under her head, her knees bent up and thighs spread wide; the man lies flat on his stomach between her legs facing up at her vulva, licking her, his hands resting on her inner thighs.`;
+  }
+  if (
+    /\blow\s+on\s+(?:her\s+)?elbows\s+and\s+knees\b|\bpuppy\s+pose\b|\bhips\s+raised\s+high\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, two separate bodies clearly visible. The woman kneels low on ${on('bed')} with her chest and forearms resting flat on the surface, back deeply arched and hips raised high; the man kneels upright right behind her hips, gripping her hips with both hands, ${FULL_PENETRATION} from behind. She turns her head to look back over her shoulder.`;
+  }
+  if (
+    /\breclined\s+straddle\b|\bleaning\s+back\s+on\s+both\s+hands\s+braced\s+behind\s+her\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, wide shot, both faces visible. The man lies flat on his back on ${on('bed')}, ${headRest(surface)} under his head, legs stretched out; the woman sits upright straddling his hips facing him, leaning far back with both straight arms braced behind her on his shins and the bed, her chest arched up and head tipped back, ${FULL_PENETRATION}.`;
+  }
+  if (/\bchair\s+bent\b|\bgripping\s+the\s+backrest\s+of\s+a\s+wooden\s+chair\b/i.test(beat)) {
+    return `Side view, full-body shot, two separate bodies clearly visible. The woman stands bent forward at the waist gripping the wooden backrest of a dining chair with both hands, hips pushed back; the man stands upright close behind her holding her hips with both hands, ${FULL_PENETRATION} from behind. She turns her head to look back over her shoulder.`;
+  }
+  if (
+    /\bcouch\s+kneel\b|\bkneeling\s+on\s+a\s+couch\s+seat\s+facing\s+the\s+backrest\b/i.test(beat)
+  ) {
+    return `Side view, two separate bodies clearly visible. The woman kneels on the seat of a couch facing its backrest, both hands braced on the top cushions, back arched and hips pushed back; the man kneels upright right behind her on the couch seat gripping her waist with both hands, ${FULL_PENETRATION} from behind. She looks back over her shoulder.`;
+  }
+  if (/\bside\s+lifted\b|\bholding\s+her\s+top\s+leg\s+raised\s+over\s+his\s+hip\b/i.test(beat)) {
+    return `Side view, wide shot, both faces visible. The woman lies partially on her side and back on ${on('bed')}, ${headRest(surface)} under her head, one leg extended along the bed; the man kneels beside her hips facing her, holding her top leg raised up over his hip with one hand and steadying her waist with the other, ${FULL_PENETRATION}.`;
+  }
+  if (/\bshower\s+wall\b|\bstanding\s+wet\s+against\s+tiled\s+shower\s+walls\b/i.test(beat)) {
+    return `Side view inside a tiled shower under running water from an overhead showerhead. Both stand wet and glistening: the woman leans her back against the tiled shower wall with one knee lifted up against his hip; the man stands chest to chest against her, holding her lifted thigh under the knee with one hand and bracing his other hand on the tiles, ${FULL_PENETRATION}. Both faces close in profile.`;
+  }
+  if (/\breverse\s+lean\b|\bhands\s+braced\s+forward\s+on\s+his\s+knees\b/i.test(beat)) {
+    return `Three-quarter rear-side view, wide shot. The man lies flat on his back on ${on('bed')}, ${headRest(surface)} under his head, knees slightly bent; the woman straddles his hips facing away toward his feet, leaning forward with both hands braced on his knees, back arched and buttocks raised facing the camera, ${FULL_PENETRATION}. She turns her head to look back over her shoulder.`;
+  }
+  if (/\blegs\s+on\s+shoulders\b|\blegs\s+extended\s+high\s+over\s+the\s+shoulders\b/i.test(beat)) {
+    return `Side view, wide shot, both faces visible. The woman lies flat on her back on ${on('bed')}, ${headRest(surface)} under her head, both legs extended straight up high against his chest and over his shoulders; the man kneels upright between her hips leaning slightly forward holding her thighs, ${FULL_PENETRATION}.`;
+  }
+  if (/\bclose\s+missionary\b|\bankles\s+hooked\s+low\s+behind\b/i.test(beat)) {
+    return `Side view from bed height, wide shot, two separate bodies with clear outlines. The woman lies on her back on ${on('bed')}, ${headRest(surface)} under her head, her knees bent up open on either side of him with her feet flat on the mattress. The man kneels low between her open legs, supporting his upper body on straight arms with both palms on the mattress beside her shoulders, leaning forward with his hips pressed to hers, ${FULL_PENETRATION}. Both faces clearly visible and separate.`;
+  }
+  if (/\bdesk\s+back\b|\bacross\s+a\s+wooden\s+desk\b/i.test(beat)) {
+    return `Side view, full-body shot, both faces visible. The woman lies flat on her back across a wooden desk with her bottom right at the desk edge, her knees bent open and feet resting near the edge; the man stands upright on the floor between her knees facing her, holding her hips with both hands, ${FULL_PENETRATION}.`;
+  }
+  if (/\breverse\s+wall\b|\bstanding\s+facing\s+a\s+wall\s+with\s+both\s+palms\b/i.test(beat)) {
+    return `Side view, full-body shot. Both stand on the floor: the woman faces a plain wall with both palms braced flat against it, back arched and hips pushed back; the man stands close behind her holding her waist with both hands, ${FULL_PENETRATION} from behind. She turns her head to look back over her shoulder.`;
+  }
+  if (
+    /\bstanding\s+leg\s+up\b|\bstanding\s+chest\s+to\s+chest.{0,40}\bknees?\s+lifted\s+high\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, full-body shot, both faces close in profile. Both stand upright on the floor facing each other chest to chest: the woman rests both arms around his neck with one foot flat on the floor and her other knee lifted high against his hip; the man holds her lifted thigh under the knee with one arm and her lower back with the other, ${FULL_PENETRATION}.`;
+  }
+  if (/\bkneel\s+bj\b|\bkneeling\s+on\s+the\s+floor\s+between\s+the\s+open\s+knees\b/i.test(beat)) {
+    return `Side view, two separate bodies clearly visible. The man sits upright on ${surface && !/floor/i.test(surface) ? edgeOf(surface, 'bed') : 'the edge of the bed'}, feet flat on the floor and knees open, leaning back slightly on one hand; the woman kneels upright on the floor between his knees facing him, her head in profile with her mouth on his erect penis, one hand on his thigh and the other wrapping the base.`;
+  }
+  if (
+    /\bstand\s+bj\b|\bkneeling\s+on\s+the\s+floor\s+in\s+front\s+of.{0,40}\bstanding\s+upright\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, wide shot, two separate people. On the right, a tall man stands upright on the floor facing left, his hands relaxed at his sides. On the left, a woman kneels low sitting back on her heels on the floor facing right, her face positioned low at his groin and hip level (well below his waist and stomach), her mouth on his erect penis extending from between his thighs, both hands gripping his thighs. Clear distance between both heads.`;
+  }
+  if (/\bcowgirl\s+chest\s+down\b|\bchest\s+pressed\s+flat\s+against\s+his\s+chest\b/i.test(beat)) {
+    return `Side view, wide shot, both faces close in profile. The man lies flat on his back on ${on('bed')}, ${headRest(surface)} under his head, legs stretched out; the woman straddles his hips facing him and leans all the way down chest to chest with her arms wrapped around his neck and her knees bent beside his waist, ${FULL_PENETRATION}.`;
+  }
+  if (/\bprone\s+spoon\b|\blying\s+flat\s+along\s+her\s+back\s+propped\b/i.test(beat)) {
+    return `Side view, wide shot, two separate bodies clearly visible. The woman lies flat on her stomach on ${on('bed')}, legs stretched straight out, cheek turned toward the camera on ${headRest(surface)}; the man lies flat on top of her back propped slightly on his forearms beside her shoulders, hips pressed tightly to her buttocks, ${FULL_PENETRATION} from behind.`;
+  }
+  if (/\bchair\s+straddle\b|\bin\s+an\s+armless\s+chair\b/i.test(beat)) {
+    return `Side view of an armless wooden chair, both faces close. The man sits upright on the chair seat with feet planted flat on the floor and arms holding her lower back; the woman sits upright straddling his lap facing him, leaning close chest to chest with her arms around his neck and knees hooked tightly around his hips, ${FULL_PENETRATION}.`;
+  }
+  if (
+    /\bcouch\s+edge\s+rear\b|\bchest\s+down\s+on\s+the\s+cushion\s+and\s+hips\s+lifted\b/i.test(
+      beat
+    )
+  ) {
+    return `Side view, two separate bodies clearly visible. The woman kneels on a couch seat with her chest resting down on the cushion and hips lifted right at the couch edge; the man stands upright on the floor close behind her gripping her hips with both hands, ${FULL_PENETRATION} from behind. She turns her head to look back over her shoulder.`;
+  }
+  if (/\blotus\b|\bsitting\s+upright\s+cross-legged\s+facing\b/i.test(beat)) {
+    return `Side view, wide shot, both faces close in profile. The man sits upright cross-legged on ${on('bed')} with both arms wrapped firmly around her back; the woman sits upright facing him chest to chest on his lap with her thighs wrapped around his hips and arms around his shoulders, ${FULL_PENETRATION}.`;
+  }
+  return null;
+}
+
 /** Two-person sex layouts a recipe can place (a map's layout outranks the beat's words). */
 const DRAWN_DUO_LAYOUTS: ReadonlySet<IntimateLayout> = new Set<IntimateLayout>([
   'missionary',
@@ -673,10 +1068,14 @@ export function buildRapidDuoRecipe(input: {
   clothedHerOnly?: boolean;
   /** Clothed only: the encoder image holding the outfit packshot. */
   outfitImage?: RecipeImage | null;
+  /** Clothed only (when no outfitImage): the outfit words from the Story beat's brief. */
+  outfit?: string | null;
   /** A Cast member as the man (Day "Partner"), with the encoder image holding his face. */
   partner?: { partner: DayPartner; image: RecipeImage } | null;
   /** The Cast lead (default a woman). A man lead takes the man's place, or two-men layouts. */
   lead?: DayPartnerNoun;
+  /** Two women without a Cast partner face image attached (Story). */
+  twoWomen?: boolean;
   /**
    * The sex layout the pose map draws, when it is known and differs from the beat's words (Story:
    * the writer's structured pose draws the map, the blurb is prose). Words and map then agree.
@@ -687,27 +1086,33 @@ export function buildRapidDuoRecipe(input: {
   if (!beat) {
     return null;
   }
-  const layout =
-    (input.layout && DRAWN_DUO_LAYOUTS.has(input.layout) ? input.layout : null) ??
-    parseIntimateLayout(beat);
-  if (!layout) {
-    return null;
-  }
-  // Off the bed by its beat or its room, with no furniture named ("oral while leaning back, soap
-  // in hair" in a tiled bathroom): furniture from the room, or the pose sat her on a bed edge in
-  // the bathroom (live 2026-11-20, Castcut_13257).
   const named = rapidDuoSurface(beat);
   const leadMan = input.lead === 'man';
   const partnerNoun = input.partner?.partner.noun ?? (leadMan ? 'woman' : 'man');
-  const twoWomen = !leadMan && partnerNoun === 'woman';
+  const twoWomen = input.twoWomen === true || (!leadMan && partnerNoun === 'woman');
   const twoMen = leadMan && partnerNoun === 'man';
+  const rawVariant = !twoWomen && !twoMen ? duoVariantPlacement(beat, named) : null;
+  const layout =
+    (input.layout && DRAWN_DUO_LAYOUTS.has(input.layout) ? input.layout : null) ??
+    parseIntimateLayout(beat);
+  if (!layout && !rawVariant) {
+    return null;
+  }
+  const effectiveLayout: IntimateLayout =
+    layout ??
+    (/\blying\s+flat\s+on\s+his\s+stomach\s+between\s+her\s+legs\b|\boral\s+lying\b|\bkneel\s+bj\b|\bstand\s+bj\b/i.test(
+      beat
+    )
+      ? 'oral'
+      : 'missionary');
   // Rapid cannot draw scissoring (seated or lying, it came back odd — user report 2026-10-05):
   // like 69 / face-sit → seated oral, scissors renders as the close missionary pose, which lands
   // (8/8 couple, 4/4 two women side by side). Two men keep their kneeling recipe.
   // Scissoring is drawn as itself again for a couple (2026-10-08): the leg-by-leg wording without
   // the pose map (rapidAdultSkipsPoseGuide) gave real scissoring. Two women keep the side-by-side
   // missionary that tested clean (not re-tested); two men keep their kneeling recipe.
-  const drawn: IntimateLayout = layout === 'scissors' && twoWomen ? 'missionary' : layout;
+  const drawn: IntimateLayout =
+    effectiveLayout === 'scissors' && twoWomen ? 'missionary' : effectiveLayout;
   const place = (on: string | null, roomSeat: boolean) =>
     twoWomen
       ? placementTwoWomen(drawn, beat, on)
@@ -718,15 +1123,16 @@ export function buildRapidDuoRecipe(input: {
   // the counter edge") stays.
   const roomSeat =
     !named &&
-    BED_PLACEMENT_RE.test(place(null, false) ?? '') &&
+    BED_PLACEMENT_RE.test(rawVariant ?? place(null, false) ?? '') &&
     intimateSceneIsOffBed(beat, input.setting);
   const surface = roomSeat
     ? soloRoomSurface(
-        DUO_SEATED_LAYOUTS.has(layout) ? 'seated' : 'on_back',
+        DUO_SEATED_LAYOUTS.has(effectiveLayout) ? 'seated' : 'on_back',
         `${beat} ${input.setting ?? ''}`
       )
     : named;
-  const body = place(surface, roomSeat);
+  const variantBody = !twoWomen && !twoMen ? duoVariantPlacement(beat, surface) : null;
+  const body = variantBody ?? place(surface, roomSeat);
   if (!body) {
     return null;
   }
@@ -768,24 +1174,33 @@ export function buildRapidDuoRecipe(input: {
       ? twoMen
         ? 'Clothes pushed open as the beat says: both men with shirts open and trousers pulled down.'
         : twoWomen
-          ? clothedLine(input.outfitImage).replace(
-              /his trousers open/,
-              "her girlfriend's clothes pushed open too"
-            )
+          ? clothedLine(input.outfitImage, input.outfit, {
+              twoWomen: true,
+              fullText: beat,
+            }).replace(/his trousers open/, "her girlfriend's clothes pushed open too")
           : input.clothedHerOnly
             ? HER_CLOTHES_PUSHED_OPEN
-            : clothedLine(input.outfitImage)
+            : clothedLine(input.outfitImage, input.outfit, { fullText: beat })
       : twoWomen
         ? NUDE_TWO_WOMEN
         : twoMen
           ? NUDE_TWO_MEN
           : input.keeps?.length
             ? nudeKeeping(input.keeps)
-            : NUDE,
-    // Whose genitals are whose (DUO_ANATOMY); two men need no line.
-    twoMen ? null : twoWomen ? TWO_WOMEN_ANATOMY : DUO_ANATOMY,
-    // Sweat (DUO_SWEAT): her chest and his back; two men or two women, their bodies.
-    twoMen || twoWomen
+            : drawn === 'prone'
+              ? NUDE_PRONE
+              : NUDE,
+    // Whose genitals are whose (DUO_ANATOMY); two men need no line. Non-penetration acts (oral,
+    // 69, face-sit, scissors) drop ", entering her".
+    twoMen
+      ? null
+      : twoWomen
+        ? TWO_WOMEN_ANATOMY
+        : drawn === 'oral' || drawn === 'sixty_nine' || drawn === 'facesit' || drawn === 'scissors'
+          ? DUO_ANATOMY_NON_PENETRATION
+          : DUO_ANATOMY,
+    // Sweat (DUO_SWEAT): her chest and his back; two men, two women, or prone use neutral wording.
+    twoMen || twoWomen || drawn === 'prone'
       ? 'Both are flushed and glistening with sweat — a sheen on their skin, damp hair at the temples.'
       : DUO_SWEAT,
     leadMan
@@ -832,6 +1247,66 @@ export function buildStoryRapidDuoRecipe(input: {
    * came out as three poses at once.
    */
   guideLayout?: string | null;
+  /** The Cast lead (default a woman). */
+  lead?: DayPartnerNoun;
+  /** Story room / setting for consistent environments across beats. */
+  setting?: string | null;
+  /** Cast physical descriptor for consistent body build across beats. */
+  descriptor?: string | null;
+  /** Persistent 1-line partner descriptor across duo Story beats. */
+  partnerDescriptor?: string | null;
+  /** Partner noun when resolved from Cast relationships or shared woman-partner helper. */
+  partnerNoun?: DayPartnerNoun | null;
+  /** Clothed only (when no garment image): outfit wording from the Story beat's brief. */
+  outfit?: string | null;
+}): string | null {
+  if (!isQwenRapidAioModel(input.model ?? undefined)) {
+    return null;
+  }
+  const rawBeat = input.blurb?.trim() || input.title?.trim();
+  if (!rawBeat) {
+    return null;
+  }
+  const namesWomanPartner = input.partnerNoun === 'woman' || sceneNamesWomanPartner(rawBeat);
+  const beat =
+    stripMomentDialogueAndThoughts(
+      namesWomanPartner ? rawBeat : normalizeSecondPersonBeat(rawBeat, input.lead ?? 'woman')
+    ) || rawBeat;
+  const outfitImage: RecipeImage | null = input.hasGarmentImage ? 'second' : null;
+  const base = buildRapidDuoRecipe({
+    beat,
+    nude: input.omitGarment,
+    outfitImage,
+    outfit: input.outfit,
+    // The encoder packs images in order — no packshot means the guide is the second image.
+    poseGuide: input.hasPoseGuide ? (outfitImage ? 'third' : 'second') : false,
+    lead: input.lead,
+    twoWomen: namesWomanPartner && input.lead !== 'man',
+    setting: input.setting,
+    descriptor: input.descriptor,
+    layout: input.hasPoseGuide ? (input.guideLayout as IntimateLayout | null | undefined) : null,
+  });
+  const partner = input.partnerDescriptor?.trim();
+  return base && partner && !namesWomanPartner
+    ? `${base} The man: ${partner.replace(/\.+$/, '')}.`
+    : base;
+}
+
+/**
+ * Story still on Rapid AIO: compact solo self-touch/toy recipe (mirrors `buildRapidSoloRecipe`).
+ * Keeps solo dildo beats from falling back to the long brief, where words like "wall" or
+ * "penis" summon a second person on CFG 1.
+ */
+export function buildStoryRapidSoloRecipe(input: {
+  model: string | null | undefined;
+  title?: string | null;
+  blurb?: string | null;
+  hasPoseGuide: boolean;
+  hasGarmentImage: boolean;
+  /** Story room / setting for consistent environments across beats. */
+  setting?: string | null;
+  /** Cast physical descriptor for consistent body build across beats. */
+  descriptor?: string | null;
 }): string | null {
   if (!isQwenRapidAioModel(input.model ?? undefined)) {
     return null;
@@ -840,14 +1315,16 @@ export function buildStoryRapidDuoRecipe(input: {
   if (!beat) {
     return null;
   }
-  const outfitImage: RecipeImage | null = input.hasGarmentImage ? 'second' : null;
-  return buildRapidDuoRecipe({
+  const toy =
+    /\b(?:dildo|vibrator|wand\s+vibrator|magic\s*wand|rabbit\s+vibe|sex\s+toy|toy\s+play|toy)\b/i.test(
+      beat
+    );
+  return buildRapidSoloRecipe({
     beat,
-    nude: input.omitGarment,
-    outfitImage,
-    // The encoder packs images in order — no packshot means the guide is the second image.
-    poseGuide: input.hasPoseGuide ? (outfitImage ? 'third' : 'second') : false,
-    layout: input.hasPoseGuide ? (input.guideLayout as IntimateLayout | null | undefined) : null,
+    toy,
+    setting: input.setting,
+    descriptor: input.descriptor,
+    poseGuide: input.hasPoseGuide ? (input.hasGarmentImage ? 'third' : 'second') : false,
   });
 }
 
@@ -865,6 +1342,10 @@ export function buildStoryClothedDuoRecipe(input: {
   hasGarmentImage: boolean;
   hasPoseGuide: boolean;
   lead?: DayPartnerNoun;
+  /** Story room / setting for consistent environments across beats. */
+  setting?: string | null;
+  /** Cast physical descriptor for consistent body build across beats. */
+  descriptor?: string | null;
 }): string | null {
   if (!isQwenRapidAioModel(input.model ?? undefined)) {
     return null;
@@ -881,6 +1362,8 @@ export function buildStoryClothedDuoRecipe(input: {
     outfitFromFirst: input.fromDressedPlate,
     poseGuide: input.hasPoseGuide ? (input.hasGarmentImage ? 'third' : 'second') : false,
     lead: input.lead,
+    setting: input.setting,
+    descriptor: input.descriptor,
   });
 }
 
@@ -911,6 +1394,30 @@ function soloPlacement(
   // No pillow off the bed ("her head on the pillow" on a shower floor).
   const pillow =
     surface && !/\bbed\b/.test(surface) ? 'her head resting back' : 'head on the pillow';
+  if (/\bsolo\s+squat\b|\bin\s+a\s+low\s+squat\s+naked\b/i.test(beat)) {
+    return 'Front three-quarter view. She squats low on the rug with her knees wide apart and feet planted flat on the floor, leaning forward slightly with one hand braced on the rug and her other hand between her thighs, facing the camera — two legs only.';
+  }
+  if (/\bsolo\s+puppy\b|\bchest\s+and\s+forearms\s+flat\s+on\s+the\s+mattress\b/i.test(beat)) {
+    return `Three-quarter rear-side view. She kneels low on ${on('bed')} with her chest and forearms resting flat on the mattress, back deeply arched and hips raised high, turning her head to look back over her shoulder toward the camera — two legs only.`;
+  }
+  if (/\bsolo\s+chair\s+recline\b|\bone\s+leg\s+draped\s+over\s+the\s+armrest\b/i.test(beat)) {
+    return 'Front three-quarter view. She sits deep in a cushioned armchair leaning back against the backrest, one foot on the floor and her other leg draped loosely over the chair armrest, thighs open facing the camera; one hand rests on the armrest and her other hand is between her thighs — two legs only.';
+  }
+  if (/\bsolo\s+bath\s+edge\b|\btiled\s+edge\s+of\s+a\s+bathtub\b/i.test(beat)) {
+    return 'Front three-quarter view inside a steamy tiled bathroom. She sits on the tiled edge of a full bathtub leaning back on one hand behind her, knees apart with both feet flat on the bathroom floor, her other hand between her thighs, facing the camera — warm steam rising from the tub beside her.';
+  }
+  if (/\bback\s+spread\b|\bknees\s+bent\s+wide\s+open\b/i.test(beat)) {
+    return `High three-quarter view. She lies flat on her back on ${on('bed')}, ${pillow}, both knees bent wide open and feet resting on the mattress, facing the camera — two legs only. One hand rests lightly on her chest and her other hand is between her thighs, her fingers on her vulva.`;
+  }
+  if (/\bwall\s+arch\b|\bboth\s+palms\s+braced\s+high\s+on\s+it\b/i.test(beat)) {
+    return 'Full-body three-quarter rear-side view. She stands facing a plain wall with both palms braced high on the wall, her back deeply arched and hips pushed back, looking back over her shoulder toward the camera — two legs straight, feet flat on the floor.';
+  }
+  if (/\bkneeling\s+naked\s+facing\s+a\s+mirror\b|\bmirror\s+kneel\b/i.test(beat)) {
+    return 'She kneels upright on the floor facing a tall mirror, her back arched, looking back over her shoulder toward the camera so both her face and reflection are visible; one hand rests on her thigh and the other reaches between her thighs.';
+  }
+  if (/\bone\s+foot\s+propped\s+up\s+on\s+the\s+edge\b/i.test(beat)) {
+    return `She sits on ${edgeOf(surface, 'bed')}, leaning back on one hand behind her, one foot flat on the floor and the other knee raised with that foot propped on the edge, thighs open facing the camera — two legs only.`;
+  }
   if (/\bwindowsill\b/i.test(beat)) {
     return 'She sits on the windowsill with her back against the window frame, thighs apart, facing the camera.';
   }
@@ -946,10 +1453,8 @@ function soloPlacement(
         ? `She lies on her back on ${on('bed')}, ${pillow}, both knees pulled up toward her chest, feet in the air — two legs only.`
         : `She lies on her back on ${on('bed')}, ${pillow}, one knee drawn up toward her chest and the other leg bent out to the side — two legs only.`;
     case 'side_lying':
-      // "Top knee raised high" shot the top leg straight up in a near-split (4/7 of the user's own
-      // renders of one beat, re-rolled in six sessions; 3/3 replays). Knee drawn forward, foot on
-      // the mattress: a natural side-lying pose 3/3, map kept (2026-10-09).
-      return `She lies on her side on ${on('bed')} facing the camera, bottom leg straight along ${on('mattress')}; her top leg is bent, the knee drawn forward toward her chest and that foot resting flat on ${on('mattress')} in front of her bottom knee.`;
+      // Simple horizontal side-lying with knees slightly bent reads cleanly without twisted legs.
+      return `Wide shot. She lies horizontally on her side on ${on('bed')} facing the camera, head resting on her lower arm${surface && !/\bbed\b/.test(surface) ? '' : ' on a pillow'}, legs together along ${on('mattress')} with knees slightly bent.`;
     case 'prone':
       // Live 2026-09-27: "face-down … cheek on the pillow" rendered her on her back 3/3 (the
       // side-view guide can't say which way she faces); naming back-up/breasts-down got 3/4.
@@ -977,6 +1482,9 @@ function soloPlacement(
           : `She leans back against ${on('counter')}, hips at its edge, thighs apart, facing the camera.`;
     case 'seated':
     default:
+      if (surface && /\bwall\b/i.test(surface)) {
+        return `She stands with her back against ${on('wall')}, one knee bent, facing the camera.`;
+      }
       // Say the guide's legs (day-pose-guide.ts seated: shins down, feet on the floor, knees a
       // little apart). "Thighs spread" drew both legs up on the bed plus the guide's hanging leg
       // — a third leg (live 2026-10-13, a hotel bed-edge toy still), as on_back did before its
@@ -1021,8 +1529,8 @@ function soloHands(
   const support = soloSupportHand(placement);
   if (toy && support) {
     return support === 'prone'
-      ? 'One arm reaches down under her hips and grips only the base of a bright purple silicone dildo pushed halfway inside her vagina, angled into her body; her other forearm is folded under her chest.'
-      : 'One hand is braced on the bed; the other grips only the base of a bright purple silicone dildo pushed halfway inside her vagina between her spread thighs, angled into her body.';
+      ? 'One arm reaches down under her hips, hand wrapped firmly around the lower handle of a bright purple silicone dildo pushed halfway inside her vagina, thumb and fingers closed around it; her other forearm is folded under her chest.'
+      : 'One hand is braced on the bed; the other is wrapped firmly around the lower handle of a bright purple silicone dildo, thumb and fingers closed around it, pushing it halfway inside her vagina between her spread thighs.';
   }
   if (!toy && support) {
     const touch = SOLO_FINGERS_IN_RE.test(beat)
@@ -1038,11 +1546,14 @@ function soloHands(
   }
   if (toy) {
     // A bright colour keeps the toy an object: "realistic" flesh tones rendered as her own penis.
-    // Saying where the toy goes ("halfway inside … angled into her body") put its tip in her on
-    // 3/3 on-back seeds, against 1/3 for "its tip pushed into her vagina".
+    // Wrapped grip around the lower handle avoids floating/pinching hands (live A/B: 3/3 clean).
+    const freeHand =
+      kind === 'standing' || /\bwall\b/i.test(placement)
+        ? 'Her left hand rests flat on her thigh'
+        : 'Her left hand rests on the mattress behind her';
     return /\bone\s+hand\b/i.test(beat)
-      ? 'One hand is braced on the bed; the other grips only the base of a bright purple silicone dildo pushed halfway inside her vagina between her spread thighs, angled into her body.'
-      : 'A bright purple silicone dildo is pushed halfway inside her vagina between her spread thighs, angled into her body; both of her hands grip only its base, the rest of the toy hidden inside her.';
+      ? `${freeHand}; her right hand is wrapped firmly around the lower handle of a bright purple silicone dildo, thumb and fingers closed around it, pushing it halfway inside her vagina between her spread thighs.`
+      : 'Both hands are wrapped around the thick base handle of a bright purple silicone dildo, holding it steady as it pushes halfway inside her vagina between her spread thighs.';
   }
   // Both knees to her chest: "both hands" held the backs of her thighs, framing (≈7/8); one arm
   // hooked under a knee and the other hand inside: ≈6/8 (sweep graphs, 2026-10-08).

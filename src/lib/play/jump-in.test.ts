@@ -3,9 +3,20 @@ import { describe, it } from 'node:test';
 import { resetBrowserStorageCache } from '../storage/browser-storage';
 import { hasCompletedFirstFilm } from './metrics';
 import { playCampaignProgressLabel, type PlayCampaignState } from './campaign';
-import { buildStarterLookPack, startStarterPlayFilm } from './starter';
+import {
+  applyRemixDayFilmState,
+  buildStarterLookPack,
+  startStarterPlayFilm,
+  starterWouldReplaceNow,
+} from './starter';
+import { lookPackNotes } from '../look/pack';
+import {
+  lookNotesPatch,
+  shortSwitchAsks,
+  splitShortSwitchPatch,
+} from '../day/short-scene-switches';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
-import { DEFAULT_DAY_TOOL_CACHE } from './settings';
+import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from './settings';
 import { writeBoardIntoShort } from '../day/short-write-through';
 
 function installFakeWindow() {
@@ -130,6 +141,51 @@ describe('play jump-in helpers', () => {
     // The board itself is still the starter's.
     assert.notEqual(day.notes, 'OWNER SHORT');
     assert.ok((day.slots ?? []).length > 0);
+  });
+
+  it('a first run: the starter film, its link to Short, then a new short — Short asks nothing', () => {
+    installFakeWindow();
+    const day = () => loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    const scene = () => loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+    startStarterPlayFilm({ name: 'Nova' });
+    assert.deepEqual(shortSwitchAsks(day(), scene()), []);
+    // /day?from=look&starter=1 saves the starter Look's notes.
+    const look = lookPackNotes(buildStarterLookPack('c1'));
+    saveToolSettings('day', lookNotesPatch(look, day(), scene()));
+    assert.equal(day().notes, look);
+    assert.deepEqual(shortSwitchAsks(day(), scene()), []);
+    for (const kind of ['new-day', 'theme', 'new-outfit'] as const) {
+      applyRemixDayFilmState({ kind, themeId: kind === 'theme' ? 'workday' : null });
+      assert.deepEqual(shortSwitchAsks(day(), scene()), [], kind);
+    }
+  });
+
+  it('a new short, or a starter, ends a wait for a pick of a Look’s notes', () => {
+    for (const write of [
+      () => applyRemixDayFilmState(),
+      () => applyRemixDayFilmState({ kind: 'new-outfit' }),
+      () => applyRemixDayFilmState({ themeId: 'workday' }),
+      () => void startStarterPlayFilm({ name: 'Nova' }),
+    ]) {
+      installFakeWindow();
+      saveToolSettings('day', { notes: 'mood: overcast', lookNotesWaiting: true });
+      write();
+      assert.equal(
+        loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).lookNotesWaiting,
+        undefined
+      );
+    }
+  });
+
+  it('a note typed after a new short: the starter asks before it replaces edited moments', () => {
+    installFakeWindow();
+    applyRemixDayFilmState();
+    assert.equal(starterWouldReplaceNow(), null, 'the app’s fresh board');
+    const typed = splitShortSwitchPatch({ notes: 'my own plan' }, {});
+    saveToolSettings('scene', typed.scene as never);
+    const list = starterWouldReplaceNow();
+    assert.equal(list?.momentsEdited, true);
+    assert.equal(list?.notes, false);
   });
 
   it('startStarterPlayFilm on a first run stores the default switches', () => {

@@ -61,7 +61,16 @@ if (!hasFfmpeg && process.env.CASTCUT_REQUIRE_FFMPEG === '1') {
 
 describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? false : 'ffmpeg is not on the PATH' }, () => {
   const root = mkdtempSync(path.join(tmpdir(), 'castcut-best-try-'));
+  // ffmpeg, except that turning a part down fails while `duckFails` is there (#391).
+  const duckFails = path.join(root, 'duck-fails');
+  const ffmpegStandIn = path.join(root, 'ffmpeg');
+  writeFileSync(
+    ffmpegStandIn,
+    `#!/bin/sh\ncase "$*" in *volume=-24dB*) [ -f '${duckFails}' ] && exit 1;; esac\nexec ffmpeg "$@"\n`,
+    { mode: 0o755 }
+  );
   const env = {
+    FFMPEG_PATH: ffmpegStandIn,
     PROMPT_DATA_DIR: root,
     CASTCUT_EXTEND_KEYFRAMES: 'off',
     LLM_API_BASE_URL: 'http://127.0.0.1:1/v1',
@@ -78,6 +87,8 @@ describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? fal
   let viewed: string[] = [];
   /** Faces found in the last frame: two for a two-person part. */
   let faces = 0;
+  /** Whether this ComfyUI has the hearing node. */
+  let canHear = true;
   /** Longer clips sent back to ComfyUI, by name (one already there isn't sent again). */
   const uploads = new Map<string, Buffer>();
 
@@ -107,6 +118,7 @@ describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? fal
     ).workflow as Graph;
 
   const nodeInfo = (name: string): Record<string, unknown> => {
+    if (name === TRANSCRIBE_NODE && !canHear) return {};
     const choices = (field: string, value: string) => ({
       [name]: { input: { required: { [field]: [[value]] } } },
     });
@@ -387,6 +399,109 @@ describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? fal
     assert.equal(extendClipGalleryChecks(job)?.clipSpeechMiss, 'part 1 may be in the other person’s voice');
   });
 
+  // The Cast's face and look pictures (#443): a redo after other words than the line goes without
+  // the face picture; a cut, or a part with no face picture, keeps what it had.
+  const PICTURE = `data:image/png;base64,${PIXEL.toString('base64')}`;
+  const pictures: Partial<ClipExtendInput> = {
+    references: [
+      { url: PICTURE, shows: 'her face' },
+      { url: PICTURE, shows: 'her hair and build, not her clothes' },
+    ],
+  };
+  /** For each render of a part, in order: whether it was sent the face picture. */
+  const withFace = () =>
+    queued.filter(isPart).map(graph => JSON.stringify(graph).includes('face reference'));
+
+  it('a redo after other words goes without the face picture, and is said', async () => {
+    const { job, look } = await longer(
+      [
+        { look: 'left', heard: 'This is what I sound like. Sit down.' },
+        { look: 'middle', heard: 'Sit down.' },
+      ],
+      pictures
+    );
+    assert.equal(look, 'middle');
+    assert.deepEqual(withFace(), [true, false, true], 'only the redo, not part 2');
+    assert.equal(job.linesHeardWrong, undefined);
+    assert.equal(
+      job.faceDropped,
+      'Part 1 was made again without the face picture, so it says only its line. Check that the face still looks right.'
+    );
+    const { extendJobNotice, storedExtendJob } = await import('./extend-server');
+    const notice = extendJobNotice({ id: 'j', status: 'completed', done: 2, total: 2, ...job });
+    assert.match(notice.body ?? '', /Part 1 was made again without the face picture/);
+    assert.equal('faceDropped' in storedExtendJob({ id: 'j', status: 'completed', done: 2, total: 2, ...job }), false);
+    const { extendGalleryQueueNotes } = await import('./extend-references');
+    assert.deepEqual(extendGalleryQueueNotes(job), [job.faceDropped]);
+  });
+
+  it('a redo after a cut keeps the face picture; the one after other words does not', async () => {
+    const { job, look } = await longer(
+      [{ look: 'cut' }, { look: 'left', heard: 'Hello there, sit down.' }, { look: 'right', heard: 'Sit down.' }],
+      pictures
+    );
+    assert.equal(look, 'right');
+    assert.deepEqual(withFace(), [true, true, false, true]);
+    assert.match(job.faceDropped ?? '', /^Part 1 was made again without the face picture, so it says only its line/);
+  });
+
+  it('the first try kept: nothing said of the face picture', async () => {
+    const { job, look } = await longer(
+      [
+        { look: 'middle', heard: 'Sit down. My name is Robin.' },
+        { look: 'left', heard: 'The river runs past the old mill.' },
+        { look: 'right', heard: 'Nothing like that was ever said here.' },
+      ],
+      pictures
+    );
+    assert.equal(look, 'middle');
+    assert.deepEqual(withFace(), [true, false, false, true]);
+    assert.equal(job.faceDropped, undefined);
+    assert.deepEqual(job.linesHeardWrong, ['part 1: “Sit down. My name is Robin.”']);
+  });
+
+  it('kept without the face picture and still wrong: said, without “only its line”', async () => {
+    const { job, look } = await longer(
+      [
+        { look: 'left', heard: 'The river runs past the old mill.' },
+        { look: 'middle', heard: 'Sit down. My name is Robin.' },
+        { look: 'right', heard: 'Nothing like that was ever said here.' },
+      ],
+      pictures
+    );
+    assert.equal(look, 'middle');
+    assert.equal(
+      job.faceDropped,
+      'Part 1 was made again without the face picture. Check that the face still looks right.'
+    );
+    assert.deepEqual(job.linesHeardWrong, ['part 1: “Sit down. My name is Robin.”']);
+  });
+
+  it('only a face picture given: the redo keeps it, and nothing is said', async () => {
+    const { job } = await longer(
+      [
+        { look: 'left', heard: 'This is what I sound like. Sit down.' },
+        { look: 'middle', heard: 'Sit down.' },
+      ],
+      { references: [{ url: PICTURE, shows: 'her face' }] }
+    );
+    assert.deepEqual(withFace(), [true, true, true]);
+    assert.equal(job.faceDropped, undefined);
+  });
+
+  it('no face picture given: the redo is as before', async () => {
+    const { job } = await longer(
+      [
+        { look: 'left', heard: 'This is what I sound like. Sit down.' },
+        { look: 'middle', heard: 'Sit down.' },
+      ],
+      { references: [{ url: PICTURE, shows: 'her hair and build, not her clothes' }] }
+    );
+    const looks = queued.filter(isPart).map(graph => JSON.stringify(graph).includes('look reference'));
+    assert.deepEqual(looks, [true, true, true]);
+    assert.equal(job.faceDropped, undefined);
+  });
+
   it('a try heard right is kept, and nothing is listed', async () => {
     const { job, look, tails } = await longer([
       { look: 'left', heard: 'Sit down. My name is Robin.' },
@@ -396,5 +511,102 @@ describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? fal
     assert.deepEqual(tails, ['2']);
     assert.equal(job.linesHeardWrong, undefined);
     assert.equal(job.linesUnheard, undefined);
+  });
+
+  // A part with no line (#391): one that speaks, or that couldn't be listened to, is said.
+  const noLine: Partial<ClipExtendInput> = { lines: ['', 'Look at me.'] };
+  const BABBLE = 'Please remember to visit the harbour tomorrow morning.';
+  const babbles: Try[] = LOOKS.map(look => ({ look, heard: BABBLE }));
+  const told = async (job: Awaited<ReturnType<typeof longer>>['job']) => {
+    const { extendJobNotice, storedExtendJob } = await import('./extend-server');
+    const done = { id: 'j', status: 'completed' as const, done: 2, total: 2, ...job };
+    assert.equal('wordlessParts' in storedExtendJob(done), false);
+    const notice = extendJobNotice(done);
+    return { ...notice, miss: extendClipGalleryChecks(job)?.clipSpeechMiss };
+  };
+
+  it('a part with no line that spoke on every try: turned down, and said', async () => {
+    const { job, loudest } = await longer(babbles, noLine);
+    assert.ok(loudest < 0.1, `turned down as before (${loudest})`);
+    assert.deepEqual(job.wordlessParts, [{ part: 1, state: 'lowered', heard: BABBLE }]);
+    const { title, tone, body, miss } = await told(job);
+    assert.equal(title, 'Your longer clip is ready — check what it says');
+    assert.equal(tone, 'danger');
+    assert.match(
+      body ?? '',
+      /^Part 1 has no line, but speech was heard in it \(“Please .*”\), so its sound was turned down\. Listen before you use the clip\. If you hear speech there, make the clip again\./
+    );
+    assert.equal(
+      miss,
+      `speaks in part 1, which has no line (“${BABBLE}”); that part was turned down`
+    );
+  });
+
+  it('turning it down failed: said, with the sound as it was', async () => {
+    writeFileSync(duckFails, '');
+    try {
+      const { job, loudest } = await longer(babbles, noLine);
+      assert.ok(loudest > 0.1, `still loud (${loudest})`);
+      assert.deepEqual(job.wordlessParts, [{ part: 1, state: 'loud', heard: BABBLE }]);
+      const { body, miss } = await told(job);
+      assert.match(body ?? '', /Turning it down failed, so you can hear it\./);
+      assert.match(miss ?? '', /turning that part down failed$/);
+    } finally {
+      rmSync(duckFails);
+    }
+  });
+
+  it('no hearing: the part with no line is said as not checked, its sound as it was', async () => {
+    const { checkComfyNode } = await import('../comfyui/comfy-utility-graph-server');
+    const askAgain = () => checkComfyNode(base, [TRANSCRIBE_NODE], { fresh: true });
+    canHear = false;
+    try {
+      await askAgain();
+      const log = mock.method(console, 'info', () => undefined);
+      const { job, loudest } = await longer([{ look: 'left' }], noLine).finally(() =>
+        log.mock.restore()
+      );
+      const logged = log.mock.calls.map(call => String(call.arguments[0]));
+      assert.ok(logged.some(line => /^\[extend\] part 1\/2, render 1\/3: couldn’t be heard \(/.test(line)));
+      assert.ok(loudest > 0.1, `not turned down (${loudest})`);
+      const [note] = job.wordlessParts ?? [];
+      assert.equal(job.wordlessParts?.length, 1);
+      assert.equal(note?.part, 1);
+      assert.equal(note?.state, 'unchecked');
+      assert.ok(note?.why);
+      assert.deepEqual(job.linesUnheard?.map(line => line.slice(0, 7)), ['part 2:'], 'said once each');
+      const { tone, body, miss } = await told(job);
+      assert.equal(tone, 'danger');
+      assert.match(body ?? '', /Part 1 has no line and wasn’t checked for speech: .+\. It may speak\./);
+      assert.match(miss ?? '', /may speak in part 1, which has no line and wasn’t checked \(/);
+    } finally {
+      canHear = true;
+      await askAgain();
+    }
+  });
+
+  it('a part with no line that kept its hard cut was never listened to: said', async () => {
+    const { job } = await longer([{ look: 'cut' }, { look: 'cut' }, { look: 'cut' }], noLine);
+    assert.deepEqual(job.wordlessParts, [
+      { part: 1, state: 'unchecked', why: 'it still has a hard cut' },
+    ]);
+  });
+
+  it('a part with no line heard saying nothing: nothing is said', async () => {
+    const { job } = await longer([{ look: 'left', heard: 'Mm.' }], noLine);
+    assert.equal(job.wordlessParts, undefined);
+    assert.equal(extendClipGalleryChecks(job)?.clipSpeechMiss, undefined);
+  });
+
+  it('no sound track holds no voice; sound that can’t be read wasn’t checked', async () => {
+    const { partHeardWrong } = await import('./extend-server');
+    const silent = path.join(root, 'no-sound.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=black:s=64x64:r=24:d=1', silent]);
+    const hear = async () => assert.fail('nothing to hear');
+    assert.deepEqual(await partHeardWrong('ffmpeg', base, silent, '', undefined, hear), { wrong: false });
+    assert.deepEqual(
+      await partHeardWrong('ffmpeg', base, path.join(root, 'missing.mp4'), '', undefined, hear),
+      { wrong: false, unheard: 'its sound couldn’t be read' }
+    );
   });
 });

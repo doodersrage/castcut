@@ -15,6 +15,7 @@ import math
 import os
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from contextlib import redirect_stdout
@@ -575,7 +576,9 @@ class RouteHelperTests14(unittest.TestCase):
         castcut.record_usage("analyze:pose", False, 100)
         castcut.record_usage("stage", True, 4)
         routes = castcut.usage_payload()["routes"]
-        self.assertEqual(routes["analyze:pose"], {"served": 2, "errors": 1, "avgMs": 300.0})
+        pose = routes["analyze:pose"]
+        self.assertEqual({k: pose[k] for k in ("served", "errors", "avgMs")},
+                         {"served": 2, "errors": 1, "avgMs": 300.0})
         self.assertEqual(list(routes), ["analyze:pose", "stage"])
 
     def test_png_text_reads_chunks_not_pixels(self):
@@ -671,6 +674,419 @@ class RouteHelperTests14(unittest.TestCase):
                     {"op": "duo-counts", "image": image, "models": models}, None, Pose(), Reader()
                 )
 
+
+
+class UsageSplit(unittest.TestCase):
+    """1.12.0: usage splits wait (executor thread, analyzer lock) from work; builds and errors apart."""
+
+    def setUp(self):
+        castcut.USAGE.clear()
+
+    def test_wait_work_builds_and_errors_are_apart(self):
+        castcut.record_usage("analyze:pose", True, 300, wait_ms=100)
+        castcut.record_usage("analyze:pose", True, 500, wait_ms=0)
+        castcut.record_usage("analyze:pose", True, 2000, wait_ms=10, built=True)
+        castcut.record_usage("analyze:pose", False, 40, wait_ms=5)
+        castcut.record_usage("analyze:pose", True, 50, wait_ms=80)  # wait never above the whole
+        pose = castcut.usage_payload()["routes"]["analyze:pose"]
+        self.assertEqual(pose["served"], 4)
+        self.assertEqual(pose["errors"], 1)
+        self.assertEqual(pose["avgMs"], round((300 + 500 + 2000 + 40 + 50) / 5, 1))
+        self.assertEqual(pose["split"], 3)
+        self.assertEqual(pose["avgWaitMs"], round((100 + 0 + 50) / 3, 1))
+        self.assertEqual(pose["avgWorkMs"], round((200 + 500 + 0) / 3, 1))
+        self.assertEqual(pose["builds"], 1)
+        self.assertEqual(pose["avgBuildMs"], 2000.0)
+        self.assertEqual(pose["avgErrorMs"], 40.0)
+
+    def test_timed_call_counts_lock_wait_and_model_builds(self):
+        import threading  # noqa: PLC0415
+        import time  # noqa: PLC0415
+
+        lock = threading.Lock()
+        stats = {}
+
+        def work():
+            with castcut.waited(lock):
+                castcut.note_model_build()
+                return "done"
+
+        lock.acquire()
+        result = []
+        worker = threading.Thread(
+            target=lambda: result.append(castcut.timed_call(stats, time.perf_counter(), work))
+        )
+        worker.start()
+        time.sleep(0.08)
+        lock.release()
+        worker.join(5)
+        self.assertEqual(result, ["done"])
+        self.assertGreaterEqual(stats["waitMs"], 60)
+        self.assertTrue(stats["built"])
+        # Outside a timed call the helpers only lock.
+        with castcut.waited(lock):
+            castcut.note_model_build()
+        self.assertFalse(lock.locked())
+
+    def test_timed_call_keeps_its_stats_when_work_raises(self):
+        import time  # noqa: PLC0415
+
+        stats = {}
+
+        def boom():
+            raise ValueError("bad")
+
+        with self.assertRaises(ValueError):
+            castcut.timed_call(stats, time.perf_counter(), boom)
+        self.assertIn("waitMs", stats)
+        self.assertFalse(stats["built"])
+
+
+class PoseOwnSessions(unittest.TestCase):
+    """
+    1.12.0: pose reads build their own CPU onnxruntime sessions; they never call
+    DwposeDetector.from_pretrained, whose module-global model the queued DWPreprocessor shares.
+    """
+
+    def _stubs(self, session_fails=False):
+        calls = {"from_pretrained": 0, "sessions": []}
+        shared = object()
+
+        package = types.ModuleType("aux_stub.dwpose")
+        wholebody = types.ModuleType("aux_stub.dwpose.wholebody")
+
+        class Wholebody:
+            def __init__(self, det_model_path=None, pose_model_path=None):
+                self.det_filename = det_model_path
+                self.pose_filename = pose_model_path
+                self.det = self.pose = None
+
+        wholebody.Wholebody = Wholebody
+        wholebody.guess_onnx_input_shape_dtype = lambda name: (
+            ((288, 384) if "384" in name else (192, 256)),
+            np.float32,
+        )
+        wholebody.get_ort_providers = lambda: ["CUDAExecutionProvider", "CPUExecutionProvider"]
+
+        class DwposeDetector:
+            def __init__(self, estimation):
+                self.dw_pose_estimation = estimation
+
+            @classmethod
+            def from_pretrained(cls, *args, **kwargs):
+                calls["from_pretrained"] += 1
+                return cls(package.global_cached_dwpose)
+
+            def __call__(self, image, **kwargs):
+                return image, {"people": [], "canvas_width": 4, "canvas_height": 4}
+
+        DwposeDetector.__module__ = "aux_stub.dwpose"
+        package.DwposeDetector = DwposeDetector
+        package.global_cached_dwpose = shared
+        package.custom_hf_download = lambda repo, filename: f"/ckpts/{repo}/{filename}"
+
+        wrapper = types.ModuleType("aux_stub_wrapper")
+        wrapper.DwposeDetector = DwposeDetector
+        wrapper.DWPOSE_MODEL_NAME = "yzd-v/DWPose"
+
+        def common_annotator_call(run, tensor, **kwargs):
+            run(np.zeros((4, 4, 3), dtype=np.uint8))
+
+        wrapper.common_annotator_call = common_annotator_call
+
+        class DWPreprocessor:
+            pass
+
+        DWPreprocessor.__module__ = "aux_stub_wrapper"
+        nodes = types.ModuleType("nodes")
+        nodes.NODE_CLASS_MAPPINGS = {"DWPreprocessor": DWPreprocessor}
+
+        ort = types.ModuleType("onnxruntime")
+
+        class SessionOptions:
+            intra_op_num_threads = 0
+            inter_op_num_threads = 0
+
+        class InferenceSession:
+            def __init__(self, path, options=None, providers=None):
+                if session_fails:
+                    raise RuntimeError("no session")
+                calls["sessions"].append((path, options, providers))
+
+        ort.SessionOptions = SessionOptions
+        ort.InferenceSession = InferenceSession
+
+        torch = types.ModuleType("torch")
+        torch.device = lambda name: name
+
+        modules = {
+            "nodes": nodes,
+            "onnxruntime": ort,
+            "torch": torch,
+            "aux_stub_wrapper": wrapper,
+            "aux_stub.dwpose": package,
+            "aux_stub.dwpose.wholebody": wholebody,
+        }
+        return calls, shared, package, wholebody, modules
+
+    def test_own_cpu_sessions_not_the_shared_model(self):
+        from unittest import mock  # noqa: PLC0415
+
+        calls, shared, package, wholebody, modules = self._stubs()
+        providers_before = wholebody.get_ort_providers
+        with mock.patch.dict(sys.modules, modules):
+            analyzer = castcut.PoseAnalyzer()
+            with redirect_stdout(io.StringIO()):
+                analyzer.openpose_json_tensor(object())
+                analyzer.openpose_json_tensor(object())
+        self.assertEqual(calls["from_pretrained"], 0)
+        self.assertIs(package.global_cached_dwpose, shared)
+        self.assertIs(wholebody.get_ort_providers, providers_before)
+        self.assertEqual(
+            [path for path, _, _ in calls["sessions"]],
+            ["/ckpts/yzd-v/DWPose/yolox_l.onnx", "/ckpts/yzd-v/DWPose/dw-ll_ucoco_384.onnx"],
+        )
+        for _, options, providers in calls["sessions"]:
+            self.assertEqual(providers, ["CPUExecutionProvider"])
+            self.assertEqual(options.intra_op_num_threads, castcut.POSE_ORT_THREADS)
+        model = analyzer._model.dw_pose_estimation
+        self.assertIsNot(model, shared)
+        self.assertEqual(model.det_filename, "yolox_l.onnx")
+        self.assertEqual(model.pose_filename, "dw-ll_ucoco_384.onnx")
+        self.assertEqual(model.pose_input_size, (288, 384))
+        self.assertEqual(
+            analyzer.status(),
+            {"backend": "onnxruntime-cpu", "threads": castcut.POSE_ORT_THREADS,
+             "fallbackReads": 0, "fallbackReason": None},
+        )
+
+    def test_falls_back_to_the_shared_model_and_says_so(self):
+        from unittest import mock  # noqa: PLC0415
+
+        calls, shared, _package, _wholebody, modules = self._stubs(session_fails=True)
+        log = io.StringIO()
+        with mock.patch.dict(sys.modules, modules):
+            analyzer = castcut.PoseAnalyzer()
+            with redirect_stdout(log):
+                analyzer.openpose_json_tensor(object())
+                analyzer.openpose_json_tensor(object())
+            previous = castcut._POSE_ANALYZER
+            castcut._POSE_ANALYZER = analyzer
+            try:
+                health = castcut.health_payload({"running": 0, "pending": 0})
+            finally:
+                castcut._POSE_ANALYZER = previous
+        self.assertEqual(calls["from_pretrained"], 1)
+        self.assertIs(analyzer._model.dw_pose_estimation, shared)
+        self.assertIn("onnxruntime CPU sessions failed (RuntimeError: no session)", log.getvalue())
+        self.assertEqual(
+            health["poseBackend"],
+            {"backend": "controlnet_aux", "threads": None, "fallbackReads": 2,
+             "fallbackReason": "RuntimeError: no session"},
+        )
+
+    def test_health_before_any_pose_read(self):
+        previous = castcut._POSE_ANALYZER
+        castcut._POSE_ANALYZER = None
+        try:
+            health = castcut.health_payload({"running": 0, "pending": 0})
+        finally:
+            castcut._POSE_ANALYZER = previous
+        self.assertEqual(health["poseBackend"]["backend"], None)
+        self.assertEqual(health["poseBackend"]["fallbackReads"], 0)
+
+
+class FaceReferenceCache(unittest.TestCase):
+    """1.12.0: a reference on disk is embedded once per (provider, path, mtime, size), LRU of 32."""
+
+    def setUp(self):
+        from unittest import mock  # noqa: PLC0415
+
+        self.root = tempfile.mkdtemp()
+        patcher = mock.patch.object(
+            castcut, "_ref_path", lambda ref: os.path.join(self.root, ref["filename"])
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.analyzer = castcut.FaceAnalyzer()
+        self.embedded = []
+
+        def embedding(rgb, provider="CPU"):
+            self.embedded.append((int(rgb.sum()), provider))
+            return np.array([float(len(self.embedded)), 0.0])
+
+        self.analyzer.embedding = embedding
+
+    def tearDown(self):
+        import shutil  # noqa: PLC0415
+
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def _write(self, name, shade=0, size=8):
+        from PIL import Image  # noqa: PLC0415
+
+        path = os.path.join(self.root, name)
+        Image.new("RGB", (size, size), (shade, shade, shade)).save(path)
+        return {"filename": name, "type": "output"}
+
+    def test_hit_after_miss_and_per_provider(self):
+        ref = self._write("plate.png", 10)
+        first = self.analyzer.reference_embedding(ref, "CPU")
+        again = self.analyzer.reference_embedding(ref, "CPU")
+        self.assertIs(again, first)
+        self.assertEqual(len(self.embedded), 1)
+        self.analyzer.reference_embedding(ref, "CUDA")
+        self.assertEqual(len(self.embedded), 2)
+        self.assertEqual(self.analyzer.reference_cache(), {"size": 2, "hits": 1, "misses": 2})
+
+    def test_changed_file_is_embedded_again_and_replaces_its_entry(self):
+        ref = self._write("plate.png", 10)
+        self.analyzer.reference_embedding(ref)
+        stat = os.stat(os.path.join(self.root, "plate.png"))
+        self._write("plate.png", 200, size=16)  # new size
+        os.utime(os.path.join(self.root, "plate.png"), ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+        self.analyzer.reference_embedding(ref)
+        self.assertEqual(len(self.embedded), 2)
+        self.assertEqual(self.analyzer.reference_cache()["size"], 1)
+        # Same size, only the mtime moved: embedded again too.
+        os.utime(os.path.join(self.root, "plate.png"), ns=(stat.st_atime_ns, stat.st_mtime_ns + 2 * 10**9))
+        self.analyzer.reference_embedding(ref)
+        self.assertEqual(len(self.embedded), 3)
+
+    def test_base64_reference_is_never_cached(self):
+        ref = {"data": base64.b64encode(_png_bytes()).decode()}
+        self.analyzer.reference_embedding(ref)
+        self.analyzer.reference_embedding(ref)
+        self.assertEqual(len(self.embedded), 2)
+        self.assertEqual(self.analyzer.reference_cache(), {"size": 0, "hits": 0, "misses": 0})
+
+    def test_lru_keeps_the_32_most_recent(self):
+        refs = [self._write(f"p{index}.png", index) for index in range(castcut.FACE_REFERENCE_CACHE_SIZE + 1)]
+        for ref in refs[:-1]:
+            self.analyzer.reference_embedding(ref)
+        self.analyzer.reference_embedding(refs[0])  # p0 is now the most recent
+        self.analyzer.reference_embedding(refs[-1])  # evicts p1, the least recent
+        self.assertEqual(self.analyzer.reference_cache()["size"], castcut.FACE_REFERENCE_CACHE_SIZE)
+        count = len(self.embedded)
+        self.analyzer.reference_embedding(refs[0])
+        self.assertEqual(len(self.embedded), count)  # still kept
+        self.analyzer.reference_embedding(refs[1])
+        self.assertEqual(len(self.embedded), count + 1)  # was evicted
+
+    def test_face_distance_uses_the_cache_and_stubs_still_work(self):
+        ref = self._write("plate.png", 10)
+        image = self._write("still.png", 20)
+        body = {"op": "face-distance", "reference": ref, "images": [image]}
+        castcut.analyze_request(body, self.analyzer)
+        castcut.analyze_request(body, self.analyzer)
+        self.assertEqual(len(self.embedded), 3)  # reference once, the still twice
+        self.assertEqual(self.analyzer.reference_cache()["hits"], 1)
+
+        class Plain:  # an analyzer without the cache
+            def embedding(self, rgb, provider="CPU"):
+                return np.array([1.0, 0.0])
+
+        reply = castcut.analyze_request(body, Plain())
+        self.assertEqual(reply["distances"], [0.0])
+
+    def test_no_face_reference_is_kept_until_the_file_changes(self):
+        ref = self._write("plate.png", 10)
+        path = os.path.join(self.root, "plate.png")
+        calls = []
+
+        def no_face(rgb, provider="CPU"):
+            calls.append(provider)
+            return None
+
+        self.analyzer.embedding = no_face
+        self.assertIsNone(self.analyzer.reference_embedding(ref))
+        self.assertIsNone(self.analyzer.reference_embedding(ref))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.analyzer.reference_cache()["hits"], 1)
+        stat = os.stat(path)
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))  # the plate was fixed
+        self.assertIsNone(self.analyzer.reference_embedding(ref))
+        self.assertEqual(len(calls), 2)
+
+    def test_file_changed_while_read_is_not_kept(self):
+        ref = self._write("plate.png", 10)
+        path = os.path.join(self.root, "plate.png")
+        calls = []
+
+        def touching(rgb, provider="CPU"):
+            calls.append(provider)
+            stat = os.stat(path)
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9 * len(calls)))
+            return np.array([1.0, 0.0])
+
+        self.analyzer.embedding = touching
+        self.analyzer.reference_embedding(ref)
+        self.assertEqual(self.analyzer.reference_cache()["size"], 0)
+        self.analyzer.reference_embedding(ref)
+        self.assertEqual(len(calls), 2)  # the next call missed too
+        self.assertEqual(self.analyzer.reference_cache()["hits"], 0)
+
+    def test_health_reports_face_references(self):
+        ref = self._write("plate.png", 10)
+        self.analyzer.reference_embedding(ref)
+        self.analyzer.reference_embedding(ref)
+        previous = castcut._ANALYZER
+        castcut._ANALYZER = self.analyzer
+        try:
+            health = castcut.health_payload({"running": 0, "pending": 0})
+        finally:
+            castcut._ANALYZER = previous
+        self.assertEqual(health["faceReferences"], {"size": 1, "hits": 1, "misses": 1})
+        castcut._ANALYZER = None
+        try:
+            empty = castcut.health_payload({"running": 0, "pending": 0})
+        finally:
+            castcut._ANALYZER = previous
+        self.assertEqual(empty["faceReferences"], {"size": 0, "hits": 0, "misses": 0})
+
+    def test_cache_stats_do_not_wait_for_a_face_read(self):
+        ref = self._write("plate.png", 10)
+        self.analyzer.reference_embedding(ref)
+        done = threading.Event()
+        result = {}
+
+        def read_stats():
+            result["stats"] = self.analyzer.reference_cache()
+            result["hit"] = self.analyzer.reference_embedding(ref)
+            done.set()
+
+        with self.analyzer._lock:  # a face read is running
+            worker = threading.Thread(target=read_stats)
+            worker.start()
+            self.assertTrue(done.wait(5))
+        worker.join()
+        self.assertEqual(result["stats"]["size"], 1)
+        self.assertIsNotNone(result["hit"])
+
+    def test_face_models_are_detection_and_recognition_only(self):
+        from unittest import mock  # noqa: PLC0415
+
+        made = []
+
+        class FaceAnalysis:
+            def __init__(self, **kwargs):
+                made.append(kwargs)
+
+            def prepare(self, ctx_id, det_size):
+                pass
+
+        app = types.ModuleType("insightface.app")
+        app.FaceAnalysis = FaceAnalysis
+        insightface = types.ModuleType("insightface")
+        insightface.app = app
+        folder_paths = types.ModuleType("folder_paths")
+        folder_paths.models_dir = "/models"
+        stubs = {"insightface": insightface, "insightface.app": app, "folder_paths": folder_paths}
+        with mock.patch.dict(sys.modules, stubs):
+            castcut.FaceAnalyzer()._model("CPU")
+        self.assertEqual(made[0]["allowed_modules"], ["detection", "recognition"])
+        self.assertEqual(made[0]["name"], "buffalo_l")
+        self.assertEqual(made[0]["providers"], ["CPUExecutionProvider"])
 
 
 class EditorWorkflowTests(unittest.TestCase):

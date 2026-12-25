@@ -39,6 +39,7 @@ import {
   ISOLATE_QUEUE_BLOCKED_MESSAGE,
   loadImageBlobFromUrls,
 } from '@/lib/edit/isolate-subject';
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
 import { getReformatTargetModel } from '@/lib/edit/reformat-target';
 import { DEFAULT_FITTING_TOOL_CACHE } from '@/lib/play/settings';
@@ -208,6 +209,7 @@ export function useFittingRoomToolOrchestrationCore() {
       try {
         const originalName = input.filename || file?.name || `fitting-ref-${Date.now()}.png`;
         const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
+        let sourceUrl = imageUrl;
         const sourceFile =
           file ??
           (await (async () => {
@@ -216,7 +218,10 @@ export function useFittingRoomToolOrchestrationCore() {
                 imageUrl,
                 filename: originalName,
                 comfyUrl,
-              })
+              }),
+              url => {
+                sourceUrl = url;
+              }
             );
             return new File([blob], originalName, {
               type: blob.type || 'image/png',
@@ -229,6 +234,7 @@ export function useFittingRoomToolOrchestrationCore() {
         const originalUploaded = await resolveQueueInputImage({
           tool: 'fitting',
           file: sourceFile,
+          sourceUrl,
           filename: originalName,
           model: shared.model,
         });
@@ -275,6 +281,7 @@ export function useFittingRoomToolOrchestrationCore() {
             const cutoutUploaded = await resolveQueueInputImage({
               tool: 'fitting',
               file: cutout,
+              sourceUrl,
               filename: cutout.name,
               model: shared.model,
             });
@@ -302,6 +309,8 @@ export function useFittingRoomToolOrchestrationCore() {
             queueUrl = cutoutDurable || cutoutPreview;
             isolated = true;
           } catch (err) {
+            // Refused because of the picture itself: the page keeps what it has.
+            if (err instanceof UploadSourceRefused) throw err;
             isolated = false;
             setIsolateStatus(null);
             setError(

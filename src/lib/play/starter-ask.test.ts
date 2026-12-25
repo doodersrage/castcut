@@ -129,6 +129,36 @@ describe('starterWouldReplace: edited moments', () => {
   });
 });
 
+describe('starterWouldReplace: notes typed on Short are in Scene’s settings', () => {
+  const APP = 'Same look · new short — queue fresh stills, then Cut film.';
+  const edited: typeof DEFAULT_DAY_SLOTS = DEFAULT_DAY_SLOTS.map(slot => ({ ...slot, location: 'rooftop' }));
+  const ask = (notes: string, scene: Record<string, unknown>, slots = edited) =>
+    starterWouldReplace({
+      day: { ...DEFAULT_DAY_TOOL_CACHE, slots, notes },
+      moodboard: blankMood,
+      scene,
+    });
+
+  it('a new short, then a typed note and edited moments: it asks; the note itself stays', () => {
+    const list = ask(APP, { notes: 'my own plan', shortSwitchesChosen: ['notes'] });
+    assert.equal(list?.momentsEdited, true);
+    assert.equal(list?.notes, false, 'the note is in Scene’s settings: the starter leaves it');
+    assert.equal(starterReplaceQuestion(list!).title, 'Replace your Short (4 moments)?');
+  });
+
+  it('the app’s note in use: still the app’s board', () => {
+    assert.equal(ask(APP, {}), null);
+  });
+
+  it('“your notes” only when the board’s own are in use and nowhere else', () => {
+    assert.equal(ask('mine', {})?.notes, true, 'not chosen: Short uses them, the starter replaces');
+    assert.equal(ask('mine', { notes: 'mine' })?.notes, false, 'the same note is Scene’s too');
+    const used = { notes: 'other', shortSwitchesChosen: ['notes'] };
+    assert.equal(ask('mine', used)?.notes, false, 'a copy Short no longer uses');
+    assert.equal(ask('mine', used, DEFAULT_DAY_SLOTS), null, 'nothing to lose');
+  });
+});
+
 describe('starterReplaceQuestion: what is named', () => {
   const list = (over: Partial<StarterReplaceList>): StarterReplaceList => ({
     moments: 0,

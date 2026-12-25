@@ -12,6 +12,10 @@ import 'server-only';
  *   never from what the page sends with the ask, and never one the server linked to a file no one
  *   could be traced to.
  * - A kept file past the images its entry lists is checked as itself: nothing says what it is.
+ * - A copy with no Gallery row (what a deleted take left, a Story still, a plate) has every kept
+ *   file checked, used as a source too. One the server linked to the file it is a copy of is judged
+ *   by that file's check of the same bytes: passed there, it goes; cut short there, the check runs
+ *   again on the kept bytes, so it can clear though the file itself is gone.
  * - The identity lock goes when what it was saved from may. One saved before that was recorded
  *   has its own picture check, on its first use.
  *
@@ -21,8 +25,20 @@ import 'server-only';
 
 import { comfyReaderForOwner, untracedFileState } from '../comfyui/file-read-server';
 import { resolveComfyFileAccessFor } from '../comfyui/file-access-server';
-import { isOwnedEngineId } from '../engine/engine-file-owner-server';
 import {
+  OWNED_ENGINE_IDS,
+  engineFileUntraced,
+  isOwnedEngineId,
+  type OwnedEngineId,
+} from '../engine/engine-file-owner-server';
+import {
+  comfyFileOwners,
+  comfyFileOwnersByKey,
+  readComfyFileCheck,
+} from '../sqlite/comfy-file-owners';
+import { queuedOutputNeedsLeaveCheck } from './tool-output-check';
+import {
+  adultFileKey,
   adultLegacyFilmKind,
   adultShotRefs,
   type AdultHeldIndex,
@@ -39,9 +55,11 @@ import {
 } from '../gallery/media-store';
 import { ownSaveMadeOf } from '../gallery/own-saves';
 import {
+  adultHeldContentElsewhere,
   adultEntryLinks,
   adultFileLinkedFor,
   adultFileMadeFrom,
+  adultKeptCopySources,
   recordAdultHeldDerived,
   recordAdultKeptCopy,
   recordAdultMadeCopy,
@@ -51,7 +69,11 @@ import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import { keptMediaOf } from './kept-media-address';
 import { mayBeUntracedAddress, untracedAddressLeaving } from './untraced-egress-server';
 import { adultHeldIndexFor } from '../gallery/adult-held-server';
-import { untracedHoldFailureCount } from './untraced-file-check-server';
+import {
+  gateNeededFor,
+  untracedCheckKey,
+  untracedHoldFailureCount,
+} from './untraced-file-check-server';
 import { heldForPictureCheckOnly } from './untraced-waiting';
 
 export type LeavingVerdict = 'go' | 'waiting' | 'adult';
@@ -124,11 +146,7 @@ async function sourceLeaving(entryId: string, asked: Asked): Promise<SourceVerdi
   if (asked.path.includes(entryId) || asked.path.length > MAX_DEPTH) return 'unknown';
   const known = asked.judged.get(entryId);
   if (known) return known;
-  const held = heldVerdict(asked.index, { entryId });
-  const verdict =
-    held === 'go' && readGalleryEntryForCheck(asked.owner, entryId) === null
-      ? 'unknown'
-      : await entryLeaving(entryId, asked);
+  const verdict = await entryLeaving(entryId, asked);
   asked.judged.set(entryId, verdict);
   return verdict;
 }
@@ -138,13 +156,7 @@ async function addressLeaving(url: string, asked: Asked): Promise<SourceVerdict>
   const { owner, index } = asked;
   const kept = keptMediaOf(url);
   if (kept?.identity) return identityLockLeaving(owner, index) ?? 'unknown';
-  if (kept) {
-    const verdict = await sourceLeaving(kept.entryId, asked);
-    if (verdict !== 'unknown') return verdict;
-    // Kept without an entry of its own (a package's media): as it goes on its own.
-    const files = keptGalleryFileIndexes({ userId: owner || null, entryId: kept.entryId });
-    return files.originals.length + files.thumbs.length > 0 ? 'go' : 'unknown';
-  }
+  if (kept) return sourceLeaving(kept.entryId, asked);
   const verdict = await toolSourceLeaving(url, asked);
   if (!mayBeUntracedAddress(url)) return verdict;
   const read = await untracedAddressLeaving(url, {
@@ -323,6 +335,8 @@ export function keptFileCheck(input: {
   link?: boolean;
   /** Queue its check again though one started lately (a restart cut it short). */
   requeue?: boolean;
+  /** Its entry has no Gallery row: judged by the file it was linked to as a copy of, if any. */
+  withoutRow?: boolean;
 }): { state: ReturnType<typeof untracedFileState>; file: FileRef; sha256: string } | undefined {
   const { entryId, index, source, engineId } = input;
   const owner = scopeOf(input.owner);
@@ -341,13 +355,22 @@ export function keptFileCheck(input: {
           type: 'kept',
         };
   const sha256 = sha256Hex(kept.buffer);
-  if (input.link !== false) recordAdultKeptCopy(owner, entryId, { file: checked, sha256 });
+  const linked = input.withoutRow ? linkedSourceOf(owner, entryId, checked, sha256) : null;
+  if (input.link !== false && !linked?.fileKey) {
+    recordAdultKeptCopy(owner, entryId, { file: checked, sha256 });
+  }
+  // Saved as something the picture check doesn't read (sound, a mesh), but a picture by its bytes.
+  const mislabelled = /^(?:image|video)\//i.test(kept.contentType)
+    ? null
+    : pictureTypeOf(kept.buffer);
   const state = untracedFileState({
     file: checked,
     sha256,
     // Nothing says what kind of file it is: read as a picture, which lets nothing by unread.
-    contentType: !unknownType ? kept.contentType : source || extension ? null : 'image/png',
+    contentType:
+      mislabelled ?? (!unknownType ? kept.contentType : source || extension ? null : 'image/png'),
     bytes: kept.buffer,
+    keptBy: owner,
     load: async () => {
       const again = original ? readGalleryOriginalFile(where) : readGalleryThumbFile(where);
       if (!again) throw new Error('the file is gone');
@@ -355,13 +378,75 @@ export function keptFileCheck(input: {
     },
     ...(original && source && engineId ? { engine: engineId } : {}),
     ...(input.requeue ? { requeue: true } : {}),
+    // A copy of a job's output the app queued: it waits for the server's own check, said as that.
+    ...(original && source && sourceTraced(source, engineId) ? { traced: true } : {}),
+    ...(linked ?? {}),
   });
   return { state, file: checked, sha256 };
 }
 
-/** The ids plates are kept under (media-client.ts persistOwnedPlateImage): no Gallery row. */
-export function isOwnedPlateEntryId(entryId: string): boolean {
-  return /^(?:cast-plate|session-plate|capture)-/.test(entryId.trim());
+/** What a picture (or an AVI clip) is, by the file's first bytes; null: not one of those known. */
+function pictureTypeOf(bytes: Uint8Array): string | null {
+  const head = Buffer.from(bytes.subarray(0, 12)).toString('latin1');
+  if (/^(?:\x89PNG|\xff\xd8\xff|GIF8|BM)/.test(head)) return 'image/png';
+  if (head.startsWith('RIFF') && head.endsWith('WEBP')) return 'image/png';
+  if (head.startsWith('RIFF') && head.endsWith('AVI ')) return 'video/x-msvideo';
+  // Classic and big TIFF, either byte order.
+  if (/^(?:II[*+]\0|MM\0[*+])/.test(head)) return 'image/tiff';
+  const text = Buffer.from(bytes.subarray(0, 65_536)).toString('utf8');
+  return /^\ufeff?\s*</.test(text) && /<(?:\w+:)?svg[\s>]/i.test(text) ? 'image/svg+xml' : null;
+}
+
+/**
+ * The file a kept copy with no Gallery row was linked to as a copy of (recordAdultKeptCopy), when
+ * that file's check was asked for on these very bytes (their sha256): the copy is checked as it, so
+ * a pass there counts and one cut short is finished here. The strictest answer when there are
+ * several. No such check: only whether the job that made one of them asks for the gate, which then
+ * holds for the copy too. Throws when the links or the checks can't be read.
+ */
+function linkedSourceOf(
+  owner: string,
+  entryId: string,
+  own: FileRef,
+  sha256: string
+): { fileKey?: string; engine?: string; traced?: boolean; needsGate?: boolean } {
+  const ownKey = adultFileKey(own);
+  const sources = adultKeptCopySources(owner, entryId);
+  const keys = sources.filter(key => key.startsWith('f:') && key !== ownKey);
+  const gate = keys.some(key => gateNeededFor(key)) ? { needsGate: true } : {};
+  const rank = { clear: 0, pending: 1, withheld: 2 };
+  let found: { fileKey: string; engine?: string; rank: number } | null = null;
+  for (const fileKey of sources.includes(`h:${sha256}`) ? keys : []) {
+    for (const engine of [undefined, ...OWNED_ENGINE_IDS]) {
+      const check = readComfyFileCheck(untracedCheckKey(fileKey, engine), sha256);
+      if (!check || (found && found.rank >= rank[check.state])) continue;
+      found = { fileKey, ...(engine ? { engine } : {}), rank: rank[check.state] };
+    }
+  }
+  if (!found) return gate;
+  const { rank: _rank, ...source } = found;
+  const traced =
+    !source.engine &&
+    comfyFileOwnersByKey(source.fileKey).some(
+      row => row.origin === 'output' || row.origin === 'before'
+    );
+  return { ...source, ...(traced ? { traced } : {}), ...gate };
+}
+
+/** Is the file a kept copy was made from a job's output the app queued? Never throws. */
+function sourceTraced(source: FileRef, engineId: string | null): boolean {
+  try {
+    const file = {
+      filename: source.filename,
+      subfolder: source.subfolder ?? '',
+      type: source.type || 'output',
+    };
+    return engineId
+      ? !engineFileUntraced(engineId as OwnedEngineId, file)
+      : queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file));
+  } catch {
+    return false;
+  }
 }
 
 /** Is this Gallery entry an import (own-saves.ts 'upload'): the account's own upload? Never throws. */
@@ -374,7 +459,10 @@ export function isGalleryImportEntry(owner: string | null, entryId: string): boo
   }
 }
 
-/** May this entry's kept copies go? Reads a copy only when its source is untraced. */
+/**
+ * May this entry's kept copies go? Reads a copy only when its source is untraced or no Gallery row
+ * speaks for it.
+ */
 export async function keptCopyLeaving(input: {
   owner: string | null;
   entryId: string;
@@ -389,7 +477,40 @@ export async function keptCopyLeaving(input: {
     input.sent
   );
   // Only a source's picture can be 'unknown'.
-  return verdict === 'unknown' ? 'waiting' : verdict;
+  if (verdict !== 'go') return verdict === 'unknown' ? 'waiting' : verdict;
+  return keptContentLeaving(scopeOf(input.owner), input.entryId, input.index);
+}
+
+/**
+ * An entry's kept files by what the held lists say of their content: the account's own and the
+ * shared one (`index`), then the install's others. Nothing is read when no list has a content
+ * hash. Never throws: what can't be read doesn't go.
+ */
+function keptContentLeaving(owner: string, entryId: string, index: AdultHeldIndex): LeavingVerdict {
+  try {
+    const elsewhere = adultHeldContentElsewhere(owner);
+    if (!elsewhere && !index.hashes) return 'go';
+    let verdict: LeavingVerdict = 'go';
+    const where = { userId: owner || null, entryId };
+    const kept = keptGalleryFileIndexes(where);
+    for (const [indexes, read] of [
+      [kept.originals, readGalleryOriginalFile],
+      [kept.thumbs, readGalleryThumbFile],
+    ] as const) {
+      for (const at of indexes) {
+        const file = read({ ...where, index: at });
+        const sha256 = file ? sha256Hex(file.buffer) : null;
+        const own = sha256 ? heldVerdict(index, { sha256 }) : 'waiting';
+        const other = sha256 ? elsewhere?.(sha256) : null;
+        if (own === 'adult' || other === 'withheld') return 'adult';
+        if (own === 'waiting' || other) verdict = 'waiting';
+      }
+    }
+    return verdict;
+  } catch (error) {
+    console.error('[file-owner] a kept copy could not be checked before it left:', error);
+    return 'adult';
+  }
 }
 
 /**
@@ -473,6 +594,9 @@ async function entryLeaving(
         const marked = heldVerdict(heldIndex, { url: address, promptId: row?.promptId });
         if (marked === 'adult') return 'adult';
         verdict = stricter(verdict, marked);
+      } else if (heldVerdict(heldIndex, { url: address, promptId: row?.promptId }) === 'adult') {
+        // Its file is held already: no check of it is started (it couldn't let it go).
+        return 'adult';
       }
       if (!(await untracedSource(owner, engineId, file, comfyUrl))) continue;
       if (check(index, file, engineId) || !isSource) continue;
@@ -482,14 +606,42 @@ async function entryLeaving(
       for (const index of new Set([...files.originals, ...files.thumbs])) {
         if (!row.images?.[index]?.filename?.trim()) check(index, null, null);
       }
-    } else if (isOwnedPlateEntryId(entryId)) {
-      // A plate kept from pixels (a Cast, Day, Outfit or Story plate, a capture): its bytes came
-      // from the page, so they get the picture check — never let go unread. One saved with what
-      // it was made from (madeFromUrl) follows that picture's hold too (heldVerdict above): the
-      // page's word can only add a hold, never stand in for the check. What the page sends about
-      // it (`sent`) changes neither.
+    } else {
+      // No row says what it is (a plate kept from pixels, a Story still, what a deleted take left):
+      // every kept file gets the picture check — never let go unread. One saved with what it was
+      // made from (madeFromUrl) follows that picture's hold too (heldVerdict above): the page's
+      // word can only add a hold, never stand in for the check. What the page sends about it
+      // (`sent`) changes neither.
       const kept = keptGalleryFileIndexes({ userId: owner || null, entryId });
-      for (const index of new Set([...kept.originals, ...kept.thumbs])) check(index, null, null);
+      const indexes = new Set([...kept.originals, ...kept.thumbs]);
+      // Nothing of it is here: as a source, nothing can be told from it.
+      if (indexes.size === 0 && isSource && verdict === 'go') return 'unknown';
+      for (const index of indexes) {
+        const state = keptFileCheckState({
+          owner,
+          entryId,
+          index,
+          source: null,
+          engineId: null,
+          withoutRow: true,
+        });
+        if (state === 'withheld') verdict = 'adult';
+        // Undefined: gone since it was listed.
+        else if (state === 'pending' || state === 'unheld' || state === undefined) {
+          verdict = stricter(verdict, 'waiting');
+        }
+      }
+      // Held by what it was made from: asked about as well, so a check of that which couldn't run
+      // is tried again.
+      if (held === 'waiting') {
+        const next = { ...asked, path: [...asked.path, entryId] };
+        for (const source of adultEntryLinks(owner, entryId).madeFrom ?? []) {
+          const each = source.a
+            ? await addressLeaving(source.a, next)
+            : await sourceLeaving(source.e ?? '', next);
+          if (each !== 'unknown') verdict = stricter(verdict, each);
+        }
+      }
     }
   } catch (error) {
     // Its row, its link or its hold can't be read or written: it doesn't go.

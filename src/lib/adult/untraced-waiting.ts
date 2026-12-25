@@ -1,6 +1,8 @@
 /**
  * What the app says of media waiting for its picture check (the app couldn't tell where it came from:
- * untraced-file-check-server.ts). Words only: no server imports, no file names.
+ * untraced-file-check-server.ts), and of the outputs of jobs the app queued and old page passes
+ * that wait once for the server's own picture check (P3): those are said as that, never as "the
+ * app couldn't tell where it came from". Words only: no server imports, no file names.
  */
 
 import type { AdultHeldIndex, AdultMediaRef } from '../gallery/adult-check';
@@ -16,6 +18,39 @@ const retryMinutes = () => Math.round(UNTRACED_RETRY_AFTER_MS / 60_000);
  */
 export const UNTRACED_WAITING_WHY =
   'waiting for the picture check (the app couldn’t tell where it came from)';
+
+/**
+ * The held record's reason (`r`) on an output of a job the app queued, waiting once for the server's
+ * own picture check before it first leaves (untraced-file-check-server.ts, P3 ruling 5).
+ */
+export const SERVER_CHECK_HOLD_WHY = 'waiting for the server’s picture check';
+
+/** Why /api/adult-check/held names an address that waits for the server's own picture check. */
+export const SERVER_CHECK_WAITING_WHY = 'waiting for the server’s picture check';
+
+/** "2 pictures are waiting for the server's picture check" (a job's output, an old page pass). */
+export function serverCheckWaitingPhrase(count: number): string {
+  return `${count} ${count === 1 ? 'picture is' : 'pictures are'} waiting for the server’s picture check`;
+}
+
+/**
+ * Is this held only while it waits once for the server's own picture check — an output of a job
+ * the app queued, or an old page pass the server hasn't confirmed — and not as a file the app
+ * couldn't trace? (heldForPictureCheckOnly holds for both.)
+ */
+export function waitsForServerCheck(index: AdultHeldIndex, ref: AdultMediaRef): boolean {
+  if (index.unreadable) return false;
+  const marks = index.marks?.(ref) ?? [];
+  return (
+    marks.length > 0 &&
+    marks.every(
+      mark =>
+        mark.state === 'pending' &&
+        (mark.id.startsWith('unconfirmed:') ||
+          (mark.id.startsWith('untraced:') && mark.why === SERVER_CHECK_HOLD_WHY))
+    )
+  );
+}
 
 /**
  * Why /api/adult-check/held names an address the server couldn't read just now (gone, unreachable,
@@ -69,20 +104,28 @@ export function untracedWaitingMessage(
   what = 'film',
   noun = 'shot',
   uploaded = 0,
-  imported = 0
+  imported = 0,
+  /** How many wait for the server's own picture check (waitsForServerCheck), said as that. */
+  server = 0
 ): string {
   const ups = Math.max(0, Math.min(uploaded, count));
   const imps = Math.max(0, Math.min(imported, count - ups));
-  if (ups + imps > 0) {
-    const rest = count - ups - imps;
+  const srv = Math.max(0, Math.min(server, count - ups - imps));
+  if (ups + imps + srv > 0) {
+    const rest = count - ups - imps - srv;
     const many = count > 1;
-    const others =
+    const said = [
       rest > 0
         ? `${rest} ${rest === 1 ? `${noun} is` : `${noun}s are`} waiting for the picture check ` +
-          `(the app couldn’t tell where ${rest === 1 ? 'it' : 'they'} came from), and `
-        : '';
+          `(the app couldn’t tell where ${rest === 1 ? 'it' : 'they'} came from)`
+        : '',
+      srv > 0 ? serverCheckWaitingPhrase(srv) : '',
+      ownWaitingPhrases(ups, imps),
+    ]
+      .filter(Boolean)
+      .join(', and ');
     return (
-      `This ${what} can't leave the app yet: ${others}${ownWaitingPhrases(ups, imps)}. ` +
+      `This ${what} can't leave the app yet: ${said}. ` +
       `${many ? 'They can leave once they pass' : 'It can leave once it passes'}. The check runs in the background; if it couldn’t run, it is tried again when the picture is used after ${retryMinutes()} minutes. Heal & ready counts what is waiting.`
     );
   }
@@ -102,9 +145,20 @@ export function untracedLeftOutMessage(
   count: number,
   noun = 'item',
   uploaded = 0,
-  imported = 0
+  imported = 0,
+  /** How many wait for the server's own picture check (waitsForServerCheck), said as that. */
+  server = 0
 ): string {
   if (count <= 0) return '';
+  const srv = Math.max(0, Math.min(server, count - Math.max(0, uploaded) - Math.max(0, imported)));
+  if (srv > 0) {
+    const rest = untracedLeftOutMessage(count - srv, noun, uploaded, imported);
+    const one = srv === 1;
+    const said =
+      `${serverCheckWaitingPhrase(srv)}, so ${one ? 'it was' : 'they were'} left out. ` +
+      `${one ? 'It can go once it passes' : 'They can go once they pass'}: try again later.`;
+    return rest ? `${rest} ${said}` : said;
+  }
   const ups = Math.max(0, Math.min(uploaded, count));
   const imps = Math.max(0, Math.min(imported, count - ups));
   if (ups + imps > 0) {
@@ -179,6 +233,11 @@ export function heldForPictureCheckOnly(index: AdultHeldIndex, ref: AdultMediaRe
   const marks = index.marks?.(ref) ?? [];
   return (
     marks.length > 0 &&
-    marks.every(mark => mark.state === 'pending' && mark.id.startsWith('untraced:'))
+    marks.every(
+      mark =>
+        mark.state === 'pending' &&
+        // An untraced file's hold, or an old page pass the server hasn't confirmed yet (P3).
+        (mark.id.startsWith('untraced:') || mark.id.startsWith('unconfirmed:'))
+    )
   );
 }

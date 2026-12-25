@@ -2,8 +2,14 @@
 
 import { useId, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 import { FieldError, FieldLabel, TextInput } from '@/components/ui/Field';
-import { REWRITE_INSTRUCTION_MAX } from '@/lib/day/script-edit';
+import { confirmLoss } from '@/components/ui/confirm-loss';
+import {
+  REWRITE_INSTRUCTION_MAX,
+  type OpenedScene,
+  type SceneEditRefused,
+} from '@/lib/day/script-edit';
 
 const AREA =
   'w-full rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] p-2 font-mono text-xs';
@@ -13,18 +19,24 @@ const AREA =
  * Save. With the LLM on, "Rewrite this scene" asks the writer for a new version to an instruction
  * (given the story bible and the scenes either side): the old and the new are shown side by side,
  * the new one editable, and nothing changes until Save. Saved, it goes in as Import a new version
- * does — the scene's shots, Shots and takes stay with it — and Undo puts the script back.
+ * does — the scene's shots, Shots and takes stay with it — and Undo puts the script back. A scene
+ * changed in the script while it is open here isn't written over: Save says so, the text stays, and
+ * replacing the new words is asked first.
  */
 export default function ScriptSceneEditor({
   sceneId,
   text: current,
+  opened,
   onSave,
   onRewrite,
 }: {
   sceneId: string;
   /** The scene's lines as written. */
   text: string;
-  onSave: (next: string) => void;
+  /** The scene as it is now, to open the editor on. */
+  opened: OpenedScene;
+  /** Saved over the scene as it was opened; or why not. */
+  onSave: (next: string, opened: OpenedScene) => SceneEditRefused | null;
   /** The writer's version to an instruction (LLM on); throws with what went wrong. */
   onRewrite?: (instruction: string) => Promise<string>;
 }) {
@@ -35,6 +47,8 @@ export default function ScriptSceneEditor({
   const [rewritten, setRewritten] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [base, setBase] = useState(opened);
+  const [refused, setRefused] = useState<SceneEditRefused | null>(null);
 
   if (!editing) {
     return (
@@ -46,6 +60,8 @@ export default function ScriptSceneEditor({
           setDraft(current);
           setRewritten(false);
           setError('');
+          setBase(opened);
+          setRefused(null);
           setEditing(true);
         }}
       >
@@ -68,7 +84,22 @@ export default function ScriptSceneEditor({
     }
   };
 
-  const changed = draft.replace(/\s+$/, '') !== current.replace(/\s+$/, '');
+  const changed = draft.replace(/\s+$/, '') !== base.text;
+  const save = (over: OpenedScene) => {
+    const why = onSave(draft, over);
+    setRefused(why);
+    if (!why) setEditing(false);
+  };
+  const replace = async (now: OpenedScene) => {
+    const yes = await confirmLoss({
+      what: 'Replace',
+      lost: [`what “${now.heading}” says in the script now`],
+      kept: 'Undo on this page brings it back, until you change the script again or reload the page.',
+      confirmLabel: 'Replace it with mine',
+      testId: 'script-scene-replace-question',
+    });
+    if (yes) save(now);
+  };
   return (
     <div
       className="mt-2 space-y-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] p-2"
@@ -132,16 +163,34 @@ export default function ScriptSceneEditor({
           />
         </div>
       </div>
+      {refused ? (
+        <div className="min-w-0 space-y-1 break-words" data-testid="script-scene-refused">
+          <FieldError>{refused.reason}</FieldError>
+          {refused.now ? (
+            <>
+              <p className="type-caption font-medium">In the script now</p>
+              <pre className={`${AREA} max-h-40 overflow-auto whitespace-pre-wrap break-words`}>
+                {refused.now.text}
+              </pre>
+              <DangerAction
+                // Asks via confirmLoss in replace().
+                confirm={null}
+                testId="script-scene-replace"
+                onClick={() => void replace(refused.now!)}
+              >
+                Replace it with mine
+              </DangerAction>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           variant="primary"
           disabled={busy || !changed || !draft.trim()}
           data-testid="script-scene-save"
-          onClick={() => {
-            onSave(draft);
-            setEditing(false);
-          }}
+          onClick={() => save(base)}
         >
           Save the scene
         </Button>

@@ -4451,8 +4451,8 @@ options)`): the page passes `DayTakeContext` (its settings, refs, setters and si
   bestSceneTake / episodeRedosFor, withRunOutcome); the take in flight is in the record before
   anything waits, so a run picked up again waits for it (test: stopped mid-take, resumed, one
   take). Service: day/run-service-server.ts (the server's lease, renewed; pause / cancel after
-  the step it is on; resumed at start via POST /api/scene-runs/server/resume from
-  instrumentation-node). Store: migration 6 (scene_run_state, scene_run_patches). Page: the run
+  the step it is on; resumed at start in-process, registered by
+  instrumentation-play.ts, #171). Store: migration 6 (scene_run_state, scene_run_patches). Page: the run
   panel's "Render on the server" (SceneRun.onServer); Start sends the bundle and asks the server,
   refused → rendered in the tab as before; the patches are applied in order
   (useScenePage.applyServerPatch: the Scene, the run, stand-ins and rooms; run-patches-client.ts:

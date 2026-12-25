@@ -7,12 +7,14 @@ import {
 import { logMcpAction, mcpJsonResponse } from '@/lib/auth/mcp-tokens-server';
 import { userCanAccessFeature } from '@/lib/auth/store';
 import { SERVER_RUN_CANCELLED } from '@/lib/day/run-loop-server';
-import { pauseServerRun, startServerRunFromPage } from '@/lib/day/run-service-server';
+import {
+  pauseServerRun,
+  SERVER_RUN_FEATURES,
+  startServerRunFromPage,
+} from '@/lib/day/run-service-server';
 import { readSceneRun } from '@/lib/sqlite/scene-runs';
 
 export const runtime = 'nodejs';
-
-const START_FEATURES = ['play', 'comfyui-api'] as const;
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const ctx = requireMcpScope(request, 'write:runs');
@@ -65,7 +67,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   // Starting renders: with sign-in on, the account needs Play and the ComfyUI API (stopping never
   // widens anything, so pause and cancel need neither).
   if (ctx.authEnabled) {
-    for (const feature of START_FEATURES) {
+    for (const feature of SERVER_RUN_FEATURES) {
       if (!userCanAccessFeature(ctx.user, feature)) {
         logMcpAction({
           token: ctx.token,

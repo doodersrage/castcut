@@ -484,18 +484,21 @@ export async function runPartnerFaceFinishInComfy(input: {
   return { finished: true, image, before: decision.before, after: kept.after };
 }
 
+/** Her face read on one side of a still of two: its similarity to her Cast face, and distance. */
+export type LeadFaceReading = { similarity: number; distance: number };
+
 /**
  * Her face in a still of two (FINISHING_PLAN, the flagship's hardware store, 2026-11-18: the
  * scene's master drew someone else in her place, and every shot cut from it showed her). The
- * face on her side, against her Cast face: its similarity, or null when it can't be read (one
- * face, no face, no probe) — no reading is no verdict.
+ * face on each side, against her Cast face, from one probe (it holds both faces with their x:
+ * the other side needs no second probe, Castcut nodes review 2026-12-21) — or null when it
+ * can't be read (one face, no face, no probe): no reading is no verdict.
  */
-export async function measureLeadFaceInComfy(input: {
+export async function measureLeadFacesInComfy(input: {
   imageUrl: string;
   referenceUrl: string;
-  side: Exclude<LeadFaceSide, 'largest'>;
   comfyUrl?: string;
-}): Promise<{ similarity: number; distance: number } | null> {
+}): Promise<Record<Exclude<LeadFaceSide, 'largest'>, LeadFaceReading> | null> {
   const stillRef = parseComfyViewRef(input.imageUrl);
   const faceRef = parseComfyViewRef(input.referenceUrl);
   if (!stillRef || !faceRef) return null;
@@ -511,7 +514,13 @@ export async function measureLeadFaceInComfy(input: {
     face => typeof face.x === 'number' && typeof face.distance === 'number'
   );
   if (new Set(seen.map(face => face.x)).size < 2) return null;
-  const distance = leadFaceDistance(probe, input.side);
-  if (distance === null) return null;
-  return { similarity: faceSimilarityFromDistance(distance, 'cosine'), distance };
+  const read = (side: Exclude<LeadFaceSide, 'largest'>): LeadFaceReading | null => {
+    const distance = leadFaceDistance(probe, side);
+    return distance === null
+      ? null
+      : { similarity: faceSimilarityFromDistance(distance, 'cosine'), distance };
+  };
+  const leftmost = read('leftmost');
+  const rightmost = read('rightmost');
+  return leftmost && rightmost ? { leftmost, rightmost } : null;
 }

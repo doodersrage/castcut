@@ -552,6 +552,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                   {/* The Day slot's own editor — every fix to Day's slot controls reaches Scene. */}
                   <div ref={editorRef} data-testid="scene-editor">
                     <DaySlotEditor
+                      shotId={active.id}
                       slot={slot}
                       slots={slots}
                       stills={stills}

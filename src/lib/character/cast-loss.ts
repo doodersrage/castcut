@@ -11,18 +11,22 @@ export type CastRemoveCounts = {
   hasBible: boolean;
   hasVoice: boolean;
   hasStorySession: boolean;
+  /** How many of the rest of the Cast are linked to them (castRelationshipCount): those links go. */
+  relationshipCount?: number;
 };
 
 /** Counted danger question shared by K1 (Cast page), K2 (roster menu), and K3 (picker). */
 export function castRemoveQuestion(input: CastRemoveCounts): LossQuestionInput {
   const name = input.name.trim() || 'this character';
   const looks = Math.max(0, Math.floor(input.lookCount));
+  const links = Math.max(0, Math.floor(input.relationshipCount ?? 0));
   const lost = [
     `${name} from the cast`,
     ...(looks > 0 ? [countOf(looks, 'look')] : []),
     ...(input.hasBible ? ['their bible'] : []),
     ...(input.hasVoice ? ['their voice'] : []),
     ...(input.hasStorySession ? ['their Story session'] : []),
+    ...(links > 0 ? [`${countOf(links, 'relationship')} with the rest of the cast`] : []),
   ];
   return {
     what: 'Remove',

@@ -41,6 +41,19 @@ describe('CI gate (M7 T1)', () => {
     assert.equal(script.ciVerdict([newer, rerun, older]).state, 'green');
   });
 
+  it('a cancelled run is passed over while the commit has another', () => {
+    const cancelled = { status: 'completed', conclusion: 'cancelled', created_at: at(9) };
+    const run = (status: string, conclusion: string | null) => ({
+      status,
+      conclusion,
+      created_at: at(8),
+    });
+    assert.equal(script.ciVerdict([cancelled, run('completed', 'success')]).state, 'green');
+    assert.equal(script.ciVerdict([cancelled, run('completed', 'failure')]).state, 'red');
+    assert.equal(script.ciVerdict([cancelled, run('in_progress', null)]).state, 'running');
+    assert.equal(script.ciVerdict([cancelled, cancelled]).state, 'red');
+  });
+
   it('a run in progress is not green, and no run at all is not green', () => {
     assert.equal(script.ciVerdict([{ status: 'in_progress', created_at: at(1) }]).state, 'running');
     assert.equal(script.ciVerdict([{ status: 'queued', created_at: at(1) }]).state, 'running');

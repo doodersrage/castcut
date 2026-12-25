@@ -260,7 +260,7 @@ export function useDayBestOfTwo(
         setStatus(
           `${target.label}: second take for the pose (first ${Math.round(step.firstScore * 100)}%).`
         );
-        await queueSlot(target, { keepTake: step.keepTake });
+        await queueSlot(target, { redo: true, keepTake: step.keepTake });
       } catch (error) {
         setStatus(
           `${target.label} best of two skipped (${error instanceof Error ? error.message : 'error'}).`

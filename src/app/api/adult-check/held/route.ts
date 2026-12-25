@@ -2,7 +2,9 @@ import { untracedWaitingAddresses } from '@/lib/adult/untraced-egress-server';
 import {
   heldForPictureCheckOnly,
   UNTRACED_UNREAD_WHY,
+  SERVER_CHECK_WAITING_WHY,
   UNTRACED_WAITING_WHY,
+  waitsForServerCheck,
 } from '@/lib/adult/untraced-waiting';
 import {
   pictureCheckNotReady,
@@ -29,6 +31,7 @@ const MAX_URLS = ADULT_HELD_ASK_MAX;
  * works out (a film it can't check from its clips, an unreadable record). A page building a file
  * in the browser (a Cut package, a Gallery or Story ZIP, a LoRA dataset) asks before it packs
  * anything; the answer names addresses the page sent, nothing else. `why` is UNTRACED_WAITING_WHY
+ * (SERVER_CHECK_WAITING_WHY for a job's output or an old page pass waiting once for the server)
  * for one that only waits for its picture check, so the page says it as a ZIP does;
  * `pictureCheckNotReady` when one waits and that check can't run here yet.
  */
@@ -57,7 +60,17 @@ export async function POST(request: Request) {
   }
   const held: { url: string; why?: string }[] = urls.flatMap(url => {
     if (!index.held({ url })) return [];
-    if (heldForPictureCheckOnly(index, { url })) return [{ url, why: UNTRACED_WAITING_WHY }];
+    if (heldForPictureCheckOnly(index, { url })) {
+      // A job's output or an old page pass waiting once for the server's own check: said as that.
+      return [
+        {
+          url,
+          why: waitsForServerCheck(index, { url })
+            ? SERVER_CHECK_WAITING_WHY
+            : UNTRACED_WAITING_WHY,
+        },
+      ];
+    }
     const [why] = [...adultComputedHoldCounts(index, [{ url }]).keys()];
     return [{ url, ...(why ? { why } : {}) }];
   });
@@ -68,16 +81,22 @@ export async function POST(request: Request) {
     urls.filter(url => !asked.has(url)),
     { userId }
   );
+  // Read again after the reads above: a job's output is held from its first read.
+  const after = waiting.size > 0 ? adultHeldIndexFor(userId) : index;
   for (const [url, verdict] of waiting) {
     const why =
       verdict === 'waiting'
-        ? UNTRACED_WAITING_WHY
+        ? waitsForServerCheck(after, { url })
+          ? SERVER_CHECK_WAITING_WHY
+          : UNTRACED_WAITING_WHY
         : verdict === 'unread'
           ? UNTRACED_UNREAD_WHY
           : undefined;
     held.push({ url, ...(why ? { why } : {}) });
   }
-  const waits = held.some(item => item.why === UNTRACED_WAITING_WHY);
+  const waits = held.some(
+    item => item.why === UNTRACED_WAITING_WHY || item.why === SERVER_CHECK_WAITING_WHY
+  );
   if (waits) await refreshPictureCheckReady();
   return apiJson({
     held,

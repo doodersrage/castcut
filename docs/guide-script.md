@@ -34,7 +34,8 @@ every step below — see [Make an episode](guide-episode.md).
   comes back (lines in two scenes, or three lines) is listed, and **Make … Cast** (with the LLM
   on) casts each one from their lines — sex, age, build, hair; the rest is rolled as on Cast's
   create — makes them a Cast member, renders their plate (one at a time) and gives them the part,
-  so their shots show them instead of the lead. Never a child (a little girl, a teenager), a
+  so their shots show them instead of the lead. They are made **supporting** parts of this script
+  (Cast lists them apart from the leads; see the [Cast guide](guide-cast.md)). Never a child (a little girl, a teenager), a
   numbered extra (Customer #2) or a bare role (Woman): they stay strangers.
 - **Where** — each place shows how Castcut reads it (a kitchen as her home's kitchen, an office
   as her workplace) and can be set to her home, her workplace or somewhere else.
@@ -94,7 +95,8 @@ every step below — see [Make an episode](guide-episode.md).
   puts the old text and every shot back (until the script is changed again).
 - **Edit this scene** — in an open scene: change a line, an action or its heading right there and
   **Save the scene**. It goes in as a new version does — the scene's shots and their takes stay
-  with it — and **Undo** is offered the same way. A shot whose line
+  with it — and **Undo** is offered the same way. If the scene was changed in the script while
+  you had it open here, it isn't saved over: you're told why, and what you typed stays in the box. A shot whose line
   you changed says **Its line changed in the script** (with _its takes say the old one_ when
   it was made): draft the shots again, or keep it. With the LLM on, **Rewrite this scene**
   takes an instruction (_Jonah lies about where he has been_) and asks the writer for a new

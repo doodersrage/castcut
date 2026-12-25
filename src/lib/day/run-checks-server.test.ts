@@ -97,14 +97,21 @@ describe('a run’s take checked on the server (Phase 3, step 7)', () => {
           return { available: true, similarity: 0.9 } as never;
         },
         leadFaceMatch: async input => {
-          asked.push(`${input.side}:${input.referenceUrl}`);
-          return similarity === null ? null : { similarity, distance: 1 - similarity };
+          asked.push(`faces:${input.referenceUrl}`);
+          // Her side (left) reads `similarity`; the man on the right is no one she is.
+          return similarity === null
+            ? null
+            : {
+                leftmost: { similarity, distance: 1 - similarity },
+                rightmost: { similarity: 0.05, distance: 0.95 },
+              };
         },
       });
     const someoneElse = await duo(0.22);
     assert.equal(someoneElse?.faceMiss, true);
     assert.equal(someoneElse?.face, 0.22);
-    assert.match(asked[0]!, /^leftmost:.*mara-plate\.png/);
+    assert.match(asked[0]!, /^faces:.*mara-plate\.png/);
+    assert.equal(asked.length, 1, 'one reading for both sides');
     assert.ok(!asked.includes('whole-picture'), 'the whole-picture match would judge his face too');
     // Smaller in a shot of two: a good wide reads 0.37 (match.ts DUO_STILL_MIN_FACE_MATCH).
     assert.equal((await duo(0.37))?.faceMiss, false);
@@ -126,8 +133,10 @@ describe('a run’s take checked on the server (Phase 3, step 7)', () => {
         comfyUrl: 'http://127.0.0.1:8188',
         io,
         ...(screenSide ? { screenSide } : {}),
-        leadFaceMatch: async input =>
-          input.side === 'leftmost' ? { similarity: 0.1, distance: 0.9 } : { similarity: 0.5, distance: 0.5 },
+        leadFaceMatch: async () => ({
+          leftmost: { similarity: 0.1, distance: 0.9 },
+          rightmost: { similarity: 0.5, distance: 0.5 },
+        }),
       });
     const first = await duo();
     assert.equal(first?.faceMiss, false);
@@ -528,5 +537,91 @@ describe('the review-set record (#111): nothing new on the take', () => {
       { outfit: { planned: 'Black romper', state: 'could-not-check', source: 'after-check' } },
       { face: 'could-not-check' },
     ]);
+  });
+});
+
+// Castcut nodes review (2026-12-21, item 3): one probe already holds both faces of a still of
+// two, each with its x — the other side is read from it, not staged and probed again.
+describe('her face on a still of two: one probe for both sides', () => {
+  const COMFY = 'http://127.0.0.1:9';
+  /** A stand-in ComfyUI with the Castcut pack, its probe answering `faces`; counts the calls. */
+  const withFakeComfy = async <T,>(
+    faces: Array<{ x: number; distance: number }>,
+    run: () => Promise<T>
+  ) => {
+    const previousComfy = process.env.COMFYUI_API_URL;
+    process.env.COMFYUI_API_URL = COMFY;
+    const calls = { stage: 0, probe: 0 };
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const target = new URL(String(url));
+      if (target.pathname === '/castcut/info') {
+        return Response.json({
+          version: '1.11.0',
+          routes: ['analyze', 'stage'],
+          analyze: { faceAnalysis: true, ops: ['face-distance', 'face-boxes', 'face-probe'] },
+        });
+      }
+      if (target.pathname === '/castcut/stage') {
+        calls.stage += 1;
+        return Response.json({ name: `lead-face-check-${calls.stage}.png`, subfolder: '' });
+      }
+      if (target.pathname === '/castcut/analyze') {
+        const body = JSON.parse(String(init?.body)) as { op?: string };
+        assert.equal(body.op, 'face-probe');
+        calls.probe += 1;
+        return Response.json({ faces });
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+    try {
+      return { result: await run(), calls };
+    } finally {
+      globalThis.fetch = original;
+      if (previousComfy === undefined) delete process.env.COMFYUI_API_URL;
+      else process.env.COMFYUI_API_URL = previousComfy;
+    }
+  };
+  const duoTake = (record?: (note: unknown) => void) =>
+    import('./run-checks-server').then(({ checkServerTake }) =>
+      checkServerTake({
+        imageUrl: '/api/comfyui/view?filename=duo-t.png&type=output',
+        report: report({
+          drawnPeople: 2,
+          toolSettings: { dayMood: 'everyday' },
+          slot: { id: 'afternoon', label: '4C', sceneHints: 'at the counter', poseLead: 'left' },
+        }),
+        shared: {} as never,
+        comfyUrl: COMFY,
+        io,
+        screenSide: 'left',
+        ...(record ? { record } : {}),
+      })
+    );
+
+  it('her side misses: the other side is read from the same probe, nothing staged again', async () => {
+    // Someone else on her side (left), her face on the right.
+    const { result: checks, calls } = await withFakeComfy(
+      [
+        { x: 820, distance: 0.42 },
+        { x: 210, distance: 0.93 },
+      ],
+      () => duoTake()
+    );
+    assert.equal(checks?.faceMiss, false, 'her face, read on the right');
+    assert.equal(checks?.faceSide, 'right');
+    assert.equal(checks?.crossesLine, true);
+    assert.deepEqual(calls, { stage: 1, probe: 1 }, 'the still staged and probed once');
+  });
+
+  it('one face read: could not check, as before — no verdict, no second probe', async () => {
+    const notes: unknown[] = [];
+    const { result: checks, calls } = await withFakeComfy([{ x: 500, distance: 0.9 }], () =>
+      duoTake(note => notes.push(note))
+    );
+    assert.equal(checks?.faceMiss, undefined);
+    assert.equal(checks?.face, undefined);
+    assert.deepEqual(notes, [{ face: 'could-not-check' }]);
+    assert.deepEqual(calls, { stage: 1, probe: 1 });
   });
 });

@@ -75,6 +75,13 @@ describe('a failed startup pull is tried again on its own (#411)', () => {
     assert.ok(await waitFor(() => settingsPulls() >= first + 1), 'the pull is tried again');
     assert.equal(describeSyncStatus(getSyncStatus()).tone, 'error');
 
+    // Nothing has pulled yet: the edits above are kept here, also when the page is hidden and the
+    // debounced push comes due.
+    sync.flushAutoPushStorage();
+    await sync.autoPushStorageDebounced();
+    await settleSync();
+    assert.deepEqual(server.posts, [], 'nothing is sent before a pull succeeds');
+
     // The server is back, with other values for both, and a setting this page never touched.
     server.store.set('studio-extras', {
       updatedAt: 1_700_000_000_000,

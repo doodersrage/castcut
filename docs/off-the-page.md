@@ -93,7 +93,7 @@ says: …") in anyone's, as Cut reads lines (`spokeInClipsBefore`).
 `ready`, `cut`, `error`), `castId`, `scriptId`, `label`, `step`, `linesJobId`, `coverage`,
 `estimate`, times; read through `normalizeCutReadyMark`. Rows go a week after their last change,
 the mark with them. The run's bundle gains the optional `lineCast` (`normalizeRunLineCast`). A
-read-ahead stopped by a restart carries on (`/api/film/ready-to-cut/resume`).
+read-ahead stopped by a restart carries on (resumed at start: `src/instrumentation-play.ts`).
 
 ## Why starting the run needs the page
 

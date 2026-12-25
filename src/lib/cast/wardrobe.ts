@@ -123,7 +123,8 @@ export function wearOutfitAgain(
 
 /**
  * Outfits from Day stills made before the wardrobe was kept (Cast home → Wardrobe → Find earlier
- * outfits). The prompt says what she wore ("OUTFIT (mandatory): she wears …"); the still's second
+ * outfits) — the page's stills, and a server run's (filed as `day`, words only: settings-parity
+ * C9; never its clips or edits). The prompt says what she wore ("OUTFIT (mandatory): she wears …"); the still's second
  * input image is the clothing photo when it is a garment packshot (a dressed plate is a picture of
  * her, not of the clothes, and is left out — that outfit comes back as words). Pure.
  */
@@ -136,6 +137,9 @@ export function wardrobeFromGallery(
     completedAt?: number;
     queuedAt?: number;
     queueParams?: { inputImageFilenames?: unknown } | null;
+    /** An edit or clip made from another entry (its kind): not a still of its own. */
+    derivedKind?: string | null;
+    parentGalleryEntryId?: string | null;
   }>,
   castId: string,
   existing?: CastWornOutfit[]
@@ -143,7 +147,13 @@ export function wardrobeFromGallery(
   let list = normalizeCastWardrobe(existing) ?? [];
   const before = JSON.stringify(list);
   const stills = entries
-    .filter(entry => entry.characterId === castId && entry.tool === 'image-prompt')
+    .filter(
+      entry =>
+        entry.characterId === castId &&
+        (entry.tool === 'image-prompt' ||
+          // A server run's still: a `day` entry of its own, not a clip or an edit of one.
+          (entry.tool === 'day' && !entry.derivedKind && !entry.parentGalleryEntryId))
+    )
     .sort((a, b) => (a.completedAt ?? a.queuedAt ?? 0) - (b.completedAt ?? b.queuedAt ?? 0));
   for (const entry of stills) {
     const words = /OUTFIT[^:\n]*:\s*(?:she|he) wears ([^\n]+?)(?:\s+—|;|\.\s|$)/i

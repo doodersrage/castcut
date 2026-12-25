@@ -48,7 +48,13 @@ export function OptionGroup({
         saveCollapsibleOpen(persistKey, next);
       }}
     >
-      <summary>
+      <summary
+        onClick={event => {
+          // Before `toggle`, which a quick reload can miss (CollapsibleSection does the same, #561).
+          const details = event.currentTarget.parentElement;
+          if (details instanceof HTMLDetailsElement) saveCollapsibleOpen(persistKey, !details.open);
+        }}
+      >
         <span className="cut-opt-group-title">{title}</span>
         {summary ? <span className="cut-opt-group-summary">{summary}</span> : null}
         <span className="cut-opt-group-chevron" aria-hidden="true">

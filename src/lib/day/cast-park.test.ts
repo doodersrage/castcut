@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { PARKED_DAY_LIMIT, swapDayForCast } from './cast-park';
+import { swapDayForCast } from './cast-park';
 import type { DayToolCache } from '../play/settings';
 
 const still = (slotId: string) => ({ slotId, status: 'completed', imageUrl: `/${slotId}.png` }) as never;
@@ -24,16 +24,40 @@ describe('each Cast keeps its own Day', () => {
     assert.equal(back.parkedDays, undefined);
   });
 
-  it('does not park an empty Day, and keeps a bounded number', () => {
+  it('does not park an empty Day', () => {
     assert.equal(swapDayForCast({ stills: [] }, 'a', 'b').parkedDays, undefined);
-    let day: DayToolCache = {};
-    for (let index = 0; index < PARKED_DAY_LIMIT + 3; index += 1) {
-      day = { ...day, stills: [still('x')], stillsCharacterId: `cast-${index}` };
-      day = { ...day, ...swapDayForCast(day, `cast-${index}`, `cast-${index + 1}`, index) };
-    }
-    assert.equal(Object.keys(day.parkedDays ?? {}).length, PARKED_DAY_LIMIT);
-    assert.ok(!day.parkedDays?.['cast-0'], 'the oldest went first');
   });
+
+  for (const count of [7, 8, 20]) {
+    it(`keeps the Day of each of ${count} Casts, and brings each back whole (#690)`, () => {
+      const dayOf = (index: number) => ({
+        slots: [{ id: 'morning', label: 'Morning', sceneHints: `beat ${index}`, line: `line ${index}` }],
+        stills: [{ ...(still('morning') as object), promptId: `p${index}`, clipUrl: `/clip-${index}.mp4` }],
+        ...(index % 2
+          ? { shortLink: { castId: `cast-${index}`, scriptId: `s${index}`, fingerprint: 'f', syncedAt: 1 } }
+          : {}),
+      });
+      let day: DayToolCache = {};
+      for (let index = 0; index < count; index += 1) {
+        day = {
+          ...day,
+          shortLink: undefined,
+          ...dayOf(index),
+          stillsCharacterId: `cast-${index}`,
+        } as unknown as DayToolCache;
+        day = { ...day, ...swapDayForCast(day, `cast-${index}`, 'nobody', index) };
+      }
+      assert.equal(Object.keys(day.parkedDays ?? {}).length, count);
+      let open = 'nobody';
+      for (let index = 0; index < count; index += 1) {
+        day = { ...day, ...swapDayForCast(day, open, `cast-${index}`, count + index) };
+        open = `cast-${index}`;
+        const { slots, stills, shortLink } = day;
+        assert.deepEqual({ slots, stills, ...(shortLink ? { shortLink } : {}) }, dayOf(index));
+        assert.equal(Object.keys(day.parkedDays ?? {}).length, count - 1);
+      }
+    });
+  }
 
   it('parks a Short with its link, stills or not, and brings it back linked', () => {
     const link = { castId: 'nora', scriptId: 'script-n', fingerprint: 'f', syncedAt: 1 };

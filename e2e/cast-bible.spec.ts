@@ -13,6 +13,12 @@ import { isolateServerStorage } from './helpers/storage';
 
 const now = Date.now();
 const LEAD = 'e2e-bible-lead';
+const FRIEND = 'e2e-bible-friend';
+const FRIEND_BIBLE = {
+  look: 'ink-stained coat\n\ngold-rim glasses',
+  personality: 'First line.\n\nSecond paragraph.\nThird line.',
+};
+const FRIEND_PHRASE = 'notes first,\nthen tea';
 const CHARACTERS = {
   version: 1,
   characters: [
@@ -25,7 +31,13 @@ const CHARACTERS = {
       marks: [{ id: 'm1', what: 'thin scar', where: 'face' }],
     },
     // A second Cast member, so "People in their life" is shown too.
-    { id: 'e2e-bible-friend', name: 'Bible Friend', version: 1, updatedAt: now - 1000 },
+    {
+      id: FRIEND,
+      name: 'Bible Friend',
+      version: 1,
+      updatedAt: now - 1000,
+      bio: { name: 'Bible Friend', ...FRIEND_BIBLE, catchphrase: FRIEND_PHRASE },
+    },
   ],
   removedIds: [],
 };
@@ -176,6 +188,22 @@ test('open and closed sections stay that way after a reload', async ({ page }) =
   await expect(section(page, 'cast-bible-appearance')).not.toHaveAttribute('open', /.*/);
 });
 
+test('a section toggled just before a reload stays as it was left (#561)', async ({ page }) => {
+  await gotoStable(page, `/characters/${LEAD}`);
+  await openBible(page);
+  const marks = section(page, 'cast-bible-marks');
+  await marks.locator('summary').click();
+  // The earlier state is saved for good, so losing the last toggle would bring it back.
+  await expect.poll(async () => (await storedFolds(page))['cast-bible-marks']).toBe(true);
+  await marks.locator('summary').click();
+  await expect(marks).not.toHaveAttribute('open', /.*/);
+  await page.reload();
+  await openBible(page);
+  // The page's own save, read back: the closed state is what is stored.
+  await expect.poll(async () => (await storedFolds(page))['cast-bible-marks']).toBe(false);
+  await expect(marks).not.toHaveAttribute('open', /.*/);
+});
+
 for (const size of [
   { name: 'desk', width: 1440, height: 900 },
   { name: 'phone', width: 390, height: 844 },
@@ -230,3 +258,49 @@ for (const size of [
       .toBe('ok');
   });
 }
+
+test('Update bible keeps every line of the fields that were not edited (#646)', async ({ page }) => {
+  await gotoStable(page, `/characters/${FRIEND}`);
+  await openBible(page);
+  await page.getByTestId('cast-bible-jump-bible').click();
+  await page.getByTestId('cast-bible-edit').click();
+  const bible = page.getByTestId('cast-bible-section');
+  await bible.getByRole('textbox', { name: 'How they look', exact: true }).fill('a red coat\n\na hat');
+  await bible.getByRole('button', { name: 'Update bible' }).click();
+  const expected = `Bible Friend\na red coat\n\na hat\n${FRIEND_BIBLE.personality}\nCatchphrase: ${FRIEND_PHRASE}`;
+  const text = () => page.getByTestId('cast-bible-preview').evaluate(el => el.textContent);
+  await expect.poll(text).toBe(expected);
+  // And still after a reload: it is what was saved, not only what the page shows.
+  await page.reload();
+  await openBible(page);
+  await page.getByTestId('cast-bible-jump-bible').click();
+  await expect.poll(text).toBe(expected);
+});
+
+test('a pasted bible says which lines it left out, until the next save (#650)', async ({ page }) => {
+  await gotoStable(page, `/characters/${FRIEND}`);
+  await openBible(page);
+  await page.getByTestId('cast-bible-jump-bible').click();
+  await page.getByTestId('cast-bible-edit').click();
+  const bible = page.getByTestId('cast-bible-section');
+  await bible.getByText('Or paste a whole bible…').click();
+  await bible
+    .getByRole('textbox', { name: 'Paste a bible' })
+    .fill(
+      'Here is the bible:\n\n- **Name:** Bible Friend\n- Age: 32\n- **Look:** a red coat\n- **Personality:** dry'
+    );
+  await bible.getByRole('button', { name: 'Use pasted bible' }).click();
+  const text = () => page.getByTestId('cast-bible-preview').evaluate(el => el.textContent);
+  await expect.poll(text).toBe('Bible Friend\na red coat\ndry\n- Age: 32');
+  const leftOut = page.getByTestId('cast-bible-left-out');
+  await expect(leftOut).toContainText('Left out of the bible.');
+  await expect(leftOut.getByRole('listitem')).toHaveText(['Here is the bible:']);
+  // The catchphrase box takes more than one line, and the next save clears the note.
+  await page.getByTestId('cast-bible-edit').click();
+  await bible
+    .getByRole('textbox', { name: 'Catchphrase (optional)' })
+    .fill('notes first,\nthen tea');
+  await bible.getByRole('button', { name: 'Update bible' }).click();
+  await expect.poll(text).toContain('Catchphrase: notes first,\nthen tea');
+  await expect(leftOut).toHaveCount(0);
+});

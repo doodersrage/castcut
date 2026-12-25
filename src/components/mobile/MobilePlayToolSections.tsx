@@ -58,6 +58,7 @@ import {
   subscribeCharacters,
 } from '@/lib/character/os';
 import { roleplayUndoSceneQuestion, type RoleplayStoryBeat } from '@/lib/story/roleplay';
+import { storyCompanionRating } from '@/lib/story/scene-people';
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
 import {
   DEFAULT_MOBILE_STUDIO_TOOL_CACHE,
@@ -187,6 +188,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
     poseGuideStyle: shared.poseGuideStyle,
     adult: isRoleplayAdultContent(content),
     solo: toolSettings.intimateMix === 'solo',
+    companions: storyCompanionRating(content),
     enabled: playAs === 'photo',
   });
   const castBibleHref = castId ? `/characters/${encodeURIComponent(castId)}` : '/characters';

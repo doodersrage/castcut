@@ -22,11 +22,10 @@
  *   next start) and the run says so.
  */
 import { runCheckLlmOptions } from './run-check-llm-server';
-import { readServerRunBundle } from './run-comfy-address-server';
+import { pictureComfyUrl, readServerRunBundle, runComfyUrl } from './run-comfy-address-server';
 import { appendRunPatch, readRunState, writeRunState } from '@/lib/sqlite/scene-run-patches';
 import { writeSceneRun } from '@/lib/sqlite/scene-runs';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
-import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { askSameRoom } from '@/lib/still/room-server';
 import { clipDrift } from '@/lib/clip/drift-server';
 import { isLlmBusy } from '@/lib/llm/backpressure';
@@ -575,7 +574,10 @@ export function recheckDue(saved: unknown): boolean {
   return Object.keys(normalizeRunRecheckQueue(raw?.recheck)).length > 0;
 }
 
-const scheduled = new Map<string, Promise<void>>();
+/** On globalThis: start-up (instrumentation) and the routes see the same re-checks. */
+const scheduled = ((
+  globalThis as { __castcutRunRechecks?: Map<string, Promise<void>> }
+).__castcutRunRechecks ??= new Map<string, Promise<void>>());
 
 /**
  * Run a run's re-check in the background, one at a time per run: a pass, and while it waits,
@@ -626,7 +628,7 @@ export function serverRecheckDeps(input: {
   const { scope, runId, appOrigin } = input;
   const bundle = readServerRunBundle(scope, runId);
   const shared = bundle?.queue?.shared;
-  const comfyUrl = bundle?.queue?.comfyUi.apiUrl?.trim() || getComfyUiBaseUrl().replace(/\/+$/, '');
+  const comfyUrl = runComfyUrl(bundle);
   const userId = scope.startsWith('user:') ? scope.slice('user:'.length) : null;
   const io = serverPictureIo({ comfyUrl, appOrigin, userId });
   const llm = runCheckLlmOptions(shared);
@@ -656,7 +658,7 @@ export function serverRecheckDeps(input: {
           imageUrl,
           report,
           shared,
-          comfyUrl,
+          comfyUrl: pictureComfyUrl(imageUrl, comfyUrl),
           io,
           locations: bundle?.page?.locations ?? [],
           rerollsUsed: slotRerollsUsed(state.review?.ledger ?? {}, sceneId),
@@ -672,14 +674,14 @@ export function serverRecheckDeps(input: {
           report,
           shared,
           ledger: state.poseRedo ?? {},
-          tools: serverPoseCheckTools({ io, comfyUrl }),
+          tools: serverPoseCheckTools({ io, comfyUrl: pictureComfyUrl(imageUrl, comfyUrl) }),
         });
       },
       realism: ({ imageUrl }) =>
         checkStillRealismAndPlace({
           imageUrl,
           ...(shared ? { shared } : {}),
-          ask: serverReviewChecks({ io, comfyUrl }).askGesture,
+          ask: serverReviewChecks({ io, comfyUrl: pictureComfyUrl(imageUrl, comfyUrl) }).askGesture,
         }),
       drift: ({ clipUrl }) =>
         clipDrift({ url: clipUrl, llm, requestOrigin: appOrigin, userId }).catch(notRun),

@@ -13,6 +13,23 @@ export type ComfyUploadedImage = {
   comfyUrl?: string;
 };
 
+/**
+ * The server refused an upload because of the picture it names as its source (it is withheld, or
+ * couldn't be checked): the step that needed the copy stops and says so. Any other failure
+ * (ComfyUI is off) is a plain Error.
+ */
+export class UploadSourceRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UploadSourceRefused';
+  }
+}
+
+function uploadFailure(data: { error?: string; sourceRefused?: unknown }): Error {
+  const message = data.error ?? 'ComfyUI image upload failed.';
+  return data.sourceRefused ? new UploadSourceRefused(message) : new Error(message);
+}
+
 async function uploadJson(
   file: File,
   comfyUrl: string | undefined,
@@ -56,7 +73,7 @@ async function uploadJson(
 
   const data = await readUploadJson(response);
   if (!response.ok || !data.name?.trim()) {
-    throw new Error(data.error ?? 'ComfyUI image upload failed.');
+    throw uploadFailure(data);
   }
 
   return {
@@ -73,7 +90,7 @@ async function uploadJson(
  */
 async function readUploadJson(
   response: Response
-): Promise<ComfyUploadedImage & { error?: string }> {
+): Promise<ComfyUploadedImage & { error?: string; sourceRefused?: unknown }> {
   try {
     // Read as text so a non-JSON body can't throw a parse error at the user (json() as a fallback
     // for minimal Response stand-ins).
@@ -83,7 +100,7 @@ async function readUploadJson(
         : await response.json()
     ) as unknown;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as ComfyUploadedImage & { error?: string };
+      return parsed as ComfyUploadedImage & { error?: string; sourceRefused?: unknown };
     }
   } catch {
     // fall through
@@ -139,7 +156,7 @@ async function uploadMultipart(
 
   const data = await readUploadJson(response);
   if (!response.ok || !data.name?.trim()) {
-    throw new Error(data.error ?? 'ComfyUI image upload failed.');
+    throw uploadFailure(data);
   }
 
   return {
@@ -234,7 +251,7 @@ export async function uploadComfyInputImage(input: {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // Next/undici multipart parse failures — JSON data URL is reliable once compressed.
-    if (!/FormData|parse body|multipart/i.test(message)) {
+    if (error instanceof UploadSourceRefused || !/FormData|parse body|multipart/i.test(message)) {
       throw error;
     }
     const uploaded = await uploadJson(prepared, comfyUrl, extra);

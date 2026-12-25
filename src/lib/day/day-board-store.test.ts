@@ -340,6 +340,22 @@ describe('a still that is a take of its Scene is stored as that take', () => {
     );
   });
 
+  it('a card’s dressed plate goes through the slim board and back (H3 Make longer)', () => {
+    const plate = '/api/comfyui/view?filename=dress-plate-1.png&type=input';
+    const scenes = short.scenes.map(scene =>
+      scene === morningScene
+        ? { ...scene, takes: scene.takes.map(take => ({ ...take, dressedPlateUrl: plate })) }
+        : scene
+    ) as typeof short.scenes;
+    const still = takeAsStill('morning', keptTakeOf(scenes.find(s => s.id === morningScene.id)!)!);
+    assert.equal(still.dressedPlateUrl, plate);
+    const board = { ...linked, stills: [still] } as DayToolCache;
+    const synced = { ...board, shortLink: { ...linked.shortLink!, fingerprint: dayShortFingerprint(board) } } as DayToolCache;
+    const slim = stored(storedDayBoard(synced, scenes));
+    const whole = wholeDayBoard(slim, scenes);
+    assert.equal(whole.stills!.find(entry => entry.slotId === 'morning')?.dressedPlateUrl, plate);
+  });
+
   it('keeps a still the board holds more of (a previous take), and one rendering', () => {
     const more = [{ ...morningTake, previousTake: { imageUrl: '/old.png' } }];
     const withMore = { ...inStep, stills: more } as DayToolCache;

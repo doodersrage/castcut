@@ -6,11 +6,7 @@ import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/re
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { parseFilmAssembleRequest } from '@/lib/video/assemble-request';
-import {
-  adultHeldIndexFor,
-  refuseAdultHeldShots,
-  refuseHeldFilmDownload,
-} from '@/lib/gallery/adult-held-server';
+import { refuseHeldFilmDownload, refuseHeldShotsFor } from '@/lib/gallery/adult-held-server';
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
 import { cutRenderQueue } from '@/lib/film/cut-render-queue-server';
 import {
@@ -56,9 +52,9 @@ export async function GET(request: Request) {
     const file = owns(entry, who.userId) ? await queue.filePath(id, which) : null;
     const stat = file ? await fs.promises.stat(file).catch(() => null) : null;
     if (!entry || !file || !stat) return apiError('That render is not here any more.', 404);
-    // Checked again as it leaves, against its owner's list: a shot withheld since it rendered
-    // holds it; one lined up by an earlier version (nothing kept to check) doesn't leave.
-    const held = refuseHeldFilmDownload(entry.userId ?? null, entry.adultRefs);
+    // Checked again as it leaves: a held shot holds it; one lined up by an earlier version
+    // (nothing kept to check) doesn't leave.
+    const held = await refuseHeldFilmDownload(entry.userId ?? null, entry.adultRefs);
     if (held) return held;
     const name =
       which === 'stems'
@@ -114,9 +110,7 @@ export async function POST(request: Request) {
   );
   if (waiting) return waiting;
   // A shot the adult check hasn't passed never goes into a film (adult-held-server.ts).
-  const held = refuseAdultHeldShots(adultHeldIndexFor(who.userId), film.shots, 'film', [
-    { url: film.logo?.url },
-  ]);
+  const held = await refuseHeldShotsFor(who.userId, film.shots, 'film', [{ url: film.logo?.url }]);
   if (held) return held;
   if (!(await isServerFilmEncodeAvailable())) {
     return apiError(

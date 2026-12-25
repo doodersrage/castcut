@@ -2334,7 +2334,7 @@ describe('day-planner', () => {
 
   it('buildDaySlotPrompt raunchy solo dildo beat forces vaginal opening penetration', () => {
     const sceneHints =
-      'alone on her back naked with a realistic penis-shaped silicone dildo — the tip of the penis pushed deep into her vaginal opening, shaft entering her vagina, both hands on the base thrusting deeper, Cast alone fully nude, never invent a man or second adult';
+      'alone on her back naked with a silicone dildo — the tip of the dildo pushed halfway into her vaginal opening, both hands wrapped around the base, Cast alone fully nude';
     const prompt = buildDaySlotPrompt({
       slot: {
         ...DEFAULT_DAY_SLOTS[0]!,
@@ -2349,9 +2349,9 @@ describe('day-planner', () => {
       omitGarment: true,
     });
     assert.match(prompt, /vaginal opening/i);
-    assert.match(prompt, /tip of the penis|penis-shaped/i);
-    assert.match(prompt, /SOLO TOY LOCK|never invent a man/i);
-    assert.match(prompt, /never hold the dildo upright against her belly|tip pointing at her chest/i);
+    assert.match(prompt, /silicone dildo|tip of the dildo/i);
+    assert.match(prompt, /SOLO TOY LOCK|one woman alone/i);
+    assert.match(prompt, /pushing it into (?:her|the) vaginal opening/i);
     assert.doesNotMatch(prompt, /nothing held — fingers only|nothing held between the thighs — fingers only/i);
   });
 

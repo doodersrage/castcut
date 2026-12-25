@@ -308,7 +308,7 @@ export function placeImportedCast(
   file: CastFile,
   options: {
     idTaken: (id: string) => boolean;
-    /** Another Cast already has this name (the Cast store keeps one Cast per name). */
+    /** Another Cast already has this name (the import is then named "<name> (imported)"). */
     nameTaken: (name: string) => boolean;
     newId: () => string;
     sessionIdFor: (castId: string) => string;
