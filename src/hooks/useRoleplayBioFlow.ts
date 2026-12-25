@@ -2,6 +2,8 @@
 
 import {
   useCallback,
+  useEffect,
+  useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
@@ -23,7 +25,8 @@ import {
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
-import { clearListedScenes } from '@/lib/story/roleplay-library';
+import { castOfStorySession, clearListedScenes, saveLateBible } from '@/lib/story/roleplay-library';
+import { sayLateBible } from '@/lib/story/story-notices';
 import { storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { askedStory, isStillAskedStory } from '@/lib/story/story-question';
 import type { RoleplayToolCache } from '@/lib/play/settings';
@@ -86,6 +89,13 @@ export function useRoleplayBioFlow({
   sessionRef,
 }: UseRoleplayBioFlowOptions) {
   const [bioLoading, setBioLoading] = useState(false);
+  const leftRef = useRef(false);
+  useEffect(() => {
+    leftRef.current = false;
+    return () => {
+      leftRef.current = true;
+    };
+  }, []);
 
   const beginStoryFromBio = useCallback(
     async (nextBio: RoleplayBio) => {
@@ -196,6 +206,7 @@ export function useRoleplayBioFlow({
       setError(null);
       const writtenFor = sessionRef?.current;
       const asked = askedStory({ sessionId: writtenFor, story: storyRef.current });
+      const askedCast = castOfStorySession(writtenFor ?? '');
       try {
         const response = await fetch('/api/roleplay', {
           method: 'POST',
@@ -213,6 +224,13 @@ export function useRoleplayBioFlow({
           return;
         }
         const now = { sessionId: sessionRef?.current, story: storyRef.current };
+        if (leftRef.current && askedCast) {
+          const saved = saveLateBible(askedCast, data.bio);
+          if (!saved || !isStillAskedStory(asked, now)) {
+            sayLateBible(askedCast.name, saved);
+            return;
+          }
+        }
         if (!isStillAskedStory(asked, now)) {
           throw new Error(
             'The story has changed since, so its scenes were kept. The new bible was not used.'

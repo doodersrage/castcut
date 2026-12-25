@@ -31,6 +31,17 @@ export function sayScenesNotKept(text: string, scenes: readonly RoleplayStoryBea
   });
 }
 
+/** A new bible for `name` that was ready only after Story was left, and began no story. */
+export function sayLateBible(name: string, saved: boolean): void {
+  pushSystemTrayMessage({
+    text: saved
+      ? `The new bible for ${name} is saved on the Cast. The scenes in Story were kept.`
+      : `The bible for ${name} has changed since, so the new one was not used.`,
+    ttlMs: 20_000,
+    always: true,
+  });
+}
+
 /** A "yes" to a question about a story (story-question.ts) or bible that has changed since. */
 export function sayNothingCleared(what: 'story' | 'bible' = 'story'): void {
   pushSystemTrayMessage({

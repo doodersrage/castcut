@@ -1623,6 +1623,67 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       await assertEverywhere(full, opening);
     });
 
+    for (const [what, before, arrives, kept] of [
+      ['then straight back', [], [CAST], 'sings'],
+      ["then another Cast's story and back", [], ['lead-2', CAST], 'sings'],
+      ["with another Cast's story open, then back", ['lead-2'], [CAST], 'sings'],
+      ['with its own story open again, then a reload', [CAST], [], 'sings'],
+      ['its Cast has another bible by then', 'edited', [CAST], 'counts stars'],
+    ] as const)
+      it(`${page}: a new bible arrives after leaving Story, ${what}`, async () => {
+        const full = await begin();
+        openBrowser(full);
+        await load();
+        await open();
+        await ready();
+        await autosave();
+        const others = structuredClone(getCharacter('lead-2')?.bio);
+        notices.clear();
+        let answer = (_: Response) => {};
+        writer = () => new Promise(done => (answer = done));
+        await act(async () => void story!.writeBio());
+        await leave();
+        if (before === 'edited') {
+          const own = { ...getCharacter(CAST)!.bio!, personality: 'counts stars' };
+          syncRoleplayLibraryBioFromCharacter(saveCharacterBio(CAST, own)!);
+        } else {
+          for (const cast of before) await openLink(element, cast);
+        }
+        writer = async () => Response.json({ error: 'No writer.' }, { status: 500 });
+        await act(async () => answer(Response.json({ bio: NEW })));
+        await autosave();
+        const said = [...notices.values()].filter(text => text.includes(`bible for ${NAMES[0]}`));
+        assert.equal(said.length, before === 'edited' || before[0] === 'lead-2' ? 1 : 0);
+        for (const cast of arrives) {
+          await openLink(element, cast);
+          await autosave();
+        }
+        for (const when of ['', ', after a reload']) {
+          if (when) {
+            await push();
+            await reload();
+            await openLink(element);
+            await autosave();
+          }
+          await push();
+          assert.equal(getCharacter(CAST)?.bio?.personality, kept, `the Cast's${when}`);
+          if (when || arrives.length) {
+            assert.equal(
+              loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).bio?.personality,
+              kept,
+              `in Story${when}`
+            );
+          }
+          assert.equal(listed()?.snapshot.bio?.personality, kept, `in the list${when}`);
+          assert.equal((await onServer())?.snapshot.bio?.personality, kept, `its story${when}`);
+          assert.deepEqual(getCharacter('lead-2')?.bio, others, `the other Cast's${when}`);
+          assert.ok(wordsOf(listed()).length > 0, `the scenes${when}`);
+          if (before === 'edited' || before[0] === 'lead-2') {
+            assert.deepEqual(wordsOf(listed()), TOLD, `the scenes${when}`);
+          }
+        }
+      });
+
     it(`${page}: Start over with a new bible that couldn't be written`, async () => {
       const full = await begin();
       openBrowser(full);

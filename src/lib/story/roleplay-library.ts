@@ -575,7 +575,7 @@ export function clearListedScenes(
 }
 
 /** The Cast a Story session belongs to: its own record before a copy an older version made. */
-function castOfStorySession(sessionId: string): CharacterRecord | undefined {
+export function castOfStorySession(sessionId: string): CharacterRecord | undefined {
   const owners = loadCharacters().filter(cast => roleplaySessionIdForCast(cast.id) === sessionId);
   return owners.find(cast => !cast.id.startsWith('char-rp-')) ?? owners[0];
 }
@@ -931,6 +931,19 @@ export function syncRoleplayLibraryBioFromCharacter(character: CharacterRecord):
       activeSessionId: sessionId,
     },
   });
+}
+
+/**
+ * A new bible asked for in Story that was ready after Story was left goes to the Cast it was asked
+ * for, if that Cast still has the bible it had then. Whether it was saved.
+ */
+export function saveLateBible(asked: CharacterRecord, bio: RoleplayBio): boolean {
+  const text = (value: unknown) => JSON.stringify(normalizeBio(value) ?? null);
+  const now = getCharacter(asked.id);
+  if (!now || text(now.bio) !== text(asked.bio)) return false;
+  const saved = saveCharacterBio(asked.id, bio);
+  if (saved) syncRoleplayLibraryBioFromCharacter(saved);
+  return Boolean(saved);
 }
 
 /**
