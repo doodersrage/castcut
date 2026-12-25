@@ -268,6 +268,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     toolSettings: storedToolSettings,
     updateShared,
     updateToolSettings: storeToolSettings,
+    rereadToolSettings,
     updateStoredToolSettings,
   } = useCachedSettings(
     // Scene's settings are a Day's working fields plus its saved scenes (SceneToolCache extends
@@ -855,6 +856,12 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     // be forced onto every slot, over the slots' own picks, while their own looks still won.
     const pack = fromLook ? loadLookPack() : null;
     const dayKit = wardrobeId || realKitId(pack?.wardrobeId) || undefined;
+    // The Cast it opens has a Short of their own: the cards here are the last Cast's, never theirs.
+    const cardsAreTheirs =
+      sceneMode ||
+      !record ||
+      record.id === shared.activeCharacterId?.trim() ||
+      !toolSettings.parkedDays?.[record.id];
     const handOff = (slots: DaySlot[] | undefined) =>
       dayAfterOutfitHandoff(
         { ...toolSettings, slots },
@@ -868,9 +875,14 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     if (dayKit) {
       updateShared({ lockedWardrobeId: dayKit });
     }
+    // Theirs left as they are, the notice about the last Cast's cards goes: it isn't about these.
+    const handedPatch = (
+      slots: DaySlot[],
+      outfitHandoffKept: typeof toolSettings.outfitHandoffKept
+    ) => (cardsAreTheirs ? { slots, outfitHandoffKept } : { outfitHandoffKept: undefined });
     if (wardrobeId && !pack) {
       const handed = handOff(normalizeDaySlots(toolSettings.slots));
-      updateToolSettings({ slots: handed.slots, outfitHandoffKept: handed.outfitHandoffKept });
+      updateToolSettings(handedPatch(handed.slots, handed.outfitHandoffKept));
     }
     if (fromLook) {
       // Keep the session pack for Roleplay handoff; Roleplay clears on apply.
@@ -885,25 +897,35 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           allowCompanions: toolSettings.allowCompanions === true,
           keepSettings: sceneMode,
         });
+        // A Look with no notes leaves the notes alone: the ones read here can be Scene's.
+        const notesPatch = sceneMode
+          ? notes
+            ? { notes }
+            : {}
+          : lookNotesPatch(
+              notes,
+              storedToolSettings,
+              loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
+            );
         updateToolSettings({
-          slots: moodAligned.slots,
-          outfitHandoffKept: handed.outfitHandoffKept,
-          // A Look with no notes leaves the notes alone: the ones read here can be Scene's.
-          ...(sceneMode
-            ? notes
-              ? { notes }
-              : {}
-            : lookNotesPatch(
-                notes,
-                storedToolSettings,
-                loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
-              )),
+          ...handedPatch(moodAligned.slots, handed.outfitHandoffKept),
+          ...notesPatch,
         });
+        // What came with it, when the cards stay as they are (notes asked about first aren't set yet).
+        const notesSet =
+          'notes' in notesPatch &&
+          !('lookNotesWaiting' in notesPatch && notesPatch.lookNotesWaiting === true);
+        const brought = [dayKit && 'outfit', notesSet && 'notes'].filter(Boolean).join(' and ');
+        const leftAsTheyAre = brought
+          ? `${brought[0]!.toUpperCase()}${brought.slice(1)} set. Moments with clothes of their own keep them.`
+          : null;
         scheduleAfterCommit(() =>
           setFilmStatus(
-            moodAligned.changed
-              ? 'Applied Look pack to the moments · refreshed adult Setting/Beat.'
-              : 'Applied Look pack to the moments.'
+            !cardsAreTheirs
+              ? leftAsTheyAre
+              : moodAligned.changed
+                ? 'Applied Look pack to the moments · refreshed adult Setting/Beat.'
+                : 'Applied Look pack to the moments.'
           )
         );
       }
@@ -969,7 +991,13 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     };
   }, [slots]);
 
+  // Another Cast was just picked, and the board shown is still the last one's: her pictures aren't
+  // the opened Cast's. Her own are looked up once her board is here.
+  const stillsOwner = toolSettings.stillsCharacterId?.trim();
+  const anotherCastsBoard =
+    !sceneMode && Boolean(stillsOwner) && stillsOwner !== shared.activeCharacterId?.trim();
   useEffect(() => {
+    if (anotherCastsBoard) return;
     const sync = () => {
       const current = stillsRef.current;
       const galleryEntries = loadComfyGallery();
@@ -1018,7 +1046,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     window.addEventListener(COMFYUI_GALLERY_UPDATED_EVENT, sync);
     sync();
     return () => window.removeEventListener(COMFYUI_GALLERY_UPDATED_EVENT, sync);
-  }, [shared.activeCharacterId, updateToolSettings]);
+  }, [anotherCastsBoard, shared.activeCharacterId, updateToolSettings]);
 
   const wardrobeLabelFor = useCallback(
     (wardrobeId?: string) =>
@@ -1902,6 +1930,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     shared,
     toolSettings,
     updateShared,
+    rereadToolSettings,
     updateToolSettings,
     updateSwitchesByHand,
     output,

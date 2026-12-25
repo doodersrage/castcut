@@ -1384,7 +1384,11 @@ export function withPendingEdit(
 }
 
 /** "Keep both": a new scene beside `scene` with the pending shot — no takes, no links. */
-function sceneOfPendingEdit(scene: SavedScene, edit: ScenePendingEdit, now: number): SavedScene {
+export function sceneOfPendingEdit(
+  scene: SavedScene,
+  edit: ScenePendingEdit,
+  now: number
+): SavedScene {
   const {
     pendingEdit: _pending,
     takes: _takes,

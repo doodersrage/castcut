@@ -344,10 +344,12 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
         return;
       }
 
+      // Saving another Cast changes the Short's saved board: what was typed before goes onto its own.
+      if (toolKey === 'day' && 'activeCharacterId' in partial) flushPendingToolPersist();
       setShared(previous => ({ ...previous, ...partial }));
       queueSharedPersist(partial);
     },
-    [markLocalEdit, queueSharedPersist]
+    [flushPendingToolPersist, markLocalEdit, queueSharedPersist, toolKey]
   );
 
   const updateToolSettings = useCallback(
@@ -381,6 +383,18 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
   );
 
   /**
+   * Shows the tool's settings as stored, saving nothing: a Cast change cleans the stored copy
+   * (settings/cache.ts) without telling this page. A change of its own still on its way stays.
+   */
+  const rereadToolSettings = useCallback(() => {
+    if (!hydratedRef.current) return;
+    setToolSettings({
+      ...loadToolSettings(toolKey, defaultsRef.current),
+      ...(pendingPersistToolRef.current ?? {}),
+    } as NonNullable<ToolSettingsCache[K]>);
+  }, [toolKey]);
+
+  /**
    * A change worked out from the settings as stored now, edits still waiting to be saved included:
    * for an answer that comes late, maybe after this page was left (another open page is told).
    */
@@ -412,6 +426,7 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
     toolSettings: toolSettings ?? toolDefaults ?? ({} as NonNullable<ToolSettingsCache[K]>),
     updateShared,
     updateToolSettings,
+    rereadToolSettings,
     updateStoredToolSettings,
     setModel: (model: SharedToolSettings['model']) => updateShared({ model }),
     setDetail: (detail: SharedToolSettings['detail']) => updateShared({ detail }),

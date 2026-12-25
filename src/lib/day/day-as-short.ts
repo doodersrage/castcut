@@ -1149,7 +1149,7 @@ function withFieldsOf(slot: DaySlot, from: DaySlot, fields: readonly MomentField
 }
 
 /** A Scene's mood fields, as a pending edit carries them. */
-function sceneMoodOf(
+export function sceneMoodOf(
   scene: SavedScene
 ): Pick<
   SavedScene,

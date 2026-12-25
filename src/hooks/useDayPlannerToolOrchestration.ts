@@ -80,10 +80,16 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
     (next: DaySlot[]) => updateDayTool({ slots: next, dayLength: next.length as DayLength }),
     [updateDayTool]
   );
+  const openCast = core.shared.activeCharacterId?.trim() || '';
+  // Whose board is shown: right after another Cast is picked it is still the last one's.
+  const boardCast =
+    core.toolSettings.stillsCharacterId?.trim() ||
+    core.toolSettings.shortLink?.castId?.trim() ||
+    openCast;
   const planHistory = useDayPlanHistory({
     slots: core.slots,
-    owner:
-      core.toolSettings.stillsCharacterId?.trim() || core.shared.activeCharacterId?.trim() || '',
+    // Over at the pick, and again when the opened Cast's board is on the page.
+    owner: `${boardCast}|${openCast}`,
     applySlots: applyPlanSlots,
   });
   // Balanced: the pose check runs on each take as it lands and Face finish waits for it — a
