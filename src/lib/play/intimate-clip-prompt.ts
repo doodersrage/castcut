@@ -1,5 +1,5 @@
 import { parseIntimateLayout, type IntimateLayout } from '../day/pose-guide';
-import { stripMomentDialogueAndThoughts, twoMenBeat, twoWomenBeat } from './rapid-duo-recipe';
+import { twoMenBeat, twoWomenBeat } from './rapid-duo-recipe';
 import { adultAgeLine, neutralizeYouthWords } from '../adult/adult-age-safeguard';
 
 /**
@@ -41,15 +41,25 @@ export function stripClipWardrobeMentions(text: string): string {
  */
 export function clipFromNudeStill(stillPrompt: string, adultStory: boolean): boolean {
   if (!adultStory || /\bImplied nudity only:/i.test(stillPrompt)) return false;
-  return /(?<!\b(?:not|never|isn['’]t|aren['’]t)\s+)\b(?:completely nude|fully nude|zero fabric on (?:either|her|his) body|bare skin only|he is nude)\b/i.test(
+  return /(?<!\b(?:not|never|isn['’]t|aren['’]t)\s+)\b(?:completely nude|fully nude|zero fabric on (?:either|her|his) body|bare skin only|he is nude|her girlfriend is nude)\b/i.test(
     stillPrompt
   );
 }
 
-/** Extract the exact accessory-only phrase from a still prompt ("She keeps only X; he is nude."). */
-export function clipAccessoryFromStill(stillPrompt: string): string | null {
-  const match = stillPrompt.match(/\bShe keeps only ([^;.]+);\s*he is nude\b/i);
-  return match?.[1]?.trim() || null;
+/** Extract the exact accessory-only phrase from a still prompt ("She keeps only X; he/her girlfriend is nude."). */
+export function clipAccessoryFromStill(stillPrompt: string): {
+  item: string;
+  partner: 'he' | 'her girlfriend' | null;
+} | null {
+  const match = stillPrompt.match(
+    /\bShe keeps only ([^;.]+?)(?:;\s*(he|her girlfriend) is nude)?\./i
+  );
+  if (!match?.[1]?.trim()) return null;
+  const partnerRaw = match[2]?.toLowerCase();
+  return {
+    item: match[1].trim(),
+    partner: partnerRaw === 'he' ? 'he' : partnerRaw === 'her girlfriend' ? 'her girlfriend' : null,
+  };
 }
 
 export function buildIntimateClipPrompt(
@@ -86,9 +96,9 @@ export function buildIntimateClipPrompt(
     // Scissors stills render as missionary (two men: kneeling) — don't ask the clip for scissoring.
     .replace(/\bscissor(?:ing|ed|s)?(?:\s+(?:position|pose|style))?\b/gi, 'making love');
   const keepOnly = options?.keepOnly?.trim() || null;
-  const cleanedAct = stripMomentDialogueAndThoughts(rawAct) || rawAct;
-  const act =
-    options?.nude && !keepOnly ? stripClipWardrobeMentions(cleanedAct) || cleanedAct : cleanedAct;
+  // Do NOT strip dialogue/thoughts inside buildIntimateClipPrompt — Short's typed text must stay
+  // unchanged; Story cleans its own beat before calling this helper.
+  const act = options?.nude && !keepOnly ? stripClipWardrobeMentions(rawAct) || rawAct : rawAct;
   const layout = parseIntimateLayout(beat);
   const solo = layout === 'solo';
   const ageLine =
@@ -101,7 +111,9 @@ export function buildIntimateClipPrompt(
     ageLine,
     `Motion: ${twoWomen ? twoWomenMotion(layout, beat) : twoMen ? twoMenMotion(layout, beat) : layoutMotion(layout, beat)}`,
     keepOnly
-      ? `She keeps only ${keepOnly}; he is nude, as in the first frame.`
+      ? twoWomen
+        ? `She keeps only ${keepOnly}; her girlfriend is nude, as in the first frame.`
+        : `She keeps only ${keepOnly}; he is nude, as in the first frame.`
       : options?.nude
         ? solo
           ? 'She stays completely nude as in the first frame.'

@@ -52,7 +52,11 @@ let last = { motion: '', prompt: '' };
 async function clip(
   scene: RoleplayStoryBeat,
   options?: { retry?: boolean },
-  { content = 'pg13', written = 'She tips the can and turns her head.' } = {}
+  {
+    content = 'pg13',
+    written = 'She tips the can and turns her head.',
+    expectWriter = true,
+  } = {}
 ) {
   const asked: Array<{ model?: string; fromStill?: boolean; motion?: string }> = [];
   const prompts: string[] = [];
@@ -91,10 +95,10 @@ async function clip(
   }
   renderToStaticMarkup(<Probe />);
   await run!(scene, options);
-  assert.equal(asked.length, 1);
+  assert.equal(asked.length, expectWriter ? 1 : 0);
   assert.equal(queued.length, 1);
-  last = { motion: asked[0]!.motion ?? '', prompt: prompts[0]! };
-  return { told: asked[0]!.model, rendered: queued[0]!.queueModel, mode: queued[0]!.clipMode };
+  last = { motion: asked[0]?.motion ?? '', prompt: prompts[0]! };
+  return { told: asked[0]?.model, rendered: queued[0]!.queueModel, mode: queued[0]!.clipMode };
 }
 
 describe('what the Story clip writer is told (#588)', () => {
@@ -195,5 +199,40 @@ describe('a Story clip follows its story’s rating', () => {
     await clip(scene(clothed), undefined, { content: 'sultry', written });
     assert.match(last.prompt, /red dress/);
     assert.doesNotMatch(last.prompt, /Stays completely nude/);
+  });
+
+  it('an adult clip after an accessory-only still passes keepOnly on both routes', async () => {
+    // 1) buildIntimateClipPrompt route
+    const accDuo = beat({
+      blurb: 'Oral sex on the bed, wearing only heels, whispering, ‘Stay close.’',
+      prompt: `${RAPID_DUO_RECIPE_MARK} ... She keeps only heels; he is nude.`,
+    });
+    await clip(accDuo, undefined, { content: 'explicit', written, expectWriter: false });
+    assert.match(last.prompt, /She keeps only heels; he is nude, as in the first frame\./);
+    assert.doesNotMatch(last.prompt, /Stay close/);
+
+    // 2) written-clip (/api/video-prompt) fallback route
+    const accFallback = beat({
+      blurb: 'She leans against the pillar smiling softly.',
+      prompt: 'She leans against the pillar. She keeps only heels; he is nude.',
+    });
+    await clip(accFallback, undefined, {
+      content: 'explicit',
+      written: 'She leans against the pillar smiling softly.',
+    });
+    assert.match(last.prompt, /She keeps only heels; he is nude, as in the first frame\./);
+  });
+
+  it('an adult clip for two women uses her girlfriend instead of he is nude', async () => {
+    const twoWomen = beat({
+      blurb: 'Oral sex on the bed with her girlfriend, wearing only heels.',
+      prompt: `${RAPID_DUO_RECIPE_MARK} ... She keeps only heels; her girlfriend is nude.`,
+    });
+    await clip(twoWomen, undefined, { content: 'explicit', written, expectWriter: false });
+    assert.match(
+      last.prompt,
+      /She keeps only heels; her girlfriend is nude, as in the first frame\./
+    );
+    assert.doesNotMatch(last.prompt, /\bhe is nude\b/i);
   });
 });

@@ -58,6 +58,9 @@ import {
   clipFromNudeStill,
   stripClipWardrobeMentions,
 } from '@/lib/play/intimate-clip-prompt';
+import { stripMomentDialogueAndThoughts } from '@/lib/play/rapid-duo-recipe';
+import { storyPartnerNounFromCast } from '@/lib/story/two-people';
+import { getCharacter } from '@/lib/character/os';
 import { parseIntimateLayout } from '@/lib/day/pose-guide';
 import {
   looksLikeVideoUrl,
@@ -281,12 +284,21 @@ export function useRoleplayBeatQueuePart2(
       const renderedStillPrompt = parentEntry?.prompt || latest.prompt || '';
       const stillIsNude = clipFromNudeStill(renderedStillPrompt, adultStory);
       const stillKeepOnly = adultStory ? clipAccessoryFromStill(renderedStillPrompt) : null;
+      const activeCast = getCharacter(core.castRef.current.activeCharacterId?.trim() || '');
+      const clipPartnerNoun = adultStory
+        ? storyPartnerNounFromCast(clipBeat, activeCast, getCharacter)
+        : null;
+      const clipTwoWomen = clipPartnerNoun === 'woman';
+      const cleanedClipBeat = adultStory
+        ? stripMomentDialogueAndThoughts(clipBeat) || clipBeat
+        : clipBeat;
       let prompt = '';
       if (adultStory && (intimateLayout || adultDuo)) {
-        prompt = buildIntimateClipPrompt(clipBeat, 4, {
+        prompt = buildIntimateClipPrompt(cleanedClipBeat, 4, {
           ageLine: stillAgeLine,
           nude: stillIsNude,
-          keepOnly: stillKeepOnly,
+          twoWomen: clipTwoWomen,
+          keepOnly: stillKeepOnly?.item ?? null,
         });
       } else {
         const rawMotion = (stripStillPromptForClip(latest.prompt) || latest.blurb || '').trim();
@@ -317,7 +329,12 @@ export function useRoleplayBeatQueuePart2(
           prompt = withAdultAgeLine(neutralizeYouthWords(prompt), stillAgeLine);
         }
         if (stillKeepOnly && !/\bShe keeps only\b/i.test(prompt)) {
-          prompt = `${prompt} She keeps only ${stillKeepOnly}; he is nude, as in the first frame.`;
+          const partnerClause = stillKeepOnly.partner
+            ? `; ${stillKeepOnly.partner} is nude`
+            : clipTwoWomen
+              ? '; her girlfriend is nude'
+              : '';
+          prompt = `${prompt} She keeps only ${stillKeepOnly.item}${partnerClause}, as in the first frame.`;
         } else if (stillIsNude && !/\bcompletely nude\b/i.test(prompt)) {
           prompt = `${prompt} Stays completely nude as in the first frame.`;
         }

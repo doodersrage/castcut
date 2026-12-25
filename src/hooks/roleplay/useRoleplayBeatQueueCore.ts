@@ -4,6 +4,7 @@ import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit'
 import { withStoryPlaceLead } from '@/lib/story/place-lead';
 import {
   storyPartnerLook,
+  storyPartnerNounFromCast,
   storyTwoPeopleLine,
   stripStoryTwoPeopleLine,
 } from '@/lib/story/two-people';
@@ -559,8 +560,15 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           storyLastOutfitPhrase(storyRef.current, { includeIntimate: true }) ||
           undefined
         : undefined;
+      const activeCast = getCharacter(castRef.current.activeCharacterId?.trim() || '');
+      const partnerNoun = !leadIsMan()
+        ? storyPartnerNounFromCast(beat.blurb, activeCast, getCharacter)
+        : null;
+      // Seed from the Cast lead rather than story[0].id so removing the first scene never changes him.
+      const partnerSeedKey =
+        castRef.current.activeCharacterId?.trim() || castRef.current.leadName?.trim() || 'story';
       const partnerDescriptor = !leadIsMan()
-        ? storyPartnerLook(beat.blurb, storyRef.current[0]?.id ?? 'story') || undefined
+        ? storyPartnerLook(beat.blurb, partnerSeedKey, partnerNoun) || undefined
         : undefined;
       const recipe = buildStoryRapidDuoRecipe({
         model: queueModel,
@@ -574,6 +582,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         setting,
         descriptor,
         partnerDescriptor,
+        partnerNoun,
         outfit,
       });
       return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
