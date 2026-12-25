@@ -58,7 +58,8 @@ Limits found while measuring:
 | `gallery-media/` · `comfy-inputs/` |          133 MB · 41 MB |                        same |
 
 **At the caps** — one Cast: 12 feature-length scripts (146 KB each with their 360 shots), 60
-Scenes of 24 takes, a 200-line run log and job log, 12 Cut versions of 60 edited shots.
+Scenes of 24 takes, a 200-line run log and job log, a sample of 12 Cut versions of 60 edited
+shots (Cut keeps every version: they have no cap).
 
 | Part                 |             Before |           After | Budget |
 | -------------------- | -----------------: | --------------: | -----: |

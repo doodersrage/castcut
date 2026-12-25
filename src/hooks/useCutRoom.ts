@@ -143,8 +143,8 @@ import {
   cutCopyKey,
   cutExtraShots,
   cutEditStamp,
-  CUT_VERSIONS_LIMIT,
   deleteCutVersionPatch,
+  nextCutVersionName,
   saveCutVersionsPatch,
   type CutExtra,
   type CutToolCache,
@@ -282,7 +282,7 @@ import {
 } from '@/lib/checks/finding-decisions';
 import { probeMediaDurationSec } from '@/lib/film/cut-media';
 import { cutAuditionTakes } from '@/lib/film/cut-audition';
-import { packageAsVersion, packageVersions } from '@/lib/film/cut-package';
+import { packageImportVersions } from '@/lib/film/cut-package';
 import {
   applyExportProfile,
   cutHasSound,
@@ -2111,24 +2111,25 @@ export function useCutRoom() {
     commitEdit({ options }, true, false);
     return options;
   }, [commitEdit]);
+  /** Returns the name it was saved under: a used one is numbered. */
   const saveVersion = useCallback(
-    (name: string) => {
+    (name: string): string => {
       const options = pinEveryShot();
-      updateCut(
-        saveCutVersionsPatch(cut.toolSettings, [
-          {
-            id: `v${Date.now().toString(36)}`,
-            name: name || `Version ${(cut.toolSettings.versions?.length ?? 0) + 1}`,
-            savedAt: Date.now(),
-            sources: cut.toolSettings.sources,
-            // A cut from before keeps none: reopened, it plays as before.
-            scripts: legacy ? undefined : choice.scripts,
-            loose: legacy ? undefined : choice.loose,
-            extras: stateRef.current.extras,
-            options,
-          },
-        ])
-      );
+      const saved = saveCutVersionsPatch(cut.toolSettings, [
+        {
+          id: `v${Date.now().toString(36)}`,
+          name: name.trim() || nextCutVersionName(cut.toolSettings.versions),
+          savedAt: Date.now(),
+          sources: cut.toolSettings.sources,
+          // A cut from before keeps none: reopened, it plays as before.
+          scripts: legacy ? undefined : choice.scripts,
+          loose: legacy ? undefined : choice.loose,
+          extras: stateRef.current.extras,
+          options,
+        },
+      ]);
+      updateCut(saved);
+      return saved.versions[0]!.name;
     },
     [choice, cut.toolSettings, legacy, pinEveryShot, updateCut]
   );
@@ -2250,9 +2251,10 @@ export function useCutRoom() {
       if (!(await confirmLoss(cutVersionDeleteQuestion(version)))) {
         return;
       }
-      updateCut(deleteCutVersionPatch(cut.toolSettings, id));
+      // From the list as it is now: one saved in another tab while the question was open stays.
+      updateCut(deleteCutVersionPatch(cutSettingsRef.current, id));
     },
-    [cut.toolSettings, updateCut]
+    [cut.toolSettings.versions, updateCut]
   );
   /**
    * A pinned shot's source offers another take: use it here (`everywhere`: on this shot's copies
@@ -2629,12 +2631,6 @@ export function useCutRoom() {
         const { manifest, kept, reused, stored, inlined, missing } = imported.result;
         let packaged = imported.result.cut;
         const now = Date.now();
-        if ((cut.toolSettings.versions?.length ?? 0) >= CUT_VERSIONS_LIMIT) {
-          setError(
-            `Versions are full (${CUT_VERSIONS_LIMIT}) — delete one to import “${manifest.name}”.`
-          );
-          return;
-        }
         // The short it carries (format 2), added beside what's here first; the cut then points
         // at its Scenes by the ids they have here.
         let restored: import('@/lib/film/short-package-client').ShortRestore | null = null;
@@ -2644,11 +2640,12 @@ export function useCutRoom() {
           restored = await restoreShortPackage(imported.result.short);
           packaged = remapPackageIds(packaged, restored.ids);
         }
-        const main = packageAsVersion(manifest, packaged, now);
-        // Saving keeps 12 versions: an import never pushes yours out.
-        const yours = cut.toolSettings.versions?.length ?? 0;
-        const theirs = packageVersions(manifest, packaged.versions, now);
-        const added = theirs.slice(0, CUT_VERSIONS_LIMIT - yours - 1);
+        // Beside yours as they are now: one saved while the package was read stays too.
+        const imports = packageImportVersions(manifest, packaged, now);
+        const saved = saveCutVersionsPatch(cutSettingsRef.current, imports);
+        const importIds = new Set(imports.map(entry => entry.id));
+        // What was kept, less the package's cut itself.
+        const ownKept = saved.versions.filter(entry => importIds.has(entry.id)).length - 1;
         // Its short's Scenes on Cut when its lead is the Cast here; else the status says whose.
         // With no Cast picked here (a restore on a new machine: V5 walkthrough, 2026-12-16), its
         // lead becomes the Cast — Cut has no Cast menu, and "pick … as the Cast" led nowhere.
@@ -2665,7 +2662,7 @@ export function useCutRoom() {
           ? cutAddedScenesTagged(scenesAddedAll, scenesScriptId || undefined)
           : scenesAddedAll;
         updateCut({
-          ...saveCutVersionsPatch(cut.toolSettings, [...added].reverse().concat(main)),
+          ...saved,
           ...(showShort ? { scenesScriptId: restored!.scriptId } : {}),
           // Its lead just picked: the cut plays the short alone, as setScenesScript picks one
           // (else it said it plays "as it did before this release").
@@ -2680,7 +2677,7 @@ export function useCutRoom() {
               ? `Imported the short “${restored.scriptName}” (${restored.scenes} shot${restored.scenes === 1 ? '' : 's'}${
                   restored.castAdded.length ? `; Cast added: ${restored.castAdded.join(', ')}` : ''
                 })${leadRecord ? ` — ${leadRecord.name} is the Cast here now` : showShort ? '' : ` — pick ${restored.leadName || 'its lead'} as the Cast to see it`}, and its cut as a version — open it under Versions.`
-              : `Imported “${manifest.name}” as a version${added.length ? ` (with ${added.length} of its own)` : ''} — open it under Versions.`,
+              : `Imported “${manifest.name}” as a version${ownKept > 0 ? ` (with ${ownKept} of its own)` : ''} — open it under Versions.`,
             restored?.takesNotStored
               ? `${restored.takesNotStored} take${restored.takesNotStored === 1 ? '' : 's'} couldn’t be stored on this server (no data folder: set PROMPT_DATA_DIR) — the shots come without ${restored.takesNotStored === 1 ? 'it' : 'them'}; the imported version plays them.`
               : '',
@@ -2704,9 +2701,6 @@ export function useCutRoom() {
               .join(', '),
             missing.length
               ? `${missing.length} not found — Missing media lists them when you open it`
-              : '',
-            theirs.length > added.length
-              ? `${theirs.length - added.length} of its versions left out (${CUT_VERSIONS_LIMIT} at most)`
               : '',
           ]
             .filter(Boolean)
