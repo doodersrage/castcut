@@ -332,3 +332,148 @@ export function bestOfTwoMark(
   if (!pick) return 'Second take for the pose…';
   return `Best of two · pose ${Math.round(pick.keptScore * 100)}% (other ${Math.round(pick.otherScore * 100)}%)`;
 }
+
+/**
+ * The second take couldn't be used — held or withheld by the adult check, or its pose read
+ * couldn't run: the first take is put back on its own, with no scores (no pair left to
+ * compare). Null when the still isn't the second take of an open pair.
+ */
+export function bestOfTwoFirstStaysPatch(
+  still: Pick<DaySlotStill, 'slotId' | 'previousTake' | 'bestOfTwo'>
+): DaySlotStill | null {
+  const first = still.previousTake;
+  if (first?.kind !== 'best-of-two' || still.bestOfTwo) return null;
+  return {
+    slotId: still.slotId,
+    promptId: first.promptId,
+    imageUrl: first.imageUrl,
+    status: 'completed',
+    finishedUrl: undefined,
+    finishedFor: undefined,
+    clipPromptId: undefined,
+    clipUrl: undefined,
+    clipStatus: undefined,
+    // The second's hold (a withheld second) isn't the first's: the first passed its own check.
+    adultHold: undefined,
+    previousTake: undefined,
+    bestOfTwo: undefined,
+  };
+}
+
+/** Why a landed take is not read for Best of two at all. */
+export type BestOfTwoReadSkip =
+  | 'off'
+  | 'auto-review'
+  /** Put back from a saved scene: it had its passes when it landed. */
+  | 'restored'
+  /** A Two takes pair: the player picks — never paired by pose score. */
+  | 'two-takes'
+  /** A Preview take (a run's animatic draft): never checked. */
+  | 'preview'
+  /** No pose guide was queued with it. */
+  | 'no-guide'
+  | 'easy-pose'
+  /** A take is already kept beside it (a same-seed compare). */
+  | 'comparing'
+  /** A two-person intimate still: the pose check can't judge them (isIntimateDuoStillPrompt). */
+  | 'intimate-duo';
+
+/**
+ * Does Best of two read this landed take? The page (useDayBestOfTwo) and server runs
+ * (run-best-of-two-server.ts) ask this one gate. The second take of an open pair is always read
+ * (it was queued with the same guide); a first take only for a hard pose with nothing kept
+ * beside it.
+ */
+export function bestOfTwoReadSkip(input: {
+  enabled: boolean;
+  autoReview: boolean;
+  still: Pick<DaySlotStill, 'previousTake' | 'bestOfTwo'>;
+  /** The guide queued with this take; unset = none. */
+  poseKey: string | null | undefined;
+  hasGuide: boolean;
+  intimateDuo: boolean;
+  twoTakes: boolean;
+  restored?: boolean;
+  preview?: boolean;
+}): BestOfTwoReadSkip | null {
+  if (!input.enabled) return 'off';
+  if (input.autoReview) return 'auto-review';
+  if (input.restored) return 'restored';
+  if (input.twoTakes) return 'two-takes';
+  if (input.preview) return 'preview';
+  if (!input.hasGuide) return 'no-guide';
+  if (bestOfTwoPending(input.still)) return null;
+  if (!isDayHardPose(input.poseKey)) return 'easy-pose';
+  if (input.still.previousTake) return 'comparing';
+  if (input.intimateDuo) return 'intimate-duo';
+  return null;
+}
+
+/** What one read take does to its still: shared by the page and server runs. */
+export type BestOfTwoStep =
+  /** The first take scored: queue the second, this one kept beside it. */
+  | {
+      action: 'queue-second';
+      keepTake: NonNullable<DaySlotStill['previousTake']>;
+      firstScore: number;
+    }
+  /** Both scored: the still patch keeping the closer one. */
+  | {
+      action: 'pick';
+      patch: DaySlotStill;
+      keep: 'first' | 'second';
+      firstScore: number;
+      secondScore: number;
+    }
+  /**
+   * A read that couldn't run: never a score. The second take of a pair puts the first back
+   * (`patch`); a first take simply stays on its own (`patch` null).
+   */
+  | { action: 'first-stays'; patch: DaySlotStill | null }
+  | { action: 'none'; skip: BestOfTwoSkip };
+
+/** One read take (scored, or not) through {@link bestOfTwoDecision}. */
+export function bestOfTwoStep(input: {
+  enabled: boolean;
+  autoReview: boolean;
+  still: Pick<
+    DaySlotStill,
+    'slotId' | 'status' | 'imageUrl' | 'promptId' | 'previousTake' | 'bestOfTwo'
+  >;
+  poseKey: string | null | undefined;
+  /** The take's pair score; null = its read couldn't run (never a score). */
+  score: number | null;
+  /** The still as shown (dayStillShownImage). */
+  shownImage: string;
+}): BestOfTwoStep {
+  if (input.score == null) {
+    return {
+      action: 'first-stays',
+      patch: bestOfTwoPending(input.still) ? bestOfTwoFirstStaysPatch(input.still) : null,
+    };
+  }
+  const decision = bestOfTwoDecision({
+    enabled: input.enabled,
+    autoReview: input.autoReview,
+    still: input.still,
+    poseKey: input.poseKey,
+    poseScore: input.score,
+  });
+  if (decision.action === 'pick') {
+    return {
+      action: 'pick',
+      patch: bestOfTwoPickPatch(input.still, input.shownImage, decision),
+      keep: decision.keep,
+      firstScore: decision.firstScore,
+      secondScore: decision.secondScore,
+    };
+  }
+  if (decision.action === 'queue-second') {
+    return {
+      action: 'queue-second',
+      keepTake: bestOfTwoFirstTake(input.still, input.shownImage, decision.firstScore),
+      firstScore: decision.firstScore,
+    };
+  }
+  return decision;
+}

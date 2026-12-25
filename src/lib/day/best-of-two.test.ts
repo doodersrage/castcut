@@ -10,6 +10,9 @@ import {
   bestOfTwoMark,
   bestOfTwoPending,
   bestOfTwoPickPatch,
+  bestOfTwoFirstStaysPatch,
+  bestOfTwoReadSkip,
+  bestOfTwoStep,
   isDayHardPose,
   pickBetterTake,
   scoreTakePose,
@@ -319,5 +322,109 @@ describe('day best of two — one job (Castcut node pack)', () => {
     assert.equal(still?.bestOfTwoJob, true);
     const [plain] = normalizeDaySlotStills([landed]);
     assert.equal('bestOfTwoJob' in (plain ?? {}), false);
+  });
+});
+
+describe('day best of two — one gate and one step for the page and runs (settings-parity B4)', () => {
+  const gate = {
+    enabled: true,
+    autoReview: false,
+    still: {},
+    poseKey: 'lie_side:1',
+    hasGuide: true,
+    intimateDuo: false,
+    twoTakes: false,
+  };
+
+  it('reads a fresh hard-pose take; skips each case the page skipped', () => {
+    assert.equal(bestOfTwoReadSkip(gate), null);
+    assert.equal(bestOfTwoReadSkip({ ...gate, enabled: false }), 'off');
+    // The Best preset turns Auto-review on: it takes the place of Best of two.
+    assert.equal(bestOfTwoReadSkip({ ...gate, autoReview: true }), 'auto-review');
+    assert.equal(bestOfTwoReadSkip({ ...gate, restored: true }), 'restored');
+    assert.equal(bestOfTwoReadSkip({ ...gate, twoTakes: true }), 'two-takes');
+    assert.equal(bestOfTwoReadSkip({ ...gate, preview: true }), 'preview');
+    assert.equal(bestOfTwoReadSkip({ ...gate, hasGuide: false }), 'no-guide');
+    assert.equal(bestOfTwoReadSkip({ ...gate, poseKey: 'stand:1' }), 'easy-pose');
+    assert.equal(
+      bestOfTwoReadSkip({ ...gate, still: { previousTake: { imageUrl: '/x.png' } } }),
+      'comparing'
+    );
+    assert.equal(bestOfTwoReadSkip({ ...gate, intimateDuo: true }), 'intimate-duo');
+  });
+
+  it('always reads the second take of an open pair (queued with the same guide)', () => {
+    const pending = { still: secondLanded, intimateDuo: true, poseKey: 'stand:1' };
+    assert.equal(bestOfTwoReadSkip({ ...gate, ...pending }), null);
+    // …but never with the switch off or Auto-review on.
+    assert.equal(bestOfTwoReadSkip({ ...gate, ...pending, autoReview: true }), 'auto-review');
+  });
+
+  const step = {
+    enabled: true,
+    autoReview: false,
+    poseKey: 'lie_side:1',
+  };
+
+  it('a scored first take queues the second, kept beside it as the page keeps it', () => {
+    assert.deepEqual(
+      bestOfTwoStep({ ...step, still: landed, score: 0.55, shownImage: '/first.png' }),
+      {
+        action: 'queue-second',
+        keepTake: bestOfTwoFirstTake(landed, '/first.png', 0.55),
+        firstScore: 0.55,
+      }
+    );
+  });
+
+  it('a scored second take picks with the pick patch, both ways', () => {
+    const second = bestOfTwoStep({
+      ...step,
+      still: secondLanded,
+      score: 0.8,
+      shownImage: '/second.png',
+    });
+    assert.equal(second.action, 'pick');
+    assert.deepEqual(
+      second.action === 'pick' ? second.patch : null,
+      bestOfTwoPickPatch(secondLanded, '/second.png', {
+        keep: 'second',
+        firstScore: 0.55,
+        secondScore: 0.8,
+      })
+    );
+    const first = bestOfTwoStep({ ...step, still: secondLanded, score: 0.3, shownImage: '/second.png' });
+    assert.equal(first.action === 'pick' ? first.keep : null, 'first');
+  });
+
+  it('a read that couldn’t run is never a score: no pick, the first stays, no scores written', () => {
+    const second = bestOfTwoStep({ ...step, still: secondLanded, score: null, shownImage: '/second.png' });
+    assert.equal(second.action, 'first-stays');
+    const patch = second.action === 'first-stays' ? second.patch : null;
+    assert.deepEqual(
+      { promptId: patch?.promptId, imageUrl: patch?.imageUrl, status: patch?.status },
+      { promptId: 'p1', imageUrl: '/first.png', status: 'completed' }
+    );
+    assert.equal(patch?.bestOfTwo, undefined);
+    assert.equal(patch?.previousTake, undefined);
+    const restored = upsertDaySlotStill([secondLanded], patch!)[0]!;
+    assert.equal(restored.bestOfTwo, undefined);
+    assert.equal(restored.previousTake, undefined);
+    // A first take whose read failed simply stays on its own: nothing queued, nothing patched.
+    assert.deepEqual(
+      bestOfTwoStep({ ...step, still: landed, score: null, shownImage: '/first.png' }),
+      { action: 'first-stays', patch: null }
+    );
+  });
+
+  it('a withheld second puts the first back, its hold not carried over', () => {
+    const withheld: DaySlotStill = { ...secondLanded, status: 'error', adultHold: 'withheld' };
+    const back = upsertDaySlotStill([withheld], bestOfTwoFirstStaysPatch(withheld)!)[0]!;
+    assert.deepEqual(
+      [back.promptId, back.imageUrl, back.status, back.adultHold, back.previousTake],
+      ['p1', '/first.png', 'completed', undefined, undefined]
+    );
+    // Not a pair (or already picked): nothing to put back.
+    assert.equal(bestOfTwoFirstStaysPatch(landed), null);
   });
 });
