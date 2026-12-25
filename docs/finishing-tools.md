@@ -221,7 +221,9 @@ in from the last frame and has quiet room tone under it where the clip had sound
 - **Place** starts as the moment's place. She leans on whatever the still shows: a beat that
   leans well over (or sits, with the seat edit off) warns you, and one tap — **Add a wall to
   Place** (or a chair) — writes it into Place.
-- **Saved directions** keeps directions by name for this Cast member. They sync like My poses,
+- **Saved directions** keeps directions by name for this Cast member. A name already used gets a
+  number (_Wave 2_) and the older one stays as it is; delete the one you don't want. Saving the
+  same direction again under its name adds nothing. They sync like My poses,
   so the phone and the desk see the same list (directions an earlier version kept in one browser
   join it the first time the Director opens there).
 - About **5 seconds** renders in one part (about 3 minutes on a 24 GB card). Longer, up to

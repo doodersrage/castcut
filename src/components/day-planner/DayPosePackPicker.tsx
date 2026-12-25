@@ -1,13 +1,15 @@
 'use client';
 
-import { removePosePackQuestion } from '@/lib/day/short-loss-questions';
+import { removePosePackQuestion, updatePosePackQuestion } from '@/lib/day/short-loss-questions';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import PoseBodiesSvg from '@/components/pose/PoseBodiesSvg';
 import { DangerAction, StepButton } from '@/components/ui/clickables';
+import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { SelectInput, SwitchButton, TextInput } from '@/components/ui/Field';
 import { usePoseOutcomeStats } from '@/hooks/usePoseOutcomeStats';
 import { usePoseReferences } from '@/hooks/usePoseReferences';
 import { useWeakPoseLayouts } from '@/hooks/useWeakPoseLayouts';
+import { pushAppToast } from '@/lib/app/toast';
 import { isDayAdultMood, type DaySlot } from '@/lib/day/planner';
 import { dayPoseAsPhotoPose } from '@/lib/day/pose-presets';
 import {
@@ -22,9 +24,13 @@ import {
 import { planDaySlotPose } from '@/lib/day/slot-pose';
 import {
   loadMyPosePacks,
+  posePackUpdateChoice,
   removeMyPosePack,
+  savedPackMessage,
   saveMyPosePack,
   subscribeMyPosePacks,
+  updatedPackMessage,
+  updateMyPosePack,
 } from '@/lib/pose/my-pose-packs';
 import { mergeAvoidedPoseLayouts } from '@/lib/pose/guide-prompt';
 import { reportWeakPoseLayouts } from '@/lib/pose/pose-engine-report';
@@ -85,6 +91,7 @@ export default function DayPosePackPicker({
 
   const packs = useMemo(() => [...BUILT_IN_POSE_PACKS, ...mine], [mine]);
   const active = useMemo(() => activePosePack(slots, packs), [packs, slots]);
+  const updateChoice = useMemo(() => posePackUpdateChoice(mine, name), [mine, name]);
   const posedCount = slots.filter(slotHasPosePick).length;
   const effectiveMood = isDayAdultMood(dayMood) && !intimateEnabled ? 'everyday' : dayMood;
 
@@ -145,12 +152,39 @@ export default function DayPosePackPicker({
   const save = () => {
     try {
       const pack = saveMyPosePack(slots, name.trim() || 'My pack');
-      setStatus(`Saved “${pack.name}” (${plural(pack.entries.length, 'pose')}) to My packs.`);
+      const already = mine.some(entry => entry.id === pack.id);
+      setStatus(savedPackMessage(pack, already, posedCount));
       setNaming(false);
       setName('');
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not save that pack.');
     }
+  };
+
+  const update = (pack: PosePack) => {
+    let undo: (() => boolean) | null = null;
+    void loseWithUndo({
+      act: () => {
+        undo = updateMyPosePack(pack.id, slots);
+        setStatus(updatedPackMessage(pack.name, Boolean(undo), posedCount));
+        setNaming(false);
+        setName('');
+      },
+      succeeded: () => Boolean(undo),
+      undo: () => {
+        if (undo?.()) {
+          setStatus(`“${pack.name}” has its earlier poses back.`);
+          return;
+        }
+        // A notice: the picker, and its status line, may be closed by now.
+        pushAppToast({
+          text: `“${pack.name}” has changed since, so it stays as it is.`,
+          tone: 'info',
+        });
+      },
+      text: `Updated the pose pack “${pack.name}”`,
+      ask: updatePosePackQuestion(pack.name),
+    });
   };
 
   return (
@@ -256,6 +290,20 @@ export default function DayPosePackPicker({
             <StepButton size="sm" busy={busy} testId="day-pose-pack-save-confirm" onClick={save}>
               Save pack
             </StepButton>
+            {updateChoice ? (
+              <StepButton
+                size="sm"
+                busy={busy}
+                disabledReason={
+                  posedCount === 0 ? 'Pick a pose on a moment first.' : updateChoice.disabledReason
+                }
+                testId="day-pose-pack-update"
+                title="Replace the poses in this pack with this short's poses"
+                onClick={() => update(updateChoice.pack)}
+              >
+                {updateChoice.label}
+              </StepButton>
+            ) : null}
             <StepButton size="sm" onClick={() => setNaming(false)}>
               Cancel
             </StepButton>

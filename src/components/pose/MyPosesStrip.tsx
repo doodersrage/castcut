@@ -5,7 +5,6 @@ import PoseBodiesSvg from '@/components/pose/PoseBodiesSvg';
 import type { PhotoPose } from '@/lib/day/pose-guide';
 import {
   loadMyPoses,
-  MY_POSES_LIMIT,
   removeMyPose,
   restoreMyPose,
   subscribeMyPoses,
@@ -13,7 +12,6 @@ import {
 } from '@/lib/pose/my-poses';
 import { Button } from '@/components/ui/Button';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
-import { pushAppToast } from '@/lib/app/toast';
 
 function useMyPoses(): MyPose[] {
   const json = useSyncExternalStore(
@@ -100,14 +98,7 @@ export default function MyPosesStrip({
                   const index = loadMyPoses().findIndex(item => item.id === entry.id);
                   void loseWithUndo({
                     act: () => removeMyPose(entry.id),
-                    undo: () => {
-                      if (restoreMyPose(snapshot, Math.max(0, index)) === 'full') {
-                        pushAppToast({
-                          text: `Couldn’t put “${entry.name}” back: My poses is full (${MY_POSES_LIMIT}).`,
-                          tone: 'danger',
-                        });
-                      }
-                    },
+                    undo: () => void restoreMyPose(snapshot, Math.max(0, index)),
                     text: `Removed “${entry.name}” from My poses`,
                     ask: {
                       what: 'Remove',

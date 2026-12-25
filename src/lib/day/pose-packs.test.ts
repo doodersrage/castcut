@@ -267,7 +267,7 @@ describe('my-pose-packs storage', () => {
     resetBrowserStorageCache();
   });
 
-  it('saves newest first, replaces a same-named pack, removes, and takes a server copy', () => {
+  it('saves newest first, numbers a used name, removes, and takes a server copy', () => {
     const posed = applyPosePackToSlots(sixSlots(), fitness).slots;
     const first = saveMyPosePack(posed, 'Gym day');
     saveMyPosePack(posed.slice(0, 2), 'Short');
@@ -275,16 +275,18 @@ describe('my-pose-packs storage', () => {
     assert.deepEqual(
       loadMyPosePacks().map(pack => [pack.name, pack.entries.length]),
       [
-        ['gym DAY', 3],
+        ['gym DAY 2', 3],
         ['Short', 2],
+        ['Gym day', first.entries.length],
       ]
     );
-    assert.ok(loadMyPosePacks().every(pack => pack.mine && pack.id !== first.id));
+    assert.ok(loadMyPosePacks().every(pack => pack.mine));
+    assert.equal(loadMyPosePacks()[2]!.id, first.id);
     assert.throws(() => saveMyPosePack(sixSlots(), 'Nothing'), /Pick a pose/);
     removeMyPosePack(loadMyPosePacks()[1]!.id);
     assert.deepEqual(
       loadMyPosePacks().map(pack => pack.name),
-      ['gym DAY']
+      ['gym DAY 2', 'Gym day']
     );
     replaceMyPosePacks([{ id: 'srv', name: 'From server', entries: [{ layout: 'walk' }] }, null]);
     assert.deepEqual(

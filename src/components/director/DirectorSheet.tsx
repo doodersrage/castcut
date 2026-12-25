@@ -93,7 +93,6 @@ import {
 import {
   loadDirections,
   loadAllDirections,
-  DIRECTIONS_PER_CAST,
   removeDirection,
   restoreDirection,
   saveDirection,
@@ -270,6 +269,7 @@ function DirectorSheetOpen({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedDirection[]>(() => loadDirections(castId));
   const [saveName, setSaveName] = useState('');
+  const [saveNote, setSaveNote] = useState('');
   // Put the seat into the still before Copy moves (it draws the room from the still). Unset: on,
   // unless the vision model sees a seat behind her already (the edit may add a second one).
   const [drawSeatChoice, setDrawSeat] = useState<boolean | null>(null);
@@ -1299,7 +1299,10 @@ function DirectorSheetOpen({
                 <TextInput
                   value={saveName}
                   placeholder="Name this direction"
-                  onChange={event => setSaveName(event.target.value)}
+                  onChange={event => {
+                    setSaveName(event.target.value);
+                    setSaveNote('');
+                  }}
                   className="min-w-0 flex-1"
                   data-testid={`${p}-save-name`}
                 />
@@ -1308,15 +1311,28 @@ function DirectorSheetOpen({
                   variant="secondary"
                   data-testid={`${p}-save`}
                   onClick={() => {
-                    setSaved(saveDirection(castId, saveName || 'My direction', direction));
+                    const result = saveDirection(castId, saveName || 'My direction', direction);
+                    setSaved(result.saved);
+                    setSaveNote(
+                      result.already
+                        ? `This direction is already saved as “${result.already.name}”.`
+                        : ''
+                    );
                     setSaveName('');
                   }}
                 >
                   Save
                 </Button>
               </div>
+              <p
+                className="type-caption text-[var(--text-muted)] empty:hidden"
+                role="status"
+                data-testid={`${p}-save-note`}
+              >
+                {saveNote}
+              </p>
               {saved.length ? (
-                <ul className="space-y-1">
+                <ul className="max-h-72 space-y-1 overflow-y-auto pr-1">
                   {saved.map(entry => (
                     <li key={entry.id} className="flex items-center gap-1.5 text-sm">
                       <span className="min-w-0 flex-1 truncate">{entry.name}</span>
@@ -1359,21 +1375,14 @@ function DirectorSheetOpen({
                           const snapshot = structuredClone(entry);
                           const index = loadAllDirections().findIndex(item => item.id === entry.id);
                           void loseWithUndo({
-                            act: () => setSaved(removeDirection(castId, entry.id)),
-                            undo: () => {
-                              const { saved: back, outcome } = restoreDirection(
-                                castId,
-                                snapshot,
-                                Math.max(0, index)
-                              );
-                              setSaved(back);
-                              if (outcome === 'full') {
-                                pushAppToast({
-                                  text: `Couldn't put back “${snapshot.name}”: this Cast member has ${DIRECTIONS_PER_CAST} saved directions, the most it keeps. Delete one first.`,
-                                  tone: 'danger',
-                                });
-                              }
+                            act: () => {
+                              setSaved(removeDirection(castId, entry.id));
+                              setSaveNote('');
                             },
+                            undo: () =>
+                              setSaved(
+                                restoreDirection(castId, snapshot, Math.max(0, index)).saved
+                              ),
                             text: `Deleted direction “${entry.name}”`,
                             ask: {
                               what: 'Delete',
