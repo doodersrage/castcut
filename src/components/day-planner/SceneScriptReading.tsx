@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import ScriptBiblePanel from '@/components/day-planner/ScriptBiblePanel';
 import ScriptWardrobePanel from '@/components/day-planner/ScriptWardrobePanel';
 import {
@@ -21,6 +21,9 @@ import type { PlannedShot } from '@/lib/day/script-shots';
 import { tableReadVoices } from '@/lib/day/table-read';
 import { castVoiceIsBase, castVoiceOf } from '@/lib/cast/voice';
 import ScriptSceneEditor from '@/components/day-planner/ScriptSceneEditor';
+import UnsavedSceneTexts, {
+  type UnsavedSceneText,
+} from '@/components/day-planner/UnsavedSceneTexts';
 import {
   editedScript,
   openedScene,
@@ -105,6 +108,9 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
     fixNote,
     prepare,
   } = s;
+  // Typed text whose editor closed, kept while this page is open.
+  const [unsaved, setUnsaved] = useState<readonly UnsavedSceneText[]>([]);
+  const nextUnsaved = useRef(0);
   // The open script as stored now, for what comes after a wait (a draft, a question, an Undo).
   const nowOf = (id: string) => {
     const script = storedScript(id);
@@ -144,6 +150,10 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
   );
   return (
     <>
+      <UnsavedSceneTexts
+        texts={unsaved}
+        onDiscard={id => setUnsaved(texts => texts.filter(entry => entry.id !== id))}
+      />
       {open && openParsed ? (
         <div className="mt-3 space-y-2" data-testid="script-reading">
           <div className="flex flex-wrap items-center gap-2">
@@ -493,6 +503,10 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                       sceneId={scene.id}
                       text={sceneSource(open.source, scene)}
                       opened={openedScene(open.source, openParsed, scene)}
+                      onUnsaved={(text, { heading }) => {
+                        const id = nextUnsaved.current++;
+                        setUnsaved(texts => [...texts, { id, script: open.name, heading, text }]);
+                      }}
                       onSave={(text, opened) => {
                         // Onto the script as stored now: this page may not have drawn it yet.
                         const now = storedScript(open.id);
