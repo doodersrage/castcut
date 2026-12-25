@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
 import {
+  baseCommit,
   compare,
   countFindings,
+  countsAtBase,
   report,
+  scanRepo,
   scanSource,
-  UPDATE_COMMAND,
   type Baseline,
 } from './check-clickables.mjs';
 
@@ -84,42 +90,100 @@ describe('check-clickables: what it counts', () => {
   });
 });
 
-describe('check-clickables: the baseline ratchet', () => {
-  const baseline: Baseline = {
-    exempt: [],
-    strict: ['src/short/'],
-    files: { 'src/a.tsx': { raw: 2 }, 'src/short/b.tsx': { raw: 1 } },
-  };
-  const findingsIn = (file: string, n: number) =>
-    Array.from({ length: n }, (_, i) => ({ file, line: i + 1, rule: 'raw' as const, text: '<button className>' }));
+describe('check-clickables: no more than main has', () => {
+  const lists: Baseline = { exempt: [], strict: ['src/short/'] };
 
-  it('fails a count above the baseline, and a new file with an offender', () => {
-    const now = countFindings([...findingsIn('src/a.tsx', 3), ...findingsIn('src/new.tsx', 1)]);
-    const { up } = compare({ ...baseline, strict: [] }, now);
+  it('fails a count above main, an offender in a new file, and any in a strict folder', () => {
+    const was = { 'src/a.tsx': { raw: 2 }, 'src/short/b.tsx': { raw: 1 } };
+    const now = { 'src/a.tsx': { raw: 3 }, 'src/new.tsx': { raw: 1 }, 'src/short/b.tsx': { raw: 1 } };
     assert.deepEqual(
-      up.map(item => `${item.file} ${item.now}/${item.was}`),
-      ['src/a.tsx 3/2', 'src/new.tsx 1/0']
+      compare(lists, was, now).map(item => `${item.file} ${item.now}/${item.was} ${item.strict}`),
+      ['src/a.tsx 3/2 false', 'src/new.tsx 1/0 false', 'src/short/b.tsx 1/0 true']
     );
   });
 
-  it('fails a count below the baseline too, and prints the exact update command', () => {
-    const now = countFindings(findingsIn('src/a.tsx', 1));
-    const comparison = compare({ ...baseline, strict: [], files: { 'src/a.tsx': { raw: 2 } } }, now);
-    assert.equal(comparison.up.length, 0);
-    assert.equal(comparison.down.length, 1);
-    const text = report(comparison, []).join('\n');
-    assert.match(text, new RegExp(UPDATE_COMMAND.replace(/[-]/g, '\\-')));
-    assert.equal(UPDATE_COMMAND, 'npm run check:clickables -- --update');
+  it('passes the same and fewer, but not one kind traded for another', () => {
+    const was = { 'src/a.tsx': { raw: 2 } };
+    assert.deepEqual(compare(lists, was, { 'src/a.tsx': { raw: 2 } }), []);
+    assert.deepEqual(compare(lists, was, { 'src/a.tsx': { raw: 1 } }), []);
+    assert.equal(compare(lists, was, { 'src/a.tsx': { raw: 1, fake: 1 } }).length, 1);
   });
 
-  it('holds a strict folder at 0 whatever its baseline says', () => {
-    const now = countFindings([...findingsIn('src/a.tsx', 2), ...findingsIn('src/short/b.tsx', 1)]);
-    const { up } = compare(baseline, now);
-    assert.deepEqual(up.map(item => [item.file, item.strict]), [['src/short/b.tsx', true]]);
+  it('says what main has, and where the offenders are', () => {
+    const findings = scanSource('src/a.tsx', 'const a = <div onClick={go} />;');
+    const text = report(compare(lists, {}, countFindings(findings)), findings).join('\n');
+    assert.match(text, /src\/a\.tsx: fake 1 \(main has 0\)/);
+    assert.match(text, /src\/a\.tsx:1 {2}<div onClick/);
+  });
+});
+
+describe('check-clickables: main read from git', () => {
+  const RAW = 'export const A = () => <button className="px-2">Go</button>;\n';
+  const root = mkdtempSync(join(tmpdir(), 'clickables-'));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+      cwd: root,
+      encoding: 'utf8',
+      // A git hook's own repository must not be the one these commands write to.
+      env: { PATH: process.env.PATH, NODE_ENV: process.env.NODE_ENV },
+    }).trim();
+  const write = (file: string, text: string) => writeFileSync(join(root, 'src', file), text);
+  const raised = (base: string, lists: Baseline = { exempt: [], strict: [] }) => {
+    const now = countFindings(scanRepo(root, lists));
+    return compare(lists, countsAtBase(root, base, now, lists), now).map(
+      item => `${item.file} ${item.now}/${item.was}`
+    );
+  };
+
+  it('compares changed, renamed, new and not yet added files with main', () => {
+    git('init', '-q', '-b', 'main');
+    mkdirSync(join(root, 'src'));
+    for (const file of ['same.tsx', 'more.tsx', 'old name.tsx', 'fixed.tsx']) {
+      write(file, `// ${file}\n${RAW}`);
+    }
+    git('add', '.');
+    git('commit', '-qm', 'main');
+    const main = git('rev-parse', 'HEAD');
+    assert.deepEqual(raised(main), []);
+
+    git('checkout', '-qb', 'work');
+    git('mv', 'src/old name.tsx', 'src/new name.tsx');
+    write('more.tsx', `// more.tsx\n${RAW}${RAW.replace('A', 'B')}`);
+    write('fixed.tsx', '// fixed.tsx\n');
+    git('commit', '-qam', 'work');
+    write('not-added.tsx', RAW);
+    assert.deepEqual(raised(main), ['src/more.tsx 2/1', 'src/not-added.tsx 1/0']);
+
+    // Once the fix is on main, the offender can't come back.
+    const fixed = git('rev-parse', 'HEAD');
+    write('fixed.tsx', `// fixed.tsx\n${RAW}`);
+    assert.ok(raised(fixed).includes('src/fixed.tsx 1/0'));
   });
 
-  it('passes when nothing changed', () => {
-    const now = countFindings(findingsIn('src/a.tsx', 2));
-    assert.deepEqual(compare({ ...baseline, strict: [], files: { 'src/a.tsx': { raw: 2 } } }, now), { up: [], down: [] });
+  it('counts a file moved here from where the check does not look as new', () => {
+    git('checkout', '-qf', 'main');
+    git('clean', '-qfd');
+    mkdirSync(join(root, 'src', 'components', 'ui'), { recursive: true });
+    const from = ['components/ui/Look.tsx', 'Nav.tsx', 'tried.test.tsx'];
+    for (const file of from) write(file, `// ${file}\n${RAW}`);
+    git('add', '.');
+    git('commit', '-qm', 'uncounted');
+    const lists: Baseline = { exempt: ['src/Nav.tsx'], strict: [] };
+    assert.deepEqual(raised('HEAD', lists), []);
+    from.forEach((file, at) => git('mv', `src/${file}`, `src/moved${at}.tsx`));
+    assert.deepEqual(raised('HEAD', lists), [
+      'src/moved0.tsx 1/0',
+      'src/moved1.tsx 1/0',
+      'src/moved2.tsx 1/0',
+    ]);
+    git('reset', '-q', '--hard');
+  });
+
+  it('fails without a version to compare with, instead of passing', () => {
+    assert.throws(() => baseCommit(root, ''), /git fetch origin main/);
+    assert.throws(() => baseCommit(root, 'HEAD^9'), /not a commit here/);
+    git('update-ref', 'refs/remotes/origin/main', 'main');
+    assert.equal(baseCommit(root, ''), git('rev-parse', 'main'));
   });
 });

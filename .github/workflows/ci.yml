@@ -33,6 +33,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # check:clickables compares with the commit this one was merged into (HEAD^1). A run
+          # started by hand on a branch has no such commit: it needs the history to find main.
+          fetch-depth: ${{ github.event_name != 'workflow_dispatch' && 2 || 0 }}
       # The Castcut node pack's own tests (comfyui-nodes/castcut/tests): plain Python with numpy and Pillow, no
       # ComfyUI or torch. Before #376 they ran only by hand.
       - uses: actions/setup-python@v5
@@ -56,6 +60,8 @@ jobs:
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm run lint
+        env:
+          CLICKABLES_BASE: ${{ (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'HEAD^1' || '' }}
       # Real Cast names: the list is kept only on the maintainer's machine (.private-names, git-ignored)
       # and checked by the pre-push hook. CI has no list, so the check says it skipped.
       - run: npm run check:private-names
