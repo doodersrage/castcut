@@ -66,6 +66,7 @@ export const ADULT_CHECK_RECORD_KEYS: ReadonlySet<string> = new Set([
   'adult-derived-links',
   'adult-job-sources',
   'adult-own-check',
+  'adult-full-check',
   'adult-seals',
   'adult-hash-rollout',
   'comfy-input-sha',
@@ -594,11 +595,17 @@ export function readComfyInputVerdict(
   fileKey: string,
   checkKey: string
 ): { sha256: string; state: 'clear' | 'withheld' } | null {
-  const sha = readKv<string>(INPUT_SHA_SCOPE, `${COMFY_INPUT_SHA_KEY}:${fileKey}`);
-  if (typeof sha !== 'string' || !SHA256_HEX.test(sha)) return null;
+  const sha = readComfyInputSha(fileKey);
+  if (!sha) return null;
   const check = readComfyFileCheck(checkKey, sha);
   if (check?.state !== 'clear' && check?.state !== 'withheld') return null;
   return { sha256: sha, state: check.state };
+}
+
+/** The content hash the app recorded when it wrote this input file; null when it has none. */
+export function readComfyInputSha(fileKey: string): string | null {
+  const sha = readKv<string>(INPUT_SHA_SCOPE, `${COMFY_INPUT_SHA_KEY}:${fileKey}`);
+  return typeof sha === 'string' && SHA256_HEX.test(sha) ? sha : null;
 }
 
 export function writeComfyFileCheck(

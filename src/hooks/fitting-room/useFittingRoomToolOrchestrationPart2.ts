@@ -1,5 +1,6 @@
 'use client';
 
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { realKitId } from '@/lib/fitting/outfit-handoff';
 import { useFootwearPhoto } from '@/hooks/useFootwearPhoto';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -317,7 +318,7 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
   useGalleryHandoff('fitting', handoff => {
     void applyReference({
       file: handoff.file,
-      imageUrl: handoff.previewUrl || handoff.payload.imageUrl,
+      imageUrl: handoff.payload.imageUrl || handoff.previewUrl || undefined,
       filename: handoff.payload.imageFilename,
     }).catch(err => {
       setError(err instanceof Error ? err.message : 'Could not use that still.');
@@ -493,11 +494,13 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
         imageUrl: resolvedPlate.imageUrl,
         filename: resolvedPlate.filename,
         isolate: resolvedPlate.isolateSubject !== false,
-      }).catch(() => {
-        /* plate may be missing — user can upload */
+      }).catch(err => {
+        // The plate may be missing — the user can upload one. A refused one is said.
+        if (err instanceof UploadSourceRefused) setError(err.message);
       });
     });
   }, [
+    setError,
     applyReference,
     hasReference,
     mounted,
@@ -573,11 +576,12 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
         imageUrl: resolvedPlate.imageUrl,
         filename: resolvedPlate.filename,
         isolate: resolvedPlate.isolateSubject !== false,
-      }).catch(() => {
-        /* plate may be missing — user can upload */
+      }).catch(err => {
+        // The plate may be missing — the user can upload one. A refused one is said.
+        if (err instanceof UploadSourceRefused) setError(err.message);
       });
     });
-  }, [applyReference, mounted, shared.activeCharacterId, shared.activeLookId]);
+  }, [applyReference, setError, mounted, shared.activeCharacterId, shared.activeLookId]);
 
   // Outfit notes are tool-session state with Cast ownership. Remount + Cast swap both
   // must re-seed (in-memory prev-id refs miss remounts after switching Cast elsewhere).

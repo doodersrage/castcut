@@ -459,6 +459,14 @@ describe('a run stays on one ComfyUI (#558)', () => {
     hosts = { [COMFY]: host(), [SECOND]: host() };
     steps = [];
     poseReads = new Map();
+    // Each test's ComfyUIs are new: nothing the app uploaded before is in them.
+    const { forgetKnownComfyInputs } = await import('../comfyui/comfy-input-upload-server');
+    forgetKnownComfyInputs();
+    // The pictures' own check reads clean, no model asked.
+    const checks = await import('../adult/untraced-file-check-server');
+    checks.setUntracedCheckDepsForTests({
+      classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+    });
     posesReadOn = [];
     llmSays = '';
     picture = png;

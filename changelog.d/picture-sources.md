@@ -1,0 +1,2 @@
+- Cast, Outfit, Story, Short and Film: when a picture can't be used or loaded, a new plate, cut-out or close-up stops and says why, and your current picture stays. Films and review links also say why a shot can't go.
+- Film: "Stop link" says a review link is stopped only when it is. If it could not be stopped, or the links could not be checked, the page says so.

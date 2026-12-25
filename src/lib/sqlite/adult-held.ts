@@ -1421,6 +1421,53 @@ function recordAdultJobSourcesUnreported(
   pruneAdultJobSources(now);
 }
 
+/**
+ * The content hashes of a held take's pictures, read by the server (the seal route), kept with its
+ * hold at once: what was made from a copy of the same bytes then follows it. The entry id and the
+ * file names come from the page, so only for a hold that names that very file; a hash the hold has
+ * is never replaced.
+ */
+function sealAdultHoldUnreported(
+  owner: string | null | undefined,
+  entryId: string,
+  /** `first`: the take's first picture, whose hash the hold itself has. */
+  pictures: readonly { file: AdultFileName; sha256: string; first: boolean }[]
+): boolean {
+  const previous = readAdultHeldRegister(owner);
+  const hold = Object.hasOwn(previous.entries, entryId) ? previous.entries[entryId] : undefined;
+  if (!hold) return false;
+  const own = pictures.flatMap(({ file, sha256, first }) => {
+    const key = adultFileKey(file);
+    const h = normalizeAdultSha256(sha256);
+    return key && h && hold.k.includes(key) ? [{ h, first }] : [];
+  });
+  const h = hold.h ?? own.find(each => each.first)?.h;
+  // A hold has room for one hash: each further picture's is linked to the take, so what has it is
+  // held exactly while the take is.
+  let links = readAdultDerivedLinks(owner);
+  const further = [...new Set(own.flatMap(each => (each.first ? [] : [each.h])))].filter(
+    each => each !== h && !Object.hasOwn(links.links, `picture:${entryId}:${each}`)
+  );
+  if (h === hold.h && !further.length) return true;
+  for (const each of further) {
+    links = withAdultDerivedLink(links, `picture:${entryId}:${each}`, {
+      k: [`h:${each}`],
+      src: [`e:${entryId}`],
+      t: Date.now(),
+    });
+  }
+  if (further.length) writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  writeAdultHeldRegister(
+    owner,
+    previous,
+    h && !hold.h ? { v: 1, entries: { ...previous.entries, [entryId]: { ...hold, h } } } : previous,
+    links
+  );
+  return true;
+}
+
+type AdultFileName = { filename?: string; subfolder?: string; type?: string };
+
 /** This output gets the picture check itself (adultFileNeedsOwnCheck). Throws when not written. */
 function markAdultFileOwnCheck(fileKey: string): void {
   writeKv(ADULT_JOB_SOURCES_SCOPE, `${ADULT_OWN_CHECK_KEY}:${fileKey}`, { t: Date.now() });
@@ -1442,6 +1489,30 @@ export function adultFileNeedsOwnCheck(file: {
   } catch {
     return true;
   }
+}
+
+/** A file that only the full check lets go: one shared row per file, `adult-full-check:<file key>`. */
+export const ADULT_FULL_CHECK_KEY = 'adult-full-check';
+
+/** This file gets the full check, not the picture read alone. Throws when not written. */
+export function markAdultFileFullCheck(file: AdultFileName): void {
+  const key = adultFileKey(file);
+  if (!key) throw new Error('A file to check must have a name.');
+  writeKv(ADULT_JOB_SOURCES_SCOPE, `${ADULT_FULL_CHECK_KEY}:${key}`, { t: Date.now() });
+}
+
+/** Never throws: an answer that can't be had is yes. */
+export function adultFileKeyNeedsFullCheck(fileKey: string): boolean {
+  try {
+    return kvKeyExists(ADULT_JOB_SOURCES_SCOPE, `${ADULT_FULL_CHECK_KEY}:${fileKey}`);
+  } catch {
+    return true;
+  }
+}
+
+export function adultFileNeedsFullCheck(file: AdultFileName): boolean {
+  const key = adultFileKey(file);
+  return key ? adultFileKeyNeedsFullCheck(key) : false;
 }
 
 /**
@@ -1480,6 +1551,7 @@ function linkAdultJobOutputsUnreported(
 export const recordAdultJobSources = reported('a tool job', recordAdultJobSourcesUnreported);
 export const linkAdultJobOutputs = reported("a tool job's result", linkAdultJobOutputsUnreported);
 
+export const sealAdultHold = reported('the seal of a hold', sealAdultHoldUnreported);
 export const recordAdultHeldPush = reported('a gallery push', recordAdultHeldPushUnreported);
 export const recordAdultKeptCopy = reported('a kept copy', recordAdultKeptCopyUnreported);
 export const recordAdultMadeCopy = reported('a saved result', recordAdultMadeCopyUnreported);
