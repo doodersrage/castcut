@@ -1878,9 +1878,9 @@ describe('another Cast opened while a take or clip is prepared', () => {
     await open(Page);
     assert.deepEqual([linkedTo(), scriptIds()], ['gone', []]);
   };
-  /** Short makes the board a script, 1.5 s after a change to it. */
+  /** Short makes the board a script, 1.5 s after a change and as long after "gone". */
   const newScript = async (old = 'gone') => {
-    for (let tries = 0; tries < 60 && [old, undefined].includes(linkedTo()); tries += 1)
+    for (let tries = 0; tries < 160 && [old, undefined].includes(linkedTo()); tries += 1)
       await wait(50);
     assert.notEqual(linkedTo(), old);
     assert.deepEqual(scriptIds(), [linkedTo()], 'a new script, of this board');

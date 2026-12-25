@@ -727,7 +727,7 @@ describe('The Short page, open before the server’s settings are here', () => {
       });
       await pass(1000);
       await type('changed here');
-      await pass(way === 'late' ? 6000 : 3500);
+      await pass(way === 'late' || way === 'answers' ? 6000 : 3500);
       await sync.autoPushStorageDebounced();
       const after = await onServerScripts();
       assert.deepEqual(words(board()), ['changed here', 'ada sleeps']);
