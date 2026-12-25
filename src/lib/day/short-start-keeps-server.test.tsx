@@ -1,0 +1,746 @@
+/**
+ * A start in a browser that has no Short yet, with Shorts on the server: what Short saves before the
+ * server's settings are here must not replace them. The whole start (autoPullStorageIfEmpty), the
+ * real Short hooks where the page is drawn, and the server's own save and read.
+ */
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { act, createElement } from 'react';
+import type { Root } from 'react-dom/client';
+import { dismissSystemTrayMessage, getSystemTrayMessages } from '@/lib/app/system-tray-messages';
+import { createBlankCharacter, saveCharacters } from '@/lib/character/os';
+import { normalizeDayShortLink, saveDayAsShort } from '@/lib/day/scene-links';
+import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
+import { DEFAULT_DAY_TOOL_CACHE, type DayToolCache } from '@/lib/play/settings';
+import { savePromptHistoryStore } from '@/lib/prompt/history';
+import {
+  invalidateSettingsCache,
+  loadSettingsCache,
+  loadToolSettings,
+  saveSharedSettings,
+  saveToolSettings,
+} from '@/lib/settings/cache';
+import { markSettingsNotSyncedWithServer } from '@/lib/settings/push-flush';
+import { resetBrowserStorageCache } from '@/lib/storage/browser-storage';
+import { clearAllLocalPromptData } from '@/lib/storage/local-data-reset';
+import { resetSyncStatus } from '@/lib/storage/sync-status';
+import { useDayShortSync } from '@/components/day-planner/useDayShortSync';
+
+const router = { push() {}, replace() {}, prefetch() {} };
+mock.module('next/navigation', {
+  namedExports: {
+    useRouter: () => router,
+    usePathname: () => '/day',
+    useSearchParams: () => new URLSearchParams(),
+  },
+});
+
+type ShortHook =
+  typeof import('@/hooks/useDayPlannerToolOrchestration').useDayPlannerToolOrchestration;
+let useShort: ShortHook;
+let createRoot: typeof import('react-dom/client').createRoot;
+let route: typeof import('@/app/api/storage/route');
+let sync: typeof import('@/lib/storage/auto-storage-sync');
+let pulls: typeof import('@/lib/storage/sync');
+let root: Root | null = null;
+let short: ReturnType<ShortHook>;
+let dataDir = '';
+const previousDataDir = process.env.PROMPT_DATA_DIR;
+
+let storageOn = true;
+let settingsFail = false;
+/** What a minute's wait takes here. */
+let minute = 60_000;
+/** The server takes this long over each save. */
+let slowSaves = 0;
+/** The settings answer waits for this. */
+let held: Promise<void> | null = null;
+let asked: () => void = () => {};
+
+const show = (vm: ReturnType<ShortHook>) => void (short = vm);
+function ShortPage() {
+  const vm = useShort('day');
+  show(vm);
+  useDayShortSync({
+    character: vm.character,
+    toolSettings: vm.toolSettings,
+    slots: vm.slots,
+    stills: vm.stills,
+    link: normalizeDayShortLink(vm.toolSettings.shortLink),
+    updateDay: vm.updateToolSettings,
+  });
+  return null;
+}
+
+/** Real time, in small steps: one long act would hold the page's renders back. */
+async function pass(ms: number) {
+  const until = Date.now() + ms;
+  do {
+    await act(async () => void (await new Promise(done => setTimeout(done, 20))));
+  } while (Date.now() < until);
+}
+
+async function openShort() {
+  const element = Object.assign(new EventTarget(), {
+    nodeType: 1,
+    nodeName: 'DIV',
+    tagName: 'DIV',
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    ownerDocument: document,
+  });
+  root = createRoot(element as unknown as Element);
+  await act(async () => root!.render(createElement(ShortPage)));
+  await pass(60);
+}
+
+async function leave() {
+  const open = root;
+  root = null;
+  if (open) await act(async () => open.unmount());
+}
+
+function newBrowser() {
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, String(value)),
+    removeItem: (key: string) => void kept.delete(key),
+    clear: () => kept.clear(),
+    key: (index: number) => [...kept.keys()][index] ?? null,
+    get length() {
+      return kept.size;
+    },
+  };
+  const view = Object.assign(new EventTarget(), {
+    localStorage: storage,
+    sessionStorage: { ...storage, getItem: () => null, setItem: () => undefined },
+    location: { pathname: '/day', search: '', href: 'http://localhost/day' },
+    navigator,
+    HTMLIFrameElement: class {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    setTimeout: (run: () => void, ms?: number) =>
+      setTimeout(run, ms === 60_000 ? minute : ms).unref(),
+    setInterval: (run: () => void, ms?: number) => setInterval(run, ms).unref(),
+    clearTimeout,
+    clearInterval,
+  });
+  const doc = Object.assign(new EventTarget(), {
+    nodeType: 9,
+    nodeName: '#document',
+    defaultView: view,
+    activeElement: null,
+    querySelector: () => null,
+    visibilityState: 'visible',
+    documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
+    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+  });
+  Object.assign(view, { window: view, document: doc });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
+  resetBrowserStorageCache();
+  invalidateSettingsCache();
+  newPage();
+}
+
+/** A page just loaded: nothing pulled yet. */
+function newPage() {
+  sync.cancelScheduledAutoPush();
+  sync.resetStartupPullRetryForTests([3_600_000]);
+  pulls.resetServerStorageFingerprints();
+  markSettingsNotSyncedWithServer();
+  resetSyncStatus();
+}
+
+before(async () => {
+  dataDir = mkdtempSync(join(tmpdir(), 'castcut-short-start-'));
+  process.env.PROMPT_DATA_DIR = dataDir;
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
+  sync = await import('@/lib/storage/auto-storage-sync');
+  pulls = await import('@/lib/storage/sync');
+  newBrowser();
+  route = await import('@/app/api/storage/route');
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    const method = init?.method?.toUpperCase() ?? 'GET';
+    if (url.pathname === '/api/health') return Response.json({ storage: { enabled: storageOn } });
+    if (url.pathname === '/api/storage' && (method === 'POST' || method === 'PUT')) {
+      if (method === 'PUT' && url.searchParams.get('namespace') === 'settings-cache') {
+        if (settingsFail) return Response.json({}, { status: 503 });
+        asked();
+        await held;
+      }
+      if (method === 'POST' && slowSaves) await new Promise(done => setTimeout(done, slowSaves));
+      const { body, headers } = init!;
+      return route[method](new Request(url, { method, body, headers }));
+    }
+    return Response.json({ ok: true });
+  }) as typeof fetch;
+  await import('@/lib/play/features');
+  await import('@/lib/day/day-board-store');
+  ({ createRoot } = await import('react-dom/client'));
+  useShort = (await import('@/hooks/useDayPlannerToolOrchestration')).useDayPlannerToolOrchestration;
+});
+
+after(async () => {
+  newPage();
+  sync.resetStartupPullRetryForTests();
+  if (previousDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
+  else process.env.PROMPT_DATA_DIR = previousDataDir;
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
+  storageOn = true;
+  settingsFail = false;
+  minute = 60_000;
+  slowSaves = 0;
+  held = null;
+  asked = () => {};
+  for (const { id } of getSystemTrayMessages()) dismissSystemTrayMessage(id);
+  newBrowser();
+});
+afterEach(async () => {
+  await leave();
+  newPage();
+});
+
+const DAY_AGO = 86_400_000;
+const slot = (id: string, words: string) => ({
+  id,
+  label: id === 'morning' ? 'Morning' : 'Night',
+  location: 'kitchen',
+  sceneHints: words,
+});
+const still = (cast: string) => ({
+  slotId: 'morning',
+  promptId: `${cast}-still`,
+  restoredFor: `${cast}-still`,
+  status: 'completed',
+  imageUrl: `/view/${cast}.png`,
+});
+const shortOf = (cast: string) => ({
+  slots: [slot('morning', `${cast} reads`), slot('night', `${cast} sleeps`)],
+  dayLength: 2,
+  dayMood: 'sport',
+  stills: [still(cast)],
+});
+const away = (cast: string) => ({ ...shortOf(cast), at: 5 });
+/** Ada's Short on the board, Bea's and Cy's put away, and Short's own settings. */
+const SERVER_DAY = {
+  ...shortOf('ada'),
+  schemaVersion: 1,
+  stillsCharacterId: 'ada',
+  shortLink: { castId: 'ada', scriptId: 'ada-script', fingerprint: 'f', syncedAt: 1 },
+  dayThread: { premise: 'a week by the sea' },
+  parkedDays: { bea: away('bea'), cy: away('cy') },
+  shortLinkedFor: ['ada', 'bea', 'cy'],
+  notes: 'saved notes',
+  dayClipExtraSeconds: 4,
+  widescreenFilm: true,
+  faceFinish: false,
+};
+
+type Saved = { shared: Record<string, unknown>; tools: { day: Record<string, never> & DayToolCache } };
+
+/** The server's settings, as it keeps them. */
+async function onServer(): Promise<Saved> {
+  const url = 'http://localhost/api/storage?namespace=settings-cache';
+  return (await (await route.PUT(new Request(url, { method: 'PUT' }))).json()).data;
+}
+
+async function store(namespace: string, data: unknown) {
+  const response = await route.POST(
+    new Request('http://localhost/api/storage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ namespace, data }),
+    })
+  );
+  assert.equal(response.status, 200);
+}
+
+async function serverHas(day: object | null, shared: object = { activeCharacterId: 'ada' }) {
+  await store('settings-cache', {
+    ...loadSettingsCache(),
+    shared: { ...loadSettingsCache().shared, ...shared },
+    tools: day ? { day } : {},
+    updatedAt: Date.now() - DAY_AGO,
+  });
+}
+
+const casts = () =>
+  saveCharacters(
+    ['ada', 'bea', 'cy', 'dee'].map(id => ({ ...createBlankCharacter(id), id, name: id }))
+  );
+const pick = (cast: string) =>
+  saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: cast });
+/** What Short saves for one changed field: its whole day, the defaults included. */
+const pageSaves = (patch: object) =>
+  saveToolSettings('day', {
+    ...loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE),
+    slots: [],
+    stills: [],
+    ...patch,
+  } as DayToolCache);
+const NOTE = { shortLinkedFor: ['ada'] };
+const TYPED = { slots: [slot('morning', 'typed here')], dayLength: 3, ...NOTE };
+
+/** A start whose settings answer waits while `during` runs, then a save to the server. */
+async function startWhile(during: () => unknown) {
+  let answer = () => {};
+  held = new Promise(done => (answer = done));
+  const waiting = new Promise<void>(done => (asked = done));
+  const start = sync.autoPullStorageIfEmpty();
+  await waiting;
+  try {
+    await during();
+  } finally {
+    // Also when a row fails in there: the next one's start would share this answer.
+    answer();
+    await start;
+  }
+  await sync.autoPushStorageDebounced();
+}
+
+const words = (day: Partial<DayToolCache> | undefined) =>
+  (day?.slots ?? []).map(entry => entry.sceneHints).filter(Boolean);
+const pictures = (day: Partial<DayToolCache> | undefined) =>
+  (day?.stills ?? []).map(entry => entry.imageUrl).filter(Boolean);
+const board = () => loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+const json = (value: unknown) => JSON.parse(JSON.stringify(value ?? null));
+const sorted = (day: DayToolCache) => ({
+  ...json(day),
+  shortLinkedFor: [...(day.shortLinkedFor ?? [])].sort(),
+});
+
+describe('Short opened before the server’s settings are here keeps the Shorts on the server', () => {
+  it('only its own note saved: every Short, link and setting is as it was', async () => {
+    await serverHas(SERVER_DAY);
+    await startWhile(() => {
+      pick('ada');
+      pageSaves(NOTE);
+    });
+    assert.deepEqual(sorted((await onServer()).tools.day), sorted(SERVER_DAY as never));
+    assert.deepEqual(words(board()), ['ada reads', 'ada sleeps']);
+  });
+
+  it('a mood picked on the empty board doesn’t mix into the Short', async () => {
+    await serverHas(SERVER_DAY);
+    await startWhile(() => {
+      pick('ada');
+      pageSaves({ ...NOTE, dayMood: 'vacation', dayLength: 6 });
+    });
+    assert.deepEqual(sorted((await onServer()).tools.day), sorted(SERVER_DAY as never));
+  });
+
+  for (const onlyWords of [false, true])
+    for (const next of ['bea', 'dee'])
+      it(`${next} opened during the wait${onlyWords ? ', the open Short has only words' : ''}: each Short is under its own Cast`, async () => {
+        const open = onlyWords ? { stills: [], shortLink: undefined } : {};
+        await serverHas({ ...SERVER_DAY, ...open });
+        await startWhile(() => {
+          pick(next);
+          pageSaves({ shortLinkedFor: [next] });
+        });
+        const { shared, tools } = await onServer();
+        const parked = tools.day.parkedDays ?? {};
+        assert.equal(shared.activeCharacterId, next);
+        assert.deepEqual(words(tools.day), next === 'bea' ? ['bea reads', 'bea sleeps'] : []);
+        assert.deepEqual(pictures(tools.day), next === 'bea' ? ['/view/bea.png'] : []);
+        assert.deepEqual(words(parked.ada), ['ada reads', 'ada sleeps']);
+        assert.deepEqual(pictures(parked.ada), onlyWords ? [] : ['/view/ada.png']);
+        assert.equal(parked.ada?.shortLink?.scriptId, onlyWords ? undefined : 'ada-script');
+        assert.deepEqual(parked.ada?.dayThread, SERVER_DAY.dayThread);
+        assert.deepEqual(json(parked.cy), json(SERVER_DAY.parkedDays.cy));
+        assert.deepEqual(Object.keys(parked).sort(), next === 'bea' ? ['ada', 'cy'] : ['ada', 'bea', 'cy']);
+        assert.equal(tools.day.notes, 'saved notes');
+      });
+
+  it('the first try fails and a later one succeeds', async () => {
+    await serverHas(SERVER_DAY);
+    settingsFail = true;
+    await sync.autoPullStorageIfEmpty();
+    pick('ada');
+    pageSaves(NOTE);
+    settingsFail = false;
+    await startWhile(() => {});
+    assert.deepEqual(sorted((await onServer()).tools.day), sorted(SERVER_DAY as never));
+  });
+
+  it('notes typed during the wait stay, and so do the Shorts', async () => {
+    await serverHas(SERVER_DAY);
+    await startWhile(() => {
+      pick('ada');
+      pageSaves({ ...NOTE, notes: 'typed notes', dayClipExtraSeconds: 2 });
+    });
+    assert.deepEqual(
+      sorted((await onServer()).tools.day),
+      sorted({ ...SERVER_DAY, notes: 'typed notes', dayClipExtraSeconds: 2 } as never)
+    );
+  });
+
+  it('after Reset local data', async () => {
+    await serverHas(SERVER_DAY);
+    await startWhile(() => {});
+    clearAllLocalPromptData();
+    assert.deepEqual(words(board()), []);
+    newPage();
+    await startWhile(() => {
+      pick('ada');
+      pageSaves(NOTE);
+    });
+    assert.deepEqual(sorted((await onServer()).tools.day), sorted(SERVER_DAY as never));
+  });
+});
+
+describe('What this page didn’t touch', () => {
+  it('a put-away Short stays exactly as stored, with its script’s Shots and with only a mood', async () => {
+    casts();
+    pick('bea');
+    saveToolSettings('day', { ...shortOf('bea'), stillsCharacterId: 'bea' } as never);
+    const made = saveDayAsShort({ day: board(), castId: 'bea', leadName: 'bea' });
+    assert.ok('link' in made);
+    saveToolSettings('day', { shortLink: made.link });
+    const slim = json(loadSettingsCache().tools.day) as DayToolCache;
+    assert.equal(slim.slots?.[0]?.sceneHints, undefined);
+    const { slots, stills, dayLength, dayMood, shortLink } = slim;
+    const bea = { slots, stills, dayLength, dayMood, shortLink, at: 5 };
+    const { tools } = loadSettingsCache();
+    await store('settings-cache', {
+      ...loadSettingsCache(),
+      shared: { ...loadSettingsCache().shared, activeCharacterId: 'ada' },
+      tools: { ...tools, day: { ...SERVER_DAY, parkedDays: { bea, cy: { dayMood: 'sport', at: 6 } } } },
+      updatedAt: Date.now() - DAY_AGO,
+    });
+    const saved = JSON.stringify((await onServer()).tools.day.parkedDays);
+    newBrowser();
+    await startWhile(() => {
+      pick('ada');
+      pageSaves(NOTE);
+    });
+    assert.equal(JSON.stringify((await onServer()).tools.day.parkedDays), saved);
+  });
+
+  it('a stored switch turned off during the wait stays off', async () => {
+    await serverHas({ ...SERVER_DAY, animateAllDraft: true, allowCompanions: true, isolateSubject: false });
+    await startWhile(() => {});
+    newPage();
+    await startWhile(() => saveToolSettings('day', { ...board(), isolateSubject: true }));
+    const { day } = (await onServer()).tools;
+    assert.deepEqual([day.isolateSubject, day.animateAllDraft], [true, true]);
+  });
+});
+
+describe('A moment typed in Short before the server’s settings are here', () => {
+  const type = (cast: string) => () => {
+    pick(cast);
+    pageSaves({ ...TYPED, shortLinkedFor: [cast] });
+  };
+
+  for (const onlyWords of [false, true])
+    it(`for a Cast without a Short on the server: it stays open${onlyWords ? ', the other has only words' : ''}, the other is put away`, async () => {
+      const open = onlyWords ? { stills: [], shortLink: undefined } : {};
+      await serverHas({ ...SERVER_DAY, ...open });
+      await startWhile(type('dee'));
+      const { day } = (await onServer()).tools;
+      assert.deepEqual(words(day), ['typed here']);
+      assert.deepEqual(pictures(day), []);
+      assert.equal(day.shortLink, undefined);
+      assert.deepEqual(words(day.parkedDays?.ada), ['ada reads', 'ada sleeps']);
+      assert.deepEqual(pictures(day.parkedDays?.ada), onlyWords ? [] : ['/view/ada.png']);
+      assert.deepEqual(json(day.parkedDays?.bea), json(SERVER_DAY.parkedDays.bea));
+      assert.equal(day.setAsideDay, undefined);
+    });
+
+  it('for the Cast open there: it stays, and the saved Short is kept aside whole', async () => {
+    await serverHas(SERVER_DAY);
+    await startWhile(type('ada'));
+    const { day } = (await onServer()).tools;
+    assert.deepEqual([words(day), pictures(day), day.dayMood], [['typed here'], [], 'everyday']);
+    assert.equal(day.shortLink, undefined);
+    assert.equal(day.setAsideDay?.castId, 'ada');
+    assert.equal(day.setAsideDay?.ownLink, true);
+    for (const field of ['slots', 'stills', 'shortLink', 'dayThread', 'dayMood', 'dayLength'] as const)
+      assert.deepEqual(json(day.setAsideDay?.[field]), json(SERVER_DAY[field]), field);
+    assert.deepEqual(json(day.parkedDays), json(SERVER_DAY.parkedDays));
+    assert.equal(day.notes, 'saved notes');
+  });
+
+  it('for a Cast put away there: the same, and the open Short is put away', async () => {
+    await serverHas(SERVER_DAY);
+    await startWhile(type('bea'));
+    const { day } = (await onServer()).tools;
+    assert.deepEqual([words(day), pictures(day)], [['typed here'], []]);
+    assert.equal(day.setAsideDay?.castId, 'bea');
+    assert.deepEqual(words(day.setAsideDay), ['bea reads', 'bea sleeps']);
+    assert.deepEqual(pictures(day.setAsideDay), ['/view/bea.png']);
+    assert.deepEqual(Object.keys(day.parkedDays ?? {}).sort(), ['ada', 'cy']);
+    assert.deepEqual(words(day.parkedDays?.ada), ['ada reads', 'ada sleeps']);
+  });
+
+  it('for two Casts with a Short there: the open one gets the place, the other one’s words a notice', async () => {
+    casts();
+    await serverHas(SERVER_DAY);
+    await startWhile(() => {
+      type('ada')();
+      const { slots, stills } = away('cy');
+      const cy = { slots: [{ ...slots[0]!, sceneHints: 'cy typed', partnerLine: 'Hello' }], stills, at: 7 };
+      saveToolSettings('day', { ...board(), parkedDays: { cy } } as never);
+    });
+    const { day } = (await onServer()).tools;
+    assert.deepEqual([words(day), day.setAsideDay?.castId], [['typed here'], 'ada']);
+    assert.deepEqual(json(day.parkedDays), json(SERVER_DAY.parkedDays));
+    const [notice, ...more] = getSystemTrayMessages();
+    assert.equal(more.length, 0);
+    assert.match(notice!.text, /for cy\. [\s\S]*cy typed\nHello”$/);
+  });
+
+  it('with a Short already kept aside: the saved ones stay, and the words are in a notice that stays', async () => {
+    const setAsideDay = { ...away('cy'), castId: 'cy', reason: 'an episode', ownLink: true };
+    await serverHas({ ...SERVER_DAY, setAsideDay });
+    await startWhile(type('ada'));
+    const { day } = (await onServer()).tools;
+    assert.deepEqual(sorted(day), sorted({ ...SERVER_DAY, setAsideDay } as never));
+    const [notice, ...more] = getSystemTrayMessages();
+    assert.equal(more.length, 0);
+    assert.equal(notice?.sticky, true);
+    // Copied; and where the browser can't copy, the words are shown.
+    const copied: string[] = [];
+    const clipboard = { writeText: async (text: string) => void copied.push(text) };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    notice!.buttons!.find(button => button.label === 'Copy')!.onClick();
+    assert.match(copied[0] ?? '', /typed here/);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    notice!.buttons![0]!.onClick();
+    await new Promise(done => setTimeout(done, 5));
+    assert.ok(getSystemTrayMessages().some(message => message.text.includes('typed here')));
+  });
+});
+
+describe('A browser with its own work, but no Short yet', () => {
+  const ownWork = () =>
+    savePromptHistoryStore([
+      { id: 'p', tool: 'flux', prompt: 'x', model: 'flux', timestamp: 1 },
+    ] as never);
+
+  it('keeps the Shorts on the server', async () => {
+    ownWork();
+    await serverHas(SERVER_DAY);
+    await startWhile(() => {
+      pick('ada');
+      pageSaves(NOTE);
+    });
+    assert.deepEqual(sorted((await onServer()).tools.day), sorted(SERVER_DAY as never));
+  });
+
+  it('keeps them with an earlier note of its own and nothing made', async () => {
+    ownWork();
+    pick('ada');
+    pageSaves(NOTE);
+    await serverHas(SERVER_DAY);
+    await startWhile(() => pageSaves(NOTE));
+    assert.deepEqual(sorted((await onServer()).tools.day), sorted(SERVER_DAY as never));
+  });
+
+  it('keeps what was typed too', async () => {
+    ownWork();
+    await serverHas(SERVER_DAY);
+    await startWhile(() => {
+      pick('ada');
+      pageSaves(TYPED);
+    });
+    const { day } = (await onServer()).tools;
+    assert.deepEqual(words(day), ['typed here']);
+    assert.deepEqual(words(day.setAsideDay), ['ada reads', 'ada sleeps']);
+    assert.deepEqual(json(day.parkedDays), json(SERVER_DAY.parkedDays));
+  });
+});
+
+describe('What a start does as before', () => {
+  for (const own of [false, true])
+    it(`a board emptied on purpose stays empty${own ? ', in a browser with its own work' : ''}`, async () => {
+      await serverHas(SERVER_DAY);
+      await startWhile(() => {});
+      assert.deepEqual(words(board()), ['ada reads', 'ada sleeps']);
+      if (own)
+        savePromptHistoryStore([
+          { id: 'p', tool: 'flux', prompt: 'x', model: 'flux', timestamp: 1 },
+        ] as never);
+      await serverHas(SERVER_DAY);
+      newPage();
+      await startWhile(() =>
+        saveToolSettings('day', { ...board(), slots: [], stills: [], shortLink: undefined, dayThread: undefined })
+      );
+      const { day } = (await onServer()).tools;
+      assert.deepEqual([words(day), pictures(day), day.shortLink], [[], [], undefined]);
+      assert.deepEqual(json(day.parkedDays), json(SERVER_DAY.parkedDays));
+    });
+
+  it('a Short changed during the wait: the change counts, nothing is kept aside', async () => {
+    await serverHas(SERVER_DAY);
+    await startWhile(() => {});
+    newPage();
+    await startWhile(() =>
+      saveToolSettings('day', { ...board(), slots: [slot('morning', 'changed')] as never })
+    );
+    const { day } = (await onServer()).tools;
+    assert.deepEqual(words(day), ['changed']);
+    assert.equal(day.setAsideDay, undefined);
+  });
+
+  it('a server with nothing saved gets what is here', async () => {
+    casts();
+    pick('ada');
+    pageSaves(TYPED);
+    await sync.autoPullStorageIfEmpty();
+    await sync.autoPushStorageDebounced();
+    assert.deepEqual(words((await onServer()).tools.day), ['typed here']);
+  });
+});
+
+describe('The Short page, open before the server’s settings are here', () => {
+  const type = (text: string) =>
+    act(async () => short.updateSlot(short.slots[0]!.id, { location: 'kitchen', sceneHints: text }));
+  const scripts = () => loadSceneScriptStore().scripts.filter(script => script.castId === 'ada');
+
+  /** Made in another browser, with its script, and saved on the server. */
+  async function madeElsewhere() {
+    casts();
+    pick('ada');
+    saveToolSettings('day', { ...SERVER_DAY, shortLink: undefined } as never);
+    const made = saveDayAsShort({ day: board(), castId: 'ada', leadName: 'ada' });
+    assert.ok('link' in made);
+    saveToolSettings('day', { shortLink: made.link });
+    await sync.autoPullStorageIfEmpty();
+    await sync.autoPushStorageDebounced();
+    assert.equal(scripts().length, 1);
+    await store('settings-cache', { ...(await onServer()), updatedAt: Date.now() - DAY_AGO });
+    newBrowser();
+    casts();
+    assert.equal(scripts().length, 0);
+  }
+
+  it('shows the server’s board once it is here, and nothing puts the empty one back', async () => {
+    await madeElsewhere();
+    const saved = (await onServer()).tools.day;
+    await startWhile(async () => {
+      pick('ada');
+      await openShort();
+      await pass(2000);
+      assert.deepEqual(words(board()), []);
+    });
+    await pass(2500);
+    assert.deepEqual(short.slots.map(entry => entry.sceneHints), ['ada reads', 'ada sleeps']);
+    assert.deepEqual(pictures({ stills: short.stills }), ['/view/ada.png']);
+    await act(async () => short.updateToolSettings({ notes: 'typed later' }));
+    await pass(100);
+    await sync.autoPushStorageDebounced();
+    const { day } = (await onServer()).tools;
+    assert.deepEqual([words(board()), pictures(board())], [['ada reads', 'ada sleeps'], ['/view/ada.png']]);
+    assert.deepEqual(json(day.parkedDays), json(saved.parkedDays));
+    assert.equal(day.shortLink?.scriptId, saved.shortLink?.scriptId);
+    assert.deepEqual([...(day.shortLinkedFor ?? [])].sort(), ['ada', 'bea', 'cy']);
+    assert.deepEqual([day.notes, day.dayClipExtraSeconds], ['typed later', 4]);
+    // (Short doesn't load the script itself; it makes no second one.)
+    assert.equal(scripts().length, 0);
+  });
+
+  it('makes no script during the wait', async () => {
+    await madeElsewhere();
+    await startWhile(async () => {
+      pick('ada');
+      await openShort();
+      await type('typed here');
+      await pass(2500);
+      assert.deepEqual(words(board()), ['typed here']);
+      assert.equal(scripts().length, 0);
+    });
+    await pass(2500);
+    assert.deepEqual(words(board()), ['typed here']);
+    assert.deepEqual(words(board().setAsideDay), ['ada reads', 'ada sleeps']);
+    // Typed is an edit: it has its script without another key. So it is put away when Bea is
+    // opened elsewhere (Short closed). Picking Bea on the open Short page isn't covered here:
+    // a Short with only words isn't put away there, as before.
+    assert.equal(scripts().length, 1);
+    assert.equal(board().shortLink?.scriptId, scripts()[0]!.id);
+    await leave();
+    for (const cast of ['bea', 'ada']) pick(cast);
+    await openShort();
+    assert.deepEqual(words(board()), ['typed here']);
+    assert.equal(scripts().length, 1);
+  });
+
+  it('an answer that never comes: a first Short gets its script after a minute', async () => {
+    casts();
+    minute = 300;
+    pick('ada');
+    await openShort();
+    await type('typed here');
+    await pass(2500);
+    assert.equal(scripts().length, 1);
+  });
+
+  it('a Short that arrives before the start is over gets no new script, with own work here', async () => {
+    casts();
+    savePromptHistoryStore([
+      { id: 'p', tool: 'flux', prompt: 'x', model: 'flux', timestamp: 1 },
+    ] as never);
+    await serverHas(SERVER_DAY);
+    pick('ada');
+    await openShort();
+    slowSaves = 700;
+    await startWhile(() => pass(100));
+    await pass(2500);
+    assert.deepEqual(words(board()), ['ada reads', 'ada sleeps']);
+    assert.equal(scripts().length, 0);
+  });
+
+  for (const failsFirst of [false, true])
+    it(`a Short whose script was deleted gets no new one by arriving${failsFirst ? ', after a try that failed' : ''}`, async () => {
+      casts();
+      await serverHas(SERVER_DAY);
+      settingsFail = failsFirst;
+      pick('ada');
+      await openShort();
+      if (failsFirst) {
+        await act(async () => void (await sync.autoPullStorageIfEmpty()));
+        await pass(100);
+        settingsFail = false;
+      }
+      await startWhile(() => pass(100));
+      await pass(2500);
+      assert.deepEqual(words(board()), ['ada reads', 'ada sleeps']);
+      assert.equal(scripts().length, 0);
+    });
+
+  it('a first Short typed during the wait gets its script after it', async () => {
+    casts();
+    await serverHas(null);
+    await startWhile(async () => {
+      pick('ada');
+      await openShort();
+      await type('typed here');
+    });
+    await pass(2500);
+    assert.equal(scripts().length, 1);
+    assert.equal(board().shortLink?.scriptId, scripts()[0]!.id);
+  });
+
+  for (const way of ['storage on the server is off', 'the server’s settings can’t be read'])
+    it(`${way}: a first Short still gets its script`, async () => {
+      casts();
+      pick('ada');
+      await openShort();
+      storageOn = !way.startsWith('storage');
+      settingsFail = storageOn;
+      await act(async () => void (await sync.autoPullStorageIfEmpty()));
+      await type('typed here');
+      await pass(2500);
+      assert.equal(scripts().length, 1);
+      assert.deepEqual(words(board()), ['typed here']);
+    });
+});

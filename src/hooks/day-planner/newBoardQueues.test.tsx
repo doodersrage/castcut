@@ -214,6 +214,8 @@ before(async () => {
   });
   // What a Cast change does to the stored Short, as the app has it.
   await import('../../lib/play/features');
+  // No server to start from: the start is over.
+  (await import('../../lib/storage/sync-status')).noteStartupPull(true);
   ({ createRoot } = await import('react-dom/client'));
   useShort = (await import('../useDayPlannerToolOrchestration')).useDayPlannerToolOrchestration;
 });

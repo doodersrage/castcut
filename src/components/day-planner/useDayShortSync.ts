@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CharacterRecord } from '@/lib/character/os';
 import type { DayToolCache } from '@/lib/play/settings';
-import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
+import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { normalizeSavedScenes, upsertScene } from '@/lib/day/scenes';
 import { addScriptPatch } from '@/lib/day/scene-scripts';
@@ -27,9 +27,13 @@ import { shortMomentsOf, shortSlotOrder } from '@/lib/day/short-moments';
 import { saveDayAsShort, type DayShortLink } from '@/lib/day/scene-links';
 import { storedDayStills } from '@/lib/day/day-board-store';
 import { shortPageSyncing } from '@/lib/day/short-write-through';
+import { boardArrived } from '@/lib/day/short-start';
+import { noteStartupPull, startPhase, subscribeSyncStatus } from '@/lib/storage/sync-status';
 
 /** How long the board is left alone before its edits go into the short. */
 const SYNC_AFTER_MS = 1500;
+/** How long a first short waits for the server's answer. */
+const START_WAIT_MS = 60_000;
 /** A card's edit into its Scene: soon, once typing pauses. */
 const EDIT_INTO_SCENES_MS = 250;
 
@@ -243,12 +247,28 @@ export function useDayShortSync(input: {
   const dayPrint = castId ? dayShortFingerprint(day) : '';
   // print null: this Cast had a short on this page that is gone now (Next short drops it as it
   // writes the next day) — whatever the board holds is new, and gets a short of its own.
-  const [baseline, setBaseline] = useState<{ castId: string; print: string | null } | null>(null);
-  if (script && castId && (baseline?.castId !== castId || baseline.print !== null)) {
-    setBaseline({ castId, print: null });
-  } else if (!script && castId && baseline?.castId !== castId) {
-    setBaseline({ castId, print: dayPrint });
+  // What a start brings isn't an edit either: then the day as stored counts (the page may draw it
+  // a moment later). What was typed here before that stays one.
+  const start = useSyncExternalStore(subscribeSyncStatus, startPhase, () => 'waiting' as const);
+  const [baseline, setBaseline] = useState<{
+    castId: string;
+    start: typeof start;
+    print: string | null;
+  } | null>(null);
+  const known = baseline?.castId === castId ? baseline : null;
+  if (script && castId && (known?.start !== start || known.print !== null)) {
+    setBaseline({ castId, start, print: null });
+  } else if (!script && castId && known?.start !== start) {
+    const stored = () => dayShortFingerprint(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE));
+    const print = !known ? dayPrint : boardArrived() ? stored() : known.print;
+    setBaseline({ castId, start, print });
   }
+  // A request that never answers, or a start that never came: not waited for longer than this.
+  useEffect(() => {
+    if (start !== 'waiting') return;
+    const timer = window.setTimeout(() => noteStartupPull(false), START_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [start]);
   // Step 4c (2026-11-08): every Short with moments has its short — one opened without one gets
   // it once (its Cast noted, so a short deleted on Script isn't made back by opening Short).
   // Only a Short that never had a short for this Cast: one linked to a short since deleted (or
@@ -262,8 +282,10 @@ export function useDayShortSync(input: {
       Boolean(castId && dayPrint) &&
       baseline?.castId === castId &&
       baseline.print !== dayPrint);
+  // Not before the start is over: the server may have this Cast's Short, and its script.
+  const make = edited && start !== 'waiting';
   useEffect(() => {
-    if (!edited) return;
+    if (!make) return;
     const timer = window.setTimeout(() => {
       const { day: now, updateDay: update, leadName } = latest.current;
       const result = saveDayAsShort({ day: now, castId, leadName });
@@ -278,7 +300,7 @@ export function useDayShortSync(input: {
       }
     }, SYNC_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, [castId, dayPrint, edited]);
+  }, [castId, dayPrint, make]);
 
   return {
     scriptName: script?.name ?? null,

@@ -235,7 +235,7 @@ export async function probeStorageConflicts(): Promise<StorageNamespaceConflict[
 
 export async function applyStorageMerge(
   choices: Partial<Record<StorageNamespace, MergeChoice>>,
-  /** At a start: the settings before its wait (LoRA strengths, mergeSettingsCache). */
+  /** At a start: the settings before its wait (LoRA strengths and Shorts, mergeSettingsCache). */
   settingsBeforeWait?: SettingsCache
 ): Promise<AutoSyncResult> {
   await initAppDb();
@@ -330,7 +330,7 @@ export async function applyStorageMerge(
     if (choice === 'merge' && local && server) {
       if (namespace === 'settings-cache') {
         const merged = mergeSettingsCache(local as SettingsCache, server as SettingsCache, {
-          beforeWait: settingsBeforeWait?.shared as Record<string, unknown> | undefined,
+          beforeWait: settingsBeforeWait,
         });
         const localShared = (local as SettingsCache).shared;
         if (localShared?.useSystemWorkflows === true) {

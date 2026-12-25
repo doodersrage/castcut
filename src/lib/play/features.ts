@@ -57,6 +57,8 @@ import { registerGalleryTakeShotSource } from '../gallery/stacks';
 import { playGalleryTakeShots } from '../day/gallery-take-shots';
 import { registerGalleryFilmSource } from '../gallery/film-tree';
 import { playGalleryFilmSource } from '../day/gallery-film-source';
+// Registers how a start joins this page's Short with the server's.
+import '../day/short-start';
 import { registerQueueJobDescriber } from '../queue/job-context';
 import { registerCharacterNormalizer, registerStickyCharacterFields } from '../character/os';
 import { normalizeCharacterLookPacks } from './cast';

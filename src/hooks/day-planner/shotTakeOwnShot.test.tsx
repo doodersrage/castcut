@@ -305,6 +305,8 @@ before(async () => {
     return Response.json({ options: KITS });
   }) as typeof fetch;
   await import('../../lib/play/features');
+  // No server to start from: the start is over.
+  (await import('../../lib/storage/sync-status')).noteStartupPull(true);
   ({ createRoot } = await import('react-dom/client'));
   useEngine = (await import('../useDayPlannerToolOrchestration')).useDayPlannerToolOrchestration;
   usePage = (await import('./useScenePage')).useScenePage;

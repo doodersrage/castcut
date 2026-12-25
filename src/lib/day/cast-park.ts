@@ -27,7 +27,7 @@ export type ParkedDay = Pick<
   | 'shortLink'
 > & { at: number };
 
-const PARKED_FIELDS = [
+export const PARKED_FIELDS = [
   'slots',
   'slotOrder',
   'dayLength',

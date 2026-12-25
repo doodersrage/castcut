@@ -29,6 +29,9 @@ export type SetAsideDay = ParkedDay & {
   ownLink?: boolean;
 };
 
+/** `reason` of a server's Short kept aside for another one in this browser (short-start.ts). */
+export const OTHER_COPY = 'the short from this browser';
+
 const STILL_FIELDS = [
   'slotId',
   'promptId',

@@ -176,6 +176,8 @@ before(async () => {
     return new Response(JSON.stringify({ comfyui: { ok: comfyUp } }));
   }) as typeof fetch;
   await import('../../lib/play/features');
+  // No server to start from: the start is over.
+  (await import('../../lib/storage/sync-status')).noteStartupPull(true);
   ({ createRoot } = await import('react-dom/client'));
   useShort = (await import('../useDayPlannerToolOrchestration')).useDayPlannerToolOrchestration;
 });
