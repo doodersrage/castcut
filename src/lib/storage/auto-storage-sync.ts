@@ -273,7 +273,13 @@ export async function applyStorageMerge(
       const server = await loadStudioExtrasFromServer();
       const local = collectStudioExtras();
       if (choice === 'server' && server) {
-        applyStudioExtras(server);
+        // The startup sync's choice for a browser without a Cast or library: its own records and
+        // deletions stay, as when it starts without renders.
+        const { apply, ownRecords } = localStudioExtrasLooksEmpty(local)
+          ? extrasForEmptyStartup(local, server)
+          : { apply: server, ownRecords: false };
+        applyStudioExtras(apply);
+        if (ownRecords) await syncNamespaceToServer(namespace, collectStudioExtras());
         synced.push(namespace);
         continue;
       }
@@ -622,7 +628,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     localStudioExtrasLooksEmpty(localExtras) &&
     !localStudioExtrasLooksEmpty(serverExtras)
   ) {
-    // Records only this browser has (Short's templates from before they synced) are merged in.
+    // Records only this browser has (a pose saved before a push went out) are merged in.
     const { apply } = extrasForEmptyStartup(localExtras, serverExtras);
     withLocalWritesPreserved(pullStartedAt, () => applyStudioExtras(apply));
   } else if (serverExtras) {
