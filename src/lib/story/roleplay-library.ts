@@ -531,6 +531,7 @@ export function startNewRoleplaySession(current: RoleplayToolCache): RoleplayToo
     bio: undefined,
     story: [],
     rejectedScenes: [],
+    storyFacts: undefined,
     activeSessionId: undefined,
   };
 }
@@ -721,7 +722,13 @@ export function clearStorySessionBioForCast(characterId: string): void {
     ? sessionId === roleplayLibraryIdForCharacter(id)
     : loadSettingsCache().shared.activeCharacterId?.trim() === id;
   if (!onThisCast) return;
-  saveToolSettings('roleplay', { ...cache, bio: undefined, story: [], rejectedScenes: [] });
+  saveToolSettings('roleplay', {
+    ...cache,
+    bio: undefined,
+    story: [],
+    rejectedScenes: [],
+    storyFacts: undefined,
+  });
 }
 
 export type StoryBioSnapshot = {
