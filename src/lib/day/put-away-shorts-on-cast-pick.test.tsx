@@ -18,6 +18,8 @@ import {
   getCharacter,
   saveCharacters,
 } from '../character/os';
+import { followCastOutfitInSessions } from '../cast/plate-switch';
+import { setGalleryCache } from '../gallery/db-store';
 import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
 import type { ParkedDay } from './cast-park';
 import type { DaySlot } from './planner';
@@ -196,7 +198,12 @@ const saveShared = (patch: object) =>
 
 async function pickOnShort(id: string) {
   const page = await onShort();
-  await act(async () => page.updateShared(applyCharacterRecordFresh(getCharacter(id)!)));
+  // What the page's own picker does, in its order (CharacterOsPicker, DaySetupSheet).
+  await act(async () => {
+    const open = loadSettingsCache().shared.activeCharacterId;
+    if (open !== id) followCastOutfitInSessions(getCharacter(open), getCharacter(id));
+    page.updateShared(applyCharacterRecordFresh(getCharacter(id)!));
+  });
   await wait();
 }
 
@@ -328,6 +335,7 @@ describe('a Cast picked on Short', () => {
     await leave();
     await act(async () => app?.unmount());
     app = null;
+    setGalleryCache([]);
     sync.cancelScheduledAutoPush();
   });
 
@@ -563,6 +571,8 @@ describe('a Cast picked on Short', () => {
     putAwayWhole(ada, 'Bea opened again', typed(ada));
   });
 
+  // Below, some rows save the pick themselves, without the picker's first call: no look of theirs
+  // has an outfit of its own, so it does nothing there.
   const shotOf = (id: string) => {
     const { scenes = [] } = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
     const shots = scenes.filter(scene => scene.castId === id && scene.fromDaySlot === 'morning');
@@ -650,4 +660,57 @@ describe('a Cast picked on Short', () => {
         putAwayWhole(ada, 'opened again');
         putAwayWhole(cid, 'opened again');
       });
+
+  for (const hasOne of [true, false])
+    it(`Bea has no picture yet, Ada ${hasOne ? 'picked' : 'has no Short'}: there is nothing to undo`, async () => {
+      for (const id of hasOne ? [cid, ada, bea] : [cid, bea]) await writtenShort(id, id !== bea);
+      saveToolSettings('day', { ...board(), stillsCharacterId: undefined });
+      await onShort();
+      await goneQuiet();
+      await act(async () => short!.updateSlot(short!.slots[0]!.id, { sceneHints: 'typed last' }));
+      await wait(1500);
+      assert.ok(short!.canUndoPlan, 'her own edit can be undone');
+      await pickOnShort(ada);
+      await wait(1500);
+      assert.equal(short!.canUndoPlan, false);
+      const before = held({ ...short!.toolSettings, slots: short!.slots, stills: short!.stills });
+      await act(async () => short!.undoPlan());
+      await wait(300);
+      const after = held({ ...short!.toolSettings, slots: short!.slots, stills: short!.stills });
+      assert.deepEqual(after, before);
+      if (hasOne) openAndWhole(ada, 'after Undo');
+      putAwayWhole(bea, 'after Undo', typed(bea));
+    });
+
+  it('a picture of Bea’s finishes just as Ada is picked: Ada’s pictures are her own', async () => {
+    await openOnBea();
+    const running = { slotId: 'morning', promptId: 'bea-late', status: 'running' };
+    const stills = [...short!.toolSettings.stills!, running] as never;
+    await act(async () => short!.updateToolSettings({ stills, stillsCharacterId: bea }));
+    await goneQuiet();
+    // Finished in the gallery, the page not told yet.
+    setGalleryCache([
+      {
+        id: 'entry-late',
+        promptId: 'bea-late',
+        prompt: 'x',
+        status: 'completed',
+        createdAt: Date.now(),
+        images: [{ filename: 'late.png', subfolder: '', type: 'output' }],
+        imageUrls: ['/late.png'],
+      },
+    ] as never);
+    await pickOnShort(ada);
+    const hers = { pictures: ['bea-late', ...made.get(bea)!.pictures] };
+    for (const when of ['at once', 'later']) {
+      openAndWhole(ada, when);
+      putAwayWhole(bea, when, hers);
+      await wait(SETTLED);
+    }
+    await pickOnShort(bea);
+    await wait(300);
+    openAndWhole(bea, 'opened again', hers);
+    const late = short!.stills.find(still => still.promptId === 'bea-late');
+    assert.equal(late?.status, 'completed', 'and it is there');
+  });
 });

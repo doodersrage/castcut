@@ -961,7 +961,13 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     };
   }, [slots]);
 
+  // Another Cast was just picked, and the board shown is still the last one's: her pictures aren't
+  // the opened Cast's. Her own are looked up once her board is here.
+  const stillsOwner = toolSettings.stillsCharacterId?.trim();
+  const anotherCastsBoard =
+    !sceneMode && Boolean(stillsOwner) && stillsOwner !== shared.activeCharacterId?.trim();
   useEffect(() => {
+    if (anotherCastsBoard) return;
     const sync = () => {
       const current = stillsRef.current;
       const galleryEntries = loadComfyGallery();
@@ -1010,7 +1016,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     window.addEventListener(COMFYUI_GALLERY_UPDATED_EVENT, sync);
     sync();
     return () => window.removeEventListener(COMFYUI_GALLERY_UPDATED_EVENT, sync);
-  }, [shared.activeCharacterId, updateToolSettings]);
+  }, [anotherCastsBoard, shared.activeCharacterId, updateToolSettings]);
 
   const wardrobeLabelFor = useCallback(
     (wardrobeId?: string) =>
