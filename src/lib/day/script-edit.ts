@@ -70,9 +70,11 @@ export function sceneToSave(
   sceneId: string,
   opened: OpenedScene
 ): ScriptScene | SceneEditRefused {
-  const scene = parsed.scenes.find(entry => entry.id === sceneId);
-  const now = scene && openedScene(source, parsed, scene);
-  if (scene && now?.text === opened.text) return scene;
+  // Two can share an id ("KITCHEN" twice and "KITCHEN 2"): the one that says what was opened.
+  const named = parsed.scenes.filter(entry => entry.id === sceneId);
+  const same = named.find(entry => openedScene(source, parsed, entry).text === opened.text);
+  if (same) return same;
+  const now = named[0] && openedScene(source, parsed, named[0]);
   if (now && now.alone && opened.alone && now.heading === opened.heading)
     return {
       reason: `Not saved: “${opened.heading}” was changed since you opened it here. What you typed is still in the box.`,
