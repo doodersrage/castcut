@@ -464,7 +464,7 @@ describe('a script that did not reach the server', () => {
     signIn = { authEnabled: true, user: { id: 'u1' } };
     await saveNothingNew();
     await saveNothingNew();
-    assert.deepEqual(calls, []);
+    assert.equal(calls.length, 0);
     assert.equal(asked, 0);
     assert.equal(signInAsked, 1);
     await save(...scripts(), script('b', 20, 'Another'));
