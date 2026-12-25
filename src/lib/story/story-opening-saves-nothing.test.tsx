@@ -3245,6 +3245,27 @@ describe('a job ends after Story was left', () => {
         });
       }
 
+      it(`${page}: closed while a new scene is written, its story opened on another one's page: it can be written again`, async () => {
+        await open();
+        await starts(LATE['a new scene']!);
+        await autosave();
+        await openLink(element, 'lead-1');
+        await readAgain();
+        // The words never come.
+        await reload();
+        await openLink(element, 'lead-1');
+        await readAgain();
+        // Her Cast is picked there: the page stays, the story changes.
+        activate(CAST);
+        await readAgain();
+        await until(() => shown().includes('She opens it.'), 'her story');
+        await autosave();
+        for (const beat of [story!.story.at(-1), listedScene('She opens it.')]) {
+          assert.equal(beat?.stillStatus, 'error');
+          assert.equal(storyBeatAwaitsRewrite(beat!), true, 'the card offers to write it again');
+        }
+      });
+
       it(`${page}: closed right after a new scene's words came, another story open: they are kept`, async () => {
         await open();
         const finish = await starts(LATE['a new scene']!);
