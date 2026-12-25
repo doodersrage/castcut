@@ -33,7 +33,7 @@ function storyNow(): { sessionId: string | undefined; story: RoleplayStoryBeat[]
   if (openPage) {
     return {
       sessionId: openPage.sessionRef.current?.trim() || undefined,
-      story: openPage.storyRef.current,
+      story: openPage.storyRef.current ?? [],
     };
   }
   const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
@@ -82,7 +82,7 @@ export function sayIfSceneGone(storyRef: StoryRef, beat: Beat): void {
 /** From now on `page.storyRef` reads the story as it is at that moment. Undone if it opens again. */
 export function storyPageLeft(page: StoryPage): () => void {
   const { storyRef, sessionRef } = page;
-  let own = storyRef.current;
+  let own = storyRef.current ?? [];
   // What this page saved last is stored a moment later.
   let storing = false;
   const store = () => {
