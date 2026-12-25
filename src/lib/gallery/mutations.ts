@@ -12,7 +12,11 @@ import {
 } from '../queue/requeue-images';
 import { injectLoraTriggers } from '../lora/prompt-injection';
 import { guardQueueQualityForVram } from '../queue/vram-queue-guard';
-import { maybeHoldMaxGenerateJobs } from '../queue/held-max-queue';
+import {
+  heldMaxCounts,
+  maybeHoldMaxGenerateJobs,
+  notifyHeldMaxFull,
+} from '../queue/held-max-queue';
 import { prepareQueuePrompts } from '../queue/prompt-prep';
 import { readClothingIdsFromMetadata } from '../wardrobe/recent-clothing';
 import { compactClothingScript } from '../wardrobe/clothing-quality';
@@ -120,7 +124,8 @@ export async function buildMutatedPromptDetails(
 export function formatMutatedJobsStatus(
   jobs: readonly MutatedGalleryJobSummary[],
   queued: number,
-  held: number
+  held: number,
+  notAdded = 0
 ): string {
   const wardrobeBits = jobs
     .filter(job => job.kind === 'wardrobe' && job.summary?.trim())
@@ -132,8 +137,9 @@ export function formatMutatedJobsStatus(
     wardrobeBits.length > 0
       ? `Wardrobe → ${wardrobeBits.slice(0, 2).join('; ')}${wardrobeBits.length > 2 ? '…' : ''}`
       : null;
-  const base =
-    held > 0 ? `Queued ${queued} mutations · held ${held} Max` : `Queued ${queued} mutations`;
+  const base = [`Queued ${queued} mutations`, heldMaxCounts(held, notAdded, ' Max')]
+    .filter(Boolean)
+    .join(' · ');
   return wardrobeNote ? `${base} · ${wardrobeNote}` : `${base}.`;
 }
 
@@ -142,7 +148,7 @@ export async function queueMutatedGalleryJobs(input: {
   kinds: MutationKind[];
   values?: Partial<Record<MutationKind, string>>;
   count?: number;
-}): Promise<{ queued: number; held: number; jobs: MutatedGalleryJobSummary[] }> {
+}): Promise<{ queued: number; held: number; notAdded: number; jobs: MutatedGalleryJobSummary[] }> {
   const count = Math.min(6, Math.max(1, input.count ?? input.kinds.length));
   const model = (input.entry.model ?? 'qwen-image-2512') as Parameters<
     typeof resolveRuntimeForQueue
@@ -157,6 +163,7 @@ export async function queueMutatedGalleryJobs(input: {
 
   let queued = 0;
   let heldCount = 0;
+  let notAdded = 0;
   const jobs: MutatedGalleryJobSummary[] = [];
   for (let index = 0; index < count; index += 1) {
     const kind = input.kinds[index % input.kinds.length] ?? 'variation';
@@ -228,7 +235,8 @@ export async function queueMutatedGalleryJobs(input: {
       ],
     });
     if (held.held) {
-      heldCount += 1;
+      heldCount += held.count;
+      notAdded += held.skipped ?? 0;
       continue;
     }
 
@@ -267,5 +275,6 @@ export async function queueMutatedGalleryJobs(input: {
     queued += 1;
   }
 
-  return { queued, held: heldCount, jobs };
+  if (notAdded > 0) notifyHeldMaxFull(notAdded);
+  return { queued, held: heldCount, notAdded, jobs };
 }

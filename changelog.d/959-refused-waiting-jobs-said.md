@@ -1,0 +1,1 @@
+- Queue: when the list of jobs waiting for ComfyUI to be idle is full, an upscale, clean, refine, recipe, experiment, model shootout, Gallery variation or scheduled batch no longer calls a job held that wasn't added. It says how many wait and how many weren't added, also with Activity notifications off, and a scheduled batch's webhook gives the real numbers (#959).

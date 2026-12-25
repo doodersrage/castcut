@@ -9,7 +9,7 @@ import { loadActiveProjectId } from '../prompt/projects';
 import { injectLoraTriggers } from '../lora/prompt-injection';
 import { resolveQueueParams } from '../queue/params-settings';
 import { guardQueueQualityForVram } from '../queue/vram-queue-guard';
-import { maybeHoldMaxGenerateJobs } from '../queue/held-max-queue';
+import { maybeHoldMaxGenerateJobs, notifyHeldMaxFull } from '../queue/held-max-queue';
 import { prepareQueuePrompts } from '../queue/prompt-prep';
 
 export async function queueSeedExperiment(input: {
@@ -20,7 +20,7 @@ export async function queueSeedExperiment(input: {
   tool?: string;
   count?: number;
   sharedSeed?: string;
-}): Promise<{ queued: number; held: number; seeds: string[] }> {
+}): Promise<{ queued: number; held: number; notAdded: number; seeds: string[] }> {
   const model = input.model as ComfyImageModel;
   const count = Math.min(12, Math.max(2, input.count ?? 4));
   const baseRuntime = resolveRuntimeForQueue(model, input.tool ?? 'seed-experiment');
@@ -39,6 +39,7 @@ export async function queueSeedExperiment(input: {
   const seeds: string[] = [];
   let queued = 0;
   let held = 0;
+  let notAdded = 0;
   const projectId = loadActiveProjectId();
 
   for (let index = 0; index < count; index += 1) {
@@ -67,7 +68,8 @@ export async function queueSeedExperiment(input: {
       ],
     });
     if (hold.held) {
-      held += 1;
+      held += hold.count;
+      notAdded += hold.skipped ?? 0;
       continue;
     }
 
@@ -103,5 +105,6 @@ export async function queueSeedExperiment(input: {
     queued += 1;
   }
 
-  return { queued, held, seeds };
+  if (notAdded > 0) notifyHeldMaxFull(notAdded);
+  return { queued, held, notAdded, seeds };
 }

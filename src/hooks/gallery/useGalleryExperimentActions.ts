@@ -5,6 +5,7 @@ import { formatMutatedJobsStatus, queueMutatedGalleryJobs } from '@/lib/gallery/
 import { queueNegativeAbTest } from '@/lib/experiment/negative-ab-queue';
 import { queueSeedExperiment } from '@/lib/experiment/seed-experiment-queue';
 import { queueParamExperiment } from '@/lib/experiment/param-experiment-queue';
+import { heldMaxCounts } from '@/lib/queue/held-max-queue';
 import { toastHeldMax } from '@/lib/app/toast';
 import {
   galleryTopicsPath,
@@ -53,7 +54,7 @@ export function useGalleryExperimentActions({
           negativePrompt: entry.negativePrompt,
           hints: entry.prompt.slice(0, 200),
           count: 4,
-        }).then(({ queued, held, seeds }) => {
+        }).then(({ queued, held, notAdded, seeds }) => {
           if (held > 0) {
             toastHeldMax({
               text: 'Max seed experiment held until ComfyUI is idle',
@@ -63,7 +64,7 @@ export function useGalleryExperimentActions({
           setRequeueStatus(
             [
               `Seed experiment queued ${queued}`,
-              held > 0 ? `held ${held}` : null,
+              heldMaxCounts(held, notAdded),
               `seeds ${seeds.join(', ')}`,
             ]
               .filter(Boolean)
@@ -83,7 +84,7 @@ export function useGalleryExperimentActions({
           axis: paramAxis,
           baseParams: entry.queueParams,
           count: 4,
-        }).then(({ queued, held, labels }) => {
+        }).then(({ queued, held, notAdded, labels }) => {
           if (held > 0) {
             toastHeldMax({
               text: 'Max param experiment held until ComfyUI is idle',
@@ -91,11 +92,7 @@ export function useGalleryExperimentActions({
             });
           }
           setRequeueStatus(
-            [
-              `Param experiment queued ${queued}`,
-              held > 0 ? `held ${held}` : null,
-              labels.join(', '),
-            ]
+            [`Param experiment queued ${queued}`, heldMaxCounts(held, notAdded), labels.join(', ')]
               .filter(Boolean)
               .join(' · ')
           );
@@ -115,7 +112,7 @@ export function useGalleryExperimentActions({
               baseParams: entry.queueParams,
             })
           )
-          .then(({ queued, held, cells }) => {
+          .then(({ queued, held, notAdded, cells }) => {
             if (held > 0) {
               toastHeldMax({
                 text: 'Max param grid held until ComfyUI is idle',
@@ -125,7 +122,7 @@ export function useGalleryExperimentActions({
             setRequeueStatus(
               [
                 `Param grid queued ${queued}`,
-                held > 0 ? `held ${held}` : null,
+                heldMaxCounts(held, notAdded),
                 `${cells.slice(0, 4).join('; ')}${cells.length > 4 ? '…' : ''}`,
               ]
                 .filter(Boolean)
@@ -141,14 +138,14 @@ export function useGalleryExperimentActions({
           entry,
           kinds: ['variation', 'location', 'wardrobe'],
           count: 3,
-        }).then(({ queued, held, jobs }) => {
+        }).then(({ queued, held, notAdded, jobs }) => {
           if (held > 0) {
             toastHeldMax({
               text: 'Max mutations held until ComfyUI is idle',
               count: held,
             });
           }
-          setRequeueStatus(formatMutatedJobsStatus(jobs, queued, held));
+          setRequeueStatus(formatMutatedJobsStatus(jobs, queued, held, notAdded));
         });
       },
       onVariations: () => {
@@ -171,7 +168,7 @@ export function useGalleryExperimentActions({
           model: entry.model ?? 'qwen-image-2512',
           negativeA: entry.negativePrompt,
           hints: entry.prompt.slice(0, 200),
-        }).then(({ queued, held, seed }) => {
+        }).then(({ queued, held, notAdded, seed }) => {
           if (held > 0) {
             toastHeldMax({
               text: 'Max negative A/B held until ComfyUI is idle',
@@ -179,7 +176,7 @@ export function useGalleryExperimentActions({
             });
           }
           setRequeueStatus(
-            [`Negative A/B queued ${queued}`, held > 0 ? `held ${held}` : null, `seed ${seed}`]
+            [`Negative A/B queued ${queued}`, heldMaxCounts(held, notAdded), `seed ${seed}`]
               .filter(Boolean)
               .join(' · ')
           );

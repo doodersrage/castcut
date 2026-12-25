@@ -188,14 +188,14 @@ export function useGalleryCompareHandlers({
       entry,
       kinds: ['variation', 'location', 'wardrobe'],
       count: 3,
-    }).then(({ queued, held, jobs }) => {
+    }).then(({ queued, held, notAdded, jobs }) => {
       if (held > 0) {
         toastHeldMax({
           text: 'Max mutations held until ComfyUI is idle',
           count: held,
         });
       }
-      setCompareStatus(formatMutatedJobsStatus(jobs, queued, held));
+      setCompareStatus(formatMutatedJobsStatus(jobs, queued, held, notAdded));
     });
   }, []);
 
