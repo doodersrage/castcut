@@ -17,8 +17,17 @@ import {
   type KeptClip,
 } from '@/lib/clip/clip-jobs-tracker';
 import { CLIP_JOB_LABEL, type KeptClipJobTool } from '@/lib/clip/clip-jobs';
-import { patchRoleplayStoryBeat, type RoleplayStoryBeat } from '@/lib/story/roleplay';
-import { addRoleplayFixedTakePatch } from '@/lib/story/roleplay-gallery-takes';
+import { pushAppToast } from '@/lib/app/toast';
+import {
+  MAX_ROLEPLAY_STILL_TAKES,
+  patchRoleplayStoryBeat,
+  type RoleplayStoryBeat,
+} from '@/lib/story/roleplay';
+import {
+  addRoleplayFixedTakePatch,
+  noRoomBesideWrittenStill,
+  roleplayStillTakes,
+} from '@/lib/story/roleplay-gallery-takes';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
 export type StoryMediaTool =
@@ -78,6 +87,20 @@ function finishedClipOf(latest: RoleplayStoryBeat): string {
   return clipUrl;
 }
 
+/** What a still tool made, beside the scene's stills as they are `now`. Throws if it has no room. */
+function madeStillPatch(
+  now: RoleplayStoryBeat,
+  what: 'the upscaled one' | 'the relit one' | 'the sketch',
+  made: { promptId: string; imageUrl: string }
+): Partial<RoleplayStoryBeat> {
+  if (noRoomBesideWrittenStill(now)) {
+    throw new Error(
+      `“${now.title}” already has ${MAX_ROLEPLAY_STILL_TAKES} stills, so ${what} was not added to the scene.`
+    );
+  }
+  return addRoleplayFixedTakePatch(now, made);
+}
+
 /** How a job's result is filed in the Gallery: Upscale a still, the rest a clip. */
 function storyJobKeep(
   tool: KeptClipJobTool,
@@ -94,14 +117,18 @@ function storyJobKeep(
       };
 }
 
-/** A job's result on the scene: an upscale joins its takes, pinned; a clip becomes its clip. */
+/**
+ * A job's result on the scene: an upscale joins its takes as they are `now`, pinned; a clip
+ * becomes its clip.
+ */
 function storyJobPatch(
   tool: KeptClipJobTool,
   latest: RoleplayStoryBeat,
-  kept: KeptClip
+  kept: KeptClip,
+  now: RoleplayStoryBeat
 ): Partial<RoleplayStoryBeat> {
   return tool === 'upscale'
-    ? addRoleplayFixedTakePatch(latest, {
+    ? madeStillPatch(now, 'the upscaled one', {
         promptId: kept.promptId ?? `upscale-${Date.now()}`,
         imageUrl: kept.url,
       })
@@ -138,7 +165,10 @@ export function useStoryBeatMediaTools({
     async (
       beat: RoleplayStoryBeat,
       tool: StoryMediaTool,
-      work: (latest: RoleplayStoryBeat) => Promise<Partial<RoleplayStoryBeat>>
+      /** Ends with what goes on the scene, given the scene as it is then. */
+      work: (
+        latest: RoleplayStoryBeat
+      ) => Promise<(now: RoleplayStoryBeat) => Partial<RoleplayStoryBeat>>
     ): Promise<string | null> => {
       const latest = latestOf(beat);
       if (!latest) return 'This scene is gone.';
@@ -148,7 +178,7 @@ export function useStoryBeatMediaTools({
       try {
         const patch = await work(latest);
         const now = latestOf(beat) ?? latest;
-        updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, now, patch) });
+        updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, now, patch(now)) });
         return null;
       } catch (error) {
         return error instanceof Error ? error.message : 'That did not work.';
@@ -182,7 +212,7 @@ export function useStoryBeatMediaTools({
           source,
           label,
         });
-        return storyJobPatch(tool, latest, kept);
+        return now => storyJobPatch(tool, latest, kept, now);
       }),
     [run]
   );
@@ -223,18 +253,24 @@ export function useStoryBeatMediaTools({
       takeKeptClipJobs('story', entry => {
         const beat = storyRef.current.find(item => storyBeatKey(item) === entry.owner?.ref);
         if (!beat) return false;
+        // An upscale joins the scene's stills, so any of them may be the one it was made from.
         const from =
-          entry.tool === 'finish' || entry.tool === 'realism' || entry.tool === 'restyle'
-            ? beat.clipUrl
-            : stillOf(beat);
-        if (entry.kept && (!entry.source || from?.trim() === entry.source)) {
-          updateToolSettings({
-            story: patchRoleplayStoryBeat(
-              storyRef.current,
-              beat,
-              storyJobPatch(entry.tool, beat, entry.kept)
-            ),
-          });
+          entry.tool === 'upscale'
+            ? roleplayStillTakes(beat).map(take => take.imageUrl)
+            : entry.tool === 'finish' || entry.tool === 'realism' || entry.tool === 'restyle'
+              ? [beat.clipUrl]
+              : [stillOf(beat)];
+        if (entry.kept && (!entry.source || from.some(url => url?.trim() === entry.source))) {
+          try {
+            const patch = storyJobPatch(entry.tool, beat, entry.kept, beat);
+            updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, beat, patch) });
+          } catch (error) {
+            // The card that started it is gone: said in a notice.
+            pushAppToast({
+              text: error instanceof Error ? error.message : 'That did not work.',
+              tone: 'warning',
+            });
+          }
         }
         return true;
       });
@@ -319,10 +355,11 @@ export function useStoryBeatMediaTools({
           tool: 'roleplay',
           sourcePromptId: latest.promptId,
         });
-        return addRoleplayFixedTakePatch(latest, {
-          promptId: kept.promptId ?? `relight-${Date.now()}`,
-          imageUrl: kept.url,
-        });
+        return now =>
+          madeStillPatch(now, 'the relit one', {
+            promptId: kept.promptId ?? `relight-${Date.now()}`,
+            imageUrl: kept.url,
+          });
       }),
     [run]
   );
@@ -339,17 +376,16 @@ export function useStoryBeatMediaTools({
         sourcePromptId: latest.promptId,
       });
       const now = latestOf(beat) ?? latest;
-      updateToolSettings({
-        story: patchRoleplayStoryBeat(
-          storyRef.current,
-          now,
-          addRoleplayFixedTakePatch(now, {
-            promptId: kept.promptId ?? `sketch-${Date.now()}`,
-            imageUrl: kept.url,
-          })
-        ),
-      });
-      return null;
+      try {
+        const patch = madeStillPatch(now, 'the sketch', {
+          promptId: kept.promptId ?? `sketch-${Date.now()}`,
+          imageUrl: kept.url,
+        });
+        updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, now, patch) });
+        return null;
+      } catch (error) {
+        return error instanceof Error ? error.message : 'That did not work.';
+      }
     },
     [latestOf, storyRef, updateToolSettings]
   );
