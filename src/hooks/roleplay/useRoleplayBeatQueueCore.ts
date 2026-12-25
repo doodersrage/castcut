@@ -53,7 +53,9 @@ import {
   buildStoryRapidDuoRecipe,
   buildStoryRapidSoloRecipe,
   dayWalkingDuoSkipsPoseGuide,
+  normalizeSecondPersonBeat,
   rapidAdultSkipsPoseGuide,
+  stripMomentDialogueAndThoughts,
 } from '@/lib/play/rapid-duo-recipe';
 import { buildKleinSpoonRecipe, kleinSpoonRecipeApplies } from '@/lib/play/klein-duo-recipe';
 import { customPoseOffPlate } from '@/lib/pose/custom-pose-engine';
@@ -553,6 +555,19 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           storyLastOutfitPhrase(storyRef.current, { includeIntimate: true }) ||
           undefined
         : undefined;
+      const STORY_PARTNER_LOOKS = [
+        'a man in his early thirties with short dark hair, light stubble, athletic build',
+        'a man in his thirties with dark wavy hair, clean-shaven, broad-shouldered build',
+        'a man in his thirties with short brown hair, neatly trimmed beard, lean build',
+      ];
+      const storySeed = storyRef.current[0]?.id ?? '';
+      let seedHash = 0;
+      for (let i = 0; i < storySeed.length; i++) {
+        seedHash = (seedHash * 31 + storySeed.charCodeAt(i)) | 0;
+      }
+      const partnerDescriptor = !leadIsMan()
+        ? STORY_PARTNER_LOOKS[Math.abs(seedHash) % STORY_PARTNER_LOOKS.length]
+        : undefined;
       const recipe = buildStoryRapidDuoRecipe({
         model: queueModel,
         title: beat.title,
@@ -564,6 +579,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         lead: leadIsMan() ? 'man' : 'woman',
         setting,
         descriptor,
+        partnerDescriptor,
         outfit,
       });
       return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
@@ -1071,9 +1087,16 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
             })
           : undefined;
       const people = poseGuide?.prompt.headcount ?? plannedPeople;
+      const cleanFallbackBlurb = adult
+        ? stripMomentDialogueAndThoughts(
+            (people ?? 1) >= 2
+              ? normalizeSecondPersonBeat(beat.blurb, leadIsMan() ? 'man' : 'woman')
+              : beat.blurb
+          ) || beat.blurb
+        : beat.blurb;
       const promptSource = storyStillPromptSource({
         llmPrompt: data.prompt,
-        blurb: beat.blurb,
+        blurb: cleanFallbackBlurb,
         title: beat.title,
         adult,
         guideLayout:

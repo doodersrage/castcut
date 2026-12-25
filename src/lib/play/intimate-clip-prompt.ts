@@ -1,5 +1,5 @@
 import { parseIntimateLayout, type IntimateLayout } from '../day/pose-guide';
-import { twoMenBeat, twoWomenBeat } from './rapid-duo-recipe';
+import { stripMomentDialogueAndThoughts, twoMenBeat, twoWomenBeat } from './rapid-duo-recipe';
 import { adultAgeLine, neutralizeYouthWords } from '../adult/adult-age-safeguard';
 
 /**
@@ -77,7 +77,8 @@ export function buildIntimateClipPrompt(
     )
     // Scissors stills render as missionary (two men: kneeling) — don't ask the clip for scissoring.
     .replace(/\bscissor(?:ing|ed|s)?(?:\s+(?:position|pose|style))?\b/gi, 'making love');
-  const act = options?.nude ? stripClipWardrobeMentions(rawAct) || rawAct : rawAct;
+  const cleanedAct = stripMomentDialogueAndThoughts(rawAct) || rawAct;
+  const act = options?.nude ? stripClipWardrobeMentions(cleanedAct) || cleanedAct : cleanedAct;
   const layout = parseIntimateLayout(beat);
   const solo = layout === 'solo';
   const ageLine =
