@@ -464,9 +464,19 @@ export function beginRoleplayClipRetryPatch(beat: RoleplayStoryBeat): Partial<Ro
   };
 }
 
+/** One with a picture, or with a job of its own: nothing else may take its place. */
+const isInUse = (status: RoleplayStillStatus | undefined, url: string | undefined) =>
+  status === 'queued' || status === 'running' || (status !== 'writing' && Boolean(url?.trim()));
+
+/**
+ * A sent clip on the scene as it is now: in the place that was made for it. If that is gone
+ * (another tab saved the scene meanwhile) it joins the others and the shown one stays, or, on a
+ * full scene, nothing changes ({}). `continues`: the clip it goes on from, whose place it takes.
+ */
 export function roleplayClipQueueResultPatch(
   beat: RoleplayStoryBeat,
-  promptId: string | undefined
+  promptId: string | undefined,
+  continues?: string
 ): Partial<RoleplayStoryBeat> {
   const status: RoleplayStillStatus = promptId ? 'queued' : 'error';
   const takes = roleplayClipTakes(beat);
@@ -482,6 +492,32 @@ export function roleplayClipQueueResultPatch(
     };
   }
   const index = roleplayClipTakeIndex(beat);
+  const shown = takes[index]!;
+  const writing = takes.findLastIndex(take => take.clipStatus === 'writing');
+  const keepsPlace =
+    isInUse(shown.clipStatus, shown.clipUrl) && !(promptId && shown.clipPromptId === promptId);
+  if (!promptId && writing < 0 && keepsPlace) return {};
+  const place =
+    writing >= 0 || !continues
+      ? writing
+      : takes.findIndex(take => take.clipPromptId?.trim() === continues);
+  if (place !== index && (place >= 0 || keepsPlace)) {
+    const placed = takes[place];
+    const others = takes.filter(
+      take =>
+        take === shown || (take !== placed && (take.clipPromptId?.trim() || take.clipUrl?.trim()))
+    );
+    if (!placed && others.length >= MAX_ROLEPLAY_CLIP_TAKES) return {};
+    // One that wasn't sent leaves its empty place.
+    const joins = placed ? { ...placed, ...nextTake } : nextTake;
+    const at = placed ? others.filter(take => takes.indexOf(take) < place).length : others.length;
+    if (promptId || placed?.clipUrl) others.splice(at, 0, joins);
+    return {
+      clipTakes: others,
+      clipTakeIndex: others.indexOf(shown),
+      ...activeClipFieldsFromTake(shown),
+    };
+  }
   const nextTakes = takes.map((take, takeIndex) =>
     takeIndex === index ? { ...take, clipPromptId: promptId, clipStatus: status } : take
   );
@@ -495,6 +531,7 @@ export function roleplayClipQueueResultPatch(
   };
 }
 
+/** A sent still on the scene as it is now, by the same rule as a clip. */
 export function roleplayStillQueueResultPatch(
   beat: RoleplayStoryBeat,
   promptId: string | undefined
@@ -514,14 +551,22 @@ export function roleplayStillQueueResultPatch(
   const index = roleplayStillTakeIndex(beat);
   const writing = writingRoleplayStillIndex(beat);
   const shown = takes[index]!;
-  if (
-    writing !== index &&
-    (writing >= 0 || (shown.stillStatus === 'completed' && shown.imageUrl))
-  ) {
+  const keepsPlace =
+    isInUse(shown.stillStatus, shown.imageUrl) && !(promptId && shown.promptId === promptId);
+  if (writing !== index && (writing >= 0 || keepsPlace)) {
+    if (writing < 0) {
+      const others = takes.filter(take => take.promptId?.trim() || take.imageUrl?.trim());
+      if (!promptId || others.length >= MAX_ROLEPLAY_STILL_TAKES) return {};
+      return {
+        stillTakes: [...others, nextTake],
+        stillTakeIndex: others.indexOf(shown),
+        ...activeFieldsFromTake(shown),
+      };
+    }
     // Another still was picked, or made from an earlier one, while this one was written: that one
     // stays shown, and this one joins it. If it wasn't sent, its empty place goes.
     const stillTakes = takes.filter((_, takeIndex) => takeIndex !== writing);
-    if (promptId) stillTakes.splice(writing < 0 ? takes.length : writing, 0, nextTake);
+    if (promptId) stillTakes.splice(writing, 0, nextTake);
     return {
       stillTakes,
       stillTakeIndex: stillTakes.indexOf(shown),

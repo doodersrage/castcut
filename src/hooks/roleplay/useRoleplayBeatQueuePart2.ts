@@ -41,6 +41,7 @@ import {
   loadSettingsCache,
   loadToolSettings,
 } from '@/lib/settings/cache';
+import { saySentNotAdded } from '@/lib/story/scene-take-notices';
 import { SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
 import { storyClipEngineFor, storyClipWriterModel } from '@/lib/story/clip-engine';
 import {
@@ -488,13 +489,13 @@ export function useRoleplayBeatQueuePart2(
         ...latest,
         ...startPatch,
       };
-      updateToolSettings({
-        story: patchRoleplayStoryBeat(
-          storyRef.current,
-          latest,
-          roleplayClipQueueResultPatch(after, promptId)
-        ),
-      });
+      const continues = !retry && source?.fromClip ? latest.clipPromptId?.trim() : undefined;
+      const patch = roleplayClipQueueResultPatch(after, promptId, continues);
+      if (Object.keys(patch).length === 0) {
+        if (promptId) saySentNotAdded(after.title, 'clip');
+        return;
+      }
+      updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, latest, patch) });
     },
     [
       actions,

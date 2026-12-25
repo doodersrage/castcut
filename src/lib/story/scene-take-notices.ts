@@ -3,6 +3,8 @@ import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { MAX_ROLEPLAY_CLIP_TAKES, MAX_ROLEPLAY_STILL_TAKES } from '@/lib/story/roleplay';
 import type { SceneTakeKind } from '@/lib/story/scene-takes';
 
+const LIMIT = { still: MAX_ROLEPLAY_STILL_TAKES, clip: MAX_ROLEPLAY_CLIP_TAKES };
+
 /** The Gallery's own list has it: only then is a person sent there. */
 export function isInGallery(promptId: string | undefined): boolean {
   const id = promptId?.trim();
@@ -12,6 +14,16 @@ export function isInGallery(promptId: string | undefined): boolean {
 /** Story says something about a scene's still or clip. Shown with notices off too. */
 export function saySceneTake(text: string): void {
   pushSystemTrayMessage({ text, ttlMs: 20_000, always: true });
+}
+
+/**
+ * A sent still or clip whose scene another tab filled meanwhile (the patch of its job number was
+ * empty). It isn't finished yet, so it isn't said to be in the Gallery.
+ */
+export function saySentNotAdded(title: string, kind: SceneTakeKind): void {
+  saySceneTake(
+    `“${title}” already has ${LIMIT[kind]} ${kind}s, so the new one was not added to the scene. It will be in the Gallery when it's finished.`
+  );
 }
 
 /**
@@ -28,8 +40,7 @@ export function sceneTakeNotAdded(input: {
   saveAgain?: () => Promise<string | undefined>;
 }): string {
   const { title, kind, what, saveAgain } = input;
-  const limit = kind === 'still' ? MAX_ROLEPLAY_STILL_TAKES : MAX_ROLEPLAY_CLIP_TAKES;
-  const text = `“${title}” already has ${limit} ${kind}s, so ${what} was not added to the scene`;
+  const text = `“${title}” already has ${LIMIT[kind]} ${kind}s, so ${what} was not added to the scene`;
   if (isInGallery(input.promptId)) return `${text}. It's in the Gallery.`;
   const lost = `${text}, and it couldn't be saved to the Gallery either.`;
   if (saveAgain) offerSave(lost, saveAgain);

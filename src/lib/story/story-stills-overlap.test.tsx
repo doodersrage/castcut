@@ -57,6 +57,13 @@ import {
 } from './roleplay-library';
 
 const router = { push() {}, replace() {}, prefetch() {} };
+// There is no video element here to read a frame from.
+mock.module('../video/last-frame', {
+  namedExports: {
+    extractVideoLastFrame: async () => new Blob(['frame'], { type: 'image/jpeg' }),
+    extractVideoFirstFrame: async () => new Blob(['frame'], { type: 'image/jpeg' }),
+  },
+});
 mock.module('next/navigation', {
   namedExports: {
     useRouter: () => router,
@@ -81,6 +88,7 @@ type Story = {
   pickStill: (beat: RoleplayStoryBeat, index: number) => void;
   pickClip: (beat: RoleplayStoryBeat, index: number) => void;
   retryClip: (beat: RoleplayStoryBeat) => void;
+  extendClip: (beat: RoleplayStoryBeat) => void;
   fixArea: ReturnType<Desk>['session']['fixAreaTargetForBeat'];
   error: string | null;
 };
@@ -114,6 +122,7 @@ function DeskStory() {
       pickStill: vm.session.selectStillTake,
       pickClip: vm.session.selectClipTake,
       retryClip: beat => void vm.beatQueue.queueBeatMotion(beat, { retry: true }),
+      extendClip: vm.extendBeat,
       fixArea: vm.session.fixAreaTargetForBeat,
       error: vm.error,
     };
@@ -133,6 +142,7 @@ function PhoneStory() {
       pickStill: vm.selectStillTake,
       pickClip: vm.selectClipTake,
       retryClip: vm.retryClip,
+      extendClip: vm.extendBeat,
       fixArea: vm.fixAreaTargetForBeat,
       error: vm.error,
     };
@@ -1445,3 +1455,104 @@ it('desk Story: a silent clip with a line on a full scene gets no sound by itsel
   assert.deepEqual(work(), []);
   assert.equal(clips(second()).length, 8);
 });
+
+/** The scene as another tab saved it, while this page's send is under way. */
+const otherTab = (more: More) =>
+  act(async () =>
+    story!.updateToolSettings({
+      story: story!.story.map((beat, at) =>
+        at === 1
+          ? {
+              ...beat,
+              stillStatus: 'completed' as const,
+              clipPromptId: undefined,
+              clipUrl: undefined,
+              clipStatus: undefined,
+              ...more,
+            }
+          : beat
+      ),
+    })
+  );
+
+for (const [name, page] of PAGES)
+  describe(`${name} Story: another tab changes the scene while one is sent`, () => {
+    const SENDS = {
+      'another still': { kind: 'still', send: () => void story!.queueBeat(second(), { retry: true }) },
+      'written again': {
+        kind: 'still',
+        send: () => void story!.beatEdit.rewriteBeat(second()),
+      },
+      'a clip': { kind: 'clip', send: () => story!.retryClip(second()) },
+    } as const;
+    const listOf = (kind: 'still' | 'clip', beat: RoleplayStoryBeat) =>
+      kind === 'still' ? stills(beat) : clips(beat);
+    const shownOf = (kind: 'still' | 'clip', beat: RoleplayStoryBeat) =>
+      kind === 'still' ? beat.promptId : beat.clipPromptId;
+    for (const [what, { kind, send }] of Object.entries(SENDS))
+      for (const count of [8, 3])
+        for (const works of [true, false])
+          it(`${what}, ${count} ${kind}s there now, ${works ? 'sent' : 'not sent'}`, async () => {
+            const prefix = kind === 'still' ? 'old' : 'clip';
+            const there = Array.from({ length: count }, (_, at) => `${prefix}-${at}`);
+            await begun(page);
+            if (what === 'written again') {
+              await act(async () =>
+                assert.ok(story!.beatEdit.saveBeatText(second(), { title: second().title, blurb: NEW }))
+              );
+              writer = async () => Response.json({ prompt: 'She reads, soft light.' });
+            }
+            const job = held<string | undefined>();
+            let asked = false;
+            sender = () => {
+              asked = true;
+              return job.answer;
+            };
+            await act(async () => send());
+            await until(() => asked, 'the send');
+            await settled();
+            clearSystemTrayMessages();
+            await otherTab((kind === 'still' ? withStills(count) : withClips(count))[1]!);
+            await settled();
+            assert.deepEqual(listOf(kind, second()), there);
+            await act(async () => job.open(works ? 'job-new' : undefined));
+            await settled();
+            const { title } = second();
+            assert.deepEqual(
+              texts().filter(text => text.includes('was not added')),
+              works && count === 8
+                ? [
+                    `“${title}” already has 8 ${kind}s, so the new one was not added to the scene. It will be in the Gallery when it's finished.`,
+                  ]
+                : []
+            );
+            await everywhere(page, (beat, where) => {
+              assert.deepEqual(
+                listOf(kind, beat),
+                works && count === 3 ? [...there, 'job-new'] : there,
+                where
+              );
+              assert.equal(shownOf(kind, beat), there.at(-1), `the shown one stays, ${where}`);
+            });
+          });
+
+    for (const works of [true, false])
+      it(`Continue ${works ? "takes the shown clip's place" : 'is not sent'}, on a full scene`, async () => {
+        const all = eightClips.map(take => take.clipPromptId);
+        await begun(page, { more: withClips(8) });
+        const job = held<string | undefined>();
+        let asked = false;
+        sender = () => {
+          asked = true;
+          return job.answer;
+        };
+        await act(async () => story!.extendClip(second()));
+        await until(() => asked, 'the send');
+        await otherTab(withClips(8)[1]!);
+        await act(async () => job.open(works ? 'job-new' : undefined));
+        await settled();
+        await everywhere(page, (beat, where) =>
+          assert.deepEqual(clips(beat), works ? [...all.slice(0, 7), 'job-new'] : all, where)
+        );
+      });
+  });
