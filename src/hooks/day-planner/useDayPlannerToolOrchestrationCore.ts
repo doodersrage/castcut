@@ -847,6 +847,12 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     // be forced onto every slot, over the slots' own picks, while their own looks still won.
     const pack = fromLook ? loadLookPack() : null;
     const dayKit = wardrobeId || realKitId(pack?.wardrobeId) || undefined;
+    // The Cast it opens has a Short of their own: the cards here are the last Cast's, never theirs.
+    const cardsAreTheirs =
+      sceneMode ||
+      !record ||
+      record.id === shared.activeCharacterId?.trim() ||
+      !toolSettings.parkedDays?.[record.id];
     const handOff = (slots: DaySlot[] | undefined) =>
       dayAfterOutfitHandoff(
         { ...toolSettings, slots },
@@ -860,7 +866,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     if (dayKit) {
       updateShared({ lockedWardrobeId: dayKit });
     }
-    if (wardrobeId && !pack) {
+    if (wardrobeId && !pack && cardsAreTheirs) {
       const handed = handOff(normalizeDaySlots(toolSettings.slots));
       updateToolSettings({ slots: handed.slots, outfitHandoffKept: handed.outfitHandoffKept });
     }
@@ -878,8 +884,9 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           keepSettings: sceneMode,
         });
         updateToolSettings({
-          slots: moodAligned.slots,
-          outfitHandoffKept: handed.outfitHandoffKept,
+          ...(cardsAreTheirs
+            ? { slots: moodAligned.slots, outfitHandoffKept: handed.outfitHandoffKept }
+            : {}),
           // A Look with no notes leaves the notes alone: the ones read here can be Scene's.
           ...(sceneMode
             ? notes

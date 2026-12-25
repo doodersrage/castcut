@@ -509,3 +509,32 @@ describe('A link’s stills are for the Short it opened', () => {
       );
     });
 });
+
+describe('A link that opens another Cast with an outfit or a look', () => {
+  const LOOK = {
+    ...{ version: 1, source: 'moodboard', characterId: 'bea', savedAt: Date.now() },
+    ...{ locationNotes: 'cafe', moodNotes: 'dreamy', wardrobeId: 'kit-red' },
+  };
+  for (const ask of ['wardrobe=kit-red', 'from=look', 'from=look&wardrobe=kit-red'])
+    for (const after of [0, SYNCED])
+      it(`${ask}: each Cast’s cards stay their own${after ? ', written into their scripts too' : ''}`, async () => {
+        beasShort();
+        const session = window.sessionStorage as { getItem: (key: string) => string | null };
+        const before = session.getItem;
+        session.getItem = key => (/look/i.test(key) ? JSON.stringify(LOOK) : null);
+        try {
+          await open(`/day?character=bea&${ask}`);
+          await wait(200 + after);
+        } finally {
+          session.getItem = before;
+        }
+        const cards = (board: { slots?: { sceneHints?: string; location?: string }[] } | undefined) =>
+          board?.slots?.flatMap(slot => (slot.sceneHints ? [[slot.sceneHints, slot.location]] : []));
+        assert.deepEqual(shows(), BEAS_BOARD);
+        assert.deepEqual(cards(day()), BEAS.map(slot => [slot.sceneHints, slot.location]));
+        assert.deepEqual(cards(day().parkedDays?.ada), MOMENTS.map(id => [`old ${id}`, 'kitchen']));
+        // What the link brings is there: the outfit, and the look's notes.
+        assert.equal(loadSettingsCache().shared.lockedWardrobeId, 'kit-red');
+        if (ask.includes('look')) assert.match(day().notes ?? '', /dreamy/);
+      });
+});

@@ -284,7 +284,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             return;
           }
           stillsRef.current = normalizeDaySlotStills(day.stills);
-          rereadToolSettings();
+          // On the page at once: a link's stills are asked for as soon as its Cast is open.
+          flushSync(() => rereadToolSettings());
         });
       }
     }
