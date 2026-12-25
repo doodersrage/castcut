@@ -273,6 +273,8 @@ export function withMomentDialogue(input: {
       sceneRevised(entry, {
         ...entry,
         ...(isCard ? { slot: line ? { ...slot, line } : slot } : {}),
+        // The card as the script last took it has this line too: it isn't the player's change.
+        ...(isCard && entry.shortSynced ? { shortSynced: { ...entry.shortSynced, line } } : {}),
         fromScript: { ...link, sceneId, shotId },
         updatedAt: now,
       })
