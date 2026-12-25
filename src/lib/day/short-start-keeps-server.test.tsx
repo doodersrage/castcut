@@ -668,7 +668,7 @@ describe('A second start on what the first one joined', () => {
     pageSaves(TYPED);
   };
   const editSaved = () =>
-    saveToolSettings('day', { ...board(), slots: [slot('morning', 'edited here'), slot('night', 'ada sleeps')] });
+    saveToolSettings('day', { ...board(), slots: [slot('morning', 'edited here'), slot('night', 'ada sleeps')] } as never);
 
   for (const then of ['tried again', 'reloaded after half a start', 'reloaded before the push arrived', 'a second tab'])
     it(`a typed Short, ${then}: it stays open, the saved one is kept aside once`, async () => {
@@ -952,7 +952,7 @@ describe('The Short page, open before the server’s settings are here', () => {
     saveToolSettings('day', { shortLink: made.link });
     // A line sent to the card from another page, and the app-wide writer.
     saveToolSettings('day', {
-      slots: board().slots.map((card, index) => (index ? card : { ...card, line: 'sent from Shot' })),
+      slots: board().slots!.map((card, index) => (index ? card : { ...card, line: 'sent from Shot' })),
     });
     assert.equal(writeBoardIntoShort().wrote, true);
     await sync.autoPullStorageIfEmpty();
