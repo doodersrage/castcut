@@ -32,6 +32,7 @@ import type { ShotSubtitleCue } from '@/lib/media/kind';
 import { planReel, type ReelLength } from '@/lib/video/cut-reel';
 import { requeueComfyJobFromEntry } from '@/lib/comfyui/requeue';
 import { loadSettingsCache } from '@/lib/settings/cache';
+import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { startClipExtend, waitForClipExtend } from '@/lib/clip/extend';
 import type { CutGeneratedStatus } from '@/lib/video/cut-generate';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
@@ -123,6 +124,7 @@ import {
   cutGenerateCanvas,
   cutGenerateClipPrompt,
   cutGenerateStillPrompt,
+  cutGeneratedTitle,
 } from '@/lib/video/cut-generate';
 import { cutGenerateModel } from '@/lib/queue/tool-model';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
@@ -312,6 +314,7 @@ import {
   backToEarlierCutTake,
   cutSourceKeyOf,
   declineOfferedCutMedia,
+  isSourcedCutKey,
   pinAllCutShots,
   pinEditedCutShots,
   pinnedCutShots,
@@ -390,6 +393,42 @@ function stillLoads(url: string): Promise<boolean> {
     };
     image.src = url;
   });
+}
+
+/**
+ * A take or longer copy that is ready, in the form Cut plays: made of the Short's, Story's or Shot's
+ * own shot at its root, or a new take of a shot added on Cut as a clip of its own. Null for one Cut
+ * can't play yet: a longer copy of an added shot, or one whose shot was taken out.
+ */
+function playableCutCopy(
+  made: Extract<CutExtra, { kind: 'extended' }>,
+  extras: readonly CutExtra[]
+): CutExtra | null {
+  const seen = new Set<string>();
+  let { of } = made;
+  let root = extras.find(extra => extra.key === of);
+  while (root?.kind === 'copy' || root?.kind === 'extended') {
+    if (seen.has(of)) return null;
+    seen.add(of);
+    of = root.of;
+    root = extras.find(extra => extra.key === of);
+  }
+  if (!root) return isSourcedCutKey(of) && cutSourceKeyOf(of) === of ? { ...made, of } : null;
+  if (!made.take || !made.promptId || !made.url) return null;
+  if (root.kind !== 'media' && root.kind !== 'generated') return null;
+  const [title, thumbUrl] =
+    root.kind === 'media'
+      ? [root.title, root.thumbUrl]
+      : [cutGeneratedTitle(root.prompt), root.shotKind === 'clip' ? root.stillUrl : undefined];
+  return {
+    key: made.key,
+    kind: 'media',
+    title: `${title} (new take)`,
+    url: made.url,
+    shotKind: root.shotKind,
+    ...(thumbUrl ? { thumbUrl } : {}),
+    entryId: made.promptId,
+  };
 }
 
 export function useCutRoom() {
@@ -1377,18 +1416,79 @@ export function useCutRoom() {
       void _gone;
       // A bridge out: the next shot comes in as it did before the bridge.
       const removed = stateRef.current.extras.find(extra => extra.key === key);
+      const extras = stateRef.current.extras.filter(
+        extra => extra.key !== key && !(extra.kind === 'copy' && extra.of === key)
+      );
+      const order = orderedCutShots(shots, edits).map(shot => shot.key);
+      const plays = (shot: string) => edits?.shots?.[shot]?.include !== false;
+      /** The shot a take or longer copy stood in for, when it comes back in. */
+      let back: string | undefined;
+      /** The added shot a new take stood in for: it stays left out. */
+      let leftOut: KeyedShot | undefined;
+      /** Shots one of which it may have stood in for: they stay left out. */
+      let unclear: string[] = [];
+      /** The one brought back by guess is named. */
+      let guessed = false;
+      if (removed?.kind === 'extended' && removed.status === 'ready') {
+        const { of } = removed;
+        const taken = (entry: string | undefined) =>
+          stateRef.current.extras.some(
+            extra =>
+              extra.key === entry &&
+              extra.kind === 'extended' &&
+              extra.of === of &&
+              extra.status === 'ready'
+          );
+        // A take of a copy is stored as one of the source shot: the copy is the shot before it.
+        const standsInFor = (entry: string) => {
+          let at = order.indexOf(entry);
+          while (taken(order[at])) at -= 1;
+          const copy = extras.find(extra => extra.key === order[at]);
+          return copy?.kind === 'copy' && copy.of === of ? copy.key : of;
+        };
+        /** `base` and the takes and longer copies standing in for it, newest last. */
+        const versionsOf = (base: string) => [
+          base,
+          ...extras.flatMap(extra =>
+            taken(extra.key) && standsInFor(extra.key) === base ? [extra.key] : []
+          ),
+        ];
+        const base = standsInFor(key);
+        // One left out already played in no shot's place.
+        if (plays(key) && !versionsOf(base).some(plays)) back = versionsOf(base).at(-1);
+        else if (plays(key) && plays(base)) {
+          // Its guessed shot plays, so it may have been dragged away from the one it stood in for.
+          const copies = extras.filter(extra => extra.kind === 'copy' && extra.of === of);
+          const out = [of, ...copies.map(copy => copy.key)].filter(
+            entry => order.includes(entry) && !versionsOf(entry).some(plays)
+          );
+          guessed = out.length === 1;
+          if (guessed) back = versionsOf(out[0]!).at(-1);
+          else unclear = out;
+        }
+      } else if (removed?.kind === 'media' && removed.title.endsWith(' (new take)') && plays(key)) {
+        // Known by its title only, and titles repeat: none is named when two have it.
+        const of = removed.title.replace(/ \([^(]*\)$/, '');
+        const again = shots.some(
+          shot => shot.key !== key && shot.title === removed.title && plays(shot.key)
+        );
+        const named = shots.filter(
+          shot => shot.title === of && extras.some(extra => extra.key === shot.key)
+        );
+        const only = named.length === 1 && !again ? named[0] : undefined;
+        if (only && !plays(only.key) && order.indexOf(only.key) < order.indexOf(key))
+          leftOut = only;
+      }
       const rest =
         removed?.kind === 'bridge' && removed.status === 'ready'
           ? cutBridgeJoinEdits(kept, removed.to, { ready: false, toWas: removed.toWas })
-          : // A longer copy out: the original clip comes back in.
-            removed?.kind === 'extended' && removed.status === 'ready'
-            ? { ...kept, [removed.of]: { ...kept[removed.of], include: true } }
+          : // A take or longer copy out: its newest other one, else the original, comes back in.
+            back
+            ? { ...kept, [back]: { ...kept[back], include: true } }
             : kept;
       commitEdit(
         {
-          extras: stateRef.current.extras.filter(
-            extra => extra.key !== key && !(extra.kind === 'copy' && extra.of === key)
-          ),
+          extras,
           options: {
             ...stateRef.current.options,
             shotEdits: {
@@ -1400,8 +1500,22 @@ export function useCutRoom() {
         },
         true
       );
+      if (leftOut)
+        pushSystemTrayMessage({
+          text: `“${leftOut.title}” stays left out of the film: the shot you removed played in its place.`,
+          always: true,
+        });
+      const titled = (entry: string | undefined) =>
+        `“${shots.find(shot => shot.key === entry)?.title}”`;
+      if (guessed || unclear.length)
+        pushSystemTrayMessage({
+          text: guessed
+            ? `${titled(back)} is back in the film, in place of the shot you removed.`
+            : `Cut can’t tell which shot the one you removed played for, so ${unclear.map(titled).join(' and ')} stay left out of the film.`,
+          always: true,
+        });
     },
-    [commitEdit]
+    [commitEdit, shots]
   );
 
   // Bridges (cut-bridge.ts): a generated clip from one shot's last frame into the next shot's
@@ -1908,25 +2022,42 @@ export function useCutRoom() {
         extra => extra.key === key && extra.kind === 'extended'
       );
       if (!found || found.kind !== 'extended') return;
+      const settled = { ...found, ...patch };
+      const ready = patch.status === 'ready';
+      const playable = ready ? playableCutCopy(settled, stateRef.current.extras) : null;
       const nextExtras = stateRef.current.extras.map(extra =>
-        extra.key === key ? { ...found, ...patch } : extra
+        extra.key === key ? (playable ?? settled) : extra
       );
+      if (ready && !playable) {
+        // Nothing takes the original's place, so it stays in the film.
+        const file = new URL(patch.url ?? '', 'http://localhost').searchParams.get('filename');
+        pushSystemTrayMessage({
+          text: `The ${found.take ? 'new take' : 'longer copy'} is ready, but Cut can’t play it yet. The film stays as it was. Its file is ${file || patch.url} in ComfyUI.`,
+          tone: 'warning',
+          ttlMs: 0,
+          always: true,
+        });
+      }
       const edits = stateRef.current.options.shotEdits;
-      const options =
-        patch.status === 'ready'
-          ? {
-              ...stateRef.current.options,
-              shotEdits: {
-                ...edits,
-                shots: {
-                  ...edits?.shots,
-                  // The longer copy keeps the original's place and settings; the original sits out.
-                  [key]: { ...edits?.shots?.[found.of], include: true, trimEndSec: undefined },
-                  [found.of]: { ...edits?.shots?.[found.of], include: false },
+      const options = playable
+        ? {
+            ...stateRef.current.options,
+            shotEdits: {
+              ...edits,
+              shots: {
+                ...edits?.shots,
+                // It keeps the original's place and settings; the original sits out. Only a new take
+                // keeps the end trim: the seconds a longer copy adds are past it.
+                [key]: {
+                  ...edits?.shots?.[found.of],
+                  include: true,
+                  ...(found.take ? {} : { trimEndSec: undefined }),
                 },
+                [found.of]: { ...edits?.shots?.[found.of], include: false },
               },
-            }
-          : stateRef.current.options;
+            },
+          }
+        : stateRef.current.options;
       stateRef.current = { ...stateRef.current, extras: nextExtras, options };
       updateCut({ extras: nextExtras, options });
     },
@@ -2044,6 +2175,11 @@ export function useCutRoom() {
     async (key: string, bySec: number) => {
       const shot = shots.find(entry => entry.key === key);
       if (!shot?.url || shot.kind !== 'clip') return;
+      const asked = { key: '', kind: 'extended', of: key, bySec, status: 'ready' } as const;
+      if (!playableCutCopy(asked, stateRef.current.extras)) {
+        setError('“Make longer” doesn’t work yet on a shot you added on Cut.');
+        return;
+      }
       // A longer copy of a longer copy extends the original's longer copy (its own url).
       setError(null);
       setExtendBusy(key);
