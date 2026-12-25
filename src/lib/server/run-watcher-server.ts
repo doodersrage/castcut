@@ -204,7 +204,7 @@ function noteAddressGone(promptId: string, owner: TakeOwner, comfyUrl: string, n
         : 'their ComfyUI address is no longer set in Settings.'
     }`,
     body: unreadable
-      ? 'Restore a backup of Castcut’s data, or set the address where Castcut is started (COMFYUI_API_URL or COMFYUI_POOL), and Castcut looks for them again.'
+      ? 'Set the address where Castcut is started (COMFYUI_API_URL or COMFYUI_POOL), and Castcut looks for them again.'
       : 'Add it there again and Castcut looks for them again.',
     tone: 'danger',
   });

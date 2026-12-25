@@ -356,7 +356,9 @@ describe('a saved address list that can’t be read (#970)', () => {
       for (const method of ['POST', 'DELETE'] as const) {
         const answer = await ask(method, 'http://10.0.0.22:8188');
         assert.equal(answer.status, 409, method);
-        assert.match(answer.error ?? '', /saved engine addresses can’t be read/, method);
+        assert.match(answer.error ?? '', /saved engine addresses can’t be read, so nothing was changed/, method);
+        assert.match(answer.error ?? '', /Set the address where Castcut is started/, method);
+        assert.doesNotMatch(answer.error ?? '', /backup/i, method);
         assert.equal(row() === json, true, `${method}: untouched`);
       }
     });

@@ -460,8 +460,9 @@ describe('the server’s run watch (Phase 3, step 3): close the page, kill Comfy
     const said = [...unreadable, ...notices().slice(1).map(({ title, body }) => `${title} ${body}`)];
     for (const text of said) {
       assert.match(text, /the saved engine addresses can’t be read/);
-      assert.doesNotMatch(text, /no longer set|add it/i);
+      assert.doesNotMatch(text, /no longer set|add it|backup/i);
     }
+    assert.match(notices()[1]?.body ?? '', /^Set the address where Castcut is started \(COMFYUI_API_URL or COMFYUI_POOL\)/);
     assert.deepEqual(
       notices().map(notice => /can’t be read/.test(notice.title)),
       [false, true, true],

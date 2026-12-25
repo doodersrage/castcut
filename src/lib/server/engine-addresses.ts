@@ -100,7 +100,7 @@ let memorySaved: SavedAddresses = emptySaved();
 export class SavedAddressesUnreadableError extends Error {
   constructor() {
     super(
-      'The saved engine addresses can’t be read, so nothing was changed: saving now would replace them. Restore a backup of Castcut’s data, or set the address where Castcut is started (COMFYUI_API_URL, DIFFUSERS_API_URL or TRAINER_URL).'
+      'The saved engine addresses can’t be read, so nothing was changed: saving now would replace them. Set the address where Castcut is started (COMFYUI_API_URL, DIFFUSERS_API_URL or TRAINER_URL).'
     );
     this.name = 'SavedAddressesUnreadableError';
   }
