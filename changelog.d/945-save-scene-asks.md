@@ -1,0 +1,1 @@
+- Script: saving a scene you have open for editing no longer writes over words that changed in the meantime, or over another scene with the same heading. It says why, and what you typed stays in the box (#945).

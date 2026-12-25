@@ -489,7 +489,12 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                       opened={openedScene(open.source, openParsed, scene)}
                       onSave={(text, opened) => {
                         // Onto the script as stored now: this page may not have drawn it yet.
-                        const now = storedScript(open.id) ?? open;
+                        const now = storedScript(open.id);
+                        if (!now)
+                          return {
+                            reason:
+                              'Not saved: this script is no longer here. What you typed is still in the box: copy it first.',
+                          };
                         const nowParsed = parseScript(now.source);
                         const target = sceneToSave(now.source, nowParsed, scene.id, opened);
                         if ('reason' in target) return target;

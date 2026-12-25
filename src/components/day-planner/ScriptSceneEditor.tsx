@@ -164,12 +164,12 @@ export default function ScriptSceneEditor({
         </div>
       </div>
       {refused ? (
-        <div className="space-y-1" data-testid="script-scene-refused">
+        <div className="min-w-0 space-y-1 break-words" data-testid="script-scene-refused">
           <FieldError>{refused.reason}</FieldError>
           {refused.now ? (
             <>
               <p className="type-caption font-medium">In the script now</p>
-              <pre className={`${AREA} max-h-40 overflow-auto whitespace-pre-wrap`}>
+              <pre className={`${AREA} max-h-40 overflow-auto whitespace-pre-wrap break-words`}>
                 {refused.now.text}
               </pre>
               <DangerAction

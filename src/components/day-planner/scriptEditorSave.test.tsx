@@ -12,8 +12,9 @@ import {
   applySceneScriptsPatch,
   loadSceneScriptStore,
 } from '../../lib/day/scene-script-store-client';
+import { SCENE_SCRIPTS_KEY } from '../../lib/day/scene-script-store';
 import { parseScript } from '../../lib/script/parse';
-import { resetBrowserStorageCache } from '../../lib/storage/browser-storage';
+import { resetBrowserStorageCache, writeBrowserValue } from '../../lib/storage/browser-storage';
 
 type Props = Record<string, unknown> & { [key: `on${string}`]: ((event: unknown) => void) | undefined };
 /** As much of an element as the page draws on. */
@@ -354,6 +355,21 @@ describe('a scene’s editor open on Script while the script changes', () => {
       saving({});
     });
     assert.equal(says()[0], 'THEIRS pours tea.');
+  });
+
+  it('the script no longer stored, and not drawn as gone yet', async () => {
+    await openPage(ONE, ATTIC);
+    await edit(0, MINE);
+    const saving = props((await scene(0))('script-scene-save')).onClick!;
+    await act(async () => {
+      writeBrowserValue(SCENE_SCRIPTS_KEY, { version: 1, scripts: [], removedAt: { a: 1001 } });
+      saving({});
+    });
+    assert.deepEqual(loadSceneScriptStore().scripts, []);
+    assert.equal(props((await scene(0))('script-scene-text')).value, MINE);
+    assert.match(one('script-scene-refused').textContent, /^Not saved: this script is no longer here\./);
+    assert.equal(find('script-scene-replace').length, 0);
+    assert.equal(find('script-reimport-undo').length, 0);
   });
 
   it('nothing changed, or only another scene: it is saved, and again, without a question', async () => {
