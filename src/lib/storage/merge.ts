@@ -356,12 +356,17 @@ export const registerStartJoin = (join: StartJoin): void => void (startJoin = jo
 
 let joined = 0;
 let last: SettingsSide | undefined;
-/** This browser's data was cleared: what it holds next isn't made from that copy. */
-export const forgetLastStart = (): void => void (last = undefined);
+let cleared = false;
+/** This browser's data was cleared (`reset`): what it holds next isn't made from what was here. */
+export const forgetLastStart = (reset = false): void => {
+  last = undefined;
+  cleared = reset;
+};
 const joinAtStart: StartJoin = (merged, sides, onlyFirst) => {
   joined += 1;
-  const withLast = { ...sides, last };
+  const withLast = { ...sides, ...(cleared ? { before: {} } : {}), last };
   last = sides.server;
+  cleared = false;
   return startJoin(merged, withLast, onlyFirst);
 };
 /** Counts the answers joined: a page drawn before the last one is behind what is stored. */

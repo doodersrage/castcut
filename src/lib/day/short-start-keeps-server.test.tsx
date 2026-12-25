@@ -779,6 +779,45 @@ describe('A second start on what the first one joined', () => {
       assert.deepEqual([words(board()), board().notes], [['ada reads', 'ada sleeps'], 'saved notes']);
     });
 
+  for (const when of ['after a failed start', 'while a start runs'])
+    for (const then of ['nothing touched', 'Short saved its defaults', 'a new Short typed'])
+      it(`Reset local data ${when}, ${then}: the saved Shorts stay`, async () => {
+        casts();
+        await serverHas(SERVER_DAY);
+        await startWhile(() => pick('ada'));
+        const saved = (await onServer()).tools.day;
+        // The next page in the same browser, with the saved Shorts in it.
+        newPage();
+        assert.deepEqual(words(board()), ['ada reads', 'ada sleeps']);
+        const reset = () => {
+          clearAllLocalPromptData();
+          assert.deepEqual(words(board()), []);
+          // The reset closes the Cast as well: she is opened again.
+          pick('ada');
+          if (then !== 'nothing touched') pageSaves(then === 'a new Short typed' ? TYPED : NOTE);
+        };
+        if (when === 'while a start runs') await startWhile(reset);
+        else {
+          settingsFail = true;
+          await sync.autoPullStorageIfEmpty();
+          settingsFail = false;
+          reset();
+          await startWhile(() => {});
+        }
+        const { day } = (await onServer()).tools;
+        const shorts = { ada: day, ...day.parkedDays };
+        if (then === 'a new Short typed') {
+          assert.deepEqual([words(day), day.setAsideDay?.castId], [['typed here'], 'ada']);
+          shorts.ada = day.setAsideDay as never;
+        } else assert.equal(day.setAsideDay, undefined);
+        assert.deepEqual(
+          Object.entries(shorts).map(([cast, short]) => [cast, words(short), pictures(short)]).sort(),
+          ['ada', 'bea', 'cy'].map(cast => [cast, [`${cast} reads`, `${cast} sleeps`], [`/view/${cast}.png`]])
+        );
+        assert.deepEqual([day.notes, json(day.parkedDays)], ['saved notes', json(saved.parkedDays)]);
+        assert.deepEqual(notices(), []);
+      });
+
   it('a Short with only an outfit and no room for it: the notice says so and has no empty Copy', async () => {
     casts();
     await serverHas({ ...SERVER_DAY, setAsideDay: KEPT });

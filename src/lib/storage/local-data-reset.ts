@@ -34,7 +34,7 @@ export function clearAllLocalPromptData(): void {
   markSettingsNotSyncedWithServer();
   // And the next start takes the server's copy before it pushes anything (reset-pull-first.ts).
   markLocalResetPullFirst({ reset: true });
-  forgetLastStart();
+  forgetLastStart(true);
   withSuppressedDurableSyncPush(() => {
     saveLocationBlocklist([]);
     saveSettingsCache({ shared: DEFAULT_SHARED_SETTINGS, tools: {} });
