@@ -7,6 +7,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
+import { activeStoryCastId } from '@/lib/story/late-send';
 import {
   buildRoleplayRequestBody,
   requestRoleplayStillPrompt,
@@ -46,7 +47,7 @@ type UseRoleplaySceneFlowOptions = {
     beat: RoleplayStoryBeat,
     bio: RoleplayBio,
     writingStory: RoleplayStoryBeat[],
-    options: { queueStill: boolean; liveStory?: boolean }
+    options: { queueStill: boolean; liveStory?: boolean; askedCast: string | null }
   ) => Promise<RoleplayStoryBeat[]>;
   skipStillForClip: boolean;
   autoQueue: boolean;
@@ -203,6 +204,7 @@ export function useRoleplaySceneFlow({
       setPlayingId(scene.id);
       setError(null);
       const playedIn = sessionRef?.current;
+      const askedCast = activeStoryCastId() ?? null;
       const playing: RoleplayScene =
         roleplayStoryPhase(storyRef.current) === 'finale' ? { ...scene, kind: 'ending' } : scene;
       const rejectedScenes = rememberRejectedScenes(scenes, playing);
@@ -226,6 +228,7 @@ export function useRoleplaySceneFlow({
         const nextStory = await commitStill(data, beat, bio, writingStory, {
           queueStill: autoQueue && !skipStillForClip,
           liveStory: true,
+          askedCast,
         });
         // Taken back or started over meanwhile: no next cards for a story that moved on.
         if (!storyHasBeat(nextStory, beat)) {

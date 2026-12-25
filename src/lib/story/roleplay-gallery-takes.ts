@@ -207,6 +207,16 @@ export function selectRoleplayStillTakePatch(
   };
 }
 
+/** A still made again wasn't sent: its empty take goes, and the one before it shows. */
+export function withoutUnsentStillTake(beat: RoleplayStoryBeat): Partial<RoleplayStoryBeat> {
+  const made = roleplayStillTakes(beat).filter(take =>
+    Boolean(take.promptId?.trim() || take.imageUrl?.trim())
+  );
+  return made.length === 0
+    ? { stillStatus: undefined }
+    : selectRoleplayStillTakePatch({ ...beat, stillTakes: made }, made.length - 1);
+}
+
 export function beginRoleplayStillRetryPatch(beat: RoleplayStoryBeat): Partial<RoleplayStoryBeat> {
   const previous = roleplayStillTakes(beat).filter(take =>
     Boolean(take.promptId?.trim() || take.imageUrl?.trim())

@@ -1,0 +1,3 @@
+- Story: the page stays where you are. A still, clip or scene of another Cast's story that is ready late no longer switches Story to that Cast; it goes onto its own scene.
+- Story: stills and clips that were not sent because another Cast was open are named in a notice, with what to do.
+- Story: a scene that was still being written when the page closed can be written again, also when its story is opened by a link.

@@ -83,6 +83,7 @@ async function clip(
   };
   const core = {
     roleplayCharacterQueueFields: () => ({}),
+    isElsewhere: () => false,
     castRef: { current: {} },
   };
   function Probe() {

@@ -243,7 +243,13 @@ export default function MobilePlayToolSections({ description: _description, ...v
   // The story so far (newest scene large) — near the top once there is one.
   const storyStage = (
     <>
-      <StoryRetryFlagged story={story} busy={busy} fullWidth onRetry={retryStill} />
+      <StoryRetryFlagged
+        sessionId={toolSettings.activeSessionId}
+        story={story}
+        busy={busy}
+        fullWidth
+        onRetry={retryStill}
+      />
 
       <StoryBeatEditProvider value={beatEdit}>
         <RoleplayStoryReel

@@ -10,7 +10,10 @@ import { guardStoryForSession } from '@/lib/story/session-guard';
 const STORY_FIELDS = ['story', 'bio', 'rejectedScenes', 'storyFacts', 'activeSessionId'] as const;
 
 /** The stored draft is another story than this page's: `sessionId` and `story`. */
-function anotherStoryStored(sessionId: string | undefined, story: RoleplayStoryBeat[]): boolean {
+export function anotherStoryStored(
+  sessionId: string | undefined,
+  story: RoleplayStoryBeat[]
+): boolean {
   const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
   const own = sessionId?.trim() || undefined;
   const stored = draft.activeSessionId?.trim() || undefined;

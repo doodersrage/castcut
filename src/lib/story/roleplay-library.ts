@@ -34,6 +34,12 @@ import {
   type RoleplayBio,
   type RoleplayStoryBeat,
 } from './roleplay';
+import {
+  roleplayClipQueueResultPatch,
+  roleplayStillQueueResultPatch,
+  withoutUnsentStillTake,
+} from './roleplay-gallery-takes';
+import { scheduleAfterCommit } from '../batch/schedule-after-commit';
 import { normalizeStillPromptCheck } from '../still/prompt-audit';
 import { castIdForStorySession, guardStoryForSession } from './session-guard';
 import { storyHolds } from '../storage/record-list-sync';
@@ -557,6 +563,102 @@ export function dropUnwrittenListedScene(sessionId: string | undefined, beat: Sc
   if (listed) {
     saveListedScenes(listed, storyWithoutUnwrittenBeat(listed.snapshot.story ?? [], beat));
   }
+}
+
+/** How a scene's still or clip ended. */
+export type SceneResult = {
+  what: 'still' | 'clip';
+  /** sent: its job number is `promptId`; failed: nothing was sent; waits: as before it began. */
+  state: 'sent' | 'failed' | 'waits' | 'not asked';
+  promptId?: string;
+  /** What was written for it. */
+  words?: Pick<RoleplayStoryBeat, 'prompt' | 'stillBrief'>;
+};
+
+/**
+ * The scene with the result of a job begun on it, or null when it isn't waiting for that job any
+ * more: it has a job number, or its text was changed since. Only the scene's words, state, job
+ * number and take are touched, and the take is the scene's own of now.
+ */
+function sceneWithResult(
+  now: RoleplayStoryBeat | undefined,
+  began: RoleplayStoryBeat,
+  { what, state, promptId, words }: SceneResult
+): RoleplayStoryBeat | null {
+  const text = (beat: RoleplayStoryBeat) =>
+    JSON.stringify([
+      readString(beat.title, 80),
+      readString(beat.blurb, 400),
+      readString(beat.prompt, 4000),
+    ]);
+  if (!now || text(now) !== text(began)) return null;
+  if (what === 'clip') {
+    if (now.clipStatus !== 'writing' || now.clipPromptId?.trim()) return null;
+    return {
+      ...now,
+      ...(state === 'waits'
+        ? { clipStatus: undefined }
+        : roleplayClipQueueResultPatch(now, promptId)),
+    };
+  }
+  // Interrupted: the story was opened and left again while its words were written.
+  const interrupted = now.stillStatus === 'error' && now.stillWriteInterrupted === true;
+  if ((now.stillStatus !== 'writing' && !interrupted) || now.promptId?.trim()) return null;
+  return {
+    ...now,
+    ...(words
+      ? {
+          prompt: words.prompt,
+          ...(words.stillBrief ? { stillBrief: words.stillBrief } : {}),
+          textEdited: undefined,
+          stillWriteInterrupted: undefined,
+        }
+      : {}),
+    ...(state === 'waits'
+      ? withoutUnsentStillTake(now)
+      : state === 'not asked'
+        ? { stillStatus: undefined }
+        : roleplayStillQueueResultPatch(now, promptId)),
+  };
+}
+
+/**
+ * A job of a story that isn't open any more has ended: its result goes on its own scene in the
+ * listed story, as that story is now. The story's time moves on by the least there is, so a change
+ * made elsewhere since wins over this one. Whether it was saved.
+ */
+export function saveListedSceneResult(
+  sessionId: string | undefined,
+  began: RoleplayStoryBeat,
+  result: SceneResult
+): boolean {
+  const withResult = (story: RoleplayStoryBeat[] | undefined) => {
+    const now = story?.find(scene => isSameScene(scene, began));
+    const next = sceneWithResult(now, began, result);
+    return next ? story!.map(scene => (scene === now ? next : scene)) : null;
+  };
+  const library = loadRoleplayLibrary();
+  const listed = library.find(entry =>
+    sessionId
+      ? entry.id === sessionId
+      : entry.snapshot.story?.some(scene => isSameScene(scene, began))
+  );
+  const story = withResult(listed?.snapshot.story);
+  if (!listed || !story) return false;
+  saveRoleplayLibrary(
+    library.map(entry =>
+      entry === listed
+        ? { ...listed, updatedAt: listed.updatedAt + 1, snapshot: { ...listed.snapshot, story } }
+        : entry
+    )
+  );
+  // The story may have been opened from the list just before: the draft gets the result too.
+  scheduleAfterCommit(() => {
+    const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+    const opened = draft.activeSessionId === listed.id ? withResult(draft.story) : null;
+    if (opened) saveToolSettings('roleplay', { ...draft, story: opened });
+  });
+  return true;
 }
 
 /**

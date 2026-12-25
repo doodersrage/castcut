@@ -709,7 +709,7 @@ export function RoleplayStoryBeatCard({
                 {rewriting
                   ? 'Writing this scene again from its new text…'
                   : beat.stillWriteInterrupted
-                    ? 'Its still was not written — the page closed while it was being written.'
+                    ? 'Its still was not written.'
                     : hasStill
                       ? 'Scene text changed — the still shows the earlier text. Write it again to match; the earlier still stays as a take.'
                       : 'Scene text changed — its still has not been written yet.'}

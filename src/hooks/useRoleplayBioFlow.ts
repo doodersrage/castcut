@@ -7,6 +7,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
+import { activeStoryCastId } from '@/lib/story/late-send';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import {
   buildRoleplayRequestBody,
@@ -43,7 +44,7 @@ type UseRoleplayBioFlowOptions = {
     beat: RoleplayStoryBeat,
     bio: RoleplayBio,
     writingStory: RoleplayStoryBeat[],
-    options: { queueStill: boolean; liveStory?: boolean }
+    options: { queueStill: boolean; liveStory?: boolean; askedCast: string | null }
   ) => Promise<RoleplayStoryBeat[]>;
   skipStillForClip: boolean;
   autoQueue: boolean;
@@ -88,7 +89,7 @@ export function useRoleplayBioFlow({
   const [bioLoading, setBioLoading] = useState(false);
 
   const beginStoryFromBio = useCallback(
-    async (nextBio: RoleplayBio) => {
+    async (nextBio: RoleplayBio, askedCast: string | null) => {
       const intro = roleplayIntroScene(nextBio);
       const writingStory = appendRoleplayStoryBeat([], intro, {
         stillStatus: skipStillForClip ? undefined : 'writing',
@@ -147,6 +148,7 @@ export function useRoleplayBioFlow({
           queueStill: autoQueue && !skipStillForClip,
           // Patch the reel as it is then — a start-over meanwhile is not undone.
           liveStory: true,
+          askedCast,
         });
         if (!storyHasBeat(nextStory, introBeat)) {
           return;
@@ -195,6 +197,7 @@ export function useRoleplayBioFlow({
       setBioLoading(true);
       setError(null);
       const writtenFor = sessionRef?.current;
+      const askedCast = activeStoryCastId() ?? null;
       const asked = askedStory({ sessionId: writtenFor, story: storyRef.current });
       try {
         const response = await fetch('/api/roleplay', {
@@ -220,7 +223,7 @@ export function useRoleplayBioFlow({
         }
         // Only now: had the writer failed, the story would still be there.
         clearListedScenes(sessionRef?.current, storyRef.current);
-        await beginStoryFromBio(data.bio);
+        await beginStoryFromBio(data.bio, askedCast);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not write a bio.');
       } finally {
@@ -254,7 +257,7 @@ export function useRoleplayBioFlow({
       }
       setBioLoading(true);
       try {
-        await beginStoryFromBio(nextBio);
+        await beginStoryFromBio(nextBio, activeStoryCastId() ?? null);
         setOwnBibleOpen(false);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not start from this bible.');
