@@ -78,6 +78,20 @@ describe('your choice on a clip set aside', () => {
           }
         });
 
+  for (const [button, press] of [
+    ['Use the clip anyway', (scene: SavedScene) => withRejectedClipUsed(scene, 't1', undefined, 3000)],
+    ['Make another', (scene: SavedScene) => withRejectedClipDropped(scene, 't1', 3000)],
+  ] as const)
+    it(`${button}: stays, the Shot last saved by a browser whose clock is ahead`, async () => {
+      const ahead = { ...aside, updatedAt: 5000 };
+      const chosen = press(ahead);
+      for (const saves of [[chosen, ahead], [ahead, chosen]]) {
+        process.env.PROMPT_DATA_DIR = mkdtempSync(join(dir, 'server-'));
+        for (const scene of saves) await save(scene);
+        assert.deepEqual(read(await onServer()).takes, normalizeSavedScenes([chosen])[0]!.takes);
+      }
+    });
+
   it('its time is the time of the choice; with nothing set aside the Shot is as it was', () => {
     for (const chosen of Object.values(BUTTONS)) assert.equal(chosen.updatedAt, 3000);
     assert.equal(withRejectedClipUsed(kept, 't1', undefined, 3000), kept);

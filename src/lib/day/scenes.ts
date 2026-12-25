@@ -822,7 +822,7 @@ export function withRejectedClipUsed(
     clipTalks: rejected.talksAtSec !== undefined ? { atSec: rejected.talksAtSec } : {},
   };
   const takes = scene.takes.map((other, index) => (index === at ? next : other));
-  return { ...scene, takes, updatedAt: now };
+  return { ...scene, takes, updatedAt: Math.max(now, scene.updatedAt + 1) };
 }
 
 /**
@@ -840,7 +840,7 @@ export function withRejectedClipDropped(
   if (!take?.rejectedClip) return scene;
   const { rejectedClip: _rejected, ...rest } = take;
   const takes = scene.takes.map((other, index) => (index === at ? rest : other));
-  return { ...scene, takes, updatedAt: now };
+  return { ...scene, takes, updatedAt: Math.max(now, scene.updatedAt + 1) };
 }
 
 /**
