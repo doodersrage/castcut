@@ -109,3 +109,27 @@ const STORY_TWO_PEOPLE_LINE_RE =
 export function stripStoryTwoPeopleLine(prompt: string): string {
   return prompt.replace(STORY_TWO_PEOPLE_LINE_RE, '');
 }
+
+const AGE_CLAUSE_RE =
+  /\s+in\s+(?:his|her|their)\s+(?:early\s+|mid[- ]|late\s+)?(?:twenties|thirties|forties|fifties|sixties|20s|30s|40s|50s|60s)\b/gi;
+
+/**
+ * Shared seeded partner look for adult Story duo recipes (reuses pickCompanionLook so one story
+ * keeps the same man across beats). Age words are stripped so they never fight the age safeguard,
+ * and no look is returned when the scene names a woman as partner.
+ */
+export function storyPartnerLook(scene: string | null | undefined, seedKey: string): string {
+  const sample = scene?.trim() ?? '';
+  if (
+    /\b(?:girlfriend|wife|sister|two\s+women|she\s+and\s+another\s+woman|another\s+woman|lesbian)\b/i.test(
+      sample
+    )
+  ) {
+    return '';
+  }
+  const raw = pickCompanionLook('man', true, seededRandom(seedKey));
+  return raw
+    .replace(AGE_CLAUSE_RE, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}

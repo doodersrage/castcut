@@ -54,6 +54,7 @@ import {
 } from '@/lib/story/roleplay';
 import {
   buildIntimateClipPrompt,
+  clipAccessoryFromStill,
   clipFromNudeStill,
   stripClipWardrobeMentions,
 } from '@/lib/play/intimate-clip-prompt';
@@ -277,12 +278,15 @@ export function useRoleplayBeatQueuePart2(
         sharedModel: shared.model,
         video: clipVideo,
       });
-      const stillIsNude = clipFromNudeStill(parentEntry?.prompt || latest.prompt || '', adultStory);
+      const renderedStillPrompt = parentEntry?.prompt || latest.prompt || '';
+      const stillIsNude = clipFromNudeStill(renderedStillPrompt, adultStory);
+      const stillKeepOnly = adultStory ? clipAccessoryFromStill(renderedStillPrompt) : null;
       let prompt = '';
       if (adultStory && (intimateLayout || adultDuo)) {
         prompt = buildIntimateClipPrompt(clipBeat, 4, {
           ageLine: stillAgeLine,
           nude: stillIsNude,
+          keepOnly: stillKeepOnly,
         });
       } else {
         const rawMotion = (stripStillPromptForClip(latest.prompt) || latest.blurb || '').trim();
@@ -312,7 +316,9 @@ export function useRoleplayBeatQueuePart2(
         if (stillAgeLine) {
           prompt = withAdultAgeLine(neutralizeYouthWords(prompt), stillAgeLine);
         }
-        if (stillIsNude && !/\bcompletely nude\b/i.test(prompt)) {
+        if (stillKeepOnly && !/\bShe keeps only\b/i.test(prompt)) {
+          prompt = `${prompt} She keeps only ${stillKeepOnly}; he is nude, as in the first frame.`;
+        } else if (stillIsNude && !/\bcompletely nude\b/i.test(prompt)) {
           prompt = `${prompt} Stays completely nude as in the first frame.`;
         }
       }

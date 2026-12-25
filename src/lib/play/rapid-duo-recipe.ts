@@ -85,8 +85,11 @@ export function recipeBodyDescriptor(descriptor: string | null | undefined): str
 function descriptorLine(descriptor: string | null | undefined): string | null {
   let body = recipeBodyDescriptor(descriptor);
   // Saved Cast descriptors occasionally contradict themselves ("athletic and endurance-toned …,
-  // soft, untoned muscles") — drop the soft/untoned phrase when an athletic/toned build is named.
-  if (/\b(?:athletic|toned|muscular|endurance-toned)\b/i.test(body)) {
+  // soft, untoned muscles") — drop the soft/untoned phrase only when an affirmative (not negated
+  // or past-tense: "no longer", "not", "once") athletic/toned build is named.
+  if (
+    /(?<!\b(?:no\s+longer|not|once)\s+)\b(?:athletic|toned|muscular|endurance-toned)\b/i.test(body)
+  ) {
     body = body
       .replace(/,?\s*\bsoft,\s*untoned\s+muscles\b/gi, '')
       .replace(/,?\s*\buntoned\s+muscles\b/gi, '')
@@ -97,36 +100,95 @@ function descriptorLine(descriptor: string | null | undefined): string | null {
   return body ? `The woman: ${body}.` : null;
 }
 
-/**
- * Strip quoted spoken dialogue and un-drawable internal waiting clauses from visual Moments/Scenes
- * ("whispering, ‘You’re mine.’", "waiting for the knock that hasn’t come yet").
- */
-export function stripMomentDialogueAndThoughts(text: string): string {
-  const quoted = /(?:‘(?:[^’]|’[a-z])*’|“[^”]*”|"[^"]*"|'(?:[^']|'[a-z])*')/gi;
-  return text
-    .replace(
-      new RegExp(
-        `[,;—–]?\\s*\\b(?:whisper(?:s|ed|ing)?|murmur(?:s|ed|ing)?|say(?:s|ing)?|breath(?:es|ed|ing)?|gasp(?:s|ed|ing)?|sigh(?:s|ed|ing)?)\\b[^.?!]{0,24}${quoted.source}`,
-        'gi'
-      ),
-      ''
-    )
-    .replace(/[,;—–]?\s*\b(?:she|he)\s+waits?\s+for\b[^.?!]+/gi, '')
-    .replace(/[,;—–]?\s*\bwaiting\s+for\b[^.?!]+/gi, '')
-    .replace(quoted, '')
-    .replace(/\s{2,}/g, ' ')
-    .replace(/[\s,;—–.]+$/g, '')
-    .trim();
+const SIGN_READ_PREFIX_RE =
+  /\b(?:sign|label|screen|shirt|mug|card|note|board|banner|book|poster|text|reads?|reading|says?)\s+(?:that\s+)?(?:reads?|says?)\s*$/i;
+const DIRECT_SIGN_WORD_RE =
+  /\b(?:sign|label|screen|shirt|mug|card|note|board|banner|book|poster|reads?)\s*$/i;
+
+function isSignOrLabelQuote(text: string, matchStart: number): boolean {
+  const before = text.slice(Math.max(0, matchStart - 40), matchStart).trimEnd();
+  return SIGN_READ_PREFIX_RE.test(before) || DIRECT_SIGN_WORD_RE.test(before);
 }
 
-/** Convert 2nd-person Story prose ("drags you", "your hips") to 3rd-person for image prompts. */
+/**
+ * Strip spoken dialogue quotes and waiting clauses from visual Moments/Scenes:
+ * - Single quotes open only at start or after whitespace/opening punctuation and close before
+ *   whitespace/punctuation/end, so contractions ("She's") and possessives ("lover's", "dancers'")
+ *   are untouched.
+ * - Words on signs, labels and screens (e.g. a sign that reads "OPEN") are kept.
+ * - Waiting words are trimmed only up to the next comma/place, keeping posture and what follows;
+ *   if no meaningful clause remains, the original sentence is returned.
+ */
+export function stripMomentDialogueAndThoughts(text: string): string {
+  const original = text.trim();
+  if (!original) return '';
+
+  const doubleQuoted = /“[^”]*”|"[^"]*"/g;
+  const singleQuoted =
+    /(^|[\s([—–,;:!?])(?:‘(?:[^’]|’(?=[a-zA-Z]))*’|'(?:[^']|'(?=[a-zA-Z]))*')(?=[\s)\],;:.!?—–]|$)/g;
+
+  let out = original.replace(doubleQuoted, (match, offset: number, whole: string) => {
+    if (isSignOrLabelQuote(whole, offset)) return match;
+    return '';
+  });
+  out = out.replace(singleQuoted, (match, lead: string, offset: number, whole: string) => {
+    const quoteStart = offset + lead.length;
+    if (isSignOrLabelQuote(whole, quoteStart)) return match;
+    return lead;
+  });
+  out = out.replace(
+    /[,;—–]?\s*\b(?:whisper(?:s|ed|ing)?|murmur(?:s|ed|ing)?|say(?:s|ing)?|breath(?:es|ed|ing)?|gasp(?:s|ed|ing)?|sigh(?:s|ed|ing)?)\b\s*[,;—–]?\s*(?=[,;.!?—–]|$)/gi,
+    ''
+  );
+
+  // Trim only the waiting words, keeping place, posture and what follows.
+  out = out.replace(
+    /\b(?:(?:she|he)\s+waits?|waiting)\s+for\s+(?:him|her|them|you|the\s+[^,.!?;—–]+?)(?=\s+(?:on|in|by|at|near|beside|under|with|against|from|to)\b|,|;|\.|!|\?|$)/gi,
+    ''
+  );
+  // Drop "to say/whisper/..." immediately orphaned where "waits for him" was removed.
+  out = out.replace(/\s+to\s+(?:say|whisper|speak|tell|answer|reply)[^,.!?;—–]*/gi, '');
+
+  out = out
+    .replace(/\s+,/g, ',')
+    .replace(/,\s*,+/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s,;—–.]+|[\s,;—–.]+$/g, '')
+    .trim();
+
+  if (out && /^[a-z]/.test(out) && /^[A-Z]/.test(original)) {
+    out = out[0]!.toUpperCase() + out.slice(1);
+  }
+
+  // If no meaningful clause is left (fewer than 2 words), keep the original sentence.
+  if (!out || out.split(/\s+/).length < 2) {
+    return original;
+  }
+  return out;
+}
+
+const WOMAN_PARTNER_RE =
+  /\b(?:girlfriend|wife|sister|two\s+women|she\s+and\s+another\s+woman|another\s+woman|her\s+woman|lesbian)\b/i;
+const PARTNER_VERB_RE =
+  /\b(drags?|pulls?|pins?|pushes?|lifts?|guides?|holds?|kisses?|watches?|mounts?|rides?|straddles?|grabs?|grips?|presses?|turns?|leads?|brings?|draws?|touches?|strokes?|licks?|fucks?)\s+you\b/gi;
+const PARTNER_PREP_RE =
+  /\b(for|with|against|at|to|on|over|beneath|under|beside|behind|near|facing|into)\s+you\b/gi;
+const PARTNER_BODY_POSSESSIVE_RE =
+  /\byour\s+(neck|hips?|waist|ribs?|spine|chest|throat|shoulders?|back|thighs?|hands?|fingers?|arms?|legs?|ears?|lips?|body|face|hair|voice|knees?|breath|eyes?|skin|collarbone|cock|dick|penis|shaft|balls)\b/gi;
+
+/**
+ * Convert 2nd-person Story prose to 3rd-person ONLY where "you"/"your" clearly refers to the
+ * male partner. If a woman partner is named, lead is a man, or the meaning is unclear, leave it.
+ */
 export function normalizeSecondPersonBeat(text: string, lead: DayPartnerNoun = 'woman'): string {
-  if (lead === 'man') return text;
+  if (lead === 'man' || WOMAN_PARTNER_RE.test(text)) return text;
   return text
-    .replace(/\byourself\b/gi, 'himself')
-    .replace(/\byours\b/gi, 'his')
-    .replace(/\byour\b/gi, 'his')
-    .replace(/\byou\b/gi, 'him');
+    .replace(/(^|[.!?]\s+)You(?=\s+[a-z])/g, '$1He')
+    .replace(/(^|[.!?]\s+)you(?=\s+[a-z])/g, '$1he')
+    .replace(PARTNER_VERB_RE, '$1 him')
+    .replace(PARTNER_PREP_RE, '$1 him')
+    .replace(PARTNER_BODY_POSSESSIVE_RE, 'his $1')
+    .replace(/\byourself\b/gi, 'himself');
 }
 
 /** 69 / face-sit wording — Rapid renders these beats as seated oral (recipe + guide). */
@@ -617,10 +679,29 @@ function nudeKeeping(items: readonly string[]): string {
 const HER_CLOTHES_PUSHED_OPEN =
   'Her clothes stay on, pushed open as the beat says — her bare breasts and bare vulva showing; he is completely nude, his bare chest and penis.';
 
-const ACCESSORY_ONLY_RE =
-  /\b(?:garter(?:\s+belt|\s+strap)?s?|stockings|thigh[- ]?highs?|heels|boots|collar|chain|harness)\b/i;
-const FULL_GARMENT_RE =
-  /\b(?:top|shirt|t-shirt|tee|blouse|sweater|hoodie|jacket|coat|dress|gown|nightgown|skirt|shorts|jeans|trousers|pants|leggings|corset|bodice|chemise|lingerie|bra|panties|thong|bodysuit|teddy|robe|suit)\b/i;
+const ACCESSORY_ITEM_RE =
+  /^(?:garter(?:\s+belt|\s+strap)?s?|stockings|thigh[- ]?highs?|heels|high\s+heels|stiletto\s+heels|boots|collar|chain|harness|belt|bracelet|necklace|earrings?|rings?|watch|anklet|choker)s?$/i;
+
+const LEADING_ITEM_MODIFIER_RE =
+  /^(?:(?:a|an|the|her|his|their|my|some|only|wearing|draped\s+in|in|pair\s+of|matching|strappy|gold|silver|black|white|red|crimson|burgundy|ivory|blue|green|pink|dark|deep|light|sheer|silk|satin|lace|velvet|leather|metallic|shiny|thin|wide)\s+)+/i;
+
+/**
+ * True ONLY when every named item in `outfit` is unambiguously on the accessory list.
+ * Any unknown word (e.g. kimono, swimsuit, uniform) returns false so clothes are never stripped.
+ */
+export function isAccessoryOnlyOutfit(outfit: string | null | undefined): boolean {
+  const raw = outfit?.trim();
+  if (!raw) return false;
+  const items = raw
+    .split(/\s*(?:,|;|\/|\+|\band\b|\bwith\b|\bover\b|\bunder\b)\s*/i)
+    .map(part => part.replace(/[.!?]+$/g, '').trim())
+    .filter(Boolean);
+  if (!items.length) return false;
+  return items.every(item => {
+    const core = item.replace(LEADING_ITEM_MODIFIER_RE, '').trim();
+    return Boolean(core) && ACCESSORY_ITEM_RE.test(core);
+  });
+}
 
 /** Clothed sex ("clothes open"): name the outfit image, or Image 1's underwear plate wins. */
 function clothedLine(outfitImage: RecipeImage | null | undefined, outfit?: string | null): string {
@@ -628,8 +709,8 @@ function clothedLine(outfitImage: RecipeImage | null | undefined, outfit?: strin
   if (outfitImage) {
     return `She wears the outfit from the ${outfitImage} image, pushed open: top pulled up over her bare breasts, bottoms pulled down around her thighs; his trousers open. Only that outfit — the first image's underwear is not worn.`;
   }
-  if (named && ACCESSORY_ONLY_RE.test(named) && !FULL_GARMENT_RE.test(named)) {
-    return `Both are otherwise nude, keeping only ${named}.`;
+  if (isAccessoryOnlyOutfit(named)) {
+    return `She keeps only ${named}; he is nude.`;
   }
   return named
     ? `She wears ${named}, pushed open or pulled aside for the act; his trousers open.`
@@ -649,7 +730,7 @@ function recipeRoom(
   timeOfDay: string | null | undefined
 ): string | null {
   const beatTextNamesPlace =
-    /\b(?:bathroom|kitchen|hallway|hotel|office|laundry|living[- ]room|shower|fridge|car|balcony|elevator|windowsill|couch|sofa|doorway|bathtub|tub|patio|terrace|rooftop|garden|street|sidewalk|neon|bar|shop\s+window)\b/i.test(
+    /\b(?:bathroom|kitchen|hallway|hotel|office|laundry|living[- ]room|shower|fridge|car|balcony|elevator|windowsill|couch|sofa|doorway|bathtub|tub|patio|terrace|rooftop|garden|street|sidewalk|neon|bar|shop\s+window|desk|table|counter|vanity|chair)\b/i.test(
       beat
     );
   const surfaceNamesPlace = Boolean(
@@ -662,6 +743,7 @@ function recipeRoom(
   const settingHasDetail = /\b(?:tile[sd]?|fireplace|hearth|candle(?:light)?|cage|rope)\b/i.test(
     setting ?? ''
   );
+  // A place the scene itself names always wins — never override it with the setting.
   if (
     !beatTextNamesPlace &&
     (!surfaceNamesPlace || settingHasDetail) &&
@@ -956,7 +1038,10 @@ export function buildStoryRapidDuoRecipe(input: {
     layout: input.hasPoseGuide ? (input.guideLayout as IntimateLayout | null | undefined) : null,
   });
   const partner = input.partnerDescriptor?.trim();
-  return base && partner ? `${base} The man: ${partner.replace(/\.+$/, '')}.` : base;
+  const namesWomanPartner = WOMAN_PARTNER_RE.test(rawBeat);
+  return base && partner && !namesWomanPartner
+    ? `${base} The man: ${partner.replace(/\.+$/, '')}.`
+    : base;
 }
 
 /**

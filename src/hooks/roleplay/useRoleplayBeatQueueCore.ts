@@ -2,7 +2,11 @@
 
 import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit';
 import { withStoryPlaceLead } from '@/lib/story/place-lead';
-import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
+import {
+  storyPartnerLook,
+  storyTwoPeopleLine,
+  stripStoryTwoPeopleLine,
+} from '@/lib/story/two-people';
 import {
   storyClothedCoupleFits,
   storyCompanionRating,
@@ -477,8 +481,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const hasPoseGuide = Boolean(
         stillOpts?.inputImageFilenames?.[2]?.trim() || stillOpts?.inputImageUrls?.[2]
       );
-      const setting =
-        castRef.current.setting?.trim() || beat.stillBrief?.trim().slice(0, 160) || undefined;
+      // Only the setting the person entered may override the scene's own furniture — never stillBrief.
+      const setting = castRef.current.setting?.trim() || undefined;
       const descriptor =
         getCharacter(castRef.current.activeCharacterId?.trim() || '')?.descriptor?.trim() ||
         undefined;
@@ -555,18 +559,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           storyLastOutfitPhrase(storyRef.current, { includeIntimate: true }) ||
           undefined
         : undefined;
-      const STORY_PARTNER_LOOKS = [
-        'a man in his early thirties with short dark hair, light stubble, athletic build',
-        'a man in his thirties with dark wavy hair, clean-shaven, broad-shouldered build',
-        'a man in his thirties with short brown hair, neatly trimmed beard, lean build',
-      ];
-      const storySeed = storyRef.current[0]?.id ?? '';
-      let seedHash = 0;
-      for (let i = 0; i < storySeed.length; i++) {
-        seedHash = (seedHash * 31 + storySeed.charCodeAt(i)) | 0;
-      }
       const partnerDescriptor = !leadIsMan()
-        ? STORY_PARTNER_LOOKS[Math.abs(seedHash) % STORY_PARTNER_LOOKS.length]
+        ? storyPartnerLook(beat.blurb, storyRef.current[0]?.id ?? 'story') || undefined
         : undefined;
       const recipe = buildStoryRapidDuoRecipe({
         model: queueModel,
@@ -585,6 +579,18 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
     },
     [adult, companions, shared.model, toolSettings.intimateMix]
+  );
+
+  const storyCleanedFallbackBlurb = useCallback(
+    (blurb: string, count: number | undefined) =>
+      adult
+        ? stripMomentDialogueAndThoughts(
+            (count ?? 1) >= 2
+              ? normalizeSecondPersonBeat(blurb, leadIsMan() ? 'man' : 'woman')
+              : blurb
+          ) || blurb
+        : blurb,
+    [adult]
   );
 
   // Story's clothed stills start from the full reference plate on every engine, so the dressed
@@ -1087,16 +1093,9 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
             })
           : undefined;
       const people = poseGuide?.prompt.headcount ?? plannedPeople;
-      const cleanFallbackBlurb = adult
-        ? stripMomentDialogueAndThoughts(
-            (people ?? 1) >= 2
-              ? normalizeSecondPersonBeat(beat.blurb, leadIsMan() ? 'man' : 'woman')
-              : beat.blurb
-          ) || beat.blurb
-        : beat.blurb;
       const promptSource = storyStillPromptSource({
         llmPrompt: data.prompt,
-        blurb: cleanFallbackBlurb,
+        blurb: storyCleanedFallbackBlurb(beat.blurb, people),
         title: beat.title,
         adult,
         guideLayout:
@@ -1418,7 +1417,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           stripOutfitLeadLines(
             storyStillPromptSource({
               llmPrompt: prompt,
-              blurb: latest.blurb,
+              blurb: storyCleanedFallbackBlurb(latest.blurb, people),
               title: latest.title,
               adult,
               guideLayout:

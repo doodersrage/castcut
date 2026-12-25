@@ -17,6 +17,12 @@ import {
   isDayRaunchySoloBeat,
 } from '../day/planner';
 import { parseIntimateLayout } from '../day/pose-guide';
+import { storyPartnerLook } from '../story/two-people';
+import {
+  buildIntimateClipPrompt,
+  clipAccessoryFromStill,
+  clipFromNudeStill,
+} from './intimate-clip-prompt';
 import { reinforceIntimateStillPrompt } from '../adult/intimate-prompt-clarify';
 import { applyQueuePromptSteering } from '../queue/prompt-prep';
 import {
@@ -28,6 +34,7 @@ import {
   buildRapidSoloRecipe,
   buildStoryRapidDuoRecipe,
   calmSexLaughter,
+  isAccessoryOnlyOutfit,
   normalizeSecondPersonBeat,
   stripMomentDialogueAndThoughts,
   buildRapidSuggestiveRecipe,
@@ -1141,18 +1148,79 @@ describe('the arms of a solo stretch (2026-11-29)', () => {
   });
 });
 
-describe('Story scene polish', () => {
-  it('strips quoted dialogue and waiting clauses, and normalizes 2nd-person pronouns', () => {
-    const raw =
-      "She wraps her fingers around your neck as he licks her vagina, whispering, ‘You’re mine.’, she waits for him to say more.";
+describe('Story scene polish (all 10 review checks)', () => {
+  it('1. dialogue rule keeps contractions, possessives and signs, and strips spoken quotes', () => {
     assert.equal(
-      stripMomentDialogueAndThoughts(normalizeSecondPersonBeat(raw, 'woman')),
-      'She wraps her fingers around his neck as he licks her vagina'
+      stripMomentDialogueAndThoughts("She's sitting on her lover's lap by the window"),
+      "She's sitting on her lover's lap by the window"
+    );
+    assert.equal(
+      stripMomentDialogueAndThoughts("The dancers' mirror shows her girlfriend's hands"),
+      "The dancers' mirror shows her girlfriend's hands"
+    );
+    assert.equal(
+      stripMomentDialogueAndThoughts('She leans against a sign that reads "OPEN"'),
+      'She leans against a sign that reads "OPEN"'
+    );
+    assert.equal(
+      stripMomentDialogueAndThoughts(
+        "She wraps her fingers around his neck, whispering, ‘You’re mine.’"
+      ),
+      'She wraps her fingers around his neck'
     );
   });
 
-  it('keeps detailed off-bed room setting, cleans contradictory muscles, handles accessory-only outfits, and adds partner descriptor', () => {
-    const recipe = buildStoryRapidDuoRecipe({
+  it('2. waiting rule trims only waiting words, keeps place/posture, and restores if empty', () => {
+    const bed = stripMomentDialogueAndThoughts(
+      'She waits for him on the bed, then pulls him down and kisses him'
+    );
+    assert.match(bed, /on the bed, then pulls him down and kisses him/i);
+    const fire = stripMomentDialogueAndThoughts(
+      'She is waiting for him by the fireplace, kneeling on the rug'
+    );
+    assert.match(fire, /by the fireplace, kneeling on the rug/i);
+    assert.equal(stripMomentDialogueAndThoughts('She waits for him.'), 'She waits for him.');
+  });
+
+  it('3. you rule replaces clear male-partner references only, uses he as subject, and skips woman partners', () => {
+    assert.equal(normalizeSecondPersonBeat('You pull her close', 'woman'), 'He pull her close');
+    assert.equal(
+      normalizeSecondPersonBeat('She wraps her fingers around your neck', 'woman'),
+      'She wraps her fingers around his neck'
+    );
+    assert.equal(
+      normalizeSecondPersonBeat('She holds her girlfriend and pulls you close', 'woman'),
+      'She holds her girlfriend and pulls you close'
+    );
+    assert.equal(normalizeSecondPersonBeat('You pull her close', 'man'), 'You pull her close');
+  });
+
+  it('4. clothes rule keeps kimono, swimsuit, uniform and unknown items as clothing', () => {
+    assert.equal(isAccessoryOnlyOutfit('a gold garter belt'), true);
+    assert.equal(isAccessoryOnlyOutfit('black heels and stockings'), true);
+    for (const outfit of [
+      'heels and a kimono',
+      'boots and a swimsuit',
+      'heels and a uniform',
+      'heels and a mysterywrap',
+    ]) {
+      assert.equal(isAccessoryOnlyOutfit(outfit), false, outfit);
+      const recipe = buildStoryRapidDuoRecipe({
+        model: 'qwen-rapid-aio-edit-nsfw',
+        title: 'Clothed test',
+        blurb: 'Oral sex on the bed',
+        omitGarment: false,
+        hasGarmentImage: false,
+        hasPoseGuide: true,
+        guideLayout: 'oral',
+        lead: 'woman',
+        outfit,
+      });
+      assert.ok(recipe);
+      assert.match(recipe, new RegExp(`She wears ${outfit}`));
+      assert.doesNotMatch(recipe, /She keeps only/i);
+    }
+    const accRecipe = buildStoryRapidDuoRecipe({
       model: 'qwen-rapid-aio-edit-nsfw',
       title: 'By the fire',
       blurb: 'She wraps her fingers around your neck, whispering, ‘You’re mine.’',
@@ -1163,13 +1231,85 @@ describe('Story scene polish', () => {
       lead: 'woman',
       setting: 'a tiled floor room with a fireplace, warm candlelight',
       descriptor: 'athletic and endurance-toned, full bust, soft, untoned muscles',
-      partnerDescriptor: 'a man in his thirties with short dark hair, athletic build',
+      partnerDescriptor: 'a man with short dark hair, athletic build',
       outfit: 'a gold garter belt',
     });
-    assert.ok(recipe);
-    assert.match(recipe, /Room: a tiled floor room with a fireplace, warm candlelight\./);
-    assert.match(recipe, /Both are otherwise nude, keeping only a gold garter belt\./);
-    assert.doesNotMatch(recipe, /You’re mine|your neck|soft, untoned muscles/i);
-    assert.match(recipe, /The man: a man in his thirties with short dark hair, athletic build\./);
+    assert.ok(accRecipe);
+    assert.match(accRecipe, /She keeps only a gold garter belt; he is nude\./);
+    assert.match(accRecipe, /Room: a tiled floor room with a fireplace, warm candlelight\./);
+    assert.doesNotMatch(accRecipe, /You’re mine|your neck|soft, untoned muscles/i);
+    assert.match(accRecipe, /The man: a man with short dark hair, athletic build\./);
+  });
+
+  it('5. clip after an accessory-only still states the same accessory and nudity', () => {
+    const still = 'Explicit sex photo: ... She keeps only a gold garter belt; he is nude.';
+    assert.equal(clipFromNudeStill(still, true), true);
+    assert.equal(clipAccessoryFromStill(still), 'a gold garter belt');
+    const clip = buildIntimateClipPrompt(
+      'She sits on his lap wearing a gold garter belt on the armchair',
+      4,
+      { nude: true, keepOnly: 'a gold garter belt' }
+    );
+    assert.match(clip, /She keeps only a gold garter belt; he is nude, as in the first frame\./);
+    assert.match(clip, /gold garter belt/i);
+  });
+
+  it('6. storyPartnerLook is deterministic, age-free, and empty for woman partners', () => {
+    const first = storyPartnerLook('She kisses him in the hallway', 'story-abc');
+    const second = storyPartnerLook('He holds her on the bed', 'story-abc');
+    assert.ok(first.length > 0);
+    assert.equal(first, second);
+    assert.doesNotMatch(first, /\b(?:twenties|thirties|forties|fifties|20s|30s|40s|50s)\b/i);
+    assert.equal(storyPartnerLook('She kisses her girlfriend in the hallway', 'story-abc'), '');
+    const twoWomen = buildStoryRapidDuoRecipe({
+      model: 'qwen-rapid-aio-edit-nsfw',
+      title: 'Two women',
+      blurb: 'She kisses her girlfriend on the bed, oral sex',
+      omitGarment: true,
+      hasGarmentImage: false,
+      hasPoseGuide: true,
+      guideLayout: 'oral',
+      lead: 'woman',
+      partnerDescriptor: 'a man with short dark hair',
+    });
+    assert.ok(twoWomen);
+    assert.doesNotMatch(twoWomen, /The man:/);
+  });
+
+  it('7. room never overrides a place the scene names (desk under bathroom setting)', () => {
+    const desk = buildRapidDuoRecipe({
+      beat: 'bent over the desk from behind',
+      setting: 'steamy bathroom with tile',
+      poseGuide: true,
+    });
+    assert.ok(desk);
+    assert.doesNotMatch(desk, /Room:.*bathroom/i);
+  });
+
+  it('8. build rule preserves untoned muscles after no longer, not, or once', () => {
+    for (const desc of [
+      'no longer athletic, untoned muscles',
+      'not athletic, untoned muscles',
+      'once athletic, untoned muscles',
+    ]) {
+      const recipe = buildRapidDuoRecipe({
+        beat: 'missionary on the bed',
+        descriptor: desc,
+        poseGuide: true,
+      });
+      assert.ok(recipe);
+      assert.match(recipe, /untoned muscles/i, desc);
+    }
+  });
+
+  it('9. Short/Day adult duo recipes stay unchanged when called without Story-only options', () => {
+    const shortRecipe = buildRapidDuoRecipe({
+      beat: 'missionary on the bed',
+      timeOfDay: 'night',
+      poseGuide: true,
+    });
+    assert.ok(shortRecipe);
+    assert.doesNotMatch(shortRecipe, /The man:|She keeps only/i);
+    assert.match(shortRecipe, /Night-time, lamp light\./);
   });
 });
