@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { resetBrowserStorageCache } from '../storage/browser-storage';
 import { mergeRecordList, recordListSpec } from '../storage/record-list-sync';
 import {
-  LOCATIONS_LIMIT,
   deleteLocation,
   loadLocations,
   locationForPlace,
@@ -80,12 +79,12 @@ describe('location records (M8 T1)', () => {
     assert.equal(placeKey('  The CAFÉ, downtown! '), 'cafe downtown');
   });
 
-  it('a list keeps each id once, within the limit', () => {
-    const many = Array.from({ length: LOCATIONS_LIMIT + 5 }, (_, index) => ({
+  it('a list keeps each id once, however many there are (#766)', () => {
+    const many = Array.from({ length: 1_000 }, (_, index) => ({
       id: `loc-${index}`,
       name: `Place ${index}`,
     }));
-    assert.equal(normalizeLocations(many).length, LOCATIONS_LIMIT);
+    assert.equal(normalizeLocations(many).length, 1_000);
     assert.deepEqual(
       normalizeLocations([cafe, { ...cafe, name: 'Another' }, null]).map(entry => entry.name),
       ['Corner café']

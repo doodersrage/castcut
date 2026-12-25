@@ -19,7 +19,6 @@ import { trackRecordListWrite } from '../storage/record-tombstones';
 
 export const LOCATIONS_STORAGE_KEY = 'castcut-locations-v1';
 export const LOCATIONS_CHANGED_EVENT = 'castcut-locations-changed';
-export const LOCATIONS_LIMIT = 200;
 export const LOCATION_NAME_MAX = 80;
 export const LOCATION_LOOK_MAX = 600;
 export const LOCATION_ALIAS_MAX = 60;
@@ -183,7 +182,7 @@ export function sharedLocations(
   );
 }
 
-/** Records from storage or sync: valid ones, each id once (the first kept), within the limit. */
+/** Records from storage or sync: valid ones, each id once (the first kept). All of them: no limit. */
 export function normalizeLocations(raw: unknown): LocationRecord[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -193,7 +192,6 @@ export function normalizeLocations(raw: unknown): LocationRecord[] {
     if (!location || seen.has(location.id)) continue;
     seen.add(location.id);
     out.push(location);
-    if (out.length >= LOCATIONS_LIMIT) break;
   }
   return out;
 }
@@ -208,10 +206,9 @@ export function loadLocations(): LocationRecord[] {
 }
 
 function writeAll(entries: LocationRecord[], options: { fromSync?: boolean } = {}): void {
-  const limited = entries.slice(0, LOCATIONS_LIMIT);
   const next = options.fromSync
-    ? limited
-    : trackRecordListWrite(recordListSpec('locations'), loadLocations(), limited);
+    ? entries
+    : trackRecordListWrite(recordListSpec('locations'), loadLocations(), entries);
   if (typeof window === 'undefined') return;
   try {
     writeBrowserValue(LOCATIONS_STORAGE_KEY, next);
