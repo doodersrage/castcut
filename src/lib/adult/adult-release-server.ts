@@ -49,7 +49,8 @@ import {
 } from '@/lib/gallery/media-store';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
-import { writeComfyFileCheck, type ComfyFileRef } from '@/lib/sqlite/comfy-file-owners';
+import type { ComfyFileRef } from '@/lib/sqlite/comfy-file-owners';
+import { inStudioWrite } from '@/lib/sqlite/studio-db';
 import { nudityReadReason } from './nudity-classifier';
 import { readPictureBytesNow } from './untraced-file-check-server';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
@@ -66,6 +67,7 @@ import {
   serverGateAsk,
   stillQuestionsFor,
   writeGateVerdict,
+  writePictureClear,
   type GateAsked,
 } from './server-verdict-server';
 
@@ -74,10 +76,14 @@ const MAX_BYTES = 400 * 1024 * 1024;
 /** Asks waiting; more are dropped (asked again on the next push or exit). */
 const QUEUE_MAX = 2000;
 
-type Item =
+type Item = { tries?: number } & (
   | { kind: 'record'; owner: string; ask: AdultReleaseAsk }
   /** An old page pass (adultUnconfirmedPassRegisterFor): no record, its row only. */
-  | { kind: 'unconfirmed'; owner: string; entryId: string };
+  | { kind: 'unconfirmed'; owner: string; entryId: string }
+);
+
+/** A hold that changed while it was checked is asked about again at once, this often. */
+const CHANGED_TRIES = 3;
 
 const queue: Item[] = [];
 const waiting = new Set<string>();
@@ -181,13 +187,16 @@ export function resetAdultReleasesForTests(): void {
 
 async function drain(): Promise<void> {
   for (let item = queue.shift(); item; item = queue.shift()) {
+    let changed = false;
     try {
-      await releaseOne(item);
+      changed = (await releaseOne(item)) === 'changed';
     } catch (error) {
       console.error('[adult-release] a release ask failed (the hold stays):', error);
     } finally {
       waiting.delete(itemKey(item));
     }
+    const tries = (item.tries ?? 0) + 1;
+    if (changed && tries < CHANGED_TRIES) enqueue({ ...item, tries });
   }
 }
 
@@ -330,7 +339,7 @@ async function judgeSource(
     if (source.file) {
       const key = adultFileKey(source.file);
       try {
-        if (key) writeComfyFileCheck(key, source.sha256, 'clear', nudityReadReason(read));
+        if (key) writePictureClear(key, source.sha256, nudityReadReason(read));
       } catch {
         // read again next time
       }
@@ -396,7 +405,19 @@ function keepPictures(
   );
 }
 
-async function releaseOne(item: Item): Promise<void> {
+/** What a Gallery row says of its pictures and its check: other than when it was read? */
+const rowSays = (row: ComfyGalleryEntry | null) =>
+  JSON.stringify(
+    row && [
+      row.promptId,
+      row.images,
+      row.adultCheck,
+      row.parentGalleryEntryId,
+      row.cutRecipe?.shots,
+    ]
+  );
+
+async function releaseOne(item: Item): Promise<'changed' | void> {
   const owner = item.owner;
   const register = readAdultHeldRegister(owner || null);
   const recordId = item.kind === 'record' ? item.ask.id : null;
@@ -483,8 +504,25 @@ async function releaseOne(item: Item): Promise<void> {
     if (waiting.why === GATE_BARE_PENDING_WHY) noticeBareReview(owner, entryId);
     return;
   }
-  if (recordId) liftAdultHolds(owner || null, [recordId]);
-  if (!isClip) markEntryConfirmed(owner || null, entryId, sources[0]!.sha256);
+  // Only the record the checks were about is let go. One that changed while they ran is checked
+  // again.
+  const letGo = inStudioWrite(() => {
+    if (rowSays(readGalleryEntryById(owner, entryId)) !== rowSays(row)) return false;
+    if (adultPictureCheckHeld(readAdultHeldRegister(owner || null), entryId)) return false;
+    if (!isClip && sourcesHeld(owner, row, selfIds)) return false;
+    if (withheldOtherwise(owner, entryId, row, selfIds)) return false;
+    if (recordId && !liftAdultHolds(owner || null, [recordId], register)) return false;
+    if (!isClip) markEntryConfirmed(owner || null, entryId, sources[0]!.sha256);
+    return true;
+  });
+  if (!letGo) {
+    console.info('[adult-release] a hold stays: it changed while it was checked');
+    // Asked about again only as a way out would (queueHeldRecordRelease): not once it is withheld,
+    // nor when its row no longer says it may leave.
+    const now = recordId ? readAdultHeldRegister(owner || null).entries[recordId] : undefined;
+    const rowNow = readGalleryEntryById(owner, entryId);
+    return now?.s !== 'withheld' && rowNow && adultEntryMayLeave(rowNow) ? 'changed' : undefined;
+  }
   queueFollowers(owner, entryId);
 }
 

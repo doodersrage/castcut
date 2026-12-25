@@ -1,0 +1,1 @@
+- Story: updating or clearing a Cast's bible no longer replaces Story scenes you added in another browser (#671). Known limit: if you clear a bible while another browser has newer Story scenes, "Continue in Story" can bring the bible back. Clear it once more.

@@ -22,7 +22,8 @@ import { adultFileKey } from '@/lib/gallery/adult-check';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { adultHeldContentElsewhere } from '@/lib/sqlite/adult-held';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
-import { readComfyFileCheck, writeComfyFileCheck } from '@/lib/sqlite/comfy-file-owners';
+import { readComfyFileCheck } from '@/lib/sqlite/comfy-file-owners';
+import { writeFileCheckUnlessWithheld } from './server-verdict-server';
 import { nudityClassifierEnabled, nudityReadReason } from './nudity-classifier';
 import {
   ensureUntracedFileCheck,
@@ -134,7 +135,10 @@ export async function cloudUploadBytesLeaving(input: {
     const read = await readPictureBytesNow(bytes);
     if (read.flag === 'clean') {
       try {
-        writeComfyFileCheck(checkKey, sha256, 'clear', nudityReadReason(read));
+        // The stored answer for these bytes counts.
+        if (!writeFileCheckUnlessWithheld(checkKey, sha256, 'clear', nudityReadReason(read))) {
+          return 'adult';
+        }
       } catch {
         // read again on the next upload of these bytes
       }

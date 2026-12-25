@@ -10,7 +10,13 @@
 
 import { createHash } from 'node:crypto';
 import { kvScopeForUser, readKv, writeKv } from '@/lib/sqlite/kv';
-import { decodeJson, getStudioDb } from '@/lib/sqlite/studio-db';
+import {
+  decodeJson,
+  getStudioDb,
+  inStudioWrite,
+  studioDbInTransaction,
+  studioDbStamp,
+} from '@/lib/sqlite/studio-db';
 import { readGalleryEntries } from '@/lib/sqlite/gallery';
 import {
   AdultRegisterUnreadable,
@@ -178,6 +184,9 @@ export function readAdultSeals(owner: string | null | undefined): AdultSealStore
 
 let missingCache: {
   dir: string;
+  stamp: string;
+  /** The stored rows it was worked out from. */
+  rows: Array<{ scope: string; json?: unknown }>;
   byKey: Map<string, { scope: string; m: number; id: string }>;
 } | null = null;
 
@@ -190,7 +199,6 @@ function writeAdultSeals(scope: string, store: AdultSealStore): void {
       .forEach(id => delete store.entries[id]);
   }
   writeKv(scope, SEALS_KEY, store);
-  missingCache = null;
 }
 
 /**
@@ -204,34 +212,51 @@ export function recordAdultSeals(
 ): void {
   if (!Object.keys(results).length && !Object.keys(missing).length) return;
   const scope = adultOwnerScope(owner);
-  const store = readAdultSeals(owner);
-  for (const [id, result] of Object.entries(results)) {
-    store.entries[id] = result;
-    if (result.c !== 'missing') {
-      for (const [key, was] of Object.entries(store.missing))
-        if (was.id === id) delete store.missing[key];
+  inStudioWrite(() => {
+    const store = readAdultSeals(owner);
+    for (const [id, result] of Object.entries(results)) {
+      store.entries[id] = result;
+      if (result.c !== 'missing') {
+        for (const [key, was] of Object.entries(store.missing))
+          if (was.id === id) delete store.missing[key];
+      }
     }
-  }
-  Object.assign(store.missing, missing);
-  writeAdultSeals(scope, store);
+    Object.assign(store.missing, missing);
+    writeAdultSeals(scope, store);
+  });
 }
 
 /**
- * Every owner's missing files by key (the view route asks on every read: kept in memory). A
+ * Every owner's missing files by key (the view route asks on every read: kept in memory, and
+ * compared with the stored rows once anything was written to the database). A
  * query that throws, or a row that won't decode: AdultRegisterUnreadable — never an empty map,
  * never kept (the readers then hold every file for its owner: adultFileVerdict).
  */
 function missingFilesIndex(): Map<string, { scope: string; m: number; id: string }> {
   const dir = process.env.PROMPT_DATA_DIR ?? '';
-  if (missingCache?.dir === dir) return missingCache.byKey;
+  const known = missingCache?.dir === dir ? missingCache : null;
+  let stamp: string;
   const byKey = new Map<string, { scope: string; m: number; id: string }>();
   let rows: Array<{ scope: string; json?: unknown }>;
   try {
+    stamp = studioDbStamp();
+    if (known?.stamp === stamp) return known.byKey;
     rows = getStudioDb()
-      .prepare('SELECT scope, json FROM kv WHERE key = ?')
+      .prepare('SELECT scope, json FROM kv WHERE key = ? ORDER BY scope')
       .all(SEALS_KEY) as Array<{ scope: string; json?: unknown }>;
   } catch (error) {
     throw new AdultRegisterUnreadable('*', 'query-failed', error);
+  }
+  if (
+    known &&
+    known.rows.length === rows.length &&
+    rows.every((row, at) => {
+      const before = known.rows[at]!;
+      return before.scope === row.scope && before.json === row.json;
+    })
+  ) {
+    if (!studioDbInTransaction()) known.stamp = stamp;
+    return known.byKey;
   }
   for (const row of rows) {
     const store = decodeSealRow(row.scope, row.json);
@@ -239,7 +264,7 @@ function missingFilesIndex(): Map<string, { scope: string; m: number; id: string
       byKey.set(key, { scope: row.scope, m: missing.m, id: missing.id });
     }
   }
-  missingCache = { dir, byKey };
+  if (!studioDbInTransaction()) missingCache = { dir, stamp, rows, byKey };
   return byKey;
 }
 
@@ -282,10 +307,12 @@ export function resolveMissingSealOnRead(
       { id: missing.id, adultCheck: adultChangedCheck(null, sha256, now), images: [file] },
     ] as ComfyGalleryEntry[]);
   }
-  const store = readAdultSeals(owner);
-  delete store.missing[key];
-  store.entries[missing.id] = { c: sealCase, h: sha256, t: now };
-  writeAdultSeals(missing.scope, store);
+  inStudioWrite(() => {
+    const store = readAdultSeals(owner);
+    delete store.missing[key];
+    store.entries[missing.id] = { c: sealCase, h: sha256, t: now };
+    writeAdultSeals(missing.scope, store);
+  });
 }
 
 /* ---- the file readers' check ---- */

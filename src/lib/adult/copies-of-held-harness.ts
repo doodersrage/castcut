@@ -367,12 +367,7 @@ export async function keepSmall(who: Who, filename: string, index: number): Prom
 
 /** The take is let go in its owner's list, as the server's release does. */
 export function letGo(who: Who): void {
-  m.held.recordAdultHeldFile(
-    who.userId,
-    'the-take',
-    { file: { filename: TAKE, subfolder: '', type: 'output' } },
-    null
-  );
+  m.held.liftAdultHolds(who.userId, ['the-take'], m.held.readAdultHeldRegister(who.userId));
   forgetMemos();
 }
 
