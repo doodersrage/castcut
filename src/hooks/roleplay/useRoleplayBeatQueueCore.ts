@@ -96,6 +96,8 @@ import type { CharacterAgeBand } from '@/lib/character/appearance';
 import { roleplaySceneWritePlan, storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import { dispatchWebhook } from '@/lib/settings/webhook-settings';
+import { saySentNotAdded } from '@/lib/story/scene-take-notices';
+import { SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
 import { snapshotRoleplaySession } from '@/lib/story/roleplay-library';
 import { syncSharedIdentityToCast, withCastFaceQueueParams } from '@/lib/look/outfit-plate';
 import {
@@ -1259,9 +1261,14 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         const now = options?.liveStory
           ? storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at)
           : undefined;
+        const queued = roleplayStillQueueResultPatch(now ?? { ...beat, prompt }, promptId);
+        if (now && Object.keys(queued).length === 0) {
+          if (promptId) saySentNotAdded(now.title, 'still');
+          return storyRef.current;
+        }
         stillPatch = {
           ...stillPatch,
-          ...roleplayStillQueueResultPatch(now ?? { ...beat, prompt }, promptId),
+          ...queued,
           promptCheck,
           referenceNote,
           ...(poseGuide?.imageUrl ? { poseGuideUrl: poseGuide.imageUrl } : {}),
@@ -1326,6 +1333,10 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const latest =
         storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
       const retry = options?.retry === true || canRetryRoleplayStill(latest);
+      if (retry && sceneFull(latest, 'still')) {
+        setError(SCENE_FULL.still);
+        return;
+      }
       setError(null);
       noteStillWrittenHere(latest);
       const startPatch = retry
@@ -1563,9 +1574,14 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           ...latest,
           ...startPatch,
         };
+        const patch = roleplayStillQueueResultPatch(after, promptId);
+        if (Object.keys(patch).length === 0) {
+          if (promptId) saySentNotAdded(after.title, 'still');
+          return;
+        }
         updateToolSettings({
           story: patchRoleplayStoryBeat(storyRef.current, latest, {
-            ...roleplayStillQueueResultPatch(after, promptId),
+            ...patch,
             promptCheck,
             referenceNote,
             ...(poseGuideUrl

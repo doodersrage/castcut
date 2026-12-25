@@ -179,14 +179,6 @@ export function writingRoleplayStillIndex(beat: RoleplayStoryBeat): number {
   return roleplayStillTakes(beat).findLastIndex(isStillBeingWritten);
 }
 
-/** A still is being written and has the scene's last place: another one has no room. */
-export function noRoomBesideWrittenStill(beat: RoleplayStoryBeat): boolean {
-  return (
-    writingRoleplayStillIndex(beat) >= 0 &&
-    roleplayStillTakes(beat).length >= MAX_ROLEPLAY_STILL_TAKES
-  );
-}
-
 export function roleplayStillHasInFlightTake(beat: RoleplayStoryBeat): boolean {
   return roleplayStillTakes(beat).some(
     take =>
@@ -225,12 +217,13 @@ export function selectRoleplayStillTakePatch(
   };
 }
 
+/** Nothing on a full scene: none of its stills goes for a new one (scene-takes.ts says so). */
 export function beginRoleplayStillRetryPatch(beat: RoleplayStoryBeat): Partial<RoleplayStoryBeat> {
   const previous = roleplayStillTakes(beat).filter(take =>
     Boolean(take.promptId?.trim() || take.imageUrl?.trim())
   );
-  const capped = previous.slice(-(MAX_ROLEPLAY_STILL_TAKES - 1));
-  const nextTakes: RoleplayStillTake[] = [...capped, { stillStatus: 'writing' }];
+  if (previous.length >= MAX_ROLEPLAY_STILL_TAKES) return {};
+  const nextTakes: RoleplayStillTake[] = [...previous, { stillStatus: 'writing' }];
   return {
     stillTakes: nextTakes,
     stillTakeIndex: nextTakes.length - 1,
@@ -246,7 +239,8 @@ export function beginRoleplayStillRetryPatch(beat: RoleplayStoryBeat): Partial<R
 /**
  * "Fix an area" used on a beat (fix-area.ts): the fixed picture joins the beat's takes and is
  * shown, pinned; the picture it was made from stays a take, so the take picker undoes it.
- * `beat` is the scene as it is now: a still written meanwhile keeps its place.
+ * `beat` is the scene as it is now: a still written meanwhile keeps its place. Nothing on a full
+ * scene.
  */
 export function addRoleplayFixedTakePatch(
   beat: RoleplayStoryBeat,
@@ -255,12 +249,13 @@ export function addRoleplayFixedTakePatch(
   const previous = roleplayStillTakes(beat).filter(
     take => Boolean(take.promptId?.trim() || take.imageUrl?.trim()) || isStillBeingWritten(take)
   );
+  if (previous.length >= MAX_ROLEPLAY_STILL_TAKES) return {};
   const take: RoleplayStillTake = {
     promptId: fixed.promptId,
     imageUrl: fixed.imageUrl,
     stillStatus: 'completed',
   };
-  const nextTakes = [...previous.slice(-(MAX_ROLEPLAY_STILL_TAKES - 1)), take];
+  const nextTakes = [...previous, take];
   return {
     stillTakes: nextTakes,
     stillTakeIndex: nextTakes.length - 1,
@@ -451,12 +446,13 @@ export function selectRoleplayClipTakePatch(
   };
 }
 
+/** Nothing on a full scene, as with a still. */
 export function beginRoleplayClipRetryPatch(beat: RoleplayStoryBeat): Partial<RoleplayStoryBeat> {
   const previous = roleplayClipTakes(beat).filter(take =>
     Boolean(take.clipPromptId?.trim() || take.clipUrl?.trim())
   );
-  const capped = previous.slice(-(MAX_ROLEPLAY_CLIP_TAKES - 1));
-  const nextTakes: RoleplayClipTake[] = [...capped, { clipStatus: 'writing' }];
+  if (previous.length >= MAX_ROLEPLAY_CLIP_TAKES) return {};
+  const nextTakes: RoleplayClipTake[] = [...previous, { clipStatus: 'writing' }];
   return {
     clipTakes: nextTakes,
     clipTakeIndex: nextTakes.length - 1,
@@ -468,9 +464,19 @@ export function beginRoleplayClipRetryPatch(beat: RoleplayStoryBeat): Partial<Ro
   };
 }
 
+/** One with a picture, or with a job of its own: nothing else may take its place. */
+const isInUse = (status: RoleplayStillStatus | undefined, url: string | undefined) =>
+  status === 'queued' || status === 'running' || (status !== 'writing' && Boolean(url?.trim()));
+
+/**
+ * A sent clip on the scene as it is now: in the place that was made for it. If that is gone
+ * (another tab saved the scene meanwhile) it joins the others and the shown one stays, or, on a
+ * full scene, nothing changes ({}). `continues`: the clip it goes on from, whose place it takes.
+ */
 export function roleplayClipQueueResultPatch(
   beat: RoleplayStoryBeat,
-  promptId: string | undefined
+  promptId: string | undefined,
+  continues?: string
 ): Partial<RoleplayStoryBeat> {
   const status: RoleplayStillStatus = promptId ? 'queued' : 'error';
   const takes = roleplayClipTakes(beat);
@@ -486,6 +492,32 @@ export function roleplayClipQueueResultPatch(
     };
   }
   const index = roleplayClipTakeIndex(beat);
+  const shown = takes[index]!;
+  const writing = takes.findLastIndex(take => take.clipStatus === 'writing');
+  const keepsPlace =
+    isInUse(shown.clipStatus, shown.clipUrl) && !(promptId && shown.clipPromptId === promptId);
+  if (!promptId && writing < 0 && keepsPlace) return {};
+  const place =
+    writing >= 0 || !continues
+      ? writing
+      : takes.findIndex(take => take.clipPromptId?.trim() === continues);
+  if (place !== index && (place >= 0 || keepsPlace)) {
+    const placed = takes[place];
+    const others = takes.filter(
+      take =>
+        take === shown || (take !== placed && (take.clipPromptId?.trim() || take.clipUrl?.trim()))
+    );
+    if (!placed && others.length >= MAX_ROLEPLAY_CLIP_TAKES) return {};
+    // One that wasn't sent leaves its empty place.
+    const joins = placed ? { ...placed, ...nextTake } : nextTake;
+    const at = placed ? others.filter(take => takes.indexOf(take) < place).length : others.length;
+    if (promptId || placed?.clipUrl) others.splice(at, 0, joins);
+    return {
+      clipTakes: others,
+      clipTakeIndex: others.indexOf(shown),
+      ...activeClipFieldsFromTake(shown),
+    };
+  }
   const nextTakes = takes.map((take, takeIndex) =>
     takeIndex === index ? { ...take, clipPromptId: promptId, clipStatus: status } : take
   );
@@ -499,6 +531,7 @@ export function roleplayClipQueueResultPatch(
   };
 }
 
+/** A sent still on the scene as it is now, by the same rule as a clip. */
 export function roleplayStillQueueResultPatch(
   beat: RoleplayStoryBeat,
   promptId: string | undefined
@@ -518,14 +551,22 @@ export function roleplayStillQueueResultPatch(
   const index = roleplayStillTakeIndex(beat);
   const writing = writingRoleplayStillIndex(beat);
   const shown = takes[index]!;
-  if (
-    writing !== index &&
-    (writing >= 0 || (shown.stillStatus === 'completed' && shown.imageUrl))
-  ) {
+  const keepsPlace =
+    isInUse(shown.stillStatus, shown.imageUrl) && !(promptId && shown.promptId === promptId);
+  if (writing !== index && (writing >= 0 || keepsPlace)) {
+    if (writing < 0) {
+      const others = takes.filter(take => take.promptId?.trim() || take.imageUrl?.trim());
+      if (!promptId || others.length >= MAX_ROLEPLAY_STILL_TAKES) return {};
+      return {
+        stillTakes: [...others, nextTake],
+        stillTakeIndex: others.indexOf(shown),
+        ...activeFieldsFromTake(shown),
+      };
+    }
     // Another still was picked, or made from an earlier one, while this one was written: that one
     // stays shown, and this one joins it. If it wasn't sent, its empty place goes.
     const stillTakes = takes.filter((_, takeIndex) => takeIndex !== writing);
-    if (promptId) stillTakes.splice(writing < 0 ? takes.length : writing, 0, nextTake);
+    if (promptId) stillTakes.splice(writing, 0, nextTake);
     return {
       stillTakes,
       stillTakeIndex: stillTakes.indexOf(shown),

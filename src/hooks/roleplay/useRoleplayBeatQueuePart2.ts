@@ -41,6 +41,8 @@ import {
   loadSettingsCache,
   loadToolSettings,
 } from '@/lib/settings/cache';
+import { saySentNotAdded } from '@/lib/story/scene-take-notices';
+import { SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
 import { storyClipEngineFor, storyClipWriterModel } from '@/lib/story/clip-engine';
 import {
   beginRoleplayClipRetryPatch,
@@ -116,6 +118,10 @@ export function useRoleplayBeatQueuePart2(
       const latest =
         storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
       const retry = motionOptions?.retry === true;
+      if (retry && sceneFull(latest, 'clip')) {
+        setError(SCENE_FULL.clip);
+        return;
+      }
       const stillUrl = lastCompletedRoleplayStillUrl(latest) || latest.imageUrl?.trim() || '';
       const source =
         retry || !motionOptions?.source
@@ -483,13 +489,13 @@ export function useRoleplayBeatQueuePart2(
         ...latest,
         ...startPatch,
       };
-      updateToolSettings({
-        story: patchRoleplayStoryBeat(
-          storyRef.current,
-          latest,
-          roleplayClipQueueResultPatch(after, promptId)
-        ),
-      });
+      const continues = !retry && source?.fromClip ? latest.clipPromptId?.trim() : undefined;
+      const patch = roleplayClipQueueResultPatch(after, promptId, continues);
+      if (Object.keys(patch).length === 0) {
+        if (promptId) saySentNotAdded(after.title, 'clip');
+        return;
+      }
+      updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, latest, patch) });
     },
     [
       actions,
