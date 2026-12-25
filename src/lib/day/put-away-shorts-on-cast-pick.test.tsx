@@ -30,7 +30,7 @@ import {
 } from '../play/settings';
 import type { ParkedDay } from './cast-park';
 import type { DaySlot } from './planner';
-import { loadSceneScriptStore } from './scene-script-store-client';
+import { applySceneScriptsPatch, loadSceneScriptStore } from './scene-script-store-client';
 import { normalizeDayShortLink, saveDayAsShort } from './scene-links';
 import {
   invalidateSettingsCache,
@@ -724,6 +724,47 @@ describe('a Cast picked on Short', () => {
     const late = short!.stills.find(still => still.promptId === 'bea-late');
     assert.equal(late?.status, 'completed', 'and it is there');
   });
+
+  for (const [typedOn, index] of [
+    ['its card', 1],
+    ['the other card', 0],
+    ['no card', -1],
+  ] as const)
+    it(`a moment of Bea’s removed on Script while Ada is open, words typed on ${typedOn} just before the pick: it stays removed`, async () => {
+      await openOnBea();
+      const { script } = made.get(bea)!;
+      const source = () => loadSceneScriptStore().scripts.find(one => one.id === script)!.source;
+      assert.ok(source().includes('HARBOUR - NIGHT'));
+      if (index >= 0)
+        await act(async () =>
+          short!.updateSlot(short!.slots[index]!.id, {
+            sceneHints: 'typed last',
+          })
+        );
+      await pickOnShort(ada);
+      await act(async () =>
+        applySceneScriptsPatch({
+          scripts: loadSceneScriptStore().scripts.map(one =>
+            one.id === script
+              ? {
+                  ...one,
+                  source: one.source.slice(0, one.source.indexOf('EXT. HARBOUR - NIGHT')),
+                  shots: one.shots?.filter(shot => !shot.sceneId.includes('night')),
+                  updatedAt: Date.now() + 1,
+                }
+              : one
+          ),
+        })
+      );
+      assert.ok(!source().includes('HARBOUR - NIGHT'));
+      await wait(SETTLED);
+      await pickOnShort(bea);
+      await wait(5000);
+      assert.ok(!source().includes('HARBOUR - NIGHT'), 'not back in the script');
+      const card = short!.slots.find(slot => slot.id === 'night');
+      assert.equal(card?.sceneHints || '', '', 'its card is empty');
+      putAwayWhole(ada, 'Bea opened again');
+    });
 
   describe('Ada’s look has a clothing photo of its own', () => {
     let left: { slots: DaySlot[]; others: string[]; script: string };
