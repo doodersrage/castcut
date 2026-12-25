@@ -112,11 +112,16 @@ export function storyBeatRewriteRevertPatch(
   };
 }
 
-/** Scenes this tab began to write a still for: it finishes that, also once Story was left. */
+/** Scenes this tab is writing a still for: it finishes that, also once Story was left. */
 const writtenHere = new Set<string>();
 
 export function noteStillWrittenHere(beat: Pick<RoleplayStoryBeat, 'id' | 'at'>): void {
   writtenHere.add(storyBeatKey(beat));
+}
+
+/** The still was sent, or its writing failed, and the scene says so if its story is open. */
+export function stillWriteEnded(beat: Pick<RoleplayStoryBeat, 'id' | 'at'>): void {
+  writtenHere.delete(storyBeatKey(beat));
 }
 
 /** Test hook: what a reload does. */

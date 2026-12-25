@@ -40,6 +40,7 @@ import {
 import {
   storyBeatKey,
   noteStillWrittenHere,
+  stillWriteEnded,
   storyBeatRewriteRevertPatch,
   storyBeatRewriteStartPatch,
   storyBeatScene,
@@ -225,6 +226,7 @@ export function useStoryBeatEdit({
         }
         setError(err instanceof Error ? err.message : 'Could not write that scene again.');
       } finally {
+        stillWriteEnded(latest);
         rewritingRef.current = null;
         setRewritingKey(null);
       }

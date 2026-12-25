@@ -3,6 +3,7 @@
 import {
   noteStillWrittenHere,
   releaseInterruptedStoryWrites,
+  stillWriteEnded,
 } from '@/hooks/roleplay/story-beat-edit';
 import { withStoryPlaceLead } from '@/lib/story/place-lead';
 import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
@@ -1555,27 +1556,31 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not queue a still.');
       }
-      const after = storyRef.current.find(
-        entry => entry.id === latest.id && entry.at === latest.at
-      ) ?? {
-        ...latest,
-        ...startPatch,
-      };
-      updateToolSettings({
-        story: patchRoleplayStoryBeat(storyRef.current, latest, {
-          ...roleplayStillQueueResultPatch(after, promptId),
-          promptCheck,
-          referenceNote,
-          ...(poseGuideUrl
-            ? { poseGuideUrl }
-            : poseGuideExpectBase?.wordsOnly
-              ? { poseGuideUrl: undefined }
+      try {
+        const after = storyRef.current.find(
+          entry => entry.id === latest.id && entry.at === latest.at
+        ) ?? {
+          ...latest,
+          ...startPatch,
+        };
+        updateToolSettings({
+          story: patchRoleplayStoryBeat(storyRef.current, latest, {
+            ...roleplayStillQueueResultPatch(after, promptId),
+            promptCheck,
+            referenceNote,
+            ...(poseGuideUrl
+              ? { poseGuideUrl }
+              : poseGuideExpectBase?.wordsOnly
+                ? { poseGuideUrl: undefined }
+                : {}),
+            ...(poseGuideExpectBase && promptId
+              ? { poseGuideExpect: { ...poseGuideExpectBase, promptId } }
               : {}),
-          ...(poseGuideExpectBase && promptId
-            ? { poseGuideExpect: { ...poseGuideExpectBase, promptId } }
-            : {}),
-        }),
-      });
+          }),
+        });
+      } finally {
+        stillWriteEnded(latest);
+      }
     },
     [
       actions,

@@ -858,6 +858,23 @@ for (const [name, page] of PAGES)
       assert.ok(storyBeatTextLocked(second()), 'this tab still writes it');
     });
 
+    for (const works of [true, false])
+      it(`another Cast's story opened while the scene is written, after an upscale ended; the writing ${works ? 'works' : 'fails'}`, async () => {
+        await begun(page, { beas: ['the lamp'] });
+        const end = await startTool('upscale');
+        const written = await rewrite();
+        await end();
+        await fiveSeconds();
+        await openLink(page, 'lead-1');
+        await written(works);
+        await autosave();
+        await openLink(page);
+        await autosave();
+        assert.equal(storyBeatTextLocked(second()), false, brief(second()));
+        assert.ok(storyBeatAwaitsRewrite(second()), 'it can be written again');
+        assert.deepEqual(stills(second()), [OWN, made('upscale', second())]);
+      });
+
     it('a job under way behind another still stays after a reload', async () => {
       const slow = `job-slow-${name}`;
       await begun(page, { more: withStills(2) });
