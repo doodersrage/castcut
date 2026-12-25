@@ -33,6 +33,7 @@ import {
   loadSettingsCache,
   loadToolSettings,
   saveSharedSettings,
+  saveToolSettings,
 } from '../settings/cache';
 import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
 import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/browser-storage';
@@ -81,6 +82,10 @@ type Story = {
   undoLastScene: () => Promise<void>;
   playScene: (scene: RoleplayScene) => Promise<void>;
   writeBio: () => Promise<void>;
+  /** A scene written again, its still or its clip made again. */
+  rewrite: (scene: RoleplayStoryBeat) => Promise<void>;
+  still: (scene: RoleplayStoryBeat) => Promise<void>;
+  clip: (scene: RoleplayStoryBeat) => Promise<void>;
   /** "Start the story over?". */
   startOver: ReturnType<StartOver>;
 };
@@ -101,6 +106,8 @@ let serverAway = false;
 let serverSlow: Promise<void> | null = null;
 /** The scene writer's answer. */
 let writer: () => Promise<Response> = async () => Response.json({ ok: true });
+/** A still or clip is sent: its job number. Not set: it's sent for real, which fails here. */
+let sender: (() => Promise<string>) | null = null;
 /** Every notice shown, by its id: they go again after a while. */
 const notices = new Map<string, string>();
 subscribeSystemTrayMessages(() => {
@@ -129,6 +136,9 @@ function DeskStory() {
       undoLastScene: vm.session.undoLastScene,
       playScene: vm.sceneFlow.playScene,
       writeBio: vm.bioFlow.writeBio,
+      rewrite: vm.beatEdit.rewriteBeat,
+      still: beat => vm.beatQueue.queueBeat(beat, { retry: true }),
+      clip: beat => vm.beatQueue.queueBeatMotion(beat, { retry: true }),
       startOver,
     };
   });
@@ -161,6 +171,9 @@ function PhoneStory() {
       updateToolSettings: vm.updateToolSettings,
       playScene: vm.playScene,
       writeBio: vm.writeBio,
+      rewrite: vm.beatEdit.rewriteBeat,
+      still: beat => vm.queueBeat(beat, { retry: true }),
+      clip: async beat => void vm.retryClip(beat),
       startOver,
       ...clears,
     };
@@ -445,6 +458,15 @@ before(async () => {
       },
     },
   });
+  const { usePromptResultActions: useActions } = await import('../../hooks/usePromptResultActions');
+  mock.module('../../hooks/usePromptResultActions', {
+    namedExports: {
+      usePromptResultActions: (config: Parameters<typeof useActions>[0]) => {
+        const real = useActions(config);
+        return { ...real, sendComfyUi: ((...sent) => sender?.() ?? real.sendComfyUi(...sent)) as typeof real.sendComfyUi };
+      },
+    },
+  });
   route = await import('../../app/api/storage/route');
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
@@ -488,6 +510,7 @@ beforeEach(() => {
   process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
   serverAway = false;
   writer = async () => Response.json({ ok: true });
+  sender = null;
   clearSystemTrayMessages();
   notices.clear();
   undo = null;
@@ -2090,6 +2113,258 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       await autosave();
       assert.deepEqual(shown(), [...TOLD, 'from the other browser']);
       assert.deepEqual(wordsOf(listed()), [...TOLD, 'from the other browser']);
+    });
+  }
+});
+
+describe('a job ends after Story was left', () => {
+  const HERS = [scene('the mill', 101), scene('the mill at night', 102)];
+  const OTHER = 'cast-lead-1';
+  const draft = () => loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+  const herBible = { ...lead(1).bio!, personality: 'whistles' };
+  const said = (title: string) => `Another story was opened, so “${title}” was not updated.`;
+  const told = () => [...notices.values()].filter(text => text.startsWith('Another story was'));
+  /** What the writer answers, once `end` is called. */
+  function held(answer: () => Response) {
+    let end = () => {};
+    const waited = new Promise<void>(done => (end = done));
+    return { end: () => end(), answer: () => waited.then(answer) };
+  }
+  type Job = { title: string; start: () => { done: Promise<void>; end: () => void } };
+  const door = { id: 'door', title: 'A door', blurb: 'She opens it.' };
+  const written = () => Response.json({ prompt: 'a pier', scenes: [] });
+  const sent = (id: string, start: () => Promise<void>) => () => {
+    const job = held(written);
+    sender = () => job.answer().then(() => id);
+    return { done: start(), end: job.end };
+  };
+  const wrote = (answer: () => Response, start: () => Promise<void>) => () => {
+    const job = held(answer);
+    writer = job.answer;
+    return { done: start(), end: job.end };
+  };
+  const JOBS: Record<string, Job> = {
+    'a scene is written': { title: 'A door', start: wrote(written, () => story!.playScene(door)) },
+    "a scene can't be written": {
+      title: 'A door',
+      start: wrote(
+        () => Response.json({ error: 'No writer.' }, { status: 500 }),
+        () => story!.playScene(door)
+      ),
+    },
+    'a still is sent': { title: TOLD[1]!, start: sent('job-still', () => story!.still(story!.story[1]!)) },
+    'a clip is sent': { title: TOLD[1]!, start: sent('job-clip', () => story!.clip(story!.story[1]!)) },
+    "a new bible's first scene is written": {
+      title: 'First look',
+      start: () => {
+        const job = held(written);
+        writer = async () => {
+          writer = job.answer;
+          return Response.json({ bio: { ...lead(0).bio!, personality: 'sings' } });
+        };
+        return { done: story!.writeBio(), end: job.end };
+      },
+    },
+  };
+
+  for (const [page, element] of [
+    ['desk', DeskStory],
+    ['phone', PhoneStory],
+  ] as const) {
+    const photo =
+      page === 'phone'
+        ? {
+            playAs: 'photo' as const,
+            isolateSubject: false,
+            referenceIsolated: true,
+            referenceImageUrl: '/plate.png',
+            referenceImageFilename: 'plate.png',
+          }
+        : {};
+    /** Two stories; the first Cast's is open. */
+    async function begun() {
+      openBrowser(await begin(2));
+      await load();
+      saveCharacterBio('lead-1', herBible);
+      saveRoleplayLibrary(
+        loadRoleplayLibrary().map(entry => {
+          const hers = entry.id === OTHER;
+          const story = (hers ? HERS : entry.snapshot.story!).map(beat => ({
+            ...beat,
+            title: beat.blurb,
+            prompt: 'a pier',
+            stillStatus: 'completed' as const,
+            imageUrl: '/view/still.png',
+          }));
+          const bio = hers ? herBible : entry.snapshot.bio;
+          const cast = { referenceCharacterId: hers ? 'lead-1' : CAST };
+          return {
+            ...entry,
+            updatedAt: Date.now(),
+            snapshot: { ...entry.snapshot, ...photo, ...cast, autoQueue: false, bio, story },
+          };
+        })
+      );
+      await push();
+      await openLink(element);
+      await settled();
+      // The link turns it on.
+      await act(async () => story!.updateToolSettings({ autoQueue: false }));
+      await autosave();
+      assert.deepEqual(shown(), TOLD);
+    }
+    async function starts(job: Job) {
+      let run!: ReturnType<Job['start']>;
+      await act(async () => {
+        run = job.start();
+      });
+      await settled();
+      return () =>
+        act(async () => {
+          run.end();
+          await run.done;
+        });
+    }
+    /** The open page has read what was stored: it takes nothing from elsewhere right after its own edit. */
+    async function readAgain() {
+      await wait(1100);
+      await act(async () => saveSharedSettings({ ...loadSettingsCache().shared }));
+      await settled();
+    }
+    async function assertHers(words: string[], when: string) {
+      await push();
+      assert.deepEqual(shown(), words, `on the page, ${when}`);
+      assert.equal(draft().activeSessionId, OTHER, `the draft is hers, ${when}`);
+      assert.deepEqual(draft().story?.map(beat => beat.blurb), words, `the draft, ${when}`);
+      const server = await pullNamespaceFromServer<{ roleplayLibrary?: RoleplayLibrarySession[] }>(
+        'studio-extras'
+      );
+      const saved = getRoleplayLibrarySession(OTHER);
+      const onServer = server?.roleplayLibrary?.find(entry => entry.id === OTHER);
+      assert.deepEqual(wordsOf(saved), words, `the list, ${when}`);
+      assert.deepEqual(wordsOf(onServer), words, `the server, ${when}`);
+      for (const [where, bio] of [
+        ['the Cast', getCharacter('lead-1')?.bio],
+        ['the draft', draft().bio],
+        ['the list', saved?.snapshot.bio],
+        ['the server', onServer?.snapshot.bio],
+      ] as const) {
+        assert.deepEqual(bio, herBible, `her bible: ${where}, ${when}`);
+      }
+    }
+    const hers = HERS.map(beat => beat.blurb);
+    /** A card picked in her story comes after her scenes, and they are all there after a reload. */
+    async function assertCardAdded() {
+      sender = null;
+      writer = async () => written();
+      // A change of the active Cast takes the photo out of Story.
+      await act(async () => story!.updateToolSettings({ autoQueue: false, ...photo }));
+      await act(async () => story!.playScene({ id: 'card', title: 'A card', blurb: 'a card' }));
+      await autosave();
+      await assertHers([...hers, 'a card'], 'with a card picked');
+      await reload();
+      await openLink(element, 'lead-1');
+      await autosave();
+      await assertHers([...hers, 'a card'], 'after a reload');
+    }
+
+    for (const [what, job] of Object.entries(JOBS)) {
+      it(`${page}: ${what} while another Cast's story is open: that one keeps its scenes`, async () => {
+        await begun();
+        const finish = await starts(job);
+        await openLink(element, 'lead-1');
+        await readAgain();
+        await assertHers(hers, 'before');
+        await finish();
+        await readAgain();
+        assert.deepEqual(shown(), hers, 'the other story does not come on the page');
+        await assertHers(hers, 'once the job ended');
+        assert.deepEqual(told(), [said(job.title)]);
+        await assertCardAdded();
+      });
+    }
+
+    // Sending the still makes the first Cast the active one, and the page goes to her story (#920).
+    for (const [what, start] of [
+      ['a scene is written and its still sent', () => story!.playScene(door)],
+      ['a scene is written again and its still sent', () => story!.rewrite(story!.story[1]!)],
+    ] as const) {
+      it(`${page}: ${what} while another Cast's story is open: that one stays saved`, async () => {
+        await begun();
+        await act(async () => story!.updateToolSettings({ autoQueue: true }));
+        sender = async () => 'job-still';
+        const finish = await starts({ title: '', start: wrote(written, start) });
+        await openLink(element, 'lead-1');
+        await readAgain();
+        await finish();
+        await readAgain();
+        await openLink(element, 'lead-1');
+        await autosave();
+        await assertHers(hers, 'opened again');
+        await assertCardAdded();
+      });
+    }
+
+    it(`${page}: a scene is written after another Cast's story was opened and left`, async () => {
+      await begun();
+      const finish = await starts(JOBS['a scene is written']!);
+      await openLink(element, 'lead-1');
+      await readAgain();
+      await leave();
+      await finish();
+      await autosave();
+      assert.deepEqual(draft().story?.map(beat => beat.blurb), hers);
+      assert.deepEqual(told(), [said('A door')]);
+      await openLink(element, 'lead-1');
+      await autosave();
+      await assertHers(hers, 'opened again');
+    });
+
+    for (const again of [false, true]) {
+      it(`${page}: a scene is written after its story was ${again ? 'left and opened again' : 'left'}: it lands`, async () => {
+        await begun();
+        const finish = await starts(JOBS['a scene is written']!);
+        await (again ? openLink(element) : leave());
+        await autosave();
+        await finish();
+        if (!again) await openLink(element);
+        await readAgain();
+        assert.deepEqual(shown(), [...TOLD, 'She opens it.']);
+        assert.ok(story!.story.at(-1)?.prompt?.includes('a pier'), 'written');
+        assert.deepEqual(told(), []);
+      });
+    }
+
+    it(`${page}: a story without an id gets one after it was left: the scene lands`, async () => {
+      openBrowser(await begin());
+      await load();
+      await openLink(element, 'lead-5');
+      await act(async () =>
+        story!.updateToolSettings({
+          referenceImageFilename: 'plate.png',
+          referenceImageUrl: '/view/plate.png',
+          activeSessionId: undefined,
+        })
+      );
+      const finish = await starts(JOBS['a scene is written']!);
+      await leave();
+      saveToolSettings('roleplay', { ...draft(), activeSessionId: 'cast-lead-5' });
+      await finish();
+      assert.ok(draft().story?.at(-1)?.prompt?.includes('a pier'), 'written');
+      assert.deepEqual(told(), []);
+    });
+
+    it(`${page}: Start over, Story left, then Undo: the scenes are back`, async () => {
+      await begun();
+      await act(async () => story!.restartStory());
+      await autosave();
+      await leave();
+      await act(async () => undo!());
+      assert.deepEqual(draft().story?.map(beat => beat.blurb), TOLD);
+      assert.deepEqual(told(), []);
+      await openLink(element);
+      await autosave();
+      assert.deepEqual(shown(), TOLD);
     });
   }
 });
