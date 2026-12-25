@@ -4,6 +4,7 @@ import {
   pullNamespaceFromServerResult,
   syncNamespaceToServer,
 } from '../storage/sync';
+import { refreshSharedHealth } from '../storage/shared-health-poll';
 import { isSettingsSyncedWithServer, pushAfterServerPull } from '../settings/push-flush';
 import { capGalleryEntriesForLocalStorage } from './cap';
 import { loadCharacters } from '../character/os';
@@ -128,14 +129,14 @@ export function mergeGalleryWithServer<
   return { merged, addedFromServer, updatedFromServer, skippedDeleted };
 }
 
+/**
+ * Asked through the page's shared health read (storage/shared-health-poll.ts): one question for
+ * every take that lands within a second. Each take asked for itself, and the takes of a 71-shot
+ * film landing as Cut opened went past the 120 a minute the server answers (#512).
+ */
 async function isServerStorageEnabledClient(): Promise<boolean> {
-  try {
-    const response = await fetch('/api/health');
-    const data = (await response.json()) as { storage?: { enabled?: boolean } };
-    return Boolean(data.storage?.enabled);
-  } catch {
-    return false;
-  }
+  const health = (await refreshSharedHealth()) as { storage?: { enabled?: boolean } } | null;
+  return Boolean(health?.storage?.enabled);
 }
 
 export type GalleryServerPullResult = {
@@ -281,15 +282,48 @@ function pushGalleryAfterPull(): void {
   );
 }
 
+let snapshotPush: Promise<void> | null = null;
+let snapshotPushAgain = false;
+
 /**
- * Immediate write-through of the current Dexie gallery (add / complete / error). Not before this
- * page has pulled (#402): a stale browser's snapshot put back entries deleted elsewhere (the
- * server's Gallery write adds and updates rows, it never removes one).
+ * Immediate write-through of the current Dexie gallery (add / complete / error). Each send holds
+ * the whole Gallery, so one goes at a time: a change during a send asks for one more after it,
+ * which reads the Gallery fresh (#512: 142 takes landing together sent it 142 times, past the 120
+ * a minute the server answers).
  */
-export async function pushGallerySnapshotToServer(): Promise<void> {
+export function pushGallerySnapshotToServer(): Promise<void> {
   if (typeof window === 'undefined') {
-    return;
+    return Promise.resolve();
   }
+  if (snapshotPush) {
+    snapshotPushAgain = true;
+    return snapshotPush;
+  }
+  snapshotPush = sendGallerySnapshots();
+  return snapshotPush;
+}
+
+async function sendGallerySnapshots(): Promise<void> {
+  let failure: unknown;
+  do {
+    snapshotPushAgain = false;
+    failure = undefined;
+    try {
+      await sendGallerySnapshot();
+    } catch (error) {
+      failure = error;
+    }
+  } while (snapshotPushAgain);
+  // In the same step as the last check above, so no change falls between them.
+  snapshotPush = null;
+  if (failure) throw failure;
+}
+
+/**
+ * One send. Not before this page has pulled (#402): a stale browser's snapshot put back entries
+ * deleted elsewhere (the server's Gallery write adds and updates rows, it never removes one).
+ */
+async function sendGallerySnapshot(): Promise<void> {
   if (!(await isServerStorageEnabledClient())) {
     return;
   }
