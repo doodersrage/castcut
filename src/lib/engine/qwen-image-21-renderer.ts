@@ -1148,13 +1148,31 @@ export function isWideDuoPlacement(placement: string | null): boolean {
  * lost a little (oral 1/2 drew a gap, scissors lost the room for a plain backdrop 2/2), so on
  * Noct-Q only lying / bent placements take it.
  */
+/**
+ * Verified Qwen-Image 2.1 horizontal side-view spooning placement (live A/B 2026-12-26:
+ * `ab4_spooning_v2_side` kept both torsos and all four legs distinct without Rapid's overlap).
+ */
+const QWEN_IMAGE_21_SPOON_PLACEMENT =
+  'Wide shot from beside the bed, full horizontal bodies, two separate bodies clearly visible. ' +
+  'The woman lies flat on her side in the foreground on the mattress with her back to the man, ' +
+  'looking forward with her face in profile, her bottom leg straight and her top knee bent forward slightly; ' +
+  'the man lies on his side directly behind her with his chest pressed to her back, his arm resting over her waist, ' +
+  'his hips against her buttocks and his penis penetrating her vaginal opening from behind. ' +
+  'His legs lie straight along the bed behind her legs — her two legs clearly in front of his two legs.';
+
 export function withDuoPlacementFirst(prompt: string): string {
   const match = DUO_PLACEMENT_RE.exec(prompt);
-  const placement = match?.[1]?.trim();
-  if (!match || !placement) return prompt;
+  const rawPlacement = match?.[1]?.trim();
+  if (!match || !rawPlacement) return prompt;
+  const placement = /\bspooning\b/i.test(rawPlacement)
+    ? QWEN_IMAGE_21_SPOON_PLACEMENT
+    : rawPlacement;
   const rest = prompt
     .replace(match[0], 'Explicit sex photo. ')
-    .replace(/POSE FIRST: [^\n]*?\.\s+(?=Explicit sex photo\.)/, '');
+    .replace(/POSE FIRST: [^\n]*?\.\s+(?=Explicit sex photo\.)/, '')
+    // Qwen 2.1 follows text literally; a Moment clause describing a different stance fights POSE FIRST
+    // (live 2026-12-26: `bent` `a436c497` mixed "on all fours" with "as she leans back").
+    .replace(/\s*Moment:\s*[^.]*\.(?=\s|$)/i, '');
   const gaze = FROM_BEHIND_RE.test(placement) ? ` ${QWEN_IMAGE_21_DUO_BEHIND_GAZE_LINE}` : '';
   return `POSE FIRST: ${placement}${gaze} ${rest}`;
 }

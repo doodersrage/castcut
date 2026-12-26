@@ -1424,4 +1424,20 @@ describe('Qwen-Image 2.1 Turbo / Noct-Q: two-person sex placement first', () => 
     assert.equal(isWideDuoPlacement('The woman leans her back against the wall'), false);
     assert.equal(withDuoPlacementFirst('Day photo: a walk.'), 'Day photo: a walk.');
   });
+
+  it('strips conflicting Moment clauses on Qwen-Image 2.1 duo prompts', () => {
+    const out = run(
+      `${recipe(BENT)} Moment: she leans back as his lips brush her neck. Both are completely nude.`,
+      TURBO
+    );
+    assert.doesNotMatch(out.prompt, /Moment:|leans back/);
+    assert.match(out.prompt, /Both are completely nude\./);
+  });
+
+  it('uses the verified horizontal side-view spooning placement on Qwen-Image 2.1', () => {
+    const SPOON = 'Spooning, seen from the front. The woman lies on her side on the bed.';
+    const out = run(recipe(SPOON), TURBO);
+    assert.match(out.prompt, /Wide shot from beside the bed, full horizontal bodies/);
+    assert.match(out.prompt, /her two legs clearly in front of his two legs/);
+  });
 });

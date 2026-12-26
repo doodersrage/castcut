@@ -1,0 +1,1 @@
+- Improved Qwen-Image 2.1 explicit duo prompts in `withDuoPlacementFirst`: strips conflicting `Moment:` clauses that fight `POSE FIRST:` placement (e.g. `bent`), and upgrades `spooning` to the live-verified horizontal side-view placement with separated legs.
