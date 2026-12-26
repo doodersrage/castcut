@@ -1435,11 +1435,33 @@ describe('Qwen-Image 2.1 Turbo / Noct-Q: two-person sex placement first', () => 
   });
 
   it('uses the verified horizontal side-view spooning placement on Qwen-Image 2.1', () => {
-    const SPOON = 'Spooning, seen from the front. The woman lies on her side on the bed.';
+    const SPOON =
+      'Spooning, seen from the front. The woman lies on her side on the bed, turned toward the camera; the man lies on his side right behind her.';
     const out = run(recipe(SPOON), TURBO);
     assert.match(out.prompt, /Wide shot from beside the bed, full horizontal bodies/);
     assert.match(out.prompt, /her two legs clearly in front of his two legs/);
   });
+
+  for (const [pair, placement] of [
+    [
+      'two women',
+      'Spooning, seen from the front. The woman lies on her side on the bed, turned toward the camera; her girlfriend lies on her side right behind her.',
+    ],
+    [
+      'two men',
+      'Spooning, seen from the front. The man lies on his side on the bed, turned toward the camera; his boyfriend lies on his side right behind him.',
+    ],
+    [
+      'a couch',
+      'Spooning, seen from the front. The woman lies on her side on the couch, turned toward the camera; the man lies on his side right behind her.',
+    ],
+  ] as const) {
+    it(`keeps the spooning placement as written for ${pair}`, () => {
+      const out = run(recipe(placement), TURBO);
+      assert.ok(out.prompt.startsWith(`POSE FIRST: ${placement}`), out.prompt.slice(0, 300));
+      assert.doesNotMatch(out.prompt, /Wide shot from beside the bed/);
+    });
+  }
 
   it('chains defaultNsfwLora on nude stills only, skips on Noct-Q and avoids duplicating userLoras', () => {
     const nsfwLora = { name: 'Qwen-Image-2.1 NSFW Image Edit.safetensors', strength: 0.7 };

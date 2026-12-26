@@ -1,0 +1,1 @@
+- Qwen-Image 2.1: a spooning pose with two women, with two men, or on something other than a bed keeps its own description.

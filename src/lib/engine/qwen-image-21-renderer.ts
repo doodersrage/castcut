@@ -1163,11 +1163,20 @@ const QWEN_IMAGE_21_SPOON_PLACEMENT =
   'his hips against her buttocks and his penis penetrating her vaginal opening from behind. ' +
   'His legs lie straight along the bed behind her legs — her two legs clearly in front of his two legs.';
 
+/** The text above names a woman, a man and a bed: another pair or another surface keeps its own words. */
+function isWomanAndManSpooningOnBed(placement: string): boolean {
+  return (
+    /\bspooning\b/i.test(placement) &&
+    /\bthe woman lies\b[^;.]*\bon the (?:bed|mattress)\b/i.test(placement) &&
+    /\bthe man lies\b/i.test(placement)
+  );
+}
+
 export function withDuoPlacementFirst(prompt: string): string {
   const match = DUO_PLACEMENT_RE.exec(prompt);
   const rawPlacement = match?.[1]?.trim();
   if (!match || !rawPlacement) return prompt;
-  const placement = /\bspooning\b/i.test(rawPlacement)
+  const placement = isWomanAndManSpooningOnBed(rawPlacement)
     ? QWEN_IMAGE_21_SPOON_PLACEMENT
     : rawPlacement;
   const rest = prompt
