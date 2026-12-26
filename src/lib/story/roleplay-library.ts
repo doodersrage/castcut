@@ -509,14 +509,19 @@ export function listedStoryToShow(
   return seen ? null : listed;
 }
 
-/** A draft with no scene and just the bible Story made from its Cast: opened, nothing written. */
+/**
+ * A draft with no scene and just the bible Story made from its Cast: opened, nothing written. Also
+ * the one made up while the Cast had none: the page still has it for a moment after Undo.
+ */
 function isOnlyOpened(session: RoleplayLibrarySession): boolean {
   if (hasScenes(session.snapshot.story) || getRoleplayLibrarySession(session.id)) return false;
   const cast = castOfStorySession(session.id);
   const made = cast && storyMadeFromCast(cast);
-  return (
-    Boolean(made) &&
-    JSON.stringify(normalizeRoleplayLibrarySnapshot(made)?.bio) ===
+  if (!made) return false;
+  const madeUp = bibleMadeFor({ ...cast, bio: undefined }) ?? undefined;
+  return [made, { ...made, bio: madeUp }].some(
+    draft =>
+      JSON.stringify(normalizeRoleplayLibrarySnapshot(draft)?.bio) ===
       JSON.stringify(session.snapshot.bio)
   );
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import {
   anotherStoryStored,
+  isStoredWithoutId,
   saveFromLeftPage,
   storyPageLeft,
   storyPageOpened,
@@ -120,6 +121,18 @@ export function useStorySessionGuard(input: {
   const guarded = useCallback(
     (patch: Partial<RoleplayToolCache>) => {
       const previous = sessionRef.current;
+      // The save on leaving gives a story its first id. Without it the listed story and the open
+      // one were two, and a job's result found neither.
+      if (
+        leftRef.current &&
+        !previous &&
+        patch.activeSessionId &&
+        Object.keys(patch).length === 1 &&
+        isStoredWithoutId(storyRef.current)
+      ) {
+        write(patch);
+        return;
+      }
       if (
         leftRef.current &&
         STORY_FIELDS.some(field => field in patch) &&

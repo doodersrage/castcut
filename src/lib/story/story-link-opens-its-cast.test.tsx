@@ -98,10 +98,11 @@ function PhoneStory() {
       draft: vm.toolSettings,
       edit: vm.updateToolSettings,
       pick: async id => {
-        // The phone's Story has no Cast picker, and a page skips changes from elsewhere for half a
-        // second after its own (useCachedSettings).
+        // The phone's Story has no Cast picker. A page that has just opened takes in what changed
+        // elsewhere once 2 s are over (useCachedSettings).
         await new Promise(done => setTimeout(done, 550));
         activate(id);
+        await new Promise(done => setTimeout(done, 1600));
       },
     };
   });
@@ -204,6 +205,7 @@ function openBrowser(data: Browser = new Map()) {
     nodeName: '#document',
     defaultView: view,
     activeElement: null,
+    querySelector: () => null,
     visibilityState: 'visible',
     documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
     createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),

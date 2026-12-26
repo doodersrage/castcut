@@ -59,6 +59,16 @@ export function anotherStoryStored(
   );
 }
 
+/** The stored draft is this story, and like it has no id yet. */
+export function isStoredWithoutId(story: readonly RoleplayStoryBeat[]): boolean {
+  const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+  if (openPage || draft.activeSessionId?.trim()) return false;
+  const stored = draft.story ?? [];
+  return story.length === 0
+    ? stored.length === 0
+    : stored.some(entry => story.some(beat => beat.id === entry.id && beat.at === entry.at));
+}
+
 const leftPages = new WeakMap<StoryRef, LeftPage>();
 type LeftPage = {
   /** Each scene as this page last had it: what its jobs were begun with. */
