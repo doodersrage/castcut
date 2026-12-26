@@ -1,0 +1,2 @@
+- Cast → Voice: a voice clip, one made deeper or higher, and an audition are recorded as made from their clip or picture. When that can't be recorded, nothing new is kept and the page says so. A clip made with a voice clip waits, or is held, with the clip the voice came from.
+- When a film, a package, a review link or a ZIP is refused only because of the clip a voice was taken from, the message says so, and what to do.

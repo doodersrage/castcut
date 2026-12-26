@@ -1,0 +1,1 @@
+- A plain voice sample is recorded with the clip it was cut from, as a voice clip is. Your own recordings are not.
