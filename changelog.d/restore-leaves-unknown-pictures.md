@@ -1,2 +1,2 @@
-- Pictures backup: a restore leaves a ComfyUI picture alone when a picture of that name isn’t only yours. If ComfyUI can’t say whether it has a picture, nothing is written for it. The message afterwards counts both, also when you import a Cast bundle. Putting the app’s own pictures back into ComfyUI works the same way when ComfyUI can’t say.
+- Pictures backup: a restore asks ComfyUI first which pictures it has, and leaves a picture alone when it can't tell that it is yours. If ComfyUI doesn't say, nothing is written for that picture. The message afterwards counts both, also when you import a Cast bundle. Putting the app’s own pictures back into ComfyUI works the same way when ComfyUI can’t say.
 - Pictures sent to ComfyUI always get their name from the app.

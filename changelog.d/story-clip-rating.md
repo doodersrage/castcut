@@ -1,2 +1,1 @@
-- Story: a clip follows the Story's rating when it is made from a scene's text or from the Story's own picture, when you retry it, and when it continues another clip. On Suggestive and above it waits for the adult check of its frames before it can leave the app.
-- A still on Suggestive always gets the full adult check before it can leave the app.
+- Story: a clip follows the Story's rating when it is made from a scene's text or from the Story's own picture, when you retry it, and when it continues another clip. On Suggestive and above, clips and stills wait for the adult check before they can leave the app.
